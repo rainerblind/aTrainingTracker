@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.111  
+**Version**: 1.0.112  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -869,11 +869,10 @@
  (ATT-3555: [Verbesserung] Compare estimated HRVT1/HRVT2 against configured training zones with multi-session consensus and anchor-based updates (ZoneCalculationMath))
  (ATT-7310: [Feature] Enable anchor-based Heart Rate training zone updates from HRVT1/HRVT2 consensus)
 
-### TST-PER-046: **DFA a1 Autonomic Durability, Two-Tier Regimes, Pace Formatting & Drift Verification Suite** [Implemented] (Reverted: ATT-10351)
+### TST-PER-046: **DFA a1 Autonomic Durability, Two-Tier Regimes, Pace Formatting & Drift Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-PER-038` (`REQ-PER-038.1`..`REQ-PER-038.6`)
-- **Component**: `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `WorkoutDataMapperDurabilityTest.kt`, `TranslationParityTest`
-- **Jira**: `ATT-4970`, `ATT-10309`
-- **Reverted By**: `ATT-10351` (2026-12-09) — Severity-major follow-up bug ATT-10351 filed against accepted ticket ATT-10309
+- **Component**: `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `WorkoutDataMapperDurabilityTest.kt`, `WorkoutRepositoryTelemetryTest.kt`, `TrackOnMapAftermathViewModelTest.kt`, `TranslationParityTest`
+- **Jira**: `ATT-4970`, `ATT-10309`, `ATT-10351`
 - **Test Description**:
   1. *Two-Tier Duration Regime Window Selection & Non-Overlap Test (`TST-PER-046.1`, `HrvDurabilityCalculatorTest.kt`)*:
   • Verify Long Endurance (`>= 70 min` / `>= 4,200 s`) bounds fresh baseline to `[900, 2700] s` (`15–45m`), late segment to `> 3600 s` (`>60m`), exposes `LONG_ENDURANCE` metadata (`15..45`, `60..null`), and rejects artifact rate `> 5.0%`.
@@ -898,7 +897,12 @@
   • Capture PNG screenshots across Light, Dark, and AMOLED themes and `en`, `de`, `pl` locales (`360.dp`, `GoldenScreenshotOutput`) for mandatory `Rule 8.5` `read_file` visual inspection.
   7. *9-Language Localization Parity Test (`TST-PER-046.7`, `TranslationParityTest`)*:
   • Verify all `hrv_durability_*` string keys exist with 100% parity and positional format specifiers across all 9 `values*/strings_hrv.xml` files.
-  (ATT-4970, ATT-10309)
+  8. *Pre-Simplification Time-Series Telemetry, Per-Sample `dt` Integration & Pause-Gap Capping Suite (`TST-PER-046.8`, `HrvDurabilityCalculatorTest.kt`, `HrvDurabilityCardTest.kt`, `WorkoutRepositoryTelemetryTest.kt`, `TrackOnMapAftermathViewModelTest.kt`)*:
+  • Verify Monday 61-min run (`3,661` 1-Hz rows: `397 s` fresh matched, `486 s` late matched, `7:43 min/km` / `2.161 m/s`) evaluates `VALID` both at full 1-Hz resolution and on `395` spatially simplified irregular vertices (`~9.3 s` spacing) via per-sample `dt` integration without `<= 5.0 s` clamping.
+  • Verify irregular `dt` intervals cap pause/dropout gaps at `MAX_SAMPLE_DT_SEC = 30 s`, assign `0 s` to duplicate timestamps, and compute `dt` on the full timeline prior to artifact/intensity filtering so unmatched intervals never inflate matched duration.
+  • Verify `WorkoutRepository.loadWorkoutDetailTelemetry` extracts pre-simplification `hrvTelemetryPath` (`<= 800` uniformly time-sampled HRV points, including non-GPS rows) and precomputed full-resolution `hrvDurabilityResult` in its single pass without allocation on non-HRV workouts.
+  • Verify `TrackOnMapAftermathViewModel` preserves pre-simplification `hrvTelemetryPath` and `hrvDurabilityResult` in `AftermathMapUIState` even when `PolyUtil.simplify` collapses `tracks[BEST]` to sparse corner vertices, and `HrvDurabilityCard` renders full-resolution `referenceIntensity` and `slices` both with and without persisted DB scalar summaries.
+  (ATT-4970, ATT-10309, ATT-10351)
 
 
 ### TST-PER-047: **PeriodsRepository Memory Footprint, Bounded LRU Cache & Lite Mode Map Verification Suite** [Verified]
@@ -2011,3 +2015,4 @@
 | `1.0.108` | 2026-12-08 | Lane 3 Author (`ATT-10311`, `--as agent1`) | `ATT-10311` | Refined and verified (`[Verified]`) `TST-PER-043` (`.8`), `TST-PER-044` (`.8`), and `TST-PER-045` (`.12`) with verbatim `@Tst` method citations across `HrvAlpha1ScatterChartTest` (`6/6`), `HrvAlpha1ScatterChartUiTest` (`5/5`), `HrvThresholdEstimatorTest` (`12/12`), `HrvThresholdSummaryCardTest` (`12/12`), `HrvThresholdSummaryCardNonFiniteUiTest` (`1/1`), `HrvZoneComparisonMathTest` (`18/18`), `TranslationParityTest` (`12/12`), and `ChipRowWrappingAuditContractTest` (`4/4`) — `70/70` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` Metric/Imperial PNGs, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10311/`). |
 | `1.0.109` | 2026-12-09 | Lane 2 Author (`ATT-10309`, `--as agent1`) | `ATT-10309` | Refined and verified (`[Verified]`) `TST-PER-046` (`.1`–`.7`) with verbatim `@Tst("TST-PER-046.*")` citations across `HrvDurabilityCalculatorTest` (`13/13`), `HrvDurabilityCardTest` (`6/6`, behavioral Robolectric Compose UI + Metric/Imperial `PaceFormatter` + Power `W` + dynamic headers/badges/slices + `< 40m` suppression), `WorkoutDataMapperDurabilityTest` (`3/3`), and `TranslationParityTest` (`12/12`) — `34/34` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues; `0` Kotlin warnings on modified files), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` PNGs (`docs/engineering/walkthroughs/img/ATT-10309_*.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10309/`). |
 | `1.0.111` | 2026-12-10 | Lane 3 Author (`ATT-10349`, `--as agent1`) | `ATT-10349` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`14/14`), `MorningHrvCheckScreenTest` (`27/27`), `MorningHrvAutoSaveScreenTest` (`7/7`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`200/200` PASS across 20 suites, `0` fail, `0` err, `0` skip, `0` Kotlin warnings in `ui/hrv/`), live `emulator-5554` verification (`CRASH_LOG_LEN=0`), 5 `Rule 8.5` audited PNGs (`de`, `pl @ 1.3x`, unscrolled/scrolled `COMPLETED`, live emulator), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10349/`). |
+| `1.0.112` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Added and verified (`[Verified]`) `TST-PER-046.8` with verbatim `@Tst("TST-PER-046.8")` citations across `HrvDurabilityCalculatorTest` (`16/16`), `HrvDurabilityCardTest` (`7/7`), `WorkoutRepositoryTelemetryTest` (`20/20`), `TrackOnMapAftermathViewModelTest` (`15/15`), `TrackOnMapViewModelTelemetryTest` (`2/2`), `WorkoutDataMapperDurabilityTest` (`3/3`), `HrvAlpha1ScatterChartTest` (`6/6`), `HrvAlpha1ScatterChartUiTest` (`5/5`), `HrvThresholdEstimatorTest` (`12/12`), `HrvThresholdSummaryCardTest` (`12/12`), `ArchitectureConformanceContractTest` (`15/15`), and `DetailedDesignParityContractTest` (`3/3`) — `116/116` PASS (`0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` PNG (`docs/engineering/walkthroughs/img/ATT-10351_monday_61m_run_precomputed.png`) audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10351/`). |

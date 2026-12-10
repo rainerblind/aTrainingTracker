@@ -42,6 +42,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMo
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitCalculator
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartData
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
 import com.google.android.gms.maps.model.LatLng
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import com.atrainingtracker.banalservice.BSportType
@@ -112,6 +113,8 @@ fun TrackOnMapScreen(
     hrZoneThresholds: HeartRateZoneThresholds? = null,
     powerZoneThresholds: PowerZoneThresholds? = null,
     telemetryPath: List<PathPoint> = emptyList(),
+    hrvTelemetryPath: List<PathPoint> = emptyList(),
+    hrvDurabilityResult: HrvDurabilityResult? = null,
     detailPreferences: WorkoutDetailPreferences? = null,
     tabsConfig: List<WorkoutDetailTabConfig>? = null,
     onSaveTabsConfig: ((List<WorkoutDetailTabConfig>) -> Unit)? = null,
@@ -133,7 +136,7 @@ fun TrackOnMapScreen(
     photos: List<WorkoutPhotoEntry>? = null
 ) {
     val b = rememberTrackOnMapScreenBundle(
-        workoutData, tracks, enabledTrackTypes, telemetryPath, showMap, detailPreferences, tabsConfig,
+        workoutData, tracks, enabledTrackTypes, telemetryPath, hrvTelemetryPath, showMap, detailPreferences, tabsConfig,
         hrZoneDistribution, powerZoneDistribution, gradeZoneDistribution, workoutMmpSnapshot,
         activityCarriageTimeline, pauses, photos, initialAutoShareSnapshot,
         onChangeCluster, onUpdateFtp, onUpdatePowerThresholds, onUpdateHrZones
@@ -143,11 +146,11 @@ fun TrackOnMapScreen(
     WorkoutDetailTabbedContent(
         workoutData = ui.effectiveWorkoutData, tabs = ui.visibleTabs, availability = ui.sectionAvailability,
         detailPreferences = p.activeDetailPrefs, tuningConfig = p.tuningConfig,
-        activeScrubPath = ui.activeScrubPath, hasAltitudeData = ui.hasAltitudeData,
+        activeScrubPath = ui.activeScrubPath, hrvTelemetryPath = hrvTelemetryPath,
+        hrvDurabilityResult = hrvDurabilityResult, hasAltitudeData = ui.hasAltitudeData,
         splitChartData = ui.splitChartData, selectedLapNr = ds.selectedLapNrState.value,
-        onSelectLapNr = { ds.selectedLapNrState.value = it },
-        hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
-        gradeZoneDistribution = gradeZoneDistribution,
+        onSelectLapNr = { ds.selectedLapNrState.value = it }, hrZoneDistribution = hrZoneDistribution,
+        powerZoneDistribution = powerZoneDistribution, gradeZoneDistribution = gradeZoneDistribution,
         effectiveHrZoneDisplayMode = ui.zoneModes.activeHrDisplayMode,
         effectivePowerZoneDisplayMode = ui.zoneModes.activePowerDisplayMode,
         effectiveGradeZoneDisplayMode = ui.zoneModes.activeGradeDisplayMode,
@@ -208,6 +211,7 @@ private fun rememberTrackOnMapScreenBundle(
     tracks: List<MapTrack>,
     enabledTrackTypes: Set<TrackType>,
     telemetryPath: List<PathPoint>,
+    hrvTelemetryPath: List<PathPoint>,
     showMap: Boolean,
     detailPreferences: WorkoutDetailPreferences?,
     tabsConfig: List<WorkoutDetailTabConfig>?,
@@ -232,7 +236,8 @@ private fun rememberTrackOnMapScreenBundle(
     )
     val uiState = rememberTrackOnMapUiState(
         workoutData = workoutData, tracks = tracks, enabledTrackTypes = enabledTrackTypes,
-        telemetryPath = telemetryPath, showMap = showMap, activeDetailPrefs = prefs.activeDetailPrefs,
+        telemetryPath = telemetryPath, hrvTelemetryPath = hrvTelemetryPath, showMap = showMap,
+        activeDetailPrefs = prefs.activeDetailPrefs,
         activeTabsConfig = prefs.activeTabsConfig, enableCpModel = prefs.tuningConfig.enableCriticalPowerModel,
         hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
         gradeZoneDistribution = gradeZoneDistribution, workoutMmpSnapshot = workoutMmpSnapshot,
@@ -543,6 +548,7 @@ private fun rememberTrackOnMapUiState(
     tracks: List<MapTrack>,
     enabledTrackTypes: Set<TrackType>,
     telemetryPath: List<PathPoint>,
+    hrvTelemetryPath: List<PathPoint>,
     showMap: Boolean,
     activeDetailPrefs: WorkoutDetailPreferences,
     activeTabsConfig: List<WorkoutDetailTabConfig>,
@@ -577,7 +583,7 @@ private fun rememberTrackOnMapUiState(
         workoutData, tracks, enabledTrackTypes, telemetryPath, dialogStates.selectedLapNrState.value
     )
     val sectionAvailability = rememberWorkoutSectionAvailability(
-        workoutData, showMap, mapGeometry.hasGpsTrack, mapGeometry.activeScrubPath, enableCpModel,
+        workoutData, showMap, mapGeometry.hasGpsTrack, mapGeometry.activeScrubPath, hrvTelemetryPath, enableCpModel,
         hrZoneDistribution, powerZoneDistribution, gradeZoneDistribution,
         workoutMmpSnapshot, activityCarriageTimeline, hasPauses
     )
@@ -678,6 +684,7 @@ private fun rememberWorkoutSectionAvailability(
     showMap: Boolean,
     hasGpsTrack: Boolean,
     activeScrubPath: List<PathPoint>?,
+    hrvTelemetryPath: List<PathPoint>,
     enableCpModel: Boolean,
     hrZoneDistribution: ZoneDistributionData?,
     powerZoneDistribution: ZoneDistributionData?,
@@ -694,7 +701,9 @@ private fun rememberWorkoutSectionAvailability(
     val hasZonesData = hrZoneDistribution != null || powerZoneDistribution != null
     val hasGradeDistribution = gradeZoneDistribution != null
     val hasPowerCurve = workoutMmpSnapshot?.hasSessionPeaks == true
-    val hasHrvData = remember(activeScrubPath) { TelemetryMetricUtils.hasHrvData(activeScrubPath) }
+    val hasHrvData = remember(hrvTelemetryPath, activeScrubPath) {
+        TelemetryMetricUtils.hasHrvData(hrvTelemetryPath) || TelemetryMetricUtils.hasHrvData(activeScrubPath)
+    }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
     return remember(

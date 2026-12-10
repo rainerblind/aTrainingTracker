@@ -209,6 +209,8 @@ fun WorkoutClustersScreen(
                 onUpdatePowerThresholds = { ftp, lt1 -> trackOnMapViewModel.updateFtp(ftp, lt1PowerWatts = lt1) },
                 onUpdateHrZones = { t1, t2 -> trackOnMapViewModel.updateHrZones(t1, t2) },
                 telemetryPath = aftermathUIState.telemetryPath,
+                hrvTelemetryPath = aftermathUIState.hrvTelemetryPath,
+                hrvDurabilityResult = aftermathUIState.hrvDurabilityResult,
                 multiSensorOverlays = aftermathUIState.multiSensorOverlays,
                 activityCarriageTimeline = aftermathUIState.activityCarriageTimeline,
                 initialSection = initialDetailSection,

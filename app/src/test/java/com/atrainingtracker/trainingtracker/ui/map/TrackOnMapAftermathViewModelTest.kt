@@ -729,4 +729,76 @@ class TrackOnMapAftermathViewModelTest {
             assertEquals(MapVisualization.SEGMENT_Z_INDEX, seg.overlayZIndex ?: -1f, 0.001f)
         }
     }
+
+    /**
+     * TST-PER-046.8 (REQ-PER-038, ATT-10351): Even when `PolyUtil.simplify` collapses a straight-line
+     * 61-min run (`3,661` 1-Hz GPS samples) down to a handful of corner vertices for Google Maps,
+     * `TrackOnMapAftermathViewModel` preserves pre-simplification `hrvTelemetryPath` and full-resolution
+     * `hrvDurabilityResult` (both via `loadWorkoutDetailTelemetry` and the pre-simplification fallback).
+     */
+    @Tst("TST-PER-046.8")
+    @Test
+    fun loadAftermathData_preservesPreSimplificationHrvTelemetryAndDurabilityDespitePolyUtilSimplify() = runTest(testDispatcher) {
+        val refSpeed = 2.161
+        // Straight-line road with 2 sharp 90-deg turns -> PolyUtil.simplify collapses 3,661 pts to < 10 vertices!
+        val fullRunPath = (1..3661).map { t ->
+            val latLng = when {
+                t <= 1200 -> LatLng(48.1000 + t * 0.00001, 11.5000)
+                t <= 2400 -> LatLng(48.1120, 11.5000 + (t - 1200) * 0.00001)
+                else -> LatLng(48.1120 + (t - 2400) * 0.00001, 11.5120)
+            }
+            PathPoint(
+                distance = t * refSpeed,
+                latLng = latLng,
+                altitude = 520.0,
+                timeSec = t.toLong(),
+                hr = 148,
+                power = null,
+                speedMps = refSpeed,
+                hrvDfaA1 = if (t > 2761) 0.72 else 0.43,
+                hrvArtifactRate = 0.3
+            )
+        }
+        val expectedDurability = com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator.calculateDurability(fullRunPath)
+        val expectedHrvPath = com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator.sampleUniformHrvTelemetry(fullRunPath)
+
+        // 1. Primary path: loadWorkoutDetailTelemetry provides pre-simplification HRV path & durability result
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(8469L, BSportType.RUN) } returns
+            WorkoutRepository.WorkoutDetailTelemetry(
+                tracks = mapOf(TrackType.BEST to fullRunPath),
+                hrZoneDistribution = null,
+                powerZoneDistribution = null,
+                hrvTelemetryPath = expectedHrvPath,
+                hrvDurabilityResult = expectedDurability
+            )
+
+        val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
+        viewModel.loadAftermathData(createWorkout(8469L).copy(bSportType = BSportType.RUN))
+        advanceUntilIdle()
+
+        val statePrimary = viewModel.uiState.value
+        val simplifiedBest = statePrimary.tracks.first { it.type == TrackType.BEST }.path
+        assertTrue("Map polyline must still be simplified by PolyUtil (< 50 vertices), got ${simplifiedBest.size}", simplifiedBest.size < 50)
+        assertEquals(expectedHrvPath.size, statePrimary.hrvTelemetryPath.size)
+        assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus.VALID, statePrimary.hrvDurabilityResult?.status)
+        assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityRegime.MEDIUM_ENDURANCE, statePrimary.hrvDurabilityResult?.regime)
+        assertEquals(901L, statePrimary.hrvDurabilityResult?.freshMatchedSeconds)
+        assertEquals(900L, statePrimary.hrvDurabilityResult?.lateMatchedSeconds)
+
+        // 2. Fallback path: loadWorkoutDetailTelemetry returns empty HRV fields -> ViewModel derives from fullPath BEFORE PolyUtil.simplify
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(8470L, BSportType.RUN) } returns
+            WorkoutRepository.WorkoutDetailTelemetry(
+                tracks = mapOf(TrackType.BEST to fullRunPath),
+                hrZoneDistribution = null,
+                powerZoneDistribution = null
+            )
+        viewModel.loadAftermathData(createWorkout(8470L).copy(bSportType = BSportType.RUN))
+        advanceUntilIdle()
+
+        val stateFallback = viewModel.uiState.value
+        assertTrue("Fallback map polyline must still be simplified (< 50 vertices)", stateFallback.tracks.first { it.type == TrackType.BEST }.path.size < 50)
+        assertEquals(expectedHrvPath.size, stateFallback.hrvTelemetryPath.size)
+        assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus.VALID, stateFallback.hrvDurabilityResult?.status)
+        assertEquals(901L, stateFallback.hrvDurabilityResult?.freshMatchedSeconds)
+    }
 }
