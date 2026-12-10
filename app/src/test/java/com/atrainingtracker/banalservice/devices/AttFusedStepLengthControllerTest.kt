@@ -25,6 +25,7 @@ import android.content.pm.PackageManager
 import android.location.Location
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.odometry.AttFusedStepLengthEstimator
 import com.atrainingtracker.banalservice.odometry.SportContextHint
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
@@ -268,6 +269,47 @@ class AttFusedStepLengthControllerTest {
             sensorManager.unregisterSensor(hwSlSensor)
             attFused.stepLengthController.onLocationSpeedSample(3.0, false, BSportType.RUN)
             assertEquals(8.0 / 1.00, (attFused.mVerticalRatioSensor!!.value as Number).toDouble(), 1e-4)
+        } finally {
+            attFused.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-075.1")
+    fun testSteepUphillJoggingLiveController_emitsAt1_08MpsAndSuppressesBelow1_0Mps_tstFil075_1() {
+        val hrmDevice = stubDevice(DeviceType.HRM, "Polar H10")
+        val cadSensor = MySensor<Double>(hrmDevice, SensorType.CADENCE)
+        val voSensor = MySensor<Double>(hrmDevice, SensorType.VERTICAL_OSCILLATION)
+        sensorManager.registerSensor(cadSensor)
+        sensorManager.registerSensor(voSensor)
+
+        val speeds = doubleArrayOf(1.19, 1.08, 1.06, 0.99, 0.95, 1.08)
+        val cadences = arrayOf<Double?>(77.5, 77.5, 77.5, 70.0, 68.0, 77.5)
+        val vos = arrayOf<Double?>(7.8, 7.5, 7.4, 7.2, 7.2, 7.5)
+        val expectedBatch = AttFusedStepLengthEstimator.recomputeBatch(
+            BSportType.RUN, speeds, cadences, vos, BooleanArray(speeds.size), BooleanArray(speeds.size)
+        )
+
+        val attFused = AttFusedDevice(context, sensorManager, autoStartScheduler = false)
+        try {
+            for (i in speeds.indices) {
+                cadSensor.newValue(cadences[i]!!)
+                voSensor.newValue(vos[i]!!)
+                attFused.stepLengthController.onLocationSpeedSample(speeds[i], false, BSportType.RUN)
+                val expSl = expectedBatch.stepLengthM[i]
+                val expVr = expectedBatch.verticalRatioPct[i]
+                if (expSl == null) {
+                    assertNull("Sub-1.0 m/s tick $i (${speeds[i]} m/s) must unregister virtual SL", attFused.mStepLengthSensor)
+                    assertNull("Sub-1.0 m/s tick $i (${speeds[i]} m/s) must unregister virtual VR", attFused.mVerticalRatioSensor)
+                } else {
+                    assertNotNull("Uphill tick $i (${speeds[i]} m/s) must emit virtual SL", attFused.mStepLengthSensor)
+                    assertNotNull("Uphill tick $i (${speeds[i]} m/s) must emit virtual VR", attFused.mVerticalRatioSensor)
+                    assertEquals(expSl, (attFused.mStepLengthSensor!!.value as Number).toDouble(), 1e-6)
+                    assertEquals(expVr!!, (attFused.mVerticalRatioSensor!!.value as Number).toDouble(), 1e-6)
+                }
+            }
+            // Final tick after < 1.0 m/s suppression must reflect fresh 1-sample 1.08 m/s @ 77.5 rpm (~0.4181 m)
+            assertEquals(1.08 / (155.0 / 60.0), (attFused.mStepLengthSensor!!.value as Number).toDouble(), 1e-6)
         } finally {
             attFused.shutDown()
         }

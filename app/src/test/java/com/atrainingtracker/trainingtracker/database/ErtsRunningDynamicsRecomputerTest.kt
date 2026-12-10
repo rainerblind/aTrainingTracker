@@ -25,6 +25,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.odometry.AttFusedStepLengthEstimator
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.LiveWorkoutSession
@@ -462,7 +463,7 @@ class ErtsRunningDynamicsRecomputerTest {
         for (i in 0 until 10) {
             samplesManager.database.insertOrThrow(singleTable, null, ContentValues().apply {
                 put("time", String.format(Locale.US, "2026-12-04 13:00:%02d", i))
-                put("LATITUDE", 48.0 + (i * 0.5) * degPerM) // slow 0.5 m/s < 1.2 m/s
+                put("LATITUDE", 48.0 + (i * 0.5) * degPerM) // slow 0.5 m/s < 1.0 m/s
                 put("LONGITUDE", 9.0)
                 put("SPEED_mps", 0.5)
                 put("DISTANCE_m", i * 0.5)
@@ -548,5 +549,104 @@ class ErtsRunningDynamicsRecomputerTest {
         assertNotNull("Running Lap 2 must retain ERTS-refreshed SL", multiLaps[1].avgStepLengthM)
         assertTrue("Running Lap 2 SL must reflect ~1.0 m", multiLaps[1].avgStepLengthM!! > 0.85)
         assertEquals("Unmatched Lap 3 must stay untouched", 1.11, multiLaps[2].avgStepLengthM!!, 1e-4)
+    }
+
+    @Test
+    @Tst("TST-FIL-075.3")
+    fun testErtsSteepUphillJoggingParity_emits1_0To1_19MpsAndSuppressesBelow1_0Mps_tstFil075_3() = runBlocking {
+        val base = "run_erts_uphill_1_0_mps"
+        val workoutId = summariesManager.database.insertOrThrow(
+            WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE, null,
+            ContentValues().apply {
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.FILE_BASE_NAME, base)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.WORKOUT_NAME, "Steep Uphill Jog")
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.B_SPORT, BSportType.RUN.name)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_ACTIVE_s, 24)
+                put(WorkoutSummariesDatabaseManager.WorkoutSummaries.TIME_TOTAL_s, 24)
+            }
+        )
+        val table = WorkoutSamplesDatabaseManager.getTableName(base)
+        samplesManager.database.execSQL(
+            "CREATE TABLE $table (_id INTEGER PRIMARY KEY AUTOINCREMENT, time TEXT, LATITUDE real, " +
+                "LONGITUDE real, SPEED_mps real, PACE_spm real, DISTANCE_m real, DISTANCE_m_LAP real, " +
+                "BEARING real, ACCURACY real, CADENCE real, VERTICAL_OSCILLATION real, " +
+                "STEP_LENGTH real, VERTICAL_RATIO real, LAP_NR int, TIME_TOTAL int, TIME_ACTIVE int)"
+        )
+
+        // Lap 1 (rows 0..11): steep uphill jogging at 1.08 m/s @ 77.5 strides/min (155 spm) -> SL ~ 0.418 m
+        // Lap 2 (rows 12..23): sub-threshold 0.90 m/s @ 66.0 strides/min (raw SL = 0.409 m >= 0.40 m, isolating MIN_SPEED_MPS)
+        val degPerM = 1.0 / 111_132.0
+        var cumDist = 0.0
+        for (i in 0 until 24) {
+            val isUphillLap = i < 12
+            val spd = if (isUphillLap) 1.08 else 0.90
+            if (i > 0) cumDist += spd
+            samplesManager.database.insertOrThrow(table, null, ContentValues().apply {
+                put("time", String.format(Locale.US, "2026-12-10 08:00:%02d", i))
+                put("LATITUDE", 48.0 + cumDist * degPerM)
+                put("LONGITUDE", 9.0)
+                put("SPEED_mps", spd)
+                put("DISTANCE_m", cumDist)
+                put("DISTANCE_m_LAP", if (isUphillLap) i * 1.08 else (i - 12) * 0.90)
+                put("BEARING", 0.0)
+                put("ACCURACY", 4.0)
+                put("CADENCE", if (isUphillLap) 77.5 else 66.0)
+                put("VERTICAL_OSCILLATION", if (isUphillLap) 7.5 else 7.2)
+                put("STEP_LENGTH", 0.80) // stale pre-ERTS seed
+                put("VERTICAL_RATIO", 9.5)
+                put("LAP_NR", if (isUphillLap) 1L else 2L)
+                put("TIME_TOTAL", i)
+                put("TIME_ACTIVE", i)
+            })
+        }
+        lapsManager.saveLap(
+            workoutId, 1L, "2026-12-10 08:00:00", 12, 12.96, 1.08, "Uphill Lap 1", null,
+            LapRunningDynamics(7.5, null, null, null, null)
+        )
+        lapsManager.saveLap(
+            workoutId, 2L, "2026-12-10 08:00:12", 12, 10.80, 0.90, "Slow Lap 2", null,
+            LapRunningDynamics(7.2, null, null, 0.80, 9.5)
+        )
+
+        assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+
+        // Verify WorkoutSamples.db rows match live AttFusedStepLengthEstimator 1:1 on the ERTS-smoothed speeds
+        val liveEstimator = AttFusedStepLengthEstimator()
+        var lap1NonNull = 0
+        var lap2NonNull = 0
+        samplesManager.database.query(
+            table, arrayOf("SPEED_mps", "CADENCE", "VERTICAL_OSCILLATION", "STEP_LENGTH", "VERTICAL_RATIO", "LAP_NR"),
+            null, null, null, null, "_id ASC"
+        ).use { c ->
+            while (c.moveToNext()) {
+                val smoothedSpeed = c.getDouble(0)
+                val cad = c.getDouble(1)
+                val vo = c.getDouble(2)
+                val dbSl = if (!c.isNull(3)) c.getDouble(3) else null
+                val dbVr = if (!c.isNull(4)) c.getDouble(4) else null
+                val lapNr = c.getLong(5)
+                val live = liveEstimator.evaluate(BSportType.RUN, false, smoothedSpeed, cad, vo)
+                if (live.stepLengthM == null) {
+                    assertNull("ERTS SL must match live suppression", dbSl)
+                    assertNull("ERTS VR must match live suppression", dbVr)
+                } else {
+                    assertEquals("ERTS SL must match live estimator 1:1", live.stepLengthM, dbSl!!, 1e-6)
+                    assertEquals("ERTS VR must match live estimator 1:1", live.verticalRatioPct!!, dbVr!!, 1e-6)
+                }
+                if (lapNr == 1L && dbSl != null) lap1NonNull++
+                if (lapNr == 2L && dbSl != null) lap2NonNull++
+            }
+        }
+        assertTrue("Steep uphill Lap 1 (~1.08 m/s) must populate STEP_LENGTH rows", lap1NonNull >= 8)
+        assertEquals("Sub-1.0 m/s Lap 2 (~0.90 m/s) must emit zero STEP_LENGTH rows", 0, lap2NonNull)
+
+        // Verify Laps.db reflects uphill Lap 1 SL/VR and clears stale SL/VR on sub-1.0 m/s Lap 2
+        val laps = lapsManager.getLaps(workoutId)
+        assertEquals(2, laps.size)
+        val lap1Sl = requireNotNull(laps[0].avgStepLengthM)
+        assertTrue("Uphill Lap 1 avgStepLengthM ($lap1Sl) must be in 0.40..0.46 m", lap1Sl in 0.40..0.46)
+        assertNotNull("Uphill Lap 1 must derive avgVerticalRatioPct", laps[0].avgVerticalRatioPct)
+        assertNull("Sub-1.0 m/s Lap 2 stale SL must be cleared to NULL", laps[1].avgStepLengthM)
+        assertNull("Sub-1.0 m/s Lap 2 stale VR must be cleared to NULL", laps[1].avgVerticalRatioPct)
     }
 }

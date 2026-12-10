@@ -24,7 +24,7 @@ import com.atrainingtracker.banalservice.sensor.RunningDynamicsMath
 /**
  * Pure-Kotlin, zero-allocation virtual `STEP_LENGTH` (`m`) and `VERTICAL_RATIO` (`%`) estimator
  * shared by live `ATT_FUSED` (`AttFusedStepLengthController`) and post-workout ERTS recomputation
- * (`ErtsRunningDynamicsRecomputer`) (`REQ-FIL-075.1`, `REQ-FIL-075.3`, `ATT-10011`).
+ * (`ErtsRunningDynamicsRecomputer`) (`REQ-FIL-075.1`, `REQ-FIL-075.3`, `ATT-10011`, `ATT-10387`).
  *
  * Unit invariant: `SensorType.CADENCE` across `BANALService`, `SmartphoneImuCadenceEstimator`,
  * `PolarLiveRunningCadenceEstimator`, `ANTRunSpeedDevice`, `BTLERunSpeedDevice`, and
@@ -57,7 +57,7 @@ class AttFusedStepLengthEstimator {
         const val MIN_CADENCE_STRIDES_PER_MIN: Double = MIN_CADENCE_STEPS_PER_MIN / STEPS_PER_STRIDE
 
         /** Minimum fused horizontal running speed (`m/s`) required to avoid low-speed singularities. */
-        const val MIN_SPEED_MPS: Double = 1.2
+        const val MIN_SPEED_MPS: Double = 1.0
 
         /** Plausible kinematic raw Step Length range (`[0.40, 2.50] m`). */
         const val MIN_STEP_LENGTH_M: Double = 0.40

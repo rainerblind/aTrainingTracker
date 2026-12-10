@@ -77,17 +77,67 @@ class AttFusedStepLengthEstimatorTest {
         val fresh = estimator.evaluate(BSportType.RUN, false, 2.4, 80.0, 8.0)
         assertEquals(2.4 / (160.0 / 60.0), fresh.stepLengthM!!, 1e-6)
 
-        // Non-RUN sports (BIKE, UNKNOWN), stationary, low speed (< 1.2 m/s), non-finite, out-of-range SL
+        // Non-RUN sports (BIKE, UNKNOWN), stationary, low speed (< 1.0 m/s), non-finite, out-of-range SL
         assertNull(estimator.evaluate(BSportType.BIKE, false, 8.0, 85.0, 8.0).stepLengthM)
         assertNull(estimator.evaluate(BSportType.UNKNOWN, false, 3.0, 85.0, 8.0).stepLengthM)
         assertNull(estimator.evaluate(BSportType.RUN, true, 3.0, 85.0, 8.0).stepLengthM)
-        assertNull(estimator.evaluate(BSportType.RUN, false, 1.19, 85.0, 8.0).stepLengthM)
+        // 0.99 m/s @ 70.0 rpm -> raw SL = 0.4243 m (>= 0.40 m), isolating MIN_SPEED_MPS from MIN_STEP_LENGTH_M
+        assertNull(estimator.evaluate(BSportType.RUN, false, 0.99, 70.0, 8.0).stepLengthM)
+        assertNull(estimator.evaluate(BSportType.RUN, false, 0.95, 68.0, 8.0).stepLengthM)
         assertNull(estimator.evaluate(BSportType.RUN, false, Double.NaN, 85.0, 8.0).stepLengthM)
         assertNull(estimator.evaluate(BSportType.RUN, false, 3.0, Double.POSITIVE_INFINITY, 8.0).stepLengthM)
         // Raw SL < 0.40 m (1.2 m/s at 100 rpm = 200 spm = 3.333 steps/s -> 0.36 m)
         assertNull(estimator.evaluate(BSportType.RUN, false, 1.2, 100.0, 8.0).stepLengthM)
         // Raw SL > 2.50 m (6.0 m/s at 65 rpm = 130 spm = 2.167 steps/s -> 2.77 m)
         assertNull(estimator.evaluate(BSportType.RUN, false, 6.0, 65.0, 8.0).stepLengthM)
+    }
+
+    @Test
+    @Tst("TST-FIL-075.1")
+    fun testSteepUphillJoggingBoundary_emitsAt1_0To1_19MpsAndSuppressesBelow1_0Mps_tstFil075_1() {
+        val estimator = AttFusedStepLengthEstimator()
+        // AC-1: 1.08 m/s at 77.5 strides/min (155 spm) -> raw SL = 1.08 / (155/60) = 0.418065 m
+        val uphill = estimator.evaluate(BSportType.RUN, false, 1.08, 77.5, 7.5)
+        val expected108 = 1.08 / (155.0 / 60.0)
+        assertEquals(expected108, requireNotNull(uphill.stepLengthM), 1e-6)
+        assertEquals(7.5 / expected108, requireNotNull(uphill.verticalRatioPct), 1e-4)
+
+        // Exact lower speed boundary: 1.00 m/s at 75.0 strides/min (150 spm) -> exact 0.4000 m (inclusive)
+        val freshBound = AttFusedStepLengthEstimator()
+        val exactLower = freshBound.evaluate(BSportType.RUN, false, 1.00, 75.0, 7.2)
+        assertEquals(0.40, requireNotNull(exactLower.stepLengthM), 1e-6)
+        assertEquals(7.2 / 0.40, requireNotNull(exactLower.verticalRatioPct), 1e-4)
+
+        // Sub-0.40 m guard preserved at 1.00 m/s: 77.5 strides/min -> raw SL = 0.3871 m < 0.40 m -> suppressed + reset
+        val subRange = estimator.evaluate(BSportType.RUN, false, 1.00, 77.5, 7.5)
+        assertNull(subRange.stepLengthM)
+        assertNull(subRange.verticalRatioPct)
+
+        // Workout #8473 steep uphill profile (1.19, 1.06, 1.16 m/s) emits continuously, then 0.99 m/s @ 70.0 rpm resets ring
+        val speeds = doubleArrayOf(1.19, 1.06, 1.16, 0.99, 1.08)
+        val cadences = arrayOf<Double?>(77.5, 77.5, 76.4, 70.0, 77.5)
+        val vos = arrayOf<Double?>(7.8, 7.4, 7.6, 7.2, 7.5)
+        val batch = AttFusedStepLengthEstimator.recomputeBatch(
+            BSportType.RUN, speeds, cadences, vos, BooleanArray(speeds.size), BooleanArray(speeds.size)
+        )
+        val live = AttFusedStepLengthEstimator()
+        for (i in speeds.indices) {
+            val step = live.evaluate(BSportType.RUN, false, speeds[i], cadences[i], vos[i])
+            if (i == 3) {
+                // 0.99 m/s @ 70.0 rpm has raw SL = 0.4243 m >= 0.40 m, strictly isolating MIN_SPEED_MPS = 1.0
+                assertNull("0.99 m/s must be suppressed", step.stepLengthM)
+                assertNull("0.99 m/s must suppress VR", step.verticalRatioPct)
+                assertNull(batch.stepLengthM[i])
+                assertNull(batch.verticalRatioPct[i])
+            } else {
+                assertNotNull("Uphill tick $i (${speeds[i]} m/s) must emit SL", step.stepLengthM)
+                assertNotNull("Uphill tick $i (${speeds[i]} m/s) must emit VR", step.verticalRatioPct)
+                assertEquals(step.stepLengthM!!, batch.stepLengthM[i]!!, 1e-6)
+                assertEquals(step.verticalRatioPct!!, batch.verticalRatioPct[i]!!, 1e-6)
+            }
+        }
+        // Tick 4 after 0.99 m/s suppression must start fresh with 1-sample value (no stale carryover)
+        assertEquals(expected108, batch.stepLengthM[4]!!, 1e-6)
     }
 
     @Test
