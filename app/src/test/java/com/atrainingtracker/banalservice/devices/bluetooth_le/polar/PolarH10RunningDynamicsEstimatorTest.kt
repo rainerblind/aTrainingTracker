@@ -427,6 +427,51 @@ class PolarH10RunningDynamicsEstimatorTest {
         assertTrue("Recovered GCT must stay within physiological 140..400 ms (got $recoveredGct)", recoveredGct!! in 140.0..400.0)
     }
 
+    @Tst("TST-FIL-079.1")
+    @Test
+    fun subSampleCrossingInterpolation_eliminates5MsQuantizationWhilePreservingCalibratedGct_tstFil079_1() {
+        val stepPeriodSec = 60.0 / 164.0
+        val gctSweepSec = listOf(0.236, 0.238, 0.240, 0.242, 0.244, 0.246, 0.248)
+        val measuredGcts = ArrayList<Double>(gctSweepSec.size)
+
+        for ((idx, gctSec) in gctSweepSec.withIndex()) {
+            val est = PolarH10RunningDynamicsEstimator()
+            est.setCurrentCadenceStepsPerMin(164.0)
+            val stanceAmpMps2 = 9.80665 * stepPeriodSec * PI / (2.0 * gctSec)
+            val phaseShiftSec = (idx % 5) * 0.001 // 0..4 ms sub-sample phase shift
+            for (i in 0 until 2_000) {
+                val tMs = i * 5L
+                val phaseSec = ((i * 0.005 + phaseShiftSec) % stepPeriodSec)
+                val aDynMps2 = if (phaseSec < gctSec) {
+                    stanceAmpMps2 * sin(PI * phaseSec / gctSec) - 9.80665
+                } else {
+                    -9.80665
+                }
+                val zMg = (1000.0 + (aDynMps2 / 9.80665) * 1000.0).roundToInt()
+                est.onAccSample(0, 0, zMg, tMs)
+            }
+            val gctMs = requireNotNull(est.latestGroundContactTimeMs) { "Expected calibrated GCT for true ${gctSec * 1000} ms" }
+            assertTrue(
+                "Calibrated Polar H10 GCT $gctMs ms must stay in physiological [180, 300] ms",
+                gctMs in 180.0..300.0
+            )
+            measuredGcts.add(gctMs)
+        }
+
+        // Sub-5 ms interpolation must produce distinct non-5-ms-quantized values across a 12 ms sweep
+        val nonMultipleOf5Count = measuredGcts.count { it.roundToInt() % 5 != 0 }
+        assertTrue(
+            "Sub-sample crossing interpolation must break 5 ms staircase quantization (got $measuredGcts)",
+            nonMultipleOf5Count >= 3 && measuredGcts.distinct().size >= 5
+        )
+        for (k in 1 until measuredGcts.size) {
+            assertTrue(
+                "Swept GCT must remain monotonically non-decreasing (${measuredGcts[k - 1]} -> ${measuredGcts[k]})",
+                measuredGcts[k] >= measuredGcts[k - 1] - 1.0
+            )
+        }
+    }
+
     private fun feedRunningStream(
         estimator: PolarH10RunningDynamicsEstimator,
         startMs: Long,

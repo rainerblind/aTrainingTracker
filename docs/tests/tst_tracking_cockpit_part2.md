@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.220  
+**Version**: 1.0.223  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 160
+**Total Tests**: 161
 
 ---
 
@@ -3332,6 +3332,29 @@
 
 ---
 
+### TST-FIL-079: **Smartphone vs Polar H10 VO/GCT Harmonization, Waist-Belt Whip Damping & `RUN_HANDHELD` Continuity Suite (`ATT-10361`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-FIL-079` (`REQ-FIL-079.1`–`REQ-FIL-079.3`)
+- **Component**: `SmartphoneRunningDynamicsEstimator.kt`, `SmartphoneRunningDynamicsDsp.kt`, `PolarH10RunningDynamicsEstimator.kt`, `PhoneCarriageClassifier.kt`, `PhoneCarriageModeScorer.kt`
+- **Type**: Unit
+- **Test Methods**:
+  - `SmartphoneRunningDynamicsEstimatorTest#driftedRotVecAhrs_fallsBackTo3dGravityLpfWhileDynamicBeltSwayStaysRotVecActive_tstFil079_1`
+  - `PolarH10RunningDynamicsEstimatorTest#subSampleCrossingInterpolation_eliminates5MsQuantizationWhilePreservingCalibratedGct_tstFil079_1`
+  - `SmartphoneRunningDynamicsEstimatorTest#harmonicWhipDamping_attenuatesElasticBeltResonanceWithoutBiasingSpringMassOrRigidBelt_tstFil079_2`
+  - `PhoneCarriageClassifierTest#driftedRotVecWorldZAndPelvisLockedRatioGuard_preventsFalseRunHandheldExcursionsWhilePreservingExtraction_tstFil079_3`
+  - `OfflineTelemetryReplayHarnessTest#replay_pairedRauskommen8PhoneVsPolarH10_harmonizesGctDampsVoWhipAndEliminatesHandheldDropouts_tstFil079_3`
+- **Test Description**:
+  1. *Gravity-Consistency-Gated `ROTVEC` (Schmitt Hysteresis & Full Reset Hygiene) & GCT Threshold / Sub-Sample Crossing Parity (`TST-FIL-079.1` — `SmartphoneRunningDynamicsEstimatorTest`, `PolarH10RunningDynamicsEstimatorTest`)*:
+     • Verify `SmartphoneRunningDynamicsEstimator` detects `45°–110°` drifted/inverted hardware `ROTVEC` quaternions (`useRotVecAligned` Schmitt hysteresis: enter `cosAlign >= 0.95 && relDcErr <= 0.15`, exit `< 0.92 || > 0.18`, zero chatter across `0.93–0.94` boundary ripple) and seamlessly falls back to `0.25 Hz` 3D gravity LPF so VO tracks analytical spring-mass within `±1.0 cm` and GCT tracks within `±15 ms`, resets `rotUp`/`grav`/`upDc`/`useRotVecAligned` cleanly across `RUN_WAIST_HIP -> STATIONARY -> RUN_WAIST_HIP` re-pocketing (`resetStreamState()`) and `> 2 s` `!rotFresh` dropouts, keeps genuine `±25°` dynamic belt sway (`0.55–0.70 Hz`) `ROTVEC`-active, and passes all `150/164/188 spm` (`290/250/200 ms`) spring-mass bounds at `STANCE_BOUNDARY_FRACTION = 0.12`.
+     • Verify `PolarH10RunningDynamicsEstimator.detectStanceDurationMs()` guards `!amplitude.isFinite()` and applies linear sub-sample crossing interpolation (`STANCE_BOUNDARY_FRACTION = 0.168`) yielding smooth sub-`5 ms` GCT resolution across phase-shifted stance pulses while preserving all `TST-SET-118` and `TST-SET-124` invariants.
+  2. *Higher-Harmonic Elastic Waist-Belt Whip Damping (`TST-FIL-079.2` — `SmartphoneRunningDynamicsEstimatorTest`)*:
+     • Verify `SmartphoneRunningDynamicsDsp.integrateVerticalOscillationCm()` (using exact `n = count - 1` Parseval DFT period without double-counting peak endpoints) leaves clean spring-mass running (`hiRatio <= 0.60`) bit-identical (`0.0%` attenuation), leaves moderate rigid-belt harmonic noise (`hiRatio <= 0.55`) untouched, and smoothly damps high-harmonic elastic pocket bounce (`2*f_step` + `3*f_step` whip with `hiRatio > 1.0`) back toward true CoM VO without NaN/allocation/range violations.
+  3. *Drift-Immune `worldZ` Continuity (Schmitt Hysteresis, Outer Freshness Gate & Gap Resets), Genuine Extraction & Paired Corpus Benchmarks (`TST-FIL-079.3` — `PhoneCarriageClassifierTest`, `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
+     • Verify `PhoneCarriageClassifier` + `PhoneCarriageModeScorer` under `60°–110°` drifted `ROTVEC` + high lumbar yaw/gyro + synthetic handling spikes keeps `worldZArmSwing.isPelvisLocked == true` (`0` false `RUN_HANDHELD` flips), exhibits zero stride-frequency chatter across the `0.86..0.92` `worldZUseRotVec` Schmitt deadband, resets `accGrav`/`rotGrav`/`worldZUseRotVec` on `> 500 ms` accel gaps & `!rotFresh` (`> 2 s`) while keeping `worldZRing` strictly inside the outer `WORLD_Z_ROTVEC_STALENESS_MS` gate (`ROTVEC`-free `worldZArmSwing == null` & `TST-FIL-073.1` #5 `2.3 s` dropout clear intact), and transitions promptly (`dismountHysteresisMs = 2.0 s`) to `RUN_HANDHELD` on genuine phone extraction/viewing (`0` `nonWaistLeaks`).
+     • Conditionally replay archived paired `2026-12-07_173436.{phone_raw,polar_raw}.csv.gz` asserting paired GCT `|mean diff| <= 3.0 ms`, paired VO `|bias| <= 0.60 cm`, `MAE <= 0.80 cm`, `Pearson r >= 0.80`, `RUN_WAIST_HIP >= 90%`, `RUN_HANDHELD < 3%`, and `0` `nonWaistLeaks`; confirm zero regressions on `2026-11-26_162202`, `2026-12-02_190618`, `2026-11-30_180637`, and all cycling/walking/stationary captures plus LoC/ABI/SWE.3 governance contracts (`N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3676,3 +3699,6 @@
 | `1.0.218` | 2026-12-10 | Lane 1 Author (`ATT-9813`, `--as agent1`) | `ATT-9813` | Promoted `TST-CON-061` (`.1`–`.4`, symmetric with `REQ-CON-061` `v1.0.200`) to `[Verified]` with `25` verbatim test method citations (`+5` new PO-rejection regressions; `164/164` Tier-1 targeted & contract PASS across `7` suites: `BTLERadarDeviceTest 73/73`, `RadarLightControllerTest 45/45`, `RadarStateRepositoryTest 13/13`, `EditDeviceDialogRadarBondingTest 9/9`, `RadarBluetoothBondingHelperTest 4/4`, `ArchitectureConformanceContractTest 14/14`, `ThemeColorCentralizationAuditTest 6/6`; live `emulator-5554` Light/Dark smoke `APP_PID=6539`, `CRASHES=NONE`; `Rule 8.5` PNGs inspected; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-9813/`). |
 | `1.0.219` | 2026-12-10 | Lane 1 Author (`ATT-10387`, `--as agent1`) | `ATT-10387` | Reopened & expanded `TST-FIL-075` (`[Planned]`, symmetric with `REQ-FIL-075` `v1.0.201`) with `3` planned `@Tst("TST-FIL-075.1"/".3")` steep-uphill jogging regressions (`1.00..1.19 m/s` continuity, `< 1.0 m/s` suppression, and live vs ERTS parity) across `AttFusedStepLengthEstimatorTest`, `AttFusedStepLengthControllerTest`, and `ErtsRunningDynamicsRecomputerTest` (`N/A - 0 string changes`). |
 | `1.0.220` | 2026-12-10 | Lane 1 Author (`ATT-10387`, `--as agent1`) | `ATT-10387` | Promoted `TST-FIL-075` (`.1`–`.4`, symmetric with `REQ-FIL-075` `v1.0.202`) to `[Verified]` with `21` verbatim `@Tst("TST-FIL-075.*")` method citations (`+3` new steep-uphill jogging & live/ERTS parity regressions; `139/139` Tier-1 targeted & contract PASS across `9` suites: `AttFusedStepLengthEstimatorTest 4/4`, `AttFusedStepLengthControllerTest 5/5`, `ErtsRunningDynamicsRecomputerTest 8/8`, `AttFusedDeviceTest 18/18`, `SpeedAndLocationDevice_ATTFusedTest 53/53`, `ErtsPostWorkoutRecomputerTest 30/30`, `ArchitectureConformanceContractTest 15/15`, `InterfaceSignatureDriftContractTest 3/3`, `DetailedDesignParityContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10387/`). |
+| `1.0.221` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Added `[Planned]` `TST-FIL-079` (`.1`–`.3`, symmetric with `REQ-FIL-079`) with `5` planned `@Tst("TST-FIL-079.*")` methods covering gravity-consistency-gated `ROTVEC` + GCT threshold/sub-sample parity (`SmartphoneRunningDynamicsEstimatorTest`, `PolarH10RunningDynamicsEstimatorTest`), harmonic elastic waist-belt VO whip damping, drift-immune `worldZ` & pelvis-locked continuity guard (`PhoneCarriageClassifierTest`), and paired `2026-12-07_173436` + corpus replay benchmarks (`OfflineTelemetryReplayHarnessTest`; `N/A - 0 string changes`). |
+| `1.0.222` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Gate 3 (`ATT-10417`) Rev 1 alignment on `[Planned]` `TST-FIL-079.1`–`.3`: added explicit assertions for Schmitt-trigger hysteresis (`useRotVecAligned` `0.92..0.95`, `worldZUseRotVec` `0.86..0.92` zero chatter), complete LPF resets across carriage re-pocketing (`resetStreamState()`) / `!rotFresh` (`> 2 s`) / `> 500 ms` accel gaps, explicit outer `WORLD_Z_ROTVEC_STALENESS_MS` gate preservation (`ROTVEC`-free & `2.3 s` dropout), exact `n = count - 1` DFT period, and Polar H10 `!amplitude.isFinite()` guard. |
+| `1.0.223` | 2026-12-10 | Lane 1 Author (`ATT-10361`, `--as agent1`) | `ATT-10361` | Promoted `TST-FIL-079` (`.1`–`.3`, symmetric with `REQ-FIL-079` `v1.0.205`) to `[Verified]` with `5` verbatim `@Tst("TST-FIL-079.*")` citations (`SmartphoneRunningDynamicsEstimatorTest 7/7`, `PolarH10RunningDynamicsEstimatorTest 9/9`, `PhoneCarriageClassifierTest 42/42`, `AttFusedRunningDynamicsTest 2/2`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3` = `81/81` PASS + `3/3` real corpus replay benchmarks in `OfflineTelemetryReplayHarnessTest`: `2026-12-07_173436` `WH=96.0%`/`HH=0.0%`/`0` leaks/`gctBias=-0.21 ms`/`voBias=+0.481 cm`/`voMae=0.574 cm`/`voR=0.880`, `2026-11-26_162202` `WH=92.2%`/`voBias=-0.551 cm`/`voR=0.919`/`gctBias=-10.35 ms`, `2026-11-30_180637` `HH=97.3%`/`0` RD leaks, `2026-12-02_190618` `WH=97.3%`/`HH=0.0%`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10361/`). |

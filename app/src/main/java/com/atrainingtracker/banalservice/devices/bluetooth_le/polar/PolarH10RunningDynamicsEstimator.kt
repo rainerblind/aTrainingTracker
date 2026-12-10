@@ -368,30 +368,51 @@ class PolarH10RunningDynamicsEstimator(
 
         val floor = 0.5 * (leftMin + rightMin)
         val amplitude = aPeak - floor
-        if (amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
+        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
 
         val boundaryThreshold = floor + STANCE_BOUNDARY_FRACTION * amplitude
+        val tIc = findLeftCrossingMs(peakIdx, leftBound, boundaryThreshold)
+        val tTo = findRightCrossingMs(peakIdx, rightBound, boundaryThreshold)
+        val rawGctMs = tTo - tIc
+        return if (rawGctMs.isFinite() && rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+    }
 
+    private fun findLeftCrossingMs(peakIdx: Int, leftBound: Int, threshold: Double): Double {
         var icIdx = peakIdx
         for (i in peakIdx downTo leftBound + 1) {
-            if (smoothAt(i) <= boundaryThreshold) {
-                icIdx = i
-                break
-            }
             icIdx = i
+            if (smoothAt(i) <= threshold) break
         }
+        val baseTs = historyTsMs[icIdx % HISTORY_CAPACITY].toDouble()
+        if (icIdx < peakIdx) {
+            val lowVal = smoothAt(icIdx)
+            val highVal = smoothAt(icIdx + 1)
+            if (highVal > lowVal) {
+                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
+                val nextTs = historyTsMs[(icIdx + 1) % HISTORY_CAPACITY].toDouble()
+                return baseTs + frac * (nextTs - baseTs)
+            }
+        }
+        return baseTs
+    }
 
+    private fun findRightCrossingMs(peakIdx: Int, rightBound: Int, threshold: Double): Double {
         var toIdx = peakIdx
         for (i in peakIdx until rightBound) {
-            if (smoothAt(i) <= boundaryThreshold) {
-                toIdx = i
-                break
-            }
             toIdx = i
+            if (smoothAt(i) <= threshold) break
         }
-
-        val rawGctMs = (historyTsMs[toIdx % HISTORY_CAPACITY] - historyTsMs[icIdx % HISTORY_CAPACITY]).toDouble()
-        return if (rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+        val baseTs = historyTsMs[toIdx % HISTORY_CAPACITY].toDouble()
+        if (toIdx > peakIdx) {
+            val lowVal = smoothAt(toIdx)
+            val highVal = smoothAt(toIdx - 1)
+            if (highVal > lowVal) {
+                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
+                val prevTs = historyTsMs[(toIdx - 1) % HISTORY_CAPACITY].toDouble()
+                return baseTs - frac * (baseTs - prevTs)
+            }
+        }
+        return baseTs
     }
 
     private fun smoothAt(absIdx: Int): Double = historySmoothMps2[absIdx % HISTORY_CAPACITY]
@@ -558,7 +579,7 @@ class PolarH10RunningDynamicsEstimator(
 
         private const val WALKING_CADENCE_CUTOFF_SPM = 130.0
         private const val MIN_STANCE_AMPLITUDE_MPS2 = 2.0
-        private const val STANCE_BOUNDARY_FRACTION = 0.18
+        private const val STANCE_BOUNDARY_FRACTION = 0.168
         private const val MIN_VALID_GCT_MS = 140.0
         private const val MAX_VALID_GCT_MS = 400.0
         private const val SMOOTH_WINDOW_STEPS = 6

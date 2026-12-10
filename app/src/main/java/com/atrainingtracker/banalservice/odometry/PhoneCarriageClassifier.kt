@@ -26,6 +26,7 @@ import kotlin.math.abs
 import kotlin.math.acos
 import kotlin.math.atan2
 import kotlin.math.cos
+import kotlin.math.exp
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.sqrt
@@ -140,6 +141,12 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         private const val BIKE_SPEED_FLOOR_WINDOW_MS = 3_000L
         private const val INTERLEAVED_HIGH_SPEED_HOLD_MS = 1_200L
         private const val WORLD_Z_ROTVEC_STALENESS_MS = 2_000L
+        private val WORLD_Z_GRAV_LPF_ALPHA_50HZ =
+            1.0 - exp(-2.0 * PI * 0.25 * (ImuCadenceDspConstants.GRID_STEP_MS / 1000.0))
+        private const val WORLD_Z_MIN_GRAVITY_MPS2 = 3.0
+        private const val WORLD_Z_MIN_ROT_NORM = 0.3
+        private const val WORLD_Z_ROTVEC_ENTER_COS = 0.92
+        private const val WORLD_Z_ROTVEC_EXIT_COS = 0.86
         private const val SCORE_MARGIN = 0.85
     }
 
@@ -179,6 +186,12 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     private val impactRing = DoubleRingBuffer(ImuCadenceDspConstants.WINDOW_SAMPLES)
     private val worldZRing = DoubleRingBuffer(ImuCadenceDspConstants.WINDOW_SAMPLES)
     private var lastWorldZTimestampMs: Long = Long.MIN_VALUE
+    private var lastAccGridTsMs: Long = Long.MIN_VALUE
+    private var accGravInitialized: Boolean = false
+    private val accGrav = DoubleArray(3)
+    private var rotGravInitialized: Boolean = false
+    private val rotGrav = DoubleArray(3)
+    private var worldZUseRotVec: Boolean = false
     private var firstAccelTimestampMs: Long = Long.MIN_VALUE
     private var lastAccelTimestampMs: Long = Long.MIN_VALUE
     private var stepDetectorRegistered: Boolean = false
@@ -247,6 +260,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         impactRing.clear()
         worldZRing.clear()
         lastWorldZTimestampMs = Long.MIN_VALUE
+        resetWorldZGravityState()
         firstAccelTimestampMs = Long.MIN_VALUE
         lastAccelTimestampMs = Long.MIN_VALUE
         lastGnssSpeedMps = null
@@ -350,6 +364,7 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
             impactRing.clear()
             worldZRing.clear()
             lastWorldZTimestampMs = Long.MIN_VALUE
+            resetWorldZGravityState()
             firstAccelTimestampMs = timestampMs
         }
         if (firstAccelTimestampMs == Long.MIN_VALUE || timestampMs < firstAccelTimestampMs) {
@@ -359,22 +374,69 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
         noteTimestamp(timestampMs)
         accResampler.push(timestampMs, axMps2, ayMps2, azMps2, mag) { gridTsMs, ix, iy, iz, iMag ->
             impactRing.add(impactBandPass.step(iMag))
-            val grav = gravitySamples.peekLast()
-            if (grav != null && isAbsTimestampDeltaWithin(gridTsMs, grav.timestampMs, WORLD_Z_ROTVEC_STALENESS_MS)) {
-                val worldZ = ix * grav.gx + iy * grav.gy + iz * grav.gz
-                if (worldZ.isFinite()) {
-                    if (lastWorldZTimestampMs > Long.MIN_VALUE &&
-                        (gridTsMs <= lastWorldZTimestampMs ||
-                            gridTsMs - lastWorldZTimestampMs > ImuCadenceDspConstants.GRID_STEP_MS)
-                    ) {
-                        worldZRing.clear()
-                    }
-                    worldZRing.add(worldZ)
-                    lastWorldZTimestampMs = gridTsMs
-                }
-            }
+            updateWorldZSample(gridTsMs, ix, iy, iz)
         }
         pruneWindows(timestampMs)
+    }
+
+    private fun resetWorldZGravityState() {
+        lastAccGridTsMs = Long.MIN_VALUE
+        accGravInitialized = false
+        accGrav.fill(0.0)
+        resetWorldZRotGravState()
+    }
+
+    private fun resetWorldZRotGravState() {
+        rotGravInitialized = false
+        rotGrav.fill(0.0)
+        worldZUseRotVec = false
+    }
+
+    private fun updateLowPassVec3(dst: DoubleArray, initialized: Boolean, x: Double, y: Double, z: Double): Boolean {
+        if (!initialized) {
+            dst[0] = x; dst[1] = y; dst[2] = z
+        } else {
+            dst[0] += WORLD_Z_GRAV_LPF_ALPHA_50HZ * (x - dst[0])
+            dst[1] += WORLD_Z_GRAV_LPF_ALPHA_50HZ * (y - dst[1])
+            dst[2] += WORLD_Z_GRAV_LPF_ALPHA_50HZ * (z - dst[2])
+        }
+        return true
+    }
+
+    private fun updateWorldZSample(gridTsMs: Long, ix: Double, iy: Double, iz: Double) {
+        val gap = lastAccGridTsMs > Long.MIN_VALUE &&
+            (gridTsMs <= lastAccGridTsMs || gridTsMs - lastAccGridTsMs > ImuCadenceDspConstants.GRID_STEP_MS)
+        if (gap) resetWorldZGravityState()
+        accGravInitialized = updateLowPassVec3(accGrav, accGravInitialized, ix, iy, iz)
+        lastAccGridTsMs = gridTsMs
+        val grav = gravitySamples.peekLast()
+        if (grav == null || !isAbsTimestampDeltaWithin(gridTsMs, grav.timestampMs, WORLD_Z_ROTVEC_STALENESS_MS)) {
+            resetWorldZRotGravState()
+            return
+        }
+        rotGravInitialized = updateLowPassVec3(rotGrav, rotGravInitialized, grav.gx, grav.gy, grav.gz)
+        val accMag = sqrt(accGrav[0] * accGrav[0] + accGrav[1] * accGrav[1] + accGrav[2] * accGrav[2])
+        val rotMag = sqrt(rotGrav[0] * rotGrav[0] + rotGrav[1] * rotGrav[1] + rotGrav[2] * rotGrav[2])
+        val cosAlign = if (accMag >= WORLD_Z_MIN_GRAVITY_MPS2 && rotMag >= WORLD_Z_MIN_ROT_NORM) {
+            (rotGrav[0] * accGrav[0] + rotGrav[1] * accGrav[1] + rotGrav[2] * accGrav[2]) / (rotMag * accMag)
+        } else {
+            Double.NaN
+        }
+        val threshold = if (worldZUseRotVec) WORLD_Z_ROTVEC_EXIT_COS else WORLD_Z_ROTVEC_ENTER_COS
+        worldZUseRotVec = cosAlign.isFinite() && cosAlign >= threshold
+        val worldZ = when {
+            worldZUseRotVec -> ix * grav.gx + iy * grav.gy + iz * grav.gz
+            accMag >= WORLD_Z_MIN_GRAVITY_MPS2 -> (ix * accGrav[0] + iy * accGrav[1] + iz * accGrav[2]) / accMag
+            else -> Double.NaN
+        }
+        if (worldZ.isFinite()) {
+            val zGap = lastWorldZTimestampMs > Long.MIN_VALUE &&
+                (gridTsMs <= lastWorldZTimestampMs ||
+                    gridTsMs - lastWorldZTimestampMs > ImuCadenceDspConstants.GRID_STEP_MS)
+            if (zGap) worldZRing.clear()
+            worldZRing.add(worldZ)
+            lastWorldZTimestampMs = gridTsMs
+        }
     }
 
     @Synchronized
@@ -457,6 +519,10 @@ class PhoneCarriageClassifier @JvmOverloads constructor(
     @VisibleForTesting
     @Synchronized
     internal fun lastGlanceEventMsForTest(): Long = lastGlanceEventMs
+
+    @VisibleForTesting
+    @Synchronized
+    internal fun isWorldZUsingRotVecForTest(): Boolean = worldZUseRotVec
 
     @Synchronized
     fun ingestWheelSpeed(wheelSpeedMps: Double, timestampMs: Long) {
