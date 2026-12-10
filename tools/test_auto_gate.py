@@ -3952,6 +3952,89 @@ class TestAutoGate(unittest.TestCase):
         with open(erts_path, "r", encoding="utf-8") as ef:
             self.assertIn("testPerformanceBenchmark_14400Samples_executesUnder100Ms", ef.read())
 
+    @tst("TST-PRO-161.2")
+    def test_tst_pro_161_2_auto_gate_runs_requirement_quality_check_on_req_diffs(self):
+        """ATT-9522 / REQ-PRO-161.2: auto_gate runs --check-req-quality when docs/requirements/ changes and blocks FAIL verdicts."""
+        with tempfile.TemporaryDirectory() as tmp:
+            tools_dir = os.path.join(tmp, "tools")
+            tickets_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            req_dir = os.path.join(tmp, "docs", "requirements")
+            os.makedirs(tools_dir, exist_ok=True)
+            os.makedirs(tickets_dir, exist_ok=True)
+            os.makedirs(req_dir, exist_ok=True)
+            # Create stub verify_requirement_governance.py so auto_gate sees it exists
+            with open(os.path.join(tools_dir, "verify_requirement_governance.py"), "w", encoding="utf-8") as fh:
+                fh.write("# stub\n")
+            with open(os.path.join(tickets_dir, "ATT-9522.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# ATT-9522\n## 1. Problem\nx\n## 2. Decision\nx\n## 3. REQ / TST Delta\nx\n"
+                    "## 4. Implementation Plan\nx\n## 5. Verification & Evidence\nx\n"
+                )
+
+            invoked_cmds = []
+
+            def fake_run_pass(cmd, cwd=None, timeout=120):
+                invoked_cmds.append(list(cmd))
+                if "--check-req-quality" in cmd:
+                    return 0, "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).\n", ""
+                return 0, "PASS: Zero Git conflict markers detected.\n", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_run_pass):
+                res_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9522",
+                    tier="tier-b",
+                    base_ref="sprint/test_base",
+                    repo_root=tmp,
+                    changed_files=["docs/requirements/req_tracking_cockpit_part2.md", "docs/engineering/tickets/ATT-9522.md"],
+                    run_tests=False,
+                    jira_tier="tier-b",
+                )
+            self.assertEqual(res_pass["verdict"], "PASS", f"Expected PASS: {res_pass['checks']}")
+            q_checks = [c for c in res_pass["checks"] if c["name"] == "requirement_quality"]
+            self.assertEqual(len(q_checks), 1)
+            self.assertTrue(q_checks[0]["passed"])
+            self.assertTrue(
+                any("--check-req-quality" in cmd and "--base-ref" in cmd and "sprint/test_base" in cmd for cmd in invoked_cmds)
+            )
+
+            # Failure in --check-req-quality blocks auto_gate PASS verdict
+            def fake_run_fail(cmd, cwd=None, timeout=120):
+                if "--check-req-quality" in cmd:
+                    return 1, "", "ERROR (req_sample.md): Q2 [REQ-TRK-999]: Un-subdivided requirement bundles 3 'SHALL' clauses.\n"
+                return 0, "PASS: Zero Git conflict markers detected.\n", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_run_fail):
+                res_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9522",
+                    tier="tier-b",
+                    base_ref="sprint/test_base",
+                    repo_root=tmp,
+                    changed_files=["docs/requirements/req_sample.md", "docs/engineering/tickets/ATT-9522.md"],
+                    run_tests=False,
+                    jira_tier="tier-b",
+                )
+            self.assertEqual(res_fail["verdict"], "FAIL")
+            q_fail = [c for c in res_fail["checks"] if c["name"] == "requirement_quality"]
+            self.assertEqual(len(q_fail), 1)
+            self.assertFalse(q_fail[0]["passed"])
+            self.assertIn("Q2 [REQ-TRK-999]", q_fail[0]["details"])
+
+            # Non-requirement diffs do not invoke --check-req-quality
+            invoked_cmds.clear()
+            with patch("auto_gate._run_cmd", side_effect=fake_run_pass):
+                res_no_req = auto_gate.run_automated_gates(
+                    ticket_key="ATT-9522",
+                    tier="tier-b",
+                    base_ref="sprint/test_base",
+                    repo_root=tmp,
+                    changed_files=["docs/engineering/tickets/ATT-9522.md"],
+                    run_tests=False,
+                    jira_tier="tier-b",
+                )
+            self.assertEqual(res_no_req["verdict"], "PASS")
+            self.assertFalse(any(c["name"] == "requirement_quality" for c in res_no_req["checks"]))
+            self.assertFalse(any("--check-req-quality" in cmd for cmd in invoked_cmds))
+
 
 if __name__ == "__main__":
     unittest.main()

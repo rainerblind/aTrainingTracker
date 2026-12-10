@@ -95,7 +95,7 @@ class TestAspiceSweAudit(unittest.TestCase):
                                 trimmed,
                             )
                             self.assertTrue(
-                                normalized.endswith(("[Verified]", "[Planned]", "[Implemented]", "[Open]")),
+                                normalized.endswith(("[Verified]", "[Planned]", "[Implemented]", "[Open]", "[Retired]", "[Superseded]")),
                                 f"Heading in {fn} must end with standard status: '{trimmed}'",
                             )
 
@@ -139,6 +139,8 @@ class TestAspiceSweAudit(unittest.TestCase):
                                 ver += 1
                             elif "[Implemented]" in line:
                                 impl += 1
+                            elif "[Retired]" in line or "[Superseded]" in line:
+                                pass  # Canonical terminal archive status (REQ-PRO-161.3)
                             else:
                                 plan += 1
                 shard_counts[fn] = (tot, ver, impl, plan)

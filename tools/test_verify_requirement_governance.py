@@ -7063,5 +7063,385 @@ class TestAtt10123GovernanceHardening(unittest.TestCase):
                 self.assertIn(tok, history_section, f"{rel_path} Change History missing '{tok}'")
 
 
+class TestRequirementQualityGovernance(unittest.TestCase):
+    """TST-PRO-161: SWE.1 requirement-quality rules (Q1-Q5), diff-scoping, retirement lifecycle & pilot shard (ATT-9522 / Finding C-08)."""
+
+    @tst("TST-PRO-161.1")
+    def test_tst_pro_161_1_coding_standards_and_q1_to_q5_rules(self):
+        """TST-PRO-161.1: Verify §5.14 standard and Q1-Q5 positive/negative quality rule enforcement."""
+        from verify_requirement_governance import evaluate_requirement_quality
+
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        with open(os.path.join(live_root, "docs", "coding_standards.md"), "r", encoding="utf-8") as fh:
+            std_text = fh.read()
+        self.assertIn("### 5.14 Software Requirement Quality", std_text)
+        for token in ("`Q1`", "`Q2`", "`Q3`", "`Q4`", "`Q5`", "[Retired]", "[Superseded]", "REQ-PRO-161"):
+            self.assertIn(token, std_text)
+
+        # Clean single-SHALL atomic REQ passes
+        clean_atomic = (
+            "### REQ-TRK-901: Clear Single Capability [Verified]\n"
+            "- **Tests**: `TST-TRK-901`\n"
+            "- **Priority**: High\n"
+            "- **Type**: Functional\n"
+            "- **Verification Method**: Unit\n"
+            "- **Description**: The tracking cockpit SHALL display live heart rate in beats per minute.\n"
+        )
+        res_ok = evaluate_requirement_quality("REQ-TRK-901", clean_atomic)
+        self.assertEqual(res_ok["errors"], [])
+        self.assertEqual(res_ok["shall_count"], 1)
+
+        # Clean numbered single-SHALL sub-REQs (including inline `SHALL` meta-reference & hierarchical .1.1) pass
+        clean_sub = (
+            "### REQ-PRO-902: Composite Process Spec [Planned]\n"
+            "- **Tests**: `TST-PRO-902`\n"
+            "- **Description**:\n"
+            "  - **REQ-PRO-902.1.1**: The linter SHALL enforce single-`SHALL` atomicity.\n"
+            "  - **REQ-PRO-902.2**: The gate SHALL report every violation deterministically.\n"
+        )
+        res_sub = evaluate_requirement_quality("REQ-PRO-902", clean_sub)
+        self.assertEqual(res_sub["errors"], [])
+        self.assertEqual(res_sub["sub_req_count"], 2)
+
+        # Q1: Invalid status & missing Description
+        bad_q1 = "### REQ-TRK-903: Bad Status [Drafting]\n- **Tests**: `TST-TRK-903`\n"
+        errs_q1 = evaluate_requirement_quality("REQ-TRK-903", bad_q1)["errors"]
+        self.assertTrue(any("Q1 [REQ-TRK-903]" in e and "canonical status" in e for e in errs_q1))
+        self.assertTrue(any("Q1 [REQ-TRK-903]" in e and "Description" in e for e in errs_q1))
+
+        # Q2: Un-subdivided multi-SHALL fails; bundled sub-REQ fails; 0-SHALL fails; SHALL + uppercase MUST fails
+        bad_q2_unsub = (
+            "### REQ-TRK-904: Bundled Mega REQ [Planned]\n"
+            "- **Description**: The system SHALL record speed. The system SHALL record cadence.\n"
+        )
+        errs_q2_unsub = evaluate_requirement_quality("REQ-TRK-904", bad_q2_unsub)["errors"]
+        self.assertTrue(any("Q2 [REQ-TRK-904]" in e and "Un-subdivided" in e for e in errs_q2_unsub))
+
+        bad_q2_must = (
+            "### REQ-TRK-904B: Smuggled Uppercase MUST [Planned]\n"
+            "- **Description**:\n"
+            "  - **REQ-TRK-904B.1**: The system SHALL record speed and MUST NEVER mutate GPS altitude.\n"
+            "  - **REQ-TRK-904B.2**: Inline meta-token `MUST` SHALL be ignored when only one obligation exists.\n"
+        )
+        errs_q2_must = evaluate_requirement_quality("REQ-TRK-904B", bad_q2_must)["errors"]
+        self.assertTrue(any("REQ-TRK-904B.1" in e and "bundles 2" in e for e in errs_q2_must))
+        self.assertFalse(any("REQ-TRK-904B.2" in e for e in errs_q2_must))
+
+        bad_q2_sub = (
+            "### REQ-TRK-905: Bundled Sub-REQ [Planned]\n"
+            "- **Description**:\n"
+            "  - **REQ-TRK-905.1**: The system SHALL record speed and SHALL export CSV.\n"
+            "  - **REQ-TRK-905.2**: Non-normative note without obligation.\n"
+        )
+        errs_q2_sub = evaluate_requirement_quality("REQ-TRK-905", bad_q2_sub)["errors"]
+        self.assertTrue(any("REQ-TRK-905.1" in e and "bundles 2" in e for e in errs_q2_sub))
+        self.assertTrue(any("REQ-TRK-905.2" in e and "0 normative" in e for e in errs_q2_sub))
+
+        # Q3: Implementation-detail & process-constraint leakage in Product REQ fails (incl. backticked LoC & getMainLooper)
+        bad_q3 = (
+            "### REQ-TRK-906: Leaked Implementation [Planned]\n"
+            "- **Description**:\n"
+            "  - **REQ-TRK-906.1**: The engine SHALL launch via `CoroutineStart.LAZY` using `CAS` on `Dispatchers.IO` and `Looper.getMainLooper()`.\n"
+            "  - **REQ-TRK-906.2**: The change SHALL stay `<= 1,500` LoC with `0 edits to` TrackerService.\n"
+        )
+        errs_q3 = evaluate_requirement_quality("REQ-TRK-906", bad_q3)["errors"]
+        self.assertTrue(any("CoroutineStart.LAZY" in e for e in errs_q3))
+        self.assertTrue(any("CAS" in e for e in errs_q3))
+        self.assertTrue(any("Dispatchers.IO" in e for e in errs_q3))
+        self.assertTrue(any("getMainLooper" in e for e in errs_q3))
+        self.assertTrue(any("LoC ceiling" in e for e in errs_q3))
+        self.assertTrue(any("zero-edits" in e for e in errs_q3))
+
+        # Q4: Unverifiable/placeholder wording fails
+        bad_q4 = (
+            "### REQ-TRK-907: Vague Requirement [Planned]\n"
+            "- **Description**: The UI SHALL render metrics, etc. in a user-friendly way (TBD).\n"
+        )
+        errs_q4 = evaluate_requirement_quality("REQ-TRK-907", bad_q4)["errors"]
+        self.assertTrue(any("Q4 [REQ-TRK-907]" in e and "etc." in e for e in errs_q4))
+        self.assertTrue(any("Q4 [REQ-TRK-907]" in e and "user-friendly" in e for e in errs_q4))
+        self.assertTrue(any("Q4 [REQ-TRK-907]" in e and "TBD" in e for e in errs_q4))
+
+        # Q5: Retired title still [Verified] fails; [Retired]/[Superseded] without pointer fails; valid archive passes
+        bad_q5_active = (
+            "### REQ-CON-908: Old Simulator (Retired in ATT-8672) [Verified]\n"
+            "- **Description**: The simulator SHALL be absent.\n"
+        )
+        errs_q5_active = evaluate_requirement_quality("REQ-CON-908", bad_q5_active)["errors"]
+        self.assertTrue(any("Q5 [REQ-CON-908]" in e and "Retired" in e for e in errs_q5_active))
+
+        bad_q5_missing_ptr = (
+            "### REQ-CON-909: Merged Delta [Superseded]\n"
+            "- **Description**: Consolidated into owning feature REQ.\n"
+        )
+        errs_q5_ptr = evaluate_requirement_quality("REQ-CON-909", bad_q5_missing_ptr)["errors"]
+        self.assertTrue(any("Q5 [REQ-CON-909]" in e and "Superseded By" in e for e in errs_q5_ptr))
+
+        good_q5_retired = (
+            "### REQ-CON-910: Old Simulator [Retired]\n"
+            "- **Retired By**: `ATT-8672`\n"
+            "- **Description**: Permanently excised in `ATT-8672`; archived for traceability.\n"
+        )
+        self.assertEqual(evaluate_requirement_quality("REQ-CON-910", good_q5_retired)["errors"], [])
+
+        good_q5_superseded = (
+            "### REQ-CON-911: Old Delta [Superseded]\n"
+            "- **Superseded By**: `REQ-CON-032`\n"
+            "- **Description**: Consolidated into `REQ-CON-032`; archived for traceability.\n"
+        )
+        self.assertEqual(evaluate_requirement_quality("REQ-CON-911", good_q5_superseded)["errors"], [])
+
+    @tst("TST-PRO-161.2")
+    def test_tst_pro_161_2_diff_scoping_ignores_untouched_legacy_reqs(self):
+        """TST-PRO-161.2: Diff-scoped verify_requirement_quality ignores untouched legacy violations and flags touched REQs."""
+        from verify_requirement_governance import verify_requirement_quality
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            shard_path = os.path.join(req_dir, "req_sample.md")
+
+            legacy_content = (
+                "# Sample Shard\n\n"
+                "### REQ-TRK-001: Legacy Unstructured Requirement [Verified]\n"
+                "- **Tests**: `TST-TRK-001`\n"
+                "- **Rationale**: Legacy entry lacking Description with `CoroutineStart.LAZY` and multiple SHALL SHALL.\n"
+            )
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(legacy_content)
+
+            env = dict(os.environ)
+            env.update({
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            })
+            subprocess.run(["git", "init"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "base"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # Adding a clean new REQ leaves untouched legacy REQ-TRK-001 unflagged -> PASS
+            clean_addition = legacy_content + (
+                "\n### REQ-TRK-002: Clean New Feature [Planned]\n"
+                "- **Tests**: `TST-TRK-002`\n"
+                "- **Description**: The tracker SHALL publish calibrated altitude at 1 Hz.\n"
+            )
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(clean_addition)
+
+            ok_clean, diag_clean, rep_clean = verify_requirement_quality(repo_root=tmpdir, base_ref="HEAD")
+            self.assertTrue(ok_clean, f"Unexpected failure: {diag_clean}")
+            self.assertEqual(rep_clean["checked_reqs"], ["REQ-TRK-002"])
+
+            # Adding a violating REQ fails deterministically while still not flagging untouched REQ-TRK-001
+            bad_addition = clean_addition + (
+                "\n### REQ-TRK-003: Bad New Feature [Planned]\n"
+                "- **Tests**: `TST-TRK-003`\n"
+                "- **Description**: The service SHALL use `CAS` and SHALL stay `<= 1,500 LoC`.\n"
+            )
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(bad_addition)
+
+            ok_bad, diag_bad, rep_bad = verify_requirement_quality(repo_root=tmpdir, base_ref="HEAD")
+            self.assertFalse(ok_bad)
+            self.assertEqual(sorted(rep_bad["checked_reqs"]), ["REQ-TRK-002", "REQ-TRK-003"])
+            self.assertNotIn("REQ-TRK-001", rep_bad["checked_reqs"])
+            self.assertTrue(any("Q2 [REQ-TRK-003]" in d for d in diag_bad))
+            self.assertTrue(any("Q3 [REQ-TRK-003]" in d for d in diag_bad))
+
+            # Capability-section header / subtitle edits MUST halt/reset at '^## (?!REQ-)' and never
+            # attribute to a preceding untouched legacy REQ (Bounce 1 Finding 4 regression guard).
+            from verify_requirement_governance import _find_enclosing_req_in_lines
+
+            sectioned_base = (
+                "# Sample Shard\n\n"
+                "## 1. Legacy Capability\n\n"
+                "### REQ-CON-028: Legacy Untouched Requirement [Verified]\n"
+                "- **Tests**: `TST-CON-028`\n"
+                "- **Rationale**: Legacy entry lacking Description.\n\n"
+                "---\n\n"
+                "## 2. Second Capability\n"
+                "_Original capability subtitle._\n\n"
+                "### REQ-CON-031: Second Feature [Verified]\n"
+                "- **Tests**: `TST-CON-031`\n"
+                "- **Description**: The radar controller SHALL emit state updates.\n"
+            )
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(sectioned_base)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "sectioned base"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            lines_sec = sectioned_base.splitlines()
+            subtitle_idx_1based = next(
+                idx for idx, ln in enumerate(lines_sec, 1) if "_Original capability subtitle._" in ln
+            )
+            self.assertEqual(_find_enclosing_req_in_lines(lines_sec, subtitle_idx_1based), (None, False))
+
+            # Edit only the capability subtitle under '## 2. Second Capability'
+            sectioned_edit = sectioned_base.replace(
+                "_Original capability subtitle._",
+                "_Updated capability subtitle._",
+            )
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(sectioned_edit)
+
+            cap_diff = subprocess.check_output(
+                ["git", "diff", "HEAD", "--", "docs/requirements/"],
+                cwd=tmpdir,
+                text=True,
+            )
+            cap_mod, cap_add, cap_del = parse_diff_requirements(cap_diff, repo_root=tmpdir)
+            self.assertEqual(cap_mod, set())
+            self.assertEqual(cap_add, set())
+            self.assertEqual(cap_del, set())
+
+            # Also verify pure context-line parsing (without working-tree walkback) resets on '## <N>. ...'
+            synthetic_ctx_diff = (
+                "diff --git a/docs/requirements/req_sample.md b/docs/requirements/req_sample.md\n"
+                "--- a/docs/requirements/req_sample.md\n"
+                "+++ b/docs/requirements/req_sample.md\n"
+                "@@ -10,6 +10,6 @@ ### REQ-CON-028: Legacy Untouched Requirement [Verified]\n"
+                " - **Rationale**: Legacy entry.\n"
+                " \n"
+                " ## 2. Second Capability\n"
+                "-_Original capability subtitle._\n"
+                "+_Updated capability subtitle._\n"
+                " \n"
+            )
+            ctx_mod, ctx_add, ctx_del = parse_diff_requirements(synthetic_ctx_diff, repo_root=None)
+            self.assertEqual(ctx_mod, set())
+            self.assertEqual(ctx_add, set())
+            self.assertEqual(ctx_del, set())
+
+            ok_cap, diag_cap, rep_cap = verify_requirement_quality(repo_root=tmpdir, base_ref="HEAD")
+            self.assertTrue(ok_cap, f"Capability subtitle edit falsely flagged legacy REQ: {diag_cap}")
+            self.assertEqual(rep_cap["checked_reqs"], [])
+
+    @tst("TST-PRO-161.3")
+    def test_tst_pro_161_3_retired_and_superseded_master_table_parity(self):
+        """TST-PRO-161.3: [Retired] and [Superseded] headings preserve 4-column master-table parity without inflating Planned."""
+        from verify_requirement_governance import (
+            recalculate_master_index_tables,
+            verify_master_table_parity,
+            verify_requirement_evidence_status,
+        )
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            tst_dir = os.path.join(tmpdir, "docs", "tests")
+            os.makedirs(req_dir, exist_ok=True)
+            os.makedirs(tst_dir, exist_ok=True)
+
+            with open(os.path.join(req_dir, "req_pilot.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Pilot Shard\n"
+                    "**Document ID**: `DOC-REQ-PILOT`\n"
+                    "**Version**: 1.0.0\n"
+                    "**Status**: Reviewed\n"
+                    "**Total Requirements**: 4\n\n"
+                    "### REQ-PLT-001: Active Feature [Verified]\n"
+                    "- **Tests**: `TST-PLT-001`\n"
+                    "- **Description**: The system SHALL compute metric.\n\n"
+                    "### REQ-PLT-002: Planned Feature [Planned]\n"
+                    "- **Tests**: `TST-PLT-002`\n"
+                    "- **Description**: The system SHALL export metric.\n\n"
+                    "### REQ-PLT-003: Excised Feature [Retired]\n"
+                    "- **Retired By**: `ATT-8672`\n"
+                    "- **Tests**: `TST-PLT-003`\n"
+                    "- **Description**: Retired in ATT-8672.\n\n"
+                    "### REQ-PLT-004: Consolidated Delta [Superseded]\n"
+                    "- **Superseded By**: `REQ-PLT-001`\n"
+                    "- **Tests**: `TST-PLT-004`\n"
+                    "- **Description**: Consolidated into REQ-PLT-001.\n"
+                )
+            with open(os.path.join(tst_dir, "tst_pilot.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Pilot Tests\n"
+                    "**Total Tests**: 1\n\n"
+                    "### TST-PLT-001: Active Feature Test [Verified]\n"
+                    "- **Requirement(s)**: `REQ-PLT-001`\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Requirements\n"
+                    "This master index links to the 1 domain-sharded requirement files.\n\n"
+                    "| Domain Shard | Scope | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Pilot](requirements/req_pilot.md) | Pilot | `PLT` | 0 | 0 | 0 | 0 |\n\n"
+                    "**Total Living Requirements**: 0 across 1 domain shards.\n"
+                )
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Tests\n"
+                    "This master index links to the 1 domain-sharded test files.\n\n"
+                    "| Domain Shard | Scope | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                    "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                    "| [Pilot](tests/tst_pilot.md) | Pilot | `PLT` | 0 | 0 | 0 | 0 |\n\n"
+                    "**Total Living Tests**: 0 across 1 domain shards.\n"
+                )
+
+            recalculate_master_index_tables(repo_root=tmpdir)
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "r", encoding="utf-8") as fh:
+                master = fh.read()
+            # Total=4, Verified=1, Implemented=0, Planned=1 (2 retired/superseded excluded from Planned!)
+            self.assertIn("| 4 | 1 | 0 | 1 |", master)
+
+            ok_p, errs_p = verify_master_table_parity(repo_root=tmpdir)
+            self.assertTrue(ok_p, f"Master parity failed: {errs_p}")
+
+            # Retired/Superseded REQs are not treated as ungrounded [Verified]
+            ok_e, diag_e = verify_requirement_evidence_status(repo_root=tmpdir, fail_on_unverified=True)
+            self.assertTrue(ok_e, f"Evidence status failed: {diag_e}")
+
+    @tst("TST-PRO-161.4")
+    def test_tst_pro_161_4_pilot_domain_shard_is_feature_structured_and_zero_violations(self):
+        """TST-PRO-161.4: Verify live pilot shard req_tracking_cockpit_part2.md passes Q1-Q5 with 0 violations and retired/superseded hygiene."""
+        from verify_requirement_governance import (
+            LEGACY_MISSING_DESCRIPTION_REQS,
+            verify_requirement_quality,
+        )
+
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        pilot_path = os.path.join(live_root, "docs", "requirements", "req_tracking_cockpit_part2.md")
+        with open(pilot_path, "r", encoding="utf-8") as fh:
+            pilot_text = fh.read()
+
+        # Feature capability sections + archive section present
+        self.assertIn("## 1. Rearview Radar Hardware Acquisition", pilot_text)
+        self.assertIn("## 7. Tracking Cockpit Recovery, Lifecycle & Sparklines", pilot_text)
+        self.assertIn("## 8. Retired & Superseded Requirements (Traceability Archive)", pilot_text)
+        self.assertLessEqual(len(pilot_text.splitlines()), 4000)
+
+        # All 50 REQs pass Q1-Q5 with 0 violations
+        all_pilot_ids = re.findall(r"^### (REQ-[A-Z0-9_-]+):", pilot_text, flags=re.MULTILINE)
+        self.assertEqual(len(all_pilot_ids), 50)
+        ok, diag, rep = verify_requirement_quality(
+            repo_root=live_root,
+            req_ids=all_pilot_ids,
+            req_shards=["req_tracking_cockpit_part2.md"],
+        )
+        self.assertTrue(ok, f"Pilot shard has Q1-Q5 violations: {diag}")
+        self.assertEqual(rep["violations"], [])
+
+        # REQ-CON-029 formally [Retired]; 13 consolidated deltas formally [Superseded]
+        self.assertEqual(rep["per_req"]["REQ-CON-029"]["status"], "Retired")
+        expected_superseded = {
+            "REQ-CON-037", "REQ-CON-038", "REQ-CON-039", "REQ-CON-040",
+            "REQ-CON-042", "REQ-CON-044", "REQ-CON-046", "REQ-CON-047",
+            "REQ-TRK-073", "REQ-FIL-018", "REQ-FIL-019", "REQ-FIL-020", "REQ-TRK-080",
+        }
+        for sid in expected_superseded:
+            self.assertEqual(rep["per_req"][sid]["status"], "Superseded", f"{sid} must be [Superseded]")
+
+        # All 13 previously missing-description pilot REQs burned down from LEGACY_MISSING_DESCRIPTION_REQS
+        for fixed_id in (
+            "REQ-CON-028", "REQ-CON-029", "REQ-CON-030", "REQ-CON-031", "REQ-CON-032",
+            "REQ-CON-033", "REQ-CON-034", "REQ-CON-035", "REQ-CON-043",
+            "REQ-TRK-062", "REQ-TRK-063", "REQ-TRK-064", "REQ-TRK-065",
+        ):
+            self.assertNotIn(fixed_id, LEGACY_MISSING_DESCRIPTION_REQS)
+
+
 if __name__ == "__main__":
     unittest.main()

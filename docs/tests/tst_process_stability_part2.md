@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.187  
+**Version**: 1.0.189  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 151
+**Total Tests**: 152
 
 ---
 
@@ -2721,10 +2721,34 @@
 
 ---
 
+### TST-PRO-161: **Feature-Structured Requirement Quality Linter, Diff-Scoped Auto-Gate Wiring, Retirement Lifecycle & Pilot Domain Verification Suite (`ATT-9522`, Finding `C-08`)** [Verified]
+- **Target Release**: `V5.1.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.4`)
+- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
+- **Jira**: `ATT-9522`
+- **Test Description**:
+  1. *Requirement-Quality Standard & Q1–Q5 Rule Unit Tests (`TST-PRO-161.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `docs/coding_standards.md` §5.14 documents Rules `Q1`–`Q5` and the retirement/supersession protocol.
+     • Unit-test `verify_requirement_quality()` against synthetic diffs covering: missing description (`Q1`), invalid status (`Q1`), un-subdivided multi-`SHALL` REQ (`Q2`), sub-REQ bundling `> 1` `SHALL` (`Q2`), compliant single-`SHALL` atomic and numbered sub-REQ specs (`Q2` PASS), implementation-detail and process-constraint leakage in product REQs (`Q3`), unverifiable/placeholder wording (`Q4`), and `[Retired]`/`[Superseded]` validation requiring `- **Retired By**:` / `- **Superseded By**:` while blocking `(Retired...) [Verified]` (`Q5`). Tag `@tst("TST-PRO-161.1")`.
+  2. *Diff-Scoping Isolation & `auto_gate.py` Integration (`TST-PRO-161.2`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`)*:
+     • Verify untouched legacy REQs violating `Q1`–`Q5` in the same or other shards are ignored when not modified in the diff, while newly added or modified REQs in the diff are strictly linted.
+     • Verify `run_automated_gates()` in `tools/auto_gate.py` executes `requirement_quality` whenever `docs/requirements/` is modified, records PASS/FAIL cleanly in `checks`, and blocks verdict `PASS` on quality violations. Tag `@tst("TST-PRO-161.2")`.
+  3. *`[Retired]` / `[Superseded]` Master-Index Parity & Audit Contract (`TST-PRO-161.3`, `tools/test_verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`)*:
+     • Verify `verify_master_table_parity()`, `recalculate_master_index_tables()`, and `test_aspice_swe_audit.py` accept `[Retired]` and `[Superseded]` REQ headings deterministically without corrupting `Total | Verified | Implemented | Planned / Open` parity or creating dangling `@Req`/`TST-*`/`SYSREQ-*` links. Tag `@tst("TST-PRO-161.3")`.
+  4. *Pilot Domain (`req_tracking_cockpit_part2.md`) End-to-End Verification (`TST-PRO-161.4`, `tools/test_verify_requirement_governance.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, reduces `LEGACY_MISSING_DESCRIPTION_REQS` by `13` (`860 -> 847`), formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.189` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Promoted `TST-PRO-161` (`TST-PRO-161.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py` and `tools/test_auto_gate.py`) to `[Verified]` after Python unittest verification (`956/956` PASS, `0` failures) and `verify_requirement_governance.py` exit `0`. |
+| `1.0.188` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added `[Planned]` `TST-PRO-161` (`TST-PRO-161.1`–`.4`) covering Q1–Q5 requirement-quality rules, diff-scoped `verify_requirement_governance.py` / `auto_gate.py` enforcement, `[Retired]`/`[Superseded]` master-table parity, and the `req_tracking_cockpit_part2.md` pilot restructuring. |
 | `1.0.187` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `TST-PRO-160` (`TST-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after `62/62` targeted tests PASS (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`), `verify_skills.py` `12/12` PASS, `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.186` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `TST-PRO-160` (`TST-PRO-160.1`–`.4`) covering symmetric `MODEL_PLACEHOLDER_M402` vendor mapping, `Rule 3.3` & `stage6-final-review/SKILL.md` Opus-before-Gemini + non-retroactive outage contract, controlled `--fallback-reason` enum + mandatory Tier-A fallback provenance & fresh-probe guard, and 36-ticket KW49 retro-review queue + `method_scorecard.py` PO visibility. |
 | `1.0.185` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-159.1")` single-line `@Tst(...) @Test` assertion, `@tst("TST-PRO-159.2")` direct-edit `run_android_tests()` verification, and partial cached/local XML rejection + non-overwrite guard tests (`58/58` `test_auto_gate.py` PASS). |

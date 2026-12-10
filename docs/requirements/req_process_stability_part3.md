@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.70  
+**Version**: 1.0.72  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 34
+**Total Requirements**: 35
 
 ---
 
@@ -833,10 +833,33 @@
 
 ---
 
+### REQ-PRO-161: Feature-Structured SWE Requirement Quality Governance, Diff-Scoped Automated Linting & Formal Retirement Lifecycle (`ATT-9522`, Finding `C-08`) [Verified]
+- **Target Release**: `V5.1.0`
+- **Tests**: `TST-PRO-161`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
+- **Localization Parity**: `N/A - Documentation & Python governance tooling only`
+- **Rationale**: Independent ASPICE 4.0 Audit Finding `C-08` (`SWE.1 BP1–BP3`) identified that living SWE requirements evolved into a chronological per-ticket change log with bundled multi-`SHALL` mega-requirements, missing descriptions, leaked implementation/process constraints, and retired requirements still tagged `[Verified]`. Under permanent Lean AAA v2 (`ATT-9543` / `ATT-9548`), deterministic automated enforcement on new and modified requirements replaces retired prose Gate 2 reviews without breaking legacy untouched specifications.
+- **Description**:
+  1. *Codified Requirement-Quality Standard (`REQ-PRO-161.1`)*: `docs/coding_standards.md` (§5.14) SHALL define enforceable SWE requirement-quality rules covering capability-based feature grouping, canonical lifecycle statuses (`[Planned]`, `[Implemented]`, `[Verified]`, `[Open]`, `[Retired]`, `[Superseded]`), mandatory non-empty descriptions, single-`SHALL` atomicity per atomic requirement or explicitly numbered sub-requirement, solution-free and process-constraint-free normative phrasing, verifiability, and formal retirement/supersession archiving.
+  2. *Diff-Scoped Automated Requirement Quality Enforcement (`REQ-PRO-161.2`)*: `tools/verify_requirement_governance.py` (`verify_requirement_quality()`, `--check-req-quality`) and `tools/auto_gate.py` SHALL enforce rules `Q1`–`Q5` deterministically on all newly added or diff-modified requirements against `--base-ref` while leaving unmodified legacy requirements unaffected.
+  3. *Formal `[Retired]` / `[Superseded]` Lifecycle & Traceability Parity (`REQ-PRO-161.3`)*: Living-document governance (`tools/verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`, and master index synchronization) SHALL recognize `[Retired]` and `[Superseded]` as canonical terminal statuses requiring an explicit `- **Retired By**:` or `- **Superseded By**:` pointer while preserving full `@Req`, `TST-*`, and `SYSREQ-*` traceability with zero dangling links.
+  4. *Pilot Domain Feature-Structured Specification (`REQ-PRO-161.4`)*: `docs/requirements/req_tracking_cockpit_part2.md` SHALL serve as the pilot domain restructured into capability sections with zero missing descriptions, single-`SHALL` atomic or numbered sub-requirements, solution-free normative clauses, consolidated bug-fix deltas archived as `[Superseded]`, formally `[Retired]` excised capabilities (`REQ-CON-029`), and 100% passing governance and traceability checks.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a newly added or diff-modified product requirement that omits `- **Description**:`, bundles multiple `SHALL` clauses without single-`SHALL` numbered sub-requirements, embeds banned implementation/process leakage, uses unverifiable placeholder wording, or marks a retired/superseded requirement `[Verified]` without `- **Retired By**:`/`- **Superseded By**:`, *When* `verify_requirement_governance.py --check-req-quality` or `auto_gate.py` executes against `--base-ref`, *Then* the gate fails deterministically with actionable per-REQ diagnostics.
+  • *Given* unmodified legacy requirements in unchanged shards alongside a clean newly added requirement, *When* `verify_requirement_governance.py --check-req-quality` executes against `--base-ref`, *Then* untouched legacy requirements are skipped and the gate passes.
+  • *Given* the restructured pilot shard `docs/requirements/req_tracking_cockpit_part2.md`, *When* `verify_requirement_governance.py --sync-indexes`, `verify_requirement_governance.py --base-ref <base>`, and `test_aspice_swe_audit.py` execute, *Then* all checks pass with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references and `0` requirement-quality violations.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.72` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Promoted `REQ-PRO-161` (`REQ-PRO-161.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, and `tools/test_aspice_swe_audit.py`) to `[Verified]` after full Python verification (`956/956` PASS), `0/50` pilot quality violations on `req_tracking_cockpit_part2.md`, and `verify_requirement_governance.py` exit `0`. |
+| `1.0.71` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added `[Planned]` `REQ-PRO-161` (`REQ-PRO-161.1`–`.4`) for feature-structured SWE requirement quality rules (§5.14), diff-scoped automated linting in `verify_requirement_governance.py` / `auto_gate.py`, `[Retired]`/`[Superseded]` lifecycle support, and the `req_tracking_cockpit_part2.md` pilot restructuring (Finding `C-08`). |
 | `1.0.70` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after targeted + full Python verification (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`, `verify_skills.py` `12/12`, `check_secrets_hygiene.py`, `verify_requirement_governance.py`). |
 | `1.0.69` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`) for symmetric `MODEL_PLACEHOLDER_M402` Anthropic registration, Opus-before-Gemini fallback & forward-looking `anthropic_upstream_outage` policy, controlled `--fallback-reason` enum with mandatory Tier-A fallback provenance & fresh-probe guard, and deterministic 36-ticket KW49 post-hoc Claude re-review queue with `method_scorecard.py` PO visibility (`Q49-01`/`Q49-02`, `ATT-10050` S-01). |
 | `1.0.68` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: threaded `deferred_benchmark_methods` into `_validate_junit_xml_candidate()` / `_find_reusable_junit_xmls()` / `collect_reused_junit_xmls()` / `_persist_batch_junit_xmls()` (rejecting partial XML reuse when benchmark methods are required and preserving complete cached XMLs), plus single-line multi-annotation `@Test` extraction (`58/58` `test_auto_gate.py` PASS). |
