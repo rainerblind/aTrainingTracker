@@ -2196,12 +2196,27 @@ def _extract_commit_ticket_keys(commit_message):
     return set(re.findall(r"\b(ATT-\d+)\b", str(commit_message)))
 
 
+_CEREMONY_RETRO_SUBJECT_RE = re.compile(
+    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*ceremony[12]\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+    re.IGNORECASE,
+)
+_BASELINE_SUBJECT_RE = re.compile(
+    r"^(?:ATT-\d+\s*:\s*)?chore\s*\(\s*baseline\s*\)",
+    re.IGNORECASE,
+)
+_NON_RETRO_BASELINE_RE = re.compile(
+    r"(?:\brevert\b.*\b(?:REQ|TST)(?:-[A-Z0-9-]+)?\b|\brevert-verified-reqs\b|\brevert\b.*\[Implemented\]|\brevert\s+verified\s+(?:specs|reqs)\b|\bfollow-up\s+bug\b|\bbump\s+versionCode\b)",
+    re.IGNORECASE,
+)
+
+
 def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=None):
     """
     Deterministically discovers Review & Retro ceremony ticket keys offline from:
       1. docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md
       2. docs/management/risk_register.md (Sprint Coordinator (<KEY>) / rolling weekly retro <KEY>)
-      3. Git commit subjects matching chore(ceremony1|ceremony2|baseline) or Ceremony 1 Risk Review
+      3. Git commit subjects matching chore(ceremony1|ceremony2), Ceremony 1/2 Risk Review,
+         or ceremony chore(baseline) commits (excluding non-retro REQ/TST revert and versionCode bump commits)
       4. Explicitly supplied ceremony_ticket_keys
     """
     keys = {str(k).strip().upper() for k in (ceremony_ticket_keys or ()) if str(k).strip()}
@@ -2240,10 +2255,8 @@ def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=Non
                 s = subj.strip()
                 if not s:
                     continue
-                if re.match(
-                    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*ceremony[12]\s*\)|chore\s*\(\s*baseline\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
-                    s,
-                    re.IGNORECASE,
+                if _CEREMONY_RETRO_SUBJECT_RE.match(s) or (
+                    _BASELINE_SUBJECT_RE.match(s) and not _NON_RETRO_BASELINE_RE.search(s)
                 ):
                     keys.update(k.upper() for k in _extract_commit_ticket_keys(s))
         except Exception:

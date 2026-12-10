@@ -3202,6 +3202,131 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
             self.assertFalse(v3_ok, f"Expected ATT-9993 app/src/main edit to fail: {v3_msgs}")
             self.assertTrue(any("ATT-9993" in m and "app/src/**" in m for m in v3_msgs), v3_msgs)
 
+    def test_scenario_79c_att_10117_exclude_non_retro_baseline_req_revert_from_ceremony_keys(self):
+        """ATT-10117: Exclude chore(baseline) REQ/TST revert & versionCode bump commits while keeping genuine ceremony commits protected."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Test Agent",
+                GIT_AUTHOR_EMAIL="test@atrainingtracker.local",
+                GIT_COMMITTER_NAME="Test Agent",
+                GIT_COMMITTER_EMAIL="test@atrainingtracker.local",
+                GIT_AUTHOR_DATE="2026-12-09T21:40:00+01:00",
+                GIT_COMMITTER_DATE="2026-12-09T21:40:00+01:00",
+            )
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            req_file = os.path.join(req_dir, "req_sample.md")
+
+            # Non-retro chore(baseline) REQ-revert commits (must NOT classify ATT-10029 / ATT-10351 / ATT-10400 as ceremony tickets)
+            with open(req_file, "w", encoding="utf-8") as f:
+                f.write("reverted REQ-REV-026\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): ATT-10029 revert REQ-REV-026 and TST-REV-026 for ATT-9866 follow-up bug"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            with open(req_file, "w", encoding="utf-8") as f:
+                f.write("reverted REQ-PER-038\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): revert REQ-PER-038/TST-PER-046 to [Implemented] on PO follow-up bug ATT-10351"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            with open(os.path.join(tmpdir, "version.txt"), "w", encoding="utf-8") as f:
+                f.write("275\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): bump versionCode to 275 for beta/2026-KW50 (ATT-10400)"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            with open(req_file, "w", encoding="utf-8") as f:
+                f.write("reverted via revert-verified-reqs\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): ATT-10405 revert-verified-reqs for PO rejection"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            # Genuine ceremony commits (MUST remain classified as ceremony tickets via commit subject)
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-09_03_Nacht")
+            os.makedirs(rel_dir, exist_ok=True)
+            with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Manifest\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): ATT-10392 record manifest for sprint/2026-12-09_03_Nacht"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            rel_dir2 = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-07_02_Spaet")
+            os.makedirs(rel_dir2, exist_ok=True)
+            with open(os.path.join(rel_dir2, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Manifest 2\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(baseline): record manifest for sprint/2026-12-07_02_Spät (ATT-10290)"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            with open(os.path.join(metrics_dir, "process_metrics.jsonl"), "w", encoding="utf-8") as f:
+                f.write("{}\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "chore(ceremony2): ATT-10346 record Schicht retro, metrics and risk register"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+
+            ceremony_keys = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmpdir)
+            for non_ceremony_key in ("ATT-10029", "ATT-9866", "ATT-10351", "ATT-10400", "ATT-10405"):
+                self.assertNotIn(non_ceremony_key, ceremony_keys, f"{non_ceremony_key} must not be classified as ceremony key")
+            for ceremony_key in ("ATT-10392", "ATT-10290", "ATT-10346"):
+                self.assertIn(ceremony_key, ceremony_keys, f"{ceremony_key} must remain classified as ceremony key")
+
+            # Product app/src/** commits under ATT-10029 and ATT-10351 must PASS
+            src_dir = os.path.join(tmpdir, "app", "src", "main", "java")
+            os.makedirs(src_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "BugFix1.kt"), "w", encoding="utf-8") as f:
+                f.write("class BugFix1\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10029: Fix scrolling bug"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            ok_10029, msgs_10029 = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertTrue(ok_10029, f"ATT-10029 product commit must pass: {msgs_10029}")
+
+            with open(os.path.join(src_dir, "BugFix2.kt"), "w", encoding="utf-8") as f:
+                f.write("class BugFix2\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10351: Evaluate HrvDurabilityCard on raw telemetry"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            ok_10351, msgs_10351 = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertTrue(ok_10351, f"ATT-10351 product commit must pass: {msgs_10351}")
+
+            # Genuine ceremony key ATT-10392 modifying app/src/** without chore(ceremony2) must still FAIL
+            with open(os.path.join(src_dir, "SneakyCeremony.kt"), "w", encoding="utf-8") as f:
+                f.write("class SneakyCeremony\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10392: sneak product change"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            bad_ceremony_ok, bad_ceremony_msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertFalse(bad_ceremony_ok, f"Genuine ceremony key ATT-10392 editing app/src/** must fail: {bad_ceremony_msgs}")
+            self.assertTrue(any("ATT-10392" in m and "app/src/**" in m for m in bad_ceremony_msgs), bad_ceremony_msgs)
+
     def test_scenario_80_tst_pro_120_1_work_product_header_validation(self):
         """TST-PRO-120.1: verify_work_product_headers validates DOC-* header fields and rejects unapproved Approved claims."""
         with tempfile.TemporaryDirectory() as tmpdir:
