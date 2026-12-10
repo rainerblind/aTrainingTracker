@@ -66,6 +66,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarSyncFailureReason
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -89,9 +90,39 @@ suspend fun syncPendingPolarWorkout(
 }
 
 /**
+ * Resolves the localized string resource for a typed [PolarSyncFailureReason] (`ATT-10382`, `REQ-SET-119.4`).
+ */
+internal fun polarRetrySyncErrorStringRes(
+    isVeritySense: Boolean,
+    failureReason: PolarSyncFailureReason
+): Int = if (isVeritySense) {
+    when (failureReason) {
+        PolarSyncFailureReason.SENSOR_UNREACHABLE -> R.string.polar_verity_retry_sync_failed
+        PolarSyncFailureReason.TRANSFER_TIMEOUT -> R.string.polar_verity_retry_sync_transfer_timeout
+        PolarSyncFailureReason.PROTOCOL_ERROR -> R.string.polar_verity_retry_sync_protocol_error
+        PolarSyncFailureReason.NO_RECORDING_FOUND -> R.string.polar_verity_retry_sync_no_recording
+        PolarSyncFailureReason.UNKNOWN -> R.string.polar_verity_retry_sync_unknown_error
+    }
+} else {
+    when (failureReason) {
+        PolarSyncFailureReason.SENSOR_UNREACHABLE -> R.string.polar_h10_retry_sync_failed
+        PolarSyncFailureReason.TRANSFER_TIMEOUT -> R.string.polar_h10_retry_sync_transfer_timeout
+        PolarSyncFailureReason.PROTOCOL_ERROR -> R.string.polar_h10_retry_sync_protocol_error
+        PolarSyncFailureReason.NO_RECORDING_FOUND -> R.string.polar_h10_retry_sync_no_recording
+        PolarSyncFailureReason.UNKNOWN -> R.string.polar_h10_retry_sync_unknown_error
+    }
+}
+
+internal fun resolvePolarRetrySyncErrorMessage(
+    context: Context,
+    isVeritySense: Boolean,
+    failureReason: PolarSyncFailureReason
+): String = context.getString(polarRetrySyncErrorStringRes(isVeritySense, failureReason))
+
+/**
  * Stateful Aftermath retry-sync wrapper that detects Polar H10 vs. Polar Verity Sense pending workouts,
  * observes live pairing state via [DeviceDataRepository] and `ON_RESUME` lifecycle ticks (`REQ-SET-125`),
- * renders matching wake-up or unpaired-sensor guidance, and invokes [syncPendingPolarWorkout]
+ * renders truthful failure guidance (`REQ-SET-119.4`), and invokes [PolarRetrySyncCoordinator.startSync]
  * (`REQ-SET-106.2`, `REQ-SET-109.3`, `REQ-SET-119.1`, `REQ-SET-125.2`, `REQ-SET-125.3`).
  */
 @Composable
@@ -106,10 +137,11 @@ fun PolarPendingRetrySyncSection(
     outerPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext }
     val isVeritySense = PolarVeritySenseOfflineController.isVerityPendingSync(polarExerciseId)
     val isSwimBusy = PolarVeritySenseOfflineController.isVeritySwimBusy(polarExerciseId)
-    val failedMsg = stringResource(
-        if (isVeritySense) R.string.polar_verity_retry_sync_failed else R.string.polar_h10_retry_sync_failed
+    val fallbackFailedMsg = stringResource(
+        polarRetrySyncErrorStringRes(isVeritySense, PolarSyncFailureReason.SENSOR_UNREACHABLE)
     )
     val syncStates by PolarRetrySyncCoordinator.states.collectAsState()
     val syncState = syncStates[workoutId] ?: PolarRetrySyncCoordinator.RetrySyncState()
@@ -118,7 +150,7 @@ fun PolarPendingRetrySyncSection(
         isSensorPairedOverride
     } else {
         rememberPolarRetrySensorPaired(
-            context = context,
+            context = appContext,
             polarDeviceId = polarDeviceId,
             isVeritySense = isVeritySense,
             checkSensorPaired = checkSensorPaired
@@ -128,10 +160,13 @@ fun PolarPendingRetrySyncSection(
     PolarH10RetrySyncBanner(
         onSyncNow = {
             PolarRetrySyncCoordinator.startSync(
-                context = context,
+                context = appContext,
                 workoutId = workoutId,
                 polarExerciseId = polarExerciseId,
-                failedMessage = failedMsg
+                failedMessage = fallbackFailedMsg,
+                errorMessageResolver = { reason ->
+                    resolvePolarRetrySyncErrorMessage(appContext, isVeritySense, reason)
+                }
             )
         },
         onDismiss = {
@@ -141,6 +176,7 @@ fun PolarPendingRetrySyncSection(
         modifier = modifier,
         isSyncing = syncState.isSyncing,
         errorMessage = syncState.errorMessage,
+        failureReason = syncState.failureReason,
         isVeritySense = isVeritySense,
         isSwimBusy = isSwimBusy,
         isSensorPaired = isSensorPaired,
@@ -204,26 +240,14 @@ fun PolarH10RetrySyncBanner(
     modifier: Modifier = Modifier,
     isSyncing: Boolean = false,
     errorMessage: String? = null,
+    failureReason: PolarSyncFailureReason? = null,
     isVeritySense: Boolean = false,
     isSwimBusy: Boolean = false,
     isSensorPaired: Boolean = true,
     outerPadding: PaddingValues = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
 ) {
-    val titleRes = when {
-        isSwimBusy -> R.string.polar_verity_swim_busy_title
-        isVeritySense -> R.string.polar_verity_retry_sync_title
-        else -> R.string.polar_h10_retry_sync_title
-    }
-    val descRes = when {
-        isSwimBusy -> R.string.polar_verity_swim_busy_desc
-        isVeritySense -> R.string.polar_verity_retry_sync_desc
-        else -> R.string.polar_h10_retry_sync_desc
-    }
-    val syncingRes = when {
-        isSwimBusy -> R.string.polar_verity_swim_syncing
-        isVeritySense -> R.string.polar_verity_retry_syncing
-        else -> R.string.polar_h10_retry_syncing
-    }
+    val resolvedErrorMessage = resolveBannerErrorText(errorMessage, failureReason, isVeritySense)
+    val (titleRes, descRes, syncingRes) = resolveBannerStringResources(isVeritySense, isSwimBusy)
 
     Card(
         modifier = modifier
@@ -241,32 +265,26 @@ fun PolarH10RetrySyncBanner(
                 .padding(16.dp)
         ) {
             BannerHeader(titleRes = titleRes)
-
             Spacer(modifier = Modifier.height(8.dp))
-
             Text(
                 text = stringResource(descRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSecondaryContainer
             )
-
             if (isSyncing) {
                 BannerSyncingStatus(syncingRes = syncingRes)
             }
-
             if (!isSensorPaired) {
                 BannerUnpairedHint(isVeritySense = isVeritySense)
-            } else if (!errorMessage.isNullOrEmpty()) {
+            } else if (!resolvedErrorMessage.isNullOrEmpty()) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = errorMessage,
+                    text = resolvedErrorMessage,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error
                 )
             }
-
             Spacer(modifier = Modifier.height(12.dp))
-
             BannerActions(
                 isSyncing = isSyncing,
                 isSensorPaired = isSensorPaired,
@@ -275,6 +293,38 @@ fun PolarH10RetrySyncBanner(
             )
         }
     }
+}
+
+@Composable
+private fun resolveBannerErrorText(
+    errorMessage: String?,
+    failureReason: PolarSyncFailureReason?,
+    isVeritySense: Boolean
+): String? = when {
+    !errorMessage.isNullOrEmpty() -> errorMessage
+    failureReason != null -> stringResource(polarRetrySyncErrorStringRes(isVeritySense, failureReason))
+    else -> null
+}
+
+private fun resolveBannerStringResources(
+    isVeritySense: Boolean,
+    isSwimBusy: Boolean
+): Triple<Int, Int, Int> = when {
+    isSwimBusy -> Triple(
+        R.string.polar_verity_swim_busy_title,
+        R.string.polar_verity_swim_busy_desc,
+        R.string.polar_verity_swim_syncing
+    )
+    isVeritySense -> Triple(
+        R.string.polar_verity_retry_sync_title,
+        R.string.polar_verity_retry_sync_desc,
+        R.string.polar_verity_retry_syncing
+    )
+    else -> Triple(
+        R.string.polar_h10_retry_sync_title,
+        R.string.polar_h10_retry_sync_desc,
+        R.string.polar_h10_retry_syncing
+    )
 }
 
 @Composable
@@ -370,7 +420,8 @@ private fun BannerActions(
     ) {
         OutlinedButton(
             onClick = onDismiss,
-            enabled = !isSyncing
+            enabled = !isSyncing,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(
                 text = stringResource(R.string.polar_h10_retry_sync_dismiss),
@@ -382,7 +433,8 @@ private fun BannerActions(
         Spacer(modifier = Modifier.width(8.dp))
         Button(
             onClick = onSyncNow,
-            enabled = !isSyncing && isSensorPaired
+            enabled = !isSyncing && isSensorPaired,
+            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Text(
                 text = stringResource(R.string.polar_h10_retry_sync_action),
@@ -469,6 +521,23 @@ private fun PolarH10RetrySyncBannerUnpairedPreview() {
             onDismiss = {},
             isVeritySense = false,
             isSensorPaired = false
+        )
+    }
+}
+
+@Preview(name = "PolarH10RetrySyncBanner - Transfer Timeout Light", showBackground = true)
+@Preview(
+    name = "PolarH10RetrySyncBanner - Transfer Timeout Dark",
+    showBackground = true,
+    uiMode = Configuration.UI_MODE_NIGHT_YES
+)
+@Composable
+private fun PolarH10RetrySyncBannerTransferTimeoutPreview() {
+    ATrainingTrackerTheme {
+        PolarH10RetrySyncBanner(
+            onSyncNow = {},
+            onDismiss = {},
+            failureReason = PolarSyncFailureReason.TRANSFER_TIMEOUT
         )
     }
 }

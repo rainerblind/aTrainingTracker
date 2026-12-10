@@ -194,11 +194,15 @@
 
     <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
     <string name="polar_h10_retry_sync_title">Polar H10 Offline Data Available</string>
-    <string name="polar_h10_retry_sync_desc">The heart rate sensor was asleep when tracking stopped. Wear the strap or moisten and bridge both electrode snaps with your fingers to wake it, ensure it is not connected to other devices, and sync now.</string>
+    <string name="polar_h10_retry_sync_desc">Offline heart rate data could not be synced when tracking stopped. Keep the Polar H10 awake and nearby (wear the strap or moisten and bridge both electrode snaps with your fingers), ensure it is not connected to other devices, and tap Sync Now.</string>
     <string name="polar_h10_retry_sync_action">Sync Now</string>
     <string name="polar_h10_retry_sync_dismiss">Dismiss</string>
     <string name="polar_h10_retry_syncing">Syncing Polar H10…</string>
     <string name="polar_h10_retry_sync_failed">Could not connect to Polar H10. Please wake the sensor and try again.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Connected to Polar H10, but the data transfer timed out. Keep the sensor close to your phone and try again.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Connected to Polar H10, but the data transfer was interrupted. Keep the sensor close to your phone and try again.</string>
+    <string name="polar_h10_retry_sync_no_recording">Connected to Polar H10, but no matching offline recording was found on the sensor.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Could not sync Polar H10 offline data. Keep the sensor awake and close to your phone, then try again.</string>
     <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 is currently not paired. Pair the sensor in Devices first before syncing.</string>
 
     <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
@@ -209,9 +213,13 @@
     <string name="notification_polar_verity_syncing_title">Syncing Polar Verity Sense Data</string>
     <string name="notification_polar_verity_syncing_desc">Syncing optical HR samples from sensor memory…</string>
     <string name="polar_verity_retry_sync_title">Polar Verity Sense Offline Data Available</string>
-    <string name="polar_verity_retry_sync_desc">The optical heart rate sensor was unreachable when tracking stopped. Turn on your Polar Verity Sense in Blue Sensor Mode and tap Sync Now.</string>
+    <string name="polar_verity_retry_sync_desc">Offline heart rate data could not be synced when tracking stopped. Keep your Polar Verity Sense turned on in Blue Sensor Mode nearby and tap Sync Now.</string>
     <string name="polar_verity_retry_syncing">Syncing Polar Verity Sense…</string>
     <string name="polar_verity_retry_sync_failed">Could not connect to Polar Verity Sense. Turn it on in Blue Sensor Mode and try again.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Connected to Polar Verity Sense, but the data transfer timed out. Keep the sensor close to your phone and try again.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Connected to Polar Verity Sense, but the data transfer was interrupted. Keep the sensor close to your phone and try again.</string>
+    <string name="polar_verity_retry_sync_no_recording">Connected to Polar Verity Sense, but no matching offline recording was found on the sensor.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Could not sync Polar Verity Sense offline data. Keep the sensor on in Blue Sensor Mode nearby, then try again.</string>
     <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense is currently not paired. Pair the sensor in Devices first before syncing.</string>
 
     <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->

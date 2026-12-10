@@ -153,11 +153,15 @@
 
     <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
     <string name="polar_h10_retry_sync_title">Polar H10 offline gegevens beschikbaar</string>
-    <string name="polar_h10_retry_sync_desc">De hartslagsensor stond in slaapstand toen de workout werd beëindigd. Doe de band om of bevochtig en overbrug beide drukknoppen met uw vingers om deze te wekken, zorg dat hij niet met andere apparaten is verbonden en synchroniseer nu.</string>
+    <string name="polar_h10_retry_sync_desc">Offline hartslaggegevens konden bij het stoppen niet worden gesynchroniseerd. Houd de Polar H10 wakker en in de buurt (doe de band om of bevochtig en overbrug beide drukknoppen met uw vingers), zorg dat hij niet met andere apparaten is verbonden en tik op Nu synchroniseren.</string>
     <string name="polar_h10_retry_sync_action">Nu synchroniseren</string>
     <string name="polar_h10_retry_sync_dismiss">Negeren</string>
     <string name="polar_h10_retry_syncing">Polar H10 synchroniseren…</string>
     <string name="polar_h10_retry_sync_failed">Kan geen verbinding maken met Polar H10. Maak de sensor wakker en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Verbonden met Polar H10, maar de gegevensoverdracht is verlopen. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Verbonden met Polar H10, maar de gegevensoverdracht is onderbroken. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_h10_retry_sync_no_recording">Verbonden met Polar H10, maar er is geen bijbehorende offline opname op de sensor gevonden.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Kan offline gegevens van Polar H10 niet synchroniseren. Houd de sensor wakker en dicht bij uw telefoon en probeer het opnieuw.</string>
     <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 is momenteel niet gekoppeld. Koppel de sensor eerst bij Apparaten voordat u synchroniseert.</string>
 
     <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
@@ -168,9 +172,13 @@
     <string name="notification_polar_verity_syncing_title">Polar Verity Sense-gegevens synchroniseren</string>
     <string name="notification_polar_verity_syncing_desc">Optische hartslaggegevens uit sensorgeheugen synchroniseren…</string>
     <string name="polar_verity_retry_sync_title">Polar Verity Sense offline gegevens beschikbaar</string>
-    <string name="polar_verity_retry_sync_desc">De optische hartslagsensor was onbereikbaar bij het stoppen. Schakel uw Polar Verity Sense in via de blauwe sensormodus en tik op Nu synchroniseren.</string>
+    <string name="polar_verity_retry_sync_desc">Offline hartslaggegevens konden bij het stoppen niet worden gesynchroniseerd. Houd uw Polar Verity Sense ingeschakeld in de blauwe sensormodus in de buurt en tik op Nu synchroniseren.</string>
     <string name="polar_verity_retry_syncing">Polar Verity Sense synchroniseren…</string>
     <string name="polar_verity_retry_sync_failed">Kan geen verbinding maken met Polar Verity Sense. Schakel deze in via de blauwe sensormodus en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Verbonden met Polar Verity Sense, maar de gegevensoverdracht is verlopen. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Verbonden met Polar Verity Sense, maar de gegevensoverdracht is onderbroken. Houd de sensor dicht bij uw telefoon en probeer het opnieuw.</string>
+    <string name="polar_verity_retry_sync_no_recording">Verbonden met Polar Verity Sense, maar er is geen bijbehorende offline opname op de sensor gevonden.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Kan offline gegevens van Polar Verity Sense niet synchroniseren. Houd de sensor ingeschakeld in de blauwe sensormodus in de buurt en probeer het opnieuw.</string>
     <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense is momenteel niet gekoppeld. Koppel de sensor eerst bij Apparaten voordat u synchroniseert.</string>
 
     <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->

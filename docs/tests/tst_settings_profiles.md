@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.116  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1584,14 +1584,15 @@
 
 ---
 
-### TST-SET-121: **Polar Aftermath Retry Sync Lifecycle Safety & Disconnected Stop-Time Fast-Fail Suite (`ATT-8969`)** [Verified]
-- **Requirement(s)**: `REQ-SET-119` (`REQ-SET-119.1`..`REQ-SET-119.3`)
-- **Component**: `PolarRetrySyncCoordinator.kt`, `PolarH10RetrySyncBanner.kt`, `PolarVeritySenseOfflineController.kt`, `PolarH10OfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutSummariesListFragment.kt`, `PolarRetrySyncCoordinatorTest.kt`, `PolarH10RetrySyncBannerTest.kt`, `PolarVeritySenseOfflineControllerTest.kt`, `PolarH10OfflineControllerTest.kt`, `TrackOnMapAftermathViewModelTest.kt`
-- **Jira**: `ATT-8969`
+### TST-SET-121: **Polar Aftermath Retry Sync Lifecycle Safety, Disconnected Stop-Time Fast-Fail & Typed Failure Feedback Suite (`ATT-8969`, refined `ATT-10382`)** [Verified]
+- **Requirement(s)**: `REQ-SET-119` (`REQ-SET-119.1`..`REQ-SET-119.4`)
+- **Component**: `PolarSyncOutcome.kt`, `PolarRetrySyncCoordinator.kt`, `PolarH10RetrySyncBanner.kt`, `PolarVeritySenseOfflineController.kt`, `PolarH10OfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutSummariesListFragment.kt`, `PolarRetrySyncCoordinatorTest.kt`, `PolarH10RetrySyncBannerTest.kt`, `PolarVeritySenseOfflineControllerTest.kt`, `PolarH10OfflineControllerTest.kt`, `TrackOnMapAftermathViewModelTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-8969`, `ATT-10382`
 - **Status**: Verified
+- **Verification Evidence**: `ATT-10382` (incl. Stage 6 Bounce 1/5 heal) Tier-1 run `122/122 PASS` (`0` fail, `0` err, `0` skip) across 7 suites (`PolarH10OfflineControllerTest` `33/33`, `PolarVeritySenseOfflineControllerTest` `36/36` incl. `testSyncPendingWorkoutResult_listOfflineRecordingsPftpErrorClassifiesProtocolErrorNotNoRecording_TST_SET_121_5` & `testStopAndBackfillWorkout_connectedPftpErrorAndForeignTimeoutRecordPendingAndCoordinatorReason_TST_SET_121_5`, `PolarRetrySyncCoordinatorTest` `7/7` incl. `testStateMapBoundedEviction_evictsOldestIdleEntriesWhilePreservingInFlightSyncs_TST_SET_121_6`, `PolarH10RetrySyncBannerTest` `13/13`, `EditWorkoutPolarRetrySyncUiTest` `6/6`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `15/15`); EN Light/Dark & DE `360.dp` Light/Dark PNGs visually verified via `read_file` (`Rule 8.5`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10382/`.
 - **Test Description**:
   1. *Non-Composition Retry Scope & Disposal Survival (`TST-SET-121.1`, `PolarRetrySyncCoordinatorTest.kt`, `PolarH10RetrySyncBannerTest.kt`)*:
-  • Verify triggering *Sync Now* executes `syncPendingPolarWorkout` on the non-composition scope, deduplicates concurrent taps per `workoutId`, survives simulated composition disposal/re-entry without throwing `ForgottenCoroutineScopeException` or flickering state, and exposes reactive `isSyncing`/`errorMessage`/`completion` state.
+  • Verify triggering *Sync Now* executes `syncPendingPolarWorkout` on the non-composition scope, deduplicates concurrent taps per `workoutId`, survives simulated composition disposal/re-entry without throwing `ForgottenCoroutineScopeException` or flickering state, and exposes reactive `isSyncing`/`errorMessage`/`failureReason`/`completion` state.
   2. *CancellationException Propagation (`TST-SET-121.2`, `PolarVeritySenseOfflineControllerTest.kt`, `PolarH10OfflineControllerTest.kt`)*:
   • Verify `CancellationException` thrown during `syncPendingWorkout` or `stopAndBackfillWorkout` is rethrown and never swallowed by `catch (t: Throwable)`.
   3. *Aftermath HR Telemetry Graph Refresh (`TST-SET-121.3`, `PolarRetrySyncCoordinatorTest.kt` / `TrackOnMapAftermathViewModelTest.kt`)*:
@@ -1599,6 +1600,13 @@
   4. *Disconnected Stop-Time Fast-Fail & Bounded Connection Timeout (`TST-SET-121.4`, `PolarVeritySenseOfflineControllerTest.kt`, `PolarH10OfflineControllerTest.kt`)*:
   • Verify when `DeviceManager` confirms the target Polar sensor is disconnected (`!isReceivingData()` and `!isDeviceConnected`, `apiOverride == null` / test hook), `stopAndBackfillWorkout()` fast-fails without waiting on `api.waitForConnection()`, records `setPolarSyncPending()` when `needsBackfill == true`, and resets `isRecordingArmed()` to `false`.
   • Verify when `api.waitForConnection()` hangs during stop-time backfill, `STOP_CONNECTION_TIMEOUT_MS` (`5_000 ms`) aborts connection wait gracefully without waiting `30–45 s`, records `setPolarSyncPending()` when `needsBackfill == true`, and resumes GATT.
+  5. *Typed Controller Failure Classification (`TST-SET-121.5`, `PolarH10OfflineControllerTest.kt`, `PolarVeritySenseOfflineControllerTest.kt`)*:
+  • Verify `PolarH10OfflineController.syncPendingWorkoutResult()` and `stopAndBackfillWorkoutResult()` (and `PolarVeritySenseOfflineController.syncPendingWorkoutResult()`) classify connection timeout / confirmed disconnect as `SENSOR_UNREACHABLE`, post-connection PFTP transfer timeout (`TimeoutCancellationException` / `withTimeoutOrNull`) as `TRANSFER_TIMEOUT`, PFTP error (`BlePsFtpUtils.PftpResponseError: Air packet lost! Error: 303`) as `PROTOCOL_ERROR`, empty flash listing as `NO_RECORDING_FOUND`, and preserve backwards-compatible `Boolean` wrappers.
+  6. *Coordinator Reason State & Behavioral Compose Banner Rendering (`TST-SET-121.6`, `PolarRetrySyncCoordinatorTest.kt`, `PolarH10RetrySyncBannerTest.kt`)*:
+  • Verify `PolarRetrySyncCoordinator` propagates distinct `PolarSyncFailureReason` values into `RetrySyncState`, supports `recordStopTimeFailure()` without DB migration, and clears failure state on retry/dismiss/success.
+  • Verify `PolarPendingRetrySyncSection` & `PolarH10RetrySyncBanner` render transfer-timeout / protocol-error / no-recording copy (never *"Could not connect... wake the sensor"*) for `TRANSFER_TIMEOUT` / `PROTOCOL_ERROR` / `NO_RECORDING_FOUND`, preserve `polar_h10_retry_sync_failed` for `SENSOR_UNREACHABLE`, and ensure stop-time banner copy does not falsely claim the sensor was asleep.
+  7. *9-Locale Parity & Visual Self-Inspection (`TST-SET-121.7`, `TranslationParityTest.kt`, `PolarH10RetrySyncBannerTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+  • Verify 100% key/placeholder/zero-emoji parity across all 9 locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) in `strings_devices.xml`, `PolarVeritySenseOfflineController.kt <= 1,500` LoC, and inspect captured Light/Dark + `de` stress-locale banner PNGs via `read_file` (`Rule 8.5`).
 
 ---
 
@@ -2237,3 +2245,6 @@
 | `1.0.114` | 2026-12-09 | Lane 3 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Promoted `TST-SET-147` (`.1`–`.5`) to `[Verified]` with verbatim test evidence (`233/233` PASS across 30 targeted suites; evidence bundle at `docs/engineering/test_evidence/tickets/ATT-10115/`). |
 | `1.0.115` | 2026-12-10 | Lane 2 Author (`ATT-10386`, `--as agent1`) | `ATT-10386` | Refined `TST-SET-118` (`TST-SET-118.2`, `[Implemented]`, linked to `REQ-SET-116`): added walking `< 130.0 spm` Polar H10 VO suppression verification (with & without `externalCadenceStepsPerMin`, exact `129.9` vs `130.0 spm` boundary, single-null non-spam emission, clean post-walk 6-step rolling window recovery, standstill/running invariance; `N/A - 0 string changes`). |
 | `1.0.116` | 2026-12-10 | Lane 2 Author (`ATT-10386`, `--as agent1`) | `ATT-10386` | Promoted `TST-SET-118` (`TST-SET-118.2`) to `[Verified]` with verbatim `PolarH10RunningDynamicsEstimatorTest#*` citations (`111/111 PASS` across 6 targeted Polar/Contract suites, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, `0` new Kotlin warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10386/`). |
+| `1.0.117` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Refined `TST-SET-121` (`[Planned]`, added `TST-SET-121.5`–`.7`, symmetric `REQ-SET-119.4`): added typed controller failure classification tests (`SENSOR_UNREACHABLE`, `TRANSFER_TIMEOUT`, `PROTOCOL_ERROR`, `NO_RECORDING_FOUND`, `UNKNOWN`), coordinator/banner truthful copy & stop-time honesty verification, 9-locale `TranslationParityTest`, `PolarVeritySenseOfflineController.kt <= 1,500` LoC check, and Light/Dark + `de` stress-locale `Rule 8.5` visual verification. |
+| `1.0.118` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Promoted `TST-SET-121` (`TST-SET-121.5`–`.7`) to `[Verified]` with verbatim passing test citations (`119/119 PASS` across 7 targeted suites incl. `PolarH10OfflineControllerTest` `33/33`, `PolarVeritySenseOfflineControllerTest` `34/34`, `PolarRetrySyncCoordinatorTest` `6/6`, `PolarH10RetrySyncBannerTest` `13/13`, `EditWorkoutPolarRetrySyncUiTest` `6/6`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `15/15`; EN & DE `360.dp` Light/Dark PNGs inspected via `read_file`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10382/`). |
+| `1.0.119` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Stage 6 Bounce 1/5 heal: added Verity Sense stop-time failure recording + foreign `TimeoutCancellationException` handling, listing PFTP error classification (`PROTOCOL_ERROR` vs `NO_RECORDING_FOUND`), `PolarRetrySyncCoordinator` `MAX_STATE_ENTRIES = 64` bounded eviction test, and `appContext` capture in `PolarPendingRetrySyncSection` (`122/122` targeted Tier-1 PASS). |

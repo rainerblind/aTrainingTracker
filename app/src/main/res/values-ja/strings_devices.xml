@@ -153,11 +153,15 @@
 
     <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
     <string name="polar_h10_retry_sync_title">Polar H10 オフラインデータが利用可能</string>
-    <string name="polar_h10_retry_sync_desc">ワークアウト終了時に心拍センサーがスリープ状態でした。ストラップを着用するか、指を湿らせて両方のスナップ電極に触れてスリープを解除し、他のデバイスに接続されていないことを確認して今すぐ同期してください。</string>
+    <string name="polar_h10_retry_sync_desc">ワークアウト終了時にオフライン心拍データを同期できませんでした。Polar H10 を起動した状態で近くに置き（ストラップを着用するか、指を湿らせて両方のスナップ電極に触れる）、他のデバイスに接続されていないことを確認して「今すぐ同期」をタップしてください。</string>
     <string name="polar_h10_retry_sync_action">今すぐ同期</string>
     <string name="polar_h10_retry_sync_dismiss">閉じる</string>
     <string name="polar_h10_retry_syncing">Polar H10 を同期中…</string>
     <string name="polar_h10_retry_sync_failed">Polar H10 に接続できませんでした。センサーのスリープを解除して再試行してください。</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Polar H10 に接続しましたが、データ転送がタイムアウトしました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_h10_retry_sync_protocol_error">Polar H10 に接続しましたが、データ転送が中断されました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_h10_retry_sync_no_recording">Polar H10 に接続しましたが、一致するオフライン記録がセンサー上に見つかりませんでした。</string>
+    <string name="polar_h10_retry_sync_unknown_error">Polar H10 のオフラインデータを同期できませんでした。センサーを起動してスマートフォンの近くに置き、再試行してください。</string>
     <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 は現在ペアリングされていません。同期する前に「デバイス」でセンサーをペアリングしてください。</string>
 
     <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
@@ -168,9 +172,13 @@
     <string name="notification_polar_verity_syncing_title">Polar Verity Sense データを同期中</string>
     <string name="notification_polar_verity_syncing_desc">センサーメモリから光学式心拍データを同期しています…</string>
     <string name="polar_verity_retry_sync_title">Polar Verity Sense オフラインデータが利用可能</string>
-    <string name="polar_verity_retry_sync_desc">ワークアウト終了時に光学式心拍センサーに接続できませんでした。Polar Verity Sense をブルーセンサーモードでオンにして「今すぐ同期」をタップしてください。</string>
+    <string name="polar_verity_retry_sync_desc">ワークアウト終了時にオフライン心拍データを同期できませんでした。Polar Verity Sense をブルーセンサーモードでオンにして近くに置き、「今すぐ同期」をタップしてください。</string>
     <string name="polar_verity_retry_syncing">Polar Verity Sense を同期中…</string>
     <string name="polar_verity_retry_sync_failed">Polar Verity Sense に接続できませんでした。ブルーセンサーモードでオンにして再試行してください。</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Polar Verity Sense に接続しましたが、データ転送がタイムアウトしました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_verity_retry_sync_protocol_error">Polar Verity Sense に接続しましたが、データ転送が中断されました。センサーをスマートフォンの近くに置いて再試行してください。</string>
+    <string name="polar_verity_retry_sync_no_recording">Polar Verity Sense に接続しましたが、一致するオフライン記録がセンサー上に見つかりませんでした。</string>
+    <string name="polar_verity_retry_sync_unknown_error">Polar Verity Sense のオフラインデータを同期できませんでした。ブルーセンサーモードでオンにして近くに置き、再試行してください。</string>
     <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense は現在ペアリングされていません。同期する前に「デバイス」でセンサーをペアリングしてください。</string>
 
     <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->
