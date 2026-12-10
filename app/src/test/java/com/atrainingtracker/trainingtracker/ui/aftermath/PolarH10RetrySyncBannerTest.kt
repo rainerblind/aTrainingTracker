@@ -20,10 +20,12 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.content.ContentValues
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -31,7 +33,10 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -49,7 +54,10 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRetrySyncCoordinator
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarSyncFailureReason
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarSyncResult
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
@@ -459,5 +467,188 @@ class PolarH10RetrySyncBannerTest {
         }
 
         assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun syncNow_transferTimeoutAndProtocolErrorRenderTruthfulMessagesNotCouldNotConnect_TST_SET_121_6() {
+        var nextReason = PolarSyncFailureReason.TRANSFER_TIMEOUT
+        PolarRetrySyncCoordinator.syncResultExecutorOverride = { _, _, _ ->
+            PolarSyncResult.failure(nextReason)
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                PolarPendingRetrySyncSection(
+                    workoutId = 8473L,
+                    polarExerciseId = "ATT_8473",
+                    polarDeviceId = "250FA637",
+                    isSensorPairedOverride = true,
+                    onDismiss = {}
+                )
+            }
+        }
+
+        val syncNowLabel = appContext.getString(R.string.polar_h10_retry_sync_action)
+        val unreachableMsg = appContext.getString(R.string.polar_h10_retry_sync_failed)
+        val timeoutMsg = appContext.getString(R.string.polar_h10_retry_sync_transfer_timeout)
+        val protocolMsg = appContext.getString(R.string.polar_h10_retry_sync_protocol_error)
+        val noRecMsg = appContext.getString(R.string.polar_h10_retry_sync_no_recording)
+
+        // Criterion 1: TRANSFER_TIMEOUT renders transfer-timeout copy, NOT "Could not connect"
+        composeTestRule.onNodeWithText(syncNowLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(timeoutMsg).assertIsDisplayed()
+        composeTestRule.onNodeWithText(unreachableMsg).assertDoesNotExist()
+
+        // Criterion 1: PROTOCOL_ERROR (e.g. PFTP Error 303) renders transfer-interrupted copy
+        nextReason = PolarSyncFailureReason.PROTOCOL_ERROR
+        composeTestRule.onNodeWithText(syncNowLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(protocolMsg).assertIsDisplayed()
+        composeTestRule.onNodeWithText(unreachableMsg).assertDoesNotExist()
+
+        // NO_RECORDING_FOUND renders truthful no-recording copy
+        nextReason = PolarSyncFailureReason.NO_RECORDING_FOUND
+        composeTestRule.onNodeWithText(syncNowLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(noRecMsg).assertIsDisplayed()
+        composeTestRule.onNodeWithText(unreachableMsg).assertDoesNotExist()
+
+        // Criterion 2: SENSOR_UNREACHABLE preserves wake-the-strap connection-failed guidance
+        nextReason = PolarSyncFailureReason.SENSOR_UNREACHABLE
+        composeTestRule.onNodeWithText(syncNowLabel).performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(unreachableMsg).assertIsDisplayed()
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun stopTimeBannerDescription_doesNotFalselyClaimSensorWasAsleep_TST_SET_121_6() {
+        val h10Desc = appContext.getString(R.string.polar_h10_retry_sync_desc)
+        val verityDesc = appContext.getString(R.string.polar_verity_retry_sync_desc)
+        assertFalse("H10 banner must not falsely claim sensor was asleep", h10Desc.contains("was asleep", ignoreCase = true))
+        assertFalse("Verity banner must not falsely claim sensor was unreachable", verityDesc.contains("was unreachable", ignoreCase = true))
+
+        // Stop-time TRANSFER_TIMEOUT recorded in coordinator surfaces immediately in Aftermath without DB migration
+        PolarRetrySyncCoordinator.recordStopTimeFailure(8474L, PolarSyncFailureReason.TRANSFER_TIMEOUT)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(setWindowColors = false) {
+                PolarPendingRetrySyncSection(
+                    workoutId = 8474L,
+                    polarExerciseId = "ATT_8474",
+                    polarDeviceId = "250FA637",
+                    isSensorPairedOverride = true,
+                    onDismiss = {}
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText(h10Desc).assertIsDisplayed()
+        composeTestRule.onNodeWithText(appContext.getString(R.string.polar_h10_retry_sync_transfer_timeout)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(appContext.getString(R.string.polar_h10_retry_sync_failed)).assertDoesNotExist()
+    }
+
+    @Tst("TST-SET-121.7")
+    @Test
+    fun captureLightDarkTransferTimeoutAndUnreachableBannerPng_en_rule85_TST_SET_121_7() {
+        captureBannerStatesPng(
+            outputPath = "/tmp/att10382_verify/ATT-10382_retry_banner_en_light_dark.png",
+            reasons = listOf(
+                PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                PolarSyncFailureReason.SENSOR_UNREACHABLE
+            ),
+            locale = null,
+            widthDp = 412
+        )
+    }
+
+    @Tst("TST-SET-121.7")
+    @Test
+    fun captureLightDarkTransferTimeoutAndProtocolErrorBannerPng_de_rule85_TST_SET_121_7() {
+        captureBannerStatesPng(
+            outputPath = "/tmp/att10382_verify/ATT-10382_retry_banner_de_light_dark.png",
+            reasons = listOf(
+                PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                PolarSyncFailureReason.PROTOCOL_ERROR
+            ),
+            locale = java.util.Locale.GERMAN,
+            widthDp = 360
+        )
+    }
+
+    private fun captureBannerStatesPng(
+        outputPath: String,
+        reasons: List<PolarSyncFailureReason>,
+        locale: java.util.Locale?,
+        widthDp: Int
+    ) {
+        var darkTheme by mutableStateOf(false)
+        val targetConfig = Configuration(appContext.resources.configuration).apply {
+            if (locale != null) {
+                setLocale(locale)
+            }
+        }
+        val targetContext = if (locale != null) {
+            appContext.createConfigurationContext(targetConfig)
+        } else {
+            appContext
+        }
+
+        composeTestRule.setContent {
+            CompositionLocalProvider(
+                LocalContext provides targetContext,
+                LocalConfiguration provides targetConfig
+            ) {
+                ATrainingTrackerTheme(darkTheme = darkTheme, setWindowColors = false) {
+                    Surface(
+                        modifier = Modifier
+                            .width(widthDp.dp)
+                            .testTag("att10382_banner_capture")
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            reasons.forEach { reason ->
+                                PolarH10RetrySyncBanner(
+                                    onSyncNow = {},
+                                    onDismiss = {},
+                                    failureReason = reason
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val lightBmp = composeTestRule.onNodeWithTag("att10382_banner_capture")
+            .captureToImage().asAndroidBitmap()
+
+        darkTheme = true
+        composeTestRule.waitForIdle()
+        val darkBmp = composeTestRule.onNodeWithTag("att10382_banner_capture")
+            .captureToImage().asAndroidBitmap()
+
+        val gapPx = 24
+        val width = max(lightBmp.width, darkBmp.width)
+        val height = lightBmp.height + gapPx + darkBmp.height
+        val combined = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(combined)
+            canvas.drawColor(android.graphics.Color.GRAY)
+            canvas.drawBitmap(lightBmp, (width - lightBmp.width) / 2f, 0f, null)
+            canvas.drawBitmap(darkBmp, (width - darkBmp.width) / 2f, (lightBmp.height + gapPx).toFloat(), null)
+
+            val outFile = File(outputPath)
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                combined.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+            assertTrue("Screenshot PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+        } finally {
+            lightBmp.recycle()
+            darkBmp.recycle()
+            combined.recycle()
+        }
     }
 }

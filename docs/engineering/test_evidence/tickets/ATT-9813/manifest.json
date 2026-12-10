@@ -1,15 +1,20 @@
 {
   "ci_run_url": null,
-  "commit_sha": "8f3f331b048e1b327d91e77c4f085021e40eaf18",
+  "commit_sha": "d1f39e0213aabb8c00c234e0899132b297610d1e",
   "files": {
-    "evidence_summary.json": "b12d7f6f28c9bf27d042f3fe3be8df3637256a551480480bc76c4e346fba13f7",
-    "legacy_junit_summary.json": "d3eebd5480630e990df66f008c266e310f9dcc4776073e6db6aab4366ce8afed",
-    "screenshots/ATT-9813_bonding_prompt_de_360dp.png": "13c52c50b6123d30621a71ab6bc38bd517e3b9d9b8ce5ff51f4663c41c016234",
-    "screenshots/ATT-9813_bonding_prompt_light_dark_amoled.png": "da2b0e97535891265dd581ed66cb926ef2366dd052ae53cbabfdf7cdbdf622b1",
-    "screenshots/ATT-9813_emulator_tracking_dark.png": "58ff39427e9e6679c28a092230303c715d96fda97f4b0e3006ed7f556ee86c50",
-    "screenshots/ATT-9813_emulator_tracking_light.png": "86022d07b8828d0b7401f9819c04dabab26e1b50438d6558bba6ecdd43308c61"
+    "evidence_summary.json": "45f57b61670b76a10baf7b5e6f88facd0c7a1de432a6cbb59e26b67c943dd225",
+    "junit_summary.json": "7edc10eef63007dd8b7d1f087f52c578cf3c9af4aa96ecc3d7af78d0945cfa58",
+    "screenshots/ATT-9813_bonding_prompt_de_360dp.png": "576ffda2ecfb50069897a4f569b0816dab9c4b2a4c4eb38e15a74f8bfdb1a638",
+    "screenshots/ATT-9813_bonding_prompt_light_dark_amoled.png": "fef5cac18776dcbe336747ef708a398ea87c26030163f4a5bdf8fba3d5909ecd",
+    "screenshots/ATT-9813_emulator_tracking_dark.png": "2807a0f968b1f0c6dac970032fd0f47b1b57342b0cc33e9c7a441193d97ea03c",
+    "screenshots/ATT-9813_emulator_tracking_light.png": "59481abcd8aa4ee92db2d5271ae0dc016049114e3d7f78bc979ed2bccfb6b9c1"
   },
-  "run_started_utc": "2026-11-28T12:12:40.262868+00:00",
-  "schema_version": "1.0.0",
+  "generated_by": {
+    "script_sha256": "6eaf2bd764d2826b633a03609e124254335c54081834f115e7d0667c4745f3b5",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-10T05:50:37.468231+00:00",
+  "schema_version": "2.0.0",
   "ticket_key": "ATT-9813"
 }

@@ -67,6 +67,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitChartDat
 import com.atrainingtracker.trainingtracker.ui.aftermath.splits.LapSplitVisualizerCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvAlpha1ScatterCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvScatterMath
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
@@ -118,6 +119,8 @@ fun WorkoutDetailTabbedContent(
     tuningConfig: TuningConfig,
     activeScrubPath: List<PathPoint>?,
     hasAltitudeData: Boolean,
+    hrvTelemetryPath: List<PathPoint> = emptyList(),
+    hrvDurabilityResult: HrvDurabilityResult? = null,
     splitChartData: LapSplitChartData?,
     selectedLapNr: Long?,
     onSelectLapNr: (Long?) -> Unit,
@@ -509,6 +512,8 @@ fun WorkoutDetailTabbedContent(
                         onPowerZoneDisplayModeChange = onPowerZoneDisplayModeChange,
                         onGradeZoneDisplayModeChange = onGradeZoneDisplayModeChange,
                         activeScrubPath = activeScrubPath,
+                        hrvTelemetryPath = hrvTelemetryPath,
+                        hrvDurabilityResult = hrvDurabilityResult,
                         photos = workoutPhotos,
                         onPhotoClick = { activePreviewPhoto = it },
                         onSplitLapClick = onSplitLapClick,
@@ -982,6 +987,8 @@ private fun RenderWorkoutDetailCardSections(
     onUpdateHrZones: ((Int, Int) -> Unit)? = null,
     onCalibrateMader: ((Int?, Int?) -> Unit)? = null,
     activeScrubPath: List<com.atrainingtracker.trainingtracker.ui.map.PathPoint>? = null,
+    hrvTelemetryPath: List<com.atrainingtracker.trainingtracker.ui.map.PathPoint> = emptyList(),
+    hrvDurabilityResult: HrvDurabilityResult? = null,
     photos: List<WorkoutPhotoEntry> = emptyList(),
     onPhotoClick: ((WorkoutPhotoEntry) -> Unit)? = null,
     onAddPhotos: ((List<android.net.Uri>) -> Unit)? = null,
@@ -1205,8 +1212,8 @@ private fun RenderWorkoutDetailCardSections(
                 }
             }
             WorkoutDetailSectionType.HRV -> {
-                if (TelemetryMetricUtils.hasHrvData(activeScrubPath)) {
-                    val hrvPoints = activeScrubPath ?: emptyList()
+                val hrvPoints = hrvTelemetryPath.ifEmpty { activeScrubPath.orEmpty() }
+                if (TelemetryMetricUtils.hasHrvData(hrvPoints)) {
                     val hrvHasHr = remember(hrvPoints) { hrvPoints.any { it.hr != null && it.hr > 0 } }
                     val hrvHasPower = remember(hrvPoints) { hrvPoints.any { it.power != null && it.power > 0 } }
                     val hrvHasPace = remember(hrvPoints) {
@@ -1270,6 +1277,7 @@ private fun RenderWorkoutDetailCardSections(
                             freshBaseline = workoutData.dfaA1FreshBaseline,
                             lateMean = workoutData.dfaA1LateMean,
                             durabilityDriftPct = workoutData.dfaA1DurabilityDriftPct,
+                            precomputedResult = hrvDurabilityResult,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

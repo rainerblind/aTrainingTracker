@@ -92,16 +92,10 @@ fun HrvDurabilityCard(
     freshBaseline: Double? = null,
     lateMean: Double? = null,
     durabilityDriftPct: Double? = null,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    precomputedResult: HrvDurabilityResult? = null
 ) {
-    val calculatedResult = remember(points) {
-        if (points.isNotEmpty() && points.any { it.hrvDfaA1 != null }) {
-            HrvDurabilityCalculator.calculateDurability(points)
-        } else {
-            null
-        }
-    }
-
+    val calculatedResult = rememberDurabilityResult(points, precomputedResult)
     val effectiveFreshBaseline = freshBaseline ?: calculatedResult?.freshBaselineMean
     val effectiveLateMean = lateMean ?: calculatedResult?.lateMean
     val effectiveDriftPct = durabilityDriftPct ?: calculatedResult?.durabilityDriftPct
@@ -111,7 +105,35 @@ fun HrvDurabilityCard(
         return
     }
 
-    val paceFormatter = remember { PaceFormatter() }
+    HrvDurabilityCardBody(
+        calculatedResult = calculatedResult,
+        freshBaseline = effectiveFreshBaseline,
+        lateMean = effectiveLateMean,
+        driftPct = effectiveDriftPct,
+        modifier = modifier
+    )
+}
+
+@Composable
+private fun rememberDurabilityResult(
+    points: List<PathPoint>,
+    precomputedResult: HrvDurabilityResult?
+): HrvDurabilityResult? = precomputedResult ?: remember(points) {
+    if (points.isNotEmpty() && points.any { it.hrvDfaA1 != null }) {
+        HrvDurabilityCalculator.calculateDurability(points)
+    } else {
+        null
+    }
+}
+
+private data class DurabilityWindowCopy(
+    val freshHeader: String,
+    val lateHeader: String,
+    val descriptionText: String
+)
+
+@Composable
+private fun rememberDurabilityWindowCopy(calculatedResult: HrvDurabilityResult?): DurabilityWindowCopy {
     val freshStartMin = calculatedResult?.freshWindowStartMin ?: DEFAULT_FRESH_START_MIN
     val freshEndMin = calculatedResult?.freshWindowEndMin ?: DEFAULT_FRESH_END_MIN
     val lateStartMin = calculatedResult?.lateWindowStartMin ?: DEFAULT_LATE_START_MIN
@@ -123,10 +145,31 @@ fun HrvDurabilityCard(
     } else {
         stringResource(R.string.hrv_durability_late_window_gt_fmt, lateStartMin)
     }
-
-    val driftClass = effectiveDriftPct?.takeIf { it.isFinite() }?.let {
-        HrvDurabilityCalculator.classifyDrift(it)
+    val descriptionText = if (lateEndMin != null) {
+        stringResource(
+            R.string.hrv_durability_description_range_fmt,
+            freshStartMin,
+            freshEndMin,
+            lateStartMin,
+            lateEndMin
+        )
+    } else {
+        stringResource(R.string.hrv_durability_description)
     }
+    return DurabilityWindowCopy(freshHeader, lateHeader, descriptionText)
+}
+
+@Composable
+private fun HrvDurabilityCardBody(
+    calculatedResult: HrvDurabilityResult?,
+    freshBaseline: Double?,
+    lateMean: Double?,
+    driftPct: Double?,
+    modifier: Modifier = Modifier
+) {
+    val paceFormatter = remember { PaceFormatter() }
+    val copy = rememberDurabilityWindowCopy(calculatedResult)
+    val driftClass = driftPct?.takeIf { it.isFinite() }?.let { HrvDurabilityCalculator.classifyDrift(it) }
 
     ElevatedCard(
         shape = RoundedCornerShape(12.dp),
@@ -138,21 +181,19 @@ fun HrvDurabilityCard(
                 .padding(16.dp)
         ) {
             HrvDurabilityCardHeader(driftClass = driftClass)
-
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
             Spacer(modifier = Modifier.height(12.dp))
 
             HrvDurabilityMetricsRow(
-                freshHeader = freshHeader,
-                lateHeader = lateHeader,
-                freshBaseline = effectiveFreshBaseline,
-                lateMean = effectiveLateMean,
-                driftPct = effectiveDriftPct,
+                freshHeader = copy.freshHeader,
+                lateHeader = copy.lateHeader,
+                freshBaseline = freshBaseline,
+                lateMean = lateMean,
+                driftPct = driftPct,
                 driftClass = driftClass
             )
 
-            // Matched Reference Intensity Chip (Power W or unit-aware running Pace)
             calculatedResult?.referenceIntensity?.let { refInt ->
                 Spacer(modifier = Modifier.height(10.dp))
                 HrvDurabilityMatchedIntensityChip(
@@ -162,27 +203,14 @@ fun HrvDurabilityCard(
                 )
             }
 
-            // 15-Minute Slice Trajectory Section
             val activeSlices = calculatedResult?.slices?.filter { it.meanNormalizedAlpha1 != null }.orEmpty()
             if (activeSlices.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 HrvDurabilitySliceTrajectorySection(activeSlices = activeSlices)
             }
 
-            // Regime-aware explanatory note
             Spacer(modifier = Modifier.height(10.dp))
-            val descriptionText = if (lateEndMin != null) {
-                stringResource(
-                    R.string.hrv_durability_description_range_fmt,
-                    freshStartMin,
-                    freshEndMin,
-                    lateStartMin,
-                    lateEndMin
-                )
-            } else {
-                stringResource(R.string.hrv_durability_description)
-            }
-            HrvDurabilityDescriptionNote(descriptionText = descriptionText)
+            HrvDurabilityDescriptionNote(descriptionText = copy.descriptionText)
         }
     }
 }

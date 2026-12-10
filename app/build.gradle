@@ -135,6 +135,12 @@ android {
     }
 
     lint {
+        // ATT-10403: Allow Ceremony 2 Lean Tier-2 Gate (-PskipTestSourceLint=true) to skip
+        // test-variant lint tasks (:app:lintAnalyzeDebugUnitTest / AndroidTest) via ignoreTestSources
+        // while keeping AGP default checkTestSources (false) on default/CI/Weekly/Release runs
+        // and keeping 100% production app/src/main/ lint, lint-baseline.xml, and abortOnError = true intact.
+        def skipTestSourceLint = project.findProperty('skipTestSourceLint')?.toString()?.toBoolean() == true
+        ignoreTestSources = skipTestSourceLint
         baseline = file('lint-baseline.xml')
         abortOnError = true
         checkReleaseBuilds = true

@@ -394,4 +394,130 @@ class HrvDurabilityCalculatorTest {
         assertEquals("--", formatRunningPaceReference(Double.NaN))
         assertEquals("--", formatRunningPaceReference(Double.POSITIVE_INFINITY))
     }
+
+    @Test
+    @Tst("TST-PER-046.8")
+    fun testMonday61MinRunFull1HzVsSpatiallySimplifiedVertices() {
+        // Mirrors Monday's 61-min run (workout 8469, 3,661 1-Hz rows):
+        // Fresh 10–25m (600..1500s): 397 matched rows at 2.161 m/s (7:43 min/km), 504 unmatched
+        // Late 46–61m (2762..3661s): 486 matched rows at 2.161 m/s, 414 unmatched
+        val refSpeed = 2.161
+        val full1Hz = (1..3661).map { t ->
+            val speed = when {
+                t in 600..1500 -> if (t < 600 + 397) refSpeed else if (t < 600 + 397 + 252) 1.4 else 3.2
+                t in 2762..3661 -> if (t < 2762 + 486) refSpeed else 3.2
+                else -> refSpeed
+            }
+            val a1 = if (t > 2761) 0.72 else 0.43
+            createPoint(timeSec = t.toLong(), power = null, speedMps = speed, alpha1 = a1, artifactRate = 0.3)
+        }
+
+        val fullResult = HrvDurabilityCalculator.calculateDurability(full1Hz)
+        assertEquals(HrvDurabilityStatus.VALID, fullResult.status)
+        assertEquals(HrvDurabilityRegime.MEDIUM_ENDURANCE, fullResult.regime)
+        assertEquals(10, fullResult.freshWindowStartMin)
+        assertEquals(25, fullResult.freshWindowEndMin)
+        assertEquals(46, fullResult.lateWindowStartMin)
+        assertEquals(61, fullResult.lateWindowEndMin)
+        assertEquals(397L, fullResult.freshMatchedSeconds)
+        assertEquals(486L, fullResult.lateMatchedSeconds)
+        assertEquals(refSpeed, fullResult.referenceIntensity!!, 0.001)
+        assertEquals(0.43, fullResult.freshBaselineMean!!, 0.001)
+        assertEquals(0.72, fullResult.lateMean!!, 0.001)
+        assertEquals(((0.72 - 0.43) / 0.43) * 100.0, fullResult.durabilityDriftPct!!, 0.05)
+
+        // Spatially simplified ~395-vertex subset (~9.3 s spacing): 44 fresh-matched & 37 late-matched vertices.
+        // Previously failed under global stepSec <= 5.0 s clamp (44*5=220s < 300s, 37*5=185s < 300s).
+        val simplified = full1Hz.filterIndexed { idx, _ -> idx == 0 || idx == full1Hz.lastIndex || idx % 9 == 0 }
+        assertTrue("Expected ~400 simplified vertices, got ${simplified.size}", simplified.size in 390..420)
+        val simplifiedResult = HrvDurabilityCalculator.calculateDurability(simplified)
+        assertEquals(HrvDurabilityStatus.VALID, simplifiedResult.status)
+        assertEquals(HrvDurabilityRegime.MEDIUM_ENDURANCE, simplifiedResult.regime)
+        assertTrue("Fresh integrated dt (${simplifiedResult.freshMatchedSeconds}s) must be >= 300s", simplifiedResult.freshMatchedSeconds >= 300L)
+        assertTrue("Late integrated dt (${simplifiedResult.lateMatchedSeconds}s) must be >= 300s", simplifiedResult.lateMatchedSeconds >= 300L)
+    }
+
+    @Test
+    @Tst("TST-PER-046.8")
+    fun testIrregularDtPauseGapCappingDuplicateZeroAndUnmatchedGapIsolation() {
+        // 1. Pause-gap capping: 300 s pause inside late window must be capped to MAX_SAMPLE_DT_SEC (30 s),
+        //    so 200 s real matched + 300 s pause yields <= 230 s < 300 s (INSUFFICIENT_MATCHED_DATA).
+        val pointsWithPause = mutableListOf<PathPoint>()
+        for (t in 0..1500 step 5) {
+            pointsWithPause.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 3.0, alpha1 = 0.80))
+        }
+        // Late window for 50-min (3000s) run is (2100, 3000].
+        // Add 200 s of real matched 1-Hz running (2101..2300), then a 300 s pause gap (2300 -> 2600),
+        // then 10 s of matched running (2601..2610), then unmatched to 3000 s.
+        pointsWithPause.add(createPoint(timeSec = 2100L, power = null, speedMps = 3.0, alpha1 = 0.72))
+        for (t in 2101..2300) {
+            pointsWithPause.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 3.0, alpha1 = 0.72))
+        }
+        // Single 300 s pause jump to t = 2600 -> capped at 30 s
+        pointsWithPause.add(createPoint(timeSec = 2600L, power = null, speedMps = 3.0, alpha1 = 0.72))
+        for (t in 2601..2610) {
+            pointsWithPause.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 3.0, alpha1 = 0.72))
+        }
+        for (t in 2615..3000 step 5) {
+            pointsWithPause.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 5.0, alpha1 = 0.72))
+        }
+        val pauseResult = HrvDurabilityCalculator.calculateDurability(pointsWithPause)
+        assertEquals(HrvDurabilityStatus.INSUFFICIENT_MATCHED_DATA, pauseResult.status)
+        assertEquals(200L + HrvDurabilityCalculator.MAX_SAMPLE_DT_SEC + 10L, pauseResult.lateMatchedSeconds)
+
+        // 2. Duplicate timestamps contribute 0 s and unmatched sprint rows do NOT inflate dt across the sprint.
+        val pointsWithDuplicatesAndSprint = mutableListOf<PathPoint>()
+        for (t in 0..1500 step 5) {
+            pointsWithDuplicatesAndSprint.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 3.0, alpha1 = 0.80))
+        }
+        pointsWithDuplicatesAndSprint.add(createPoint(timeSec = 2100L, power = null, speedMps = 3.0, alpha1 = 0.72))
+        // 100 duplicate rows at t = 2105 must count as 5 s total (first row dt = 5, 99 duplicates dt = 0)
+        repeat(100) {
+            pointsWithDuplicatesAndSprint.add(createPoint(timeSec = 2105L, power = null, speedMps = 3.0, alpha1 = 0.72))
+        }
+        // 500 s of unmatched sprint at 1-Hz (2106..2605), followed by 1 matched row at 2606 (dt = 1 s, NOT 501 s)
+        for (t in 2106..2605) {
+            pointsWithDuplicatesAndSprint.add(createPoint(timeSec = t.toLong(), power = null, speedMps = 5.0, alpha1 = 0.72))
+        }
+        pointsWithDuplicatesAndSprint.add(createPoint(timeSec = 2606L, power = null, speedMps = 3.0, alpha1 = 0.72))
+        pointsWithDuplicatesAndSprint.add(createPoint(timeSec = 3000L, power = null, speedMps = 5.0, alpha1 = 0.72))
+        val dupResult = HrvDurabilityCalculator.calculateDurability(pointsWithDuplicatesAndSprint)
+        assertEquals(HrvDurabilityStatus.INSUFFICIENT_MATCHED_DATA, dupResult.status)
+        assertEquals(6L, dupResult.lateMatchedSeconds)
+    }
+
+    @Test
+    @Tst("TST-PER-046.8")
+    fun testSampleUniformHrvTelemetryBoundsSizePreservesHrvRowsAndTailDuration() {
+        // Non-HRV points -> empty
+        val nonHrv = (0..100).map { createPoint(timeSec = it.toLong(), alpha1 = null, artifactRate = null) }
+        assertTrue(HrvDurabilityCalculator.sampleUniformHrvTelemetry(nonHrv).isEmpty())
+
+        // 3,661 1-Hz points with trailing 30 s cooldown without HRV -> <= 800 uniform points + end timeSec preserved
+        val run1Hz = (0..3660).map { t ->
+            createPoint(
+                timeSec = t.toLong(),
+                power = null,
+                speedMps = 2.161,
+                alpha1 = if (t <= 3630) 0.75 else null
+            )
+        }
+        val sampled = HrvDurabilityCalculator.sampleUniformHrvTelemetry(run1Hz)
+        assertTrue("Sampled HRV path must be bounded <= 800, got ${sampled.size}", sampled.size <= HrvDurabilityCalculator.MAX_HRV_TELEMETRY_POINTS)
+        assertTrue("Sampled HRV path must retain dense uniform points, got ${sampled.size}", sampled.size >= 600)
+        assertEquals(3660L, sampled.last().timeSec)
+
+        // Sparse 5-s HRV rows embedded in 1-Hz table (732 HRV rows <= 800) -> zero HRV rows lost
+        val sparseHrv = (0..3660).map { t ->
+            createPoint(
+                timeSec = t.toLong(),
+                power = null,
+                speedMps = 2.161,
+                alpha1 = if (t % 5 == 0) 0.75 else null
+            )
+        }
+        val sampledSparse = HrvDurabilityCalculator.sampleUniformHrvTelemetry(sparseHrv)
+        assertEquals(733, sampledSparse.size)
+        assertTrue(sampledSparse.all { it.hrvDfaA1 != null })
+    }
 }

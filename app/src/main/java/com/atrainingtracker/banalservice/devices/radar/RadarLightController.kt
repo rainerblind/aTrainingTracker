@@ -305,9 +305,10 @@ object RadarLightController {
                 removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
             }
         }
-        if (wasActive) {
-            SmartBrakeLightDetector.isAutoBypassed = false
+        if (!wasActive) {
+            return
         }
+        SmartBrakeLightDetector.isAutoBypassed = false
         SmartBrakeLightDetector.stopListening()
         RadarStateRepository.updateLightState {
             it.copy(isLightControlSupported = false, lightMode = RadarLightMode.OFF, isAutoMode = _isAutoMode.value)

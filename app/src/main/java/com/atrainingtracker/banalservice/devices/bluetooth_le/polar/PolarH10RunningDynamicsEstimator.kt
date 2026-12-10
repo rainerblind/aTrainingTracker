@@ -35,7 +35,8 @@ import kotlin.math.tan
  *    world vertical (`m/s^2`), making estimates immune to strap tilt or inverted orientation.
  * 2. Per-step zero-mean detrended double integration producing peak-to-trough **Vertical
  *    Oscillation** (`cm`, bounded within physiological `5.0..13.0 cm` plausibility, smoothed across
- *    a `6`-step rolling window without quadratic integration drift).
+ *    a `6`-step rolling window without quadratic integration drift), suppressed to `null` during
+ *    walking (`< 130 steps/min`) to match GCT and ATT Fused.
  * 3. `5 ms`-resolution stance-peak-centered foot-strike (`IC`) to toe-off (`TO`) detection for
  *    **Ground Contact Time** (`ms`, `140..400 ms` bounds, rolling smoothed), suppressed to `null`
  *    during walking (`< 130 steps/min`) where double-support invalidates flight-phase GCT.
@@ -88,7 +89,7 @@ class PolarH10RunningDynamicsEstimator(
     private var gctHead = 0
     private var gctCount = 0
 
-    /** Latest smoothed Vertical Oscillation in `cm`, or `null` when unavailable/standstill. */
+    /** Latest smoothed Vertical Oscillation in `cm`, or `null` when suppressed (`< 130 spm` / standstill). */
     var latestVerticalOscillationCm: Double? = null
         private set
 
@@ -98,7 +99,7 @@ class PolarH10RunningDynamicsEstimator(
 
     /**
      * Supplies external running cadence in `steps/min` (e.g., `2 * strides/min` from
-     * [PolarLiveRunningCadenceEstimator]) to reinforce `< 130 spm` walking GCT suppression.
+     * [PolarLiveRunningCadenceEstimator]) to reinforce `< 130 spm` walking VO & GCT suppression.
      */
     fun setCurrentCadenceStepsPerMin(stepsPerMin: Double) {
         externalCadenceStepsPerMin = if (stepsPerMin.isFinite() && stepsPerMin > 0.0) stepsPerMin else 0.0
@@ -250,14 +251,21 @@ class PolarH10RunningDynamicsEstimator(
             analyzeCompletedStancePeak(pendingPeakSampleIdx)
             prevConfirmedPeakSampleIdx = pendingPeakSampleIdx
         }
-        if (prevStepPeakSampleIdx >= 0) {
-            val voCm = integrateVerticalOscillationCm(prevStepPeakSampleIdx, peakIdx)
-            if (voCm != null) {
-                publishRollingVo(voCm)
-            }
-        }
+        analyzeCompletedVoStep(prevStepPeakSampleIdx, peakIdx)
         prevStepPeakSampleIdx = peakIdx
         pendingPeakSampleIdx = peakIdx
+    }
+
+    private fun analyzeCompletedVoStep(prevPeakIdx: Int, peakIdx: Int) {
+        if (prevPeakIdx < 0 || totalPushed - prevPeakIdx >= HISTORY_CAPACITY) return
+        val stepIntervalMs = historyTsMs[peakIdx % HISTORY_CAPACITY] - historyTsMs[prevPeakIdx % HISTORY_CAPACITY]
+        if (stepIntervalMs !in MIN_STEP_INTERVAL_MS..MAX_STEP_INTERVAL_MS) return
+
+        if (computeEffectiveCadenceSpm(stepIntervalMs) < WALKING_CADENCE_CUTOFF_SPM) {
+            suppressVo()
+        } else {
+            integrateVerticalOscillationCm(prevPeakIdx, peakIdx)?.let(::publishRollingVo)
+        }
     }
 
     private fun integrateVerticalOscillationCm(startIdx: Int, endIdx: Int): Double? {
@@ -318,12 +326,7 @@ class PolarH10RunningDynamicsEstimator(
         }
         if (stepIntervalMs < MIN_STEP_INTERVAL_MS || stepIntervalMs > MAX_STEP_INTERVAL_MS) return
 
-        val stepCadenceSpm = MILLIS_PER_MINUTE / stepIntervalMs.toDouble()
-        val effectiveCadenceSpm = if (externalCadenceStepsPerMin > 0.0) {
-            0.5 * (externalCadenceStepsPerMin + stepCadenceSpm)
-        } else {
-            stepCadenceSpm
-        }
+        val effectiveCadenceSpm = computeEffectiveCadenceSpm(stepIntervalMs)
 
         // Suppress GCT cleanly during walking (< 130 spm) where double-support occurs.
         if (effectiveCadenceSpm < WALKING_CADENCE_CUTOFF_SPM) {
@@ -333,6 +336,15 @@ class PolarH10RunningDynamicsEstimator(
 
         val gctMs = detectStanceDurationMs(peakIdx, (stepIntervalMs / avgDtMs).toInt()) ?: return
         publishRollingGct(gctMs)
+    }
+
+    private fun computeEffectiveCadenceSpm(stepIntervalMs: Long): Double {
+        val stepCadenceSpm = MILLIS_PER_MINUTE / stepIntervalMs.toDouble()
+        return if (externalCadenceStepsPerMin > 0.0) {
+            0.5 * (externalCadenceStepsPerMin + stepCadenceSpm)
+        } else {
+            stepCadenceSpm
+        }
     }
 
     private fun detectStanceDurationMs(peakIdx: Int, approxStepSamples: Int): Double? {
@@ -356,30 +368,51 @@ class PolarH10RunningDynamicsEstimator(
 
         val floor = 0.5 * (leftMin + rightMin)
         val amplitude = aPeak - floor
-        if (amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
+        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
 
         val boundaryThreshold = floor + STANCE_BOUNDARY_FRACTION * amplitude
+        val tIc = findLeftCrossingMs(peakIdx, leftBound, boundaryThreshold)
+        val tTo = findRightCrossingMs(peakIdx, rightBound, boundaryThreshold)
+        val rawGctMs = tTo - tIc
+        return if (rawGctMs.isFinite() && rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+    }
 
+    private fun findLeftCrossingMs(peakIdx: Int, leftBound: Int, threshold: Double): Double {
         var icIdx = peakIdx
         for (i in peakIdx downTo leftBound + 1) {
-            if (smoothAt(i) <= boundaryThreshold) {
-                icIdx = i
-                break
-            }
             icIdx = i
+            if (smoothAt(i) <= threshold) break
         }
+        val baseTs = historyTsMs[icIdx % HISTORY_CAPACITY].toDouble()
+        if (icIdx < peakIdx) {
+            val lowVal = smoothAt(icIdx)
+            val highVal = smoothAt(icIdx + 1)
+            if (highVal > lowVal) {
+                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
+                val nextTs = historyTsMs[(icIdx + 1) % HISTORY_CAPACITY].toDouble()
+                return baseTs + frac * (nextTs - baseTs)
+            }
+        }
+        return baseTs
+    }
 
+    private fun findRightCrossingMs(peakIdx: Int, rightBound: Int, threshold: Double): Double {
         var toIdx = peakIdx
         for (i in peakIdx until rightBound) {
-            if (smoothAt(i) <= boundaryThreshold) {
-                toIdx = i
-                break
-            }
             toIdx = i
+            if (smoothAt(i) <= threshold) break
         }
-
-        val rawGctMs = (historyTsMs[toIdx % HISTORY_CAPACITY] - historyTsMs[icIdx % HISTORY_CAPACITY]).toDouble()
-        return if (rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+        val baseTs = historyTsMs[toIdx % HISTORY_CAPACITY].toDouble()
+        if (toIdx > peakIdx) {
+            val lowVal = smoothAt(toIdx)
+            val highVal = smoothAt(toIdx - 1)
+            if (highVal > lowVal) {
+                val frac = ((threshold - lowVal) / (highVal - lowVal)).coerceIn(0.0, 1.0)
+                val prevTs = historyTsMs[(toIdx - 1) % HISTORY_CAPACITY].toDouble()
+                return baseTs - frac * (baseTs - prevTs)
+            }
+        }
+        return baseTs
     }
 
     private fun smoothAt(absIdx: Int): Double = historySmoothMps2[absIdx % HISTORY_CAPACITY]
@@ -408,6 +441,14 @@ class PolarH10RunningDynamicsEstimator(
         val rounded = smoothed.roundToInt().toDouble()
         latestGroundContactTimeMs = rounded
         onGroundContactTime(rounded)
+    }
+
+    private fun suppressVo() {
+        val hadValue = latestVerticalOscillationCm != null
+        clearVoWindow()
+        if (hadValue) {
+            onVerticalOscillation(null)
+        }
     }
 
     private fun suppressGct() {
@@ -538,7 +579,7 @@ class PolarH10RunningDynamicsEstimator(
 
         private const val WALKING_CADENCE_CUTOFF_SPM = 130.0
         private const val MIN_STANCE_AMPLITUDE_MPS2 = 2.0
-        private const val STANCE_BOUNDARY_FRACTION = 0.18
+        private const val STANCE_BOUNDARY_FRACTION = 0.168
         private const val MIN_VALID_GCT_MS = 140.0
         private const val MAX_VALID_GCT_MS = 400.0
         private const val SMOOTH_WINDOW_STEPS = 6

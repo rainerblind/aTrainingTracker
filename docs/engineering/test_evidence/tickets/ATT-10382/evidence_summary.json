@@ -1,0 +1,137 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "cache_reused_xml_count": 0,
+    "details": "708 Android unit tests passed (75 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 708,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira tier verified: 'tier-b' matches Jira ATT-10382 (customfield_10206).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 708 Android unit tests passed (75 JUnit XML, 2 batch(es)). | Python: No Python tests selected. | Suite cap: 80 (T0=7, T1=4, T2=69; deferred direct/hub=0, deferred transitive=14)",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 9 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 62 <ID> entries (limit=62, base=62, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (1 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (5 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (11816 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "aa49cdaeef2d1147e1c845d9e50da691216b2f36",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_transitive_suite_count": 14,
+  "deferred_transitive_suites_count": 14,
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 9 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarH10OfflineController.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarRetrySyncCoordinator.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarSyncOutcome.kt",
+      "app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarVeritySenseOfflineController.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/PolarH10RetrySyncBanner.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarH10OfflineControllerTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarRetrySyncCoordinatorTest.kt",
+      "app/src/test/java/com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarVeritySenseOfflineControllerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/PolarH10RetrySyncBannerTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 18,
+  "generated_by": {
+    "script_sha256": "e37eddc1cb4c67a90bb1f1f25e521adffc8aa1b19e5f5efb075e1c8b0fe8a816",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 75,
+    "suites": 75,
+    "tests": 708,
+    "time_seconds": 796.189
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": null,
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "No Python tests selected.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 0,
+    "ran": 0,
+    "skipped": 0,
+    "time_seconds": 0.0
+  },
+  "python_totals": null,
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-b",
+  "run_started_utc": "2026-12-10T11:25:55.022512+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10382_retry_banner_en_light_dark.png",
+    "screenshots/ATT-10382_retry_banner_de_light_dark.png"
+  ],
+  "suites_capped": true,
+  "ticket_key": "ATT-10382",
+  "tier0_count": 7,
+  "tier1_count": 4,
+  "tier2_selected_count": 69,
+  "transitive_only_candidates_count": 76,
+  "transitive_suites_capped": true,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

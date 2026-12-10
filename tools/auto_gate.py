@@ -14,7 +14,9 @@ with deterministic machine checks:
 import argparse
 import ast
 from collections import deque
+import contextlib
 import datetime as dt
+import fcntl
 import hashlib
 import io
 import json
@@ -23,6 +25,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import xml.etree.ElementTree as ET
 
 REPO_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -46,6 +49,13 @@ CONNECTED_ANDROID_TEST_RESULTS_REL_DIR = os.path.join("app", "build", "outputs",
 FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
 GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
 JUNIT_FRESHNESS_STAMP_REL_PATH = os.path.join("app", "build", "test-results", "auto_gate_junit_stamp.json")
+DEFAULT_JUNIT_CACHE_DIR = os.path.expanduser(os.path.join("~", ".cache", "att_auto_gate_xmls"))
+JUNIT_CACHE_DIR_ENV = "ATT_AUTO_GATE_XML_CACHE_DIR"
+DEFAULT_JUNIT_CACHE_MAX_ENTRIES = 20
+JUNIT_CACHE_MAX_ENTRIES_ENV = "ATT_AUTO_GATE_XML_CACHE_MAX_ENTRIES"
+JUNIT_CACHE_META_FILENAME = "cache_meta.json"
+JUNIT_CACHE_LOCK_FILENAME = ".cache.lock"
+_VALID_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
 def get_tool_provenance():
@@ -142,6 +152,19 @@ SHARED_INFRA_CONTRACT_TESTS = (
     "com.atrainingtracker.trainingtracker.build.InterfaceSignatureDriftContractTest",
     "com.atrainingtracker.trainingtracker.build.ExceptionHandlingHygieneTest",
 )
+# Wall-clock NFR benchmark suites deferred from concurrent per-ticket hub/transitive fan-out
+# to isolated Ceremony 2 Lean Tier-2 & Weekly Full Test Suite (ATT-10404).
+WALL_CLOCK_BENCHMARK_SUITES = frozenset({
+    "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+})
+# Wall-clock benchmark methods inside mixed functional+benchmark suites:
+# functional tests in the suite stay active while the wall-clock method is deferred
+# unless the test file itself is directly modified in the ticket's diff.
+WALL_CLOCK_BENCHMARK_METHODS = {
+    "com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmootherTest": frozenset({
+        "testPerformanceBenchmark_14400Samples_executesUnder100Ms",
+    }),
+}
 BUILD_CONFIG_FILES = frozenset({
     "app/build.gradle",
     "app/build.gradle.kts",
@@ -419,7 +442,12 @@ def _pkg_relation(test_pkg, target_pkgs):
     return 2
 
 
-def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suites=MAX_ANDROID_SUITES_PER_TICKET):
+def select_dependent_tests(
+    changed_files,
+    repo_root=REPO_ROOT,
+    max_android_suites=MAX_ANDROID_SUITES_PER_TICKET,
+    defer_wall_clock_benchmarks=True,
+):
     """
     Tiered dependency-based regression test selection (bounded at max(cap, len(tier0))):
       - Tier 0 (unconditional, never truncated): directly modified app/src/test/ files,
@@ -430,6 +458,10 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
       - Tier 2 (bounded by remaining budget): cross-package direct callers -> broad
         DATABASE_INFRA/SHARED_INFRA subtree escalations -> 1-hop main -> main transitive callers,
         with lexical FQCN tie-breaker (0 or None = unbounded).
+      - Wall-clock NFR benchmark deferral (ATT-10404): when defer_wall_clock_benchmarks=True,
+        suites in WALL_CLOCK_BENCHMARK_SUITES are deferred out of fan-out (unless directly
+        edited in changed_files), and mixed suites in WALL_CLOCK_BENCHMARK_METHODS retain
+        all functional methods while deferring only their wall-clock benchmark methods.
       - Transitive AST reverse-dependency discovery across tools/*.py -> tools/test_*.py (preserved 100%).
     """
     if max_android_suites is not None:
@@ -439,6 +471,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
     else:
         effective_cap = None
 
+    directly_modified_tests = set()
     tier0_tests = set()
     tier1_tests = set()
     tier2_direct_cross_pkg = set()
@@ -479,6 +512,7 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
             fqcn = _path_to_fqcn(f)
             if fqcn:
+                directly_modified_tests.add(fqcn)
                 tier0_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
@@ -737,6 +771,26 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         tier0_tests | tier1_tests | tier2_direct_cross_pkg | tier2_infra_escalation
     )
 
+    # Defer full-suite wall-clock NFR benchmarks out of concurrent fan-out unless directly modified (ATT-10404)
+    deferred_wall_clock_suites = set()
+    if defer_wall_clock_benchmarks:
+        for fqcn in sorted(WALL_CLOCK_BENCHMARK_SUITES):
+            if fqcn in directly_modified_tests:
+                continue
+            was_selected = False
+            for bucket in (
+                tier0_tests,
+                tier1_tests,
+                tier2_direct_cross_pkg,
+                tier2_infra_escalation,
+                transitive_only_tests,
+            ):
+                if fqcn in bucket:
+                    bucket.discard(fqcn)
+                    was_selected = True
+            if was_selected:
+                deferred_wall_clock_suites.add(fqcn)
+
     kept_tier0 = sorted(tier0_tests)
 
     def _tier1_priority_key(fqcn):
@@ -758,15 +812,17 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
     if effective_cap is None:
         kept_tier1 = sorted_tier1
         kept_tier2 = sorted_tier2
+        deferred_tier1 = []
         deferred_tier2 = []
     else:
         rem_after_t0 = max(0, effective_cap - len(kept_tier0))
         kept_tier1 = sorted_tier1[:rem_after_t0]
+        deferred_tier1 = sorted_tier1[rem_after_t0:]
         rem_after_t1 = max(0, rem_after_t0 - len(kept_tier1))
         kept_tier2 = sorted_tier2[:rem_after_t1]
         deferred_tier2 = sorted_tier2[rem_after_t1:]
 
-    deferred_tier1_count = len(sorted_tier1) - len(kept_tier1)
+    deferred_tier1_count = len(deferred_tier1)
     deferred_direct_hub_suite_count = deferred_tier1_count + sum(
         1 for sub_t, _, _ in deferred_tier2 if sub_t in (0, 1)
     )
@@ -781,6 +837,25 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         + sum(1 for sub_t, _, _ in kept_tier2 if sub_t in (0, 1))
     )
     android_tests = sorted(set(kept_tier0) | set(kept_tier1) | set(kept_tier2_fqcns))
+
+    # Defer method-level wall-clock benchmarks inside active mixed suites unless directly modified (ATT-10404)
+    deferred_benchmark_methods_by_suite = {}
+    deferred_wall_clock_method_entries = set()
+    if defer_wall_clock_benchmarks:
+        selected_set = set(android_tests)
+        for fqcn, methods in sorted(WALL_CLOCK_BENCHMARK_METHODS.items()):
+            if fqcn in directly_modified_tests or fqcn not in selected_set:
+                continue
+            sorted_methods = sorted(methods)
+            if sorted_methods:
+                deferred_benchmark_methods_by_suite[fqcn] = sorted_methods
+                for method_name in sorted_methods:
+                    deferred_wall_clock_method_entries.add(f"{fqcn}#{method_name}")
+
+    cap_deferred_fqcns = set(deferred_tier1) | {fqcn for _, _, fqcn in deferred_tier2}
+    deferred_suites = sorted(deferred_wall_clock_suites | cap_deferred_fqcns)
+    deferred_wall_clock_benchmarks = sorted(deferred_wall_clock_suites | deferred_wall_clock_method_entries)
+
     return {
         "android_tests": android_tests,
         "python_tests": sorted(python_tests),
@@ -795,6 +870,11 @@ def select_dependent_tests(changed_files, repo_root=REPO_ROOT, max_android_suite
         "transitive_only_candidates_count": len(transitive_only_tests),
         "transitive_suites_capped": transitive_suites_capped,
         "deferred_transitive_suites_count": deferred_transitive_suite_count,
+        "deferred_suites": deferred_suites,
+        "deferred_wall_clock_suites": sorted(deferred_wall_clock_suites),
+        "deferred_wall_clock_benchmarks": deferred_wall_clock_benchmarks,
+        "deferred_wall_clock_benchmark_count": len(deferred_wall_clock_benchmarks),
+        "deferred_benchmark_methods_by_suite": deferred_benchmark_methods_by_suite,
     }
 
 
@@ -970,6 +1050,7 @@ def _parse_single_junit_xml(xml_path):
     suite_records = []
     total = failures = errors = skipped = 0
     failing_names = []
+    executed_testcase_names = set()
     for suite in suites:
         s_total = s_failures = s_errors = s_skipped = 0
         for tc in suite.findall("testcase"):
@@ -979,11 +1060,17 @@ def _parse_single_junit_xml(xml_path):
             if tc.find("failure") is not None:
                 s_failures += 1
                 failing_names.append(f"{cls}.{name}".strip("."))
+                if name:
+                    executed_testcase_names.add(name)
             elif tc.find("error") is not None:
                 s_errors += 1
                 failing_names.append(f"{cls}.{name}".strip("."))
+                if name:
+                    executed_testcase_names.add(name)
             elif tc.find("skipped") is not None:
                 s_skipped += 1
+            elif name:
+                executed_testcase_names.add(name)
         try:
             s_time = round(float(suite.attrib.get("time", 0.0) or 0.0), 6)
         except (TypeError, ValueError):
@@ -1010,6 +1097,7 @@ def _parse_single_junit_xml(xml_path):
         "errors": errors,
         "skipped": skipped,
         "failing_tests": failing_names,
+        "testcase_names": sorted(executed_testcase_names),
         "source_xml_sha256": src_sha,
     }
 
@@ -1018,6 +1106,7 @@ def parse_junit_xml_files(xml_paths):
     """Parse JUnit XML files returning total tests, failures, errors, skipped, and failing test names."""
     total = failures = errors = skipped = 0
     failing_names = []
+    testcase_names = set()
     for p in xml_paths:
         parsed = _parse_single_junit_xml(p)
         total += parsed["total"]
@@ -1025,12 +1114,14 @@ def parse_junit_xml_files(xml_paths):
         errors += parsed["errors"]
         skipped += parsed["skipped"]
         failing_names.extend(parsed["failing_tests"])
+        testcase_names.update(parsed.get("testcase_names") or ())
     return {
         "total": total,
         "failures": failures,
         "errors": errors,
         "skipped": skipped,
         "failing_tests": failing_names,
+        "testcase_names": sorted(testcase_names),
     }
 
 
@@ -1555,6 +1646,426 @@ def _stage_xml_file(src_path, stage_dir):
     return dst_path
 
 
+def _atomic_write_json(target_path, payload):
+    """Write JSON payload atomically via temp file in target_path's directory + os.replace."""
+    parent_dir = os.path.dirname(os.path.abspath(target_path))
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=parent_dir,
+            prefix=f".{os.path.basename(target_path)}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = fh.name
+            json.dump(payload, fh, indent=2, sort_keys=True)
+        os.replace(tmp_path, target_path)
+    except BaseException:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def _atomic_copy2_preserving_mtime(src_path, dst_path):
+    """Atomically copy src_path to dst_path via temp file + os.replace while preserving mtime."""
+    parent_dir = os.path.dirname(os.path.abspath(dst_path))
+    if parent_dir:
+        os.makedirs(parent_dir, exist_ok=True)
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            dir=parent_dir,
+            prefix=f".{os.path.basename(dst_path)}.",
+            suffix=".tmp",
+            delete=False,
+        ) as fh:
+            tmp_path = fh.name
+        shutil.copy2(src_path, tmp_path)
+        os.replace(tmp_path, dst_path)
+    except BaseException:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
+        raise
+
+
+def _resolve_junit_cache_dir(junit_cache_dir=None):
+    """Resolve persistent per-ticket/SHA JUnit XML cache root directory."""
+    if junit_cache_dir is not None:
+        raw = str(junit_cache_dir).strip()
+        return os.path.abspath(os.path.expanduser(raw)) if raw else None
+    env_raw = (os.environ.get(JUNIT_CACHE_DIR_ENV) or "").strip()
+    if env_raw:
+        return os.path.abspath(os.path.expanduser(env_raw))
+    return os.path.abspath(os.path.expanduser(DEFAULT_JUNIT_CACHE_DIR))
+
+
+def _resolve_junit_cache_max_entries(junit_cache_max_entries=None):
+    """Resolve bounded LRU max entry count (>= 1) for persistent JUnit XML cache."""
+    if junit_cache_max_entries is not None:
+        val = int(junit_cache_max_entries)
+    else:
+        env_raw = (os.environ.get(JUNIT_CACHE_MAX_ENTRIES_ENV) or "").strip()
+        val = int(env_raw) if env_raw else DEFAULT_JUNIT_CACHE_MAX_ENTRIES
+    if val < 1:
+        raise ValueError(f"junit_cache_max_entries must be >= 1, got {val}")
+    return val
+
+
+def _sanitize_cache_key_segment(value):
+    """Sanitize a ticket key or commit SHA segment into a safe single path component."""
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", str(value or "").strip())
+    if not cleaned or cleaned in (".", ".."):
+        return ""
+    return cleaned
+
+
+def _junit_cache_entry_dir(cache_root, ticket_key, commit_sha):
+    """Return <cache_root>/<KEY>/<SHORT_SHA> path or None when key/SHA is unavailable."""
+    if not cache_root or not ticket_key or not commit_sha or commit_sha == "UNKNOWN":
+        return None
+    safe_key = _sanitize_cache_key_segment(ticket_key)
+    short_sha = _sanitize_cache_key_segment(str(commit_sha).strip()[:12])
+    if not safe_key or not short_sha:
+        return None
+    return os.path.join(cache_root, safe_key, short_sha)
+
+
+def _is_safe_cache_xml_filename(xml_name):
+    """Return True iff xml_name is a single non-empty filename without path separators or traversal."""
+    if not isinstance(xml_name, str) or not xml_name or xml_name != xml_name.strip():
+        return False
+    if xml_name in (".", ".."):
+        return False
+    if "/" in xml_name or "\\" in xml_name:
+        return False
+    return os.path.basename(xml_name) == xml_name
+
+
+@contextlib.contextmanager
+def _junit_cache_lock(cache_root):
+    """
+    Acquire an exclusive POSIX flock on <cache_root>/.cache.lock for cross-lane cache safety.
+    Never acquires /tmp/att_build_merge.lock inside this lock (zero AB-BA deadlock risk).
+    """
+    if not cache_root:
+        yield
+        return
+    os.makedirs(cache_root, exist_ok=True)
+    lock_path = os.path.join(cache_root, JUNIT_CACHE_LOCK_FILENAME)
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        while True:
+            try:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+                break
+            except InterruptedError:
+                continue
+        try:
+            yield
+        finally:
+            try:
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+            except OSError:
+                pass
+
+
+def _load_junit_cache_meta(entry_dir):
+    """Load cache_meta.json dict from <cache_root>/<KEY>/<SHORT_SHA>/, or None."""
+    if not entry_dir:
+        return None
+    meta_path = os.path.join(entry_dir, JUNIT_CACHE_META_FILENAME)
+    if not os.path.isfile(meta_path):
+        return None
+    try:
+        with open(meta_path, "r", encoding="utf-8", errors="replace") as fh:
+            data = json.load(fh)
+        return data if isinstance(data, dict) else None
+    except Exception:
+        return None
+
+
+def _touch_cache_entry_recency(entry_dir):
+    """Bump LRU recency of cache_meta.json and entry_dir without altering XML mtimes."""
+    if not entry_dir or not os.path.isdir(entry_dir):
+        return
+    meta_path = os.path.join(entry_dir, JUNIT_CACHE_META_FILENAME)
+    for target in (meta_path, entry_dir):
+        if os.path.exists(target):
+            try:
+                os.utime(target, None)
+            except OSError:
+                pass
+
+
+def _prune_junit_cache_unlocked(cache_root, max_entries=DEFAULT_JUNIT_CACHE_MAX_ENTRIES, active_entry_dir=None):
+    """Prune oldest inactive <KEY>/<SHORT_SHA>/ cache entries by LRU recency (caller holds _junit_cache_lock)."""
+    if not cache_root or not os.path.isdir(cache_root):
+        return []
+    if max_entries < 1:
+        raise ValueError(f"max_entries must be >= 1, got {max_entries}")
+
+    active_abs = os.path.abspath(active_entry_dir) if active_entry_dir else None
+    entries = []
+    try:
+        key_names = sorted(os.listdir(cache_root))
+    except OSError:
+        return []
+
+    for key_name in key_names:
+        key_dir = os.path.join(cache_root, key_name)
+        try:
+            if not os.path.isdir(key_dir) or os.path.islink(key_dir):
+                continue
+            sha_names = sorted(os.listdir(key_dir))
+        except OSError:
+            continue
+        for sha_name in sha_names:
+            sha_dir = os.path.join(key_dir, sha_name)
+            try:
+                if not os.path.isdir(sha_dir) or os.path.islink(sha_dir):
+                    continue
+                dir_mtime = os.path.getmtime(sha_dir)
+                meta_path = os.path.join(sha_dir, JUNIT_CACHE_META_FILENAME)
+                meta_mtime = os.path.getmtime(meta_path) if os.path.isfile(meta_path) else 0.0
+                recency = max(dir_mtime, meta_mtime)
+            except OSError:
+                continue
+            entries.append((recency, os.path.abspath(sha_dir), key_dir))
+
+    if len(entries) <= max_entries:
+        return []
+
+    entries.sort(key=lambda item: (item[0], item[1]))
+    to_remove = len(entries) - max_entries
+    pruned = []
+    for _, entry_abs, key_dir in entries:
+        if len(pruned) >= to_remove:
+            break
+        if active_abs and entry_abs == active_abs:
+            continue
+        shutil.rmtree(entry_abs, ignore_errors=True)
+        pruned.append(entry_abs)
+        try:
+            if os.path.isdir(key_dir) and not os.listdir(key_dir):
+                os.rmdir(key_dir)
+        except OSError:
+            pass
+    return pruned
+
+
+def _prune_junit_cache(cache_root, max_entries=DEFAULT_JUNIT_CACHE_MAX_ENTRIES, active_entry_dir=None):
+    """Prune oldest inactive <KEY>/<SHORT_SHA>/ cache entries by LRU recency under _junit_cache_lock."""
+    if not cache_root or not os.path.isdir(cache_root):
+        return []
+    if max_entries < 1:
+        raise ValueError(f"max_entries must be >= 1, got {max_entries}")
+    with _junit_cache_lock(cache_root):
+        return _prune_junit_cache_unlocked(
+            cache_root,
+            max_entries=max_entries,
+            active_entry_dir=active_entry_dir,
+        )
+
+
+def _required_wall_clock_methods(test_fqcn, deferred_benchmark_methods=None):
+    """Return wall-clock benchmark methods in WALL_CLOCK_BENCHMARK_METHODS that are NOT deferred."""
+    all_bench = set(WALL_CLOCK_BENCHMARK_METHODS.get(test_fqcn) or ())
+    if not all_bench:
+        return set()
+    deferred = set((deferred_benchmark_methods or {}).get(test_fqcn) or ())
+    return all_bench - deferred
+
+
+def _persist_batch_junit_xmls(
+    test_classes,
+    xml_dir,
+    ticket_key,
+    commit_sha,
+    junit_cache_dir=None,
+    junit_cache_max_entries=None,
+    deferred_benchmark_methods=None,
+):
+    """
+    Atomically persist passing JUnit XMLs and commit-SHA metadata into
+    <junit_cache_dir>/<KEY>/<SHORT_SHA>/ under _junit_cache_lock and prune oldest entries beyond max_entries.
+    """
+    if not ticket_key or not commit_sha or commit_sha == "UNKNOWN" or not test_classes or not os.path.isdir(xml_dir):
+        return None
+    cache_root = _resolve_junit_cache_dir(junit_cache_dir)
+    max_entries = _resolve_junit_cache_max_entries(junit_cache_max_entries)
+    entry_dir = _junit_cache_entry_dir(cache_root, ticket_key, commit_sha)
+    if not entry_dir:
+        return None
+
+    with _junit_cache_lock(cache_root):
+        os.makedirs(entry_dir, exist_ok=True)
+        existing_meta = _load_junit_cache_meta(entry_dir)
+        if existing_meta and existing_meta.get("commit_sha") == commit_sha and isinstance(existing_meta.get("suites"), dict):
+            suites = dict(existing_meta["suites"])
+        else:
+            suites = {}
+            # Clear mismatched files on hypothetical 12-char short-SHA collision with a different full SHA
+            if existing_meta and existing_meta.get("commit_sha") != commit_sha:
+                try:
+                    for fname in os.listdir(entry_dir):
+                        if fname.endswith(".xml"):
+                            try:
+                                os.unlink(os.path.join(entry_dir, fname))
+                            except OSError:
+                                pass
+                except OSError:
+                    pass
+
+        now_utc = dt.datetime.now(dt.timezone.utc).isoformat()
+        updated = False
+        for tc in test_classes:
+            src_xml = os.path.join(xml_dir, f"TEST-{tc}.xml")
+            if not os.path.isfile(src_xml):
+                continue
+            parsed = _parse_single_junit_xml(src_xml)
+            if parsed["total"] <= 0 or parsed["failures"] > 0 or parsed["errors"] > 0:
+                continue
+            new_deferred = sorted((deferred_benchmark_methods or {}).get(tc) or ())
+            dst_xml = os.path.join(entry_dir, f"TEST-{tc}.xml")
+            # Guard against a partial deferred run overwriting an existing complete benchmark XML at the same SHA
+            if new_deferred and tc in suites and isinstance(suites[tc], dict) and os.path.isfile(dst_xml):
+                existing_meta_suite = suites[tc]
+                existing_sha = str(existing_meta_suite.get("xml_sha256") or "").strip().lower()
+                if _VALID_SHA256_RE.match(existing_sha) and _sha256_file(dst_xml).lower() == existing_sha:
+                    existing_parsed = _parse_single_junit_xml(dst_xml)
+                    if existing_parsed["total"] > 0 and existing_parsed["failures"] == 0 and existing_parsed["errors"] == 0:
+                        existing_cases = set(existing_parsed.get("testcase_names") or ())
+                        new_cases = set(parsed.get("testcase_names") or ())
+                        missing_from_new = set(new_deferred) & (existing_cases - new_cases)
+                        if missing_from_new:
+                            continue
+            _atomic_copy2_preserving_mtime(src_xml, dst_xml)
+            try:
+                xml_mtime = os.path.getmtime(dst_xml)
+            except OSError:
+                continue
+            suites[tc] = {
+                "commit_sha": commit_sha,
+                "xml_file": f"TEST-{tc}.xml",
+                "xml_mtime": xml_mtime,
+                "xml_sha256": parsed.get("source_xml_sha256") or _sha256_file(dst_xml),
+                "tests": int(parsed["total"]),
+                "deferred_benchmark_methods": new_deferred,
+                "recorded_at_utc": now_utc,
+            }
+            updated = True
+
+        if not updated:
+            return None
+
+        payload = {
+            "schema_version": "1.0.0",
+            "ticket_key": str(ticket_key),
+            "commit_sha": commit_sha,
+            "short_sha": os.path.basename(entry_dir),
+            "updated_at_utc": now_utc,
+            "suites": suites,
+        }
+        _atomic_write_json(os.path.join(entry_dir, JUNIT_CACHE_META_FILENAME), payload)
+        _touch_cache_entry_recency(entry_dir)
+        _prune_junit_cache_unlocked(cache_root, max_entries=max_entries, active_entry_dir=entry_dir)
+    return entry_dir
+
+
+def _discover_dirty_working_tree_files(repo_root=REPO_ROOT):
+    """Return sorted repo-relative paths with uncommitted, staged, or untracked working-tree edits."""
+    dirty = set(discover_changed_files(repo_root=repo_root, base_ref="HEAD"))
+    try:
+        out = subprocess.check_output(
+            ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            if line.strip():
+                dirty.add(line.strip())
+    except Exception:
+        pass
+    return sorted(dirty)
+
+
+def _has_dirty_android_build_inputs(repo_root=REPO_ROOT):
+    """Return True when git repo_root has uncommitted or untracked changes to Android build inputs."""
+    if not os.path.exists(os.path.join(repo_root, ".git")):
+        return False
+    return any(_is_android_build_input(f) for f in _discover_dirty_working_tree_files(repo_root=repo_root))
+
+
+def _validate_junit_xml_candidate(
+    cand_path,
+    min_mtime=None,
+    commit_ts=None,
+    allow_failing=False,
+    expected_sha256=None,
+    require_sha256=False,
+    stamped_sha=None,
+    stamped_mtime=None,
+    head_sha=None,
+    required_methods=None,
+):
+    """
+    Validate a single JUnit XML candidate against mtime, HEAD commit timestamp,
+    commit-SHA stamp, optional/required SHA-256 digest, testcase pass/fail counts,
+    and required non-deferred benchmark method coverage.
+    Returns (status, parsed_or_None, reason_or_None) where status is
+    'pass', 'failing_allowed', or 'reject'.
+    """
+    if not os.path.isfile(cand_path):
+        return "reject", None, "missing JUnit XML"
+    try:
+        xml_mtime = os.path.getmtime(cand_path)
+    except OSError:
+        return "reject", None, "unreadable JUnit XML mtime"
+    if min_mtime is not None and xml_mtime < min_mtime:
+        return "reject", None, "predates modified source/test file mtime"
+    if commit_ts is not None and xml_mtime < commit_ts:
+        return "reject", None, "predates HEAD commit timestamp"
+    if head_sha and head_sha != "UNKNOWN" and stamped_sha and stamped_sha != head_sha:
+        if stamped_mtime is None or xml_mtime <= float(stamped_mtime):
+            return "reject", None, f"recorded for prior commit {str(stamped_sha)[:12]} != HEAD {head_sha[:12]}"
+    expected_sha256_norm = expected_sha256.strip().lower() if isinstance(expected_sha256, str) else ""
+    if require_sha256 and not _VALID_SHA256_RE.match(expected_sha256_norm):
+        return "reject", None, "missing or invalid cached JUnit XML SHA-256"
+    if expected_sha256_norm:
+        try:
+            actual_sha256 = _sha256_file(cand_path)
+        except OSError:
+            return "reject", None, "unreadable JUnit XML"
+        if actual_sha256.lower() != expected_sha256_norm:
+            return "reject", None, "cached JUnit XML SHA-256 mismatch"
+    parsed = parse_junit_xml_files([cand_path])
+    if parsed["total"] <= 0:
+        return "reject", parsed, "empty or malformed JUnit XML"
+    if parsed["failures"] > 0 or parsed["errors"] > 0:
+        if allow_failing:
+            return "failing_allowed", parsed, None
+        return "reject", parsed, "prior failing/error JUnit XML"
+    if required_methods:
+        present_methods = set(parsed.get("testcase_names") or ())
+        missing_methods = sorted(set(required_methods) - present_methods)
+        if missing_methods:
+            return (
+                "reject",
+                parsed,
+                f"missing required wall-clock benchmark method(s): {', '.join(missing_methods)}",
+            )
+    return "pass", parsed, None
+
+
 def _load_junit_freshness_stamps(repo_root=REPO_ROOT):
     """Load per-suite commit-SHA freshness stamps from gitignored app/build/test-results/."""
     stamp_path = os.path.join(repo_root, JUNIT_FRESHNESS_STAMP_REL_PATH)
@@ -1593,10 +2104,7 @@ def _record_junit_freshness_stamps(test_classes, xml_dir, commit_sha, repo_root=
     if not updated:
         return
     payload = {"schema_version": "1.0.0", "suites": suites}
-    tmp_path = f"{stamp_path}.{os.getpid()}.tmp"
-    with open(tmp_path, "w", encoding="utf-8") as fh:
-        json.dump(payload, fh, indent=2, sort_keys=True)
-    os.replace(tmp_path, stamp_path)
+    _atomic_write_json(stamp_path, payload)
 
 
 def _find_reusable_junit_xmls(
@@ -1605,78 +2113,132 @@ def _find_reusable_junit_xmls(
     changed_files=None,
     allow_failing=False,
     stale_reasons=None,
+    ticket_key=None,
+    junit_cache_dir=None,
+    cache_hits_out=None,
+    stage_cache_dir=None,
+    deferred_benchmark_methods=None,
 ):
     """
-    Identify existing JUnit XMLs in app/build/test-results/testDebugUnitTest/ that are fresh
-    (not older than any changed source/test file OR HEAD commit timestamp, and not stamped
-    against an older commit SHA) and valid.
+    Identify fresh, valid JUnit XMLs for test_classes, checking the persistent per-ticket/SHA
+    cache (<junit_cache_dir>/<KEY>/<SHORT_SHA>/) first (under _junit_cache_lock, optionally
+    staging cache hits atomically under lock into stage_cache_dir) and falling back to local
+    app/build/test-results/testDebugUnitTest/. Enforces ATT-10319 commit-SHA, HEAD timestamp,
+    dirty-source mtime, and strict SHA-256 freshness invariants.
     Returns (reusable_map {tc: xml_path}, missing_or_stale_list, failing_xmls).
     """
     xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
     head_sha = get_head_sha(repo_root=repo_root)
     has_git_head = bool(head_sha and head_sha != "UNKNOWN")
+    is_git_repo = has_git_head and os.path.exists(os.path.join(repo_root, ".git"))
     effective_changed = (
-        changed_files
-        if changed_files is not None
-        else (discover_changed_files(repo_root=repo_root, base_ref="HEAD") if has_git_head else None)
+        _discover_dirty_working_tree_files(repo_root=repo_root)
+        if is_git_repo
+        else (
+            changed_files
+            if changed_files is not None
+            else (discover_changed_files(repo_root=repo_root, base_ref="HEAD") if has_git_head else None)
+        )
     )
     min_mtime = _max_changed_source_mtime(effective_changed, repo_root=repo_root)
     commit_ts = _get_head_commit_timestamp(repo_root=repo_root)
     stamps = _load_junit_freshness_stamps(repo_root=repo_root) if has_git_head else {}
-    reusable = {}
-    missing_or_stale = []
-    failing_xmls = []
 
-    for tc in test_classes:
-        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
-        if not os.path.isfile(cand):
-            missing_or_stale.append(tc)
-            if stale_reasons is not None:
-                stale_reasons[tc] = "missing JUnit XML"
-            continue
-        try:
-            xml_mtime = os.path.getmtime(cand)
-        except OSError:
-            missing_or_stale.append(tc)
-            if stale_reasons is not None:
-                stale_reasons[tc] = "unreadable JUnit XML mtime"
-            continue
-        if min_mtime is not None and xml_mtime < min_mtime:
-            missing_or_stale.append(tc)
-            if stale_reasons is not None:
-                stale_reasons[tc] = "predates modified source/test file mtime"
-            continue
-        if commit_ts is not None and xml_mtime < commit_ts:
-            missing_or_stale.append(tc)
-            if stale_reasons is not None:
-                stale_reasons[tc] = "predates HEAD commit timestamp"
-            continue
-        stamp = stamps.get(tc)
-        if has_git_head and isinstance(stamp, dict):
-            stamped_sha = stamp.get("commit_sha")
-            stamped_mtime = stamp.get("xml_mtime")
-            if stamped_sha and stamped_sha != head_sha:
-                if stamped_mtime is None or xml_mtime <= float(stamped_mtime):
-                    missing_or_stale.append(tc)
-                    if stale_reasons is not None:
-                        stale_reasons[tc] = f"recorded for prior commit {str(stamped_sha)[:12]} != HEAD {head_sha[:12]}"
+    reusable = {}
+    failing_xmls = []
+    cache_reject_by_tc = {}
+    cache_hit_used = False
+
+    cache_root = _resolve_junit_cache_dir(junit_cache_dir) if (ticket_key and has_git_head) else None
+    cache_entry_dir = _junit_cache_entry_dir(cache_root, ticket_key, head_sha) if cache_root else None
+    if cache_root and cache_entry_dir and os.path.isdir(cache_root):
+        with _junit_cache_lock(cache_root):
+            cache_suites = {}
+            cache_meta_reason = None
+            if os.path.isdir(cache_entry_dir):
+                cache_meta = _load_junit_cache_meta(cache_entry_dir)
+                if isinstance(cache_meta, dict):
+                    meta_sha = cache_meta.get("commit_sha")
+                    if meta_sha and meta_sha != head_sha:
+                        cache_meta_reason = f"recorded for prior commit {str(meta_sha)[:12]} != HEAD {head_sha[:12]}"
+                    elif meta_sha == head_sha and isinstance(cache_meta.get("suites"), dict):
+                        cache_suites = cache_meta["suites"]
+
+            for tc in test_classes:
+                if cache_meta_reason is not None:
+                    cache_reject_by_tc[tc] = cache_meta_reason
                     continue
-        parsed = parse_junit_xml_files([cand])
-        if parsed["total"] <= 0:
-            missing_or_stale.append(tc)
-            if stale_reasons is not None:
-                stale_reasons[tc] = "empty or malformed JUnit XML"
+                if tc not in cache_suites or not isinstance(cache_suites[tc], dict):
+                    continue
+                suite_meta = cache_suites[tc]
+                xml_name = suite_meta["xml_file"] if "xml_file" in suite_meta else f"TEST-{tc}.xml"
+                if not _is_safe_cache_xml_filename(xml_name):
+                    cache_reject_by_tc[tc] = "invalid cached JUnit XML filename"
+                    continue
+                cache_cand = os.path.join(cache_entry_dir, xml_name)
+                req_methods = _required_wall_clock_methods(
+                    tc, deferred_benchmark_methods=deferred_benchmark_methods
+                )
+                status, parsed, reason = _validate_junit_xml_candidate(
+                    cache_cand,
+                    min_mtime=min_mtime,
+                    commit_ts=commit_ts,
+                    allow_failing=allow_failing,
+                    expected_sha256=suite_meta.get("xml_sha256"),
+                    require_sha256=True,
+                    stamped_sha=suite_meta.get("commit_sha"),
+                    stamped_mtime=suite_meta.get("xml_mtime"),
+                    head_sha=head_sha if has_git_head else None,
+                    required_methods=req_methods,
+                )
+                if status in ("pass", "failing_allowed"):
+                    resolved_path = _stage_xml_file(cache_cand, stage_cache_dir) if stage_cache_dir else cache_cand
+                    reusable[tc] = resolved_path
+                    if status == "failing_allowed":
+                        failing_xmls.extend(parsed["failing_tests"])
+                    cache_hit_used = True
+                    if cache_hits_out is not None:
+                        cache_hits_out.append(tc)
+                elif reason != "missing JUnit XML":
+                    cache_reject_by_tc[tc] = reason
+
+            if cache_hit_used:
+                _touch_cache_entry_recency(cache_entry_dir)
+
+    missing_or_stale = []
+    for tc in test_classes:
+        if tc in reusable:
             continue
-        if parsed["failures"] > 0 or parsed["errors"] > 0:
-            if allow_failing:
-                reusable[tc] = cand
-                failing_xmls.extend(parsed["failing_tests"])
+        cache_reject_reason = cache_reject_by_tc.get(tc)
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        stamp = stamps.get(tc) if (has_git_head and isinstance(stamps.get(tc), dict)) else {}
+        req_methods = _required_wall_clock_methods(
+            tc, deferred_benchmark_methods=deferred_benchmark_methods
+        )
+        status, parsed, reason = _validate_junit_xml_candidate(
+            cand,
+            min_mtime=min_mtime,
+            commit_ts=commit_ts,
+            allow_failing=allow_failing,
+            stamped_sha=stamp.get("commit_sha"),
+            stamped_mtime=stamp.get("xml_mtime"),
+            head_sha=head_sha if has_git_head else None,
+            required_methods=req_methods,
+        )
+        if status == "pass":
+            reusable[tc] = cand
+            continue
+        if status == "failing_allowed":
+            reusable[tc] = cand
+            failing_xmls.extend(parsed["failing_tests"])
+            continue
+
+        missing_or_stale.append(tc)
+        if stale_reasons is not None:
+            if reason == "missing JUnit XML" and cache_reject_reason:
+                stale_reasons[tc] = cache_reject_reason
             else:
-                missing_or_stale.append(tc)
-                if stale_reasons is not None:
-                    stale_reasons[tc] = "prior failing/error JUnit XML"
-            continue
-        reusable[tc] = cand
+                stale_reasons[tc] = reason
 
     return reusable, missing_or_stale, failing_xmls
 
@@ -1929,9 +2491,17 @@ def record_same_commit_flakes_if_passed(result, prior_failing_xml_tests=None, re
     return appended
 
 
-def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
+def collect_reused_junit_xmls(
+    test_classes,
+    repo_root=REPO_ROOT,
+    changed_files=None,
+    ticket_key=None,
+    junit_cache_dir=None,
+    deferred_benchmark_methods=None,
+):
     """
-    Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls.
+    Collect and verify existing fresh JUnit XMLs for --skip-tests --reuse-junit-xmls,
+    checking the persistent per-ticket/SHA cache first and local test-results fallback.
     Fails cleanly if any selected test lacks a fresh XML (matching HEAD commit SHA/timestamp
     and modified source mtime) or if any collected XML reports failures.
     """
@@ -1944,16 +2514,26 @@ def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
             "batches_executed": 0,
             "batches_total": 0,
             "reused_xml_count": 0,
+            "cache_reused_xml_count": 0,
             "stale_reasons": {},
             "details": "Skipped (--skip-tests); no Android tests selected.",
         }
     stale_reasons = {}
+    cache_hits = []
+    cache_stage_dir = os.path.join(repo_root, "app", "build", "test-results", "auto_gate_reused_cache")
+    if os.path.isdir(cache_stage_dir):
+        shutil.rmtree(cache_stage_dir)
     reusable, missing_or_stale, _ = _find_reusable_junit_xmls(
         test_classes,
         repo_root=repo_root,
         changed_files=changed_files,
         allow_failing=True,
         stale_reasons=stale_reasons,
+        ticket_key=ticket_key,
+        junit_cache_dir=junit_cache_dir,
+        cache_hits_out=cache_hits,
+        stage_cache_dir=cache_stage_dir,
+        deferred_benchmark_methods=deferred_benchmark_methods,
     )
     xml_files = [reusable[tc] for tc in test_classes if tc in reusable]
     parsed = parse_junit_xml_files(xml_files)
@@ -1968,6 +2548,7 @@ def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
             + (" ..." if len(missing_or_stale) > 5 else "")
         )
     passed = (not missing_or_stale) and parsed["failures"] == 0 and parsed["errors"] == 0
+    cache_note = f", {len(cache_hits)} from ticket/SHA cache" if cache_hits else ""
     return {
         "passed": passed,
         "ran": parsed["total"],
@@ -1976,13 +2557,84 @@ def collect_reused_junit_xmls(test_classes, repo_root=REPO_ROOT, changed_files=N
         "batches_executed": 0,
         "batches_total": 0,
         "reused_xml_count": len(xml_files),
+        "cache_reused_xml_count": len(cache_hits),
         "stale_reasons": stale_reasons,
         "details": (
-            f"Reused {parsed['total']} Android unit test results ({len(xml_files)} fresh JUnit XML)."
+            f"Reused {parsed['total']} Android unit test results ({len(xml_files)} fresh JUnit XML{cache_note})."
             if passed
             else f"JUnit XML reuse failed: {'; '.join(failing)}"
         ),
     }
+
+
+def _extract_android_test_methods(test_fqcn, repo_root=REPO_ROOT):
+    """
+    Parse @Test method names from the Kotlin/Java test file for test_fqcn.
+    Handles @Test(...), intermediate annotations (e.g. @Tst(...)), and backticked Kotlin names.
+    """
+    rel_base = "app/src/test/java/" + test_fqcn.replace(".", "/")
+    target_path = None
+    for ext in (".kt", ".java"):
+        cand = os.path.join(repo_root, rel_base + ext)
+        if os.path.isfile(cand):
+            target_path = cand
+            break
+    if not target_path:
+        return []
+    try:
+        with open(target_path, "r", encoding="utf-8", errors="replace") as fh:
+            cleaned = _strip_jvm_comments(fh.read())
+    except OSError:
+        return []
+
+    methods = []
+    saw_test_ann = False
+    for raw_line in cleaned.splitlines():
+        line = raw_line.strip()
+        if not line:
+            continue
+        if re.search(r"(?:^|\s)@(?:org\.junit\.)?Test\b", line):
+            saw_test_ann = True
+        if not saw_test_ann:
+            continue
+        m_kt = re.search(r"\bfun\s+(`[^`]+`|[A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+        if m_kt:
+            methods.append(m_kt.group(1).strip("`"))
+            saw_test_ann = False
+            continue
+        m_java = re.search(r"\bvoid\s+([A-Za-z_][A-Za-z0-9_]*)\s*\(", line)
+        if m_java:
+            methods.append(m_java.group(1))
+            saw_test_ann = False
+            continue
+        if line.startswith("@"):
+            continue
+        if re.match(r"^(?:class|object|interface|enum|sealed|data)\b", line):
+            saw_test_ann = False
+    return methods
+
+
+def resolve_gradle_test_filters(test_classes, deferred_benchmark_methods=None, repo_root=REPO_ROOT):
+    """
+    Expand any suite in deferred_benchmark_methods into explicit <Suite>.<Method> Gradle --tests
+    filters omitting deferred wall-clock benchmark methods while preserving all functional tests.
+    Falls back to the full suite FQCN if source parsing yields zero remaining methods.
+    """
+    deferred_map = deferred_benchmark_methods or {}
+    filters = []
+    for tc in test_classes:
+        excluded = set(deferred_map.get(tc) or ())
+        if not excluded:
+            filters.append(tc)
+            continue
+        all_methods = _extract_android_test_methods(tc, repo_root=repo_root)
+        kept_methods = [m for m in all_methods if m not in excluded]
+        if kept_methods:
+            for m in kept_methods:
+                filters.append(f"{tc}.{m}")
+        else:
+            filters.append(tc)
+    return filters
 
 
 def run_android_tests(
@@ -1991,10 +2643,15 @@ def run_android_tests(
     batch_size=DEFAULT_BATCH_SIZE,
     reuse_junit_xmls=False,
     changed_files=None,
+    ticket_key=None,
+    junit_cache_dir=None,
+    junit_cache_max_entries=None,
+    deferred_benchmark_methods=None,
 ):
     """
     Run selected Gradle unit tests in bounded sequential batches via ./gradlew --rerun --tests,
-    failing fast on the first failing batch and staging all JUnit XMLs for bundle aggregation.
+    failing fast on the first failing batch, persisting each passing batch to the per-ticket/SHA
+    cache, and staging all JUnit XMLs for bundle aggregation.
     """
     if batch_size is None:
         batch_size = DEFAULT_BATCH_SIZE
@@ -2011,6 +2668,7 @@ def run_android_tests(
             "batches_total": 0,
             "batch_size": batch_size,
             "reused_xml_count": 0,
+            "cache_reused_xml_count": 0,
             "details": "No Android tests selected.",
         }
 
@@ -2020,9 +2678,14 @@ def run_android_tests(
         test_classes, repo_root=repo_root, changed_files=changed_files
     )
 
+    if os.path.isdir(stage_root):
+        shutil.rmtree(stage_root)
+
+    reused_stage_dir = os.path.join(stage_root, "reused")
     reused_sources = {}
     pending_tests = list(test_classes)
     stale_reasons = {}
+    cache_hits = []
     if reuse_junit_xmls:
         reused_sources, pending_tests, _ = _find_reusable_junit_xmls(
             test_classes,
@@ -2030,6 +2693,11 @@ def run_android_tests(
             changed_files=changed_files,
             allow_failing=False,
             stale_reasons=stale_reasons,
+            ticket_key=ticket_key,
+            junit_cache_dir=junit_cache_dir,
+            cache_hits_out=cache_hits,
+            stage_cache_dir=reused_stage_dir,
+            deferred_benchmark_methods=deferred_benchmark_methods,
         )
         rejected_stale = {
             tc: reason
@@ -2045,14 +2713,16 @@ def run_android_tests(
                 file=sys.stderr,
             )
 
-    if os.path.isdir(stage_root):
-        shutil.rmtree(stage_root)
-
     staged_xml_by_tc = {}
+    cache_hit_set = set(cache_hits)
     for tc, src in reused_sources.items():
-        staged_xml_by_tc[tc] = _stage_xml_file(src, os.path.join(stage_root, "reused"))
+        if tc in cache_hit_set:
+            staged_xml_by_tc[tc] = src
+        else:
+            staged_xml_by_tc[tc] = _stage_xml_file(src, reused_stage_dir)
 
     head_sha = get_head_sha(repo_root=repo_root)
+    dirty_android_before = _has_dirty_android_build_inputs(repo_root=repo_root)
     batches = partition_test_batches(pending_tests, batch_size=batch_size)
     batches_executed = 0
     failed_batch_idx = None
@@ -2061,8 +2731,10 @@ def run_android_tests(
     for batch_idx, batch in enumerate(batches, start=1):
         _clear_batch_junit_xmls(xml_dir, batch)
         cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
-        for tc in batch:
-            cmd.extend(["--tests", tc])
+        for test_filter in resolve_gradle_test_filters(
+            batch, deferred_benchmark_methods=deferred_benchmark_methods, repo_root=repo_root
+        ):
+            cmd.extend(["--tests", test_filter])
         rc, out, err = _run_cmd(cmd, cwd=repo_root, timeout=1800)
         batches_executed += 1
 
@@ -2088,6 +2760,22 @@ def run_android_tests(
             failed_batch_idx = batch_idx
             break
 
+        if (
+            batch_xmls
+            and batch_parsed["total"] > 0
+            and not dirty_android_before
+            and not _has_dirty_android_build_inputs(repo_root=repo_root)
+        ):
+            _persist_batch_junit_xmls(
+                batch,
+                xml_dir=xml_dir,
+                ticket_key=ticket_key,
+                commit_sha=head_sha,
+                junit_cache_dir=junit_cache_dir,
+                junit_cache_max_entries=junit_cache_max_entries,
+                deferred_benchmark_methods=deferred_benchmark_methods,
+            )
+
     xml_files = [staged_xml_by_tc[tc] for tc in test_classes if tc in staged_xml_by_tc]
     parsed = parse_junit_xml_files(xml_files)
     failing = list(parsed["failing_tests"])
@@ -2097,11 +2785,13 @@ def run_android_tests(
 
     passed = (failed_batch_idx is None) and parsed["failures"] == 0 and parsed["errors"] == 0
     reused_count = len(reused_sources)
+    cache_reused_count = len(cache_hits)
     stale_rejected_count = sum(1 for r in stale_reasons.values() if r != "missing JUnit XML")
     if passed:
         notes = []
         if reused_count:
-            notes.append(f"{reused_count} reused")
+            cache_note = f" ({cache_reused_count} from ticket/SHA cache)" if cache_reused_count else ""
+            notes.append(f"{reused_count} reused{cache_note}")
         if stale_rejected_count:
             notes.append(f"{stale_rejected_count} stale re-run")
         extra = f", {', '.join(notes)}" if notes else ""
@@ -2122,6 +2812,7 @@ def run_android_tests(
         "batches_total": len(batches),
         "batch_size": batch_size,
         "reused_xml_count": reused_count,
+        "cache_reused_xml_count": cache_reused_count,
         "stale_xml_rejected_count": stale_rejected_count,
         "stale_reasons": stale_reasons,
         "prior_failing_xml_tests": prior_failing_xml_tests,
@@ -2575,6 +3266,9 @@ def run_automated_gates(
     role="agent1",
     jira_tier=None,
     android_test_results_dir=None,
+    junit_cache_dir=None,
+    junit_cache_max_entries=None,
+    defer_wall_clock_benchmarks=True,
 ):
     """Execute machine-checkable gates for a ticket and return a structured result dict."""
     if batch_size is None:
@@ -2589,7 +3283,12 @@ def run_automated_gates(
     run_started_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     commit_sha = get_head_sha(repo_root)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
-    selected = select_dependent_tests(files, repo_root=repo_root, max_android_suites=max_android_suites)
+    selected = select_dependent_tests(
+        files,
+        repo_root=repo_root,
+        max_android_suites=max_android_suites,
+        defer_wall_clock_benchmarks=defer_wall_clock_benchmarks,
+    )
     ui_changed = is_ui_touching(files)
     python_changed = has_python_changes(files, repo_root=repo_root)
     android_changed = has_android_prod_or_test_changes(files, repo_root=repo_root)
@@ -2667,6 +3366,10 @@ def run_automated_gates(
             batch_size=batch_size,
             reuse_junit_xmls=reuse_junit_xmls,
             changed_files=files,
+            ticket_key=ticket_key,
+            junit_cache_dir=junit_cache_dir,
+            junit_cache_max_entries=junit_cache_max_entries,
+            deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
         )
     else:
         if require_test_evidence and (python_changed or selected["python_tests"]):
@@ -2681,7 +3384,12 @@ def run_automated_gates(
             py_res = {"passed": True, "ran": 0, "failing_tests": [], "details": "Skipped (--skip-tests)."}
         if reuse_junit_xmls:
             and_res = collect_reused_junit_xmls(
-                selected["android_tests"], repo_root=repo_root, changed_files=files
+                selected["android_tests"],
+                repo_root=repo_root,
+                changed_files=files,
+                ticket_key=ticket_key,
+                junit_cache_dir=junit_cache_dir,
+                deferred_benchmark_methods=selected.get("deferred_benchmark_methods_by_suite"),
             )
             if require_test_evidence and android_changed and int(and_res.get("reused_xml_count") or 0) == 0:
                 flag_label = "--write-bundle" if write_bundle else "--advance-jira"
@@ -2712,10 +3420,14 @@ def run_automated_gates(
             f"deferred direct/hub={selected.get('deferred_direct_hub_suite_count', 0)}, "
             f"deferred transitive={selected.get('deferred_transitive_suite_count', 0)})"
         )
+    bench_suffix = ""
+    deferred_wcb = selected.get("deferred_wall_clock_benchmarks") or []
+    if deferred_wcb:
+        bench_suffix = f" | Deferred wall-clock NFR benchmark(s): {', '.join(deferred_wcb)}"
     checks.append({
         "name": "dependent_unit_tests",
         "passed": py_res["passed"] and and_res["passed"],
-        "details": f"Android: {and_res['details']} | Python: {py_res['details']}{cap_suffix}",
+        "details": f"Android: {and_res['details']} | Python: {py_res['details']}{cap_suffix}{bench_suffix}",
         "failing_tests": all_failing,
     })
 
@@ -2847,6 +3559,11 @@ def run_automated_gates(
         "transitive_only_candidates_count": int(selected.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(selected.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(selected.get("deferred_transitive_suites_count", 0)),
+        "deferred_suites": list(selected.get("deferred_suites") or []),
+        "deferred_wall_clock_suites": list(selected.get("deferred_wall_clock_suites") or []),
+        "deferred_wall_clock_benchmarks": list(selected.get("deferred_wall_clock_benchmarks") or []),
+        "deferred_wall_clock_benchmark_count": int(selected.get("deferred_wall_clock_benchmark_count", 0)),
+        "defer_wall_clock_benchmarks": bool(defer_wall_clock_benchmarks),
         "android_xml_files": and_res.get("xml_files", []),
         "connected_xml_files": conn_res.get("xml_files", []),
         "python_testcases": list(py_res.get("testcases") or []),
@@ -3399,6 +4116,11 @@ def build_evidence_bundle(
         "transitive_only_candidates_count": int(result.get("transitive_only_candidates_count", 0)),
         "transitive_suites_capped": bool(result.get("transitive_suites_capped", False)),
         "deferred_transitive_suites_count": int(result.get("deferred_transitive_suites_count", 0)),
+        "deferred_suites": list(result.get("deferred_suites") or []),
+        "deferred_wall_clock_suites": list(result.get("deferred_wall_clock_suites") or []),
+        "deferred_wall_clock_benchmarks": list(result.get("deferred_wall_clock_benchmarks") or []),
+        "deferred_wall_clock_benchmark_count": int(result.get("deferred_wall_clock_benchmark_count", 0)),
+        "defer_wall_clock_benchmarks": bool(result.get("defer_wall_clock_benchmarks", True)),
         "prod_or_test_changed": bool(result.get("prod_or_test_changed", False)),
         "android_prod_or_test_changed": bool(result.get("android_prod_or_test_changed", False)),
         "python_prod_or_test_changed": bool(result.get("python_prod_or_test_changed", False)),
@@ -3505,6 +4227,13 @@ def render_gate_report_markdown(result, bundle_rel_dir=None):
             f"`{result.get('deferred_direct_hub_suite_count', 0)}` direct/hub suite(s) and "
             f"`{deferred_trans}` transitive suite(s) deferred to Lean Tier-2 / Weekly Full Suite)."
         )
+    if result.get("deferred_wall_clock_benchmarks"):
+        lines.append("")
+        bench_items = ", ".join(f"`{b}`" for b in result["deferred_wall_clock_benchmarks"])
+        lines.append(
+            f"**Wall-Clock NFR Benchmark Deferral (ATT-10404)**: Deferred {bench_items} from "
+            "concurrent per-ticket fan-out to isolated Ceremony 2 Lean Tier-2 / Weekly Full Suite."
+        )
     if bundle_rel_dir:
         lines.append(f"**Evidence Bundle**: `{bundle_rel_dir}`")
     return "\n".join(lines)
@@ -3545,7 +4274,18 @@ def main(argv=None):
     parser.add_argument(
         "--reuse-junit-xmls",
         action="store_true",
-        help="Reuse fresh passing JUnit XMLs under app/build/test-results/testDebugUnitTest/ instead of re-running unchanged suites",
+        help="Reuse fresh passing JUnit XMLs from per-ticket/SHA cache (~/.cache/att_auto_gate_xmls/) or local test-results",
+    )
+    parser.add_argument(
+        "--junit-cache-dir",
+        default=None,
+        help=f"Override persistent per-ticket/SHA JUnit XML cache root (default: {DEFAULT_JUNIT_CACHE_DIR} or ${JUNIT_CACHE_DIR_ENV})",
+    )
+    parser.add_argument(
+        "--junit-cache-max-entries",
+        type=int,
+        default=None,
+        help=f"Max <KEY>/<SHORT_SHA> entries retained in persistent JUnit XML cache (default: {DEFAULT_JUNIT_CACHE_MAX_ENTRIES} or ${JUNIT_CACHE_MAX_ENTRIES_ENV})",
     )
     parser.add_argument(
         "--max-dependent-suites",
@@ -3563,6 +4303,11 @@ def main(argv=None):
         "--no-suite-cap",
         action="store_true",
         help="Disable the 80-suite tiered hub & transitive fan-out cap (unbounded)",
+    )
+    parser.add_argument(
+        "--include-wall-clock-benchmarks",
+        action="store_true",
+        help="Run deferred wall-clock NFR benchmarks even during fan-out selection (ATT-10404)",
     )
     parser.add_argument("--write-bundle", action="store_true", help="Generate docs/engineering/test_evidence/tickets/<KEY>/ bundle with SHA-256 manifest (ATT-9544)")
     parser.add_argument(
@@ -3583,6 +4328,8 @@ def main(argv=None):
         parser.error("--max-dependent-suites must be >= 1")
     if args.max_android_suites is not None and args.max_android_suites < 0:
         parser.error("--max-android-suites must be >= 0")
+    if args.junit_cache_max_entries is not None and args.junit_cache_max_entries < 1:
+        parser.error("--junit-cache-max-entries must be >= 1")
 
     gate_kwargs = dict(
         ticket_key=args.ticket,
@@ -3598,6 +4345,8 @@ def main(argv=None):
         gate_kwargs["max_android_suites"] = 0
     elif args.max_android_suites is not None:
         gate_kwargs["max_android_suites"] = args.max_android_suites
+    if args.include_wall_clock_benchmarks:
+        gate_kwargs["defer_wall_clock_benchmarks"] = False
     if args.skip_detekt:
         gate_kwargs["run_detekt"] = False
     if args.lint:
@@ -3612,6 +4361,10 @@ def main(argv=None):
         gate_kwargs["role"] = args.role
     if args.android_test_results_dir:
         gate_kwargs["android_test_results_dir"] = args.android_test_results_dir
+    if args.junit_cache_dir is not None:
+        gate_kwargs["junit_cache_dir"] = args.junit_cache_dir
+    if args.junit_cache_max_entries is not None:
+        gate_kwargs["junit_cache_max_entries"] = args.junit_cache_max_entries
     result = run_automated_gates(**gate_kwargs)
     bundle_rel = None
     if args.write_bundle:

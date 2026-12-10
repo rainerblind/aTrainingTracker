@@ -825,4 +825,67 @@ class WorkoutRepositoryTelemetryTest {
         assertNotNull(indoorTelemetry.activityCarriageTimeline)
         assertEquals(2L, indoorTelemetry.activityCarriageTimeline!!.totalDurationSeconds)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-046.8")
+    fun testLoadWorkoutDetailTelemetry_extractsPreSimplificationHrvTelemetryAndDurabilityResultIncludingNonGpsRows() = runBlocking {
+        // Mirrors Monday's 61-min run: 3,661 1-Hz rows where first 72 rows have null lat/lon (pre-GPS lock),
+        // remaining 3,589 rows have GPS, and HRV_DFA_A1 is present throughout.
+        val baseFileName = "2026-12-07_173436"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        every { mockSummariesDb.getBaseFileName(8469L) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val pragmaCols = listOf(
+            TrackType.BEST.latitudeColumn,
+            TrackType.BEST.longitudeColumn,
+            SensorType.DISTANCE_m.name,
+            SensorType.TIME_ACTIVE.name,
+            SensorType.SPEED_mps.name,
+            SensorType.HR.name,
+            SensorType.HRV_DFA_A1.name,
+            SensorType.HRV_ARTIFACT_RATE.name
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), pragmaCols.map { listOf(it) })
+
+        val refSpeed = 2.161
+        val rows = (1..3661).map { t ->
+            val hasGps = t > 72
+            val lat: Any? = if (hasGps) 48.1370 + t * 0.00001 else null
+            val lon: Any? = if (hasGps) 11.5700 + t * 0.00001 else null
+            val a1 = if (t > 2761) 0.72 else 0.43
+            listOf<Any?>(lat, lon, t * refSpeed, t.toLong(), refSpeed, 148, a1, 0.3)
+        }
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(pragmaCols, rows)
+
+        val telemetry = repository.loadWorkoutDetailTelemetry(8469L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertEquals(3589, telemetry.tracks[TrackType.BEST]?.size)
+        assertTrue(
+            "Pre-simplification uniform HRV path must be populated & bounded <= 800, got ${telemetry.hrvTelemetryPath.size}",
+            telemetry.hrvTelemetryPath.size in 600..com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator.MAX_HRV_TELEMETRY_POINTS
+        )
+        assertEquals(1L, telemetry.hrvTelemetryPath.first().timeSec)
+        assertEquals(3661L, telemetry.hrvTelemetryPath.last().timeSec)
+
+        val durability = telemetry.hrvDurabilityResult
+        assertNotNull("Full-resolution precomputed HrvDurabilityResult must be populated", durability)
+        durability!!
+        assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus.VALID, durability.status)
+        assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityRegime.MEDIUM_ENDURANCE, durability.regime)
+        assertEquals(refSpeed, durability.referenceIntensity!!, 0.001)
+        assertEquals(901L, durability.freshMatchedSeconds)
+        assertEquals(900L, durability.lateMatchedSeconds)
+
+        // Non-HRV workout must leave hrvTelemetryPath empty and hrvDurabilityResult null (zero overhead)
+        val nonHrvCols = listOf(SensorType.TIME_ACTIVE.name, SensorType.HR.name)
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), nonHrvCols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(nonHrvCols, listOf(listOf(0L, 140), listOf(1L, 141)))
+        val nonHrvTelemetry = repository.loadWorkoutDetailTelemetry(8469L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertTrue(nonHrvTelemetry.hrvTelemetryPath.isEmpty())
+        assertNull(nonHrvTelemetry.hrvDurabilityResult)
+    }
 }

@@ -28,14 +28,15 @@ import kotlin.math.sqrt
  * Pure-Kotlin 100 Hz smartphone waist/hip-belt Running Dynamics estimator (`ATT-9970`, `REQ-FIL-067`).
  *
  * Pipeline (zero Android framework imports, zero heap allocation on the 100 Hz hotpath):
- * 1. Projects 3D smartphone acceleration (`m/s^2`) onto world-vertical via closed-form hardware
- *    `ROTVEC` quaternion projection (3- & 4-element HAL vectors) minus a `0.25 Hz` DC gravity LPF,
- *    falling back to 3D `0.25 Hz` gravity-LPF projection when `ROTVEC` is absent/degenerate/stale.
+ * 1. Projects 3D smartphone acceleration (`m/s^2`) onto world-vertical via gravity-consistency-gated
+ *    hardware `ROTVEC` quaternion projection (Schmitt-latched against `0.25 Hz` 3D gravity LPF,
+ *    `REQ-FIL-079.1`), falling back cleanly to 3D `0.25 Hz` gravity-LPF projection on absent/stale/drifted `ROTVEC`.
  * 2. Guards non-finite, negative, non-monotonic (`ts <= lastRawTsMs`), and `> 500 ms` gap samples
  *    **before** linearly resampling incoming `ACC` (`>= 40 Hz`, `avgDtMs <= 25.0 ms`) onto `100 Hz`.
  * 3. Computes **Vertical Oscillation** (`cm`, `[5.0, 13.0]`, 6-step mean) via zero-alloc per-step
- *    detrended double integration and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean)
- *    via `8.0 Hz` stance LPF + `0.10` relative boundary sub-sample interpolation.
+ *    detrended double integration with higher-harmonic elastic waist-belt whip damping (`REQ-FIL-079.2`),
+ *    and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean) via `8.0 Hz` stance LPF + `0.12`
+ *    relative boundary sub-sample interpolation (`REQ-FIL-079.1`).
  * 4. Strictly double-gated on `committedMode == PhoneCarriageMode.RUN_WAIST_HIP` AND effective
  *    running cadence `>= 130.0 steps/min`, immediately clearing both outputs to `null` otherwise.
  */
@@ -51,9 +52,14 @@ class SmartphoneRunningDynamicsEstimator(
     private var rotQw = 1.0
     private var lastRotVecTsMs = Long.MIN_VALUE
 
-    // 0.25 Hz world-vertical DC offset (ROTVEC path) & 3D gravity vector (fallback path)
+    // 0.25 Hz world-vertical DC offset, ROTVEC world-up alignment LPF & 3D gravity vector (fallback path)
     private var upDcInitialized = false
     private var upDcMps2 = Dsp.GRAVITY_MPS2
+    private var rotUpInitialized = false
+    private var rotUpX = 0.0
+    private var rotUpY = 0.0
+    private var rotUpZ = 0.0
+    private var useRotVecAligned = false
     private var gravInitialized = false
     private var gravXMps2 = 0.0
     private var gravYMps2 = 0.0
@@ -143,15 +149,11 @@ class SmartphoneRunningDynamicsEstimator(
     /** Clears all filter memories, cached `ROTVEC`, rolling buffers, and emits `null` if active. */
     fun reset() {
         clearCachedRotVec()
-        upDcInitialized = false
-        upDcMps2 = Dsp.GRAVITY_MPS2
-        gravInitialized = false
-        gravXMps2 = 0.0
-        gravYMps2 = 0.0
-        gravZMps2 = 0.0
         externalCadenceSpm = 0.0
         resetStreamState()
     }
+
+    internal fun isRotVecAlignedForTest(): Boolean = useRotVecAligned
 
     /**
      * Ingests one 3-axis smartphone accelerometer sample (`m/s^2`) with monotonic `timestampMs`.
@@ -269,14 +271,32 @@ class SmartphoneRunningDynamicsEstimator(
             lastRotVecTsMs != Long.MIN_VALUE &&
             abs(gridTsMs - lastRotVecTsMs) <= Dsp.ROTVEC_STALENESS_MS
         if (rotFresh) {
-            val aUp = Dsp.projectQuaternionWorldUp(ax, ay, az, rotQx, rotQy, rotQz, rotQw)
+            val r20 = Dsp.quaternionWorldUpX(rotQx, rotQy, rotQz, rotQw)
+            val r21 = Dsp.quaternionWorldUpY(rotQx, rotQy, rotQz, rotQw)
+            val r22 = Dsp.quaternionWorldUpZ(rotQx, rotQy)
+            val aUp = r20 * ax + r21 * ay + r22 * az
+            if (!rotUpInitialized) {
+                rotUpInitialized = true
+                rotUpX = r20
+                rotUpY = r21
+                rotUpZ = r22
+            } else {
+                rotUpX += Dsp.GRAVITY_LPF_ALPHA_100HZ * (r20 - rotUpX)
+                rotUpY += Dsp.GRAVITY_LPF_ALPHA_100HZ * (r21 - rotUpY)
+                rotUpZ += Dsp.GRAVITY_LPF_ALPHA_100HZ * (r22 - rotUpZ)
+            }
             if (!upDcInitialized) {
                 upDcInitialized = true
                 upDcMps2 = aUp
             } else {
                 upDcMps2 += Dsp.GRAVITY_LPF_ALPHA_100HZ * (aUp - upDcMps2)
             }
-            return aUp - upDcMps2
+            useRotVecAligned = Dsp.updateRotVecAlignmentLatch(
+                useRotVecAligned, rotUpX, rotUpY, rotUpZ, gravXMps2, gravYMps2, gravZMps2, upDcMps2
+            )
+            if (useRotVecAligned) return aUp - upDcMps2
+        } else {
+            resetRotVecAlignmentState()
         }
         return Dsp.projectGravityFallback(ax, ay, az, gravXMps2, gravYMps2, gravZMps2)
     }
@@ -383,6 +403,11 @@ class SmartphoneRunningDynamicsEstimator(
         nextGridTsMs = Long.MIN_VALUE
         lastMotionTsMs = Long.MIN_VALUE
         isStandstillCleared = true
+        gravInitialized = false
+        gravXMps2 = 0.0
+        gravYMps2 = 0.0
+        gravZMps2 = 0.0
+        resetRotVecAlignmentState()
         stepBandPass.reset()
         stanceLpf.reset()
         bpPrev2 = 0.0
@@ -395,6 +420,16 @@ class SmartphoneRunningDynamicsEstimator(
         pendingPeakSampleIdx = -1
         prevConfirmedPeakSampleIdx = -1
         suppressOutputsOnly()
+    }
+
+    private fun resetRotVecAlignmentState() {
+        rotUpInitialized = false
+        rotUpX = 0.0
+        rotUpY = 0.0
+        rotUpZ = 0.0
+        upDcInitialized = false
+        upDcMps2 = Dsp.GRAVITY_MPS2
+        useRotVecAligned = false
     }
 
     private fun suppressOutputsOnly() {
@@ -415,5 +450,6 @@ class SmartphoneRunningDynamicsEstimator(
         rotQz = 0.0
         rotQw = 1.0
         lastRotVecTsMs = Long.MIN_VALUE
+        resetRotVecAlignmentState()
     }
 }

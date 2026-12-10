@@ -645,4 +645,135 @@ class RadarStateRepositoryTest {
             collectorJob.cancel()
         }
     }
+
+    /**
+     * TST-CON-061.1 / REQ-CON-061.1 (`ATT-9813` PO-Rejection Fix):
+     * Verifies address-scoped BLE ownership in [RadarStateRepository]:
+     * - Non-owner `MAC_1` `CONNECTING`/`DISCONNECTED`/`DISCONNECTED_ERROR`/`clearBleConnectingState`
+     *   and mismatched `setV2BondingRequired` are ignored while `MAC_2` is `CONNECTED` OR `DISCONNECTED_ERROR`.
+     * - `activeBleOwnerKey` is retained across `DISCONNECTED_ERROR` and released on owner `DISCONNECTED`.
+     * - Distinct-owner `CONNECTED` handoff (`MAC_2 -> MAC_3`) clears stale bonding without leaking onto
+     *   `MAC_3` and emits zero phantom `isRequired = true` prompts after `MAC_2` was dismissed.
+     */
+    @Test
+    fun testMultiBleRadarOwnership_nonOwnerTransitionsAndMismatchedClearsIgnored_tstCon061_1() = runBlocking {
+        val mac1 = "AA:BB:CC:DD:EE:01"
+        val mac2 = "C6:CC:E3:F5:F0:37"
+        val mac3 = "DD:EE:FF:00:11:22"
+
+        // 1. MAC_2 connects and requires V2 bonding
+        assertTrue(
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac2,
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+            ) != null
+        )
+        RadarStateRepository.setV2BondingRequired(true, mac2)
+        assertEquals(RadarV2BondingStatus(true, mac2), RadarStateRepository.getV2BondingStatus())
+        assertEquals(RadarV2BondingStatus(true, mac2), RadarStateRepository.getPendingV2BondingPrompt())
+
+        // 2. Non-owner MAC_1 transitions and mismatched clears are all ignored while MAC_2 is CONNECTED
+        assertEquals(
+            null,
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTING, source = RadarSource.BLE)
+            )
+        )
+        assertEquals(null, RadarStateRepository.clearBleConnectingState(mac1))
+        assertEquals(
+            null,
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+            )
+        )
+        assertEquals(
+            null,
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED_ERROR, source = RadarSource.BLE)
+            )
+        )
+        RadarStateRepository.setV2BondingRequired(false, mac1)
+        RadarStateRepository.setV2BondingRequired(true, mac1)
+
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertEquals(RadarV2BondingStatus(true, mac2), RadarStateRepository.getV2BondingStatus())
+        assertEquals(RadarV2BondingStatus(true, mac2), RadarStateRepository.getPendingV2BondingPrompt())
+
+        // 3. Owner MAC_2 hits DISCONNECTED_ERROR -> activeBleOwnerKey retained; non-owner MAC_1 still blocked
+        assertTrue(
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac2,
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED_ERROR, source = RadarSource.BLE)
+            ) != null
+        )
+        assertEquals(RadarConnectionState.DISCONNECTED_ERROR, RadarStateRepository.getState().connectionState)
+        assertEquals(
+            null,
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+            )
+        )
+        assertEquals(
+            null,
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTING, source = RadarSource.BLE)
+            )
+        )
+        assertEquals(RadarConnectionState.DISCONNECTED_ERROR, RadarStateRepository.getState().connectionState)
+
+        // 4. Distinct-owner CONNECTED handoff (MAC_2 dismissed -> MAC_3 connects) emits ZERO phantom prompt
+        RadarStateRepository.updateBleDeviceThreatState(
+            mac2,
+            RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+        )
+        RadarStateRepository.setV2BondingRequired(true, mac2)
+        assertTrue(RadarStateRepository.consumeV2BondingPromptIfPending(mac2))
+        assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+
+        val emissions = mutableListOf<RadarV2BondingStatus>()
+        val collectorJob = launch(Dispatchers.Unconfined, start = CoroutineStart.UNDISPATCHED) {
+            RadarStateRepository.observePendingV2BondingPrompt().collect { emissions.add(it) }
+        }
+        try {
+            emissions.clear()
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac3,
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTED, source = RadarSource.BLE)
+            )
+            assertFalse("MAC_2 bonding flag must not leak onto newly connected MAC_3", RadarStateRepository.getV2BondingStatus().isRequired)
+            assertTrue(
+                "Distinct-owner handoff after dismiss must emit zero phantom isRequired=true states, got: $emissions",
+                emissions.none { it.isRequired }
+            )
+            // MAC_3 can now arm its own fresh prompt (latch was cleanly reset)
+            RadarStateRepository.setV2BondingRequired(true, mac3)
+            assertEquals(RadarV2BondingStatus(true, mac3), RadarStateRepository.getPendingV2BondingPrompt())
+        } finally {
+            collectorJob.cancel()
+        }
+
+        // 5. Owner MAC_3 DISCONNECTED clears state & releases ownership so MAC_1 can subsequently CONNECTING
+        assertTrue(
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac3,
+                RadarThreatState(connectionState = RadarConnectionState.DISCONNECTED, source = RadarSource.BLE)
+            ) != null
+        )
+        assertEquals(RadarConnectionState.DISCONNECTED, RadarStateRepository.getState().connectionState)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertTrue(
+            RadarStateRepository.updateBleDeviceThreatState(
+                mac1,
+                RadarThreatState(connectionState = RadarConnectionState.CONNECTING, source = RadarSource.BLE)
+            ) != null
+        )
+        assertEquals(RadarConnectionState.CONNECTING, RadarStateRepository.getState().connectionState)
+        assertTrue(RadarStateRepository.clearBleConnectingState(mac1) != null)
+        assertEquals(RadarConnectionState.DISCONNECTED, RadarStateRepository.getState().connectionState)
+    }
 }

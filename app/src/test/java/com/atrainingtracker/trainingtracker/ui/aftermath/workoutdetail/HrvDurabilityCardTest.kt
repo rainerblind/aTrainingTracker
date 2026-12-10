@@ -188,6 +188,79 @@ class HrvDurabilityCardTest {
     }
 
     @Test
+    @Tst("TST-PER-046.8")
+    fun testPrecomputedFullResolutionResultOverridesSimplifiedMapVerticesWithAndWithoutPersistedSummary() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        // Full 1-Hz Monday 61-min run (3,661 rows, 7:43 min/km = 2.161 m/s)
+        val refSpeed = 1000.0 / 463.0 // 7:43 min/km (~2.160 m/s)
+        val full1Hz = (1..3661).map { t ->
+            PathPoint(
+                distance = t * refSpeed,
+                latLng = origin,
+                altitude = 500.0,
+                timeSec = t.toLong(),
+                hr = 148,
+                power = null,
+                speedMps = refSpeed,
+                hrvDfaA1 = if (t > 2761) 0.72 else 0.43,
+                hrvArtifactRate = 0.3
+            )
+        }
+        val fullResolutionResult = HrvDurabilityCalculator.calculateDurability(full1Hz)
+        assertTrue("Precomputed full 1-Hz result must be VALID", fullResolutionResult.status == HrvDurabilityStatus.VALID)
+
+        // Biased/insufficient simplified vertices that would either omit the card or report 10:00 min/km
+        val biasedShortPoints = listOf(
+            PathPoint(distance = 0.0, latLng = origin, altitude = 500.0, timeSec = 600L, speedMps = 1.667, hrvDfaA1 = 0.60, hrvArtifactRate = 0.5),
+            PathPoint(distance = 50.0, latLng = origin, altitude = 500.0, timeSec = 605L, speedMps = 1.667, hrvDfaA1 = 0.60, hrvArtifactRate = 0.5),
+            PathPoint(distance = 100.0, latLng = origin, altitude = 500.0, timeSec = 3660L, speedMps = 1.667, hrvDfaA1 = 0.60, hrvArtifactRate = 0.5)
+        )
+
+        var usePersistedSummary by mutableStateOf(false)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                HrvDurabilityCard(
+                    points = biasedShortPoints,
+                    freshBaseline = if (usePersistedSummary) 0.80 else null,
+                    lateMean = if (usePersistedSummary) 0.68 else null,
+                    durabilityDriftPct = if (usePersistedSummary) -15.0 else null,
+                    precomputedResult = fullResolutionResult
+                )
+            }
+        }
+
+        // Case A: No persisted summary scalars -> precomputed full-res result renders card & exact 7:43 min/km
+        composeTestRule.onNodeWithTag("hrv_durability_card").assertIsDisplayed()
+        assertSubtreeContainsText("hrv_durability_fresh_baseline", "Fresh (10–25m)")
+        assertSubtreeContainsText("hrv_durability_late_mean", "Late (46–61m)")
+        assertSubtreeContainsText("hrv_durability_matched_intensity", "7:43 min/km")
+        assertSubtreeNotContainsText("hrv_durability_matched_intensity", "10:00")
+        assertSubtreeContainsText("hrv_durability_trajectory", "0–15m")
+        assertSubtreeContainsText("hrv_durability_trajectory", "45–60m")
+
+        // Case B: Persisted summary scalars present -> persisted scalars + full-resolution referenceIntensity & slices
+        composeTestRule.runOnIdle { usePersistedSummary = true }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("hrv_durability_card").assertIsDisplayed()
+        assertSubtreeContainsText("hrv_durability_fresh_baseline", "0.80")
+        assertSubtreeContainsText("hrv_durability_late_mean", "0.68")
+        assertSubtreeContainsText("hrv_durability_drift_badge", "Moderate Drift (10–20%)")
+        assertSubtreeContainsText("hrv_durability_matched_intensity", "7:43 min/km")
+        assertSubtreeNotContainsText("hrv_durability_matched_intensity", "10:00")
+        assertSubtreeContainsText("hrv_durability_trajectory", "45–60m")
+
+        // Capture Rule 8.5 PNG screenshot in DE Light (360.dp) verifying Monday 61-min run recovery
+        val bmp = composeTestRule.onNodeWithTag("hrv_durability_card")
+            .captureToImage()
+            .asAndroidBitmap()
+        val savedFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10351_monday_61m_run_precomputed.png"
+        )
+        assertTrue("Saved PNG ${savedFile.path} must exist", savedFile.exists() && savedFile.length() > 1000L)
+    }
+
+    @Test
     @Tst("TST-PER-046.6")
     fun testRule85VisualScreenshotsLightDarkAmoledAcrossEnDePlAndUnits() {
         val baseContext = ApplicationProvider.getApplicationContext<Context>()

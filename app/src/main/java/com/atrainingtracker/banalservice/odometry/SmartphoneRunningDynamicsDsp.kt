@@ -19,9 +19,12 @@
 package com.atrainingtracker.banalservice.odometry
 
 import kotlin.math.PI
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.exp
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 /**
@@ -49,6 +52,16 @@ internal object SmartphoneRunningDynamicsDsp {
     val GRAVITY_LPF_ALPHA_100HZ = 1.0 - exp(-2.0 * PI * GRAVITY_LPF_HZ * GRID_DT_SEC)
     const val GRAVITY_MPS2 = 9.80665
     const val MIN_GRAVITY_MPS2 = 3.0
+    const val MIN_ROTVEC_LPF_NORM = 0.3
+    const val ROTVEC_ALIGN_ENTER_COS = 0.95
+    const val ROTVEC_ALIGN_EXIT_COS = 0.92
+    const val ROTVEC_DC_ENTER_REL_ERR = 0.15
+    const val ROTVEC_DC_EXIT_REL_ERR = 0.18
+    const val VO_HARMONIC_EXCESS_THRESHOLD = 0.60
+    const val VO_WHIP_DAMPING_GAIN = 0.90
+    const val VO_F1_RMS_FLOOR_MPS2 = 1.0
+    const val SQRT2 = 1.4142135623730951
+    const val TWO_PI = 2.0 * PI
     const val CM_PER_METER = 100.0
     const val MILLIS_PER_SEC = 1000.0
     const val MILLIS_PER_MINUTE = 60_000.0
@@ -84,25 +97,65 @@ internal object SmartphoneRunningDynamicsDsp {
     const val STANCE_PEAK_SEARCH_BACK_SAMPLES = 10
     const val STANCE_PEAK_SEARCH_FWD_SAMPLES = 4
     const val MIN_STANCE_AMPLITUDE_MPS2 = 6.0
-    const val STANCE_BOUNDARY_FRACTION = 0.10
+    const val STANCE_BOUNDARY_FRACTION = 0.12
     const val MIN_VALID_GCT_MS = 140.0
     const val MAX_VALID_GCT_MS = 400.0
     const val SMOOTH_WINDOW_STEPS = 6
 
+    /** Body-frame components of world +Z (row 2 of normalized quaternion rotation matrix). */
+    fun quaternionWorldUpX(qx: Double, qy: Double, qz: Double, qw: Double): Double = 2.0 * (qx * qz - qw * qy)
+    fun quaternionWorldUpY(qx: Double, qy: Double, qz: Double, qw: Double): Double = 2.0 * (qy * qz + qw * qx)
+    fun quaternionWorldUpZ(qx: Double, qy: Double): Double = 1.0 - 2.0 * (qx * qx + qy * qy)
+
     /** Projects body-frame acceleration onto world +Z using normalized quaternion `(qx, qy, qz, qw)`. */
+    @Suppress("LongParameterList")
     fun projectQuaternionWorldUp(
-        ax: Double,
-        ay: Double,
-        az: Double,
-        qx: Double,
-        qy: Double,
-        qz: Double,
-        qw: Double
-    ): Double {
-        val r20 = 2.0 * (qx * qz - qw * qy)
-        val r21 = 2.0 * (qy * qz + qw * qx)
-        val r22 = 1.0 - 2.0 * (qx * qx + qy * qy)
-        return r20 * ax + r21 * ay + r22 * az
+        ax: Double, ay: Double, az: Double, qx: Double, qy: Double, qz: Double, qw: Double
+    ): Double = quaternionWorldUpX(qx, qy, qz, qw) * ax +
+        quaternionWorldUpY(qx, qy, qz, qw) * ay + quaternionWorldUpZ(qx, qy) * az
+
+    /** Schmitt-trigger alignment latch validating `0.25 Hz` `ROTVEC` world-up & DC vs 3D gravity (`REQ-FIL-079.1`). */
+    @Suppress("LongParameterList", "ReturnCount")
+    fun updateRotVecAlignmentLatch(
+        currentlyAligned: Boolean,
+        rotUpX: Double, rotUpY: Double, rotUpZ: Double,
+        gx: Double, gy: Double, gz: Double, upDcMps2: Double
+    ): Boolean {
+        val gravMag = sqrt(gx * gx + gy * gy + gz * gz)
+        val rotUpNorm = sqrt(rotUpX * rotUpX + rotUpY * rotUpY + rotUpZ * rotUpZ)
+        val gravOk = gravMag.isFinite() && gravMag >= MIN_GRAVITY_MPS2
+        val rotOk = rotUpNorm.isFinite() && rotUpNorm >= MIN_ROTVEC_LPF_NORM
+        if (!gravOk || !rotOk || !upDcMps2.isFinite()) return false
+        val cosAlign = (rotUpX * gx + rotUpY * gy + rotUpZ * gz) / (rotUpNorm * gravMag)
+        val relDcErr = abs(upDcMps2 - gravMag) / gravMag
+        if (!cosAlign.isFinite() || !relDcErr.isFinite()) return false
+        return if (currentlyAligned) {
+            cosAlign >= ROTVEC_ALIGN_EXIT_COS && relDcErr <= ROTVEC_DC_EXIT_REL_ERR
+        } else {
+            cosAlign >= ROTVEC_ALIGN_ENTER_COS && relDcErr <= ROTVEC_DC_ENTER_REL_ERR
+        }
+    }
+
+    /** Damps higher-harmonic elastic belt whip using exact single-period `n = count - 1` DFT (`REQ-FIL-079.2`). */
+    fun dampElasticBeltWhipVo(historyDynMps2: DoubleArray, startIdx: Int, count: Int, rawVoCm: Double): Double {
+        val n = count - 1
+        if (n < MIN_STEP_SAMPLES - 1) return rawVoCm
+        var sumN = 0.0
+        for (k in 0 until n) sumN += historyDynMps2[(startIdx + k) % HISTORY_CAPACITY]
+        val meanN = sumN / n
+        var re = 0.0; var im = 0.0; var sumSq = 0.0
+        val invN = 1.0 / n
+        for (k in 0 until n) {
+            val v = historyDynMps2[(startIdx + k) % HISTORY_CAPACITY] - meanN
+            sumSq += v * v
+            val angle = TWO_PI * k * invN
+            re += v * cos(angle); im += v * sin(angle)
+        }
+        val rms = sqrt(sumSq * invN)
+        val f1Rms = (2.0 * invN * sqrt(re * re + im * im)) / SQRT2
+        val hiRatio = sqrt(max(0.0, rms * rms - f1Rms * f1Rms)) / max(VO_F1_RMS_FLOOR_MPS2, f1Rms)
+        return if (!hiRatio.isFinite() || hiRatio <= VO_HARMONIC_EXCESS_THRESHOLD) rawVoCm
+        else rawVoCm / (1.0 + VO_WHIP_DAMPING_GAIN * (hiRatio - VO_HARMONIC_EXCESS_THRESHOLD))
     }
 
     /** Projects body-frame acceleration onto a smoothed 3D gravity vector and removes `|g|`. */
@@ -151,13 +204,15 @@ internal object SmartphoneRunningDynamicsDsp {
         for (k in 1 until count) {
             scratchPos[k] = scratchPos[k - 1] + HALF * (scratchVel[k - 1] + scratchVel[k]) * dt
         }
-        val voCm = detrendedRange(scratchPos, count) * CM_PER_METER
-        return if (voCm.isFinite() && voCm in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM) voCm else null
+        val rawVoCm = detrendedRange(scratchPos, count) * CM_PER_METER
+        if (!rawVoCm.isFinite() || rawVoCm !in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM) return null
+        val dampedVoCm = dampElasticBeltWhipVo(historyDynMps2, startIdx, count, rawVoCm)
+        return dampedVoCm.takeIf { it.isFinite() && it in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM }
     }
 
     /**
      * Computes single-step Ground Contact Time (`ms`) from the `8.0 Hz` low-pass filtered stance
-     * waveform using local peak search and `0.10` relative floor boundary sub-sample interpolation.
+     * waveform using local peak search and `0.12` relative floor boundary sub-sample interpolation.
      */
     @Suppress("ReturnCount")
     fun detectStanceDurationMs(

@@ -422,6 +422,9 @@ class TrackingRobustnessTest {
     fun testDeviceManagerCreatePairedRemoteDevices_closesCursorDeterministically() {
         val mockDb = mockk<SQLiteDatabase>(relaxed = true)
         every { mockDevicesDbManager.database } returns mockDb
+        // Exercise the real DevicesDatabaseManager.getPairedRemoteDevices(protocol) cursor path
+        // invoked via DevicesDbRegistryAdapter (ATT-10115).
+        every { mockDevicesDbManager.getPairedRemoteDevices(any()) } answers { callOriginal() }
 
         val mockCursor = mockk<Cursor>(relaxed = true)
         every { mockCursor.moveToNext() } returns false
@@ -435,6 +438,8 @@ class TrackingRobustnessTest {
         val deviceManager = DeviceManager(mockBanal, mockSensorManager)
         try {
             deviceManager.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+            verify(exactly = 1) { mockDevicesDbManager.getPairedRemoteDevices(Protocol.BLUETOOTH_LE) }
+            verify(exactly = 1) { mockDb.query(any(), any(), any(), any(), any(), any(), any()) }
             verify(exactly = 1) { mockCursor.close() }
         } finally {
             deviceManager.shutDown()

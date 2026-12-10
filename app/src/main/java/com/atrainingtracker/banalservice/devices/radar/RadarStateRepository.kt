@@ -43,6 +43,7 @@ object RadarStateRepository {
 
     private val threatLock = Any()
     private val sourceStates = ConcurrentHashMap<RadarSource, RadarThreatState>()
+    private var activeBleOwnerKey: String? = null
     private var consumedBondingPromptKey: String? = null
 
     @Volatile
@@ -115,36 +116,50 @@ object RadarStateRepository {
     @JvmStatic
     fun setV2BondingRequired(required: Boolean, deviceAddress: String?) {
         synchronized(threatLock) {
-            val normalizedAddress = if (required) {
-                deviceAddress?.trim()?.takeIf { it.isNotEmpty() }
-            } else {
-                null
-            }
+            val callerKey = normalizeOptionalAddress(deviceAddress)
             if (!required) {
-                val existingBle = sourceStates[RadarSource.BLE]
-                if (existingBle != null) {
-                    val updatedBle = existingBle.copy(
-                        isV2BondingRequired = false,
-                        v2BondingDeviceAddress = null
-                    )
-                    sourceStates[RadarSource.BLE] = updatedBle
-                    recomputeActiveThreatLocked(updatedBle)
-                }
-                consumedBondingPromptKey = null
-                refreshPendingV2BondingPromptLocked()
-                return
+                clearV2BondingRequiredLocked(callerKey)
+            } else {
+                val normalizedAddress = deviceAddress?.trim()?.takeIf { it.isNotEmpty() }
+                markV2BondingRequiredLocked(callerKey, normalizedAddress)
             }
-            val currentBle = sourceStates[RadarSource.BLE]
-            if (currentBle == null || currentBle.connectionState != RadarConnectionState.CONNECTED) {
-                return
-            }
-            val updatedBle = currentBle.copy(
-                isV2BondingRequired = true,
-                v2BondingDeviceAddress = normalizedAddress
+        }
+    }
+
+    private fun clearV2BondingRequiredLocked(callerKey: String?) {
+        val existingBle = sourceStates[RadarSource.BLE]
+        val existingBondKey = normalizeOptionalAddress(existingBle?.v2BondingDeviceAddress)
+        val hasMatchingActiveBonding = existingBle?.isV2BondingRequired == true && existingBondKey != null
+        if (hasMatchingActiveBonding && callerKey != null && callerKey != existingBondKey) {
+            return
+        }
+        if (existingBle != null) {
+            val updatedBle = existingBle.copy(
+                isV2BondingRequired = false,
+                v2BondingDeviceAddress = null
             )
             sourceStates[RadarSource.BLE] = updatedBle
             recomputeActiveThreatLocked(updatedBle)
         }
+        consumedBondingPromptKey = null
+        refreshPendingV2BondingPromptLocked()
+    }
+
+    private fun markV2BondingRequiredLocked(callerKey: String?, normalizedAddress: String?) {
+        val currentBle = sourceStates[RadarSource.BLE] ?: return
+        val isForeignCaller = callerKey != null && activeBleOwnerKey != null && callerKey != activeBleOwnerKey
+        if (currentBle.connectionState != RadarConnectionState.CONNECTED || isForeignCaller) {
+            return
+        }
+        if (callerKey != null && activeBleOwnerKey == null) {
+            activeBleOwnerKey = callerKey
+        }
+        val updatedBle = currentBle.copy(
+            isV2BondingRequired = true,
+            v2BondingDeviceAddress = normalizedAddress
+        )
+        sourceStates[RadarSource.BLE] = updatedBle
+        recomputeActiveThreatLocked(updatedBle)
     }
 
     /**
@@ -189,12 +204,120 @@ object RadarStateRepository {
         _pendingV2BondingPrompt.value = next
     }
 
-    private fun normalizeBondingPromptKey(deviceAddress: String?): String =
+    private fun normalizeOptionalAddress(deviceAddress: String?): String? =
         deviceAddress
             ?.trim()
             ?.takeIf { it.isNotEmpty() }
             ?.uppercase(Locale.US)
-            ?: "__UNKNOWN__"
+
+    private fun normalizeBondingPromptKey(deviceAddress: String?): String =
+        normalizeOptionalAddress(deviceAddress) ?: "__UNKNOWN__"
+
+    /**
+     * Address-scoped BLE threat/connection updater enforcing multi-BLE-radar ownership isolation
+     * (`REQ-CON-061.1`, `ATT-9813`). Prevents an offline secondary paired `BTLERadarDevice` from
+     * clobbering the active connected BLE radar's `CONNECTED` / `DISCONNECTED_ERROR` state or
+     * `isV2BondingRequired` flag, while retaining `activeBleOwnerKey` across `DISCONNECTED_ERROR`.
+     */
+    @JvmStatic
+    fun updateBleDeviceThreatState(deviceAddress: String?, newState: RadarThreatState): RadarThreatState? {
+        synchronized(threatLock) {
+            val callerKey = normalizeOptionalAddress(deviceAddress)
+            val currentBle = sourceStates[RadarSource.BLE]
+            val bleState = if (newState.source == RadarSource.BLE) {
+                newState
+            } else {
+                newState.copy(source = RadarSource.BLE)
+            }
+            return when (bleState.connectionState) {
+                RadarConnectionState.CONNECTED -> applyBleConnectedLocked(callerKey, currentBle, bleState)
+                RadarConnectionState.CONNECTING ->
+                    if (isBleSlotActiveOrError(currentBle)) null else updateThreatLocked(bleState)
+                RadarConnectionState.DISCONNECTED_ERROR ->
+                    if (isNonOwnerBlocked(currentBle, callerKey)) null else updateThreatLocked(bleState)
+                RadarConnectionState.DISCONNECTED -> applyBleDisconnectedLocked(callerKey, currentBle, bleState)
+            }
+        }
+    }
+
+    private fun isBleSlotActiveOrError(currentBle: RadarThreatState?): Boolean {
+        val state = currentBle?.connectionState
+        return state == RadarConnectionState.CONNECTED || state == RadarConnectionState.DISCONNECTED_ERROR
+    }
+
+    private fun isNonOwnerBlocked(currentBle: RadarThreatState?, callerKey: String?): Boolean =
+        isBleSlotActiveOrError(currentBle) && activeBleOwnerKey != null && callerKey != activeBleOwnerKey
+
+    private fun applyBleConnectedLocked(
+        callerKey: String?,
+        currentBle: RadarThreatState?,
+        bleState: RadarThreatState
+    ): RadarThreatState {
+        val previousOwner = activeBleOwnerKey
+        val isDistinctOwnerHandoff =
+            previousOwner != null && callerKey != null && previousOwner != callerKey
+        if (callerKey != null) {
+            activeBleOwnerKey = callerKey
+        }
+        if (isDistinctOwnerHandoff && currentBle != null) {
+            val hasPriorBonding = currentBle.isV2BondingRequired || currentBle.v2BondingDeviceAddress != null
+            if (hasPriorBonding) {
+                sourceStates[RadarSource.BLE] = currentBle.copy(
+                    isV2BondingRequired = false,
+                    v2BondingDeviceAddress = null
+                )
+            }
+        }
+        val resolved = updateThreatLocked(bleState)
+        if (isDistinctOwnerHandoff) {
+            consumedBondingPromptKey = null
+            refreshPendingV2BondingPromptLocked()
+        }
+        return resolved
+    }
+
+    private fun applyBleDisconnectedLocked(
+        callerKey: String?,
+        currentBle: RadarThreatState?,
+        bleState: RadarThreatState
+    ): RadarThreatState? {
+        if (isNonOwnerBlocked(currentBle, callerKey)) {
+            return null
+        }
+        if (activeBleOwnerKey == null || callerKey == null || callerKey == activeBleOwnerKey) {
+            activeBleOwnerKey = null
+        }
+        return updateThreatLocked(bleState)
+    }
+
+    /**
+     * Transitions BLE strictly from [RadarConnectionState.CONNECTING] to
+     * [RadarConnectionState.DISCONNECTED] when an initial search fails (`REQ-CON-061.1`, `ATT-9813`).
+     * Never overwrites an active [RadarConnectionState.CONNECTED] or
+     * [RadarConnectionState.DISCONNECTED_ERROR] state.
+     */
+    @JvmStatic
+    fun clearBleConnectingState(deviceAddress: String?): RadarThreatState? {
+        synchronized(threatLock) {
+            val currentBle = sourceStates[RadarSource.BLE]
+            if (currentBle?.connectionState != RadarConnectionState.CONNECTING) {
+                return null
+            }
+            val callerKey = normalizeOptionalAddress(deviceAddress)
+            if (activeBleOwnerKey == null || callerKey == null || callerKey == activeBleOwnerKey) {
+                activeBleOwnerKey = null
+            }
+            return updateThreatLocked(
+                RadarThreatState(
+                    connectionState = RadarConnectionState.DISCONNECTED,
+                    overallThreatLevel = ThreatLevel.NONE,
+                    targets = emptyList(),
+                    lastUpdateRealtimeMs = currentBle.lastUpdateRealtimeMs,
+                    source = RadarSource.BLE
+                )
+            )
+        }
+    }
 
     /**
      * Atomically updates [lightState] via lock-free CAS [MutableStateFlow.updateAndGet] (REQ-CON-056.3).
@@ -323,6 +446,9 @@ object RadarStateRepository {
         val previousSourceState = sourceStates[newState.source]
         val shouldResetBondingPromptLatch =
             newState.connectionState != RadarConnectionState.CONNECTED && newState.source == RadarSource.BLE
+        if (newState.source == RadarSource.BLE && newState.connectionState == RadarConnectionState.DISCONNECTED) {
+            activeBleOwnerKey = null
+        }
         val normalizedState = when {
             newState.connectionState != RadarConnectionState.CONNECTED -> {
                 if (newState.isV2BondingRequired || newState.v2BondingDeviceAddress != null) {
@@ -409,6 +535,7 @@ object RadarStateRepository {
         synchronized(threatLock) {
             sourceStates.clear()
             activeSource = RadarSource.NONE
+            activeBleOwnerKey = null
             _threatState.update { RadarThreatState() }
             consumedBondingPromptKey = null
             refreshPendingV2BondingPromptLocked()

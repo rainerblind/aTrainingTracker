@@ -41,6 +41,7 @@ import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.tracker.PostWorkoutPhysiologyRecomputer
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.polar.androidcommunications.api.ble.model.gatt.client.psftp.BlePsFtpUtils
 import com.polar.sdk.api.PolarBleApi
 import com.polar.sdk.api.PolarH10OfflineExerciseApi
 import com.polar.sdk.api.model.PolarExerciseData
@@ -48,9 +49,11 @@ import com.polar.sdk.api.model.PolarExerciseEntry
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -128,6 +131,7 @@ class PolarH10OfflineControllerTest {
 
         PolarOfflineGattCoordinator.resetForTesting()
         PolarOfflineGattCoordinator.setBackfillPersistencePort(WorkoutPolarBackfillAdapter)
+        PolarRetrySyncCoordinator.resetForTesting()
         PolarH10OfflineController.resetForTesting()
         PolarH10OfflineController.dispatcher = Dispatchers.Unconfined
         SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
@@ -141,6 +145,7 @@ class PolarH10OfflineControllerTest {
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.setBackfillPersistencePort(null)
         PolarOfflineGattCoordinator.resetForTesting()
+        PolarRetrySyncCoordinator.resetForTesting()
         PolarH10OfflineController.resetForTesting()
         WorkoutRrRepository.resetForTesting(null)
         WorkoutSamplesDatabaseManager.resetForTesting(null)
@@ -1198,5 +1203,106 @@ class PolarH10OfflineControllerTest {
         } finally {
             tempDir.deleteRecursively()
         }
+    }
+
+    @Tst("TST-SET-121.5")
+    @Test
+    fun testSyncPendingWorkoutResult_classifiesTransferTimeoutProtocolErrorNoRecordingAndUnreachable_TST_SET_121_5() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        every { context.applicationContext } returns context
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(8473L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8473", startMs, startMs + 3_600_000L, true)
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        // 1. Connected + fetchExercise exceeds backfillTimeoutMs (withTimeoutOrNull) -> TRANSFER_TIMEOUT
+        PolarH10OfflineController.backfillTimeoutMs = 80L
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } coAnswers {
+            delay(500L)
+            PolarExerciseData(1, emptyList())
+        }
+        val timeoutResult = PolarH10OfflineController.syncPendingWorkoutResult(context, 8473L)
+        assertFalse(timeoutResult.success)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, timeoutResult.failureReason)
+
+        // 2. Connected + fetchExercise throws nested TimeoutCancellationException -> TRANSFER_TIMEOUT
+        PolarH10OfflineController.backfillTimeoutMs = 5_000L
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } coAnswers {
+            withTimeout(10L) { delay(500L) }
+            PolarExerciseData(1, emptyList())
+        }
+        val nestedTceResult = PolarH10OfflineController.syncPendingWorkoutResult(context, 8473L)
+        assertFalse(nestedTceResult.success)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, nestedTceResult.failureReason)
+
+        // 3. Connected + fetchExercise throws PftpResponseError (Error: 303) -> PROTOCOL_ERROR
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } throws pftpError
+        val pftpResult = PolarH10OfflineController.syncPendingWorkoutResult(context, 8473L)
+        assertFalse(pftpResult.success)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, pftpResult.failureReason)
+
+        // 4. Connected + empty flash listing -> NO_RECORDING_FOUND
+        every { mockApi.listExercises("1C3B2421") } returns emptyFlow()
+        val noRecResult = PolarH10OfflineController.syncPendingWorkoutResult(context, 8473L)
+        assertFalse(noRecResult.success)
+        assertEquals(PolarSyncFailureReason.NO_RECORDING_FOUND, noRecResult.failureReason)
+
+        // 5. Connection wait times out before connecting -> SENSOR_UNREACHABLE
+        PolarH10OfflineController.backfillTimeoutMs = 80L
+        coEvery { mockApi.waitForConnection("1C3B2421") } coAnswers { delay(500L) }
+        val unreachableResult = PolarH10OfflineController.syncPendingWorkoutResult(context, 8473L)
+        assertFalse(unreachableResult.success)
+        assertEquals(PolarSyncFailureReason.SENSOR_UNREACHABLE, unreachableResult.failureReason)
+    }
+
+    @Tst("TST-SET-121.5")
+    @Test
+    fun testStopAndBackfillWorkoutResult_recordsStopTimeTransferErrorWithoutBlamingUnreachable_TST_SET_121_5() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        every { context.applicationContext } returns context
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(any()) } returns emptyList()
+        every { mockSamplesDb.hasMissingHeartRateSamples(any()) } returns true
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } throws pftpError
+
+        PolarH10OfflineController.setArmedMetadataForTesting("1C3B2421", "ATT_8473")
+        val pftpStopResult = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context,
+            workoutId = 8473L,
+            baseFileName = "2026-12-09_195501",
+            startTimeMs = 1_700_000_000_000L
+        )
+        assertFalse(pftpStopResult.success)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, pftpStopResult.failureReason)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, PolarRetrySyncCoordinator.stateFor(8473L).failureReason)
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8473L, "1C3B2421", "ATT_8473", 1_700_000_000_000L, any()) }
+
+        // Connection timeout at stop -> SENSOR_UNREACHABLE and does NOT inject premature error into coordinator
+        PolarH10OfflineController.stopConnectionTimeoutMs = 60L
+        coEvery { mockApi.waitForConnection("1C3B2421") } coAnswers { delay(500L) }
+        val unreachableStopResult = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context,
+            workoutId = 8475L,
+            baseFileName = "2026-12-09_205501",
+            startTimeMs = 1_700_000_000_000L
+        )
+        assertFalse(unreachableStopResult.success)
+        assertEquals(PolarSyncFailureReason.SENSOR_UNREACHABLE, unreachableStopResult.failureReason)
+        assertNull(PolarRetrySyncCoordinator.stateFor(8475L).failureReason)
     }
 }

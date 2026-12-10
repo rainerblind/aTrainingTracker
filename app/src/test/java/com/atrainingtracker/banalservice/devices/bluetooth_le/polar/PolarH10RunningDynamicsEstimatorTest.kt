@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
+import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -136,15 +138,18 @@ class PolarH10RunningDynamicsEstimatorTest {
         assertTrue("Tilted GCT ($tiltedGct) must match upright GCT ($uprightGct)", abs(tiltedGct - uprightGct) <= 10.0)
     }
 
+    @Tst("TST-SET-118.2")
     @Test
     fun testWalkingBelow130Spm_suppressesGctCleanly() {
         // TST-SET-118.2
+        val voEvents = mutableListOf<Double?>()
         val gctEvents = mutableListOf<Double?>()
         val estimator = PolarH10RunningDynamicsEstimator(
+            onVerticalOscillation = { voEvents.add(it) },
             onGroundContactTime = { gctEvents.add(it) }
         )
 
-        // Start running at 170 spm -> produces valid GCT
+        // Start running at 170 spm -> produces valid VO & GCT
         feedRunningStream(
             estimator = estimator,
             startMs = 0L,
@@ -155,10 +160,12 @@ class PolarH10RunningDynamicsEstimatorTest {
             tiltY = 0.0,
             tiltZ = 1.0
         )
+        assertNotNull("Active running must emit valid VO", estimator.latestVerticalOscillationCm)
         assertNotNull("Active running must emit valid GCT", estimator.latestGroundContactTimeMs)
 
-        // Slow to walking (< 130 spm = 108 spm) -> must cleanly suppress GCT to null
+        // Slow to walking (< 130 spm = 108 spm) -> must cleanly suppress both VO & GCT to null
         estimator.setCurrentCadenceStepsPerMin(108.0)
+        val voEventsBeforeWalk = voEvents.size
         feedRunningStream(
             estimator = estimator,
             startMs = 6_005L,
@@ -170,8 +177,177 @@ class PolarH10RunningDynamicsEstimatorTest {
             tiltZ = 1.0
         )
 
+        assertNull("Walking (< 130 spm) must suppress VO to null", estimator.latestVerticalOscillationCm)
         assertNull("Walking (< 130 spm) must suppress GCT to null", estimator.latestGroundContactTimeMs)
-        assertTrue("Suppression callback must emit null", gctEvents.lastOrNull() == null)
+        assertTrue("VO suppression callback must emit null", voEvents.lastOrNull() == null)
+        assertTrue("GCT suppression callback must emit null", gctEvents.lastOrNull() == null)
+        val walkNullVoCount = voEvents.drop(voEventsBeforeWalk).count { it == null }
+        assertEquals("Walking must emit VO null exactly once without redundant null spam", 1, walkNullVoCount)
+    }
+
+    @Tst("TST-SET-118.2")
+    @Test
+    fun testWalkingBelow130Spm_withoutExternalCadence_suppressesVoAndGctCleanly_TST_SET_118_2() {
+        val voEvents = mutableListOf<Double?>()
+        val gctEvents = mutableListOf<Double?>()
+        val estimator = PolarH10RunningDynamicsEstimator(
+            onVerticalOscillation = { voEvents.add(it) },
+            onGroundContactTime = { gctEvents.add(it) }
+        )
+
+        // Standalone running at 165 spm (externalCadenceStepsPerMin stays 0.0)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 0L,
+            durationMs = 6_000L,
+            cadenceStepsPerMin = 165.0,
+            trueVoCm = 8.2,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        assertNotNull("Standalone running must emit valid VO", estimator.latestVerticalOscillationCm)
+        assertNotNull("Standalone running must emit valid GCT", estimator.latestGroundContactTimeMs)
+
+        // Slow to standalone walking (104 spm < 130 spm, no external cadence set)
+        val voEventsBeforeWalk = voEvents.size
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 6_005L,
+            durationMs = 5_000L,
+            cadenceStepsPerMin = 104.0,
+            trueVoCm = 7.8,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+
+        assertNull("Standalone walking (< 130 spm) must suppress VO to null", estimator.latestVerticalOscillationCm)
+        assertNull("Standalone walking (< 130 spm) must suppress GCT to null", estimator.latestGroundContactTimeMs)
+        assertTrue("Standalone VO suppression callback must emit null", voEvents.lastOrNull() == null)
+        val walkNullVoCount = voEvents.drop(voEventsBeforeWalk).count { it == null }
+        assertEquals("Standalone walking must emit VO null once without redundant null spam", 1, walkNullVoCount)
+    }
+
+    @Tst("TST-SET-118.2")
+    @Test
+    fun testWalkingCadenceBoundary_129Point9SuppressesAnd130Point0PublishesVo_TST_SET_118_2() {
+        val voEvents = mutableListOf<Double?>()
+        val estimator = PolarH10RunningDynamicsEstimator(
+            onVerticalOscillation = { voEvents.add(it) }
+        )
+
+        // Establish active running VO at 165 spm
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 0L,
+            durationMs = 5_000L,
+            cadenceStepsPerMin = 165.0,
+            trueVoCm = 8.4,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        assertNotNull("Running must populate VO before boundary test", estimator.latestVerticalOscillationCm)
+
+        // Exact 500 ms step period (120.0 spm): with external 139.8 -> effective = 129.9 < 130.0 (suppress!)
+        estimator.setCurrentCadenceStepsPerMin(139.8)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 5_005L,
+            durationMs = 4_000L,
+            cadenceStepsPerMin = 120.0,
+            trueVoCm = 8.0,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        assertNull("Effective cadence 129.9 spm must suppress VO to null", estimator.latestVerticalOscillationCm)
+        assertTrue("Boundary suppression must emit null", voEvents.lastOrNull() == null)
+
+        // Exact 500 ms step period (120.0 spm): with external 140.0 -> effective = 130.0 >= 130.0 (publish!)
+        estimator.setCurrentCadenceStepsPerMin(140.0)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 9_010L,
+            durationMs = 4_000L,
+            cadenceStepsPerMin = 120.0,
+            trueVoCm = 8.0,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        val boundaryVo = estimator.latestVerticalOscillationCm
+        assertNotNull("Effective cadence 130.0 spm must publish VO", boundaryVo)
+        assertTrue("Boundary 130.0 spm VO must stay in 5.0..13.0 cm (got $boundaryVo)", boundaryVo!! in 5.0..13.0)
+    }
+
+    @Tst("TST-SET-118.2")
+    @Test
+    fun testWalkToRunRecovery_clearsVoRollingWindowWithoutStaleWalkingSamples_TST_SET_118_2() {
+        val voEvents = mutableListOf<Double?>()
+        val estimator = PolarH10RunningDynamicsEstimator(
+            onVerticalOscillation = { voEvents.add(it) }
+        )
+
+        // 1. Initial running at 170 spm, ~9.5 cm
+        estimator.setCurrentCadenceStepsPerMin(170.0)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 0L,
+            durationMs = 6_000L,
+            cadenceStepsPerMin = 170.0,
+            trueVoCm = 9.5,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        assertNotNull("Initial run must populate VO", estimator.latestVerticalOscillationCm)
+
+        // 2. High-displacement uphill walk at 104 spm (12.0 cm) -> must suppress VO & clear 6-step window
+        estimator.setCurrentCadenceStepsPerMin(104.0)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 6_005L,
+            durationMs = 5_000L,
+            cadenceStepsPerMin = 104.0,
+            trueVoCm = 12.0,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+        assertNull("Walking segment must suppress VO to null", estimator.latestVerticalOscillationCm)
+
+        // 3. Resume running at 175 spm with distinctly lower VO (~6.5 cm) -> must recover cleanly without stale 9.5/12.0 cm bias
+        val eventsBeforeResume = voEvents.size
+        estimator.setCurrentCadenceStepsPerMin(175.0)
+        feedRunningStream(
+            estimator = estimator,
+            startMs = 11_010L,
+            durationMs = 5_000L,
+            cadenceStepsPerMin = 175.0,
+            trueVoCm = 6.5,
+            tiltX = 0.0,
+            tiltY = 0.0,
+            tiltZ = 1.0
+        )
+
+        val resumedVos = voEvents.drop(eventsBeforeResume).filterNotNull()
+        assertTrue("Resumed running must publish fresh VO updates", resumedVos.size >= 6)
+        // Checking index 2 (< 6-step SMOOTH_WINDOW_STEPS) proves clearVoWindow() flushed all prior 9.5/12.0 cm entries
+        // (an uncleared 6-step window still holding 3+ stale ~10-12 cm slots would bias index 2 above 8.5 cm).
+        val earlyRecoveredVo = resumedVos[2]
+        val steadyRecoveredVo = estimator.latestVerticalOscillationCm
+        assertNotNull("Resumed running must restore latestVerticalOscillationCm", steadyRecoveredVo)
+        assertNotNull("Resumed running must restore latestGroundContactTimeMs", estimator.latestGroundContactTimeMs)
+        assertTrue(
+            "Early recovered VO ($earlyRecoveredVo) must not carry stale 9.5/12.0 cm samples in 6-step window",
+            abs(earlyRecoveredVo - 6.5) <= 1.5
+        )
+        assertTrue(
+            "Steady recovered VO ($steadyRecoveredVo) must track ~6.5 cm within tolerance",
+            abs(steadyRecoveredVo!! - 6.5) <= 1.5
+        )
     }
 
     @Test
@@ -249,6 +425,51 @@ class PolarH10RunningDynamicsEstimatorTest {
         assertNotNull("resetForGap must clear poisoned 100 Hz avgDtMs so 200 Hz GCT recovers", recoveredGct)
         assertTrue("Recovered VO must stay within physiological 5.0..13.0 cm (got $recoveredVo)", recoveredVo!! in 5.0..13.0)
         assertTrue("Recovered GCT must stay within physiological 140..400 ms (got $recoveredGct)", recoveredGct!! in 140.0..400.0)
+    }
+
+    @Tst("TST-FIL-079.1")
+    @Test
+    fun subSampleCrossingInterpolation_eliminates5MsQuantizationWhilePreservingCalibratedGct_tstFil079_1() {
+        val stepPeriodSec = 60.0 / 164.0
+        val gctSweepSec = listOf(0.236, 0.238, 0.240, 0.242, 0.244, 0.246, 0.248)
+        val measuredGcts = ArrayList<Double>(gctSweepSec.size)
+
+        for ((idx, gctSec) in gctSweepSec.withIndex()) {
+            val est = PolarH10RunningDynamicsEstimator()
+            est.setCurrentCadenceStepsPerMin(164.0)
+            val stanceAmpMps2 = 9.80665 * stepPeriodSec * PI / (2.0 * gctSec)
+            val phaseShiftSec = (idx % 5) * 0.001 // 0..4 ms sub-sample phase shift
+            for (i in 0 until 2_000) {
+                val tMs = i * 5L
+                val phaseSec = ((i * 0.005 + phaseShiftSec) % stepPeriodSec)
+                val aDynMps2 = if (phaseSec < gctSec) {
+                    stanceAmpMps2 * sin(PI * phaseSec / gctSec) - 9.80665
+                } else {
+                    -9.80665
+                }
+                val zMg = (1000.0 + (aDynMps2 / 9.80665) * 1000.0).roundToInt()
+                est.onAccSample(0, 0, zMg, tMs)
+            }
+            val gctMs = requireNotNull(est.latestGroundContactTimeMs) { "Expected calibrated GCT for true ${gctSec * 1000} ms" }
+            assertTrue(
+                "Calibrated Polar H10 GCT $gctMs ms must stay in physiological [180, 300] ms",
+                gctMs in 180.0..300.0
+            )
+            measuredGcts.add(gctMs)
+        }
+
+        // Sub-5 ms interpolation must produce distinct non-5-ms-quantized values across a 12 ms sweep
+        val nonMultipleOf5Count = measuredGcts.count { it.roundToInt() % 5 != 0 }
+        assertTrue(
+            "Sub-sample crossing interpolation must break 5 ms staircase quantization (got $measuredGcts)",
+            nonMultipleOf5Count >= 3 && measuredGcts.distinct().size >= 5
+        )
+        for (k in 1 until measuredGcts.size) {
+            assertTrue(
+                "Swept GCT must remain monotonically non-decreasing (${measuredGcts[k - 1]} -> ${measuredGcts[k]})",
+                measuredGcts[k] >= measuredGcts[k - 1] - 1.0
+            )
+        }
     }
 
     private fun feedRunningStream(

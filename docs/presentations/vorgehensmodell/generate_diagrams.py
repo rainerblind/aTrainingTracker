@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate the minimalist, keynote-ready 10-slide German SVG/PNG deck
+"""Generate the minimalist, keynote-ready 12-slide German SVG/PNG deck
 and interactive HTML explorer for:
 'Agile Agentic ASPICE (AAA) — Vom Vibe-Coding zum Schichtbetrieb nach Höchstmaß'
 
@@ -264,10 +264,10 @@ def build_s01_overview() -> str:
     s = Slide("s01")
     s.header(
         "ÜBERBLICK",
-        "Unsere Reise in 5 Stufen (Juni – Nov. 2026)",
-        "Wie wir in 5 Monaten vom spontanen Vibe-Coding zum 24/7-Schichtbetrieb nach Höchstmaß gewachsen sind",
+        "Unsere Reise in 5 Stufen (Juni – Dez. 2026)",
+        "Wie wir in 6 Monaten vom spontanen Vibe-Coding zum 24/7-Schichtbetrieb nach Höchstmaß gewachsen sind",
         "indigo",
-        "Folie 1 / 10",
+        "Folie 1 / 12",
     )
 
     # Big 5-Step Rising Staircase (y=134..526)
@@ -306,16 +306,16 @@ def build_s01_overview() -> str:
     # Bottom Band: Growth Curve (Left) + 3 Big Numbers (Right) (y=558..768)
     # Left: Super simple REQ growth sparkline card
     s.box(48, 558, 930, 206, fill="#FFFFFF", stroke=C["blue"][3], sw=1.8, rx=16)
-    s.add(f'  <text x="76" y="594" font-family="{FONT_SANS}" font-size="18" font-weight="800" fill="{C["ink"]}">Wachstum der dokumentierten Anforderungen (Juni – Nov. 2026)</text>')
+    s.add(f'  <text x="76" y="594" font-family="{FONT_SANS}" font-size="18" font-weight="800" fill="{C["ink"]}">Wachstum der dokumentierten Anforderungen (Juni – Dez. 2026)</text>')
 
     pts = [
-        ("Jun", 80), ("Jul", 204), ("Sep", 313), ("Okt", 809), ("Mitte Nov", 1116), ("Heute", 1265),
+        ("Jun", 80), ("Jul", 204), ("Sep", 313), ("Okt", 809), ("Nov", 1344), ("Dez", 1542),
     ]
     px0, px1, py_top, py_bot = 110, 920, 626, 722
     coords = []
     for i, (lbl, val) in enumerate(pts):
         px = px0 + (i / (len(pts) - 1)) * (px1 - px0)
-        py = py_bot - (val / 1350.0) * (py_bot - py_top)
+        py = py_bot - (val / 1650.0) * (py_bot - py_top)
         coords.append((px, py, lbl, val))
     poly = f"{coords[0][0]:.1f},{py_bot} " + " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in coords) + f" {coords[-1][0]:.1f},{py_bot}"
     s.add(f'  <polygon points="{poly}" fill="{C["blue"][2]}" fill-opacity="0.8"/>')
@@ -328,8 +328,8 @@ def build_s01_overview() -> str:
 
     # Right: 3 Big Hero KPI cards stacked/side-by-side (x=1004..1552, y=558..768)
     kpis = [
-        ("1.265", "Anforderungen", "81 % automatisch verifiziert", "blue"),
-        ("80", "Retrospektiven", "Jeder Engpass floss ins Modell", "amber"),
+        ("1.542", "Anforderungen", "92 % automatisch verifiziert", "blue"),
+        ("142", "Retrospektiven", "Jeder Engpass floss ins Modell", "amber"),
         ("3× 24h", "Schichtbetrieb", "3 Schichten · 3 parallele Spuren", "teal"),
     ]
     ky = 558
@@ -358,7 +358,7 @@ def build_s02_vibe() -> str:
         "Vibe-Coding — Einfach mal drauflos",
         "Ein Mensch promptet direkt im Chat, ein KI-Agent schreibt sofort Code — bis es auf den ersten Blick läuft",
         "slate",
-        "Folie 2 / 10",
+        "Folie 2 / 12",
     )
     s.breadcrumbs(0, "slate")
 
@@ -401,7 +401,7 @@ def build_s03_augenmass() -> str:
         "Augenmaß — Mensch + gezielte Zweitmeinung",
         "Weiterhin ohne schweres Prozess-Gerüst — aber ein zweiter Agent kritisiert den ersten, bis das Gefühl stimmt",
         "blue",
-        "Folie 3 / 10",
+        "Folie 3 / 12",
     )
     s.breadcrumbs(1, "blue")
 
@@ -445,7 +445,7 @@ def build_s04_sorgfaeltig() -> str:
         "Sorgfältig — Ticket für Ticket sauber getestet",
         "Juni – August 2026: Erste Anforderungsliste, Jira-Tickets und automatisierte Tests unter direkter menschlicher Führung",
         "indigo",
-        "Folie 4 / 10",
+        "Folie 4 / 12",
     )
     s.breadcrumbs(2, "indigo")
 
@@ -488,7 +488,7 @@ def build_s05_hoechstmass_geburt() -> str:
         "Höchstmaß — Bewusste Stolpersteine & Gates",
         "September 2026: Erst verstehen, dann testen planen, dann architektonisch planen — Code erst nach Freigabe",
         "amber",
-        "Folie 5 / 10",
+        "Folie 5 / 12",
     )
     s.breadcrumbs(3, "amber")
 
@@ -539,7 +539,7 @@ def build_s06_hoechstmass_haertung() -> str:
         "Höchstmaß gehärtet — Parallelität & Kalt-Review",
         "Oktober – Mitte Nov. 2026: Regeln verdichtet, parallele Arbeitsbereiche und ein frischer End-Prüfer ohne Vorwissen",
         "rose",
-        "Folie 6 / 10",
+        "Folie 6 / 12",
     )
     s.breadcrumbs(4, "rose")
 
@@ -580,7 +580,7 @@ def build_s07_schichtbetrieb() -> str:
         "Schichtbetrieb nach Höchstmaß — 24/7 im Takt",
         "Seit Mitte Nov. 2026: Volle Höchstmaß-Qualität rund um die Uhr auf 3 Spuren — schnell, wirtschaftlich & kontrolliert",
         "teal",
-        "Folie 7 / 10",
+        "Folie 7 / 12",
     )
     s.breadcrumbs(5, "teal")
 
@@ -623,7 +623,7 @@ def build_s08_takt_rollen() -> str:
         "Wie der Schichtbetrieb heute tickt: Takt & Rollen",
         "Drei feste Schichten rund um die Uhr und eine glasklare Aufgabenteilung zwischen Mensch, Schichtführer und KI-Teams",
         "teal",
-        "Folie 8 / 10",
+        "Folie 8 / 12",
     )
 
     # Top Hero: Big Simple 24h Shift Bar (y=134..332)
@@ -699,7 +699,7 @@ def build_s09_ticket_weg() -> str:
         "Der Weg eines Tickets: 6 Stufen bis zum Menschen",
         "Jede Aufgabe durchläuft fünf geprüfte Arbeitsschritte plus einen kalten Live-Test — erst danach wird sie integriert",
         "blue",
-        "Folie 9 / 10",
+        "Folie 9 / 12",
     )
 
     # Main Pipeline Canvas (y=138..560)
@@ -775,7 +775,7 @@ def build_s10_sicherheitsnetz() -> str:
         "Unser 5-faches Sicherheitsnetz (Swiss-Cheese-Prinzip)",
         "Keine einzelne Prüfung ist perfekt — erst 5 unabhängige Barrieren mit verschiedenen Perspektiven stoppen Fehler sicher",
         "violet",
-        "Folie 10 / 10",
+        "Folie 10 / 12",
     )
 
     # Top Hero Visual: Large, Clear Swiss Cheese Slices (y=138..498)
@@ -848,6 +848,157 @@ def build_s10_sicherheitsnetz() -> str:
     return s.render()
 
 
+# =============================================================================
+# SLIDE 11: LEAN AAA v2 — ZWEI WOCHEN IM PRAXISTEST (KW47 vs. KW48-49)
+# =============================================================================
+def build_s11_lean_aaa_v2() -> str:
+    s = Slide("s11")
+    s.header(
+        "MESSWERTE · LEAN AAA v2",
+        "Zwei-Wochen-Experiment: Weniger Prosa, mehr Produktcode",
+        "Gemessene Wirkung auf aTrainingTracker: KW47-Baseline (v2.0) vs. KW48–49 Lean AAA v2 (40 Schichten, 339 Tickets, 846 SP)",
+        "teal",
+        "Folie 11 / 12",
+    )
+
+    # Top row: 4 KPI Hero Cards (y=138..326)
+    kpis = [
+        ("+11,1 Pp", "Produktcode-Anteil", "18,6 % → 29,7 % (Code+Tests 55,7 %)", "teal"),
+        ("−66,8 %", "Ticket-Prosa / Woche", "41.730 → 13.848 Zeilen · Specs −85,7 %", "blue"),
+        ("+35,1 %", "Story Points / Woche", "313 → 423 SP/Woche (22,8 min/SP stabil)", "emerald"),
+        ("0 Escapes", "Nach Release (Field)", "Process-Escapes 5 → 3 → 1 / Woche", "indigo"),
+    ]
+    kx = 48
+    kw = 354
+    for val, title, sub, col in kpis:
+        dark, main, soft, bdr = C[col]
+        s.box(kx, 138, kw, 188, fill="#FFFFFF", stroke=bdr, sw=2.0, rx=16)
+        s.add(f'  <rect x="{kx}" y="138" width="{kw}" height="10" rx="5" fill="{main}"/>')
+        s.add(f'  <text x="{kx+24}" y="212" font-family="{FONT_SANS}" font-size="40" font-weight="800" fill="{dark}">{esc(val)}</text>')
+        s.add(f'  <text x="{kx+24}" y="252" font-family="{FONT_SANS}" font-size="19" font-weight="800" fill="{C["ink"]}">{esc(title)}</text>')
+        s.add(f'  <text x="{kx+24}" y="286" font-family="{FONT_SANS}" font-size="14" font-weight="500" fill="{C["muted"]}">{esc(sub)}</text>')
+        kx += kw + 29
+
+    # Middle Left: Was wirklich Fehler fängt (x=48..784, y=354..756)
+    s.box(48, 354, 736, 402, fill="#FFFFFF", stroke=C["teal"][3], sw=1.8, rx=16)
+    s.add(f'  <text x="76" y="396" font-family="{FONT_SANS}" font-size="22" font-weight="800" fill="{C["teal"][0]}">Welche Kontrollen wirklich Fehler abfangen</text>')
+    bars = [
+        ("Abgeschaffte Prosa-Gates 1/2/4/5", "6,16 % (Claude-Stichprobe 1,56 %)", 0.062, "slate"),
+        ("Kalt-Review Stage 6 (alle Tiers)", "45,2 % (159 / 352 Tickets · 179 Bounces)", 0.452, "amber"),
+        ("Tier-A Gate 3 (Impl-Plan vor Code)", "71,5 % (98 / 137 Architektur-Treffer)", 0.715, "teal"),
+        ("PO-Abnahme mit Review-Kommentar", "91,0 % (379 akzeptierte Tickets)", 0.910, "emerald"),
+    ]
+    by = 434
+    for lbl, stat, frac, col in bars:
+        dark, main, soft, _ = C[col]
+        s.add(f'  <text x="76" y="{by}" font-family="{FONT_SANS}" font-size="15.5" font-weight="700" fill="{C["ink"]}">{esc(lbl)}</text>')
+        s.add(f'  <text x="756" y="{by}" text-anchor="end" font-family="{FONT_SANS}" font-size="14" font-weight="700" fill="{dark}">{esc(stat)}</text>')
+        s.add(f'  <rect x="76" y="{by+10}" width="680" height="22" rx="11" fill="{soft}"/>')
+        s.add(f'  <rect x="76" y="{by+10}" width="{int(680*frac)}" height="22" rx="11" fill="{main}"/>')
+        by += 76
+
+    # Middle Right: Ehrliche Lernpunkte & Überraschungen (x=816..1552, y=354..756)
+    s.box(816, 354, 736, 402, fill="#FFFFFF", stroke=C["amber"][3], sw=1.8, rx=16)
+    s.add(f'  <text x="844" y="396" font-family="{FONT_SANS}" font-size="22" font-weight="800" fill="{C["amber"][0]}">Ehrliche Überraschungen &amp; Adjustierungen</text>')
+    lessons = [
+        ("Risiko-Tiers A / B / C bewährt", "121 Tier-A · 163 Tier-B · 86 Tier-C · 0 stille Downgrades."),
+        ("Artefakt-Bloat wanderte zweimal", "Weniger Prosa legte 8.010 rohe XMLs & 84,7 MB PNGs offen → harte Limits."),
+        ("PO-Session-Reibung ehrlich geloggt", "KW48 NOT_PERFORMED ohne Schein-Freigabe → in Montags-Retro integriert."),
+        ("Anbieter-Resilienz nötig", "4,5 Tage Claude-Sonnet-Ausfall drückte Tier-A-Quote auf 19,2 % → Opus-Fallback."),
+    ]
+    ly = 442
+    for head, body in lessons:
+        s.add(f'  <circle cx="854" cy="{ly-6}" r="6" fill="{C["amber"][1]}"/>')
+        s.add(f'  <text x="872" y="{ly}" font-family="{FONT_SANS}" font-size="16.5" font-weight="800" fill="{C["ink"]}">{esc(head)}</text>')
+        s.add(f'  <text x="872" y="{ly+24}" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["body"]}">{esc(body)}</text>')
+        ly += 76
+
+    s.box(48, 786, 1504, 78, fill=C["emerald"][2], stroke=C["emerald"][1], sw=2.2, rx=14)
+    s.add(f'  <text x="800" y="832" text-anchor="middle" font-family="{FONT_SANS}" font-size="18.5" font-weight="700" fill="{C["emerald"][0]}">PO-Entscheidung (06.12.2026 · ATT-9548): KEEP &amp; ADJUST — Lean AAA v2 ist dauerhafter Standard (Quelle: method_scorecard.jsonl).</text>')
+    return s.render()
+
+
+# =============================================================================
+# SLIDE 12: DUAL-VENDOR-AUDIT (GEMINI vs. CLAUDE) & EHRLICHES REIFEGRAD-PROFIL
+# =============================================================================
+def build_s12_dual_vendor_audit() -> str:
+    s = Slide("s12")
+    s.header(
+        "MESSWERTE · DUAL-VENDOR-AUDIT",
+        "Ehrliche Bilanz: Gemini vs. Claude & ASPICE-Reifegrad",
+        "Fallstudie blinder Dual-Vendor-Audits (21.11. & 05.12.2026): Warum Selbstbewertung zu optimistisch ist und der strengere Prüfer gilt",
+        "indigo",
+        "Folie 12 / 12",
+    )
+
+    # Left Card: Rating Offset Table (x=48..844, y=138..756)
+    s.box(48, 138, 796, 618, fill="#FFFFFF", stroke=C["amber"][3], sw=1.8, rx=16)
+    s.add(f'  <text x="76" y="182" font-family="{FONT_SANS}" font-size="22" font-weight="800" fill="{C["amber"][0]}">Rating-Offset: Hersteller-KI vs. unabhängiger Prüfer</text>')
+    s.add(f'  <text x="76" y="208" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["muted"]}">Blinde PA-1.1-Bewertung desselben Stands (develop @ d5960809, ATT-9502)</text>')
+
+    # Table Header
+    s.add(f'  <rect x="76" y="228" width="740" height="40" rx="8" fill="{C["indigo"][2]}"/>')
+    s.add(f'  <text x="92" y="254" font-family="{FONT_SANS}" font-size="14.5" font-weight="800" fill="{C["indigo"][0]}">Prozess</text>')
+    s.add(f'  <text x="228" y="254" text-anchor="middle" font-family="{FONT_SANS}" font-size="14.5" font-weight="800" fill="{C["blue"][0]}">Gemini</text>')
+    s.add(f'  <text x="342" y="254" text-anchor="middle" font-family="{FONT_SANS}" font-size="14.5" font-weight="800" fill="{C["rose"][0]}">Claude</text>')
+    s.add(f'  <text x="412" y="254" font-family="{FONT_SANS}" font-size="14.5" font-weight="800" fill="{C["indigo"][0]}">Grund der Abweichung</text>')
+
+    rows = [
+        ("SYS.2 / 3", "F", "L−", "White-Box-SYSREQs, kein Modusmodell / PO-Stempel"),
+        ("SWE.2", "F", "L−", "Architektur-Doku wich teils vom echten Code ab"),
+        ("SWE.5", "L (CL 1)", "P+ (CL 0)", "Re-Runs überschrieben fehlgeschlagene Tier-2-Logs"),
+        ("SUP.1", "L− (CL 1)", "P (CL 0)", "QA über gleiches Agent2-Konto/Anbieter (SUP.1.BP1)"),
+        ("MAN.3", "L (CL 1)", "P+ (CL 0)", "Fehlendes V5.0.0-Release-Datum & Risiko-Rescoring"),
+    ]
+    ry = 286
+    for idx_r, (proc, gem, cla, why) in enumerate(rows):
+        bg = "#F8FAFC" if idx_r % 2 == 0 else "#FFFFFF"
+        s.add(f'  <rect x="76" y="{ry}" width="740" height="62" rx="8" fill="{bg}" stroke="{C["border_light"]}"/>')
+        s.add(f'  <text x="92" y="{ry+37}" font-family="{FONT_SANS}" font-size="16" font-weight="800" fill="{C["ink"]}">{esc(proc)}</text>')
+        s.add(f'  <text x="228" y="{ry+37}" text-anchor="middle" font-family="{FONT_SANS}" font-size="15.5" font-weight="800" fill="{C["blue"][0]}">{esc(gem)}</text>')
+        s.add(f'  <text x="342" y="{ry+37}" text-anchor="middle" font-family="{FONT_SANS}" font-size="15.5" font-weight="800" fill="{C["rose"][0]}">{esc(cla)}</text>')
+        s.add(f'  <text x="412" y="{ry+37}" font-family="{FONT_SANS}" font-size="14" font-weight="500" fill="{C["body"]}">{esc(why)}</text>')
+        ry += 72
+
+    s.box(76, 656, 740, 76, fill=C["rose"][2], stroke=C["rose"][3], sw=1.6, rx=12)
+    s.add(f'  <text x="100" y="688" font-family="{FONT_SANS}" font-size="15.5" font-weight="800" fill="{C["rose"][0]}">Befund: Keine einzige Claude-Note lag über Gemini.</text>')
+    s.add(f'  <text x="100" y="714" font-family="{FONT_SANS}" font-size="14" font-weight="500" fill="{C["body"]}">Hersteller-gleiche Selbstbewertung zeigt messbaren Aufwärts-Bias.</text>')
+
+    # Right Top: Orthogonal Catches (x=876..1552, y=138..438)
+    s.box(876, 138, 676, 300, fill="#FFFFFF", stroke=C["violet"][3], sw=1.8, rx=16)
+    s.add(f'  <text x="904" y="182" font-family="{FONT_SANS}" font-size="22" font-weight="800" fill="{C["violet"][0]}">Beide Anbieter fangen andere Fehler</text>')
+    s.box(904, 204, 620, 96, fill=C["blue"][2], stroke=C["blue"][3], sw=1.4, rx=12)
+    s.add(f'  <text x="924" y="236" font-family="{FONT_SANS}" font-size="16" font-weight="800" fill="{C["blue"][0]}">Google Gemini fand exklusiv:</text>')
+    s.add(f'  <text x="924" y="264" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["body"]}">• Echten App-Crash (8/12 FGS-Sweep-Fehler, M11)</text>')
+    s.add(f'  <text x="924" y="286" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["body"]}">• Provisorisches QA-Konto &amp; fehlende CLI-Provenienz (G49-01)</text>')
+
+    s.box(904, 316, 620, 102, fill=C["amber"][2], stroke=C["amber"][3], sw=1.4, rx=12)
+    s.add(f'  <text x="924" y="348" font-family="{FONT_SANS}" font-size="16" font-weight="800" fill="{C["amber"][0]}">Anthropic Claude Opus fand exklusiv:</text>')
+    s.add(f'  <text x="924" y="376" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["body"]}">• Fail-Fast-Masking im Verifier &amp; stille REQ-Änderung (C49-01/02)</text>')
+    s.add(f'  <text x="924" y="398" font-family="{FONT_SANS}" font-size="14.5" font-weight="500" fill="{C["body"]}">• NFR-Schönfärberei (C49-04) &amp; 32 banalservice/-Code-Findings</text>')
+
+    # Right Bottom: Honest Capability Profile (x=876..1552, y=466..756)
+    s.box(876, 466, 676, 290, fill="#FFFFFF", stroke=C["teal"][3], sw=2.0, rx=16)
+    s.add(f'  <text x="904" y="510" font-family="{FONT_SANS}" font-size="22" font-weight="800" fill="{C["teal"][0]}">Ehrlicher ASPICE-4.0-Stand (05.12.2026)</text>')
+    s.box(904, 534, 294, 114, fill=C["teal"][2], stroke=C["teal"][1], sw=2.0, rx=12)
+    s.add(f'  <text x="1051" y="586" text-anchor="middle" font-family="{FONT_SANS}" font-size="36" font-weight="800" fill="{C["teal"][0]}">9 / 15</text>')
+    s.add(f'  <text x="1051" y="618" text-anchor="middle" font-family="{FONT_SANS}" font-size="15" font-weight="700" fill="{C["ink"]}">Prozesse auf CL 1</text>')
+    s.add(f'  <text x="1051" y="638" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="500" fill="{C["muted"]}">(+2 CL1-Kandidaten: SYS.4, SWE.5)</text>')
+
+    s.box(1230, 534, 294, 114, fill=C["slate"][2], stroke=C["slate"][1], sw=2.0, rx=12)
+    s.add(f'  <text x="1377" y="586" text-anchor="middle" font-family="{FONT_SANS}" font-size="36" font-weight="800" fill="{C["slate"][0]}">0 / 15</text>')
+    s.add(f'  <text x="1377" y="618" text-anchor="middle" font-family="{FONT_SANS}" font-size="15" font-weight="700" fill="{C["ink"]}">Prozesse auf CL 2</text>')
+    s.add(f'  <text x="1377" y="638" text-anchor="middle" font-family="{FONT_SANS}" font-size="12.5" font-weight="500" fill="{C["muted"]}">wartet auf M4-Feldtest &amp; PO-Sign-off</text>')
+
+    s.add(f'  <text x="904" y="688" font-family="{FONT_SANS}" font-size="14.5" font-weight="700" fill="{C["ink"]}">Veröffentlichte Claim-Regel:</text>')
+    s.add(f'  <text x="904" y="714" font-family="{FONT_SANS}" font-size="14" font-weight="500" fill="{C["body"]}">Es gilt immer das strengere unabhängige Claude-Urteil + PO-Freigabe.</text>')
+    s.add(f'  <text x="904" y="736" font-family="{FONT_SANS}" font-size="13.5" font-weight="500" fill="{C["muted"]}">Quelle: 2026-12-04_dual_vendor_aspice_audit.md · ATT-10050 / ATT-9548</text>')
+
+    s.box(48, 786, 1504, 78, fill=C["indigo"][2], stroke=C["indigo"][1], sw=2.2, rx=14)
+    s.add(f'  <text x="800" y="832" text-anchor="middle" font-family="{FONT_SANS}" font-size="18.5" font-weight="700" fill="{C["indigo"][0]}">Kernerkenntnis: CL 1 ist mit KI schnell erreichbar — CL 2 hängt an echter Unabhängigkeit &amp; menschlicher Freigabe.</text>')
+    return s.render()
+
+
 SLIDES = [
     ("01_evolution_ueberblick",   "A", "01 · Überblick",       "Unsere Reise in 5 Stufen (Juni – Nov. 2026)", build_s01_overview,
      "Einstiegsfolie: Zeigt den gesamten Entwicklungsbogen in 5 Monaten und wie aus 80 Anforderungen 1.265 verifizierte Anforderungen wurden."),
@@ -869,6 +1020,10 @@ SLIDES = [
      "Visualisiert die 6 klaren Schritte von der Analyse über den Code-Stopp bis zum kalten Live-Check inkl. automatischer Nachbesserungs-Schleife."),
     ("10_heute_sicherheitsnetz",  "B", "10 · Sicherheitsnetz", "Unser 5-faches Sicherheitsnetz (Swiss Cheese)", build_s10_sicherheitsnetz,
      "Erklärt das Swiss-Cheese-Prinzip mit 5 unabhängigen Prüfschichten sowie die 3 Test-Rhythmen (Ticket, Schichtwechsel, Wochen-Check mit Gemini & Claude)."),
+    ("11_lean_aaa_v2_ergebnisse", "C", "11 · Lean AAA v2",     "Lean AAA v2 — Zwei Wochen im Praxistest (KW47 vs. KW48–49)", build_s11_lean_aaa_v2,
+     "Empirische Auswertung nach 40 Schichten (339 Tickets, 846 SP): +11,1 Pp Produktcode, −66,8 % Ticket-Prosa, +35,1 % Story Points, 0 Field-Escapes — Entscheidung Keep & Adjust."),
+    ("12_dual_vendor_audit_profil","C","12 · Dual-Vendor-Audit","Ehrliche Bilanz: Gemini vs. Claude & ASPICE-Reifegrad", build_s12_dual_vendor_audit,
+     "Fallstudie blinder Dual-Vendor-Audits: systematischer Selbstbewertungs-Bias bei Gemini vs. Claude, orthogonale Funde beider Anbieter und ehrlicher Reifegrad (9/15 CL 1, 0/15 CL 2)."),
 ]
 
 
@@ -913,7 +1068,7 @@ def build_html(svgs: dict[str, str], for_artifact: bool = True) -> str:
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Vorgehensmodell Präsentation (10 Folien) — Vom Vibe-Coding zum Schichtbetrieb</title>
+  <title>Vorgehensmodell Präsentation (12 Folien) — Vom Vibe-Coding zum Schichtbetrieb</title>
   {head_extra}
   <style>
     {root_vars}
@@ -966,7 +1121,7 @@ def build_html(svgs: dict[str, str], for_artifact: bool = True) -> str:
     <div class="topbar">
       <div>
         <h1>Vom Vibe-Coding zum Schichtbetrieb nach Höchstmaß</h1>
-        <p>Kompakte 10-Folien-Präsentation · Pfeiltasten (← / →) zum Blättern · Direkt-Export als SVG oder HD-PNG</p>
+        <p>Kompakte 12-Folien-Präsentation · Pfeiltasten (← / →) zum Blättern · Direkt-Export als SVG oder HD-PNG</p>
       </div>
       <div class="actions">
         <button class="btn" id="btn-svg">⬇ SVG</button>
@@ -984,7 +1139,7 @@ def build_html(svgs: dict[str, str], for_artifact: bool = True) -> str:
         <div class="note" id="speaker-note"></div>
         <div class="pager">
           <button class="btn" id="btn-prev">← Zurück</button>
-          <span class="counter" id="counter">1 / 10</span>
+          <span class="counter" id="counter">1 / 12</span>
           <button class="btn btn-primary" id="btn-next">Weiter →</button>
         </div>
       </div>
@@ -1003,7 +1158,7 @@ def build_html(svgs: dict[str, str], for_artifact: bool = True) -> str:
         if (s.group !== lastGrp) {{
           const lbl = document.createElement('span');
           lbl.className = 'sep';
-          lbl.textContent = s.group === 'A' ? 'Die Reise:' : '|  Heute:';
+          lbl.textContent = s.group === 'A' ? 'Die Reise:' : s.group === 'B' ? '|  Heute:' : '|  Messwerte (v2):';
           nav.appendChild(lbl);
           lastGrp = s.group;
         }}
@@ -1085,14 +1240,15 @@ def main():
         sp = OUT_DIR / f"{slug}.svg"
         pp = OUT_DIR / f"{slug}.png"
         sp.write_text(svg_str, encoding="utf-8")
-        subprocess.run(
+        proc = subprocess.run(
             [
-                "inkscape", str(sp),
+                "inkscape", "--pipe",
                 "--export-type=png", "--export-width=2400", "--export-height=1350",
-                f"--export-filename={pp}",
             ],
+            input=svg_str.encode("utf-8"),
             check=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
         )
+        pp.write_bytes(proc.stdout)
         print(f"Rendered {pp.name} ({pp.stat().st_size // 1024} KB)", flush=True)
 
     (OUT_DIR / "index.html").write_text(build_html(svgs, for_artifact=False), encoding="utf-8")

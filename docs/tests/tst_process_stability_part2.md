@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.176  
+**Version**: 1.0.185  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 147
+**Total Tests**: 150
 
 ---
 
@@ -2643,10 +2643,76 @@
 
 ---
 
+### TST-PRO-157: **Per-Ticket & Commit-SHA Persistent JUnit XML Cache Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-157` (`REQ-PRO-157.1`–`REQ-PRO-157.3`)
+- **Component**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Jira**: `ATT-10405`
+- **Test Description**:
+  1. *Atomic Per-Ticket/SHA Batch Persistence (`TST-PRO-157.1`, `tools/test_auto_gate.py`)*:
+     • Run multi-batch `run_android_tests()` where Batch 1 passes and Batch 2 fails, and assert Batch 1's passing `TEST-*.xml` files and `cache_meta.json` (with full `commit_sha`, `short_sha`, `xml_sha256`, `xml_mtime`, `tests`) are atomically persisted under `<junit_cache_dir>/<KEY>/<SHORT_SHA>/` (with zero lingering `.tmp` files and failed Batch 2 suites excluded); verify `ATT_AUTO_GATE_XML_CACHE_DIR` / `--junit-cache-dir` overrides and clean skip on non-git/unkeyed runs. Tag `@tst("TST-PRO-157.1")`.
+  2. *Cross-Lane Overwrite Immunity & `ATT-10319` Freshness Enforcement (`TST-PRO-157.2`, `tools/test_auto_gate.py`)*:
+     • Simulate Ticket A completing Batch 1 at `<SHA_A>`, Ticket B subsequently deleting/overwriting `app/build/test-results/testDebugUnitTest/` and `auto_gate_junit_stamp.json` (including writing Ticket B's own XMLs for shared suite names), and Ticket A retrying with `--reuse-junit-xmls` (both `run_android_tests` and `--skip-tests --reuse-junit-xmls` via `collect_reused_junit_xmls` / `run_automated_gates`). Assert Ticket A reuses Batch 1 exclusively from `<KEY_A>/<SHORT_SHA_A>/` without re-running Batch 1; verify stale `<OLD_SHA>` commits, newer dirty source edits, corrupted `xml_sha256` / mismatched `cache_meta.json`, and failing cached XMLs are strictly rejected. Tag `@tst("TST-PRO-157.2")`.
+  3. *Bounded LRU Cache Pruning (`TST-PRO-157.3`, `tools/test_auto_gate.py`)*:
+     • Populate `<junit_cache_dir>` above `junit_cache_max_entries` (`ATT_AUTO_GATE_XML_CACHE_MAX_ENTRIES` / `--junit-cache-max-entries`, plus `< 1` validation), trigger a cache reuse on an older entry to bump its LRU recency, and persist a new batch. Assert only the least-recently-used inactive `<KEY>/<SHORT_SHA>/` entries (and empty `<KEY>/` parents) are pruned to stay `<= max_entries` while the active and recently reused entries remain intact. Tag `@tst("TST-PRO-157.3")`.
+
+---
+
+### TST-PRO-158: **Conditional `-PskipTestSourceLint=true` Lint Gating & Ceremony 2 Non-Android Skip Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-158` (`REQ-PRO-158.1`–`REQ-PRO-158.3`)
+- **Component**: `app/build.gradle`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Jira**: `ATT-10403`
+- **Test Description**:
+  1. *Build Script `-PskipTestSourceLint=true` Gating & Production Lint Invariants (`TST-PRO-158.1`, `ReleaseCiAndLintConfigContractTest.kt`)*:
+     • Assert `app/build.gradle` gates `ignoreTestSources` on `project.findProperty('skipTestSourceLint')` (`ignoreTestSources = skipTestSourceLint`) inside `android { lint { ... } }`, does NOT set `checkTestSources = !skipTestSourceLint` or `true` (preserving AGP default `checkTestSources = false` on default/CI/Weekly/Release builds), and preserves `abortOnError = true`, `checkReleaseBuilds = true`, `baseline = file('lint-baseline.xml')`, `htmlReport = true`, `xmlReport = true`, and `0` `Recycle` entries. Tag `@Tst("TST-PRO-158.1")`.
+  2. *Gradle `--dry-run` Task Graph & Empirical Production-Only Lint Runtime (`TST-PRO-158.2`, Gradle CLI)*:
+     • Compare `./gradlew :app:lintDebug --dry-run` vs. `./gradlew :app:lintDebug -PskipTestSourceLint=true --dry-run`, verifying `:app:lintAnalyzeDebugUnitTest` and `:app:lintAnalyzeDebugAndroidTest` are present by default and omitted ONLY when `-PskipTestSourceLint=true` while `:app:lintAnalyzeDebug` remains scheduled.
+     • Measure live wall-clock runtime of `./gradlew :app:lintDebug -PskipTestSourceLint=true --max-workers=2`, confirming `:app:lintAnalyzeDebug` executes production analysis, `:app:lintAnalyzeDebugUnitTest` is skipped, and record the measured wall-clock duration transparently.
+  3. *Governance, Skill Parity & Python Contract Suite (`TST-PRO-158.3`, `tools/verify_skills.py`, `tools/test_auto_gate.py`, `tools/test_flock_serialization.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `.agents/rules/aspice_governance.md` (`Rule 7.5` + version bump + Change History), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/stage5-verification/SKILL.md` specify `-PskipTestSourceLint=true` for Ceremony 2 `:app:lintDebug` when `app/` changed and skip `:app:lintDebug` when `git diff --name-only develop...HEAD` touches zero `app/` files, and pass `verify_skills.py`, `test_auto_gate.py`, `test_flock_serialization.py`, and `verify_requirement_governance.py`.
+
+---
+
+### TST-PRO-159: **Concurrent Wall-Clock NFR Benchmark Fan-Out Deferral, Direct-Edit Override & Audit Metadata Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-159` (`REQ-PRO-159.1`–`REQ-PRO-159.3`)
+- **Component**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Jira**: `ATT-10404`
+- **Test Description**:
+  1. *Transitive/Hub Fan-Out Deferral & Functional-Method Preservation (`TST-PRO-159.1`, `tools/test_auto_gate.py`)*:
+     • Verify `select_dependent_tests()` on `BANALService.java` and `UnicycleOdometryEkf.kt` (without modifying `MeasuredNfrBenchmarkTest.kt` or `ExtendedRtsOdometrySmootherTest.kt`, both in synthetic temp repos and against live `REPO_ROOT`) excludes `MeasuredNfrBenchmarkTest` from `android_tests` and records it in `deferred_suites` and `deferred_wall_clock_benchmarks`.
+     • Verify `ExtendedRtsOdometrySmootherTest` remains in `android_tests` when `UnicycleOdometryEkf.kt` changes, `ExtendedRtsOdometrySmootherTest#testPerformanceBenchmark_14400Samples_executesUnder100Ms` is recorded in `deferred_wall_clock_benchmarks`, and `run_android_tests()` expands Gradle `--tests` arguments to all non-benchmark `@Test` functional methods (including methods annotated with `@Tst(...)` between `@Test` and `fun`) while omitting `testPerformanceBenchmark_14400Samples_executesUnder100Ms`. Tag `@tst("TST-PRO-159.1")`.
+  2. *Direct-Edit Override (`TST-PRO-159.2`, `tools/test_auto_gate.py`)*:
+     • Verify that when `MeasuredNfrBenchmarkTest.kt` (or `ExtendedRtsOdometrySmootherTest.kt`) is directly included in `changed_files`, `select_dependent_tests()` includes it in `android_tests` (`tier0_count >= 1`) with zero benchmark deferral for that file, and `run_android_tests()` invokes the full suite directly including `testPerformanceBenchmark_14400Samples_executesUnder100Ms`. Tag `@tst("TST-PRO-159.2")`.
+  3. *Transparent `evidence_summary.json` / Gate Report Audit & Tier-2/Weekly Preservation (`TST-PRO-159.3`, `tools/test_auto_gate.py`)*:
+     • Run `run_automated_gates()`, `build_evidence_bundle()`, and `render_gate_report_markdown()` with mocked Gradle on hub edits (`BANALService.java` / `UnicycleOdometryEkf.kt`), asserting `evidence_summary.json` and the markdown report record `deferred_suites`, `deferred_wall_clock_benchmarks`, and `deferred_wall_clock_benchmark_count` accurately.
+     • Verify `defer_wall_clock_benchmarks=False` / `--include-wall-clock-benchmarks` preserves full benchmark execution and verify `MeasuredNfrBenchmarkTest.kt` & `ExtendedRtsOdometrySmootherTest.kt` remain untouched (no weakened latency thresholds, Tier-2 & Weekly Full Suite intact). Tag `@tst("TST-PRO-159.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.185` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-159.1")` single-line `@Tst(...) @Test` assertion, `@tst("TST-PRO-159.2")` direct-edit `run_android_tests()` verification, and partial cached/local XML rejection + non-overwrite guard tests (`58/58` `test_auto_gate.py` PASS). |
+| `1.0.184` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Promoted `TST-PRO-159` (`TST-PRO-159.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `57/57` `test_auto_gate.py` PASS (`0` fail, `0` err, `0` skip) and dependent Python/governance verification. |
+| `1.0.183` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Added `[Planned]` `TST-PRO-159` (`TST-PRO-159.1`–`.3`) covering fan-out deferral on `BANALService.java`/`UnicycleOdometryEkf.kt` with preserved `ExtendedRtsOdometrySmootherTest` functional methods, direct-edit override, and transparent `evidence_summary.json` + gate report auditing. |
+| `1.0.181` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Added `[Planned]` `TST-PRO-158` (`TST-PRO-158.1`–`.3`) covering `ReleaseCiAndLintConfigContractTest` `-PskipTestSourceLint=true` contract, `--dry-run` task-graph differential + empirical wall-clock runtime, and Ceremony 2 skill/governance parity. |
+| `1.0.182` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Stage 6 Bounce 1/5 heal & re-verification (`[Verified]`): updated `TST-PRO-158.1`/`.3` for `ignoreTestSources`-only gating (no `checkTestSources = !skipTestSourceLint` / `true`) and `.agents/skills/stage5-verification/SKILL.md:32` parity, preserving empirical `23m 21s` (`1,403,152 ms`) production lint finding. |
+| `1.0.180` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: added `@tst("TST-PRO-157.2")` dirty Android build-input cache-poisoning prevention test (`test_tst_pro_157_2_dirty_android_tree_skips_cache_persistence_while_non_android_dirty_persists`, `54/54` `test_auto_gate.py` PASS). |
+| `1.0.179` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-157.2")` missing/malformed `xml_sha256` & unsafe `xml_file` rejection tests and `@tst("TST-PRO-157.3")` cross-process `.cache.lock` `fcntl.flock` concurrency + vanished-dir prune resilience tests (`53/53` `test_auto_gate.py` PASS). |
+| `1.0.178` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Promoted `TST-PRO-157` (`TST-PRO-157.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `51/51` `test_auto_gate.py` PASS, `test_generate_test_evidence.py` & `test_jira_util.py` PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.177` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Added `[Planned]` `TST-PRO-157` (`TST-PRO-157.1`–`.3`) covering per-ticket/SHA atomic JUnit XML batch caching, cross-lane overwrite immunity under `--reuse-junit-xmls`, `ATT-10319` commit-SHA/mtime/SHA-256 freshness rejection, and bounded LRU pruning. |
 | `1.0.176` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-156.1")` stubborn-grandchild `pgid` `SIGKILL` regression test and `@tst("TST-PRO-156.2")` lock-holder-reap-before-lock & tightened executable/JVM matcher tests (`test_flock_serialization.py` `32/32` PASS). |
 | `1.0.175` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Promoted `TST-PRO-156` (`TST-PRO-156.1`–`.3`, `@tst`-linked in `tools/test_flock_serialization.py`) to `[Verified]` after `test_flock_serialization.py` (`29/29` PASS), `test_parallel_sprint_lock.py` (`9/9` PASS), `test_host_memory_hygiene.py` (`11/11` PASS), `verify_skills.py` (`12/12` PASS), and `check_secrets_hygiene.py` PASS. |
 | `1.0.174` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Added `[Planned]` `TST-PRO-156` (`TST-PRO-156.1`–`.3`) covering process-group `SIGTERM` propagation, mocked `/proc` repo-scoped orphan reaping + non-repo Java/caller/ancestor immunity + `./gradlew --stop`, and pre-Ceremony-2 skill/governance ordering contracts. |

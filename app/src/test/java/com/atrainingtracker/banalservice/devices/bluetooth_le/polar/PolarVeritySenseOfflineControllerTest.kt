@@ -71,10 +71,14 @@ import io.mockk.slot
 import io.mockk.unmockkAll
 import io.mockk.verify
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.async
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -164,6 +168,7 @@ class PolarVeritySenseOfflineControllerTest {
         every { mockSportTypesRepo.ensureSwimSportTypeExists() } returns 101L
 
         PolarVeritySenseOfflineController.poolLengthOverrideMeters = 25.0
+        PolarRetrySyncCoordinator.resetForTesting()
 
         coEvery { mockApi.isFtuDone(any()) } returns true
         every { mockApi.getTrainingSessionReferences(any()) } returns flowOf()
@@ -1676,5 +1681,153 @@ class PolarVeritySenseOfflineControllerTest {
         coVerify(exactly = 1) { mockApi.getOfflineRecord(verityPolarId, entry, null) }
         verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(2433L) }
         coVerify(exactly = 2) { mockApi.removeOfflineRecord(verityPolarId, entry) }
+    }
+
+    // REQ-SET-119.4 / TST-SET-121.5
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-121.5")
+    @Test
+    fun testSyncPendingWorkoutResult_classifiesTransferTimeoutProtocolErrorNoRecordingAndUnreachable_TST_SET_121_5() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        val anchorMs = java.time.Instant.parse("2026-12-09T19:55:01Z").toEpochMilli()
+        val entry = PolarOfflineRecordingEntry(
+            path = "/U/0/20261209/R/195501/HR.REC",
+            size = 1024L,
+            date = java.time.Instant.ofEpochMilli(anchorMs).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+            type = PolarBleApi.PolarDeviceDataType.HR
+        )
+        every { mockSummariesDb.getPolarPendingSyncData(8480L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData(
+                verityPolarId,
+                "${PolarVeritySenseOfflineController.VERITY_EXERCISE_PREFIX}${entry.path}",
+                anchorMs,
+                anchorMs + 60_000L,
+                true
+            )
+        every { mockWorkoutRepo.getBaseFileName(8480L) } returns "2026-12-09_verity_retry"
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-09_verity_retry") } returns true
+        mockReadyFeatures(verityPolarId)
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns flowOf(entry)
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } returns emptyFlow()
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        // 1. Connected + getOfflineRecord throws PftpResponseError -> PROTOCOL_ERROR
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        every { pftpError.cause } returns null
+        coEvery { mockApi.getOfflineRecord(verityPolarId, entry, null) } throws pftpError
+        val pftpResult = PolarVeritySenseOfflineController.syncPendingWorkoutResult(context, 8480L)
+        assertFalse(pftpResult.success)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, pftpResult.failureReason)
+
+        // 2. Connected + getOfflineRecord throws TimeoutException -> TRANSFER_TIMEOUT
+        coEvery { mockApi.getOfflineRecord(verityPolarId, entry, null) } throws java.util.concurrent.TimeoutException("Timed out")
+        val timeoutResult = PolarVeritySenseOfflineController.syncPendingWorkoutResult(context, 8480L)
+        assertFalse(timeoutResult.success)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, timeoutResult.failureReason)
+
+        // 3. Connected + no matching recordings -> NO_RECORDING_FOUND
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns emptyFlow()
+        val noRecResult = PolarVeritySenseOfflineController.syncPendingWorkoutResult(context, 8480L)
+        assertFalse(noRecResult.success)
+        assertEquals(PolarSyncFailureReason.NO_RECORDING_FOUND, noRecResult.failureReason)
+    }
+
+    // REQ-SET-119.4 / TST-SET-121.5
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-121.5")
+    @Test
+    fun testSyncPendingWorkoutResult_listOfflineRecordingsPftpErrorClassifiesProtocolErrorNotNoRecording_TST_SET_121_5() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        val anchorMs = java.time.Instant.parse("2026-12-09T19:55:01Z").toEpochMilli()
+        every { mockSummariesDb.getPolarPendingSyncData(8481L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData(
+                verityPolarId,
+                "${PolarVeritySenseOfflineController.VERITY_EXERCISE_PREFIX}/U/0/HR.REC",
+                anchorMs,
+                anchorMs + 60_000L,
+                true
+            )
+        every { mockWorkoutRepo.getBaseFileName(8481L) } returns "2026-12-09_verity_list_err"
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-09_verity_list_err") } returns true
+        mockReadyFeatures(verityPolarId)
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } returns emptyFlow()
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        every { pftpError.cause } returns null
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns flow { throw pftpError }
+
+        val result = PolarVeritySenseOfflineController.syncPendingWorkoutResult(context, 8481L)
+        assertFalse(result.success)
+        assertEquals(
+            "PFTP listing error must classify as PROTOCOL_ERROR rather than NO_RECORDING_FOUND",
+            PolarSyncFailureReason.PROTOCOL_ERROR,
+            result.failureReason
+        )
+    }
+
+    // REQ-SET-119.4 / TST-SET-121.5
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-121.5")
+    @Test
+    fun testStopAndBackfillWorkout_connectedPftpErrorAndForeignTimeoutRecordPendingAndCoordinatorReason_TST_SET_121_5() = runBlocking {
+        PolarVeritySenseOfflineController.sdkIntOverride = 33
+        PolarVeritySenseOfflineController.apiOverride = mockApi
+        val anchorMs = java.time.Instant.parse("2026-12-09T19:55:01Z").toEpochMilli()
+        val entry = PolarOfflineRecordingEntry(
+            path = "/U/0/20261209/R/195501/HR.REC",
+            size = 1024L,
+            date = java.time.Instant.ofEpochMilli(anchorMs).atZone(ZoneId.systemDefault()).toLocalDateTime(),
+            type = PolarBleApi.PolarDeviceDataType.HR
+        )
+        every { mockSamplesDb.hasMissingHeartRateSamples(any()) } returns true
+        mockReadyFeatures(verityPolarId)
+        coEvery { mockApi.connectToDevice(verityPolarId) } just Runs
+        coEvery { mockApi.waitForConnection(verityPolarId) } just Runs
+        coEvery { mockApi.getOfflineRecordingStatus(verityPolarId) } returns emptyList()
+        every { mockApi.listOfflineRecordings(verityPolarId) } returns flowOf(entry)
+        every { mockApi.getTrainingSessionReferences(verityPolarId) } returns emptyFlow()
+        coEvery { mockApi.disconnectFromDevice(verityPolarId) } just Runs
+
+        // 1. Connected stop-time PFTP error -> persists pending sync & records PROTOCOL_ERROR in coordinator
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        every { pftpError.cause } returns null
+        coEvery { mockApi.getOfflineRecord(verityPolarId, entry, null) } throws pftpError
+
+        val pftpOk = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8482L,
+            baseFileName = "2026-12-09_verity_stop_pftp",
+            startTimeMs = anchorMs
+        )
+        assertFalse(pftpOk)
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8482L, verityPolarId, any(), any(), any()) }
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, PolarRetrySyncCoordinator.stateFor(8482L).failureReason)
+
+        // 2. Connected stop-time foreign TimeoutCancellationException -> persists pending sync & records TRANSFER_TIMEOUT
+        PolarVeritySenseOfflineController.setArmedForTesting(true, verityPolarId, verityMac)
+        coEvery { mockApi.getOfflineRecord(verityPolarId, entry, null) } coAnswers {
+            withTimeout(10L) { delay(500L) }
+            throw AssertionError("unreachable")
+        }
+
+        val timeoutOk = PolarVeritySenseOfflineController.stopAndBackfillWorkout(
+            context = context,
+            workoutId = 8483L,
+            baseFileName = "2026-12-09_verity_stop_timeout",
+            startTimeMs = anchorMs
+        )
+        assertFalse(timeoutOk)
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8483L, verityPolarId, any(), any(), any()) }
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, PolarRetrySyncCoordinator.stateFor(8483L).failureReason)
     }
 }

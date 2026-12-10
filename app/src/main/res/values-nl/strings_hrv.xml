@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">RR/PPI-signaal gepauzeerd</string>
     <string name="morning_hrv_active_slot_dropout_body">Blijf stil en controleer het huidcontact, of annuleer voor een stabiel signaal.</string>
     <string name="morning_hrv_active_slot_error_title">Meetfout</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Klaar</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Wachten op RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Geen sensor</string>
+    <string name="morning_hrv_pinned_btn_start">Start</string>
+    <string name="morning_hrv_pinned_btn_done">Gereed</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Verbind HF</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Alleen HF</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR klaar</string>
+    <string name="morning_hrv_pinned_status_optimal">Optimaal</string>
+    <string name="morning_hrv_pinned_status_low">Laag</string>
+    <string name="morning_hrv_pinned_status_elevated">Verhoogd</string>
+    <string name="morning_hrv_pinned_status_calibrating">Kalibreren</string>
+    <string name="morning_hrv_pinned_status_completed">Voltooid</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Auto-opgeslagen</string>
+    <string name="morning_hrv_pinned_review_quality">Check signaal</string>
+    <string name="morning_hrv_pinned_not_saved">Niet opgeslagen</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Geen HF-sensor</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Verbind een ECG-borstband of optische PPI-sensor voor HRV. Welzijn invullen kan hieronder.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">HF verbonden; wachten op RR/PPI-slagen. Controleer het contact of wacht even.</string>
+    <string name="morning_hrv_active_slot_ready_body">HRV-signaal klaar. Tik boven op Start of vul hieronder slaap en welzijn in.</string>
 </resources>

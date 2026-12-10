@@ -153,11 +153,15 @@
 
     <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
     <string name="polar_h10_retry_sync_title">Données hors ligne Polar H10 disponibles</string>
-    <string name="polar_h10_retry_sync_desc">Le capteur cardiaque était en veille à la fin de la séance. Mettez la ceinture ou humidifiez et reliez les deux boutons de pression avec les doigts pour le réveiller, assurez-vous qu\'il n\'est pas connecté à d\'autres appareils et synchronisez maintenant.</string>
+    <string name="polar_h10_retry_sync_desc">Les données de fréquence cardiaque hors ligne n\'ont pas pu être synchronisées à l\'arrêt du suivi. Gardez le Polar H10 éveillé et à proximité (mettez la ceinture ou humidifiez et reliez les deux boutons de pression avec les doigts), assurez-vous qu\'il n\'est pas connecté à d\'autres appareils, puis appuyez sur Synchroniser maintenant.</string>
     <string name="polar_h10_retry_sync_action">Synchroniser maintenant</string>
     <string name="polar_h10_retry_sync_dismiss">Ignorer</string>
     <string name="polar_h10_retry_syncing">Synchronisation du Polar H10…</string>
     <string name="polar_h10_retry_sync_failed">Impossible de se connecter au Polar H10. Réveillez le capteur et réessayez.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Connecté au Polar H10, mais le transfert de données a expiré. Gardez le capteur près de votre téléphone et réessayez.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Connecté au Polar H10, mais le transfert de données a été interrompu. Gardez le capteur près de votre téléphone et réessayez.</string>
+    <string name="polar_h10_retry_sync_no_recording">Connecté au Polar H10, mais aucun enregistrement hors ligne correspondant n\'a été trouvé sur le capteur.</string>
+    <string name="polar_h10_retry_sync_unknown_error">Impossible de synchroniser les données hors ligne du Polar H10. Gardez le capteur éveillé près de votre téléphone et réessayez.</string>
     <string name="polar_h10_retry_sync_unpaired_hint">Le Polar H10 n\'est pas couplé actuellement. Couplez d\'abord le capteur dans Appareils avant de synchroniser.</string>
 
     <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
@@ -168,9 +172,13 @@
     <string name="notification_polar_verity_syncing_title">Synchronisation Polar Verity Sense</string>
     <string name="notification_polar_verity_syncing_desc">Synchronisation des échantillons cardiaques optiques depuis la mémoire du capteur…</string>
     <string name="polar_verity_retry_sync_title">Données hors ligne Polar Verity Sense disponibles</string>
-    <string name="polar_verity_retry_sync_desc">Le capteur optique était injoignable à l\'arrêt du suivi. Allumez votre Polar Verity Sense en mode capteur bleu et appuyez sur Synchroniser maintenant.</string>
+    <string name="polar_verity_retry_sync_desc">Les données de fréquence cardiaque hors ligne n\'ont pas pu être synchronisées à l\'arrêt du suivi. Gardez votre Polar Verity Sense allumé en mode capteur bleu à proximité et appuyez sur Synchroniser maintenant.</string>
     <string name="polar_verity_retry_syncing">Synchronisation du Polar Verity Sense…</string>
     <string name="polar_verity_retry_sync_failed">Impossible de se connecter au Polar Verity Sense. Allumez-le en mode capteur bleu et réessayez.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Connecté au Polar Verity Sense, mais le transfert de données a expiré. Gardez le capteur près de votre téléphone et réessayez.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Connecté au Polar Verity Sense, mais le transfert de données a été interrompu. Gardez le capteur près de votre téléphone et réessayez.</string>
+    <string name="polar_verity_retry_sync_no_recording">Connecté au Polar Verity Sense, mais aucun enregistrement hors ligne correspondant n\'a été trouvé sur le capteur.</string>
+    <string name="polar_verity_retry_sync_unknown_error">Impossible de synchroniser les données hors ligne du Polar Verity Sense. Gardez le capteur allumé en mode capteur bleu à proximité et réessayez.</string>
     <string name="polar_verity_retry_sync_unpaired_hint">Le Polar Verity Sense n\'est pas couplé actuellement. Couplez d\'abord le capteur dans Appareils avant de synchroniser.</string>
 
     <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->

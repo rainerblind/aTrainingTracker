@@ -51,12 +51,15 @@ import java.util.concurrent.ConcurrentHashMap
 object PolarRetrySyncCoordinator {
 
     /**
-     * Per-workout reactive UI state for the Aftermath retry sync banner.
+     * Per-workout reactive UI state for the Aftermath retry sync banner (`REQ-SET-119.1`, `REQ-SET-119.4`).
      */
     data class RetrySyncState(
         val isSyncing: Boolean = false,
-        val errorMessage: String? = null
+        val errorMessage: String? = null,
+        val failureReason: PolarSyncFailureReason? = null
     )
+
+    internal const val MAX_STATE_ENTRIES = 64
 
     private val scopeJob = SupervisorJob()
     private val scope = CoroutineScope(Dispatchers.IO + scopeJob)
@@ -74,10 +77,37 @@ object PolarRetrySyncCoordinator {
     @VisibleForTesting
     var syncExecutorOverride: (suspend (Context, Long, String?) -> Boolean)? = null
 
+    @VisibleForTesting
+    var syncResultExecutorOverride: (suspend (Context, Long, String?) -> PolarSyncResult)? = null
+
     /**
      * Returns the current [RetrySyncState] snapshot for [workoutId].
      */
     fun stateFor(workoutId: Long): RetrySyncState = _states.value[workoutId] ?: RetrySyncState()
+
+    /**
+     * Records a non-unreachable stop-time backfill failure (e.g. [PolarSyncFailureReason.TRANSFER_TIMEOUT]
+     * or [PolarSyncFailureReason.PROTOCOL_ERROR]) in memory so Aftermath immediately reflects the true
+     * failure context without requiring a SQLite schema migration (`ATT-10382`, `REQ-SET-119.4`).
+     */
+    fun recordStopTimeFailure(workoutId: Long, failureReason: PolarSyncFailureReason?) {
+        val isTransferFailure = failureReason != null &&
+            failureReason != PolarSyncFailureReason.SENSOR_UNREACHABLE &&
+            failureReason != PolarSyncFailureReason.UNKNOWN
+        if (workoutId > 0L && isTransferFailure && !inFlightWorkoutIds.contains(workoutId)) {
+            _states.update { current ->
+                putBounded(
+                    current,
+                    workoutId,
+                    RetrySyncState(
+                        isSyncing = false,
+                        errorMessage = null,
+                        failureReason = failureReason
+                    )
+                )
+            }
+        }
+    }
 
     /**
      * Launches an offline Polar sync for [workoutId] on the coordinator's non-composition scope.
@@ -89,7 +119,8 @@ object PolarRetrySyncCoordinator {
         context: Context,
         workoutId: Long,
         polarExerciseId: String?,
-        failedMessage: String
+        failedMessage: String,
+        errorMessageResolver: ((PolarSyncFailureReason) -> String)? = null
     ): Job? {
         if (!inFlightWorkoutIds.add(workoutId)) {
             return null
@@ -97,33 +128,70 @@ object PolarRetrySyncCoordinator {
 
         val appContext = context.applicationContext
         _states.update { current ->
-            current + (workoutId to RetrySyncState(isSyncing = true, errorMessage = null))
+            putBounded(current, workoutId, RetrySyncState(isSyncing = true, errorMessage = null, failureReason = null))
         }
 
         return scope.launch(dispatcher) {
             try {
-                val success = executePendingSync(appContext, workoutId, polarExerciseId)
-                if (success) {
+                val result = executePendingSync(appContext, workoutId, polarExerciseId)
+                if (result.success) {
                     _states.update { current -> current - workoutId }
                     _completedWorkoutEvents.tryEmit(workoutId)
                 } else {
-                    _states.update { current ->
-                        current + (workoutId to RetrySyncState(isSyncing = false, errorMessage = failedMessage))
-                    }
+                    val reason = result.failureReason ?: PolarSyncFailureReason.UNKNOWN
+                    recordSyncFailure(workoutId, reason, failedMessage, errorMessageResolver)
                 }
             } catch (ce: CancellationException) {
-                _states.update { current ->
-                    current + (workoutId to RetrySyncState(isSyncing = false, errorMessage = null))
-                }
+                _states.update { current -> putBounded(current, workoutId, RetrySyncState()) }
                 throw ce
-            } catch (_: Throwable) {
-                _states.update { current ->
-                    current + (workoutId to RetrySyncState(isSyncing = false, errorMessage = failedMessage))
-                }
+            } catch (t: Throwable) {
+                val reason = PolarSyncFailureClassifier.classifyThrowable(t, connected = false).failureReason
+                    ?: PolarSyncFailureReason.UNKNOWN
+                recordSyncFailure(workoutId, reason, failedMessage, errorMessageResolver)
             } finally {
                 inFlightWorkoutIds.remove(workoutId)
             }
         }
+    }
+
+    private fun recordSyncFailure(
+        workoutId: Long,
+        reason: PolarSyncFailureReason,
+        failedMessage: String,
+        errorMessageResolver: ((PolarSyncFailureReason) -> String)?
+    ) {
+        val resolvedMessage = errorMessageResolver?.invoke(reason) ?: failedMessage
+        _states.update { current ->
+            putBounded(
+                current,
+                workoutId,
+                RetrySyncState(isSyncing = false, errorMessage = resolvedMessage, failureReason = reason)
+            )
+        }
+    }
+
+    private fun putBounded(
+        current: Map<Long, RetrySyncState>,
+        workoutId: Long,
+        state: RetrySyncState
+    ): Map<Long, RetrySyncState> {
+        val updated = LinkedHashMap<Long, RetrySyncState>(current.size + 1)
+        for ((id, existing) in current) {
+            if (id != workoutId) {
+                updated[id] = existing
+            }
+        }
+        updated[workoutId] = state
+        if (updated.size > MAX_STATE_ENTRIES) {
+            val iterator = updated.entries.iterator()
+            while (updated.size > MAX_STATE_ENTRIES && iterator.hasNext()) {
+                val entry = iterator.next()
+                if (!entry.value.isSyncing && entry.key != workoutId) {
+                    iterator.remove()
+                }
+            }
+        }
+        return updated
     }
 
     /**
@@ -137,14 +205,19 @@ object PolarRetrySyncCoordinator {
         appContext: Context,
         workoutId: Long,
         polarExerciseId: String?
-    ): Boolean {
-        syncExecutorOverride?.let { override ->
-            return override(appContext, workoutId, polarExerciseId)
-        }
-        return if (PolarVeritySenseOfflineController.isVerityPendingSync(polarExerciseId)) {
-            PolarVeritySenseOfflineController.syncPendingWorkout(appContext, workoutId)
-        } else {
-            PolarH10OfflineController.syncPendingWorkout(appContext, workoutId)
+    ): PolarSyncResult {
+        val typedOverride = syncResultExecutorOverride
+        val legacyOverride = syncExecutorOverride
+        return when {
+            typedOverride != null -> typedOverride(appContext, workoutId, polarExerciseId)
+            legacyOverride != null -> if (legacyOverride(appContext, workoutId, polarExerciseId)) {
+                PolarSyncResult.SUCCESS
+            } else {
+                PolarSyncResult.failure(PolarSyncFailureReason.SENSOR_UNREACHABLE)
+            }
+            PolarVeritySenseOfflineController.isVerityPendingSync(polarExerciseId) ->
+                PolarVeritySenseOfflineController.syncPendingWorkoutResult(appContext, workoutId)
+            else -> PolarH10OfflineController.syncPendingWorkoutResult(appContext, workoutId)
         }
     }
 
@@ -158,5 +231,6 @@ object PolarRetrySyncCoordinator {
         _states.value = emptyMap()
         dispatcher = Dispatchers.IO
         syncExecutorOverride = null
+        syncResultExecutorOverride = null
     }
 }

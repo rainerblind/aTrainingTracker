@@ -218,7 +218,9 @@ internal object PhoneCarriageModeScorer {
             score += when {
                 pelvisLocked -> 1.6
                 worldZArmSwing.armSwingAmpMps2 < 1.80 && worldZArmSwing.subHarmonicRatio < 0.22 -> 0.4
-                worldZArmSwing.armSwingAmpMps2 >= 2.80 || worldZArmSwing.subHarmonicRatio >= 0.30 -> -3.6
+                worldZArmSwing.armSwingAmpMps2 >= 2.80 ||
+                    (worldZArmSwing.armSwingAmpMps2 >= WorldZArmSwingFeatures.PELVIS_LOCKED_MAX_AMP_MPS2 &&
+                        worldZArmSwing.subHarmonicRatio >= 0.30) -> -3.6
                 else -> -1.6
             }
         }

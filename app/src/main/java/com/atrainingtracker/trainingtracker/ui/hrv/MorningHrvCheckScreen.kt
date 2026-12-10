@@ -25,8 +25,10 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -63,13 +65,16 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -148,6 +153,7 @@ fun MorningHrvCheckScreen(
         onFinishExtensionNow = viewModel::finishExtensionNow,
         onDiscard = viewModel::onDiscardClicked,
         onSave = viewModel::onSaveClicked,
+        onDone = { viewModel.onDoneClicked(onNavigateBack) },
         onSaveStandaloneWellness = viewModel::onSaveStandaloneWellnessClicked,
         onDismissProtocolHint = viewModel::dismissProtocolHint,
         modifier = modifier
@@ -181,6 +187,7 @@ fun MorningHrvCheckContent(
     onFinishExtensionNow: () -> Unit = {},
     onDiscard: () -> Unit = {},
     onSave: () -> Unit = {},
+    onDone: () -> Unit = onNavigateBack,
     onSaveStandaloneWellness: () -> Unit = {},
     onDismissProtocolHint: () -> Unit = {},
     modifier: Modifier = Modifier
@@ -218,6 +225,7 @@ fun MorningHrvCheckContent(
             onFinishExtensionNow = onFinishExtensionNow,
             onDiscard = onDiscard,
             onSave = onSave,
+            onDone = onDone,
             onSaveStandaloneWellness = onSaveStandaloneWellness,
             onDismissProtocolHint = onDismissProtocolHint
         )
@@ -253,24 +261,25 @@ private fun MorningHrvScaffoldBody(
     onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    onDone: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
     onDismissProtocolHint: () -> Unit
 ) {
-    val isActiveMeasurement = uiState.phase == MorningHrvPhase.STABILIZING ||
-        uiState.phase == MorningHrvPhase.MEASURING ||
-        uiState.phase == MorningHrvPhase.EXTENDING
-    val showPinnedLiveBar = !isPureWellnessMode &&
-        uiState.enableMorningSleepAndWellness &&
-        isActiveMeasurement
+    val useUnifiedPinnedScaffold = !isPureWellnessMode && uiState.enableMorningSleepAndWellness
 
-    if (showPinnedLiveBar) {
-        PinnedActiveMeasurementScaffoldBody(
+    if (useUnifiedPinnedScaffold) {
+        UnifiedPinnedMorningHrvScaffoldBody(
             uiState = uiState,
             innerPadding = innerPadding,
+            onDone = onDone,
             onPostureSelected = onPostureSelected,
             onDurationSelected = onDurationSelected,
+            onStart = onStart,
             onCancel = onCancel,
             onFinishExtensionNow = onFinishExtensionNow,
+            onDiscard = onDiscard,
+            onSave = onSave,
+            onDismissProtocolHint = onDismissProtocolHint,
             onSleepDurationChange = onSleepDurationChange,
             onSleepBedtimeChange = onSleepBedtimeChange,
             onSleepWakeChange = onSleepWakeChange,
@@ -386,14 +395,43 @@ private fun ScrollableMorningHrvScaffoldBody(
     }
 }
 
+private class SlotScrollCompensationState(
+    var lastSlotHeightPx: Int? = null,
+    var lastStableScrollPx: Int = 0
+)
+
+private fun compensateScrollForSlotResize(
+    anchorState: SlotScrollCompensationState,
+    scrollState: ScrollState,
+    newHeightPx: Int
+) {
+    val previousHeightPx = anchorState.lastSlotHeightPx
+    anchorState.lastSlotHeightPx = newHeightPx
+    val deltaPx = if (previousHeightPx != null) newHeightPx - previousHeightPx else 0
+    val previousScrollPx = anchorState.lastStableScrollPx
+    if (deltaPx != 0 && previousScrollPx > 0) {
+        val targetScrollPx = (previousScrollPx + deltaPx).coerceIn(0, scrollState.maxValue)
+        anchorState.lastStableScrollPx = targetScrollPx
+        val adjustPx = targetScrollPx - scrollState.value
+        if (adjustPx != 0) {
+            scrollState.dispatchRawDelta(adjustPx.toFloat())
+        }
+    }
+}
+
 @Composable
-private fun PinnedActiveMeasurementScaffoldBody(
+private fun UnifiedPinnedMorningHrvScaffoldBody(
     uiState: MorningHrvUiState,
     innerPadding: PaddingValues,
+    onDone: () -> Unit,
     onPostureSelected: (HrvPosture) -> Unit,
     onDurationSelected: (Int) -> Unit,
+    onStart: () -> Unit,
     onCancel: () -> Unit,
     onFinishExtensionNow: () -> Unit,
+    onDiscard: () -> Unit,
+    onSave: () -> Unit,
+    onDismissProtocolHint: () -> Unit,
     onSleepDurationChange: (Int) -> Unit,
     onSleepBedtimeChange: (Int) -> Unit,
     onSleepWakeChange: (Int) -> Unit,
@@ -406,6 +444,20 @@ private fun PinnedActiveMeasurementScaffoldBody(
     onSaveStandaloneWellness: () -> Unit
 ) {
     val palette = rememberPacingWarningPalette()
+    val scrollState = rememberScrollState()
+    val anchorState = remember { SlotScrollCompensationState() }
+
+    SideEffect {
+        if (anchorState.lastSlotHeightPx != null) {
+            anchorState.lastStableScrollPx = scrollState.value
+        }
+    }
+    LaunchedEffect(scrollState) {
+        snapshotFlow { scrollState.value }.collect { scrollPx ->
+            anchorState.lastStableScrollPx = scrollPx
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -414,45 +466,131 @@ private fun PinnedActiveMeasurementScaffoldBody(
     ) {
         PinnedLiveHrvBar(
             uiState = uiState,
+            onStart = onStart,
             onCancel = onCancel,
             onFinishExtensionNow = onFinishExtensionNow,
+            onDiscard = onDiscard,
+            onSave = onSave,
+            onDone = onDone,
             modifier = Modifier.testTag("morning_hrv_pinned_live_bar")
         )
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = DIVIDER_ALPHA))
-        Column(
+        UnifiedPinnedScrollableContent(
+            uiState = uiState,
+            palette = palette,
+            scrollState = scrollState,
+            anchorState = anchorState,
+            onPostureSelected = onPostureSelected,
+            onDurationSelected = onDurationSelected,
+            onDismissProtocolHint = onDismissProtocolHint,
+            onSleepDurationChange = onSleepDurationChange,
+            onSleepBedtimeChange = onSleepBedtimeChange,
+            onSleepWakeChange = onSleepWakeChange,
+            onSleepQualityChange = onSleepQualityChange,
+            onMorningEnergyChange = onMorningEnergyChange,
+            onMuscleFeelChange = onMuscleFeelChange,
+            onToggleContextTag = onToggleContextTag,
+            onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
+            onSaveStandaloneWellness = onSaveStandaloneWellness,
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            CollapsiblePostureDurationCard(
-                selectedPosture = uiState.posture,
-                selectedDurationSec = uiState.durationSec,
-                isLocked = uiState.phase != MorningHrvPhase.STABILIZING,
-                onPostureSelected = onPostureSelected,
-                onDurationSelected = onDurationSelected,
-                modifier = Modifier.testTag("morning_hrv_posture_duration_card")
+        )
+    }
+}
+
+@Composable
+private fun UnifiedPinnedScrollableContent(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    scrollState: ScrollState,
+    anchorState: SlotScrollCompensationState,
+    onPostureSelected: (HrvPosture) -> Unit,
+    onDurationSelected: (Int) -> Unit,
+    onDismissProtocolHint: () -> Unit,
+    onSleepDurationChange: (Int) -> Unit,
+    onSleepBedtimeChange: (Int) -> Unit,
+    onSleepWakeChange: (Int) -> Unit,
+    onSleepQualityChange: (Int) -> Unit,
+    onMorningEnergyChange: (Int) -> Unit,
+    onMuscleFeelChange: (Int) -> Unit,
+    onToggleContextTag: (String) -> Unit,
+    onAlcoholPortionsChange: (Int) -> Unit,
+    onStructuredTagDetailsChange: (String, StructuredHrvTagDetails) -> Unit,
+    onSaveStandaloneWellness: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(scrollState)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+            .testTag("morning_hrv_unified_scroll_container"),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        if (!uiState.protocolHintDismissed) {
+            CompactWakingProtocolHint(
+                onDismiss = onDismissProtocolHint,
+                modifier = Modifier.testTag("morning_hrv_protocol_card")
             )
+        }
+        val isPostureLocked = uiState.phase != MorningHrvPhase.READY &&
+            uiState.phase != MorningHrvPhase.STABILIZING
+        CollapsiblePostureDurationCard(
+            selectedPosture = uiState.posture,
+            selectedDurationSec = uiState.durationSec,
+            isLocked = isPostureLocked,
+            onPostureSelected = onPostureSelected,
+            onDurationSelected = onDurationSelected,
+            modifier = Modifier.testTag("morning_hrv_posture_duration_card")
+        )
+        UnifiedInfoOrResultSlot(
+            uiState = uiState,
+            palette = palette,
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("morning_hrv_info_or_result_slot")
+                .onGloballyPositioned { coords ->
+                    compensateScrollForSlotResize(anchorState, scrollState, coords.size.height)
+                }
+        )
+        MorningWellnessSection(
+            uiState = uiState,
+            showLeadingDivider = false,
+            onSleepDurationChange = onSleepDurationChange,
+            onSleepBedtimeChange = onSleepBedtimeChange,
+            onSleepWakeChange = onSleepWakeChange,
+            onSleepQualityChange = onSleepQualityChange,
+            onMorningEnergyChange = onMorningEnergyChange,
+            onMuscleFeelChange = onMuscleFeelChange,
+            onToggleContextTag = onToggleContextTag,
+            onAlcoholPortionsChange = onAlcoholPortionsChange,
+            onStructuredTagDetailsChange = onStructuredTagDetailsChange,
+            onSaveStandaloneWellness = onSaveStandaloneWellness
+        )
+    }
+}
+
+@Composable
+private fun UnifiedInfoOrResultSlot(
+    uiState: MorningHrvUiState,
+    palette: PacingWarningPalette,
+    modifier: Modifier = Modifier
+) {
+    Box(modifier = modifier) {
+        if (uiState.phase == MorningHrvPhase.COMPLETED) {
+            val errorText = uiState.errorMessageResId?.let { stringResource(it) } ?: uiState.errorMessage
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (errorText != null) {
+                    MorningHrvErrorBanner(errorText = errorText)
+                }
+                CompletedWarningsAndResult(uiState = uiState)
+            }
+        } else {
             ActiveMeasurementInfoSlot(
                 uiState = uiState,
                 palette = palette,
                 modifier = Modifier.testTag("morning_hrv_active_info_slot")
-            )
-            MorningWellnessSection(
-                uiState = uiState,
-                showLeadingDivider = false,
-                onSleepDurationChange = onSleepDurationChange,
-                onSleepBedtimeChange = onSleepBedtimeChange,
-                onSleepWakeChange = onSleepWakeChange,
-                onSleepQualityChange = onSleepQualityChange,
-                onMorningEnergyChange = onMorningEnergyChange,
-                onMuscleFeelChange = onMuscleFeelChange,
-                onToggleContextTag = onToggleContextTag,
-                onAlcoholPortionsChange = onAlcoholPortionsChange,
-                onStructuredTagDetailsChange = onStructuredTagDetailsChange,
-                onSaveStandaloneWellness = onSaveStandaloneWellness
             )
         }
     }

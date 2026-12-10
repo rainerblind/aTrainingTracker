@@ -153,11 +153,15 @@
 
     <!-- Polar H10 Aftermath Retry Sync Banner (ATT-7919, REQ-SET-106) -->
     <string name="polar_h10_retry_sync_title">Datos sin conexión de Polar H10 disponibles</string>
-    <string name="polar_h10_retry_sync_desc">El sensor de frecuencia cardíaca estaba inactivo al finalizar el entrenamiento. Colóquese la banda o humedezca y puentee ambos electrodos con los dedos para activarlo, asegúrese de que no esté conectado a otros dispositivos y sincronice ahora.</string>
+    <string name="polar_h10_retry_sync_desc">No se pudieron sincronizar los datos de frecuencia cardíaca sin conexión al finalizar el entrenamiento. Mantenga el Polar H10 activo y cerca (colóquese la banda o humedezca y puentee ambos electrodos con los dedos), asegúrese de que no esté conectado a otros dispositivos y pulse Sincronizar ahora.</string>
     <string name="polar_h10_retry_sync_action">Sincronizar ahora</string>
     <string name="polar_h10_retry_sync_dismiss">Descartar</string>
     <string name="polar_h10_retry_syncing">Sincronizando Polar H10…</string>
     <string name="polar_h10_retry_sync_failed">No se pudo conectar con Polar H10. Active el sensor e inténtelo de nuevo.</string>
+    <string name="polar_h10_retry_sync_transfer_timeout">Conectado a Polar H10, pero la transferencia de datos superó el tiempo de espera. Mantenga el sensor cerca del teléfono e inténtelo de nuevo.</string>
+    <string name="polar_h10_retry_sync_protocol_error">Conectado a Polar H10, pero la transferencia de datos se interrumpió. Mantenga el sensor cerca del teléfono e inténtelo de nuevo.</string>
+    <string name="polar_h10_retry_sync_no_recording">Conectado a Polar H10, pero no se encontró ninguna grabación sin conexión coincidente en el sensor.</string>
+    <string name="polar_h10_retry_sync_unknown_error">No se pudieron sincronizar los datos sin conexión de Polar H10. Mantenga el sensor activo y cerca del teléfono e inténtelo de nuevo.</string>
     <string name="polar_h10_retry_sync_unpaired_hint">Polar H10 no está vinculado actualmente. Vincule primero el sensor en Dispositivos antes de sincronizar.</string>
 
     <!-- Polar Verity Sense Optical Offline HR Backup (ATT-7923, REQ-SET-108) -->
@@ -168,9 +172,13 @@
     <string name="notification_polar_verity_syncing_title">Sincronizando datos de Polar Verity Sense</string>
     <string name="notification_polar_verity_syncing_desc">Sincronizando muestras ópticas de frecuencia cardíaca desde el sensor…</string>
     <string name="polar_verity_retry_sync_title">Datos sin conexión de Polar Verity Sense disponibles</string>
-    <string name="polar_verity_retry_sync_desc">El sensor óptico no estaba accesible al finalizar el entrenamiento. Encienda su Polar Verity Sense en modo sensor azul y pulse Sincronizar ahora.</string>
+    <string name="polar_verity_retry_sync_desc">No se pudieron sincronizar los datos de frecuencia cardíaca sin conexión al finalizar el entrenamiento. Mantenga su Polar Verity Sense encendido en modo sensor azul cerca y pulse Sincronizar ahora.</string>
     <string name="polar_verity_retry_syncing">Sincronizando Polar Verity Sense…</string>
     <string name="polar_verity_retry_sync_failed">No se pudo conectar con Polar Verity Sense. Enciéndalo en modo sensor azul e inténtelo de nuevo.</string>
+    <string name="polar_verity_retry_sync_transfer_timeout">Conectado a Polar Verity Sense, pero la transferencia de datos superó el tiempo de espera. Mantenga el sensor cerca del teléfono e inténtelo de nuevo.</string>
+    <string name="polar_verity_retry_sync_protocol_error">Conectado a Polar Verity Sense, pero la transferencia de datos se interrumpió. Mantenga el sensor cerca del teléfono e inténtelo de nuevo.</string>
+    <string name="polar_verity_retry_sync_no_recording">Conectado a Polar Verity Sense, pero no se encontró ninguna grabación sin conexión coincidente en el sensor.</string>
+    <string name="polar_verity_retry_sync_unknown_error">No se pudieron sincronizar los datos sin conexión de Polar Verity Sense. Mantenga el sensor encendido en modo sensor azul cerca e inténtelo de nuevo.</string>
     <string name="polar_verity_retry_sync_unpaired_hint">Polar Verity Sense no está vinculado actualmente. Vincule primero el sensor en Dispositivos antes de sincronizar.</string>
 
     <!-- Polar Verity Sense Swim Mode & SYSTEM_BUSY Guidance (ATT-8000, REQ-SET-110) -->

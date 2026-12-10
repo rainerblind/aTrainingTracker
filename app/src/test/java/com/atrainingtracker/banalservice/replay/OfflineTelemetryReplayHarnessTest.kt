@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -2900,6 +2900,130 @@ class OfflineTelemetryReplayHarnessTest {
                     "ertsDist=${"%.1f".format(Locale.US, res.scorecard.ertsTotalDistanceM ?: Double.NaN)}"
             )
             assertTrue("$name indoor-stop errand must PASS ground truth (violations=${check.violations})", check.passed)
+        }
+    }
+
+    // REQ-FIL-079.1..3 / TST-FIL-079.3: Harmonized smartphone vs Polar H10 VO/GCT calibration, waist-belt VO whip
+    // damping, and elimination of drifted-ROTVEC RUN_HANDHELD dropout holes on paired 2026-12-07_173436 & synthetic stream.
+    @Test
+    @Tst("TST-FIL-079.3")
+    fun replay_pairedRauskommen8PhoneVsPolarH10_harmonizesGctDampsVoWhipAndEliminatesHandheldDropouts_tstFil079_3() {
+        // 1. Always-on synthetic drifted-ROTVEC + elastic-whip rear-hip run (60 s @ 165 spm, 2.9 m/s)
+        val baseEpochMs = 1_765_200_000_000L
+        val lat0 = 48.6567; val lon0 = 9.0545
+        val mPerDegLat = 111_132.0
+        val stepSec = 60.0 / 165.0
+        val gctSec = 0.245
+        val rows = ArrayList<PhoneRawTelemetryRow>(7_500)
+        var distM = 0.0
+        for (sec in 0 until 60) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            distM += 2.9
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STATE, 0.0, BSportType.RUN.ordinal.toDouble()))
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat0 + distM / mPerDegLat, lon0, 440.0, 2.9, 0.0, 4.0))
+            for (k in 0 until 50) {
+                val sMs = sec * 1_000L + k * 20L
+                val sNs = sMs * 1_000_000L
+                val tSec = sMs / 1000.0
+                val halfP = 2.0 * PI * (1.0 / (2.0 * stepSec)) * tSec
+                // Phone truly at 60 deg tilt; ROTVEC drifts 80 deg off vertical after t=15 s
+                val qTrueRad = Math.toRadians(60.0) * 0.5
+                val qRotDeg = if (sec < 15) 60.0 else 140.0
+                val qRotRad = Math.toRadians(qRotDeg) * 0.5
+                rows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ROTVEC, sin(qRotRad), 0.0, 0.0, cos(qRotRad)))
+                rows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.GYRO, 0.3, 1.9 * sin(halfP), 0.2))
+                val phase = tSec % stepSec
+                val baseAUp = if (phase < gctSec) {
+                    (PI * 9.80665 * stepSec / (2.0 * gctSec)) * sin(PI * phase / gctSec)
+                } else {
+                    0.0
+                }
+                val whipAUp = 9.80665 + 1.15 * (baseAUp - 9.80665) +
+                    12.0 * sin(2.0 * PI * (4.0 / stepSec) * tSec) +
+                    9.0 * cos(2.0 * PI * (5.0 / stepSec) * tSec)
+                val gy = 2.0 * (cos(qTrueRad) * sin(qTrueRad))
+                val gz = 1.0 - 2.0 * (sin(qTrueRad) * sin(qTrueRad))
+                rows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ACC, 0.0, whipAUp * gy, whipAUp * gz))
+                if (k % 10 == 0) {
+                    rows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.BARO, 962.0, 440.0 + 0.85 * sin(PI * tSec)))
+                }
+            }
+            var off = 0L
+            while (off < 1_000L) {
+                rows.add(PhoneRawTelemetryRow(tNs + off * 1_000_000L, epochMs + off, PhoneRawChannel.STEP, 1.0))
+                off += 364L
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val synWhPct = synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+        val synHhPct = synRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+        val synNonWaistLeaks = synRes.series.count {
+            it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null)
+        }
+        assertTrue("Synthetic drifted-ROTVEC rear-hip run must hold >= 90% RUN_WAIST_HIP (got $synWhPct%)", synWhPct >= 90.0)
+        assertTrue("Synthetic drifted-ROTVEC rear-hip run must keep < 3% RUN_HANDHELD (got $synHhPct%)", synHhPct < 3.0)
+        assertEquals("Zero nonWaistLeaks on synthetic drifted-ROTVEC run", 0, synNonWaistLeaks)
+        assertTrue("Synthetic damped VO must stay in [6.0, 9.5] cm (got ${synRes.scorecard.phoneMeanVerticalOscillationCm})", (synRes.scorecard.phoneMeanVerticalOscillationCm ?: 0.0) in 6.0..9.5)
+        assertTrue("Synthetic harmonized GCT must stay in [220, 270] ms (got ${synRes.scorecard.phoneMeanGroundContactTimeMs})", (synRes.scorecard.phoneMeanGroundContactTimeMs ?: 0.0) in 220.0..270.0)
+
+        // 2. Conditional paired real-world Pixel 10 + Polar H10 benchmark on 2026-12-07_173436 (Rauskommen #8)
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val phoneFile = File(archiveDir, "2026-12-07_173436.phone_raw.csv.gz")
+        val polarFile = File(archiveDir, "2026-12-07_173436.polar_raw.csv.gz")
+        if (phoneFile.isFile && polarFile.isFile) {
+            val pairedRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(
+                    phoneRawFile = phoneFile,
+                    polarRawFiles = listOf(polarFile),
+                    config = ReplayConfig(enableErtsSmoothing = false)
+                )
+            )
+            val whPct = pairedRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_WAIST_HIP] ?: 0.0
+            val hhPct = pairedRes.scorecard.carriageModeDistributionPct[PhoneCarriageMode.RUN_HANDHELD] ?: 0.0
+            val nonWaistLeaks = pairedRes.series.count {
+                it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null)
+            }
+            val voPairs = ArrayList<Pair<Double, Double>>()
+            val gctPairs = ArrayList<Pair<Double, Double>>()
+            for (row in pairedRes.series) {
+                if (row.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP) continue
+                val pVo = row.phoneVoCm; val hVo = row.h10VoCm
+                if (pVo != null && hVo != null) voPairs.add(pVo to hVo)
+                val pGct = row.phoneGctMs; val hGct = row.h10GctMs
+                if (pGct != null && hGct != null) gctPairs.add(pGct to hGct)
+            }
+            assertTrue("Expected > 2,000 paired VO seconds on 2026-12-07_173436 (got ${voPairs.size})", voPairs.size > 2_000)
+            assertTrue("Expected > 2,000 paired GCT seconds on 2026-12-07_173436 (got ${gctPairs.size})", gctPairs.size > 2_000)
+
+            val voBias = voPairs.map { it.first - it.second }.average()
+            val voMae = voPairs.map { kotlin.math.abs(it.first - it.second) }.average()
+            val mX = voPairs.map { it.first }.average()
+            val mY = voPairs.map { it.second }.average()
+            val cov = voPairs.sumOf { (it.first - mX) * (it.second - mY) }
+            val den = kotlin.math.sqrt(
+                voPairs.sumOf { (it.first - mX) * (it.first - mX) } *
+                    voPairs.sumOf { (it.second - mY) * (it.second - mY) }
+            )
+            val voR = if (den > 0.0) cov / den else 0.0
+            val gctBias = gctPairs.map { it.first - it.second }.average()
+            val gctMae = gctPairs.map { kotlin.math.abs(it.first - it.second) }.average()
+            println(
+                "ATT-10361_RAUSKOMMEN8_METRICS: WH=${"%.1f".format(Locale.US, whPct)}% HH=${"%.1f".format(Locale.US, hhPct)}% " +
+                    "tr=${pairedRes.scorecard.carriageTransitionCount} leaks=$nonWaistLeaks " +
+                    "voN=${voPairs.size} phoneVo=${"%.2f".format(Locale.US, mX)}cm h10Vo=${"%.2f".format(Locale.US, mY)}cm " +
+                    "voBias=${"%.3f".format(Locale.US, voBias)}cm voMae=${"%.3f".format(Locale.US, voMae)}cm voR=${"%.3f".format(Locale.US, voR)} " +
+                    "gctN=${gctPairs.size} phoneGct=${"%.1f".format(Locale.US, gctPairs.map { it.first }.average())}ms " +
+                    "h10Gct=${"%.1f".format(Locale.US, gctPairs.map { it.second }.average())}ms " +
+                    "gctBias=${"%.2f".format(Locale.US, gctBias)}ms gctMae=${"%.2f".format(Locale.US, gctMae)}ms"
+            )
+            assertTrue("2026-12-07_173436 RUN_WAIST_HIP must be >= 90% (got $whPct%)", whPct >= 90.0)
+            assertTrue("2026-12-07_173436 RUN_HANDHELD must be < 3% (got $hhPct%)", hhPct < 3.0)
+            assertEquals("Zero nonWaistLeaks on 2026-12-07_173436", 0, nonWaistLeaks)
+            assertTrue("|GCT bias|=${gctBias}ms must be <= 3.0 ms", kotlin.math.abs(gctBias) <= 3.0)
+            assertTrue("|VO bias|=${voBias}cm must be <= 0.60 cm", kotlin.math.abs(voBias) <= 0.60)
+            assertTrue("VO MAE=${voMae}cm must be <= 0.80 cm", voMae <= 0.80)
+            assertTrue("VO Pearson r=$voR must be >= 0.80", voR >= 0.80)
         }
     }
 }

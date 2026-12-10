@@ -38,6 +38,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsFocused
 import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
@@ -45,6 +46,7 @@ import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.DpRect
@@ -52,9 +54,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
+import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
@@ -116,6 +122,19 @@ class MorningHrvLayoutStabilityUiTest {
     )
 
     private fun activeSlotScenarios(): List<Pair<String, MorningHrvUiState>> = listOf(
+        "READY_noSensor" to baseActiveWellnessState(MorningHrvPhase.READY).copy(
+            currentHeartRateBpm = null,
+            isHrSensorAvailable = false,
+            isRrStreamAvailable = false
+        ),
+        "READY_hrNoRr" to baseActiveWellnessState(MorningHrvPhase.READY).copy(
+            isHrSensorAvailable = true,
+            isRrStreamAvailable = false
+        ),
+        "READY_rrReady" to baseActiveWellnessState(MorningHrvPhase.READY).copy(
+            isHrSensorAvailable = true,
+            isRrStreamAvailable = true
+        ),
         "STABILIZING" to baseActiveWellnessState(MorningHrvPhase.STABILIZING),
         "MEASURING_nominal" to baseActiveWellnessState(MorningHrvPhase.MEASURING),
         "MEASURING_optical" to baseActiveWellnessState(MorningHrvPhase.MEASURING).copy(
@@ -144,6 +163,59 @@ class MorningHrvLayoutStabilityUiTest {
             artifactRatePct = SAMPLE_EXT_ARTIFACT_PCT
         )
     )
+
+    private fun sampleCompletedState(
+        status: ReadinessStatus = ReadinessStatus.OPTIMAL,
+        isSaved: Boolean = true,
+        isAutoSaved: Boolean = true,
+        highArtifactWarning: Boolean = false,
+        signalQualityStatus: HrvSignalQualityStatus = HrvSignalQualityStatus.VALID,
+        protocolHintDismissed: Boolean = false,
+        selectedContextTags: Set<String> = emptySet()
+    ): MorningHrvUiState {
+        val entry = HrvReadinessEntry(
+            id = if (isSaved) 42L else 0L,
+            timestampMs = 1_732_080_000_000L,
+            dateIso = "2026-12-10",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 48,
+            rmssdMs = 64.2,
+            lnRmssd = 4.16,
+            hrvScore100 = 83.2,
+            sdnnMs = 76.0,
+            artifactRatePct = if (highArtifactWarning) SAMPLE_HIGH_ARTIFACT_PCT else 1.1,
+            durationSec = MorningHrvCheckViewModel.DURATION_STANDARD_SEC,
+            posture = HrvPosture.SUPINE
+        )
+        val readiness = HrvReadinessResult(
+            targetDateIso = entry.dateIso,
+            posture = entry.posture,
+            status = status,
+            mu7d = 4.12,
+            n7d = 7,
+            mu60d = 4.08,
+            sigma60d = 0.15,
+            n60d = 42,
+            swcLower = 4.005,
+            swcUpper = 4.155,
+            calibrationDaysCount = 42,
+            calibrationProgressMessage = "Calibration complete",
+            todayEntry = entry
+        )
+        return baseActiveWellnessState(MorningHrvPhase.COMPLETED).copy(
+            currentHeartRateBpm = 48,
+            artifactRatePct = entry.artifactRatePct,
+            highArtifactWarning = highArtifactWarning,
+            signalQualityStatus = signalQualityStatus,
+            computedEntry = entry,
+            readinessResult = readiness,
+            savedEntryId = if (isSaved) 42L else null,
+            isSaved = isSaved,
+            isAutoSaved = isAutoSaved,
+            protocolHintDismissed = protocolHintDismissed,
+            selectedContextTags = selectedContextTags
+        )
+    }
 
     private fun assertDeltaWithinTolerance(label: String, baselineDp: Float, currentDp: Float) {
         val delta = abs(currentDp - baselineDp)
@@ -440,7 +512,35 @@ class MorningHrvLayoutStabilityUiTest {
                     assertMultiLineBodyFitsInsideSlot("$tag/slotBody", slotBounds)
                 }
 
-                // Verify PinnedLiveHrvBar single-line buttons/pills in EXTENDING
+                // Verify PinnedLiveHrvBar single-line buttons/pills in READY, EXTENDING & COMPLETED
+                composeTestRule.runOnIdle {
+                    activeState = baseActiveWellnessState(MorningHrvPhase.READY).copy(
+                        isHrSensorAvailable = true,
+                        isRrStreamAvailable = false
+                    )
+                }
+                composeTestRule.waitForIdle()
+                val waitingRrPill = localizedContext.getString(R.string.morning_hrv_pinned_phase_waiting_rr)
+                val startBtnText = localizedContext.getString(R.string.morning_hrv_pinned_btn_start)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(waitingRrPill).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/readyWaitingRrPill",
+                    expectedText = waitingRrPill
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(startBtnText).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/readyStartBtn",
+                    expectedText = startBtnText
+                )
+
+                composeTestRule.runOnIdle {
+                    activeState = baseActiveWellnessState(MorningHrvPhase.EXTENDING).copy(
+                        extensionElapsedSec = SAMPLE_EXT_ELAPSED_SEC,
+                        estimatedExtensionRemainingSec = SAMPLE_EXT_ETA_SEC,
+                        artifactRatePct = SAMPLE_EXT_ARTIFACT_PCT
+                    )
+                }
+                composeTestRule.waitForIdle()
                 val cancelText = localizedContext.getString(R.string.morning_hrv_btn_cancel)
                 val extendingPill = localizedContext.getString(R.string.morning_hrv_pinned_phase_extending)
                 val finishNowText = localizedContext.getString(R.string.morning_hrv_btn_finish_now)
@@ -459,8 +559,284 @@ class MorningHrvLayoutStabilityUiTest {
                     label = "$localeTag@${fontScale}x/extendingFinishNow",
                     expectedText = finishNowText
                 )
+
+                // COMPLETED auto-saved (Optimal + Discard + Done + Auto-saved)
+                composeTestRule.runOnIdle {
+                    activeState = sampleCompletedState(status = ReadinessStatus.OPTIMAL, isSaved = true, isAutoSaved = true)
+                }
+                composeTestRule.waitForIdle()
+                val completedSavedBarHeight = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar")
+                    .getUnclippedBoundsInRoot().height.value
+                assertDeltaWithinTolerance(
+                    "$localeTag@${fontScale}x/completedSavedBarHeight",
+                    baseBarHeight,
+                    completedSavedBarHeight
+                )
+                val discardText = localizedContext.getString(R.string.morning_hrv_btn_discard)
+                val doneText = localizedContext.getString(R.string.morning_hrv_pinned_btn_done)
+                val optimalPill = localizedContext.getString(R.string.morning_hrv_pinned_status_optimal)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(optimalPill).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedOptimalPill",
+                    expectedText = optimalPill
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(discardText).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedDiscard",
+                    expectedText = discardText
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(doneText).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedDone",
+                    expectedText = doneText
+                )
+
+                // COMPLETED poor-quality unsaved (Calibrating + Discard + Save)
+                composeTestRule.runOnIdle {
+                    activeState = sampleCompletedState(
+                        status = ReadinessStatus.CALIBRATING,
+                        isSaved = false,
+                        isAutoSaved = false,
+                        highArtifactWarning = true,
+                        signalQualityStatus = HrvSignalQualityStatus.HIGH_ARTIFACTS
+                    )
+                }
+                composeTestRule.waitForIdle()
+                val completedUnsavedBarHeight = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar")
+                    .getUnclippedBoundsInRoot().height.value
+                assertDeltaWithinTolerance(
+                    "$localeTag@${fontScale}x/completedUnsavedBarHeight",
+                    baseBarHeight,
+                    completedUnsavedBarHeight
+                )
+                val calibratingPill = localizedContext.getString(R.string.morning_hrv_pinned_status_calibrating)
+                val saveText = localizedContext.getString(R.string.morning_hrv_btn_save)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(calibratingPill).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedCalibratingPill",
+                    expectedText = calibratingPill
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithText(saveText).assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedSave",
+                    expectedText = saveText
+                )
             }
         }
+    }
+
+    @Test
+    @Tst("TST-PER-040.1")
+    fun testScrolledDownFullLifecycle_preservesScrollViewportPositionAndTextFocus_TST_PER_040_1() {
+        verifyScrolledDownLifecyclePreservation(protocolDismissed = false)
+    }
+
+    @Test
+    @Tst("TST-PER-040.1")
+    fun testScrolledDownFullLifecycleWithDismissedProtocolHint_preservesScrollAndFocus_TST_PER_040_1() {
+        verifyScrolledDownLifecyclePreservation(protocolDismissed = true)
+    }
+
+    private fun verifyScrolledDownLifecyclePreservation(protocolDismissed: Boolean) {
+        val sickTags = setOf("Sick")
+        var uiState by mutableStateOf(
+            baseActiveWellnessState(MorningHrvPhase.READY).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = false
+            )
+        )
+        var doneClicks = 0
+
+        composeTestRule.setContent {
+            key(protocolDismissed) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    MorningHrvCheckContent(
+                        uiState = uiState,
+                        onNavigateBack = { doneClicks++ }
+                    )
+                }
+            }
+        }
+
+        // Scroll down to lower wellness Sick note field and focus it
+        composeTestRule.onNodeWithTag("morning_hrv_sick_note_field")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_sick_note_field").assertIsFocused()
+
+        val baselineNoteTop = composeTestRule.onNodeWithTag("morning_hrv_sick_note_field")
+            .getUnclippedBoundsInRoot().top.value
+        val baselineSaveBtnTop = composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
+            .getUnclippedBoundsInRoot().top.value
+        val baselineBarHeight = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar")
+            .getUnclippedBoundsInRoot().height.value
+
+        val transitions = listOf(
+            "READY_rrReady" to baseActiveWellnessState(MorningHrvPhase.READY).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags,
+                isHrSensorAvailable = true,
+                isRrStreamAvailable = true
+            ),
+            "STABILIZING_autoStart" to baseActiveWellnessState(MorningHrvPhase.STABILIZING).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags
+            ),
+            "MEASURING" to baseActiveWellnessState(MorningHrvPhase.MEASURING).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags
+            ),
+            "MEASURING_highArtifact" to baseActiveWellnessState(MorningHrvPhase.MEASURING).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags,
+                highArtifactWarning = true,
+                artifactRatePct = SAMPLE_HIGH_ARTIFACT_PCT
+            ),
+            "EXTENDING" to baseActiveWellnessState(MorningHrvPhase.EXTENDING).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags,
+                extensionElapsedSec = SAMPLE_EXT_ELAPSED_SEC,
+                estimatedExtensionRemainingSec = SAMPLE_EXT_ETA_SEC,
+                artifactRatePct = SAMPLE_EXT_ARTIFACT_PCT
+            ),
+            "COMPLETED_autoSaved" to sampleCompletedState(
+                status = ReadinessStatus.OPTIMAL,
+                isSaved = true,
+                isAutoSaved = true,
+                highArtifactWarning = false,
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags
+            ),
+            "COMPLETED_poorQuality" to sampleCompletedState(
+                status = ReadinessStatus.FATIGUED_LOW,
+                isSaved = false,
+                isAutoSaved = false,
+                highArtifactWarning = true,
+                signalQualityStatus = HrvSignalQualityStatus.SMOOTHED_STREAM,
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags
+            ),
+            "READY_afterDiscard" to baseActiveWellnessState(MorningHrvPhase.READY).copy(
+                protocolHintDismissed = protocolDismissed,
+                selectedContextTags = sickTags
+            )
+        )
+
+        for ((label, nextState) in transitions) {
+            uiState = nextState
+            composeTestRule.waitForIdle()
+
+            val tag = "dismissed=$protocolDismissed/$label"
+            val noteTop = composeTestRule.onNodeWithTag("morning_hrv_sick_note_field")
+                .assertIsDisplayed()
+                .assertIsFocused()
+                .getUnclippedBoundsInRoot().top.value
+            val saveBtnTop = composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
+                .getUnclippedBoundsInRoot().top.value
+            val barHeight = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot().height.value
+
+            assertDeltaWithinTolerance("$tag noteField.top", baselineNoteTop, noteTop)
+            assertDeltaWithinTolerance("$tag saveBtn.top", baselineSaveBtnTop, saveBtnTop)
+            assertDeltaWithinTolerance("$tag pinnedBar.height", baselineBarHeight, barHeight)
+        }
+
+        // Transition back to COMPLETED while scrolled down, verify pinned Done works, then scroll up to reveal full card
+        uiState = sampleCompletedState(
+            status = ReadinessStatus.OPTIMAL,
+            isSaved = true,
+            isAutoSaved = true,
+            highArtifactWarning = true,
+            protocolHintDismissed = protocolDismissed,
+            selectedContextTags = sickTags
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_rmssd").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_done_button").assertIsDisplayed().performClick()
+        assertEquals(1, doneClicks)
+        composeTestRule.onNodeWithTag("morning_hrv_result_card").performScrollTo().assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_artifact_warning_card").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-PER-040.1")
+    fun testUnscrolledTransitionToCompleted_naturallyRevealsExpandedReadinessResultCardAtTop_TST_PER_040_1() {
+        var uiState by mutableStateOf(baseActiveWellnessState(MorningHrvPhase.MEASURING))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(uiState = uiState, onNavigateBack = {})
+            }
+        }
+
+        // User stays unscrolled at top (scrollState == 0)
+        composeTestRule.onNodeWithTag("morning_hrv_active_info_slot").assertIsDisplayed()
+
+        // Transition to COMPLETED -> expanded ReadinessResultCard is immediately visible at top
+        uiState = sampleCompletedState(status = ReadinessStatus.OPTIMAL, isSaved = true, isAutoSaved = true)
+        composeTestRule.waitForIdle()
+
+        val pinnedBarBounds = composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card")
+            .assertIsDisplayed()
+            .getUnclippedBoundsInRoot()
+        composeTestRule.onNodeWithTag("morning_hrv_saved_indicator").assertIsDisplayed()
+        assertTrue(
+            "Pinned bar (${pinnedBarBounds.bottom}) must sit above expanded ReadinessResultCard (${resultBounds.top})",
+            pinnedBarBounds.bottom <= resultBounds.top
+        )
+        assertTrue(
+            "Unscrolled ReadinessResultCard (${resultBounds.top}) must appear naturally near top of viewport",
+            resultBounds.top < 360.dp
+        )
+    }
+
+    @Test
+    @Tst("TST-PER-040.1")
+    fun testPureWellnessAndHrvOnlyModes_remainUnchangedByUnifiedPinnedScaffold_TST_PER_040_1() {
+        var uiState by mutableStateOf(
+            MorningHrvUiState(
+                phase = MorningHrvPhase.READY,
+                showMorningCheckOnStartScreen = false,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(uiState = uiState, onNavigateBack = {})
+            }
+        }
+
+        // Pure Wellness Mode untouched
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_save_wellness_primary_button").assertIsDisplayed()
+
+        // HRV-only Mode untouched across READY -> MEASURING -> COMPLETED
+        uiState = MorningHrvUiState(
+            phase = MorningHrvPhase.READY,
+            enableMorningSleepAndWellness = false,
+            currentHeartRateBpm = SAMPLE_HR_BPM
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_pacing_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_start_button").assertIsDisplayed()
+
+        uiState = sampleCompletedState().copy(enableMorningSleepAndWellness = false)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_live_bar").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_result_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_discard_button").assertIsDisplayed()
     }
 
     @Test
@@ -565,5 +941,183 @@ class MorningHrvLayoutStabilityUiTest {
             trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10325/screenshots/03_robolectric_pl_stress_1_3x.png"
         )
         assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-PER-040.6")
+    @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
+    fun testCaptureUnifiedReadyAndActiveDeLightDarkScreenshot_ATT_10349() {
+        val readyState = baseActiveWellnessState(MorningHrvPhase.READY)
+        val measuringState = baseActiveWellnessState(MorningHrvPhase.MEASURING)
+        composeTestRule.setContent {
+            MorningHrvUiTestHelpers.SideBySideLightDarkPreview(
+                tag = "att10349_ready_and_active_de",
+                panelHeight = SCREENSHOT_PANEL_HEIGHT_DP.dp,
+                lightState = readyState,
+                darkState = measuringState
+            )
+        }
+        val bmp = composeTestRule.onNodeWithTag("att10349_ready_and_active_de")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10349/screenshots/01_robolectric_ready_and_active_de.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-PER-040.6")
+    @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h900dp-xhdpi")
+    fun testCaptureCompletedUnscrolledVsScrolledDeLightDarkScreenshot_ATT_10349() {
+        val unscrolledCompleted = sampleCompletedState(status = ReadinessStatus.OPTIMAL, isSaved = true, isAutoSaved = true)
+        var scrolledState by mutableStateOf(
+            baseActiveWellnessState(MorningHrvPhase.MEASURING).copy(selectedContextTags = setOf("Sick"))
+        )
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(840.dp)
+                    .height(SCREENSHOT_PANEL_HEIGHT_DP.dp)
+                    .testTag("att10349_completed_unscrolled_vs_scrolled_de")
+            ) {
+                Box(modifier = Modifier.weight(1f).height(SCREENSHOT_PANEL_HEIGHT_DP.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        MorningHrvCheckContent(uiState = unscrolledCompleted, onNavigateBack = {})
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(SCREENSHOT_PANEL_HEIGHT_DP.dp)
+                        .testTag("att10349_right_scrolled_panel")
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        MorningHrvCheckContent(uiState = scrolledState, onNavigateBack = {})
+                    }
+                }
+            }
+        }
+        // Scroll right panel down to Sick note field, then transition to COMPLETED -> wellness stays anchored!
+        composeTestRule.onNodeWithTag("morning_hrv_sick_note_field").performScrollTo().assertIsDisplayed()
+        scrolledState = sampleCompletedState(
+            status = ReadinessStatus.OPTIMAL,
+            isSaved = true,
+            isAutoSaved = true,
+            selectedContextTags = setOf("Sick")
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_sick_note_field").assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("att10349_completed_unscrolled_vs_scrolled_de")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10349/screenshots/02_robolectric_completed_unscrolled_vs_scrolled_de.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-PER-040.6")
+    @Config(sdk = [34], qualifiers = "pl-rPL-w900dp-h900dp-xhdpi")
+    fun testCaptureReadyAndCompletedStress1_3xDePlScreenshot_ATT_10349() {
+        val deReadyNoRr = baseActiveWellnessState(MorningHrvPhase.READY).copy(
+            isHrSensorAvailable = true,
+            isRrStreamAvailable = false
+        )
+        val plCompletedUnsaved = sampleCompletedState(
+            status = ReadinessStatus.CALIBRATING,
+            isSaved = false,
+            isAutoSaved = false,
+            highArtifactWarning = true,
+            signalQualityStatus = HrvSignalQualityStatus.HIGH_ARTIFACTS
+        )
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            val deContext = StressLocaleComposeTestHelper.createLocalizedContext(
+                context,
+                "de",
+                StressLocaleComposeTestHelper.STRESS_FONT_SCALE
+            )
+            val plContext = StressLocaleComposeTestHelper.createLocalizedContext(
+                context,
+                "pl",
+                StressLocaleComposeTestHelper.STRESS_FONT_SCALE
+            )
+            CompositionLocalProvider(
+                LocalDensity provides Density(
+                    density = baseDensity.density,
+                    fontScale = StressLocaleComposeTestHelper.STRESS_FONT_SCALE
+                )
+            ) {
+                Row(
+                    modifier = Modifier
+                        .width(728.dp)
+                        .height(SCREENSHOT_PANEL_HEIGHT_DP.dp)
+                        .testTag("att10349_stress_1_3x_de_pl"),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
+                ) {
+                    CompositionLocalProvider(
+                        LocalContext provides deContext,
+                        LocalConfiguration provides deContext.resources.configuration
+                    ) {
+                        Box(modifier = Modifier.width(StressLocaleComposeTestHelper.COMPACT_WIDTH_DP)) {
+                            ATrainingTrackerTheme(darkTheme = false) {
+                                MorningHrvCheckContent(uiState = deReadyNoRr, onNavigateBack = {})
+                            }
+                        }
+                    }
+                    CompositionLocalProvider(
+                        LocalContext provides plContext,
+                        LocalConfiguration provides plContext.resources.configuration
+                    ) {
+                        Box(modifier = Modifier.width(StressLocaleComposeTestHelper.COMPACT_WIDTH_DP)) {
+                            ATrainingTrackerTheme(darkTheme = true) {
+                                MorningHrvCheckContent(uiState = plCompletedUnsaved, onNavigateBack = {})
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        val bmp = composeTestRule.onNodeWithTag("att10349_stress_1_3x_de_pl")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10349/screenshots/03_robolectric_stress_1_3x_de_pl.png"
+        )
+        assertTrue(outFile.exists() && outFile.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-PER-040.5")
+    fun testPinnedDoneButton_dispatchesDedicatedOnDoneCallbackDistinctFromTopBarBack_TST_PER_040_5() {
+        var backClicks = 0
+        var doneClicks = 0
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = sampleCompletedState(
+                        status = ReadinessStatus.OPTIMAL,
+                        isSaved = true,
+                        isAutoSaved = true
+                    ),
+                    onNavigateBack = { backClicks++ },
+                    onDone = { doneClicks++ }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithTag("morning_hrv_pinned_done_button")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(1, doneClicks)
+        assertEquals(0, backClicks)
     }
 }

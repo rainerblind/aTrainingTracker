@@ -81,6 +81,8 @@ import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.hrv.WorkoutRrRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
 import com.atrainingtracker.trainingtracker.exporter.db.ExportStatusDatabaseManager
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.exporter.ExportManager
@@ -2145,7 +2147,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         val powerThresholds: PowerZoneThresholds? = null,
         val gradeZoneDistribution: ZoneDistributionData? = null,
         val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
-        val activityCarriageTimeline: ActivityCarriageTimeline? = null
+        val activityCarriageTimeline: ActivityCarriageTimeline? = null,
+        val hrvTelemetryPath: List<PathPoint> = emptyList(),
+        val hrvDurabilityResult: HrvDurabilityResult? = null
     )
 
     private fun getExistingColumns(db: android.database.sqlite.SQLiteDatabase, tableName: String): Set<String> {
@@ -2531,7 +2535,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         val hasHr = SensorType.HR.name in existingColumns
         val hasPower = SensorType.POWER.name in existingColumns
         val hasCadence = SensorType.CADENCE.name in existingColumns
-        val hasScalarSensor = hasHr || hasPower || hasCadence ||
+        val hasHrv = SensorType.HRV_DFA_A1.name in existingColumns || SensorType.HRV_RMSSD.name in existingColumns
+        val hasScalarSensor = hasHr || hasPower || hasCadence || hasHrv ||
             SensorType.SPEED_mps.name in existingColumns ||
             SensorType.SLOPE.name in existingColumns ||
             SensorType.ALTITUDE.name in existingColumns ||
@@ -2593,6 +2598,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         val trackPointsMap = availableTrackTypes.associateWith { ArrayList<PathPoint>() }
         val hrSamples = if (hasHr) mutableListOf<ZoneSample>() else null
         val powerSamples = if (hasPower) mutableListOf<ZoneSample>() else null
+        val hrvFullSamples = if (hasHrv) ArrayList<PathPoint>() else null
         val carriageAccumulator = if (hasCarriageMode) ActivityCarriageTimelineCalculator.Accumulator() else null
         var overlayAccumulators: List<WorkoutMultiSourceSampleDiscovery.OverlaySeriesAccumulator> = emptyList()
 
@@ -2629,6 +2635,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                     acc.record(cursor, row.distance, timeSec)
                 }
                 carriageAccumulator?.record(timeSec, row.distance, cursor.optIntOrNull(carriageModeIdx))
+                if (hrvFullSamples != null && row.hasAnyTelemetrySample()) {
+                    hrvFullSamples.add(row.toPathPoint(LatLng(0.0, 0.0)))
+                }
 
                 for (type in availableTrackTypes) {
                     val (latIdx, lonIdx) = colIndices[type] ?: continue
@@ -2665,6 +2674,10 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
 
         val elevationPoints = enrichedTracks[TrackType.BEST] ?: enrichedTracks.values.firstOrNull() ?: emptyList()
         val gradeDistribution = ZoneDistributionCalculator.calculateGradeDistribution(elevationPoints)
+        val hrvTelemetryPath = hrvFullSamples?.let { HrvDurabilityCalculator.sampleUniformHrvTelemetry(it) }.orEmpty()
+        val hrvDurabilityResult = hrvFullSamples
+            ?.takeIf { it.isNotEmpty() }
+            ?.let { HrvDurabilityCalculator.calculateDurability(it) }
 
         WorkoutDetailTelemetry(
             tracks = enrichedTracks,
@@ -2674,7 +2687,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             powerThresholds = powerThresholds,
             gradeZoneDistribution = gradeDistribution,
             multiSensorOverlays = WorkoutMultiSourceSampleDiscovery.finalizeOverlaySeries(overlayAccumulators),
-            activityCarriageTimeline = carriageAccumulator?.build()
+            activityCarriageTimeline = carriageAccumulator?.build(),
+            hrvTelemetryPath = hrvTelemetryPath,
+            hrvDurabilityResult = hrvDurabilityResult
         )
     }
 

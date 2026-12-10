@@ -19,6 +19,8 @@
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 import android.content.Context
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.polar.androidcommunications.api.ble.model.gatt.client.psftp.BlePsFtpUtils
 import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.CancellationException
@@ -37,6 +39,7 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -149,5 +152,124 @@ class PolarRetrySyncCoordinatorTest {
         val state = PolarRetrySyncCoordinator.stateFor(88L)
         assertFalse(state.isSyncing)
         assertNull(state.errorMessage)
+        assertNull(state.failureReason)
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun testStartSync_propagatesTypedFailureReasonsAndResolvesDistinctMessages_TST_SET_121_6() = runBlocking {
+        val reasons = listOf(
+            PolarSyncFailureReason.TRANSFER_TIMEOUT,
+            PolarSyncFailureReason.PROTOCOL_ERROR,
+            PolarSyncFailureReason.NO_RECORDING_FOUND,
+            PolarSyncFailureReason.SENSOR_UNREACHABLE,
+            PolarSyncFailureReason.UNKNOWN
+        )
+
+        for ((index, expectedReason) in reasons.withIndex()) {
+            val workoutId = 300L + index
+            PolarRetrySyncCoordinator.syncResultExecutorOverride = { _, _, _ ->
+                PolarSyncResult.failure(expectedReason, "detail-$expectedReason")
+            }
+
+            val job = PolarRetrySyncCoordinator.startSync(
+                context = context,
+                workoutId = workoutId,
+                polarExerciseId = "ATT_8473",
+                failedMessage = "fallback-unreachable",
+                errorMessageResolver = { reason -> "resolved:$reason" }
+            )
+            withTimeout(5_000L) { job!!.join() }
+
+            val state = PolarRetrySyncCoordinator.stateFor(workoutId)
+            assertFalse(state.isSyncing)
+            assertEquals(expectedReason, state.failureReason)
+            assertEquals("resolved:$expectedReason", state.errorMessage)
+        }
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun testRecordStopTimeFailure_recordsTransferFailuresAndIgnoresUnreachable_TST_SET_121_6() {
+        PolarRetrySyncCoordinator.recordStopTimeFailure(401L, PolarSyncFailureReason.TRANSFER_TIMEOUT)
+        val timeoutState = PolarRetrySyncCoordinator.stateFor(401L)
+        assertFalse(timeoutState.isSyncing)
+        assertNull(timeoutState.errorMessage)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, timeoutState.failureReason)
+
+        PolarRetrySyncCoordinator.recordStopTimeFailure(402L, PolarSyncFailureReason.PROTOCOL_ERROR)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, PolarRetrySyncCoordinator.stateFor(402L).failureReason)
+
+        PolarRetrySyncCoordinator.recordStopTimeFailure(403L, PolarSyncFailureReason.SENSOR_UNREACHABLE)
+        assertNull(PolarRetrySyncCoordinator.stateFor(403L).failureReason)
+
+        PolarRetrySyncCoordinator.clearState(401L)
+        assertNull(PolarRetrySyncCoordinator.stateFor(401L).failureReason)
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun testStartSync_thrownPftpOrTimeoutExceptionClassifiesWithoutBlamingUnreachable_TST_SET_121_6() = runBlocking {
+        val pftpError = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true)
+        every { pftpError.message } returns "Air packet lost! Error: 303"
+        PolarRetrySyncCoordinator.syncResultExecutorOverride = { _, _, _ -> throw pftpError }
+
+        val pftpJob = PolarRetrySyncCoordinator.startSync(
+            context = context,
+            workoutId = 501L,
+            polarExerciseId = "ATT_501",
+            failedMessage = "fallback",
+            errorMessageResolver = { "msg:$it" }
+        )
+        withTimeout(5_000L) { pftpJob!!.join() }
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, PolarRetrySyncCoordinator.stateFor(501L).failureReason)
+        assertEquals("msg:PROTOCOL_ERROR", PolarRetrySyncCoordinator.stateFor(501L).errorMessage)
+
+        PolarRetrySyncCoordinator.syncResultExecutorOverride = { _, _, _ ->
+            throw TimeoutException("PFTP read timed out")
+        }
+        val timeoutJob = PolarRetrySyncCoordinator.startSync(
+            context = context,
+            workoutId = 502L,
+            polarExerciseId = "ATT_502",
+            failedMessage = "fallback",
+            errorMessageResolver = { "msg:$it" }
+        )
+        withTimeout(5_000L) { timeoutJob!!.join() }
+        assertEquals(PolarSyncFailureReason.SENSOR_UNREACHABLE, PolarRetrySyncCoordinator.stateFor(502L).failureReason)
+    }
+
+    @Tst("TST-SET-121.6")
+    @Test
+    fun testStateMapBoundedEviction_evictsOldestIdleEntriesWhilePreservingInFlightSyncs_TST_SET_121_6() = runBlocking {
+        val gate = CompletableDeferred<PolarSyncResult>()
+        PolarRetrySyncCoordinator.syncResultExecutorOverride = { _, _, _ -> gate.await() }
+
+        val inFlightJob = PolarRetrySyncCoordinator.startSync(
+            context = context,
+            workoutId = 1L,
+            polarExerciseId = "ATT_IN_FLIGHT",
+            failedMessage = "failed"
+        )
+        assertNotNull(inFlightJob)
+        assertTrue(PolarRetrySyncCoordinator.stateFor(1L).isSyncing)
+
+        val overflowCount = PolarRetrySyncCoordinator.MAX_STATE_ENTRIES + 12
+        for (offset in 0 until overflowCount) {
+            PolarRetrySyncCoordinator.recordStopTimeFailure(100L + offset, PolarSyncFailureReason.TRANSFER_TIMEOUT)
+        }
+
+        val snapshot = PolarRetrySyncCoordinator.states.value
+        assertEquals(PolarRetrySyncCoordinator.MAX_STATE_ENTRIES, snapshot.size)
+        assertTrue("Active in-flight sync entry must never be evicted", snapshot[1L]?.isSyncing == true)
+        assertNull("Oldest idle stop-time failure must be evicted", snapshot[100L])
+        assertEquals(
+            PolarSyncFailureReason.TRANSFER_TIMEOUT,
+            snapshot[100L + overflowCount - 1]?.failureReason
+        )
+
+        gate.complete(PolarSyncResult.SUCCESS)
+        withTimeout(5_000L) { inFlightJob!!.join() }
+        assertFalse(PolarRetrySyncCoordinator.stateFor(1L).isSyncing)
     }
 }

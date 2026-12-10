@@ -488,4 +488,27 @@
     <string name="morning_hrv_active_slot_dropout_title">Przerwa sygnału RR/PPI</string>
     <string name="morning_hrv_active_slot_dropout_body">Pozostań nieruchomo i sprawdź kontakt czujnika lub anuluj i poczekaj na sygnał.</string>
     <string name="morning_hrv_active_slot_error_title">Błąd pomiaru</string>
+
+    <!-- Unified 5-Phase Pinned Bar & Ready Info Slot (ATT-10349 / REQ-PER-032) -->
+    <string name="morning_hrv_pinned_phase_ready">Gotowy</string>
+    <string name="morning_hrv_pinned_phase_waiting_rr">Czekam na RR…</string>
+    <string name="morning_hrv_pinned_phase_no_sensor">Brak czujnika</string>
+    <string name="morning_hrv_pinned_btn_start">Start</string>
+    <string name="morning_hrv_pinned_btn_done">Gotowe</string>
+    <string name="morning_hrv_pinned_ready_no_sensor_telemetry">Połącz HR</string>
+    <string name="morning_hrv_pinned_ready_waiting_rr_telemetry">Tylko HR</string>
+    <string name="morning_hrv_pinned_ready_rr_locked_telemetry">RR gotowe</string>
+    <string name="morning_hrv_pinned_status_optimal">Optymalny</string>
+    <string name="morning_hrv_pinned_status_low">Niska</string>
+    <string name="morning_hrv_pinned_status_elevated">Wysoka</string>
+    <string name="morning_hrv_pinned_status_calibrating">Kalibracja</string>
+    <string name="morning_hrv_pinned_status_completed">Ukończono</string>
+    <string name="morning_hrv_pinned_rmssd_fmt">%1$.1f ms</string>
+    <string name="morning_hrv_pinned_auto_saved">Autozapis</string>
+    <string name="morning_hrv_pinned_review_quality">Sprawdź sygnał</string>
+    <string name="morning_hrv_pinned_not_saved">Niezapisano</string>
+    <string name="morning_hrv_active_slot_no_sensor_title">Brak czujnika HR</string>
+    <string name="morning_hrv_active_slot_no_sensor_body">Połącz pas EKG lub opaskę PPI do pomiaru HRV. Samopoczucie wpiszesz poniżej.</string>
+    <string name="morning_hrv_active_slot_no_rr_body">Tętno połączone; czekam na sygnał RR/PPI. Sprawdź kontakt lub poczekaj chwilę.</string>
+    <string name="morning_hrv_active_slot_ready_body">Sygnał HRV gotowy. Kliknij Start u góry lub wpisz sen i samopoczucie poniżej.</string>
 </resources>

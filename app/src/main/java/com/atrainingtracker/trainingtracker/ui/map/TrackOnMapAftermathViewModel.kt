@@ -34,6 +34,8 @@ import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.ActivityCarriageTimeline
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityCalculator
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityResult
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
@@ -79,6 +81,8 @@ data class AftermathMapUIState(
     val powerZoneDistribution: ZoneDistributionData? = null,
     val gradeZoneDistribution: ZoneDistributionData? = null,
     val telemetryPath: List<PathPoint> = emptyList(),
+    val hrvTelemetryPath: List<PathPoint> = emptyList(),
+    val hrvDurabilityResult: HrvDurabilityResult? = null,
     val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
     val hrThresholds: HeartRateZoneThresholds? = null,
     val powerThresholds: PowerZoneThresholds? = null,
@@ -291,9 +295,13 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 null
             }
 
+            var preSimplificationBestPath: List<PathPoint>? = null
             val fullTracks = TrackType.entries.mapNotNull { type ->
                 val fullPath = telemetry?.tracks?.get(type) ?: workoutRepository.getWorkoutTrackPoints(workoutId, type)
                 if (fullPath.isNotEmpty()) {
+                    if (type == TrackType.BEST || preSimplificationBestPath == null) {
+                        preSimplificationBestPath = fullPath
+                    }
                     // PERFORMANCE: Cap tracks at ~800 points for smooth UI interaction
                     val simplifiedPath = if (fullPath.size > 800) {
                         val latLngs = fullPath.map { it.latLng }
@@ -333,8 +341,24 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 } else null
             }
 
+            val resolvedHrvPathFromTelemetry = telemetry?.hrvTelemetryPath.orEmpty()
+            val resolvedDurabilityFromTelemetry = telemetry?.hrvDurabilityResult
+
             val hasValidSampleTrack = fullTracks.any { it.path.size >= 2 }
             if (fullTracks.isNotEmpty()) {
+                val fallbackBestPath = preSimplificationBestPath
+                val effectiveHrvPath = when {
+                    resolvedHrvPathFromTelemetry.isNotEmpty() -> resolvedHrvPathFromTelemetry
+                    fallbackBestPath != null && TelemetryMetricUtils.hasHrvData(fallbackBestPath) ->
+                        HrvDurabilityCalculator.sampleUniformHrvTelemetry(fallbackBestPath)
+                    else -> emptyList()
+                }
+                val effectiveDurability = when {
+                    resolvedDurabilityFromTelemetry != null -> resolvedDurabilityFromTelemetry
+                    fallbackBestPath != null && TelemetryMetricUtils.hasHrvData(fallbackBestPath) ->
+                        HrvDurabilityCalculator.calculateDurability(fallbackBestPath)
+                    else -> null
+                }
                 withContext(Dispatchers.Main) {
                     _uiState.update { current ->
                         val tracksToSet = if (hasValidSampleTrack || current.tracks.isEmpty()) {
@@ -346,7 +370,9 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                             tracks = tracksToSet,
                             availableTrackTypes = fullTracks.map { it.type }.toSet(),
                             multiSensorOverlays = telemetry?.multiSensorOverlays ?: emptyMap(),
-                            activityCarriageTimeline = telemetry?.activityCarriageTimeline
+                            activityCarriageTimeline = telemetry?.activityCarriageTimeline,
+                            hrvTelemetryPath = effectiveHrvPath,
+                            hrvDurabilityResult = effectiveDurability
                         )
                     }
                 }
@@ -356,12 +382,26 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 } catch (_: Throwable) {
                     workoutRepository.getWorkoutTelemetryPoints(workoutId) to emptyMap()
                 }
+                val effectiveHrvPath = when {
+                    resolvedHrvPathFromTelemetry.isNotEmpty() -> resolvedHrvPathFromTelemetry
+                    TelemetryMetricUtils.hasHrvData(telemetryPoints) ->
+                        HrvDurabilityCalculator.sampleUniformHrvTelemetry(telemetryPoints)
+                    else -> emptyList()
+                }
+                val effectiveDurability = when {
+                    resolvedDurabilityFromTelemetry != null -> resolvedDurabilityFromTelemetry
+                    TelemetryMetricUtils.hasHrvData(telemetryPoints) ->
+                        HrvDurabilityCalculator.calculateDurability(telemetryPoints)
+                    else -> null
+                }
                 withContext(Dispatchers.Main) {
                     _uiState.update { current ->
                         current.copy(
                             telemetryPath = telemetryPoints,
                             multiSensorOverlays = tracklessOverlays,
-                            activityCarriageTimeline = telemetry?.activityCarriageTimeline
+                            activityCarriageTimeline = telemetry?.activityCarriageTimeline,
+                            hrvTelemetryPath = effectiveHrvPath,
+                            hrvDurabilityResult = effectiveDurability
                         )
                     }
                 }

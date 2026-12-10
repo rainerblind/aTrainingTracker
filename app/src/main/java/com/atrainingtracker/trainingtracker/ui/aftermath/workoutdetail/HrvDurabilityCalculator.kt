@@ -106,22 +106,23 @@ object HrvDurabilityCalculator {
     const val MEDIUM_LATE_WINDOW_DURATION_SEC = 900L // final 15 min
     const val MEDIUM_MIN_MATCHED_DURATION_SEC = 300L // 5 min
 
-    // Shared artifact, iso-intensity, slice, and decoupling classification thresholds
+    // Shared artifact, iso-intensity, slice, dt-integration, and decoupling classification thresholds
     const val MAX_ARTIFACT_RATE = 5.0 // 5.0%
     const val ISO_INTENSITY_TOLERANCE = 0.10 // +/- 10%
     const val SLICE_DURATION_SEC = 900L // 15 min
     const val MODERATE_DRIFT_THRESHOLD_PCT = 10.0 // 10% decline
     const val HIGH_DRIFT_THRESHOLD_PCT = 20.0 // 20% decline
+    const val MAX_SAMPLE_DT_SEC = 30L // Pause/dropout gap cap per sample interval (ATT-10351)
+    const val MAX_HRV_TELEMETRY_POINTS = 800 // Uniform time-domain HRV sample cap (ATT-10351)
 
     private const val SECONDS_PER_MINUTE = 60L
-    private const val DEFAULT_STEP_SEC = 5.0
     private const val DEFAULT_STEP_SEC_LONG = 5L
-    private const val MIN_STEP_SEC = 1.0
     private const val MIN_SPEED_MPS = 0.5
     private const val PERCENT_SCALE = 100.0
 
     private data class InternalSample(
         val timeSec: Long,
+        val dtSec: Long,
         val intensity: Double,
         val alpha1: Double,
         val artifactRate: Double
@@ -155,7 +156,54 @@ object HrvDurabilityCalculator {
     }
 
     /**
-     * Calculates autonomic durability drift and 15-minute slice trajectory from post-workout trackpoints.
+     * Produces a uniformly time-sampled pre-simplification HRV telemetry series capped at
+     * [maxPoints] (default `800`) so `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, and
+     * fallback `HrvDurabilityCard` paths remain immune to `PolyUtil.simplify` corner bias
+     * (`REQ-PER-038.1`, `ATT-10351`).
+     */
+    @Suppress("ReturnCount")
+    fun sampleUniformHrvTelemetry(
+        points: List<PathPoint>,
+        maxPoints: Int = MAX_HRV_TELEMETRY_POINTS
+    ): List<PathPoint> {
+        if (points.isEmpty() || maxPoints <= 0) return emptyList()
+        val hrvBearing = points.filter { it.hrvDfaA1 != null || it.hrvRmssd != null }
+        if (hrvBearing.isEmpty()) return emptyList()
+
+        val lastOverall = points.last()
+        val needsTailAnchor = maxPoints > 1 && lastOverall.timeSec > hrvBearing.last().timeSec
+        val hrvBudget = if (needsTailAnchor) maxPoints - 1 else maxPoints
+
+        val sampled = if (hrvBearing.size <= hrvBudget) {
+            hrvBearing.toMutableList()
+        } else {
+            val step = kotlin.math.ceil(hrvBearing.size / hrvBudget.toDouble()).toInt().coerceAtLeast(1)
+            val result = ArrayList<PathPoint>(hrvBudget)
+            var i = 0
+            while (i < hrvBearing.size && result.size < hrvBudget) {
+                result.add(hrvBearing[i])
+                i += step
+            }
+            if (result.isNotEmpty() && result.last() !== hrvBearing.last()) {
+                if (result.size < hrvBudget) {
+                    result.add(hrvBearing.last())
+                } else {
+                    result[result.lastIndex] = hrvBearing.last()
+                }
+            }
+            result
+        }
+
+        if (needsTailAnchor) {
+            sampled.add(lastOverall)
+        }
+        return sampled
+    }
+
+    /**
+     * Calculates autonomic durability drift and 15-minute slice trajectory from post-workout trackpoints,
+     * integrating actual per-sample `dt` intervals with pause-gap capping (`MAX_SAMPLE_DT_SEC`) and
+     * `dt`-weighted median/mean aggregation (`REQ-PER-038`, `ATT-10351`).
      */
     @Suppress("ReturnCount")
     fun calculateDurability(points: List<PathPoint>): HrvDurabilityResult {
@@ -163,13 +211,17 @@ object HrvDurabilityCalculator {
         if (points.isEmpty()) return emptyResult
 
         val hasTimestamps = points.size >= 2 && points.any { it.timeSec > 0L }
-        val stepSec = resolveStepSeconds(points, hasTimestamps)
-        val isPowerBased = points.any { it.power != null && it.power > 0 }
-        val workoutDurationSec = resolveWorkoutDurationSec(points, hasTimestamps)
+        val orderedPoints = if (hasTimestamps && !isMonotonicByTime(points)) {
+            points.sortedBy { it.timeSec }
+        } else {
+            points
+        }
+        val isPowerBased = orderedPoints.any { it.power != null && it.power > 0 }
+        val workoutDurationSec = resolveWorkoutDurationSec(orderedPoints, hasTimestamps)
 
-        val allValid = extractValidSamples(points, hasTimestamps, isPowerBased)
+        val allValid = extractValidSamples(orderedPoints, hasTimestamps, isPowerBased)
         if (allValid.isEmpty()) {
-            val status = if (points.any { it.hrvDfaA1 != null }) {
+            val status = if (orderedPoints.any { it.hrvDfaA1 != null }) {
                 HrvDurabilityStatus.INSUFFICIENT_DURATION
             } else {
                 HrvDurabilityStatus.NO_HRV_DATA
@@ -183,7 +235,14 @@ object HrvDurabilityCalculator {
                 isPowerBased = isPowerBased
             )
 
-        return evaluateRegime(allValid, spec, stepSec, isPowerBased)
+        return evaluateRegime(allValid, spec, isPowerBased)
+    }
+
+    private fun isMonotonicByTime(points: List<PathPoint>): Boolean {
+        for (i in 1 until points.size) {
+            if (points[i].timeSec < points[i - 1].timeSec) return false
+        }
+        return true
     }
 
     private fun resolveWorkoutDurationSec(points: List<PathPoint>, hasTimestamps: Boolean): Long =
@@ -193,7 +252,6 @@ object HrvDurabilityCalculator {
     private fun evaluateRegime(
         allValid: List<InternalSample>,
         spec: RegimeSpec,
-        stepSec: Double,
         isPowerBased: Boolean
     ): HrvDurabilityResult {
         val freshSamples = allValid.filter { it.timeSec in spec.freshStartSec..spec.freshEndSec }
@@ -204,7 +262,7 @@ object HrvDurabilityCalculator {
             )
         }
 
-        val refIntensity = computeMedian(freshSamples.map { it.intensity })
+        val refIntensity = computeWeightedMedian(freshSamples)
         if (!refIntensity.isFinite() || refIntensity <= 0.0) {
             return spec.toResult(
                 status = HrvDurabilityStatus.INSUFFICIENT_MATCHED_DATA,
@@ -216,9 +274,9 @@ object HrvDurabilityCalculator {
         val maxIntensity = refIntensity * (1.0 + ISO_INTENSITY_TOLERANCE)
 
         val freshMatched = freshSamples.filter { it.intensity in minIntensity..maxIntensity }
-        val freshMatchedSec = (freshMatched.size * stepSec).toLong()
+        val freshMatchedSec = freshMatched.sumOf { it.dtSec }
         val lateMatched = selectLateSamples(allValid, spec).filter { it.intensity in minIntensity..maxIntensity }
-        val lateMatchedSec = (lateMatched.size * stepSec).toLong()
+        val lateMatchedSec = lateMatched.sumOf { it.dtSec }
         val slices = computeSlices(allValid, spec.sliceOriginSec, minIntensity, maxIntensity, refIntensity)
 
         if (freshMatchedSec < spec.minMatchedSec || lateMatchedSec < spec.minMatchedSec) {
@@ -232,8 +290,18 @@ object HrvDurabilityCalculator {
             )
         }
 
-        val freshBaselineNormMean = freshMatched.map { it.alpha1 * (it.intensity / refIntensity) }.average()
-        val lateNormMean = lateMatched.map { it.alpha1 * (it.intensity / refIntensity) }.average()
+        val freshBaselineNormMean = computeWeightedNormalizedMean(freshMatched, refIntensity)
+        val lateNormMean = computeWeightedNormalizedMean(lateMatched, refIntensity)
+        if (!freshBaselineNormMean.isFinite() || freshBaselineNormMean <= 0.0 || !lateNormMean.isFinite()) {
+            return spec.toResult(
+                status = HrvDurabilityStatus.INSUFFICIENT_MATCHED_DATA,
+                referenceIntensity = refIntensity,
+                isPowerBased = isPowerBased,
+                freshMatchedSeconds = freshMatchedSec,
+                lateMatchedSeconds = lateMatchedSec,
+                slices = slices
+            )
+        }
         val driftPct = ((lateNormMean - freshBaselineNormMean) / freshBaselineNormMean) * PERCENT_SCALE
 
         return spec.toResult(
@@ -276,31 +344,36 @@ object HrvDurabilityCalculator {
         regime = HrvDurabilityRegime.NONE
     )
 
-    private fun resolveStepSeconds(points: List<PathPoint>, hasTimestamps: Boolean): Double {
-        if (!hasTimestamps || points.size < 2) return DEFAULT_STEP_SEC
-        val totalSpan = points.last().timeSec - points.first().timeSec
-        return if (totalSpan > 0L) {
-            (totalSpan.toDouble() / (points.size - 1)).coerceIn(MIN_STEP_SEC, DEFAULT_STEP_SEC)
+    private fun resolveSampleDtSec(
+        orderedPoints: List<PathPoint>,
+        index: Int,
+        hasTimestamps: Boolean
+    ): Long {
+        if (!hasTimestamps || orderedPoints.size < 2) return DEFAULT_STEP_SEC_LONG
+        val rawDt = if (index > 0) {
+            orderedPoints[index].timeSec - orderedPoints[index - 1].timeSec
         } else {
-            DEFAULT_STEP_SEC
+            orderedPoints[1].timeSec - orderedPoints[0].timeSec
         }
+        return rawDt.coerceIn(0L, MAX_SAMPLE_DT_SEC)
     }
 
     private fun extractValidSamples(
-        points: List<PathPoint>,
+        orderedPoints: List<PathPoint>,
         hasTimestamps: Boolean,
         isPowerBased: Boolean
     ): List<InternalSample> {
-        val allValid = ArrayList<InternalSample>(points.size)
-        for (i in points.indices) {
-            val pt = points[i]
+        val allValid = ArrayList<InternalSample>(orderedPoints.size)
+        for (i in orderedPoints.indices) {
+            val pt = orderedPoints[i]
             val tSec = if (hasTimestamps) pt.timeSec else i * DEFAULT_STEP_SEC_LONG
+            val dtSec = resolveSampleDtSec(orderedPoints, i, hasTimestamps)
             val a1 = pt.hrvDfaA1
             val art = pt.hrvArtifactRate ?: 0.0
             if (isValidAlpha1Sample(a1, art)) {
                 val intensityVal = extractIntensity(pt, isPowerBased)
                 if (intensityVal != null && a1 != null) {
-                    allValid.add(InternalSample(tSec, intensityVal, a1, art))
+                    allValid.add(InternalSample(tSec, dtSec, intensityVal, a1, art))
                 }
             }
         }
@@ -351,13 +424,55 @@ object HrvDurabilityCalculator {
         }
     }
 
-    private fun computeMedian(values: List<Double>): Double {
-        val sorted = values.sorted()
-        val mid = sorted.size / 2
-        return if (sorted.size % 2 == 1) {
-            sorted[mid]
+    @Suppress("ReturnCount")
+    private fun computeWeightedMedian(samples: List<InternalSample>): Double {
+        val sorted = samples.sortedBy { it.intensity }
+        val totalWeight = sorted.sumOf { it.dtSec }
+        if (totalWeight <= 0L) {
+            val mid = sorted.size / 2
+            return if (sorted.size % 2 == 1) {
+                sorted[mid].intensity
+            } else {
+                (sorted[mid - 1].intensity + sorted[mid].intensity) / 2.0
+            }
+        }
+        val halfWeight = totalWeight / 2.0
+        var cumulative = 0.0
+        for (i in sorted.indices) {
+            val weight = sorted[i].dtSec.toDouble()
+            if (weight <= 0.0) continue
+            cumulative += weight
+            if (cumulative > halfWeight) {
+                return sorted[i].intensity
+            }
+            if (cumulative == halfWeight) {
+                val nextPositive = ((i + 1) until sorted.size).firstOrNull { sorted[it].dtSec > 0L }
+                return if (nextPositive != null) {
+                    (sorted[i].intensity + sorted[nextPositive].intensity) / 2.0
+                } else {
+                    sorted[i].intensity
+                }
+            }
+        }
+        return sorted.last().intensity
+    }
+
+    private fun computeWeightedNormalizedMean(
+        samples: List<InternalSample>,
+        refIntensity: Double
+    ): Double {
+        var weightedSum = 0.0
+        var totalWeight = 0L
+        for (sample in samples) {
+            if (sample.dtSec > 0L) {
+                weightedSum += (sample.alpha1 * (sample.intensity / refIntensity)) * sample.dtSec
+                totalWeight += sample.dtSec
+            }
+        }
+        return if (totalWeight > 0L) {
+            weightedSum / totalWeight.toDouble()
         } else {
-            (sorted[mid - 1] + sorted[mid]) / 2.0
+            samples.map { it.alpha1 * (it.intensity / refIntensity) }.average()
         }
     }
 
@@ -382,7 +497,7 @@ object HrvDurabilityCalculator {
                 it.timeSec >= sliceStartSec && it.timeSec < sliceEndSec && it.intensity in minIntensity..maxIntensity
             }
             val meanNorm = if (inSliceMatched.isNotEmpty()) {
-                inSliceMatched.map { it.alpha1 * (it.intensity / refIntensity) }.average()
+                computeWeightedNormalizedMean(inSliceMatched, refIntensity)
             } else {
                 null
             }

@@ -180,6 +180,10 @@ class TestHoechstmassContracts(unittest.TestCase):
             "Stage 5",
             "Entry Barrier",
             "Human Discipline",
+            "Ask Your Agent",
+            "[Target / Not Yet Claimed]",
+            "docs/project_protocol.md",
+            ".agents/skills/",
         ):
             self.assertIn(token, readme)
         self.assertIn(epigraph, protocol)
@@ -212,7 +216,7 @@ class TestHoechstmassContracts(unittest.TestCase):
         ):
             self.assertGreater(os.path.getsize(_repo_path(f"tools/hoechstmass/templates/{tmpl}")), 100)
 
-        for target in ("tools/hoechstmass/README.md", "tools/hoechstmass/docs/project_protocol.md", "docs/project_protocol.md"):
+        for target in ("tools/hoechstmass/docs/project_protocol.md", "docs/project_protocol.md"):
             txt = _read_repo_file(target)
             for pa in ("PA 1.1", "PA 2.1", "PA 2.2", "PA 3.1", "PA 3.2", "PA 4.1", "PA 4.2", "PA 5.1", "PA 5.2"):
                 self.assertIn(pa, txt)

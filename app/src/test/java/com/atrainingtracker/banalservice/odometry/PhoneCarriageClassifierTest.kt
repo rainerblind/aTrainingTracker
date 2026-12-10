@@ -34,7 +34,7 @@ import kotlin.math.sin
  * dismount timeline, and missing-sensor fallback (REQ-FIL-028.1, TST-FIL-028.1, ATT-8890).
  */
 // Linked test specs: TST-FIL-028, TST-FIL-034, TST-FIL-035, TST-FIL-039, TST-FIL-043, TST-FIL-044,
-// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061, TST-FIL-062, TST-FIL-068, TST-FIL-073
+// TST-FIL-047, TST-FIL-050, TST-FIL-052, TST-FIL-053, TST-FIL-056, TST-FIL-057, TST-FIL-061, TST-FIL-062, TST-FIL-068, TST-FIL-073, TST-FIL-079
 class PhoneCarriageClassifierTest {
 
     private fun quaternionFromEulerXDeg(tiltDeg: Double): FloatArray {
@@ -2158,10 +2158,11 @@ class PhoneCarriageClassifierTest {
                         val strikePhase = 2.0 * PI * 2.55 * sec
                         val pitch = if (t in 17_000L..18_200L) 20.0 else 72.0 + 25.0 * sin(armPhase)
                         val rawGyro = if (t in 17_000L..17_300L) 6.0 else 2.4
-                        clf.ingestRotationVector(quaternionFromEulerXDeg(pitch), t)
+                        val q = quaternionFromEulerXDeg(pitch)
+                        clf.ingestRotationVector(q, t)
                         clf.ingestGyro(1.25 * sin(armPhase), rawGyro, t)
                         if (!useHardwareSteps) {
-                            clf.ingestAccelerometer(0.5 * sin(strikePhase), -0.4 * cos(strikePhase), 9.81 + 4.2 * sin(strikePhase), t)
+                            ingestWorldVerticalAccel(clf, q, 9.81 + 4.2 * sin(armPhase) + 4.2 * sin(strikePhase), t)
                         }
                         if (useHardwareSteps && t - lastStepMs >= stepPeriodMs) {
                             clf.ingestStepEvent(t)
@@ -3229,11 +3230,12 @@ class PhoneCarriageClassifierTest {
     ) {
         val sec = tMs / 1000.0
         val phase = 2.0 * PI * 1.15 * sec
-        clf.ingestRotationVector(quaternionFromEulerXDeg(55.0 + 16.0 * sin(phase)), tMs)
+        val q = quaternionFromEulerXDeg(55.0 + 16.0 * sin(phase))
+        clf.ingestRotationVector(q, tMs)
         val yaw = 0.65 * sin(phase)
         val pitchRate = 2.0 * PI * 1.15 * Math.toRadians(16.0) * cos(phase)
         clf.ingestGyro(yaw, hypot(pitchRate, yaw), tMs)
-        clf.ingestAccelerometer(0.4 * sin(phase), -0.3 * cos(phase), accelZ, tMs)
+        ingestWorldVerticalAccel(clf, q, accelZ, tMs)
         if (tMs % 200L == 0L) clf.ingestBarometerAltitude(440.0 + 0.85 * sin(PI * sec), tMs)
         if (tMs % 1_000L == 0L) {
             clf.ingestGnssSpeed(speedMps, bearingDeg = 90.0, accuracyMeters = 6.0, timestampMs = tMs)
@@ -3919,5 +3921,119 @@ class PhoneCarriageClassifierTest {
             }
         }
         assertEquals("Genuine extraction + arm swing must stay in RUN_HANDHELD past 21 s glance memory", PhoneCarriageMode.RUN_HANDHELD, clf.currentMode)
+    }
+
+    // REQ-FIL-079.3 / TST-FIL-079.3: Gravity-verified worldZ (Schmitt 0.86..0.92 hysteresis, outer freshness gate,
+    // gap/!rotFresh LPF resets) & pelvis-locked amplitude guard prevent false RUN_HANDHELD excursions under drifted
+    // ROTVEC while preserving prompt genuine extraction to RUN_HANDHELD.
+    @Test
+    @Tst("TST-FIL-079.3")
+    fun driftedRotVecWorldZAndPelvisLockedRatioGuard_preventsFalseRunHandheldExcursionsWhilePreservingExtraction_tstFil079_3() {
+        // 1. Drifted ROTVEC (0 -> 110 deg inverted off vertical) + high rear-hip yaw/gyro + handling spikes -> 0 false RUN_HANDHELD
+        val driftClf = PhoneCarriageClassifier()
+        driftClf.setSportContext(SportContextHint.RUNNING)
+        driftClf.setStepDetectorRegistered(true)
+        var lastStepMs = -400L
+        var falseHandheldTicks = 0
+        for (t in 0L..36_000L step 20L) {
+            val sec = t / 1000.0
+            val halfP = 2.0 * PI * 1.40 * sec
+            val fullP = 2.0 * PI * 2.80 * sec
+            val truePitch = 65.0 + 8.0 * sin(halfP)
+            val driftOffsetDeg = when {
+                t < 10_000L -> 0.0 // initially aligned
+                t < 24_000L -> 110.0 * ((t - 10_000L) / 14_000.0) // realistic ~8 deg/s AHRS drift to 110 deg off vertical
+                else -> 110.0 // sustained 110 deg inverted AHRS
+            }
+            val qTrue = quaternionFromEulerXDeg(truePitch)
+            val rawGyro = if (t in 16_000L..16_400L || t in 28_000L..28_400L) 6.4 else 3.1
+            driftClf.ingestRotationVector(quaternionFromEulerXDeg(truePitch + driftOffsetDeg), t)
+            driftClf.ingestGyro(2.30 * sin(halfP), rawGyro, t)
+            ingestWorldVerticalAccel(driftClf, qTrue, 9.81 + 0.45 * sin(halfP) + 12.0 * sin(fullP), t)
+            if (t % 200L == 0L) driftClf.ingestBarometerAltitude(450.0 + 0.85 * sin(PI * sec), t)
+            if (t - lastStepMs >= 357L) { driftClf.ingestStepEvent(t); lastStepMs = t }
+            if (t % 500L == 0L) {
+                driftClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                val mode = driftClf.classify(t)
+                if (t == 10_000L) {
+                    assertEquals("Rear-hip baseline must settle into RUN_WAIST_HIP before drift", PhoneCarriageMode.RUN_WAIST_HIP, mode)
+                }
+                if (t >= 10_000L && mode == PhoneCarriageMode.RUN_HANDHELD) falseHandheldTicks++
+            }
+        }
+        assertFalse("110 deg drifted ROTVEC must unlatch worldZUseRotVec to 3D accGrav fallback", driftClf.isWorldZUsingRotVecForTest())
+        assertEquals("Drifted ROTVEC + high yaw/gyro must cause 0 false RUN_HANDHELD flips", 0, falseHandheldTicks)
+        assertEquals(PhoneCarriageMode.RUN_WAIST_HIP, driftClf.currentMode)
+
+        // 2. Schmitt deadband (0.86..0.92) zero chatter when ROTVEC offset ripples between 25..28 deg (cos 0.883..0.906)
+        val schmittClf = PhoneCarriageClassifier()
+        var latchFlips = 0
+        var prevLatch = false
+        for (t in 0L..10_000L step 20L) {
+            val sec = t / 1000.0
+            val offsetDeg = if (t < 3_000L) 0.0 else 26.5 + 1.5 * sin(2.0 * PI * 1.40 * sec)
+            schmittClf.ingestRotationVector(quaternionFromEulerXDeg(offsetDeg), t)
+            schmittClf.ingestAccelerometer(0.0, 0.0, 9.81 + 8.0 * sin(2.0 * PI * 2.80 * sec), t)
+            val curr = schmittClf.isWorldZUsingRotVecForTest()
+            if (t >= 3_500L && curr != prevLatch) latchFlips++
+            prevLatch = curr
+        }
+        assertTrue("Aligned worldZUseRotVec must stay latched inside 0.86..0.92 deadband", schmittClf.isWorldZUsingRotVecForTest())
+        assertEquals("worldZUseRotVec Schmitt deadband must have 0 chatter flips", 0, latchFlips)
+
+        // 3. Outer WORLD_Z_ROTVEC_STALENESS_MS gate (ROTVEC-free stays false), > 2 s !rotFresh & > 500 ms gap LPF reset
+        val rotFreeClf = PhoneCarriageClassifier()
+        for (t in 0L..4_000L step 20L) {
+            rotFreeClf.ingestAccelerometer(0.0, 0.0, 9.81 + 6.0 * sin(2.0 * PI * 2.80 * (t / 1000.0)), t)
+        }
+        assertFalse("ROTVEC-free stream must keep worldZUseRotVec false", rotFreeClf.isWorldZUsingRotVecForTest())
+
+        // > 2 s ROTVEC dropout clears worldZUseRotVec; > 500 ms accel gap + 180 deg flip cleanly re-anchors accGrav/rotGrav
+        for (t in 10_020L..12_600L step 20L) {
+            schmittClf.ingestAccelerometer(0.0, 0.0, 9.81, t)
+        }
+        assertFalse("> 2 s !rotFresh dropout must clear worldZUseRotVec", schmittClf.isWorldZUsingRotVecForTest())
+        val qFlip = quaternionFromEulerXDeg(180.0)
+        for (t in 13_400L..16_000L step 20L) { // 800 ms > MAX_GAP_MS accel gap triggers LPF reset
+            schmittClf.ingestRotationVector(qFlip, t)
+            ingestWorldVerticalAccel(schmittClf, qFlip, 9.81, t)
+        }
+        assertTrue("> 500 ms accel gap + 180 deg re-orientation must reset LPFs and re-latch cleanly", schmittClf.isWorldZUsingRotVecForTest())
+
+        // 4. PhoneCarriageModeScorer amplitude guard on subHarmonicRatio >= 0.30 + genuine extraction transition
+        val lowAmpHighRatio = WorldZArmSwingFeatures(armSwingAmpMps2 = 1.10, stepAmpMps2 = 3.05, subHarmonicRatio = 0.36)
+        val trueHandheldArm = WorldZArmSwingFeatures(armSwingAmpMps2 = 2.00, stepAmpMps2 = 5.55, subHarmonicRatio = 0.36)
+        val scoreLowAmp = PhoneCarriageModeScorer.scoreRunWaistHip(
+            o = null, yawResidualRms = 0.80, rawGyroRms = 1.6, baroStepRms = 0.6,
+            stepFreqHz = 2.8, worldZArmSwing = lowAmpHighRatio, glanceCount = 0, allowGlanceTerm = true
+        )
+        val scoreHandheld = PhoneCarriageModeScorer.scoreRunWaistHip(
+            o = null, yawResidualRms = 0.80, rawGyroRms = 1.6, baroStepRms = 0.6,
+            stepFreqHz = 2.8, worldZArmSwing = trueHandheldArm, glanceCount = 0, allowGlanceTerm = true
+        )
+        assertTrue(
+            "Low-amp (< 1.35 m/s^2) high-ratio worldZ must avoid -3.6 penalty (low=$scoreLowAmp vs hh=$scoreHandheld)",
+            scoreLowAmp - scoreHandheld >= 1.9
+        )
+
+        // Genuine phone extraction after drifted waist-hip run transitions promptly to RUN_HANDHELD
+        for (t in 36_020L..46_000L step 20L) {
+            val sec = t / 1000.0
+            val halfP = 2.0 * PI * 1.40 * sec
+            val fullP = 2.0 * PI * 2.80 * sec
+            val pitch = if (t in 36_200L..38_000L) 20.0 else 80.0 + 25.0 * sin(halfP)
+            val rawGyro = if (t in 36_020L..36_500L) 6.5 else 2.8
+            val q = quaternionFromEulerXDeg(pitch)
+            driftClf.ingestRotationVector(q, t)
+            driftClf.ingestGyro(1.60 * sin(halfP), rawGyro, t)
+            ingestWorldVerticalAccel(driftClf, q, 9.81 + 5.2 * sin(halfP) + 11.8 * sin(fullP), t)
+            if (t % 200L == 0L) driftClf.ingestBarometerAltitude(450.0 + 0.09 * sin(PI * sec), t)
+            if (t - lastStepMs >= 357L) { driftClf.ingestStepEvent(t); lastStepMs = t }
+            if (t % 500L == 0L) {
+                driftClf.ingestGnssSpeed(2.9, bearingDeg = 90.0, accuracyMeters = 4.0, timestampMs = t)
+                driftClf.classify(t)
+            }
+        }
+        assertEquals("Genuine phone extraction must still transition promptly to RUN_HANDHELD", PhoneCarriageMode.RUN_HANDHELD, driftClf.currentMode)
     }
 }

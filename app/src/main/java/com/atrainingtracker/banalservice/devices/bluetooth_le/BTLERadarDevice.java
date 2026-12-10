@@ -105,6 +105,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     protected MySensor<Integer> mLargeVehicleCountSensor;
 
     private boolean mIsV2Stream = false;
+    private volatile boolean mUnbondedV2FallbackActive = false;
+    private volatile boolean mWatchdogStarved = false;
     private final Object mBondReceiverLock = new Object();
     private boolean mBondReceiverRegistered = false;
     private boolean mBondSessionActive = false;
@@ -179,13 +181,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             synchronized (mTrackHistory) {
                 mTrackHistory.clear();
             }
+            mWatchdogStarved = true;
             deactivateBondSession(false);
-            RadarStateRepository.updateThreatState(createBleThreatState(
-                    RadarConnectionState.DISCONNECTED_ERROR,
-                    ThreatLevel.NONE,
-                    Collections.emptyList()
-            ));
-            syncLightControlSupported();
+            if (publishBleState(RadarConnectionState.DISCONNECTED_ERROR, ThreatLevel.NONE, Collections.emptyList()) != null) {
+                syncLightControlSupported();
+            }
             resetSensorsToClear();
         }
     };
@@ -236,43 +236,30 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     private void deactivateBondSession(boolean permanentShutDown) {
         synchronized (mBondReceiverLock) {
-            if (permanentShutDown) {
-                mBondDeviceShutDown = true;
-            }
+            if (permanentShutDown) mBondDeviceShutDown = true;
             mBondSessionActive = false;
             unregisterBondStateReceiverLocked();
         }
-        RadarStateRepository.setV2BondingRequired(false, null);
+        RadarStateRepository.setV2BondingRequired(false, mAddress);
     }
 
-    /**
-     * Synchronizes V2 Bluetooth bonding-required status with [RadarStateRepository] (SSoT) and
-     * manages lazy [BluetoothDevice.ACTION_BOND_STATE_CHANGED] receiver registration (`REQ-CON-061.1`).
-     */
+    /** Synchronizes V2 bonding status with [RadarStateRepository] and lazy receiver (`REQ-CON-061.1`). */
     private void setV2BondingRequiredState(boolean required) {
         if (required) {
             synchronized (mBondReceiverLock) {
-                if (mIsShutDown || mBondDeviceShutDown || !mBondSessionActive) {
-                    return;
-                }
+                if (mIsShutDown || mBondDeviceShutDown || !mBondSessionActive) return;
                 registerBondStateReceiverLocked();
             }
             RadarStateRepository.setV2BondingRequired(true, mAddress);
             boolean stillActive;
             synchronized (mBondReceiverLock) {
                 stillActive = !mIsShutDown && !mBondDeviceShutDown && mBondSessionActive;
-                if (!stillActive) {
-                    unregisterBondStateReceiverLocked();
-                }
+                if (!stillActive) unregisterBondStateReceiverLocked();
             }
-            if (!stillActive) {
-                RadarStateRepository.setV2BondingRequired(false, null);
-            }
+            if (!stillActive) RadarStateRepository.setV2BondingRequired(false, mAddress);
         } else {
-            synchronized (mBondReceiverLock) {
-                unregisterBondStateReceiverLocked();
-            }
-            RadarStateRepository.setV2BondingRequired(false, null);
+            synchronized (mBondReceiverLock) { unregisterBondStateReceiverLocked(); }
+            RadarStateRepository.setV2BondingRequired(false, mAddress);
         }
     }
 
@@ -286,22 +273,33 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
         if (matchesDeviceAddress(mAddress, deviceAddress)) {
             if (DEBUG) Log.i(TAG, "Radar peripheral bonded (" + deviceAddress + "); clearing V2 bonding hint.");
+            mUnbondedV2FallbackActive = false;
+            mWatchdogStarved = false;
             setV2BondingRequiredState(false);
         }
     }
 
-    private static RadarThreatState createBleThreatState(
-            RadarConnectionState connectionState,
-            ThreatLevel threatLevel,
-            List<RadarTarget> targets
-    ) {
-        return new RadarThreatState(
-                connectionState,
-                threatLevel,
-                targets,
-                SystemClock.elapsedRealtime(),
-                RadarSource.BLE
-        );
+    @Nullable
+    private RadarThreatState publishBleState(RadarConnectionState connectionState, ThreatLevel threatLevel, List<RadarTarget> targets) {
+        return RadarStateRepository.updateBleDeviceThreatState(mAddress, new RadarThreatState(
+                connectionState, threatLevel, targets, SystemClock.elapsedRealtime(), RadarSource.BLE));
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private void recoverV2BondingAfterWatchdogIfNeeded() {
+        if (!mUnbondedV2FallbackActive || mIsV2Stream || mIsShutDown) return;
+        BluetoothGatt gatt = mBluetoothGatt;
+        BluetoothDevice dev = gatt != null ? gatt.getDevice() : null;
+        boolean bondedNow = false;
+        if (dev != null) {
+            try { bondedNow = (dev.getBondState() == BluetoothDevice.BOND_BONDED); } catch (SecurityException ignored) { bondedNow = false; }
+        }
+        if (bondedNow) { mUnbondedV2FallbackActive = false; return; }
+        synchronized (mBondReceiverLock) {
+            if (mIsShutDown || mBondDeviceShutDown) return;
+            mBondSessionActive = true;
+        }
+        setV2BondingRequiredState(true);
     }
 
     private void syncLightControlSupported() {
@@ -326,32 +324,14 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     @Override
     public void startSearching() {
         super.startSearching();
-        RadarStateRepository.updateThreatStateIf(currentState -> {
-            if (currentState.getConnectionState() == RadarConnectionState.DISCONNECTED_ERROR) {
-                return null;
-            }
-            return createBleThreatState(
-                    RadarConnectionState.CONNECTING,
-                    ThreatLevel.NONE,
-                    Collections.emptyList()
-            );
-        });
+        publishBleState(RadarConnectionState.CONNECTING, ThreatLevel.NONE, Collections.emptyList());
     }
 
     @Override
     protected void notifyStopSearching(boolean success) {
         super.notifyStopSearching(success);
         if (!success) {
-            RadarStateRepository.updateThreatStateIf(currentState -> {
-                if (currentState.getConnectionState() == RadarConnectionState.DISCONNECTED_ERROR) {
-                    return null;
-                }
-                return createBleThreatState(
-                        RadarConnectionState.DISCONNECTED,
-                        ThreatLevel.NONE,
-                        Collections.emptyList()
-                );
-            });
+            RadarStateRepository.clearBleConnectingState(mAddress);
         }
     }
 
@@ -386,14 +366,12 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
 
         // Clear any prior V2 bonding hint/receiver before re-evaluating capabilities on (re-)connect (REQ-CON-061.1)
+        mUnbondedV2FallbackActive = false;
+        mWatchdogStarved = false;
         deactivateBondSession(false);
 
         // Radar service discovered: transition to CONNECTED and arm 3.5s fail-safe watchdog (ATT-7543 / REQ-CON-028.4)
-        RadarStateRepository.updateThreatState(createBleThreatState(
-                RadarConnectionState.CONNECTED,
-                ThreatLevel.NONE,
-                Collections.emptyList()
-        ));
+        publishBleState(RadarConnectionState.CONNECTED, ThreatLevel.NONE, Collections.emptyList());
         synchronized (mBondReceiverLock) {
             mBondSessionActive = !mIsShutDown && !mBondDeviceShutDown;
         }
@@ -474,6 +452,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         } else {
             if (v2Char != null && !isBonded) {
                 Log.w(TAG, "Garmin Varia V2 requires LESC bonding, but device is not bonded (bondState=" + (device != null ? device.getBondState() : "null") + "). Falling back to V1.");
+                mUnbondedV2FallbackActive = true;
                 setV2BondingRequiredState(true);
             }
             fallbackToV1(gatt, btGattService);
@@ -672,6 +651,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             if (mHandler != null) {
                 mHandler.removeCallbacks(mV2SilenceRunnable);
             }
+            mUnbondedV2FallbackActive = false;
+            mWatchdogStarved = false;
             if (RadarStateRepository.getV2BondingStatus().isRequired()) {
                 setV2BondingRequiredState(false);
             }
@@ -695,11 +676,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
 
         ThreatLevel overallThreat = computeOverallThreatLevel(targets);
-        RadarStateRepository.updateThreatState(createBleThreatState(
-                RadarConnectionState.CONNECTED,
-                overallThreat,
-                targets
-        ));
+        publishBleState(RadarConnectionState.CONNECTED, overallThreat, targets);
+        if (mWatchdogStarved) {
+            mWatchdogStarved = false;
+            recoverV2BondingAfterWatchdogIfNeeded();
+        }
         if (mIsLightControlSupported) {
             syncLightControlSupported();
         }
@@ -773,6 +754,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mHandler.removeCallbacks(mModelNumberFallbackRunnable);
         }
         mIsV2Stream = false;
+        mUnbondedV2FallbackActive = false;
+        mWatchdogStarved = false;
         deactivateBondSession(false);
         synchronized (mTrackHistory) {
             mTrackHistory.clear();
@@ -799,21 +782,22 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     @Override
     protected void unregisterSensors() {
+        mUnbondedV2FallbackActive = false;
+        mWatchdogStarved = false;
         deactivateBondSession(false);
         super.unregisterSensors();
+    }
+
+    private void publishBleDisconnectAndClearLight() {
+        if (publishBleState(RadarConnectionState.DISCONNECTED, ThreatLevel.NONE, Collections.emptyList()) != null) {
+            RadarStateRepository.updateLightState(current -> new RadarLightState(RadarLightMode.OFF, false, current.isAutoMode()));
+        }
     }
 
     @Override
     protected void disconnectFromGatt() {
         resetConnectionState();
-        RadarStateRepository.updateThreatState(createBleThreatState(
-                RadarConnectionState.DISCONNECTED,
-                ThreatLevel.NONE,
-                Collections.emptyList()
-        ));
-        RadarStateRepository.updateLightState(current ->
-                new RadarLightState(RadarLightMode.OFF, false, current.isAutoMode())
-        );
+        publishBleDisconnectAndClearLight();
         resetSensorsToClear();
         super.disconnectFromGatt();
     }
@@ -822,6 +806,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     public void shutDown() {
         deactivateBondSession(true);
         resetConnectionState();
+        publishBleDisconnectAndClearLight();
         mWindowAggregator.resetSession();
         super.shutDown();
     }

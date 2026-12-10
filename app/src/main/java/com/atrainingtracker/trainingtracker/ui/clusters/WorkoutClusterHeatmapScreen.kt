@@ -429,6 +429,8 @@ fun WorkoutClusterHeatmapScreen(
                                 onUpdatePowerThresholds = trackOnMapViewModel?.let { vm -> { ftp, lt1 -> vm.updateFtp(ftp, lt1PowerWatts = lt1) } },
                                 onUpdateHrZones = trackOnMapViewModel?.let { vm -> { t1, t2 -> vm.updateHrZones(t1, t2) } },
                                 telemetryPath = activeAftermathState?.telemetryPath ?: emptyList(),
+                                hrvTelemetryPath = activeAftermathState?.hrvTelemetryPath ?: emptyList(),
+                                hrvDurabilityResult = activeAftermathState?.hrvDurabilityResult,
                                 multiSensorOverlays = activeAftermathState?.multiSensorOverlays ?: emptyMap(),
                                 activityCarriageTimeline = activeAftermathState?.activityCarriageTimeline
                             )
