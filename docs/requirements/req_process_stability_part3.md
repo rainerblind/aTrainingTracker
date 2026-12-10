@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.59  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 30
+**Total Requirements**: 31
 
 ---
 
@@ -744,10 +744,36 @@
 
 ---
 
+### REQ-PRO-157: Per-Ticket & Commit-SHA Persistent JUnit XML Cache in `auto_gate.py` (`ATT-10405`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-157`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Localization Parity**: `N/A - Python tooling & tests only`
+- **Rationale**: Measured `2026-12-09_02_Spät` bottleneck (`Sprint_Review_and_Retro_ATT-10346.md`, Proposal #1, `Rule 8.10`): when all 3 lanes executed heavy `banalservice/` `auto_gate.py` runs concurrently on the shared `~/.cache/att_wt_verify_warm` worktree, a sibling lane overwrote `app/build/test-results/testDebugUnitTest/` and `auto_gate_junit_stamp.json` between Ticket A's Batch 1 pass and Batch 2 timing-flake retry, forcing `--reuse-junit-xmls` to re-run all ~80 suites (~60 min of serialized lock time).
+- **Description**:
+  1. *Per-Ticket/SHA Batch Persistence & Atomic Writes (`REQ-PRO-157.1`, `tools/auto_gate.py`)*: After each passing Android JUnit batch (`rc == 0`, `failures == 0`, `errors == 0`, `len(batch_xmls) > 0`) in `run_android_tests()`, when a valid `ticket_key` and git `HEAD` commit SHA are available, `auto_gate.py` SHALL mirror the batch's passing `TEST-<Class>.xml` files and `cache_meta.json` (`ticket_key`, full `commit_sha`, `short_sha`, per-suite `xml_file`, `xml_mtime`, `xml_sha256`, `tests`, `recorded_at_utc`) into `<junit_cache_dir>/<KEY>/<SHORT_SHA>/` (default `~/.cache/att_auto_gate_xmls/<KEY>/<SHORT_SHA>/`, configurable via `ATT_AUTO_GATE_XML_CACHE_DIR` / `junit_cache_dir` / `--junit-cache-dir`) using atomic temp-file writes + `os.replace()` (preserving XML `mtime`) without failing on non-git temp dirs or missing `ticket_key`.
+  2. *Cross-Lane-Immune `--reuse-junit-xmls` Resolution & Preserved `ATT-10319` Freshness (`REQ-PRO-157.2`, `tools/auto_gate.py`)*: `_find_reusable_junit_xmls()`, `collect_reused_junit_xmls()`, `run_android_tests(..., reuse_junit_xmls=True)`, and `run_automated_gates()` SHALL resolve and verify cached XMLs from `<junit_cache_dir>/<KEY>/<SHORT_SHA>/` **first** before falling back to local `app/build/test-results/testDebugUnitTest/`, strictly enforcing full `commit_sha == HEAD`, `xml_sha256` integrity, `xml_mtime >= _max_changed_source_mtime`, `xml_mtime >= _get_head_commit_timestamp`, `total > 0`, and `failures == 0 and errors == 0` (`REQ-PRO-151.4` invariants preserved; cache hit touches entry directory/`cache_meta.json` recency without altering XML `mtime`), and forwarding `ticket_key` and optional `--junit-cache-dir` / `--junit-cache-max-entries` cleanly.
+  3. *Bounded LRU Cache Pruning (`REQ-PRO-157.3`, `tools/auto_gate.py`)*: `auto_gate.py` SHALL enforce a bounded entry limit across `<junit_cache_dir>/<KEY>/<SHORT_SHA>/` directories (`DEFAULT_JUNIT_CACHE_MAX_ENTRIES = 20`, configurable via `ATT_AUTO_GATE_XML_CACHE_MAX_ENTRIES` / `junit_cache_max_entries` / `--junit-cache-max-entries`, validating `>= 1`), pruning the oldest inactive `<KEY>/<SHORT_SHA>/` entries by LRU recency (`max(dir_mtime, meta_mtime)`) and removing empty `<KEY>/` directories whenever the entry count exceeds the cap.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-157` (`.1`–`.3`) extending `REQ-PRO-151.4` (`ATT-10319`) without weakening commit-SHA/mtime freshness, `--skip-tests --reuse-junit-xmls` bundle guards (`ATT-9896`), non-git temp dir compatibility, or `run_android_tests()`/`main()` backward compatibility; `0` Android production changes and `0` new `tools/*.py` scripts (`Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* Ticket A (`<KEY_A>` at `<SHA_A>`) completes Batch 1 via `auto_gate.py` and Ticket B subsequently overwrites `app/build/test-results/` and `auto_gate_junit_stamp.json`, *When* Ticket A retries `auto_gate.py --reuse-junit-xmls` at unchanged `<SHA_A>`, *Then* `auto_gate.py` loads Ticket A's Batch 1 XMLs from `<junit_cache_dir>/<KEY_A>/<SHORT_SHA_A>/` without re-running Batch 1.
+  • *Given* cached XMLs exist for `<KEY_A>/<OLD_SHA>` and `<KEY_A>` advances to `<NEW_SHA>` (or has uncommitted source/test edits newer than `xml_mtime`), *When* `--reuse-junit-xmls` runs, *Then* stale XMLs are strictly rejected and fall back to Gradle execution (or fail loudly under `--skip-tests`).
+  • *Given* `> max_entries` `<KEY>/<SHORT_SHA>/` directories exist under `<junit_cache_dir>`, *When* a new batch is persisted, *Then* oldest inactive LRU entries (and empty `<KEY>/` parents) are pruned cleanly so entry count stays `<= max_entries`.
+- **Invariants**: Zero `app/src/main/` changes; zero new `tools/*.py` scripts (`Rule 8.10`); `REQ-PRO-151.4` freshness and `ATT-9896` bundle guards intact; `test_cli_batch_size_and_flags_validation` `main()` forwarding preserved.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.63` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: guarded `_persist_batch_junit_xmls()` against dirty Android build inputs (`_has_dirty_android_build_inputs`) so uncommitted Android edits cannot poison clean `<KEY>/<SHORT_SHA>/` cache entries (`54/54` `test_auto_gate.py` PASS). |
+| `1.0.62` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added cache-root `fcntl.flock` (`.cache.lock`) across persistence, pruning & cache-hit lookup/staging, `OSError`/`FileNotFoundError` prune resilience, and strict 64-hex `xml_sha256` + safe `xml_file` validation (`53/53` `test_auto_gate.py` PASS). |
+| `1.0.61` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Promoted `REQ-PRO-157` (`REQ-PRO-157.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `51/51` `test_auto_gate.py` PASS, `test_generate_test_evidence.py` & `test_jira_util.py` PASS, and `verify_requirement_governance.py` `--sync-indexes` PASS. |
+| `1.0.60` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Added `[Planned]` `REQ-PRO-157` (`REQ-PRO-157.1`–`.3`) for persistent per-ticket/commit-SHA JUnit XML caching (`~/.cache/att_auto_gate_xmls/<KEY>/<SHORT_SHA>/`), atomic writes, cross-lane `--reuse-junit-xmls` resolution with preserved `ATT-10319` freshness, and bounded LRU cache pruning. |
 | `1.0.59` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Stage 6 Bounce 1/5 heal: tightened `REQ-PRO-156.1` (`_is_process_group_alive` `pgid` polling until stubborn grandchildren die) and `REQ-PRO-156.2` (reap-before-`sprint_lock` deadlock fix, `--dry-run` zero-lock, path-boundary executable/JVM Gradle matching); verified `32/32` `test_flock_serialization.py`, `9/9` `test_parallel_sprint_lock.py`, `11/11` `test_host_memory_hygiene.py`. |
 | `1.0.58` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Promoted `REQ-PRO-156` (`REQ-PRO-156.1`–`.3`) to `[Verified]` after `test_flock_serialization.py` (`29/29` PASS incl. `@tst("TST-PRO-156.1"`–`.3")`), `test_parallel_sprint_lock.py` (`9/9` PASS), `test_host_memory_hygiene.py` (`11/11` PASS), `verify_skills.py` (`12/12` PASS), `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.57` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Added `[Planned]` `REQ-PRO-156` (`REQ-PRO-156.1`–`.3`) for process-group `SIGTERM`/`SIGINT` cleanup, repo-scoped `--cleanup-orphaned-gradle` reaper + daemon flush, and pre-Ceremony-2 closeout ordering (`Rule 2.2`, `schicht-orchestrator`, `sprint-planner`). |

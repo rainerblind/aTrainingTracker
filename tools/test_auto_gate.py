@@ -25,6 +25,23 @@ from verify_requirement_governance import tst
 
 
 class TestAutoGate(unittest.TestCase):
+    def setUp(self):
+        self._orig_junit_cache_dir = os.environ.get(auto_gate.JUNIT_CACHE_DIR_ENV)
+        self._orig_junit_cache_max = os.environ.get(auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV)
+        self._junit_cache_tmp = tempfile.TemporaryDirectory()
+        os.environ[auto_gate.JUNIT_CACHE_DIR_ENV] = self._junit_cache_tmp.name
+
+    def tearDown(self):
+        if self._orig_junit_cache_dir is None:
+            os.environ.pop(auto_gate.JUNIT_CACHE_DIR_ENV, None)
+        else:
+            os.environ[auto_gate.JUNIT_CACHE_DIR_ENV] = self._orig_junit_cache_dir
+        if self._orig_junit_cache_max is None:
+            os.environ.pop(auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV, None)
+        else:
+            os.environ[auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV] = self._orig_junit_cache_max
+        self._junit_cache_tmp.cleanup()
+
     def test_select_dependent_tests_finds_direct_and_caller_tests(self):
         with tempfile.TemporaryDirectory() as tmp:
             main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
@@ -2867,6 +2884,607 @@ class TestAutoGate(unittest.TestCase):
             )
             self.assertFalse(col_dirty["passed"])
             self.assertIn("predates modified source/test file mtime", col_dirty["stale_reasons"].get(tc, ""))
+
+    @tst("TST-PRO-157.1")
+    def test_tst_pro_157_1_per_ticket_sha_batch_cache_atomic_write_and_cli_overrides(self):
+        """ATT-10405 AC-1: Passing batch JUnit XMLs persist atomically to <cache>/<KEY>/<SHORT_SHA>/ while failing batches are excluded."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as custom_cache:
+            src_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(src_dir, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(os.path.join(src_dir, "CacheTarget.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass CacheTarget\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10405: initial"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            head_sha = auto_gate.get_head_sha(repo_root=tmp)
+            short_sha = head_sha[:12]
+
+            suites = ["com.example.Batch1ATest", "com.example.Batch1BTest", "com.example.Batch2FailTest"]
+
+            def fake_batch_run(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                for tc in batch_tests:
+                    xp = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                    is_fail = tc == "com.example.Batch2FailTest"
+                    fail_tag = '<failure message="flake"/>' if is_fail else ""
+                    with open(xp, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="1" failures="{1 if is_fail else 0}" errors="0">'
+                            f'<testcase classname="{tc}" name="run">{fail_tag}</testcase></testsuite>'
+                        )
+                return (1 if "com.example.Batch2FailTest" in batch_tests else 0), "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_batch_run):
+                res = auto_gate.run_android_tests(
+                    suites,
+                    repo_root=tmp,
+                    batch_size=2,
+                    ticket_key="ATT-10405",
+                    junit_cache_dir=custom_cache,
+                )
+
+            self.assertFalse(res["passed"])
+            self.assertEqual(res["batches_executed"], 2)
+            entry_dir = os.path.join(custom_cache, "ATT-10405", short_sha)
+            self.assertTrue(os.path.isdir(entry_dir))
+            self.assertTrue(os.path.isfile(os.path.join(entry_dir, "TEST-com.example.Batch1ATest.xml")))
+            self.assertTrue(os.path.isfile(os.path.join(entry_dir, "TEST-com.example.Batch1BTest.xml")))
+            self.assertFalse(os.path.exists(os.path.join(entry_dir, "TEST-com.example.Batch2FailTest.xml")))
+            self.assertFalse(any(name.endswith(".tmp") for name in os.listdir(entry_dir)))
+
+            with open(os.path.join(entry_dir, auto_gate.JUNIT_CACHE_META_FILENAME), "r", encoding="utf-8") as mf:
+                meta = json.load(mf)
+            self.assertEqual(meta["ticket_key"], "ATT-10405")
+            self.assertEqual(meta["commit_sha"], head_sha)
+            self.assertEqual(meta["short_sha"], short_sha)
+            self.assertEqual(sorted(meta["suites"].keys()), ["com.example.Batch1ATest", "com.example.Batch1BTest"])
+            self.assertIn("xml_sha256", meta["suites"]["com.example.Batch1ATest"])
+
+            # Non-git temp dir or missing ticket_key skips external cache cleanly without errors
+            with tempfile.TemporaryDirectory() as nongit, tempfile.TemporaryDirectory() as unused_cache:
+                with patch("auto_gate._run_cmd", return_value=(0, "", "")):
+                    res_ng = auto_gate.run_android_tests(
+                        [], repo_root=nongit, ticket_key="ATT-10405", junit_cache_dir=unused_cache
+                    )
+                self.assertTrue(res_ng["passed"])
+                self.assertEqual(os.listdir(unused_cache), [])
+
+            # CLI validation and forwarding for --junit-cache-dir and --junit-cache-max-entries
+            with self.assertRaises(SystemExit) as cm_bad_max:
+                auto_gate.main(["--ticket", "ATT-10405", "--tier", "tier-b", "--junit-cache-max-entries", "0"])
+            self.assertNotEqual(cm_bad_max.exception.code, 0)
+
+            fake_pass = {
+                "schema_version": "2.0.0",
+                "ticket_key": "ATT-10405",
+                "risk_tier": "tier-b",
+                "commit_sha": head_sha,
+                "run_started_utc": "2026-12-10T07:00:00+00:00",
+                "ui_touching": False,
+                "checks": [],
+                "verdict": "PASS",
+                "failing_tests": [],
+            }
+            with patch("auto_gate.run_automated_gates", return_value=fake_pass) as mock_gates:
+                rc = auto_gate.main([
+                    "--ticket", "ATT-10405",
+                    "--tier", "tier-b",
+                    "--reuse-junit-xmls",
+                    "--junit-cache-dir", custom_cache,
+                    "--junit-cache-max-entries", "12",
+                ])
+            self.assertEqual(rc, 0)
+            self.assertEqual(mock_gates.call_args.kwargs["junit_cache_dir"], custom_cache)
+            self.assertEqual(mock_gates.call_args.kwargs["junit_cache_max_entries"], 12)
+
+    @tst("TST-PRO-157.2")
+    def test_tst_pro_157_2_cross_lane_overwrite_immunity_and_freshness_enforcement(self):
+        """ATT-10405 AC-1/AC-2: Sibling lane overwriting shared test-results & checking out other commits never evicts cached Ticket A XMLs, while new SHA/dirty edits/tamper reject."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            main_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            test_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(main_dir, exist_ok=True)
+            os.makedirs(test_dir, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            prod_file = os.path.join(main_dir, "SharedService.kt")
+            with open(prod_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass SharedService { fun v() = 0 }\n")
+            for name in ("Batch1SharedTest", "Batch1OnlyATest", "Batch2FlakyTest"):
+                with open(os.path.join(test_dir, f"{name}.kt"), "w", encoding="utf-8") as fh:
+                    fh.write(f"package com.example\nclass {name} {{ val s = SharedService() }}\n")
+
+            def git(*args):
+                return subprocess.run(
+                    ["git", "-C", tmp, *args],
+                    check=True,
+                    capture_output=True,
+                    text=True,
+                )
+
+            git("init")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Tester")
+            git("add", ".")
+            git("commit", "-m", "ATT-10000: base")
+            base_sha = auto_gate.get_head_sha(repo_root=tmp)
+
+            # Branch A (Ticket ATT-A)
+            git("checkout", "-b", "feature/ATT-A", base_sha)
+            with open(prod_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass SharedService { fun v() = 1 }\n")
+            git("add", ".")
+            git("commit", "-m", "ATT-A: ticket A change")
+            sha_a = auto_gate.get_head_sha(repo_root=tmp)
+
+            # Branch B (Ticket ATT-B) also touching SharedService.kt
+            git("checkout", "-b", "feature/ATT-B", base_sha)
+            with open(prod_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass SharedService { fun v() = 2 }\n")
+            git("add", ".")
+            git("commit", "-m", "ATT-B: ticket B change")
+            sha_b = auto_gate.get_head_sha(repo_root=tmp)
+
+            # 1. Ticket A runs Batch 1 (passes -> cached) and Batch 2 (flaky failure)
+            git("checkout", "--detach", "--force", sha_a)
+            executed_a1 = []
+            flaky_fail_once = {"fail": True}
+
+            def fake_gradle_a(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                executed_a1.extend(batch_tests)
+                for tc in batch_tests:
+                    xp = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                    is_fail = (tc == "com.example.Batch2FlakyTest" and flaky_fail_once["fail"])
+                    fail_tag = '<failure message="timing flake"/>' if is_fail else ""
+                    test_count = 3 if tc == "com.example.Batch1SharedTest" else 1
+                    cases = "".join(
+                        f'<testcase classname="{tc}" name="t{i}">{fail_tag if i == 0 else ""}</testcase>'
+                        for i in range(test_count)
+                    )
+                    with open(xp, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="{test_count}" failures="{1 if is_fail else 0}" errors="0">'
+                            f'{cases}</testsuite>'
+                        )
+                return (1 if any(tc == "com.example.Batch2FlakyTest" and flaky_fail_once["fail"] for tc in batch_tests) else 0), "", ""
+
+            suites_a = ["com.example.Batch1OnlyATest", "com.example.Batch1SharedTest", "com.example.Batch2FlakyTest"]
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_a):
+                res_a1 = auto_gate.run_android_tests(
+                    suites_a, repo_root=tmp, batch_size=2, ticket_key="ATT-A", junit_cache_dir=cache_dir
+                )
+            self.assertFalse(res_a1["passed"])
+            self.assertEqual(executed_a1, suites_a)
+            # Backdate Ticket A's cached XMLs slightly? No, make sure sibling checkout touches prod_file strictly LATER!
+            cached_a_dir = os.path.join(cache_dir, "ATT-A", sha_a[:12])
+            self.assertTrue(os.path.isfile(os.path.join(cached_a_dir, "TEST-com.example.Batch1SharedTest.xml")))
+
+            # 2. Sibling Ticket B runs on the same shared worktree, deleting/overwriting app/build/test-results/
+            git("checkout", "--detach", "--force", sha_b)
+            shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            def fake_gradle_b(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                for tc in batch_tests:
+                    with open(os.path.join(xml_dir, f"TEST-{tc}.xml"), "w", encoding="utf-8") as xf:
+                        # Different test count (99) to prove Ticket A does not read Ticket B's XML
+                        xf.write(
+                            f'<testsuite name="{tc}" tests="99" failures="0" errors="0">'
+                            f'<testcase classname="{tc}" name="fromB"/></testsuite>'
+                        )
+                return 0, "", ""
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_b):
+                res_b = auto_gate.run_android_tests(
+                    ["com.example.Batch1SharedTest"],
+                    repo_root=tmp,
+                    batch_size=2,
+                    ticket_key="ATT-B",
+                    junit_cache_dir=cache_dir,
+                )
+            self.assertTrue(res_b["passed"])
+
+            # 3. Ticket A checks out SHA_A again (touching SharedService.kt mtime newer than Batch 1 XMLs) and retries with --reuse-junit-xmls
+            time.sleep(0.02)
+            git("checkout", "--detach", "--force", sha_a)
+            # Explicitly advance SharedService.kt mtime past Batch 1 XMLs (simulating git checkout wall-clock advance)
+            future_checkout_ts = time.time() + 2.0
+            os.utime(prod_file, (future_checkout_ts, future_checkout_ts))
+            flaky_fail_once["fail"] = False
+            executed_a2 = []
+
+            def fake_gradle_a_retry(cmd, cwd, timeout=900):
+                batch_tests = [cmd[idx + 1] for idx, tok in enumerate(cmd) if tok == "--tests"]
+                executed_a2.extend(batch_tests)
+                return fake_gradle_a(cmd, cwd, timeout=timeout)
+
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_a_retry):
+                res_a2 = auto_gate.run_android_tests(
+                    suites_a,
+                    repo_root=tmp,
+                    batch_size=2,
+                    reuse_junit_xmls=True,
+                    changed_files=["app/src/main/java/com/example/SharedService.kt"],
+                    ticket_key="ATT-A",
+                    junit_cache_dir=cache_dir,
+                )
+            self.assertTrue(res_a2["passed"], res_a2)
+            self.assertEqual(executed_a2, ["com.example.Batch2FlakyTest"])
+            self.assertEqual(res_a2["reused_xml_count"], 2)
+            self.assertEqual(res_a2["cache_reused_xml_count"], 2)
+            self.assertEqual(res_a2["ran"], 5)  # 1 (Batch1OnlyA) + 3 (Batch1Shared from A, not 99 from B!) + 1 (Batch2)
+
+            # 4. Ticket B wipes app/build/test-results/ again; Ticket A runs --skip-tests --reuse-junit-xmls --write-bundle
+            shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+            gate_bundle = auto_gate.run_automated_gates(
+                ticket_key="ATT-A",
+                tier="tier-c",
+                repo_root=tmp,
+                base_ref=base_sha,
+                changed_files=["app/src/main/java/com/example/SharedService.kt"],
+                run_tests=False,
+                reuse_junit_xmls=True,
+                run_detekt=False,
+                write_bundle=True,
+                junit_cache_dir=cache_dir,
+            )
+            self.assertEqual(gate_bundle["verdict"], "PASS", gate_bundle)
+            self.assertEqual(gate_bundle["android_test_summary"]["cache_reused_xml_count"], 3)
+            self.assertEqual(gate_bundle["android_test_summary"]["ran"], 5)
+            b_ok, b_rel, _ = auto_gate.build_evidence_bundle(gate_bundle, repo_root=tmp)
+            self.assertTrue(b_ok)
+            with open(os.path.join(tmp, b_rel, "junit_summary.json"), "r", encoding="utf-8") as jf:
+                jsum = json.load(jf)
+            self.assertEqual(jsum["totals"]["tests"], 5)
+            self.assertEqual(jsum["totals"]["suites"], 3)
+
+            # 5. Tampering cached XML SHA-256 rejects cache hit
+            tamper_xml = os.path.join(cached_a_dir, "TEST-com.example.Batch1OnlyATest.xml")
+            with open(tamper_xml, "a", encoding="utf-8") as tf:
+                tf.write("<!-- tampered -->")
+            col_tamper = auto_gate.collect_reused_junit_xmls(
+                suites_a, repo_root=tmp, ticket_key="ATT-A", junit_cache_dir=cache_dir
+            )
+            self.assertFalse(col_tamper["passed"])
+            self.assertIn("SHA-256 mismatch", col_tamper["stale_reasons"].get("com.example.Batch1OnlyATest", ""))
+
+            # Restore valid Batch1OnlyATest by running fresh, then test dirty uncommitted edit & commit advance
+            with patch("auto_gate._run_cmd", side_effect=fake_gradle_a):
+                auto_gate.run_android_tests(
+                    ["com.example.Batch1OnlyATest"], repo_root=tmp, ticket_key="ATT-A", junit_cache_dir=cache_dir
+                )
+
+            # Uncommitted edit newer than cached XML rejects cache
+            with open(prod_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass SharedService { fun v() = 99 }\n")
+            dirty_ts = time.time() + 10.0
+            os.utime(prod_file, (dirty_ts, dirty_ts))
+            col_dirty = auto_gate.collect_reused_junit_xmls(
+                suites_a, repo_root=tmp, ticket_key="ATT-A", junit_cache_dir=cache_dir
+            )
+            self.assertFalse(col_dirty["passed"])
+            self.assertIn("predates modified source/test file mtime", col_dirty["stale_reasons"].get("com.example.Batch1SharedTest", ""))
+
+            # Commit advance to SHA_C rejects SHA_A cache
+            git("add", ".")
+            git("commit", "-m", "ATT-A: advance to SHA_C")
+            sha_c = auto_gate.get_head_sha(repo_root=tmp)
+            self.assertNotEqual(sha_a, sha_c)
+            col_new_sha = auto_gate.collect_reused_junit_xmls(
+                suites_a, repo_root=tmp, ticket_key="ATT-A", junit_cache_dir=cache_dir
+            )
+            self.assertFalse(col_new_sha["passed"])
+            self.assertEqual(col_new_sha["cache_reused_xml_count"], 0)
+
+    @tst("TST-PRO-157.3")
+    def test_tst_pro_157_3_bounded_lru_cache_pruning(self):
+        """ATT-10405 AC-3: Cache bounds retained <KEY>/<SHORT_SHA>/ directories by LRU recency and removes empty <KEY>/ parents."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(xml_dir, exist_ok=True)
+            src_file = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "Lru.kt")
+            os.makedirs(os.path.dirname(src_file), exist_ok=True)
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("class Lru\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10405: lru"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            sha = auto_gate.get_head_sha(repo_root=tmp)
+            short_sha = sha[:12]
+
+            tc = "com.example.LruTest"
+            xml_path = os.path.join(xml_dir, f"TEST-{tc}.xml")
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(f'<testsuite name="{tc}" tests="1" failures="0"><testcase classname="{tc}" name="ok"/></testsuite>')
+            fresh_ts = time.time() + 5.0
+            os.utime(xml_path, (fresh_ts, fresh_ts))
+
+            # Persist 3 entries: ATT-1 (oldest), ATT-2, ATT-3 (newest) with max=3
+            os.environ[auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV] = "3"
+            base_t = time.time() - 300.0
+            for idx, key in enumerate(("ATT-1", "ATT-2", "ATT-3")):
+                auto_gate._persist_batch_junit_xmls([tc], xml_dir, key, sha, junit_cache_dir=cache_dir)
+                edir = os.path.join(cache_dir, key, short_sha)
+                t = base_t + idx * 50.0
+                os.utime(os.path.join(edir, auto_gate.JUNIT_CACHE_META_FILENAME), (t, t))
+                os.utime(edir, (t, t))
+
+            # Reuse ATT-1 so ATT-1 becomes most recently used while ATT-2 becomes the oldest LRU entry
+            reusable, missing, _ = auto_gate._find_reusable_junit_xmls(
+                [tc], repo_root=tmp, ticket_key="ATT-1", junit_cache_dir=cache_dir
+            )
+            self.assertIn(tc, reusable)
+            self.assertEqual(missing, [])
+
+            # Persist ATT-4 with max=3 -> ATT-2 must be pruned (along with empty ATT-2/ dir); ATT-1, ATT-3, ATT-4 stay
+            auto_gate._persist_batch_junit_xmls([tc], xml_dir, "ATT-4", sha, junit_cache_dir=cache_dir)
+            self.assertFalse(os.path.exists(os.path.join(cache_dir, "ATT-2")))
+            self.assertTrue(os.path.isdir(os.path.join(cache_dir, "ATT-1", short_sha)))
+            self.assertTrue(os.path.isdir(os.path.join(cache_dir, "ATT-3", short_sha)))
+            self.assertTrue(os.path.isdir(os.path.join(cache_dir, "ATT-4", short_sha)))
+
+            os.environ[auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV] = "0"
+            with self.assertRaises(ValueError):
+                auto_gate._resolve_junit_cache_max_entries()
+
+    @tst("TST-PRO-157.2")
+    def test_tst_pro_157_2_rejects_missing_sha256_and_unsafe_xml_filenames_in_cache_meta(self):
+        """ATT-10405 Stage 6 Bounce 1: Cache metadata missing/empty/malformed xml_sha256 or unsafe xml_file (.., ., /) is strictly rejected."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(xml_dir, exist_ok=True)
+            src_file = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "MetaGuard.kt")
+            os.makedirs(os.path.dirname(src_file), exist_ok=True)
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("class MetaGuard\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10405: meta guard"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            sha = auto_gate.get_head_sha(repo_root=tmp)
+            tc = "com.example.MetaGuardTest"
+            xml_path = os.path.join(xml_dir, f"TEST-{tc}.xml")
+            with open(xml_path, "w", encoding="utf-8") as xf:
+                xf.write(f'<testsuite name="{tc}" tests="1" failures="0"><testcase classname="{tc}" name="ok"/></testsuite>')
+            os.utime(xml_path, (time.time() + 5.0, time.time() + 5.0))
+
+            entry_dir = auto_gate._persist_batch_junit_xmls([tc], xml_dir, "ATT-10405", sha, junit_cache_dir=cache_dir)
+            self.assertIsNotNone(entry_dir)
+            meta_path = os.path.join(entry_dir, auto_gate.JUNIT_CACHE_META_FILENAME)
+            shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            with open(meta_path, "r", encoding="utf-8") as mf:
+                orig_meta = json.load(mf)
+
+            # 1. Missing, empty, and malformed xml_sha256 must all reject
+            for bad_sha in ("__MISSING__", "", None, "deadbeef"):
+                mutated = json.loads(json.dumps(orig_meta))
+                if bad_sha == "__MISSING__":
+                    mutated["suites"][tc].pop("xml_sha256", None)
+                else:
+                    mutated["suites"][tc]["xml_sha256"] = bad_sha
+                with open(meta_path, "w", encoding="utf-8") as mf:
+                    json.dump(mutated, mf)
+                col = auto_gate.collect_reused_junit_xmls(
+                    [tc], repo_root=tmp, ticket_key="ATT-10405", junit_cache_dir=cache_dir
+                )
+                self.assertFalse(col["passed"])
+                self.assertEqual(col["cache_reused_xml_count"], 0)
+                self.assertIn("missing or invalid cached JUnit XML SHA-256", col["stale_reasons"].get(tc, ""))
+
+            # 2. Path traversal / separator filenames must reject
+            for bad_name in ("..", ".", "../evil.xml", "sub/TEST-x.xml", "sub\\TEST-x.xml", ""):
+                mutated = json.loads(json.dumps(orig_meta))
+                mutated["suites"][tc]["xml_file"] = bad_name
+                with open(meta_path, "w", encoding="utf-8") as mf:
+                    json.dump(mutated, mf)
+                col = auto_gate.collect_reused_junit_xmls(
+                    [tc], repo_root=tmp, ticket_key="ATT-10405", junit_cache_dir=cache_dir
+                )
+                self.assertFalse(col["passed"])
+                self.assertEqual(col["cache_reused_xml_count"], 0)
+                self.assertIn("invalid cached JUnit XML filename", col["stale_reasons"].get(tc, ""))
+
+    @tst("TST-PRO-157.3")
+    def test_tst_pro_157_3_concurrent_cache_flock_serialization_and_prune_race_resilience(self):
+        """ATT-10405 Stage 6 Bounce 1: Concurrent cross-process cache writes/pruning serialize cleanly via .cache.lock and tolerate vanished directories."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(xml_dir, exist_ok=True)
+            src_file = os.path.join(tmp, "app", "src", "main", "java", "com", "example", "RaceSafe.kt")
+            os.makedirs(os.path.dirname(src_file), exist_ok=True)
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("class RaceSafe\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10405: race safe"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            sha = auto_gate.get_head_sha(repo_root=tmp)
+            short_sha = sha[:12]
+
+            suites = [f"com.example.WorkerSuite{i}Test" for i in range(6)]
+            fresh_ts = time.time() + 5.0
+            for tc in suites:
+                xp = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                with open(xp, "w", encoding="utf-8") as xf:
+                    xf.write(f'<testsuite name="{tc}" tests="1" failures="0"><testcase classname="{tc}" name="ok"/></testsuite>')
+                os.utime(xp, (fresh_ts, fresh_ts))
+
+            # Launch 6 concurrent OS processes persisting distinct suites into the SAME (ATT-10405, sha) entry
+            # plus 4 competing ticket entries under max_entries=3
+            worker_code = (
+                "import sys; sys.path.insert(0, sys.argv[1]); import auto_gate; "
+                "auto_gate._persist_batch_junit_xmls([sys.argv[2]], sys.argv[3], sys.argv[4], sys.argv[5], "
+                "junit_cache_dir=sys.argv[6], junit_cache_max_entries=int(sys.argv[7]))"
+            )
+            procs = []
+            for tc in suites:
+                procs.append(subprocess.Popen(
+                    [sys.executable, "-c", worker_code, TOOLS_DIR, tc, xml_dir, "ATT-10405", sha, cache_dir, "10"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ))
+            for p in procs:
+                out, err = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, f"Worker failed: {out} {err}")
+
+            self.assertTrue(os.path.isfile(os.path.join(cache_dir, auto_gate.JUNIT_CACHE_LOCK_FILENAME)))
+            meta = auto_gate._load_junit_cache_meta(os.path.join(cache_dir, "ATT-10405", short_sha))
+            self.assertIsNotNone(meta)
+            self.assertEqual(sorted(meta["suites"].keys()), sorted(suites))
+
+            # Concurrent cross-ticket writes with max_entries=3 never over-prune or crash
+            procs2 = []
+            for k in ("ATT-C1", "ATT-C2", "ATT-C3", "ATT-C4", "ATT-C5"):
+                procs2.append(subprocess.Popen(
+                    [sys.executable, "-c", worker_code, TOOLS_DIR, suites[0], xml_dir, k, sha, cache_dir, "3"],
+                    stdout=subprocess.PIPE,
+                    stderr=subprocess.PIPE,
+                    text=True,
+                ))
+            for p in procs2:
+                out, err = p.communicate(timeout=30)
+                self.assertEqual(p.returncode, 0, f"Prune worker failed: {out} {err}")
+
+            remaining_entries = [
+                os.path.join(cache_dir, kd, sd)
+                for kd in os.listdir(cache_dir)
+                if os.path.isdir(os.path.join(cache_dir, kd))
+                for sd in os.listdir(os.path.join(cache_dir, kd))
+                if os.path.isdir(os.path.join(cache_dir, kd, sd))
+            ]
+            self.assertEqual(len(remaining_entries), 3)
+
+            # _prune_junit_cache tolerates FileNotFoundError if a key_dir vanishes mid-scan
+            vanishing_dir = os.path.join(cache_dir, "ATT-VANISH")
+            os.makedirs(os.path.join(vanishing_dir, short_sha), exist_ok=True)
+            real_listdir = os.listdir
+
+            def flaky_listdir(path):
+                if os.path.abspath(path) == os.path.abspath(vanishing_dir):
+                    raise FileNotFoundError(path)
+                return real_listdir(path)
+
+            with patch("auto_gate.os.listdir", side_effect=flaky_listdir):
+                pruned = auto_gate._prune_junit_cache(cache_dir, max_entries=3)
+            self.assertIsInstance(pruned, list)
+
+            # _find_reusable_junit_xmls with stage_cache_dir preserves staged copy even if cache entry is later pruned
+            stage_dir = os.path.join(tmp, "staged_copy")
+            auto_gate._persist_batch_junit_xmls([suites[0]], xml_dir, "ATT-STAGE", sha, junit_cache_dir=cache_dir, junit_cache_max_entries=10)
+            reusable, missing, _ = auto_gate._find_reusable_junit_xmls(
+                [suites[0]], repo_root=tmp, ticket_key="ATT-STAGE", junit_cache_dir=cache_dir, stage_cache_dir=stage_dir
+            )
+            self.assertEqual(missing, [])
+            shutil.rmtree(os.path.join(cache_dir, "ATT-STAGE"))
+            self.assertTrue(os.path.isfile(reusable[suites[0]]))
+            self.assertTrue(reusable[suites[0]].startswith(stage_dir))
+
+    @tst("TST-PRO-157.2")
+    def test_tst_pro_157_2_dirty_android_tree_skips_cache_persistence_while_non_android_dirty_persists(self):
+        """ATT-10405 Stage 6 Bounce 2: Dirty Android build inputs must NOT poison <cache>/<KEY>/<SHA>/, whereas dirty docs/**/*.md still persists."""
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            src_dir = os.path.join(tmp, "app", "src", "main", "java", "com", "example")
+            docs_dir = os.path.join(tmp, "docs", "engineering", "tickets")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(src_dir, exist_ok=True)
+            os.makedirs(docs_dir, exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+
+            src_file = os.path.join(src_dir, "CleanGuard.kt")
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass CleanGuard { fun v() = 1 }\n")
+
+            def git(*args):
+                return subprocess.run(["git", "-C", tmp, *args], check=True, capture_output=True, text=True)
+
+            git("init")
+            git("config", "user.email", "test@example.com")
+            git("config", "user.name", "Tester")
+            git("add", ".")
+            git("commit", "-m", "ATT-10405: clean HEAD")
+            head_sha = auto_gate.get_head_sha(repo_root=tmp)
+            tc = "com.example.CleanGuardTest"
+
+            def fake_run(cmd, cwd, timeout=900):
+                xp = os.path.join(xml_dir, f"TEST-{tc}.xml")
+                with open(xp, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{tc}" tests="1" failures="0" errors="0">'
+                        f'<testcase classname="{tc}" name="ok"/></testsuite>'
+                    )
+                return 0, "", ""
+
+            # 1. Dirty Android build input -> local stamps update, but persistent cache is NOT written
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass CleanGuard { fun v() = 2 }\n")
+            with patch("auto_gate._run_cmd", side_effect=fake_run):
+                res_dirty = auto_gate.run_android_tests(
+                    [tc], repo_root=tmp, ticket_key="ATT-10405", junit_cache_dir=cache_dir
+                )
+            self.assertTrue(res_dirty["passed"])
+            self.assertFalse(os.path.exists(os.path.join(cache_dir, "ATT-10405", head_sha[:12])))
+            self.assertEqual(auto_gate._load_junit_freshness_stamps(repo_root=tmp)[tc]["commit_sha"], head_sha)
+
+            # Revert Android edit + delete local XMLs -> clean HEAD must NOT have dirty cache to reuse
+            git("checkout", "--", "app/src/main/java/com/example/CleanGuard.kt")
+            shutil.rmtree(xml_dir)
+            os.makedirs(xml_dir, exist_ok=True)
+            col_after_revert = auto_gate.collect_reused_junit_xmls(
+                [tc], repo_root=tmp, ticket_key="ATT-10405", junit_cache_dir=cache_dir
+            )
+            self.assertFalse(col_after_revert["passed"])
+            self.assertEqual(col_after_revert["cache_reused_xml_count"], 0)
+
+            # 2. Dirty non-Android file (docs/**/*.md) -> persistent cache writes normally
+            with open(os.path.join(docs_dir, "ATT-10405.md"), "w", encoding="utf-8") as df:
+                df.write("# Draft notes\n")
+            with patch("auto_gate._run_cmd", side_effect=fake_run):
+                res_doc = auto_gate.run_android_tests(
+                    [tc], repo_root=tmp, ticket_key="ATT-10405", junit_cache_dir=cache_dir
+                )
+            self.assertTrue(res_doc["passed"])
+            self.assertTrue(
+                os.path.isfile(os.path.join(cache_dir, "ATT-10405", head_sha[:12], f"TEST-{tc}.xml"))
+            )
 
 
 if __name__ == "__main__":

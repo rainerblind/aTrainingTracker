@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.176  
+**Version**: 1.0.180  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 147
+**Total Tests**: 148
 
 ---
 
@@ -2643,10 +2643,32 @@
 
 ---
 
+### TST-PRO-157: **Per-Ticket & Commit-SHA Persistent JUnit XML Cache Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-157` (`REQ-PRO-157.1`–`REQ-PRO-157.3`)
+- **Component**: `tools/auto_gate.py`, `tools/test_auto_gate.py`
+- **Jira**: `ATT-10405`
+- **Test Description**:
+  1. *Atomic Per-Ticket/SHA Batch Persistence (`TST-PRO-157.1`, `tools/test_auto_gate.py`)*:
+     • Run multi-batch `run_android_tests()` where Batch 1 passes and Batch 2 fails, and assert Batch 1's passing `TEST-*.xml` files and `cache_meta.json` (with full `commit_sha`, `short_sha`, `xml_sha256`, `xml_mtime`, `tests`) are atomically persisted under `<junit_cache_dir>/<KEY>/<SHORT_SHA>/` (with zero lingering `.tmp` files and failed Batch 2 suites excluded); verify `ATT_AUTO_GATE_XML_CACHE_DIR` / `--junit-cache-dir` overrides and clean skip on non-git/unkeyed runs. Tag `@tst("TST-PRO-157.1")`.
+  2. *Cross-Lane Overwrite Immunity & `ATT-10319` Freshness Enforcement (`TST-PRO-157.2`, `tools/test_auto_gate.py`)*:
+     • Simulate Ticket A completing Batch 1 at `<SHA_A>`, Ticket B subsequently deleting/overwriting `app/build/test-results/testDebugUnitTest/` and `auto_gate_junit_stamp.json` (including writing Ticket B's own XMLs for shared suite names), and Ticket A retrying with `--reuse-junit-xmls` (both `run_android_tests` and `--skip-tests --reuse-junit-xmls` via `collect_reused_junit_xmls` / `run_automated_gates`). Assert Ticket A reuses Batch 1 exclusively from `<KEY_A>/<SHORT_SHA_A>/` without re-running Batch 1; verify stale `<OLD_SHA>` commits, newer dirty source edits, corrupted `xml_sha256` / mismatched `cache_meta.json`, and failing cached XMLs are strictly rejected. Tag `@tst("TST-PRO-157.2")`.
+  3. *Bounded LRU Cache Pruning (`TST-PRO-157.3`, `tools/test_auto_gate.py`)*:
+     • Populate `<junit_cache_dir>` above `junit_cache_max_entries` (`ATT_AUTO_GATE_XML_CACHE_MAX_ENTRIES` / `--junit-cache-max-entries`, plus `< 1` validation), trigger a cache reuse on an older entry to bump its LRU recency, and persist a new batch. Assert only the least-recently-used inactive `<KEY>/<SHORT_SHA>/` entries (and empty `<KEY>/` parents) are pruned to stay `<= max_entries` while the active and recently reused entries remain intact. Tag `@tst("TST-PRO-157.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.180` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 2/5 heal: added `@tst("TST-PRO-157.2")` dirty Android build-input cache-poisoning prevention test (`test_tst_pro_157_2_dirty_android_tree_skips_cache_persistence_while_non_android_dirty_persists`, `54/54` `test_auto_gate.py` PASS). |
+| `1.0.179` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-157.2")` missing/malformed `xml_sha256` & unsafe `xml_file` rejection tests and `@tst("TST-PRO-157.3")` cross-process `.cache.lock` `fcntl.flock` concurrency + vanished-dir prune resilience tests (`53/53` `test_auto_gate.py` PASS). |
+| `1.0.178` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Promoted `TST-PRO-157` (`TST-PRO-157.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py`) to `[Verified]` after `51/51` `test_auto_gate.py` PASS, `test_generate_test_evidence.py` & `test_jira_util.py` PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.177` | 2026-12-10 | Lane 2 Author (`ATT-10405`, `--as agent1`) | `ATT-10405` | Added `[Planned]` `TST-PRO-157` (`TST-PRO-157.1`–`.3`) covering per-ticket/SHA atomic JUnit XML batch caching, cross-lane overwrite immunity under `--reuse-junit-xmls`, `ATT-10319` commit-SHA/mtime/SHA-256 freshness rejection, and bounded LRU pruning. |
 | `1.0.176` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-156.1")` stubborn-grandchild `pgid` `SIGKILL` regression test and `@tst("TST-PRO-156.2")` lock-holder-reap-before-lock & tightened executable/JVM matcher tests (`test_flock_serialization.py` `32/32` PASS). |
 | `1.0.175` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Promoted `TST-PRO-156` (`TST-PRO-156.1`–`.3`, `@tst`-linked in `tools/test_flock_serialization.py`) to `[Verified]` after `test_flock_serialization.py` (`29/29` PASS), `test_parallel_sprint_lock.py` (`9/9` PASS), `test_host_memory_hygiene.py` (`11/11` PASS), `verify_skills.py` (`12/12` PASS), and `check_secrets_hygiene.py` PASS. |
 | `1.0.174` | 2026-12-10 | Lane 3 Author (`ATT-10390`, `--as agent1`) | `ATT-10390` | Added `[Planned]` `TST-PRO-156` (`TST-PRO-156.1`–`.3`) covering process-group `SIGTERM` propagation, mocked `/proc` repo-scoped orphan reaping + non-repo Java/caller/ancestor immunity + `./gradlew --stop`, and pre-Ceremony-2 skill/governance ordering contracts. |
