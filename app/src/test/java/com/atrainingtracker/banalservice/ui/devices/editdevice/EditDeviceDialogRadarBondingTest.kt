@@ -18,6 +18,10 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
+import android.bluetooth.BluetoothGattCharacteristic
+import android.bluetooth.BluetoothGattService
 import android.content.Context
 import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Arrangement
@@ -35,6 +39,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,13 +61,20 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDevice
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
 import com.atrainingtracker.banalservice.devices.radar.RadarBondActionResult
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
+import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
+import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState
+import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
+import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptBanner
 import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningAction
@@ -71,6 +83,10 @@ import com.atrainingtracker.trainingtracker.ui.theme.LightOnWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
 import com.atrainingtracker.trainingtracker.ui.theme.LightWarningContainer
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkStatic
+import io.mockk.unmockkStatic
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -631,6 +647,108 @@ class EditDeviceDialogRadarBondingTest {
             .captureToImage()
             .asAndroidBitmap()
         writeTestScreenshot("ATT-9813_bonding_prompt_de_360dp.png", bitmap)
+    }
+
+    /**
+     * TST-CON-061.3 / REQ-CON-061.1 / REQ-CON-061.3 (`ATT-9813` PO-Rejection End-to-End Regression):
+     * Drives a real [BTLERadarDevice] through the exact Pixel 10 RearVue 820 unbonded V2->V1
+     * fallback path alongside an offline secondary paired [BTLERadarDevice] running `startSearching()`,
+     * `notifyStopSearching(false)`, and `shutDown()`, followed by live V1 `processTargets()`, and
+     * asserts that BOTH [RadarV2BondingPromptOverlay] (`RadarV2BondingPromptBanner`) AND
+     * [EditDeviceDialog]'s [RadarV2BondingHintCard] appear visibly with working CTAs.
+     */
+    @Test
+    fun testEndToEndLiveRearVue820FallbackWithOfflineSecondaryRadar_showsBothOverlayAndHintCard_tstCon061_3() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockV1Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.device } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns mockV2Char
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns mockV1Char
+
+        val attRdrV2Mac = "C6:CC:E3:F5:F0:37"
+        val offlineRadarMac = "AA:BB:CC:DD:EE:01"
+        val attRdrV2 = object : BTLERadarDevice(appContext, mockSensorManager, 301L, attRdrV2Mac) {
+            fun invokeConfigureServices(gatt: BluetoothGatt) {
+                configureServices(gatt)
+            }
+        }
+        val offlineRadar = BTLERadarDevice(appContext, mockSensorManager, 302L, offlineRadarMac)
+
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        try {
+            every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+            // 1. Live RearVue 820 unbonded V2 -> V1 fallback
+            attRdrV2.invokeConfigureServices(mockGatt)
+
+            // 2. Offline secondary paired BLE radar runs DeviceManager search/timeout/teardown
+            offlineRadar.startSearching()
+            offlineRadar.notifyStopSearchingForTesting(false)
+            offlineRadar.shutDown()
+
+            // 3. Connected "ATT-Rdr v2" streams live V1 targets with zero disconnect
+            attRdrV2.processTargetsForTesting(listOf(RadarTarget(1, 35f, 11f, ThreatLevel.APPROACHING)))
+
+            // 4. Compose BOTH RadarV2BondingPromptOverlay AND EditDeviceDialog's RadarV2BondingHintCard path
+            val overlayPairMacs = mutableListOf<String?>()
+            var cardPairClicks = 0
+            composeTestRule.setContent {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    val bondingStatus by remember { RadarStateRepository.observeV2BondingStatus() }
+                        .collectAsState(initial = RadarStateRepository.getV2BondingStatus())
+                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+                        RadarV2BondingPromptOverlay(
+                            isAllowedToShow = true,
+                            onPairAction = { _, mac -> overlayPairMacs.add(mac) }
+                        )
+                        if (shouldShowRadarV2BondingHint(
+                                deviceType = DeviceType.BIKE_RADAR,
+                                protocol = Protocol.BLUETOOTH_LE,
+                                isV2BondingRequired = bondingStatus.isRequired,
+                                bondingDeviceAddress = bondingStatus.deviceAddress,
+                                deviceMacAddress = attRdrV2Mac
+                            )
+                        ) {
+                            RadarV2BondingHintCard(
+                                actionResult = null,
+                                onPairClick = { cardPairClicks++ }
+                            )
+                        }
+                    }
+                }
+            }
+
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptBanner").assertIsDisplayed()
+            composeTestRule.onNodeWithTag("RadarV2BondingHintCard").assertIsDisplayed()
+
+            // Dismissing the floating overlay leaves EditDeviceDialog's hint card visible
+            composeTestRule.onNodeWithTag("RadarV2BondingPromptDismissButton").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(0, composeTestRule.onAllNodes(hasTestTag("RadarV2BondingPromptBanner")).fetchSemanticsNodes().size)
+            composeTestRule.onNodeWithTag("RadarV2BondingHintCard").assertIsDisplayed()
+
+            // Tapping the EditDeviceDialog hint card CTA fires callback cleanly
+            composeTestRule.onNodeWithTag("RadarV2BondingPairButton").performClick()
+            composeTestRule.waitForIdle()
+            assertEquals(1, cardPairClicks)
+            assertTrue(overlayPairMacs.isEmpty())
+        } finally {
+            attRdrV2.shutDown()
+            RadarLightController.reset()
+            unmockkStatic(SettingsDataStoreJavaHelper::class)
+        }
     }
 
     private fun writeTestScreenshot(fileName: String, bitmap: Bitmap) {

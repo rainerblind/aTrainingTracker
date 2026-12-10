@@ -2269,4 +2269,143 @@ class BTLERadarDeviceTest {
             io.mockk.unmockkStatic(RadarLightController::class)
         }
     }
+
+    /**
+     * TST-CON-061.1 / REQ-CON-061.1 (`ATT-9813` PO-Rejection Fix):
+     * Reproduces live Pixel 10 multi-paired BLE radar interference: when unbonded V2-capable
+     * `"ATT-Rdr v2"` (`MAC_2`) falls back to V1, a second offline paired [BTLERadarDevice] (`MAC_1`)
+     * running `startSearching()`, `notifyStopSearching(false)`, `unregisterSensors()`,
+     * `disconnectFromGatt()`, and `shutDown()` MUST NOT clobber `MAC_2`'s `CONNECTED` state,
+     * `isV2BondingRequired`, `v2BondingDeviceAddress`, pending prompt, or `RadarLightState`.
+     * When active owner `MAC_2` itself calls `shutDown()`, BLE state and owner key clear cleanly.
+     */
+    @Test
+    fun testSecondaryOfflineRadarLifecycle_neverClobbersConnectedUnbondedV2BondingOrLightState_tstCon061_1() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockControlService = mockk<BluetoothGattService>(relaxed = true)
+        val mockWriteChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockNotifyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockV1Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns mockControlService
+        every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE) } returns mockWriteChar
+        every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY) } returns mockNotifyChar
+        every { mockGatt.device } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns mockV2Char
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns mockV1Char
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        val macOnline = "C6:CC:E3:F5:F0:37"
+        val macOffline = "AA:BB:CC:DD:EE:01"
+        val onlineSimRadar = BTLERadarDevice(mockContext, mockSensorManager, 201L, macOnline)
+        val offlinePhysicalRadar = BTLERadarDevice(mockContext, mockSensorManager, 202L, macOffline)
+
+        // 1. Online RearVue 820 simulator connects unbonded -> V2->V1 fallback + light supported
+        onlineSimRadar.configureServices(mockGatt)
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertEquals(macOnline, RadarStateRepository.getV2BondingStatus().deviceAddress)
+        assertTrue(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+        assertTrue(RadarLightController.isLightControlAvailable.value)
+        assertTrue(RadarStateRepository.lightState.value.isLightControlSupported)
+
+        // 2. Offline secondary paired BLE radar goes through full DeviceManager search -> timeout -> teardown
+        offlinePhysicalRadar.startSearching()
+        offlinePhysicalRadar.notifyStopSearchingForTesting(false)
+        offlinePhysicalRadar.unregisterSensors()
+        offlinePhysicalRadar.disconnectFromGatt()
+        offlinePhysicalRadar.shutDown()
+
+        // 3. Online simulator continues receiving 7 Hz V1 packets
+        onlineSimRadar.processTargetsForTesting(listOf(RadarTarget(1, 45f, 12f, ThreatLevel.APPROACHING)))
+
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertTrue("isV2BondingRequired must survive offline secondary radar lifecycle", RadarStateRepository.getV2BondingStatus().isRequired)
+        assertEquals(macOnline, RadarStateRepository.getV2BondingStatus().deviceAddress)
+        assertEquals(com.atrainingtracker.banalservice.devices.radar.RadarV2BondingStatus(true, macOnline), RadarStateRepository.getPendingV2BondingPrompt())
+        assertTrue("Active light control must survive offline radar shutdown", RadarLightController.isLightControlAvailable.value)
+        assertTrue("Repository light state must survive offline radar shutdown", RadarStateRepository.lightState.value.isLightControlSupported)
+
+        // 4. Active owner itself calls shutDown() -> clears BLE state, bonding, light state, and releases owner
+        onlineSimRadar.shutDown()
+        assertEquals(RadarConnectionState.DISCONNECTED, RadarStateRepository.getThreatState(RadarSource.BLE).connectionState)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        assertFalse(RadarStateRepository.getPendingV2BondingPrompt().isRequired)
+        assertFalse(RadarStateRepository.lightState.value.isLightControlSupported)
+    }
+
+    /**
+     * TST-CON-061.1 / REQ-CON-061.1 (`ATT-9813` PO-Rejection Fix & Gate 3 Rev 1):
+     * Verifies 3.5 s watchdog starvation recovery in `processTargets()` publishes `CONNECTED` before
+     * re-asserting `isV2BondingRequired = true` when still unbonded (including conservative null-GATT
+     * fallback), skips re-assertion if `bondState == BOND_BONDED` or shut down, and retains
+     * `activeBleOwnerKey` across `DISCONNECTED_ERROR` against offline secondary radar interference.
+     */
+    @Test
+    fun testWatchdogStarvationRecovery_reAssertsV2BondingWhenStillUnbondedAndSkipsIfBonded_tstCon061_1() {
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockV1Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.device } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns mockV2Char
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns mockV1Char
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        val activeRadar = BTLERadarDevice(mockContext, mockSensorManager, 203L, "C6:CC:E3:F5:F0:37")
+        val offlineRadar = BTLERadarDevice(mockContext, mockSensorManager, 204L, "AA:BB:CC:DD:EE:02")
+        activeRadar.setBluetoothGattForTesting(mockGatt)
+        activeRadar.configureServices(mockGatt)
+        assertTrue(RadarStateRepository.getV2BondingStatus().isRequired)
+
+        // 1. Watchdog fires -> DISCONNECTED_ERROR & bonding cleared; offline radar cannot overwrite DISCONNECTED_ERROR
+        activeRadar.watchdogRunnableForTesting.run()
+        assertEquals(RadarConnectionState.DISCONNECTED_ERROR, RadarStateRepository.getState().connectionState)
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        offlineRadar.disconnectFromGatt()
+        assertEquals(RadarConnectionState.DISCONNECTED_ERROR, RadarStateRepository.getState().connectionState)
+
+        // 2. V1 packet resumes while still unbonded -> restores CONNECTED and re-asserts V2 bonding
+        activeRadar.processTargetsForTesting(emptyList())
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertTrue("Watchdog V1 recovery while unbonded must re-assert isV2BondingRequired", RadarStateRepository.getV2BondingStatus().isRequired)
+        assertEquals("C6:CC:E3:F5:F0:37", RadarStateRepository.getV2BondingStatus().deviceAddress)
+
+        // 3. Null-GATT fallback conservatively treats unknown bondState as still unbonded
+        activeRadar.setBluetoothGattForTesting(null)
+        activeRadar.watchdogRunnableForTesting.run()
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        activeRadar.processTargetsForTesting(emptyList())
+        assertTrue("Null-GATT watchdog recovery must conservatively re-assert bonding", RadarStateRepository.getV2BondingStatus().isRequired)
+
+        // 4. Device bonded in meantime -> watchdog recovery MUST NOT re-assert bonding
+        activeRadar.setBluetoothGattForTesting(mockGatt)
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_BONDED
+        activeRadar.watchdogRunnableForTesting.run()
+        assertFalse(RadarStateRepository.getV2BondingStatus().isRequired)
+        activeRadar.processTargetsForTesting(emptyList())
+        assertFalse("Bonded device must NOT re-assert V2 bonding after watchdog recovery", RadarStateRepository.getV2BondingStatus().isRequired)
+
+        // 5. Shut-down device must never re-assert bonding even if late recovery runs
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        activeRadar.configureServices(mockGatt)
+        activeRadar.watchdogRunnableForTesting.run()
+        activeRadar.shutDown()
+        activeRadar.processTargetsForTesting(emptyList())
+        assertFalse("Shut-down device must never re-assert bonding", RadarStateRepository.getV2BondingStatus().isRequired)
+    }
 }

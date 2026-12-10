@@ -1187,7 +1187,7 @@ fun TrackingTabsScreen(
             )
 
             RadarV2BondingPromptOverlay(
-                isAllowedToShow = (trackingMode == TrackingMode.READY),
+                isAllowedToShow = (trackingMode == TrackingMode.READY || trackingMode == TrackingMode.IDLE),
                 modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (visibleButtonCount > 0) 64.dp else 8.dp)
             )
 

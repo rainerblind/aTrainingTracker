@@ -423,6 +423,7 @@ class RadarLightControllerTest {
         val mockGravity = mockk<Sensor>(relaxed = true)
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
 
         val mockContext = mockk<Context>(relaxed = true)
         every { mockContext.applicationContext } returns mockContext
@@ -486,6 +487,7 @@ class RadarLightControllerTest {
         val mockGravity = mockk<Sensor>(relaxed = true)
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
 
         val mockContext = mockk<Context>(relaxed = true)
         every { mockContext.applicationContext } returns mockContext
@@ -1450,5 +1452,59 @@ class RadarLightControllerTest {
         // Controller defaultPersistenceScope must remain usable after reset()
         RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
         assertTrue("Controller must accept registrations cleanly after reset()", RadarLightController.isLightControlAvailable.value)
+    }
+
+    /**
+     * TST-CON-061.1 / REQ-CON-061.1 (`ATT-9813` Gate 3 Rev 1):
+     * Unregistering a non-active offline radar device MUST early-return without wiping the active
+     * radar's [RadarStateRepository.lightState] or stopping [SmartBrakeLightDetector].
+     */
+    @Test
+    fun testUnregisterNonActiveRadarDevice_preservesActiveLightStateAndBrakeDetector_tstCon061_1() {
+        val mockSensorManager = mockk<SensorManager>(relaxed = true)
+        val mockLightSensor = mockk<Sensor>(relaxed = true)
+        val mockLinAcc = mockk<Sensor>(relaxed = true)
+        val mockGravity = mockk<Sensor>(relaxed = true)
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LIGHT) } returns mockLightSensor
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        every { mockContext.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorManager
+
+        val activeRadar = mockk<BTLERadarDevice>(relaxed = true)
+        val offlineRadar = mockk<BTLERadarDevice>(relaxed = true)
+        every { activeRadar.setLightMode(any()) } returns true
+
+        RadarLightController.onPreferencesUpdated(
+            TuningConfig(
+                radarLightControlMode = RadarLightControlMode.SMART_AUTOMATION,
+                radarBrakeLightEnabled = true
+            )
+        )
+        RadarLightController.registerRadarDevice(activeRadar, lightSupported = true, isStvzo = false, hasHardwareBrakeSensor = false)
+        RadarLightController.onWorkoutStarted(mockContext, isCycling = true)
+
+        val activeModeBefore = RadarStateRepository.lightState.value.lightMode
+        assertTrue("Active radar light control must be available", RadarLightController.isLightControlAvailable.value)
+        assertTrue("Repository light state must report lightSupported=true", RadarStateRepository.lightState.value.isLightControlSupported)
+        assertTrue("SmartBrakeLightDetector must be listening during cycling workout", SmartBrakeLightDetector.isListening)
+
+        // Offline secondary radar shuts down and calls unregisterRadarDevice(offlineRadar)
+        RadarLightController.unregisterRadarDevice(offlineRadar)
+
+        assertTrue("Non-active unregister must preserve isLightControlAvailable", RadarLightController.isLightControlAvailable.value)
+        assertTrue("Non-active unregister must preserve repository isLightControlSupported", RadarStateRepository.lightState.value.isLightControlSupported)
+        assertEquals("Non-active unregister must preserve active light mode", activeModeBefore, RadarStateRepository.lightState.value.lightMode)
+        assertTrue("Non-active unregister must not stop SmartBrakeLightDetector", SmartBrakeLightDetector.isListening)
+
+        // Active radar itself unregisters -> cleanly tears down light state and brake detector
+        RadarLightController.unregisterRadarDevice(activeRadar)
+        assertFalse(RadarLightController.isLightControlAvailable.value)
+        assertFalse(RadarStateRepository.lightState.value.isLightControlSupported)
+        assertEquals(RadarLightMode.OFF, RadarStateRepository.lightState.value.lightMode)
+        assertFalse(SmartBrakeLightDetector.isListening)
     }
 }

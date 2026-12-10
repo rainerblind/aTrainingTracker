@@ -94,7 +94,7 @@ object RadarBluetoothBondingHelper {
             }
 
             if (device.bondState == BluetoothDevice.BOND_BONDED) {
-                RadarStateRepository.setV2BondingRequired(false, null)
+                RadarStateRepository.setV2BondingRequired(false, normalizedMac)
                 return RadarBondActionResult.ALREADY_BONDED
             }
             if (device.bondState == BluetoothDevice.BOND_BONDING) {
