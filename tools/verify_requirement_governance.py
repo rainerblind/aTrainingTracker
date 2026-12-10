@@ -2458,18 +2458,102 @@ def verify_retro_write_allowlist(
     ]
 
 
+def _verify_merge_safety_manifest_evidence(target_id, candidates, repo_root):
+    """
+    REQ-PRO-162.3 / ATT-10424: Validates a Merge-Safety Gate docs/releases/<baseline>/manifest.md
+    that omits synthetic sprint XMLs and instead references per-ticket SHA-256 bundles and/or
+    the latest Daily Tier-2 baseline manifest.
+    Returns (handled: bool, ok: bool, diagnostics: list[str]).
+    """
+    releases_dir = os.path.join(repo_root, "docs", "releases")
+    manifest_path = None
+    for cand in candidates:
+        cand_p = os.path.join(releases_dir, cand, "manifest.md")
+        if os.path.isfile(cand_p):
+            manifest_path = cand_p
+            break
+    if not manifest_path:
+        return False, False, []
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError as exc:
+        return True, False, [f"ERROR: Failed to read manifest {manifest_path}: {exc}"]
+
+    m_mode = re.search(r"^\-\s+\*\*Tier-2 Mode\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    if not m_mode or "merge-safety" not in m_mode.group(1).lower():
+        return False, False, []
+
+    ticket_keys = []
+    seen_keys = set()
+    for tkey in re.findall(r"docs/engineering/test_evidence/tickets/(ATT-\d+)/", text):
+        if tkey not in seen_keys:
+            seen_keys.add(tkey)
+            ticket_keys.append(tkey)
+
+    m_daily = re.search(r"^\-\s+\*\*Latest Daily Tier-2 Baseline\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    daily_rel = m_daily.group(1).strip() if m_daily else ""
+
+    errors = []
+    verified_tickets = 0
+    for tkey in ticket_keys:
+        ok_b, diag_b = verify_ticket_evidence_bundle(tkey, repo_root=repo_root, require_provenance=False)
+        if not ok_b:
+            errors.extend(diag_b)
+            continue
+        summary_p = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", tkey, "evidence_summary.json")
+        if os.path.isfile(summary_p):
+            try:
+                with open(summary_p, "r", encoding="utf-8") as sf:
+                    s_data = json.load(sf)
+                verdict = str(s_data.get("verdict") or "").strip().upper()
+                if verdict != "PASS":
+                    errors.append(
+                        f"ERROR: Referenced per-ticket evidence bundle {tkey} has non-PASS verdict '{verdict}'."
+                    )
+                    continue
+            except Exception as exc:
+                errors.append(f"ERROR: Failed to parse {summary_p}: {exc}")
+                continue
+        verified_tickets += 1
+
+    daily_ok = False
+    if daily_rel:
+        daily_abs = os.path.join(repo_root, daily_rel)
+        if not os.path.isfile(daily_abs):
+            errors.append(
+                f"ERROR: Merge-Safety Gate manifest '{manifest_path}' references missing Daily Tier-2 baseline '{daily_rel}'."
+            )
+        else:
+            daily_ok = True
+
+    if not errors and verified_tickets == 0 and not daily_ok:
+        errors.append(
+            f"ERROR: Merge-Safety Gate manifest '{manifest_path}' lacks both verified per-ticket SHA-256 bundles "
+            f"and a valid Latest Daily Tier-2 Baseline reference."
+        )
+
+    if errors:
+        return True, False, errors
+
+    return True, True, [
+        f"PASS: Verified Merge-Safety Gate manifest for target '{target_id}' "
+        f"({manifest_path}, {verified_tickets} per-ticket bundle(s), daily_baseline={'yes' if daily_ok else 'none'})."
+    ]
+
+
 def verify_test_evidence(target_id=None, repo_root=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.2:
+    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3:
     Verifies that persistent test and coverage evidence records in docs/engineering/test_evidence/
-    conform to schema and report zero test failures.
+    conform to schema and report zero test failures, and recognizes Merge-Safety Gate manifests
+    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs.
     """
     if repo_root is None:
         repo_root = os.getcwd()
 
     evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
-    if not os.path.isdir(evidence_dir):
-        return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
     if target_id and str(target_id).strip():
         clean_target = str(target_id).strip()
@@ -2481,13 +2565,21 @@ def verify_test_evidence(target_id=None, repo_root=None):
         ]
 
         found_json = None
-        for cand in candidates:
-            cand_p = os.path.join(evidence_dir, f"{cand}.json")
-            if os.path.isfile(cand_p):
-                found_json = cand_p
-                break
+        if os.path.isdir(evidence_dir):
+            for cand in candidates:
+                cand_p = os.path.join(evidence_dir, f"{cand}.json")
+                if os.path.isfile(cand_p):
+                    found_json = cand_p
+                    break
 
         if not found_json:
+            handled, ok_ms, diag_ms = _verify_merge_safety_manifest_evidence(
+                clean_target, candidates, repo_root
+            )
+            if handled:
+                return ok_ms, diag_ms
+            if not os.path.isdir(evidence_dir):
+                return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
             return False, [
                 f"ERROR: Missing test evidence record for target '{target_id}'. "
                 f"Expected one of {[os.path.join('docs/engineering/test_evidence', f'{c}.json') for c in candidates]}."
@@ -2505,6 +2597,9 @@ def verify_test_evidence(target_id=None, repo_root=None):
             return False, [f"ERROR: Failed to parse test evidence JSON {found_json}: {e}"]
 
         return True, [f"PASS: Verified test evidence record for target '{target_id}' ({found_json})."]
+
+    if not os.path.isdir(evidence_dir):
+        return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
     all_files = os.listdir(evidence_dir)
     json_files = [f for f in all_files if f.endswith(".json")]

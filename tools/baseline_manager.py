@@ -33,6 +33,15 @@ _BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*b
 _BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|ATT-\d+:\s*bump\s+versionCode\b|Merge\b)", re.IGNORECASE)
 _BETA_SIG_ENTRY_RE = re.compile(r"^META-INF/ATRAININ\.(RSA|SF)$", re.IGNORECASE)
 _VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
+TIER2_MODE_MERGE_SAFETY = "merge-safety"
+TIER2_MODE_DAILY = "daily"
+TIER2_MODE_LABEL_MERGE_SAFETY = "Merge-Safety Gate (Daily Tier-2 scheduled at 02_Spät)"
+TIER2_MODE_LABEL_DAILY = "Daily Tier-2 Gate"
+TIER2_MODE_LABEL_DAILY_ROLLOVER = "Daily Tier-2 Gate (Rollover after skipped 02_Spät)"
+DEFAULT_DAILY_TIER2_MAX_AGE_HOURS = 24.0
+_SCHICHT_02_SPAET_RE = re.compile(r"(?:^|[/_-])02_sp(?:ä|ae?)t(?:$|[/_-])", re.IGNORECASE)
+_STRINGS_XML_RE = re.compile(r"(?:^|/)values[^/]*/strings[^/]*\.xml$")
+_ATT_KEY_RE = re.compile(r"\bATT-\d+\b")
 
 
 def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -882,6 +891,373 @@ def prune_stale_local_branches(
     return True, report, msg
 
 
+def _parse_utc_iso8601(raw: Optional[str]) -> Optional[datetime.datetime]:
+    """Parses ISO-8601 UTC/offset timestamp strings into timezone-aware UTC datetimes."""
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if s.endswith("Z"):
+        s = s[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(s)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
+
+
+def _is_02_spaet_schicht(name: Optional[str]) -> bool:
+    """Returns True when a Schicht or baseline name denotes the daily 02_Spät window."""
+    raw = (name or "").strip()
+    if not raw:
+        return False
+    if _SCHICHT_02_SPAET_RE.search(raw):
+        return True
+    norm = normalize_schicht_name(raw)
+    return bool(_SCHICHT_02_SPAET_RE.search(norm))
+
+
+def _compute_changed_files(base_ref: Optional[str], target_ref: str, repo_root: str) -> List[str]:
+    """Returns sorted list of files modified between base_ref and target_ref."""
+    if not base_ref or not base_ref.strip():
+        return []
+    b = base_ref.strip()
+    t = (target_ref or "HEAD").strip()
+    for sep in ("...", ".."):
+        res = _run_git(["-c", "core.quotePath=false", "diff", "--name-only", f"{b}{sep}{t}"], repo_root, check=False)
+        if res.returncode == 0:
+            return sorted({ln.strip() for ln in res.stdout.splitlines() if ln.strip()})
+    return []
+
+
+def _parse_manifest_metadata(manifest_path: str, repo_root: str) -> Dict[str, Any]:
+    """Extracts structured metadata from a docs/releases/<baseline>/manifest.md file."""
+    with open(manifest_path, "r", encoding="utf-8") as f:
+        text = f.read()
+
+    def _m(pat: str) -> str:
+        match = re.search(pat, text, re.MULTILINE)
+        return match.group(1).strip() if match else ""
+
+    baseline = _m(r"^\-\s+\*\*Baseline Tag\*\*:\s*`([^`]+)`")
+    commit_sha = _m(r"^\-\s+\*\*Baseline Commit\*\*:\s*`([^`]+)`")
+    generated_utc = _m(r"^\-\s+\*\*Generated \(UTC\)\*\*:\s*`([^`]+)`")
+    tier2_mode_raw = _m(r"^\-\s+\*\*Tier-2 Mode\*\*:\s*`([^`]+)`")
+    evidence_artifact = _m(r"^\-\s+\*\*Test Evidence Artifact\*\*:\s*`([^`]+)`")
+    evidence_summary = _m(r"^\-\s+\*\*Test Evidence Summary\*\*:\s*(.+)$")
+
+    dirname = os.path.basename(os.path.dirname(manifest_path))
+    if not baseline and dirname.startswith("sprint_"):
+        baseline = "sprint/" + dirname[len("sprint_"):]
+
+    tier2_lower = tier2_mode_raw.lower()
+    if tier2_mode_raw:
+        is_daily = ("daily" in tier2_lower) and ("merge-safety" not in tier2_lower)
+    else:
+        # Pre-ATT-10424 historical manifests lacked Tier-2 Mode; treat 02_Spät or sprint-evidence baselines as Daily Tier-2.
+        has_sprint_ev = bool(
+            evidence_artifact
+            and evidence_artifact != "NONE"
+            and evidence_artifact.startswith("docs/engineering/test_evidence/sprint_")
+        )
+        is_daily = _is_02_spaet_schicht(baseline or dirname) or has_sprint_ev
+
+    return {
+        "baseline": baseline,
+        "dirname": dirname,
+        "manifest_rel": os.path.relpath(manifest_path, repo_root).replace("\\", "/"),
+        "commit_sha": commit_sha,
+        "generated_utc": generated_utc,
+        "generated_dt": _parse_utc_iso8601(generated_utc),
+        "tier2_mode_raw": tier2_mode_raw,
+        "is_daily_tier2": is_daily,
+        "test_evidence_artifact": evidence_artifact,
+        "test_evidence_summary": evidence_summary,
+    }
+
+
+def find_latest_daily_tier2_baseline(
+    repo_root: str = ".",
+    exclude_baseline: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """
+    Scans docs/releases/sprint_*/manifest.md in descending chronological order
+    and returns metadata for the most recent Daily Tier-2 baseline.
+    """
+    releases_dir = os.path.join(repo_root, "docs", "releases")
+    if not os.path.isdir(releases_dir):
+        return None
+    exclude_dir = sanitize_baseline_dirname(exclude_baseline) if exclude_baseline else None
+    candidates = sorted(
+        (
+            d for d in os.listdir(releases_dir)
+            if d.startswith("sprint_") and os.path.isfile(os.path.join(releases_dir, d, "manifest.md"))
+        ),
+        reverse=True,
+    )
+    for d in candidates:
+        if exclude_dir and d == exclude_dir:
+            continue
+        meta = _parse_manifest_metadata(os.path.join(releases_dir, d, "manifest.md"), repo_root)
+        if meta.get("is_daily_tier2"):
+            return meta
+    return None
+
+
+def determine_tier2_gate_mode(
+    schicht_or_baseline: str,
+    target_ref: str = "HEAD",
+    develop_ref: str = "develop",
+    repo_root: str = ".",
+    now_utc: Optional[datetime.datetime] = None,
+    max_age_hours: float = DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
+    force_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    ATT-10424 / REQ-PRO-162.1: Deterministically resolves Ceremony 2 gate cadence:
+      - 02_Spät: Daily Tier-2 Gate evaluating cumulative diff since latest Daily Tier-2 baseline.
+      - 01_Früh / 03_Nacht: Fast Merge-Safety Gate unless > max_age_hours (24h) elapsed since
+        latest Daily Tier-2 baseline (or none exists) AND cumulative app/ changes exist.
+    """
+    cleaned = (schicht_or_baseline or "").strip()
+    is_02_spaet = _is_02_spaet_schicht(cleaned)
+    latest_daily = find_latest_daily_tier2_baseline(repo_root=repo_root, exclude_baseline=cleaned)
+
+    eff_now = now_utc or datetime.datetime.now(datetime.timezone.utc)
+    if eff_now.tzinfo is None:
+        eff_now = eff_now.replace(tzinfo=datetime.timezone.utc)
+    else:
+        eff_now = eff_now.astimezone(datetime.timezone.utc)
+
+    hours_since: Optional[float] = None
+    if latest_daily and latest_daily.get("generated_dt") is not None:
+        hours_since = round((eff_now - latest_daily["generated_dt"]).total_seconds() / 3600.0, 2)
+
+    cumulative_base_ref: Optional[str] = None
+    if latest_daily:
+        tag_cand = latest_daily.get("baseline") or ""
+        sha_cand = latest_daily.get("commit_sha") or ""
+        if tag_cand and _ref_exists(f"refs/tags/{tag_cand}", repo_root):
+            cumulative_base_ref = tag_cand
+        elif sha_cand and _ref_exists(f"{sha_cand}^{{commit}}", repo_root):
+            cumulative_base_ref = sha_cand
+
+    has_develop = bool(develop_ref and _ref_exists(develop_ref, repo_root))
+    if not cumulative_base_ref and has_develop:
+        cumulative_base_ref = develop_ref
+
+    # Current-Schicht diff against develop (handling post-merge commit target via parent^1..target when target == develop)
+    target_sha, _ = _resolve_git_sha_pair(target_ref, repo_root)
+    develop_sha, _ = _resolve_git_sha_pair(develop_ref, repo_root) if has_develop else ("", "")
+    if has_develop and target_sha and develop_sha and target_sha == develop_sha:
+        # Target is already the merged develop tip; inspect merge parents if it is a --no-ff merge commit
+        p2 = _run_git(["rev-parse", "-q", "--verify", f"{target_sha}^2"], repo_root, check=False)
+        if p2.returncode == 0:
+            schicht_changed = _compute_changed_files(f"{target_sha}^1", target_sha, repo_root)
+        else:
+            schicht_changed = []
+    elif has_develop:
+        schicht_changed = _compute_changed_files(develop_ref, target_ref, repo_root)
+    else:
+        schicht_changed = []
+
+    cumulative_changed = (
+        _compute_changed_files(cumulative_base_ref, target_ref, repo_root)
+        if cumulative_base_ref
+        else list(schicht_changed)
+    )
+
+    schicht_app_files = [f for f in schicht_changed if f.startswith("app/")]
+    cumulative_app_files = [f for f in cumulative_changed if f.startswith("app/")]
+    schicht_strings_files = [f for f in schicht_changed if _STRINGS_XML_RE.search(f)]
+    schicht_tools_or_agents_files = [
+        f for f in schicht_changed if f.startswith("tools/") or f.startswith(".agents/")
+    ]
+
+    rollover = False
+    forced = (force_mode or "").strip().lower() or None
+    if forced in (TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY):
+        mode = forced
+        reason = f"forced_{forced}"
+    elif is_02_spaet:
+        mode = TIER2_MODE_DAILY
+        reason = "scheduled_02_spaet"
+    else:
+        if latest_daily is None and len(cumulative_app_files) > 0:
+            mode = TIER2_MODE_DAILY
+            reason = "no_prior_daily_baseline_with_app_changes"
+            rollover = True
+        elif hours_since is not None and hours_since > max_age_hours and len(cumulative_app_files) > 0:
+            mode = TIER2_MODE_DAILY
+            reason = "skipped_02_spaet_over_24h_with_app_changes"
+            rollover = True
+        else:
+            mode = TIER2_MODE_MERGE_SAFETY
+            reason = "within_24h_of_daily_tier2" if latest_daily else "no_app_changes_pending"
+
+    if mode == TIER2_MODE_DAILY:
+        mode_label = TIER2_MODE_LABEL_DAILY_ROLLOVER if rollover else TIER2_MODE_LABEL_DAILY
+    else:
+        mode_label = TIER2_MODE_LABEL_MERGE_SAFETY
+
+    latest_daily_out = None
+    if latest_daily:
+        latest_daily_out = {
+            k: v for k, v in latest_daily.items() if k != "generated_dt"
+        }
+
+    return {
+        "schicht": cleaned,
+        "target_ref": target_ref,
+        "develop_ref": develop_ref,
+        "mode": mode,
+        "mode_label": mode_label,
+        "is_02_spaet": is_02_spaet,
+        "rollover": rollover,
+        "reason": reason,
+        "hours_since_last_daily": hours_since,
+        "max_age_hours": max_age_hours,
+        "latest_daily_baseline": latest_daily_out,
+        "cumulative_base_ref": cumulative_base_ref,
+        "cumulative_changed_count": len(cumulative_changed),
+        "cumulative_app_files": cumulative_app_files,
+        "cumulative_app_count": len(cumulative_app_files),
+        "schicht_changed_count": len(schicht_changed),
+        "schicht_app_files": schicht_app_files,
+        "schicht_app_count": len(schicht_app_files),
+        "schicht_strings_files": schicht_strings_files,
+        "schicht_tools_or_agents_files": schicht_tools_or_agents_files,
+        "run_merge_safety_android_compile": len(schicht_app_files) > 0,
+        "run_translation_parity": len(schicht_strings_files) > 0,
+        "run_python_tests": (mode == TIER2_MODE_DAILY) or (len(schicht_tools_or_agents_files) > 0),
+        "run_android_daily_tier2": (mode == TIER2_MODE_DAILY) and (len(cumulative_app_files) > 0),
+        "run_export_test_evidence": mode == TIER2_MODE_DAILY,
+    }
+
+
+def _extract_schicht_ticket_keys(
+    repo_root: str,
+    target_ref: str,
+    base_ref: Optional[str] = None,
+) -> List[str]:
+    """Extracts unique ATT-<N> ticket keys from commits in the Schicht range."""
+    target_sha, _ = _resolve_git_sha_pair(target_ref, repo_root)
+    if not target_sha:
+        return []
+    rev_spec = None
+    if base_ref and _ref_exists(base_ref, repo_root):
+        base_sha, _ = _resolve_git_sha_pair(base_ref, repo_root)
+        if base_sha and base_sha != target_sha:
+            rev_spec = f"{base_sha}..{target_sha}"
+        else:
+            p2 = _run_git(["rev-parse", "-q", "--verify", f"{target_sha}^2"], repo_root, check=False)
+            if p2.returncode == 0:
+                rev_spec = f"{target_sha}^1..{target_sha}"
+    if not rev_spec:
+        rev_spec = target_sha
+    res = _run_git(["log", "--format=%s", rev_spec], repo_root, check=False)
+    if res.returncode != 0:
+        return []
+    seen = set()
+    ordered: List[str] = []
+    for line in res.stdout.splitlines():
+        subj = line.strip()
+        if subj.startswith("Merge ") or subj.startswith("chore("):
+            continue
+        for m in _ATT_KEY_RE.findall(subj):
+            if m not in seen:
+                seen.add(m)
+                ordered.append(m)
+    return ordered
+
+
+def _collect_ticket_evidence_bundles(
+    repo_root: str,
+    target_ref: str,
+    base_ref: Optional[str] = None,
+    ticket_keys: Optional[List[str]] = None,
+) -> List[Dict[str, Any]]:
+    """
+    Collects and verifies per-ticket SHA-256 evidence bundles under
+    docs/engineering/test_evidence/tickets/<KEY>/ for Merge-Safety Gate manifests.
+    """
+    explicit = ticket_keys is not None
+    keys = [k.strip().upper() for k in ticket_keys if k and k.strip()] if explicit else _extract_schicht_ticket_keys(
+        repo_root=repo_root, target_ref=target_ref, base_ref=base_ref
+    )
+    results: List[Dict[str, Any]] = []
+    for key in keys:
+        bundle_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", key)
+        manifest_path = os.path.join(bundle_dir, "manifest.json")
+        summary_path = os.path.join(bundle_dir, "evidence_summary.json")
+        bundle_rel = f"docs/engineering/test_evidence/tickets/{key}/"
+        manifest_rel = f"{bundle_rel}manifest.json"
+
+        if not os.path.isfile(manifest_path):
+            if explicit:
+                results.append({
+                    "ticket_key": key,
+                    "bundle_rel": bundle_rel,
+                    "manifest_rel": manifest_rel,
+                    "valid": False,
+                    "summary": "MISSING manifest.json",
+                })
+            continue
+
+        valid = True
+        verdict = "UNKNOWN"
+        commit_short = ""
+        err_note = ""
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                m_data = json.load(mf)
+            files_map = m_data.get("files") if isinstance(m_data, dict) else None
+            if not isinstance(files_map, dict) or "evidence_summary.json" not in files_map:
+                valid = False
+                err_note = "manifest.json missing evidence_summary.json"
+            else:
+                bundle_real = os.path.realpath(bundle_dir)
+                for rel_item, expected_val in files_map.items():
+                    full_item = os.path.join(bundle_dir, rel_item)
+                    if not os.path.realpath(full_item).startswith(bundle_real + os.sep) or not os.path.isfile(full_item):
+                        valid = False
+                        err_note = f"missing hashed artifact {rel_item}"
+                        break
+                    exp_sha = expected_val.get("sha256") if isinstance(expected_val, dict) else expected_val
+                    if _sha256_file(full_item) != exp_sha:
+                        valid = False
+                        err_note = f"SHA-256 mismatch for {rel_item}"
+                        break
+            commit_short = str(m_data.get("commit_sha") or "")[:8]
+            if valid and os.path.isfile(summary_path):
+                with open(summary_path, "r", encoding="utf-8") as sf:
+                    s_data = json.load(sf)
+                verdict = str(s_data.get("verdict") or "UNKNOWN").strip().upper()
+                if verdict != "PASS":
+                    valid = False
+                    err_note = f"verdict={verdict}"
+        except Exception as exc:
+            valid = False
+            err_note = str(exc)
+
+        summary_str = (
+            f"PASS (SHA-256 verified @ {commit_short})"
+            if valid
+            else f"INVALID ({err_note or verdict})"
+        )
+        results.append({
+            "ticket_key": key,
+            "bundle_rel": bundle_rel,
+            "manifest_rel": manifest_rel,
+            "valid": valid,
+            "verdict": verdict,
+            "commit_sha": commit_short,
+            "summary": summary_str,
+        })
+    return results
+
+
 def generate_baseline_manifest(
     baseline: str,
     target_ref: str = "HEAD",
@@ -893,10 +1269,14 @@ def generate_baseline_manifest(
     allow_failed_governance: bool = False,
     allow_missing_evidence: bool = False,
     prune_stale_branches: bool = False,
+    tier2_mode: str = "auto",
+    ticket_keys: Optional[List[str]] = None,
+    base_ref: str = "develop",
 ) -> Tuple[bool, str, str]:
     """
-    REQ-PRO-119.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
-    commit SHA, REQ/TST counts, test evidence, open risks/deviations, and governance status.
+    REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
+    commit SHA, REQ/TST counts, test evidence (or Merge-Safety Gate per-ticket SHA-256 bundles +
+    latest Daily Tier-2 baseline), open risks/deviations, and governance status.
     Refuses with non-zero status if governance fails or test evidence is missing (NONE)
     unless explicitly overridden (ATT-9500 / Finding M16).
     """
@@ -940,14 +1320,65 @@ def generate_baseline_manifest(
             f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.",
         )
 
-    if not allow_missing_evidence and not evidence.get("found"):
-        return (
-            False,
-            "",
-            f"ERROR: Test evidence artifact missing (NONE) for baseline '{baseline_name}'; refusing to emit "
-            f"baseline manifest (ATT-9500 / M16). Provide --test-evidence / --sprint-id or pass "
-            f"--allow-missing-evidence explicitly.",
+    eff_tier2_mode = (tier2_mode or "auto").strip().lower()
+    if eff_tier2_mode not in ("auto", TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY):
+        return False, "", f"ERROR: Invalid --tier2-mode '{tier2_mode}' (expected auto|merge-safety|daily)."
+
+    gate_info: Optional[Dict[str, Any]] = None
+    ticket_bundles: List[Dict[str, Any]] = []
+    if baseline_type == "sprint":
+        force_arg = None if eff_tier2_mode == "auto" else eff_tier2_mode
+        gate_info = determine_tier2_gate_mode(
+            baseline_name,
+            target_ref=target_ref,
+            develop_ref=base_ref,
+            repo_root=repo_root,
+            force_mode=force_arg,
         )
+        ticket_bundles = _collect_ticket_evidence_bundles(
+            repo_root=repo_root,
+            target_ref=target_ref,
+            base_ref=base_ref,
+            ticket_keys=ticket_keys,
+        )
+        # If explicit sprint evidence exists under auto mode, treat as Daily Tier-2 unless forced merge-safety
+        if eff_tier2_mode == "auto" and evidence.get("found"):
+            gate_info["mode"] = TIER2_MODE_DAILY
+            gate_info["mode_label"] = (
+                TIER2_MODE_LABEL_DAILY_ROLLOVER if gate_info.get("rollover") else TIER2_MODE_LABEL_DAILY
+            )
+
+    invalid_bundles = [b for b in ticket_bundles if not b.get("valid")]
+    valid_bundles = [b for b in ticket_bundles if b.get("valid")]
+    is_merge_safety = bool(gate_info and gate_info.get("mode") == TIER2_MODE_MERGE_SAFETY)
+    latest_daily = gate_info.get("latest_daily_baseline") if gate_info else None
+    has_merge_safety_evidence = is_merge_safety and (bool(valid_bundles) or latest_daily is not None) and not invalid_bundles
+
+    if not allow_missing_evidence:
+        if is_merge_safety:
+            if invalid_bundles:
+                bad_list = ", ".join(f"{b['ticket_key']} ({b['summary']})" for b in invalid_bundles)
+                return (
+                    False,
+                    "",
+                    f"ERROR: Invalid per-ticket evidence bundle(s) under Merge-Safety Gate for '{baseline_name}': {bad_list}.",
+                )
+            if not evidence.get("found") and not has_merge_safety_evidence:
+                return (
+                    False,
+                    "",
+                    f"ERROR: Test evidence artifact missing (NONE) for baseline '{baseline_name}'; refusing to emit "
+                    f"baseline manifest (ATT-9500 / M16). Provide --test-evidence, --tickets with SHA-256 bundles, "
+                    f"a prior Daily Tier-2 baseline, or pass --allow-missing-evidence explicitly.",
+                )
+        elif not evidence.get("found"):
+            return (
+                False,
+                "",
+                f"ERROR: Test evidence artifact missing (NONE) for baseline '{baseline_name}'; refusing to emit "
+                f"baseline manifest (ATT-9500 / M16). Provide --test-evidence / --sprint-id or pass "
+                f"--allow-missing-evidence explicitly.",
+            )
 
     generated_utc = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
@@ -961,6 +1392,15 @@ def generate_baseline_manifest(
         f"- **Baseline Commit**: `{commit_sha}` — {commit_info}",
         f"- **Generated (UTC)**: `{generated_utc}`",
         f"- **Governance Status (`verify_requirement_governance.py`)**: `{gov_status}`",
+    ]
+    if gate_info:
+        lines.append(f"- **Tier-2 Mode**: `{gate_info['mode_label']}`")
+        lines.append(
+            f"- **Cumulative Diff Base**: `{gate_info.get('cumulative_base_ref') or 'NONE'}` "
+            f"({gate_info.get('cumulative_app_count', 0)} `app/` file(s) changed)"
+        )
+
+    lines.extend([
         "",
         "## 1. Living Documentation & Traceability Inventory",
         "",
@@ -970,9 +1410,28 @@ def generate_baseline_manifest(
         f"| `docs/tests.md` | {tst_counts['total']} | {tst_counts['verified']} | {tst_counts['implemented']} | {tst_counts['planned']} |",
         "",
         "## 2. Verification & Test Evidence",
-        f"- **Test Evidence Artifact**: `{evidence['rel_path']}`",
-        f"- **Test Evidence Summary**: {evidence['summary']}",
-    ]
+    ])
+
+    if is_merge_safety and not evidence.get("found"):
+        lines.append(
+            "- **Test Evidence Artifact**: `N/A (Merge-Safety Gate — per-ticket SHA-256 bundles + latest Daily Tier-2 baseline)`"
+        )
+        lines.append(
+            f"- **Test Evidence Summary**: Merge-Safety Gate PASS ({len(valid_bundles)} per-ticket bundle(s) verified)"
+        )
+    else:
+        lines.append(f"- **Test Evidence Artifact**: `{evidence['rel_path']}`")
+        lines.append(f"- **Test Evidence Summary**: {evidence['summary']}")
+
+    if gate_info and latest_daily:
+        lines.append(
+            f"- **Latest Daily Tier-2 Baseline**: `{latest_daily['manifest_rel']}` "
+            f"(`{latest_daily.get('baseline') or 'UNKNOWN'}`, {latest_daily.get('test_evidence_summary') or 'Present'})"
+        )
+    if ticket_bundles:
+        lines.append(f"- **Per-Ticket Evidence Bundles**: {len(ticket_bundles)}")
+        for b in ticket_bundles:
+            lines.append(f"  - `{b['ticket_key']}`: `{b['bundle_rel']}` — {b['summary']}")
 
     summary_rel = f"docs/releases/{norm_dir}/verification_summary.md"
     sys5_rel = f"docs/releases/{norm_dir}/sys_verification_record.md"
@@ -1861,7 +2320,41 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_man.add_argument("--allow-failed-governance", action="store_true", help="Allow manifest emission even if governance verification failed")
     p_man.add_argument("--allow-missing-evidence", action="store_true", help="Allow manifest emission even if test evidence artifact is missing (NONE)")
     p_man.add_argument("--prune-stale-branches", action="store_true", help="Prune merged stale local branches after generating manifest")
+    p_man.add_argument(
+        "--tier2-mode",
+        choices=["auto", TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY],
+        default="auto",
+        help="Tier-2 gate mode for sprint manifests (default: auto)",
+    )
+    p_man.add_argument(
+        "--tickets",
+        nargs="*",
+        default=None,
+        help="Optional explicit ticket keys (ATT-*) whose SHA-256 evidence bundles should be linked in manifest.md",
+    )
+    p_man.add_argument("--base-ref", default="develop", help="Base integration branch for Schicht diff & ticket extraction (default: develop)")
     p_man.add_argument("--out", default=None, help="Explicit output path")
+
+    p_t2 = sub.add_parser(
+        "check-tier2-mode",
+        help="Resolve Ceremony 2 gate mode (merge-safety vs daily), cumulative diff base, and conditional test triggers (ATT-10424).",
+    )
+    p_t2.add_argument("schicht", help="Closing Schicht or baseline name (e.g. 2026-12-10_03_Nacht or sprint/2026-12-10_02_Spät)")
+    p_t2.add_argument("--target", default="HEAD", help="Target commit/ref of the closing Schicht (default: HEAD)")
+    p_t2.add_argument("--develop", default="develop", help="Integration branch ref (default: develop)")
+    p_t2.add_argument(
+        "--max-age-hours",
+        type=float,
+        default=DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
+        help="Rollover age threshold in hours when 02_Spät is skipped (default: 24.0)",
+    )
+    p_t2.add_argument(
+        "--force-mode",
+        choices=[TIER2_MODE_MERGE_SAFETY, TIER2_MODE_DAILY],
+        default=None,
+        help="Force a specific Tier-2 gate mode",
+    )
+    p_t2.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_clean = sub.add_parser("cleanup-audit", help="Dry-run-by-default branch and tag hygiene audit.")
     p_clean.add_argument("--base", default="develop", help="Base integration branch (default: develop)")
@@ -1969,9 +2462,34 @@ def main(argv: Optional[List[str]] = None) -> int:
             allow_failed_governance=args.allow_failed_governance,
             allow_missing_evidence=args.allow_missing_evidence,
             prune_stale_branches=args.prune_stale_branches,
+            tier2_mode=args.tier2_mode,
+            ticket_keys=args.tickets,
+            base_ref=args.base_ref,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
+
+    if args.command == "check-tier2-mode":
+        report = determine_tier2_gate_mode(
+            args.schicht,
+            target_ref=args.target,
+            develop_ref=args.develop,
+            repo_root=args.repo_root,
+            max_age_hours=args.max_age_hours,
+            force_mode=args.force_mode,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, ensure_ascii=False))
+        else:
+            print(
+                f"TIER2_MODE: {report['mode']} ({report['mode_label']}) | reason={report['reason']} | "
+                f"cumulative_base={report.get('cumulative_base_ref') or 'NONE'} "
+                f"(app_files={report['cumulative_app_count']}) | "
+                f"run_android_daily_tier2={report['run_android_daily_tier2']} | "
+                f"run_translation_parity={report['run_translation_parity']} | "
+                f"run_python_tests={report['run_python_tests']}"
+            )
+        return 0
 
     if args.command == "cleanup-audit":
         if args.prune_stale_branches:

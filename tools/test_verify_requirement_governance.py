@@ -7062,6 +7062,66 @@ class TestAtt10123GovernanceHardening(unittest.TestCase):
             for tok in tokens:
                 self.assertIn(tok, history_section, f"{rel_path} Change History missing '{tok}'")
 
+    @tst("TST-PRO-162.3")
+    def test_tst_pro_162_3_verify_test_evidence_accepts_merge_safety_manifest_and_rejects_failures(self):
+        """TST-PRO-162.3 / ATT-10424: verify_test_evidence validates Merge-Safety Gate manifest + per-ticket SHA-256 bundles without synthetic sprint XMLs."""
+        import hashlib
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            rel_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-11_01_Früh")
+            daily_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-10_02_Spät")
+            tkt_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets", "ATT-10510")
+            os.makedirs(rel_dir, exist_ok=True)
+            os.makedirs(daily_dir, exist_ok=True)
+            os.makedirs(tkt_dir, exist_ok=True)
+
+            with open(os.path.join(daily_dir, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Daily Manifest\n- **Tier-2 Mode**: `Daily Tier-2 Gate`\n")
+
+            sum_path = os.path.join(tkt_dir, "evidence_summary.json")
+            with open(sum_path, "w", encoding="utf-8") as f:
+                json.dump({"ticket_key": "ATT-10510", "commit_sha": "abc12345", "verdict": "PASS"}, f)
+            h = hashlib.sha256()
+            with open(sum_path, "rb") as f:
+                h.update(f.read())
+            with open(os.path.join(tkt_dir, "manifest.json"), "w", encoding="utf-8") as f:
+                json.dump({
+                    "ticket_key": "ATT-10510",
+                    "commit_sha": "abc12345",
+                    "run_started_utc": "2026-12-11T04:00:00Z",
+                    "files": {"evidence_summary.json": h.hexdigest()},
+                }, f)
+
+            ms_manifest = os.path.join(rel_dir, "manifest.md")
+            with open(ms_manifest, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Baseline Content Manifest: sprint/2026-12-11_01_Früh\n\n"
+                    "- **Tier-2 Mode**: `Merge-Safety Gate (Daily Tier-2 scheduled at 02_Spät)`\n\n"
+                    "## 2. Verification & Test Evidence\n"
+                    "- **Test Evidence Artifact**: `N/A (Merge-Safety Gate)`\n"
+                    "- **Latest Daily Tier-2 Baseline**: `docs/releases/sprint_2026-12-10_02_Spät/manifest.md`\n"
+                    "- **Per-Ticket Evidence Bundles**: 1\n"
+                    "  - `ATT-10510`: `docs/engineering/test_evidence/tickets/ATT-10510/` — PASS\n"
+                )
+
+            ok_ms, diag_ms = verify_test_evidence(target_id="sprint/2026-12-11_01_Früh", repo_root=tmpdir)
+            self.assertTrue(ok_ms, diag_ms)
+            self.assertTrue(any("Merge-Safety Gate" in d for d in diag_ms))
+
+            # Tampering evidence_summary.json fails SHA-256 verification
+            with open(sum_path, "w", encoding="utf-8") as f:
+                json.dump({"ticket_key": "ATT-10510", "commit_sha": "abc12345", "verdict": "FAIL"}, f)
+            ok_tamper, diag_tamper = verify_test_evidence(target_id="sprint/2026-12-11_01_Früh", repo_root=tmpdir)
+            self.assertFalse(ok_tamper)
+            self.assertTrue(any("ERROR" in d for d in diag_tamper))
+
+            # Daily Tier-2 manifest without sprint_*.json still requires sprint evidence
+            with open(os.path.join(daily_dir, "manifest.md"), "w", encoding="utf-8") as f:
+                f.write("# Daily\n- **Tier-2 Mode**: `Daily Tier-2 Gate`\n")
+            ok_daily, diag_daily = verify_test_evidence(target_id="sprint/2026-12-10_02_Spät", repo_root=tmpdir)
+            self.assertFalse(ok_daily)
+            self.assertTrue(any("Missing test evidence record" in d for d in diag_daily))
+
 
 class TestRequirementQualityGovernance(unittest.TestCase):
     """TST-PRO-161: SWE.1 requirement-quality rules (Q1-Q5), diff-scoping, retirement lifecycle & pilot shard (ATT-9522 / Finding C-08)."""

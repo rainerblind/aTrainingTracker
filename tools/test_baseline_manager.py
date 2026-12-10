@@ -1494,5 +1494,232 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
                 subprocess.check_call(["git", "worktree", "remove", "--force", secondary_dir], cwd=primary_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
 
+class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
+    """TST-PRO-162 / ATT-10424: Two-mode Ceremony 2 gate selection, cumulative diff rollover & SUP.8 manifests."""
+
+    def _seed_living_indexes(self, repo_dir: str) -> None:
+        os.makedirs(os.path.join(repo_dir, "docs", "management"), exist_ok=True)
+        with open(os.path.join(repo_dir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+            f.write("| [Core](requirements/req.md) | Scope | `PRO` | 10 | 10 | 0 | 0 |\n**Total Living Requirements**: 10 across 1 shards.\n")
+        with open(os.path.join(repo_dir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+            f.write("| [Core](tests/tst.md) | Scope | `PRO` | 10 | 10 | 0 | 0 |\n**Total Living Tests**: 10 across 1 shards.\n")
+
+    def _write_daily_manifest(self, repo_dir: str, baseline: str, commit_sha: str, generated_utc: str) -> None:
+        dirname = sanitize_baseline_dirname(baseline)
+        rel_dir = os.path.join(repo_dir, "docs", "releases", dirname)
+        os.makedirs(rel_dir, exist_ok=True)
+        ev_dir = os.path.join(repo_dir, "docs", "engineering", "test_evidence")
+        os.makedirs(ev_dir, exist_ok=True)
+        with open(os.path.join(ev_dir, f"{dirname}.md"), "w", encoding="utf-8") as f:
+            f.write("# Daily Tier-2 Evidence\n**Overall Test Result**: **PASS**\n")
+        with open(os.path.join(ev_dir, f"{dirname}.json"), "w", encoding="utf-8") as f:
+            json.dump({"unit_tests": {"total": 25, "passed": 25, "failures": 0, "errors": 0}}, f)
+        with open(os.path.join(rel_dir, "manifest.md"), "w", encoding="utf-8") as f:
+            f.write(
+                f"# Baseline Content Manifest: {baseline}\n\n"
+                f"- **Baseline Tag**: `{baseline}` (Type: `sprint`, Git Tag Type: `tag`)\n"
+                f"- **Baseline Commit**: `{commit_sha}` — Daily baseline\n"
+                f"- **Generated (UTC)**: `{generated_utc}`\n"
+                f"- **Governance Status (`verify_requirement_governance.py`)**: `PASS (exit 0)`\n"
+                f"- **Tier-2 Mode**: `Daily Tier-2 Gate`\n\n"
+                f"## 2. Verification & Test Evidence\n"
+                f"- **Test Evidence Artifact**: `docs/engineering/test_evidence/{dirname}.md`\n"
+                f"- **Test Evidence Summary**: PASS (25/25 passed, 0 failures, 0 errors)\n"
+            )
+
+    def _write_ticket_bundle(self, repo_dir: str, ticket_key: str, commit_sha: str, verdict: str = "PASS") -> None:
+        import hashlib
+        b_dir = os.path.join(repo_dir, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+        os.makedirs(b_dir, exist_ok=True)
+        summary_path = os.path.join(b_dir, "evidence_summary.json")
+        with open(summary_path, "w", encoding="utf-8") as f:
+            json.dump({
+                "ticket_key": ticket_key,
+                "commit_sha": commit_sha,
+                "verdict": verdict,
+                "run_tests": True,
+            }, f)
+        h = hashlib.sha256()
+        with open(summary_path, "rb") as f:
+            h.update(f.read())
+        with open(os.path.join(b_dir, "manifest.json"), "w", encoding="utf-8") as f:
+            json.dump({
+                "ticket_key": ticket_key,
+                "commit_sha": commit_sha,
+                "run_started_utc": "2026-12-11T04:00:00Z",
+                "files": {"evidence_summary.json": h.hexdigest()},
+            }, f)
+
+    @tst("TST-PRO-162.1")
+    def test_tst_pro_162_1_tier2_gate_mode_merge_safety_daily_cumulative_and_rollover(self):
+        """TST-PRO-162.1 / ATT-10424: Merge-Safety on 01_Früh/03_Nacht, Daily cumulative diff on docs-only 02_Spät, and >24h skipped-02_Spät rollover."""
+        import datetime as dt
+        from tools.baseline_manager import determine_tier2_gate_mode
+
+        env = _git_env()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_sha = _init_temp_git_repo(tmpdir)
+            self._seed_living_indexes(tmpdir)
+            self._write_daily_manifest(tmpdir, "sprint/2026-12-10_02_Spät", base_sha, "2026-12-10T21:00:00Z")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "chore(baseline): daily manifest"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            daily_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            ok_tag, tag_msg = create_annotated_tag("sprint/2026-12-10_02_Spät", target_ref=daily_sha, repo_root=tmpdir)
+            self.assertTrue(ok_tag, tag_msg)
+
+            # 1. 03_Nacht (7h after 02_Spät) touching app/ + strings.xml -> Merge-Safety Gate + TranslationParityTest
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-10_03_Nacht"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app", "src", "main", "res", "values-de"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "src", "main", "Feature.kt"), "w", encoding="utf-8") as f:
+                f.write("class Feature\n")
+            with open(os.path.join(tmpdir, "app", "src", "main", "res", "values-de", "strings.xml"), "w", encoding="utf-8") as f:
+                f.write("<resources/>\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10501: add feature and strings"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            t_nacht = dt.datetime(2026, 12, 11, 4, 0, 0, tzinfo=dt.timezone.utc)
+            rep_nacht = determine_tier2_gate_mode("2026-12-10_03_Nacht", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_nacht)
+            self.assertEqual(rep_nacht["mode"], "merge-safety")
+            self.assertTrue(rep_nacht["run_merge_safety_android_compile"])
+            self.assertTrue(rep_nacht["run_translation_parity"])
+            self.assertFalse(rep_nacht["run_python_tests"])
+            self.assertFalse(rep_nacht["run_android_daily_tier2"])
+            self.assertFalse(rep_nacht["run_export_test_evidence"])
+
+            # Merge 03_Nacht into develop so 02_Spät later sees cumulative app/ changes even if 02_Spät is docs-only
+            subprocess.check_call(["git", "checkout", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "merge", "--no-ff", "sprint/2026-12-10_03_Nacht", "-m", "Merge 03_Nacht"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            # 2. 01_Früh (17h after 02_Spät) touching tools/ only -> Merge-Safety Gate + run_python_tests=True
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-11_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            with open(os.path.join(tmpdir, "tools", "helper.py"), "w", encoding="utf-8") as f:
+                f.write("x = 1\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10502: tooling update"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            t_frueh = dt.datetime(2026, 12, 11, 14, 0, 0, tzinfo=dt.timezone.utc)
+            rep_frueh = determine_tier2_gate_mode("2026-12-11_01_Früh", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_frueh)
+            self.assertEqual(rep_frueh["mode"], "merge-safety")
+            self.assertFalse(rep_frueh["run_merge_safety_android_compile"])
+            self.assertTrue(rep_frueh["run_python_tests"])
+            self.assertFalse(rep_frueh["run_android_daily_tier2"])
+
+            # 3. Skipped 02_Spät -> next closing Schicht >24h (26h) with cumulative app/ changes rolls over to Daily Tier-2
+            t_rollover = dt.datetime(2026, 12, 11, 23, 0, 0, tzinfo=dt.timezone.utc)
+            rep_roll = determine_tier2_gate_mode("2026-12-11_03_Nacht", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_rollover)
+            self.assertEqual(rep_roll["mode"], "daily")
+            self.assertTrue(rep_roll["rollover"])
+            self.assertEqual(rep_roll["reason"], "skipped_02_spaet_over_24h_with_app_changes")
+            self.assertTrue(rep_roll["run_android_daily_tier2"])
+            self.assertTrue(rep_roll["run_export_test_evidence"])
+            self.assertEqual(rep_roll["cumulative_base_ref"], "sprint/2026-12-10_02_Spät")
+            self.assertIn("app/src/main/Feature.kt", rep_roll["cumulative_app_files"])
+
+            # 4. Docs-only 02_Spät still sees cumulative app/ changes from 03_Nacht and triggers Daily Android Tier-2
+            subprocess.check_call(["git", "checkout", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-11_02_Spät"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with open(os.path.join(tmpdir, "docs", "notes.md"), "w", encoding="utf-8") as f:
+                f.write("# Notes\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10503: docs only"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            rep_spaet = determine_tier2_gate_mode("2026-12-11_02_Spät", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_rollover)
+            self.assertEqual(rep_spaet["mode"], "daily")
+            self.assertFalse(rep_spaet["rollover"])
+            self.assertEqual(rep_spaet["schicht_app_count"], 0)
+            self.assertEqual(rep_spaet["cumulative_app_count"], 2)
+            self.assertTrue(rep_spaet["run_android_daily_tier2"])
+
+            # CLI check-tier2-mode exits 0
+            rc_cli = baseline_main(["--repo-root", tmpdir, "check-tier2-mode", "2026-12-11_02_Spät", "--json"])
+            self.assertEqual(rc_cli, 0)
+
+    @tst("TST-PRO-162.2")
+    def test_tst_pro_162_2_merge_safety_manifest_links_bundles_and_daily_baseline_and_fails_closed(self):
+        """TST-PRO-162.2 / ATT-10424: Merge-Safety manifest records Tier-2 Mode, per-ticket SHA-256 bundles, and latest Daily baseline without synthetic sprint XMLs."""
+        env = _git_env()
+        with tempfile.TemporaryDirectory() as tmpdir:
+            base_sha = _init_temp_git_repo(tmpdir)
+            self._seed_living_indexes(tmpdir)
+            self._write_daily_manifest(tmpdir, "sprint/2026-12-10_02_Spät", base_sha, "2026-12-10T21:00:00Z")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "chore(baseline): daily manifest"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            daily_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            create_annotated_tag("sprint/2026-12-10_02_Spät", target_ref=daily_sha, repo_root=tmpdir)
+
+            # Create 01_Früh commit with per-ticket SHA-256 bundle and NO sprint_2026-12-11_01_Früh.json
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-11_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "Dummy.kt"), "w", encoding="utf-8") as f:
+                f.write("class Dummy\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10510: implement dummy"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            ticket_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            self._write_ticket_bundle(tmpdir, "ATT-10510", ticket_sha, verdict="PASS")
+
+            ok_ms, out_ms, msg_ms = generate_baseline_manifest(
+                "sprint/2026-12-11_01_Früh",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+                tier2_mode="merge-safety",
+            )
+            self.assertTrue(ok_ms, msg_ms)
+            with open(out_ms, "r", encoding="utf-8") as f:
+                content = f.read()
+            self.assertIn("Merge-Safety Gate (Daily Tier-2 scheduled at 02_Spät)", content)
+            self.assertIn("docs/releases/sprint_2026-12-10_02_Spät/manifest.md", content)
+            self.assertIn("docs/engineering/test_evidence/tickets/ATT-10510/", content)
+            self.assertIn("SHA-256 verified", content)
+
+            # Failing or tampered per-ticket bundle must fail closed
+            self._write_ticket_bundle(tmpdir, "ATT-10510", ticket_sha, verdict="FAIL")
+            ok_bad, _, msg_bad = generate_baseline_manifest(
+                "sprint/2026-12-11_01_Früh",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+                tier2_mode="merge-safety",
+            )
+            self.assertFalse(ok_bad)
+            self.assertIn("ATT-10510", msg_bad)
+
+            # Daily mode (02_Spät) without sprint evidence still fails closed
+            ok_daily_miss, _, _ = generate_baseline_manifest(
+                "sprint/2026-12-11_02_Spät",
+                target_ref="HEAD",
+                governance_status="PASS (exit 0)",
+                repo_root=tmpdir,
+            )
+            self.assertFalse(ok_daily_miss)
+
+    @tst("TST-PRO-162.4")
+    def test_tst_pro_162_4_governance_and_skill_cadence_contracts(self):
+        """TST-PRO-162.4 / ATT-10424: Governance and Ceremony 2 skills codify Two-Mode Cadence, cumulative diff rollover & failure attribution."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
+        with open(gov_path, "r", encoding="utf-8") as f:
+            gov = f.read()
+        self.assertIn("ATT-10424", gov)
+        self.assertIn("REQ-PRO-162", gov)
+        self.assertIn("Fast Merge-Safety Gate", gov)
+        self.assertIn("Daily Tier-2 Gate", gov)
+        self.assertIn("file-process-escape", gov)
+
+        for rel in (
+            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"),
+            os.path.join(".agents", "skills", "schicht-orchestrator", "SKILL.md"),
+            os.path.join(".agents", "skills", "stage5-verification", "SKILL.md"),
+        ):
+            with open(os.path.join(repo_root, rel), "r", encoding="utf-8") as f:
+                txt = f.read()
+            self.assertIn("check-tier2-mode", txt, rel)
+            self.assertIn("Merge-Safety Gate", txt, rel)
+            self.assertIn("Daily Tier-2 Gate", txt, rel)
+            self.assertIn(":app:lintDebug", txt, rel)
+            self.assertIn("check_static_analysis_baselines.py", txt, rel)
+
+
 if __name__ == "__main__":
     unittest.main()
