@@ -18,8 +18,8 @@
 > **2. Inspect the honest empirical data**  
 > *"Summarize the Lean AAA v2 experiment results, the Gemini vs. Claude dual-vendor audit lessons, and the honest ASPICE capability status (`PA 1.1`–`PA 5.2`) from `tools/hoechstmass/docs/project_protocol.md`."*
 >
-> **3. Bootstrap it in your repository**  
-> *"Help me adopt Höchstmaß in this repo: adapt `docs/coding_standards.md` and `docs/design_guidelines.md` to my tech stack, wire `.agents/` and `templates/`, and walk me through my first ticket."*
+> **3. Bootstrap it step by step (Stage 1A → `AAA+`)**  
+> *"Help me adopt Höchstmaß in this repo: adapt `docs/coding_standards.md` and `docs/design_guidelines.md` to my tech stack, wire `.agents/` and `templates/`, and walk me through starting at Stage 1A before scaling toward `AAA` sprints and `AAA+` continuous 3-Schicht operations."*
 
 ---
 
@@ -44,13 +44,21 @@ Evaluated in a controlled two-week production experiment (`KW48–KW49`, 40 shif
 * **Stronger real gates, zero field escapes**: Tier-A Gate 3 hit `71.5%` yield, Stage 6 Cold Review intercepted `45.2%` of tickets, and post-release `field-escape` bugs stayed **`0`**.
 * **No inflated ASPICE claims**: Blind dual-vendor audits exposed a systematic producer-vendor upward offset; Höchstmaß therefore publishes only the stricter independent **Claude** profile (**`9/15` CL 1, `0/15` CL 2**) and marks Levels 2–5 explicitly as **`[Target / Not Yet Claimed]`**.
 
+## Progressive Adoption Ladder (`Stage 1A → AAA+`)
+
+Do not jump straight into unattended 24/7 multi-agent shifts on day one — climb intentionally (details in [`docs/project_protocol.md`](docs/project_protocol.md) and [`docs/management/schichtbetrieb.md`](../../docs/management/schichtbetrieb.md)):
+* **Stage 1A (Human-Gated)** → review every stage deliverable while calibrating rules & standards.
+* **Stage 1B (Ticket-Autonomous)** → agents execute all stages per ticket; human performs only Final Review.
+* **Stage 2 (`AAA` — Agile Agentic ASPICE)** → sprint-level parallel lanes, risk tiers (`A`/`B`/`C`), automated gates & retros.
+* **Stage 3 (`AAA+` — Automatic Agile Agentic ASPICE)** → continuous 3-Schicht delivery (`01_Früh`, `02_Spät`, `03_Nacht`) via a Two-Tier Master Orchestrator ↔ Fresh Per-`Schicht` Coordinator, deterministic `Schichtwechsel`, persistent **Schichtbuch**, and decoupled PO queues.
+
 ## Where Your Agent Finds Everything
 
 | Path | Purpose |
 | :--- | :--- |
-| [`docs/project_protocol.md`](docs/project_protocol.md) | Full protocol, ISO/IEC 33020 `PA 1.1`–`PA 5.2` roadmap, Lean AAA v2 scorecard & Dual-Vendor audit case study |
+| [`docs/project_protocol.md`](docs/project_protocol.md) | Full protocol, ISO/IEC 33020 `PA 1.1`–`PA 5.2` roadmap, Lean AAA v2 scorecard, Dual-Vendor audit & `AAA+` ladder |
 | [`.agents/rules/aspice_governance.md`](.agents/rules/aspice_governance.md) | Universal **9 Core** in-sprint governance rules |
-| [`.agents/skills/`](.agents/skills/) | 11 project-agnostic agent skills (`stage1`–`stage6`, `sprint-planner`, `jira-workflow`, `regression-bisect`, `brainstormer`, `release-manager`) |
+| [`.agents/skills/`](.agents/skills/) | 12 project-agnostic agent skills (`stage1`–`stage6`, `sprint-planner`, `schicht-orchestrator`, `jira-workflow`, `regression-bisect`, `brainstormer`, `release-manager`) |
 | [`templates/`](templates/) & [`docs/`](docs/) | Starter deliverables, coding standards, design guidelines & community governance |
 | [`tools/`](tools/) & [`examples/`](examples/) | Reference CLI automation scripts and Android Jetpack Compose scaffold |
 

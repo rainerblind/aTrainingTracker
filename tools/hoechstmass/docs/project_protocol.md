@@ -117,3 +117,16 @@ A controlled two-week experiment on `aTrainingTracker` (`2026-KW48`–`KW49`, `4
 * **Effort & Throughput**: Production code share rose **`18.6% -> 29.7%`** (`+11.1 pp`), per-ticket prose fell **`-66.8%`**, living-spec churn fell **`-85.7%`**, and weekly delivery increased **`+35.1%`** (`313 -> 423 SP/wk`) at flat wall-clock cost per SP (`22.4 -> 22.8 min/SP`).
 * **Defect Interception**: Retiring rubber-stamp agent-prose Gates 1/2/4/5 (`6.16%` revision rate; `1.56%` in Claude's forensic sample) improved signal: Tier-A Gate 3 achieved **`71.5%`** (`98/137`), Stage 6 Cold Review achieved **`45.2%`** (`159/352`, `179` bounces), `process-escape` bugs fell **`5 -> 3 -> 1/wk`**, and post-release field escapes remained **`0`**.
 * **Producer Self-Assessment Offset (`Gemini` vs. `Claude`)**: Blind parallel ASPICE 4.0 audits (`2026-11-21` & `2026-12-05`) showed zero Claude ratings higher than producer-vendor Gemini's (`SYS.2/3` & `SWE.2`: `F -> L-`; `SWE.5`/`SUP.1`/`MAN.3`: `CL 1 -> CL 0`). Höchstmaß therefore enforces a strict **claim rule**: only the stricter independent vendor's assessed profile (`9/15 CL 1`, `0/15 CL 2`) may be published, while dual-vendor blind reviews capture orthogonal defect classes missed by any single model family.
+
+---
+
+## 9. Progressive Adoption Ladder & `AAA+` Continuous 3-Schicht Operations (`ATT-8499`)
+
+To guide teams safely from first AI-assisted tickets to continuous 24/7 operation, Höchstmaß structures adoption into four explicit stages:
+1. **Stage 1A — Human-Gated Agentic ASPICE**: Human reviews every stage deliverable (Analysis, Spec, Plan, Implementation, Verification) to calibrate rules, skills, and quality bars.
+2. **Stage 1B — Ticket-Autonomous Agentic ASPICE**: Agents autonomously execute all stages of one ticket end-to-end with independent agent-to-agent gates; the human performs only the **Final Review**.
+3. **Stage 2 — `AAA` (*Agile Agentic ASPICE*)**: Sprint-level autonomous execution across parallel disjoint-Epic lanes, risk tiers (`tier-a`/`b`/`c`), Ceremonies 1 & 2, and SPC metrics.
+4. **Stage 3 — `AAA+` (*Automatic Agile Agentic ASPICE*)**: Continuous 3-Schicht delivery (`01_Früh`, `02_Spät`, `03_Nacht`) governed by `.agents/skills/schicht-orchestrator/SKILL.md` and `docs/management/schichtbetrieb.md`:
+   * **Hard Cut & Fresh Context**: A lightweight Master Orchestrator enforces `IDLE -> RUNNING -> CLOSING -> RUNNING` and spawns a brand-new Per-`Schicht` Coordinator per window so two coordinators never collide on one workspace or accumulate cross-Schicht context rot.
+   * **Persistent Schichtbuch (References Over Copies)**: Each closing `Schicht` writes its verifiable handoff record to `docs/engineering/retros/Sprint_Review_and_Retro_<KEY>.md` (baseline SHA, delivered tickets/SP, snapshotted WIP branches, Tier-2 build/test/lint evidence, QA audit, and risk delta) and rolls insights into the rolling weekly retro.
+   * **Trust, But Verify Bootstrapping**: Every incoming Coordinator verifies Git, the issue tracker, and the latest Schichtbuch directly rather than relying on prior chat transcripts.
