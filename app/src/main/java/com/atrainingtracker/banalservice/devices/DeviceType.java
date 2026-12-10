@@ -231,9 +231,11 @@ public enum DeviceType {
                 deviceTypes.add(DeviceType.HRM);
                 deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
-            // Ground Contact Balance: BLE Polar H10 200 Hz 3D sternum ACC only (REQ-SET-149.4, capability-gated)
+            // Ground Contact Balance: BLE Polar H10 200 Hz 3D sternum ACC (REQ-SET-149.4, capability-gated)
+            // and confidence-gated smartphone waist-belt fallback (REQ-FIL-080.2)
             case GROUND_CONTACT_BALANCE:
                 deviceTypes.add(DeviceType.HRM);
+                deviceTypes.add(DeviceType.ATT_FUSED);
                 break;
 
             // only in Power

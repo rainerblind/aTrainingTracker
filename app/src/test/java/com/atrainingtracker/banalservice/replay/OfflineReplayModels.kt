@@ -116,6 +116,7 @@ data class OneHzReplayRow(
     val h10GctMs: Double?,
     val phoneVoCm: Double? = null,
     val phoneGctMs: Double? = null,
+    val phoneGctBalancePct: Double? = null,
     val ekfStepJumpM: Double = 0.0
 ) {
     fun toCsvLine(): String {

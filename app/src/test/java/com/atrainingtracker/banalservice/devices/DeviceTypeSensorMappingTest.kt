@@ -145,9 +145,9 @@ class DeviceTypeSensorMappingTest {
 
     @Test
     @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-149.4")
-    fun testGroundContactBalanceMapping_includesHrmOnlyAndExcludesAttFused_TST_SET_149_4() {
+    fun testGroundContactBalanceMapping_includesHrmAndAttFused_TST_SET_149_4() {
         val gctbDevices = DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE)
-        assertTrue("GROUND_CONTACT_BALANCE must include DeviceType.HRM", gctbDevices != null && gctbDevices.contains(DeviceType.HRM))
-        assertFalse("GROUND_CONTACT_BALANCE must exclude ATT_FUSED", gctbDevices != null && gctbDevices.contains(DeviceType.ATT_FUSED))
+        assertTrue("GROUND_CONTACT_BALANCE must include DeviceType.HRM (REQ-SET-149.4)", gctbDevices != null && gctbDevices.contains(DeviceType.HRM))
+        assertTrue("GROUND_CONTACT_BALANCE must include DeviceType.ATT_FUSED (REQ-FIL-080.2)", gctbDevices != null && gctbDevices.contains(DeviceType.ATT_FUSED))
     }
 }

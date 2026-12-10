@@ -78,6 +78,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.PREV_CALIBRATION_TIME_MS_EXTRA"
         const val CALIBRATION_TIME_MS_EXTRA =
             "com.atrainingtracker.banalservice.Devices.AltitudeFromPressureDevice.CALIBRATION_TIME_MS_EXTRA"
+        private const val NORTH_BEARING_OFFSET_DEG = 90.0
     }
 
     @Volatile private var mIsShuttingDown = false
@@ -92,6 +93,7 @@ open class AttFusedDevice @JvmOverloads constructor(
     var mStridesSensor: MyIntegerAccumulatorSensor? = null; protected set
     var mVerticalOscillationSensor: MySensor<Double>? = null; protected set
     var mGroundContactTimeSensor: MySensor<Double>? = null; protected set
+    var mGroundContactBalanceSensor: MySensor<Double>? = null; protected set
     var mStepLengthSensor: MySensor<Double>? = null; protected set
     var mVerticalRatioSensor: MySensor<Double>? = null; protected set
 
@@ -134,6 +136,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             callbacks = AttFusedRunningDynamicsController.SensorCallbacks(
                 getVo = { mVerticalOscillationSensor }, setVo = { mVerticalOscillationSensor = it },
                 getGct = { mGroundContactTimeSensor }, setGct = { mGroundContactTimeSensor = it },
+                getGctb = { mGroundContactBalanceSensor }, setGctb = { mGroundContactBalanceSensor = it },
                 addAndRegister = ::addAndRegisterSensor, removeSensor = ::removeSensor,
                 notifyChanged = ::notifySensorsChanged
             )
@@ -215,12 +218,18 @@ open class AttFusedDevice @JvmOverloads constructor(
             Double.NaN
         }
     override fun onDistanceSuppressedByStationaryPin() {
-        horizontalController.clearPendingKinematicDistance(); stepLengthController.onStationaryOrSuppressed()
+        horizontalController.clearPendingKinematicDistance()
+        stepLengthController.onStationaryOrSuppressed()
+        runningDynamicsController.onTravelHeadingInvalidated()
     }
 
     @Synchronized
     override fun setIndoorMode(isIndoorMode: Boolean) {
-        super.setIndoorMode(isIndoorMode); if (isIndoorMode) stepLengthController.onStationaryOrSuppressed()
+        super.setIndoorMode(isIndoorMode)
+        if (isIndoorMode) {
+            stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
+        }
     }
 
     @Synchronized
@@ -249,10 +258,12 @@ open class AttFusedDevice @JvmOverloads constructor(
     @Synchronized
     override fun unregisterSensors() {
         stepLengthController.onStationaryOrSuppressed()
+        runningDynamicsController.onTravelHeadingInvalidated()
         if (mIsShuttingDown) {
             super.unregisterSensors()
             return
         }
+        // Preserve VO & GCT across brief LocationUnavailable() dropouts (TST-FIL-067.3); GCTB excluded.
         val preserved = mVerticalBundle?.asList().orEmpty() +
             listOfNotNull(mCadenceSensor, mStridesSensor, mVerticalOscillationSensor, mGroundContactTimeSensor)
         preserved.forEach { removeSensor(it.sensorType) }
@@ -416,6 +427,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         super.triggerDecayTick()
         if (isPositionFusionEnabled) {
             stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
             if (mSpeed <= SPEED_ZERO_THRESHOLD) horizontalController.onDecayZeroSpeed()
         }
     }
@@ -488,8 +500,14 @@ open class AttFusedDevice @JvmOverloads constructor(
             stepLengthController.onLocationSpeedSample(
                 mSpeed, isStationary, cadenceController.resolveActiveBSportType()
             )
+            val authoritativeSpeed = minOf(mSpeed, result.fusedSpeed)
+            val headingRad = Math.toRadians(NORTH_BEARING_OFFSET_DEG - result.fusedBearing)
+            runningDynamicsController.onTravelHeadingSample(
+                headingRad, authoritativeSpeed, isStationary, result.timestampMs
+            )
         } else {
             stepLengthController.onStationaryOrSuppressed()
+            runningDynamicsController.onTravelHeadingInvalidated()
         }
         if (isAltitudeFusionEnabled) {
             result.rawAltitudeM?.let { verticalController.bufferDirectGpsReference(it, result.timestampMs) }
@@ -591,6 +609,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         override fun onPublishStationaryZeroSpeed() {
             if (isPositionFusionEnabled) {
                 stepLengthController.onStationaryOrSuppressed()
+                runningDynamicsController.onTravelHeadingInvalidated()
                 publishStationaryZeroSpeed()
             }
         }
