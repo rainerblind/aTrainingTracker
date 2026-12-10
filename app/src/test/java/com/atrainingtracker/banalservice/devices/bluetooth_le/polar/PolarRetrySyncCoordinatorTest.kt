@@ -272,4 +272,23 @@ class PolarRetrySyncCoordinatorTest {
         withTimeout(5_000L) { inFlightJob!!.join() }
         assertFalse(PolarRetrySyncCoordinator.stateFor(1L).isSyncing)
     }
+
+    @Tst("TST-SET-148.3")
+    @Test
+    fun testPolarSyncFailureClassifier_isRecoverablePftpSequenceErrorDetectsDirectAndWrapped303_TST_SET_148_3() {
+        val direct303 = mockk<com.polar.androidcommunications.api.ble.model.gatt.client.psftp.BlePsFtpUtils.PftpResponseError>(relaxed = true) {
+            every { error } returns PolarSyncFailureClassifier.PFTP_ERROR_AIR_PACKET_LOST
+            every { message } returns "Air packet lost! Error: 303"
+        }
+        assertTrue(PolarSyncFailureClassifier.isRecoverablePftpSequenceError(direct303))
+        assertTrue(PolarSyncFailureClassifier.isRecoverablePftpSequenceError(RuntimeException("BDBleApiImpl wrapper", Exception(direct303))))
+        assertTrue(PolarSyncFailureClassifier.isRecoverablePftpSequenceError(Exception("Air packet lost! Error: 303")))
+
+        val non303 = mockk<com.polar.androidcommunications.api.ble.model.gatt.client.psftp.BlePsFtpUtils.PftpResponseError>(relaxed = true) {
+            every { error } returns 103
+            every { message } returns "NO_SUCH_FILE_OR_DIRECTORY"
+        }
+        assertFalse(PolarSyncFailureClassifier.isRecoverablePftpSequenceError(non303))
+        assertFalse(PolarSyncFailureClassifier.isRecoverablePftpSequenceError(IllegalStateException("unrelated BLE error")))
+    }
 }

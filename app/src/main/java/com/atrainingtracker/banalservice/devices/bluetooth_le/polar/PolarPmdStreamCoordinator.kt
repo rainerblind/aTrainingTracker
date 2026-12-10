@@ -81,6 +81,12 @@ class PolarPmdStreamCoordinator(
 
     enum class StreamSlot { HR, ACC, GYRO, PPI }
 
+    /** Separates active PMD collectors stopped for yield from cancelled renegotiations (`REQ-SET-148.1`). */
+    data class YieldPauseResult(
+        val activeSlotsStopped: Set<StreamSlot>,
+        val cancelledRenegotiationSlots: Set<StreamSlot>
+    )
+
     /** Single-flight cancellable one-shot timer with identity-safe cleanup (`REQ-SET-126`, `REQ-CON-054`). */
     class OneShotTimer(private val scope: CoroutineScope) {
         private val lock = Any()
@@ -319,6 +325,24 @@ class PolarPmdStreamCoordinator(
             }
         }
 
+        /** Maps PMD [StreamSlot]s (`ACC`/`GYRO`/`PPI`) to Polar SDK [PmdMeasurementType] values (`REQ-SET-148.1`). */
+        fun toPmdTypes(slots: Set<StreamSlot>): List<PmdMeasurementType> = slots.mapNotNull {
+            when (it) {
+                StreamSlot.ACC -> PmdMeasurementType.ACC
+                StreamSlot.GYRO -> PmdMeasurementType.GYRO
+                StreamSlot.PPI -> PmdMeasurementType.PPI
+                StreamSlot.HR -> null
+            }
+        }
+
+        /** Best-effort quiet PMD teardown strictly for [result].activeSlotsStopped (`REQ-SET-148.1`). */
+        fun stopPausedPmdStreamsQuietly(api: PolarBleApi?, sessionId: String, result: YieldPauseResult) {
+            if (api == null || result.activeSlotsStopped.isEmpty()) return
+            for (type in toPmdTypes(result.activeSlotsStopped)) {
+                runCatching { api.stopStreaming(sessionId, type) }
+            }
+        }
+
         /** Persists DIS model/serial/firmware characteristics and returns `true` only when model metadata updated. */
         fun recordDisCharacteristic(context: Context, macAddress: String, key: String, value: String): Boolean {
             val lowerKey = BleDisStringSanitizer.sanitize(key)?.lowercase(Locale.ROOT) ?: return false
@@ -413,58 +437,18 @@ class PolarPmdStreamCoordinator(
 
     private val slotLock = Any()
     private val slots: Map<StreamSlot, SlotState> = StreamSlot.entries.associateWith { SlotState() }
+    private val deferredForYieldSlots = mutableSetOf<StreamSlot>()
     private val warningEmittedForSession = AtomicBoolean(false)
 
     /**
      * Atomically claims [slot] and starts a lazy coroutine running [block] (`REQ-CON-053.1`).
-     *
-     * Re-entrant calls while [slot] is active or in-flight return `false` immediately without
-     * cancelling the active job. [preAcquire] executes under [slotLock] before `state.active` is
-     * marked `true`, ensuring concurrent observers never see speculative `isActive(slot) == true`
-     * during a rejected [preAcquire]. [onFinalCleanup] executes strictly when this coroutine still
-     * owns [slot] (`job === myJob`).
      */
     fun launchStream(
         slot: StreamSlot,
         preAcquire: (() -> Boolean)? = null,
         onFinalCleanup: (() -> Unit)? = null,
         block: suspend () -> Unit
-    ): Boolean {
-        val state = slots.getValue(slot)
-        val launchedJob = synchronized(slotLock) {
-            if (isShutDownProvider() || state.active.get()) {
-                return false
-            }
-            val acquired = preAcquire?.invoke() ?: true
-            if (!acquired) {
-                return false
-            }
-            state.active.set(true)
-            scope.launch(start = CoroutineStart.LAZY) {
-                val myJob = coroutineContext[Job]
-                try {
-                    block()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    Log.w(TAG, "Failed to start/collect ${slot.name} stream on ${polarIdProvider()}: ${t.message}")
-                } finally {
-                    synchronized(slotLock) {
-                        if (state.job === myJob) {
-                            try {
-                                onFinalCleanup?.invoke()
-                            } finally {
-                                state.job = null
-                                state.active.set(false)
-                            }
-                        }
-                    }
-                }
-            }.also { state.job = it }
-        }
-        launchedJob.start()
-        return true
-    }
+    ): Boolean = launchYieldAwarePmdStream(slot, isYielded = null, preAcquire, onFinalCleanup, block)
 
     /**
      * Cancels a single active stream [slot] atomically and clears its ownership under [slotLock]
@@ -588,6 +572,112 @@ class PolarPmdStreamCoordinator(
         return cancelledSlots
     }
 
+    private fun canAcquireSlotLocked(
+        slot: StreamSlot, state: SlotState, isYielded: (() -> Boolean)?, preAcquire: (() -> Boolean)?
+    ): Boolean = when {
+        isShutDownProvider() || state.active.get() -> false
+        isYielded != null && isYielded() -> { deferredForYieldSlots.add(slot); false }
+        else -> preAcquire?.invoke() != false
+    }
+
+    private fun shouldDeferOnExitLocked(isYielded: (() -> Boolean)?): Boolean =
+        isYielded != null && !isShutDownProvider() && isConnectedProvider() && isYielded()
+
+    /**
+     * Atomically launches a PMD [slot] guarded against active offline GATT yield (`REQ-SET-148.1`),
+     * recording yield deferrals under `slotLock (L3) -> offlineYieldLock (L4) -> aliasLock (L5)`.
+     */
+    fun launchYieldAwarePmdStream(
+        slot: StreamSlot,
+        isYielded: (() -> Boolean)?,
+        preAcquire: (() -> Boolean)? = null,
+        onFinalCleanup: (() -> Unit)? = null,
+        block: suspend () -> Unit
+    ): Boolean {
+        val state = slots.getValue(slot)
+        val launchedJob = synchronized(slotLock) {
+            if (!canAcquireSlotLocked(slot, state, isYielded, preAcquire)) null
+            else {
+                if (isYielded != null) deferredForYieldSlots.remove(slot)
+                state.active.set(true)
+                scope.launch(start = CoroutineStart.LAZY) {
+                    val myJob = coroutineContext[Job]
+                    try { block() } catch (ce: CancellationException) { throw ce
+                    } catch (t: Throwable) {
+                        Log.w(TAG, "Failed to start/collect ${slot.name} stream on ${polarIdProvider()}: ${t.message}")
+                    } finally { finishSlotLocked(slot, state, myJob, isYielded, onFinalCleanup) }
+                }.also { state.job = it }
+            }
+        }
+        launchedJob?.start()
+        return launchedJob != null
+    }
+
+    private fun finishSlotLocked(
+        slot: StreamSlot, state: SlotState, myJob: Job?, isYielded: (() -> Boolean)?, onFinalCleanup: (() -> Unit)?
+    ) {
+        synchronized(slotLock) {
+            if (state.job === myJob) {
+                if (shouldDeferOnExitLocked(isYielded)) deferredForYieldSlots.add(slot)
+                try { onFinalCleanup?.invoke() } finally { state.job = null; state.active.set(false) }
+            }
+        }
+    }
+
+    /**
+     * Atomically cancels active collectors and in-flight renegotiations for [targetSlots] during an
+     * offline GATT yield, additively recording cleared slots while separating active collectors from
+     * already-stopping renegotiations (`REQ-SET-148.1`).
+     */
+    fun pausePmdSlotsForYield(
+        vararg targetSlots: StreamSlot,
+        onCancelledUnderLock: (Set<StreamSlot>) -> Unit = {}
+    ): YieldPauseResult {
+        val activeStopped = mutableSetOf<StreamSlot>()
+        val cancelledRenegs = mutableSetOf<StreamSlot>()
+        val jobsToCancel = synchronized(slotLock) {
+            val snapshot = mutableListOf<Job>()
+            for (slot in targetSlots) {
+                val state = slots.getValue(slot)
+                val activeJob = state.job
+                val wasActive = activeJob != null || state.active.get()
+                if (wasActive) {
+                    activeJob?.let(snapshot::add); state.job = null; state.active.set(false); activeStopped.add(slot)
+                }
+                val renegJob = state.renegotiateJob
+                val wasReneg = renegJob != null || state.renegotiating.get()
+                if (wasReneg) {
+                    renegJob?.let(snapshot::add); state.renegotiateJob = null; state.renegotiating.set(false)
+                    if (!wasActive) cancelledRenegs.add(slot)
+                }
+            }
+            val allCleared = activeStopped + cancelledRenegs
+            if (allCleared.isNotEmpty()) {
+                deferredForYieldSlots.addAll(allCleared)
+                onCancelledUnderLock(allCleared)
+            }
+            snapshot
+        }
+        jobsToCancel.forEach { it.cancel() }
+        return YieldPauseResult(activeStopped, cancelledRenegs)
+    }
+
+    fun markDeferredForYield(slot: StreamSlot) { synchronized(slotLock) { deferredForYieldSlots.add(slot) } }
+
+    fun consumeDeferredForYield(): Set<StreamSlot> = synchronized(slotLock) {
+        if (deferredForYieldSlots.isEmpty()) emptySet()
+        else deferredForYieldSlots.toSet().also { deferredForYieldSlots.clear() }
+    }
+
+    fun clearDeferredForYield(slot: StreamSlot? = null) {
+        synchronized(slotLock) {
+            if (slot == null) deferredForYieldSlots.clear() else deferredForYieldSlots.remove(slot)
+        }
+    }
+
+    @VisibleForTesting
+    fun getDeferredForYieldSlotsForTesting(): Set<StreamSlot> = synchronized(slotLock) { deferredForYieldSlots.toSet() }
+
     /**
      * Cancels all active stream jobs and in-flight renegotiations atomically, clears slot ownership
      * and executes [onStreamsCancelled] under [slotLock] so no concurrent launch can re-acquire
@@ -646,11 +736,59 @@ class PolarPmdStreamCoordinator(
         terminalFailure.get()?.let { throw it }
     }
 
+    private fun isSessionLive(): Boolean = !isShutDownProvider() && isConnectedProvider()
+
+    private fun canContinueRecovery(shouldContinue: () -> Boolean, isOfflineYielded: () -> Boolean): Boolean =
+        isSessionLive() && shouldContinue() && !isOfflineYielded()
+
+    private fun stopStreamingQuietly(
+        pmdType: PmdMeasurementType, sessionId: String, reason: String, stopStreaming: () -> Unit
+    ) {
+        runCatching { stopStreaming() }.onFailure { err ->
+            if (err is CancellationException) throw err
+            Log.w(TAG, "stopStreaming(${pmdType.name}) failed on $sessionId during $reason: ${err.message}")
+        }
+    }
+
+    private fun isNonRecoverableError(
+        pmdType: PmdMeasurementType, sessionId: String, streamError: Throwable?
+    ): Boolean {
+        val nonAlreadyInState = streamError != null && !isPmdAlreadyInStateError(streamError)
+        if (nonAlreadyInState) Log.w(TAG, "${pmdType.name} stream error on $sessionId: ${streamError.message}")
+        return streamError == null || nonAlreadyInState || !isSessionLive()
+    }
+
+    private fun emitAlreadyInStateWarning(pmdType: PmdMeasurementType, sessionId: String) {
+        val resolvedPolarId = polarIdProvider()
+        Log.w(
+            TAG,
+            "PMD ERROR_ALREADY_IN_STATE recovery exhausted ($MAX_ALREADY_IN_STATE_RETRIES retries) " +
+                "on ${pmdType.name} (polarId=$resolvedPolarId, sessionId=$sessionId, mac=$macAddress). " +
+                "PMD channel likely held by another app (e.g. fi.polar.polarflow) or stale sensor state."
+        )
+        if (warningEmittedForSession.compareAndSet(false, true)) {
+            _streamWarning.value = PolarPmdStreamWarning(
+                deviceId = deviceId, deviceName = deviceNameProvider(),
+                polarId = resolvedPolarId, measurementType = pmdType, retryCount = MAX_ALREADY_IN_STATE_RETRIES
+            )
+        }
+    }
+
+    private suspend fun <T> collectStreamOrError(
+        streamFactory: () -> Flow<T>, onSample: (T) -> Unit
+    ): Throwable? = try {
+        collectBounded(streamFactory(), onSample = onSample)
+        null
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (t: Throwable) {
+        t
+    }
+
     /**
-     * Collects a Polar PMD stream ([PmdMeasurementType.ACC], `GYRO`, or `PPI`) with bounded
-     * `ERROR_ALREADY_IN_STATE` recovery: issues [stopStreaming] + short exponential backoff up to
-     * [MAX_ALREADY_IN_STATE_RETRIES] times, resets retry state on first packet, and emits a single
-     * session-deduplicated [PolarPmdStreamWarning] if retries are exhausted (`REQ-CON-053.2`, `.3`).
+     * Collects a Polar PMD stream with bounded `ERROR_ALREADY_IN_STATE` recovery (`REQ-CON-053.2`, `.3`).
+     * When [isOfflineYielded] flips `true` after [streamFactory] ran (offline GATT yield race), issues
+     * [stopStreaming] once outside locks while connected (`REQ-SET-148.1`), preserving `REQ-HRV-053`.
      */
     suspend fun <T> collectPmdWithAlreadyInStateRecovery(
         pmdType: PmdMeasurementType,
@@ -658,69 +796,33 @@ class PolarPmdStreamCoordinator(
         stopStreaming: () -> Unit,
         streamFactory: () -> Flow<T>,
         shouldContinue: () -> Boolean = { true },
+        isOfflineYielded: () -> Boolean = { false },
         onSample: (T) -> Unit
     ) {
         var retryAttempt = 0
-        while (true) {
-            if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
-                return
-            }
-            val streamError = try {
-                collectBounded(streamFactory()) { sample ->
-                    retryAttempt = 0
-                    onSample(sample)
+        var active = true
+        while (active && canContinueRecovery(shouldContinue, isOfflineYielded)) {
+            val streamError = collectStreamOrError(streamFactory) { sample -> retryAttempt = 0; onSample(sample) }
+            if (!shouldContinue() || isOfflineYielded()) {
+                if (isOfflineYielded() && isSessionLive()) {
+                    stopStreamingQuietly(pmdType, sessionId, "yield-exit", stopStreaming)
                 }
-                null
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (t: Throwable) {
-                t
-            }
-            if (streamError == null) {
-                return
-            }
-            if (!isPmdAlreadyInStateError(streamError)) {
-                Log.w(TAG, "${pmdType.name} stream error on $sessionId: ${streamError.message}")
-                return
-            }
-            if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
-                return
-            }
-            if (retryAttempt < MAX_ALREADY_IN_STATE_RETRIES) {
-                val backoffMs = RETRY_BACKOFF_MS[retryAttempt]
-                retryAttempt++
+                active = false
+            } else if (isNonRecoverableError(pmdType, sessionId, streamError)) {
+                active = false
+            } else if (retryAttempt < MAX_ALREADY_IN_STATE_RETRIES) {
+                val backoffMs = RETRY_BACKOFF_MS[retryAttempt++]
                 Log.w(
                     TAG,
                     "PMD ERROR_ALREADY_IN_STATE on ${pmdType.name} ($sessionId, mac=$macAddress): " +
                         "recovery attempt $retryAttempt/$MAX_ALREADY_IN_STATE_RETRIES " +
                         "(stopStreaming + ${backoffMs}ms backoff)"
                 )
-                runCatching { stopStreaming() }.onFailure { err ->
-                    if (err is CancellationException) throw err
-                    Log.w(TAG, "stopStreaming(${pmdType.name}) failed on $sessionId during recovery: ${err.message}")
-                }
+                stopStreamingQuietly(pmdType, sessionId, "recovery", stopStreaming)
                 delayFn(backoffMs)
-                if (isShutDownProvider() || !isConnectedProvider() || !shouldContinue()) {
-                    return
-                }
             } else {
-                val resolvedPolarId = polarIdProvider()
-                Log.w(
-                    TAG,
-                    "PMD ERROR_ALREADY_IN_STATE recovery exhausted ($MAX_ALREADY_IN_STATE_RETRIES retries) " +
-                        "on ${pmdType.name} (polarId=$resolvedPolarId, sessionId=$sessionId, mac=$macAddress). " +
-                        "PMD channel likely held by another app (e.g. fi.polar.polarflow) or stale sensor state."
-                )
-                if (warningEmittedForSession.compareAndSet(false, true)) {
-                    _streamWarning.value = PolarPmdStreamWarning(
-                        deviceId = deviceId,
-                        deviceName = deviceNameProvider(),
-                        polarId = resolvedPolarId,
-                        measurementType = pmdType,
-                        retryCount = MAX_ALREADY_IN_STATE_RETRIES
-                    )
-                }
-                return
+                emitAlreadyInStateWarning(pmdType, sessionId)
+                active = false
             }
         }
     }

@@ -1,12 +1,12 @@
 # System Verification Protocol: Real Devices, Physical Sensors & Operational Environments (ASPICE SYS.5)
 
 **Document ID**: `DOC-SYS-VER`  
-**Version**: 1.2.1  
+**Version**: 1.2.2  
 **ASPICE Process Areas**: SYS.5 (System Verification, BP1–BP7)  
 **Parent Epic**: [ATT-6142](https://rainerblind.atlassian.net/browse/ATT-6142) (*ASPICE CL2 – System Level, Architecture Conformance, Integration & Quality Gates*)  
 **Requirement Reference**: `REQ-PRO-069` (`REQ-PRO-069.1`–`REQ-PRO-069.4`)  
 **Test Reference**: `TST-PRO-069` (`TST-PRO-069.1`–`TST-PRO-069.4`)  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Clean  
@@ -275,10 +275,10 @@ graph LR
 * **Target Hardware**: `SYS-HW-01` (Pixel 8), `SYS-HW-03` (Polar H10 / Verity Sense)
 * **Operational Environment**: Target Device, RF Dropout / Pool & Networked / Offline DEM
 * **Execution Procedure**:
-  1. Arm Polar H10 / Verity Sense offline flash recording, record a session with intentional RF separation, and stop workout to trigger synchronous PFTP backfill on `mDbExecutor` (bounded by `30s` H10 / `45s` Verity Sense `BACKFILL_TIMEOUT_MS`).
+  1. Arm Polar H10 / Verity Sense offline flash recording, record a session with intentional RF separation, and stop workout to trigger PFTP backfill (bounded by `5s` connect / `120s` H10 `FETCH_EXERCISE_TIMEOUT_MS` with PMD quiescence, `45s` Verity Sense `BACKFILL_TIMEOUT_MS`).
   2. Trigger Open-Meteo DEM elevation enrichment online and offline.
 * **Expected Telemetry & Pass Criteria**:
-  - Backfilled HR/RR/swim telemetry merges cleanly prior to FIT/TCX/Strava export within the `30s` (H10 `30_000L` ms) / `45s` (Verity Sense `45_000L` ms) `BACKFILL_TIMEOUT_MS` bound; DEM elevation caches heal terrain profiles online and degrade gracefully offline.
+  - Backfilled HR/RR/swim telemetry merges cleanly prior to FIT/TCX/Strava export within the `120s` (H10 `120_000L` ms `FETCH_EXERCISE_TIMEOUT_MS`) / `45s` (Verity Sense `45_000L` ms `BACKFILL_TIMEOUT_MS`) bound; DEM elevation caches heal terrain profiles online and degrade gracefully offline.
 
 ---
 
@@ -328,7 +328,7 @@ Every release candidate verification run must be documented by copying this temp
 | `SYS-VRF-007` | FIT/TCX Export & Deduplication | `SYSREQ-DEX-001`, `SYSREQ-DEX-002` | Storage | [ PASS / FAIL ] | FIT CRC Valid |
 | `SYS-VRF-008` | Cloud Sync & Restore | `SYSREQ-DEX-003..006` | Cloud | [ PASS / FAIL ] | Strava sync OK |
 | `SYS-VRF-009` | Radar/Light, IMU, Nav, Swim & HRV | `SYSREQ-TRK-007..013` | E2 / E3 | [ PASS / FAIL ] | Actuation & recovery OK |
-| `SYS-VRF-010` | Polar Backfill & DEM Enrichment | `SYSREQ-DEX-007`, `SYSREQ-DEX-008` | Pool / Cloud | [ PASS / FAIL ] | 30s/45s backfill & DEM OK |
+| `SYS-VRF-010` | Polar Backfill & DEM Enrichment | `SYSREQ-DEX-007`, `SYSREQ-DEX-008` | Pool / Cloud | [ PASS / FAIL ] | 120s H10/45s Verity backfill & DEM OK |
 
 ## 3. Deviations & Observations
 * `<Document any minor deviations, RF anomalies, or environment-specific observations>`
@@ -348,3 +348,4 @@ Every release candidate verification run must be documented by copying this temp
 | `1.1.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Standardized `DOC-SYS-VER` header, bumped version, reset status to `Reviewed` (`Pending PO Sign-Off`). |
 | `1.2.0` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Fixed Varia BLE UUID (`6a4e3200-667b-11e3-949a-0800200c9a66`), reconciled battery budgets with `REQ-NFR-006` (`< 5.0%/h` screen-off / `<= 8.0%/h` mixed / `<= 12.0%/h` screen-on), and added `SYS-VRF-009..010` tracing `SYSREQ-TRK-007..013` & `SYSREQ-DEX-007..008`. |
 | `1.2.1` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Cold Stage 6 heal: updated executive summary & Mermaid diagram to `10` test cases (`SYS-VRF-001..010`) with Polar PFTP/PMD, ANT+ `0x28`/`0x23`, 6-ch IMU, `Sensor.TYPE_LIGHT`, Open-Meteo DEM, and H10 `30s` / Verity Sense `45s` `BACKFILL_TIMEOUT_MS`. |
+| `1.2.2` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated `SYS-VRF-010` Polar H10 backfill bound to decoupled `120 s` (`120_000L` ms `FETCH_EXERCISE_TIMEOUT_MS`, `5 s` connect + PMD quiescence; `REQ-SET-148`). |

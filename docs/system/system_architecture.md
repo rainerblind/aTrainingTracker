@@ -1,12 +1,12 @@
 # System Architectural Design Specification (ASPICE SYS.3)
 
 **Document ID**: `DOC-SYS-ARC`  
-**Version**: 1.3.0  
+**Version**: 1.3.1  
 **ASPICE Process Areas**: SYS.3 (System Architectural Design, BP1–BP6)  
 **Parent Epic**: [ATT-6142](https://atrainingtracker.atlassian.net/browse/ATT-6142) / [ATT-8138](https://atrainingtracker.atlassian.net/browse/ATT-8138) / [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494) (*ASPICE CL2 – System Level & Remediation*)  
 **Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`), `REQ-PRO-152` (`REQ-PRO-152.4`)  
 **Test Reference**: `TST-PRO-056` (`TST-PRO-056.1`–`TST-PRO-056.4`), `TST-PRO-152` (`TST-PRO-152.4`)  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Clean  
@@ -82,8 +82,8 @@ graph LR
   - Peripheral Battery (`0x180F` / `0x2A19`): Battery state-of-charge percentage (0–100%).
   - Device Information (`0x180A`): Manufacturer name, model number, firmware/hardware revision (`0x2A24`/`0x2A25`).
   - Garmin Varia Radar & Light Control (`6a4e3200-667b-11e3-949a-0800200c9a66` / `6a4e3203` V1, `6a4e3204` V2, `6a4e3202` Light Control; RearVue `6a4e2f00-667b-11e3-949a-0800200c9a66` write `6a4e2f11`, notify `6a4e2f14`): Target count, threat levels, relative distance/velocity, and bidirectional tail-light mode/brake actuation commands.
-  - Polar BLE PFTP (`0000feee-0000-1000-8000-00805f9b34fb`) & PMD (`fb005c80-02e7-f387-1cad-8acd2d8df0c8`): Clock sync, flash recording arm/stop, post-workout backfill (H10 `30_000L` ms / `30s`, Verity Sense `45_000L` ms / `45s` `BACKFILL_TIMEOUT_MS`), and live IMU/PPG streaming (`PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`).
-* **Timing & Rate Bounds**: Periodic notifications at 1–4 Hz; autonomous 3,500 ms radar watchdog (`WATCHDOG_TIMEOUT_MS`); reconnection retry with exponential backoff (1s initial to 16s cap); synchronous Polar PFTP stop/backfill bounded by `30s` (H10 `30_000L` ms) / `45s` (Verity Sense `45_000L` ms) `BACKFILL_TIMEOUT_MS`.
+  - Polar BLE PFTP (`0000feee-0000-1000-8000-00805f9b34fb`) & PMD (`fb005c80-02e7-f387-1cad-8acd2d8df0c8`): Clock sync, flash recording arm/stop, post-workout backfill (H10 `120_000L` ms / `120s` `FETCH_EXERCISE_TIMEOUT_MS` decoupled from `5s` connect & post-yield DB/export with PMD quiescence, Verity Sense `45_000L` ms / `45s` `BACKFILL_TIMEOUT_MS`), and live IMU/PPG streaming (`PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarPmdStreamCoordinator.kt`).
+* **Timing & Rate Bounds**: Periodic notifications at 1–4 Hz; autonomous 3,500 ms radar watchdog (`WATCHDOG_TIMEOUT_MS`); reconnection retry with exponential backoff (1s initial to 16s cap); synchronous Polar PFTP stop/backfill bounded by `5s` connect / `120s` H10 `FETCH_EXERCISE_TIMEOUT_MS` (`120_000L` ms) and `45s` Verity Sense `BACKFILL_TIMEOUT_MS` (`45_000L` ms).
 
 ### SYS-IF-02: ANT+ Wireless IPC & Device Control Interface (Bidirectional)
 * **Source / Target Elements**: Bidirectional between `SYS-EL-03` (ANT+ Wireless Sensors & Radio IPC) and `SYS-EL-01` (Host Application via `BANALService`, `ANTBikeRadarDevice.kt`, `ANTBikeLightDevice.kt`)
@@ -214,7 +214,7 @@ sequenceDiagram
     UI->>Tracker: Intent(ACTION_STOP) / sendBroadcast(REQUEST_STOP_TRACKING)
     Tracker->>Tracker: handleActionStop(): dispatch finalizationTask to mDbExecutor
     Tracker->>Storage: SYS-IF-06: endWorkout() runs createNewLap(), markWorkoutFinishedBlocking() (FINISHED=1), and updateWorkoutAuxiliaryMetadata() in WorkoutSummaries.db
-    Tracker->>Polar: SYS-IF-01: Synchronous stopAndBackfillWorkoutBlocking() (<= 30s H10 / <= 45s Verity Sense BACKFILL_TIMEOUT_MS)
+    Tracker->>Polar: SYS-IF-01: Synchronous stopAndBackfillWorkoutBlocking() (<= 120s H10 FETCH_EXERCISE_TIMEOUT_MS / <= 45s Verity Sense BACKFILL_TIMEOUT_MS)
     Polar-->>Tracker: Backfilled HR/RR/swim telemetry persisted to WorkoutSamples.db
     Tracker->>Tracker: HrvPostWorkoutRecomputer & ErtsPostWorkoutRecomputer + WorkoutRepository.refreshWorkout() on mDbExecutor
     Tracker->>Export: Instantiate ExportManager(this).workoutFinished(baseFileName)
@@ -316,3 +316,4 @@ Every system requirement across both functional domains is allocated to designat
 | `1.2.10` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Re-anchored all 21 `SYSREQ-*` Verification Method entries in §5 to real `SYS.4` (`SYS-INT-001`..`006`) and `SYS.5` (`SYS-VRF-001`..`010`) measures and reclassified `System*ContractTest` in §6.2 as document consistency checks (`REQ-PRO-140.3`). |
 | `1.2.11` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized `SYS-IF-04`, `SYS-IF-05`, and `SYSREQ-TRK-005` allocation to `FOREGROUND_SERVICE_TYPE_LOCATION` + `shortService`, non-FGS `WorkManager` offline map/DEM downloads, and standalone Firebase Crashlytics (`REQ-TRK-022`, `REQ-MAP-072.5`, `REQ-MAP-081.6`, `REQ-BLD-003.6`). |
 | `1.3.0` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Added `SYS.3 BP2` Operating Modes & State Model (`stateDiagram-v2` + transition table in §4.1), `SYS-EL-04a`/`04b` host HW/HAL vs. OS boundary (§2.1), `SYS.3 BP3` Architectural Design Rationale & Alternatives Considered (§6.2), resolved acoustic safety alert latency contradiction (`<= 500 ms` end-to-end matching `SYSREQ-TRK-006` & `SYS-VRF-006`), and cleared stale Firebase Analytics mention in `SYS-EL-05` (Finding `C-07`). |
+| `1.3.1` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated `SYS-IF-01` & §4.2 sequence for Polar PMD quiescence and Polar H10's decoupled `120_000L` ms (`120 s`) `FETCH_EXERCISE_TIMEOUT_MS` (`5 s` stop connect, post-yield SQLite/export; `REQ-SET-148`). |

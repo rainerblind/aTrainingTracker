@@ -1087,4 +1087,188 @@ class PolarPmdStreamCoordinatorTest {
             PolarOfflineCapabilityStore.resetForTesting()
         }
     }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-148.1")
+    @Test
+    fun testPausePmdSlotsForYield_distinguishesActiveVsRenegotiatingAndLaunchYieldAwareClosesLostResumeRace_TST_SET_148_1() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val yielded = AtomicBoolean(false)
+        val coordinator = PolarPmdStreamCoordinator(
+            scope = scope,
+            deviceId = 42L,
+            deviceNameProvider = { "Polar H10 250FA637" },
+            polarIdProvider = { "250FA637" },
+            macAddress = "24:AC:AC:25:0F:A6",
+            isConnectedProvider = { true },
+            isShutDownProvider = { false }
+        )
+
+        // 1. Active ACC + GYRO paused for yield -> both in activeSlotsStopped & deferredForYieldSlots
+        val cleanedUp = mutableListOf<PolarPmdStreamCoordinator.StreamSlot>()
+        assertTrue(coordinator.launchYieldAwarePmdStream(PolarPmdStreamCoordinator.StreamSlot.ACC, { yielded.get() }) { awaitCancellation() })
+        assertTrue(coordinator.launchYieldAwarePmdStream(PolarPmdStreamCoordinator.StreamSlot.GYRO, { yielded.get() }) { awaitCancellation() })
+        testScheduler.runCurrent()
+
+        val pause1 = coordinator.pausePmdSlotsForYield(
+            PolarPmdStreamCoordinator.StreamSlot.ACC,
+            PolarPmdStreamCoordinator.StreamSlot.GYRO,
+            PolarPmdStreamCoordinator.StreamSlot.PPI
+        ) { cleanedUp.addAll(it) }
+        assertEquals(setOf(PolarPmdStreamCoordinator.StreamSlot.ACC, PolarPmdStreamCoordinator.StreamSlot.GYRO), pause1.activeSlotsStopped)
+        assertTrue(pause1.cancelledRenegotiationSlots.isEmpty())
+        assertEquals(setOf(PolarPmdStreamCoordinator.StreamSlot.ACC, PolarPmdStreamCoordinator.StreamSlot.GYRO), coordinator.getDeferredForYieldSlotsForTesting())
+        assertEquals(2, cleanedUp.size)
+
+        // 2. Renegotiating slot (active=false, renegotiating=true) -> cancelledRenegotiationSlots ONLY (0 duplicate stopStreaming)
+        val mockApi = io.mockk.mockk<com.polar.sdk.api.PolarBleApi>(relaxed = true)
+        var pause2: PolarPmdStreamCoordinator.YieldPauseResult? = null
+        coordinator.renegotiateSlot(
+            slot = PolarPmdStreamCoordinator.StreamSlot.ACC,
+            stopStreaming = {
+                // Mid-stopStreaming: active slot already cleared, renegotiating still true -> must NOT trigger duplicate stopStreaming
+                pause2 = coordinator.pausePmdSlotsForYield(PolarPmdStreamCoordinator.StreamSlot.ACC)
+            },
+            relaunch = {}
+        )
+        testScheduler.runCurrent()
+        val capturedPause2 = requireNotNull(pause2) { "stopStreaming callback must execute during renegotiation" }
+        assertTrue("Already-stopping renegotiation must NOT appear in activeSlotsStopped", capturedPause2.activeSlotsStopped.isEmpty())
+        assertEquals(setOf(PolarPmdStreamCoordinator.StreamSlot.ACC), capturedPause2.cancelledRenegotiationSlots)
+        PolarPmdStreamCoordinator.stopPausedPmdStreamsQuietly(mockApi, "250FA637", capturedPause2)
+        io.mockk.verify(exactly = 0) { mockApi.stopStreaming(any(), any()) }
+        // Additive union preserves prior GYRO deferral
+        assertEquals(setOf(PolarPmdStreamCoordinator.StreamSlot.ACC, PolarPmdStreamCoordinator.StreamSlot.GYRO), coordinator.getDeferredForYieldSlotsForTesting())
+
+        // 3. Lost-resume race: yield flips true while in-flight block is suspended before pausePmdSlotsForYield runs -> finally records deferral atomically
+        coordinator.clearDeferredForYield()
+        val gate = CompletableDeferred<Unit>()
+        val finalCleanupRan = AtomicBoolean(false)
+        assertTrue(
+            coordinator.launchYieldAwarePmdStream(
+                slot = PolarPmdStreamCoordinator.StreamSlot.ACC,
+                isYielded = { yielded.get() },
+                onFinalCleanup = { finalCleanupRan.set(true) }
+            ) {
+                gate.await()
+                if (yielded.get()) return@launchYieldAwarePmdStream
+            }
+        )
+        testScheduler.runCurrent()
+        yielded.set(true)
+        gate.complete(Unit)
+        testScheduler.runCurrent()
+        assertTrue("onFinalCleanup must still run on yield-exit", finalCleanupRan.get())
+        assertEquals(
+            "In-flight PMD slot exiting while yielded must be atomically recorded in deferredForYieldSlots",
+            setOf(PolarPmdStreamCoordinator.StreamSlot.ACC),
+            coordinator.getDeferredForYieldSlotsForTesting()
+        )
+        // New launch while yielded returns false & records deferral
+        assertFalse(coordinator.launchYieldAwarePmdStream(PolarPmdStreamCoordinator.StreamSlot.PPI, { yielded.get() }) { awaitCancellation() })
+        assertEquals(
+            setOf(PolarPmdStreamCoordinator.StreamSlot.ACC, PolarPmdStreamCoordinator.StreamSlot.PPI),
+            coordinator.consumeDeferredForYield()
+        )
+        assertTrue(coordinator.getDeferredForYieldSlotsForTesting().isEmpty())
+        scope.cancel()
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-148.1")
+    @Test
+    fun testCollectPmdWithAlreadyInStateRecovery_yieldExitCallsStopStreamingOnceWithoutRetryOrWarning_TST_SET_148_1() = runTest {
+        val connected = AtomicBoolean(true)
+        val yielded = AtomicBoolean(false)
+        val stopCalls = AtomicInteger(0)
+        val factoryCalls = AtomicInteger(0)
+        val coordinator = PolarPmdStreamCoordinator(
+            scope = backgroundScope,
+            deviceId = 43L,
+            deviceNameProvider = { "Polar H10 250FA637" },
+            polarIdProvider = { "250FA637" },
+            macAddress = "24:AC:AC:25:0F:A6",
+            isConnectedProvider = { connected.get() },
+            isShutDownProvider = { false },
+            delayFn = {}
+        )
+
+        // 1. ERROR_ALREADY_IN_STATE while yield flips isOfflineYielded=true -> calls stopStreaming once, 0 retries, 0 warning
+        coordinator.collectPmdWithAlreadyInStateRecovery<Int>(
+            pmdType = PmdMeasurementType.ACC,
+            sessionId = "250FA637",
+            stopStreaming = { stopCalls.incrementAndGet() },
+            streamFactory = {
+                factoryCalls.incrementAndGet()
+                flow {
+                    yielded.set(true)
+                    throw BleControlPointCommandError(
+                        "pmd cp command REQUEST_MEASUREMENT_START error: ERROR_ALREADY_IN_STATE",
+                        PmdControlPointResponse.PmdControlPointResponseCode.ERROR_ALREADY_IN_STATE
+                    )
+                }
+            },
+            isOfflineYielded = { yielded.get() },
+            onSample = {}
+        )
+        assertEquals("Yield-exit after ERROR_ALREADY_IN_STATE must issue stopStreaming once", 1, stopCalls.get())
+        assertEquals("Yield-exit must not retry streamFactory", 1, factoryCalls.get())
+        assertNull("Yield-exit must not emit false PolarPmdStreamWarning", PolarPmdStreamCoordinator.streamWarning.value)
+
+        // 2. Normal post-start stream completion while yield flips isOfflineYielded=true -> calls stopStreaming once
+        yielded.set(false)
+        stopCalls.set(0)
+        factoryCalls.set(0)
+        coordinator.collectPmdWithAlreadyInStateRecovery<Int>(
+            pmdType = PmdMeasurementType.ACC,
+            sessionId = "250FA637",
+            stopStreaming = { stopCalls.incrementAndGet() },
+            streamFactory = {
+                factoryCalls.incrementAndGet()
+                flow {
+                    emit(1)
+                    yielded.set(true)
+                }
+            },
+            isOfflineYielded = { yielded.get() },
+            onSample = {}
+        )
+        assertEquals("Post-start yield-exit must issue stopStreaming once", 1, stopCalls.get())
+        assertEquals(1, factoryCalls.get())
+        assertNull(PolarPmdStreamCoordinator.streamWarning.value)
+
+        // 3. Pre-start already yielded (isOfflineYielded=true before streamFactory) -> 0 streamFactory & 0 stopStreaming
+        stopCalls.set(0)
+        factoryCalls.set(0)
+        coordinator.collectPmdWithAlreadyInStateRecovery<Int>(
+            pmdType = PmdMeasurementType.ACC,
+            sessionId = "250FA637",
+            stopStreaming = { stopCalls.incrementAndGet() },
+            streamFactory = {
+                factoryCalls.incrementAndGet()
+                flow {}
+            },
+            isOfflineYielded = { true },
+            onSample = {}
+        )
+        assertEquals(0, factoryCalls.get())
+        assertEquals(0, stopCalls.get())
+
+        // 4. Disconnected on yield-exit -> 0 stopStreaming
+        yielded.set(false)
+        connected.set(true)
+        stopCalls.set(0)
+        coordinator.collectPmdWithAlreadyInStateRecovery<Int>(
+            pmdType = PmdMeasurementType.ACC,
+            sessionId = "250FA637",
+            stopStreaming = { stopCalls.incrementAndGet() },
+            streamFactory = {
+                flow {
+                    connected.set(false)
+                    yielded.set(true)
+                }
+            },
+            isOfflineYielded = { yielded.get() },
+            onSample = {}
+        )
+        assertEquals("Disconnected yield-exit must not invoke stopStreaming", 0, stopCalls.get())
+    }
 }

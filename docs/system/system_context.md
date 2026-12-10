@@ -1,12 +1,12 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.7  
+**Version**: 1.3.8  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
 **Author**: Antigravity Autonomous Engineering Pair  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Clean  
@@ -109,7 +109,7 @@ The application interfaces with wireless sports sensors and onboard hardware com
    - *Battery Service* (`0x180F`, `SERVICE_BATTERY`): Reports peripheral battery state (`0x2A19`).
    - *Device Information Service* (`0x180A`, `SERVICE_DEVICE_INFORMATION`): Provides hardware revision, manufacturer name, and model number metadata queries (`0000180a-0000-1000-8000-00805f9b34fb`).
    - *Garmin Varia Radar Service* (`6a4e3200-667b-11e3-949a-0800200c9a66`, `SERVICE_RADAR`) & *RearVue Control Service* (`6a4e2f00-667b-11e3-949a-0800200c9a66`, `SERVICE_RADAR_CONTROL`): Delivers multi-target vehicle approach velocities and threat levels (`6a4e3204-667b-11e3-949a-0800200c9a66`, `CHARACTERISTIC_RADAR_V2` and `6a4e3203-667b-11e3-949a-0800200c9a66`, `CHARACTERISTIC_RADAR_V1`) and bidirectional bike tail light mode commands (`6a4e3202-667b-11e3-949a-0800200c9a66`, `CHARACTERISTIC_RADAR_LIGHT_CONTROL`; RearVue write `6a4e2f11-667b-11e3-949a-0800200c9a66`, notify `6a4e2f14-667b-11e3-949a-0800200c9a66`).
-   - *Polar BLE PFTP & PMD Services* (`0000feee-0000-1000-8000-00805f9b34fb`, `SERVICE_POLAR_PFTP`; `fb005c80-02e7-f387-1cad-8acd2d8df0c8`, `SERVICE_POLAR_PMD`): Polar BLE SDK `8.6.0` (`com.github.polarofficial:polar-ble-sdk:8.6.0`) offline flash recording, clock sync, 30s (`30_000L` ms H10) / 45s (`45_000L` ms Verity Sense) post-workout backfill, and live IMU/PPG streaming (`PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`).
+   - *Polar BLE PFTP & PMD Services* (`0000feee-0000-1000-8000-00805f9b34fb`, `SERVICE_POLAR_PFTP`; `fb005c80-02e7-f387-1cad-8acd2d8df0c8`, `SERVICE_POLAR_PMD`): Polar BLE SDK `8.6.0` (`com.github.polarofficial:polar-ble-sdk:8.6.0`) offline flash recording, clock sync, decoupled 120s (`120_000L` ms H10 `FETCH_EXERCISE_TIMEOUT_MS` with 5s stop connect & PMD quiescence) / 45s (`45_000L` ms Verity Sense) post-workout backfill, and live IMU/PPG streaming (`PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`).
 2. **ANT+ IPC Services & Radio Socket**:
    - Communicates with ANT+ plugins through external Android packages (`com.dsi.ant.plugins.antplus`, `com.dsi.ant.service.socket`, `com.dsi.ant.usbservice`), including ANT+ Bike Radar (`0x28`, `ANTBikeRadarDevice.kt`) and bidirectional ANT+ Bike Lights control (`0x23`, `ANTBikeLightDevice.kt`).
    - Grounded in permissions: `com.dsi.ant.permission.ANT` and `com.dsi.ant.permission.ANT_ADMIN`.
@@ -206,3 +206,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.5` | 2026-12-04 | Lane 3 Author (`ATT-6291`, `--as agent1`) | `ATT-6291` | Updated Google Play Billing external interface under Domain 4 §3.4 item 7 to active Play Console subscription product ID `att_suppoerter_sub` with full purchase verification, 3-day acknowledgment, prorated base-plan replacement, and startup restoration (`SupporterBillingClient.kt`, `SupporterPurchaseProcessor.kt`, `REQ-SET-086.9`). |
 | `1.3.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized Domain 2 FGS grounding to `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) + `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, removing dead health FGS type and `BANALService` FGS) and Domain 4 Firebase grounding to standalone `firebase-crashlytics` (removing unused analytics SDK) (`REQ-TRK-022`, `REQ-BLD-003.6`). |
 | `1.3.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Resolved Mermaid context-diagram contradictions in §2 (`location|shortService` replacing stale `location|health` and standalone `Firebase Crashlytics` replacing stale `Analytics`) matching §3.2/§3.4 and `system_architecture.md` v1.3.0 (Finding `C-07`). |
+| `1.3.8` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated Polar BLE PFTP/PMD service entry in §3.1 for decoupled `120 s` H10 `FETCH_EXERCISE_TIMEOUT_MS` (`5 s` stop connect + PMD quiescence via `PolarPmdStreamCoordinator.kt`, `REQ-SET-148`). |
