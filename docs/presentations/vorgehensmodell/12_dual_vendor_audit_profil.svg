@@ -1,0 +1,110 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 900" width="1600" height="900" id="svg-s12">
+  <defs>
+    <marker id="arr-indigo" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#4338CA"/>
+    </marker>
+    <marker id="arr-teal" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#0D9488"/>
+    </marker>
+    <marker id="arr-blue" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#2563EB"/>
+    </marker>
+    <marker id="arr-amber" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#D97706"/>
+    </marker>
+    <marker id="arr-rose" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#E11D48"/>
+    </marker>
+    <marker id="arr-emerald" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#059669"/>
+    </marker>
+    <marker id="arr-violet" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#7C3AED"/>
+    </marker>
+    <marker id="arr-slate" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 9 5 L 1 8.5 z" fill="#475569"/>
+    </marker>
+  </defs>
+  <rect x="0" y="0" width="1600" height="900" fill="#F8FAFC"/>
+
+  <rect x="0" y="0" width="1600" height="106" fill="#0F172A"/>
+  <rect x="0" y="102" width="1600" height="4" fill="#4338CA"/>
+  <rect x="48" y="22" width="277" height="28" rx="14" fill="#4338CA"/>
+  <text x="186.7" y="40.5" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="700" fill="#FFFFFF" letter-spacing="0.5">MESSWERTE · DUAL-VENDOR-AUDIT</text>
+  <text x="343" y="45" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="30" font-weight="800" fill="#FFFFFF">Ehrliche Bilanz: Gemini vs. Claude &amp; ASPICE-Reifegrad</text>
+  <text x="48" y="81" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="500" fill="#CBD5E1">Fallstudie blinder Dual-Vendor-Audits (21.11. &amp; 05.12.2026): Warum Selbstbewertung zu optimistisch ist und der strengere Prüfer gilt</text>
+  <text x="1552" y="44" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="700" fill="#94A3B8">Folie 12 / 12</text>
+  <text x="1552" y="78" text-anchor="end" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13" font-weight="500" fill="#64748B">aTrainingTracker · Vorgehensmodell</text>
+
+  <rect x="50" y="142" width="796" height="618" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="138" width="796" height="618" rx="16" fill="#FFFFFF" stroke="#FCD34D" stroke-width="1.8"/>
+  <text x="76" y="182" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#92400E">Rating-Offset: Hersteller-KI vs. unabhängiger Prüfer</text>
+  <text x="76" y="208" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#64748B">Blinde PA-1.1-Bewertung desselben Stands (develop @ d5960809, ATT-9502)</text>
+  <rect x="76" y="228" width="740" height="40" rx="8" fill="#EEF2FF"/>
+  <text x="92" y="254" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E3A8A">Prozess</text>
+  <text x="228" y="254" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E40AF">Gemini</text>
+  <text x="342" y="254" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#9F1239">Claude</text>
+  <text x="412" y="254" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="800" fill="#1E3A8A">Grund der Abweichung</text>
+  <rect x="76" y="286" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="323" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SYS.2 / 3</text>
+  <text x="228" y="323" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">F</text>
+  <text x="342" y="323" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">L−</text>
+  <text x="412" y="323" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">White-Box-SYSREQs, kein Modusmodell / PO-Stempel</text>
+  <rect x="76" y="358" width="740" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="92" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SWE.2</text>
+  <text x="228" y="395" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">F</text>
+  <text x="342" y="395" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">L−</text>
+  <text x="412" y="395" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Architektur-Doku wich teils vom echten Code ab</text>
+  <rect x="76" y="430" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="467" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SWE.5</text>
+  <text x="228" y="467" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L (CL 1)</text>
+  <text x="342" y="467" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P+ (CL 0)</text>
+  <text x="412" y="467" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Re-Runs überschrieben fehlgeschlagene Tier-2-Logs</text>
+  <rect x="76" y="502" width="740" height="62" rx="8" fill="#FFFFFF" stroke="#E2E8F0"/>
+  <text x="92" y="539" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">SUP.1</text>
+  <text x="228" y="539" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L− (CL 1)</text>
+  <text x="342" y="539" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P (CL 0)</text>
+  <text x="412" y="539" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">QA über gleiches Agent2-Konto/Anbieter (SUP.1.BP1)</text>
+  <rect x="76" y="574" width="740" height="62" rx="8" fill="#F8FAFC" stroke="#E2E8F0"/>
+  <text x="92" y="611" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#0F172A">MAN.3</text>
+  <text x="228" y="611" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#1E40AF">L (CL 1)</text>
+  <text x="342" y="611" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">P+ (CL 0)</text>
+  <text x="412" y="611" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Fehlendes V5.0.0-Release-Datum &amp; Risiko-Rescoring</text>
+  <rect x="78" y="660" width="740" height="76" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="76" y="656" width="740" height="76" rx="12" fill="#FFF1F2" stroke="#FDA4AF" stroke-width="1.6"/>
+  <text x="100" y="688" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15.5" font-weight="800" fill="#9F1239">Befund: Keine einzige Claude-Note lag über Gemini.</text>
+  <text x="100" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Hersteller-gleiche Selbstbewertung zeigt messbaren Aufwärts-Bias.</text>
+  <rect x="878" y="142" width="676" height="300" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="876" y="138" width="676" height="300" rx="16" fill="#FFFFFF" stroke="#C4B5FD" stroke-width="1.8"/>
+  <text x="904" y="182" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#5B21B6">Beide Anbieter fangen andere Fehler</text>
+  <rect x="906" y="208" width="620" height="96" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="204" width="620" height="96" rx="12" fill="#EFF6FF" stroke="#93C5FD" stroke-width="1.4"/>
+  <text x="924" y="236" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#1E40AF">Google Gemini fand exklusiv:</text>
+  <text x="924" y="264" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Echten App-Crash (8/12 FGS-Sweep-Fehler, M11)</text>
+  <text x="924" y="286" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Provisorisches QA-Konto &amp; fehlende CLI-Provenienz (G49-01)</text>
+  <rect x="906" y="320" width="620" height="102" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="316" width="620" height="102" rx="12" fill="#FFFBEB" stroke="#FCD34D" stroke-width="1.4"/>
+  <text x="924" y="348" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="16" font-weight="800" fill="#92400E">Anthropic Claude Opus fand exklusiv:</text>
+  <text x="924" y="376" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• Fail-Fast-Masking im Verifier &amp; stille REQ-Änderung (C49-01/02)</text>
+  <text x="924" y="398" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="500" fill="#334155">• NFR-Schönfärberei (C49-04) &amp; 32 banalservice/-Code-Findings</text>
+  <rect x="878" y="470" width="676" height="290" rx="16" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="876" y="466" width="676" height="290" rx="16" fill="#FFFFFF" stroke="#5EEAD4" stroke-width="2.0"/>
+  <text x="904" y="510" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="22" font-weight="800" fill="#115E59">Ehrlicher ASPICE-4.0-Stand (05.12.2026)</text>
+  <rect x="906" y="538" width="294" height="114" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="904" y="534" width="294" height="114" rx="12" fill="#F0FDFA" stroke="#0D9488" stroke-width="2.0"/>
+  <text x="1051" y="586" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="36" font-weight="800" fill="#115E59">9 / 15</text>
+  <text x="1051" y="618" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#0F172A">Prozesse auf CL 1</text>
+  <text x="1051" y="638" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="12.5" font-weight="500" fill="#64748B">(+2 CL1-Kandidaten: SYS.4, SWE.5)</text>
+  <rect x="1232" y="538" width="294" height="114" rx="12" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="1230" y="534" width="294" height="114" rx="12" fill="#F1F5F9" stroke="#475569" stroke-width="2.0"/>
+  <text x="1377" y="586" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="36" font-weight="800" fill="#1E293B">0 / 15</text>
+  <text x="1377" y="618" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="15" font-weight="700" fill="#0F172A">Prozesse auf CL 2</text>
+  <text x="1377" y="638" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="12.5" font-weight="500" fill="#64748B">wartet auf M4-Feldtest &amp; PO-Sign-off</text>
+  <text x="904" y="688" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14.5" font-weight="700" fill="#0F172A">Veröffentlichte Claim-Regel:</text>
+  <text x="904" y="714" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="14" font-weight="500" fill="#334155">Es gilt immer das strengere unabhängige Claude-Urteil + PO-Freigabe.</text>
+  <text x="904" y="736" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="13.5" font-weight="500" fill="#64748B">Quelle: 2026-12-04_dual_vendor_aspice_audit.md · ATT-10050 / ATT-9548</text>
+  <rect x="50" y="790" width="1504" height="78" rx="14" fill="#0F172A" fill-opacity="0.06"/>
+  <rect x="48" y="786" width="1504" height="78" rx="14" fill="#EEF2FF" stroke="#4338CA" stroke-width="2.2"/>
+  <text x="800" y="832" text-anchor="middle" font-family="'Inter', 'Liberation Sans', 'DejaVu Sans', sans-serif" font-size="18.5" font-weight="700" fill="#1E3A8A">Kernerkenntnis: CL 1 ist mit KI schnell erreichbar — CL 2 hängt an echter Unabhängigkeit &amp; menschlicher Freigabe.</text>
+</svg>
