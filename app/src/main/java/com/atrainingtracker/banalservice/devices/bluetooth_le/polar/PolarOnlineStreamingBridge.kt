@@ -147,6 +147,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     @Volatile private var mStridesSensor: MyIntegerAccumulatorSensor? = null
     @Volatile private var mVerticalOscillationSensor: MySensor<Double>? = null
     @Volatile private var mGroundContactTimeSensor: MySensor<Double>? = null
+    @Volatile private var mGroundContactBalanceSensor: MySensor<Double>? = null
 
     private val rrBeatListeners = CopyOnWriteArrayList<RrBeatListener>()
     private val perDeviceHrvController: PerDeviceHrvController = PerDeviceHrvController(
@@ -234,7 +235,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private val runningDynamicsEstimator: PolarH10RunningDynamicsEstimator by lazy {
         PolarH10RunningDynamicsEstimator(
             onVerticalOscillation = { voCm -> mVerticalOscillationSensor?.newValue(voCm) },
-            onGroundContactTime = { gctMs -> mGroundContactTimeSensor?.newValue(gctMs) }
+            onGroundContactTime = { gctMs -> mGroundContactTimeSensor?.newValue(gctMs) },
+            onGroundContactBalance = { pct -> mGroundContactBalanceSensor?.newValue(pct) }
         )
     }
 
@@ -1028,11 +1030,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     private fun maybeStartVerityStreamsIfReady() {
         val api = polarApi ?: return
         if (isShutDown.get() || !isVeritySense) return
-        val streamingReady = findReadySessionIdentifier(
-            api,
-            PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING
-        ) != null
-        if (!streamingReady) return
+        val feature = PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING
+        if (findReadySessionIdentifier(api, feature) == null) return
         startGyroCollection(api)
         startPpiCollection(api)
     }
@@ -1310,16 +1309,10 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         synchronized(sensorStateLock) {
             if (isShutDown.get() || (runActive && sensorsDetached)) return
             if (runActive) {
-                changed = ensureDynLocked(mCadenceSensor, SensorType.CADENCE) { mCadenceSensor = it } || changed
-                changed = ensureStridesSensorRegisteredLocked() || changed
-                if (!verity) {
-                    changed = ensureDynLocked(mVerticalOscillationSensor, SensorType.VERTICAL_OSCILLATION) {
-                        mVerticalOscillationSensor = it
-                    } || changed
-                    changed = ensureDynLocked(mGroundContactTimeSensor, SensorType.GROUND_CONTACT_TIME) {
-                        mGroundContactTimeSensor = it
-                    } || changed
-                }
+                val prevCad = mCadenceSensor
+                mCadenceSensor = ensureDoubleDynLocked(prevCad, SensorType.CADENCE)
+                changed = ensureStridesSensorRegisteredLocked() || (prevCad == null) || changed
+                if (!verity) changed = ensureH10DynamicsLocked() || changed
             } else { unregisterImuCadenceSensorsLocked(); shouldResetEstimator = true }
         }
         if (changed) notifySensorsChanged()
@@ -1327,13 +1320,16 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         maybeRenegotiateAccRate(runActive)
     }
 
-    private inline fun <T> ensureDynLocked(
-        current: MySensor<T>?,
-        type: SensorType,
-        assign: (MySensor<T>) -> Unit
-    ): Boolean = if (current != null) false else {
-        MySensor<T>(this, type).also { assign(it); registerDynamicSensorLocked(it) }; true
+    private fun ensureH10DynamicsLocked(): Boolean {
+        val vo = mVerticalOscillationSensor; val gct = mGroundContactTimeSensor; val bal = mGroundContactBalanceSensor
+        mVerticalOscillationSensor = ensureDoubleDynLocked(vo, SensorType.VERTICAL_OSCILLATION)
+        mGroundContactTimeSensor = ensureDoubleDynLocked(gct, SensorType.GROUND_CONTACT_TIME)
+        mGroundContactBalanceSensor = ensureDoubleDynLocked(bal, SensorType.GROUND_CONTACT_BALANCE)
+        return vo == null || gct == null || bal == null
     }
+
+    private fun ensureDoubleDynLocked(cur: MySensor<Double>?, type: SensorType): MySensor<Double> =
+        cur ?: MySensor<Double>(this, type).also { registerDynamicSensorLocked(it) }
 
     private fun registerDynamicSensorLocked(sensor: MySensor<*>, preActivate: Boolean = false) {
         if (preActivate) sensor.activateSensor()
@@ -1389,8 +1385,12 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         stridesSensorRegistered.set(false)
         unregisterAndRemoveSensor(mStridesSensor, SensorType.STRIDES)
         if (clearStridesInstance || isShutDown.get()) mStridesSensor = null
-        unregisterAndRemoveSensor(mVerticalOscillationSensor, SensorType.VERTICAL_OSCILLATION); mVerticalOscillationSensor = null
-        unregisterAndRemoveSensor(mGroundContactTimeSensor, SensorType.GROUND_CONTACT_TIME); mGroundContactTimeSensor = null
+        val vo = mVerticalOscillationSensor; mVerticalOscillationSensor = null
+        val gct = mGroundContactTimeSensor; mGroundContactTimeSensor = null
+        val bal = mGroundContactBalanceSensor; mGroundContactBalanceSensor = null
+        unregisterAndRemoveSensor(vo, SensorType.VERTICAL_OSCILLATION)
+        unregisterAndRemoveSensor(gct, SensorType.GROUND_CONTACT_TIME)
+        unregisterAndRemoveSensor(bal, SensorType.GROUND_CONTACT_BALANCE)
     }
     private fun resetCadenceEstimators() = synchronized(cadenceEstimatorLock) {
         cadenceEstimatorInstance?.reset(); lastEstimatorStrides = 0; runningDynamicsEstimator.reset()
@@ -1435,7 +1435,7 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     override fun onAccumulatorsReset() {
         super.onAccumulatorsReset()
         synchronized(sensorStateLock) { if (!stridesSensorRegistered.get()) mStridesSensor?.reset() }
-        synchronized(cadenceEstimatorLock) { cadenceEstimatorInstance?.reset(); lastEstimatorStrides = 0 }
+        resetCadenceEstimators()
         ppiStreamProcessor.reset(); perDeviceHrvController.onAccumulatorsReset()
     }
 

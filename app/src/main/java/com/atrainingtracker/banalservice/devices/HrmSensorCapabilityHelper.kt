@@ -26,8 +26,9 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 
 /**
  * Hardware-grounded capability, opt-in, and OS-level gate for [DeviceType.HRM] source selection
- * across Polar Live-IMU metrics (`CADENCE`, `STRIDES`, `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`),
- * parallel to [BikePowerSensorsHelper] (`REQ-CON-057`, `REQ-CON-064`, `ATT-8991`, `ATT-8446`).
+ * across Polar Live-IMU metrics (`CADENCE`, `STRIDES`, `VERTICAL_OSCILLATION`, `GROUND_CONTACT_TIME`,
+ * `GROUND_CONTACT_BALANCE`), parallel to [BikePowerSensorsHelper] (`REQ-CON-057`, `REQ-CON-064`,
+ * `REQ-SET-149`, `ATT-8991`, `ATT-8446`, `ATT-10359`).
  */
 object HrmSensorCapabilityHelper {
 
@@ -39,7 +40,8 @@ object HrmSensorCapabilityHelper {
         sensorType == SensorType.CADENCE ||
             sensorType == SensorType.STRIDES ||
             sensorType == SensorType.VERTICAL_OSCILLATION ||
-            sensorType == SensorType.GROUND_CONTACT_TIME
+            sensorType == SensorType.GROUND_CONTACT_TIME ||
+            sensorType == SensorType.GROUND_CONTACT_BALANCE
 
     private fun isAndroid13PlusOrJvm(sdkInt: Int): Boolean =
         sdkInt == 0 || sdkInt >= Build.VERSION_CODES.TIRAMISU
@@ -50,8 +52,9 @@ object HrmSensorCapabilityHelper {
      *
      * - [SensorType.CADENCE] & [SensorType.STRIDES]: BLE Polar H10 and BLE Polar Verity Sense/OH1 only,
      *   strictly when [polarLiveImuEnabled] is `true` on Android 13+ (`sdkInt >= TIRAMISU`, or `0` in plain-JVM tests).
-     * - [SensorType.VERTICAL_OSCILLATION] & [SensorType.GROUND_CONTACT_TIME]: BLE Polar H10 only,
-     *   strictly when [polarLiveImuEnabled] is `true` on Android 13+.
+     * - [SensorType.VERTICAL_OSCILLATION], [SensorType.GROUND_CONTACT_TIME], &
+     *   [SensorType.GROUND_CONTACT_BALANCE]: BLE Polar H10 only, strictly when
+     *   [polarLiveImuEnabled] is `true` on Android 13+.
      * - All other HRM-mapped sensor types (`HR`, `RR_INTERVAL`, `HRV_*`): always supported (`REQ-HRV-050.1`).
      */
     @JvmStatic
@@ -79,7 +82,8 @@ object HrmSensorCapabilityHelper {
                     isPolarVeritySense(context, safeName, safeManufacturer, btAddress)
             }
             SensorType.VERTICAL_OSCILLATION,
-            SensorType.GROUND_CONTACT_TIME -> {
+            SensorType.GROUND_CONTACT_TIME,
+            SensorType.GROUND_CONTACT_BALANCE -> {
                 if (protocol != Protocol.BLUETOOTH_LE || !polarLiveImuEnabled || !isAndroid13PlusOrJvm(sdkInt)) {
                     return false
                 }

@@ -411,6 +411,7 @@ class PolarOnlineStreamingBridgeTest {
         assertTrue("Verity Sense bridge must increment SensorType.STRIDES, got $strides", strides >= 10)
         assertNull("Verity Sense must never register H10 Running Dynamics VO", bridge.getSensor(SensorType.VERTICAL_OSCILLATION))
         assertNull("Verity Sense must never register H10 Running Dynamics GCT", bridge.getSensor(SensorType.GROUND_CONTACT_TIME))
+        assertNull("Verity Sense must never register H10 Running Dynamics GCT Balance", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
         assertEquals(false, bridge.highRateRunningDynamicsActive)
 
         bridge.shutDown()
@@ -492,12 +493,159 @@ class PolarOnlineStreamingBridgeTest {
         assertTrue("VO must stay inside physiological 5.0..13.0 cm (got $voCm)", voCm!! in 5.0..13.0)
         assertTrue("GCT must stay inside physiological 140..400 ms (got $gctMs)", gctMs!! in 140.0..400.0)
 
-        // Switching to BIKE cleanly deactivates 200 Hz flag and unregisters VO/GCT
+        // Switching to BIKE cleanly deactivates 200 Hz flag and unregisters VO/GCT/GCT Balance
         currentSport = BSportType.BIKE
         bridge.syncCadenceSensorRegistration()
         assertEquals(false, bridge.highRateRunningDynamicsActive)
         assertNull(bridge.getSensor(SensorType.VERTICAL_OSCILLATION))
         assertNull(bridge.getSensor(SensorType.GROUND_CONTACT_TIME))
+        assertNull(bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        bridge.shutDown()
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-149.3")
+    @Test
+    fun testH10Running200HzActivation_publishesGroundContactBalance_andCleansUpOnSwitchAndShutdown_TST_SET_149_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val h10Id = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, "AA:BB:CC:DD:EE:49", "Polar H10 10359AAA", "Polar Electro", 95, true
+        )
+        var currentSport = BSportType.RUN
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = h10Id,
+            macAddress = "AA:BB:CC:DD:EE:49",
+            sdkIntProvider = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            sportTypeProvider = { currentSport }
+        )
+        bridge.syncCadenceSensorRegistration(runActive = true)
+        assertNotNull("H10 RUN must register GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        // Feed 10s of 200 Hz 3D sternum running ACC (52% L / 48% R at 170 spm: -X = Up, +Z = Forward, +Y = Left)
+        val gMps2 = 9.80665
+        val stepMs = 60_000.0 / 170.0
+        val samples = (0 until 2_000).map { i ->
+            val tMs = i * 5L
+            val k = (tMs / stepMs).toInt()
+            val isLeft = (k % 2 == 0)
+            val gct = if (isLeft) 260.0 else 240.0
+            val rel = (tMs - k * stepMs) - 0.5 * stepMs
+            val halfGct = 0.5 * gct
+            val aUp: Double
+            val aFwd: Double
+            val aLeft: Double
+            if (kotlin.math.abs(rel) <= halfGct) {
+                val u = (rel + halfGct) / gct
+                val peakV = gMps2 * (PI / (2.0 * (gct / stepMs))) - gMps2
+                aUp = -gMps2 + (peakV + gMps2) * kotlin.math.sin(PI * u)
+                aFwd = -2.2 * kotlin.math.sin(2.0 * PI * u)
+                aLeft = (if (isLeft) -1.0 else 1.0) * 2.5 * kotlin.math.sin(2.0 * PI * u)
+            } else {
+                aUp = -gMps2; aFwd = 0.0; aLeft = 0.0
+            }
+            val ax = (-((aUp + gMps2) / gMps2) * 1000.0).roundToInt()
+            val ay = ((aLeft / gMps2) * 1000.0).roundToInt()
+            val az = ((aFwd / gMps2) * 1000.0).roundToInt()
+            PolarAccelerometerData.PolarAccelerometerDataSample(tMs * 1_000_000L, ax, ay, az)
+        }
+        for (chunk in samples.chunked(40)) {
+            bridge.processAccData(PolarAccelerometerData(chunk))
+        }
+
+        val balancePct = bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE)?.value as? Double
+        assertNotNull("GROUND_CONTACT_BALANCE sensor must publish value on 200 Hz 3D H10 run", balancePct)
+        assertTrue("Balance must converge near 52.0% L (got $balancePct)", kotlin.math.abs(balancePct!! - 52.0) <= 0.5)
+
+        // Switching to BIKE cleanly unregisters GROUND_CONTACT_BALANCE
+        currentSport = BSportType.BIKE
+        bridge.syncCadenceSensorRegistration()
+        assertNull("BIKE sport switch must unregister GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        // Re-registering on RUN, disconnecting via SDK callback (unregisterSensors), reconnecting, and shutting down cleans up sensor
+        currentSport = BSportType.RUN
+        val h10Info = PolarDeviceInfo("10359AAA", "AA:BB:CC:DD:EE:49", -55, "Polar H10 10359AAA", true)
+        bridge.getSdkCallbackForTesting().deviceConnected(h10Info)
+        assertNotNull("Returning to RUN must re-register GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        bridge.getSdkCallbackForTesting().deviceDisconnected(h10Info)
+        assertNull("deviceDisconnected (unregisterSensors) must clear GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        bridge.getSdkCallbackForTesting().deviceConnected(h10Info)
+        assertNotNull("Reconnecting on RUN must re-register GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        bridge.shutDown()
+        assertNull("shutDown() must unregister GROUND_CONTACT_BALANCE", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-149.3")
+    @Test
+    fun testOnAccumulatorsReset_whileConnectedOnRun_clearsDynamicsAndPreventsWorkoutCarryover_TST_SET_149_3() {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val db = DevicesDatabaseManager.getInstance(context)
+        val h10Id = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, "AA:BB:CC:DD:EE:50", "Polar H10 10359BBB", "Polar Electro", 95, true
+        )
+        val bridge = PolarOnlineStreamingBridge(
+            context = context,
+            mySensorManager = sensorManager,
+            deviceId = h10Id,
+            macAddress = "AA:BB:CC:DD:EE:50",
+            sdkIntProvider = { android.os.Build.VERSION_CODES.UPSIDE_DOWN_CAKE },
+            sportTypeProvider = { BSportType.RUN }
+        )
+        bridge.syncCadenceSensorRegistration(runActive = true)
+
+        fun feed3dRun(startMs: Long, leftGctMs: Double, rightGctMs: Double, flip180: Boolean) {
+            val gMps2 = 9.80665
+            val stepMs = 60_000.0 / 170.0
+            val sign = if (flip180) -1.0 else 1.0
+            val samples = (0 until 2_000).map { i ->
+                val tMs = startMs + i * 5L
+                val k = ((i * 5.0) / stepMs).toInt()
+                val isLeft = (k % 2 == 0)
+                val gct = if (isLeft) leftGctMs else rightGctMs
+                val rel = (i * 5.0 - k * stepMs) - 0.5 * stepMs
+                val halfGct = 0.5 * gct
+                val aUp: Double; val aFwd: Double; val aLeft: Double
+                if (kotlin.math.abs(rel) <= halfGct) {
+                    val u = (rel + halfGct) / gct
+                    val peakV = gMps2 * (PI / (2.0 * (gct / stepMs))) - gMps2
+                    aUp = -gMps2 + (peakV + gMps2) * kotlin.math.sin(PI * u)
+                    aFwd = -2.2 * kotlin.math.sin(2.0 * PI * u)
+                    aLeft = (if (isLeft) -1.0 else 1.0) * 2.5 * kotlin.math.sin(2.0 * PI * u)
+                } else {
+                    aUp = -gMps2; aFwd = 0.0; aLeft = 0.0
+                }
+                val ax = (sign * -((aUp + gMps2) / gMps2) * 1000.0).roundToInt()
+                val ay = (sign * (aLeft / gMps2) * 1000.0).roundToInt()
+                val az = ((aFwd / gMps2) * 1000.0).roundToInt()
+                PolarAccelerometerData.PolarAccelerometerDataSample(tMs * 1_000_000L, ax, ay, az)
+            }
+            for (chunk in samples.chunked(40)) bridge.processAccData(PolarAccelerometerData(chunk))
+        }
+
+        // Workout #1: 52/48 balance upright -> VO, GCT, and Balance all active
+        feed3dRun(startMs = 0L, leftGctMs = 260.0, rightGctMs = 240.0, flip180 = false)
+        val run1Bal = bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE)?.value as? Double
+        assertNotNull("Workout #1 must publish VO", bridge.getSensor(SensorType.VERTICAL_OSCILLATION)?.value)
+        assertNotNull("Workout #1 must publish GCT", bridge.getSensor(SensorType.GROUND_CONTACT_TIME)?.value)
+        assertNotNull("Workout #1 must publish Balance", run1Bal)
+        assertTrue("Workout #1 must converge near 52.0% L (got $run1Bal)", kotlin.math.abs(run1Bal!! - 52.0) <= 0.5)
+
+        // Workout stop/start RESET_ACCUMULATORS_INTENT while H10 remains connected on BSportType.RUN
+        PolarOnlineStreamingBridge::class.java
+            .getDeclaredMethod("onAccumulatorsReset")
+            .apply { isAccessible = true }
+            .invoke(bridge)
+        assertNull("onAccumulatorsReset must clear VO sensor to null", bridge.getSensor(SensorType.VERTICAL_OSCILLATION)?.value)
+        assertNull("onAccumulatorsReset must clear GCT sensor to null", bridge.getSensor(SensorType.GROUND_CONTACT_TIME)?.value)
+        assertNull("onAccumulatorsReset must clear GROUND_CONTACT_BALANCE to null", bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE)?.value)
+
+        // Workout #2: 48/52 balance with strap flipped 180 deg -> must converge cleanly without Workout #1 carryover
+        feed3dRun(startMs = 10_005L, leftGctMs = 240.0, rightGctMs = 260.0, flip180 = true)
+        val run2Bal = bridge.getSensor(SensorType.GROUND_CONTACT_BALANCE)?.value as? Double
+        assertNotNull("Workout #2 must publish Balance", run2Bal)
+        assertTrue("Workout #2 must converge near 48.0% L without Run #1 carryover (got $run2Bal)", kotlin.math.abs(run2Bal!! - 48.0) <= 0.5)
 
         bridge.shutDown()
     }

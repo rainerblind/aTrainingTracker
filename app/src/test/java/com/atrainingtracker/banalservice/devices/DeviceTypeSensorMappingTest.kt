@@ -142,4 +142,12 @@ class DeviceTypeSensorMappingTest {
         assertTrue(calories != null && calories.contains(DeviceType.RUN_SPEED))
         assertFalse("CALORIES must exclude ATT_FUSED", calories != null && calories.contains(DeviceType.ATT_FUSED))
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-149.4")
+    fun testGroundContactBalanceMapping_includesHrmOnlyAndExcludesAttFused_TST_SET_149_4() {
+        val gctbDevices = DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE)
+        assertTrue("GROUND_CONTACT_BALANCE must include DeviceType.HRM", gctbDevices != null && gctbDevices.contains(DeviceType.HRM))
+        assertFalse("GROUND_CONTACT_BALANCE must exclude ATT_FUSED", gctbDevices != null && gctbDevices.contains(DeviceType.ATT_FUSED))
+    }
 }

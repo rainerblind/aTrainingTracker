@@ -85,7 +85,9 @@ class RunningDynamicsFormattersAndMathTest {
         val stepDevices = DeviceType.getDeviceTypeList(SensorType.STEP_LENGTH)
         assertTrue(stepDevices.contains(DeviceType.RUN_SPEED))
         assertFalse(stepDevices.contains(DeviceType.HRM))
-        assertFalse(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.HRM))
+        // ATT-10359 / REQ-SET-149.4: Polar H10 200 Hz 3D sternum ACC emits GROUND_CONTACT_BALANCE (capability-gated in HrmSensorCapabilityHelper)
+        assertTrue(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.HRM))
+        assertFalse(DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE).contains(DeviceType.ATT_FUSED))
         assertFalse(DeviceType.getDeviceTypeList(SensorType.VERTICAL_RATIO).contains(DeviceType.HRM))
     }
 

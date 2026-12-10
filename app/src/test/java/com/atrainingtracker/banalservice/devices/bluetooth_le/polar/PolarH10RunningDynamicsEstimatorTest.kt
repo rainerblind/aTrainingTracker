@@ -23,12 +23,15 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
+import java.io.File
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.roundToInt
 import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure-JVM unit tests for [PolarH10RunningDynamicsEstimator] (`ATT-8018`, `REQ-SET-116.2`, `TST-SET-118.1`, `TST-SET-118.2`).
@@ -469,6 +472,340 @@ class PolarH10RunningDynamicsEstimatorTest {
                 "Swept GCT must remain monotonically non-decreasing (${measuredGcts[k - 1]} -> ${measuredGcts[k]})",
                 measuredGcts[k] >= measuredGcts[k - 1] - 1.0
             )
+        }
+    }
+
+    @Tst("TST-SET-149.1")
+    @Test
+    fun testGroundContactBalance_asymmetric3DWaveformsAndSo3OrientationInvariance_TST_SET_149_1() {
+        data class Case(
+            val label: String,
+            val leftGctMs: Double,
+            val rightGctMs: Double,
+            val yawDeg: Double,
+            val pitchDeg: Double,
+            val rollDeg: Double
+        )
+        val cases = listOf(
+            Case("50/50 upright", 250.0, 250.0, 0.0, 0.0, 0.0),
+            Case("52/48 upright", 260.0, 240.0, 0.0, 0.0, 0.0),
+            Case("48/52 upright", 240.0, 260.0, 0.0, 0.0, 0.0),
+            Case("52/48 tilted 35+25deg", 260.0, 240.0, 25.0, 35.0, 15.0),
+            Case("52/48 upside-down 180deg", 260.0, 240.0, 0.0, 0.0, 180.0)
+        )
+
+        val results = mutableMapOf<String, Double>()
+        for (c in cases) {
+            val events = mutableListOf<Double?>()
+            val estimator = PolarH10RunningDynamicsEstimator(
+                onGroundContactBalance = { events.add(it) }
+            )
+            feed3DAsymmetricRunningStream(
+                estimator = estimator,
+                startMs = 0L,
+                durationMs = 12_000L,
+                cadenceStepsPerMin = 170.0,
+                leftGctMs = c.leftGctMs,
+                rightGctMs = c.rightGctMs,
+                yawDeg = c.yawDeg,
+                pitchDeg = c.pitchDeg,
+                rollDeg = c.rollDeg
+            )
+            val expectedPct = c.leftGctMs / (c.leftGctMs + c.rightGctMs) * 100.0
+            val actualPct = estimator.latestGroundContactBalancePct
+            assertNotNull("${c.label}: balance must be populated", actualPct)
+            assertNotNull("${c.label}: VO must remain populated", estimator.latestVerticalOscillationCm)
+            assertNotNull("${c.label}: GCT must remain populated", estimator.latestGroundContactTimeMs)
+            assertTrue(
+                "${c.label}: expected ~$expectedPct% L within +-0.5% (got $actualPct)",
+                abs(actualPct!! - expectedPct) <= 0.5
+            )
+            assertTrue("${c.label}: balance callback must emit valid (0, 100] values", events.filterNotNull().isNotEmpty())
+            results[c.label] = actualPct
+        }
+
+        val upright52 = results.getValue("52/48 upright")
+        val tilted52 = results.getValue("52/48 tilted 35+25deg")
+        val inverted52 = results.getValue("52/48 upside-down 180deg")
+        assertTrue("Tilted 52/48 ($tilted52) must match upright ($upright52) within 0.1%", abs(tilted52 - upright52) <= 0.1)
+        assertTrue("Upside-down 52/48 ($inverted52) must match upright ($upright52) within 0.1%", abs(inverted52 - upright52) <= 0.1)
+    }
+
+    @Tst("TST-SET-149.2")
+    @Test
+    fun testGroundContactBalance_snrAndAllFiveSuppressionPathsEmitSingleNullAndRecover_TST_SET_149_2() {
+        // 1. 1D vertical-only and low lateral SNR waveforms suppress balance while keeping VO & GCT active
+        for (mlAmp in listOf(0.0, 0.05)) {
+            val estimator = PolarH10RunningDynamicsEstimator()
+            feed3DAsymmetricRunningStream(
+                estimator = estimator,
+                startMs = 0L,
+                durationMs = 10_000L,
+                cadenceStepsPerMin = 170.0,
+                leftGctMs = 260.0,
+                rightGctMs = 240.0,
+                fwdAmpMps2 = if (mlAmp == 0.0) 0.0 else 2.2,
+                mlAmpMps2 = mlAmp
+            )
+            assertNotNull("GCT must stay active when mlAmp=$mlAmp", estimator.latestGroundContactTimeMs)
+            assertNull("Balance must stay suppressed when mlAmp=$mlAmp", estimator.latestGroundContactBalancePct)
+        }
+
+        // 2. All 5 suppression/reset paths emit null at most once (zero redundant null spam) and recover cleanly
+        val balEvents = mutableListOf<Double?>()
+        val estimator = PolarH10RunningDynamicsEstimator(onGroundContactBalance = { balEvents.add(it) })
+
+        // Path A: Walking (< 130 spm)
+        feed3DAsymmetricRunningStream(estimator, 0L, 10_000L, 170.0, 260.0, 240.0)
+        assertNotNull("Active run must publish balance", estimator.latestGroundContactBalancePct)
+        val beforeWalk = balEvents.size
+        estimator.setCurrentCadenceStepsPerMin(108.0)
+        feed3DAsymmetricRunningStream(estimator, 10_005L, 5_000L, 108.0, 310.0, 290.0)
+        assertNull("Walking (< 130 spm) must suppress balance", estimator.latestGroundContactBalancePct)
+        assertEquals("Walking must emit null exactly once", 1, balEvents.drop(beforeWalk).count { it == null })
+
+        // Recover cleanly to 48/52 without stale 52/48 contamination
+        estimator.setCurrentCadenceStepsPerMin(170.0)
+        feed3DAsymmetricRunningStream(estimator, 15_010L, 10_000L, 170.0, 240.0, 260.0)
+        assertTrue(
+            "Recovered 48/52 balance must track ~48.0% (got ${estimator.latestGroundContactBalancePct})",
+            abs((estimator.latestGroundContactBalancePct ?: 0.0) - 48.0) <= 0.5
+        )
+
+        // Path B: Standstill (>= 2.5 s)
+        val beforeStandstill = balEvents.size
+        var tMs = 25_015L
+        while (tMs <= 28_500L) {
+            estimator.onAccSample(-1000, 0, 0, tMs)
+            tMs += 5L
+        }
+        assertNull("Standstill must suppress balance", estimator.latestGroundContactBalancePct)
+        assertEquals("Standstill must emit null exactly once", 1, balEvents.drop(beforeStandstill).count { it == null })
+
+        // Path C: > 500 ms sample gap
+        feed3DAsymmetricRunningStream(estimator, 29_500L, 10_000L, 170.0, 260.0, 240.0)
+        assertNotNull("Post-standstill run must re-lock balance", estimator.latestGroundContactBalancePct)
+        val beforeGap = balEvents.size
+        estimator.onAccSample(-1000, 0, 0, 40_500L) // +1000 ms gap > 500 ms
+        assertNull("Gap > 500 ms must suppress balance", estimator.latestGroundContactBalancePct)
+        assertEquals("Gap must emit null exactly once", 1, balEvents.drop(beforeGap).count { it == null })
+
+        // Path D: Mid-stream low sample rate drop (avgDtMs > 7.5 ms -> 50 Hz / 20 ms)
+        feed3DAsymmetricRunningStream(estimator, 40_505L, 10_000L, 170.0, 260.0, 240.0)
+        assertNotNull("Post-gap run must re-lock balance", estimator.latestGroundContactBalancePct)
+        val beforeLowRate = balEvents.size
+        for (i in 1..150) {
+            val lowT = 50_505L + i * 20L
+            estimator.onAccSample(-1000, 0, 0, lowT)
+        }
+        assertNull("Mid-stream 50 Hz drop must suppress balance", estimator.latestGroundContactBalancePct)
+        assertEquals("Mid-stream rate drop must emit null exactly once", 1, balEvents.drop(beforeLowRate).count { it == null })
+
+        // Path E: Explicit reset() emits single null symmetrically across VO, GCT, and Balance
+        val voResetEvents = mutableListOf<Double?>()
+        val gctResetEvents = mutableListOf<Double?>()
+        val balResetEvents = mutableListOf<Double?>()
+        val resetEst = PolarH10RunningDynamicsEstimator(
+            onVerticalOscillation = { voResetEvents.add(it) },
+            onGroundContactTime = { gctResetEvents.add(it) },
+            onGroundContactBalance = { balResetEvents.add(it) }
+        )
+        feed3DAsymmetricRunningStream(resetEst, 0L, 10_000L, 170.0, 260.0, 240.0)
+        assertNotNull("Active run must populate VO before reset()", resetEst.latestVerticalOscillationCm)
+        assertNotNull("Active run must populate GCT before reset()", resetEst.latestGroundContactTimeMs)
+        assertNotNull("Active run must populate Balance before reset()", resetEst.latestGroundContactBalancePct)
+        val voBeforeReset = voResetEvents.size
+        val gctBeforeReset = gctResetEvents.size
+        val balBeforeReset = balResetEvents.size
+        resetEst.reset()
+        resetEst.reset() // second reset must not spam null
+        assertNull("reset() must clear VO", resetEst.latestVerticalOscillationCm)
+        assertNull("reset() must clear GCT", resetEst.latestGroundContactTimeMs)
+        assertNull("reset() must clear Balance", resetEst.latestGroundContactBalancePct)
+        assertEquals("reset() must emit VO null exactly once", 1, voResetEvents.drop(voBeforeReset).count { it == null })
+        assertEquals("reset() must emit GCT null exactly once", 1, gctResetEvents.drop(gctBeforeReset).count { it == null })
+        assertEquals("reset() must emit Balance null exactly once", 1, balResetEvents.drop(balBeforeReset).count { it == null })
+    }
+
+    @Tst("TST-SET-149.2")
+    @Test
+    fun testGroundContactBalance_sagittalAmplitudeDipUnlocksOnceAndDoesNotPairStalePreUnlockStep_TST_SET_149_2() {
+        val balEvents = mutableListOf<Double?>()
+        val estimator = PolarH10RunningDynamicsEstimator(onGroundContactBalance = { balEvents.add(it) })
+
+        // 1. Lock strongly asymmetric pre-unlock balance (left=310 ms, right=240 ms -> ~56.4% L)
+        feed3DAsymmetricRunningStream(
+            estimator = estimator,
+            startMs = 0L,
+            durationMs = 10_000L,
+            cadenceStepsPerMin = 170.0,
+            leftGctMs = 310.0,
+            rightGctMs = 240.0,
+            fwdAmpMps2 = 2.2,
+            mlAmpMps2 = 2.5
+        )
+        val preDipBal = estimator.latestGroundContactBalancePct
+        assertNotNull("Pre-dip active run must publish balance", preDipBal)
+        assertTrue("Pre-dip balance should be > 54.0% L (got $preDipBal)", preDipBal!! > 54.0)
+
+        // 2. Mid-run sagittal dip (fwdAmp = 0.0, continuous <= 900 ms step spacing -> isStanceGapExceeded stays false)
+        val eventsBeforeDip = balEvents.size
+        feed3DAsymmetricRunningStream(
+            estimator = estimator,
+            startMs = 10_000L,
+            durationMs = 10_000L,
+            cadenceStepsPerMin = 170.0,
+            leftGctMs = 310.0,
+            rightGctMs = 240.0,
+            fwdAmpMps2 = 0.0,
+            mlAmpMps2 = 2.5
+        )
+        assertNull("Sagittal dip (fwdMag < 0.35) must unlock balance to null", estimator.latestGroundContactBalancePct)
+        assertNotNull("GCT must stay active during sagittal dip", estimator.latestGroundContactTimeMs)
+        assertEquals("Sagittal dip must emit null exactly once", 1, balEvents.drop(eventsBeforeDip).count { it == null })
+
+        // 3. Immediate continuous recovery with opposite asymmetry (48/52: left=240 ms, right=260 ms -> 48.0% L)
+        // If stale pre-unlock step (310 ms) paired with the first recovered step, the very first recovered
+        // emission (balCount = 3) would be pulled above ~50.0% L instead of ~48.0% L.
+        val eventsBeforeRecover = balEvents.size
+        feed3DAsymmetricRunningStream(
+            estimator = estimator,
+            startMs = 20_000L,
+            durationMs = 10_000L,
+            cadenceStepsPerMin = 170.0,
+            leftGctMs = 240.0,
+            rightGctMs = 260.0,
+            fwdAmpMps2 = 2.2,
+            mlAmpMps2 = 2.5
+        )
+        val recoveredEmissions = balEvents.drop(eventsBeforeRecover).filterNotNull()
+        assertTrue("Post-dip recovery must re-emit balance", recoveredEmissions.size >= 3)
+        val firstRecovered = recoveredEmissions.first()
+        val steadyRecovered = estimator.latestGroundContactBalancePct
+        assertTrue(
+            "First post-recovery balance ($firstRecovered%) must not pair stale pre-unlock 310 ms step (~48.0% expected)",
+            abs(firstRecovered - 48.0) <= 0.8
+        )
+        assertTrue(
+            "Steady post-recovery balance ($steadyRecovered%) must converge to ~48.0% L",
+            abs((steadyRecovered ?: 0.0) - 48.0) <= 0.5
+        )
+    }
+
+    @Tst("TST-SET-149.2")
+    @Test
+    fun testGroundContactBalance_archived20261207ForestRun_stableAndInversionInvariant_TST_SET_149_2() {
+        val archiveFile = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-12-07_173436.polar_raw.csv.gz")
+        assumeTrue("Archived raw telemetry 2026-12-07_173436 not present on host", archiveFile.exists())
+
+        val session = PolarRawTelemetryReader.readFile(archiveFile)
+        assertTrue("Archive must contain parsed rows", session.rows.isNotEmpty())
+
+        var currentElapsedMs = 0L
+        val allBalances = mutableListOf<Double>()
+        var stopSegmentEmissions = 0
+        val uprightSubset = mutableListOf<Double>()
+        val invertedSubset = mutableListOf<Double>()
+
+        val fullEstimator = PolarH10RunningDynamicsEstimator(
+            onGroundContactBalance = { pct ->
+                if (pct != null) {
+                    allBalances.add(pct)
+                    if (currentElapsedMs in 2_218_000L..2_260_000L) stopSegmentEmissions++
+                }
+            }
+        )
+        val uprightWindowEst = PolarH10RunningDynamicsEstimator(
+            onGroundContactBalance = { if (it != null) uprightSubset.add(it) }
+        )
+        val invertedWindowEst = PolarH10RunningDynamicsEstimator(
+            onGroundContactBalance = { if (it != null) invertedSubset.add(it) }
+        )
+
+        for (row in session.rows) {
+            if (row.deviceId != "250FA637" || row.channel != RawTelemetryChannel.ACC) continue
+            val ax = row.axMg ?: continue
+            val ay = row.ayMg ?: continue
+            val az = row.azMg ?: continue
+            val tsMs = row.sensorTimestampNs / 1_000_000L
+            currentElapsedMs = row.elapsedMs
+            fullEstimator.onAccSample(ax, ay, az, tsMs)
+            if (row.elapsedMs in 300_000L..900_000L) {
+                uprightWindowEst.onAccSample(ax, ay, az, tsMs)
+                invertedWindowEst.onAccSample(-ax, -ay, az, tsMs) // 180 deg upside-down mounting
+            }
+        }
+
+        assertTrue("Full 61-min run must emit > 8,000 balance samples (got ${allBalances.size})", allBalances.size > 8_000)
+        val mean = allBalances.average()
+        val variance = allBalances.map { (it - mean) * (it - mean) }.average()
+        val stdev = sqrt(variance)
+        assertTrue("61-min balance mean ($mean) must be in 48.0..52.0% L", mean in 48.0..52.0)
+        assertTrue("61-min balance stdev ($stdev) must be <= 2.0%", stdev <= 2.0)
+        assertEquals("Mid-run stop (2218..2260 s) must emit 0 balance samples", 0, stopSegmentEmissions)
+
+        assertTrue("Upright subset must emit samples", uprightSubset.size > 1_000)
+        assertEquals("Inverted subset must match upright count", uprightSubset.size, invertedSubset.size)
+        val flipDelta = abs(uprightSubset.average() - invertedSubset.average())
+        assertTrue("180-deg upside-down mean delta ($flipDelta%) must be <= 0.05%", flipDelta <= 0.05)
+    }
+
+    private fun feed3DAsymmetricRunningStream(
+        estimator: PolarH10RunningDynamicsEstimator,
+        startMs: Long,
+        durationMs: Long,
+        cadenceStepsPerMin: Double,
+        leftGctMs: Double,
+        rightGctMs: Double,
+        yawDeg: Double = 0.0,
+        pitchDeg: Double = 0.0,
+        rollDeg: Double = 0.0,
+        fwdAmpMps2: Double = 2.2,
+        mlAmpMps2: Double = 2.5
+    ) {
+        val cy = cos(Math.toRadians(yawDeg)); val sy = sin(Math.toRadians(yawDeg))
+        val cp = cos(Math.toRadians(pitchDeg)); val sp = sin(Math.toRadians(pitchDeg))
+        val cr = cos(Math.toRadians(rollDeg)); val sr = sin(Math.toRadians(rollDeg))
+        fun rot(x: Double, y: Double, z: Double): Triple<Double, Double, Double> {
+            val y1 = cr * y - sr * z; val z1 = sr * y + cr * z
+            val x2 = cp * x + sp * z1; val z2 = -sp * x + cp * z1
+            val x3 = cy * x2 - sy * y1; val y3 = sy * x2 + cy * y1
+            return Triple(x3, y3, z2)
+        }
+        val eFwd = rot(0.0, 0.0, 1.0)
+        val eLeft = rot(0.0, 1.0, 0.0)
+        val eUp = rot(-1.0, 0.0, 0.0)
+        val gMps2 = 9.80665
+        val stepMs = 60_000.0 / cadenceStepsPerMin
+
+        var tMs = startMs
+        while (tMs < startMs + durationMs) {
+            val elapsed = (tMs - startMs).toDouble()
+            val k = (elapsed / stepMs).toInt()
+            val phaseMs = elapsed - k * stepMs
+            val isLeft = (k % 2 == 0)
+            val gct = if (isLeft) leftGctMs else rightGctMs
+            val rel = phaseMs - 0.5 * stepMs
+            val halfGct = 0.5 * gct
+            val aUp: Double
+            val aFwd: Double
+            val aLeft: Double
+            if (abs(rel) <= halfGct) {
+                val u = (rel + halfGct) / gct
+                val duty = gct / stepMs
+                val peakV = gMps2 * (PI / (2.0 * duty)) - gMps2
+                aUp = -gMps2 + (peakV + gMps2) * sin(PI * u)
+                aFwd = -fwdAmpMps2 * sin(2.0 * PI * u)
+                aLeft = (if (isLeft) -1.0 else 1.0) * mlAmpMps2 * sin(2.0 * PI * u)
+            } else {
+                aUp = -gMps2; aFwd = 0.0; aLeft = 0.0
+            }
+            val totUp = aUp + gMps2
+            val ax = ((totUp * eUp.first + aFwd * eFwd.first + aLeft * eLeft.first) / gMps2 * 1000.0).roundToInt()
+            val ay = ((totUp * eUp.second + aFwd * eFwd.second + aLeft * eLeft.second) / gMps2 * 1000.0).roundToInt()
+            val az = ((totUp * eUp.third + aFwd * eFwd.third + aLeft * eLeft.third) / gMps2 * 1000.0).roundToInt()
+            estimator.onAccSample(ax, ay, az, tMs)
+            tMs += 5L
         }
     }
 

@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.117  
+**Version**: 1.0.119  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 146
+**Total Requirements**: 147
 
 ---
 
@@ -3648,6 +3648,34 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-149: Polar H10 200 Hz 3D Sternum Live `GROUND_CONTACT_BALANCE` (% L / % R) Derivation & Capability Gating (`ATT-10359`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-149`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolarH10GroundContactBalanceTracker.kt`, `PolarH10RunningDynamicsEstimator.kt`, `PolarOnlineStreamingBridge.kt`, `HrmSensorCapabilityHelper.kt`, `DeviceType.java`, `docs/architecture.md`, `my_btle_device.md`
+- **Localization Parity**: `N/A - 0 string changes` (`0` edits to `res/values*/strings*.xml`)
+- **Rationale**: `aTrainingTracker` already supports `SensorType.GROUND_CONTACT_BALANCE` (`%` Left share in `[0.0, 100.0]`), 1-Hz/lap persistence, FIT export/import, and Aftermath charts (`ATT-10308`), but `PolarH10RunningDynamicsEstimator` (`REQ-SET-116`) only projects 200 Hz sternum acceleration onto 1D vertical gravity. Extending the 200 Hz sternum estimator with SO(3)-invariant 3D Horizontal (Sagittal braking-to-propulsion + Mediolateral `e_Up x e_Fwd`) Left/Right step parity tracking over sub-sample `IC`/`TO` stance boundaries (`ATT-10361`) unlocks live and post-workout Ground Contact Balance for Polar H10 runners across upright, tilted, and inverted strap orientations without additional hardware (cross-lane ID collision guard skips `REQ-SET-148` for sibling `ATT-10361`).
+- **Description**:
+  1. *SO(3)-Invariant 3D Axis Decomposition & Sub-Sample `IC`/`TO` GCT Parity (`REQ-SET-149.1`)*: `PolarH10RunningDynamicsEstimator` SHALL store 3D dynamic sternum acceleration `(dx, dy, dz)` in pre-allocated `DoubleArray(HISTORY_CAPACITY)` ring buffers (O(1) memory, zero per-sample heap allocations) alongside vertical `historyDynMps2`, and SHALL consume the sub-sample linearly interpolated `IC`/`TO` stance duration (`STANCE_BOUNDARY_FRACTION = 0.168`, preserving sibling `ATT-10361`) and `(icIdx, peakIdx, toIdx)` indices per completed running step. In the horizontal plane orthogonal to `0.25 Hz` low-pass `e_Up = g / |g|`, the balance tracker SHALL pair-average consecutive stance braking-to-propulsion vectors (`bp = post_mean - pre_mean`, cancelling alternating lateral terms in 2 steps) into an EMA `e_Fwd` re-orthogonalized against `e_Up`, and derive anatomical Left as **`e_Left = e_Up x e_Fwd`** (100% invariant to strap tilt, twist, or `180°` upside-down mounting). Using the mediolateral stance dipole `ml_k = pre_ml - 0.5 * post_ml` (`ml_k < 0 -> Left`, `ml_k > 0 -> Right`), consecutive alternating L/R stride pairs SHALL accumulate into rolling `8`-stride-pair primitive `DoubleArray(8)` Left/Right GCT windows (growing warm-up `3..8` stride pairs), emitting `GCT_L / (GCT_L + GCT_R) * 100` rounded to `0.1%` and clamped to physiological `[35.0, 65.0]%` (strictly inside `(0.0, 100.0]`).
+  2. *Orientation/SNR Hysteresis, Walking `< 130 spm` & Standstill/Gap Suppression (`REQ-SET-149.2`)*: Balance publication SHALL be gated on locked sagittal orientation (`fwdSteps >= 3`, `|fwd| >= 0.35 m/s²`), mediolateral dipole amplitude (`mlAbsEma >= 0.35 m/s²`, hysteresis drop `< 0.25 m/s²`), and step-to-step alternation consistency (`altConsistencyEma >= 0.70`, hysteresis drop `< 0.55`), cleanly suppressing `GROUND_CONTACT_BALANCE` to `null` (while keeping `VO` and `GCT` active) on 1D vertical-only waveforms, low lateral SNR, or ambiguous strap orientation. Walking (`effectiveCadenceSpm < 130.0 spm`), standstill (`>= 2.5 s`), sample gaps (`> 500 ms`), low sample rates (`avgDtMs > 7.5 ms`), and `reset()` SHALL clear balance windows and emit `onGroundContactBalance(null)` at most once per active-to-suppressed transition (zero redundant `null` spam) without contaminating post-walk recovery.
+  3. *Dynamic `PolarOnlineStreamingBridge` Registration & Teardown Hygiene (`REQ-SET-149.3`)*: `PolarOnlineStreamingBridge` SHALL register `MySensor<Double>(this, SensorType.GROUND_CONTACT_BALANCE)` exclusively for Polar H10 (`!isVeritySense`) during `BSportType.RUN` under `sensorStateLock` (`REQ-SET-144.1`), wire `runningDynamicsEstimator`'s optional `onGroundContactBalance` callback to `mGroundContactBalanceSensor?.newValue(balancePct)`, and deactivate/unregister/null `mGroundContactBalanceSensor` cleanly on sport switch away from `BSportType.RUN`, `unregisterSensors()`, and `shutDown()` (never registering it on Verity Sense, non-running sports, or `BTLEHeartRateDevice`), while keeping `PolarOnlineStreamingBridge.kt <= 1,496 / 1,500` LoC.
+  4. *H10-Only Capability & `DeviceType` Gating (`REQ-SET-149.4`)*: `HrmSensorCapabilityHelper.requiresPolarLiveImu(SensorType.GROUND_CONTACT_BALANCE)` SHALL return `true` and `HrmSensorCapabilityHelper.isSensorSupported(...)` SHALL restrict `GROUND_CONTACT_BALANCE` exclusively to BLE Polar H10 with `polarLiveImuEnabled == true` on Android 13+ (`sdkInt == 0 || sdkInt >= TIRAMISU`, matching `VERTICAL_OSCILLATION`/`GROUND_CONTACT_TIME` and excluding Verity Sense, ANT+, non-Polar/H9, and non-opted-in HRMs). `DeviceType.getDeviceTypeList(SensorType.GROUND_CONTACT_BALANCE)` SHALL include `DeviceType.HRM` so `SensorSourceDialog` and `DevicesDatabaseManager.getDeviceIdAndNameLists()` surface eligible Polar H10 straps while `STEP_LENGTH`/`VERTICAL_RATIO` remain excluded from `DeviceType.HRM`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `200 Hz` 3D Polar H10 synthetic waveforms (`50/50`, `52/48`, `48/52`, `35°+25°` tilted, `180°` upside-down), *When* processed by `PolarH10RunningDynamicsEstimator`, *Then* `latestGroundContactBalancePct` converges within `±0.5%` of ground truth with `<= 0.1%` tilt/inversion delta, whereas 1D vertical / low lateral SNR (`< 0.25 m/s²`), `< 130.0 spm` walk, and `>= 2.5 s` standstill suppress balance cleanly to `null` (single-null non-spam) while keeping VO/GCT intact on active running.
+• *Given* archived `2026-12-07_173436.polar_raw.csv.gz` (`deviceId = 250FA637`, 61-min forest run, `738,180` ACC samples), *When* replayed end-to-end, *Then* active running emits stable balance (`mean` in `48.0..52.0% L`, `stdev <= 2.0%`), `0` balance emissions occur during the `2218..2260 s` stop, and `180°` upside-down replay matches upright mean within `<= 0.05%`.
+• *Given* `PolarOnlineStreamingBridge`, `HrmSensorCapabilityHelper`, `DeviceType`, and `SensorSourceDialog`, *When* evaluating `GROUND_CONTACT_BALANCE`, *Then* only opted-in Android 13+ BLE Polar H10 registers/appears for `BSportType.RUN` (cleanly unregistered on sport switch/disconnect/shutdown), Verity Sense/ANT+/non-opted-in HRMs are excluded, and `PolarOnlineStreamingBridge.kt <= 1,496 / 1,500` LoC.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: Refines `REQ-SET-116` (`req_settings_profiles.md:2762`), `REQ-CON-057`/`REQ-CON-064` (`req_tracking_cockpit_part3.md:1606,1965`), and `REQ-EXP-054.1` (`RunningDynamicsFormattersAndMathTest.kt:88`).
+2. *Historical Origin & Commit Trace*: `6be4eb31` (`ATT-8018`), `530b576f` (`ATT-10386`), `aed8c02d` (`ATT-8991`), `bdc89438` (`ATT-8446`), `085a2752`/`4fa294bf` (`ATT-8191`/`ATT-10011`).
+3. *Root Reason for Existing Formulation*: `ATT-8018` only projected 1D vertical gravity (VO + GCT), so `ATT-8191`/`ATT-8991` intentionally omitted `DeviceType.HRM` from `GROUND_CONTACT_BALANCE` to avoid advertising an unimplemented sensor channel.
+4. *Preservation of Core Invariants*: Existing VO/GCT formulas, `ATT-10361` sub-sample `IC`/`TO` interpolation (`0.168`), `< 130 spm` walk & `>= 2.5 s` standstill suppression, Verity Sense/ANT+/non-opted-in exclusion, `STEP_LENGTH`/`VERTICAL_RATIO` HRM exclusion, `BTLEHeartRateDevice.java`, SQLite schemas, FIT codecs, and 9-locale strings remain 100% preserved.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3766,3 +3794,5 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.115` | 2026-12-10 | Lane 2 Author (`ATT-10386`, `--as agent1`) | `ATT-10386` | Promoted `REQ-SET-116` (`REQ-SET-116.2`) to `[Verified]` following Stage 4/5 construction & verification (`PolarH10RunningDynamicsEstimator.kt` `566/580` LoC, `docs/architecture.md` `v1.0.100`; `111/111 PASS` across 6 targeted Polar/Contract suites, `:app:detekt` `0` issues, `:app:assembleDebug` PASS, `0` new Kotlin warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10386/`). |
 | `1.0.116` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Refined `REQ-SET-119` (`[Planned]`, added `REQ-SET-119.4`): introduced typed `PolarSyncFailureReason` (`SENSOR_UNREACHABLE`, `TRANSFER_TIMEOUT`, `PROTOCOL_ERROR`, `NO_RECORDING_FOUND`, `UNKNOWN`) and `PolarSyncResult` across H10/Verity controllers & `PolarRetrySyncCoordinator`, truthful stop-time banner copy (removing false "sensor was asleep" claim), and reason-specific 9-locale retry error guidance without DB schema migration. |
 | `1.0.117` | 2026-12-10 | Lane 3 Author (`ATT-10382`, `--as agent1`) | `ATT-10382` | Promoted `REQ-SET-119` (`REQ-SET-119.4`) to `[Verified]` following Stage 4/5 construction & verification (`PolarSyncOutcome.kt` `148` LoC, `PolarH10OfflineController.kt` `1,132` LoC, `PolarVeritySenseOfflineController.kt` `1,484/1,500` LoC, `PolarRetrySyncCoordinator.kt` `218` LoC, `PolarH10RetrySyncBanner.kt` `542` LoC, `9/9` `values*/strings_devices.xml`; `119/119 PASS` across 7 targeted Polar/UI/Parity/Contract suites & `707/707 PASS` across 75 dependent suites, `0` Detekt diff issues, `0` new production Kotlin warnings, EN Light/Dark & DE `360.dp` Light/Dark PNGs visually verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10382/`). |
+| `1.0.118` | 2026-12-10 | Lane 2 Author (`ATT-10359`, `--as agent1`) | `ATT-10359` | Added `REQ-SET-149` (`[Planned]`, `.1`–`.4`, skipping `148` as cross-lane collision guard for sibling `ATT-10361`) for 200 Hz Polar H10 3D sternum live `GROUND_CONTACT_BALANCE` (% L / % R) derivation, SO(3) `e_Up x e_Fwd` orientation-free parity tracking with SNR/alternation hysteresis and `< 130 spm`/standstill suppression, dynamic `PolarOnlineStreamingBridge` lifecycle (`<= 1,496 / 1,500` LoC), and H10-only `HrmSensorCapabilityHelper`/`DeviceType` gating (`Rule 8.7`: new helper filename deferred until Stage 4; `N/A - 0 string changes`). |
+| `1.0.119` | 2026-12-10 | Lane 1 Author (`ATT-10359`, `--as agent1`) | `ATT-10359` | Promoted `REQ-SET-149` (`.1`–`.4`) to `[Verified]` and added `PolarH10GroundContactBalanceTracker.kt` (`226/230` LoC) to `- **Implementation**:` following rebase onto `sprint/2026-12-10_02_Spät` (`ATT-10361` sub-sample `IC`/`TO` preserved), `PolarH10RunningDynamicsEstimator.kt` (`636/650` LoC), `PolarOnlineStreamingBridge.kt` (`1,494/1,500` LoC), `HrmSensorCapabilityHelper.kt` (`125/130` LoC), `DeviceType.java` (`320/320` LoC), `139/139 PASS` across 10 targeted Tier-1 & governance contract suites (`0` new Kotlin warnings, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10359/`). |

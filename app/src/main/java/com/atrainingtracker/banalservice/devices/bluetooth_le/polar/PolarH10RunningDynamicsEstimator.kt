@@ -37,22 +37,25 @@ import kotlin.math.tan
  *    Oscillation** (`cm`, bounded within physiological `5.0..13.0 cm` plausibility, smoothed across
  *    a `6`-step rolling window without quadratic integration drift), suppressed to `null` during
  *    walking (`< 130 steps/min`) to match GCT and ATT Fused.
- * 3. `5 ms`-resolution stance-peak-centered foot-strike (`IC`) to toe-off (`TO`) detection for
- *    **Ground Contact Time** (`ms`, `140..400 ms` bounds, rolling smoothed), suppressed to `null`
- *    during walking (`< 130 steps/min`) where double-support invalidates flight-phase GCT.
- * 4. Requires nominal `200 Hz` (`5 ms`) temporal resolution and deterministically clears both metrics
- *    to `null` on standstill (`>= 2.5 s`) or lower sample rates.
+ * 3. Sub-sample linearly interpolated stance-peak-centered foot-strike (`IC`) to toe-off (`TO`)
+ *    detection (`STANCE_BOUNDARY_FRACTION = 0.168`, aligned with `ATT-10361`) for **Ground Contact
+ *    Time** (`ms`, `140..400 ms` bounds, rolling smoothed) and SO(3)-invariant 3D sternum **Ground
+ *    Contact Balance** (`%` Left share, `ATT-10359`, `REQ-SET-149`), suppressed to `null` during
+ *    walking (`< 130 steps/min`), standstill (`>= 2.5 s`), gaps (`> 500 ms`), low sample rates,
+ *    or low lateral parity SNR / ambiguous strap orientation.
  */
 class PolarH10RunningDynamicsEstimator(
     private val onVerticalOscillation: (Double?) -> Unit = {},
-    private val onGroundContactTime: (Double?) -> Unit = {}
+    private val onGroundContactTime: (Double?) -> Unit = {},
+    private val onGroundContactBalance: (Double?) -> Unit = {}
 ) {
 
-    // 0.25 Hz gravity direction tracker (mG)
+    // 0.25 Hz gravity direction tracker (mG) and normalized e_Up unit vector
     private var gravInitialized = false
     private var gravXMg = 0.0
     private var gravYMg = 0.0
     private var gravZMg = 0.0
+    private val gravityUnit = DoubleArray(3)
 
     // Sample timing & 200 Hz guard
     private var lastRawTsMs = Long.MIN_VALUE
@@ -71,9 +74,18 @@ class PolarH10RunningDynamicsEstimator(
 
     // Continuous rolling sample buffers (stores ~3s at 200 Hz for centered step & stance analysis)
     private val historyDynMps2 = DoubleArray(HISTORY_CAPACITY)
+    private val historyDynXMps2 = DoubleArray(HISTORY_CAPACITY)
+    private val historyDynYMps2 = DoubleArray(HISTORY_CAPACITY)
+    private val historyDynZMps2 = DoubleArray(HISTORY_CAPACITY)
     private val historySmoothMps2 = DoubleArray(HISTORY_CAPACITY)
     private val historyTsMs = LongArray(HISTORY_CAPACITY)
     private var totalPushed = 0
+
+    private var lastStanceIcIdx = -1
+    private var lastStanceToIdx = -1
+    private val balanceTracker = PolarH10GroundContactBalanceTracker(
+        historyDynXMps2, historyDynYMps2, historyDynZMps2, HISTORY_CAPACITY, gravityUnit, onGroundContactBalance
+    )
 
     // Pending peak waiting ~half-step for right flight valley completion to compute VO & GCT
     private var prevStepPeakSampleIdx = -1
@@ -97,6 +109,10 @@ class PolarH10RunningDynamicsEstimator(
     var latestGroundContactTimeMs: Double? = null
         private set
 
+    /** Latest smoothed Ground Contact Balance (`%` Left share), or `null` when suppressed. */
+    val latestGroundContactBalancePct: Double?
+        get() = balanceTracker.latestGroundContactBalancePct
+
     /**
      * Supplies external running cadence in `steps/min` (e.g., `2 * strides/min` from
      * [PolarLiveRunningCadenceEstimator]) to reinforce `< 130 spm` walking VO & GCT suppression.
@@ -106,13 +122,14 @@ class PolarH10RunningDynamicsEstimator(
     }
 
     /**
-     * Clears filter memories, rolling buffers, and emits `null` for both dynamics channels if active.
+     * Clears filter memories, rolling buffers, and emits `null` for all dynamics channels if active.
      */
     fun reset() {
         gravInitialized = false
         gravXMg = 0.0
         gravYMg = 0.0
         gravZMg = 0.0
+        gravityUnit.fill(0.0)
         lastRawTsMs = Long.MIN_VALUE
         avgDtMs = DEFAULT_DT_MS
         lastMotionTsMs = 0L
@@ -128,8 +145,11 @@ class PolarH10RunningDynamicsEstimator(
         prevStepPeakSampleIdx = -1
         pendingPeakSampleIdx = -1
         prevConfirmedPeakSampleIdx = -1
-        clearVoWindow()
-        clearGctWindow()
+        lastStanceIcIdx = -1
+        lastStanceToIdx = -1
+        suppressVo()
+        suppressGct()
+        balanceTracker.suppress()
     }
 
     /**
@@ -146,10 +166,10 @@ class PolarH10RunningDynamicsEstimator(
         lastRawTsMs = resolvedTs
 
         val dtSec = (dtMs.coerceIn(1.0, 50.0)) / MILLIS_PER_SEC
-        val aDynMps2 = projectOntoVerticalAxis(xMg.toDouble(), yMg.toDouble(), zMg.toDouble(), dtSec)
-
         val idx = totalPushed
         val ringSlot = idx % HISTORY_CAPACITY
+        val aDynMps2 = projectOntoVerticalAxis(xMg.toDouble(), yMg.toDouble(), zMg.toDouble(), dtSec, ringSlot)
+
         historyDynMps2[ringSlot] = aDynMps2
         historyTsMs[ringSlot] = resolvedTs
         historySmoothMps2[ringSlot] = compute3TapSmooth(idx, aDynMps2)
@@ -168,6 +188,10 @@ class PolarH10RunningDynamicsEstimator(
         val isHighRate200Hz = avgDtMs <= MAX_200HZ_DT_MS
         if (!isStandstillCleared && isHighRate200Hz) {
             detectAndAnalyzeStepPeak(bpCurr, idx, resolvedTs)
+        } else if (!isHighRate200Hz) {
+            suppressVo()
+            suppressGct()
+            balanceTracker.suppress()
         }
     }
 
@@ -189,12 +213,21 @@ class PolarH10RunningDynamicsEstimator(
         prevStepPeakSampleIdx = -1
         pendingPeakSampleIdx = -1
         prevConfirmedPeakSampleIdx = -1
+        lastStanceIcIdx = -1
+        lastStanceToIdx = -1
         totalPushed = 0
-        clearVoWindow()
-        clearGctWindow()
+        suppressVo()
+        suppressGct()
+        balanceTracker.suppress()
     }
 
-    private fun projectOntoVerticalAxis(xMg: Double, yMg: Double, zMg: Double, dtSec: Double): Double {
+    private fun projectOntoVerticalAxis(
+        xMg: Double,
+        yMg: Double,
+        zMg: Double,
+        dtSec: Double,
+        ringSlot: Int
+    ): Double {
         if (!gravInitialized) {
             gravInitialized = true
             gravXMg = xMg
@@ -208,7 +241,15 @@ class PolarH10RunningDynamicsEstimator(
         }
 
         val gravMag = sqrt(gravXMg * gravXMg + gravYMg * gravYMg + gravZMg * gravZMg)
-        if (gravMag < MIN_GRAVITY_MG) return 0.0
+        if (gravMag < MIN_GRAVITY_MG) {
+            gravityUnit.fill(0.0)
+            historyDynXMps2[ringSlot] = 0.0; historyDynYMps2[ringSlot] = 0.0; historyDynZMps2[ringSlot] = 0.0
+            return 0.0
+        }
+        gravityUnit[0] = gravXMg / gravMag; gravityUnit[1] = gravYMg / gravMag; gravityUnit[2] = gravZMg / gravMag
+        historyDynXMps2[ringSlot] = ((xMg - gravXMg) / MG_PER_G) * GRAVITY_MPS2
+        historyDynYMps2[ringSlot] = ((yMg - gravYMg) / MG_PER_G) * GRAVITY_MPS2
+        historyDynZMps2[ringSlot] = ((zMg - gravZMg) / MG_PER_G) * GRAVITY_MPS2
 
         val projMg = (xMg * gravXMg + yMg * gravYMg + zMg * gravZMg) / gravMag
         return ((projMg - gravMag) / MG_PER_G) * GRAVITY_MPS2
@@ -328,14 +369,17 @@ class PolarH10RunningDynamicsEstimator(
 
         val effectiveCadenceSpm = computeEffectiveCadenceSpm(stepIntervalMs)
 
-        // Suppress GCT cleanly during walking (< 130 spm) where double-support occurs.
+        // Suppress GCT and balance cleanly during walking (< 130 spm) where double-support occurs.
         if (effectiveCadenceSpm < WALKING_CADENCE_CUTOFF_SPM) {
             suppressGct()
+            balanceTracker.suppress()
             return
         }
 
         val gctMs = detectStanceDurationMs(peakIdx, (stepIntervalMs / avgDtMs).toInt()) ?: return
         publishRollingGct(gctMs)
+        val stanceTsMs = historyTsMs[peakIdx % HISTORY_CAPACITY]
+        balanceTracker.onStance(lastStanceIcIdx, peakIdx, lastStanceToIdx, stanceTsMs, gctMs, totalPushed)
     }
 
     private fun computeEffectiveCadenceSpm(stepIntervalMs: Long): Double {
@@ -383,6 +427,7 @@ class PolarH10RunningDynamicsEstimator(
             icIdx = i
             if (smoothAt(i) <= threshold) break
         }
+        lastStanceIcIdx = icIdx
         val baseTs = historyTsMs[icIdx % HISTORY_CAPACITY].toDouble()
         if (icIdx < peakIdx) {
             val lowVal = smoothAt(icIdx)
@@ -402,6 +447,7 @@ class PolarH10RunningDynamicsEstimator(
             toIdx = i
             if (smoothAt(i) <= threshold) break
         }
+        lastStanceToIdx = toIdx
         val baseTs = historyTsMs[toIdx % HISTORY_CAPACITY].toDouble()
         if (toIdx > peakIdx) {
             val lowVal = smoothAt(toIdx)
@@ -467,6 +513,8 @@ class PolarH10RunningDynamicsEstimator(
         prevStepPeakSampleIdx = -1
         pendingPeakSampleIdx = -1
         prevConfirmedPeakSampleIdx = -1
+        lastStanceIcIdx = -1
+        lastStanceToIdx = -1
         clearVoWindow()
         clearGctWindow()
         if (hadVo) {
@@ -475,6 +523,7 @@ class PolarH10RunningDynamicsEstimator(
         if (hadGct) {
             onGroundContactTime(null)
         }
+        balanceTracker.suppress()
     }
 
     private fun clearVoWindow() {
