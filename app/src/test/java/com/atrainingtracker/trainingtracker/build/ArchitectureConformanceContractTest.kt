@@ -87,8 +87,6 @@ class ArchitectureConformanceContractTest {
         val BASELINE_ALLOWED_UI_DB_CALLERS: Set<String> = setOf(
             "com/atrainingtracker/banalservice/ui/devices/devicedata/DeviceDataRepository.kt",
             "com/atrainingtracker/banalservice/ui/devices/devicedata/RawDeviceDataProvider.kt",
-            "com/atrainingtracker/banalservice/ui/sporttype/EditSportTypeDialog.kt",
-            "com/atrainingtracker/banalservice/ui/sporttype/SportTypeViewModel.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/EquipmentDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/SportDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt",
@@ -99,7 +97,6 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusDataProvider.kt",
             "com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusRepository.kt",
             "com/atrainingtracker/trainingtracker/ui/components/stats/StatsData.kt",
-            "com/atrainingtracker/trainingtracker/ui/equipment/EquipmentSensorOrdering.kt",
             "com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsViewModel.kt",
             "com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt",
             "com/atrainingtracker/trainingtracker/ui/sportingjourney/SportingJourneyRepository.kt",
@@ -308,9 +305,33 @@ class ArchitectureConformanceContractTest {
     @Test
     fun testBaseline_containsExpectedCount() {
         assertEquals(
-            "Expected exactly 20 recorded legacy UI database callers in ratcheting baseline (REQ-PRO-050.3, ATT-8131)",
-            20,
+            "Expected exactly 17 recorded legacy UI database callers in ratcheting baseline (REQ-PRO-050.3, ATT-10115)",
+            17,
             BASELINE_ALLOWED_UI_DB_CALLERS.size
+        )
+    }
+
+    @Test
+    @Tst("TST-SET-147.5")
+    fun testBanalServiceLayerDecoupling_noUpwardUiImportsOrRawRepositoryDbUpdates() {
+        val mainDir = findMainSourceDir()
+        val uiRefPattern = Regex("""com\.atrainingtracker\.(?:banalservice|trainingtracker)\.ui\b""")
+        val checkedBanalFiles = listOf(
+            "com/atrainingtracker/banalservice/BANALService.java",
+            "com/atrainingtracker/banalservice/devices/DeviceManager.java",
+            "com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java",
+            "com/atrainingtracker/banalservice/devices/bluetooth_le/polar/PolarOfflineGattCoordinator.kt"
+        )
+        for (rel in checkedBanalFiles) {
+            val stripped = stripComments(File(mainDir, rel).readText())
+            assertFalse("$rel must not reference any .ui.* package (REQ-SET-147.5)", uiRefPattern.containsMatchIn(stripped))
+        }
+        val repoContent = stripComments(
+            File(mainDir, "com/atrainingtracker/banalservice/ui/devices/devicedata/DeviceDataRepository.kt").readText()
+        )
+        assertFalse(
+            "DeviceDataRepository must not execute raw .database.update() or .database.query() (REQ-SET-147.5)",
+            Regex("""\.database\.(?:update|query)\s*\(""").containsMatchIn(repoContent)
         )
     }
 

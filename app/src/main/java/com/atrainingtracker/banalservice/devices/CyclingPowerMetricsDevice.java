@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.devices;
 
 import android.content.Context;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.VisibleForTesting;
@@ -42,9 +43,11 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Computed metrics device that calculates real-time power-to-weight ratio (W/kg),
@@ -73,6 +76,9 @@ public class CyclingPowerMetricsDevice extends MyDevice {
     public static final int DEFAULT_FALLBACK_CP_WATTS = 200;
 
     private final ScheduledExecutorService mScheduler = createScheduler();
+    private final Executor mBaselineExecutor;
+    private final AtomicLong mBaselineGeneration = new AtomicLong(0L);
+    private volatile boolean mIsShutDown = false;
     private MySensor<Double> mPowerToWeightSensor;
     private MySensor<Double> mNormalizedPowerSensor;
     private MySensor<Double> mIntensityFactorSensor;
@@ -246,16 +252,25 @@ public class CyclingPowerMetricsDevice extends MyDevice {
     }
 
     public CyclingPowerMetricsDevice(Context context, MySensorManager mySensorManager,
-                                     RecordingStateProvider recordingStateProvider,
-                                     AthleteWeightProvider weightProvider,
-                                     FtpProvider ftpProvider,
-                                     TimeProvider timeProvider,
-                                     CpProvider cpProvider,
+                                     RecordingStateProvider recordingStateProvider, AthleteWeightProvider weightProvider,
+                                     FtpProvider ftpProvider, TimeProvider timeProvider, CpProvider cpProvider,
+                                     WPrimeKjProvider wPrimeKjProvider,
+                                     CardioPowerDynamicsEnabledProvider cardioPowerDynamicsEnabledProvider,
+                                     CardioPowerBaselineProvider cardioBaselineProvider, InRideCalibrator inRideCalibrator) {
+        this(context, mySensorManager, recordingStateProvider, weightProvider, ftpProvider, timeProvider,
+                cpProvider, wPrimeKjProvider, cardioPowerDynamicsEnabledProvider, cardioBaselineProvider, inRideCalibrator, null);
+    }
+
+    @VisibleForTesting
+    public CyclingPowerMetricsDevice(Context context, MySensorManager mySensorManager,
+                                     RecordingStateProvider recordingStateProvider, AthleteWeightProvider weightProvider,
+                                     FtpProvider ftpProvider, TimeProvider timeProvider, CpProvider cpProvider,
                                      WPrimeKjProvider wPrimeKjProvider,
                                      CardioPowerDynamicsEnabledProvider cardioPowerDynamicsEnabledProvider,
                                      CardioPowerBaselineProvider cardioBaselineProvider,
-                                     InRideCalibrator inRideCalibrator) {
+                                     InRideCalibrator inRideCalibrator, Executor baselineExecutor) {
         super(context, mySensorManager, DeviceType.CYCLING_POWER_METRICS);
+        mBaselineExecutor = baselineExecutor != null ? baselineExecutor : (isAndroidMainLooperAvailable() ? mScheduler : Runnable::run);
         mRecordingStateProvider = recordingStateProvider != null ? recordingStateProvider : TrainingApplication::isRecordingSuspended;
         mWeightProvider = weightProvider != null ? weightProvider : SettingsDataStoreJavaHelper::getAthleteWeightKg;
         mFtpProvider = ftpProvider != null ? ftpProvider : SettingsDataStoreJavaHelper::getFtp;
@@ -377,10 +392,16 @@ public class CyclingPowerMetricsDevice extends MyDevice {
 
     @Override
     public synchronized void shutDown() {
+        mIsShutDown = true;
+        mBaselineGeneration.incrementAndGet();
         super.shutDown();
         if (mScheduler != null && !mScheduler.isShutdown()) {
             mScheduler.shutdownNow();
         }
+    }
+
+    private static boolean isAndroidMainLooperAvailable() {
+        try { return Looper.getMainLooper() != null; } catch (Throwable ignored) { return false; }
     }
 
     @Override
@@ -590,20 +611,30 @@ public class CyclingPowerMetricsDevice extends MyDevice {
             mCachedCardioEnabled = false;
         }
 
-        try {
-            mCurrentBaseline = mCardioBaselineProvider != null
-                    ? mCardioBaselineProvider.getBaseline(mContext)
-                    : new DynamicalBaseline(DEFAULT_FALLBACK_TAU, DEFAULT_FALLBACK_HR0, DEFAULT_FALLBACK_K);
-        } catch (Throwable t) {
-            mCurrentBaseline = new DynamicalBaseline(DEFAULT_FALLBACK_TAU, DEFAULT_FALLBACK_HR0, DEFAULT_FALLBACK_K);
-        }
-        if (mCurrentBaseline == null) {
-            mCurrentBaseline = new DynamicalBaseline(DEFAULT_FALLBACK_TAU, DEFAULT_FALLBACK_HR0, DEFAULT_FALLBACK_K);
-        }
+        mCurrentBaseline = new DynamicalBaseline(DEFAULT_FALLBACK_TAU, DEFAULT_FALLBACK_HR0, DEFAULT_FALLBACK_K);
+        final long generation = mBaselineGeneration.incrementAndGet();
+        scheduleBaselineHydrationLocked(generation);
 
         if (mLiveHrDriftSensor != null) {
             mLiveHrDriftSensor.newValue(null);
         }
+    }
+
+    private void scheduleBaselineHydrationLocked(final long generation) {
+        if (mIsShutDown || mCardioBaselineProvider == null) return;
+        try {
+            mBaselineExecutor.execute(() -> {
+                if (mIsShutDown || generation != mBaselineGeneration.get()) return;
+                DynamicalBaseline loaded = null;
+                try { loaded = mCardioBaselineProvider.getBaseline(mContext); } catch (Throwable ignored) { }
+                if (loaded == null) return;
+                synchronized (CyclingPowerMetricsDevice.this) {
+                    if (!mIsShutDown && !mInRideCalibrated && generation == mBaselineGeneration.get()) {
+                        mCurrentBaseline = loaded;
+                    }
+                }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException ignored) { }
     }
 
     /**
@@ -905,6 +936,7 @@ public class CyclingPowerMetricsDevice extends MyDevice {
             return false;
         }
         mInRideCalibrated = true;
+        mBaselineGeneration.incrementAndGet();
         if (mInRidePowerSamples.size() < PowerHrDynamicsCalculator.MIN_WINDOW_DURATION_SEC) {
             return false;
         }
@@ -941,6 +973,7 @@ public class CyclingPowerMetricsDevice extends MyDevice {
 
     @VisibleForTesting
     public synchronized void setCurrentBaseline(DynamicalBaseline baseline) {
+        mBaselineGeneration.incrementAndGet();
         mCurrentBaseline = baseline;
     }
 

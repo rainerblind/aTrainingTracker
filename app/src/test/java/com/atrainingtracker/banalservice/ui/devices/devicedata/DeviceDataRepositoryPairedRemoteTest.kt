@@ -60,9 +60,11 @@ class DeviceDataRepositoryPairedRemoteTest {
         every { Log.e(any<String>(), any<String>(), any()) } returns 0
 
         mockApplication = mockk(relaxed = true)
-        mockDevicesDb = mockk(relaxed = true)
+        every { mockApplication.applicationContext } returns mockApplication
         mockSqlDb = mockk(relaxed = true)
-        every { mockDevicesDb.database } returns mockSqlDb
+        every { mockSqlDb.isOpen } returns true
+        mockDevicesDb = io.mockk.spyk(object : DevicesDatabaseManager(mockApplication) {})
+        mockDevicesDb.setDatabaseForTesting(mockSqlDb)
 
         mockkStatic(DevicesDatabaseManager::class)
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDb
@@ -110,8 +112,13 @@ class DeviceDataRepositoryPairedRemoteTest {
             )
         } returns pairedCursor
 
-        val repo = DeviceDataRepository.getInstance(mockApplication)
-        val result = repo.getPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+        val testDispatcher = kotlinx.coroutines.test.StandardTestDispatcher()
+        val repo = DeviceDataRepository(mockApplication, testDispatcher, testDispatcher)
+        val result = try {
+            repo.getPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+        } finally {
+            repo.cancelScopeForTesting()
+        }
 
         assertEquals(
             "${DevicesDatabaseManager.DevicesDbHelper.PROTOCOL}=? AND ${DevicesDatabaseManager.DevicesDbHelper.PAIRED}=1",

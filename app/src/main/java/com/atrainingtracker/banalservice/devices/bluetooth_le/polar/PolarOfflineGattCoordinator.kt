@@ -32,8 +32,6 @@ import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
 import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
-import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.polar.androidcommunications.api.ble.BleLogger
 import com.polar.androidcommunications.api.ble.model.DisInfo
 import com.polar.sdk.api.PolarBleApi
@@ -1438,37 +1436,28 @@ object PolarOfflineGattCoordinator {
         }
     }
 
-    /**
-     * Patches missing HR samples into `WorkoutSamples.db` when [baseFileName] and [hrPairs] are
-     * non-empty, and idempotently records [SensorType.HR] into `AccumulatedSensors` strictly
-     * when at least one row was patched (`REQ-TRK-084.4`).
-     */
+    @Volatile private var backfillPersistencePort: PolarBackfillPersistencePort? = null
+
+    /** Registers the persistence port for offline Polar HR/sensor backfill (`REQ-SET-147.5`). */
+    @JvmStatic fun setBackfillPersistencePort(port: PolarBackfillPersistencePort?) { backfillPersistencePort = port }
+
+    /** Patches missing HR samples via [PolarBackfillPersistencePort] (`REQ-TRK-084.4`, `REQ-SET-147.5`). */
     fun patchMissingHeartRateAndRecordSensorType(
-        appContext: Context,
-        workoutId: Long,
-        baseFileName: String?,
-        anchorMs: Long,
-        hrPairs: List<android.util.Pair<Long, Int>>
+        appContext: Context, workoutId: Long, baseFileName: String?,
+        anchorMs: Long, hrPairs: List<android.util.Pair<Long, Int>>
     ): Int {
-        if (baseFileName.isNullOrEmpty() || hrPairs.isEmpty()) return 0
-        val samplesManager = WorkoutSamplesDatabaseManager.getInstance(appContext)
-        val patchedCount = samplesManager.patchMissingHeartRateSamples(baseFileName, anchorMs, hrPairs)
-        if (patchedCount > 0) {
-            recordBackfilledSensorTypes(appContext, workoutId, SensorType.HR)
-        }
+        val port = backfillPersistencePort
+        if (baseFileName.isNullOrEmpty() || hrPairs.isEmpty() || port == null) return 0
+        val patchedCount = port.patchMissingHeartRateSamples(appContext, baseFileName, anchorMs, hrPairs)
+        if (patchedCount > 0) recordBackfilledSensorTypes(appContext, workoutId, SensorType.HR)
         return patchedCount
     }
 
-    /**
-     * Idempotently records [sensorTypes] into `AccumulatedSensors` after offline Polar backfill
-     * completes so backfilled workouts retain accurate sensor metadata (`REQ-TRK-084.4`).
-     */
+    /** Idempotently records [sensorTypes] into `AccumulatedSensors` (`REQ-TRK-084.4`, `REQ-SET-147.5`). */
     fun recordBackfilledSensorTypes(context: Context, workoutId: Long, vararg sensorTypes: SensorType) {
-        if (workoutId <= 0L || sensorTypes.isEmpty()) return
-        try {
-            WorkoutRepository.getInstance(context).addAccumulatedSensorTypes(workoutId, sensorTypes.toSet())
-        } catch (t: Throwable) {
-            Log.w(TAG, "Non-fatal error recording backfilled sensor types for workout $workoutId: ${t.message}")
-        }
+        val port = backfillPersistencePort
+        if (workoutId <= 0L || sensorTypes.isEmpty() || port == null) return
+        try { port.addAccumulatedSensorTypes(context, workoutId, sensorTypes.toSet()) }
+        catch (t: Throwable) { Log.w(TAG, "Error recording backfilled sensors for $workoutId: ${t.message}") }
     }
 }

@@ -171,6 +171,9 @@ class PolarVeritySenseOfflineControllerTest {
         coEvery { mockApi.deleteTrainingSession(any(), any()) } just Runs
 
         PolarOfflineGattCoordinator.resetForTesting()
+        PolarOfflineGattCoordinator.setBackfillPersistencePort(
+            com.atrainingtracker.trainingtracker.repositories.WorkoutPolarBackfillAdapter
+        )
         PolarOfflineCapabilityStore.resetForTesting()
         PolarVeritySenseOfflineController.resetForTesting()
         PolarVeritySenseOfflineController.dispatcher = Dispatchers.Unconfined
@@ -178,6 +181,7 @@ class PolarVeritySenseOfflineControllerTest {
 
     @After
     fun tearDown() {
+        PolarOfflineGattCoordinator.setBackfillPersistencePort(null)
         PolarOfflineGattCoordinator.resetForTesting()
         PolarVeritySenseOfflineController.resetForTesting()
         PolarOfflineCapabilityStore.resetForTesting()

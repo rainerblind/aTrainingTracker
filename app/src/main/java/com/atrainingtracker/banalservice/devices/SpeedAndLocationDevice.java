@@ -26,7 +26,9 @@ import android.hardware.SensorEventListener;
 import android.hardware.SensorManager;
 import android.location.Location;
 import android.os.Handler;
+import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.Process;
 import android.util.Log;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -433,8 +435,34 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         return hasFreshStationary;
     }
 
+    private HandlerThread mImuHandlerThread = null;
+    private Handler mImuHandler = null;
+
+    @androidx.annotation.VisibleForTesting
+    protected Handler createImuHandler() {
+        if (mImuHandler != null) return mImuHandler;
+        try {
+            HandlerThread ht = new HandlerThread("SpeedLocImu", Process.THREAD_PRIORITY_BACKGROUND);
+            ht.start();
+            Looper looper = ht.getLooper();
+            if (looper != null) {
+                mImuHandlerThread = ht;
+                mImuHandler = new Handler(looper);
+                return mImuHandler;
+            }
+            ht.quitSafely();
+        } catch (Throwable ignored) {
+        }
+        return null;
+    }
+
+    private void quitImuHandlerThread() {
+        HandlerThread ht = mImuHandlerThread; mImuHandlerThread = null; mImuHandler = null;
+        if (ht != null) { try { ht.quitSafely(); } catch (Throwable ignored) { } }
+    }
+
     /**
-     * Registers the hardware accelerometer listener for IMU rest-variance calculation.
+     * Registers the hardware accelerometer listener on a dedicated background HandlerThread (`REQ-SET-147.2`).
      */
     protected synchronized void registerAccelerometer() {
         if (mAccelRegistered) {
@@ -446,21 +474,28 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 if (sm != null) {
                     mAccelerometerSensor = sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER);
                     if (mAccelerometerSensor != null) {
-                        sm.registerListener(this, mAccelerometerSensor, SensorManager.SENSOR_DELAY_UI);
+                        Handler handler = createImuHandler();
+                        if (handler != null) {
+                            sm.registerListener(this, mAccelerometerSensor, SensorManager.SENSOR_DELAY_UI, handler);
+                        } else {
+                            sm.registerListener(this, mAccelerometerSensor, SensorManager.SENSOR_DELAY_UI);
+                        }
                         mAccelRegistered = true;
                     }
                 }
             } catch (Exception e) {
                 Log.w(TAG, "Could not register accelerometer: " + e.getMessage());
+                quitImuHandlerThread();
             }
         }
     }
 
     /**
-     * Unregisters the hardware accelerometer listener to conserve battery.
+     * Unregisters the hardware accelerometer listener BEFORE quitting the HandlerThread (`REQ-SET-147.2`).
      */
     protected synchronized void unregisterAccelerometer() {
         if (!mAccelRegistered) {
+            quitImuHandlerThread();
             return;
         }
         if (mContext != null) {
@@ -478,6 +513,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
             }
         }
         mAccelRegistered = false;
+        quitImuHandlerThread();
     }
 
     /**

@@ -23,7 +23,10 @@ import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
+import com.atrainingtracker.banalservice.database.SportTypeRow
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -41,6 +44,28 @@ data class SimpleSportTypeInfo(
     val bSportType: BSportType
 )
 
+/**
+ * Pure domain representation of an equipment option linkable to a sport type (`REQ-SET-147.5`).
+ */
+data class SportTypeEquipmentOption(
+    val id: Long,
+    val name: String
+)
+
+/** Encapsulates sport-type save fields (`REQ-SET-147.5`). */
+data class SportTypeSaveRequest(
+    val id: Long,
+    val name: String,
+    val bSportType: BSportType,
+    val minSpeed: Double,
+    val maxSpeed: Double,
+    val stravaName: String?,
+    val tcxName: String,
+    val gcName: String,
+    val gcSubSport: String,
+    val linkedEquipmentIds: List<Long>
+)
+
 class SportTypesRepository private constructor(private val context: Context) :
     CoroutineScope {
 
@@ -49,6 +74,8 @@ class SportTypesRepository private constructor(private val context: Context) :
     override val coroutineContext = Dispatchers.IO + job
 
     private val sportTypeDatabaseManager get() = SportTypeDatabaseManager.getInstance(context)
+    private val sportTypeLinksManager by lazy { SportTypeEquipmentLinkManager.getInstance(context) }
+    private val equipmentDbHelper get() = EquipmentDbHelper.getInstance(context)
 
     val sportTypesList: List<SimpleSportTypeInfo>
         get() = sportTypeDatabaseManager.getSportTypes(BSportType.UNKNOWN).map {
@@ -96,13 +123,57 @@ class SportTypesRepository private constructor(private val context: Context) :
         sportTypeDatabaseManager.getSportTypesIdList(sportType, avgSpd)
 
     /**
-     * Resolves whether the specified sport type represents an indoor activity (REQ-TRK-077.1).
+     * Resolves whether the specified sport type represents an indoor activity in a single SQLite query
+     * (`REQ-TRK-077.1`, `REQ-SET-147.1`).
      */
     fun isIndoorSportType(sportId: Long): Boolean {
-        val uiName = getUIName(sportId)
-        val tcxName = getTcxName(sportId)
-        val stravaName = getStravaName(sportId)
-        return isIndoorName(uiName) || isIndoorName(tcxName) || isIndoorName(stravaName)
+        val names = sportTypeDatabaseManager.getSportTypeIndoorNames(sportId)
+        return names.any { isIndoorName(it) }
+    }
+
+    /** Returns all persisted sport-type rows ordered by `MIN_AVG_SPEED ASC` (`REQ-SET-147.5`). */
+    fun getAllSportTypeRows(): List<SportTypeRow> {
+        return sportTypeDatabaseManager.allSportTypeRecords
+    }
+
+    /** Returns true when [id] is a user-deletable custom sport type (`REQ-SET-147.1`, `REQ-SET-147.5`). */
+    fun canDelete(id: Long): Boolean {
+        return SportTypeDatabaseManager.canDelete(id)
+    }
+
+    /** Returns active linkable equipment options for [bSportType] (`REQ-SET-147.1`, `REQ-SET-147.5`). */
+    fun getAvailableEquipment(bSportType: BSportType): List<SportTypeEquipmentOption> =
+        equipmentDbHelper.getEquipmentItems(bSportType, true).map { SportTypeEquipmentOption(it.id, it.name) }
+
+    /** Returns linked equipment IDs for [sportTypeId] (`REQ-SET-147.5`). */
+    fun getLinkedEquipmentIds(sportTypeId: Long): List<Long> =
+        sportTypeLinksManager.getEquipmentIdsForSport(sportTypeId)
+
+    /** Resolves display names for [equipmentIds] (`REQ-SET-147.5`). */
+    fun getEquipmentNamesByIds(equipmentIds: List<Long>): List<String> =
+        equipmentIds.filter { it > 0 }.mapNotNull { equipmentDbHelper.getEquipmentNameFromId(it) }
+
+    /** Persists a sport type (preserving `osmRenderTheme`) and its equipment links (`REQ-SET-147.5`). */
+    fun saveSportType(req: SportTypeSaveRequest): Long {
+        val actualId = sportTypeDatabaseManager.updateSportTypeWithGcSubSport(
+            req.id, req.name, req.bSportType, req.minSpeed, req.maxSpeed,
+            req.stravaName, req.tcxName, req.gcName, req.gcSubSport
+        )
+        if (actualId != -1L) {
+            sportTypeLinksManager.updateLinksForSportType(actualId, req.linkedEquipmentIds)
+        }
+        return actualId
+    }
+
+    /**
+     * Deletes a custom sport type and its equipment links strictly when [canDelete] permits deletion
+     * (`REQ-SET-147.1`, `REQ-SET-147.5`). Never wipes equipment links of built-in system sport types.
+     */
+    fun deleteSportTypeIfAllowed(id: Long): Boolean {
+        if (!canDelete(id)) return false
+        sportTypeDatabaseManager.delete(id)
+        sportTypeLinksManager.updateLinksForSportType(id, emptyList())
+        return true
     }
 
     /**

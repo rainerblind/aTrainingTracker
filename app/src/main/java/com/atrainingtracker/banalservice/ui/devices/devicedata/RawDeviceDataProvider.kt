@@ -19,122 +19,175 @@
 package com.atrainingtracker.banalservice.ui.devices.devicedata
 
 import android.database.Cursor
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
-import com.atrainingtracker.util.safeEnumValueOf
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WheelPosition
+import com.atrainingtracker.util.safeEnumValueOf
+
+/**
+ * Pre-loaded `O(1)`-per-table bulk snapshot eliminating N+1 SQLite query storms when hydrating
+ * device lists in [RawDeviceDataProvider] (`REQ-SET-147.5`, `ATT-10115`).
+ */
+data class DeviceBatchSnapshot(
+    val powerFlagsByDeviceId: Map<Long, Int>,
+    val linkedEquipmentByDeviceId: Map<Long, List<String>>,
+    val availableEquipmentBySport: Map<BSportType, List<String>>,
+    val equipmentIdByName: Map<String, Long>,
+    val wheelPositionsByEquipmentId: Map<Long, Map<Long, WheelPosition>>,
+    val deviceNameById: Map<Long, String>,
+    val sportTypeNamesByEquipmentId: Map<Long, List<String>> = emptyMap()
+)
 
 class RawDeviceDataProvider(
     val devicesDatabaseManager: DevicesDatabaseManager,
     val equipmentDbHelper: EquipmentDbHelper,
     val discoveryManager: EquipmentAndSportTypeDiscoveryManager
 ) {
-    fun getDeviceData(cursor: Cursor): DeviceRawData {
-        val id = cursor.getLong(cursor.getColumnIndexOrThrow(DevicesDatabaseManager.DevicesDbHelper.C_ID))
-        
-        val typeString = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE)
-        val deviceType = DeviceType.fromPersistedName(typeString, DeviceType.DUMMY)
-
-        val protocolString = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.PROTOCOL)
-        val protocol = safeEnumValueOf(protocolString, Protocol.ALL, "RawDeviceDataProvider")
-
-        val lastSeen = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.LAST_ACTIVE)
-        val batteryPercentage = getSafeInt(cursor, DevicesDatabaseManager.DevicesDbHelper.LAST_BATTERY_PERCENTAGE)
-        val manufacturer = BleDisStringSanitizer.sanitize(getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.MANUFACTURER_NAME)) ?: ""
-        val deviceName = BleDisStringSanitizer.sanitize(getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.NAME)) ?: ""
-        val isPaired = getSafeInt(cursor, DevicesDatabaseManager.DevicesDbHelper.PAIRED) == 1
-        
-        val calibIdx = cursor.getColumnIndex(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR)
-        val calibrationValue = if (calibIdx != -1 && !cursor.isNull(calibIdx)) {
-            cursor.getDouble(calibIdx)
-        } else null
-
-        val baselineIdx = cursor.getColumnIndex(DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE)
-        val baselineCircumference = if (baselineIdx != -1 && !cursor.isNull(baselineIdx)) {
-            cursor.getDouble(baselineIdx)
-        } else null
-
-        val offlineRecIdx = cursor.getColumnIndex(DevicesDatabaseManager.DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING)
-        val polarH10OfflineRecording = if (offlineRecIdx != -1 && !cursor.isNull(offlineRecIdx)) {
-            cursor.getInt(offlineRecIdx) == 1
-        } else true
-
-        val liveImuIdx = cursor.getColumnIndex(DevicesDatabaseManager.DevicesDbHelper.POLAR_LIVE_IMU_ENABLED)
-        val polarLiveImuEnabled = if (liveImuIdx != -1 && !cursor.isNull(liveImuIdx)) {
-            cursor.getInt(liveImuIdx) == 1
-        } else false
-
-        val powerFeaturesFlags = devicesDatabaseManager.getBikePowerSensorFlags(id)
-        val canLinkEquipment = DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)
-        val linkedEquipment = if (canLinkEquipment) {
-            equipmentDbHelper.getLinkedEquipmentFromDeviceId(id)
-        } else {
-            emptyList()
-        }
-        val availableEquipment = if (canLinkEquipment) {
-            try {
-                equipmentDbHelper.getEquipment(deviceType.sportType)
-            } catch (e: Exception) {
-                emptyList()
+    /**
+     * Loads all auxiliary device metadata in `O(1)` bulk queries across `Devices.db` and
+     * `Equipment.db` so `loadAllDevices()` avoids N+1 per-row DB queries (`REQ-SET-147.5`).
+     */
+    fun createBatchSnapshot(): DeviceBatchSnapshot {
+        val powerFlags = runCatching { devicesDatabaseManager.allBikePowerSensorFlags }.getOrDefault(emptyMap())
+        val deviceNames = runCatching { devicesDatabaseManager.allDeviceNames }.getOrDefault(emptyMap())
+        val linkedEquipment = runCatching { equipmentDbHelper.allLinkedEquipmentByDeviceId }.getOrDefault(emptyMap())
+        val equipmentIdByName = runCatching { equipmentDbHelper.allEquipmentIdByName }.getOrDefault(emptyMap())
+        val wheelPositionsByEq = runCatching {
+            equipmentDbHelper.allDeviceWheelPositionsByEquipmentId
+        }.getOrDefault(emptyMap())
+        val availableBySport = buildMap<BSportType, List<String>> {
+            for (sport in listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)) {
+                put(sport, runCatching { equipmentDbHelper.getEquipment(sport) }.getOrDefault(emptyList()))
             }
-        } else {
-            emptyList()
         }
+        val sportNamesByEq = runCatching {
+            discoveryManager.getLinkedSportTypeNamesByEquipmentId()
+        }.getOrDefault(emptyMap())
+        return DeviceBatchSnapshot(
+            powerFlags, linkedEquipment, availableBySport, equipmentIdByName,
+            wheelPositionsByEq, deviceNames, sportNamesByEq
+        )
+    }
 
-        // Predict linked sport types based on equipment mapping
-        val linkedSportTypes = if (canLinkEquipment) {
-            discoveryManager.getLinkedSportTypeNames(setOf(id)).toList()
-        } else {
-            emptyList()
-        }
-
-        val (linkedWheelPositions, wheelPositionConflicts) = if (canLinkEquipment && isWheelSpeedSensor(deviceType)) {
-            hydrateWheelPositionsAndConflicts(id, linkedEquipment, availableEquipment)
-        } else {
-            emptyMap<String, WheelPosition>() to emptyMap<String, Map<WheelPosition, String>>()
-        }
-
-        val btAddress = getSafeString(cursor, DevicesDatabaseManager.DevicesDbHelper.BT_ADDRESS)
-            .takeIf { it.isNotBlank() }
-            ?: if (deviceType == DeviceType.HRM && protocol == Protocol.BLUETOOTH_LE) {
-                runCatching { devicesDatabaseManager.getBluetoothMACAddress(id) }
-                    .getOrNull()
-                    ?.takeIf { it.isNotBlank() }
-            } else {
-                null
-            }
-
+    @JvmOverloads
+    fun getDeviceData(cursor: Cursor, snapshot: DeviceBatchSnapshot? = null): DeviceRawData {
+        val id = cursor.getLong(cursor.getColumnIndexOrThrow(DevicesDbHelper.C_ID))
+        val rawType = getSafeString(cursor, DevicesDbHelper.DEVICE_TYPE)
+        val deviceType = DeviceType.fromPersistedName(rawType, DeviceType.DUMMY)
+        val rawProto = getSafeString(cursor, DevicesDbHelper.PROTOCOL)
+        val protocol = safeEnumValueOf(rawProto, Protocol.ALL, "RawDeviceDataProvider")
+        val canLink = DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)
+        val linkedEquip = resolveLinkedEquipment(id, canLink, snapshot)
+        val availEquip = resolveAvailableEquipment(deviceType, canLink, snapshot)
+        val (wheelPos, wheelConflicts) = resolveWheelData(id, deviceType, canLink, linkedEquip, availEquip, snapshot)
+        val rawMfr = getSafeString(cursor, DevicesDbHelper.MANUFACTURER_NAME)
         return DeviceRawData(
             id = id,
             protocol = protocol,
             deviceType = deviceType,
-            lastSeen = lastSeen,
-            batteryPercentage = batteryPercentage,
-            manufacturer = manufacturer,
-            deviceName = deviceName,
-            isPaired = isPaired,
-            calibrationValue = calibrationValue,
-            linkedEquipment = linkedEquipment,
-            availableEquipment = availableEquipment,
-            powerFeaturesFlags = powerFeaturesFlags,
-            linkedSportTypes = linkedSportTypes,
-            baselineCircumference = baselineCircumference,
-            polarH10OfflineRecording = polarH10OfflineRecording,
-            polarLiveImuEnabled = polarLiveImuEnabled,
-            linkedWheelPositions = linkedWheelPositions,
-            wheelPositionConflicts = wheelPositionConflicts,
-            btAddress = btAddress
+            lastSeen = getSafeString(cursor, DevicesDbHelper.LAST_ACTIVE),
+            batteryPercentage = getSafeInt(cursor, DevicesDbHelper.LAST_BATTERY_PERCENTAGE),
+            manufacturer = BleDisStringSanitizer.sanitize(rawMfr) ?: "",
+            deviceName = BleDisStringSanitizer.sanitize(getSafeString(cursor, DevicesDbHelper.NAME)) ?: "",
+            isPaired = getSafeInt(cursor, DevicesDbHelper.PAIRED) == 1,
+            calibrationValue = getOptionalDouble(cursor, DevicesDbHelper.CALIBRATION_FACTOR),
+            linkedEquipment = linkedEquip,
+            availableEquipment = availEquip,
+            powerFeaturesFlags = resolvePowerFlags(id, snapshot),
+            linkedSportTypes = resolveLinkedSportTypes(id, canLink, linkedEquip, snapshot),
+            baselineCircumference = getOptionalDouble(cursor, DevicesDbHelper.BASELINE_CIRCUMFERENCE),
+            polarH10OfflineRecording = getOptionalBool(cursor, DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING, true),
+            polarLiveImuEnabled = getOptionalBool(cursor, DevicesDbHelper.POLAR_LIVE_IMU_ENABLED, false),
+            linkedWheelPositions = wheelPos,
+            wheelPositionConflicts = wheelConflicts,
+            btAddress = resolveBtAddress(cursor, id, deviceType, protocol, snapshot)
         )
     }
 
-    /**
-     * Resolves per-bike [WheelPosition] assignments for this sensor and any conflicting FRONT/REAR
-     * assignments held by other sensors on each bike (`REQ-SEN-031.1`).
-     */
+    private fun resolvePowerFlags(id: Long, snapshot: DeviceBatchSnapshot?): Int =
+        snapshot?.powerFlagsByDeviceId?.get(id)
+            ?: if (snapshot != null) 0 else devicesDatabaseManager.getBikePowerSensorFlags(id)
+
+    private fun resolveLinkedEquipment(
+        id: Long, canLink: Boolean, snapshot: DeviceBatchSnapshot?
+    ): List<String> = when {
+        !canLink -> emptyList()
+        snapshot != null -> snapshot.linkedEquipmentByDeviceId[id].orEmpty()
+        else -> equipmentDbHelper.getLinkedEquipmentFromDeviceId(id)
+    }
+
+    private fun resolveAvailableEquipment(
+        deviceType: DeviceType, canLink: Boolean, snapshot: DeviceBatchSnapshot?
+    ): List<String> = if (!canLink) {
+        emptyList()
+    } else {
+        snapshot?.availableEquipmentBySport?.get(deviceType.sportType)
+            ?: runCatching { equipmentDbHelper.getEquipment(deviceType.sportType) }.getOrDefault(emptyList())
+    }
+
+    private fun resolveLinkedSportTypes(
+        id: Long, canLink: Boolean, linkedEquip: List<String>, snapshot: DeviceBatchSnapshot?
+    ): List<String> = when {
+        !canLink || linkedEquip.isEmpty() -> emptyList()
+        snapshot != null -> linkedEquip.asSequence()
+            .mapNotNull { snapshot.equipmentIdByName[it] }
+            .flatMap { snapshot.sportTypeNamesByEquipmentId[it].orEmpty().asSequence() }
+            .distinct()
+            .toList()
+        else -> discoveryManager.getLinkedSportTypeNames(setOf(id)).toList()
+    }
+
+    private fun resolveWheelData(
+        id: Long, deviceType: DeviceType, canLink: Boolean,
+        linkedEquip: List<String>, availEquip: List<String>, snapshot: DeviceBatchSnapshot?
+    ): Pair<Map<String, WheelPosition>, Map<String, Map<WheelPosition, String>>> = when {
+        !canLink || !isWheelSpeedSensor(deviceType) -> emptyMap<String, WheelPosition>() to emptyMap()
+        snapshot != null -> hydrateWheelPositionsFromSnapshot(id, linkedEquip, availEquip, snapshot)
+        else -> hydrateWheelPositionsAndConflicts(id, linkedEquip, availEquip)
+    }
+
+    private fun resolveBtAddress(
+        cursor: Cursor, id: Long, deviceType: DeviceType, protocol: Protocol, snapshot: DeviceBatchSnapshot?
+    ): String? {
+        val fromCursor = getSafeString(cursor, DevicesDbHelper.BT_ADDRESS).takeIf { it.isNotBlank() }
+        val fallbackNeeded = fromCursor == null && snapshot == null &&
+            deviceType == DeviceType.HRM && protocol == Protocol.BLUETOOTH_LE
+        return fromCursor ?: if (fallbackNeeded) {
+            runCatching { devicesDatabaseManager.getBluetoothMACAddress(id) }
+                .getOrNull()?.takeIf { it.isNotBlank() }
+        } else {
+            null
+        }
+    }
+
+    private fun hydrateWheelPositionsFromSnapshot(
+        sensorId: Long,
+        linkedEquipment: List<String>,
+        availableEquipment: List<String>,
+        snapshot: DeviceBatchSnapshot
+    ): Pair<Map<String, WheelPosition>, Map<String, Map<WheelPosition, String>>> {
+        val positions = linkedEquipment.associateWith { eqName ->
+            val eqId = snapshot.equipmentIdByName[eqName] ?: -1L
+            snapshot.wheelPositionsByEquipmentId[eqId]?.get(sensorId) ?: WheelPosition.UNSPECIFIED
+        }
+        val conflicts = mutableMapOf<String, Map<WheelPosition, String>>()
+        for (eqName in (linkedEquipment + availableEquipment).distinct()) {
+            val eqId = snapshot.equipmentIdByName[eqName] ?: continue
+            val bikePositions = snapshot.wheelPositionsByEquipmentId[eqId].orEmpty()
+            val occupied = collectOccupiedPositions(sensorId, bikePositions) { otherId ->
+                snapshot.deviceNameById[otherId]?.takeIf { it.isNotBlank() } ?: "#$otherId"
+            }
+            if (occupied.isNotEmpty()) conflicts[eqName] = occupied
+        }
+        return positions to conflicts
+    }
+
     private fun hydrateWheelPositionsAndConflicts(
         sensorId: Long,
         linkedEquipment: List<String>,
@@ -156,20 +209,37 @@ class RawDeviceDataProvider(
             val bikePositions = runCatching {
                 equipmentDbHelper.getDeviceWheelPositionsForEquipment(eqId)
             }.getOrDefault(emptyMap())
-            val occupiedByOthers = mutableMapOf<WheelPosition, String>()
-            for ((otherSensorId, pos) in bikePositions) {
-                if (otherSensorId != sensorId && (pos == WheelPosition.FRONT || pos == WheelPosition.REAR)) {
-                    val otherName = runCatching {
-                        devicesDatabaseManager.getDeviceName(otherSensorId)
-                    }.getOrNull()?.takeIf { it.isNotBlank() } ?: "#$otherSensorId"
-                    occupiedByOthers[pos] = otherName
-                }
+            val occupied = collectOccupiedPositions(sensorId, bikePositions) { otherId ->
+                runCatching { devicesDatabaseManager.getDeviceName(otherId) }
+                    .getOrNull()?.takeIf { it.isNotBlank() } ?: "#$otherId"
             }
-            if (occupiedByOthers.isNotEmpty()) {
-                conflicts[eqName] = occupiedByOthers
-            }
+            if (occupied.isNotEmpty()) conflicts[eqName] = occupied
         }
         return positions to conflicts
+    }
+
+    private fun collectOccupiedPositions(
+        sensorId: Long,
+        bikePositions: Map<Long, WheelPosition>,
+        nameResolver: (Long) -> String
+    ): Map<WheelPosition, String> {
+        val occupied = mutableMapOf<WheelPosition, String>()
+        for ((otherSensorId, pos) in bikePositions) {
+            if (otherSensorId != sensorId && (pos == WheelPosition.FRONT || pos == WheelPosition.REAR)) {
+                occupied[pos] = nameResolver(otherSensorId)
+            }
+        }
+        return occupied
+    }
+
+    private fun getOptionalDouble(cursor: Cursor, columnName: String): Double? {
+        val idx = cursor.getColumnIndex(columnName)
+        return if (idx != -1 && !cursor.isNull(idx)) cursor.getDouble(idx) else null
+    }
+
+    private fun getOptionalBool(cursor: Cursor, columnName: String, default: Boolean): Boolean {
+        val idx = cursor.getColumnIndex(columnName)
+        return if (idx != -1 && !cursor.isNull(idx)) cursor.getInt(idx) == 1 else default
     }
 
     private fun getSafeString(cursor: Cursor, columnName: String): String {

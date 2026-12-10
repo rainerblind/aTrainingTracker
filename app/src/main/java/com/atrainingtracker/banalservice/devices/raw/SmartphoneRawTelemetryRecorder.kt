@@ -27,6 +27,7 @@ import android.os.SystemClock
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,8 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.io.OutputStreamWriter
 import java.nio.charset.StandardCharsets
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.GZIPOutputStream
@@ -210,6 +213,8 @@ class SmartphoneRawTelemetryRecorder(
                     lastFlushMs = nowMs
                 }
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (_: Throwable) {
             // Best-effort cleanup in finally block
         } finally {
@@ -227,8 +232,7 @@ class SmartphoneRawTelemetryRecorder(
             }
 
             if (writtenRowCount.get() > 0L && tempFile.exists() && tempFile.length() > 0L) {
-                if (targetFile.exists()) targetFile.delete()
-                tempFile.renameTo(targetFile)
+                RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
             } else {
                 if (tempFile.exists()) tempFile.delete()
             }
@@ -323,6 +327,59 @@ class SmartphoneRawTelemetryRecorder(
         internal var elapsedRealtimeNanosProvider: () -> Long = { defaultElapsedRealtimeNanos() }
 
         private val sessionLock = Any()
+        private val drainingByFileBaseName = HashMap<String, CountDownLatch>()
+        private var sessionGeneration: Long = 0L
+
+        private data class DetachedSession(
+            val recorder: SmartphoneRawTelemetryRecorder?,
+            val drainLatch: CountDownLatch?,
+            val sameFileLatch: CountDownLatch?,
+            val generation: Long
+        )
+
+        private fun detachActiveForTransitionLocked(targetFileBaseName: String?): DetachedSession {
+            val gen = ++sessionGeneration
+            stopCaptureOnlyLocked()
+            val prev = activeRecorder
+            activeRecorder = null
+            currentSportId = -1L
+            currentBSportCode = -1
+            currentCarriageCode = PhoneCarriageMode.UNKNOWN.code
+            val prevLatch = if (prev != null) {
+                CountDownLatch(1).also { drainingByFileBaseName[prev.fileBaseName] = it }
+            } else {
+                null
+            }
+            val sameFileLatch = if (targetFileBaseName != null) {
+                drainingByFileBaseName[targetFileBaseName]
+            } else {
+                null
+            }
+            return DetachedSession(prev, prevLatch, sameFileLatch, gen)
+        }
+
+        private fun drainDetachedOutsideLock(
+            prev: SmartphoneRawTelemetryRecorder?,
+            prevLatch: CountDownLatch?,
+            sameFileLatch: CountDownLatch?,
+            awaitSameFileOnly: Boolean
+        ) {
+            if (prev != null && prevLatch != null) {
+                try {
+                    prev.stopBlocking()
+                } finally {
+                    synchronized(sessionLock) {
+                        if (drainingByFileBaseName[prev.fileBaseName] === prevLatch) {
+                            drainingByFileBaseName.remove(prev.fileBaseName)
+                        }
+                    }
+                    prevLatch.countDown()
+                }
+            }
+            if (awaitSameFileOnly && sameFileLatch != null && sameFileLatch !== prevLatch) {
+                runCatching { sameFileLatch.await(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+            }
+        }
 
         /**
          * Returns the unified `CLOCK_BOOTTIME` timestamp in nanoseconds (`SystemClock.elapsedRealtimeNanos()`),
@@ -407,39 +464,17 @@ class SmartphoneRawTelemetryRecorder(
         ): SmartphoneRawTelemetryRecorder? {
             if (context == null || fileBaseName.isNullOrBlank() || !isEnabled(context)) return null
             val target = getSidecarFile(context, fileBaseName) ?: return null
+            val d = synchronized(sessionLock) { detachActiveForTransitionLocked(fileBaseName) }
+            drainDetachedOutsideLock(d.recorder, d.drainLatch, d.sameFileLatch, awaitSameFileOnly = true)
             return synchronized(sessionLock) {
-                stopActiveSessionLocked()
-                val rec = SmartphoneRawTelemetryRecorder(
-                    targetFile = target,
-                    metadata = buildMetadata(sportId),
-                    resumeExisting = false,
-                    fileBaseName = fileBaseName
-                )
-                rec.start()
-                activeRecorder = rec
-                currentSportId = sportId
-                currentBSportCode = bSportCode
-                currentCarriageCode = PhoneCarriageMode.UNKNOWN.code
-                rec.record(
-                    PhoneRawTelemetryRow(
-                        currentElapsedRealtimeNanos(),
-                        System.currentTimeMillis(),
-                        PhoneRawChannel.STATE,
-                        sportId.toDouble(),
-                        bSportCode.toDouble(),
-                        currentCarriageCode.toDouble()
-                    )
-                )
-                startSensorCaptureLocked(context)
-                rec
+                if (d.generation != sessionGeneration) return@synchronized null
+                activateRecorderLocked(context, target, fileBaseName, sportId, bSportCode, false)
             }
         }
 
         /**
-         * Resumes an active session across service recreation or user resume. Reuses an
-         * already-active in-memory recorder for the same [fileBaseName] cleanly without
-         * stopping/re-salvaging (mirroring `PolarRawTelemetryRecorder`), or salvages any
-         * crash-truncated `.tmp` archive on disk and emits an initial `STATE` row.
+         * Resumes an active session across service recreation or user resume, salvaging any
+         * crash-truncated `.tmp` archive on disk and emitting an initial `STATE` row.
          */
         @JvmStatic
         @JvmOverloads
@@ -449,63 +484,68 @@ class SmartphoneRawTelemetryRecorder(
             sportId: Long,
             bSportCode: Int = -1
         ): SmartphoneRawTelemetryRecorder? {
-            if (context == null || fileBaseName.isNullOrBlank() || !isEnabled(context)) return null
-            return synchronized(sessionLock) {
+            val target = if (context != null && !fileBaseName.isNullOrBlank() && isEnabled(context)) {
+                getSidecarFile(context, fileBaseName)
+            } else {
+                null
+            }
+            if (context == null || fileBaseName.isNullOrBlank() || target == null) return null
+            var reused: SmartphoneRawTelemetryRecorder? = null
+            val d: DetachedSession? = synchronized(sessionLock) {
                 val existing = activeRecorder
                 if (existing != null && existing.fileBaseName == fileBaseName && !existing.isStopped()) {
                     updateSportState(sportId, bSportCode)
-                    return@synchronized existing
+                    reused = existing
+                    null
+                } else {
+                    detachActiveForTransitionLocked(fileBaseName)
                 }
-                val target = getSidecarFile(context, fileBaseName) ?: return@synchronized null
-                stopActiveSessionLocked()
-                val rec = SmartphoneRawTelemetryRecorder(
-                    targetFile = target,
-                    metadata = buildMetadata(sportId),
-                    resumeExisting = true,
-                    fileBaseName = fileBaseName
-                )
-                rec.start()
-                activeRecorder = rec
-                currentSportId = sportId
-                currentBSportCode = bSportCode
-                currentCarriageCode = PhoneCarriageMode.UNKNOWN.code
-                rec.record(
-                    PhoneRawTelemetryRow(
-                        currentElapsedRealtimeNanos(),
-                        System.currentTimeMillis(),
-                        PhoneRawChannel.STATE,
-                        sportId.toDouble(),
-                        bSportCode.toDouble(),
-                        currentCarriageCode.toDouble()
-                    )
-                )
-                startSensorCaptureLocked(context)
-                rec
+            }
+            return if (reused != null) {
+                reused
+            } else {
+                d?.let {
+                    drainDetachedOutsideLock(it.recorder, it.drainLatch, it.sameFileLatch, awaitSameFileOnly = true)
+                }
+                synchronized(sessionLock) {
+                    if (d != null && d.generation != sessionGeneration) return@synchronized null
+                    activateRecorderLocked(context, target, fileBaseName, sportId, bSportCode, true)
+                }
             }
         }
 
-        /**
-         * Stops sensor capture and finalizes the active recording session (if any).
-         */
+        private fun activateRecorderLocked(
+            context: Context,
+            target: File,
+            fileBaseName: String,
+            sportId: Long,
+            bSportCode: Int,
+            resumeExisting: Boolean
+        ): SmartphoneRawTelemetryRecorder {
+            val rec = SmartphoneRawTelemetryRecorder(
+                targetFile = target, metadata = buildMetadata(sportId),
+                resumeExisting = resumeExisting, fileBaseName = fileBaseName
+            )
+            rec.start()
+            activeRecorder = rec
+            currentSportId = sportId
+            currentBSportCode = bSportCode
+            currentCarriageCode = PhoneCarriageMode.UNKNOWN.code
+            rec.record(
+                PhoneRawTelemetryRow(
+                    currentElapsedRealtimeNanos(), System.currentTimeMillis(),
+                    PhoneRawChannel.STATE, sportId.toDouble(), bSportCode.toDouble(), currentCarriageCode.toDouble()
+                )
+            )
+            startSensorCaptureLocked(context)
+            return rec
+        }
+
+        /** Stops capture and finalizes active session strictly outside [sessionLock] (`REQ-SET-147.3`). */
         @JvmStatic
         fun stopActiveSession() {
-            val toStop = synchronized(sessionLock) {
-                stopCaptureOnlyLocked()
-                val prev = activeRecorder
-                activeRecorder = null
-                currentSportId = -1L
-                currentBSportCode = -1
-                currentCarriageCode = PhoneCarriageMode.UNKNOWN.code
-                prev
-            }
-            toStop?.stopBlocking()
-        }
-
-        private fun stopActiveSessionLocked() {
-            stopCaptureOnlyLocked()
-            val prev = activeRecorder
-            activeRecorder = null
-            prev?.stopBlocking()
+            val detached = synchronized(sessionLock) { detachActiveForTransitionLocked(null) }
+            drainDetachedOutsideLock(detached.recorder, detached.drainLatch, null, awaitSameFileOnly = false)
         }
 
         private fun startSensorCaptureLocked(context: Context) {

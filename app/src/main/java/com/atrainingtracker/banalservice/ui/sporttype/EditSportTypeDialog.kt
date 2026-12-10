@@ -70,15 +70,13 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.exporter.writer.ExportSportMapper
+import com.atrainingtracker.trainingtracker.repositories.SportTypeEquipmentOption
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningAccordionSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
-import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -115,17 +113,12 @@ fun EditSportTypeDialog(
     var gcName by remember { mutableStateOf(item.gcName) }
     var gcSubSport by remember { mutableStateOf(item.gcSubSport) }
 
-    // This will hold the equipment fetched from the DB based on the current bSportType
-    var availableEquipment by remember { mutableStateOf<List<EquipmentDbHelper.EquipmentData>>(emptyList()) }
+    // This will hold the equipment fetched from the repository based on the current bSportType
+    var availableEquipment by remember { mutableStateOf<List<SportTypeEquipmentOption>>(emptyList()) }
 
-    // Automatically re-fetch equipment whenever bSportType changes
+    // Automatically re-fetch equipment off-Main whenever bSportType changes
     LaunchedEffect(bSportType) {
-        // Since availableEquipment(bSportType) performs a DB query,
-        // we run it in a background thread
-        val equip = withContext(Dispatchers.IO) {
-            viewModel.availableEquipment(bSportType)
-        }
-        availableEquipment = equip
+        availableEquipment = viewModel.availableEquipment(bSportType)
     }
     var selectedEquipIds by remember { mutableStateOf(item.linkedEquipmentIds.toSet()) }
     var isAdvancedExpanded by rememberSaveable { mutableStateOf(false) }
@@ -440,7 +433,7 @@ fun SportTypeDropdown(
 @Composable
 fun MultiSelectEquipmentSpinner(
     title: String,
-    allEquipment: List<EquipmentDbHelper.EquipmentData>,
+    allEquipment: List<SportTypeEquipmentOption>,
     selectedIds: Set<Long>,
     onToggleEquipment: (Long) -> Unit
 ) {

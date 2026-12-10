@@ -320,8 +320,8 @@ class DeviceManagerDiscoveryTest {
         // startSearchForPairedDevices is called upon workout end
         deviceManager.startSearchForPairedDevices()
 
-        // createPairedRemoteDevices strictly filters by protocol and inspects database
-        verify(atLeast = 1) { mockDevicesDbManager.database }
+        // createPairedRemoteDevices strictly filters by protocol and queries paired remote devices
+        verify(atLeast = 1) { mockDevicesDbManager.getPairedRemoteDevices(any()) }
     }
 
     /**

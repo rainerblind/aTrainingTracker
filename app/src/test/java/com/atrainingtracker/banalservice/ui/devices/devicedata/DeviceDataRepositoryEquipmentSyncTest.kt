@@ -69,6 +69,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
         every { Log.w(any<String>(), any<String>()) } returns 0
+        every { Log.w(any<String>(), any<String>(), any()) } returns 0
         every { Log.e(any<String>(), any<String>()) } returns 0
 
         mockApplication = mockk(relaxed = true)
@@ -80,9 +81,14 @@ class DeviceDataRepositoryEquipmentSyncTest {
         mockDiscoveryManager = mockk(relaxed = true)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(mockDiscoveryManager)
 
+        EquipmentDbHelper.resetForTesting(null)
         mockkConstructor(EquipmentDbHelper::class)
         every { anyConstructed<EquipmentDbHelper>().getLinkedEquipmentFromDeviceId(any()) } returns emptyList()
         every { anyConstructed<EquipmentDbHelper>().getEquipment(any()) } returns emptyList()
+        every { anyConstructed<EquipmentDbHelper>().removeAllLinksForDevice(any()) } returns 0
+        every { anyConstructed<EquipmentDbHelper>().getAllEquipmentIdByName() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllLinkedEquipmentByDeviceId() } returns emptyMap()
+        every { anyConstructed<EquipmentDbHelper>().getAllDeviceWheelPositionsByEquipmentId() } returns emptyMap()
 
         mockkConstructor(RawDeviceDataProvider::class)
     }
@@ -91,6 +97,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
     fun tearDown() {
         DeviceDataRepository.resetForTesting(null)
         EquipmentRepository.resetForTesting(null)
+        EquipmentDbHelper.resetForTesting(null)
         EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
         TuningPreferencesDataStore.setInstanceForTesting(null)
         Dispatchers.resetMain()
@@ -149,6 +156,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
             linkedSportTypes = emptyList()
         )
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns mockRawData
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns mockRawData
 
         // Initialize repository with testDispatcher
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
@@ -295,6 +303,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
         every { mockEqDb.getEquipmentId("Gravel Bike") } returns 10L
         every { mockEqDb.getEquipmentId("Road Bike") } returns 20L
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns initialRaw
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns initialRaw
 
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
         DeviceDataRepository.resetForTesting(repository)
@@ -354,6 +363,7 @@ class DeviceDataRepositoryEquipmentSyncTest {
         every { mockEqDb.getEquipmentId("Gravel Bike") } returns 10L
         every { mockEqDb.getEquipmentId("Road Bike") } returns 20L
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } returns initialRaw
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } returns initialRaw
 
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
         DeviceDataRepository.resetForTesting(repository)
@@ -448,6 +458,12 @@ class DeviceDataRepositoryEquipmentSyncTest {
                 else -> if (phaseAfterMove) sensorBAfter else sensorBInitial
             }
         }
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } answers {
+            when (cursorIdx) {
+                0 -> if (phaseAfterMove) sensorAAfter else sensorAInitial
+                else -> if (phaseAfterMove) sensorBAfter else sensorBInitial
+            }
+        }
 
         val repository = DeviceDataRepository(mockApplication, testDispatcher)
         DeviceDataRepository.resetForTesting(repository)
@@ -518,6 +534,9 @@ class DeviceDataRepositoryEquipmentSyncTest {
         every { mockDevicesDb.getCursorForAllDevices() } returns mockCursor
         every { mockDevicesDb.getDeviceCursor(77L) } returns mockCursor
         every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor) } answers {
+            if (enabledInDb) hrmAfterEnableRaw else hrmInitialRaw
+        }
+        every { anyConstructed<RawDeviceDataProvider>().getDeviceData(mockCursor, any()) } answers {
             if (enabledInDb) hrmAfterEnableRaw else hrmInitialRaw
         }
 

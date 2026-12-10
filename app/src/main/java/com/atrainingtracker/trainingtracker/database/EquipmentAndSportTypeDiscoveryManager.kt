@@ -213,6 +213,28 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
     }
 
     /**
+     * Bulk-loads linked sport type UI names keyed by equipment ID for `O(1)` device list hydration
+     * (`REQ-SET-147.5`).
+     */
+    fun getLinkedSportTypeNamesByEquipmentId(): Map<Long, List<String>> {
+        val sportRows = runCatching { sportTypeManager.allSportTypeRecords }.getOrDefault(emptyList())
+        if (sportRows.isEmpty()) return emptyMap()
+        val retiredIds = runCatching { equipmentDbHelper.retiredEquipmentIds }.getOrDefault(emptySet())
+        val result = mutableMapOf<Long, LinkedHashSet<String>>()
+        for (row in sportRows) {
+            val eqIds = runCatching {
+                sportTypeEquipmentLinkHelper.getEquipmentIdsForSport(row.id)
+            }.getOrDefault(emptyList())
+            for (eqId in eqIds) {
+                if (eqId > 0L && eqId !in retiredIds && row.uiName.isNotBlank()) {
+                    result.getOrPut(eqId) { LinkedHashSet() }.add(row.uiName)
+                }
+            }
+        }
+        return result.mapValues { it.value.toList() }
+    }
+
+    /**
      * Returns all SportType IDs linked to a specific workout.
      */
     fun getLinkedSportTypeIds(workoutId: Long): Set<Long> {

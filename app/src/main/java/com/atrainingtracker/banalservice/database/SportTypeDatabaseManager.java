@@ -580,9 +580,9 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
     public List<SimpleSportTypeInfo> getSportTypes(BSportType bSportType) {
         List<SimpleSportTypeInfo> sensors = new ArrayList<>();
 
-        // Basic selection: Get ID and Name
-        // We filter by Name to ensure we only show devices the user has actually named/identified
-        String selection = SportType.UI_NAME + " IS NOT NULL AND " + SportType.UI_NAME + " != ''";
+        // Basic selection: Get ID and Name, excluding placeholders (REQ-SET-147.4)
+        String selection = SportType.UI_NAME + " IS NOT NULL AND " + SportType.UI_NAME + " != ''"
+                + " AND COALESCE(" + SportType.IS_PLACEHOLDER + ", 0) = 0";
 
         if (bSportType == BSportType.BIKE) {
             selection += " AND (" + SportType.BASE_SPORT_TYPE + " = '" + BSportType.BIKE + "')";
@@ -612,6 +612,43 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         }
 
         return sensors;
+    }
+
+    /** Single-row projection of UI/TCX/Strava names for indoor-activity detection (`REQ-SET-147.1`). */
+    @NonNull
+    public String[] getSportTypeIndoorNames(long id) {
+        try (Cursor c = getDatabase().query(SportType.TABLE,
+                new String[]{SportType.UI_NAME, SportType.TCX_NAME, SportType.STRAVA_NAME},
+                SportType.C_ID + "=?", new String[]{Long.toString(id)}, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                return new String[]{c.getString(0), c.getString(1), c.getString(2)};
+            }
+        }
+        return new String[]{null, null, null};
+    }
+
+    /** Returns all sport-type rows ordered by {@code MIN_AVG_SPEED ASC} (`REQ-SET-147.5`). */
+    @NonNull
+    public List<SportTypeRow> getAllSportTypeRecords() {
+        List<SportTypeRow> list = new ArrayList<>();
+        try (Cursor c = getDatabase().query(SportType.TABLE, null, null, null, null, null,
+                SportType.MIN_AVG_SPEED + " ASC")) {
+            if (c != null) {
+                int idC = c.getColumnIndexOrThrow(SportType.C_ID), nameC = c.getColumnIndexOrThrow(SportType.UI_NAME);
+                int baseC = c.getColumnIndexOrThrow(SportType.BASE_SPORT_TYPE), minC = c.getColumnIndexOrThrow(SportType.MIN_AVG_SPEED);
+                int maxC = c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED), stravaC = c.getColumnIndexOrThrow(SportType.STRAVA_NAME);
+                int tcxC = c.getColumnIndexOrThrow(SportType.TCX_NAME), gcC = c.getColumnIndexOrThrow(SportType.GOLDEN_CHEETAH_NAME);
+                int subC = c.getColumnIndex(SportType.GOLDEN_CHEETAH_SUB_SPORT), phC = c.getColumnIndex(SportType.IS_PLACEHOLDER);
+                while (c.moveToNext()) {
+                    String sub = (subC != -1 && !c.isNull(subC) && c.getString(subC) != null) ? c.getString(subC).trim() : "";
+                    list.add(new SportTypeRow(c.getLong(idC), c.getString(nameC),
+                            EnumUtils.safeValueOf(BSportType.class, c.getString(baseC), BSportType.UNKNOWN, TAG),
+                            c.getDouble(minC), c.getDouble(maxC), c.getString(stravaC), c.getString(tcxC),
+                            c.getString(gcC), sub, phC != -1 && c.getInt(phC) == 1));
+                }
+            }
+        }
+        return list;
     }
 
     /**
@@ -891,7 +928,8 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
 
         @Override
         public String toString() {
-            return TrainingApplication.getAppContext().getString(UIId);
+            Context appCtx = TrainingApplication.getAppContext();
+            return appCtx != null ? appCtx.getString(UIId) : name();
         }
 
         public BSportType getBSportType() {

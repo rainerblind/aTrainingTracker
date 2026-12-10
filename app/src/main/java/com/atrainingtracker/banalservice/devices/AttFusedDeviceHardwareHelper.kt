@@ -33,6 +33,9 @@ import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
 import android.os.Build
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -74,7 +77,8 @@ internal object AttFusedDeviceHardwareHelper {
         val hasStepPermission: Boolean,
         val classifier: PhoneCarriageClassifier,
         val tag: String,
-        val onAccelRegistered: (Sensor) -> Unit
+        val onAccelRegistered: (Sensor) -> Unit,
+        val handler: Handler? = null
     )
 
     fun safeElapsedRealtimeNanos(): Long = try {
@@ -172,11 +176,20 @@ internal object AttFusedDeviceHardwareHelper {
         }
     }
 
-    fun registerPressureSensor(sm: SensorManager?, listener: SensorEventListener, tag: String): Sensor? {
+    private fun registerWithOptionalHandler(
+        sm: SensorManager, l: SensorEventListener, s: Sensor, delay: Int, h: Handler?
+    ) {
+        if (h != null) sm.registerListener(l, s, delay, h) else sm.registerListener(l, s, delay)
+    }
+
+    @JvmOverloads
+    fun registerPressureSensor(
+        sm: SensorManager?, listener: SensorEventListener, tag: String, handler: Handler? = null
+    ): Sensor? {
         if (sm == null) return null
         return try {
-            sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.also { pressure ->
-                sm.registerListener(listener, pressure, SensorManager.SENSOR_DELAY_NORMAL)
+            sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.also {
+                registerWithOptionalHandler(sm, listener, it, SensorManager.SENSOR_DELAY_NORMAL, handler)
             }
         } catch (e: Exception) {
             Log.w(tag, "Failed to register pressure listener: ${e.message}")
@@ -199,26 +212,26 @@ internal object AttFusedDeviceHardwareHelper {
         var registeredAccel: Sensor? = null
         return try {
             sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { accel ->
-                sm.registerListener(req.listener, accel, SensorManager.SENSOR_DELAY_GAME)
+                registerWithOptionalHandler(sm, req.listener, accel, SensorManager.SENSOR_DELAY_GAME, req.handler)
                 registeredSensors.add(accel)
                 registeredAccel = accel
             }
             if (AttFusedPreferences.isEffectiveGyroActive(req.context)) {
                 sm.getDefaultSensor(Sensor.TYPE_GYROSCOPE)?.let { gyro ->
-                    sm.registerListener(req.listener, gyro, SensorManager.SENSOR_DELAY_GAME)
+                    registerWithOptionalHandler(sm, req.listener, gyro, SensorManager.SENSOR_DELAY_GAME, req.handler)
                     registeredSensors.add(gyro)
                 }
             }
             val rot = sm.getDefaultSensor(Sensor.TYPE_GAME_ROTATION_VECTOR)
                 ?: sm.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR)
             rot?.let {
-                sm.registerListener(req.listener, it, SensorManager.SENSOR_DELAY_GAME)
+                registerWithOptionalHandler(sm, req.listener, it, SensorManager.SENSOR_DELAY_GAME, req.handler)
                 registeredSensors.add(it)
             }
             if (req.includePressure) {
-                sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { pressure ->
-                    sm.registerListener(req.listener, pressure, SensorManager.SENSOR_DELAY_NORMAL)
-                    registeredSensors.add(pressure)
+                sm.getDefaultSensor(Sensor.TYPE_PRESSURE)?.let { p ->
+                    registerWithOptionalHandler(sm, req.listener, p, SensorManager.SENSOR_DELAY_NORMAL, req.handler)
+                    registeredSensors.add(p)
                 }
             }
             registerStepDetectorIfPermitted(sm, req)?.let(registeredSensors::add)
@@ -251,7 +264,7 @@ internal object AttFusedDeviceHardwareHelper {
         if (!req.hasStepPermission) return null
         return try {
             sm.getDefaultSensor(Sensor.TYPE_STEP_DETECTOR)?.also { step ->
-                sm.registerListener(req.listener, step, SensorManager.SENSOR_DELAY_NORMAL)
+                registerWithOptionalHandler(sm, req.listener, step, SensorManager.SENSOR_DELAY_NORMAL, req.handler)
                 req.classifier.setStepDetectorRegistered(true)
             }
         } catch (secEx: SecurityException) {
@@ -409,7 +422,8 @@ internal object AttFusedDeviceHardwareHelper {
         private val sensorManager: SensorManager?,
         private val mySensorManager: MySensorManager?,
         private val tag: String,
-        private val onMarkActive: () -> Unit
+        private val onMarkActive: () -> Unit,
+        private val imuHandlerFactory: (() -> Pair<HandlerThread?, Handler?>)? = null
     ) {
         var updatesRegistered: Boolean = false
             private set
@@ -420,51 +434,65 @@ internal object AttFusedDeviceHardwareHelper {
         var wheelListenerRegistered: Boolean = false
             private set
         private var scheduler: ScheduledExecutorService? = null
+        private var imuHandlerThread: HandlerThread? = null
+        private var imuHandler: Handler? = null
+
+        private fun ensureImuHandler(): Handler? {
+            imuHandler?.let { return it }
+            val (ht, h) = try {
+                imuHandlerFactory?.invoke() ?: startImuHandlerThread()
+            } catch (_: Throwable) { null to null }
+            imuHandlerThread = ht; imuHandler = h
+            return h
+        }
+
+        private fun startImuHandlerThread(): Pair<HandlerThread?, Handler?> {
+            val t = HandlerThread("AttFusedImu", Process.THREAD_PRIORITY_BACKGROUND)
+            t.start()
+            return t.looper?.let { t to Handler(it) } ?: run { runCatching { t.quitSafely() }; null to null }
+        }
+
+        private fun stopImuHandlerThread() {
+            val ht = imuHandlerThread; imuHandlerThread = null; imuHandler = null
+            ht?.let { runCatching { it.quitSafely() } }
+        }
+
+        fun hasActiveImuHandlerThreadForTesting(): Boolean = imuHandlerThread != null
 
         fun registerImuSensors(
-            listener: SensorEventListener,
-            hasStepPermission: Boolean,
-            classifier: PhoneCarriageClassifier,
-            onAccelRegistered: (Sensor) -> Unit
+            listener: SensorEventListener, hasStepPermission: Boolean,
+            classifier: PhoneCarriageClassifier, onAccelRegistered: (Sensor) -> Unit
         ) {
             if (imuSensorsRegistered) return
             val req = ImuRegistrationRequest(
-                context, sensorManager, listener, false, hasStepPermission, classifier, tag, onAccelRegistered
+                context, sensorManager, listener, false,
+                hasStepPermission, classifier, tag, onAccelRegistered, ensureImuHandler()
             )
             if (AttFusedDeviceHardwareHelper.registerImuSensors(req)) {
-                imuSensorsRegistered = true
-                onMarkActive()
-            }
+                imuSensorsRegistered = true; onMarkActive()
+            } else if (!pressureListenerRegistered) { stopImuHandlerThread() }
         }
 
-        fun syncPressureListener(
-            listener: SensorEventListener,
-            positionActive: Boolean,
-            verticalBaroActive: Boolean
-        ) {
+        fun syncPressureListener(listener: SensorEventListener, positionActive: Boolean, verticalBaroActive: Boolean) {
             val wantPressure = positionActive || verticalBaroActive
             if (wantPressure && !pressureListenerRegistered) {
-                if (registerPressureSensor(sensorManager, listener, tag) != null) {
-                    pressureListenerRegistered = true
-                    onMarkActive()
-                }
+                if (registerPressureSensor(sensorManager, listener, tag, ensureImuHandler()) != null) {
+                    pressureListenerRegistered = true; onMarkActive()
+                } else if (!imuSensorsRegistered) { stopImuHandlerThread() }
             } else if (!wantPressure && pressureListenerRegistered) {
                 unregisterPressureSensor(sensorManager, listener, tag)
                 pressureListenerRegistered = false
+                if (!imuSensorsRegistered) stopImuHandlerThread()
             }
         }
 
         fun unregisterImuAndPressure(
-            listener: SensorEventListener,
-            classifier: PhoneCarriageClassifier,
-            onCleared: () -> Unit
+            listener: SensorEventListener, classifier: PhoneCarriageClassifier, onCleared: () -> Unit
         ) {
-            if (!imuSensorsRegistered && !pressureListenerRegistered) return
+            if (!imuSensorsRegistered && !pressureListenerRegistered) { stopImuHandlerThread(); return }
             safeUnregisterSensorListener(sensorManager, listener, tag)
-            imuSensorsRegistered = false
-            pressureListenerRegistered = false
-            onCleared()
-            classifier.setStepDetectorRegistered(false)
+            imuSensorsRegistered = false; pressureListenerRegistered = false
+            stopImuHandlerThread(); onCleared(); classifier.setStepDetectorRegistered(false)
         }
 
         fun syncLocationListener(

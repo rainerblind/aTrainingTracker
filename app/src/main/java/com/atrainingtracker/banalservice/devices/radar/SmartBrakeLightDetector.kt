@@ -23,8 +23,12 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
+import android.os.Handler
+import android.os.HandlerThread
+import android.os.Process
 import android.os.SystemClock
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.abs
 import kotlin.math.sqrt
@@ -121,6 +125,15 @@ object SmartBrakeLightDetector : SensorEventListener {
     private var decelerationStartRealtimeMs = 0L
 
     private var sensorManager: SensorManager? = null
+    private var imuHandlerThread: HandlerThread? = null
+    private var imuHandler: Handler? = null
+
+    @VisibleForTesting
+    internal var imuHandlerFactory: (() -> Pair<HandlerThread?, Handler?>)? = null
+
+    @VisibleForTesting
+    internal fun hasActiveImuHandlerThreadForTesting(): Boolean =
+        synchronized(detectorLock) { imuHandlerThread != null }
 
     /**
      * Android [SensorEventListener] callback.
@@ -145,37 +158,65 @@ object SmartBrakeLightDetector : SensorEventListener {
     }
 
     /**
-     * Registers IMU listeners with Android [SensorManager] during active cycling workout.
+     * Registers IMU listeners with Android [SensorManager] on a dedicated background [HandlerThread]
+     * during active cycling workout (`REQ-SET-147.2`).
      */
     @JvmStatic
     @JvmOverloads
     fun startListening(context: Context, customSensorManager: SensorManager? = null) {
+        var failedThreadToQuit: HandlerThread? = null
         synchronized(detectorLock) {
-            if (isListening || !enabledFlag.get() || autoBypassedFlag.get()) return
-            val sm = customSensorManager
-                ?: (context.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
-                ?: return
-            val linAcc = sm.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
-            val gravity = sm.getDefaultSensor(Sensor.TYPE_GRAVITY)
-            if (linAcc != null) {
-                sm.registerListener(this, linAcc, SensorManager.SENSOR_DELAY_GAME)
+            val sm = resolveSensorManagerIfEligible(context, customSensorManager)
+            val linAcc = sm?.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION)
+            val gravity = sm?.getDefaultSensor(Sensor.TYPE_GRAVITY)
+            if (sm != null && (linAcc != null || gravity != null)) {
+                failedThreadToQuit = registerBrakeSensorsLocked(sm, linAcc, gravity)
             }
-            if (gravity != null) {
-                sm.registerListener(this, gravity, SensorManager.SENSOR_DELAY_UI)
+        }
+        failedThreadToQuit?.let { runCatching { it.quitSafely() } }
+    }
+
+    private fun resolveSensorManagerIfEligible(ctx: Context, customSm: SensorManager?): SensorManager? =
+        if (isListening || !enabledFlag.get() || autoBypassedFlag.get()) null
+        else customSm ?: (ctx.applicationContext.getSystemService(Context.SENSOR_SERVICE) as? SensorManager)
+
+    private fun registerBrakeSensorsLocked(sm: SensorManager, linAcc: Sensor?, gravity: Sensor?): HandlerThread? {
+        val (ht, handler) = createImuHandler()
+        return try {
+            val ok = registerOpt(sm, linAcc, SensorManager.SENSOR_DELAY_GAME, handler) &&
+                registerOpt(sm, gravity, SensorManager.SENSOR_DELAY_UI, handler)
+            if (!ok) { runCatching { sm.unregisterListener(this) }; ht } else {
+                sensorManager = sm; imuHandlerThread = ht; imuHandler = handler; isListening = true
+                Log.i(TAG, "SensorManager listeners registered for SmartBrakeLightDetector"); null
             }
-            sensorManager = sm
-            isListening = true
-            Log.i(TAG, "SensorManager listeners registered for SmartBrakeLightDetector")
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to register SmartBrakeLightDetector listeners: ${e.message}")
+            runCatching { sm.unregisterListener(this) }; ht
         }
     }
 
+    private fun registerOpt(sm: SensorManager, s: Sensor?, delay: Int, h: Handler?): Boolean = when {
+        s == null -> true
+        h != null -> sm.registerListener(this, s, delay, h)
+        else -> sm.registerListener(this, s, delay)
+    }
+
+    private fun createImuHandler(): Pair<HandlerThread?, Handler?> = try {
+        imuHandlerFactory?.invoke() ?: HandlerThread("SmartBrakeImu", Process.THREAD_PRIORITY_BACKGROUND).let { ht ->
+            ht.start()
+            ht.looper?.let { ht to Handler(it) } ?: run { runCatching { ht.quitSafely() }; null to null }
+        }
+    } catch (_: Throwable) { null to null }
+
     /**
      * Unregisters IMU listeners from Android [SensorManager] to prevent battery drain.
-     * Releases any active brake state via [RadarLightController.triggerBrakeLight] strictly OUTSIDE [detectorLock].
+     * Quits [HandlerThread] (`quitSafely`, never `join` under lock) and releases any active brake
+     * state via [RadarLightController.triggerBrakeLight] strictly OUTSIDE [detectorLock] (`REQ-CON-056.4`).
      */
     @JvmStatic
     fun stopListening() {
         val shouldReleaseBrake: Boolean
+        val threadToQuit: HandlerThread?
         synchronized(detectorLock) {
             if (!isListening) return
             try {
@@ -184,12 +225,16 @@ object SmartBrakeLightDetector : SensorEventListener {
                 Log.w(TAG, "Error unregistering sensor listeners", e)
             }
             sensorManager = null
+            threadToQuit = imuHandlerThread
+            imuHandlerThread = null
+            imuHandler = null
             isListening = false
             decelerationStartRealtimeMs = 0L
             shouldReleaseBrake = isBraking
             isBraking = false
             Log.i(TAG, "SensorManager listeners unregistered for SmartBrakeLightDetector")
         }
+        threadToQuit?.let { runCatching { it.quitSafely() } }
         if (shouldReleaseBrake) {
             Log.i(TAG, "Deceleration brake event ended; releasing to post-brake hold window")
             RadarLightController.triggerBrakeLight(active = false, nowMs = safeElapsedRealtime())

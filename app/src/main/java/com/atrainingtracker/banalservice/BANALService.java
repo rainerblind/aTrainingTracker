@@ -29,6 +29,7 @@ import android.content.pm.PackageManager;
 import android.os.Binder;
 import android.os.Build;
 import android.os.IBinder;
+import android.os.Looper;
 import android.util.Log;
 
 import androidx.annotation.VisibleForTesting;
@@ -64,6 +65,10 @@ import java.util.EnumSet;
 import java.util.LinkedList;
 import java.util.List;
 import java.util.Set;
+import java.util.concurrent.Executor;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 import static com.atrainingtracker.trainingtracker.TrainingApplication.REQUEST_NEW_LAP;
 import static com.atrainingtracker.trainingtracker.TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES;
@@ -219,10 +224,54 @@ public class BANALService
             clearInferredSportTelemetry();
         }
     };
+    private static final class UserSportSelection {
+        static final UserSportSelection NONE = new UserSportSelection(-1L, BSportType.UNKNOWN);
+        final long sportTypeId;
+        @NonNull final BSportType bSportType;
+        UserSportSelection(long sportTypeId, @NonNull BSportType bSportType) { this.sportTypeId = sportTypeId; this.bSportType = bSportType; }
+    }
     private volatile long mUserSelectedSportTypeId = -1;
     @NonNull
     private volatile BSportType mUserSelectedBSportType = BSportType.UNKNOWN;
     private volatile boolean mHaveUserSelectedSportType = false;
+    @NonNull
+    private volatile UserSportSelection mUserSportSelection = UserSportSelection.NONE;
+    private final Object mUserSportLock = new Object();
+    private volatile boolean mIsDestroyed = false;
+    private final AtomicLong mSportSelectionGeneration = new AtomicLong(0L);
+    private final Object mDbExecutorLock = new Object();
+    @Nullable
+    private volatile ExecutorService mOwnedDbExecutor = null;
+    @Nullable
+    private volatile Executor mDbExecutorOverride = null;
+
+    @VisibleForTesting
+    public void setDbExecutorForTesting(@Nullable Executor executor) { mDbExecutorOverride = executor; }
+
+    @Nullable
+    private Executor resolveDbExecutor() {
+        if (mIsDestroyed) return null;
+        Executor override = mDbExecutorOverride;
+        if (override != null) return override;
+        boolean hasMain = false;
+        try { hasMain = Looper.getMainLooper() != null && this.getClass() == BANALService.class && !"robolectric".equalsIgnoreCase(android.os.Build.FINGERPRINT); } catch (Throwable ignored) { }
+        if (!hasMain) return Runnable::run;
+        synchronized (mDbExecutorLock) {
+            if (mIsDestroyed) return null;
+            ExecutorService exec = mOwnedDbExecutor;
+            if (exec == null || exec.isShutdown()) {
+                mOwnedDbExecutor = exec = Executors.newSingleThreadExecutor(r -> { Thread t = new Thread(r, "BANAL-DB-IO"); t.setDaemon(true); return t; });
+            }
+            return exec;
+        }
+    }
+
+    private void submitDbTask(@NonNull Runnable task) {
+        if (mIsDestroyed) return;
+        Executor exec = resolveDbExecutor();
+        if (exec == null) return;
+        try { exec.execute(task); } catch (java.util.concurrent.RejectedExecutionException e) { Log.d(TAG, "Ignoring DB task during BANALService teardown"); }
+    }
     @NonNull
     private volatile BSportType mInferredBSportType = BSportType.UNKNOWN;
     @NonNull
@@ -534,16 +583,21 @@ public class BANALService
     }
 
     /**
-     * REQ-TRK-077.1: Updates indoor mode based on the given sport type id.
+     * REQ-TRK-077.1 / REQ-SET-147.1: Updates indoor mode off-Main based on the given sport type id.
      */
     public void updateIndoorModeForSportType(long sportTypeId) {
-        boolean isIndoor = false;
-        try {
-            isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
-        } catch (Throwable t) {
-            Log.w(TAG, "Error resolving indoor status for sport type " + sportTypeId, t);
-        }
-        setIndoorMode(isIndoor);
+        final long gen = mSportSelectionGeneration.get();
+        submitDbTask(() -> {
+            if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+            boolean isIndoor = false;
+            try {
+                isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId);
+            } catch (Throwable t) {
+                Log.w(TAG, "Error resolving indoor status for sport type " + sportTypeId, t);
+            }
+            if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+            setIndoorMode(isIndoor);
+        });
     }
 
     public static List<MySensor> getSensorList(SensorType sensorType) {
@@ -605,26 +659,35 @@ public class BANALService
     }
 
     private void setUserSelectedSportTypeId(long sportTypeId) {
-        BSportType resolvedSportType = BSportType.UNKNOWN;
-        try {
-            BSportType lookedUp = getSportTypesRepository().getBSportType(sportTypeId);
-            if (lookedUp != null) {
-                resolvedSportType = lookedUp;
+        final long gen = mSportSelectionGeneration.incrementAndGet();
+        submitDbTask(() -> {
+            if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+            BSportType resolvedSportType = BSportType.UNKNOWN;
+            boolean isIndoor = false;
+            try {
+                SportTypesRepository repo = getSportTypesRepository();
+                BSportType lookedUp = repo.getBSportType(sportTypeId);
+                if (lookedUp != null) resolvedSportType = lookedUp;
+                isIndoor = repo.isIndoorSportType(sportTypeId);
+            } catch (Throwable t) {
+                Log.w(TAG, "Error resolving sport metadata for sport type " + sportTypeId, t);
             }
-        } catch (Throwable t) {
-            Log.w(TAG, "Error resolving BSportType for sport type " + sportTypeId, t);
-        }
-        // Publish ID and cached BSportType before setting mHaveUserSelectedSportType = true (JMM release).
-        mUserSelectedSportTypeId = sportTypeId;
-        mUserSelectedBSportType = resolvedSportType;
-        mHaveUserSelectedSportType = true;
-        updateIndoorModeForSportType(sportTypeId);
-        sendBroadcast(new Intent(SPORT_TYPE_CHANGED_BY_USER_INTENT)
-                .setPackage(this.getPackageName()));
-        if (TrainingApplication.startSearchWhenUserChangesSport()) {
-            sendBroadcast(new Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+            synchronized (mUserSportLock) {
+                if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+                // Publish immutable pair atomically before setting mHaveUserSelectedSportType (no torn pair).
+                mUserSportSelection = new UserSportSelection(sportTypeId, resolvedSportType);
+                mUserSelectedSportTypeId = sportTypeId;
+                mUserSelectedBSportType = resolvedSportType;
+                mHaveUserSelectedSportType = true;
+            }
+            setIndoorMode(isIndoor);
+            sendBroadcast(new Intent(SPORT_TYPE_CHANGED_BY_USER_INTENT)
                     .setPackage(this.getPackageName()));
-        }
+            if (TrainingApplication.startSearchWhenUserChangesSport()) {
+                sendBroadcast(new Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                        .setPackage(this.getPackageName()));
+            }
+        });
     }
 
     private SportTypesRepository mSportTypesRepository;
@@ -636,7 +699,7 @@ public class BANALService
     }
 
     public BSportType getUserSelectedBSportType() {
-        return mHaveUserSelectedSportType ? mUserSelectedBSportType : null;
+        return mHaveUserSelectedSportType ? mUserSportSelection.bSportType : null;
     }
 
     private void setUserSelectedBSportType(BSportType bSportType) {
@@ -646,7 +709,7 @@ public class BANALService
     /** Tier 1 (user selection) or Tier 2 (external hardware) sport type only (REQ-FIL-030.2). */
     @NonNull
     public BSportType getAuthoritativeBSportType() {
-        if (mHaveUserSelectedSportType) return mUserSelectedBSportType;
+        if (mHaveUserSelectedSportType) return mUserSportSelection.bSportType;
         DeviceManager dm = cDeviceManager;
         return dm != null ? dm.getSportType() : BSportType.UNKNOWN;
     }
@@ -707,7 +770,7 @@ public class BANALService
     /** Tier 1 (User incl. OTHER) > 1.5 (Multisport) > 2 (HW) > 3 (Kinematic) > 4 (Resolved) (REQ-FIL-046.1). */
     @NonNull
     public BSportType getEffectiveBSportType() {
-        if (mHaveUserSelectedSportType) return mUserSelectedBSportType;
+        if (mHaveUserSelectedSportType) return mUserSportSelection.bSportType;
         BSportType primary = getBSportType();
         if (primary != BSportType.UNKNOWN && primary != BSportType.CONFLICT) return primary;
         return mResolvedBSportType;
@@ -718,7 +781,7 @@ public class BANALService
 
     @NonNull
     public BSportType getBSportType() {
-        if (mHaveUserSelectedSportType) return mUserSelectedBSportType;
+        if (mHaveUserSelectedSportType) return mUserSportSelection.bSportType;
         BSportType multisport = mMultisportBSportType;
         if (multisport == BSportType.BIKE || multisport == BSportType.RUN) return multisport;
         BSportType authoritative = getAuthoritativeBSportType();
@@ -727,11 +790,11 @@ public class BANALService
     }
 
     public long getSportTypeId() {
-        return mHaveUserSelectedSportType ? mUserSelectedSportTypeId : SportTypesRepository.getSportTypeId(getBSportType());
+        return mHaveUserSelectedSportType ? mUserSportSelection.sportTypeId : SportTypesRepository.getSportTypeId(getBSportType());
     }
 
     public long getSportTypeId(double avgSpd) {
-        if (mHaveUserSelectedSportType) return mUserSelectedSportTypeId;
+        if (mHaveUserSelectedSportType) return mUserSportSelection.sportTypeId;
         List<Long> ids = getSportTypesRepository().getSportTypesIdList(getBSportType(), avgSpd);
         return (ids != null && !ids.isEmpty()) ? ids.get(0) : SportTypesRepository.getDefaultSportTypeId();
     }
@@ -908,6 +971,7 @@ public class BANALService
     public void onCreate() {
         super.onCreate();
         if (DEBUG) Log.d(TAG, "onCreate");
+        mIsDestroyed = false;
 
         cServiceContext = this.getApplicationContext();
         cServiceInstance = this;
@@ -938,6 +1002,14 @@ public class BANALService
     public void onDestroy() {
         super.onDestroy();
         if (DEBUG) Log.d(TAG, "onDestroy");
+        ExecutorService ownedExec;
+        synchronized (mDbExecutorLock) {
+            mIsDestroyed = true;
+            mSportSelectionGeneration.incrementAndGet();
+            ownedExec = mOwnedDbExecutor;
+            mOwnedDbExecutor = null;
+        }
+        if (ownedExec != null && !ownedExec.isShutdown()) ownedExec.shutdownNow();
 
         DeviceManager deviceManager = cDeviceManager;
         MySensorManager sensorManager = cSensorManager;
@@ -962,9 +1034,12 @@ public class BANALService
         cFilterManager = null;
         cServiceInstance = null;
         cServiceContext = null;
-        mHaveUserSelectedSportType = false;
-        mUserSelectedSportTypeId = -1;
-        mUserSelectedBSportType = BSportType.UNKNOWN;
+        synchronized (mUserSportLock) {
+            mHaveUserSelectedSportType = false;
+            mUserSportSelection = UserSportSelection.NONE;
+            mUserSelectedSportTypeId = -1;
+            mUserSelectedBSportType = BSportType.UNKNOWN;
+        }
         clearInferredSportTelemetry();
 
         LifecycleUtils.safeUnregisterReceiver(this, mResetAccumulatorsReceiver, TAG);
