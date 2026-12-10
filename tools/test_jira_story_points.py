@@ -9,6 +9,7 @@ Verifies:
 import io
 import json
 import os
+import re
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,8 @@ if TOOLS_DIR not in sys.path:
     sys.path.insert(0, TOOLS_DIR)
 
 import jira_util
+import method_scorecard
+from verify_requirement_governance import tst
 
 
 class TestJiraStoryPoints(unittest.TestCase):
@@ -582,12 +585,16 @@ class TestSecondVendorStage6(unittest.TestCase):
             mock_comment.call_args[0][1],
         )
 
-        # 5. Gemini fallback when Claude weekly quota exhausted accepted and explicitly logged
+        # 5. Gemini fallback when Claude weekly quota exhausted accepted with mandatory provenance flags (ATT-10105)
         mock_comment.reset_mock()
         res_fb = jira_util.final_review_verdict(
             "ATT-9600", "PASS", self.valid_report, config=self.mock_config,
             vendor="google", model="gemini-4-neon-high",
             allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+            quota_probe="claude-sonnet-5-5-high:0%;claude-opus-5-5-high:0%",
+            reviewer_conv_id="conv-neon-9600",
+            plan_model="MODEL_PLACEHOLDER_M532",
+            metadata_resolver=lambda _cid: {},
         )
         self.assertEqual(res_fb, "PASS")
         self.assertIn(
@@ -678,6 +685,220 @@ class TestSecondVendorStage6(unittest.TestCase):
                     reviewer_conv_id="conv-fake",
                 )
             self.assertEqual(cm_mismatch.exception.code, 1)
+
+    @tst("TST-PRO-160.1")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_m402_symmetric_registration_and_opus_provenance_validation(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-10105 AC1: MODEL_PLACEHOLDER_M402 registered symmetrically as anthropic in jira_util and method_scorecard."""
+        self.assertEqual(
+            jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS,
+            method_scorecard.KNOWN_STAGE6_PLAN_MODEL_VENDORS,
+        )
+        self.assertEqual(jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M402"), "anthropic")
+        self.assertEqual(jira_util.KNOWN_STAGE6_PLAN_MODEL_VENDORS.get("MODEL_PLACEHOLDER_M405"), "anthropic")
+
+        mock_req.return_value = {
+            "fields": {
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        # 1. Anthropic Claude Opus (M402) accepted as independent second-vendor review
+        res = jira_util.final_review_verdict(
+            "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+            vendor="anthropic", model="claude-opus-5-5-high",
+            reviewer_conv_id="71cd45cc-9728-418d-8a17-305b54586a5a",
+            metadata_resolver=lambda _cid: {"plan_model": "MODEL_PLACEHOLDER_M402", "requested_model": None},
+        )
+        self.assertEqual(res, "PASS")
+        posted = mock_comment.call_args[0][1]
+        self.assertIn("vendor=anthropic model=claude-opus-5-5-high author_vendor=google independent=true fallback=none", posted)
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M402", posted)
+
+        # 2. Vendor mismatch (claiming google with Anthropic M402 planModel) rejected
+        with self.assertRaises(SystemExit) as cm_bad:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+                quota_probe="claude-sonnet-5-5-high:0%;claude-opus-5-5-high:0%",
+                reviewer_conv_id="conv-mismatch-m402",
+                plan_model="MODEL_PLACEHOLDER_M402",
+                metadata_resolver=lambda _cid: {},
+            )
+        self.assertEqual(cm_bad.exception.code, 1)
+
+    @tst("TST-PRO-160.2")
+    def test_rule_3_3_and_stage6_skill_opus_fallback_and_non_retroactive_outage_contract(self):
+        """ATT-10105 AC2: Rule 3.3 (v>=1.0.48) & stage6-final-review/SKILL.md enforce Opus-before-Gemini & forward-looking outage rules."""
+        gov_path = os.path.join(REPO_ROOT, ".agents", "rules", "aspice_governance.md")
+        skill_path = os.path.join(REPO_ROOT, ".agents", "skills", "stage6-final-review", "SKILL.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        with open(skill_path, "r", encoding="utf-8") as fh:
+            skill_text = fh.read()
+
+        ver_match = re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov_text)
+        self.assertIsNotNone(ver_match)
+        self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 48))
+
+        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
+            self.assertIn("claude-opus-5-5-high", text, name)
+            self.assertIn("MODEL_PLACEHOLDER_M402", text, name)
+            self.assertIn("anthropic_upstream_outage", text, name)
+            self.assertIn("forward-looking", text, name)
+            self.assertIn("retroactively", text, name)
+            self.assertIn("post_hoc_claude_rereview_queue.md", text, name)
+            self.assertIn("--probe-conv-id", text, name)
+
+    @tst("TST-PRO-160.3")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_tier_a_fallback_controlled_enum_mandatory_provenance_and_fresh_probe_guard(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-10105 AC3 & S-01: Controlled --fallback-reason enum, mandatory provenance flags, and fresh-probe guard."""
+        base_issue = {
+            "fields": {
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+        mock_req.return_value = base_issue
+        empty_resolver = lambda _cid: {}
+
+        # 1. Free-text and omitted fallback_reason rejected
+        for bad_reason in (None, "", "anthropic_upstream_unresponsive", "claude_upstream_outage", "random_free_text"):
+            with self.assertRaises(SystemExit) as cm_reason:
+                jira_util.final_review_verdict(
+                    "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                    vendor="google", model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True, fallback_reason=bad_reason,
+                    quota_probe="sonnet:0%;opus:0%", reviewer_conv_id="conv-r1",
+                    plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_resolver,
+                )
+            self.assertEqual(cm_reason.exception.code, 1, f"Expected rejection for fallback_reason={bad_reason!r}")
+
+        # 2. Missing --quota-probe, --reviewer-conv-id, or --plan-model each exit 1
+        with self.assertRaises(SystemExit) as cm_qp:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+                quota_probe=None, reviewer_conv_id="conv-r1",
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_qp.exception.code, 1)
+
+        with self.assertRaises(SystemExit) as cm_cid:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m", reviewer_conv_id=None,
+                plan_model="MODEL_PLACEHOLDER_M532", metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_cid.exception.code, 1)
+
+        with self.assertRaises(SystemExit) as cm_pm:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m", reviewer_conv_id="conv-r1",
+                plan_model=None, metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_pm.exception.code, 1)
+
+        # 3. Valid anthropic_upstream_outage with agentapi-resolved plan_model & fresh probe_conv_id accepted
+        res_ok = jira_util.final_review_verdict(
+            "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+            reviewer_conv_id="conv-neon-10105",
+            probe_conv_id="aa11bb22-1111-2222-3333-444444444444",
+            metadata_resolver=lambda _cid: {"plan_model": "MODEL_PLACEHOLDER_M532", "requested_model": None},
+        )
+        self.assertEqual(res_ok, "PASS")
+        posted_ok = mock_comment.call_args[0][1]
+        self.assertIn("fallback=anthropic_upstream_outage", posted_ok)
+        self.assertIn("probe_conv_id=aa11bb22-1111-2222-3333-444444444444", posted_ok)
+        self.assertIn("plan_model=MODEL_PLACEHOLDER_M532", posted_ok)
+
+        # 4. probe_conv_id == reviewer_conv_id rejected
+        with self.assertRaises(SystemExit) as cm_same:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                reviewer_conv_id="conv-dup-1",
+                probe_conv_id="conv-dup-1",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_same.exception.code, 1)
+
+        # 5. Stale probe reuse from prior verdict comment on the same ticket rejected; distinct fresh probe accepted
+        mock_req.return_value = {
+            "fields": {
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {
+                    "comments": [
+                        {
+                            "body": (
+                                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                "independent=false fallback=anthropic_upstream_outage "
+                                "quota_probe=sonnet:0steps_10m_conv_bcce9057 probe_conv_id=bcce9057-0000-0000-0000-000000000001 "
+                                "conv_id=conv-neon-b1 plan_model=MODEL_PLACEHOLDER_M532]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                            )
+                        }
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with self.assertRaises(SystemExit) as cm_stale:
+            jira_util.final_review_verdict(
+                "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                reviewer_conv_id="conv-neon-b2",
+                probe_conv_id="bcce9057-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_stale.exception.code, 1)
+
+        # Distinct fresh probe ID succeeds
+        res_fresh = jira_util.final_review_verdict(
+            "ATT-10105", "PASS", self.valid_report, config=self.mock_config,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+            reviewer_conv_id="conv-neon-b2",
+            probe_conv_id="ff99ee88-0000-0000-0000-000000000002",
+            plan_model="MODEL_PLACEHOLDER_M532",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_fresh, "PASS")
 
     @patch("jira_util.assign_issue")
     @patch("jira_util.transition_issue")

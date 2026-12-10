@@ -668,6 +668,23 @@ def get_config(role=None, strip_other_roles=True):
     base_env = os.path.join(repo_dir, ".env.jira")
     role_env = os.path.join(repo_dir, f".env.jira.{role}") if role else None
 
+    if not os.path.exists(base_env) and not (role_env and os.path.exists(role_env)):
+        git_dot = os.path.join(repo_dir, ".git")
+        if os.path.isfile(git_dot):
+            try:
+                with open(git_dot, "r", encoding="utf-8") as gf:
+                    first_line = gf.readline().strip()
+                if first_line.lower().startswith("gitdir:"):
+                    gitdir_raw = first_line.split(":", 1)[1].strip()
+                    gitdir = gitdir_raw if os.path.isabs(gitdir_raw) else os.path.abspath(os.path.join(repo_dir, gitdir_raw))
+                    if os.path.basename(os.path.dirname(gitdir)) == "worktrees":
+                        primary_root = os.path.dirname(os.path.dirname(os.path.dirname(gitdir)))
+                        if os.path.isdir(primary_root):
+                            base_env = os.path.join(primary_root, ".env.jira")
+                            role_env = os.path.join(primary_root, f".env.jira.{role}") if role else None
+            except OSError:
+                pass
+
     config = {}
     # 1. Load base .env.jira if present (provides shared JIRA_URL, JIRA_PROJECT, etc.)
     if os.path.exists(base_env):
@@ -3021,17 +3038,69 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 MAX_STAGE6_BOUNCES = 5
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
+ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
+    "MODEL_PLACEHOLDER_M402": "anthropic",
     "MODEL_PLACEHOLDER_M405": "anthropic",
     "MODEL_PLACEHOLDER_M532": "google",
     "MODEL_PLACEHOLDER_M530": "google",
 }
+STAGE6_PROBE_UUID_RE = re.compile(
+    r"(?<![0-9a-f])([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])",
+    re.IGNORECASE,
+)
+STAGE6_PROBE_CONV_TOKEN_RE = re.compile(
+    r"(?:^|[^a-z0-9])conv[_=:-]([0-9a-f]{8,})(?![0-9a-f])",
+    re.IGNORECASE,
+)
 FINAL_REVIEW_BOUNCE_RE = re.compile(
     r"(?:\[FINAL REVIEW \(AGENT\)\s*[—\-]+\s*BOUNCE\s+(\d+)/(?:3|5)\]|Final Review \(Agent\)\s*BOUNCE\s*\(?(\d+)/(?:3|5)\)?)",
     re.IGNORECASE,
 )
 FINAL_REVIEW_PASS_TAG = "[FINAL REVIEW (AGENT) — PASS]"
 FINAL_REVIEW_ESCALATED_TAG = f"[FINAL REVIEW (AGENT) — ESCALATED AFTER {MAX_STAGE6_BOUNCES} BOUNCES]"
+
+
+def _normalize_probe_id(raw_id):
+    """Normalize a probe conversation ID (collapsing full UUIDs to their 8-hex prefix for reuse matching)."""
+    cleaned = _sanitize_provenance_token(raw_id, max_len=128)
+    if not cleaned:
+        return None
+    low = cleaned.lower()
+    m_uuid = STAGE6_PROBE_UUID_RE.fullmatch(low)
+    if m_uuid:
+        return m_uuid.group(1)
+    if re.fullmatch(r"[0-9a-f]{8,}", low):
+        return low[:8]
+    return low
+
+
+def extract_stage6_probe_ids(prov_or_text):
+    """
+    Extract normalized probe conversation IDs from a [STAGE6-PROVENANCE ...] tag dict or text
+    (checking explicit probe_conv_id plus embedded UUID / conv_<hex> tokens in quota_probe/fallback).
+    Used to enforce fresh per-verdict probes (ATT-10105 / ATT-10050 S-01).
+    """
+    ids = set()
+    if not prov_or_text:
+        return ids
+    if isinstance(prov_or_text, dict):
+        explicit = prov_or_text.get("probe_conv_id")
+        if explicit:
+            norm = _normalize_probe_id(explicit)
+            if norm:
+                ids.add(norm)
+        texts = [prov_or_text.get("quota_probe") or "", prov_or_text.get("fallback") or ""]
+    else:
+        texts = [str(prov_or_text)]
+    for text in texts:
+        if not text:
+            continue
+        for m in STAGE6_PROBE_UUID_RE.finditer(text):
+            ids.add(m.group(1).lower())
+        for m in STAGE6_PROBE_CONV_TOKEN_RE.finditer(text):
+            ids.add(m.group(1).lower()[:8])
+    return ids
 
 
 def _sanitize_provenance_token(value, max_len=160):
@@ -3225,6 +3294,7 @@ def final_review_verdict(
     quota_probe=None,
     reviewer_conv_id=None,
     plan_model=None,
+    probe_conv_id=None,
     metadata_resolver=None,
 ):
     """
@@ -3309,6 +3379,7 @@ def final_review_verdict(
 
     norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
     norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
+    norm_probe_conv_id = _sanitize_provenance_token(probe_conv_id, max_len=128) if probe_conv_id else None
     norm_req_model = None
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
@@ -3328,7 +3399,9 @@ def final_review_verdict(
             )
             sys.exit(1)
 
+    comments = issue_info.get("comments") or fields_data.get("comment", {}).get("comments", [])
     ticket_tier = extract_risk_tier(fields_data)
+    norm_fb_reason = None
     if ticket_tier == "tier-a":
         if not norm_vendor or not norm_model:
             print(
@@ -3340,21 +3413,63 @@ def final_review_verdict(
         if norm_vendor == norm_author_vendor and not allow_same_vendor_fallback:
             print(
                 f"Error: Tier A ticket '{parent_key}' requires a second-vendor reviewer (vendor '{norm_vendor}' matches author_vendor '{norm_author_vendor}') (ATT-9546).\n"
-                f"Use Anthropic Claude (--vendor anthropic --model claude-sonnet-5-5-high), or if Claude weekly quota is exhausted pass "
-                f"--allow-same-vendor-fallback --fallback-reason=claude_quota_exhausted to record Gemini fallback truthfully.",
+                f"Use Anthropic Claude (--vendor anthropic --model claude-sonnet-5-5-high or claude-opus-5-5-high), or after probing both Sonnet (M405) & Opus (M402) pass "
+                f"--allow-same-vendor-fallback --fallback-reason=<{'|'.join(ALLOWED_STAGE6_FALLBACK_REASONS)}> --quota-probe=... --reviewer-conv-id=... --plan-model=... (ATT-10105).",
                 file=sys.stderr,
             )
             sys.exit(1)
-        if allow_same_vendor_fallback and norm_vendor == norm_author_vendor and not norm_quota_probe:
-            print(
-                f"[PROVENANCE WARNING] Same-vendor fallback recorded on Tier A '{parent_key}' without --quota-probe evidence (ATT-9902).",
-                file=sys.stderr,
+        if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
+            norm_fb_reason = (fallback_reason or "").strip().lower()
+            if norm_fb_reason not in ALLOWED_STAGE6_FALLBACK_REASONS:
+                print(
+                    f"Error: Tier A same-vendor fallback on '{parent_key}' requires a controlled --fallback-reason in "
+                    f"{{{', '.join(ALLOWED_STAGE6_FALLBACK_REASONS)}}}, got {fallback_reason!r} (ATT-10105 / Q49-02).",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            missing_prov = []
+            if not norm_quota_probe:
+                missing_prov.append("--quota-probe")
+            if not norm_conv_id:
+                missing_prov.append("--reviewer-conv-id")
+            if not norm_plan_model:
+                missing_prov.append("--plan-model")
+            if missing_prov:
+                print(
+                    f"Error: Tier A same-vendor fallback on '{parent_key}' is missing mandatory provenance flag(s): "
+                    f"{', '.join(missing_prov)} (ATT-10105 / Q49-02).",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            if norm_probe_conv_id and norm_conv_id and _normalize_probe_id(norm_probe_conv_id) == _normalize_probe_id(norm_conv_id):
+                print(
+                    f"Error: Tier A same-vendor fallback on '{parent_key}' has --probe-conv-id equal to --reviewer-conv-id "
+                    f"('{norm_probe_conv_id}'). Supply the distinct Anthropic probe conversation ID (ATT-10105 / ATT-10050 S-01).",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
+            prior_probe_ids = set()
+            for prior_prov in parse_stage6_provenance_from_comments(comments):
+                prior_probe_ids.update(extract_stage6_probe_ids(prior_prov))
+            current_probe_ids = extract_stage6_probe_ids(
+                {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
             )
+            reused = sorted(current_probe_ids & prior_probe_ids)
+            if reused:
+                print(
+                    f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(reused)} "
+                    f"already cited in a prior verdict on this ticket. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10050 S-01).",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
 
     provenance_line = ""
-    if norm_vendor or norm_model or norm_quota_probe or norm_conv_id or norm_plan_model or norm_req_model:
+    if norm_vendor or norm_model or norm_quota_probe or norm_conv_id or norm_plan_model or norm_req_model or norm_probe_conv_id:
         independent_str = "true" if (norm_vendor and norm_vendor != norm_author_vendor) else "false"
-        fb_str = (fallback_reason or "claude_quota_exhausted") if (allow_same_vendor_fallback and norm_vendor == norm_author_vendor) else "none"
+        if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
+            fb_str = norm_fb_reason or _sanitize_provenance_token(fallback_reason, max_len=128) or "claude_quota_exhausted"
+        else:
+            fb_str = "none"
         prov_tokens = [
             f"vendor={norm_vendor or 'unspecified'}",
             f"model={norm_model or 'unspecified'}",
@@ -3366,6 +3481,8 @@ def final_review_verdict(
             prov_tokens.append(f"author_model={norm_author_model}")
         if norm_quota_probe:
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
+        if norm_probe_conv_id:
+            prov_tokens.append(f"probe_conv_id={norm_probe_conv_id}")
         if norm_conv_id:
             prov_tokens.append(f"conv_id={norm_conv_id}")
         if norm_plan_model:
@@ -10161,7 +10278,7 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--quota-probe=TEXT_OR_@FILE] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
@@ -10499,6 +10616,7 @@ if __name__ == "__main__":
         qp_arg = None
         conv_arg = None
         pm_arg = None
+        probe_conv_arg = None
         idx = 3
         while idx < len(remaining_argv):
             arg = remaining_argv[idx]
@@ -10549,6 +10667,11 @@ if __name__ == "__main__":
             elif arg == "--plan-model" and idx + 1 < len(remaining_argv):
                 pm_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--probe-conv-id="):
+                probe_conv_arg = arg.split("=", 1)[1]
+            elif arg == "--probe-conv-id" and idx + 1 < len(remaining_argv):
+                probe_conv_arg = remaining_argv[idx + 1]
+                idx += 1
             elif text_a is None and (arg == "-" or not arg.startswith("--")):
                 text_a = arg
             idx += 1
@@ -10558,6 +10681,7 @@ if __name__ == "__main__":
             vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
             allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
             quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
+            probe_conv_id=probe_conv_arg,
         )
     elif cmd == "versions":
         list_versions(role=active_role)
