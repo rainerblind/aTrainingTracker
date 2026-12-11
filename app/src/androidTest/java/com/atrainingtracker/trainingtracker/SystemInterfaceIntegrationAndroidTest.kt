@@ -33,7 +33,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.rule.GrantPermissionRule
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice
+import com.atrainingtracker.banalservice.devices.AttFusedDevice
 import com.atrainingtracker.banalservice.devices.ProtocolType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_GPS
@@ -468,16 +468,16 @@ class SystemInterfaceIntegrationAndroidTest {
     fun sysInt004_platformFgsBarometerAndAudioLifecycle() {
         val context = appContext()
         val sensorManager = MySensorManager(context)
-        var baroDevice: AltitudeFromPressureDevice? = null
+        var fusedDevice: AttFusedDevice? = null
 
         try {
             // 1. Onboard barometer driver registration on real Android SensorManager
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                baroDevice = AltitudeFromPressureDevice(context, sensorManager)
+                fusedDevice = AttFusedDevice(context, sensorManager)
             }
             assertNotNull(
-                "AltitudeFromPressureDevice must expose ALTITUDE sensor",
-                baroDevice?.getSensor(SensorType.ALTITUDE)
+                "AttFusedDevice must expose ALTITUDE sensor",
+                fusedDevice?.getSensor(SensorType.ALTITUDE)
             )
 
             // 2. Audible safety alert routing contract (USAGE_MEDIA / USAGE_ALARM, never sonification)
@@ -539,7 +539,7 @@ class SystemInterfaceIntegrationAndroidTest {
             }
         } finally {
             InstrumentationRegistry.getInstrumentation().runOnMainSync {
-                baroDevice?.shutDown()
+                fusedDevice?.shutDown()
             }
             sensorManager.shutDown()
         }

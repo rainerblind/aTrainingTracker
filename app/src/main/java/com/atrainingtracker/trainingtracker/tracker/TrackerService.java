@@ -2137,7 +2137,7 @@ public class TrackerService extends Service {
     }
 
     @VisibleForTesting
-    ServiceConnection getBanalConnectionForTesting() {
+    public ServiceConnection getBanalConnectionForTesting() {
         return mBanalConnection;
     }
 

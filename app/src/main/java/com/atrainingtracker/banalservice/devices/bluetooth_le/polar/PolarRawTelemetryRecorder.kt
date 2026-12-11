@@ -170,6 +170,10 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
     private val isRunning = AtomicBoolean(false)
     private val isClosed = AtomicBoolean(false)
     private val rowCount = AtomicLong(0)
+    private val rowCountLock = java.util.concurrent.locks.ReentrantLock()
+    private val rowCountChanged = rowCountLock.newCondition()
+    @Volatile
+    private var hasRowCountWaiters = false
     private val droppedFrameCount = AtomicLong(0)
     private val metadataGeneration = AtomicLong(0L)
     private val metadataLock = Any()
@@ -395,6 +399,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                     }
                     if (salvageResult.salvagedRowCount > 0L) {
                         rowCount.addAndGet(salvageResult.salvagedRowCount)
+                        notifyRowCountWaiters()
                         Log.i(TAG, "Salvaged ${salvageResult.salvagedRowCount} pre-crash rows for $fileBaseName")
                     }
                     // If live metadata merged ahead of what salvageIntoWriter emitted, mark dirty
@@ -457,6 +462,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                     bw.append(lineBuffer)
                     bw.newLine()
                     rowCount.incrementAndGet()
+                    notifyRowCountWaiters()
                     rowsSinceFlush++
 
                     val nowMs = wallClockMsProvider()
@@ -663,6 +669,33 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
     }
 
     fun getRecordedRowCount(): Long = rowCount.get()
+
+    private fun notifyRowCountWaiters() {
+        if (!hasRowCountWaiters) return
+        rowCountLock.lock()
+        try {
+            rowCountChanged.signalAll()
+        } finally {
+            rowCountLock.unlock()
+        }
+    }
+
+    @VisibleForTesting
+    internal fun awaitRecordedRowCountForTesting(minRows: Long, timeoutMs: Long = 3_000L): Boolean {
+        hasRowCountWaiters = true
+        val deadlineNs = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(timeoutMs)
+        rowCountLock.lock()
+        try {
+            var remainingNs = deadlineNs - System.nanoTime()
+            while (rowCount.get() < minRows && remainingNs > 0L) {
+                rowCountChanged.awaitNanos(remainingNs)
+                remainingNs = deadlineNs - System.nanoTime()
+            }
+        } finally {
+            rowCountLock.unlock()
+        }
+        return rowCount.get() >= minRows
+    }
 
     /**
      * Returns total rows evicted under [BufferOverflow.DROP_OLDEST] backpressure (`REQ-STB-023.3`).

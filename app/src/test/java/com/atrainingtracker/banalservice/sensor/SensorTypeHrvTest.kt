@@ -18,16 +18,23 @@
 
 package com.atrainingtracker.banalservice.sensor
 
+import android.content.Context
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.DeviceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
  * Unit tests validating HRV SensorTypes (HRV_RMSSD, HRV_DFA_A1, HRV_ARTIFACT_RATE) properties,
  * categories, value types, icons, and device mappings pursuant to REQ-TRK-060.1 and TST-TRK-060.1.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SensorTypeHrvTest {
 
     @Test
@@ -69,16 +76,17 @@ class SensorTypeHrvTest {
 
     @Test
     fun testHrvDfaA1_typographyGreekAlpha1Parity() {
-        var current: java.io.File? = java.io.File(".").canonicalFile
-        while (current != null && !java.io.File(current, "settings.gradle").exists() && !java.io.File(current, "settings.gradle.kts").exists()) {
-            current = current.parentFile
-        }
-        val root = current ?: java.io.File(".")
-        val xmlFile = java.io.File(root, "app/src/main/res/values/strings_hrv.xml")
-        assertTrue("values/strings_hrv.xml must exist", xmlFile.exists())
-        val content = xmlFile.readText()
-        assertTrue("hrv_dfa_a1 must contain DFA α1 (REQ-UI-526.1 / TST-UI-526.1)", content.contains("<string name=\"hrv_dfa_a1\">DFA α1</string>"))
-        assertTrue("hrv_dfa_a1_short must contain α1 (REQ-UI-526.1 / TST-UI-526.1)", content.contains("<string name=\"hrv_dfa_a1_short\">α1</string>"))
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        assertEquals(
+            "hrv_dfa_a1 must resolve to DFA α1 (REQ-UI-526.1 / TST-UI-526.1)",
+            "DFA α1",
+            context.getString(SensorType.HRV_DFA_A1.fullNameId)
+        )
+        assertEquals(
+            "hrv_dfa_a1_short must resolve to α1 (REQ-UI-526.1 / TST-UI-526.1)",
+            "α1",
+            context.getString(SensorType.HRV_DFA_A1.shortNameId)
+        )
     }
 
     @Test

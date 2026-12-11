@@ -26,8 +26,8 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 
 /**
  * Coordinates smartphone hip-belt Running Dynamics (`VERTICAL_OSCILLATION` & `GROUND_CONTACT_TIME`)
- * estimation and dynamic Rule-52 sensor registration for [AttFusedDevice] and legacy
- * [SpeedAndLocationDevice_ATTFused] (`ATT-9970`, `REQ-FIL-067.3`).
+ * estimation and dynamic Rule-52 sensor registration for [AttFusedDevice]
+ * (`ATT-9970`, `REQ-FIL-067.3`).
  *
  * Lock discipline: [rdLock] is strictly a leaf lock; all [MySensor] registrations, value updates,
  * and unregistrations execute outside [rdLock] via [RunningDynamicsSensorHost.applyOutputsSynchronized].

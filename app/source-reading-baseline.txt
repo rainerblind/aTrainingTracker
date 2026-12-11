@@ -2,7 +2,6 @@
 # Total baseline legacy source-text-reading tests: 275
 # Downstream phase-out tickets: ATT-6564 .. ATT-6569
 
-com/atrainingtracker/banalservice/devices/FreshInstallLocationInitTest.kt
 com/atrainingtracker/banalservice/devices/bluetooth_le/search_new/BTSearchForNewDevicesEngineTest.kt
 com/atrainingtracker/trainingtracker/cloud/healthconnect/HealthConnectHrvImporterTest.kt
 com/atrainingtracker/trainingtracker/database/WorkoutClusterApexMigrationTest.kt
@@ -41,7 +40,6 @@ com/atrainingtracker/trainingtracker/ui/common/filters/ActiveFilterChipsRowClear
 com/atrainingtracker/trainingtracker/ui/common/filters/FilterSearchFieldTest.kt
 com/atrainingtracker/trainingtracker/ui/common/filters/FilterSectionHeadingLayoutTest.kt
 com/atrainingtracker/trainingtracker/ui/common/filters/NumericIntervalFilterSectionTest.kt
-com/atrainingtracker/trainingtracker/ui/common/filters/StartLocationFilterSectionTest.kt
 com/atrainingtracker/trainingtracker/ui/components/MetricBadgeShapeTest.kt
 com/atrainingtracker/trainingtracker/ui/components/RouteSelectionButtonTest.kt
 com/atrainingtracker/trainingtracker/ui/components/WPrimeBatteryGaugeBarLayoutTest.kt
@@ -93,7 +91,6 @@ com/atrainingtracker/trainingtracker/zones/ZoneOnboardingBannerContractTest.kt
 com/atrainingtracker/trainingtracker/zones/ZoneOnboardingLocalizationTest.kt
 com/atrainingtracker/trainingtracker/zones/ZonesSettingsHeaderContractTest.kt
 com/atrainingtracker/trainingtracker/zones/ZonesSettingsPreviewPillsContractTest.kt
-com/atrainingtracker/banalservice/sensor/SensorTypeHrvTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutClassificationLayoutContractTest.kt
 com/atrainingtracker/trainingtracker/ui/hrv/HrvRampTestScreenTest.kt
 com/atrainingtracker/trainingtracker/ui/navigation/SecondaryTabbedHeadersContractTest.kt

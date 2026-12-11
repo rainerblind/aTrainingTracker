@@ -344,15 +344,10 @@ class RadarBrakeLightConcurrencyStressTest {
             val mgmtClass = Class.forName("java.lang.management.ManagementFactory")
             val threadBean = mgmtClass.getMethod("getThreadMXBean").invoke(null)
             val findDeadlocked = threadBean.javaClass.getMethod("findDeadlockedThreads")
-            while (doneLatch.count > 0) {
+            while (!doneLatch.await(5L, java.util.concurrent.TimeUnit.MILLISECONDS)) {
                 val deadlocked = findDeadlocked.invoke(threadBean) as? LongArray
                 if (deadlocked != null && deadlocked.isNotEmpty()) {
                     deadlockDetected.set(true)
-                    break
-                }
-                try {
-                    Thread.sleep(5L)
-                } catch (_: InterruptedException) {
                     break
                 }
             }

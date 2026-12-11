@@ -542,6 +542,7 @@ class PolarPmdStreamCoordinator(
                     if (!relaunched) {
                         onAborted()
                     }
+                    onRenegotiationFinallyForTesting?.invoke(slot)
                 }
             }.also { state.renegotiateJob = it }
         }
@@ -705,6 +706,10 @@ class PolarPmdStreamCoordinator(
     fun isJobActive(slot: StreamSlot): Boolean = slots.getValue(slot).job?.isActive == true
 
     fun isRenegotiating(slot: StreamSlot): Boolean = slots.getValue(slot).renegotiating.get()
+
+    @Volatile
+    @androidx.annotation.VisibleForTesting
+    internal var onRenegotiationFinallyForTesting: ((StreamSlot) -> Unit)? = null
 
     /**
      * Resets per-connect-cycle warning deduplication and clears any active global warning owned by

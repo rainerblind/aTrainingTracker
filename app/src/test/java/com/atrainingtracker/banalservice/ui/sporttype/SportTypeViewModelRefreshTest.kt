@@ -111,20 +111,16 @@ class SportTypeViewModelRefreshTest {
         unmockkAll()
     }
 
-    private fun awaitCondition(timeoutMs: Long = 3000L, predicate: () -> Boolean) {
-        val deadline = System.currentTimeMillis() + timeoutMs
-        while (System.currentTimeMillis() < deadline) {
-            if (predicate()) return
-            Thread.sleep(20)
-        }
-        assertTrue("Condition was not satisfied within ${timeoutMs}ms", predicate())
-    }
-
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     @Test
     fun testEnsureSwimSportTypeExists_immediatelyRefreshesExistingViewModelWithoutRestart_TST_SET_134_2() {
-        val viewModel = SportTypeViewModel(application, mockWorkoutRepository)
+        val viewModel = SportTypeViewModel(
+            application = application,
+            workoutRepository = mockWorkoutRepository,
+            ioDispatcher = kotlinx.coroutines.test.UnconfinedTestDispatcher()
+        )
 
-        awaitCondition { viewModel.sportTypes.value.size == 7 }
+        assertEquals(7, viewModel.sportTypes.value.size)
         assertTrue("Initial fresh list must include Gravel", viewModel.sportTypes.value.any { it.name == "Gravel" && it.bSportType == BSportType.BIKE })
         assertTrue("Initial fresh list must include Hike", viewModel.sportTypes.value.any { it.name == "Hike" && it.bSportType == BSportType.RUN })
         assertFalse(
@@ -135,7 +131,7 @@ class SportTypeViewModelRefreshTest {
         val swimId = SportTypesRepository.getInstance(application).ensureSwimSportTypeExists()
         assertTrue("Inserted Swim ID must be positive", swimId > 0L)
 
-        awaitCondition { viewModel.sportTypes.value.any { it.id == swimId && it.name == "Swimming" } }
+        assertTrue("ViewModel must refresh Swimming immediately", viewModel.sportTypes.value.any { it.id == swimId && it.name == "Swimming" })
         val swimItem = viewModel.sportTypes.value.first { it.id == swimId }
         assertEquals(BSportType.UNKNOWN, swimItem.bSportType)
         assertEquals(8, viewModel.sportTypes.value.size)

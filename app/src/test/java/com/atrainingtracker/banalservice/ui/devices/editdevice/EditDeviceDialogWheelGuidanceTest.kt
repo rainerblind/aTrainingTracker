@@ -18,62 +18,91 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.io.File
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and structural contract test verifying the in-app guidance entry point in EditDeviceDialog
- * for BIKE_SPEED and SPEED_AND_LOCATION_ATT_FUSED sensors (REQ-SEN-029.4, TST-SEN-029.5, ATT-7752).
+ * Behavioral Compose UI and domain tests verifying the in-app wheel sensor guidance entry point
+ * in [EditDeviceDialog] (REQ-SEN-029.4, TST-SEN-029.5, ATT-7752).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class EditDeviceDialogWheelGuidanceTest {
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: error("File not found in candidates: $relativePath")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
     fun testShouldShowWheelSensorGuidance_trueOnlyForWheelAndFusedSensors() {
-        // Must show for wheel speed and fused speed/location sensors
         assertTrue("Must show for BIKE_SPEED", shouldShowWheelSensorGuidance(DeviceType.BIKE_SPEED))
-        assertTrue("Must show for BIKE_SPEED_AND_CADENCE", shouldShowWheelSensorGuidance(DeviceType.BIKE_SPEED_AND_CADENCE))
-        assertTrue("Must show for SPEED_AND_LOCATION_ATT_FUSED", shouldShowWheelSensorGuidance(DeviceType.SPEED_AND_LOCATION_ATT_FUSED))
+        assertTrue(
+            "Must show for BIKE_SPEED_AND_CADENCE",
+            shouldShowWheelSensorGuidance(DeviceType.BIKE_SPEED_AND_CADENCE)
+        )
+        assertTrue("Must show for ATT_FUSED", shouldShowWheelSensorGuidance(DeviceType.ATT_FUSED))
+        @Suppress("DEPRECATION")
+        assertTrue(
+            "Must show for legacy SPEED_AND_LOCATION_ATT_FUSED",
+            shouldShowWheelSensorGuidance(DeviceType.SPEED_AND_LOCATION_ATT_FUSED)
+        )
 
-        // Must NOT show for unrelated sensors
         assertFalse("Must not show for HRM", shouldShowWheelSensorGuidance(DeviceType.HRM))
         assertFalse("Must not show for BIKE_CADENCE", shouldShowWheelSensorGuidance(DeviceType.BIKE_CADENCE))
         assertFalse("Must not show for BIKE_POWER", shouldShowWheelSensorGuidance(DeviceType.BIKE_POWER))
         assertFalse("Must not show for RUN_SPEED", shouldShowWheelSensorGuidance(DeviceType.RUN_SPEED))
         assertFalse("Must not show for BIKE_RADAR", shouldShowWheelSensorGuidance(DeviceType.BIKE_RADAR))
-        assertFalse("Must not show for ALTITUDE_FROM_PRESSURE", shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_FROM_PRESSURE))
-        assertFalse("Must not show for ALTITUDE_FROM_POSITION", shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_FROM_POSITION))
-        assertFalse("Must not show for ALTITUDE_AND_SLOPE_ATT_FUSED", shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED))
+        @Suppress("DEPRECATION")
+        assertFalse(
+            "Must not show for ALTITUDE_FROM_PRESSURE",
+            shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_FROM_PRESSURE)
+        )
+        @Suppress("DEPRECATION")
+        assertFalse(
+            "Must not show for ALTITUDE_FROM_POSITION",
+            shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_FROM_POSITION)
+        )
+        @Suppress("DEPRECATION")
+        assertFalse(
+            "Must not show for ALTITUDE_AND_SLOPE_ATT_FUSED",
+            shouldShowWheelSensorGuidance(DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED)
+        )
         assertFalse("Must not show for ENVIRONMENT", shouldShowWheelSensorGuidance(DeviceType.ENVIRONMENT))
         assertFalse("Must not show for CLOCK", shouldShowWheelSensorGuidance(DeviceType.CLOCK))
     }
 
     @Test
-    fun testEditDeviceDialog_guidanceCardAndDialogWiringContract() {
-        val clazz = Class.forName("com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogKt")
-        val methods = clazz.declaredMethods.map { it.name }.toSet()
-        assertTrue("Must declare shouldShowWheelSensorGuidance", "shouldShowWheelSensorGuidance" in methods)
-        assertTrue("Must declare WheelSensorGuidanceCard", methods.any { it.startsWith("WheelSensorGuidanceCard") })
-        assertTrue(com.atrainingtracker.R.string.equipment_guidance_title != 0)
-        assertTrue(com.atrainingtracker.R.string.equipment_guidance_subtitle != 0)
+    fun testWheelSensorGuidanceCard_rendersTitleSubtitleAndDispatchesOnShowGuidance() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var guidanceRequested = false
 
-        // Verify Composable method existence via reflection
-        assertNotNull("EditDeviceDialogKt class must exist", clazz)
-        val guidanceMethod = clazz.declaredMethods.firstOrNull { it.name.startsWith("WheelSensorGuidanceCard") }
-        assertNotNull("WheelSensorGuidanceCard composable must exist", guidanceMethod)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                WheelSensorGuidanceCard(onShowGuidance = { guidanceRequested = true })
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.equipment_guidance_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.equipment_guidance_subtitle)).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("edit_device_wheel_guidance_card")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Clicking WheelSensorGuidanceCard must invoke onShowGuidance", guidanceRequested)
     }
 }

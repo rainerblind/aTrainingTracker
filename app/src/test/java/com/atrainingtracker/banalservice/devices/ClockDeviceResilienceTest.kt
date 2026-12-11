@@ -224,12 +224,12 @@ class ClockDeviceResilienceTest {
         org.junit.Assert.assertNotNull("mReusableDate must not be null upon ClockDevice construction", rawField)
         val reusableDateInstance = rawField as java.util.Date
 
-        val beforeTime = reusableDateInstance.time
-        Thread.sleep(5)
+        reusableDateInstance.time = 0L
         device.runClockTickForTesting()
         val afterTime = reusableDateInstance.time
 
-        assertTrue("mReusableDate time must be updated during tick", afterTime >= beforeTime)
+        assertTrue("mReusableDate time must be updated during tick", afterTime > 0L)
+        org.junit.Assert.assertSame("mReusableDate instance must be reused across ticks", reusableDateInstance, field.get(device))
     }
 
     /**

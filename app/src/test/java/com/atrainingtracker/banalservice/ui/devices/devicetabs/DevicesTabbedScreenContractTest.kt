@@ -18,95 +18,118 @@
 
 package com.atrainingtracker.banalservice.ui.devices.devicetabs
 
-import com.atrainingtracker.testing.LocalizationTestCache
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.lifecycle.MutableLiveData
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceFilterCriteria
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListViewModel
+import com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceSortOrder
+import com.atrainingtracker.banalservice.ui.devices.devicelist.ZoneOnboardingEvent
+import com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.emptyFlow
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test for DevicesTabbedScreen 5-tab structure (REQ-UI-284, TST-UI-244.1, ATT-2465).
- *
- * Verifies:
- * 1. Defines 5 tabs: available, paired, known, bikes, shoes.
- * 2. DevicesTabbedScreen composable exists.
- * 3. EquipmentSportSensorMatrix exists and integrates with EquipmentViewModel.
+ * Behavioral Compose UI contract test for DevicesTabbedScreen 5-tab structure and sort order
+ * menu (REQ-UI-284, TST-UI-244.1, ATT-2465).
  */
 // Linked test specs: TST-UI-251
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DevicesTabbedScreenContractTest {
 
-    @Test
-    fun testDevicesTabbedScreen_fiveTabsContract() {
-        val strings = LocalizationTestCache.getStrings("values", "strings_devices.xml")
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        // 1. Must define 5 tabs including bikes and shoes
-        assertTrue("Must reference devices_tab_available", strings.containsKey("devices_tab_available"))
-        assertTrue("Must reference devices_tab_paired", strings.containsKey("devices_tab_paired"))
-        assertTrue("Must reference devices_tab_known", strings.containsKey("devices_tab_known"))
-        assertTrue("Must reference devices_tab_bikes", strings.containsKey("devices_tab_bikes"))
-        assertTrue("Must reference devices_tab_shoes", strings.containsKey("devices_tab_shoes"))
+    private fun createMockTabViewModel(): DevicesTabbedViewModel {
+        val tabVm = mockk<DevicesTabbedViewModel>(relaxed = true)
+        every { tabVm.uiState } returns MutableLiveData(UiState.DisplayingTabs(DeviceType.ALL))
+        every { tabVm.protocol } returns Protocol.ALL
+        every { tabVm.isSearchingForNewDevices } returns MutableStateFlow(false)
+        every { tabVm.scanningProtocol } returns MutableStateFlow(null)
+        every { tabVm.scanningDeviceType } returns MutableStateFlow(null)
+        every { tabVm.filterCriteria } returns MutableStateFlow(DeviceFilterCriteria())
+        every { tabVm.sortOrder } returns MutableStateFlow(DeviceSortOrder.ALPHABETICAL)
+        every { tabVm.zonePromptState } returns MutableStateFlow(null)
+        every { tabVm.newDeviceDiscoveredEvent } returns MutableSharedFlow()
+        return tabVm
+    }
 
-        // 2. DevicesTabbedScreen composable exists
-        val screenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenKt")
-        assertNotNull("DevicesTabbedScreenKt class must exist", screenClass)
-        assertTrue(
-            "DevicesTabbedScreen composable must be declared",
-            screenClass.declaredMethods.any { it.name.startsWith("DevicesTabbedScreen") }
-        )
+    private fun createMockListViewModel(): DeviceListViewModel {
+        val listVm = mockk<DeviceListViewModel>(relaxed = true)
+        every { listVm.zoneNavigationEvent } returns MutableSharedFlow<ZoneOnboardingEvent>()
+        every { listVm.getFilteredDevices(any(), any(), any()) } returns MutableStateFlow(emptyList())
+        every { listVm.swapOrUpgradeDialogEvent } returns MutableStateFlow(null)
+        every { listVm.keepExternalSensorDialogEvent } returns MutableStateFlow(null)
+        every { listVm.garageNudgeEvent } returns MutableStateFlow(null)
+        return listVm
+    }
 
-        // 3. EquipmentViewModel exists and declares properties
-        val eqVmClass = Class.forName("com.atrainingtracker.trainingtracker.ui.equipment.EquipmentViewModel")
-        assertNotNull("EquipmentViewModel class must exist", eqVmClass)
-        val vmMethods = eqVmClass.methods.map { it.name }
-        assertTrue("EquipmentViewModel must declare getBikes", vmMethods.contains("getBikes"))
-        assertTrue("EquipmentViewModel must declare getShoes", vmMethods.contains("getShoes"))
-        assertTrue("EquipmentViewModel must declare getBikeSensors", vmMethods.contains("getBikeSensors"))
-        assertTrue("EquipmentViewModel must declare getShoeSensors", vmMethods.contains("getShoeSensors"))
-
-        // 4. EquipmentSportSensorMatrix composable exists
-        val matrixClass = Class.forName("com.atrainingtracker.trainingtracker.ui.equipment.EquipmentSensorMatrixScreenKt")
-        assertNotNull("EquipmentSensorMatrixScreenKt class must exist", matrixClass)
-        assertTrue(
-            "EquipmentSportSensorMatrix composable must be declared",
-            matrixClass.declaredMethods.any { it.name.startsWith("EquipmentSportSensorMatrix") }
-        )
+    private fun createMockEquipmentViewModel(): EquipmentViewModel {
+        val eqVm = mockk<EquipmentViewModel>(relaxed = true)
+        every { eqVm.bikes } returns MutableStateFlow(emptyList())
+        every { eqVm.shoes } returns MutableStateFlow(emptyList())
+        every { eqVm.bikeSensors } returns MutableStateFlow(emptyList())
+        every { eqVm.shoeSensors } returns MutableStateFlow(emptyList())
+        return eqVm
     }
 
     @Test
-    fun testDevicesTabbedScreen_matrixTabsLinkIconContract() {
-        val screenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenKt")
-        assertNotNull("DevicesTabbedScreenKt class must exist", screenClass)
-        assertTrue(
-            "DevicesTabbedScreen composable must be declared",
-            screenClass.declaredMethods.any { it.name.startsWith("DevicesTabbedScreen") }
-        )
+    fun testDevicesTabbedScreen_rendersFiveTabsAndSortOrderMenu() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val tabVm = createMockTabViewModel()
+        val listVm = createMockListViewModel()
+        val eqVm = createMockEquipmentViewModel()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DevicesTabbedScreen(
+                    tabViewModel = tabVm,
+                    listViewModel = listVm,
+                    equipmentViewModel = eqVm
+                )
+            }
+        }
+
+        // 1. All 5 tabs are rendered (available, paired, known, bikes, shoes)
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_tab_available)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_tab_paired)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_tab_known)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_tab_bikes)).assertExists()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_tab_shoes)).assertExists()
+
+        // 2. Sort menu opens and dispatches selected DeviceSortOrder
+        composeTestRule.onNodeWithTag("devices_sort_button").assertIsDisplayed().performClick()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_sort_alphabetical)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_sort_first_seen)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_sort_last_usage)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_sort_battery_level))
+            .assertIsDisplayed()
+            .performClick()
+        verify { tabVm.setSortOrder(DeviceSortOrder.BATTERY_LEVEL) }
     }
 
     @Test
-    fun testDevicesTabbedScreen_onScanForSensors_contract() {
-        val screenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenKt")
-        assertNotNull("DevicesTabbedScreenKt class must exist", screenClass)
-        assertTrue(
-            "DevicesTabbedScreen composable must be declared",
-            screenClass.declaredMethods.any { it.name.startsWith("DevicesTabbedScreen") }
-        )
-    }
-
-    @Test
-    fun testDevicesTabbedScreen_sortOrderContract() {
-        // Verify DeviceSortOrder enum exists and has 4 dimensions
-        val sortOrderClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceSortOrder")
-        assertNotNull("DeviceSortOrder enum must exist", sortOrderClass)
-        assertTrue("DeviceSortOrder must be an enum", sortOrderClass.isEnum)
-        val enumConstants = sortOrderClass.enumConstants
-        assertNotNull(enumConstants)
-        assertEquals(4, enumConstants.size)
-
-        // Verify localized string definitions in strings_devices.xml
-        val strings = LocalizationTestCache.getStrings("values", "strings_devices.xml")
-        assertTrue("Must reference devices_sort_alphabetical", strings.containsKey("devices_sort_alphabetical"))
-        assertTrue("Must reference devices_sort_first_seen", strings.containsKey("devices_sort_first_seen"))
-        assertTrue("Must reference devices_sort_last_usage", strings.containsKey("devices_sort_last_usage"))
-        assertTrue("Must reference devices_sort_battery_level", strings.containsKey("devices_sort_battery_level"))
+    fun testDevicesTabbedScreen_sortOrderEnumHasFourDimensions() {
+        assertEquals(4, DeviceSortOrder.entries.size)
     }
 }

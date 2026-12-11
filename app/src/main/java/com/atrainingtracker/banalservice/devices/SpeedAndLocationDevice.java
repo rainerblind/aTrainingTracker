@@ -629,7 +629,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
 
     /**
      * Returns {@code true} when a subclass records raw GNSS locations directly before any in-place
-     * fusion/mutation (e.g. {@link SpeedAndLocationDevice_ATTFused}), preventing duplicate rows in
+     * fusion/mutation (e.g. {@link AttFusedDevice}), preventing duplicate rows in
      * {@link #onNewLocation(Location)} (REQ-EXP-045.1, ATT-9348).
      */
     protected boolean recordsRawLocationDirectly() {

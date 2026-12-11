@@ -58,13 +58,10 @@ class BANALServiceLifecycleTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
-        val field = TrainingApplication::class.java.getDeclaredField("cAppContext")
-        field.isAccessible = true
-        field.set(null, context)
-
-        val prefField = TrainingApplication::class.java.getDeclaredField("cSharedPreferences")
-        prefField.isAccessible = true
-        prefField.set(null, androidx.preference.PreferenceManager.getDefaultSharedPreferences(context))
+        TrainingApplication.setAppContextForTesting(context)
+        TrainingApplication.setSharedPreferencesForTesting(
+            androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
+        )
 
         mockkStatic(GooglePlayServicesUtil::class)
         every { GooglePlayServicesUtil.isGooglePlayServicesAvailable(any()) } returns ConnectionResult.SUCCESS
@@ -72,13 +69,8 @@ class BANALServiceLifecycleTest {
 
     @After
     fun tearDown() {
-        val field = TrainingApplication::class.java.getDeclaredField("cAppContext")
-        field.isAccessible = true
-        field.set(null, null)
-
-        val prefField = TrainingApplication::class.java.getDeclaredField("cSharedPreferences")
-        prefField.isAccessible = true
-        prefField.set(null, null)
+        TrainingApplication.setAppContextForTesting(null)
+        TrainingApplication.setSharedPreferencesForTesting(null)
 
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
 
@@ -170,9 +162,7 @@ class BANALServiceLifecycleTest {
             DeviceType.BIKE_SPEED, "AA:BB:CC:DD:EE:77", "Rear Wheel", "Garmin", 95, true
         )
         assertTrue(deviceId > 0)
-        val newlyFoundField = DeviceManager::class.java.getDeclaredField("mNewlyFoundDevices").apply { isAccessible = true }
-        @Suppress("UNCHECKED_CAST")
-        (newlyFoundField.get(deviceManager) as MutableList<Long>).add(deviceId)
+        deviceManager.addNewlyFoundDeviceForTesting(deviceId)
 
         val shadowApp = Shadows.shadowOf(service.application)
         shadowApp.clearBroadcastIntents()
@@ -197,19 +187,12 @@ class BANALServiceLifecycleTest {
         val dm = BANALService.getDeviceManager()!!
         val sm = BANALService.getSensorManager()!!
 
-        val clockListenersField = com.atrainingtracker.banalservice.devices.ClockDevice::class.java
-            .getDeclaredField("mClockTickListeners").apply { isAccessible = true }
-        val wheelListenersField = MySensorManager::class.java
-            .getDeclaredField("mWheelMeasurementListeners").apply { isAccessible = true }
-        val itpmsClockField = BANALService::class.java
-            .getDeclaredField("mItpmsClockTickListener").apply { isAccessible = true }
-        val itpmsWheelField = BANALService::class.java
-            .getDeclaredField("mItpmsWheelMeasurementListener").apply { isAccessible = true }
+        val clockDevice = dm.clockDevice!!
+        val itpmsClockListener = service.getItpmsClockTickListenerForTesting()
+        val itpmsWheelListener = service.getItpmsWheelMeasurementListenerForTesting()
 
-        val clockListeners = clockListenersField.get(dm.clockDevice) as Collection<*>
-        val wheelListeners = wheelListenersField.get(sm) as Collection<*>
-        assertTrue("onCreate must register mItpmsClockTickListener", clockListeners.contains(itpmsClockField.get(service)))
-        assertTrue("onCreate must register mItpmsWheelMeasurementListener", wheelListeners.contains(itpmsWheelField.get(service)))
+        assertTrue("onCreate must register mItpmsClockTickListener", clockDevice.hasClockTickListenerForTesting(itpmsClockListener))
+        assertTrue("onCreate must register mItpmsWheelMeasurementListener", sm.hasWheelMeasurementListenerForTesting(itpmsWheelListener))
 
         // Trigger a READY clock tick -> must NOT cold-instantiate BANALServiceRepository (§5.5)
         val snap = com.atrainingtracker.banalservice.devices.ClockTickSnapshot(
@@ -222,8 +205,8 @@ class BANALServiceLifecycleTest {
         )
 
         controller.destroy()
-        assertFalse("onDestroy must unregister mItpmsClockTickListener", clockListeners.contains(itpmsClockField.get(service)))
-        assertFalse("onDestroy must unregister mItpmsWheelMeasurementListener", wheelListeners.contains(itpmsWheelField.get(service)))
+        assertFalse("onDestroy must unregister mItpmsClockTickListener", clockDevice.hasClockTickListenerForTesting(itpmsClockListener))
+        assertFalse("onDestroy must unregister mItpmsWheelMeasurementListener", sm.hasWheelMeasurementListenerForTesting(itpmsWheelListener))
     }
 
     @Test

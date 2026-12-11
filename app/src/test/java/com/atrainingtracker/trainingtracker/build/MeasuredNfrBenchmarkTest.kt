@@ -42,7 +42,7 @@ import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BANALService.BANALServiceComm
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.MyDevice
-import com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFused
+import com.atrainingtracker.banalservice.devices.AttFusedDevice
 import com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_GPS
 import com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeRadarDevice
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDevice
@@ -538,7 +538,7 @@ class MeasuredNfrBenchmarkTest {
     }
 
     /**
-     * TST-NFR-001: Measured EKF timing & hardware delta-T determinism on real SpeedAndLocationDevice_ATTFused
+     * TST-NFR-001: Measured EKF timing & hardware delta-T determinism on real AttFusedDevice
      * (with synthetic SensorEvent.timestamp vs arrival-thread jitter) and KinematicAltitudeSlopeEkf after JIT warmup.
      */
     @Test
@@ -551,7 +551,7 @@ class MeasuredNfrBenchmarkTest {
         Shadows.shadowOf(androidSensorManager).addSensor(hwGyro)
 
         val sensorManager = MySensorManager(context)
-        val device = SpeedAndLocationDevice_ATTFused(context, sensorManager)
+        val device = AttFusedDevice(context, sensorManager, autoStartScheduler = false)
         val altEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
         try {
             val expectedDtSec = 0.02
@@ -578,12 +578,12 @@ class MeasuredNfrBenchmarkTest {
                     floatArrayOf(0f, 0f, yawRateRadPerSec)
                 )
                 device.onSensorChanged(gyroEvent)
-                device.ekf.updateSpeed(8.0, 0.25, hwTsNs / 1_000_000L)
+                device.horizontalEkf.updateSpeed(8.0, 0.25, hwTsNs / 1_000_000L)
                 altEkf.predict(expectedDtSec, 8.0)
                 altEkf.updateBarometer(520.0 + i * 0.01)
             }
 
-            val headingBeforeMeasured = device.ekf.headingRad
+            val headingBeforeMeasured = device.horizontalEkf.headingRad
             val cycleDurationsMs = ArrayList<Double>(measuredCount)
             var injectedArrivalJitterMs = 0.0
             for (i in 0 until measuredCount) {
@@ -602,11 +602,11 @@ class MeasuredNfrBenchmarkTest {
 
                 val t0 = System.nanoTime()
                 device.onSensorChanged(gyroEvent)
-                device.ekf.updateSpeed(8.2, 0.25, hwTsNs / 1_000_000L)
+                device.horizontalEkf.updateSpeed(8.2, 0.25, hwTsNs / 1_000_000L)
                 if (i % 50 == 0) {
-                    device.ekf.updateGnssPosition(
-                        device.ekf.eastMeters,
-                        device.ekf.northMeters,
+                    device.horizontalEkf.updateGnssPosition(
+                        device.horizontalEkf.eastMeters,
+                        device.horizontalEkf.northMeters,
                         4.0,
                         hwTsNs / 1_000_000L
                     )
@@ -620,7 +620,7 @@ class MeasuredNfrBenchmarkTest {
             val expectedHeadingAfter = UnicycleOdometryEkf.normalizeAngle(
                 headingBeforeMeasured + measuredCount * expectedDtSec * yawRateRadPerSec.toDouble()
             )
-            val headingErrorRad = abs(UnicycleOdometryEkf.normalizeAngle(device.ekf.headingRad - expectedHeadingAfter))
+            val headingErrorRad = abs(UnicycleOdometryEkf.normalizeAngle(device.horizontalEkf.headingRad - expectedHeadingAfter))
             val dtEquivErrorMs = (headingErrorRad / yawRateRadPerSec.toDouble()) * 1000.0
 
             val sorted = cycleDurationsMs.sorted()

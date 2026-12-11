@@ -18,39 +18,103 @@
 
 package com.atrainingtracker.banalservice.ui.devices
 
-import com.atrainingtracker.testing.LocalizationTestCache
-import org.junit.Assert.assertNotNull
-import org.junit.Assert.assertTrue
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural contract test verifying DeviceStatusRow connection parameterization
+ * Behavioral Compose UI contract tests verifying [DeviceStatusRow] connection parameterization
  * and backward compatibility (REQ-UI-268, TST-UI-227.1, TST-UI-227.2, TST-UI-227.3, ATT-2194).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DeviceStatusRowContractTest {
 
-    @Test
-    fun testDeviceStatusRowClassExists() {
-        val clazz = Class.forName("com.atrainingtracker.banalservice.ui.devices.DeviceStatusRowKt")
-        assertNotNull("DeviceStatusRowKt class must exist", clazz)
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun createDeviceUiData(
+        batteryPercentage: Int = 85,
+        isConnected: Boolean = true,
+        lastSeen: String? = null
+    ): DeviceUiData = DeviceUiData(
+        id = 1L,
+        protocol = Protocol.BLUETOOTH_LE,
+        deviceType = DeviceType.HRM,
+        lastSeen = lastSeen,
+        manufacturer = "Polar",
+        deviceName = "Polar H10",
+        isPaired = true,
+        linkedEquipment = emptyList(),
+        availableEquipment = emptyList(),
+        powerFeaturesFlags = null,
+        batteryPercentage = batteryPercentage,
+        deviceTypeIconRes = R.drawable.stat_sys_battery_80,
+        batteryStatusIconRes = R.drawable.stat_sys_battery_80,
+        onEquipmentResId = 0,
+        wheelCircumference = null,
+        calibrationFactor = null,
+        powerFeatures = null,
+        isConnected = isConnected,
+        mainValue = null,
+        allValues = null
+    )
 
     @Test
-    fun testDeviceStatusRow_hasIsConnectedParameterWithDefault() {
-        val clazz = Class.forName("com.atrainingtracker.banalservice.ui.devices.DeviceStatusRowKt")
-        val methods = clazz.declaredMethods
+    fun testDeviceStatusRow_rendersConnectedStateWhenIsConnectedTrue() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val device = createDeviceUiData(batteryPercentage = 85, isConnected = false, lastSeen = null)
 
-        val hasBooleanParam = methods.any { method ->
-            method.name.startsWith("DeviceStatusRow") &&
-                method.parameterTypes.contains(Boolean::class.javaPrimitiveType)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceStatusRow(device = device, isConnected = true)
+            }
         }
-        assertTrue("DeviceStatusRow must accept isConnected: Boolean parameter", hasBooleanParam)
+
+        val expected = "85% (${context.getString(R.string.devices_available)})"
+        composeTestRule.onNodeWithText(expected).assertIsDisplayed()
     }
 
     @Test
-    fun testDeviceStatusRow_referencesRequiredStrings() {
-        val strings = LocalizationTestCache.getStrings("values", "strings_devices.xml")
-        assertTrue("Must define devices_available", strings.containsKey("devices_available"))
-        assertTrue("Must define devices_not_connected", strings.containsKey("devices_not_connected"))
+    fun testDeviceStatusRow_rendersDisconnectedStateWhenIsConnectedFalseAndNoLastSeen() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val device = createDeviceUiData(batteryPercentage = 85, isConnected = true, lastSeen = null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceStatusRow(device = device, isConnected = false)
+            }
+        }
+
+        val expected = "85% (${context.getString(R.string.devices_not_connected)})"
+        composeTestRule.onNodeWithText(expected).assertIsDisplayed()
+    }
+
+    @Test
+    fun testDeviceStatusRow_defaultsIsConnectedFromDeviceAndHandlesUnknownBattery() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val device = createDeviceUiData(batteryPercentage = -1, isConnected = true, lastSeen = null)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceStatusRow(device = device)
+            }
+        }
+
+        val unknown = context.getString(R.string.devices_unknown)
+        val available = context.getString(R.string.devices_available)
+        composeTestRule.onNodeWithText("$unknown ($available)").assertIsDisplayed()
     }
 }

@@ -1097,6 +1097,8 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     boolean isBackgroundReconnectingForTesting() { return mIsBackgroundReconnecting; }
 
+    void setBackgroundReconnectingForTesting(boolean flag) { mIsBackgroundReconnecting = flag; }
+
     boolean isCurrentGattAutoConnectForTesting() { synchronized (mGattLock) { return mCurrentGattAutoConnect; } }
 
     /** Returns {@code true} when this BLE device holds active search, reconnect, GATT, or sensor state ({@code REQ-CON-071.3}). */
@@ -1167,6 +1169,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     Runnable getServiceDiscoveryTimeoutRunnable() { return mServiceDiscoveryTimeoutRunnable; }
     Runnable getReconnectRunnable() { return mReconnectRunnable; }
     BluetoothGattCallback getGattCallbackForTesting() { return mGattCallback; }
+
+    void characteristicUpdateForTesting(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
+        characteristicUpdate(gatt, characteristic);
+    }
 
     protected abstract void measurementCharacteristicUpdate(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic);
 

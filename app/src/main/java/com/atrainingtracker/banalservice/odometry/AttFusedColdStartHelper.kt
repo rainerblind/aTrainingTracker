@@ -44,7 +44,7 @@ data class ColdStartDecision(
 
 /**
  * Pure-JVM cold-start release, anti-oscillation guard, raw-chord heading seeding, and calibrated
- * Doppler speed-variance helper for [com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFused]
+ * Doppler speed-variance helper for [com.atrainingtracker.banalservice.devices.AttFusedDevice]
  * and [ExtendedRtsOdometrySmoother] (REQ-FIL-036.1, REQ-FIL-036.2, ATT-9158).
  */
 @Suppress("MagicNumber")

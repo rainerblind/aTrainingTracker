@@ -53,9 +53,8 @@ import java.util.concurrent.ScheduledExecutorService
 import java.util.concurrent.TimeUnit
 
 /**
- * Shared Android HAL, sensor-slot, and permission helpers reused by [AttFusedDevice],
- * [SpeedAndLocationDevice_ATTFused], and [AltitudeAndSlopeDevice_ATTFused]
- * (`Coding Standards §1.1` DRY, `REQ-FIL-064`, `ATT-9859`).
+ * Shared Android HAL, sensor-slot, and permission helpers for [AttFusedDevice]
+ * (`Coding Standards §1.1` DRY, `REQ-FIL-064`, `ATT-9859`, `ATT-10116`).
  */
 @Suppress("TooGenericExceptionCaught")
 internal object AttFusedDeviceHardwareHelper {

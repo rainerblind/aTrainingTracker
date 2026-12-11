@@ -1364,7 +1364,9 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
             relaunch = { startAccCollection(api) }
         )
     }
-
+    @VisibleForTesting internal fun setOnRenegotiationExitForTesting(listener: (() -> Unit)?) {
+        streamCoordinator.onRenegotiationFinallyForTesting = listener?.let { f -> { _ -> f() } }
+    }
     private fun onAccRenegotiationAborted() {
         if (isShutDown.get() || !isConnectedFlag.get()) return
         if (isOfflineGattYielded()) {

@@ -29,8 +29,7 @@ import com.atrainingtracker.banalservice.sensor.MySensor
 
 /**
  * Coordinates smartphone IMU cadence & stride estimation and dynamic `CADENCE`/`STRIDES`
- * sensor registration for [AttFusedDevice] and legacy [SpeedAndLocationDevice_ATTFused]
- * (`REQ-FIL-029`, `REQ-FIL-064.1`, `ATT-9859`).
+ * sensor registration for [AttFusedDevice] (`REQ-FIL-029`, `REQ-FIL-064.1`, `ATT-9859`).
  *
  * Lock discipline: [cadenceLock] is strictly a leaf lock; host registration callbacks always run
  * after releasing [cadenceLock].

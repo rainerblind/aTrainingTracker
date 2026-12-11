@@ -704,6 +704,7 @@ class PolarPmdStreamCoordinatorTest {
             val cancelThreadStarted = CountDownLatch(1)
             val cancelFinished = CountDownLatch(1)
             val replacementCancelled = CountDownLatch(1)
+            val cancelThreadRef = java.util.concurrent.atomic.AtomicReference<Thread?>(null)
 
             assertTrue(
                 coordinator.renegotiateSlot(
@@ -713,9 +714,13 @@ class PolarPmdStreamCoordinatorTest {
                     onAborted = { abortedCalls.incrementAndGet() },
                     relaunch = {
                         enteredRelaunch.countDown()
-                        // Wait briefly so concurrent cancelAllStreams() blocks on slotLock before launchStream registers replacement job
-                        cancelThreadStarted.await(5L, TimeUnit.SECONDS)
-                        Thread.sleep(30L)
+                        // Wait until concurrent cancelAllStreams() blocks on slotLock before launchStream registers replacement job
+                        assertTrue(cancelThreadStarted.await(5L, TimeUnit.SECONDS))
+                        val waitDeadlineNs = System.nanoTime() + TimeUnit.SECONDS.toNanos(2L)
+                        while (cancelThreadRef.get()?.state != Thread.State.BLOCKED && System.nanoTime() < waitDeadlineNs) {
+                            Thread.yield()
+                        }
+                        assertEquals("cancelAllStreams thread must be BLOCKED on slotLock", Thread.State.BLOCKED, cancelThreadRef.get()?.state)
                         assertEquals("cancelAllStreams must block on slotLock until relaunch completes", 1L, cancelFinished.count)
                         assertTrue(
                             coordinator.launchStream(slot = PolarPmdStreamCoordinator.StreamSlot.ACC) {
@@ -731,6 +736,7 @@ class PolarPmdStreamCoordinatorTest {
             )
             assertTrue(enteredRelaunch.await(5L, TimeUnit.SECONDS))
             val cancelThread = Thread {
+                cancelThreadRef.set(Thread.currentThread())
                 cancelThreadStarted.countDown()
                 coordinator.cancelAllStreams()
                 cancelFinished.countDown()

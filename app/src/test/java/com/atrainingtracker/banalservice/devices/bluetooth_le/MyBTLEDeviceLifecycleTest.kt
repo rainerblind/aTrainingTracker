@@ -101,20 +101,10 @@ class MyBTLEDeviceLifecycleTest {
         public override fun disconnectFromGatt() { super.disconnectFromGatt() }
 
         fun triggerCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {
-            val method = MyBTLEDevice::class.java.getDeclaredMethod(
-                "characteristicUpdate",
-                BluetoothGatt::class.java,
-                BluetoothGattCharacteristic::class.java
-            )
-            method.isAccessible = true
-            method.invoke(this, gatt, characteristic)
+            characteristicUpdateForTesting(gatt, characteristic)
         }
 
-        fun getGattCallback(): BluetoothGattCallback {
-            val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-            field.isAccessible = true
-            return field.get(this) as BluetoothGattCallback
-        }
+        fun getGattCallback(): BluetoothGattCallback = gattCallbackForTesting
     }
 
     @Before
@@ -565,11 +555,7 @@ class MyBTLEDeviceLifecycleTest {
             override fun configureServices(gatt: BluetoothGatt) {
                 configureServicesGatt = gatt
             }
-            fun getGattCallbackForTest(): BluetoothGattCallback {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-                field.isAccessible = true
-                return field.get(this) as BluetoothGattCallback
-            }
+            fun getGattCallbackForTest(): BluetoothGattCallback = gattCallbackForTesting
             fun registerForTest() { registerSensors() }
             fun setGattForTest(g: BluetoothGatt?) { mBluetoothGatt = g }
             fun getGattForTest(): BluetoothGatt? = mBluetoothGatt
@@ -685,11 +671,7 @@ class MyBTLEDeviceLifecycleTest {
             override fun configureServices(gatt: BluetoothGatt) {
                 configureServicesGatt = gatt
             }
-            fun getGattCallbackForTest(): BluetoothGattCallback {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-                field.isAccessible = true
-                return field.get(this) as BluetoothGattCallback
-            }
+            fun getGattCallbackForTest(): BluetoothGattCallback = gattCallbackForTesting
             fun callTriggerGattConnect(dev: BluetoothDevice, autoConnect: Boolean) = triggerGattConnect(dev, autoConnect)
             fun callReadNextCharacteristic(gatt: BluetoothGatt?) = readNextCharacteristic(gatt)
             fun setGattForTest(g: BluetoothGatt?) { mBluetoothGatt = g }
@@ -697,9 +679,7 @@ class MyBTLEDeviceLifecycleTest {
             fun getStateForTest(): State = mState
             fun setStateForTest(s: State) { mState = s }
             fun setBackgroundReconnectingForTest(flag: Boolean) {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mIsBackgroundReconnecting")
-                field.isAccessible = true
-                field.setBoolean(this, flag)
+                setBackgroundReconnectingForTesting(flag)
             }
             fun isBackgroundReconnectingForTest(): Boolean = isBackgroundReconnectingForTesting
             fun isSensorsRegisteredForTest(): Boolean = sensorsRegistered()

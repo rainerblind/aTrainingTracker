@@ -49,7 +49,7 @@ data class MovingSpeedSummary(
  *
  * Exposes two ingestion entrypoints:
  * - [recordThrottled]: enforces a `>= 1000 ms` minimum interval between accepted samples for
- *   high-rate `SpeedAndLocationDevice_ATTFused` callbacks so [movingSampleCount] counts genuine
+ *   high-rate `AttFusedDevice` callbacks so [movingSampleCount] counts genuine
  *   moving seconds.
  * - [recordOneHzSample]: unthrottled 1-Hz ingestion for `LiveWorkoutSession.addSample()` ticks.
  */

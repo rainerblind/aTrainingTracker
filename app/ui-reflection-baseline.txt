@@ -1,17 +1,6 @@
 # Monotonically shrinking legacy baseline of reflection-only UI tests under ui/ (REQ-PRO-132, ATT-8198).
 # Tests in this list use Class.forName("...Kt") without createComposeRule().
 # Do NOT add entries here; migrate tests to behavioral Robolectric/Compose UI assertions and remove entries.
-com/atrainingtracker/banalservice/ui/devices/DeviceStatusRowContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/DeviceTypeSelectionDialogTest.kt
-com/atrainingtracker/banalservice/ui/devices/ant/AntServicesStatusContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/devicelist/DeviceListScreenContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/devicelist/SwapOrUpgradeDialogContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreenContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/devicetabs/DevicesTabbedScreenPromptContractTest.kt
-com/atrainingtracker/banalservice/ui/devices/editdevice/EditDeviceDialogWheelGuidanceTest.kt
-com/atrainingtracker/banalservice/ui/devices/editdevice/EditDevicePolarBackupTest.kt
-com/atrainingtracker/banalservice/ui/sporttype/EditSportTypeDialogContractTest.kt
-com/atrainingtracker/banalservice/ui/sporttype/SportTypesTabsScreenContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenDetailPreferencesContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenLapRoutingContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/TrackOnMapScreenMetadataRoutingContractTest.kt
@@ -29,9 +18,7 @@ com/atrainingtracker/trainingtracker/ui/aftermath/header/WorkoutHeaderSourceBadg
 com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/HrvReadinessTrendCardTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/periodlist/PeriodsViewModelTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/photos/PhotoThumbnailSizeTest.kt
-com/atrainingtracker/trainingtracker/ui/aftermath/photos/WorkoutTimePhotoPickerContractTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/splits/LapSplitVisualizerTest.kt
-com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvDurabilityCardTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/workoutdetail/HrvThresholdSummaryCardTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/ActiveFilterChipsRowTest.kt
 com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheetClusterRemovalTest.kt
@@ -104,7 +91,6 @@ com/atrainingtracker/trainingtracker/ui/map/TelemetryMetricGraphZoneTest.kt
 com/atrainingtracker/trainingtracker/ui/map/TrackOnMapScreenMetadataRoutingContractTest.kt
 com/atrainingtracker/trainingtracker/ui/map/TracklessAftermathVisualContractTest.kt
 com/atrainingtracker/trainingtracker/ui/map/WaypointBadgeMarkerTest.kt
-com/atrainingtracker/trainingtracker/ui/map/WorkoutShareBottomSheetContractTest.kt
 com/atrainingtracker/trainingtracker/ui/routes/BatchImportSportTypeDialogTest.kt
 com/atrainingtracker/trainingtracker/ui/routes/ForkDecisionCardTest.kt
 com/atrainingtracker/trainingtracker/ui/routes/RouteClimbSegmentLayeringContractTest.kt

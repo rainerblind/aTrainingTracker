@@ -396,7 +396,7 @@ class VerticalSpeedAndSlopeDeviceTest {
         device.lastAltitudeSuperFiltered = 500.0
 
         val intent = mockk<Intent>()
-        every { intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 25.0
+        every { intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 25.0
 
         device.altitudeCorrectionReceiver.onReceive(mockContext, intent)
 
@@ -440,7 +440,7 @@ class VerticalSpeedAndSlopeDeviceTest {
             device.lastAltitude = 438.0
 
             val intent = mockk<Intent>()
-            every { intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 100.0
+            every { intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 100.0
 
             device.altitudeCorrectionReceiver.onReceive(mockContext, intent)
 
@@ -500,7 +500,7 @@ class VerticalSpeedAndSlopeDeviceTest {
         assertEquals(windowSize, device.altitudeHistoryCount)
 
         val intent = mockk<Intent>()
-        every { intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 100.0
+        every { intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 100.0
         device.altitudeCorrectionReceiver.onReceive(mockContext, intent)
 
         assertEquals(438.0, device.lastAltitudeSuperFiltered, 0.001)
@@ -791,7 +791,7 @@ class VerticalSpeedAndSlopeDeviceTest {
 
         // Now asynchronous ALTITUDE_CORRECTION_INTENT (+25.0m) arrives
         val intent = mockk<Intent>()
-        every { intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 25.0
+        every { intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns 25.0
         device.altitudeCorrectionReceiver.onReceive(mockContext, intent)
 
         assertEquals("Must shift once to 438.0m, never double-shift to 463.0m", 438.0, device.lastAltitudeSuperFiltered, 0.001)
@@ -857,7 +857,7 @@ class VerticalSpeedAndSlopeDeviceTest {
         // Reject NaN, +Infinity, -Infinity deltas in ALTITUDE_CORRECTION_INTENT
         for (badDelta in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
             val intent = mockk<Intent>()
-            every { intent.getDoubleExtra(AltitudeFromPressureDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns badDelta
+            every { intent.getDoubleExtra(AttFusedDevice.ALTITUDE_CORRECTION_VALUE, 0.0) } returns badDelta
             device.altitudeCorrectionReceiver.onReceive(mockContext, intent)
         }
         verify(exactly = 0) { mockFilterManager.shiftFilter(any(), any()) }
