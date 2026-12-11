@@ -1233,15 +1233,32 @@ class TestMethodScorecard(unittest.TestCase):
 
     @tst("TST-PRO-160.4")
     def test_fallback_reason_breakdown_stale_probe_reuse_and_kw49_rereview_queue_visibility(self):
-        """ATT-10105 AC4 & S-01: Scorecard surfaces fallback reasons, stale probe reuse, and 36-ticket KW49 retro-review queue."""
+        """ATT-10105 AC4 & S-01 / ATT-10458: Scorecard surfaces fallback reasons, stale probe reuse, and post-hoc retro-review queue."""
         q = method_scorecard.read_post_hoc_rereview_queue()
         self.assertIsNotNone(q)
-        self.assertEqual(q["total"], 36)
-        self.assertEqual(q["pending"], 36)
-        self.assertEqual(q["completed"], 0)
-        self.assertEqual(q["p0_pending"], 5)
-        self.assertEqual(q["p0_pending_keys"], ["ATT-9939", "ATT-9943", "ATT-9940", "ATT-9949", "ATT-10052"])
-        self.assertEqual(len(set(q["ticket_keys"])), 36)
+        self.assertGreaterEqual(q["total"], 36)
+        self.assertEqual(q["pending"] + q["completed"], q["total"])
+        self.assertEqual(len(set(q["ticket_keys"])), q["total"])
+        for kw49_p0 in ("ATT-9939", "ATT-9943", "ATT-9940", "ATT-9949", "ATT-10052"):
+            self.assertIn(kw49_p0, q["ticket_keys"])
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            synth_queue = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(synth_queue, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-9939` | `bd4706c0` | 2026-12-01 | TrackerService | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` |\n"
+                    "| P1 | `ATT-9928` | `51a64192` | 2026-12-04 | BLE Sensors | `claude_quota_exhausted` | - | `PENDING` |\n"
+                )
+            sq = method_scorecard.read_post_hoc_rereview_queue(queue_path=synth_queue)
+            self.assertEqual(sq["total"], 3)
+            self.assertEqual(sq["pending"], 2)
+            self.assertEqual(sq["completed"], 1)
+            self.assertEqual(sq["p0_pending"], 1)
+            self.assertEqual(sq["p0_pending_keys"], ["ATT-9939"])
+            self.assertEqual(sq["ticket_keys"], ["ATT-9939", "ATT-9943", "ATT-9928"])
 
         issues = [
             {
@@ -1317,24 +1334,35 @@ class TestMethodScorecard(unittest.TestCase):
         self.assertEqual(prov["reused_probe_ids"], ["bcce9057"])
 
         fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
-        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
-             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
-             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
-            card = method_scorecard.compute_scorecard(
-                iso_week="2026-KW50",
-                query_jira=True,
-                baseline_path="/nonexistent/baseline.json",
-                process_metrics_path="/nonexistent/pm.jsonl",
-                po_sessions_path="/nonexistent/po.jsonl",
-            )
-        self.assertEqual(card["post_hoc_claude_rereview_queue"]["total"], 36)
-        md = method_scorecard.render_scorecard_markdown(card)
-        self.assertIn("fallback_reasons`: quota=1, outage=2, other=0", md)
-        self.assertIn("Stage 6 Second-Vendor Fallback Deviation (PO Visibility)", md)
-        self.assertIn("Stage 6 Stale Probe Reuse Detected", md)
-        self.assertIn("bcce9057", md)
-        self.assertIn("Post-Hoc Claude Re-Review Queue", md)
-        self.assertIn("36/36 pending", md)
+        with tempfile.TemporaryDirectory() as tmpdir:
+            synth_queue = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(synth_queue, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-9939` | `bd4706c0` | 2026-12-01 | TrackerService | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` |\n"
+                    "| P1 | `ATT-9928` | `51a64192` | 2026-12-04 | BLE Sensors | `claude_quota_exhausted` | - | `PENDING` |\n"
+                )
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=True,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=synth_queue,
+                )
+            self.assertEqual(card["post_hoc_claude_rereview_queue"]["total"], 3)
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("fallback_reasons`: quota=1, outage=2, other=0", md)
+            self.assertIn("Stage 6 Second-Vendor Fallback Deviation (PO Visibility)", md)
+            self.assertIn("Stage 6 Stale Probe Reuse Detected", md)
+            self.assertIn("bcce9057", md)
+            self.assertIn("Post-Hoc Claude Re-Review Queue", md)
+            self.assertIn("2/3 pending", md)
 
 
 if __name__ == "__main__":
