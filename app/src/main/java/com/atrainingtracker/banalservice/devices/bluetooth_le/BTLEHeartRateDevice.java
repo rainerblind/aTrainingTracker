@@ -54,6 +54,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.LongSupplier;
 
 /**
  * Bluetooth Low Energy Heart Rate Device (GATT Service 0x180D, Characteristic 0x2A37).
@@ -81,6 +83,8 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
     private final PolarHrStreamHealthMonitor mHrHealthMonitor;
     @Nullable
     private volatile Runnable mHrStalenessRunnable = null;
+    private final AtomicLong mHrStalenessGeneration = new AtomicLong(0L);
+    private volatile LongSupplier mClockMs = System::currentTimeMillis;
 
     /**
      * Constructor
@@ -124,12 +128,14 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
         if (previous != null) {
             mHandler.removeCallbacks(previous);
         }
+        final long expectedGen = mHrStalenessGeneration.incrementAndGet();
         Runnable task = () -> {
-            if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE) {
+            if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE || mHrStalenessGeneration.get() != expectedGen) {
                 return;
             }
+            long nowMs = mClockMs.getAsLong();
             PolarHrStreamHealthMonitor.StalenessTickDecision tick = mHrHealthMonitor.evaluateStaleness(
-                    System.currentTimeMillis(),
+                    nowMs,
                     PolarHrStreamHealthMonitor.isWorkoutActive(TrainingApplication.getTrackingMode()),
                     getLatestArtifactRatePercent()
             );
@@ -139,15 +145,36 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
             if (tick.getShouldClearRr() && mRrIntervalSensor != null) {
                 mRrIntervalSensor.newValue(null);
             }
+            if (tick.getShouldTriggerRecovery() && !isGattPaused()) {
+                reenableHrCccdNotifications(mBluetoothGatt);
+            }
             if (tick.getHealthTierChanged() && mMySensorManager != null) {
                 mMySensorManager.reevaluatePrimaryHrSensor();
+            }
+            Long nextDelay = mHrHealthMonitor.nextCheckDelayMs(nowMs);
+            if (nextDelay != null && !mIsShutDown && mState == State.CONNECTED_WITH_SERVICE && mHrStalenessGeneration.get() == expectedGen) {
+                scheduleHrStalenessTimer(nextDelay);
+            } else if (mHrStalenessGeneration.get() == expectedGen) {
+                mHrStalenessRunnable = null;
             }
         };
         mHrStalenessRunnable = task;
         mHandler.postDelayed(task, delayMs);
     }
 
+    @VisibleForTesting
+    public void setClockMsForTesting(@NonNull LongSupplier clockMs) {
+        mClockMs = clockMs;
+    }
+
+    @VisibleForTesting
+    @Nullable
+    public Runnable getHrStalenessRunnableForTesting() {
+        return mHrStalenessRunnable;
+    }
+
     private void cancelHrStalenessTimer() {
+        mHrStalenessGeneration.incrementAndGet();
         Runnable pending = mHrStalenessRunnable;
         mHrStalenessRunnable = null;
         if (pending != null && mHandler != null) {
@@ -398,7 +425,7 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
             return;
         }
         byte[] value = characteristic.getValue();
-        parseHeartRateMeasurement(value, System.currentTimeMillis());
+        parseHeartRateMeasurement(value, mClockMs.getAsLong());
     }
 
     /**
@@ -475,9 +502,14 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
                     mRrIntervalSensor.newValue(null);
                 }
             }
+            if (decision.getShouldTriggerRecovery() && !isGattPaused()) {
+                reenableHrCccdNotifications(mBluetoothGatt);
+            }
             Long nextCheckDelay = mHrHealthMonitor.nextCheckDelayMs(packetArrivalMs);
             if (nextCheckDelay != null) {
                 scheduleHrStalenessTimer(nextCheckDelay);
+            } else {
+                cancelHrStalenessTimer();
             }
             if (decision.getHealthTierChanged() && mMySensorManager != null) {
                 mMySensorManager.reevaluatePrimaryHrSensor();

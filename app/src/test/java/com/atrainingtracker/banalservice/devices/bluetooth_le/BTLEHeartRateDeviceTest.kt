@@ -1010,4 +1010,105 @@ class BTLEHeartRateDeviceTest {
             PolarOfflineGattCoordinator.resetForTesting()
         }
     }
+
+    @Suppress("DEPRECATION")
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-073.2")
+    fun stalenessTimer_reschedulesMultiStageChecksAndTriggersRecovery_tstCon073_2() {
+        var nowMs = 1_000L
+        val device = TestBTLEHeartRateDevice(mockContext, mockSensorManager, 733L, "24:AC:AC:24:82:73")
+        device.setClockMsForTesting { nowMs }
+
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val hrService = mockk<BluetoothGattService>(relaxed = true)
+        val hrChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val hrDescriptor = mockk<BluetoothGattDescriptor>(relaxed = true)
+        every { mockGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
+        every { hrService.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns hrChar
+        every { hrChar.uuid } returns BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)
+        every { hrChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns hrDescriptor
+
+        device.setBluetoothGattForTesting(mockGatt)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+            com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        )
+        try {
+            // 1. Valid HR at t=1_000 -> arms staleness timer for 15s (t=16_000)
+            device.parseHeartRateMeasurement(byteArrayOf(0x06.toByte(), 140.toByte()), nowMs)
+            assertEquals(140, device.heartRateSensor.value)
+            val firstTask = device.hrStalenessRunnableForTesting
+            org.junit.Assert.assertNotNull("Staleness timer must be scheduled after valid HR packet", firstTask)
+
+            // 2. Invalid/lost-contact packet at t=2_000 -> reschedules earlier 10s check (superseding firstTask)
+            nowMs = 2_000L
+            device.parseHeartRateMeasurement(byteArrayOf(0x04.toByte(), 0.toByte()), nowMs)
+            val secondTask = device.hrStalenessRunnableForTesting
+            org.junit.Assert.assertNotNull(secondTask)
+            assertFalse("Newer staleness runnable must replace previous instance", firstTask === secondTask)
+
+            // Firing superseded firstTask must be a strict no-op (generation guard)
+            nowMs = 12_500L
+            firstTask!!.run()
+            assertEquals("Superseded staleness runnable must not clear HR", 140, device.heartRateSensor.value)
+
+            // 3. Firing active secondTask at t=12_500 (10.5s after invalid) clears HR and reschedules next stage (15s stale)
+            secondTask!!.run()
+            assertNull("10s invalid HR staleness tick must clear mHeartRateSensor", device.heartRateSensor.value)
+            val thirdTask = device.hrStalenessRunnableForTesting
+            org.junit.Assert.assertNotNull("Staleness tick must reschedule next check via nextCheckDelayMs()", thirdTask)
+            assertFalse(secondTask === thirdTask)
+
+            // 3b. Firing thirdTask at t=17_000 (> 1_000 + 15_000 stale HR threshold) triggers recovery in scheduleHrStalenessTimer and reschedules cooldown stage
+            val postedOps = mutableListOf<Runnable>()
+            every { anyConstructed<Handler>().post(any()) } answers { postedOps.add(firstArg()); true }
+            every { mockGatt.writeDescriptor(hrDescriptor) } returns true
+            nowMs = 17_000L
+            thirdTask!!.run()
+            while (postedOps.isNotEmpty()) postedOps.removeAt(0).run()
+            io.mockk.verify(exactly = 1) { mockGatt.setCharacteristicNotification(hrChar, true) }
+            io.mockk.verify(exactly = 1) { mockGatt.writeDescriptor(hrDescriptor) }
+            val fourthTask = device.hrStalenessRunnableForTesting
+            org.junit.Assert.assertNotNull("Stale-HR recovery tick must reschedule cooldown check", fourthTask)
+            assertFalse(thirdTask === fourthTask)
+
+            // 3c. Non-tautological !isGattPaused() gate on scheduleHrStalenessTimer:
+            // keep mHrHealthMonitor & fourthTask intact (without pauseGattOperations's monitor reset), set mIsGattPaused = true,
+            // advance past 60s cooldown so evaluateStaleness() genuinely returns shouldTriggerRecovery == true, and verify suppressed
+            val pausedField = MyBTLEDevice::class.java.getDeclaredField("mIsGattPaused").apply { isAccessible = true }
+            io.mockk.clearMocks(mockGatt, answers = false, recordedCalls = true)
+            pausedField.setBoolean(device, true)
+            nowMs = 82_000L // +65s past lastRecoveryMs=17_000 -> canTriggerRecovery == true
+            fourthTask!!.run()
+            io.mockk.verify(exactly = 0) { mockGatt.setCharacteristicNotification(any(), any()) }
+            pausedField.setBoolean(device, false)
+
+            // 4. Flatline recovery in parseHeartRateMeasurement: 30+ identical HR samples over 60s during TRACKING triggers reenableHrCccdNotifications()
+            nowMs = 200_000L
+            device.parseHeartRateMeasurement(byteArrayOf(0x06.toByte(), 150.toByte()), nowMs)
+            for (i in 1..30) {
+                nowMs += 2_100L // reaches +63s with 31 consecutive identical samples (150 bpm)
+                device.parseHeartRateMeasurement(byteArrayOf(0x06.toByte(), 150.toByte()), nowMs)
+            }
+            io.mockk.verify(atLeast = 1) { mockGatt.setCharacteristicNotification(hrChar, true) }
+
+            // 5. Non-tautological !isGattPaused() gate on parseHeartRateMeasurement:
+            // keep flatline state live in mHrHealthMonitor, set mIsGattPaused = true, advance past 60s recovery cooldown
+            // so onHrSample() genuinely returns shouldTriggerRecovery == true, verify suppressed while paused, then fires once unpaused
+            io.mockk.clearMocks(mockGatt, answers = false, recordedCalls = true)
+            pausedField.setBoolean(device, true)
+            nowMs += 70_000L
+            device.parseHeartRateMeasurement(byteArrayOf(0x06.toByte(), 150.toByte()), nowMs)
+            io.mockk.verify(exactly = 0) { mockGatt.setCharacteristicNotification(any(), any()) }
+
+            pausedField.setBoolean(device, false)
+            nowMs += 70_000L
+            device.parseHeartRateMeasurement(byteArrayOf(0x06.toByte(), 150.toByte()), nowMs)
+            io.mockk.verify(exactly = 1) { mockGatt.setCharacteristicNotification(hrChar, true) }
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.READY
+            )
+        }
+    }
 }

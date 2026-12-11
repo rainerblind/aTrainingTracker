@@ -52,6 +52,7 @@ public abstract class MyRemoteDevice extends MyDevice {
             }
         }
     };
+    private final Object mSearchingLock = new Object();
     private volatile boolean mSearching = false;
     private volatile boolean mEverConnectedInSession = false;
 
@@ -77,7 +78,9 @@ public abstract class MyRemoteDevice extends MyDevice {
 
     protected void notifyStartSearching() {
         myLog("notifyStartSearching()");
-        mSearching = true;
+        synchronized (mSearchingLock) {
+            mSearching = true;
+        }
         mContext.sendBroadcast(addSearchDetails(
                 new Intent(BANALService.SEARCHING_STARTED_FOR_ONE_INTENT)
                 .setPackage(mContext.getPackageName())));
@@ -85,14 +88,29 @@ public abstract class MyRemoteDevice extends MyDevice {
 
     protected void notifyStopSearching(boolean success) {
         myLog("notifyStopSearching(" + success + ")");
-        mSearching = false;
         if (success) {
             mEverConnectedInSession = true;
+        }
+        final boolean wasSearching;
+        synchronized (mSearchingLock) {
+            wasSearching = mSearching;
+            mSearching = false;
+        }
+        if (!wasSearching) {
+            return;
         }
         mContext.sendBroadcast(addSearchDetails(new Intent(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT))
                 .putExtra(BANALService.SEARCHING_FINISHED_SUCCESS, success)
                 .setPackage(mContext.getPackageName()));
-        // .putExtra(BANALService.DEVICE_ID, getDeviceId()));
+    }
+
+    /** Emits {@code SEARCHING_STOPPED_FOR_ONE_INTENT} when {@link #startSearching()} short-circuits without entering {@code mSearching}. */
+    protected void notifySearchResult(boolean success) {
+        if (success) mEverConnectedInSession = true;
+        synchronized (mSearchingLock) { mSearching = false; }
+        mContext.sendBroadcast(addSearchDetails(new Intent(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT))
+                .putExtra(BANALService.SEARCHING_FINISHED_SUCCESS, success)
+                .setPackage(mContext.getPackageName()));
     }
 
     public boolean isSearching() {

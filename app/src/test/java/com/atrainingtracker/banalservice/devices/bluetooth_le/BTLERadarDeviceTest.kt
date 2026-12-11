@@ -50,6 +50,7 @@ import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -2407,5 +2408,138 @@ class BTLERadarDeviceTest {
         activeRadar.shutDown()
         activeRadar.processTargetsForTesting(emptyList())
         assertFalse("Shut-down device must never re-assert bonding", RadarStateRepository.getV2BondingStatus().isRequired)
+    }
+
+    @Suppress("DEPRECATION")
+    @Test
+    @Tst("TST-CON-072.4")
+    fun replacementGattWhileSensorsRegistered_clearsStaleRadarStateAndResubscribesV1V2AndLightControl_tstCon072_4() {
+        every { anyConstructed<Handler>().post(any()) } answers {
+            firstArg<Runnable>().run()
+            true
+        }
+        val gatt1 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt2 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt3 = mockk<BluetoothGatt>(relaxed = true)
+
+        fun setupRadarGatt(
+            gatt: BluetoothGatt,
+            bonded: Boolean,
+            useRearVueControl: Boolean
+        ): Map<String, BluetoothGattDescriptor> {
+            val radarService = mockk<BluetoothGattService>(relaxed = true)
+            val btDev = mockk<BluetoothDevice>(relaxed = true)
+            val v1Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val v2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val v1Desc = mockk<BluetoothGattDescriptor>(relaxed = true)
+            val v2Desc = mockk<BluetoothGattDescriptor>(relaxed = true)
+            val legacyLightChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val legacyLightDesc = mockk<BluetoothGattDescriptor>(relaxed = true)
+            val ctrlService = mockk<BluetoothGattService>(relaxed = true)
+            val ctrlWriteChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val ctrlWriteDesc = mockk<BluetoothGattDescriptor>(relaxed = true)
+            val ctrlNotifyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val ctrlNotifyDesc = mockk<BluetoothGattDescriptor>(relaxed = true)
+
+            every { btDev.bondState } returns if (bonded) BluetoothDevice.BOND_BONDED else BluetoothDevice.BOND_NONE
+            every { gatt.device } returns btDev
+            every { gatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns radarService
+            every { gatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+            every { gatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+            every { gatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns if (useRearVueControl) ctrlService else null
+
+            every { v1Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1
+            every { v1Char.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns v1Desc
+            every { v2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+            every { v2Char.properties } returns BluetoothGattCharacteristic.PROPERTY_NOTIFY
+            every { v2Char.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns v2Desc
+            every { radarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns v1Char
+            every { radarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns v2Char
+
+            every { legacyLightChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL
+            every { legacyLightChar.properties } returns (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_NOTIFY)
+            every { legacyLightChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns legacyLightDesc
+            every { radarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns if (useRearVueControl) null else legacyLightChar
+
+            every { ctrlWriteChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE
+            every { ctrlWriteChar.properties } returns (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_INDICATE)
+            every { ctrlWriteChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns ctrlWriteDesc
+            every { ctrlNotifyChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY
+            every { ctrlNotifyChar.properties } returns BluetoothGattCharacteristic.PROPERTY_NOTIFY
+            every { ctrlNotifyChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns ctrlNotifyDesc
+            every { ctrlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE) } returns ctrlWriteChar
+            every { ctrlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY) } returns ctrlNotifyChar
+
+            every { gatt.writeDescriptor(any()) } returns true
+            every { gatt.requestMtu(any()) } returns true
+            return mapOf(
+                "v1" to v1Desc, "v2" to v2Desc, "legacyLight" to legacyLightDesc,
+                "ctrlWrite" to ctrlWriteDesc, "ctrlNotify" to ctrlNotifyDesc
+            )
+        }
+
+        val d1 = setupRadarGatt(gatt1, bonded = false, useRearVueControl = false)
+        val d2 = setupRadarGatt(gatt2, bonded = true, useRearVueControl = true)
+        val d3 = setupRadarGatt(gatt3, bonded = false, useRearVueControl = false)
+        every { SettingsDataStoreJavaHelper.isRadarV1OnlyOverrideEnabled(any()) } returns false
+
+        val radar = BTLERadarDevice(mockContext, mockSensorManager, 724L, "D0:C6:37:33:67:AA")
+
+        // 1. Initial V1 + legacy light (6a4e3202) connection on gatt1
+        radar.setBluetoothGattForTesting(gatt1)
+        radar.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        radar.gattCallbackForTesting.onServicesDiscovered(gatt1, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, radar.stateForTesting)
+        assertTrue(radar.isLightControlSupported)
+        verify(atLeast = 1) { gatt1.writeDescriptor(d1["v1"]!!) }
+
+        // Seed stale track history to verify configureServices(gatt2) clears it
+        radar.trackHistoryForTesting[7] = BTLERadarDevice.TrackState(50f, 10f, ThreatLevel.APPROACHING, 1000L)
+        assertFalse(radar.trackHistoryForTesting.isEmpty())
+
+        // 2. Replacement gatt2 while sensorsRegistered()==true: STATE_CONNECTED clears stale gatt1 queue/pending op, then onServicesDiscovered clears stale trackHistory, subscribes bonded V2 (MTU 247 + 6a4e3204) & RearVue control (6a4e2f11/6a4e2f14)
+        radar.setBluetoothGattForTesting(gatt2)
+        radar.gattCallbackForTesting.onConnectionStateChange(gatt2, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        radar.gattCallbackForTesting.onServicesDiscovered(gatt2, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, radar.stateForTesting)
+        assertTrue("Stale mTrackHistory must be cleared on replacement GATT configureServices", radar.trackHistoryForTesting.isEmpty())
+        assertTrue("Bonded V2 stream must activate on gatt2", radar.isV2Stream)
+        assertNotNull("RearVue control write char must bind on gatt2", radar.radarControlWriteCharForTesting)
+        assertNotNull("RearVue control notify char must bind on gatt2", radar.radarControlNotifyCharForTesting)
+        verify(atLeast = 1) { gatt2.requestMtu(247) }
+        // Advance serialized mGattQueue through MTU -> V2 CCCD -> RearVue 6a4e2f11 -> 6a4e2f14
+        radar.gattCallbackForTesting.onMtuChanged(gatt2, 247, BluetoothGatt.GATT_SUCCESS)
+        verify(atLeast = 1) { gatt2.writeDescriptor(d2["v2"]!!) }
+        radar.gattCallbackForTesting.onDescriptorWrite(gatt2, d2["v2"]!!, BluetoothGatt.GATT_SUCCESS)
+        verify(atLeast = 1) { gatt2.writeDescriptor(d2["ctrlWrite"]!!) }
+        radar.gattCallbackForTesting.onDescriptorWrite(gatt2, d2["ctrlWrite"]!!, BluetoothGatt.GATT_SUCCESS)
+        verify(atLeast = 1) { gatt2.writeDescriptor(d2["ctrlNotify"]!!) }
+
+        // 3. Bluetooth STATE_OFF without STATE_DISCONNECTED commits DISCONNECTED first, clears light control & RadarStateRepository
+        radar.onBluetoothAdapterTurnedOff()
+        assertEquals(MyBTLEDevice.State.DISCONNECTED, radar.stateForTesting)
+        assertNull("Radar control char must clear on STATE_OFF", radar.radarControlWriteCharForTesting)
+        assertFalse("Light control support must clear on STATE_OFF", radar.isLightControlSupported)
+        assertEquals(RadarConnectionState.DISCONNECTED, RadarStateRepository.getState().connectionState)
+        verify(atLeast = 1) { gatt2.disconnect() }
+        verify(atLeast = 1) { gatt2.close() }
+
+        // 4. Reconnect on gatt3 (V1 + legacy 6a4e3202) and stale-connected startSearching() cleanup via onGattTeardownCleanup()
+        radar.setBluetoothGattForTesting(gatt3)
+        radar.gattCallbackForTesting.onConnectionStateChange(gatt3, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        radar.gattCallbackForTesting.onServicesDiscovered(gatt3, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, radar.stateForTesting)
+        assertTrue(radar.isLightControlSupported)
+        verify(atLeast = 1) { gatt3.writeDescriptor(d3["v1"]!!) }
+
+        // Simulate watchdog starvation (isReceivingData() == false while mState == CONNECTED_WITH_SERVICE) -> startSearching() cleans up stale light/GATT
+        radar.watchdogRunnableForTesting.run()
+        assertFalse(radar.isReceivingData)
+        radar.startSearching()
+        assertFalse("Stale startSearching must clear light control via onGattTeardownCleanup", radar.isLightControlSupported)
+        verify(atLeast = 1) { gatt3.disconnect() }
+        verify(atLeast = 1) { gatt3.close() }
+
+        radar.shutDown()
     }
 }

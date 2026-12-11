@@ -76,28 +76,35 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
 
 ### Phase 1: Preparation & GitFlow Initiation
 
-1. **Verify Clean Working Tree on develop**:
-   Ensure all sprint tickets are integrated, all tests pass, and working directory is clean:
+1. **Select PO-Accepted Candidate `<TARGET_REF>` Without Freezing `develop` (`REQ-PRO-163.1` / `ATT-10381`)**:
+   Under continuous 3-`Schicht` autonomous delivery, `develop` `HEAD` continuously receives Stage-6-verified `Final Review (Human)` commits every 7–10 h. You do **NOT** need to halt `Schichten` on `develop`: pick an explicit PO-accepted candidate `<TARGET_REF>` (e.g. a signed weekly PO baseline tag or closed `sprint/<SCHICHT>` tag where every product commit in `<LAST_RELEASE_TAG>..<TARGET_REF>` is `Erledigt`), defaulting to `develop` `HEAD` only when `develop` itself is 100% `Erledigt`:
    ```bash
-   git checkout develop
-   git pull origin develop
-   git status
+   git fetch origin
+   TARGET_REF="<PO_ACCEPTED_TAG_OR_SHA>"   # e.g. weekly PO baseline tag or closed sprint/<SCHICHT>
    ```
 
-   * **Mandatory Human-Acceptance Release Gate (`REQ-PRO-142.1` / `ATT-9516`)**:
-     Because `develop` is an **unreleased integration baseline** where Stage-6-verified `Final Review (Human)` commits land for PO device verification, you **MUST** verify prior to cutting `release/*` that every product ticket in the release commit range `<LAST_RELEASE_TAG>..HEAD` (excluding ceremony `Review & Retro` / `Wochen Review & Retro` tickets) is in terminal human-accepted Jira status **`Erledigt`**:
+   * **Mandatory Non-Waivable Human-Acceptance Release Gate (`REQ-PRO-142.1`, `REQ-PRO-163.1`)**:
+     Every product ticket merged inside `<LAST_RELEASE_TAG>..<TARGET_REF>` (excluding ceremony `Review & Retro` / `Wochen Review & Retro` tickets) **MUST** be in terminal human-accepted Jira status **`Erledigt`** (strictly non-waivable):
      ```bash
-     python3 tools/jira_util.py check-release-acceptance --to-ref HEAD
-     # (Or explicitly: python3 tools/baseline_manager.py check-release-acceptance --from-ref <LAST_RELEASE_TAG> --to-ref HEAD)
+     python3 tools/jira_util.py check-release-acceptance --to-ref "${TARGET_REF}"
+     # (Or explicitly: python3 tools/baseline_manager.py check-release-acceptance --from-ref <LAST_RELEASE_TAG> --to-ref "${TARGET_REF}")
      ```
-     If any product ticket is still in `Final Review (Human)`, `Implementation`, `Abgelehnt`, or any non-`Erledigt` status, release branch creation is **STRICTLY BLOCKED** until the PO accepts those tickets (`Erledigt`) or they are excluded from the release baseline.
+     If any product ticket *inside* `<LAST_RELEASE_TAG>..<TARGET_REF>` is not `Erledigt`, release branch creation and approval are **STRICTLY BLOCKED**.
 
-   * **Mandatory Weekly 4-Pillar Governance & Verification Currency Gate (`REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-135`, `REQ-PRO-136` / `ATT-8212`, `ATT-8213`, `ATT-8222`, `ATT-8426`, `ATT-9567`)**:
-     Prior to cutting the release branch, verify that the weekly Dual-Vendor (Google Gemini + Anthropic Claude) Code Review, ASPICE 4.0 Cross-Audit, Multi-OS & 9-Language Emulator UI Verification Sweep, and Weekly Full Test Suite (`:app:testDebugUnitTest`, `:app:lintDebug`, `:app:detekt`, `:app:koverXmlReportDebug`) are all current (`< 3` days old for Dual-Vendor Code Reviews and `< 5` days old for ASPICE Audits, Emulator Sweeps, and Full Test Suites since the latest completed record) in `docs/engineering/code_reviews/`, `docs/engineering/aspice_audits/`, `docs/engineering/emulator_sweeps/`, and `docs/engineering/test_evidence/weekly_*.md`:
+   * **SPL.2 Management Release Approval & Waivable Residual-Risk Cut-Off Gate (`REQ-PRO-163`, `ATT-10381`)**:
+     Inspect hard gates (`check-release-acceptance`, candidate-SHA `verify_requirement_governance.py`, `SYS.5`, `verification_summary.md`), open unmerged tickets across `447`/`453`/`454`/Active `Schicht`/Backlog > `ATT-5314`, and weekly 4-pillar currency (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, `is_weekly_full_test_suite_overdue()` — `< 3` d Code Reviews, `< 5` d ASPICE Audits / Emulator Sweeps / Full Test Suites):
      ```bash
-     python3 -c "import tools.jira_util as ju; exit(1 if (ju.is_weekly_review_overdue() or ju.is_weekly_aspice_audit_overdue() or ju.is_weekly_emulator_sweep_overdue() or ju.is_weekly_full_test_suite_overdue()) else 0)"
+     python3 tools/baseline_manager.py prepare-release-approval \
+       --release "V${VERSION_NAME}__${VERSION_CODE}" --target-ref "${TARGET_REF}" --cutline-key ATT-5314
      ```
-     If any of these 4 weekly gates is overdue ($\ge 3$ days for Code Reviews; $\ge 5$ days for ASPICE Audits, Emulator Sweeps, and Full Test Suites), release preparation is **STRICTLY BLOCKED** until the pending review/sweep/test-suite ticket is resolved (e.g. `python3 tools/run_multi_os_emulator_sweep.py` or `python3 tools/generate_test_evidence.py --target weekly_<YYYY>_KW<ww>`) or a human exception is recorded (decoupled from requiring all subsystem slices in coverage_matrix.md to be audited before release).
+     If open unmerged backlog items (e.g. in `447` or above `ATT-5314`) or overdue weekly timers exist, they may ONLY be waived by an explicit signed PO **Management Release Approval** (leaving `Vom PO Freigegeben` `447` 100% untouched for ongoing `Schichten` on `develop` and advancing `ATT-5314` cleanly):
+     ```bash
+     python3 tools/baseline_manager.py record-release-approval \
+       --release "V${VERSION_NAME}__${VERSION_CODE}" --target-ref "${TARGET_REF}" \
+       --approver "Rainer Blind (PO)" --decision APPROVED --rationale "<SIGNED_PO_RATIONALE>" \
+       --release-ticket ATT-5314 --advance-cutline ATT-5314
+     ```
+     *(Hard non-waivable invariants — `Erledigt`-only commits inside `<TARGET_REF>`, candidate-SHA governance parity, and prior to Phase 3/4 tagging `SYS.5` + `verification_summary.md` via `--require-sys5 --require-verification-summary` — can NEVER be waived.)*
 
 2. **Inspect Current Version in `app/build.gradle`**:
    Read `versionName` and `versionCode` from the `defaultConfig` block in `app/build.gradle`:
@@ -106,11 +113,12 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
    * Target version code: `VERSION_CODE=262`
    * Release tag name: `RELEASE_TAG="V4.9.38__262"`
 
-3. **Start GitFlow Release Branch**:
+3. **Start Release Branch From Candidate `<TARGET_REF>`**:
    ```bash
-   git flow release start V${VERSION_NAME}__${VERSION_CODE}
+   git checkout -b "release/V${VERSION_NAME}__${VERSION_CODE}" "${TARGET_REF}"
+   # (Or `git flow release start V${VERSION_NAME}__${VERSION_CODE} "${TARGET_REF}"`)
    ```
-   *Result*: Switches to new branch `release/V<versionName>__<versionCode>`.
+   *Result*: Switches to new branch `release/V<versionName>__<versionCode>` anchored on `${TARGET_REF}` without pausing `develop`.
 
 4. **Update `app/build.gradle` to Production Version**:
    Remove the `-dev` suffix:
@@ -195,6 +203,7 @@ Before proceeding to Jira release finalization, Play Store distribution, or GitF
 
 ```
 docs/releases/<tag>/
+├── management_release_approval.md    # SPL.2 / REQ-PRO-163: Signed PO Management Release Approval & Deferred Known Issues
 ├── sys_verification_record.md        # SYS.5 Hardware-in-the-Loop System Verification Sign-Off
 └── verification_summary.md           # SWE.6 BP5 / REQ-PRO-074 Release Verification Summary per Tag
 ```
@@ -273,8 +282,8 @@ python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evid
 
 ### Phase 4: GitFlow Finalization & Branch Synchronization
 
-1. **Pre-Tagging System Evidence & Human-Acceptance Verification**:
-   Verify that every product ticket in `<LAST_RELEASE_TAG>..HEAD` is human-accepted (`Erledigt`), and that SYS.5 verification evidence and `verification_summary.md` exist and pass `--check-release-gate` before allowing production release tags:
+1. **Pre-Tagging System Evidence, SPL.2 Approval & Human-Acceptance Verification**:
+   Verify that every product ticket in `<LAST_RELEASE_TAG>..HEAD` is human-accepted (`Erledigt`), that SYS.5 verification evidence and `verification_summary.md` pass `--check-release-gate`, and that final SPL.2 Management Release Approval (`--require-sys5 --require-verification-summary`) is recorded in `docs/releases/<dossier_tag>/management_release_approval.md` before allowing production release tags:
    ```bash
    python3 tools/jira_util.py check-release-acceptance --to-ref HEAD
    if [ ! -f "docs/releases/V${VERSION_NAME}/sys_verification_record.md" ] && [ ! -f "docs/releases/V${VERSION_NAME}__${VERSION_CODE}/sys_verification_record.md" ]; then

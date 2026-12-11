@@ -19,10 +19,16 @@
 package com.atrainingtracker.trainingtracker.ui.hrv
 
 import android.content.Context
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -34,11 +40,23 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.height
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.testing.GoldenScreenshotOutput
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessResult
+import com.atrainingtracker.trainingtracker.database.hrv.ReadinessStatus
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -777,5 +795,338 @@ class MorningHrvCheckScreenTest {
     @Test
     fun testAthleteProfileHrvHistoryRow_displaysQuantifiedAndLegacyAlcoholTags_TST_HRV_054_3() {
         MorningHrvUiTestHelpers.verifyAthleteProfileHrvHistoryRow(composeTestRule, context)
+    }
+
+    @Test
+    @Tst("TST-HRV-059.1")
+    fun testUnifiedCompletedSaved_rendersProminentDoneNearResultAndBottomOfWellness_TST_HRV_059_1() {
+        var backClicks = 0
+        var doneClicks = 0
+        var uiState by mutableStateOf(sampleUnifiedCompletedSavedState(isAutoSaved = true))
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(
+                    uiState = uiState,
+                    onNavigateBack = { backClicks++ },
+                    onDone = { doneClicks++ }
+                )
+            }
+        }
+
+        // Verify both auto-saved and manually saved states expose prominent >= 52.dp Done CTAs
+        for (expectedStep in listOf(true, false)) {
+            uiState = sampleUnifiedCompletedSavedState(isAutoSaved = expectedStep)
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithTag("morning_hrv_result_done_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            val resultBounds = composeTestRule.onNodeWithTag("morning_hrv_result_card")
+                .getUnclippedBoundsInRoot()
+            val resultDoneBounds = composeTestRule.onNodeWithTag("morning_hrv_result_done_button")
+                .getUnclippedBoundsInRoot()
+            val wellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_card")
+                .getUnclippedBoundsInRoot()
+
+            assertTrue("Result Done CTA must sit below ReadinessResultCard", resultBounds.bottom <= resultDoneBounds.top)
+            assertTrue("Result Done CTA must sit above Wellness card", resultDoneBounds.bottom <= wellnessBounds.top)
+            assertTrue("Result Done CTA height must be >= 52.dp", resultDoneBounds.height >= 51.5.dp)
+
+            composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button")
+                .performScrollTo()
+                .assertIsDisplayed()
+                .assertIsEnabled()
+            val saveWellnessBounds = composeTestRule.onNodeWithTag("morning_hrv_save_wellness_secondary_button")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            val wellnessDoneBounds = composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button")
+                .getUnclippedBoundsInRoot()
+
+            assertTrue(
+                "Bottom Done CTA must sit below Save Morning Wellness",
+                saveWellnessBounds.bottom <= wellnessDoneBounds.top
+            )
+            assertTrue("Bottom Done CTA height must be >= 52.dp", wellnessDoneBounds.height >= 51.5.dp)
+        }
+
+        composeTestRule.onNodeWithTag("morning_hrv_result_done_button").performScrollTo().performClick()
+        composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+
+        assertEquals(2, doneClicks)
+        assertEquals(0, backClicks)
+    }
+
+    @Test
+    @Tst("TST-HRV-059.2")
+    fun testUnifiedProminentDoneCtas_dispatchViewModelOnDoneClickedToHrvEvaluation_TST_HRV_059_2() {
+        val stateFlow = MutableStateFlow(sampleUnifiedCompletedSavedState(isAutoSaved = true))
+        val toastFlow = MutableSharedFlow<Int>()
+        val mockVm = mockk<MorningHrvCheckViewModel>(relaxed = true) {
+            every { uiState } returns stateFlow
+            every { toastMessageResEvents } returns toastFlow
+            every { onDoneClicked(any()) } answers { firstArg<() -> Unit>().invoke() }
+        }
+        var backCalls = 0
+        var doneNavCalls = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckScreen(
+                    viewModel = mockVm,
+                    onNavigateBack = { backCalls++ },
+                    onDoneNavigateToHrvEvaluation = { doneNavCalls++ }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("morning_hrv_result_done_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button")
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        verify(exactly = 2) { mockVm.onDoneClicked(any()) }
+        assertEquals("Both prominent Done CTAs must invoke onDoneNavigateToHrvEvaluation", 2, doneNavCalls)
+        assertEquals("Prominent Done CTAs must never invoke onNavigateBack", 0, backCalls)
+    }
+
+    @Test
+    @Tst("TST-HRV-059.1")
+    fun testUnifiedProminentDoneCtas_stressLocales360dpFontScale1_3_singleLineNoOverflow_TST_HRV_059_1() {
+        val uiState = sampleUnifiedCompletedSavedState(isAutoSaved = true)
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = context,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false) {
+                    MorningHrvCheckContent(uiState = uiState, onNavigateBack = {})
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val doneText = localizedContext.getString(R.string.morning_hrv_pinned_btn_done)
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithTag("morning_hrv_result_done_button")
+                        .performScrollTo()
+                        .assertIsDisplayed(),
+                    label = "$localeTag/resultDoneCta",
+                    expectedText = doneText
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button")
+                        .performScrollTo()
+                        .assertIsDisplayed(),
+                    label = "$localeTag/wellnessDoneCta",
+                    expectedText = doneText
+                )
+            }
+        )
+    }
+
+    @Test
+    @Tst("TST-HRV-059.3")
+    fun testUnifiedProminentDoneCtas_hiddenInActiveUnsavedWarningPureWellnessAndHrvOnly_TST_HRV_059_3() {
+        var uiState by mutableStateOf(
+            MorningHrvUiState(
+                phase = MorningHrvPhase.READY,
+                showMorningCheckOnStartScreen = true,
+                enableMorningSleepAndWellness = true,
+                enableSleepDurationAndQuality = true,
+                enableMorningEnergy = true
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                MorningHrvCheckContent(uiState = uiState, onNavigateBack = {})
+            }
+        }
+
+        // Active phases (READY, STABILIZING, MEASURING, EXTENDING) -> both prominent Done CTAs absent
+        for (phase in listOf(
+            MorningHrvPhase.READY,
+            MorningHrvPhase.STABILIZING,
+            MorningHrvPhase.MEASURING,
+            MorningHrvPhase.EXTENDING
+        )) {
+            uiState = uiState.copy(phase = phase, isSaved = false)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("morning_hrv_result_done_button").assertDoesNotExist()
+            composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button").assertDoesNotExist()
+        }
+
+        // COMPLETED + unsaved high-artifact warning (recommendDiscard) -> both prominent Done CTAs absent
+        uiState = sampleUnifiedCompletedSavedState(isAutoSaved = false).copy(
+            savedEntryId = null,
+            isSaved = false,
+            highArtifactWarning = true,
+            artifactRatePct = 8.4,
+            signalQualityStatus = HrvSignalQualityStatus.HIGH_ARTIFACTS
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_result_done_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button").assertDoesNotExist()
+
+        // Pure Wellness Mode -> both prominent Done CTAs absent
+        uiState = MorningHrvUiState(
+            phase = MorningHrvPhase.READY,
+            showMorningCheckOnStartScreen = false,
+            enableMorningSleepAndWellness = true,
+            enableSleepDurationAndQuality = true,
+            enableMorningEnergy = true
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_result_done_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button").assertDoesNotExist()
+
+        // HRV-only Mode -> uses CompletedActionButtons (morning_hrv_done_button), not unified CTAs
+        uiState = sampleUnifiedCompletedSavedState(isAutoSaved = true).copy(
+            enableMorningSleepAndWellness = false
+        )
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("morning_hrv_done_button").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("morning_hrv_result_done_button").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button").assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-HRV-059.1")
+    @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h1000dp-xhdpi")
+    fun testCaptureUnifiedCompletedProminentDoneTopLightDarkDe_ATT_10448() {
+        val completedState = sampleUnifiedCompletedSavedState(isAutoSaved = true)
+
+        composeTestRule.setContent {
+            Row(modifier = Modifier.testTag("att10448_top_de_light_dark")) {
+                Box(modifier = Modifier.width(412.dp).height(860.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        MorningHrvCheckContent(uiState = completedState, onNavigateBack = {})
+                    }
+                }
+                Box(modifier = Modifier.width(412.dp).height(860.dp)) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        MorningHrvCheckContent(uiState = completedState, onNavigateBack = {})
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val topBmp = composeTestRule.onNodeWithTag("att10448_top_de_light_dark")
+            .captureToImage()
+            .asAndroidBitmap()
+        val topOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = topBmp,
+            trackedRelativePath =
+                "docs/engineering/test_evidence/tickets/ATT-10448/screenshots/" +
+                    "01_robolectric_de_top_messergebnis_done_light_dark.png"
+        )
+        assertTrue(topOut.exists() && topOut.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-HRV-059.1")
+    @Config(sdk = [34], qualifiers = "de-rDE-w900dp-h1000dp-xhdpi")
+    fun testCaptureUnifiedCompletedProminentDoneBottomLightDarkDe_ATT_10448() {
+        val completedState = sampleUnifiedCompletedSavedState(isAutoSaved = true)
+
+        composeTestRule.setContent {
+            Row(modifier = Modifier.testTag("att10448_bottom_de_light_dark")) {
+                Box(modifier = Modifier.width(412.dp).height(860.dp)) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        MorningHrvCheckContent(
+                            uiState = completedState.copy(isWellnessSaved = false),
+                            onNavigateBack = {},
+                            modifier = Modifier.testTag("att10448_light_panel")
+                        )
+                    }
+                }
+                Box(modifier = Modifier.width(412.dp).height(860.dp)) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        MorningHrvCheckContent(
+                            uiState = completedState.copy(isWellnessSaved = true),
+                            onNavigateBack = {},
+                            modifier = Modifier.testTag("att10448_dark_panel")
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasTestTag("morning_hrv_wellness_done_button") and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("att10448_light_panel"))
+        ).performScrollTo().assertIsDisplayed()
+        composeTestRule.onNode(
+            androidx.compose.ui.test.hasTestTag("morning_hrv_wellness_done_button") and
+                androidx.compose.ui.test.hasAnyAncestor(androidx.compose.ui.test.hasTestTag("att10448_dark_panel"))
+        ).performScrollTo().assertIsDisplayed()
+        composeTestRule.waitForIdle()
+
+        val bottomBmp = composeTestRule.onNodeWithTag("att10448_bottom_de_light_dark")
+            .captureToImage()
+            .asAndroidBitmap()
+        val bottomOut = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bottomBmp,
+            trackedRelativePath =
+                "docs/engineering/test_evidence/tickets/ATT-10448/screenshots/" +
+                    "02_robolectric_de_bottom_wellness_done_light_dark.png"
+        )
+        assertTrue(bottomOut.exists() && bottomOut.length() > 0)
+    }
+
+    private fun sampleUnifiedCompletedSavedState(isAutoSaved: Boolean): MorningHrvUiState {
+        val entry = HrvReadinessEntry(
+            id = 42L,
+            timestampMs = 1_732_080_000_000L,
+            dateIso = "2026-12-11",
+            timezoneId = "Europe/Berlin",
+            restingHrBpm = 48,
+            rmssdMs = 64.2,
+            lnRmssd = 4.16,
+            hrvScore100 = 83.2,
+            sdnnMs = 76.0,
+            artifactRatePct = 1.1,
+            durationSec = 60,
+            posture = HrvPosture.SUPINE
+        )
+        val readiness = HrvReadinessResult(
+            targetDateIso = entry.dateIso,
+            posture = entry.posture,
+            status = ReadinessStatus.OPTIMAL,
+            mu7d = 4.12,
+            n7d = 7,
+            mu60d = 4.08,
+            sigma60d = 0.15,
+            n60d = 42,
+            swcLower = 4.005,
+            swcUpper = 4.155,
+            calibrationDaysCount = 42,
+            calibrationProgressMessage = "Calibration complete",
+            todayEntry = entry
+        )
+        return MorningHrvUiState(
+            phase = MorningHrvPhase.COMPLETED,
+            currentHeartRateBpm = 48,
+            artifactRatePct = 1.1,
+            signalQualityStatus = HrvSignalQualityStatus.VALID,
+            computedEntry = entry,
+            readinessResult = readiness,
+            savedEntryId = 42L,
+            isSaved = true,
+            isAutoSaved = isAutoSaved,
+            showMorningCheckOnStartScreen = true,
+            enableMorningSleepAndWellness = true,
+            enableSleepDurationAndQuality = true,
+            enableMorningEnergy = true,
+            enableMuscleSoreness = true,
+            enableContextTags = true
+        )
     }
 }

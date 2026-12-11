@@ -18,6 +18,7 @@ In accordance with **REQ-PRO-072**, **REQ-PRO-112**, and `.agents/skills/release
 | **Gate 2** | Code Signing & Integrity | `apksigner verify` & AAB signatures | v2 scheme = true, signer = aTrainingTracker | [ PASS / FAIL ] |
 | **Gate 3** | Release Verification Summary (SWE.6) | `docs/releases/<TAG>/verification_summary.md` | `PASS (READY FOR RELEASE)`, 0 deviations | [ PASS / FAIL ] |
 | **Gate 4** | System Verification Protocol (SYS.5) | `docs/releases/<TAG>/sys_verification_record.md` | 8/8 tests PASS, formal QA + PO sign-off | [ PASS / FAIL ] |
+| **Gate 5** | SPL.2 Management Release Approval (`REQ-PRO-163`) | `docs/releases/<TAG>/management_release_approval.md` | Signed PO approval, Deferred Known Issues snapshot, `447` untouched | [ PASS / FAIL ] |
 
 ---
 
@@ -53,7 +54,7 @@ In accordance with ASPICE 4.0 Finding K1 and REQ-PRO-098, physical field verific
 ---
 
 ## 5. Release Decision & Formal Sign-Off
-Production release tag creation and Play Store distribution are approved only when all gates pass and the Product Owner has formally attested to physical field verification.
+Production release tag creation and Play Store distribution are approved only when all non-waivable hard gates pass, the Product Owner has formally attested to physical field verification, and any unmerged open backlog items or overdue weekly timers are documented in `docs/releases/<TAG>/management_release_approval.md` (`REQ-PRO-163`).
 
 * **Release Manager**: ___________________________ Date: ____________
 * **System Verification Lead**: ___________________ Date: ____________

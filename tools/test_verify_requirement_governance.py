@@ -5230,6 +5230,60 @@ class TestEvidenceBundleProvenanceAndExistence(unittest.TestCase):
             ok_qa, msgs_qa = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
             self.assertTrue(ok_qa, msgs_qa)
 
+    def test_scenario_86_att_10437_verify_qa_audits_exempts_post_hoc_rereview_queue(self):
+        """ATT-10437: verify_qa_audits exempts post_hoc_claude_rereview_queue.md and non-audit files while strictly auditing sprint_*.md and weekly_qa_*.md."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            audits_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            os.makedirs(audits_dir, exist_ok=True)
+
+            queue_path = os.path.join(audits_dir, "post_hoc_claude_rereview_queue.md")
+            with open(queue_path, "w", encoding="utf-8") as f:
+                f.write("# Post-Hoc Anthropic Claude Stage 6 Re-Review Queue\n\n| ATT-9939 | PENDING |\n")
+
+            # 1. Fail closed when only auxiliary ledger exists (zero sprint_*.md / weekly_qa_*.md)
+            ok_only_q, errs_only_q = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertFalse(ok_only_q)
+            self.assertTrue(any("No sprint QA process-compliance audit files" in m for m in errs_only_q), errs_only_q)
+
+            # 2. Valid sprint_*.md + weekly_qa_*.md pass alongside post_hoc_claude_rereview_queue.md and auxiliary *.md
+            sprint_path = os.path.join(audits_dir, "sprint_2026-12-10_02_spät.md")
+            with open(sprint_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Sprint QA Process-Compliance Audit\n"
+                    "**Auditor Role**: `qa`\n"
+                    "**Overall Process Verdict**: **COMPLIANT**\n"
+                    "| ATT-10359 | Sensor | COMPLIANT |\n| ATT-10105 | Stage 6 | COMPLIANT |\n"
+                    "### Ticket: ATT-10359\n* **Process Verdict**: **COMPLIANT**\n"
+                    "### Ticket: ATT-10105\n* **Process Verdict**: **COMPLIANT**\n"
+                )
+            weekly_path = os.path.join(audits_dir, "weekly_qa_2026_KW49.md")
+            with open(weekly_path, "w", encoding="utf-8") as f:
+                f.write(
+                    "# Weekly Second-Vendor QA Sample — 2026-KW49\n\n"
+                    "**Vendor**: Anthropic\n**Model**: claude-opus-5-5-high\n"
+                    "planModel verified\n2026-12-05 2026-KW49 ATT-9939 ATT-9515 PASS\n"
+                )
+            aux_path = os.path.join(audits_dir, "notes.md")
+            with open(aux_path, "w", encoding="utf-8") as f:
+                f.write("# Auxiliary QA Notes\nNot a sprint compliance report.\n")
+
+            ok_mix, msgs_mix = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertTrue(ok_mix, msgs_mix)
+            self.assertTrue(any("Verified 2 sprint QA process-compliance audit record(s)" in m for m in msgs_mix), msgs_mix)
+
+            # 3. Malformed sprint_*.md is still strictly rejected even when auxiliary files exist
+            bad_sprint = os.path.join(audits_dir, "sprint_2026-12-11_01_früh.md")
+            with open(bad_sprint, "w", encoding="utf-8") as f:
+                f.write("# Malformed sprint audit without verdict\n")
+            ok_bad, errs_bad = verify_qa_audits(sprint_name=None, repo_root=tmpdir)
+            self.assertFalse(ok_bad)
+            self.assertTrue(any("no recognized compliance verdicts" in m for m in errs_bad), errs_bad)
+
+        # 4. Live repository check passes with post_hoc_claude_rereview_queue.md present
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, msgs_live = verify_qa_audits(sprint_name=None, repo_root=repo_root)
+        self.assertTrue(ok_live, msgs_live)
+
 
 class TestMethodLevelTstLinkageAndBaselineBinding(unittest.TestCase):
     """ATT-9515 / Finding C-01: Method-level TST linkage, doc-lint exclusion, and passing baseline binding."""

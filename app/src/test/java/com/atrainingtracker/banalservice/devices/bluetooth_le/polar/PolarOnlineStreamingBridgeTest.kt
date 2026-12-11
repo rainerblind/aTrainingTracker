@@ -159,8 +159,8 @@ class PolarOnlineStreamingBridgeTest {
         val service = Robolectric.setupService(BANALService::class.java)
         val repo = DeviceDataRepository(context, Dispatchers.Unconfined, Dispatchers.Unconfined)
         val dm = DeviceManager(service, sensorManager, repo)
-        val optedInDevice = dm.createNewBluetoothLEDevice(optedInId, DeviceType.HRM, "AA:BB:CC:DD:EE:11")
-        val disabledDevice = dm.createNewBluetoothLEDevice(disabledId, DeviceType.HRM, "AA:BB:CC:DD:EE:12")
+        val optedInDevice = dm.createNewBluetoothLEDevice(optedInId, DeviceType.HRM, "AA:BB:CC:DD:EE:11") ?: dm.getMyDeviceById(optedInId)
+        val disabledDevice = dm.createNewBluetoothLEDevice(disabledId, DeviceType.HRM, "AA:BB:CC:DD:EE:12") ?: dm.getMyDeviceById(disabledId)
 
         assertTrue("Opted-in Polar H10 must instantiate PolarOnlineStreamingBridge", optedInDevice is PolarOnlineStreamingBridge)
         assertTrue("Disabled Polar H10 must keep BTLEHeartRateDevice", disabledDevice is BTLEHeartRateDevice)
@@ -1533,6 +1533,7 @@ class PolarOnlineStreamingBridgeTest {
     @Test
     fun testMidSessionDisconnectAndTimeout_usesExtendedBackoffAndCancelsOnShutDown() = runTest {
         // Traces to: REQ-CON-052.2, TST-CON-052.2
+        com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clockMsProvider = { testScheduler.currentTime }
         androidx.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
         TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
         try {
@@ -5743,6 +5744,7 @@ class PolarOnlineStreamingBridgeTest {
     @Test
     @Tst("TST-CON-070.1")
     fun testActiveWorkoutBackoffCap_capsAt10sUnder120sPresetZeroScansAndPreserves8sAttempt4OnWorkoutStart_TST_CON_070_1() = runTest {
+        com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clockMsProvider = { testScheduler.currentTime }
         com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchEnabled(context, true)
         com.atrainingtracker.trainingtracker.settings.SensorSearchSettings.setPeriodicResearchFinalPeriodSec(context, 120)
         TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
@@ -5786,6 +5788,7 @@ class PolarOnlineStreamingBridgeTest {
             assertEquals(10_000L, bridge.getArmedReconnectDelayMsForTesting())
 
             // Precision check: READY + live UI sleeping Attempt 4 (8s armed, next=16s) is NOT preempted on READY -> TRACKING
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clearQuotaForTesting()
             bridge.getSdkCallbackForTesting().deviceConnected(info)
             TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
             PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
@@ -6484,6 +6487,157 @@ class PolarOnlineStreamingBridgeTest {
             bridge.startSearching()
             assertNotNull("Watchdog must arm immediately after resetBackoffForBluetoothStateOn()", bridge.getSearchTimeoutJobForTesting())
         } finally {
+            bridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-074.2")
+    fun quotaAndInteractiveThrottle_suppressesFallbackConnectAccountsPostPreScanAndDefersBackoff_tstCon074_2() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "24:AC:AC:24:82:88"
+        val polarId = "24825688"
+        val devId = db.insertNewBluetoothDeviceIntoDB(
+            DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro", 90, true
+        )
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        val preScan = bridge.getSearchPreScanCoordinatorForTesting()
+        preScan.scannerProvider = { scanner }
+        preScan.hasScanPermissionProvider = { true }
+
+        try {
+            // 1) Background quota saturated (3/3) -> StartResult.THROTTLED suppresses fallback connectToDevice()
+            repeat(3) {
+                assertNotNull(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.tryAcquireQuotaSlot(
+                        priority = com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.ScanPriority.BACKGROUND
+                    )
+                )
+            }
+            bridge.startSearching()
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            verify(exactly = 0) { scanner.startScan(any(), any(), any<ScanCallback>()) }
+
+            // 2) StartResult.UNAVAILABLE (null scanner) while interactive fence is active -> 0 connectToDevice()
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            val fenceToken = com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.beginInteractiveDiscovery()
+            preScan.scannerProvider = { null }
+            bridge.startSearching()
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.endInteractiveDiscovery(fenceToken)
+
+            // 3) UNAVAILABLE with free quota preserves REQ-SET-120.3 fallback and rolls back quota on synchronous throw
+            every { mockApi.connectToDevice(any()) } throws IllegalStateException("sdk boom")
+            bridge.startSearching()
+            testScheduler.runCurrent()
+            verify(exactly = 1) { mockApi.connectToDevice(polarId) }
+            assertEquals(
+                "Failed connectToDevice must roll back acquired background quota",
+                0,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.getQuotaCountForTesting()
+            )
+            every { mockApi.connectToDevice(any()) } just runs
+
+            // 4) onScanFailed(SCAN_FAILED_SCANNING_TOO_FREQUENTLY = 6) suppresses fallback connectToDevice()
+            //    AND records rejection strictly ONCE (5_000 ms initial backoff, NOT 10_000 ms double-counted; Bounce 1/5 Finding 1)
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clockMsProvider = { 10_000L }
+            preScan.scannerProvider = { scanner }
+            bridge.startSearching()
+            capturedCb.captured.onScanFailed(
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY
+            )
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            assertEquals(
+                "Single Polar onScanFailed(6) must yield exact 5_000 ms initial backoff (not 10_000 ms)",
+                5_000L,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.nextAvailableSlotDelayMs(
+                    com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.ScanPriority.BACKGROUND,
+                    10_000L
+                )
+            )
+
+            // 4b) Fresh cached Polar ad in BleScanCoordinator during active interactive fence yields 0 connectToDevice() (Finding 3)
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.clockMsProvider = { 20_000L }
+            org.robolectric.Shadows.shadowOf(context as android.app.Application)
+                .grantPermissions(android.Manifest.permission.BLUETOOTH_SCAN)
+            val sharedCb = slot<ScanCallback>()
+            every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(sharedCb)) } just runs
+            val fakeAdapter = mockk<android.bluetooth.BluetoothAdapter>(relaxed = true) {
+                every { isEnabled } returns true
+                every { bluetoothLeScanner } returns scanner
+            }
+            assertTrue(
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.beginPairedSearchSession(
+                    context,
+                    listOf(com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.TargetSpec(mac, polarId, true)),
+                    fakeAdapter,
+                    34
+                )
+            )
+            val cachedDev = mockk<BluetoothDevice>(relaxed = true) { every { address } returns mac }
+            val cachedRes = mockk<ScanResult>(relaxed = true) { every { device } returns cachedDev }
+            sharedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, cachedRes)
+            val cacheFence = com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.beginInteractiveDiscovery()
+            preScan.scannerProvider = null // production shared-coordinator path
+            bridge.startSearching()
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.endInteractiveDiscovery(cacheFence)
+            preScan.scannerProvider = { scanner }
+            every { scanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } just runs
+
+            // 5) Confirmed-present onPreScanTargetDetected records external scan start against UID quota on dispatch
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            bridge.startSearching()
+            assertEquals(
+                1,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.getQuotaCountForTesting()
+            )
+            val mockDevice = mockk<BluetoothDevice>(relaxed = true) { every { address } returns mac }
+            val scanResult = mockk<ScanResult>(relaxed = true) { every { device } returns mockDevice }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, scanResult)
+            testScheduler.runCurrent()
+            verify(exactly = 1) { mockApi.connectToDevice(polarId) }
+            assertEquals(
+                "Confirmed-present Polar connectToDevice must record against UID quota",
+                2,
+                com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.getQuotaCountForTesting()
+            )
+
+            // 6) Mid-session MIA backoff reconnect defers without connectToDevice() while interactive fence is active
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
+            bridge.getSdkCallbackForTesting().deviceConnected(PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true))
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+            val miaFence = com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.beginInteractiveDiscovery()
+            bridge.getSdkCallbackForTesting().deviceDisconnected(PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true))
+            testScheduler.advanceTimeBy(1_500L)
+            testScheduler.runCurrent()
+            verify(exactly = 0) { mockApi.connectToDevice(any()) }
+            assertNotNull("Throttled MIA reconnect must reschedule instead of dropping", bridge.getReconnectJobForTesting())
+
+            // Releasing interactive fence allows deferred MIA reconnect to fire cleanly
+            com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator.endInteractiveDiscovery(miaFence)
+            testScheduler.advanceTimeBy(5_000L)
+            testScheduler.runCurrent()
+            verify(exactly = 1) { mockApi.connectToDevice(polarId) }
+        } finally {
+            PolarSearchPreScanCoordinator.resetScanQuotaForTesting()
             bridge.shutDown()
         }
     }

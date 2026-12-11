@@ -30,6 +30,7 @@ import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.polar.androidcommunications.api.ble.BleLogger
@@ -63,6 +64,7 @@ import java.util.concurrent.CopyOnWriteArraySet
 object PolarOfflineGattCoordinator {
 
     private const val TAG = "PolarOfflineGattCoord"
+    private const val MIN_QUOTA_DEFER_WAIT_MS = 100L
     const val FEATURE_READY_TIMEOUT_MS = 20_000L
     const val STOP_CONNECTION_TIMEOUT_MS = 5_000L
     internal const val DEFAULT_CONNECT_RETRY_BACKOFF_MS = 250L
@@ -596,26 +598,11 @@ object PolarOfflineGattCoordinator {
                 while (!connected) {
                     if (isDeviceConnected(polarId)) {
                         connected = true
+                    } else if (!skipInitialConnect && !tryDispatchManagedConnect(api, polarId, events)) {
+                        connected = drainEventsReturnedConnected(events) || isDeviceConnected(polarId)
                     } else {
-                        if (!skipInitialConnect) {
-                            if (drainEventsReturnedConnected(events)) {
-                                connected = true
-                                continue
-                            }
-                            api.connectToDevice(polarId)
-                        }
                         skipInitialConnect = false
-                        if (isDeviceConnected(polarId)) {
-                            connected = true
-                        } else if (awaitSingleConnectionAttempt(api, polarId, events) == ConnectionEvent.CONNECTED) {
-                            connected = true
-                        } else {
-                            val backoffMs = connectRetryBackoffMs
-                            if (backoffMs > 0L) delay(backoffMs)
-                            if (drainEventsReturnedConnected(events) || isDeviceConnected(polarId)) {
-                                connected = true
-                            }
-                        }
+                        connected = awaitOrRetryManagedAttempt(api, polarId, events)
                     }
                 }
                 connected
@@ -624,6 +611,35 @@ object PolarOfflineGattCoordinator {
             callbackListeners.remove(registration)
             events.close()
         }
+    }
+
+    private suspend fun tryDispatchManagedConnect(
+        api: PolarBleApi, polarId: String, events: Channel<ConnectionEvent>
+    ): Boolean = if (drainEventsReturnedConnected(events)) false else {
+        val quotaTs = BleScanCoordinator.tryAcquireQuotaSlot(priority = BleScanCoordinator.ScanPriority.BACKGROUND)
+        if (quotaTs == null) {
+            val minWait = connectRetryBackoffMs.coerceAtLeast(MIN_QUOTA_DEFER_WAIT_MS)
+            val waitMs = BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND)
+                .coerceAtLeast(minWait)
+            if (withTimeoutOrNull(waitMs) { events.receive() } == ConnectionEvent.CONNECTED) {
+                events.trySend(ConnectionEvent.CONNECTED)
+            }
+            false
+        } else {
+            try { api.connectToDevice(polarId) }
+            catch (ce: CancellationException) { BleScanCoordinator.rollbackQuotaSlot(quotaTs); throw ce }
+            catch (t: Throwable) { BleScanCoordinator.rollbackQuotaSlot(quotaTs); throw t }
+            true
+        }
+    }
+
+    private suspend fun awaitOrRetryManagedAttempt(
+        api: PolarBleApi, polarId: String, events: Channel<ConnectionEvent>
+    ): Boolean = if (isDeviceConnected(polarId) ||
+        awaitSingleConnectionAttempt(api, polarId, events) == ConnectionEvent.CONNECTED
+    ) true else {
+        if (connectRetryBackoffMs > 0L) delay(connectRetryBackoffMs)
+        drainEventsReturnedConnected(events) || isDeviceConnected(polarId)
     }
 
     private suspend fun awaitSingleConnectionAttempt(
@@ -994,6 +1010,7 @@ object PolarOfflineGattCoordinator {
         batteryCache.clearAll()
         synchronized(accLock) { activeAccOwners.clear() }
         synchronized(aliasLock) { deviceAliases.clear() }
+        BleScanCoordinator.resetForTesting()
     }
 
     /**

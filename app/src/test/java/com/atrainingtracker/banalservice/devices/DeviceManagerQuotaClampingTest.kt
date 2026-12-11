@@ -116,22 +116,14 @@ class DeviceManagerQuotaClampingTest {
 
         mockkConstructor(ClockDevice::class)
         mockkConstructor(BatteryDevice::class)
-        resetStaticSearchingDevice()
     }
 
     @After
     fun tearDown() {
-        resetStaticSearchingDevice()
         unmockkAll()
         DeviceDataRepository.resetForTesting()
         SensorQuotaReconciliationManager.setInstanceForTesting(null)
         ProFeatureManager.setInstanceForTesting(null)
-    }
-
-    private fun resetStaticSearchingDevice() {
-        val field = DeviceManager::class.java.getDeclaredField("cMyRemoteDeviceCurrentlySearchingFor")
-        field.isAccessible = true
-        field.set(null, null)
     }
 
     private fun addMockDeviceToQueue(deviceManager: DeviceManager, id: Long, name: String) {

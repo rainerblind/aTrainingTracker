@@ -378,9 +378,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         syncLightControlSupported();
         notifySensorsChanged();
         if (mHandler != null) {
+            mHandler.removeCallbacks(mV2SilenceRunnable);
             mHandler.removeCallbacks(mWatchdogRunnable);
             mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
         }
+        synchronized (mTrackHistory) { mTrackHistory.clear(); }
 
         // Ensure Battery CCCD subscription (REQ-CON-007, ATT-3312, REQ-CON-030.1) is queued before V2
         if (mBatteryCharacteristic == null) {
@@ -792,6 +794,17 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         if (publishBleState(RadarConnectionState.DISCONNECTED, ThreatLevel.NONE, Collections.emptyList()) != null) {
             RadarStateRepository.updateLightState(current -> new RadarLightState(RadarLightMode.OFF, false, current.isAutoMode()));
         }
+    }
+
+    @Override
+    protected void onGattTeardownCleanup() { resetConnectionState(); }
+
+    @Override
+    public void onBluetoothAdapterTurnedOff() {
+        final boolean shouldReset = !mIsShutDown && !isGattPaused()
+                && (mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE || sensorsRegistered());
+        super.onBluetoothAdapterTurnedOff();
+        if (shouldReset) { publishBleDisconnectAndClearLight(); resetSensorsToClear(); }
     }
 
     @Override

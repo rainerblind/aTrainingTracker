@@ -35,6 +35,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -54,6 +55,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.MappableListItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_HEATMAP_ROUTE_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -85,10 +88,9 @@ private const val MIN_METADATA_WIDTH_DP = 160
 private const val MIN_THUMBNAIL_WIDTH_DP = 110
 private const val CARD_HORIZONTAL_OVERHEAD_DP = 52
 private const val THUMBNAIL_CORNER_RADIUS_DP = 12
-private const val DEFAULT_POLYLINE_WIDTH_PX = 4f
-private const val EMPHASIZED_POLYLINE_WIDTH_PX = 6f
-private const val HEATMAP_POLYLINE_ALPHA = 0.2f
+internal const val HEATMAP_POLYLINE_ALPHA = 0.38f
 private const val AUTHORITATIVE_ROUTE_Z_INDEX = 10f
+private const val DARK_LUMINANCE_THRESHOLD = 0.5f
 private const val MAX_VALID_LAT = 90.0
 
 /**
@@ -586,7 +588,8 @@ fun UnclusteredWorkoutItem(
 internal fun buildClusterThumbnailPolylines(
     previewPolylines: List<String>,
     authoritativePolyline: String?,
-    pathColor: Color
+    pathColor: Color,
+    authoritativeColor: Color = TTColor.RouteSelected
 ): List<PreviewPolyline> = buildList {
     val isHeatmap = previewPolylines.size > 1
     previewPolylines.forEach { encoded ->
@@ -596,8 +599,9 @@ internal fun buildClusterThumbnailPolylines(
                 PreviewPolyline(
                     points = points,
                     color = if (isHeatmap) pathColor.copy(alpha = HEATMAP_POLYLINE_ALPHA) else pathColor,
-                    widthPx = if (isHeatmap) EMPHASIZED_POLYLINE_WIDTH_PX else DEFAULT_POLYLINE_WIDTH_PX,
-                    roundCaps = true
+                    roundCaps = true,
+                    widthDp = if (isHeatmap) PREVIEW_HEATMAP_ROUTE_WIDTH_DP else PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = !isHeatmap
                 )
             )
         }
@@ -608,10 +612,11 @@ internal fun buildClusterThumbnailPolylines(
             add(
                 PreviewPolyline(
                     points = points,
-                    color = TTColor.RouteSelected,
-                    widthPx = EMPHASIZED_POLYLINE_WIDTH_PX,
+                    color = authoritativeColor,
                     roundCaps = true,
-                    zIndex = AUTHORITATIVE_ROUTE_Z_INDEX
+                    zIndex = AUTHORITATIVE_ROUTE_Z_INDEX,
+                    widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = true
                 )
             )
         }
@@ -631,12 +636,15 @@ private fun ClusterMapPreviewThumbnail(
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE_THRESHOLD
     val pathColor = MaterialTheme.colorScheme.primary
-    val additionalPaths = remember(previewPolylines, authoritativePolyline, pathColor) {
+    val authoritativeColor = if (isDark) TTColor.DarkMapTrackCyan else TTColor.RouteSelected
+    val additionalPaths = remember(previewPolylines, authoritativePolyline, pathColor, authoritativeColor) {
         buildClusterThumbnailPolylines(
             previewPolylines = previewPolylines,
             authoritativePolyline = authoritativePolyline,
-            pathColor = pathColor
+            pathColor = pathColor,
+            authoritativeColor = authoritativeColor
         )
     }
 

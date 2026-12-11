@@ -8,6 +8,7 @@ Each production release tag (`<tag>`, e.g., `V5.0.0` or `V4.9.38__262`) MUST hav
 ```
 docs/releases/<tag>/
 ├── manifest.md                       # SUP.8 / REQ-PRO-119: Deterministic baseline content manifest (SHA, REQ/TST counts, test evidence, open risks, governance)
+├── management_release_approval.md    # SPL.2 / REQ-PRO-163: Signed PO Management Release Approval, Deferred Known Issues snapshot & waiver record (+ .json)
 ├── sys_verification_record.md        # SYS.5: On-device hardware-in-the-loop verification sign-off record
 ├── verification_summary.md           # SWE.6 BP5 / REQ-PRO-074: Release verification summary per tag
 └── release_dossier.md                 # SUP.8: Release qualification summary and audit sign-off (optional)
@@ -55,6 +56,11 @@ docs/releases/<tag>/
   - `Overall Verification Status`: `PASS (READY FOR RELEASE)`
   - Zero open deviations listed under `Deviations Requiring Human Approval`
   - Complete aggregation of unit/integration test counts/archive, bidirectional traceability matrix, and SYS.5 on-device protocol sign-off.
+
+### 4. SPL.2 Management Release Approval & Residual-Risk Cut-Off Record (`REQ-PRO-163`)
+* **Files**: `docs/releases/<tag>/management_release_approval.md` and `management_release_approval.json`
+* **Generation**: `python3 tools/baseline_manager.py prepare-release-approval --release <tag> --target-ref <SHA_OR_TAG>` (preview) followed by `record-release-approval --approver "Rainer Blind (PO)" --decision APPROVED --rationale "..." [--release-ticket <KEY>] [--advance-cutline ATT-5314]` (and `--require-sys5 --require-verification-summary` prior to Phase 3/4 tagging).
+* **Scope**: Enforces non-waivable hard gates (`Erledigt`-only included commits, candidate-SHA governance parity, `SYS.5`, `verification_summary.md`) while snapshotting open unmerged Deferred Known Issues and waived weekly timers/deviations without mutating `Vom PO Freigegeben` (`447`).
 
 ---
 

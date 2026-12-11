@@ -42,6 +42,20 @@ DEFAULT_DAILY_TIER2_MAX_AGE_HOURS = 24.0
 _SCHICHT_02_SPAET_RE = re.compile(r"(?:^|[/_-])02_sp(?:ä|ae?)t(?:$|[/_-])", re.IGNORECASE)
 _STRINGS_XML_RE = re.compile(r"(?:^|/)values[^/]*/strings[^/]*\.xml$")
 _ATT_KEY_RE = re.compile(r"\bATT-\d+\b")
+RELEASE_APPROVAL_SCHEMA_VERSION = "1.0"
+DEFAULT_CUTLINE_KEY = "ATT-5314"
+PO_APPROVED_SPRINT_ID, PO_ACCEPTANCE_SPRINT_ID, PO_SYSTEMTEST_SPRINT_ID = 447, 453, 454
+PROTECTED_PO_SPRINT_IDS = frozenset({447, 453, 454})
+ALLOWED_APPROVAL_DECISIONS = frozenset({"APPROVED", "REJECTED"})
+MIN_APPROVAL_RATIONALE_LEN = 15
+OPEN_RELEASE_SCOPE_JQL = "project = ATT AND issuetype not in subTaskIssueTypes() AND issuetype != Epic AND status != Erledigt ORDER BY rank ASC"
+OPEN_RELEASE_SCOPE_FIELDS = ["summary", "status", "issuetype", "priority", "labels", "customfield_10016", "customfield_10020", "customfield_10206"]
+_APPROVAL_APPROVER_BLOCKLIST_RE = re.compile(r"(?:\b(?:agent1|agent2|coordinator|ai[\s_-]*agent|gemini|claude|bot|qa|pending|tbd|todo|fixme|n/?a|placeholder|none|unknown)\b|<[^<>\n]{1,60}>|\[[^\[\]\n]{1,60}\])", re.IGNORECASE)
+_APPROVAL_RATIONALE_PLACEHOLDER_RE = re.compile(r"(?:\b(?:tbd|todo|fixme|n/?a|placeholder|lorem\s+ipsum)\b|<[^<>\n]{1,60}>|\[[^\[\]\n]{1,60}\])", re.IGNORECASE)
+_RELEASE_MARKER_SUMMARY_RE = re.compile(r"^--\s*Release\s+.+--$", re.IGNORECASE)
+_SEPARATOR_SUMMARY_RE = re.compile(r"^[-=]{2,}.*[-=]{2,}$")
+_SEVERITY_LABEL_MAP = {"severity-critical": "critical", "severity-major": "major", "severity-minor": "minor"}
+_TIER_VALUES = frozenset({"tier-a", "tier-b", "tier-c"})
 
 
 def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -2294,6 +2308,552 @@ def stage_beta_bundle(
                     pass
 
 
+def _atomic_write_text(target_path: str, content: str) -> None:
+    """Atomically writes UTF-8 text via temp file + os.replace."""
+    os.makedirs(os.path.dirname(os.path.abspath(target_path)), exist_ok=True)
+    tmp_path = f"{target_path}.tmp.{os.getpid()}"
+    with open(tmp_path, "w", encoding="utf-8") as f:
+        f.write(content)
+    os.replace(tmp_path, target_path)
+
+
+def _import_tool_module(module_name: str):
+    """Imports a sibling tools/<module_name>.py module cleanly."""
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    try:
+        return __import__(f"tools.{module_name}", fromlist=[module_name])
+    except ImportError:
+        return __import__(module_name)
+
+
+def _resolve_release_dossier_dir(release_tag: str, repo_root: str) -> Tuple[bool, Dict[str, str], str]:
+    """REQ-PRO-163.1/.2: Single-segment traversal-safe dossier path co-located via normalize_release_tag."""
+    raw = (release_tag or "").strip()
+    if not raw or raw in (".", "..") or "/" in raw or "\\" in raw or ".." in raw or not re.match(r"^[A-Za-z0-9][A-Za-z0-9._-]*$", raw):
+        return False, {}, f"ERROR: Invalid --release '{release_tag}': expected a single safe segment [A-Za-z0-9._-] without '/', '\\', or '..'."
+    grvs = _import_tool_module("generate_release_verification_summary")
+    _, dossier_tag, version_code = grvs.normalize_release_tag(raw, repo_root=repo_root)
+    if not dossier_tag or dossier_tag in (".", "..") or "/" in dossier_tag or "\\" in dossier_tag or ".." in dossier_tag:
+        return False, {}, f"ERROR: Normalized dossier tag '{dossier_tag}' is unsafe."
+    releases_root = os.path.realpath(os.path.join(repo_root, "docs", "releases"))
+    dossier_dir = os.path.realpath(os.path.join(releases_root, dossier_tag))
+    if not dossier_dir.startswith(releases_root + os.sep):
+        return False, {}, f"ERROR: Resolved release directory '{dossier_dir}' escapes '{releases_root}'."
+    return True, {"release_tag": raw, "dossier_tag": dossier_tag, "version_code": version_code or "", "dossier_dir": dossier_dir, "dossier_rel": f"docs/releases/{dossier_tag}"}, "OK"
+
+
+def _resolve_strict_commit_sha(ref_value: str, repo_root: str, flag_name: str = "--target-ref") -> Tuple[bool, str, str, str]:
+    """Fail-closed commit resolution for --target-ref / --from-ref."""
+    ref = (ref_value or "").strip()
+    if not ref:
+        return False, "", "", f"ERROR: {flag_name} cannot be empty."
+    full_res = _run_git(["rev-parse", "--verify", f"{ref}^{{commit}}"], repo_root, check=False)
+    if full_res.returncode != 0:
+        return False, "", "", f"ERROR: Could not resolve {flag_name} '{ref}' to a valid commit: {(full_res.stderr or full_res.stdout or '').strip()}"
+    full_sha = full_res.stdout.strip()
+    short_res = _run_git(["rev-parse", "--short", full_sha], repo_root, check=False)
+    return True, full_sha, (short_res.stdout.strip() if short_res.returncode == 0 else full_sha[:8]), "OK"
+
+
+def _evaluate_candidate_governance(repo_root: str, target_sha: str, governance_checker: Optional[Callable[[str, str], str]] = None) -> Dict[str, Any]:
+    """REQ-PRO-163.1/.2: Runs verify_requirement_governance.py on target_sha (using a clean detached worktree if target_sha != HEAD or dirty)."""
+    if governance_checker is not None:
+        status = str(governance_checker(repo_root, target_sha) or "").strip() or "FAIL (empty)"
+        return {"passed": status.upper().startswith("PASS"), "status": status, "evaluated_in": "injected"}
+    head_sha, _ = _resolve_git_sha_pair("HEAD", repo_root)
+    st_res = _run_git(["status", "--porcelain"], repo_root, check=False)
+    if head_sha and head_sha == target_sha and st_res.returncode == 0 and not st_res.stdout.strip():
+        status = _resolve_governance_status(repo_root, base_ref=target_sha)
+        return {"passed": status.strip().upper().startswith("PASS"), "status": status, "evaluated_in": "repo_root"}
+    tmp_wt = tempfile.mkdtemp(prefix="att_gov_eval_")
+    wt_added = False
+    try:
+        add_res = _run_git(["worktree", "add", "--detach", tmp_wt, target_sha], repo_root, check=False)
+        if add_res.returncode != 0:
+            return {"passed": False, "status": f"FAIL (detached worktree error: {(add_res.stderr or add_res.stdout or '').strip()})", "evaluated_in": "detached_worktree_failed"}
+        wt_added = True
+        wt_gov = os.path.join(tmp_wt, "tools", "verify_requirement_governance.py")
+        gov_script = wt_gov if os.path.isfile(wt_gov) else os.path.join(repo_root, "tools", "verify_requirement_governance.py")
+        if not os.path.isfile(gov_script):
+            status = "UNKNOWN (verify_requirement_governance.py not found)"
+        else:
+            res = subprocess.run([sys.executable, gov_script, "--base-ref", target_sha], cwd=tmp_wt, capture_output=True, text=True, check=False)
+            status = "PASS (exit 0)" if res.returncode == 0 else f"FAIL (exit {res.returncode})"
+        return {"passed": status.strip().upper().startswith("PASS"), "status": status, "evaluated_in": "detached_worktree"}
+    finally:
+        if wt_added:
+            _run_git(["worktree", "remove", "--force", tmp_wt], repo_root, check=False)
+        shutil.rmtree(tmp_wt, ignore_errors=True)
+
+
+def _validate_approver_and_rationale(approver: Optional[str], decision: Optional[str], raw_rationale: Optional[str]) -> Tuple[bool, Dict[str, str], str]:
+    """REQ-PRO-163.2: Enforces human approver (_is_human_approver + blocklist), APPROVED/REJECTED decision, and non-placeholder >=15-char rationale."""
+    eff_decision = (decision or "").strip().upper()
+    if eff_decision not in ALLOWED_APPROVAL_DECISIONS:
+        return False, {}, f"ERROR: Invalid --decision '{decision}': expected {sorted(ALLOWED_APPROVAL_DECISIONS)}."
+    eff_approver = (approver or "").strip()
+    if not eff_approver or _APPROVAL_APPROVER_BLOCKLIST_RE.search(eff_approver):
+        return False, {}, f"ERROR: --approver '{eff_approver}' rejected as empty, non-human, or placeholder identity."
+    try:
+        vrg = _import_tool_module("verify_requirement_governance")
+        if hasattr(vrg, "_is_human_approver") and not vrg._is_human_approver(eff_approver):
+            return False, {}, f"ERROR: --approver '{eff_approver}' rejected as non-human or placeholder identity."
+    except ImportError:
+        pass
+    raw_rat = (raw_rationale or "").strip()
+    if not raw_rat:
+        return False, {}, "ERROR: --rationale is required (literal text or @path/to/file)."
+    if raw_rat.startswith("@"):
+        rat_path = os.path.expanduser(raw_rat[1:].strip())
+        if not rat_path or not os.path.isfile(rat_path):
+            return False, {}, f"ERROR: Rationale file not found: '{rat_path}'."
+        try:
+            with open(rat_path, "r", encoding="utf-8") as rf:
+                eff_rationale = rf.read().strip()
+        except OSError as exc:
+            return False, {}, f"ERROR: Could not read rationale file '{rat_path}': {exc}"
+    else:
+        eff_rationale = raw_rat
+    if len(eff_rationale) < MIN_APPROVAL_RATIONALE_LEN:
+        return False, {}, f"ERROR: --rationale must be at least {MIN_APPROVAL_RATIONALE_LEN} characters (got {len(eff_rationale)})."
+    if _APPROVAL_RATIONALE_PLACEHOLDER_RE.search(eff_rationale):
+        return False, {}, "ERROR: --rationale contains forbidden placeholder text (TBD/TODO/FIXME/N/A/placeholder/<...>/[...])."
+    return True, {"approver": eff_approver, "decision": eff_decision, "rationale": eff_rationale}, "OK"
+
+
+def _extract_active_or_future_sprint(fields: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+    """Returns active sprint, else protected/first future sprint, else None (Product Backlog / sprint EMPTY)."""
+    sprints = fields.get("customfield_10020") or []
+    if not isinstance(sprints, list):
+        return None
+    active = protected_future = first_future = None
+    for sp in sprints:
+        if not isinstance(sp, dict):
+            continue
+        state = str(sp.get("state") or "").strip().lower()
+        try:
+            sid_int = int(sp["id"]) if sp.get("id") is not None else None
+        except (TypeError, ValueError):
+            sid_int = None
+        if state == "active":
+            active = {**sp, "id": sid_int, "state": "active"}
+        elif state == "future":
+            norm = {**sp, "id": sid_int, "state": "future"}
+            if sid_int in PROTECTED_PO_SPRINT_IDS and protected_future is None:
+                protected_future = norm
+            elif first_future is None:
+                first_future = norm
+    return active or protected_future or first_future
+
+
+def _extract_issue_severity(labels: List[str]) -> str:
+    lowered = {str(lbl).strip().lower() for lbl in (labels or []) if lbl}
+    return next((sev for lbl, sev in _SEVERITY_LABEL_MAP.items() if lbl in lowered), "unspecified")
+
+
+def _extract_issue_tier(fields: Dict[str, Any], labels: List[str]) -> str:
+    hit = next((str(lbl).strip().lower() for lbl in (labels or []) if str(lbl).strip().lower() in _TIER_VALUES), None)
+    if hit:
+        return hit
+    cf = fields.get("customfield_10206")
+    low = str((cf.get("value") if isinstance(cf, dict) else cf) or "").strip().lower()
+    return low if low in _TIER_VALUES else "unclassified"
+
+
+def _is_ceremony_or_marker_issue(issue: Dict[str, Any], jira_util_mod=None) -> bool:
+    key = str(issue.get("key") or "").strip().upper()
+    summary = str((issue.get("fields") or {}).get("summary") or "").strip()
+    if key == "ATT-232" or _RELEASE_MARKER_SUMMARY_RE.match(summary) or _SEPARATOR_SUMMARY_RE.match(summary):
+        return True
+    return bool(jira_util_mod is not None and hasattr(jira_util_mod, "is_ceremony_retro_ticket") and jira_util_mod.is_ceremony_retro_ticket(issue))
+
+
+def _classify_open_scope_tickets(open_issues: List[Dict[str, Any]], cutline_key: str, included_ticket_keys: set, jira_util_mod=None) -> Dict[str, Any]:
+    """REQ-PRO-163.1/.3: Snapshots unmerged open tickets in 447/453/454/Active Schicht/Backlog>cutline (never dumping V5.1+ if cutline missing)."""
+    norm_cutline = (cutline_key or DEFAULT_CUTLINE_KEY).strip().upper()
+    cutline_idx, cutline_issue = next(((i, iss) for i, iss in enumerate(open_issues or []) if str(iss.get("key") or "").strip().upper() == norm_cutline), (None, None))
+    cutline_sprint = _extract_active_or_future_sprint((cutline_issue or {}).get("fields") or {}) if cutline_issue else None
+    cutline_in_backlog = bool(cutline_idx is not None and cutline_sprint is None)
+    if cutline_idx is None:
+        warnings = [f"Cutline marker '{norm_cutline}' not found in open Jira issues; Product Backlog items were NOT guessed/dumped (preserving V5.1+ boundary)."]
+    elif cutline_sprint is not None:
+        warnings = [f"Cutline marker '{norm_cutline}' is in sprint '{cutline_sprint.get('name') or cutline_sprint.get('id')}' (not Product Backlog); 0 Product Backlog items sliced."]
+    else:
+        warnings = []
+    tickets, by_priority, total_sp = [], {}, 0.0
+    by_queue = {"po_approved_447": 0, "po_acceptance_453": 0, "po_systemtest_454": 0, "active_schicht": 0, "backlog_above_cutline": 0}
+    by_severity = {"critical": 0, "major": 0, "minor": 0, "unspecified": 0}
+    by_tier = {"tier-a": 0, "tier-b": 0, "tier-c": 0, "unclassified": 0}
+    for idx, iss in enumerate(open_issues or []):
+        key = str(iss.get("key") or "").strip().upper()
+        if not key or key == norm_cutline or key in included_ticket_keys or _is_ceremony_or_marker_issue(iss, jira_util_mod):
+            continue
+        fields = iss.get("fields") or {}
+        sp_obj = _extract_active_or_future_sprint(fields)
+        sid = sp_obj.get("id") if sp_obj else None
+        queue = (
+            "active_schicht" if (sp_obj and sp_obj.get("state") == "active")
+            else "po_approved_447" if sid == PO_APPROVED_SPRINT_ID
+            else "po_acceptance_453" if sid == PO_ACCEPTANCE_SPRINT_ID
+            else "po_systemtest_454" if sid == PO_SYSTEMTEST_SPRINT_ID
+            else ("backlog_above_cutline" if (sp_obj is None and cutline_in_backlog and idx < cutline_idx) else None)
+        )
+        if queue is None:
+            continue
+        labels = list(fields.get("labels") or [])
+        sev, tier = _extract_issue_severity(labels), _extract_issue_tier(fields, labels)
+        prio = str((fields.get("priority") or {}).get("name") or "Unspecified").strip()
+        try:
+            sp_val = float(fields["customfield_10016"]) if fields.get("customfield_10016") is not None else None
+        except (TypeError, ValueError):
+            sp_val = None
+        if sp_val is not None:
+            total_sp = round(total_sp + sp_val, 1)
+        by_queue[queue] += 1
+        by_severity[sev] += 1
+        by_priority[prio] = by_priority.get(prio, 0) + 1
+        by_tier[tier] += 1
+        tickets.append({"key": key, "summary": str(fields.get("summary") or "").strip(), "status": str((fields.get("status") or {}).get("name") or "Unknown").strip(), "issuetype": str((fields.get("issuetype") or {}).get("name") or "Unknown").strip(), "queue": queue, "priority": prio, "severity": sev, "tier": tier, "story_points": sp_val})
+    return {
+        "total_count": len(tickets), "total_sp": round(total_sp, 1), "by_queue": by_queue,
+        "by_severity": by_severity, "by_priority": dict(sorted(by_priority.items())), "by_tier": by_tier,
+        "tickets": tickets, "cutline_key": norm_cutline, "cutline_found": cutline_in_backlog,
+        "cutline_in_backlog": cutline_in_backlog, "cutline_sprint_id": cutline_sprint.get("id") if cutline_sprint else None,
+        "cutline_sprint_name": cutline_sprint.get("name") if cutline_sprint else None, "warnings": warnings,
+    }
+
+
+def _collect_included_acceptance_with_sp(from_ref: Optional[str], target_ref: str, repo_root: str, role: str, jira_util_mod, acceptance_checker=None, accepted_issues_fetcher=None) -> Tuple[bool, Dict[str, Any]]:
+    """REQ-PRO-163.1/.2: Runs check_release_acceptance via custom issue_fetcher requesting customfield_10016 (jira_util.py untouched)."""
+    if acceptance_checker is not None:
+        ok, rep = acceptance_checker(from_ref, target_ref, repo_root, role)
+        if "accepted_sp" not in rep:
+            rep = {**rep, "accepted_sp": round(sum(float(t.get("story_points") or 0.0) for t in (rep.get("accepted_tickets") or [])), 1)}
+        return bool(ok), rep
+    sp_by_key: Dict[str, Optional[float]] = {}
+
+    def _fetch_with_sp(keys: List[str]) -> List[Dict[str, Any]]:
+        if accepted_issues_fetcher is not None:
+            fetched = accepted_issues_fetcher(keys) or []
+        else:
+            cfg = jira_util_mod.get_config()
+            fetched = [iss for i in range(0, len(keys), 50) for iss in (jira_util_mod.paged_jql_search(f"key in ({', '.join(keys[i:i+50])})", ["summary", "status", "issuetype", "labels", "customfield_10016"], role=role, config=cfg) or [])]
+        for iss in fetched:
+            if isinstance(iss, dict) and iss.get("key"):
+                raw_sp = (iss.get("fields") or {}).get("customfield_10016")
+                try:
+                    sp_by_key[iss["key"]] = float(raw_sp) if raw_sp is not None else None
+                except (TypeError, ValueError):
+                    sp_by_key[iss["key"]] = None
+        return fetched
+
+    ok, rep = jira_util_mod.check_release_acceptance(from_ref=from_ref, to_ref=target_ref, repo_root=repo_root, role=role, issue_fetcher=_fetch_with_sp, print_output=False)
+    enriched, total_sp = [], 0.0
+    for item in rep.get("accepted_tickets") or []:
+        sp_val = sp_by_key.get(item["key"])
+        if sp_val is not None:
+            total_sp = round(total_sp + sp_val, 1)
+        enriched.append({**item, "story_points": sp_val})
+    return bool(ok), {**rep, "accepted_tickets": enriched, "accepted_sp": round(total_sp, 1)}
+
+
+def _inspect_weekly_timers_and_deviations(repo_root: str, jira_util_mod, weekly_overdue_checker=None, review_deviations_collector=None) -> Dict[str, Any]:
+    if weekly_overdue_checker is not None:
+        timer_map = dict(weekly_overdue_checker(repo_root) or {})
+    else:
+        timer_map = {
+            "code_review": bool(jira_util_mod.is_weekly_review_overdue(repo_root=repo_root)),
+            "aspice_audit": bool(jira_util_mod.is_weekly_aspice_audit_overdue(repo_root=repo_root)),
+            "emulator_sweep": bool(jira_util_mod.is_weekly_emulator_sweep_overdue(repo_root=repo_root)),
+            "full_test_suite": bool(jira_util_mod.is_weekly_full_test_suite_overdue(repo_root=repo_root)),
+        }
+    if review_deviations_collector is not None:
+        open_review_devs = list(review_deviations_collector(repo_root) or [])
+    else:
+        try:
+            pws = _import_tool_module("po_weekly_session")
+            rdir = os.path.join(repo_root, "docs", "engineering", "reviews")
+            open_review_devs = list(pws.collect_open_review_deviations(po_sessions_path=os.path.join(rdir, "po_sessions.jsonl"), reviews_dir=rdir) or [])
+        except ImportError:
+            open_review_devs = []
+    return {
+        "weekly_timers": timer_map, "weekly_timers_overdue": sorted(k for k, v in timer_map.items() if v),
+        "open_review_deviations": open_review_devs, "emulator_sweep_deviation": _collect_latest_emulator_sweep_deviation(repo_root),
+    }
+
+
+def inspect_release_approval_gates(
+    release_tag: str, target_ref: str, from_ref: Optional[str] = None, cutline_key: str = DEFAULT_CUTLINE_KEY,
+    repo_root: str = ".", role: str = "coordinator", acceptance_checker=None, accepted_issues_fetcher=None,
+    open_issues_fetcher=None, governance_checker=None, weekly_overdue_checker=None, sys5_collector=None,
+    verification_gate_checker=None, review_deviations_collector=None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-163.1/.2: Inspects hard gates on target_ref and snapshots open Deferred Known Issues & waivers."""
+    ok_dir, dir_info, dir_msg = _resolve_release_dossier_dir(release_tag, repo_root)
+    if not ok_dir:
+        return False, {}, dir_msg
+    ok_sha, target_sha, target_short, sha_msg = _resolve_strict_commit_sha(target_ref, repo_root, "--target-ref")
+    if not ok_sha:
+        return False, {}, sha_msg
+    if from_ref and from_ref.strip():
+        ok_from, _, _, from_msg = _resolve_strict_commit_sha(from_ref, repo_root, "--from-ref")
+        if not ok_from:
+            return False, {}, from_msg
+    jira_util_mod, grvs = _import_tool_module("jira_util"), _import_tool_module("generate_release_verification_summary")
+    acc_ok, acc_rep = _collect_included_acceptance_with_sp(from_ref, target_sha, repo_root, role, jira_util_mod, acceptance_checker, accepted_issues_fetcher)
+    gov_res = _evaluate_candidate_governance(repo_root, target_sha, governance_checker=governance_checker)
+    sys5_raw = sys5_collector(repo_root, dir_info["release_tag"]) if sys5_collector is not None else grvs.collect_sys5_summary(repo_root, dir_info["release_tag"])
+    sys5_devs = list(sys5_raw.get("deviations") or [])
+    vs_ok, vs_msgs = verification_gate_checker(repo_root, dir_info["release_tag"]) if verification_gate_checker is not None else grvs.check_release_gate(repo_root, dir_info["release_tag"])
+    if open_issues_fetcher is not None:
+        open_issues = list(open_issues_fetcher() or [])
+    else:
+        open_issues = list(jira_util_mod.paged_jql_search(OPEN_RELEASE_SCOPE_JQL, OPEN_RELEASE_SCOPE_FIELDS, role=role, config=jira_util_mod.get_config()) or [])
+    included_keys = {str(t.get("key") or "").strip().upper() for t in (acc_rep.get("accepted_tickets") or []) + (acc_rep.get("blocked_tickets") or []) if t.get("key")}
+    deferred = _classify_open_scope_tickets(open_issues, cutline_key, included_keys, jira_util_mod)
+    waived_items = _inspect_weekly_timers_and_deviations(repo_root, jira_util_mod, weekly_overdue_checker, review_deviations_collector)
+    return True, {
+        "schema_version": RELEASE_APPROVAL_SCHEMA_VERSION, "release_tag": dir_info["release_tag"],
+        "sanitized_release_tag": dir_info["dossier_tag"], "dossier_tag": dir_info["dossier_tag"],
+        "dossier_dir": dir_info["dossier_dir"], "dossier_rel": dir_info["dossier_rel"],
+        "target_ref": target_ref, "target_commit_sha": target_sha, "target_short_sha": target_short,
+        "from_ref": acc_rep.get("from_ref") or from_ref or "",
+        "included_scope": {
+            "accepted_count": len(acc_rep.get("accepted_tickets") or []),
+            "accepted_sp": round(float(acc_rep.get("accepted_sp") or 0.0), 1),
+            "ignored_ceremony_count": len(acc_rep.get("ignored_ceremony_keys") or []),
+            "accepted_tickets": list(acc_rep.get("accepted_tickets") or []),
+        },
+        "hard_gates": {
+            "release_acceptance": {"passed": bool(acc_ok), "blocked_count": len(acc_rep.get("blocked_tickets") or []), "blocked_tickets": list(acc_rep.get("blocked_tickets") or [])},
+            "governance_parity": gov_res,
+            "sys5_verification": {"passed": bool(sys5_raw.get("available")) and not sys5_devs, "available": bool(sys5_raw.get("available")), "path": sys5_raw.get("path") or f"{dir_info['dossier_rel']}/sys_verification_record.md", "deviations": sys5_devs},
+            "verification_summary": {"passed": bool(vs_ok), "path": f"{dir_info['dossier_rel']}/verification_summary.md", "messages": list(vs_msgs or [])},
+        },
+        "deferred_known_issues": deferred, "waived_items": waived_items, "_open_issues": open_issues,
+    }, "OK"
+
+
+def render_release_approval_markdown(payload: Dict[str, Any], preview: bool = False) -> str:
+    """Renders deterministic Markdown for SPL.2 Management Release Approval preview or signed record."""
+    hg, inc, defr, waived, ja = payload["hard_gates"], payload["included_scope"], payload["deferred_known_issues"], payload["waived_items"], payload.get("jira_actions") or {}
+    lines = [f"# SPL.2 Management Release Approval: {payload['release_tag']}{' (PREVIEW ONLY — NOT APPROVED)' if preview else ''}", ""]
+    if preview:
+        lines.extend(["> [!NOTE]", "> **PREVIEW ONLY — NOT APPROVED**: Generated by `prepare-release-approval` for interactive PO review. No approval decision recorded and no Jira tickets modified.", ""])
+    lines.extend([
+        f"- **Release Tag**: `{payload['release_tag']}` (Dossier: `{payload['dossier_rel']}/`)",
+        f"- **Candidate Target Ref**: `{payload['target_ref']}` -> `{payload['target_commit_sha']}` (`{payload['target_short_sha']}`)",
+        f"- **Base Release Ref**: `{payload.get('from_ref') or 'N/A'}`",
+        f"- **Decision**: **`{payload.get('decision', 'PREVIEW_ONLY')}`**",
+        f"- **Approver**: `{payload.get('approver') or 'PENDING PO SIGN-OFF'}`",
+        f"- **Recorded (UTC / Local)**: `{payload.get('recorded_at_utc', '')}` / `{payload.get('recorded_at_local', '')}`",
+        "", "## 1. Non-Waivable Hard Gate Verification", "", "| Hard Gate | Required | Verdict | Details |", "| :--- | :---: | :---: | :--- |",
+    ])
+    ra, gp, s5, vs = hg["release_acceptance"], hg["governance_parity"], hg["sys5_verification"], hg["verification_summary"]
+    ra_det = f"All {inc['accepted_count']} product ticket(s) in range are `Erledigt`" if ra["passed"] else f"BLOCKED: {ra['blocked_count']} non-`Erledigt`: " + ", ".join(f"{b['key']} [{b['status']}]" for b in (ra.get("blocked_tickets") or [])[:10])
+    s5_req, vs_req = bool(hg.get("require_sys5", False)), bool(hg.get("require_verification_summary", False))
+    lines.extend([
+        f"| `check-release-acceptance` (`Erledigt`-only) | YES | `{'PASS' if ra['passed'] else 'FAIL'}` | {ra_det} |",
+        f"| Living-Doc Governance (`verify_requirement_governance.py`) | YES | `{'PASS' if gp['passed'] else 'FAIL'}` | `{gp['status']}` (`{gp.get('evaluated_in', 'repo_root')}`) |",
+        f"| `SYS.5` Physical Verification (`sys_verification_record.md`) | {'YES' if s5_req else 'PRE-TAG'} | `{'PASS' if s5['passed'] else ('FAIL' if s5_req else 'PENDING')}` | `{s5['path']}` — {'OK' if s5['passed'] else '; '.join((s5.get('deviations') or ['missing'])[:3])} |",
+        f"| `SWE.6` Release Verification (`verification_summary.md`) | {'YES' if vs_req else 'PRE-TAG'} | `{'PASS' if vs['passed'] else ('FAIL' if vs_req else 'PENDING')}` | `{vs['path']}` — {'; '.join((vs.get('messages') or ['missing'])[:2])} |",
+        "", "## 2. Included Human-Accepted Scope (`Erledigt`)",
+        f"- **Included Accepted Product Tickets**: `{inc['accepted_count']}` (`{inc['accepted_sp']:.1f}` SP) in `{payload.get('from_ref') or 'ROOT'}..{payload['target_short_sha']}` (Ignored Ceremony: `{inc['ignored_ceremony_count']}`)",
+        "", "## 3. Signed Management Rationale", payload.get("rationale") or "_Pending interactive PO rationale (`record-release-approval --rationale ...`)._",
+        "", "## 4. Deferred Known Issues Snapshot (Waived Residual Risk for Next Release)",
+        f"- **Total Deferred Open Tickets**: `{defr['total_count']}` (`{defr['total_sp']:.1f}` SP) — `Vom PO Freigegeben` (`447`) left **100% untouched** for ongoing `Schichten` on `develop`.",
+        f"- **By Queue**: `447={defr['by_queue'].get('po_approved_447', 0)}`, `453={defr['by_queue'].get('po_acceptance_453', 0)}`, `454={defr['by_queue'].get('po_systemtest_454', 0)}`, `active_schicht={defr['by_queue'].get('active_schicht', 0)}`, `backlog_above_cutline={defr['by_queue'].get('backlog_above_cutline', 0)}`",
+        f"- **By Severity**: `critical={defr['by_severity'].get('critical', 0)}`, `major={defr['by_severity'].get('major', 0)}`, `minor={defr['by_severity'].get('minor', 0)}`, `unspecified={defr['by_severity'].get('unspecified', 0)}`",
+        f"- **By Tier**: `tier-a={defr['by_tier'].get('tier-a', 0)}`, `tier-b={defr['by_tier'].get('tier-b', 0)}`, `tier-c={defr['by_tier'].get('tier-c', 0)}`, `unclassified={defr['by_tier'].get('unclassified', 0)}`",
+    ])
+    if defr.get("by_priority"):
+        lines.append("- **By Priority**: " + ", ".join(f"`{k}={v}`" for k, v in defr["by_priority"].items()))
+    for w in defr.get("warnings") or []:
+        lines.append(f"- **Warning**: {w}")
+    lines.append("")
+    if defr["tickets"]:
+        lines.extend(["| Key | Queue | Type | Priority | Severity | Tier | SP | Status | Summary |", "| :--- | :--- | :--- | :--- | :--- | :--- | ---: | :--- | :--- |"])
+        for t in defr["tickets"]:
+            sp_disp = f"{t['story_points']:.1f}" if t.get("story_points") is not None else "-"
+            lines.append(f"| `{t['key']}` | `{t['queue']}` | {t['issuetype']} | {t['priority']} | {t['severity']} | {t['tier']} | {sp_disp} | {t['status']} | {str(t.get('summary') or '').replace('|', chr(92) + '|')} |")
+    else:
+        lines.append("_Zero open unmerged tickets in scope._")
+    lines.extend([
+        "", "## 5. Waived Weekly Timers & Historical Review Deviations",
+        f"- **Overdue Weekly Pillars**: `{', '.join(waived['weekly_timers_overdue']) if waived['weekly_timers_overdue'] else 'NONE'}`",
+        f"- **Open PO Review Deviations**: `{len(waived['open_review_deviations'])}`",
+    ])
+    for dev in waived["open_review_deviations"]:
+        lines.append(f"  - `{dev.get('iso_week', '?')}` — `{dev.get('status', 'NOT_PERFORMED')}` ({dev.get('deviation', 'PO session not performed')})")
+    if waived.get("emulator_sweep_deviation"):
+        lines.append(f"- **Emulator Sweep Deviation**: {waived['emulator_sweep_deviation']}")
+    lines.extend([
+        "", "## 6. Post-Approval Jira & Cut-Line Audit",
+        f"- **Cut-Line Marker (`--cutline-key`)**: `{defr.get('cutline_key')}` (Found: `{defr.get('cutline_found')}`, Advanced: `{bool(ja.get('cutline_advanced', False))}`)",
+        f"- **Release Ticket**: `{ja.get('release_ticket') or 'NONE'}` | **Commented Tickets**: `{', '.join(ja.get('commented_tickets') or []) or 'NONE'}`",
+        f"- **`Vom PO Freigegeben` (`447`) Mutated**: `{bool(ja.get('queue_447_mutated', False))}`",
+    ])
+    if ja.get("jira_errors"):
+        lines.append(f"- **Jira Post-Approval Errors**: `{'; '.join(ja['jira_errors'])}`")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def prepare_release_approval(release_tag: str, target_ref: str, from_ref: Optional[str] = None, cutline_key: str = DEFAULT_CUTLINE_KEY, out_path: Optional[str] = None, repo_root: str = ".", role: str = "coordinator", **seams: Any) -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-163.1: Builds deterministic SPL.2 release approval preview (never fabricates PO approval)."""
+    ok, insp, err = inspect_release_approval_gates(release_tag, target_ref, from_ref, cutline_key, repo_root, role, **seams)
+    if not ok:
+        return False, {}, err
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    payload = {k: v for k, v in insp.items() if not k.startswith("_")}
+    payload.update({
+        "preview": True, "decision": "PREVIEW_ONLY", "approver": None, "rationale": None,
+        "recorded_at_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "recorded_at_local": now_utc.astimezone().isoformat(timespec="seconds"),
+        "jira_actions": {"cutline_key": payload["deferred_known_issues"]["cutline_key"], "cutline_advanced": False, "release_ticket": None, "commented_tickets": [], "queue_447_mutated": False},
+    })
+    markdown = render_release_approval_markdown(payload, preview=True)
+    payload["markdown_preview"] = markdown
+    if out_path:
+        eff_out = out_path if os.path.isabs(out_path) else os.path.join(repo_root, out_path)
+        json_out = (eff_out[:-3] + ".json") if eff_out.endswith(".md") else (eff_out + ".json")
+        _atomic_write_text(eff_out, markdown)
+        _atomic_write_json(json_out, {k: v for k, v in payload.items() if k != "markdown_preview"})
+        payload["preview_md_path"], payload["preview_json_path"] = eff_out, json_out
+    return True, payload, markdown
+
+
+def _rank_cutline_at_top_strict(marker_key: str, open_issues: List[Dict[str, Any]], role: str, jira_util_mod, rank_fn=None) -> Dict[str, Any]:
+    """REQ-PRO-163.3: Guards marker_key is in Product Backlog (sprint EMPTY, never 447/453/454) and ranks strictly (raising on error)."""
+    norm_key = (marker_key or "").strip().upper()
+    marker_idx = first_other_idx = first_other_key = None
+    for idx, iss in enumerate(open_issues or []):
+        k = str(iss.get("key") or "").strip().upper()
+        sp_obj = _extract_active_or_future_sprint(iss.get("fields") or {})
+        if k == norm_key:
+            if sp_obj is not None:
+                raise ValueError(f"Refusing --advance-cutline '{norm_key}': ticket is in sprint '{sp_obj.get('name') or sp_obj.get('id')}' (must be in Product Backlog with sprint EMPTY; Rule 9.1).")
+            marker_idx = idx
+        elif sp_obj is None and first_other_key is None:
+            first_other_idx, first_other_key = idx, k
+    if marker_idx is None:
+        raise ValueError(f"Refusing --advance-cutline '{norm_key}': cut-line marker not found in open Jira issues.")
+    if first_other_key is None or (first_other_idx is not None and marker_idx < first_other_idx):
+        return {"advanced": True, "already_at_top": True, "ranked_before": first_other_key}
+    if rank_fn is not None:
+        rank_fn(norm_key, first_other_key)
+    else:
+        base = jira_util_mod.get_config()["JIRA_URL"].rstrip("/")
+        jira_util_mod.jira_request(f"{base}/rest/agile/1.0/issue/rank", method="PUT", payload={"issues": [norm_key], "rankBeforeIssue": first_other_key}, role=role)
+    return {"advanced": True, "already_at_top": False, "ranked_before": first_other_key}
+
+
+def format_release_approval_jira_comment(payload: Dict[str, Any], cutline_advanced: bool, is_cutline_ticket: bool = False) -> str:
+    inc, defr, waived = payload["included_scope"], payload["deferred_known_issues"], payload["waived_items"]
+    heading = f"h4. SPL.2 Management Release Approval & Cut-Line Advancement ({payload['release_tag']})" if (is_cutline_ticket and cutline_advanced) else f"h4. SPL.2 Management Release Approval ({payload['release_tag']})"
+    cut_note = f"Advanced `{defr['cutline_key']}` to top of Product Backlog (`0` open backlog items above cut-line)" if cutline_advanced else f"Not advanced (`{defr['cutline_key']}`)"
+    return (
+        f"{heading}\n* Decision: *{payload['decision']}* by {payload['approver']} ({payload['recorded_at_utc']})\n"
+        f"* Candidate Target: `{payload['target_ref']}` (`{payload['target_commit_sha']}`)\n"
+        f"* Included Human-Accepted (`Erledigt`) Scope: {inc['accepted_count']} ticket(s) / {inc['accepted_sp']:.1f} SP\n"
+        f"* Deferred Known Issues Snapshot: {defr['total_count']} open ticket(s) / {defr['total_sp']:.1f} SP (critical={defr['by_severity'].get('critical', 0)}, major={defr['by_severity'].get('major', 0)}, minor={defr['by_severity'].get('minor', 0)})\n"
+        f"* Waived Overdue Weekly Pillars: {', '.join(waived['weekly_timers_overdue']) if waived['weekly_timers_overdue'] else 'NONE'} | Open PO Review Deviations: {len(waived['open_review_deviations'])}\n"
+        f"* `Vom PO Freigegeben` (`447`) Continuity: 100% untouched for ongoing `Schichten` on `develop`\n"
+        f"* Cut-Line Marker: {cut_note}\n* Approval Artifact: `{payload.get('artifact_md_rel') or payload['dossier_rel'] + '/management_release_approval.md'}`\n* Signed Rationale: {payload['rationale']}"
+    )
+
+
+def record_release_approval(
+    release_tag: str, target_ref: str, approver: str, decision: str, rationale: str,
+    from_ref: Optional[str] = None, cutline_key: str = DEFAULT_CUTLINE_KEY, release_ticket: Optional[str] = None,
+    advance_cutline: Optional[str] = None, require_sys5: bool = False, require_verification_summary: bool = False,
+    out_path: Optional[str] = None, repo_root: str = ".", role: str = "coordinator", rank_fn=None, comment_fn=None, **seams: Any,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """REQ-PRO-163.2/.3: Fail-closed signed SPL.2 Management Release Approval writer with two-phase atomic Jira truthfulness."""
+    ok_val, val_info, val_msg = _validate_approver_and_rationale(approver, decision, rationale)
+    if not ok_val:
+        return False, {}, val_msg
+    eff_cutline_key = (advance_cutline or cutline_key or DEFAULT_CUTLINE_KEY).strip().upper()
+    ok_insp, insp, insp_msg = inspect_release_approval_gates(release_tag, target_ref, from_ref, eff_cutline_key, repo_root, role, **seams)
+    if not ok_insp:
+        return False, {}, insp_msg
+    eff_decision, hg = val_info["decision"], insp["hard_gates"]
+    hg["require_sys5"], hg["require_verification_summary"] = bool(require_sys5), bool(require_verification_summary)
+    gate_failures: List[str] = []
+    if not hg["release_acceptance"]["passed"]:
+        gate_failures.append(f"check-release-acceptance failed ({hg['release_acceptance']['blocked_count']} non-Erledigt product ticket(s))")
+    if not hg["governance_parity"]["passed"]:
+        gate_failures.append(f"candidate governance parity failed ({hg['governance_parity']['status']})")
+    if require_sys5 and not hg["sys5_verification"]["passed"]:
+        gate_failures.append(f"SYS.5 attestation failed ({'; '.join(hg['sys5_verification'].get('deviations') or ['missing'])})")
+    if require_verification_summary and not hg["verification_summary"]["passed"]:
+        gate_failures.append(f"verification_summary.md gate failed ({'; '.join(hg['verification_summary'].get('messages') or ['missing'])})")
+    hg["all_required_passed"], hg["hard_failures"] = (not gate_failures), list(gate_failures)
+    blocking_failures = list(gate_failures) if eff_decision == "APPROVED" else []
+    if eff_decision == "APPROVED" and advance_cutline:
+        adv_key = advance_cutline.strip().upper()
+        adv_issue = next((i for i in (insp.get("_open_issues") or []) if str(i.get("key") or "").strip().upper() == adv_key), None)
+        adv_sp = _extract_active_or_future_sprint(adv_issue.get("fields") or {}) if adv_issue else None
+        if adv_issue is None:
+            blocking_failures.append(f"--advance-cutline marker '{adv_key}' not found in open Jira issues")
+        elif adv_sp is not None:
+            blocking_failures.append(f"--advance-cutline marker '{adv_key}' is in sprint '{adv_sp.get('name') or adv_sp.get('id')}' (must be in Product Backlog; Rule 9.1)")
+    if blocking_failures:
+        err_msg = "ERROR: Refusing Management Release Approval — non-waivable hard gate(s) failed: " + "; ".join(blocking_failures)
+        return False, {**{k: v for k, v in insp.items() if not k.startswith("_")}, "error": err_msg, "hard_failures": blocking_failures}, err_msg
+
+    md_path = (out_path if os.path.isabs(out_path) else os.path.join(repo_root, out_path)) if out_path else os.path.join(insp["dossier_dir"], "management_release_approval.md")
+    json_path = ((md_path[:-3] + ".json") if md_path.endswith(".md") else (md_path + ".json")) if out_path else os.path.join(insp["dossier_dir"], "management_release_approval.json")
+    now_utc = datetime.datetime.now(datetime.timezone.utc)
+    clean_rel_ticket = release_ticket.strip().upper() if release_ticket and release_ticket.strip() else None
+    clean_adv_cutline = advance_cutline.strip().upper() if advance_cutline and advance_cutline.strip() else None
+    payload = {k: v for k, v in insp.items() if not k.startswith("_")}
+    payload.update({
+        "preview": False, "decision": eff_decision, "approver": val_info["approver"], "rationale": val_info["rationale"],
+        "recorded_at_utc": now_utc.strftime("%Y-%m-%dT%H:%M:%SZ"), "recorded_at_local": now_utc.astimezone().isoformat(timespec="seconds"),
+        "artifact_md_path": md_path, "artifact_json_path": json_path,
+        "artifact_md_rel": os.path.relpath(md_path, repo_root).replace("\\", "/"), "artifact_json_rel": os.path.relpath(json_path, repo_root).replace("\\", "/"),
+        "jira_actions": {"cutline_key": payload["deferred_known_issues"]["cutline_key"], "advance_cutline_requested": clean_adv_cutline, "cutline_advanced": False, "release_ticket": clean_rel_ticket, "commented_tickets": [], "queue_447_mutated": False, "jira_errors": []},
+    })
+    # Phase A: Truthful pre-Jira atomic write
+    _atomic_write_text(md_path, render_release_approval_markdown(payload, preview=False))
+    _atomic_write_json(json_path, payload)
+    # Phase B: Strict Jira mutations + truthful post-Jira atomic rewrite
+    jira_util_mod, jira_errors, cutline_advanced = _import_tool_module("jira_util"), [], False
+    if eff_decision == "APPROVED" and clean_adv_cutline:
+        try:
+            _rank_cutline_at_top_strict(clean_adv_cutline, insp.get("_open_issues") or [], role, jira_util_mod, rank_fn=rank_fn)
+            cutline_advanced = True
+        except (Exception, SystemExit) as exc:
+            jira_errors.append(f"rank {clean_adv_cutline} failed: {exc}")
+    comment_targets: List[str] = []
+    if not jira_errors:
+        if clean_rel_ticket:
+            comment_targets.append(clean_rel_ticket)
+        if eff_decision == "APPROVED" and clean_adv_cutline and clean_adv_cutline not in comment_targets:
+            comment_targets.append(clean_adv_cutline)
+    commented: List[str] = []
+    for tgt in comment_targets:
+        body = format_release_approval_jira_comment(payload, cutline_advanced=cutline_advanced, is_cutline_ticket=bool(clean_adv_cutline and tgt == clean_adv_cutline))
+        try:
+            if comment_fn is not None:
+                comment_fn(tgt, body, role)
+            else:
+                jira_util_mod.add_comment(tgt, body, role=role)
+            commented.append(tgt)
+        except (Exception, SystemExit) as exc:
+            jira_errors.append(f"comment {tgt} failed: {exc}")
+    if clean_adv_cutline or clean_rel_ticket:
+        payload["jira_actions"].update({"cutline_advanced": cutline_advanced, "commented_tickets": commented, "jira_errors": jira_errors})
+        _atomic_write_text(md_path, render_release_approval_markdown(payload, preview=False))
+        _atomic_write_json(json_path, payload)
+    if jira_errors:
+        err_msg = f"ERROR: Jira post-approval mutation failed ({'; '.join(jira_errors)}). Truthful approval artifact retained at {md_path} and {json_path}."
+        return False, {**payload, "error": err_msg}, err_msg
+    return True, payload, f"RECORDED {eff_decision} release approval for {payload['release_tag']} ({payload['target_short_sha']}) -> {md_path} (cutline_advanced={cutline_advanced}, commented={commented})"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -2431,6 +2991,14 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sb.add_argument("--aab", default="app/build/outputs/bundle/release/app-release.aab", help="Path to built release AAB")
     p_sb.add_argument("--mapping", default="app/build/outputs/mapping/release/mapping.txt", help="Path to R8 mapping.txt")
     p_sb.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_pra = sub.add_parser("prepare-release-approval", help="Preview SPL.2 Management Release Approval gates, Deferred Known Issues & waivers (ATT-10381).")
+    for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
+        p_pra.add_argument(flg, **kw)
+
+    p_rra = sub.add_parser("record-release-approval", help="Record signed SPL.2 Management Release Approval, Deferred Known Issues & cut-line advancement (ATT-10381).")
+    for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--approver", {"required": True}), ("--decision", {"required": True, "choices": sorted(ALLOWED_APPROVAL_DECISIONS)}), ("--rationale", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--release-ticket", {"default": None}), ("--advance-cutline", {"default": None}), ("--require-sys5", {"action": "store_true"}), ("--require-verification-summary", {"action": "store_true"}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
+        p_rra.add_argument(flg, **kw)
 
     args = parser.parse_args(argv)
     if args.command is None:
@@ -2605,6 +3173,18 @@ def main(argv: Optional[List[str]] = None) -> int:
             repo_root=args.repo_root,
         )
         print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "prepare-release-approval":
+        ok, report, msg = prepare_release_approval(args.release, args.target_ref, from_ref=args.from_ref, cutline_key=args.cutline_key, out_path=args.out, repo_root=args.repo_root, role=args.role)
+        out_str = json.dumps({k: v for k, v in report.items() if k != "markdown_preview"} if ok else {"error": msg}, indent=2, ensure_ascii=False) if args.json else msg
+        print(out_str, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "record-release-approval":
+        ok, report, msg = record_release_approval(args.release, args.target_ref, args.approver, args.decision, args.rationale, from_ref=args.from_ref, cutline_key=args.cutline_key, release_ticket=args.release_ticket, advance_cutline=args.advance_cutline, require_sys5=args.require_sys5, require_verification_summary=args.require_verification_summary, out_path=args.out, repo_root=args.repo_root, role=args.role)
+        out_obj = report if ok else ({**report, "error": msg} if report else {"error": msg})
+        print(json.dumps(out_obj, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
 
     return 1

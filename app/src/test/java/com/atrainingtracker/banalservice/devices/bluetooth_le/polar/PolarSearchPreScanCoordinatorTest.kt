@@ -193,7 +193,8 @@ class PolarSearchPreScanCoordinatorTest {
             )
             assertFalse("Failed startScan must clear isScanning()", coordinator.isScanning())
 
-            // 6) Process-wide quota (4 in 30s) shared across sibling bridges (2 already consumed above; 2 more succeed, 5th returns UNAVAILABLE)
+            // 6) Process-wide background quota (3 in 30s, reserving slot #4 for interactive discovery per REQ-CON-073.1):
+            //    2 already consumed above; 1 more background pre-scan succeeds, 4th returns THROTTLED while INTERACTIVE gets slot #4
             val failedCallbacks = mutableListOf<Int>()
             every { scanner.startScan(any(), any(), capture(capturedCallback)) } just runs
             val sibGen1 = sibling.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
@@ -201,15 +202,14 @@ class PolarSearchPreScanCoordinatorTest {
                 PolarSearchPreScanCoordinator.StartResult.STARTED,
                 sibling.startPreScan(sibGen1, "AA:BB:CC:DD:EE:10", "ABCDEF01", { _, _ -> }, { failedCallbacks.add(it) })
             )
-            val sibGen2 = sibling.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
-            assertEquals(
-                PolarSearchPreScanCoordinator.StartResult.STARTED,
-                sibling.startPreScan(sibGen2, "AA:BB:CC:DD:EE:10", "ABCDEF01", { _, _ -> }, { failedCallbacks.add(it) })
-            )
             val genQuota = coordinator.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
             assertEquals(
-                PolarSearchPreScanCoordinator.StartResult.UNAVAILABLE,
+                PolarSearchPreScanCoordinator.StartResult.THROTTLED,
                 coordinator.startPreScan(genQuota, "24:AC:AC:24:82:56", "24825632", { _, _ -> }, {})
+            )
+            assertNotNull(
+                "Slot #4 must remain reserved for INTERACTIVE discovery",
+                BleScanCoordinator.tryAcquireQuotaSlot(nowMs, BleScanCoordinator.ScanPriority.INTERACTIVE)
             )
 
             // 7) onScanFailed clears isScanning() atomically and dispatches strictly once
@@ -219,9 +219,10 @@ class PolarSearchPreScanCoordinatorTest {
             assertFalse("onScanFailed must clear isScanning()", sibling.isScanning())
             assertEquals(listOf(ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED), failedCallbacks)
 
-            // 8) After 30s window elapses, onBatchScanResults matches via scanRecord.deviceName (preferred over device.name)
-            //    and stops scan STRICTLY BEFORE invoking onTargetDetected (at-most-once)
+            // 8) After 30s window elapses (clearing quota & rejection backoff), onBatchScanResults matches via scanRecord.deviceName
+            //    (preferred over device.name) and stops scan STRICTLY BEFORE invoking onTargetDetected (at-most-once)
             nowMs += 31_000L
+            BleScanCoordinator.clockMsProvider = { nowMs }
             val events = mutableListOf<String>()
             coordinator.hasConnectPermissionProvider = { false } // device.name blocked; scanRecord.deviceName must still work
             every { scanner.stopScan(any<ScanCallback>()) } answers { events.add("stopScan") }
@@ -428,6 +429,70 @@ class PolarSearchPreScanCoordinatorTest {
             assertFalse(coordinator.isScanning())
             assertEquals(listOf("24:AC:AC:24:82:56" to "24825632"), detected)
             verify(exactly = 1) { mockScanner.stopScan(capturedCb.captured) }
+        } finally {
+            BleScanCoordinator.resetForTesting()
+            scope.cancel()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-074.3")
+    fun standaloneProductionPreScan_routesThroughSharedCoordinatorReusingCacheAndReturningThrottled_tstCon074_3() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        var nowMs = 80_000L
+        BleScanCoordinator.clockMsProvider = { nowMs }
+        val coordinator = PolarSearchPreScanCoordinator(context, scope, { 34 }, { nowMs })
+        val mockAdapter = mockk<BluetoothAdapter>(relaxed = true)
+        val mockScanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { mockAdapter.isEnabled } returns true
+        every { mockAdapter.bluetoothLeScanner } returns mockScanner
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } returns Unit
+        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.BLUETOOTH_SCAN,
+            android.Manifest.permission.BLUETOOTH_CONNECT
+        )
+        coordinator.hasScanPermissionProvider = { true }
+
+        try {
+            // 1) Seed BleScanCoordinator cache via an earlier scan, then end paired session (pairedSessionActive == false)
+            assertTrue(
+                BleScanCoordinator.beginPairedSearchSession(
+                    context,
+                    listOf(BleScanCoordinator.TargetSpec("24:AC:AC:24:82:56", "24825632", requireHrmServiceUuid = true)),
+                    mockAdapter, 34
+                )
+            )
+            val dev = mockk<BluetoothDevice>(relaxed = true) { every { address } returns "24:AC:AC:24:82:56" }
+            val rec = mockk<ScanRecord>(relaxed = true) { every { deviceName } returns "Polar Sense 24825632" }
+            val res = mockk<ScanResult>(relaxed = true) {
+                every { device } returns dev
+                every { scanRecord } returns rec
+            }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res)
+            BleScanCoordinator.endPairedSearchSession()
+            assertFalse("Paired session must be inactive", BleScanCoordinator.isPairedSessionActive())
+
+            // Standalone production pre-scan (scannerProvider == null) MUST route through BleScanCoordinator & hit 20s cache!
+            val detected = mutableListOf<Pair<String?, String?>>()
+            val genCache = coordinator.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
+            assertEquals(
+                PolarSearchPreScanCoordinator.StartResult.STARTED,
+                coordinator.startPreScan(genCache, "24:AC:AC:24:82:56", "24825632", { a, id -> detected.add(a to id) }, {})
+            )
+            assertEquals(listOf("24:AC:AC:24:82:56" to "24825632"), detected)
+            verify(exactly = 1) { mockScanner.startScan(any(), any(), any<ScanCallback>()) }
+
+            // 2) Active interactive discovery fence -> returns StartResult.THROTTLED (not UNAVAILABLE) with 0 OS scans
+            nowMs += 25_000L // expire 20s cache
+            val fenceToken = BleScanCoordinator.beginInteractiveDiscovery()
+            val genFenced = coordinator.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
+            assertEquals(
+                PolarSearchPreScanCoordinator.StartResult.THROTTLED,
+                coordinator.startPreScan(genFenced, "24:AC:AC:24:82:56", "24825632", { _, _ -> }, {})
+            )
+            verify(exactly = 1) { mockScanner.startScan(any(), any(), any<ScanCallback>()) }
+            BleScanCoordinator.endInteractiveDiscovery(fenceToken)
         } finally {
             BleScanCoordinator.resetForTesting()
             scope.cancel()

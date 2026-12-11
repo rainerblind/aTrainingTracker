@@ -244,7 +244,7 @@ class DeviceManagerSearchQueueTest {
         receiver.onReceive(mockBanalService, hr1Found)
 
         assertSame(offlineRadar, deviceManager.currentlySearchingForRemoteDevice)
-        assertTrue(DeviceManager.isSearchingForARemoteDevice())
+        assertTrue(deviceManager.isSearchingForARemoteDevice())
         verify(exactly = 1) { offlineRadar.startSearching() }
 
         // 2. Radar times out (success=false, tries=1) -> must NOT shut down Radar, must advance to HR2
@@ -265,7 +265,7 @@ class DeviceManagerSearchQueueTest {
         receiver.onReceive(mockBanalService, hr2Found)
 
         assertEquals(null, deviceManager.currentlySearchingForRemoteDevice)
-        assertEquals(false, DeviceManager.isSearchingForARemoteDevice())
+        assertEquals(false, deviceManager.isSearchingForARemoteDevice())
         assertTrue(deviceManager.searchQueue.isEmpty())
     }
 
@@ -542,7 +542,7 @@ class DeviceManagerSearchQueueTest {
         assertTrue(devicesMap.containsKey(101L) && devicesMap.containsKey(102L) && devicesMap.containsKey(103L))
         assertTrue(deviceManager.searchQueue.isEmpty())
         assertEquals(null, deviceManager.currentlySearchingForRemoteDevice)
-        assertEquals(false, DeviceManager.isSearchingForARemoteDevice())
+        assertEquals(false, deviceManager.isSearchingForARemoteDevice())
     }
 
     /**
@@ -637,5 +637,45 @@ class DeviceManagerSearchQueueTest {
 
         setCurrentlySearching(deviceManager, null)
         deviceManager.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-073.4")
+    fun pairedSearchQueueLockingDeduplicationPostLockShutdownAndInstanceIsolation_tstCon073_4() {
+        // 1. Two DeviceManager instances have completely isolated cMyRemoteDeviceCurrentlySearchingFor / isSearchingForARemoteDevice()
+        val dm1 = DeviceManager(mockBanalService, mockSensorManager)
+        val dm2 = DeviceManager(mockBanalService, mockSensorManager)
+        val dev1 = mockk<MyRemoteDevice>(relaxed = true)
+        every { dev1.deviceId } returns 801L
+        every { dev1.deviceType } returns DeviceType.HRM
+        every { dev1.shouldKeepAliveOnSearchTimeout() } returns false
+        every { dev1.hasConnectedInSession() } returns false
+
+        setCurrentlySearching(dm1, dev1)
+        assertTrue("dm1 must report searching", dm1.isSearchingForARemoteDevice())
+        assertEquals("dm2 must NOT see dm1's searching device (instance-scoped)", false, dm2.isSearchingForARemoteDevice())
+        assertEquals(null, dm2.currentlySearchingForRemoteDevice)
+
+        // 2. Give-up shutDown() on SEARCHING_STOPPED_FOR_ONE executes strictly OUTSIDE synchronized(mSearchQueue)
+        val heldLockDuringShutdown = java.util.concurrent.atomic.AtomicBoolean(true)
+        every { dev1.shutDown() } answers { heldLockDuringShutdown.set(Thread.holdsLock(dm1.searchQueue)) }
+        getRemoteDevicesMap(dm1)[801L] = dev1
+        setDeviceTries(dm1, dev1, 1)
+
+        val stopIntent = mockk<Intent>()
+        every { stopIntent.getLongExtra(BANALService.DEVICE_ID, -1) } returns 801L
+        every { stopIntent.getBooleanExtra(BANALService.SEARCHING_FINISHED_SUCCESS, false) } returns false
+        dm1.searchingStoppedForOneReceiver.onReceive(mockBanalService, stopIntent)
+
+        verify(exactly = 1) { dev1.shutDown() }
+        assertEquals("Give-up shutDown() must execute outside synchronized(mSearchQueue)", false, heldLockDuringShutdown.get())
+        assertEquals("Given-up device must be removed from mMyRemoteDevices", false, getRemoteDevicesMap(dm1).containsKey(801L))
+
+        // 3. Dead field mLiveImuHandoffGenerations is removed from DeviceManager
+        val hasDeadField = DeviceManager::class.java.declaredFields.any { it.name == "mLiveImuHandoffGenerations" }
+        assertEquals("Dead write-only mLiveImuHandoffGenerations must be removed", false, hasDeadField)
+
+        dm1.shutDown()
+        dm2.shutDown()
     }
 }

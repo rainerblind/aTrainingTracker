@@ -42,11 +42,20 @@ import com.google.android.gms.maps.model.LatLng
 import java.util.Collections
 
 private const val MAX_SENSOR_MARKER_CACHE_SIZE = 64
+private const val COMPACT_DOT_ANTIALIAS_PADDING_DP = 1f
 
 private data class SensorMarkerCacheKey(
     val iconResId: Int,
     val pinColorArgb: Int,
     val iconColorArgb: Int,
+    val densityBits: Int
+)
+
+private data class CompactDotMarkerCacheKey(
+    val fillColorArgb: Int,
+    val ringColorArgb: Int,
+    val diameterBits: Int,
+    val ringWidthBits: Int,
     val densityBits: Int
 )
 
@@ -59,9 +68,19 @@ private val sensorMarkerCache: MutableMap<SensorMarkerCacheKey, BitmapDescriptor
         }
     )
 
+private val compactDotMarkerCache: MutableMap<CompactDotMarkerCacheKey, BitmapDescriptor> =
+    Collections.synchronizedMap(
+        object : LinkedHashMap<CompactDotMarkerCacheKey, BitmapDescriptor>(16, 0.75f, true) {
+            override fun removeEldestEntry(
+                eldest: MutableMap.MutableEntry<CompactDotMarkerCacheKey, BitmapDescriptor>?
+            ): Boolean = size > MAX_SENSOR_MARKER_CACHE_SIZE
+        }
+    )
+
 @VisibleForTesting
 internal fun clearSensorMarkerCache() {
     sensorMarkerCache.clear()
+    compactDotMarkerCache.clear()
 }
 
 /** Renders the teardrop sensor pin + icon directly into a [Bitmap] (`REQ-MAP-078.4`). */
@@ -104,6 +123,64 @@ fun createSensorMarker(
     sensorMarkerCache[cacheKey]?.let { return it }
     return saveBitmapDescriptorFactoryFromBitmap(createSensorMarkerBitmap(context, iconResId, pinColor, iconColor))
         ?.also { sensorMarkerCache[cacheKey] = it }
+}
+
+/**
+ * Renders a compact circular endpoint dot with a contrasting ring into an Android [Bitmap]
+ * for centered `(0.5f, 0.5f)` map preview markers (`REQ-MAP-083.4`).
+ */
+fun createCompactDotMarkerBitmap(
+    context: Context,
+    fillColor: Color,
+    ringColor: Color,
+    diameterDp: Float = PREVIEW_COMPACT_DOT_DIAMETER_DP,
+    ringWidthDp: Float = PREVIEW_COMPACT_DOT_RING_WIDTH_DP
+): Bitmap {
+    val density = context.resources.displayMetrics.density
+    val fillRadiusPx = (diameterDp / HALF_DIVISOR) * density
+    val outerRadiusPx = fillRadiusPx + ringWidthDp * density
+    val padPx = COMPACT_DOT_ANTIALIAS_PADDING_DP * density
+    val sizePx = kotlin.math.ceil((outerRadiusPx + padPx) * HALF_DIVISOR).toInt().coerceAtLeast(1)
+    val bitmap = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val center = sizePx / HALF_DIVISOR
+
+    val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = ringColor.toArgb()
+    }
+    canvas.drawCircle(center, center, outerRadiusPx, ringPaint)
+
+    val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = fillColor.toArgb()
+    }
+    canvas.drawCircle(center, center, fillRadiusPx, fillPaint)
+    return bitmap
+}
+
+/**
+ * Cached Google Maps [BitmapDescriptor] for compact circular Start/End preview dots (`REQ-MAP-083.4`).
+ */
+fun createCompactDotMarker(
+    context: Context,
+    fillColor: Color,
+    ringColor: Color,
+    diameterDp: Float = PREVIEW_COMPACT_DOT_DIAMETER_DP,
+    ringWidthDp: Float = PREVIEW_COMPACT_DOT_RING_WIDTH_DP
+): BitmapDescriptor? {
+    val density = context.resources.displayMetrics.density
+    val cacheKey = CompactDotMarkerCacheKey(
+        fillColorArgb = fillColor.toArgb(),
+        ringColorArgb = ringColor.toArgb(),
+        diameterBits = java.lang.Float.floatToRawIntBits(diameterDp),
+        ringWidthBits = java.lang.Float.floatToRawIntBits(ringWidthDp),
+        densityBits = java.lang.Float.floatToRawIntBits(density)
+    )
+    compactDotMarkerCache[cacheKey]?.let { return it }
+    return saveBitmapDescriptorFactoryFromBitmap(
+        createCompactDotMarkerBitmap(context, fillColor, ringColor, diameterDp, ringWidthDp)
+    )?.also { compactDotMarkerCache[cacheKey] = it }
 }
 
 /**

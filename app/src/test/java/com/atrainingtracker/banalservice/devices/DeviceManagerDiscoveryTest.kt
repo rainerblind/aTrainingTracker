@@ -65,7 +65,6 @@ class DeviceManagerDiscoveryTest {
         DeviceDataRepository.resetForTesting()
         SettingsDataStore.setInstanceForTesting(mockk(relaxed = true))
         TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
         intentLongExtras.clear()
 
         mockkStatic(Log::class)
@@ -140,7 +139,6 @@ class DeviceManagerDiscoveryTest {
         TuningPreferencesDataStore.setInstanceForTesting(null)
         SettingsDataStore.setInstanceForTesting(null)
         DeviceDataRepository.resetForTesting()
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
         try {
             unmockkAll()
         } catch (e: Exception) {
@@ -445,7 +443,7 @@ class DeviceManagerDiscoveryTest {
         assertEquals("pairingChanged must seed full retry budget", 3, triesMap[createdDev])
 
         // 2. Actively searching device is NOT considered stranded -> stopSearchForNewRemoteDevices skips recovery
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = createdDev
+        dm.cMyRemoteDeviceCurrentlySearchingFor = createdDev
         val mockBtEngine = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.search_new.BTSearchForNewDevicesEngine>(relaxed = true)
         dm.mBTSearchForNewDevicesEngine = mockBtEngine
         dm.stopSearchForNewRemoteDevices()
@@ -453,7 +451,7 @@ class DeviceManagerDiscoveryTest {
         verify(exactly = 0) { dm.startSearchForPairedDevices() }
 
         // 3. Idle evicted paired newly found sensor -> stops engine FIRST, then invokes startSearchForPairedDevices()
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
+        dm.cMyRemoteDeviceCurrentlySearchingFor = null
         remoteMap.remove(101L)
         dm.mNewlyFoundDevices.add(101L)
         dm.mNewlyFoundDevices.add(101L) // duplicate entry deduplicated
@@ -486,7 +484,7 @@ class DeviceManagerDiscoveryTest {
 
         val activeOther = mockk<MyRemoteDevice>(relaxed = true)
         every { activeOther.deviceId } returns 200L
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = activeOther
+        dm.cMyRemoteDeviceCurrentlySearchingFor = activeOther
         dm.searchQueue.clear()
         every { mockDevicesDbManager.isPaired(104L) } returns true
         every { mockDevicesDbManager.getProtocol(104L) } returns com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
@@ -517,15 +515,15 @@ class DeviceManagerDiscoveryTest {
         dm.searchQueue.clear()
         every { mockDevicesDbManager.isPaired(106L) } returns true
         every { mockDevicesDbManager.getProtocol(106L) } answers {
-            DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = null
+            dm.cMyRemoteDeviceCurrentlySearchingFor = null
             com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE
         }
         every { mockDevicesDbManager.getDeviceType(106L) } returns DeviceType.BIKE_SPEED
         every { mockDevicesDbManager.getBluetoothMACAddress(106L) } returns "AA:BB:CC:DD:10:06"
-        DeviceManager.cMyRemoteDeviceCurrentlySearchingFor = activeOther
+        dm.cMyRemoteDeviceCurrentlySearchingFor = activeOther
         dm.mNewlyFoundDevices.add(106L)
         dm.stopSearchForNewRemoteDevices()
-        assertEquals("Mid-search -> idle TOCTOU must start newly queued sensor 106L", 106L, DeviceManager.cMyRemoteDeviceCurrentlySearchingFor?.deviceId)
+        assertEquals("Mid-search -> idle TOCTOU must start newly queued sensor 106L", 106L, dm.cMyRemoteDeviceCurrentlySearchingFor?.deviceId)
     }
 
     @Tst("TST-CON-068.4")

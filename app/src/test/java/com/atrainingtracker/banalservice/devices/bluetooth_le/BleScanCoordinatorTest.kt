@@ -307,6 +307,8 @@ class BleScanCoordinatorTest {
         assertEquals(2, callbacks.size)
         BleScanCoordinator.suspendForNewDeviceDiscovery()
         assertFalse("suspendForNewDeviceDiscovery must clear pairedSessionActive", BleScanCoordinator.isPairedSessionActive())
+        assertFalse("suspendForNewDeviceDiscovery must NOT insert an unreleasable interactive token", BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertFalse("suspendForNewDeviceDiscovery must stop active OS scan", BleScanCoordinator.isOsScanning())
 
         // 3) Unified 4-in-30s quota across all callers + rollback + window expiry
         BleScanCoordinator.resetForTesting()
@@ -358,5 +360,281 @@ class BleScanCoordinatorTest {
 
         cbSlot.captured.onScanResult(0, buildScanResult("A0:9E:1A:11:22:33", "Polar H10 0C1234AB"))
         assertEquals(listOf("stopScan", "onTargetMatched"), events)
+    }
+
+    @Tst("TST-CON-074.1")
+    @Test
+    fun twoTierPriorityQuota_reservesSlotForInteractiveFencesBackgroundAndComputesExactExpiry_tstCon074_1() {
+        // 1) Background capped at 3/30s while slot #4 remains reserved for INTERACTIVE
+        val bgSlots = (0 until 3).map {
+            BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + it * 1_000L, BleScanCoordinator.ScanPriority.BACKGROUND)
+        }
+        assertTrue("3 background slots must succeed", bgSlots.all { it != null })
+        assertNull(
+            "4th background slot must be throttled to reserve slot #4 for interactive discovery",
+            BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 3_000L, BleScanCoordinator.ScanPriority.BACKGROUND)
+        )
+        val interactiveSlot = BleScanCoordinator.tryAcquireQuotaSlot(
+            fakeClockMs + 3_000L, BleScanCoordinator.ScanPriority.INTERACTIVE
+        )
+        assertNotNull("INTERACTIVE must acquire reserved slot #4 even at 3/3 background", interactiveSlot)
+        assertNull(
+            "5th total scan must be denied even for INTERACTIVE",
+            BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 4_000L, BleScanCoordinator.ScanPriority.INTERACTIVE)
+        )
+
+        // 2) Exact nextAvailableSlotDelayMs(): strict '>' (+1L) & size==4 BACKGROUND uses index 1 (ts=101_000)
+        val evalNow = fakeClockMs + 5_000L
+        assertEquals(
+            "INTERACTIVE at size==4 expires on index 0 (100_000 + 30_001 - 105_000 = 25_001)",
+            25_001L,
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.INTERACTIVE, evalNow)
+        )
+        assertEquals(
+            "BACKGROUND at size==4 must wait for index 1 (101_000 + 30_001 - 105_000 = 26_001)",
+            26_001L,
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, evalNow)
+        )
+        // Verify exact reopening at evalNow + 26_001 (NOT at +26_000)
+        assertNull(
+            BleScanCoordinator.tryAcquireQuotaSlot(evalNow + 26_000L, BleScanCoordinator.ScanPriority.BACKGROUND)
+        )
+        assertNotNull(
+            BleScanCoordinator.tryAcquireQuotaSlot(evalNow + 26_001L, BleScanCoordinator.ScanPriority.BACKGROUND)
+        )
+
+        // 3) Token-scoped interactive fence, non-zero yield delay, waiting-subscriber resume, and BT-off cleanup
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        val callbacks = mutableListOf<ScanCallback>()
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(callbacks)) } returns Unit
+        val sub = object : BleScanCoordinator.ScanSubscriber {
+            override val stopUnderlyingScanOnMatch = false
+            override fun matches(result: ScanResult, normalizedMac: String?, advertisedName: String?) = false
+            override fun onTargetMatched(result: ScanResult, normalizedMac: String?, advertisedName: String?) {}
+            override fun onScanFailed(errorCode: Int) {}
+        }
+        val bgHandle = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            sub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.STARTED_NEW, bgHandle.status)
+        assertEquals(1, callbacks.size)
+
+        val tok1 = BleScanCoordinator.beginInteractiveDiscovery()
+        assertTrue(BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertFalse("Interactive fence must stop active background OS scan", BleScanCoordinator.isOsScanning())
+        assertEquals(
+            "Fenced background caller must receive non-zero bounded yield delay",
+            BleScanCoordinator.BACKGROUND_INTERACTIVE_YIELD_MS,
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs)
+        )
+        val throttledSub = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("D0:C6:37:33:67:AA"),
+            sub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.THROTTLED, throttledSub.status)
+
+        // Stale/older engine releasing tok1 MUST NOT clear tok2's fence
+        val tok2 = BleScanCoordinator.beginInteractiveDiscovery()
+        BleScanCoordinator.endInteractiveDiscovery(tok1)
+        assertTrue("Releasing tok1 must keep tok2 fence active", BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertEquals(1, callbacks.size)
+
+        // Final token release clears fence AND resumes coalesced scan for still-registered bgHandle subscriber
+        BleScanCoordinator.endInteractiveDiscovery(tok2)
+        assertFalse(BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertTrue("Releasing final interactive token must resume waiting subscriber scan", BleScanCoordinator.isOsScanning())
+        assertEquals(2, callbacks.size)
+        BleScanCoordinator.unsubscribe(bgHandle.token)
+
+        // 4) Concurrent interactive preemption during startScan removes subscriber and returns THROTTLED
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        var preemptToken: BleScanCoordinator.InteractiveDiscoveryToken? = null
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } answers {
+            preemptToken = BleScanCoordinator.beginInteractiveDiscovery()
+        }
+        val preempted = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            sub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.THROTTLED, preempted.status)
+        assertNull(preempted.token)
+        assertNotNull(preemptToken)
+        BleScanCoordinator.onBluetoothAdapterOff()
+        assertFalse("BT-off must clear all interactive tokens", BleScanCoordinator.isInteractiveDiscoveryActive())
+
+        // 5) Fresh ad cache MUST NOT bypass active interactive fence (Stage 6 Bounce 1/5 Finding 3)
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        val cacheCb = slot<ScanCallback>()
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(cacheCb)) } returns Unit
+        assertTrue(
+            BleScanCoordinator.beginPairedSearchSession(
+                mockContext, listOf(BleScanCoordinator.TargetSpec("A0:9E:1A:11:22:33", "0C1234AB", requireHrmServiceUuid = true)),
+                mockAdapter, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+        )
+        cacheCb.captured.onScanResult(0, buildScanResult("A0:9E:1A:11:22:33", "Polar H10 0C1234AB"))
+        val cacheFence = BleScanCoordinator.beginInteractiveDiscovery()
+        var cacheHits = 0
+        val fencedCacheHandle = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter,
+            BleScanCoordinator.TargetSpec("A0:9E:1A:11:22:33", "0C1234AB", requireHrmServiceUuid = true),
+            object : BleScanCoordinator.ScanSubscriber {
+                override val stopUnderlyingScanOnMatch = true
+                override fun matches(result: ScanResult, normalizedMac: String?, advertisedName: String?) = true
+                override fun onTargetMatched(result: ScanResult, normalizedMac: String?, advertisedName: String?) { cacheHits++ }
+                override fun onScanFailed(errorCode: Int) {}
+            },
+            Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals("Interactive fence must throttle even on fresh ad cache", BleScanCoordinator.SubscribeStatus.THROTTLED, fencedCacheHandle.status)
+        assertEquals("Fenced subscribe must invoke 0 onTargetMatched callbacks", 0, cacheHits)
+        BleScanCoordinator.endInteractiveDiscovery(cacheFence)
+
+        // 6) Concurrent unsubscribe during endInteractiveDiscovery resume aborts with 0 orphan scans & quota rollback (Finding 4)
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        var startCount = 0
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } answers { startCount++ }
+        val waitHandle = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            sub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(1, startCount)
+        val raceFence = BleScanCoordinator.beginInteractiveDiscovery()
+        // Simulate subscriber unsubscribing right inside getBluetoothLeScanner() between endInteractiveDiscovery() and publishAndLaunchScan()
+        every { mockAdapter.bluetoothLeScanner } answers {
+            BleScanCoordinator.unsubscribe(waitHandle.token)
+            mockScanner
+        }
+        BleScanCoordinator.endInteractiveDiscovery(raceFence)
+        assertEquals("Orphan resume with 0 subscribers must NOT start OS scan", 1, startCount)
+        assertFalse("No orphan activeScan may remain", BleScanCoordinator.isOsScanning())
+        assertEquals("Aborted resume must roll back quota slot", 1, BleScanCoordinator.getQuotaCountForTesting())
+    }
+
+    @Tst("TST-CON-074.3")
+    @Test
+    fun compatibleSessionCoalescingAndPlatformRejectionBackoff_reusesActiveScanAndBacksOffBackgroundOnly_tstCon074_3() {
+        val callbacks = mutableListOf<ScanCallback>()
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(callbacks)) } returns Unit
+        val targets = listOf(
+            BleScanCoordinator.TargetSpec("A0:9E:1A:11:22:33", "0C1234AB", requireHrmServiceUuid = true),
+            BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37")
+        )
+        assertTrue(
+            BleScanCoordinator.beginPairedSearchSession(
+                mockContext, targets, mockAdapter, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+        )
+        assertEquals(1, callbacks.size)
+
+        // Saturate remaining 2 background slots (total 3/3 background usage)
+        assertNotNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 100L, BleScanCoordinator.ScanPriority.BACKGROUND))
+        assertNotNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 200L, BleScanCoordinator.ScanPriority.BACKGROUND))
+        assertEquals(3, BleScanCoordinator.getQuotaCountForTesting())
+
+        // Pre-quota coalescing: redundant beginPairedSearchSession for subset/same targets succeeds at 0 quota cost!
+        assertTrue(
+            "Covering active scan must coalesce before quota check even at 3/3 background usage",
+            BleScanCoordinator.beginPairedSearchSession(
+                mockContext, listOf(BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37")),
+                mockAdapter, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+        )
+        assertEquals("Coalesced session must not restart OS scan", 1, callbacks.size)
+        assertEquals("Coalesced session must consume 0 quota", 3, BleScanCoordinator.getQuotaCountForTesting())
+
+        // Platform scan-rejection backoff: codes {2, 5, 6} trigger 5s -> 10s -> 20s -> 30s without blocking INTERACTIVE
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        assertFalse(BleScanCoordinator.isQuotaRejectionError(ScanCallback.SCAN_FAILED_INTERNAL_ERROR))
+        assertTrue(BleScanCoordinator.isQuotaRejectionError(ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED))
+        assertTrue(BleScanCoordinator.isQuotaRejectionError(BleScanCoordinator.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES))
+        assertTrue(BleScanCoordinator.isQuotaRejectionError(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY))
+
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED, fakeClockMs))
+        assertEquals(5_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+        assertNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 4_999L, BleScanCoordinator.ScanPriority.BACKGROUND))
+        assertNotNull(
+            "Interactive discovery must NOT be blocked by background rejection backoff",
+            BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 100L, BleScanCoordinator.ScanPriority.INTERACTIVE)
+        )
+
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(BleScanCoordinator.SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES, fakeClockMs))
+        assertEquals(10_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY, fakeClockMs))
+        assertEquals(20_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY, fakeClockMs))
+        assertEquals(30_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+
+        BleScanCoordinator.clearPlatformRejectionBackoff()
+        assertEquals(0L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+
+        // End-to-end async subscribe() -> startScan() -> onScanFailed(6) escalation: 5s -> 10s -> 20s -> 30s,
+        // 30s quiet-window decay, and confirmed onScanResult() reset (Stage 6 Bounce 2/5 Finding 1)
+        BleScanCoordinator.resetForTesting()
+        var now = 100_000L
+        BleScanCoordinator.clockMsProvider = { now }
+        val asyncCallbacks = mutableListOf<ScanCallback>()
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(asyncCallbacks)) } returns Unit
+        val dummySub = object : BleScanCoordinator.ScanSubscriber {
+            override val stopUnderlyingScanOnMatch = false
+            override fun matches(result: ScanResult, normalizedMac: String?, advertisedName: String?) = false
+            override fun onTargetMatched(result: ScanResult, normalizedMac: String?, advertisedName: String?) {}
+            override fun onScanFailed(errorCode: Int) {}
+        }
+        val expectedBackoffs = listOf(5_000L, 10_000L, 20_000L, 30_000L)
+        for (expectedMs in expectedBackoffs) {
+            val h = BleScanCoordinator.subscribe(
+                mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+                dummySub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+            )
+            assertEquals("subscribe() after cooldown must launch scan", BleScanCoordinator.SubscribeStatus.STARTED_NEW, h.status)
+            now += 3L // Android delivers onScanFailed(6) asynchronously ~3 ms after startScan() returns
+            asyncCallbacks.last().onScanFailed(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY)
+            assertEquals(
+                "Async onScanFailed(6) must escalate backoff without synchronous startScan() wipe",
+                expectedMs,
+                BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, now)
+            )
+            now += expectedMs
+        }
+
+        // Quiet window > 30s decays streak back to 5s initial cooldown
+        now += 1L // now - lastPlatformRejectionMs == 30_001L > SCAN_QUOTA_WINDOW_MS
+        val decayedHandle = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            dummySub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.STARTED_NEW, decayedHandle.status)
+        now += 3L
+        asyncCallbacks.last().onScanFailed(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY)
+        assertEquals(
+            "Rejection after >30s quiet window must decay streak back to 5_000 ms",
+            5_000L,
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, now)
+        )
+
+        // Confirmed advertisement receipt (onScanResult) resets streak cleanly back to 5_000 ms on next rejection
+        now += 5_000L
+        val healthyHandle = BleScanCoordinator.subscribe(
+            mockContext, mockAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            dummySub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.STARTED_NEW, healthyHandle.status)
+        now += 50L
+        asyncCallbacks.last().onScanResult(0, buildScanResult("C6:CC:E3:F5:F0:37", "Wahoo TICKR"))
+        assertEquals(0L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, now))
+        BleScanCoordinator.unsubscribe(healthyHandle.token)
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY, now))
+        assertEquals(
+            "Next rejection after confirmed onScanResult must restart streak at 5_000 ms",
+            5_000L,
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, now)
+        )
     }
 }

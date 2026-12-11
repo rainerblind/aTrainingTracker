@@ -183,7 +183,8 @@ class BANALServiceLifecycleTest {
             "BANALService.onDestroy() must NOT launch startSearchForPairedDevices() via pre-shutdown stopSearchForNewRemoteDevices()",
             shadowApp.broadcastIntents.any { it.action == BANALService.SEARCHING_STARTED_FOR_ALL_INTENT }
         )
-        assertFalse(DeviceManager.isSearchingForARemoteDevice())
+        assertFalse(deviceManager.isSearchingForARemoteDevice())
+        assertFalse(BANALService.isSearching())
     }
 
     // REQ-SEN-040.2 / TST-SEN-040.2

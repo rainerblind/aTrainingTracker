@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.59  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 88
+**Total Requirements**: 89
 
 ---
 
@@ -3191,6 +3191,30 @@
   • *Given* a `Bike` map (`MAPSFORGE_BIKER`), *When* switching OSM style to `MINIMAL_COURSE` via `OfflineMapLayerSwitcher`, *Then* the current session renders `MINIMAL_COURSE` while reopening or inspecting `SportType.db`/`OfflineMapPreferences` shows persisted defaults unchanged.
 - **Invariants**: Zero `DROP TABLE`; `SYSTEM_SPORT_ID_THRESHOLD = 5L`; `onDowngrade` throws `SQLiteException`; `Rule 62`/`64` parity; `0` upward `.ui.*` imports in `banalservice/database/` & `0` unallowlisted UI DB callers; `===` tile-provider stability & `<= 16–32 MiB` LRU ceiling; Period muted slot & `WorkoutBaseMapType` orthogonality preserved; `SDK_INT == 0` plain-JVM safety; 9/9 locale parity.
 
+### REQ-MAP-083: High-Contrast Route Preview Rendering with Muted Offline OSM Tiles, Cased Strokes, Compact Start/End Dots & Compact Attribution [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-083`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `OfflineOsmPreviewCanvas.kt`, `OfflineOsmAttributionBadge.kt`, `PathPreviewMap.kt`, `WorkoutClusterComponents.kt`, `MapUtils.kt`, `Color.kt`, `ImportBackupTabsScreen.kt`, `values/strings_offline_maps.xml`
+- **Localization Parity**: Non-translatable `offline_map_osm_attribution_compact` (`© OpenStreetMap`, `translatable="false"`) in `values/strings_offline_maps.xml` alongside existing 9-locale `offline_map_osm_attribution`
+- **Rationale**: Compact route preview cards over full-saturation Offline OpenStreetMap tiles previously suffered from visually dominant highway/label clutter, thin raw-pixel uncased route lines, oversized teardrop pins obscuring route geometry, and truncated full-width attribution pills (`ATT-10429`, Epic `ATT-8171`; Chesterton's Fence refinement complementing `REQ-MAP-078` and `REQ-UI-2789.3` without adding new Mapsforge XML themes or altering `ATT-10054`/`ATT-10055` sport theme resolution).
+- **Description**:
+  1. *Light-Mode Offline OSM Preview Tile Muting (`REQ-MAP-083.1`)*: When rendering route previews over Offline OpenStreetMap base tiles in Light mode, the system SHALL desaturate base tiles to approximately 30% saturation and overlay a 25%–30% light surface wash scrim beneath route geometry while keeping base tiles unmuted by default on non-route map previews.
+  2. *Dark and AMOLED Offline OSM Preview Tile Muting (`REQ-MAP-083.2`)*: When rendering route previews over Offline OpenStreetMap base tiles in Dark or AMOLED mode, the system SHALL desaturate base tiles to approximately 45% saturation and overlay a 15%–20% dark canvas dim scrim beneath route geometry so dark map tiles retain high contrast without light-gray washout.
+  3. *Density-Scaled Cased Route Polylines and Cluster Heatmap Legibility (`REQ-MAP-083.3`)*: Across both Offline OpenStreetMap and Google Maps route preview backends, the system SHALL render primary and authoritative preview routes as density-scaled 3.5–4.0 dp core strokes over a contrasting 2.5–3.0 dp wider casing (white in Light mode, deep dark in Dark and AMOLED mode) while rendering secondary multi-track cluster heatmap overlays at 0.35–0.40 alpha beneath the authoritative route.
+  4. *Compact Circular Start/End Endpoint Dots and Mid-Route Apex Pin Omission (`REQ-MAP-083.4`)*: Across both Offline OpenStreetMap and Google Maps route preview backends, the system SHALL render Start and End preview endpoints as compact 7–8 dp circular dots (green Start, red End) with a 1.5–2.0 dp contrasting ring and omit the default mid-route maximum-distance apex teardrop pin while preserving interactive lap-split and lap-boundary sheet handles.
+  5. *Compact ODbL OpenStreetMap Attribution on Previews vs. Full-Screen Maps (`REQ-MAP-083.5`)*: On compact Offline OpenStreetMap previews, the system SHALL render `© OpenStreetMap` at 8.5 sp in the bottom-right corner without ellipsis truncation, while full-screen interactive Offline OpenStreetMap maps retain the full localized contributor attribution text.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* Offline OSM is active in Light mode on any `PathPreviewMap` surface (`Lieblingsstrecken`, Workouts, Routes, Milestones, preview sheets), *When* the preview renders over Mapsforge tiles, *Then* base tiles are desaturated (~30% saturation) with a 25%–30% light wash scrim, primary/authoritative routes draw as 3.5–4.0 dp cased polylines over white casing, Start/End render as 7–8 dp ringed dots with no obstructing mid-route apex teardrop pin, and `© OpenStreetMap` renders cleanly in the bottom-right corner.
+  • *Given* Offline OSM is active in Dark or AMOLED mode, *When* `PathPreviewMap` renders, *Then* base tiles apply gentler ~45% saturation + 15%–20% dark dim with a deep dark route casing and high-contrast route stroke without gray washout.
+  • *Given* Google Maps fallback (`PathPreviewLiveMap`) is active, *When* `PathPreviewMap` renders, *Then* routes and Start/End markers use matching dp-scaled cased polylines and compact circular dots while interactive lap-split and lap-boundary sheet handles remain visible.
+  • *Given* `OfflineOsmAttributionBadge(compact = true)` on `PathPreviewMap` vs. `compact = false` on full-screen `ATrainingTrackerMap`, *When* rendered, *Then* compact previews display untruncated `© OpenStreetMap` at `8.5 sp` while full-screen maps retain full localized `offline_map_osm_attribution`.
+  • *Given* `OfflineOsmPreviewCanvas` called without `muteBaseTiles` (e.g., `KnownLocationsScreen`, `PeriodSummaryCard`), *When* rendered, *Then* `muteBaseTiles` defaults to `false` preserving existing tile rendering.
+- **Invariants**: Preserves `ATT-10054`/`ATT-10055` sport theme resolution, `muteBaseTiles = false` default on `OfflineOsmPreviewCanvas`, `compact = false` default on `OfflineOsmAttributionBadge`, full-screen `ATrainingTrackerMap` teardrop pins and full localized attribution, `PathPreviewMap` public signature and Lite Mode (`liteMode(true)`), interactive `CreateLapOnMapSheet`/`MoveLapBoundaryOnMapSheet` handles, centralized `TTColor` tokens, and 9-locale `TranslationParityTest` compliance.
+
 ---
 
 ## Change History
@@ -3253,3 +3277,5 @@
 | `1.0.57` | 2026-12-07 | Lane 2 Author (`ATT-10169`, `--as agent1`) | `ATT-10169` | Updated & verified (`[Verified]`) `REQ-MAP-074` (`REQ-MAP-074.1`, `REQ-MAP-074.2`) to replace the hand-drawn border polygon veto in `OfflineRouteCoverageChecker` with Mapsforge 16-bit `z16` `wayTileBitmask` `(navigableMask, realFeatureMask)` road coverage & `3×3` interior clearing tolerance in `OfflineMapTileIndexReader`, preserving `OfflineMapCatalogPolygons` exclusively for `matchMissingCatalogRegions()` (`233/233` `ui.map.offline.*` unit tests PASS + live `emulator-5554` verification). |
 | `1.0.58` | 2026-12-07 | Lane 2 Author (`ATT-10166`, `--as agent1`) | `ATT-10166` | Refined & verified (`[Verified]`) `REQ-MAP-080` (`REQ-MAP-080.2`, `REQ-MAP-080.5`) and `REQ-MAP-081` (`REQ-MAP-081.4`..`REQ-MAP-081.6`): strictly coupled `.hgt` DEM download (regardless of `hillshadingEnabled`) and shared-border-safe `.hgt` GC to installed `.map` regions, retired standalone `Höhendaten (.hgt DEM)` card / manual SAF import / tile list / Delete All UI, relocated **3D Hillshading** toggle + compact active/retry status into `StorageAndControlsCard`, included DEM footprint in storage summary, preserved 1-line SRTM1 attribution alongside catalog attribution across 9 locales (`266/266` targeted unit/Compose/localization tests PASS, `:app:detekt` `0` findings, + 4 live `emulator-5554` `en`/`de` scrolled screenshots inspected via `read_file`, `CRASH_COUNT=0`). |
 | `1.0.59` | 2026-12-08 | Lane 2 Author (`ATT-10170`, `--as agent1`) | `ATT-10170` | Refined & verified (`[Verified]`) `REQ-MAP-073.1` across all 6 contour-bearing bundled Mapsforge v5 XML themes (`outdoor_hiking_trail.xml`, `amoled_hiking_trail_dark.xml`, `outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`, `minimal_course_light.xml`, `minimal_course_amoled.xml`): guarded the generic `contour=elevation` fallback behind nested `<rule e="way" k="contour_ext" v="~">` to eliminate Freizeitkarte/OAM contour double-draw and minor/medium label leakage, and added `curve="cubic" stroke-linejoin="round"` to all contour `<line>` rules so Mapsforge `0.25.0` `CanvasRasterer.makeCubicPath(...)` smooths jagged raster DEM staircases (`238/238` `ui.map.offline.*` tests PASS including real `RenderThemeHandler` `Curve.CUBIC` & single-stroke verification in `OfflineMapThemeManagerTest` `9/9`, BEFORE/AFTER native Skia Mapsforge renders + live `emulator-5554` verification inspected via `read_file`). |
+| `1.0.60` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Added `[Planned]` `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) specifying Light/Dark/AMOLED Offline OSM preview tile muting, dp-scaled cased route polylines + cluster heatmap legibility, compact ringed Start/End dots + default apex pin omission (preserving interactive lap sheet handles), and compact `© OpenStreetMap` ODbL preview attribution. |
+| `1.0.61` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Promoted `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) to `[Verified]` (`92/92` targeted unit/Robolectric Compose/localization/theme tests PASS across 15 suites, `:app:detekt` `0` violations, `0` new Kotlin warnings, Robolectric Light/Dark/AMOLED gallery + 3 live `emulator-5554` real `monaco.map` screenshots inspected via `read_file`, `CRASH_COUNT=0`). |

@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.105  
+**Version**: 1.0.106  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 90
+**Total Requirements**: 91
 
 ---
 
@@ -2721,6 +2721,30 @@
   • *Given* the user navigated to **HRV & Readiness** via **Done**, *When* the user presses Android system Back, *Then* the application does not return to the finished Morning HRV Check screen.
   • *Given* the user taps top-bar Back, system Back, or Discard on Morning HRV Check, or saves in Pure Wellness mode, *When* the action completes, *Then* Back/Discard returns to the previous screen and Pure Wellness remains on screen without navigating.
 
+### REQ-HRV-059: Prominent Done (Fertig) CTAs Near Messergebnis and Bottom of Morning Sleep & Wellness (`ATT-10448`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) — Morning HRV Check unified-layout CTA placement without altering hardware/sensor acquisition interfaces
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-059`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `MorningHrvCheckScreen.kt`, `MorningHrvActionComponents.kt`
+- **Localization Parity**: `N/A - no UI strings (reuses existing 9-locale morning_hrv_pinned_btn_done)`
+- **Rationale**: In the unified pinned Morning HRV Check layout (`!isPureWellnessMode && enableMorningSleepAndWellness`), surfacing only a compact `36.dp` **Done** (`Fertig`) button in the top-right `PinnedLiveHrvBar` forces athletes to hunt for a finish action after reading **Messergebnis** or completing **Morning Sleep & Wellness** (`ATT-10448`, `po-review-followup` of `ATT-10430`).
+- **Description**:
+  1. *Prominent Done CTA Near Messergebnis & Bottom of Morning Sleep & Wellness (`REQ-HRV-059.1`)*: In unified pinned Morning HRV Check mode (`!isPureWellnessMode && enableMorningSleepAndWellness`), whenever `phase == COMPLETED` and `isSaved == true` (auto-saved or manually saved), the screen SHALL display two full-width filled Material 3 **Done** (`R.string.morning_hrv_pinned_btn_done`) primary action buttons (`heightIn(min = 52.dp)`, `RoundedCornerShape(12.dp)`, single-line non-wrapping text across `360.dp @ 1.3x` stress locales): one directly below `ReadinessResultCard` inside `UnifiedInfoOrResultSlot` (`morning_hrv_result_done_button`) and one at the bottom of `MorningWellnessSection` below the standalone wellness save button (`morning_hrv_wellness_done_button`), while retaining the pinned bar's `morning_hrv_pinned_done_button` and `<= 1 dp` scroll stability across phase transitions.
+  2. *Shared Post-Flush Done Dispatch & Double-Tap Safety (`REQ-HRV-059.2`)*: Tapping either `morning_hrv_result_done_button` or `morning_hrv_wellness_done_button` SHALL invoke the shared ViewModel-owned `onDoneClicked(onDoneNavigateToHrvEvaluation)` flow so unsaved Sleep & Wellness edits persist in-place before navigating to Fitness & Physiology's **HRV & Readiness** tab (`REQ-HRV-058.3`) and concurrent or repeated taps across any **Done** button execute completion strictly once while persistence is in flight.
+  3. *Warning Emphasis & Non-Unified Mode Preservation (`REQ-HRV-059.3`)*: Both prominent unified **Done** buttons SHALL remain absent during non-completed phases (`READY`, `STABILIZING`, `MEASURING`, `EXTENDING`), during unsaved completed warning states (`phase == COMPLETED && !isSaved`, preserving Discard vs. Save emphasis), and in Pure Wellness (`REQ-HRV-043`) and HRV-only (`REQ-HRV-058`) layouts.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Complements `REQ-PER-032` (`.1`, `.5`, `ATT-10349`) and `REQ-HRV-058` (`.3`, `.4`, `ATT-10430`) in `MorningHrvCheckScreen.kt` and `MorningHrvActionComponents.kt`.
+  2. *Historical Origin & Commit Trace*: `ATT-10349` (`c7692590`) kept `PinnedLiveHrvBar` strictly constant-height across all 5 phases with a compact `36.dp` `Done` button; `ATT-10430` (`a7e937ee`) wired `onDone` to semantic `HRV & Readiness` navigation and added prominent `Done` to HRV-only `CompletedActionButtons`.
+  3. *Root Reason for Existing Formulation*: `PinnedLiveHrvBar` could not hold a tall `52.dp` button without breaking its compact constant-height bar, leaving unified mode without a prominent primary `Done` CTA beside `Messergebnis` or below `Morning Sleep & Wellness`.
+  4. *Preservation of Core Invariants*: Preserves constant `PinnedLiveHrvBar` height, `UnifiedInfoOrResultSlot` `<= 1 dp` scroll-resize compensation, `onDoneClicked` pre-navigation wellness flush and double-tap lock, unsaved warning emphasis (`!isSaved`), unchanged Pure Wellness and HRV-only layouts, and `9/9` localization parity without new string keys.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* unified pinned Morning HRV Check (`enableMorningSleepAndWellness == true`) completes and is saved (auto-saved or manually saved), *When* the athlete views **Messergebnis** or scrolls to the bottom of **Morning Sleep & Wellness**, *Then* a full-width `>= 52.dp` filled Material 3 **Done** (`Fertig`) button is displayed directly below `ReadinessResultCard` and below `Save Morning Wellness` with single-line unclipped labels at `360.dp @ 1.3x` in `en`/`de`/`pl`/`es`/`fr`.
+  • *Given* the athlete edits Sleep & Wellness fields after completion and taps either the **Messergebnis** **Done** CTA or the bottom **Morning Sleep & Wellness** **Done** CTA, *When* the tap is processed, *Then* unsaved wellness edits are persisted in-place before invoking `onDoneNavigateToHrvEvaluation` once, and concurrent taps while saving do not double-trigger navigation.
+  • *Given* the unified layout is in `READY`/`STABILIZING`/`MEASURING`/`EXTENDING` or in `COMPLETED` with `isSaved == false` (high-artifact or smoothed warning), *When* rendered, *Then* neither prominent **Done** CTA is displayed, and Pure Wellness / HRV-only layouts remain unchanged.
+
 ---
 
 ## Change History
@@ -2831,3 +2855,4 @@
 | `1.0.103` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Refined and verified (`[Verified]`) `REQ-PER-038` (`.1`, `.2`, `.3`, `.4`, `.6`): single-pass pre-simplification HRV telemetry extraction (`WorkoutRepository.loadWorkoutDetailTelemetry` -> `TrackOnMapAftermathViewModel` -> all 5 `TrackOnMapScreen` hosts -> `WorkoutDetailTabbedContent` -> `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, `HrvDurabilityCard`), precomputed full-resolution `HrvDurabilityResult` (covering non-GPS rows and persisted-summary `referenceIntensity`/`slices`), uniformly time-sampled `hrvTelemetryPath <= 800`, and per-sample `dt` integration with `MAX_SAMPLE_DT_SEC = 30 s` pause-gap capping + `dt`-weighted median/means (`116/116` PASS across 12 targeted/UI/contract suites, `:app:detekt` `0` issues, `Rule 8.5` PNG audited via `read_file`). |
 | `1.0.104` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `REQ-HRV-056.1` (`[Verified]`): documented Wellness placement immediately after *HRV & Readiness* within the new daily-workflow tab sequence `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, MMP (if benchmarks), Cardio-Power (if enabled)]` and aligned `REQ-HRV-056` with `REQ-PRO-161` Q1–Q5 single-`SHALL` atomicity. |
 | `1.0.105` | 2026-12-11 | Lane 2 Author (`ATT-10430`, `--as agent1`) | `ATT-10430` | Added and verified (`[Verified]`) `REQ-HRV-058` (`.1`–`.4`, `SYSREQ-TRK-012`) for semantic Athlete Profile `"hrv"` tab routing and direct post-flush navigation to **HRV & Readiness** when tapping **Done** on Morning HRV Check (popping Morning HRV off backstack, surviving `ATT-10431` `hasLoadedTuningConfig` PMC-prepend hydration without snapping back to `PMC`, and preserving Back/Discard/Pure Wellness flows). |
+| `1.0.106` | 2026-12-11 | Lane 1 Author (`ATT-10448`, `--as agent1`) | `ATT-10448` | Added and verified (`[Verified]`) `REQ-HRV-059` (`.1`–`.3`, SWE-derived) for prominent full-width M3 **Done** (`Fertig`) CTAs directly below `ReadinessResultCard` (**Messergebnis**) and at the bottom of **Morning Sleep & Wellness** in unified Morning HRV Check while preserving `PinnedLiveHrvBar`, scroll stability, post-flush `onDoneClicked` dispatch, and unsaved warning emphasis (`104/104` targeted/UI/contract PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched production files, live `emulator-5554` `CRASHES=NONE`, 4 `Rule 8.5` audited PNGs). |

@@ -444,8 +444,7 @@ class BANALServiceRepositoryItpmsWiringTest {
     fun testDeviceDataRepositoryResetBranches_emitBaselineChangedToBanalServiceRepository_tstSen034_1() = runTest(testDispatcher) {
         val deviceId = 313L
         val mockDbManager = mockk<DevicesDatabaseManager>(relaxed = true)
-        val mockSqlDb = mockk<android.database.sqlite.SQLiteDatabase>(relaxed = true)
-        every { mockDbManager.database } returns mockSqlDb
+        every { mockDbManager.updateDeviceFields(deviceId, any()) } returns 1
         mockkStatic(DevicesDatabaseManager::class)
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDbManager
 
@@ -558,8 +557,7 @@ class BANALServiceRepositoryItpmsWiringTest {
     fun testDeviceDataRepositoryUpdateDevice_emitsBaselineChangedAndUpdatesLiveEstimator_tstSen034_1() = runTest(testDispatcher) {
         val deviceId = 515L
         val mockDbManager = mockk<DevicesDatabaseManager>(relaxed = true)
-        val mockSqlDb = mockk<android.database.sqlite.SQLiteDatabase>(relaxed = true)
-        every { mockDbManager.database } returns mockSqlDb
+        every { mockDbManager.updateDeviceFields(deviceId, any()) } returns 1
         mockkStatic(DevicesDatabaseManager::class)
         every { DevicesDatabaseManager.getInstance(any()) } returns mockDbManager
 
@@ -628,12 +626,7 @@ class BANALServiceRepositoryItpmsWiringTest {
             testScheduler.advanceUntilIdle()
 
             verify {
-                mockSqlDb.update(
-                    DevicesDatabaseManager.DevicesDbHelper.DEVICES,
-                    any(),
-                    "${DevicesDatabaseManager.DevicesDbHelper.C_ID} = ?",
-                    arrayOf(deviceId.toString())
-                )
+                mockDbManager.updateDeviceFields(deviceId, any())
             }
             assertEquals(2.144, estimator.baselineCircumferenceMeters, 1e-6)
         } finally {

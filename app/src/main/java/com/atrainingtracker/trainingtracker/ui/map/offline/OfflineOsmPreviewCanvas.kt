@@ -46,6 +46,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
@@ -56,17 +58,24 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.routes.WaypointType
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_COMPACT_DOT_DIAMETER_DP
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_COMPACT_DOT_RING_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.map.createCenteredHeartGlyphBitmap
 import com.atrainingtracker.trainingtracker.ui.map.createSensorMarkerBitmap
 import com.atrainingtracker.trainingtracker.ui.map.createWaypointBadgeBitmap
+import com.atrainingtracker.trainingtracker.ui.map.resolvePreviewMarkerRingColor
+import com.atrainingtracker.trainingtracker.ui.map.resolvePreviewPolylineCasingWidthPx
+import com.atrainingtracker.trainingtracker.ui.map.resolvePreviewPolylineCoreWidthPx
+import com.atrainingtracker.trainingtracker.ui.map.resolvePreviewRouteCasingColor
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
@@ -96,6 +105,33 @@ private const val MIN_POLYLINE_POINTS = 2
 private const val MARKER_KIND_SENSOR_PIN = 1
 private const val MARKER_KIND_WAYPOINT = 2
 private const val MARKER_KIND_HEART = 3
+private const val LIGHT_TILE_MUTED_SATURATION = 0.30f
+private const val LIGHT_TILE_SCRIM_ALPHA = 0.28f
+private const val DARK_TILE_MUTED_SATURATION = 0.45f
+private const val DARK_TILE_SCRIM_ALPHA = 0.18f
+private const val HALF_DIVISOR = 2f
+
+/** Theme-aware base-tile desaturation & scrim parameters for route preview legibility (`REQ-MAP-083.1`, `.2`). */
+@Immutable
+internal data class OfflineOsmTileMuteStyle(
+    val saturation: Float,
+    val scrimColor: Color,
+    val scrimAlpha: Float
+)
+
+internal fun resolveOfflineOsmTileMuteStyle(isDark: Boolean): OfflineOsmTileMuteStyle = if (isDark) {
+    OfflineOsmTileMuteStyle(
+        saturation = DARK_TILE_MUTED_SATURATION,
+        scrimColor = TTColor.PreviewTileDimDark,
+        scrimAlpha = DARK_TILE_SCRIM_ALPHA
+    )
+} else {
+    OfflineOsmTileMuteStyle(
+        saturation = LIGHT_TILE_MUTED_SATURATION,
+        scrimColor = TTColor.PreviewTileWashLight,
+        scrimAlpha = LIGHT_TILE_SCRIM_ALPHA
+    )
+}
 
 /** Bounded off-main-thread dispatcher preventing coroutine storms during fast `LazyColumn` flings. */
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -132,6 +168,16 @@ sealed interface OfflineOsmPreviewMarker {
         val outlineColor: Color = Color.White,
         val alpha: Float = DEFAULT_HEART_MARKER_ALPHA,
         val sizeDp: Int = DEFAULT_HEART_MARKER_SIZE_DP
+    ) : OfflineOsmPreviewMarker
+
+    /** Compact ringed circular endpoint dot anchored at center `(0.5f, 0.5f)` (`REQ-MAP-083.4`). */
+    @Immutable
+    data class CompactDot(
+        override val position: LatLng,
+        val fillColor: Color,
+        val ringColor: Color,
+        val diameterDp: Float = PREVIEW_COMPACT_DOT_DIAMETER_DP,
+        val ringWidthDp: Float = PREVIEW_COMPACT_DOT_RING_WIDTH_DP
     ) : OfflineOsmPreviewMarker
 }
 
@@ -193,14 +239,32 @@ internal object OfflineOsmPreviewMarkerCache {
     fun size(): Int = cache.size
 }
 
-private data class PreparedPreviewPath(val path: Path, val color: Color, val stroke: Stroke)
+private data class PreparedPreviewPath(
+    val path: Path,
+    val color: Color,
+    val stroke: Stroke,
+    val casingColor: Color? = null,
+    val casingStroke: Stroke? = null
+)
+private data class PreparedCompactDot(
+    val fillColor: Color,
+    val ringColor: Color,
+    val fillRadiusPx: Float,
+    val outerRadiusPx: Float
+)
 private data class PreparedPreviewMarker(
-    val offset: Offset, val bitmap: ImageBitmap?, val anchorBottomCenter: Boolean, val fallbackColor: Color
+    val offset: Offset,
+    val bitmap: ImageBitmap?,
+    val anchorBottomCenter: Boolean,
+    val fallbackColor: Color,
+    val compactDot: PreparedCompactDot? = null
 )
 private data class TileFetchBatchResult(val tiles: Map<Long, ImageBitmap>, val allTilesUnsupported: Boolean)
 private data class PreviewDrawLayers(
     val baseTiles: Map<Long, ImageBitmap>,
     val overlayTiles: Map<Long, ImageBitmap>,
+    val baseTileColorFilter: ColorFilter?,
+    val baseTileScrimColor: Color?,
     val preparedPaths: List<PreparedPreviewPath>,
     val preparedMarkers: List<PreparedPreviewMarker>,
     val underlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)?,
@@ -209,8 +273,8 @@ private data class PreviewDrawLayers(
 
 /**
  * Reusable zero-OpenGL Jetpack Compose `Canvas` preview stitching Mapsforge Web Mercator tiles off
- * the main thread (`REQ-MAP-078.3`, `REQ-MAP-078.4`). Shared by `PathPreviewMap` (`ATT-9851`),
- * `PeriodSummaryCard`, and `KnownLocationsScreen` (`ATT-9852`).
+ * the main thread (`REQ-MAP-078.3`, `REQ-MAP-078.4`, `REQ-MAP-083`). Shared by `PathPreviewMap`
+ * (`ATT-9851`), `PeriodSummaryCard`, and `KnownLocationsScreen` (`ATT-9852`).
  */
 @Composable
 fun OfflineOsmPreviewCanvas(
@@ -222,19 +286,34 @@ fun OfflineOsmPreviewCanvas(
     tileDispatcher: CoroutineDispatcher = OFFLINE_PREVIEW_TILE_DISPATCHER, isThemeReady: Boolean = true,
     overlayTileProvider: TileProvider? = null,
     compactAttribution: Boolean = false,
+    muteBaseTiles: Boolean = false,
     underlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null,
     overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
     remember(context) { OfflineOsmPreviewTileCache.ensureConfigured(context); true }
     val decodedTiles = rememberDecodedBaseTiles(
         viewport, provider, providerRevision, isDark, isThemeReady, tileDispatcher, onAllTilesUnsupported
     )
     val decodedOverlayTiles = rememberDecodedOverlayTiles(viewport, overlayTileProvider, tileDispatcher)
-    val preparedPaths = remember(viewport, polylines) { preparePreviewPaths(viewport, polylines) }
-    val preparedMarkers = remember(viewport, markers, context) { preparePreviewMarkers(viewport, markers, context) }
+    val muteStyle = remember(muteBaseTiles, isDark) {
+        if (muteBaseTiles) resolveOfflineOsmTileMuteStyle(isDark) else null
+    }
+    val baseTileColorFilter = remember(muteStyle) {
+        muteStyle?.let { ColorFilter.colorMatrix(ColorMatrix().apply { setToSaturation(it.saturation) }) }
+    }
+    val baseTileScrimColor = muteStyle?.let { it.scrimColor.copy(alpha = it.scrimAlpha) }
+    val casingColor = resolvePreviewRouteCasingColor(isDark)
+    val preparedPaths = remember(viewport, polylines, density, casingColor) {
+        preparePreviewPaths(viewport, polylines, density, casingColor)
+    }
+    val preparedMarkers = remember(viewport, markers, context, density) {
+        preparePreviewMarkers(viewport, markers, context, density)
+    }
     val layers = PreviewDrawLayers(
-        decodedTiles, decodedOverlayTiles, preparedPaths, preparedMarkers, underlayContent, overlayContent
+        decodedTiles, decodedOverlayTiles, baseTileColorFilter, baseTileScrimColor,
+        preparedPaths, preparedMarkers, underlayContent, overlayContent
     )
     val backgroundColor = if (isDark) TTColor.DarkMapCanvas else MaterialTheme.colorScheme.surfaceContainerLow
     val attributionPad = if (compactAttribution) COMPACT_ATTRIBUTION_PADDING_DP.dp else ATTRIBUTION_PADDING_DP.dp
@@ -315,20 +394,27 @@ private fun buildPreviewGestureModifier(onMapClick: (() -> Unit)?, onMapLongClic
 }
 
 private fun preparePreviewPaths(
-    viewport: OfflineOsmPreviewViewport?, polylines: List<PreviewPolyline>
+    viewport: OfflineOsmPreviewViewport?,
+    polylines: List<PreviewPolyline>,
+    density: Float,
+    casingColor: Color
 ): List<PreparedPreviewPath> =
     if (viewport == null || polylines.isEmpty()) emptyList()
-    else polylines.sortedBy { it.zIndex }.mapNotNull { buildPreparedPath(viewport, it) }
+    else polylines.sortedBy { it.zIndex }.mapNotNull { buildPreparedPath(viewport, it, density, casingColor) }
 
 private fun preparePreviewMarkers(
-    viewport: OfflineOsmPreviewViewport?, markers: List<OfflineOsmPreviewMarker>, context: Context
+    viewport: OfflineOsmPreviewViewport?,
+    markers: List<OfflineOsmPreviewMarker>,
+    context: Context,
+    density: Float
 ): List<PreparedPreviewMarker> =
     if (viewport == null || markers.isEmpty()) emptyList()
-    else markers.map { buildPreparedMarker(viewport, it, context) }
+    else markers.map { buildPreparedMarker(viewport, it, context, density) }
 
 private fun DrawScope.drawTileLayer(
     viewport: OfflineOsmPreviewViewport,
-    tiles: Map<Long, ImageBitmap>
+    tiles: Map<Long, ImageBitmap>,
+    colorFilter: ColorFilter? = null
 ) {
     if (tiles.isEmpty()) return
     viewport.tiles.forEach { placement ->
@@ -338,6 +424,7 @@ private fun DrawScope.drawTileLayer(
                 image = bm,
                 dstOffset = IntOffset(placement.dstLeftPx, placement.dstTopPx),
                 dstSize = IntSize(placement.dstWidthPx, placement.dstHeightPx),
+                colorFilter = colorFilter,
                 filterQuality = FilterQuality.Medium
             )
         }
@@ -348,23 +435,43 @@ private fun DrawScope.drawStitchedPreview(
     viewport: OfflineOsmPreviewViewport,
     layers: PreviewDrawLayers
 ) {
-    drawTileLayer(viewport, layers.baseTiles)
+    drawTileLayer(viewport, layers.baseTiles, colorFilter = layers.baseTileColorFilter)
+    if (layers.baseTiles.isNotEmpty()) {
+        layers.baseTileScrimColor?.let { drawRect(color = it) }
+    }
     drawTileLayer(viewport, layers.overlayTiles)
     layers.underlayContent?.invoke(this, viewport)
-    layers.preparedPaths.forEach { drawPath(path = it.path, color = it.color, style = it.stroke) }
+    layers.preparedPaths.forEach { prepared ->
+        val casingColor = prepared.casingColor
+        val casingStroke = prepared.casingStroke
+        if (casingColor != null && casingStroke != null) {
+            drawPath(path = prepared.path, color = casingColor, style = casingStroke)
+        }
+        drawPath(path = prepared.path, color = prepared.color, style = prepared.stroke)
+    }
     val fallbackRadiusPx = FALLBACK_MARKER_RADIUS_DP.dp.toPx()
     layers.preparedMarkers.forEach { marker ->
-        val bm = marker.bitmap
-        if (bm != null) {
-            val dstX = (marker.offset.x - bm.width / 2f).roundToInt().toFloat()
-            val dstY = (if (marker.anchorBottomCenter) marker.offset.y - bm.height
-            else marker.offset.y - bm.height / 2f).roundToInt().toFloat()
-            drawImage(image = bm, topLeft = Offset(dstX, dstY))
-        } else {
-            drawCircle(color = marker.fallbackColor, radius = fallbackRadiusPx, center = marker.offset)
-        }
+        drawPreparedMarker(marker, fallbackRadiusPx)
     }
     layers.overlayContent?.invoke(this, viewport)
+}
+
+private fun DrawScope.drawPreparedMarker(marker: PreparedPreviewMarker, fallbackRadiusPx: Float) {
+    val compactDot = marker.compactDot
+    if (compactDot != null) {
+        drawCircle(color = compactDot.ringColor, radius = compactDot.outerRadiusPx, center = marker.offset)
+        drawCircle(color = compactDot.fillColor, radius = compactDot.fillRadiusPx, center = marker.offset)
+        return
+    }
+    val bm = marker.bitmap
+    if (bm != null) {
+        val dstX = (marker.offset.x - bm.width / HALF_DIVISOR).roundToInt().toFloat()
+        val dstY = (if (marker.anchorBottomCenter) marker.offset.y - bm.height
+        else marker.offset.y - bm.height / HALF_DIVISOR).roundToInt().toFloat()
+        drawImage(image = bm, topLeft = Offset(dstX, dstY))
+    } else {
+        drawCircle(color = marker.fallbackColor, radius = fallbackRadiusPx, center = marker.offset)
+    }
 }
 
 private fun lookupCachedTiles(
@@ -424,20 +531,43 @@ private suspend fun fetchOverlayTiles(
     return result
 }
 
-private fun buildPreparedPath(viewport: OfflineOsmPreviewViewport, poly: PreviewPolyline): PreparedPreviewPath? {
+private fun buildPreparedPath(
+    viewport: OfflineOsmPreviewViewport,
+    poly: PreviewPolyline,
+    density: Float,
+    casingColor: Color
+): PreparedPreviewPath? {
     if (poly.points.size < MIN_POLYLINE_POINTS) return null
     val path = Path()
     poly.points.forEachIndexed { idx, pt ->
         val o = viewport.project(pt)
         if (idx == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
     }
-    val stroke = if (poly.roundCaps) Stroke(poly.widthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-    else Stroke(poly.widthPx)
-    return PreparedPreviewPath(path, poly.color, stroke)
+    val coreWidthPx = resolvePreviewPolylineCoreWidthPx(poly, density)
+    val useRoundCaps = poly.roundCaps || poly.cased
+    val stroke = if (useRoundCaps) Stroke(coreWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    else Stroke(coreWidthPx)
+    val casingStroke = if (poly.cased) {
+        Stroke(
+            width = resolvePreviewPolylineCasingWidthPx(coreWidthPx, density),
+            cap = StrokeCap.Round,
+            join = StrokeJoin.Round
+        )
+    } else null
+    return PreparedPreviewPath(
+        path = path,
+        color = poly.color,
+        stroke = stroke,
+        casingColor = if (poly.cased) casingColor else null,
+        casingStroke = casingStroke
+    )
 }
 
 private fun buildPreparedMarker(
-    viewport: OfflineOsmPreviewViewport, marker: OfflineOsmPreviewMarker, context: Context
+    viewport: OfflineOsmPreviewViewport,
+    marker: OfflineOsmPreviewMarker,
+    context: Context,
+    density: Float
 ): PreparedPreviewMarker {
     val offset = viewport.project(marker.position)
     return when (marker) {
@@ -456,6 +586,22 @@ private fun buildPreparedMarker(
                 context, marker.heartColor, marker.outlineColor, marker.alpha, marker.sizeDp
             ), false, marker.heartColor
         )
+        is OfflineOsmPreviewMarker.CompactDot -> {
+            val fillRadiusPx = (marker.diameterDp / HALF_DIVISOR) * density
+            val outerRadiusPx = fillRadiusPx + marker.ringWidthDp * density
+            PreparedPreviewMarker(
+                offset = offset,
+                bitmap = null,
+                anchorBottomCenter = false,
+                fallbackColor = marker.fillColor,
+                compactDot = PreparedCompactDot(
+                    fillColor = marker.fillColor,
+                    ringColor = marker.ringColor,
+                    fillRadiusPx = fillRadiusPx,
+                    outerRadiusPx = outerRadiusPx
+                )
+            )
+        }
     }
 }
 
@@ -474,15 +620,26 @@ private fun OfflineOsmPreviewSample(darkTheme: Boolean, amoled: Boolean = false)
         MapsforgeOfflineTileProvider(engineFactory = { _, _, _, _ -> null }, resourceCacheClearer = {})
     }
     val trackColor = if (darkTheme) TTColor.DarkMapTrackCyan else TTColor.RouteSelected
+    val ringColor = resolvePreviewMarkerRingColor(darkTheme)
     ATrainingTrackerTheme(darkTheme = darkTheme, amoled = amoled) {
         OfflineOsmPreviewCanvas(
             viewport = viewport, provider = provider, providerRevision = 0L, isDark = darkTheme,
             modifier = Modifier.width(360.dp).height(180.dp),
-            polylines = listOf(PreviewPolyline(points, trackColor, 8f, true)),
+            polylines = listOf(
+                PreviewPolyline(
+                    points = points,
+                    color = trackColor,
+                    roundCaps = true,
+                    widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = true
+                )
+            ),
             markers = listOf(
-                OfflineOsmPreviewMarker.SensorPin(points.first(), R.drawable.control_start, TTColor.StartPoint),
-                OfflineOsmPreviewMarker.SensorPin(points.last(), R.drawable.control_stop, TTColor.EndPoint)
-            )
+                OfflineOsmPreviewMarker.CompactDot(points.first(), TTColor.StartPoint, ringColor),
+                OfflineOsmPreviewMarker.CompactDot(points.last(), TTColor.EndPoint, ringColor)
+            ),
+            compactAttribution = true,
+            muteBaseTiles = true
         )
     }
 }

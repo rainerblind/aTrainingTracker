@@ -51,8 +51,10 @@ import io.mockk.unmockkAll
 import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -229,6 +231,119 @@ class BluetoothAdapterStateMonitorTest {
         val startedDevice = curField.get(dm) as? MyRemoteDevice
         org.junit.Assert.assertNotNull("Paired search must immediately start after BT STATE_ON", startedDevice)
         verify(atLeast = 1) { startedDevice!!.startSearching() }
+
+        curField.set(dm, null)
+        dm.shutDown()
+    }
+
+    @Tst("TST-CON-072.3")
+    @Test
+    fun btOffOnWithoutStateDisconnected_tearsDownActiveBlePreservingAntAndReconfiguresOnReconnect_tstCon072_3() {
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.startSearchWhenAppStarts() } returns false
+        every { TrainingApplication.getDebug(any()) } returns false
+        every { TrainingApplication.havePermission(any()) } returns false
+        every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns false
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+        mockkStatic(HavePressureSensor::class)
+        every { HavePressureSensor.havePressureSensor(any()) } returns false
+        val mockDb = mockk<DevicesDatabaseManager>(relaxed = true)
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockDb
+        mockkConstructor(ClockDevice::class)
+        mockkConstructor(BatteryDevice::class)
+        mockkStatic(android.os.Looper::class)
+        val mockLooper = mockk<android.os.Looper>(relaxed = true)
+        every { android.os.Looper.getMainLooper() } returns mockLooper
+        mockkConstructor(android.os.Handler::class)
+        every { anyConstructed<android.os.Handler>().post(any()) } answers { firstArg<Runnable>().run(); true }
+        every { anyConstructed<android.os.Handler>().postDelayed(any(), any()) } returns true
+        every { anyConstructed<android.os.Handler>().removeCallbacks(any<Runnable>()) } returns Unit
+        every { anyConstructed<android.os.Handler>().removeCallbacksAndMessages(any()) } returns Unit
+        every { ContextCompat.checkSelfPermission(any(), any()) } returns android.content.pm.PackageManager.PERMISSION_GRANTED
+
+        val mockBanal = mockk<BANALService>(relaxed = true)
+        val mockLocMgr = mockk<LocationManager>(relaxed = true)
+        val mockSensorMgr = mockk<SensorManager>(relaxed = true)
+        every { mockSensorMgr.getDefaultSensor(any()) } returns null
+        every { mockBanal.getSystemService(Context.LOCATION_SERVICE) } returns mockLocMgr
+        every { mockBanal.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorMgr
+        every { mockBanal.packageName } returns "com.atrainingtracker"
+        every { mockBanal.mainLooper } returns mockLooper
+        every { mockBanal.userSelectedBSportType } returns null
+        val dm = DeviceManager(mockBanal, mockk<MySensorManager>(relaxed = true))
+
+        val gatt1 = mockk<android.bluetooth.BluetoothGatt>(relaxed = true)
+        val gatt2 = mockk<android.bluetooth.BluetoothGatt>(relaxed = true)
+        every { gatt1.getService(any()) } returns null
+        every { gatt2.getService(any()) } returns null
+        val configuredGatts = mutableListOf<android.bluetooth.BluetoothGatt>()
+        var teardownHooks = 0
+        val activeBle = object : MyBTLEDevice(mockBanal, mockk(relaxed = true), DeviceType.HRM, 723L, "AA:BB:CC:DD:EE:73") {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: android.bluetooth.BluetoothGatt?, c: android.bluetooth.BluetoothGattCharacteristic?) {}
+            override fun configureServices(gatt: android.bluetooth.BluetoothGatt) { configuredGatts.add(gatt) }
+            override fun onGattTeardownCleanup() { teardownHooks++ }
+            fun getStateForTest(): State = mState
+            fun getGattForTest(): android.bluetooth.BluetoothGatt? = mBluetoothGatt
+            fun isSensorsRegisteredForTest(): Boolean = sensorsRegistered()
+        }
+        val bgReconnectBle = object : MyBTLEDevice(mockBanal, mockk(relaxed = true), DeviceType.BIKE_POWER, 724L, "AA:BB:CC:DD:EE:74") {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: android.bluetooth.BluetoothGatt?, c: android.bluetooth.BluetoothGattCharacteristic?) {}
+            fun setBgReconnectingForTest(flag: Boolean) {
+                MyBTLEDevice::class.java.getDeclaredField("mIsBackgroundReconnecting").apply { isAccessible = true }.setBoolean(this, flag)
+            }
+        }
+        val antDev = mockk<MyANTDevice>(relaxed = true)
+        every { antDev.protocol } returns Protocol.ANT_PLUS
+        every { antDev.deviceId } returns 725L
+
+        // Active connected BLE + background-reconnecting BLE + active ANT+ search
+        activeBle.setBluetoothGattForTesting(gatt1)
+        activeBle.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        activeBle.gattCallbackForTesting.onServicesDiscovered(gatt1, android.bluetooth.BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, activeBle.getStateForTest())
+        assertTrue(activeBle.isSensorsRegisteredForTest())
+        assertTrue(activeBle.hasActiveGattOrRegisteredSensors())
+
+        bgReconnectBle.setBgReconnectingForTest(true)
+        assertTrue("Background-reconnecting BLE must report active on STATE_OFF", bgReconnectBle.hasActiveGattOrRegisteredSensors())
+
+        val curField = DeviceManager::class.java.getDeclaredField("cMyRemoteDeviceCurrentlySearchingFor").apply { isAccessible = true }
+        @Suppress("UNCHECKED_CAST")
+        val remoteMap = DeviceManager::class.java.getDeclaredField("mMyRemoteDevices").apply { isAccessible = true }.get(dm) as MutableMap<Long, MyRemoteDevice>
+        remoteMap[723L] = activeBle
+        remoteMap[724L] = bgReconnectBle
+        remoteMap[725L] = antDev
+        curField.set(dm, antDev)
+
+        val offMethod = DeviceManager::class.java.getDeclaredMethod("onBluetoothAdapterTurnedOff").apply { isAccessible = true }
+        val onMethod = DeviceManager::class.java.getDeclaredMethod("onBluetoothAdapterTurnedOn").apply { isAccessible = true }
+
+        // BT STATE_OFF without STATE_DISCONNECTED tears down connected & background-reconnecting BLE while preserving ANT+
+        offMethod.invoke(dm)
+        assertSame("MyANTDevice search must survive BT STATE_OFF", antDev, curField.get(dm))
+        assertEquals(MyBTLEDevice.State.DISCONNECTED, activeBle.getStateForTest())
+        assertNull("Dead GATT must be cleared on STATE_OFF", activeBle.getGattForTest())
+        assertFalse("Sensors must be unregistered on STATE_OFF", activeBle.isSensorsRegisteredForTest())
+        assertEquals(1, teardownHooks)
+        verify(atLeast = 1) { gatt1.disconnect() }
+        verify(atLeast = 1) { gatt1.close() }
+        assertFalse("Background reconnect flag must be cleared on STATE_OFF", bgReconnectBle.isBackgroundReconnectingForTesting)
+
+        // BT STATE_ON resets cleanly, reconnect on gatt2 configures services, and duplicate STATE_ON does NOT clobber active connection
+        onMethod.invoke(dm)
+        activeBle.setBluetoothGattForTesting(gatt2)
+        activeBle.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        activeBle.gattCallbackForTesting.onServicesDiscovered(gatt2, android.bluetooth.BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, activeBle.getStateForTest())
+        assertEquals(listOf(gatt1, gatt2), configuredGatts)
+
+        // Duplicate STATE_ON while CONNECTED_WITH_SERVICE must NOT tear down healthy connection
+        activeBle.onBluetoothAdapterTurnedOn()
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, activeBle.getStateForTest())
+        assertSame(gatt2, activeBle.getGattForTest())
 
         curField.set(dm, null)
         dm.shutDown()

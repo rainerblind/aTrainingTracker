@@ -76,6 +76,7 @@ import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import androidx.compose.material.icons.outlined.Info
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
 import com.atrainingtracker.trainingtracker.ui.map.PathPreviewMap
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
@@ -800,7 +801,9 @@ fun ClusterNamingDialog(
                     points = decodedPoints,
                     color = trackColor,
                     widthPx = CLUSTER_NAMING_PREVIEW_STROKE_WIDTH_PX,
-                    roundCaps = true
+                    roundCaps = true,
+                    widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                    cased = true
                 )
             )
         } else {

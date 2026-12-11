@@ -65,6 +65,11 @@ fun OfflineOsmAttributionBadge(
     }
     val horizontalPad = if (compact) 4.dp else 6.dp
     val verticalPad = if (compact) 1.dp else 2.dp
+    val attributionRes = if (compact) {
+        R.string.offline_map_osm_attribution_compact
+    } else {
+        R.string.offline_map_osm_attribution
+    }
     Surface(
         modifier = modifier
             .semantics(mergeDescendants = true) {}
@@ -74,7 +79,7 @@ fun OfflineOsmAttributionBadge(
         tonalElevation = 1.dp
     ) {
         Text(
-            text = stringResource(R.string.offline_map_osm_attribution),
+            text = stringResource(attributionRes),
             style = textStyle,
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 1,
@@ -106,5 +111,29 @@ private fun OfflineOsmAttributionBadgeDarkPreview() {
 private fun OfflineOsmAttributionBadgeAmoledPreview() {
     ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         OfflineOsmAttributionBadge(modifier = Modifier.padding(8.dp))
+    }
+}
+
+@Preview(name = "OSM Attribution Compact Light", showBackground = true)
+@Composable
+private fun OfflineOsmAttributionBadgeCompactLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        OfflineOsmAttributionBadge(modifier = Modifier.padding(8.dp), compact = true)
+    }
+}
+
+@Preview(name = "OSM Attribution Compact Dark", showBackground = true)
+@Composable
+private fun OfflineOsmAttributionBadgeCompactDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true) {
+        OfflineOsmAttributionBadge(modifier = Modifier.padding(8.dp), compact = true)
+    }
+}
+
+@Preview(name = "OSM Attribution Compact AMOLED", showBackground = true)
+@Composable
+private fun OfflineOsmAttributionBadgeCompactAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        OfflineOsmAttributionBadge(modifier = Modifier.padding(8.dp), compact = true)
     }
 }

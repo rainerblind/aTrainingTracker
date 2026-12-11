@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.192  
+**Version**: 1.0.194  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 153
+**Total Tests**: 154
 
 ---
 
@@ -2763,10 +2763,32 @@
 
 ---
 
+### TST-PRO-163: **SPL.2 Management Release Approval, Candidate-SHA Cut-Off & Residual-Risk Waiver Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-163` (`REQ-PRO-163.1`–`REQ-PRO-163.4`)
+- **Component**: `tools/baseline_manager.py`, `tools/test_baseline_manager.py`, `.agents/skills/release-manager/SKILL.md`, `docs/management/release_plan.md`, `docs/management/cm_plan.md`, `docs/releases/README.md`, `docs/releases/TEMPLATE.md`
+- **Jira**: `ATT-10381`
+- **Test Description**:
+  1. *Candidate-SHA Preparation Preview & Hard/Waivable Gate Inspection (`TST-PRO-163.1`, `tools/test_baseline_manager.py`)*:
+     • Test `prepare_release_approval()` and `prepare-release-approval` CLI in an isolated temp git repo where `develop` `HEAD` holds a newer unaccepted `Final Review (Human)` commit while closed candidate tag `<TARGET_REF>` holds exclusively `Erledigt` commits: verify `<TARGET_REF>` passes `check-release-acceptance` with exact `accepted_sp` from `customfield_10016`, candidate-SHA governance evaluates inside a clean detached worktree at `target_sha` (cleaned in `finally`), unknown `--target-ref` / unsafe release path segments fail closed (`exit 1`), open unmerged tickets across `447`, `453`, `454`, Active `Schicht` (excluding merged `<TARGET_REF>` keys), and Product Backlog above exact `--cutline-key` (`ATT-5314`; never dumping `V5.1+` backlog when missing) are grouped by severity/priority/tier/queue, overdue weekly timers and open PO review deviations are reported, and Markdown/JSON preview emits zero fabricated approval. Tag `@tst("TST-PRO-163.1")`.
+  2. *Fail-Closed Hard-Gate Rejection & Signed Approval Artifact Emission (`TST-PRO-163.2`, `tools/test_baseline_manager.py`)*:
+     • Test `record_release_approval()` and `record-release-approval` CLI fail-closed (`exit 1`, zero approval files written) on: (a) any non-`Erledigt` product commit inside `<from_ref>..<target_ref>`, (b) failed candidate-SHA governance parity, (c) missing/unapproved `SYS.5` record when `--require-sys5` is active, (d) failing `verification_summary.md` when `--require-verification-summary` is active, (e) non-human `--approver` (`agent1`/`coordinator`/`claude`/`gemini`/`pending`), and (f) empty, `< 15`-char, or placeholder (`TBD`/`TODO`/`N/A`) rationale. Verify valid `APPROVED` execution atomically co-locates `docs/releases/<dossier_tag>/management_release_approval.md` and `.json` (via `normalize_release_tag`) containing candidate SHA, included `Erledigt` count/SP, Deferred Known Issues snapshot table, waived timers/deviations, approver, UTC/local timestamps, and rationale (including `@FILE` rationale loading). Tag `@tst("TST-PRO-163.2")`.
+  3. *`447` Non-Disruption, Strict `--advance-cutline` Ranking & Two-Phase Jira Truthfulness (`TST-PRO-163.3`, `tools/test_baseline_manager.py`)*:
+     • Verify `record_release_approval()` never invokes sprint mutation APIs on `447`/`453`/`454` or `Erledigt` parent transitions; verify `--advance-cutline` fails closed pre-write if `<MARKER_KEY>` is missing or in `447`/`453`/`454`; verify strict `PUT /rest/agile/1.0/issue/rank` + deduplicated commenting (`1` comment when `--release-ticket == --advance-cutline`, `2` when distinct); verify `Exception`/`SystemExit` during ranking or commenting exits `1` and leaves truthful two-phase `management_release_approval.{md,json}` (`cutline_advanced: false` when rank fails); verify `REJECTED` never advances cut-line. Tag `@tst("TST-PRO-163.3")`.
+  4. *Release Governance Docs, `Rule 8.10` & Contract Test Preservation (`TST-PRO-163.4`, `tools/test_baseline_manager.py`, `tools/test_doc_and_system_contracts.py`, `tools/test_jira_accounts.py`, `ReleaseCiAndLintConfigContractTest`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `.agents/skills/release-manager/SKILL.md`, `docs/management/release_plan.md`, `docs/management/cm_plan.md`, `docs/releases/README.md`, and `docs/releases/TEMPLATE.md` document candidate-SHA branching, non-waivable vs. waivable gates, `prepare-release-approval`/`record-release-approval`, and `management_release_approval.md` while keeping `0` new `tools/*.py` files and passing `tools/test_doc_and_system_contracts.py`, `tools/test_jira_accounts.py`, `ReleaseCiAndLintConfigContractTest`, `tools/verify_skills.py`, and `tools/verify_requirement_governance.py`. Tag `@tst("TST-PRO-163.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.194` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `TST-PRO-163` (`TST-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after `190/190` Python tests, `ReleaseCiAndLintConfigContractTest`, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |
+| `1.0.193` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Added `[Planned]` `TST-PRO-163` (`TST-PRO-163.1`–`.4`) covering candidate-SHA `prepare-release-approval` preview, fail-closed `record-release-approval` hard-gate rejections + signed `management_release_approval.{md,json}` emission, `447` non-disruption + `--advance-cutline ATT-5314` + Jira commenting, and release doc/contract parity. |
 | `1.0.191` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `TST-PRO-162` (`TST-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python & governance verification PASS. |
 | `1.0.190` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Added `[Planned]` `TST-PRO-162` (`TST-PRO-162.1`–`.4`) covering Two-Mode Ceremony 2 Gate selection + skipped-`02_Spät` >24h cumulative rollover, SUP.8 Merge-Safety `manifest.md` generation + fail-closed guards, `verify_test_evidence` Merge-Safety manifest recognition, and governance/skill contract parity. |
 | `1.0.189` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Promoted `TST-PRO-161` (`TST-PRO-161.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py` and `tools/test_auto_gate.py`) to `[Verified]` after Python unittest verification (`956/956` PASS, `0` failures) and `verify_requirement_governance.py` exit `0`. |

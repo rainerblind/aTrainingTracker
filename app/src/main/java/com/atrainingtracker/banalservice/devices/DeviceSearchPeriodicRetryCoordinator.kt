@@ -85,8 +85,11 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
 
     /**
      * Handles `SEARCHING_STOPPED_FOR_ONE_INTENT` queue progression for [current] while caller holds
-     * `synchronized(searchQueue)`.
+     * `synchronized(searchQueue)`. Performs only in-lock registry/queue mutations and returns
+     * [current] when the caller must invoke `detachIfRrBeatSource + shutDown()` strictly outside
+     * `synchronized(searchQueue)` (`REQ-CON-072.4`).
      */
+    @Suppress("LongParameterList")
     fun handleSearchStoppedForCurrentDevice(
         current: MyRemoteDevice,
         deviceId: Long,
@@ -97,55 +100,72 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
         currentlySearchingSupplier: Supplier<MyRemoteDevice?>,
         detachAndGiveUpDevice: Runnable,
         searchNextRunnable: Runnable
-    ) {
-        if (success) {
-            onDeviceSearchSucceeded(deviceId)
-            return
-        }
-        if (current.shouldKeepAliveOnSearchTimeout()) {
-            deviceTries.remove(current)
-            return
-        }
+    ): MyRemoteDevice? {
         val tries = deviceTries[current]
-        if (tries == null || tries <= 1) {
-            if (!current.hasConnectedInSession()) {
-                cancelDevice(deviceId)
-                deviceTries.remove(current)
-                detachAndGiveUpDevice.run()
-                return
-            }
-            val scheduled = scheduleRetryIfEnabled(
-                deviceId = deviceId,
-                onDisabledGiveUp = {
-                    synchronized(searchQueue) {
-                        if (isShutDown) return@synchronized
-                        val dev = remoteDevices[deviceId]
-                        if (dev === current && !dev.isReceivingData && currentlySearchingSupplier.get() !== dev && !searchQueue.contains(dev)) {
-                            detachAndGiveUpDevice.run()
-                        }
-                    }
-                },
-                onRetryDue = {
-                    enqueueDeviceForPeriodicResearch(
-                        current = current,
-                        deviceId = deviceId,
-                        remoteDevices = remoteDevices,
-                        deviceTries = deviceTries,
-                        searchQueue = searchQueue,
-                        currentlySearchingSupplier = currentlySearchingSupplier,
-                        detachAndGiveUpDevice = detachAndGiveUpDevice,
-                        searchNextRunnable = searchNextRunnable
-                    )
-                }
+        return when {
+            success -> { onDeviceSearchSucceeded(deviceId); null }
+            current.shouldKeepAliveOnSearchTimeout() -> { deviceTries.remove(current); null }
+            tries == null || tries <= 1 -> handleExhaustedTries(
+                current, deviceId, remoteDevices, deviceTries, searchQueue,
+                currentlySearchingSupplier, detachAndGiveUpDevice, searchNextRunnable
             )
-            if (!scheduled) {
-                deviceTries.remove(current)
-                detachAndGiveUpDevice.run()
-            }
-        } else {
-            deviceTries[current] = tries - 1
-            searchQueue.addLast(current)
+            else -> { deviceTries[current] = tries - 1; searchQueue.addLast(current); null }
         }
+    }
+
+    @Suppress("LongParameterList")
+    private fun handleExhaustedTries(
+        current: MyRemoteDevice, deviceId: Long,
+        remoteDevices: MutableMap<Long, MyRemoteDevice>, deviceTries: MutableMap<MyRemoteDevice, Int>,
+        searchQueue: Deque<MyRemoteDevice>, currentlySearchingSupplier: Supplier<MyRemoteDevice?>,
+        detachAndGiveUpDevice: Runnable, searchNextRunnable: Runnable
+    ): MyRemoteDevice? {
+        if (!current.hasConnectedInSession()) {
+            cancelDevice(deviceId)
+            return removeForImmediateGiveUp(current, deviceId, remoteDevices, deviceTries)
+        }
+        val scheduled = scheduleRetryIfEnabled(
+            deviceId = deviceId,
+            onDisabledGiveUp = {
+                giveUpOutsideLockIfDisabled(
+                    current, deviceId, remoteDevices, deviceTries,
+                    searchQueue, currentlySearchingSupplier, detachAndGiveUpDevice
+                )
+            },
+            onRetryDue = {
+                enqueueDeviceForPeriodicResearch(
+                    current, deviceId, remoteDevices, deviceTries, searchQueue,
+                    currentlySearchingSupplier, detachAndGiveUpDevice, searchNextRunnable
+                )
+            }
+        )
+        return if (scheduled) null else removeForImmediateGiveUp(current, deviceId, remoteDevices, deviceTries)
+    }
+
+    private fun removeForImmediateGiveUp(
+        current: MyRemoteDevice, deviceId: Long,
+        remoteDevices: MutableMap<Long, MyRemoteDevice>, deviceTries: MutableMap<MyRemoteDevice, Int>
+    ): MyRemoteDevice {
+        deviceTries.remove(current)
+        if (remoteDevices[deviceId] === current) remoteDevices.remove(deviceId)
+        return current
+    }
+
+    @Suppress("LongParameterList")
+    private fun giveUpOutsideLockIfDisabled(
+        current: MyRemoteDevice, deviceId: Long,
+        remoteDevices: MutableMap<Long, MyRemoteDevice>, deviceTries: MutableMap<MyRemoteDevice, Int>,
+        searchQueue: Deque<MyRemoteDevice>, currentlySearchingSupplier: Supplier<MyRemoteDevice?>,
+        detachAndGiveUpDevice: Runnable
+    ) {
+        val shouldGiveUp = synchronized(searchQueue) {
+            val dev = if (isShutDown) null else remoteDevices[deviceId]
+            val eligible = dev === current && !dev.isReceivingData &&
+                currentlySearchingSupplier.get() !== dev && !searchQueue.contains(dev)
+            if (eligible) { deviceTries.remove(dev); remoteDevices.remove(deviceId) }
+            eligible
+        }
+        if (shouldGiveUp) detachAndGiveUpDevice.run()
     }
 
     /**
@@ -184,6 +204,7 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
         detachAndGiveUpDevice: Runnable,
         searchNextRunnable: Runnable
     ) {
+        var shouldGiveUp = false
         val shouldSearchNext = synchronized(searchQueue) {
             if (isShutDown) return
             val device = remoteDevices[deviceId] ?: return
@@ -195,14 +216,17 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
                     lastScheduledDelayByDeviceId.remove(deviceId)
                 }
                 deviceTries.remove(device)
-                detachAndGiveUpDevice.run()
-                return
+                remoteDevices.remove(deviceId)
+                shouldGiveUp = true
+                return@synchronized false
             }
             deviceTries[device] = 1
             searchQueue.addLast(device)
             currentlySearchingSupplier.get() == null
         }
-        if (shouldSearchNext) {
+        if (shouldGiveUp) {
+            detachAndGiveUpDevice.run()
+        } else if (shouldSearchNext) {
             searchNextRunnable.run()
         }
     }
