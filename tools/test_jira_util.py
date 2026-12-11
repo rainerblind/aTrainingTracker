@@ -2254,11 +2254,14 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
             matrix_path=matrix_path, repo_root=REPO_ROOT
         )
         unreviewed_rows = [r for r in rows if r["status"] == "UNREVIEWED"]
-        gemini_only_rows = [r for r in rows if r["status"] == "AUDITED_GEMINI_ONLY"]
+        incomplete_rows = [
+            r for r in rows
+            if r["status"] == "AUDITED_GEMINI_ONLY" or r["status"].startswith("PENDING")
+        ]
         if unreviewed_rows:
             expected_row = unreviewed_rows[0]
-        elif gemini_only_rows:
-            expected_row = min(gemini_only_rows, key=lambda r: r["last_date"])
+        elif incomplete_rows:
+            expected_row = min(incomplete_rows, key=lambda r: r["last_date"])
         else:
             audited_rows = [r for r in rows if r["status"] == "AUDITED"] or rows
             expected_row = min(audited_rows, key=lambda r: r["last_date"])
@@ -3082,6 +3085,271 @@ class TestWeeklyPlayStoreBetaOptionA(unittest.TestCase):
             subprocess.check_call(["git", "add", "feature.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
             subprocess.check_call(["git", "commit", "-m", "ATT-10300: real feature"], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
             self.assertTrue(jira_util._has_substantive_commits_since_tag("beta/2026-12-07_02_Spaet", repo_root=tmpdir))
+
+
+class TestAtt10297JiraUtilRegressions(unittest.TestCase):
+    """ATT-10297: get_next_review_subsystem PENDING rotation, Agile Sprint Issues pagination/carryover settlement, and Epic upstream exclusion."""
+
+    mock_config = {
+        "JIRA_URL": "https://jira.example.com",
+        "JIRA_COORDINATOR_USER": "coord@example.com",
+        "JIRA_COORDINATOR_TOKEN": "coord-tok",
+    }
+
+    @tst("TST-PRO-095.2")
+    def test_get_next_review_subsystem_rotates_pending_states_before_audited(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            matrix_file = os.path.join(tmpdir, "coverage_matrix.md")
+
+            # 1. With 0 UNREVIEWED and 0 AUDITED_GEMINI_ONLY, PENDING / EXTERNAL HANDOFF REQUIRED
+            # and PENDING* variants MUST rotate before older AUDITED rows (preventing starvation).
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-30 | a1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `banalservice/` | `app/banalservice/` | 2026-12-05 | b1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `ui/map/` | `app/ui/map/` | 2026-12-07 | c1 | Gemini | PENDING | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                    "| `exporter/` | `app/exporter/` | 2026-12-06 | d1 | Gemini | PENDING | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                    "| `tools/` | `tools/` | 2026-12-06 | e1 | Gemini | PENDING | `PENDING_CLAUDE` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("exporter/", "app/exporter/", "PENDING / EXTERNAL HANDOFF REQUIRED"),
+            )
+
+            # 2. Mixed AUDITED_GEMINI_ONLY and PENDING*: oldest date across both Tier-2 incomplete states wins
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-01 | a1 | Gemini | Claude | `AUDITED` | - |\n"
+                    "| `database/` | `app/database/` | 2026-12-06 | b1 | Gemini | SKIPPED | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `exporter/` | `app/exporter/` | 2026-12-04 | c1 | Gemini | PENDING | `PENDING` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("exporter/", "app/exporter/", "PENDING"),
+            )
+
+            # 3. UNREVIEWED still beats PENDING* and AUDITED_GEMINI_ONLY
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `exporter/` | `app/exporter/` | 2026-12-01 | c1 | Gemini | PENDING | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                    "| `routes/` | `app/routes/` | - | - | - | - | `UNREVIEWED` | - |\n"
+                )
+            self.assertEqual(
+                jira_util.get_next_review_subsystem(matrix_path=matrix_file),
+                ("routes/", "app/routes/", "UNREVIEWED"),
+            )
+
+    def test_get_active_sprint_lane_occupancy_paginates_agile_endpoint_and_carryover_settles(self):
+        # Verify multi-page /rest/agile/1.0/sprint/{id}/issue pagination via fetch_all_sprint_issues
+        page_1_issues = [
+            {
+                "key": f"ATT-DONE-{idx}",
+                "fields": {
+                    "summary": f"Done {idx}",
+                    "status": {"name": "Final Review (Human)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-68"},
+                    "labels": ["tier-c"],
+                },
+            }
+            for idx in range(100)
+        ]
+        page_2_issues = [
+            {
+                "key": "ATT-WIP-1",
+                "fields": {
+                    "summary": "Carried over lane 1",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-166"},
+                    "labels": ["tier-b"],
+                },
+            },
+            {
+                "key": "ATT-WIP-2",
+                "fields": {
+                    "summary": "Carried over lane 2",
+                    "status": {"name": "Test"},
+                    "issuetype": {"name": "Verbesserung"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                },
+            },
+        ]
+
+        requested_urls = []
+
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            requested_urls.append((method, url))
+            if "/rest/agile/1.0/sprint/530/issue" in url:
+                if "startAt=0" in url:
+                    return {"total": 102, "issues": page_1_issues}
+                if "startAt=100" in url:
+                    return {"total": 102, "issues": page_2_issues}
+            raise AssertionError(f"Unexpected request: {method} {url}")
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(530, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-166", "ATT-235"})
+        self.assertEqual(occupied_lanes, 2)
+        self.assertEqual(len(requested_urls), 2)
+        self.assertIn("/rest/agile/1.0/sprint/530/issue", requested_urls[0][1])
+
+        # Verify carryover_wip_to_sprint waits until carried-over keys appear in target sprint endpoint
+        # before returning, so immediate pack-sprint sees all occupied lanes.
+        dst_poll_calls = {"count": 0}
+
+        def fake_carryover_req(url, method="GET", payload=None, role="agent1"):
+            if url.endswith("/rest/agile/1.0/board"):
+                return {"values": [{"id": 1}]}
+            if "/rest/agile/1.0/sprint/529/issue" in url:
+                return {
+                    "total": 2,
+                    "issues": [
+                        {"key": "ATT-WIP-1", "fields": {"summary": "W1", "status": {"name": "Implementation"}, "issuetype": {"name": "Bug", "subtask": False}}},
+                        {"key": "ATT-WIP-2", "fields": {"summary": "W2", "status": {"name": "Test"}, "issuetype": {"name": "Feature", "subtask": False}}},
+                    ],
+                }
+            if method == "POST" and url.endswith("/rest/agile/1.0/sprint/530/issue"):
+                return {}
+            if method == "GET" and "/rest/agile/1.0/sprint/530/issue" in url:
+                dst_poll_calls["count"] += 1
+                if dst_poll_calls["count"] == 1:
+                    return {"total": 0, "issues": []}  # Simulate transient 1s Jira Cloud index lag
+                return {"total": 2, "issues": page_2_issues}
+            raise AssertionError(f"Unexpected carryover request: {method} {url}")
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.resolve_sprint_object", side_effect=[{"id": 529, "name": "529"}, {"id": 530, "name": "530"}]), \
+             patch("jira_util.jira_request", side_effect=fake_carryover_req), \
+             patch("jira_util.time.sleep") as mock_sleep:
+            moved = jira_util.carryover_wip_to_sprint("529", "530", role="coordinator")
+            self.assertEqual(moved, ["ATT-WIP-1", "ATT-WIP-2"])
+            self.assertEqual(dst_poll_calls["count"], 2)
+            mock_sleep.assert_called_once()
+
+            # Immediate pack-sprint right after carryover-wip sees occupied=2/3 and pulls only 1 disjoint-Epic ticket
+            with patch("jira_util.paged_jql_search", return_value=[
+                {"key": "ATT-C1", "fields": {"issuetype": {"name": "Feature"}, "summary": "Collides", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"], "parent": {"key": "ATT-166"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+                {"key": "ATT-C2", "fields": {"issuetype": {"name": "Bug"}, "summary": "Disjoint", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"], "parent": {"key": "ATT-232"}, jira_util.STORY_POINTS_FIELD: 2.0}},
+            ]), patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+                pulled = jira_util.pack_sprint_from_po_queue(530, max_lanes=3, role="coordinator")
+            self.assertEqual(pulled, ["ATT-C2"])
+            mock_move.assert_called_once_with(530, ["ATT-C2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID)
+
+    @patch("jira_util.move_issues_to_sprint_guarded")
+    @patch("jira_util.paged_jql_search")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config")
+    def test_pack_sprint_upstream_blocker_excludes_parent_epic_and_other_epics(
+        self, mock_cfg, mock_req, mock_search, mock_move
+    ):
+        mock_cfg.return_value = self.mock_config
+        issue_lookups = []
+
+        def fake_req(url, method="GET", payload=None, role="agent1"):
+            if "/rest/agile/1.0/sprint/" in url:
+                return {"total": 0, "issues": []}
+            if "/rest/api/2/issue/" in url:
+                issue_lookups.append(url)
+                if "/rest/api/2/issue/ATT-8190" in url:
+                    return {"key": "ATT-8190", "fields": {"status": {"name": "Zu erledigen"}, "issuetype": {"name": "Epic"}}}
+                if "/rest/api/2/issue/ATT-9895" in url:
+                    return {"key": "ATT-9895", "fields": {"status": {"name": "Implementation"}, "issuetype": {"name": "Feature"}}}
+                raise AssertionError(f"Unexpected issue lookup: {url}")
+            raise AssertionError(f"Unexpected request: {url}")
+
+        mock_req.side_effect = fake_req
+
+        # ATT-10054 mentions its own open parent Epic ATT-8171 (must NOT be skipped or fetched).
+        # ATT-10055 has an issuelinks Blocks reference to ATT-8171 (its parent Epic) + Depends on another open Epic ATT-8190 (resolved as issuetype=Epic -> must NOT be skipped).
+        # ATT-8194 has an inline Blocks link with issuetype=Epic (must NOT be skipped).
+        # ATT-9904 depends on non-Epic open ticket ATT-9895 (MUST still be skipped).
+        mock_search.return_value = [
+            {
+                "key": "ATT-10054",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Self-epic dependency mention",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-8171"},
+                    "description": "Depends on: ATT-8171",
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-10055",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Links own parent epic and external epic",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-c"],
+                    "parent": {"key": "ATT-232"},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-232", "fields": {"status": {"name": "Zu erledigen"}}},
+                        }
+                    ],
+                    "description": "Depends on: ATT-8190",
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-8194",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Inline Epic link",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-166"},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {
+                                "key": "ATT-8199",
+                                "fields": {"status": {"name": "Zu erledigen"}, "issuetype": {"name": "Epic"}},
+                            },
+                        }
+                    ],
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-9904",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Real open ticket blocker",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-68"},
+                    "description": "Depends on: ATT-9895",
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+        ]
+
+        out = io.StringIO()
+        with patch("sys.stdout", out):
+            keys = jira_util.pack_sprint_from_po_queue(530, max_lanes=4, role="coordinator")
+
+        self.assertEqual(keys, ["ATT-10054", "ATT-10055", "ATT-8194"])
+        self.assertIn("Skipping ATT-9904: blocked by unresolved upstream dependency ATT-9895 (Implementation)", out.getvalue())
+        self.assertFalse(any("ATT-8171" in u for u in issue_lookups))
+        self.assertFalse(any("ATT-232" in u for u in issue_lookups))
+        self.assertTrue(any("ATT-8190" in u and "issuetype" in u for u in issue_lookups))
+        mock_move.assert_called_once_with(
+            530, ["ATT-10054", "ATT-10055", "ATT-8194"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
 
 
 if __name__ == "__main__":
