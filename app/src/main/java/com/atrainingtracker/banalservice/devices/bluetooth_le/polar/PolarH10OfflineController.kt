@@ -49,6 +49,8 @@ import com.atrainingtracker.trainingtracker.tracker.PostWorkoutPhysiologyRecompu
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.polar.sdk.api.PolarBleApi
 import com.polar.sdk.api.PolarH10OfflineExerciseApi
+import com.polar.sdk.api.model.PolarExerciseData
+import com.polar.sdk.api.model.PolarExerciseEntry
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -57,10 +59,12 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 import java.time.LocalDateTime
 import java.time.ZoneId
 import java.util.concurrent.atomic.AtomicBoolean
@@ -93,8 +97,35 @@ object PolarH10OfflineController {
 
     private const val TAG = "PolarH10OfflineCtrl"
     const val ARMING_TIMEOUT_MS = 15_000L
-    const val BACKFILL_TIMEOUT_MS = 30_000L
+    const val FETCH_EXERCISE_TIMEOUT_MS = 120_000L
+    const val PENDING_CONNECTION_TIMEOUT_MS = 30_000L
+    const val PFTP_CLEANUP_TIMEOUT_MS = 30_000L
+    const val PFTP_RECONNECT_SETTLE_DELAY_MS = 500L
+    const val PMD_STOP_SETTLE_DELAY_MS = 150L
+    const val MAX_PFTP_RECOVERY_ATTEMPTS = 1
+    const val BACKFILL_TIMEOUT_MS = FETCH_EXERCISE_TIMEOUT_MS
+    private const val PFTP_CONTROL_HEADROOM_MS = 15_000L
     const val POLAR_SYNC_NOTIFICATION_ID = 8045
+
+    private data class FetchedH10Exercise(
+        val entry: PolarExerciseEntry,
+        val hrSamples: List<Int>
+    )
+
+    private sealed class Phase1FetchOutcome {
+        object ZeroGapDone : Phase1FetchOutcome()
+        data class Fetched(
+            val entries: List<FetchedH10Exercise>,
+            val allSucceeded: Boolean,
+            val lastFailure: PolarSyncResult? = null
+        ) : Phase1FetchOutcome()
+        data class Failed(val result: PolarSyncResult) : Phase1FetchOutcome()
+    }
+
+    private sealed class SingleFetchOutcome {
+        data class Success(val data: PolarExerciseData) : SingleFetchOutcome()
+        data class Failure(val result: PolarSyncResult, val recoverable303: Boolean) : SingleFetchOutcome()
+    }
 
     private val H10_OFFLINE_FEATURES = setOf(
         PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING,
@@ -131,7 +162,22 @@ object PolarH10OfflineController {
     var stopConnectionTimeoutMs: Long = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
 
     @VisibleForTesting
+    var pendingConnectionTimeoutMs: Long = PENDING_CONNECTION_TIMEOUT_MS
+
+    @VisibleForTesting
     var featureTimeoutMs: Long = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
+
+    @VisibleForTesting
+    var fetchExerciseTimeoutMs: Long = FETCH_EXERCISE_TIMEOUT_MS
+
+    @VisibleForTesting
+    var pftpCleanupTimeoutMs: Long = PFTP_CLEANUP_TIMEOUT_MS
+
+    @VisibleForTesting
+    var pftpReconnectSettleDelayMs: Long = PFTP_RECONNECT_SETTLE_DELAY_MS
+
+    @VisibleForTesting
+    var pmdStopSettleDelayMs: Long = PMD_STOP_SETTLE_DELAY_MS
 
     @VisibleForTesting
     var backfillTimeoutMs: Long = BACKFILL_TIMEOUT_MS
@@ -227,7 +273,12 @@ object PolarH10OfflineController {
         apiOverride = null
         sdkIntOverride = null
         stopConnectionTimeoutMs = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
+        pendingConnectionTimeoutMs = PENDING_CONNECTION_TIMEOUT_MS
         featureTimeoutMs = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
+        fetchExerciseTimeoutMs = FETCH_EXERCISE_TIMEOUT_MS
+        pftpCleanupTimeoutMs = PFTP_CLEANUP_TIMEOUT_MS
+        pftpReconnectSettleDelayMs = PFTP_RECONNECT_SETTLE_DELAY_MS
+        pmdStopSettleDelayMs = PMD_STOP_SETTLE_DELAY_MS
         backfillTimeoutMs = BACKFILL_TIMEOUT_MS
         clockMsProvider = { System.currentTimeMillis() }
         sessionStartTimeMs = 0L
@@ -494,9 +545,260 @@ object PolarH10OfflineController {
         runPostBackfillRecompute = runPostBackfillRecompute
     ).success
 
+    private fun computeOuterBleSessionTimeoutMs(
+        connectMs: Long, featureMs: Long, fetchMs: Long, maxRecoveryAttempts: Int
+    ): Long = if (backfillTimeoutMs < FETCH_EXERCISE_TIMEOUT_MS) backfillTimeoutMs
+    else (connectMs + featureMs + fetchMs) * (1L + maxRecoveryAttempts) + PFTP_CONTROL_HEADROOM_MS
+
+    private suspend fun performCleanPftpReconnect(
+        appContext: Context,
+        api: PolarBleApi,
+        targetMac: String?,
+        targetId: String,
+        connectTimeoutMs: Long,
+        effectiveFeatureTimeoutMs: Long
+    ): PolarSyncResult? {
+        Log.w(TAG, "Performing bounded clean PFTP disconnect-reconnect recovery for $targetId")
+        if (PolarOfflineGattCoordinator.isManagedApi(api)) {
+            PolarOfflineGattCoordinator.forceDisconnectDevice(appContext, targetMac, targetId, clearRegistrations = false)
+        } else {
+            runCatching { api.disconnectFromDevice(targetId) }
+        }
+        if (pftpReconnectSettleDelayMs > 0L) delay(pftpReconnectSettleDelayMs)
+        if (!PolarOfflineGattCoordinator.connectWithinTimeout(api, targetId, connectTimeoutMs)) {
+            return PolarSyncResult.failure(
+                PolarSyncFailureReason.SENSOR_UNREACHABLE,
+                "PFTP recovery reconnect timed out after $connectTimeoutMs ms"
+            )
+        }
+        if (PolarOfflineGattCoordinator.isManagedApi(api) &&
+            !PolarOfflineGattCoordinator.awaitFeaturesReady(api, targetId, H10_SYNC_FEATURES, effectiveFeatureTimeoutMs)
+        ) {
+            return PolarSyncResult.failure(
+                PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                "PFTP recovery feature wait timed out after $effectiveFeatureTimeoutMs ms"
+            )
+        }
+        return null
+    }
+
+    private suspend fun fetchSingleEntryWithTimeout(
+        api: PolarBleApi,
+        targetId: String,
+        entry: PolarExerciseEntry,
+        fetchTimeoutMs: Long
+    ): SingleFetchOutcome {
+        return try {
+            val data = withTimeoutOrNull(fetchTimeoutMs) {
+                api.fetchExercise(targetId, entry)
+            }
+            if (data != null) {
+                SingleFetchOutcome.Success(data)
+            } else {
+                SingleFetchOutcome.Failure(
+                    PolarSyncResult.failure(
+                        PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                        "Timed out fetching ${entry.path} after $fetchTimeoutMs ms"
+                    ),
+                    recoverable303 = false
+                )
+            }
+        } catch (tce: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            SingleFetchOutcome.Failure(
+                PolarSyncResult.failure(
+                    PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                    tce.message ?: "TimeoutCancellationException"
+                ),
+                recoverable303 = false
+            )
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            SingleFetchOutcome.Failure(
+                PolarSyncFailureClassifier.classifyThrowable(e, connected = true),
+                recoverable303 = PolarSyncFailureClassifier.isRecoverablePftpSequenceError(e)
+            )
+        }
+    }
+
+    private suspend fun cleanupCommittedExercisesOnStrap(
+        appContext: Context, targetMac: String?, targetId: String,
+        entries: List<PolarExerciseEntry>, connectTimeoutMs: Long = stopConnectionTimeoutMs
+    ): Boolean {
+        if (entries.isEmpty()) return false
+        val cleanupTimeoutMs = minOf(pftpCleanupTimeoutMs, backfillTimeoutMs)
+        return try {
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = appContext,
+                macAddress = targetMac,
+                polarId = targetId,
+                features = H10_OFFLINE_FEATURES,
+                timeoutMs = cleanupTimeoutMs,
+                apiOverride = apiOverride
+            ) { api ->
+                if (PolarOfflineGattCoordinator.getActiveSession(targetId) != null && pmdStopSettleDelayMs > 0L) {
+                    delay(pmdStopSettleDelayMs)
+                }
+                val alreadyConnectedManaged =
+                    PolarOfflineGattCoordinator.isManagedApi(api) && PolarOfflineGattCoordinator.isDeviceConnected(targetId)
+                if (!alreadyConnectedManaged) {
+                    val connTimeout = minOf(connectTimeoutMs, cleanupTimeoutMs)
+                    if (!PolarOfflineGattCoordinator.connectWithinTimeout(api, targetId, connTimeout)) {
+                        Log.w(TAG, "Post-commit H10 flash cleanup connect timed out for $targetId")
+                        return@withGattYieldAndPolarApi false
+                    }
+                    val featTimeout = minOf(featureTimeoutMs, cleanupTimeoutMs)
+                    if (PolarOfflineGattCoordinator.isManagedApi(api) &&
+                        !PolarOfflineGattCoordinator.awaitFeaturesReady(api, targetId, H10_SYNC_FEATURES, featTimeout)
+                    ) {
+                        Log.w(TAG, "Post-commit H10 flash cleanup feature wait timed out for $targetId")
+                        return@withGattYieldAndPolarApi false
+                    }
+                }
+                for (entry in entries) api.removeExercise(targetId, entry)
+                true
+            } ?: false
+        } catch (tce: TimeoutCancellationException) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Post-commit H10 flash cleanup timed out for $targetId: ${tce.message}")
+            false
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Best-effort post-commit H10 flash cleanup failed for $targetId: ${t.message}")
+            false
+        }
+    }
+
+    private sealed class PrepareListOutcome {
+        data class Ready(val exercises: List<PolarExerciseEntry>) : PrepareListOutcome()
+        object ZeroGapDone : PrepareListOutcome()
+        object NeedsReconnect : PrepareListOutcome()
+        data class Failed(val result: PolarSyncResult) : PrepareListOutcome()
+    }
+
+    private suspend fun checkStopAndListExercises(
+        api: PolarBleApi,
+        targetId: String,
+        needsBackfill: Boolean,
+        canRecover: Boolean,
+        contextLabel: String
+    ): PrepareListOutcome {
+        try {
+            val status = api.requestRecordingStatus(targetId)
+            if (status.ongoing) api.stopRecording(targetId)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Error checking/stopping recording for $targetId: ${e.message}")
+            if (PolarSyncFailureClassifier.isRecoverablePftpSequenceError(e) && canRecover) {
+                return PrepareListOutcome.NeedsReconnect
+            }
+        }
+        if (!needsBackfill) {
+            Log.i(TAG, "Zero-gap fast path: bypassing PFTP download, cleaning up exercises.")
+            try {
+                for (entry in api.listExercises(targetId).toList()) api.removeExercise(targetId, entry)
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                currentCoroutineContext().ensureActive()
+                Log.w(TAG, "Error cleaning up exercises in fast path: ${e.message}")
+            }
+            return PrepareListOutcome.ZeroGapDone
+        }
+        val exercises = try {
+            api.listExercises(targetId).toList()
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
+            Log.w(TAG, "Error listing exercises for $contextLabel on $targetId: ${e.message}")
+            if (PolarSyncFailureClassifier.isRecoverablePftpSequenceError(e) && canRecover) {
+                return PrepareListOutcome.NeedsReconnect
+            }
+            return PrepareListOutcome.Failed(PolarSyncFailureClassifier.classifyThrowable(e, connected = true))
+        }
+        if (exercises.isEmpty()) {
+            Log.w(TAG, "No exercises found on Polar H10 for $contextLabel.")
+            return PrepareListOutcome.Failed(
+                PolarSyncResult.failure(PolarSyncFailureReason.NO_RECORDING_FOUND, "No exercises found on Polar H10")
+            )
+        }
+        return PrepareListOutcome.Ready(exercises)
+    }
+
+    private suspend fun connectAndPrepareBleSession(
+        api: PolarBleApi,
+        targetId: String,
+        connectTimeoutMs: Long,
+        effectiveFeatureTimeoutMs: Long,
+        label: String,
+        onConnected: () -> Unit
+    ): PolarSyncResult? {
+        if (!PolarOfflineGattCoordinator.connectWithinTimeout(api, targetId, connectTimeoutMs)) {
+            Log.w(TAG, "Polar H10 $label connection timed out after $connectTimeoutMs ms for $targetId")
+            return PolarSyncResult.failure(
+                PolarSyncFailureReason.SENSOR_UNREACHABLE,
+                "$label connection timed out after $connectTimeoutMs ms"
+            )
+        }
+        onConnected()
+        if (PolarOfflineGattCoordinator.isManagedApi(api) &&
+            !PolarOfflineGattCoordinator.awaitFeaturesReady(api, targetId, H10_SYNC_FEATURES, effectiveFeatureTimeoutMs)
+        ) {
+            Log.w(TAG, "Polar H10 offline feature timed out during $label for $targetId")
+            return PolarSyncResult.failure(
+                PolarSyncFailureReason.TRANSFER_TIMEOUT,
+                "Offline feature timed out after $effectiveFeatureTimeoutMs ms"
+            )
+        }
+        if (PolarOfflineGattCoordinator.getActiveSession(targetId) != null && pmdStopSettleDelayMs > 0L) {
+            delay(pmdStopSettleDelayMs)
+        }
+        return null
+    }
+
+    private data class BackfillDiag(
+        val controller: String,
+        val workoutId: Long,
+        val entryPath: String,
+        val anchorMs: Long,
+        val windowMs: LongRange,
+        val intervals: List<WorkoutRrInterval>,
+        val patchedCount: Int,
+        val flashRemoved: Boolean
+    )
+
+    private fun logBackfillDiagnostics(diag: BackfillDiag) {
+        Log.i(
+            TAG,
+            PolarOfflineHrTimestampAligner.formatBackfillDiagnostics(
+                controller = diag.controller,
+                workoutId = diag.workoutId,
+                entryPath = diag.entryPath,
+                rawStartTime = null,
+                anchorMs = diag.anchorMs,
+                windowStartMs = diag.windowMs.first,
+                windowEndMs = diag.windowMs.last,
+                hrValues = diag.intervals.map { (60_000.0 / it.rrMs).roundToInt().coerceIn(30, 250) },
+                firstSampleMs = diag.intervals.firstOrNull()?.beatTimestampMs,
+                lastSampleMs = diag.intervals.lastOrNull()?.beatTimestampMs,
+                patchedCount = diag.patchedCount,
+                committed = diag.intervals.isNotEmpty(),
+                flashRemoved = diag.flashRemoved,
+                beatsCount = diag.intervals.size
+            )
+        )
+    }
+
     /**
      * Structured variant of [stopAndBackfillWorkout] exposing [PolarSyncFailureReason] so stop-time
-     * transfer failures are distinguished from sleeping/unreachable straps (`ATT-10382`, `REQ-SET-119.4`).
+     * transfer failures are distinguished from sleeping/unreachable straps (`ATT-10382`, `REQ-SET-119.4`, `REQ-SET-148.2`–`.4`).
      */
     suspend fun stopAndBackfillWorkoutResult(
         context: Context,
@@ -539,171 +841,143 @@ object PolarH10OfflineController {
             return PolarSyncResult.failure(PolarSyncFailureReason.SENSOR_UNREACHABLE, "Confirmed disconnected at workout stop")
         }
 
-        if (showOwnNotification && needsBackfill) {
-            showSyncNotification(appContext)
-        }
+        if (showOwnNotification && needsBackfill) showSyncNotification(appContext)
+
+        val effectiveConnectTimeoutMs = minOf(stopConnectionTimeoutMs, backfillTimeoutMs)
+        val effectiveFeatureTimeoutMs = minOf(featureTimeoutMs, backfillTimeoutMs)
+        val effectiveFetchTimeoutMs = minOf(fetchExerciseTimeoutMs, backfillTimeoutMs)
+        val outerTimeoutMs = computeOuterBleSessionTimeoutMs(
+            effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, effectiveFetchTimeoutMs, MAX_PFTP_RECOVERY_ATTEMPTS
+        )
 
         var connected = false
         return try {
-            val timeoutResult = PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+            // Phase 1: BLE/PFTP fetch inside offline GATT yield lease (zero SQLite/recompute/export here)
+            val phase1Outcome = PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
                 context = appContext,
                 macAddress = targetMac,
                 polarId = targetId,
                 features = H10_OFFLINE_FEATURES,
-                timeoutMs = backfillTimeoutMs,
+                timeoutMs = outerTimeoutMs,
                 apiOverride = apiOverride
             ) { api ->
-                if (!PolarOfflineGattCoordinator.connectWithinTimeout(api, targetId, stopConnectionTimeoutMs)) {
-                    Log.w(TAG, "Polar H10 stop connection timed out after $stopConnectionTimeoutMs ms for $targetId")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.SENSOR_UNREACHABLE,
-                        "Stop connection timed out after $stopConnectionTimeoutMs ms"
-                    )
-                }
-                connected = true
-                if (PolarOfflineGattCoordinator.isManagedApi(api) &&
-                    !PolarOfflineGattCoordinator.awaitFeaturesReady(api, targetId, H10_SYNC_FEATURES, featureTimeoutMs)
-                ) {
-                    Log.w(TAG, "Polar H10 offline feature timed out during stop backfill for $targetId")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.TRANSFER_TIMEOUT,
-                        "Offline feature timed out after $featureTimeoutMs ms"
-                    )
-                }
+                connectAndPrepareBleSession(api, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, "Stop") {
+                    connected = true
+                }?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
 
-                // 1. Stop ongoing recording on strap
-                try {
-                    val status = api.requestRecordingStatus(targetId)
-                    if (status.ongoing) {
-                        api.stopRecording(targetId)
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error checking/stopping recording for $targetId: ${e.message}")
-                }
-
-                // 2. Zero-gap fast path: bypass PFTP download and clean up exercises immediately
-                if (!needsBackfill) {
-                    Log.i(TAG, "Zero-gap fast path: bypassing PFTP download, cleaning up exercises.")
-                    try {
-                        val exercises = api.listExercises(targetId).toList()
-                        for (entry in exercises) {
-                            api.removeExercise(targetId, entry)
+                for (attempt in 0..MAX_PFTP_RECOVERY_ATTEMPTS) {
+                    val exercises = when (
+                        val prep = checkStopAndListExercises(api, targetId, needsBackfill, attempt < MAX_PFTP_RECOVERY_ATTEMPTS, "backfill")
+                    ) {
+                        is PrepareListOutcome.ZeroGapDone -> return@withGattYieldAndPolarApi Phase1FetchOutcome.ZeroGapDone
+                        is PrepareListOutcome.Failed -> return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(prep.result)
+                        is PrepareListOutcome.NeedsReconnect -> {
+                            performCleanPftpReconnect(appContext, api, targetMac, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs)
+                                ?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
+                            continue
                         }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Error cleaning up exercises in fast path: ${e.message}")
+                        is PrepareListOutcome.Ready -> prep.exercises
                     }
-                    return@withGattYieldAndPolarApi PolarSyncResult.SUCCESS
+                    val fetched = mutableListOf<FetchedH10Exercise>()
+                    var allFetched = true
+                    var lastEntryFailure: PolarSyncResult? = null
+                    var retryFor303 = false
+                    for (entry in exercises) {
+                        when (val single = fetchSingleEntryWithTimeout(api, targetId, entry, effectiveFetchTimeoutMs)) {
+                            is SingleFetchOutcome.Success -> fetched.add(FetchedH10Exercise(entry, single.data.hrSamples))
+                            is SingleFetchOutcome.Failure -> {
+                                Log.w(TAG, "Failed fetch for entry ${entry.path}: ${single.result.detailMessage}")
+                                if (single.recoverable303 && attempt < MAX_PFTP_RECOVERY_ATTEMPTS) {
+                                    retryFor303 = true
+                                    break
+                                }
+                                allFetched = false
+                                lastEntryFailure = single.result
+                            }
+                        }
+                    }
+                    if (retryFor303) {
+                        performCleanPftpReconnect(appContext, api, targetMac, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs)
+                            ?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
+                        continue
+                    }
+                    return@withGattYieldAndPolarApi Phase1FetchOutcome.Fetched(fetched, allFetched, lastEntryFailure)
                 }
+                Phase1FetchOutcome.Failed(PolarSyncResult.failure(PolarSyncFailureReason.PROTOCOL_ERROR, "PFTP recovery exhausted"))
+            }
 
-                // 3. Needs backfill: List exercises and fetch recorded RR samples
-                val exercises = try {
-                    api.listExercises(targetId).toList()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error listing exercises for backfill on $targetId: ${e.message}")
-                    return@withGattYieldAndPolarApi PolarSyncFailureClassifier.classifyThrowable(e, connected = true)
+            val outcome: PolarSyncResult = when (phase1Outcome) {
+                null -> PolarSyncResult.failure(
+                    reason = if (connected) PolarSyncFailureReason.TRANSFER_TIMEOUT else PolarSyncFailureReason.SENSOR_UNREACHABLE,
+                    detailMessage = "Polar H10 backfill timed out after $outerTimeoutMs ms"
+                ).also {
+                    Log.w(TAG, "Polar H10 backfill timed out after $outerTimeoutMs ms (connected=$connected); falling back cleanly.")
                 }
+                is Phase1FetchOutcome.ZeroGapDone -> PolarSyncResult.SUCCESS
+                is Phase1FetchOutcome.Failed -> phase1Outcome.result
+                is Phase1FetchOutcome.Fetched -> {
+                    // Phase 2: SQLite commit strictly OUTSIDE BLE timeout & AFTER releasing GATT yield lease
+                    var allCommittedSuccessfully = phase1Outcome.allSucceeded
+                    var anyPatched = false
+                    var lastCommitFailure = phase1Outcome.lastFailure
+                    val committedRecords = mutableListOf<Triple<PolarExerciseEntry, Long, Pair<Int, List<WorkoutRrInterval>>>>()
 
-                if (exercises.isEmpty()) {
-                    Log.w(TAG, "No exercises found on Polar H10 for backfill.")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.NO_RECORDING_FOUND,
-                        "No exercises found on Polar H10"
-                    )
-                }
-
-                var allPatchedSuccessfully = true
-                var anyPatched = false
-                var lastEntryFailure: PolarSyncResult? = null
-                for (entry in exercises) {
-                    try {
-                        val data = api.fetchExercise(targetId, entry)
-                        val hrSamples = data.hrSamples
-                        if (hrSamples.isNotEmpty()) {
+                    for (item in phase1Outcome.entries) {
+                        try {
+                            val hrSamples = item.hrSamples
                             val anchorMs = if (effectiveStartTimeMs > 0L) {
                                 effectiveStartTimeMs
                             } else {
-                                entry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                                item.entry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                             }
-
-                            val (intervals, _) = buildAnchoredSamples(workoutId, hrSamples, anchorMs, endTimeMs)
-                            var patchedHrRows = 0
-                            if (intervals.isNotEmpty()) {
-                                // Patch WorkoutSamples.db (main HR/RR + existing H10 per-device columns) and record AccumulatedSensors
-                                patchedHrRows = patchSamplesAndRecordSensors(
-                                    appContext = appContext,
-                                    workoutId = workoutId,
-                                    baseFileName = baseFileName,
-                                    anchorMs = anchorMs,
-                                    intervals = intervals,
-                                    deviceName = targetDeviceName
-                                )
-
-                                // Patch WorkoutRr.db
-                                val rrRepo = WorkoutRrRepository.getInstance(appContext)
-                                rrRepo.insertIntervals(intervals)
-
-                                // Persist raw telemetry sidecar strictly when no non-empty live sidecar exists (REQ-SET-117.1, ATT-10008)
-                                recordOfflineSidecarSafely(appContext, baseFileName, targetId, anchorMs, hrSamples)
-
-                                anyPatched = true
+                            if (hrSamples.isNotEmpty()) {
+                                val (intervals, _) = buildAnchoredSamples(workoutId, hrSamples, anchorMs, endTimeMs)
+                                var patchedHrRows = 0
+                                if (intervals.isNotEmpty()) {
+                                    patchedHrRows = patchSamplesAndRecordSensors(
+                                        appContext, workoutId, baseFileName, anchorMs, intervals, targetDeviceName
+                                    )
+                                    WorkoutRrRepository.getInstance(appContext).insertIntervals(intervals)
+                                    recordOfflineSidecarSafely(appContext, baseFileName, targetId, anchorMs, hrSamples)
+                                    anyPatched = true
+                                }
+                                committedRecords.add(Triple(item.entry, anchorMs, patchedHrRows to intervals))
+                            } else {
+                                committedRecords.add(Triple(item.entry, anchorMs, 0 to emptyList()))
                             }
-
-                            // Transactional slot cleanup: removeExercise strictly AFTER SQLite commit (or empty trim)
-                            api.removeExercise(targetId, entry)
-                            Log.i(
-                                TAG,
-                                PolarOfflineHrTimestampAligner.formatBackfillDiagnostics(
-                                    controller = "H10",
-                                    workoutId = workoutId,
-                                    entryPath = entry.path,
-                                    rawStartTime = null,
-                                    anchorMs = anchorMs,
-                                    windowStartMs = effectiveStartTimeMs,
-                                    windowEndMs = endTimeMs,
-                                    hrValues = intervals.map { (60_000.0 / it.rrMs).roundToInt().coerceIn(30, 250) },
-                                    firstSampleMs = intervals.firstOrNull()?.beatTimestampMs,
-                                    lastSampleMs = intervals.lastOrNull()?.beatTimestampMs,
-                                    patchedCount = patchedHrRows,
-                                    committed = intervals.isNotEmpty(),
-                                    flashRemoved = true,
-                                    beatsCount = intervals.size
-                                )
-                            )
-                        } else {
-                            api.removeExercise(targetId, entry)
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (e: Exception) {
+                            Log.e(TAG, "Failed backfill SQLite commit for entry ${item.entry.path}: ${e.message}", e)
+                            allCommittedSuccessfully = false
+                            lastCommitFailure = PolarSyncFailureClassifier.classifyThrowable(e, connected = true)
                         }
-                    } catch (ce: CancellationException) {
-                        throw ce
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Failed backfill processing for entry ${entry.path}: ${e.message}", e)
-                        allPatchedSuccessfully = false
-                        lastEntryFailure = PolarSyncFailureClassifier.classifyThrowable(e, connected = true)
                     }
-                }
 
-                if (runPostBackfillRecompute && anyPatched) {
-                    PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(appContext, workoutId, baseFileName)
-                    HrvPostWorkoutRecomputer.recomputeWorkout(appContext, workoutId)
-                    WorkoutRepository.getInstance(appContext).refreshWorkout(workoutId)
-                }
+                    // Phase 3a: Post-commit flash cleanup strictly AFTER SQLite commit succeeds
+                    val flashRemoved = if (committedRecords.isNotEmpty()) {
+                        val committedEntries = committedRecords.map { it.first }
+                        cleanupCommittedExercisesOnStrap(
+                            appContext, targetMac, targetId, committedEntries, stopConnectionTimeoutMs
+                        )
+                    } else false
+                    for ((entry, anchorMs, patchAndIntervals) in committedRecords) {
+                        val (patchedHrRows, intervals) = patchAndIntervals
+                        if (intervals.isNotEmpty()) {
+                            logBackfillDiagnostics(BackfillDiag("H10", workoutId, entry.path, anchorMs, effectiveStartTimeMs..endTimeMs, intervals, patchedHrRows, flashRemoved))
+                        }
+                    }
 
-                if (allPatchedSuccessfully) {
-                    PolarSyncResult.SUCCESS
-                } else {
-                    lastEntryFailure ?: PolarSyncResult.failure(PolarSyncFailureReason.PROTOCOL_ERROR)
+                    // Phase 3b: Heavy post-processing strictly OUTSIDE BLE timeout & GATT yield lease
+                    if (runPostBackfillRecompute && anyPatched) {
+                        PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(appContext, workoutId, baseFileName)
+                        HrvPostWorkoutRecomputer.recomputeWorkout(appContext, workoutId)
+                        WorkoutRepository.getInstance(appContext).refreshWorkout(workoutId)
+                    }
+
+                    if (allCommittedSuccessfully) PolarSyncResult.SUCCESS
+                    else lastCommitFailure ?: PolarSyncResult.failure(PolarSyncFailureReason.PROTOCOL_ERROR)
                 }
-            }
-            val outcome = timeoutResult ?: PolarSyncResult.failure(
-                reason = if (connected) PolarSyncFailureReason.TRANSFER_TIMEOUT else PolarSyncFailureReason.SENSOR_UNREACHABLE,
-                detailMessage = "Polar H10 backfill timed out after $backfillTimeoutMs ms"
-            ).also {
-                Log.w(TAG, "Polar H10 backfill timed out after $backfillTimeoutMs ms (connected=$connected); falling back cleanly.")
             }
             if (!outcome.success && needsBackfill && workoutId > 0) {
                 recordPendingSync(appContext, workoutId, targetId, effectiveStartTimeMs, endTimeMs)
@@ -725,6 +999,7 @@ object PolarH10OfflineController {
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             Log.w(TAG, "Exception during Polar H10 stopAndBackfillWorkout: ${t.message}", t)
             val failure = PolarSyncFailureClassifier.classifyThrowable(t, connected = connected)
             if (needsBackfill && workoutId > 0) {
@@ -734,9 +1009,7 @@ object PolarH10OfflineController {
             failure
         } finally {
             clearArmedStateIfTokenMatches(expectedArmedToken)
-            if (showOwnNotification && needsBackfill) {
-                dismissSyncNotification(appContext)
-            }
+            if (showOwnNotification && needsBackfill) dismissSyncNotification(appContext)
         }
     }
 
@@ -806,144 +1079,126 @@ object PolarH10OfflineController {
 
         val targetMac = PolarOfflineGattCoordinator.findMacAddressForPolarId(appContext, targetId)
         val targetDeviceName = resolveDeviceNameForPolarId(appContext, targetId)
+        val effectiveConnectTimeoutMs = minOf(pendingConnectionTimeoutMs, backfillTimeoutMs)
+        val effectiveFeatureTimeoutMs = minOf(featureTimeoutMs, backfillTimeoutMs)
+        val effectiveFetchTimeoutMs = minOf(fetchExerciseTimeoutMs, backfillTimeoutMs)
+        val outerTimeoutMs = computeOuterBleSessionTimeoutMs(
+            effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, effectiveFetchTimeoutMs, MAX_PFTP_RECOVERY_ATTEMPTS
+        )
         var connected = false
         return try {
-            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+            // Phase 1: BLE/PFTP fetch inside offline GATT yield lease (with bounded Error 303 & stalled-link reconnect recovery)
+            val phase1Outcome = PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
                 context = appContext,
                 macAddress = targetMac,
                 polarId = targetId,
                 features = H10_OFFLINE_FEATURES,
-                timeoutMs = backfillTimeoutMs,
+                timeoutMs = outerTimeoutMs,
                 apiOverride = apiOverride
             ) { api ->
-                if (!PolarOfflineGattCoordinator.connectWithinTimeout(api, targetId, backfillTimeoutMs)) {
-                    Log.w(TAG, "Polar H10 pending sync connection timed out after $backfillTimeoutMs ms for $targetId")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.SENSOR_UNREACHABLE,
-                        "Pending sync connection timed out after $backfillTimeoutMs ms"
-                    )
-                }
-                connected = true
-                if (PolarOfflineGattCoordinator.isManagedApi(api) &&
-                    !PolarOfflineGattCoordinator.awaitFeaturesReady(api, targetId, H10_SYNC_FEATURES, featureTimeoutMs)
-                ) {
-                    Log.w(TAG, "Polar H10 offline feature timed out during pending sync for $targetId")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.TRANSFER_TIMEOUT,
-                        "Offline feature timed out after $featureTimeoutMs ms"
-                    )
-                }
+                connectAndPrepareBleSession(api, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs, "Pending sync") {
+                    connected = true
+                }?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
 
-                try {
-                    val status = api.requestRecordingStatus(targetId)
-                    if (status.ongoing) {
-                        api.stopRecording(targetId)
-                    }
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error checking/stopping recording for $targetId: ${e.message}")
-                }
-
-                val exercises = try {
-                    api.listExercises(targetId).toList()
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error listing exercises for pending sync on $targetId: ${e.message}")
-                    return@withGattYieldAndPolarApi PolarSyncFailureClassifier.classifyThrowable(e, connected = true)
-                }
-
-                if (exercises.isEmpty()) {
-                    Log.w(TAG, "No exercises found on Polar H10 for pending sync.")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.NO_RECORDING_FOUND,
-                        "No exercises found on Polar H10"
-                    )
-                }
-
-                val matchingEntry = exercises.firstOrNull { entry ->
-                    if (!pendingData.exerciseId.isNullOrEmpty() && entry.path.contains(pendingData.exerciseId)) {
-                        true
-                    } else {
-                        val entryEpochMs = entry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
-                        (pendingData.expectedStartMs > 0 && Math.abs(entryEpochMs - pendingData.expectedStartMs) <= 600_000L) ||
-                            (pendingData.expectedEndMs > 0 && entryEpochMs in pendingData.expectedStartMs..pendingData.expectedEndMs)
-                    }
-                } ?: exercises.firstOrNull()
-
-                if (matchingEntry == null) {
-                    Log.w(TAG, "No matching exercise found for workout $workoutId")
-                    return@withGattYieldAndPolarApi PolarSyncResult.failure(
-                        PolarSyncFailureReason.NO_RECORDING_FOUND,
-                        "No matching exercise found"
-                    )
-                }
-
-                val data = api.fetchExercise(targetId, matchingEntry)
-                val hrSamples = data.hrSamples
-                if (hrSamples.isNotEmpty()) {
-                    val anchorMs = if (pendingData.expectedStartMs > 0L) {
-                        pendingData.expectedStartMs
-                    } else {
-                        matchingEntry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                for (attempt in 0..MAX_PFTP_RECOVERY_ATTEMPTS) {
+                    val exercises = when (
+                        val prep = checkStopAndListExercises(api, targetId, needsBackfill = true, attempt < MAX_PFTP_RECOVERY_ATTEMPTS, "pending sync")
+                    ) {
+                        is PrepareListOutcome.ZeroGapDone -> return@withGattYieldAndPolarApi Phase1FetchOutcome.ZeroGapDone
+                        is PrepareListOutcome.Failed -> return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(prep.result)
+                        is PrepareListOutcome.NeedsReconnect -> {
+                            performCleanPftpReconnect(appContext, api, targetMac, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs)
+                                ?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
+                            continue
+                        }
+                        is PrepareListOutcome.Ready -> prep.exercises
                     }
 
-                    val (intervals, _) = buildAnchoredSamples(
-                        workoutId = workoutId,
-                        hrSamples = hrSamples,
-                        anchorMs = anchorMs,
-                        endTimeMs = pendingData.expectedEndMs
-                    )
+                    val matchingEntry = exercises.firstOrNull { entry ->
+                        if (!pendingData.exerciseId.isNullOrEmpty() && entry.path.contains(pendingData.exerciseId)) {
+                            true
+                        } else {
+                            val entryEpochMs = entry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                            (pendingData.expectedStartMs > 0 && Math.abs(entryEpochMs - pendingData.expectedStartMs) <= 600_000L) ||
+                                (pendingData.expectedEndMs > 0 && entryEpochMs in pendingData.expectedStartMs..pendingData.expectedEndMs)
+                        }
+                    } ?: exercises.firstOrNull()
 
+                    if (matchingEntry == null) {
+                        Log.w(TAG, "No matching exercise found for workout $workoutId")
+                        return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(
+                            PolarSyncResult.failure(PolarSyncFailureReason.NO_RECORDING_FOUND, "No matching exercise found")
+                        )
+                    }
+
+                    when (val single = fetchSingleEntryWithTimeout(api, targetId, matchingEntry, effectiveFetchTimeoutMs)) {
+                        is SingleFetchOutcome.Success -> {
+                            return@withGattYieldAndPolarApi Phase1FetchOutcome.Fetched(
+                                listOf(FetchedH10Exercise(matchingEntry, single.data.hrSamples)),
+                                allSucceeded = true
+                            )
+                        }
+                        is SingleFetchOutcome.Failure -> {
+                            val canRetry = (single.recoverable303 ||
+                                single.result.failureReason == PolarSyncFailureReason.TRANSFER_TIMEOUT) &&
+                                attempt < MAX_PFTP_RECOVERY_ATTEMPTS
+                            if (canRetry) {
+                                Log.w(TAG, "Recoverable pending H10 fetch failure (${single.result.failureReason}): ${single.result.detailMessage}; reconnecting cleanly.")
+                                performCleanPftpReconnect(appContext, api, targetMac, targetId, effectiveConnectTimeoutMs, effectiveFeatureTimeoutMs)
+                                    ?.let { return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(it) }
+                                continue
+                            }
+                            return@withGattYieldAndPolarApi Phase1FetchOutcome.Failed(single.result)
+                        }
+                    }
+                }
+                Phase1FetchOutcome.Failed(PolarSyncResult.failure(PolarSyncFailureReason.PROTOCOL_ERROR, "Pending PFTP recovery exhausted"))
+            }
+
+            when (phase1Outcome) {
+                null -> PolarSyncResult.failure(
+                    reason = if (connected) PolarSyncFailureReason.TRANSFER_TIMEOUT else PolarSyncFailureReason.SENSOR_UNREACHABLE,
+                    detailMessage = "Pending sync timed out after $outerTimeoutMs ms"
+                )
+                is Phase1FetchOutcome.ZeroGapDone -> PolarSyncResult.SUCCESS
+                is Phase1FetchOutcome.Failed -> phase1Outcome.result
+                is Phase1FetchOutcome.Fetched -> {
+                    val fetched = phase1Outcome.entries.first()
+                    val matchingEntry = fetched.entry
+                    val hrSamples = fetched.hrSamples
                     val repo = WorkoutRepository.getInstance(appContext)
                     val baseFileName = repo.getBaseFileName(workoutId) ?: summariesDb.getBaseFileName(workoutId)
 
+                    // Phase 2: SQLite commit strictly OUTSIDE BLE timeout & AFTER releasing GATT yield lease
+                    val anchorMs = if (pendingData.expectedStartMs > 0L) pendingData.expectedStartMs
+                    else matchingEntry.date.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    val intervals = if (hrSamples.isNotEmpty()) {
+                        buildAnchoredSamples(workoutId, hrSamples, anchorMs, pendingData.expectedEndMs).first
+                    } else emptyList()
                     var patchedHrRows = 0
                     if (intervals.isNotEmpty()) {
                         patchedHrRows = patchSamplesAndRecordSensors(
-                            appContext = appContext,
-                            workoutId = workoutId,
-                            baseFileName = baseFileName,
-                            anchorMs = anchorMs,
-                            intervals = intervals,
-                            deviceName = targetDeviceName
+                            appContext, workoutId, baseFileName, anchorMs, intervals, targetDeviceName
                         )
-
-                        val rrRepo = WorkoutRrRepository.getInstance(appContext)
-                        rrRepo.insertIntervals(intervals)
-
-                        // Persist raw telemetry sidecar strictly when no non-empty live sidecar exists (REQ-SET-117.1, ATT-10008)
+                        WorkoutRrRepository.getInstance(appContext).insertIntervals(intervals)
                         recordOfflineSidecarSafely(appContext, baseFileName, targetId, anchorMs, hrSamples)
-
-                        PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(appContext, workoutId, baseFileName)
-                        HrvPostWorkoutRecomputer.recomputeWorkout(appContext, workoutId)
                     }
-
                     summariesDb.clearPolarSyncPending(workoutId)
                     PolarRetrySyncCoordinator.clearState(workoutId)
 
-                    api.removeExercise(targetId, matchingEntry)
-                    Log.i(
-                        TAG,
-                        PolarOfflineHrTimestampAligner.formatBackfillDiagnostics(
-                            controller = "H10-Pending",
-                            workoutId = workoutId,
-                            entryPath = matchingEntry.path,
-                            rawStartTime = null,
-                            anchorMs = anchorMs,
-                            windowStartMs = pendingData.expectedStartMs,
-                            windowEndMs = pendingData.expectedEndMs,
-                            hrValues = intervals.map { (60_000.0 / it.rrMs).roundToInt().coerceIn(30, 250) },
-                            firstSampleMs = intervals.firstOrNull()?.beatTimestampMs,
-                            lastSampleMs = intervals.lastOrNull()?.beatTimestampMs,
-                            patchedCount = patchedHrRows,
-                            committed = intervals.isNotEmpty(),
-                            flashRemoved = true,
-                            beatsCount = intervals.size
-                        )
+                    // Phase 3a: Post-commit flash cleanup strictly AFTER SQLite commit & clearPolarSyncPending
+                    val flashRemoved = cleanupCommittedExercisesOnStrap(
+                        appContext, targetMac, targetId, listOf(matchingEntry), pendingConnectionTimeoutMs
                     )
+                    if (hrSamples.isNotEmpty()) {
+                        logBackfillDiagnostics(BackfillDiag("H10-Pending", workoutId, matchingEntry.path, anchorMs, pendingData.expectedStartMs..pendingData.expectedEndMs, intervals, patchedHrRows, flashRemoved))
+                    }
 
+                    // Phase 3b: Heavy post-processing & export strictly OUTSIDE BLE timeout & GATT yield lease
+                    if (intervals.isNotEmpty()) {
+                        PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(appContext, workoutId, baseFileName)
+                        HrvPostWorkoutRecomputer.recomputeWorkout(appContext, workoutId)
+                    }
                     repo.refreshWorkout(workoutId)
                     if (intervals.isNotEmpty()) {
                         val updatedWorkout = try {
@@ -955,9 +1210,7 @@ object PolarH10OfflineController {
                         if (updatedWorkout != null) {
                             try {
                                 val exportManager = com.atrainingtracker.trainingtracker.exporter.ExportManager(appContext)
-                                if (baseFileName != null) {
-                                    exportManager.invalidateWorkoutExport(baseFileName)
-                                }
+                                if (baseFileName != null) exportManager.invalidateWorkoutExport(baseFileName)
                                 exportManager.exportWorkout(updatedWorkout)
                             } catch (e: Exception) {
                                 Log.w(TAG, "Non-fatal export exception after deferred sync: ${e.message}")
@@ -965,17 +1218,8 @@ object PolarH10OfflineController {
                         }
                     }
                     PolarSyncResult.SUCCESS
-                } else {
-                    api.removeExercise(targetId, matchingEntry)
-                    summariesDb.clearPolarSyncPending(workoutId)
-                    PolarRetrySyncCoordinator.clearState(workoutId)
-                    WorkoutRepository.getInstance(appContext).refreshWorkout(workoutId)
-                    PolarSyncResult.SUCCESS
                 }
-            } ?: PolarSyncResult.failure(
-                reason = if (connected) PolarSyncFailureReason.TRANSFER_TIMEOUT else PolarSyncFailureReason.SENSOR_UNREACHABLE,
-                detailMessage = "Pending sync timed out after $backfillTimeoutMs ms"
-            )
+            }
         } catch (tce: TimeoutCancellationException) {
             currentCoroutineContext().ensureActive()
             Log.w(TAG, "TimeoutCancellationException during Polar H10 syncPendingWorkout (connected=$connected): ${tce.message}")
@@ -986,6 +1230,7 @@ object PolarH10OfflineController {
         } catch (ce: CancellationException) {
             throw ce
         } catch (t: Throwable) {
+            currentCoroutineContext().ensureActive()
             Log.e(TAG, "Exception during Polar H10 syncPendingWorkout: ${t.message}", t)
             PolarSyncFailureClassifier.classifyThrowable(t, connected = connected)
         }

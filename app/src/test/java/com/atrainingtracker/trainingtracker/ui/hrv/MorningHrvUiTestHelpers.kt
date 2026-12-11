@@ -63,6 +63,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.HrvTrendPoin
 import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.formatHrvTrendTooltipLines
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileContent
 import com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileUiState
+import com.atrainingtracker.trainingtracker.ui.athleteprofile.resolveFitnessHubTabs
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -652,7 +653,10 @@ internal object MorningHrvUiTestHelpers {
                     onAddEntry = { _, _, _ -> },
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
-                    initialTab = 1
+                    initialTab = resolveFitnessHubTabs(
+                        enablePmcModel = false,
+                        enableCardioPowerDynamics = false
+                    ).indexOf(R.string.fitness_tab_hrv)
                 )
             }
         }

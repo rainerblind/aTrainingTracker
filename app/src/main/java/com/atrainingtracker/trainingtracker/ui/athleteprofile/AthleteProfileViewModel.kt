@@ -69,12 +69,12 @@ import kotlinx.coroutines.withContext
 
 /**
  * Resolves the list of active tab string resource IDs for the Fitness & Physiology hub
- * in physiological hierarchy order (REQ-UI-513.4, REQ-SET-138.2, REQ-HRV-056.1, TST-UI-513.3):
- * 1. Baseline Anthropometrics & Thresholds (Body & Thresholds)
- * 2. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
- * 3. Training Load & Fatigue Progression (Banister PMC, conditional on [enablePmcModel])
- * 4. Autonomic Recovery & Readiness (HRV & Readiness)
- * 5. Subjective Morning Recovery & Context (Wellness)
+ * in daily-workflow priority order (REQ-UI-513.4, REQ-SET-138.2, REQ-HRV-056.1, TST-UI-513.3):
+ * 1. Training Load & Fatigue Progression (Banister PMC, conditional on [enablePmcModel])
+ * 2. Autonomic Recovery & Readiness (HRV & Readiness)
+ * 3. Subjective Morning Recovery & Context (Wellness)
+ * 4. Baseline Anthropometrics & Thresholds (Body & Thresholds)
+ * 5. Power Curve / Mean Maximal Power (MMP, conditional on [hasMmpBenchmarks])
  * 6. Longitudinal Efficiency (Cardio-Power, conditional on [enableCardioPowerDynamics])
  */
 fun resolveFitnessHubTabs(
@@ -82,15 +82,15 @@ fun resolveFitnessHubTabs(
     enableCardioPowerDynamics: Boolean,
     hasMmpBenchmarks: Boolean = false
 ): List<Int> = buildList {
-    add(R.string.fitness_tab_body)
-    if (hasMmpBenchmarks) {
-        add(R.string.fitness_tab_mmp)
-    }
     if (enablePmcModel) {
         add(R.string.fitness_tab_pmc)
     }
     add(R.string.fitness_tab_hrv)
     add(R.string.fitness_tab_wellness)
+    add(R.string.fitness_tab_body)
+    if (hasMmpBenchmarks) {
+        add(R.string.fitness_tab_mmp)
+    }
     if (enableCardioPowerDynamics) {
         add(R.string.fitness_tab_cardio_power)
     }
@@ -242,7 +242,7 @@ data class AthleteProfileUiState(
     val latestPowerToWeightTimestampMs: Long? = null,
     val selectedPlotMetric: PlotMetricType = PlotMetricType.WEIGHT,
     val selectedTimeRange: MetricsTimeRange = MetricsTimeRange.ALL,
-    val selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.SIX_MONTHS,
+    val selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     val plotPoints: List<MetricPlotPoint> = emptyList(),
     val pmcSummary: PmcSummaryResult = PmcSummaryResult(),
     val pmcPlotPoints: List<PmcDailyPoint> = emptyList(),
@@ -278,11 +278,12 @@ data class AthleteProfileUiState(
         visibility = MorningWellnessVisibilityConfig(),
         days = emptyList()
     ),
-    val hasAnyWellnessEntries: Boolean = false
+    val hasAnyWellnessEntries: Boolean = false,
+    val hasLoadedTuningConfig: Boolean = true
 )
 
 /**
- * Isolated tab UI state for Tab 1 (Body & Thresholds) (`REQ-UI-2803.3`).
+ * Isolated tab UI state for Body & Thresholds (`REQ-UI-2803.3`).
  */
 data class AthleteBodyTabUiState(
     val latestWeightEntry: AthleteMetricEntry? = null,
@@ -306,13 +307,14 @@ data class AthleteBodyTabUiState(
 )
 
 /**
- * Isolated tab UI state for Tab 2 (Banister Performance Management Chart) (`REQ-UI-2803.3`).
+ * Isolated tab UI state for Banister Performance Management Chart (`REQ-UI-2803.3`).
  */
 data class AthletePmcTabUiState(
     val enablePmcModel: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_PMC_MODEL,
-    val selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.SIX_MONTHS,
+    val selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     val pmcSummary: PmcSummaryResult = PmcSummaryResult(),
-    val pmcPlotPoints: List<PmcDailyPoint> = emptyList()
+    val pmcPlotPoints: List<PmcDailyPoint> = emptyList(),
+    val hasLoadedTuningConfig: Boolean = true
 )
 
 /**
@@ -349,7 +351,7 @@ internal fun sortHrvHistoryNewestFirst(entries: List<HrvReadinessEntry>): List<H
     )
 
 /**
- * Isolated tab UI state for Tab 3 (HRV & Readiness) (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`).
+ * Isolated tab UI state for HRV & Readiness (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`).
  */
 data class AthleteHrvTabUiState(
     val hrvReadinessEntries: List<HrvReadinessEntry> = emptyList(),
@@ -363,7 +365,7 @@ data class AthleteHrvTabUiState(
 )
 
 /**
- * Isolated tab UI state for Tab 4 (Cardio-Power Dynamics) (`REQ-UI-2803.3`).
+ * Isolated tab UI state for Cardio-Power Dynamics (`REQ-UI-2803.3`).
  */
 data class AthleteCardioTabUiState(
     val enableCardioPowerDynamics: Boolean = TuningPreferencesDefaults.DEFAULT_ENABLE_CARDIO_POWER_DYNAMICS,
@@ -397,7 +399,8 @@ data class AthleteWellnessTabUiState(
         visibility = MorningWellnessVisibilityConfig(),
         days = emptyList()
     ),
-    val hasAnyWellnessEntries: Boolean = false
+    val hasAnyWellnessEntries: Boolean = false,
+    val hasLoadedTuningConfig: Boolean = true
 )
 
 /**
@@ -422,7 +425,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
 
     private val _selectedPlotMetric = MutableStateFlow(PlotMetricType.WEIGHT)
     private val _selectedTimeRange = MutableStateFlow(MetricsTimeRange.ALL)
-    private val _selectedPmcTimeRange = MutableStateFlow(MetricsTimeRange.SIX_MONTHS)
+    private val _selectedPmcTimeRange = MutableStateFlow(MetricsTimeRange.THREE_MONTHS)
     private val _selectedCardioTrendMetric = MutableStateFlow(CardioTrendMetric.HR_200W)
     private val _selectedCardioTimeRange = MutableStateFlow(MetricsTimeRange.ALL)
     private val _historyFilterMetric = MutableStateFlow<AthleteMetricType?>(null)
@@ -499,7 +502,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         buildDailyTrainingLoadsMap(workoutSamples)
     }
 
-    /** Tab 1 (Body & Thresholds) isolated state flow (`REQ-UI-2803.3`). */
+    /** Body & Thresholds isolated state flow (`REQ-UI-2803.3`). */
     val bodyUiState: StateFlow<AthleteBodyTabUiState> = combine(
         repository.entriesFlow,
         _selectedPlotMetric,
@@ -605,7 +608,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         )
     }
 
-    /** Tab 2 (Banister PMC) isolated state flow (`REQ-UI-2803.3`). */
+    /** Banister PMC isolated state flow (`REQ-UI-2803.3`). */
     val pmcUiState: StateFlow<AthletePmcTabUiState> = combine(
         pmcSummaryFlow,
         _selectedPmcTimeRange,
@@ -620,12 +623,13 @@ class AthleteProfileViewModel @JvmOverloads constructor(
             enablePmcModel = enablePmc,
             selectedPmcTimeRange = pmcTimeRange,
             pmcSummary = pmcSummary,
-            pmcPlotPoints = pmcPlotPoints
+            pmcPlotPoints = pmcPlotPoints,
+            hasLoadedTuningConfig = true
         )
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AthletePmcTabUiState()
+        initialValue = AthletePmcTabUiState(hasLoadedTuningConfig = false)
     )
 
     private val hrvSelectionAndModeFlow = combine(
@@ -644,7 +648,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         )
     }
 
-    /** Tab 3 (HRV & Readiness) isolated state flow (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`). */
+    /** HRV & Readiness isolated state flow (`REQ-UI-2803.3`, `REQ-HRV-040`, `REQ-HRV-041`). */
     val hrvUiState: StateFlow<AthleteHrvTabUiState> = combine(
         _hrvReadinessEntries,
         hrvSelectionAndModeFlow,
@@ -692,7 +696,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         val showRestingHr: Boolean
     )
 
-    /** Tab 4 (Cardio-Power Dynamics) isolated state flow (`REQ-UI-2803.3`). */
+    /** Cardio-Power Dynamics isolated state flow (`REQ-UI-2803.3`). */
     val cardioUiState: StateFlow<AthleteCardioTabUiState> = combine(
         _cardioTrendSamples,
         _selectedCardioTrendMetric,
@@ -820,7 +824,8 @@ class AthleteProfileViewModel @JvmOverloads constructor(
                 allTimeMmpBenchmarks = mmp.allTimeMmpBenchmarks,
                 hasMmpBenchmarks = mmp.hasMmpBenchmarks,
                 selectedMmpDensityGrid = mmp.selectedMmpDensityGrid,
-                showMmpDensityHeatmap = mmp.showMmpDensityHeatmap
+                showMmpDensityHeatmap = mmp.showMmpDensityHeatmap,
+                hasLoadedTuningConfig = pmc.hasLoadedTuningConfig
             )
         },
         wellnessUiState
@@ -834,7 +839,7 @@ class AthleteProfileViewModel @JvmOverloads constructor(
     }.stateIn(
         scope = viewModelScope,
         started = SharingStarted.WhileSubscribed(5_000),
-        initialValue = AthleteProfileUiState()
+        initialValue = AthleteProfileUiState(hasLoadedTuningConfig = false)
     )
 
     private fun buildDailyTrainingLoadsMap(workoutSamples: List<WorkoutTrainingLoadSample>): Map<String, Double> {

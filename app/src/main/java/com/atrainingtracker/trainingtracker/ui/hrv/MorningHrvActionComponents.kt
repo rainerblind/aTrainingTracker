@@ -105,6 +105,7 @@ internal fun ActionButtonsSection(
     onFinishExtensionNow: () -> Unit = {},
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    onDone: () -> Unit = {},
     onSaveStandaloneWellness: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -138,7 +139,8 @@ internal fun ActionButtonsSection(
                 isSaved = uiState.isSaved,
                 recommendDiscard = uiState.recommendDiscard,
                 onDiscard = onDiscard,
-                onSave = onSave
+                onSave = onSave,
+                onDone = onDone
             )
         }
     }
@@ -279,18 +281,32 @@ private fun CompletedActionButtons(
     isSaved: Boolean,
     recommendDiscard: Boolean,
     onDiscard: () -> Unit,
-    onSave: () -> Unit
+    onSave: () -> Unit,
+    onDone: () -> Unit
 ) {
     if (isSaved) {
-        OutlinedButton(
-            onClick = onDiscard,
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 52.dp)
-                .testTag("morning_hrv_discard_button"),
-            shape = RoundedCornerShape(12.dp)
-        ) {
-            SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_discard))
+        val shape = RoundedCornerShape(12.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDiscard,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .testTag("morning_hrv_discard_button"),
+                shape = shape
+            ) {
+                SingleLineButtonText(text = stringResource(R.string.morning_hrv_btn_discard))
+            }
+            Button(
+                onClick = onDone,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 52.dp)
+                    .testTag("morning_hrv_done_button"),
+                shape = shape
+            ) {
+                SingleLineButtonText(text = stringResource(R.string.morning_hrv_pinned_btn_done))
+            }
         }
         return
     }

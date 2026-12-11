@@ -1,16 +1,16 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.227  
+**Version**: 1.0.233  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 162
+**Total Tests**: 163
 
 ---
 
@@ -29,8 +29,8 @@
 
 ### TST-TRK-062: **Live Rearview Radar Vertical Edge Overlay & Gesture Pass-Through Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-062` (`REQ-TRK-062.1`..`REQ-TRK-062.6`)
-- **Component**: `RadarEdgeOverlay.kt`, `TrackingTabsScreen.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `AdvancedTuningAccordion.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5085`, `ATT-6703`, `ATT-7537`, `ATT-7744`, `ATT-8679`, `ATT-9815`
+- **Component**: `RadarEdgeOverlay.kt`, `RadarStatusBadgePill.kt`, `TrackingTabsScreen.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `AdvancedTuningAccordion.kt`, `strings_radar.xml`
+- **Jira**: `ATT-5085`, `ATT-6703`, `ATT-7537`, `ATT-7744`, `ATT-8679`, `ATT-9815`, `ATT-10428`
 - **Test Description**:
   1. *Radar Edge Rail & Full-Screen Kinematics Unit Tests (`TST-TRK-062.1`, `RadarEdgeOverlayTest.kt`)*:
   • Verify target range normalization ($140\text{ m} \to 1.0\text{ (bottom)}$, $70\text{ m} \to 0.5\text{ (mid)}$, $0\text{ m} \to 0.0\text{ (top/cyclist)}$) and multi-target coordinate resolution, asserting vehicles approach upward from bottom to top in both edge rail and `FULL_SCREEN` mode.
@@ -39,9 +39,9 @@
   2. *Semantic Threat Color & Conditional Pulsing Alert Tests (`TST-TRK-062.2`, `RadarEdgeOverlayTest.kt`)*:
   • Verify color mapping (Green = `NONE`, Amber = `APPROACHING`, Red = `FAST_APPROACHING`).
   • Verify pulsing red alert animation is evaluated strictly when `overallThreatLevel == ThreatLevel.FAST_APPROACHING`, yielding constant 1.0f alpha during clear and standard approach.
-  3. *Fail-Safe Disconnect Warning, Error State & Active-Threat Badge Action Tests (`TST-TRK-062.3`, `RadarEdgeOverlayTest.kt`)*:
-  • Verify `DISCONNECTED_ERROR` and `DISCONNECTED` render warning indicator (`RadarStatusBadge` with `ic_device_not_available`) and strictly prohibit green clear state across all overlay modes (`LEFT`, `RIGHT`, `FULL_SCREEN`).
-  • Verify tapping `RadarStatusBadge` in `DISCONNECTED_ERROR` invokes `onReconnectClick` (`REQUEST_START_SEARCH_FOR_PAIRED_DEVICES`), and tapping `RadarStatusBadge` during active threats (`APPROACHING` / `FAST_APPROACHING`, with or without audio snooze) invokes `onBadgeClick` (`RadarLightQuickSwitchSheet`).
+  3. *Disconnect Suppression & Active-Threat Badge Action Tests (`TST-TRK-062.3`, `RadarEdgeOverlayTest.kt`)*:
+  • Verify `DISCONNECTED_ERROR`, `DISCONNECTED`, and `CONNECTING` render ZERO `RadarEdgeOverlay`, ZERO `RadarStatusBadge` (broken-link icon), ZERO `RadarVerticalRail`, and ZERO green clear-state indicators across all overlay modes (`COMPACT_STRIP` `LEFT`/`RIGHT` and `SMART_OVERLAY` / `FULL_SCREEN`), while resetting any latched `175m` range back to `140m` upon reconnect (`ATT-10428`).
+  • Verify tapping `RadarStatusBadge` during active threats (`CONNECTED` + `APPROACHING` / `FAST_APPROACHING`, with or without audio snooze) invokes `onBadgeClick` (`RadarLightQuickSwitchSheet`).
   4. *Clear-State Badge Suppression, Rail Alignment & Touch Pass-Through Compose UI Tests (`TST-TRK-062.4`, `RadarEdgeOverlayTest.kt`)*:
   • Using Robolectric Compose `createComposeRule()` with ZERO `app/src/main/` file reads (`REQ-PRO-049.1`), verify `CONNECTED` + clear road (`targets.isEmpty()`, `ThreatLevel.NONE`, both unsnoozed and `audioSnoozeState.isSnoozed == true`) renders ZERO `RadarStatusBadge` (`assertDoesNotExist()`) across `RadarEdgeSide.LEFT`, `RadarEdgeSide.RIGHT`, and `RadarEdgeSide.FULL_SCREEN` (covering Start tab `page == 0` and live tracking tabs `page > 0`).
   • Verify in `LEFT`/`RIGHT` clear-road mode (`SLIM_RAIL`) that guarding the top `8.dp` + `6.dp` `Spacer`s on badge visibility aligns `RadarVerticalRail` at `y = 0` without a `14.dp` downward shift.
@@ -51,14 +51,14 @@
   • Verify settings UI displays `Compact Strip | Smart Overlay` (DE: `Kompakte Leiste | Smart-Overlay`) and persistent `Left Edge | Right Edge` selectors, conditionally hiding `RadarClearMode` and showing `Smart Overlay Vehicle Style` when `SMART_OVERLAY` is active.
   • Verify `AdvancedTuningAccordion.formatCyclingRadarSubtitle` formats `Compact Strip (<Edge>)` and `Smart Overlay` correctly.
   6. *9-Language Localization Parity & Unused Resource Cleanup Test (`TST-TRK-062.6`, `TranslationParityTest.kt`)*:
-  • Verify 100% key and format parity across `strings_radar.xml` in all 9 supported locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) for all active overlay strings (`radar_overlay_*`, including `radar_overlay_mode_fullscreen`, `radar_overlay_threats*`, `radar_overlay_disconnected`) after cleanly removing orphaned `radar_overlay_clear` and `radar_overlay_connecting` across all 9 locales and orphaned `ic_device_available.xml` (`:app:lintDebug` `UnusedResources` compliance).
+  • Verify 100% key and format parity across `strings_radar.xml` in all 9 supported locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) for all active overlay strings (`radar_overlay_*`, including `radar_overlay_mode_fullscreen`, `radar_overlay_threats*`) after cleanly removing orphaned `radar_overlay_clear`, `radar_overlay_connecting`, and `radar_overlay_disconnected` across all 9 locales and orphaned `ic_device_available.xml` (`:app:lintDebug` `UnusedResources` compliance).
   7. *Clean-Room Targeted Test Suite Execution (`TST-TRK-062.7`)*:
-  • Execute targeted package tests (`com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest`, `com.atrainingtracker.trainingtracker.localization.TranslationParityTest`, `com.atrainingtracker.trainingtracker.ui.tracking.trackingtabs.*`) asserting 100% pass rate.
-  8. *Cockpit Overlay Search Suppression & Reconnect Error Retention Tests (`TST-TRK-062.8`, `TrackingTabsScreenTest.kt`, `BTLERadarDeviceTest.kt`)*:
-  • Verify `TrackingTabsScreen` suppresses `RadarEdgeOverlay` when `radarState.connectionState == RadarConnectionState.CONNECTING` or initial `DISCONNECTED`, and displays it strictly when `CONNECTED`, `DISCONNECTED_ERROR`, or `isSimulating`.
+  • Execute targeted package tests (`com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlayTest`, `com.atrainingtracker.trainingtracker.ui.tracking.TrackingDesignGuidelineComplianceUiTest`, `com.atrainingtracker.trainingtracker.localization.TranslationParityTest`, `com.atrainingtracker.trainingtracker.build.DeadCodeEliminationContractTest`, `com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDeviceTest`) asserting 100% pass rate.
+  8. *Cockpit Overlay Connected-Only Gating & Reconnect Error Retention Tests (`TST-TRK-062.8`, `RadarEdgeOverlayTest.kt`, `BTLERadarDeviceTest.kt`)*:
+  • Verify `TrackingTabsScreen` (`isRadarOverlayVisible`) suppresses `RadarEdgeOverlay` whenever `radarState.connectionState != RadarConnectionState.CONNECTED` (`CONNECTING`, `DISCONNECTED`, and `DISCONNECTED_ERROR`), and displays it strictly when `ScreenMode.TRACKING` and `CONNECTED` (`ATT-10428`).
   • Verify `BTLERadarDevice.startSearching()` preserves `DISCONNECTED_ERROR` when already in error state during reconnect attempts.
-  9. *Visual Self-Inspection `@Preview` Screenshot (`TST-TRK-062.9`, `Rule 8.5`)*:
-  • Capture Light/Dark `@Preview` screenshot PNG at `docs/engineering/walkthroughs/img/ATT-8679_radar_edge_overlay_preview.png` covering `ClearLight` (zero green badge), `ApproachingDark`, `FastThreatAmoled`, and `Disconnected` states, and inspect via `read_file` by both `agent1` and `agent2`.
+  9. *Visual Self-Inspection Screenshot (`TST-TRK-062.9`, `Rule 8.5`)*:
+  • Capture live `emulator-5554` verification screenshot(s) and Robolectric Light/Dark/AMOLED preview composite PNG verifying zero disconnected broken-link badge icon while active-threat/snooze pills render cleanly, and inspect every PNG via `read_file`.
 
 ### TST-TRK-063: **Radar Audio Chime and Haptic Alert Engine Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-063` (`REQ-TRK-063.1`..`REQ-TRK-063.7`)
@@ -489,15 +489,15 @@
 ### TST-TRK-064: **1-Tap Radar Audio Snooze, Peloton Sync & Urban Suppression Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-064` (`REQ-TRK-064.1`..`REQ-TRK-064.7`)
 - **Component**: `RadarSnoozeController.kt`, `RadarAlertManager.kt`, `RadarEdgeOverlay.kt`, `RadarStatusBadgePill.kt`, `RadarLightQuickSwitchSheet.kt`, `RadarState.kt`, `RadarStateRepository.kt`, `BTLERadarDevice.java`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5119`, `ATT-6708`, `ATT-8679`, `ATT-9718`
+- **Jira**: `ATT-5119`, `ATT-6708`, `ATT-8679`, `ATT-9718`, `ATT-10428`
 - **Test Description**:
   1. *Lifecycle-Decoupled Audio Snooze & Resilient Reconnect Tests (`TST-TRK-064.1`, `RadarSnoozeControllerTest.kt`, `RadarAlertManagerTest.kt`)*:
   • Verify audio snooze triggers (15m, 30m, Fast Only, Rest of Ride), countdown decrementing, automatic restoration upon timer expiry, and manual resume across READY, PAUSED, and TRACKING modes.
   • Verify snooze state is preserved across transient BLE drops (`disconnectFromGatt`) and reset cleanly upon explicit workout finish.
   • Verify monotonic time source resilience for snooze duration and expiration against wall-clock jumps (`ATT-7580`).
-  2. *Mode-Aware Unclipped Muted Badge Countdown, Muted-Bell Icon & Approaching Vehicle Count Tests (`TST-TRK-064.2`, `RadarEdgeOverlayTest.kt`, `ATT-9718`)*:
+  2. *Mode-Aware Unclipped Muted Badge Countdown, Muted-Bell Icon & Approaching Vehicle Count Tests (`TST-TRK-064.2`, `RadarEdgeOverlayTest.kt`, `ATT-9718`, `ATT-10428`)*:
   • Verify top `RadarStatusBadgePill` displays muted-bell vector icon (`ic_radar_bell_muted`) and snooze code (`"P"`, `"15m"`, `"U"`, `"!"`, `"M"`) alongside (never replacing or clipping) approaching vehicle count (`targets.size`) during active threats in both `FULL_SCREEN` horizontal dual-rim stadium pill mode and `LEFT`/`RIGHT` Edge Rail mode at `1.0x` and `1.3x` system font scales, while clear-state (`snoozeState.isSnoozed && isClear`) renders zero green badge per `TST-TRK-062.4`.
-  • Verify non-snoozed active threats, fail-safe `DISCONNECTED_ERROR`, click routing (`onBadgeClick` / `onReconnectClick`), zero pointer capture outside the badge, Light & Dark snoozed `@Preview` coverage, and `Rule 8.5` visual PNG verification (`docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png`).
+  • Verify non-snoozed active threats, active-threat click routing (`onBadgeClick`), zero badge/overlay rendering on `DISCONNECTED_ERROR` per `TST-TRK-062.3`, zero pointer capture outside the badge, Light & Dark snoozed `@Preview` coverage, and `Rule 8.5` visual PNG verification (`docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png`).
   • Verify all threat badge accessibility descriptions format cleanly using localized string resources.
   3. *Acoustic Chime Gating, Haptics Preservation & Manual Resume Override Tests (`TST-TRK-064.3`, `RadarAlertManagerTest.kt`)*:
   • Verify `vibrate()` fires on threat transitions even when audio snooze, Peloton sync, or Urban mute is active.
@@ -3376,6 +3376,35 @@
   3. *Paired Polar H10 & Multi-Session Corpus Replay + Contracts (`TST-FIL-080.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
      • Conditionally replay archived paired `2026-12-07_173436.{phone_raw,polar_raw}.csv.gz` (`#8`) asserting `>= 50%` published epochs, `|bias| <= 1.0%`, `MAE <= 1.0%`, `Pearson r >= 0.55` vs Polar H10 200-Hz ground truth, and `0` `nonWaistLeaks`; verify `#47` mean GCTB in `[49.5%, 52.0%]`, `#55` off-center suppression (`< 5%` published), `#46` handheld (`0` leaks), plus LoC/ABI/SWE.3 parity contracts (`N/A - 0 string changes`).
 
+### TST-CON-071: **Unified BLE Scan Coordinator, Cross-Stack 30s Scan Quota, Learned Public/Random Address Resolution & `ACTION_STATE_CHANGED` Recovery Suite (`ATT-10433`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-CON-070` (`REQ-CON-070.1`–`REQ-CON-070.4`)
+- **Component**: `BleScanCoordinator.kt`, `BleAddressTypeStore.kt`, `BluetoothAdapterStateMonitor.kt`, `MyBTLEDevice.java`, `PolarSearchPreScanCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `BTSearchForNewDevicesEngine.java`, `DeviceManager.java`, `DeviceSearchPeriodicRetryCoordinator.kt`, `RadarBluetoothBondingHelper.kt`
+- **Type**: Unit, Integration
+- **Test Methods**:
+  - `BleScanCoordinatorTest#pairedSearchSession_reusesSingleOsScanReplaysCacheAndLazilyResumesAfterPolarMatch_tstCon071_1`
+  - `BleScanCoordinatorTest#unifiedQuota_enforcesFourInThirtySecondsFilterCoverageAndZeroScanEmptyEligibleSet_tstCon071_1`
+  - `BleScanCoordinatorTest#polarTargetMatch_stopsUnderlyingScanOutsideLocksBeforeCallback_tstCon071_1`
+  - `PolarSearchPreScanCoordinatorTest#testStartPreScan_attachesToSharedPairedSessionZeroExtraStartScan_tstCon071_1`
+  - `BTSearchForNewDevicesEngineTest#startAsyncSearch_suspendsPairedSessionEnforcesUnifiedQuotaAndRollsBackOnThrow_tstCon071_1`
+  - `BleAddressTypeStoreTest#stringTokenPersistenceApi35ValidationAndUnconfirmedAlternation_tstCon071_2`
+  - `MyBTLEDeviceAddressAndSearchTest#publicMacInC0ToFfRange_api33ScanAssistNoPoisonAlternatesAndPersistsOnDirectConnect_tstCon071_2`
+  - `MyBTLEDeviceAddressAndSearchTest#connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2`
+  - `RadarBluetoothBondingHelperTest#requestBond_honorsLearnedPublicAddressTypeForC0ToFfMac_tstCon071_2`
+  - `BluetoothAdapterStateMonitorTest#btOffUnwindsBleOnlyPreservingAntAndBtOnResetsPolarBleEnabledAndTriggersSearch_tstCon071_3`
+  - `DeviceManagerSearchQueueTest#pairedBleSearch_outsideLockDispatchSingleScanAndDuplicateStateOnSafety_tstCon071_3`
+  - `PolarOnlineStreamingBridgeTest#testResetBackoffForBluetoothStateOn_reenablesBleAndAllowsImmediateSearchBeforeSdkCallback_TST_CON_071_3`
+- **Test Description**:
+  1. *Shared Paired-Search Session, Lazy Resumption, Coverage & Unified 4/30s Quota (`TST-CON-071.1` — `BleScanCoordinatorTest`, `PolarSearchPreScanCoordinatorTest`, `BTSearchForNewDevicesEngineTest`, `DeviceManagerSearchQueueTest`)*:
+     • Verify `beginPairedSearchSessionForDevices()` filters to eligible unconnected BLE targets (`0` scans when all connected/ANT+/sport-filtered/API<33 Polar), normalizes lowercase MACs safely, executes `1` OS `startScan()` across `4–5` BLE devices (`Polar H10`, `Polar Verity Sense`, 2 wheel sensors, `ATT-Pwr`) × `3` tries, replays fresh (`<= 20 s`) cached `ScanResult`s strictly outside locks, lazily resumes the session scan for remaining queued BLE sensors after a Polar match stops the scan outside locks before `connectToDevice()`, and verifies `isCoveredByActiveFilters` fallback for mid-session added devices.
+     • Verify unified 4-in-30s monotonic quota across `MyBTLEDevice`, `PolarSearchPreScanCoordinator`, and `BTSearchForNewDevicesEngine` (incl. `suspendForNewDeviceDiscovery()` clearing `pairedSessionActive`, clean `scanning = false` abort on quota exhaustion, `startScan()` throw rollback, and `BTSearchForNewDevicesEngineTest` quota reset).
+  2. *String-Token Address-Type Store, API 33–34 Non-Poisoning & Public-MAC Fallback (`TST-CON-071.2` — `BleAddressTypeStoreTest`, `MyBTLEDeviceAddressAndSearchTest`, `RadarBluetoothBondingHelperTest`)*:
+     • Verify `BleAddressTypeStore` persists `"PUBLIC"`/`"RANDOM"` string tokens via `.apply()` (immune to relaxed MockK `getInt() == 0`), validates strictly `PUBLIC (0)`/`RANDOM (1)` on API 35+ `getAddressType()`, exposes `clearForTesting()`, keeps `REQ-CON-023.1` heuristic on unconfirmed Try 1 via injectable `getBuildVersionSdkInt()`, never poisons store on API 33–34 scan-assist connect or pure scan-assist timeout (`mBluetoothGatt == null`), alternates `RANDOM <-> PUBLIC` after direct-connect failure on `D0:C6:37:33:67:AA`, persists `PUBLIC` on direct `STATE_CONNECTED`, and is honored by `RadarBluetoothBondingHelper`.
+  3. *`ACTION_STATE_CHANGED` `STATE_OFF`/`STATE_ON` Recovery, ANT+ Isolation & Outside-Lock Queue Dispatch (`TST-CON-071.3` — `BluetoothAdapterStateMonitorTest`, `DeviceManagerSearchQueueTest`, `MyBTLEDeviceLifecycleTest`, `PolarOnlineStreamingBridgeTest`)*:
+     • Verify `BluetoothAdapterStateMonitor` registers with `RECEIVER_EXPORTED` (`SDK_INT == 0` safe) and unregisters on `shutDown()`; `STATE_TURNING_OFF`/`STATE_OFF` stops active shared scans, clears cache, and unwinds active **BLE-only** search slots without touching `MyANTDevice`; `STATE_ON` sets `PolarOnlineStreamingBridge.bleEnabled = true` + resets backoff, nulls stale disconnected `MyBTLEDevice` GATT handles synchronously before posting `closeGattSafely`, triggers debounced `startSearchForPairedDevices()` strictly when `!isShutDown && !isSearchingForNewRemoteDevices && !isSearchingForARemoteDevice` (duplicate `STATE_ON` never clobbers healthy search), and executes `next.startSearching()` / `endPairedSearchSession()` strictly outside `synchronized (mSearchQueue)`.
+  4. *Behavioral Non-Regression Preservation (`TST-CON-071.4` — `BLEReconnectRobustnessTest`, `PolarOnlineStreamingBridgeTest`, `BTSearchForNewDevicesEngineTest`, `Api26To30PermissionBoundaryMatrixTest`, Contract Suites)*:
+     • Verify `100%` pass preserving `REQ-CON-069.2` exact offline Polar timeout, `REQ-SET-123` zero-scan passive workout convergence, `REQ-CON-052` MIA-only backoff, `REQ-CON-068` discovery GATT release, and `MyBTLEDevice.getScanCallbackForTesting()` compatibility alongside Stage 3 governance/LoC/ABI/SWE.3 verification (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3729,3 +3758,9 @@
 | `1.0.225` | 2026-12-10 | Lane 1 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Gate 3 (`ATT-10420`) Rev 1 alignment on `[Planned]` `TST-FIL-080.1`–`.2`: added explicit assertions for raw-`a` Mode B under dynamic `±8°` pelvic roll (zero gravity leakage), `q -> -q` double-cover canonicalization & sub-5 ms HAL burst anchor stability, immediate `onTravelHeading` slow/stationary/negative-ts suppression without 2.5 s linger, and full `prevRotQ`/`rotDiffOmega`/`gyro`/`heading` cache reset + controller teardown. |
 | `1.0.226` | 2026-12-10 | Lane 2 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Promoted `TST-FIL-080` (`.1`–`.3`, symmetric with `REQ-FIL-080` `v1.0.208`) to `[Verified]` with `5` verbatim `@Tst("TST-FIL-080.*")` method citations (`35/35` Tier-1 targeted & contract PASS across `6` suites: `SmartphoneRunningDynamicsEstimatorTest 9/9`, `AttFusedRunningDynamicsTest 4/4`, `OfflineTelemetryReplayHarnessTest#replay_pairedRauskommen8AndCorpus_* 1/1` [`#8`: `cov=95.0%` (`3295/3467`), `114` bins, `phone=50.16%` vs `polar=50.81%`, `bias=-0.64%`, `MAE=0.78%`, `r=0.633`; `#47`: `n=2233`, `mean=50.60%`, `0` leaks; `#55`: `0/2314` (`0.00%`); `#46`: `0` leaks], `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; live `emulator-5554` `:app:installDebug` cold-launch smoke `APP_PID=3684`, `CRASHES=NONE`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10360/`). |
 | `1.0.227` | 2026-12-10 | Lane 2 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Stage 6 Bounce 1/5 heal: added `2` regression `@Tst("TST-FIL-080.*")` methods (`7` total) verifying active->`null` negative-`tsMs` suppression & post-invalidation fresh 16-step warm-up (`SmartphoneRunningDynamicsEstimatorTest 10/10`) and race-free `device -> rdLock` `flushOutputs()`/`reset()` + unconditional GCTB unregister (`AttFusedRunningDynamicsTest 5/5`); re-verified `37/37` Tier-1 targeted & contract PASS (`#8`: `cov=94.5%` (`3278/3467`), `bias=-0.65%`, `MAE=0.78%`, `r=0.632`; `#47`: `n=2222`, `mean=50.61%`, `0` leaks; `#55`: `0.00%`; `#46`: `0`), `:app:detekt` `0` findings, `fusion_ekf.md` `v1.0.30` (`REQ-FIL-080` trace), and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10360/`. |
+| `1.0.228` | 2026-12-10 | Lane 2 Author (`ATT-10428`, `--as agent1`) | `ATT-10428` | Amended & re-verified `TST-TRK-062` (`.3`, `.6`, `.7`, `.8`, `.9`, `[Verified]`): verified complete suppression of `RadarEdgeOverlay` and `RadarStatusBadgePill` for `DISCONNECTED_ERROR` across all overlay modes, 9-locale `radar_overlay_disconnected` removal, range-latch reset on disconnect, and live `emulator-5554` + `Rule 8.5` screenshot verification (`163/163` targeted PASS across 7 suites: `RadarEdgeOverlayTest 51/51`, `RadarTopDownVehicleMarkerTest 7/7`, `TrackingDesignGuidelineComplianceUiTest 11/11`, `TranslationParityTest 12/12`, `DeadCodeEliminationContractTest 6/6`, `BTLERadarDeviceTest 73/73`, `TrackingTabsFallbackAndPurityUiTest 3/3`; `docs/engineering/test_evidence/tickets/ATT-10428/`). |
+| `1.0.229` | 2026-12-11 | Lane 2 Author (`ATT-10428`, `--as agent1`) | `ATT-10428` | Stage 6 Bounce 1/5 heal (`Rule 8.7`): reconciled `TST-TRK-064.2` (`L492, L500`) to remove stale `onReconnectClick` / `DISCONNECTED_ERROR` badge wording and align with `TST-TRK-062.3` (`onBadgeClick` active-threat routing & zero disconnect badge); cleaned matching stale preview comments in `RadarEdgeOverlayTest.kt`, rebased onto `sprint/2026-12-10_03_Nacht` (`0418457d`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10428/`. |
+| `1.0.230` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Added `[Planned]` `TST-CON-071` (`.1`–`.4`, strictly symmetric with `REQ-CON-070` `v1.0.209`) with `7` planned `@Tst("TST-CON-071.*")` methods covering single-scan shared paired BLE discovery & unified 4/30s quota (`BleScanCoordinatorTest`), learned/alternating `ADDRESS_TYPE_PUBLIC`/`RANDOM` resolution (`BleAddressTypeStoreTest`, `MyBTLEDeviceAddressAndSearchTest`), `ACTION_STATE_CHANGED` `STATE_OFF`/`STATE_ON` recovery (`BluetoothAdapterStateMonitorTest`, `DeviceManagerSearchQueueTest`), and LoC/ABI/SWE.2/SWE.3 governance contracts (`N/A - 0 string changes`). |
+| `1.0.231` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Gate 3 (`ATT-10440`) Rev 1 alignment on `[Planned]` `TST-CON-071.1`–`.4` (symmetric with `REQ-CON-070` `v1.0.210`): added assertions for outside-`mSearchQueue` dispatch, lazy session-scan resumption after Polar match, `isCoveredByActiveFilters` mid-session fallback, `0`-scan eligible-target filtering, string-token `"PUBLIC"`/`"RANDOM"` MockK-safe store & API 33–34 non-poisoning, `STATE_OFF` BLE-only unwind preserving `MyANTDevice`, `PolarOnlineStreamingBridge.bleEnabled = true` on `STATE_ON`, duplicate-`STATE_ON` safety, and `BTSearchForNewDevicesEngine` quota abort & test reset (`N/A - 0 string changes`). |
+| `1.0.232` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Promoted `TST-CON-071` (`.1`–`.4`, symmetric with `REQ-CON-070` `v1.0.211`) to `[Verified]` with `11` verbatim `@Tst("TST-CON-071.*")` method citations (`806/806` `auto_gate.py` Android tests + `25/25` Python tests PASS, `:app:detekt` `0` issues, `0` Kotlin compiler warnings on touched files, `0` new PMD findings, `:app:assembleDebug` PASS, live `emulator-5554` smoke `APP_PID=7655` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`). |
+| `1.0.233` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Stage 6 Bounce 1/5 heal (`12` verbatim `@Tst("TST-CON-071.*")` citations): added `MyBTLEDeviceAddressAndSearchTest#connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2` (outside-`mGattLock` `connectGatt` & `mHandler`-posted scan-assist connect + mid-connect `shutDown()` TOCTOU close), extended `BluetoothAdapterStateMonitorTest` for `STATE_OFF` BLE-unwind advancement to queued `MyANTDevice` and BLE-only `SEARCHING_FINISHED_FOR_ALL_INTENT` broadcast, extended `BTSearchForNewDevicesEngineTest` for quota-exhausted `probeAlreadyConnectedGattDevices()` (`0` scans, `REQ-CON-054.2`), eliminated PMD `UnusedPrivateField` on `MyBTLEDevice` quota constants (`0` PMD findings in touched files), rebased onto `add6ace6`, and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`. |

@@ -871,8 +871,8 @@ class MyBTLEDeviceLifecycleTest {
             startScanMethod.invoke(device, mockAdapter)
             assertTrue("Scan callback must be captured on API $api", scanCallbackSlot.isCaptured)
             scanCallbackSlot.captured.onScanResult(1, scanResult)
-            verify(exactly = 1) { scanDevice.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
             while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            verify(exactly = 1) { scanDevice.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
 
             // 3. onConnectionStateChange -> discoverServices()
             device.setGatt(gatt)

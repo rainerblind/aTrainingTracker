@@ -217,7 +217,7 @@
       {
         "id": "B1",
         "name": "Tooling, Process & Architecture Contracts + Weekly Python Baseline",
-        "target_release": "V5.0.0-rc1",
+        "target_release": "5.0.0-beta.2026-12-13",
         "target_date": "2026-12-13",
         "domains": [
           "PRO",

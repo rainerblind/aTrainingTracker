@@ -3,10 +3,10 @@
 **Document ID**: `DOC-MGT-QA`  
 **Document Identifier**: `QA-PLAN-ATT`  
 **Standard**: ASPICE 4.0 `SUP.1` (Quality Assurance — PAM 4.0 `SUP.1.BP1`–`BP7`)  
-**Target Release**: `V5.0.0` | **Version**: 1.3.5  
+**Target Release**: `V5.0.0` | **Version**: 1.3.6  
 **Status**: Approved | **Approver**: Rainer Blind (PO) | **Date**: 2026-12-06  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 **Governing Tickets**: [ATT-8212](https://atrainingtracker.atlassian.net/browse/ATT-8212), [ATT-8213](https://atrainingtracker.atlassian.net/browse/ATT-8213), [ATT-8164](https://atrainingtracker.atlassian.net/browse/ATT-8164), [ATT-8169](https://atrainingtracker.atlassian.net/browse/ATT-8169), [ATT-8222](https://atrainingtracker.atlassian.net/browse/ATT-8222), [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494), [ATT-9517](https://atrainingtracker.atlassian.net/browse/ATT-9517), [ATT-9546](https://atrainingtracker.atlassian.net/browse/ATT-9546), [ATT-9567](https://atrainingtracker.atlassian.net/browse/ATT-9567), [ATT-9743](https://atrainingtracker.atlassian.net/browse/ATT-9743), [ATT-9922](https://atrainingtracker.atlassian.net/browse/ATT-9922), [ATT-10061](https://atrainingtracker.atlassian.net/browse/ATT-10061), [ATT-10089](https://atrainingtracker.atlassian.net/browse/ATT-10089), [ATT-10106](https://atrainingtracker.atlassian.net/browse/ATT-10106), [ATT-10186](https://atrainingtracker.atlassian.net/browse/ATT-10186) | **Requirements**: `REQ-PRO-091`, `REQ-PRO-095`, `REQ-PRO-096`, `REQ-PRO-061`, `REQ-PRO-108`, `REQ-PRO-120`, `REQ-PRO-123`, `REQ-PRO-135`, `REQ-PRO-136`, `REQ-PRO-145`, `REQ-PRO-148`, `REQ-TST-005`  
 
 ---
@@ -148,7 +148,7 @@ Per `docs/architecture/adr_001_java_core_services_migration.md` (`ADR-001` / `RE
 
 | Milestone | Target Release / Date | Domain-Sliced Candidate Remediation Slices | Legacy Count | Target Remaining Ceiling |
 | :--- | :--- | :--- | :---: | :---: |
-| **`B1`** | `V5.0.0-rc1` (`2026-12-13`) | Weekly Python baseline rerun (`31` pending `TST-PRO-*`) + Slice 1a (`PRO`: `99` in `tools/test_*.py`) + Slice 1b (`TOOL`/`ARC`/`BLD`/`TST`: `20`) | `119` | `<= 951` |
+| **`B1`** | `5.0.0-beta.2026-12-13` (`2026-12-13`) | Weekly Python baseline rerun (`31` pending `TST-PRO-*`) + Slice 1a (`PRO`: `99` in `tools/test_*.py`) + Slice 1b (`TOOL`/`ARC`/`BLD`/`TST`: `20`) | `119` | `<= 951` |
 | **`B2`** | `V5.0.0` GA (`2026-12-28`) | Slice 2a (`TRK`/`STB`: `101`) + Slice 2b (`FIL`/`SEN`/`FUSION`/`RAD`/`SIM`: `67`) + Slice 2c (`DAT`/`MIG`/`WKO`/`CLM`: `80`) | `248` | `<= 703` |
 | **`B3`** | `V5.1.0` (`2027-01-31`) | Slice 3a (`SET`/`NAV`: `76`) + Slice 3b (`MAP`/`CON`/`EXP`/`PER`/`REV`: `164`) + Slice 3c (remaining non-UI prefixes: `55`) | `295` | `<= 408` |
 | **`B4`** | `V5.2.0` (`2027-02-28`) | Slice 4a–4d (`UI`: `408` across Compose/View test batches, ~`100`/sprint) + Slice 4e (`doc_lint_only_excluded`: `22` reconciled to behavioral tests or `[Implemented]`) | `430` | `0` |

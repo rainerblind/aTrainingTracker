@@ -184,7 +184,7 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
         detachAndGiveUpDevice: Runnable,
         searchNextRunnable: Runnable
     ) {
-        synchronized(searchQueue) {
+        val shouldSearchNext = synchronized(searchQueue) {
             if (isShutDown) return
             val device = remoteDevices[deviceId] ?: return
             if (device !== current || device.isReceivingData || searchQueue.contains(device) || currentlySearchingSupplier.get() === device) {
@@ -200,9 +200,10 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
             }
             deviceTries[device] = 1
             searchQueue.addLast(device)
-            if (currentlySearchingSupplier.get() == null) {
-                searchNextRunnable.run()
-            }
+            currentlySearchingSupplier.get() == null
+        }
+        if (shouldSearchNext) {
+            searchNextRunnable.run()
         }
     }
 

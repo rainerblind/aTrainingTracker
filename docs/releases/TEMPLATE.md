@@ -10,7 +10,7 @@
 ---
 
 ## 1. Executive Summary & Verification Gating Checklist
-In accordance with **REQ-PRO-072**, **REQ-PRO-112**, and `.agents/skills/release-manager/SKILL.md`, release qualification requires mandatory unit/software-integration evidence and physical SYS.5 verification evidence before release candidate tag creation and distribution.
+In accordance with **REQ-PRO-072**, **REQ-PRO-112**, and `.agents/skills/release-manager/SKILL.md`, release qualification requires mandatory unit/software-integration evidence and physical SYS.5 verification evidence before production release tag creation and distribution.
 
 | Gate | Category | Evidence Artifact | Required Threshold | Verdict |
 | :--- | :--- | :--- | :--- | :--- |
@@ -53,7 +53,7 @@ In accordance with ASPICE 4.0 Finding K1 and REQ-PRO-098, physical field verific
 ---
 
 ## 5. Release Decision & Formal Sign-Off
-Release candidate tag creation and Play Store distribution are approved only when all gates pass and the Product Owner has formally attested to physical field verification.
+Production release tag creation and Play Store distribution are approved only when all gates pass and the Product Owner has formally attested to physical field verification.
 
 * **Release Manager**: ___________________________ Date: ____________
 * **System Verification Lead**: ___________________ Date: ____________

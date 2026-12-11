@@ -50,6 +50,7 @@ import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
@@ -101,6 +102,7 @@ class PolarH10OfflineControllerTest {
         every { android.util.Log.i(any(), any()) } returns 0
         every { android.util.Log.w(any(), any<String>()) } returns 0
         every { android.util.Log.w(any(), any(), any()) } returns 0
+        every { android.util.Log.e(any(), any()) } returns 0
         every { android.util.Log.e(any(), any(), any()) } returns 0
 
         mockkStatic(DevicesDatabaseManager::class)
@@ -321,7 +323,8 @@ class PolarH10OfflineControllerTest {
         coVerify(exactly = 1) { mockRrRepo.insertIntervals(any()) }
         coVerify(exactly = 1) { HrvPostWorkoutRecomputer.recomputeWorkout(any(), 123L) }
         coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
-        verify(exactly = 1) { mockBtleDevice.resumeGattOperations() }
+        verify(exactly = 2) { mockBtleDevice.pauseGattOperations() }
+        verify(exactly = 2) { mockBtleDevice.resumeGattOperations() }
         assertFalse("Armed state must reset after stop", PolarH10OfflineController.isRecordingArmed())
     }
 
@@ -1304,5 +1307,338 @@ class PolarH10OfflineControllerTest {
         assertFalse(unreachableStopResult.success)
         assertEquals(PolarSyncFailureReason.SENSOR_UNREACHABLE, unreachableStopResult.failureReason)
         assertNull(PolarRetrySyncCoordinator.stateFor(8475L).failureReason)
+    }
+
+    @Tst("TST-SET-148.2")
+    @Test
+    fun testDecoupledFetchTimeoutAndPostYieldProcessing_runsSqliteRecomputeAndExportOutsideYield_TST_SET_148_2() = runBlocking {
+        assertTrue("FETCH_EXERCISE_TIMEOUT_MS must be >= 120_000L", PolarH10OfflineController.FETCH_EXERCISE_TIMEOUT_MS >= 120_000L)
+        assertTrue("PFTP_CLEANUP_TIMEOUT_MS must be >= 25_000L", PolarH10OfflineController.PFTP_CLEANUP_TIMEOUT_MS >= 25_000L)
+        assertEquals(30_000L, PolarH10OfflineController.PENDING_CONNECTION_TIMEOUT_MS)
+
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.fetchExerciseTimeoutMs = 80L
+        PolarH10OfflineController.pmdStopSettleDelayMs = 0L
+        every { context.applicationContext } returns context
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(any()) } returns emptyList()
+        every { mockSamplesDb.hasMissingHeartRateSamples(any()) } returns true
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 820, 810))
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        val yieldActiveDuringPatch = java.util.concurrent.atomic.AtomicBoolean(true)
+        val yieldActiveDuringRr = java.util.concurrent.atomic.AtomicBoolean(true)
+        val yieldActiveDuringHrv = java.util.concurrent.atomic.AtomicBoolean(true)
+        val yieldActiveDuringPhys = java.util.concurrent.atomic.AtomicBoolean(true)
+
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } answers {
+            yieldActiveDuringPatch.set(PolarOfflineGattCoordinator.isOfflineGattYieldActive("1C3B2421", "AA:BB:CC:DD:EE:FF"))
+            Thread.sleep(110L) // Exceeds fetchExerciseTimeoutMs=80L: must NOT abort!
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(3, 3, 3)
+        }
+        coEvery { mockRrRepo.insertIntervals(any()) } coAnswers {
+            yieldActiveDuringRr.set(PolarOfflineGattCoordinator.isOfflineGattYieldActive("1C3B2421", "AA:BB:CC:DD:EE:FF"))
+            3
+        }
+        every { PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(any(), any(), any()) } answers {
+            yieldActiveDuringPhys.set(PolarOfflineGattCoordinator.isOfflineGattYieldActive("1C3B2421", "AA:BB:CC:DD:EE:FF"))
+            true
+        }
+        coEvery { HrvPostWorkoutRecomputer.recomputeWorkout(any(), any()) } coAnswers {
+            yieldActiveDuringHrv.set(PolarOfflineGattCoordinator.isOfflineGattYieldActive("1C3B2421", "AA:BB:CC:DD:EE:FF"))
+            delay(110L) // Exceeds fetchExerciseTimeoutMs=80L: must NOT abort!
+            true
+        }
+
+        // 1. stopAndBackfillWorkoutResult executes SQLite + recompute strictly outside yield lease & BLE timeout
+        val stopRes = PolarH10OfflineController.stopAndBackfillWorkoutResult(context, 8501L, "2026-12-10_stop", 1_700_000_000_000L)
+        assertTrue("Slow post-fetch SQLite/HRV must not trigger BLE timeout", stopRes.success)
+        assertFalse("WorkoutSamples patch must run outside GATT yield lease", yieldActiveDuringPatch.get())
+        assertFalse("WorkoutRr insert must run outside GATT yield lease", yieldActiveDuringRr.get())
+        assertFalse("Physiology recompute must run outside GATT yield lease", yieldActiveDuringPhys.get())
+        assertFalse("HRV recompute must run outside GATT yield lease", yieldActiveDuringHrv.get())
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+        // 2. syncPendingWorkoutResult with empty hrSamples executes Phases 2 -> 3a -> 3b cleanly (clears pending, removes flash, refreshes repo)
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(8502L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8502", startMs, startMs + 60_000L, true)
+        every { mockWorkoutRepo.getBaseFileName(8502L) } returns "2026-12-10_empty"
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, emptyList())
+        val emptyRes = PolarH10OfflineController.syncPendingWorkoutResult(context, 8502L)
+        assertTrue("Empty-hrSamples pending sync must succeed across Phases 2->3a->3b", emptyRes.success)
+        verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(8502L) }
+        verify(atLeast = 1) { mockWorkoutRepo.refreshWorkout(8502L) }
+        coVerify(exactly = 2) { mockApi.removeExercise("1C3B2421", testEntry) }
+    }
+
+    @Tst("TST-SET-148.3")
+    @Test
+    fun testBoundedPftpError303AndStalledLinkRecovery_reconnectsOnceAndCommitsBeforeRemoveExercise_TST_SET_148_3() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.pftpReconnectSettleDelayMs = 10L
+        PolarH10OfflineController.pmdStopSettleDelayMs = 0L
+        every { context.applicationContext } returns context
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(8601L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8601", startMs, startMs + 60_000L, true)
+        every { mockWorkoutRepo.getBaseFileName(8601L) } returns "2026-12-10_pftp303"
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 2)
+        coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+
+        val pftp303 = mockk<BlePsFtpUtils.PftpResponseError>(relaxed = true) {
+            every { error } returns 303
+            every { message } returns "Air packet lost! Error: 303"
+        }
+
+        // 1. requestRecordingStatus throws Error 303 on attempt 0 -> clean reconnect -> attempt 1 succeeds & commits before removeExercise
+        val statusCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } coAnswers {
+            if (statusCalls.incrementAndGet() == 1) throw pftp303
+            PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        }
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 810))
+        val statusRecovered = PolarH10OfflineController.syncPendingWorkoutResult(context, 8601L)
+        assertTrue("Error 303 on requestRecordingStatus must recover via 1 clean reconnect", statusRecovered.success)
+        assertEquals(2, statusCalls.get())
+        verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(8601L) }
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+        // 2. fetchExercise stalls/times out on attempt 0 in syncPendingWorkoutResult -> 1 clean reconnect -> attempt 1 succeeds
+        clearMocks(mockApi, mockSummariesDb, answers = false, recordedCalls = true)
+        every { mockSummariesDb.getPolarPendingSyncData(8601L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8601", startMs, startMs + 60_000L, true)
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        PolarH10OfflineController.fetchExerciseTimeoutMs = 40L
+        val fetchCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } coAnswers {
+            if (fetchCalls.incrementAndGet() == 1) delay(200L)
+            PolarExerciseData(1, listOf(800, 820))
+        }
+        val stallRecovered = PolarH10OfflineController.syncPendingWorkoutResult(context, 8601L)
+        assertTrue("Stalled pending fetch must recover on attempt 2 after bounded reconnect", stallRecovered.success)
+        assertEquals(2, fetchCalls.get())
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+        // 3. listExercises throws Error 303 on attempt 0 -> clean reconnect -> attempt 1 succeeds & commits before removeExercise
+        clearMocks(mockApi, mockSummariesDb, answers = false, recordedCalls = true)
+        every { mockSummariesDb.getPolarPendingSyncData(8601L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8601", startMs, startMs + 60_000L, true)
+        PolarH10OfflineController.fetchExerciseTimeoutMs = 5_000L
+        val listCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        every { mockApi.listExercises("1C3B2421") } answers {
+            if (listCalls.incrementAndGet() == 1) kotlinx.coroutines.flow.flow { throw pftp303 }
+            else flowOf(testEntry)
+        }
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 815))
+        val listRecovered = PolarH10OfflineController.syncPendingWorkoutResult(context, 8601L)
+        assertTrue("Error 303 on listExercises must recover via 1 clean reconnect", listRecovered.success)
+        assertEquals(2, listCalls.get())
+        verify(exactly = 1) { mockSummariesDb.clearPolarSyncPending(8601L) }
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+        // 4. Persistent Error 303 across both attempts -> bounded exit with PROTOCOL_ERROR & 0 removeExercise()
+        clearMocks(mockApi, mockSummariesDb, answers = false, recordedCalls = true)
+        every { mockSummariesDb.getPolarPendingSyncData(8601L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8601", startMs, startMs + 60_000L, true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } throws pftp303
+        val exhausted = PolarH10OfflineController.syncPendingWorkoutResult(context, 8601L)
+        assertFalse(exhausted.success)
+        assertEquals(PolarSyncFailureReason.PROTOCOL_ERROR, exhausted.failureReason)
+        coVerify(exactly = 2) { mockApi.fetchExercise("1C3B2421", testEntry) }
+        coVerify(exactly = 0) { mockApi.removeExercise(any(), any()) }
+        verify(exactly = 0) { mockSummariesDb.clearPolarSyncPending(any()) }
+
+        // 5. SQLite commit failure must prevent removeExercise() & clearPolarSyncPending()
+        clearMocks(mockApi, mockSummariesDb, answers = false, recordedCalls = true)
+        every { mockSummariesDb.getPolarPendingSyncData(8601L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8601", startMs, startMs + 60_000L, true)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 810))
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } throws IllegalStateException("SQLite disk full")
+        val sqliteFail = PolarH10OfflineController.syncPendingWorkoutResult(context, 8601L)
+        assertFalse("SQLite commit failure must fail sync without deleting flash", sqliteFail.success)
+        coVerify(exactly = 0) { mockApi.removeExercise(any(), any()) }
+        verify(exactly = 0) { mockSummariesDb.clearPolarSyncPending(any()) }
+    }
+
+    @Tst("TST-SET-148.4")
+    @Test
+    fun testWrappedTimeoutCancellationException_classifiesTransferTimeoutPreservesArmedTokenAndZeroGapFastPath_TST_SET_148_4() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.pftpReconnectSettleDelayMs = 5L
+        PolarH10OfflineController.pmdStopSettleDelayMs = 0L
+        every { context.applicationContext } returns context
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(any()) } returns emptyList()
+        every { mockSamplesDb.hasMissingHeartRateSamples(any()) } returns true
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+
+        // 1. BDBleApiImpl.handleError()-wrapped TimeoutCancellationException inside plain Exception -> TRANSFER_TIMEOUT, pending=1, flash intact, newer armed token preserved
+        PolarH10OfflineController.setArmedForTesting(true)
+        val oldToken = PolarH10OfflineController.getArmedSessionToken()
+        PolarH10OfflineController.setArmedMetadataForTesting("1C3B2421", "ATT_WRAPPED")
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } coAnswers {
+            // Simulate a newer workout re-arming while this older backfill times out
+            PolarH10OfflineController.setArmedForTesting(true)
+            val tce = runCatching { withTimeout(1L) { delay(50L) } }.exceptionOrNull()!!
+            throw IllegalStateException("kotlinx.coroutines.TimeoutCancellationException: Timed out waiting for 30000 ms", tce)
+        }
+        val wrappedRes = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context, workoutId = 8701L, baseFileName = "2026-12-10_wrapped",
+            startTimeMs = 1_700_000_000_000L, expectedArmedToken = oldToken
+        )
+        assertFalse(wrappedRes.success)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, wrappedRes.failureReason)
+        assertEquals(PolarSyncFailureReason.TRANSFER_TIMEOUT, PolarRetrySyncCoordinator.stateFor(8701L).failureReason)
+        assertTrue("Newer workout armed token must NOT be cleared by older timed-out backfill", PolarH10OfflineController.isRecordingArmed())
+        verify(exactly = 1) { mockSummariesDb.setPolarSyncPending(8701L, "1C3B2421", "ATT_WRAPPED", 1_700_000_000_000L, any()) }
+        coVerify(exactly = 0) { mockApi.removeExercise(any(), any()) }
+
+        // 2. Genuine parent coroutine cancellation propagates CancellationException even if BDBleApiImpl wraps it in plain Exception
+        val entered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } coAnswers {
+            entered.complete(Unit)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw IllegalStateException("BDBleApiImpl wrapped cancel", ce)
+            }
+        }
+        val cancelledJob = this.launch(kotlinx.coroutines.Dispatchers.Default) {
+            PolarH10OfflineController.stopAndBackfillWorkoutResult(context, 8702L, "2026-12-10_cancel", 1_700_000_000_000L)
+        }
+        withTimeout(2_000L) { entered.await() }
+        cancelledJob.cancel()
+        cancelledJob.join()
+        assertTrue("Parent cancellation must cancel job cleanly", cancelledJob.isCancelled)
+
+        // 3. Zero-gap fast path (needsBackfill == false) remains unchanged: skips fetchExercise and removes flash entry
+        clearMocks(mockApi, answers = false, recordedCalls = true)
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(8703L) } returns listOf(
+            WorkoutRrInterval(workoutId = 8703L, beatIndex = 0, beatTimestampMs = 1_700_000_001_000L, rrMs = 800f, artifactFlag = 0, gapBeats = 0)
+        )
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-10_zerogap") } returns false
+        every { mockSamplesDb.hasMissingPerDeviceOrRrSamples("2026-12-10_zerogap", any()) } returns false
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        val zeroGapRes = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context, workoutId = 8703L, baseFileName = "2026-12-10_zerogap", startTimeMs = 1_700_000_000_000L
+        )
+        assertTrue("Zero-gap fast path must succeed", zeroGapRes.success)
+        coVerify(exactly = 0) { mockApi.fetchExercise(any(), any()) }
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+    }
+
+    @Tst("TST-SET-148.4")
+    @Test
+    fun testCleanupCommittedExercises_wrappedParentCancellationInRemoveExercisePropagates_TST_SET_148_4() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.pmdStopSettleDelayMs = 0L
+        every { context.applicationContext } returns context
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(8800L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8800", startMs, startMs + 60_000L, true)
+        every { mockSummariesDb.getBaseFileName(8800L) } returns "2026-12-10_cleanup_cancel"
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.waitForConnection("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 810))
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 2)
+        coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+        every { mockSummariesDb.clearPolarSyncPending(8800L) } just Runs
+
+        val enteredRemove = kotlinx.coroutines.CompletableDeferred<Unit>()
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } coAnswers {
+            enteredRemove.complete(Unit)
+            try {
+                kotlinx.coroutines.awaitCancellation()
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw IllegalStateException("BDBleApiImpl wrapped removeExercise cancel", ce)
+            }
+        }
+
+        val job = this.launch(kotlinx.coroutines.Dispatchers.Default) {
+            PolarH10OfflineController.syncPendingWorkoutResult(context, 8800L)
+        }
+        withTimeout(2_000L) { enteredRemove.await() }
+        job.cancel()
+        job.join()
+
+        assertTrue("Wrapped parent CancellationException inside removeExercise must cancel parent job", job.isCancelled)
+        verify(exactly = 0) { PostWorkoutPhysiologyRecomputer.recomputeAfterHrBackfill(any(), any(), any()) }
+        coVerify(exactly = 0) { HrvPostWorkoutRecomputer.recomputeWorkout(any(), any()) }
+    }
+
+    @Tst("TST-SET-148.2")
+    @Test
+    fun testColdNonBridgeAftermathPhase3a_honorsPendingConnectionTimeoutOver5sStopCap_TST_SET_148_2() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = mockApi
+        PolarH10OfflineController.pmdStopSettleDelayMs = 0L
+        PolarH10OfflineController.stopConnectionTimeoutMs = 40L
+        PolarH10OfflineController.pendingConnectionTimeoutMs = 2_000L
+        PolarH10OfflineController.pftpCleanupTimeoutMs = 2_000L
+        PolarH10OfflineController.backfillTimeoutMs = 10_000L
+        every { context.applicationContext } returns context
+        val startMs = 1_700_000_000_000L
+        every { mockSummariesDb.getPolarPendingSyncData(8801L) } returns
+            WorkoutSummariesDatabaseManager.PolarPendingSyncData("1C3B2421", "ATT_8801", startMs, startMs + 60_000L, true)
+        every { mockSummariesDb.getBaseFileName(8801L) } returns "2026-12-10_cold_aftermath"
+        coEvery { mockApi.connectToDevice("1C3B2421") } just Runs
+        coEvery { mockApi.requestRecordingStatus("1C3B2421") } returns PolarH10OfflineExerciseApi.PolarRecordingStatus(false, "", true)
+        every { mockApi.listExercises("1C3B2421") } returns flowOf(testEntry)
+        coEvery { mockApi.fetchExercise("1C3B2421", testEntry) } returns PolarExerciseData(1, listOf(800, 810))
+        coEvery { mockApi.removeExercise("1C3B2421", testEntry) } just Runs
+        coEvery { mockApi.disconnectFromDevice("1C3B2421") } just Runs
+        every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } returns
+            WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(2, 2, 2)
+        coEvery { mockRrRepo.insertIntervals(any()) } returns 2
+        every { mockSummariesDb.clearPolarSyncPending(8801L) } just Runs
+
+        // 1. Cold non-bridge Aftermath: Phase 3a waitForConnection takes 120ms (> 40ms stopConnectionTimeoutMs, < 2000ms pendingConnectionTimeoutMs)
+        val pendingConnCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { mockApi.waitForConnection("1C3B2421") } coAnswers {
+            if (pendingConnCalls.incrementAndGet() == 2) delay(120L)
+        }
+        val aftermathRes = PolarH10OfflineController.syncPendingWorkoutResult(context, 8801L)
+        assertTrue("Cold Aftermath backfill must succeed", aftermathRes.success)
+        assertEquals(2, pendingConnCalls.get())
+        coVerify(exactly = 1) { mockApi.removeExercise("1C3B2421", testEntry) }
+
+        // 2. Stop-time backfill keeps stopConnectionTimeoutMs (40ms): 120ms Phase 3a reconnect times out cleanly without blocking
+        clearMocks(mockApi, answers = false, recordedCalls = true)
+        PolarH10OfflineController.setArmedForTesting(true)
+        PolarH10OfflineController.setArmedMetadataForTesting("1C3B2421", "ATT_STOP_CAP")
+        every { mockRrRepo.getIntervalsForWorkoutBlocking(8802L) } returns emptyList()
+        every { mockSamplesDb.hasMissingHeartRateSamples("2026-12-10_stop_cap") } returns true
+        val stopConnCalls = java.util.concurrent.atomic.AtomicInteger(0)
+        coEvery { mockApi.waitForConnection("1C3B2421") } coAnswers {
+            if (stopConnCalls.incrementAndGet() == 2) delay(120L)
+        }
+        val stopRes = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context, workoutId = 8802L, baseFileName = "2026-12-10_stop_cap", startTimeMs = startMs
+        )
+        assertTrue("Stop-time backfill SQLite commit remains successful even if Phase 3a reconnect exceeds 40ms stop cap", stopRes.success)
+        coVerify(exactly = 0) { mockApi.removeExercise("1C3B2421", testEntry) }
     }
 }

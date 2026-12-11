@@ -352,13 +352,6 @@ object RadarOverlayMath {
     }
 
     /**
-     * Checks if the radar is in fail-safe disconnect / error mode (REQ-TRK-062.4).
-     */
-    fun isFailSafeDisconnect(connectionState: RadarConnectionState): Boolean {
-        return connectionState == RadarConnectionState.DISCONNECTED_ERROR
-    }
-
-    /**
      * Resolves the authoritative threat color token for a given [ThreatLevel] (REQ-TRK-062.2).
      */
     fun resolveThreatColor(threatLevel: ThreatLevel): Color {
@@ -414,14 +407,14 @@ object RadarOverlayMath {
  * Invariants:
  * - Touch pass-through: The outer container and vertical rail do NOT attach click or pointer listeners,
  *   allowing unhindered HorizontalPager paging, Live Map pan/zoom, and system edge back gestures (REQ-TRK-062.3).
- * - Only the top compact status badge pill (rendered strictly for [RadarConnectionState.DISCONNECTED_ERROR]
- *   or active threats) consumes tap events for reconnect/settings (REQ-TRK-062.3).
+ * - Only the top compact status badge pill (rendered strictly while [RadarConnectionState.CONNECTED]
+ *   with active threats) consumes tap events for radar light/snooze quick-switch (REQ-TRK-062.3/.4).
  * - Clear-road status suppresses [RadarStatusBadgePill] completely (including snoozed clear) and guards
  *   top vertical spacers on badge visibility so [RadarVerticalRail] does not shift downward (REQ-TRK-062.3).
- * - Fail-safe disconnect: Displays an amber hazard badge and NEVER displays green "All Clear" when
- *   in [RadarConnectionState.DISCONNECTED_ERROR] (REQ-TRK-062.4).
+ * - Non-connected states ([RadarConnectionState.DISCONNECTED_ERROR], [RadarConnectionState.DISCONNECTED],
+ *   [RadarConnectionState.CONNECTING]) reset monotonic range-latch / hysteresis sessions and suppress all
+ *   overlay and badge rendering (REQ-TRK-062.4, ATT-10428).
  */
-@Suppress("LongMethod")
 @Composable
 fun RadarEdgeOverlay(
     radarState: RadarState,
@@ -431,7 +424,6 @@ fun RadarEdgeOverlay(
     fullScreenMarkerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
     modifier: Modifier = Modifier,
     onBadgeClick: () -> Unit = {},
-    onReconnectClick: (() -> Unit)? = null,
     overlayMode: RadarOverlayMode = if (edgeSide == RadarEdgeSide.FULL_SCREEN) {
         RadarOverlayMode.SMART_OVERLAY
     } else {
@@ -440,16 +432,103 @@ fun RadarEdgeOverlay(
 ) {
     val isSmartOverlay = overlayMode == RadarOverlayMode.SMART_OVERLAY || edgeSide == RadarEdgeSide.FULL_SCREEN
     val preferredEdgeSide = if (edgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
-    val hasActiveThreats = radarState.targets.isNotEmpty() || radarState.overallThreatLevel != ThreatLevel.NONE
     val isConnected = radarState.connectionState == RadarConnectionState.CONNECTED
+    val hasActiveThreats = isConnected &&
+        (radarState.targets.isNotEmpty() || radarState.overallThreatLevel != ThreatLevel.NONE)
     val isClear = isConnected && !hasActiveThreats
-    val isDisconnectError = RadarOverlayMath.isFailSafeDisconnect(radarState.connectionState)
-    val showStatusBadge = isDisconnectError || hasActiveThreats
-    val has2DData = radarState.targets.any {
-        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
+
+    // Monotonic 140m/175m range latch & hysteresis sessions reset on disconnect (REQ-TRK-062.4/.7)
+    val rangeLatchSession = remember { RadarRangeLatchSession() }
+    val maxRangeMeters = remember(radarState) { rangeLatchSession.resolve(radarState) }
+    val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
+    val fullScreenRadarState = remember(radarState, isConnected, isSmartOverlay) {
+        if (isConnected && isSmartOverlay) {
+            threatHysteresisSession.stabilize(radarState)
+        } else {
+            threatHysteresisSession.reset()
+            radarState
+        }
     }
 
-    // Auto-hide timer for AUTO_HIDE_3S mode (rail only)
+    if (!isConnected) return
+
+    if (isSmartOverlay) {
+        SmartRadarEdgeOverlayContent(
+            fullScreenRadarState = fullScreenRadarState,
+            maxRangeMeters = maxRangeMeters,
+            hasActiveThreats = hasActiveThreats,
+            preferredEdgeSide = preferredEdgeSide,
+            trafficOrientation = trafficOrientation,
+            fullScreenMarkerStyle = fullScreenMarkerStyle,
+            onBadgeClick = onBadgeClick,
+            modifier = modifier
+        )
+    } else {
+        CompactStripRadarEdgeOverlayContent(
+            radarState = radarState,
+            maxRangeMeters = maxRangeMeters,
+            hasActiveThreats = hasActiveThreats,
+            isClear = isClear,
+            edgeSide = edgeSide,
+            clearMode = clearMode,
+            trafficOrientation = trafficOrientation,
+            onBadgeClick = onBadgeClick,
+            modifier = modifier
+        )
+    }
+}
+
+@Composable
+private fun SmartRadarEdgeOverlayContent(
+    fullScreenRadarState: RadarState,
+    maxRangeMeters: Float,
+    hasActiveThreats: Boolean,
+    preferredEdgeSide: RadarEdgeSide,
+    trafficOrientation: RadarTrafficOrientation,
+    fullScreenMarkerStyle: RadarFullScreenMarkerStyle,
+    onBadgeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val has2DLateralData = RadarOverlayMath.hasFullScreen2DLateralData(fullScreenRadarState)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .navigationBarsPadding()
+            .testTag("RadarEdgeOverlay")
+    ) {
+        if (hasActiveThreats) {
+            RadarFullScreenThreatOverlay(
+                radarState = fullScreenRadarState,
+                maxRangeMeters = maxRangeMeters,
+                has2DLateralData = has2DLateralData,
+                preferredEdgeSide = preferredEdgeSide,
+                trafficOrientation = trafficOrientation,
+                markerStyle = fullScreenMarkerStyle,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .clipToBounds()
+            )
+            // On 1D RIGHT edge, place pill at TopStart so right-edge capsules never collide (ATT-9815).
+            val alignBadgeTopStart = !has2DLateralData && preferredEdgeSide == RadarEdgeSide.RIGHT
+            RadarStatusBadgePill(
+                radarState = fullScreenRadarState,
+                isFullScreen = true,
+                pulseAlphaProvider = { 1.0f },
+                onClick = onBadgeClick,
+                modifier = Modifier
+                    .align(if (alignBadgeTopStart) Alignment.TopStart else Alignment.TopEnd)
+                    .padding(
+                        top = 8.dp,
+                        start = if (alignBadgeTopStart) 8.dp else 0.dp,
+                        end = if (alignBadgeTopStart) 0.dp else 8.dp
+                    )
+            )
+        }
+    }
+}
+
+@Composable
+private fun rememberAutoHideRailAlpha(isClear: Boolean, clearMode: RadarClearMode): Float {
     var isAutoHideActive by remember { mutableStateOf(false) }
     LaunchedEffect(isClear, clearMode) {
         if (clearMode == RadarClearMode.AUTO_HIDE_3S && isClear) {
@@ -459,159 +538,88 @@ fun RadarEdgeOverlay(
             isAutoHideActive = false
         }
     }
-
     val railAlpha by animateFloatAsState(
         targetValue = if (isAutoHideActive) 0f else 1f,
         animationSpec = tween(durationMillis = 300),
         label = "radarRailAlpha"
     )
+    return railAlpha
+}
 
-    // Monotonic per-approach 140m/175m range latch shared across Edge Rail & Full-Screen modes (REQ-TRK-073.1, ATT-8726)
-    val rangeLatchSession = remember { RadarRangeLatchSession() }
-    val maxRangeMeters = remember(radarState) {
-        rangeLatchSession.resolve(radarState)
+@Composable
+private fun CompactStripRadarEdgeOverlayContent(
+    radarState: RadarState,
+    maxRangeMeters: Float,
+    hasActiveThreats: Boolean,
+    isClear: Boolean,
+    edgeSide: RadarEdgeSide,
+    clearMode: RadarClearMode,
+    trafficOrientation: RadarTrafficOrientation,
+    onBadgeClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val railAlpha = rememberAutoHideRailAlpha(isClear, clearMode)
+    val pulseAlphaState: State<Float> = rememberFastThreatPulseAlpha(radarState.overallThreatLevel)
+    val has2DData = radarState.targets.any {
+        it.lateralOffsetMeters?.isFinite() == true || it.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT
     }
+    val containerWidth = if (has2DData) 30.dp else 24.dp
+    val edgeHorizontalAlignment = if (edgeSide == RadarEdgeSide.LEFT) Alignment.Start else Alignment.End
+    val showRail = hasActiveThreats || clearMode != RadarClearMode.BADGE_ONLY
 
-    if (isSmartOverlay) {
-        // SMART_OVERLAY Mode (REQ-TRK-062.1a, REQ-TRK-062.3a, REQ-TRK-062.5b, REQ-TRK-089, ATT-9815)
-        // Per-target threat-level hysteresis prevents 8-Hz V1 boundary jitter from flashing red/orange.
-        val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
-        val fullScreenRadarState = remember(radarState) {
-            threatHysteresisSession.stabilize(radarState)
-        }
-        val has2DLateralData = RadarOverlayMath.hasFullScreen2DLateralData(fullScreenRadarState)
-
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .navigationBarsPadding()
-                .testTag("RadarEdgeOverlay")
-        ) {
-            // Smart Overlay vehicle threat layer: full height, clipped at container bounds, zero pointer capture
-            if (hasActiveThreats) {
-                RadarFullScreenThreatOverlay(
-                    radarState = fullScreenRadarState,
-                    maxRangeMeters = maxRangeMeters,
-                    has2DLateralData = has2DLateralData,
-                    preferredEdgeSide = preferredEdgeSide,
-                    trafficOrientation = trafficOrientation,
-                    markerStyle = fullScreenMarkerStyle,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clipToBounds()
-                )
-            }
-
-            if (showStatusBadge) {
-                // Top Status Badge Pill (only clickable element in full-screen overlay; solid opaque dual-rim stadium pill).
-                // On 1D RIGHT edge, place pill at TopStart so approaching 0m-15m right-edge capsules never collide (Rule 8.5, ATT-9815).
-                val alignBadgeTopStart = !has2DLateralData && preferredEdgeSide == RadarEdgeSide.RIGHT
+    Column(
+        modifier = modifier
+            .widthIn(min = containerWidth)
+            .fillMaxHeight()
+            .navigationBarsPadding()
+            .testTag("RadarEdgeOverlay"),
+        horizontalAlignment = edgeHorizontalAlignment
+    ) {
+        if (hasActiveThreats) {
+            Spacer(modifier = Modifier.height(8.dp))
+            Box(modifier = Modifier.widthIn(min = containerWidth), contentAlignment = Alignment.Center) {
                 RadarStatusBadgePill(
-                    radarState = fullScreenRadarState,
-                    isDisconnectError = isDisconnectError,
-                    isFullScreen = true,
-                    pulseAlphaProvider = { 1.0f },
-                    onClick = {
-                        if (isDisconnectError && onReconnectClick != null) {
-                            onReconnectClick()
-                        } else {
-                            onBadgeClick()
-                        }
-                    },
-                    modifier = Modifier
-                        .align(if (alignBadgeTopStart) Alignment.TopStart else Alignment.TopEnd)
-                        .padding(
-                            top = 8.dp,
-                            start = if (alignBadgeTopStart) 8.dp else 0.dp,
-                            end = if (alignBadgeTopStart) 0.dp else 8.dp
-                        )
+                    radarState = radarState,
+                    isFullScreen = false,
+                    pulseAlphaProvider = { pulseAlphaState.value },
+                    onClick = onBadgeClick
                 )
             }
+            Spacer(modifier = Modifier.height(6.dp))
         }
-    } else {
-        // Pulsing animation for FAST_APPROACHING red alert in Edge Rail mode only
-        val pulseAlphaState: State<Float> = if (radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING) {
-            val infiniteTransition = rememberInfiniteTransition(label = "pulse")
-            infiniteTransition.animateFloat(
-                initialValue = 0.4f,
-                targetValue = 0.95f,
-                animationSpec = infiniteRepeatable(
-                    animation = tween(350, easing = LinearEasing),
-                    repeatMode = RepeatMode.Reverse
-                ),
-                label = "fastApproachingPulse"
+        if (showRail && railAlpha > 0f) {
+            RadarVerticalRail(
+                radarState = radarState,
+                maxRangeMeters = maxRangeMeters,
+                hasActiveThreats = hasActiveThreats,
+                isClear = isClear,
+                clearMode = clearMode,
+                pulseAlpha = pulseAlphaState.value,
+                edgeSide = edgeSide,
+                trafficOrientation = trafficOrientation,
+                modifier = Modifier.width(containerWidth).weight(1f).alpha(railAlpha).padding(bottom = 12.dp)
             )
         } else {
-            remember { mutableFloatStateOf(1.0f) }
+            Spacer(modifier = Modifier.weight(1f))
         }
+    }
+}
 
-        // Edge Rail Mode (LEFT or RIGHT)
-        val containerWidth = if (has2DData) 30.dp else 24.dp
-        val edgeHorizontalAlignment = if (edgeSide == RadarEdgeSide.LEFT) Alignment.Start else Alignment.End
-
-        Column(
-            modifier = modifier
-                .widthIn(min = containerWidth)
-                .fillMaxHeight()
-                .navigationBarsPadding()
-                .testTag("RadarEdgeOverlay"),
-            horizontalAlignment = edgeHorizontalAlignment
-        ) {
-            if (showStatusBadge) {
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Top Status Badge Pill (only clickable element in the overlay; expands inward if snoozed without widening rail)
-                Box(
-                    modifier = Modifier.widthIn(min = containerWidth),
-                    contentAlignment = Alignment.Center
-                ) {
-                    RadarStatusBadgePill(
-                        radarState = radarState,
-                        isDisconnectError = isDisconnectError,
-                        isFullScreen = false,
-                        pulseAlphaProvider = { pulseAlphaState.value },
-                        onClick = {
-                            if (isDisconnectError && onReconnectClick != null) {
-                                onReconnectClick()
-                            } else {
-                                onBadgeClick()
-                            }
-                        }
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(6.dp))
-            }
-
-            // Vertical Target Rail
-            val showRail = when {
-                hasActiveThreats -> true
-                isDisconnectError -> true
-                clearMode == RadarClearMode.BADGE_ONLY -> false
-                else -> true // SLIM_RAIL or AUTO_HIDE_3S before timeout
-            }
-
-            if (showRail && railAlpha > 0f) {
-                RadarVerticalRail(
-                    radarState = radarState,
-                    maxRangeMeters = maxRangeMeters,
-                    hasActiveThreats = hasActiveThreats,
-                    isClear = isClear,
-                    isDisconnectError = isDisconnectError,
-                    clearMode = clearMode,
-                    pulseAlpha = pulseAlphaState.value,
-                    edgeSide = edgeSide,
-                    trafficOrientation = trafficOrientation,
-                    modifier = Modifier
-                        .width(containerWidth)
-                        .weight(1f)
-                        .alpha(railAlpha)
-                        .padding(bottom = 12.dp)
-                )
-            } else {
-                Spacer(modifier = Modifier.weight(1f))
-            }
-        }
+@Composable
+private fun rememberFastThreatPulseAlpha(threatLevel: ThreatLevel): State<Float> {
+    return if (threatLevel == ThreatLevel.FAST_APPROACHING) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse")
+        infiniteTransition.animateFloat(
+            initialValue = 0.4f,
+            targetValue = 0.95f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(350, easing = LinearEasing),
+                repeatMode = RepeatMode.Reverse
+            ),
+            label = "fastApproachingPulse"
+        )
+    } else {
+        remember { mutableFloatStateOf(1.0f) }
     }
 }
 
@@ -638,6 +646,10 @@ private class RadarRangeLatchSession {
  */
 private class RadarThreatHysteresisSession {
     private var states: Map<Int, RadarOverlayMath.ThreatHysteresisState> = emptyMap()
+
+    fun reset() {
+        states = emptyMap()
+    }
 
     fun stabilize(radarState: RadarState): RadarState {
         if (radarState.targets.isEmpty()) {
@@ -932,14 +944,12 @@ private fun RadarFullScreenVehicleMarker(
 /**
  * Vertical rail track displaying approaching target dots (REQ-TRK-062.1).
  */
-@Suppress("LongMethod")
 @Composable
 private fun RadarVerticalRail(
     radarState: RadarState,
     maxRangeMeters: Float,
     hasActiveThreats: Boolean,
     isClear: Boolean,
-    isDisconnectError: Boolean,
     clearMode: RadarClearMode,
     pulseAlpha: Float,
     edgeSide: RadarEdgeSide = RadarEdgeSide.RIGHT,
@@ -955,107 +965,102 @@ private fun RadarVerticalRail(
         has2DData -> 28.dp
         else -> 22.dp
     }
-
     val trackColor = when {
-        isDisconnectError -> TTColor.RadarRailTrack
         isClear -> TTColor.RadarClearGreen.copy(alpha = 0.25f)
         radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING -> {
             TTColor.RadarThreatRed.copy(alpha = 0.35f * pulseAlpha)
         }
         else -> TTColor.RadarThreatAmber.copy(alpha = 0.25f)
     }
-
     val railShape = if (edgeSide == RadarEdgeSide.LEFT) {
         RoundedCornerShape(topEnd = 8.dp, bottomEnd = 8.dp)
     } else {
         RoundedCornerShape(topStart = 8.dp, bottomStart = 8.dp)
     }
+    val borderColor = if (isSlimRail) Color.Transparent else TTColor.RadarRailTrackBorder
 
-    Box(
-        modifier = modifier.testTag("RadarVerticalRail"),
-        contentAlignment = Alignment.TopCenter
-    ) {
-        // Track background
+    Box(modifier = modifier.testTag("RadarVerticalRail"), contentAlignment = Alignment.TopCenter) {
         Box(
             modifier = Modifier
                 .width(trackWidth)
                 .fillMaxHeight()
                 .clip(railShape)
                 .background(trackColor)
-                .border(
-                    width = 1.dp,
-                    color = if (isSlimRail) Color.Transparent else TTColor.RadarRailTrackBorder,
-                    shape = railShape
-                )
+                .border(width = 1.dp, color = borderColor, shape = railShape)
         )
-
-        // Target dots inside usable travel height
         if (hasActiveThreats) {
             val contentWidth = if (has2DData) 28.dp else 22.dp
-
             BoxWithConstraints(
-                modifier = Modifier
-                    .width(contentWidth)
-                    .fillMaxHeight()
-                    .padding(vertical = 4.dp)
+                modifier = Modifier.width(contentWidth).fillMaxHeight().padding(vertical = 4.dp)
             ) {
                 val usableHeightPx = constraints.maxHeight.toFloat()
-
                 radarState.targets.forEach { target ->
                     key(target.targetId) {
-                        val (targetWidthDp, targetHeightDp, targetShape) = when (target.vehicleSizeCategory) {
-                            VehicleSizeCategory.UNKNOWN_OR_LIGHT -> Triple(10.dp, 10.dp, CircleShape)
-                            VehicleSizeCategory.CAR -> Triple(14.dp, 14.dp, CircleShape)
-                            VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
-                        }
-
-                        val targetHeightPx = with(LocalDensity.current) { targetHeightDp.toPx() }
-                        val travelHeightPx = (usableHeightPx - targetHeightPx).coerceAtLeast(0f)
-
-                        val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
-                        val animatedFraction by animateFloatAsState(
-                            targetValue = normalizedY,
-                            animationSpec = tween(durationMillis = 150, easing = LinearEasing),
-                            label = "target_${target.targetId}_pos"
-                        )
-
-                        val rawY = animatedFraction * travelHeightPx
-                        val yOffsetPx = if (rawY.isFinite()) rawY.roundToInt() else 0
-                        val xOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
-                        val rawX = with(LocalDensity.current) { xOffsetDp.dp.toPx() }
-                        val xOffsetPx = if (rawX.isFinite()) rawX.roundToInt() else 0
-                        val dotColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
-
-                        val vehicleDesc = when (target.vehicleSizeCategory) {
-                            VehicleSizeCategory.TRUCK_OR_BUS -> stringResource(R.string.radar_vehicle_size_truck)
-                            VehicleSizeCategory.CAR -> stringResource(R.string.radar_vehicle_size_car)
-                            VehicleSizeCategory.UNKNOWN_OR_LIGHT -> null
-                        }
-                        val targetDistanceLabel = stringResource(
-                            R.string.radar_distance_meters_short,
-                            if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .align(Alignment.TopCenter)
-                                .offset { IntOffset(x = xOffsetPx, y = yOffsetPx) }
-                                .size(width = targetWidthDp, height = targetHeightDp)
-                                .clip(targetShape)
-                                .background(dotColor)
-                                .border(1.5.dp, TTColor.RadarRailTargetBorder, targetShape)
-                                .semantics {
-                                    if (vehicleDesc != null) {
-                                        contentDescription = "$vehicleDesc, $targetDistanceLabel"
-                                    }
-                                }
-                                .testTag("RadarRailTarget_${target.targetId}")
+                        RadarVerticalRailTargetDot(
+                            target = target,
+                            maxRangeMeters = maxRangeMeters,
+                            usableHeightPx = usableHeightPx,
+                            trafficOrientation = trafficOrientation,
+                            modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun RadarVerticalRailTargetDot(
+    target: RadarTarget,
+    maxRangeMeters: Float,
+    usableHeightPx: Float,
+    trafficOrientation: RadarTrafficOrientation,
+    modifier: Modifier = Modifier
+) {
+    val (targetWidthDp, targetHeightDp, targetShape) = when (target.vehicleSizeCategory) {
+        VehicleSizeCategory.UNKNOWN_OR_LIGHT -> Triple(10.dp, 10.dp, CircleShape)
+        VehicleSizeCategory.CAR -> Triple(14.dp, 14.dp, CircleShape)
+        VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
+    }
+    val targetHeightPx = with(LocalDensity.current) { targetHeightDp.toPx() }
+    val travelHeightPx = (usableHeightPx - targetHeightPx).coerceAtLeast(0f)
+    val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
+    val animatedFraction by animateFloatAsState(
+        targetValue = normalizedY,
+        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
+        label = "target_${target.targetId}_pos"
+    )
+    val rawY = animatedFraction * travelHeightPx
+    val yOffsetPx = if (rawY.isFinite()) rawY.roundToInt() else 0
+    val xOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
+    val rawX = with(LocalDensity.current) { xOffsetDp.dp.toPx() }
+    val xOffsetPx = if (rawX.isFinite()) rawX.roundToInt() else 0
+    val dotColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
+    val vehicleDesc = when (target.vehicleSizeCategory) {
+        VehicleSizeCategory.TRUCK_OR_BUS -> stringResource(R.string.radar_vehicle_size_truck)
+        VehicleSizeCategory.CAR -> stringResource(R.string.radar_vehicle_size_car)
+        VehicleSizeCategory.UNKNOWN_OR_LIGHT -> null
+    }
+    val targetDistanceLabel = stringResource(
+        R.string.radar_distance_meters_short,
+        if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
+    )
+
+    Box(
+        modifier = modifier
+            .offset { IntOffset(x = xOffsetPx, y = yOffsetPx) }
+            .size(width = targetWidthDp, height = targetHeightDp)
+            .clip(targetShape)
+            .background(dotColor)
+            .border(1.5.dp, TTColor.RadarRailTargetBorder, targetShape)
+            .semantics {
+                if (vehicleDesc != null) {
+                    contentDescription = "$vehicleDesc, $targetDistanceLabel"
+                }
+            }
+            .testTag("RadarRailTarget_${target.targetId}")
+    )
 }
 
 @Preview(name = "Radar Edge Overlay - Clear Light", showBackground = true)
@@ -1134,25 +1139,6 @@ private fun PreviewRadarEdgeOverlayFastThreatAmoled() {
                             threatLevel = ThreatLevel.FAST_APPROACHING
                         )
                     )
-                ),
-                edgeSide = RadarEdgeSide.RIGHT,
-                clearMode = RadarClearMode.SLIM_RAIL,
-                modifier = Modifier.height(400.dp)
-            )
-        }
-    }
-}
-
-@Preview(name = "Radar Edge Overlay - Disconnected", showBackground = true)
-@Composable
-private fun PreviewRadarEdgeOverlayDisconnected() {
-    ATrainingTrackerTheme {
-        Surface {
-            RadarEdgeOverlay(
-                radarState = RadarState(
-                    connectionState = RadarConnectionState.DISCONNECTED_ERROR,
-                    overallThreatLevel = ThreatLevel.NONE,
-                    targets = emptyList()
                 ),
                 edgeSide = RadarEdgeSide.RIGHT,
                 clearMode = RadarClearMode.SLIM_RAIL,

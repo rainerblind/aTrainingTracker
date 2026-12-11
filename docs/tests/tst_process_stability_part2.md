@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.187  
+**Version**: 1.0.192  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 151
+**Total Tests**: 153
 
 ---
 
@@ -1728,10 +1728,10 @@
 - **Test Description**: Verifies BLE 0x2A37 byte packing & `--no-rr` contract (`TST-SIM-001.1`), phase-locked beat accumulator drift (`TST-SIM-001.2`), AR(1) DFA alpha-1 / rMSSD regimes (`TST-SIM-001.3`), artifact & gap injection (`TST-SIM-001.4`), and Python stdlib AST compliance (`TST-SIM-001.5`).
 
 ### TST-SIM-002: Developer BLE Garmin Varia / RearVue 820 Radar Simulator Verification Suite (`tools/test_ble_radar_simulator.py`) [Verified]
-- **Requirement(s)**: `REQ-SIM-002`
+- **Requirement(s)**: `REQ-SIM-002` (`REQ-SIM-002.1`–`.8`)
 - **Component**: `tools/ble_radar_simulator.py`, `tools/test_ble_radar_simulator.py`
-- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`
-- **Test Description**: Verifies V2 binary threat stream & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics & unique preset target IDs (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), and Python stdlib AST compliance (`TST-SIM-002.6`).
+- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`, `ATT-10427`
+- **Test Description**: Verifies V2 binary threat stream & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics & unique preset target IDs (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), Python stdlib AST compliance (`TST-SIM-002.6`), CLI pairing/security flags & V2 encrypted characteristic flags (`TST-SIM-002.7`, `@tst("TST-SIM-002.7")`), `Adapter1.Pairable` save/restore & headless `NoInputNoOutput` `Agent1` lifecycle (`TST-SIM-002.8`, `@tst("TST-SIM-002.8")`), and `--reset-bond` MAC normalization & `RemoveDevice` / `DoesNotExist` handling (`TST-SIM-002.9`, `@tst("TST-SIM-002.9")`).
 
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
@@ -2721,10 +2721,56 @@
 
 ---
 
+### TST-PRO-161: **Feature-Structured Requirement Quality Linter, Diff-Scoped Auto-Gate Wiring, Retirement Lifecycle & Pilot Domain Verification Suite (`ATT-9522`, Finding `C-08`)** [Verified]
+- **Target Release**: `V5.1.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.4`)
+- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
+- **Jira**: `ATT-9522`
+- **Test Description**:
+  1. *Requirement-Quality Standard & Q1–Q5 Rule Unit Tests (`TST-PRO-161.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `docs/coding_standards.md` §5.14 documents Rules `Q1`–`Q5` and the retirement/supersession protocol.
+     • Unit-test `verify_requirement_quality()` against synthetic diffs covering: missing description (`Q1`), invalid status (`Q1`), un-subdivided multi-`SHALL` REQ (`Q2`), sub-REQ bundling `> 1` `SHALL` (`Q2`), compliant single-`SHALL` atomic and numbered sub-REQ specs (`Q2` PASS), implementation-detail and process-constraint leakage in product REQs (`Q3`), unverifiable/placeholder wording (`Q4`), and `[Retired]`/`[Superseded]` validation requiring `- **Retired By**:` / `- **Superseded By**:` while blocking `(Retired...) [Verified]` (`Q5`). Tag `@tst("TST-PRO-161.1")`.
+  2. *Diff-Scoping Isolation & `auto_gate.py` Integration (`TST-PRO-161.2`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`)*:
+     • Verify untouched legacy REQs violating `Q1`–`Q5` in the same or other shards are ignored when not modified in the diff, while newly added or modified REQs in the diff are strictly linted.
+     • Verify `run_automated_gates()` in `tools/auto_gate.py` executes `requirement_quality` whenever `docs/requirements/` is modified, records PASS/FAIL cleanly in `checks`, and blocks verdict `PASS` on quality violations. Tag `@tst("TST-PRO-161.2")`.
+  3. *`[Retired]` / `[Superseded]` Master-Index Parity & Audit Contract (`TST-PRO-161.3`, `tools/test_verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`)*:
+     • Verify `verify_master_table_parity()`, `recalculate_master_index_tables()`, and `test_aspice_swe_audit.py` accept `[Retired]` and `[Superseded]` REQ headings deterministically without corrupting `Total | Verified | Implemented | Planned / Open` parity or creating dangling `@Req`/`TST-*`/`SYSREQ-*` links. Tag `@tst("TST-PRO-161.3")`.
+  4. *Pilot Domain (`req_tracking_cockpit_part2.md`) End-to-End Verification (`TST-PRO-161.4`, `tools/test_verify_requirement_governance.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, reduces `LEGACY_MISSING_DESCRIPTION_REQS` by `13` (`860 -> 847`), formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+
+---
+
+### TST-PRO-162: **Two-Mode Ceremony 2 Gate Cadence, Cumulative Diff Rollover & Merge-Safety SUP.8 Manifest Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-162` (`REQ-PRO-162.1`–`REQ-PRO-162.4`)
+- **Component**: `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Jira**: `ATT-10424`
+- **Test Description**:
+  1. *Two-Mode Gate Selection, Cumulative Diff & Skipped-`02_Spät` Rollover (`TST-PRO-162.1`, `tools/test_baseline_manager.py`)*:
+     • Test `determine_tier2_gate_mode()` and `check-tier2-mode` CLI across temp git repos: (a) `01_Früh`/`03_Nacht` within `24h` of a completed Daily Tier-2 baseline selects `merge-safety`, reporting conditional `run_translation_parity` (`values*/strings*.xml`) and `run_python_tests` (`tools/`/`.agents/`) flags; (b) `02_Spät` selects `daily` even when `02_Spät` itself is docs-only if `app/` files changed in earlier `Schichten` since the latest Daily Tier-2 baseline (while skipping Android Daily tasks when cumulative `app/` diff is empty); (c) skipped `02_Spät` (`> 24h` elapsed with `app/` commits since latest Daily baseline) rolls `daily` over onto the next closing `01_Früh`/`03_Nacht` `Schicht`. Tag `@tst("TST-PRO-162.1")`.
+  2. *SUP.8 Manifest Generation for Merge-Safety Gate & Fail-Closed Guards (`TST-PRO-162.2`, `tools/test_baseline_manager.py`)*:
+     • Test `generate_baseline_manifest()` and `manifest` CLI under Merge-Safety Gate (`01_Früh`/`03_Nacht` without `sprint_<name>.json`/.md): verify `manifest.md` records `Tier-2 Mode: Merge-Safety Gate`, `Cumulative Diff Base`, `Latest Daily Tier-2 Baseline`, and verified per-ticket SHA-256 bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), while continuing to refuse manifest emission on failed governance or when neither sprint evidence nor Merge-Safety Gate evidence exists. Verify Daily Tier-2 manifests record `Tier-2 Mode: Daily Tier-2 Gate` (or rollover reason) and sprint test evidence. Tag `@tst("TST-PRO-162.2")`.
+  3. *Verifier `--check-test-evidence` Merge-Safety Gate Recognition & Rejection (`TST-PRO-162.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Test `verify_test_evidence(target_id=...)` against a `Merge-Safety Gate` `docs/releases/<baseline>/manifest.md` referencing passing per-ticket SHA-256 bundles and/or a passing Daily Tier-2 baseline: verify `PASS` without synthetic sprint XMLs, failure when a referenced ticket bundle has failing tests or invalid manifest, and failure when a target has neither sprint evidence nor a Merge-Safety Gate manifest. Tag `@tst("TST-PRO-162.3")`.
+  4. *Governance Rules, Skill Parity & Full Tooling Contract Verification (`TST-PRO-162.4`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `.agents/rules/aspice_governance.md` (`Rule 2.2`, `Rule 7.5`), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/stage5-verification/SKILL.md` codify Two-Mode Ceremony 2 Gate Cadence, cumulative diff on `02_Spät`/skipped-`02_Spät` rollover, and pre-existing `file-process-escape` vs. blocking `02_Spät` failure policies while preserving all existing contract tests (`test_flock_serialization.py`, `test_auto_gate.py`, `test_doc_and_system_contracts.py`, `verify_skills.py`, `verify_requirement_governance.py`). Tag `@tst("TST-PRO-162.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.191` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `TST-PRO-162` (`TST-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python & governance verification PASS. |
+| `1.0.190` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Added `[Planned]` `TST-PRO-162` (`TST-PRO-162.1`–`.4`) covering Two-Mode Ceremony 2 Gate selection + skipped-`02_Spät` >24h cumulative rollover, SUP.8 Merge-Safety `manifest.md` generation + fail-closed guards, `verify_test_evidence` Merge-Safety manifest recognition, and governance/skill contract parity. |
+| `1.0.189` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Promoted `TST-PRO-161` (`TST-PRO-161.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py` and `tools/test_auto_gate.py`) to `[Verified]` after Python unittest verification (`956/956` PASS, `0` failures) and `verify_requirement_governance.py` exit `0`. |
+| `1.0.188` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added `[Planned]` `TST-PRO-161` (`TST-PRO-161.1`–`.4`) covering Q1–Q5 requirement-quality rules, diff-scoped `verify_requirement_governance.py` / `auto_gate.py` enforcement, `[Retired]`/`[Superseded]` master-table parity, and the `req_tracking_cockpit_part2.md` pilot restructuring. |
 | `1.0.187` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `TST-PRO-160` (`TST-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after `62/62` targeted tests PASS (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`), `verify_skills.py` `12/12` PASS, `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.186` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `TST-PRO-160` (`TST-PRO-160.1`–`.4`) covering symmetric `MODEL_PLACEHOLDER_M402` vendor mapping, `Rule 3.3` & `stage6-final-review/SKILL.md` Opus-before-Gemini + non-retroactive outage contract, controlled `--fallback-reason` enum + mandatory Tier-A fallback provenance & fresh-probe guard, and 36-ticket KW49 retro-review queue + `method_scorecard.py` PO visibility. |
 | `1.0.185` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: added `@tst("TST-PRO-159.1")` single-line `@Tst(...) @Test` assertion, `@tst("TST-PRO-159.2")` direct-edit `run_android_tests()` verification, and partial cached/local XML rejection + non-overwrite guard tests (`58/58` `test_auto_gate.py` PASS). |
@@ -2916,3 +2962,4 @@
 | `1.0.144` | 2026-12-07 | Lane 3 Author (`ATT-10163`, `--as agent1`) | `ATT-10163` | Updated `TST-PRO-145` (`TST-PRO-145.1`–`.3`, `@tst`-linked across `tools/test_jira_util.py`, `tools/test_jira_accounts.py`, `tools/test_po_weekly_session.py`) to `[Verified]` (`364/364` Python tests PASS across 4 suites, `verify_skills.py` `12/12` PASS). |
 | `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
 | `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
+| `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |

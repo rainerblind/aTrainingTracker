@@ -4,7 +4,7 @@ tools/generate_release_verification_summary.py
 ASPICE SWE.6 BP5 / SUP.8 / REQ-PRO-074 / TST-PRO-074 (Remediation ID: A-11)
 
 Generates an authoritative, baseline-controlled release verification summary
-Markdown file per release candidate tag (docs/releases/<tag>/verification_summary.md).
+Markdown file per production release or beta build tag (docs/releases/<tag>/verification_summary.md).
 
 Aggregates:
 1. Unit & regression test count, pass/fail status, execution time, and link to
@@ -764,7 +764,7 @@ def render_markdown_summary(
         for cid, cres in sorted(sys5_summary.get("cases_found", {}).items()):
             lines.append(f"| `{cid}` | Formal On-Device Scenario | [ {cres} ] |")
     else:
-        lines.append(f"> [!CAUTION]\n> **Missing Evidence**: `{sys5_summary.get('path')}` does not exist. SYS.5 on-device protocol sign-off is required before release candidate approval.")
+        lines.append(f"> [!CAUTION]\n> **Missing Evidence**: `{sys5_summary.get('path')}` does not exist. SYS.5 on-device protocol sign-off is required before production release approval.")
 
     lines.extend([
         "",
@@ -777,12 +777,12 @@ def render_markdown_summary(
     if not deviations:
         lines.extend([
             "> [!NOTE]",
-            "> **Zero Open Deviations**: All unit/integration tests (`INT-SWE-01..08`), traceability coverage thresholds, and on-device protocol sign-offs (SYS.5) passed without deviations. Release candidate is approved for distribution.",
+            "> **Zero Open Deviations**: All unit/integration tests (`INT-SWE-01..08`), traceability coverage thresholds, and on-device protocol sign-offs (SYS.5) passed without deviations. Production release is approved for distribution.",
         ])
     else:
         lines.extend([
             "> [!CAUTION]",
-            "> **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, release candidate tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.",
+            "> **RELEASE GATING ALERT**: The following open deviations were detected. Under **REQ-PRO-074** and **REQ-PRO-072**, production release tag creation and Google Play Store distribution are **BLOCKED** until all deviations are remediated or formally approved by the human Quality Gatekeeper.",
             "",
         ])
         for dev in deviations:

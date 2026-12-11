@@ -1,7 +1,7 @@
 # System Integration Verification Specification & Developer Sensor Simulators (ASPICE SYS.4)
 
 **Document ID**: `DOC-SYS-INT`  
-**Version**: 3.0.0  
+**Version**: 3.0.1  
 **ASPICE Process Areas**: SYS.4 (System Integration and Integration Verification, BP1–BP5) & SWE.5 Interface Baseline  
 **Parent Epic**: [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) / [ATT-9494](https://rainerblind.atlassian.net/browse/ATT-9494) (*ASPICE 4.0 Audit Remediation*)  
 **Requirement Reference**: `REQ-PRO-068` (`REQ-PRO-068.1`–`REQ-PRO-068.4`), `REQ-PRO-112`, `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`)  
@@ -9,7 +9,7 @@
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 ---
 
@@ -190,7 +190,7 @@ python3 tools/fake_gps.py --sample munich --speed 25
 ## 7. Release Gate Policy (`REQ-PRO-072`, `REQ-PRO-112`, `REQ-PRO-140`)
 * **Real APK SYS.4 Evidence (`SYS-INT-001`..`SYS-INT-006`)**: Executed on `emulator-5554` via `tools/run_sys4_apk_integration.py` and archived with commit SHA and UTC timestamp in `docs/engineering/test_evidence/sys4_integration_results.json` (`"executes_android_app": true`).
 * **Pure-Python Developer Simulator Self-Tests (`SIM-*`)**: `tools/run_simulator_self_tests.py` exits `0` when all 5 Python simulator self-tests pass, and is **never** a blocking release gate or substitute for Android execution.
-* **Release Candidate Gating**: `docs/releases/<tag>/verification_summary.md` + `docs/releases/<tag>/sys_verification_record.md` require Gradle unit/integration suites (`INT-SWE-01..08`), real APK instrumented tests (`SystemInterfaceIntegrationAndroidTest.kt`, `AppSmokeAndroidTest.kt`), and human-signed physical hardware-in-the-loop `SYS.5` verification.
+* **Beta & Production Release Gating**: `docs/releases/<tag>/verification_summary.md` + `docs/releases/<tag>/sys_verification_record.md` require Gradle unit/integration suites (`INT-SWE-01..08`), real APK instrumented tests (`SystemInterfaceIntegrationAndroidTest.kt`, `AppSmokeAndroidTest.kt`), and human-signed physical hardware-in-the-loop `SYS.5` verification.
 
 ---
 

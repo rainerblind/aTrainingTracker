@@ -196,8 +196,8 @@ LEGACY_MISSING_DESCRIPTION_REQS = frozenset({
     "REQ-ARC-001", "REQ-ARC-002", "REQ-ARC-003", "REQ-ARC-004", "REQ-ARC-005", "REQ-ARC-006", "REQ-ARC-007", "REQ-ARC-008", "REQ-ARC-009", "REQ-ARC-010",
     "REQ-BLD-001", "REQ-BLD-002", "REQ-BLD-003", "REQ-CLM-008", "REQ-CLM-009", "REQ-CLM-010", "REQ-CLM-011", "REQ-CON-007", "REQ-CON-010", "REQ-CON-011",
     "REQ-CON-012", "REQ-CON-013", "REQ-CON-014", "REQ-CON-015", "REQ-CON-016", "REQ-CON-017", "REQ-CON-018", "REQ-CON-019", "REQ-CON-020", "REQ-CON-021",
-    "REQ-CON-022", "REQ-CON-023", "REQ-CON-024", "REQ-CON-027", "REQ-CON-028", "REQ-CON-029", "REQ-CON-030", "REQ-CON-031", "REQ-CON-032", "REQ-CON-033",
-    "REQ-CON-034", "REQ-CON-035", "REQ-CON-043", "REQ-DAT-006", "REQ-DAT-007", "REQ-DAT-008", "REQ-DAT-009", "REQ-DAT-010", "REQ-DAT-011", "REQ-DAT-012",
+    "REQ-CON-022", "REQ-CON-023", "REQ-CON-024", "REQ-CON-027",
+    "REQ-DAT-006", "REQ-DAT-007", "REQ-DAT-008", "REQ-DAT-009", "REQ-DAT-010", "REQ-DAT-011", "REQ-DAT-012",
     "REQ-DAT-013", "REQ-DAT-014", "REQ-DAT-015", "REQ-DAT-016", "REQ-DAT-017", "REQ-DAT-018", "REQ-DAT-019", "REQ-DAT-020", "REQ-DAT-021", "REQ-DAT-022",
     "REQ-DAT-023", "REQ-DAT-024", "REQ-DAT-025", "REQ-DAT-026", "REQ-DAT-027", "REQ-DAT-028", "REQ-DAT-029", "REQ-DAT-030", "REQ-DAT-031", "REQ-DAT-032",
     "REQ-DAT-033", "REQ-DAT-034", "REQ-DAT-035", "REQ-DAT-036", "REQ-DAT-037", "REQ-DAT-038", "REQ-DAT-043", "REQ-DAT-044", "REQ-EXP-001", "REQ-EXP-002",
@@ -241,7 +241,7 @@ LEGACY_MISSING_DESCRIPTION_REQS = frozenset({
     "REQ-TRK-023", "REQ-TRK-024", "REQ-TRK-025", "REQ-TRK-026", "REQ-TRK-027", "REQ-TRK-028", "REQ-TRK-029", "REQ-TRK-030", "REQ-TRK-031", "REQ-TRK-032",
     "REQ-TRK-033", "REQ-TRK-034", "REQ-TRK-035", "REQ-TRK-036", "REQ-TRK-037", "REQ-TRK-038", "REQ-TRK-040", "REQ-TRK-041", "REQ-TRK-042", "REQ-TRK-043",
     "REQ-TRK-044", "REQ-TRK-045", "REQ-TRK-046", "REQ-TRK-047", "REQ-TRK-048", "REQ-TRK-049", "REQ-TRK-050", "REQ-TRK-051", "REQ-TRK-052", "REQ-TRK-060",
-    "REQ-TRK-061", "REQ-TRK-062", "REQ-TRK-063", "REQ-TRK-064", "REQ-TRK-065", "REQ-TST-001", "REQ-TST-002", "REQ-TST-003", "REQ-UI-011", "REQ-UI-012",
+    "REQ-TRK-061", "REQ-TST-001", "REQ-TST-002", "REQ-TST-003", "REQ-UI-011", "REQ-UI-012",
     "REQ-UI-021", "REQ-UI-048", "REQ-UI-051", "REQ-UI-058", "REQ-UI-059", "REQ-UI-060", "REQ-UI-061", "REQ-UI-102", "REQ-UI-103", "REQ-UI-104",
     "REQ-UI-105", "REQ-UI-106", "REQ-UI-107", "REQ-UI-108", "REQ-UI-109", "REQ-UI-112", "REQ-UI-113", "REQ-UI-114", "REQ-UI-115", "REQ-UI-116",
     "REQ-UI-117", "REQ-UI-118", "REQ-UI-119", "REQ-UI-120", "REQ-UI-121", "REQ-UI-122", "REQ-UI-123", "REQ-UI-124", "REQ-UI-125", "REQ-UI-126",
@@ -367,9 +367,10 @@ def get_git_diff(base_ref="develop", target_paths=None, repo_root=None):
 def _find_enclosing_req_in_lines(lines, line_1based):
     """
     Walks backward from 1-based `line_1based` in `lines` to locate the nearest enclosing
-    `### REQ-...` heading. Halts at `## Change History` (returning `(None, True)`) or top
-    of file (returning `(None, False)`) so document headers and Change History rows are
-    never misattributed to a requirement.
+    `### REQ-...` heading. Halts at `## Change History` (returning `(None, True)`), at any
+    non-REQ top/capability section heading (`^#{1,2}\\s+(?!REQ-)` returning `(None, False)`),
+    or top of file (returning `(None, False)`) so document headers, capability subtitles, and
+    Change History rows are never misattributed to a preceding requirement.
     """
     PLACEHOLDER_IDS = {"REQ-XXX", "REQ-DOM-NNN", "REQ-DOM-XXX", "REQ-NNN"}
     if not lines or line_1based is None or line_1based < 1:
@@ -379,6 +380,8 @@ def _find_enclosing_req_in_lines(lines, line_1based):
         s = lines[i].strip()
         if re.match(r"^#{1,2}\s+Change History\b", s, re.IGNORECASE):
             return None, True
+        if re.match(r"^#{1,2}\s+(?!REQ-)", s):
+            return None, False
         m = re.match(r"^#{2,4}\s*(REQ-[A-Z0-9_-]+)(?:[:\s]|$)", s)
         if m:
             req_id = m.group(1)
@@ -479,9 +482,16 @@ def parse_diff_requirements(diff_text, repo_root=None):
                     current_deleted_req = None
             continue
         if line.startswith(" "):
-            if re.match(r"^\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+            body_ctx = line[1:].strip()
+            if re.match(r"^#{1,2}\s+Change History\b", body_ctx, re.IGNORECASE):
                 in_history_added = True
                 in_history_deleted = True
+                current_added_req = None
+                current_deleted_req = None
+                continue
+            if re.match(r"^#{1,2}\s+(?!REQ-)", body_ctx):
+                in_history_added = False
+                in_history_deleted = False
                 current_added_req = None
                 current_deleted_req = None
                 continue
@@ -497,8 +507,14 @@ def parse_diff_requirements(diff_text, repo_root=None):
             continue
 
         if line.startswith("+"):
-            if re.match(r"^\+\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+            body_plus = line[1:].strip()
+            if not body_plus or re.match(r"^-{3,}$", body_plus):
+                continue
+            if re.match(r"^#{1,2}\s+Change History\b", body_plus, re.IGNORECASE):
                 in_history_added = True
+                current_added_req = None
+                continue
+            if re.match(r"^##\s+(?!REQ-)", body_plus):
                 current_added_req = None
                 continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
@@ -517,8 +533,14 @@ def parse_diff_requirements(diff_text, repo_root=None):
             elif not in_history_added and current_added_req and current_added_req not in PLACEHOLDER_IDS:
                 added_ids.add(current_added_req)
         elif line.startswith("-"):
-            if re.match(r"^-\s*#{1,2}\s+Change History\b", line, re.IGNORECASE):
+            body_minus = line[1:].strip()
+            if not body_minus or re.match(r"^-{3,}$", body_minus):
+                continue
+            if re.match(r"^#{1,2}\s+Change History\b", body_minus, re.IGNORECASE):
                 in_history_deleted = True
+                current_deleted_req = None
+                continue
+            if re.match(r"^##\s+(?!REQ-)", body_minus):
                 current_deleted_req = None
                 continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
@@ -2436,18 +2458,102 @@ def verify_retro_write_allowlist(
     ]
 
 
+def _verify_merge_safety_manifest_evidence(target_id, candidates, repo_root):
+    """
+    REQ-PRO-162.3 / ATT-10424: Validates a Merge-Safety Gate docs/releases/<baseline>/manifest.md
+    that omits synthetic sprint XMLs and instead references per-ticket SHA-256 bundles and/or
+    the latest Daily Tier-2 baseline manifest.
+    Returns (handled: bool, ok: bool, diagnostics: list[str]).
+    """
+    releases_dir = os.path.join(repo_root, "docs", "releases")
+    manifest_path = None
+    for cand in candidates:
+        cand_p = os.path.join(releases_dir, cand, "manifest.md")
+        if os.path.isfile(cand_p):
+            manifest_path = cand_p
+            break
+    if not manifest_path:
+        return False, False, []
+
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as f:
+            text = f.read()
+    except OSError as exc:
+        return True, False, [f"ERROR: Failed to read manifest {manifest_path}: {exc}"]
+
+    m_mode = re.search(r"^\-\s+\*\*Tier-2 Mode\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    if not m_mode or "merge-safety" not in m_mode.group(1).lower():
+        return False, False, []
+
+    ticket_keys = []
+    seen_keys = set()
+    for tkey in re.findall(r"docs/engineering/test_evidence/tickets/(ATT-\d+)/", text):
+        if tkey not in seen_keys:
+            seen_keys.add(tkey)
+            ticket_keys.append(tkey)
+
+    m_daily = re.search(r"^\-\s+\*\*Latest Daily Tier-2 Baseline\*\*:\s*`([^`]+)`", text, re.MULTILINE)
+    daily_rel = m_daily.group(1).strip() if m_daily else ""
+
+    errors = []
+    verified_tickets = 0
+    for tkey in ticket_keys:
+        ok_b, diag_b = verify_ticket_evidence_bundle(tkey, repo_root=repo_root, require_provenance=False)
+        if not ok_b:
+            errors.extend(diag_b)
+            continue
+        summary_p = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets", tkey, "evidence_summary.json")
+        if os.path.isfile(summary_p):
+            try:
+                with open(summary_p, "r", encoding="utf-8") as sf:
+                    s_data = json.load(sf)
+                verdict = str(s_data.get("verdict") or "").strip().upper()
+                if verdict != "PASS":
+                    errors.append(
+                        f"ERROR: Referenced per-ticket evidence bundle {tkey} has non-PASS verdict '{verdict}'."
+                    )
+                    continue
+            except Exception as exc:
+                errors.append(f"ERROR: Failed to parse {summary_p}: {exc}")
+                continue
+        verified_tickets += 1
+
+    daily_ok = False
+    if daily_rel:
+        daily_abs = os.path.join(repo_root, daily_rel)
+        if not os.path.isfile(daily_abs):
+            errors.append(
+                f"ERROR: Merge-Safety Gate manifest '{manifest_path}' references missing Daily Tier-2 baseline '{daily_rel}'."
+            )
+        else:
+            daily_ok = True
+
+    if not errors and verified_tickets == 0 and not daily_ok:
+        errors.append(
+            f"ERROR: Merge-Safety Gate manifest '{manifest_path}' lacks both verified per-ticket SHA-256 bundles "
+            f"and a valid Latest Daily Tier-2 Baseline reference."
+        )
+
+    if errors:
+        return True, False, errors
+
+    return True, True, [
+        f"PASS: Verified Merge-Safety Gate manifest for target '{target_id}' "
+        f"({manifest_path}, {verified_tickets} per-ticket bundle(s), daily_baseline={'yes' if daily_ok else 'none'})."
+    ]
+
+
 def verify_test_evidence(target_id=None, repo_root=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.2:
+    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3:
     Verifies that persistent test and coverage evidence records in docs/engineering/test_evidence/
-    conform to schema and report zero test failures.
+    conform to schema and report zero test failures, and recognizes Merge-Safety Gate manifests
+    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs.
     """
     if repo_root is None:
         repo_root = os.getcwd()
 
     evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
-    if not os.path.isdir(evidence_dir):
-        return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
     if target_id and str(target_id).strip():
         clean_target = str(target_id).strip()
@@ -2459,13 +2565,21 @@ def verify_test_evidence(target_id=None, repo_root=None):
         ]
 
         found_json = None
-        for cand in candidates:
-            cand_p = os.path.join(evidence_dir, f"{cand}.json")
-            if os.path.isfile(cand_p):
-                found_json = cand_p
-                break
+        if os.path.isdir(evidence_dir):
+            for cand in candidates:
+                cand_p = os.path.join(evidence_dir, f"{cand}.json")
+                if os.path.isfile(cand_p):
+                    found_json = cand_p
+                    break
 
         if not found_json:
+            handled, ok_ms, diag_ms = _verify_merge_safety_manifest_evidence(
+                clean_target, candidates, repo_root
+            )
+            if handled:
+                return ok_ms, diag_ms
+            if not os.path.isdir(evidence_dir):
+                return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
             return False, [
                 f"ERROR: Missing test evidence record for target '{target_id}'. "
                 f"Expected one of {[os.path.join('docs/engineering/test_evidence', f'{c}.json') for c in candidates]}."
@@ -2483,6 +2597,9 @@ def verify_test_evidence(target_id=None, repo_root=None):
             return False, [f"ERROR: Failed to parse test evidence JSON {found_json}: {e}"]
 
         return True, [f"PASS: Verified test evidence record for target '{target_id}' ({found_json})."]
+
+    if not os.path.isdir(evidence_dir):
+        return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
     all_files = os.listdir(evidence_dir)
     json_files = [f for f in all_files if f.endswith(".json")]
@@ -2609,6 +2726,8 @@ def verify_master_table_parity(repo_root=None):
                     ver += 1
                 elif "[Implemented]" in l:
                     impl += 1
+                elif "[Retired]" in l or "[Superseded]" in l:
+                    pass  # Terminal archive status: counted in Total, excluded from Planned / Open (REQ-PRO-161.3)
                 else:
                     plan += 1
             shard_counts[fn] = (tot, ver, impl, plan)
@@ -3696,6 +3815,10 @@ def find_ungrounded_verified_requirements(repo_root=None, req_shards=None, tst_s
                     cur_status = "Verified"
                 elif "[Implemented]" in line:
                     cur_status = "Implemented"
+                elif "[Retired]" in line:
+                    cur_status = "Retired"
+                elif "[Superseded]" in line:
+                    cur_status = "Superseded"
                 elif "[Open]" in line:
                     cur_status = "Open"
                 else:
@@ -4080,6 +4203,354 @@ def verify_req_descriptions(
 
     diagnostics.append(
         f"PASS: 100% of non-baselined requirements declare Description fields ({len(missing_ids)} legacy REQs tolerated in baseline)."
+    )
+    return True, diagnostics, report
+
+
+# --- Diff-Scoped Requirement Quality Linter (REQ-PRO-161 / ATT-9522, Finding C-08) ---
+
+REQ_QUALITY_CANONICAL_STATUSES = (
+    "[Planned]",
+    "[Implemented]",
+    "[Verified]",
+    "[Open]",
+    "[Retired]",
+    "[Superseded]",
+)
+REQ_QUALITY_TERMINAL_STATUSES = ("[Retired]", "[Superseded]")
+REQ_QUALITY_PROCESS_EXEMPT_PREFIXES = frozenset({"PRO", "TOOL", "BLD", "TST"})
+
+REQ_QUALITY_IMPL_LEAK_PATTERNS = (
+    (re.compile(r"\bCAS\b"), "CAS"),
+    (re.compile(r"\bcompareAndSet\b"), "compareAndSet"),
+    (re.compile(r"\bAtomic(?:Reference|Boolean|Integer|Long)\b"), "Atomic* primitive"),
+    (re.compile(r"\bCoroutineStart\.LAZY\b"), "CoroutineStart.LAZY"),
+    (re.compile(r"\bReentrantLock\b"), "ReentrantLock"),
+    (re.compile(r"\bsynchronized\b"), "synchronized"),
+    (re.compile(r"\bDispatchers\.(?:IO|Main|Default|Unconfined)\b"), "Dispatchers.*"),
+    (re.compile(r"\bMainLooper\b"), "MainLooper"),
+    (re.compile(r"\bgetMainLooper\b"), "getMainLooper"),
+    (re.compile(r"\bNonCancellable\b"), "NonCancellable"),
+    (re.compile(r"\brememberCoroutineScope\b"), "rememberCoroutineScope"),
+    (re.compile(r"\bLaunchedEffect\b"), "LaunchedEffect"),
+    (re.compile(r"\brememberSaveable\b"), "rememberSaveable"),
+    (re.compile(r"\bMutableStateFlow\b"), "MutableStateFlow"),
+    (re.compile(r"\bStateFlow\b"), "StateFlow"),
+    (re.compile(r"\bSharedFlow\b"), "SharedFlow"),
+    (re.compile(r"\bModifier\.(?:weight|toggleable|padding|fillMaxWidth)\b"), "Modifier.*"),
+    (re.compile(r"\bPointerEventPass\b"), "PointerEventPass"),
+    (re.compile(r"\bGraphicsLayer\b"), "GraphicsLayer"),
+    (re.compile(r"\bclearAndSetSemantics\b"), "clearAndSetSemantics"),
+    (re.compile(r"\bAndroidView\b"), "AndroidView"),
+    (re.compile(r"\bContentValues\b"), "ContentValues"),
+    (re.compile(r"\bSQLiteDatabase\b"), "SQLiteDatabase"),
+    (re.compile(r"\bBroadcastReceiver\b"), "BroadcastReceiver"),
+    (re.compile(r"\bbooleanPreferencesKey\b"), "booleanPreferencesKey"),
+    (re.compile(r"@JvmOverloads\b"), "@JvmOverloads"),
+    (re.compile(r"\bBuildConfig\.DEBUG\b"), "BuildConfig.DEBUG"),
+    (re.compile(r"\bSimpleDateFormat\b"), "SimpleDateFormat"),
+    (re.compile(r"\b(?:mGattQueue|mGattOperationPending|mHandler)\b"), "private field name"),
+)
+
+REQ_QUALITY_PROCESS_LEAK_PATTERNS = (
+    (re.compile(r"(?:<=?|<)\s*`?\d[\d,]*`?\s*`?LoC\b", re.IGNORECASE), "LoC ceiling"),
+    (re.compile(r"\bLoC\s+(?:ceiling|budget|limit|cap)\b", re.IGNORECASE), "LoC ceiling"),
+    (re.compile(r"\blines of code\b", re.IGNORECASE), "lines of code"),
+    (re.compile(r"\b(?:0|zero)\s+(?:edits?|modifications?|changes?)\s+to\b", re.IGNORECASE), "zero-edits constraint"),
+    (re.compile(r"\b0\s+`?(?:app/)?src/main\b", re.IGNORECASE), "zero src/main edits"),
+    (re.compile(r"\b0\s+new\s+compiler\s+warnings?\b", re.IGNORECASE), "compiler-warning process constraint"),
+    (re.compile(r"\bArchitectureConformanceContractTest\s+baseline\b", re.IGNORECASE), "contract-test baseline constraint"),
+)
+
+REQ_QUALITY_UNVERIFIABLE_PATTERNS = (
+    (re.compile(r"\b(?:TODO|TBD|FIXME|XXX)\b"), "placeholder token"),
+    (re.compile(r"(?i)\betc\.(?!\w)"), "etc."),
+    (re.compile(r"(?i)\b(?:and so on|as appropriate|as needed|user-friendly|fast enough|best effort)\b"), "unverifiable qualifier"),
+)
+
+_REQ_QUALITY_DESC_START_RE = re.compile(r"^\s*-\s+\*\*Description\*\*:\s*(.*)$")
+_REQ_QUALITY_SECTION_STOP_RE = re.compile(
+    r"^(?:"
+    r"-\s+\*\*(?:Acceptance Criteria(?:\s*\([^)]*\))?|Requirement Archaeology[^*]*|Invariants|Rationale|"
+    r"Tests|System Requirement\(s\)|Priority|Type|Verification Method|Implementation|Target Release|"
+    r"Localization Parity|Superseded By|Retired By)\*\*:"
+    r"|\*\*(?:Acceptance Criteria(?:\s*\([^)]*\))?|Requirement Archaeology[^*]*|Invariants)\*\*:?"
+    r"|#{1,4}\s+"
+    r"|---+\s*$"
+    r")"
+)
+_REQ_QUALITY_RETIRED_POINTER_RE = re.compile(
+    r"^\s*-\s+\*\*(?:Retired By|Superseded By)\*\*:\s*(.+)$",
+    re.MULTILINE,
+)
+
+
+def _extract_req_description_body(block_text):
+    """Extracts the normative '- **Description**:' body from a requirement block."""
+    lines = block_text.splitlines()
+    collecting = False
+    collected = []
+    for line in lines[1:]:
+        if not collecting:
+            m = _REQ_QUALITY_DESC_START_RE.match(line)
+            if m:
+                collecting = True
+                inline = m.group(1).strip()
+                if inline:
+                    collected.append(inline)
+            continue
+        if _REQ_QUALITY_SECTION_STOP_RE.match(line.strip()):
+            break
+        collected.append(line)
+    return "\n".join(collected).strip() if collecting else None
+
+
+def _strip_fenced_code_blocks(text):
+    """Strips triple-backtick fenced code blocks so sample snippets do not skew SHALL counts."""
+    return re.sub(r"```[\s\S]*?```", "", text or "")
+
+
+def _count_normative_shalls(text):
+    """Counts normative RFC 2119 SHALL/MUST verbs while ignoring inline-code meta-references like `SHALL`/`MUST`."""
+    without_inline = re.sub(r"`[^`\n]+`", "", text or "")
+    return len(re.findall(r"\b(?:SHALL|MUST)\b", without_inline))
+
+
+def evaluate_requirement_quality(req_id, block_text):
+    """
+    Evaluates a single requirement markdown block against ASPICE SWE.1 quality rules Q1-Q5
+    (docs/coding_standards.md §5.14 / REQ-PRO-161 / Finding C-08).
+    Returns dict: {
+        "req_id": str,
+        "status": str,
+        "is_terminal": bool,
+        "shall_count": int,
+        "sub_req_count": int,
+        "errors": list[str],
+        "warnings": list[str],
+    }
+    """
+    errors = []
+    warnings = []
+    lines = (block_text or "").strip().splitlines()
+    heading = lines[0].strip() if lines else ""
+    normalized_heading = re.sub(
+        r"\[Implemented\]\s+\(Reverted:\s*[^)]+\)$",
+        "[Implemented]",
+        heading,
+    )
+
+    # Rule Q1: Canonical status tag
+    matched_status = None
+    for st in REQ_QUALITY_CANONICAL_STATUSES:
+        if normalized_heading.endswith(st):
+            matched_status = st.strip("[]")
+            break
+    if matched_status is None:
+        errors.append(
+            f"Q1 [{req_id}]: Heading must end with a canonical status tag "
+            f"({', '.join(REQ_QUALITY_CANONICAL_STATUSES)}); got '{heading}'."
+        )
+
+    is_terminal = matched_status in ("Retired", "Superseded")
+
+    # Rule Q1: Mandatory non-empty Description
+    desc_body = _extract_req_description_body(block_text or "")
+    if not desc_body:
+        errors.append(f"Q1 [{req_id}]: Missing mandatory non-empty '- **Description**:' field.")
+
+    # Rule Q5: Formal retirement & supersession lifecycle
+    if is_terminal:
+        m_ptr = _REQ_QUALITY_RETIRED_POINTER_RE.search(block_text or "")
+        if not m_ptr or not re.search(r"\b(?:REQ-[A-Z0-9_-]+|ATT-\d+)\b", m_ptr.group(1)):
+            errors.append(
+                f"Q5 [{req_id}]: Terminal status '[{matched_status}]' requires a '- **Retired By**:' or "
+                f"'- **Superseded By**:' field citing a replacement REQ-* ID or ATT-* ticket."
+            )
+    else:
+        title_part = re.sub(r"\s*\[[^\]]+\]\s*$", "", normalized_heading)
+        if re.search(r"\(\s*(?:Retired|Superseded|Deprecated)\b", title_part, re.IGNORECASE):
+            errors.append(
+                f"Q5 [{req_id}]: Heading declares a retired/superseded requirement ('{heading}') "
+                f"but remains in active status '[{matched_status}]'; transition to [Retired] or [Superseded]."
+            )
+
+    clean_desc = _strip_fenced_code_blocks(desc_body or "")
+    total_shalls = _count_normative_shalls(clean_desc)
+    sub_req_count = 0
+
+    if desc_body:
+        # Rule Q4: Verifiability (no unbounded/placeholder qualifiers)
+        for pat, label in REQ_QUALITY_UNVERIFIABLE_PATTERNS:
+            m_u = pat.search(clean_desc)
+            if m_u:
+                errors.append(
+                    f"Q4 [{req_id}]: Unverifiable/placeholder wording '{m_u.group(0)}' ({label}) "
+                    f"in normative Description."
+                )
+
+    if desc_body and not is_terminal:
+        # Rule Q2: Atomicity — single SHALL per atomic REQ or explicitly numbered sub-REQ
+        sub_marker_re = re.compile(
+            rf"^\s*(?:\d+\.|[-*•])\s+.*?\b({re.escape(req_id)}(?:\.\d+)+)\b",
+            re.MULTILINE,
+        )
+        sub_matches = list(sub_marker_re.finditer(clean_desc))
+        sub_req_count = len(sub_matches)
+
+        if total_shalls == 0:
+            errors.append(
+                f"Q2 [{req_id}]: Active requirement Description contains 0 normative 'SHALL'/'MUST' clauses."
+            )
+        elif sub_matches:
+            preamble = clean_desc[: sub_matches[0].start()]
+            preamble_shalls = _count_normative_shalls(preamble)
+            if preamble_shalls > 1:
+                errors.append(
+                    f"Q2 [{req_id}]: Description preamble before numbered sub-requirements bundles "
+                    f"{preamble_shalls} 'SHALL'/'MUST' clauses (max 1)."
+                )
+            for idx, sm in enumerate(sub_matches):
+                sub_id = sm.group(1)
+                end_pos = sub_matches[idx + 1].start() if idx + 1 < len(sub_matches) else len(clean_desc)
+                sub_slice = clean_desc[sm.start() : end_pos]
+                sub_shalls = _count_normative_shalls(sub_slice)
+                if sub_shalls == 0:
+                    errors.append(
+                        f"Q2 [{req_id}]: Numbered sub-requirement {sub_id} contains 0 normative 'SHALL'/'MUST' clauses."
+                    )
+                elif sub_shalls > 1:
+                    errors.append(
+                        f"Q2 [{req_id}]: Numbered sub-requirement {sub_id} bundles {sub_shalls} 'SHALL'/'MUST' clauses "
+                        f"(max 1 per atomic sub-requirement)."
+                    )
+        else:
+            if total_shalls > 1:
+                errors.append(
+                    f"Q2 [{req_id}]: Un-subdivided requirement bundles {total_shalls} 'SHALL'/'MUST' clauses "
+                    f"(max 1 per atomic REQ, or split into explicitly numbered {req_id}.1..N sub-requirements)."
+                )
+
+        # Rule Q3: Solution-free & process-constraint-free normative Description (Product SWE REQs)
+        m_pref = re.match(r"^REQ-([A-Z]+)-", req_id)
+        req_prefix = m_pref.group(1) if m_pref else ""
+        if req_prefix not in REQ_QUALITY_PROCESS_EXEMPT_PREFIXES:
+            for pat, label in REQ_QUALITY_IMPL_LEAK_PATTERNS:
+                m_i = pat.search(clean_desc)
+                if m_i:
+                    errors.append(
+                        f"Q3 [{req_id}]: Implementation-detail leakage '{m_i.group(0)}' ({label}) "
+                        f"in normative Description; move technical details to Implementation/Architecture/Plan."
+                    )
+            for pat, label in REQ_QUALITY_PROCESS_LEAK_PATTERNS:
+                m_p = pat.search(clean_desc)
+                if m_p:
+                    errors.append(
+                        f"Q3 [{req_id}]: Process-constraint leakage '{m_p.group(0)}' ({label}) "
+                        f"in normative Description; move process budgets/constraints to Plan/Governance."
+                    )
+
+    return {
+        "req_id": req_id,
+        "status": matched_status or "UNKNOWN",
+        "is_terminal": is_terminal,
+        "shall_count": total_shalls,
+        "sub_req_count": sub_req_count,
+        "errors": errors,
+        "warnings": warnings,
+    }
+
+
+def verify_requirement_quality(
+    repo_root=None,
+    diff_text=None,
+    base_ref="develop",
+    req_ids=None,
+    req_shards=None,
+):
+    """
+    Diff-scoped automated SWE.1 requirement-quality linter (REQ-PRO-161 / ATT-9522 / Finding C-08).
+    Evaluates rules Q1-Q5 strictly on newly added or modified requirements vs base_ref
+    (or an explicit `req_ids` collection), leaving untouched legacy requirements unaffected.
+    Returns (success: bool, diagnostics: list[str], report: dict).
+    """
+    if repo_root is None:
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+    if req_ids is not None:
+        target_ids = sorted(set(req_ids))
+    else:
+        if diff_text is None:
+            diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)
+        modified_reqs, added_reqs, _ = parse_diff_requirements(diff_text, repo_root=repo_root)
+        target_ids = sorted(modified_reqs | added_reqs)
+
+    if not target_ids:
+        return (
+            True,
+            ["PASS: Zero newly added or modified requirements detected for requirement-quality check (REQ-PRO-161)."],
+            {"checked_reqs": [], "violations": [], "per_req": {}},
+        )
+
+    req_dir = os.path.join(repo_root, "docs", "requirements")
+    target_set = set(target_ids)
+    found_blocks = {}
+
+    if os.path.isdir(req_dir):
+        shard_files = req_shards if req_shards else sorted(os.listdir(req_dir))
+        heading_re = re.compile(r"^#{2,4}\s+(REQ-[A-Z0-9_-]+):")
+        for fn in shard_files:
+            if not fn.endswith(".md"):
+                continue
+            fp = os.path.join(req_dir, fn) if not os.path.isabs(fn) else fn
+            if not os.path.isfile(fp):
+                continue
+            with open(fp, "r", encoding="utf-8") as fh:
+                content = fh.read()
+            # Split cleanly on REQ headings or ## section headings so Change History / capability headers never bleed into a REQ block
+            chunks = re.split(r"\n(?=#{2,4}\s+)", content)
+            for chunk in chunks:
+                stripped = chunk.strip()
+                m = heading_re.match(stripped)
+                if not m:
+                    continue
+                rid = m.group(1)
+                if rid in target_set:
+                    found_blocks[rid] = (fn, stripped)
+
+    diagnostics = []
+    all_errors = []
+    per_req = {}
+
+    for rid in target_ids:
+        if rid not in found_blocks:
+            continue
+        shard_fn, block = found_blocks[rid]
+        res = evaluate_requirement_quality(rid, block)
+        res["shard"] = shard_fn
+        per_req[rid] = res
+        for err in res["errors"]:
+            msg = f"ERROR ({shard_fn}): {err}"
+            all_errors.append(msg)
+            diagnostics.append(msg)
+
+    report = {
+        "checked_reqs": sorted(per_req.keys()),
+        "violations": all_errors,
+        "per_req": per_req,
+    }
+
+    if all_errors:
+        diagnostics.insert(
+            0,
+            f"ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with "
+            f"{len(all_errors)} violation(s) across {len(per_req)} touched requirement(s).",
+        )
+        return False, diagnostics, report
+
+    diagnostics.append(
+        f"PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for "
+        f"{len(per_req)} new/modified requirement(s)."
     )
     return True, diagnostics, report
 
@@ -6784,6 +7255,8 @@ def recalculate_master_index_tables(repo_root=None):
                         ver += 1
                     elif "[Implemented]" in line:
                         impl += 1
+                    elif "[Retired]" in line or "[Superseded]" in line:
+                        pass  # Terminal archive status: counted in Total, excluded from Planned / Open (REQ-PRO-161.3)
                     else:
                         plan += 1
             shard_counts[fn] = (tot, ver, impl, plan)
@@ -9357,6 +9830,7 @@ def verify_governance(
     baseline_path=None,
     fail_on_orphans=True,
     repo_root=None,
+    check_req_quality=None,
 ):
     """
     Main governance validation entrypoint.
@@ -9447,6 +9921,15 @@ def verify_governance(
 
     desc_ok, desc_diag, _ = verify_req_descriptions(repo_root=repo_root)
     _record(desc_ok, desc_diag)
+
+    run_req_quality = (diff_text is None) if check_req_quality is None else bool(check_req_quality)
+    if run_req_quality:
+        qual_ok, qual_diag, _ = verify_requirement_quality(
+            repo_root=repo_root,
+            diff_text=diff_text,
+            base_ref=base_ref,
+        )
+        _record(qual_ok, qual_diag)
 
     code_orphans_ok, code_orphans_diag, _ = verify_code_traceability_orphans(repo_root=repo_root)
     _record(code_orphans_ok, code_orphans_diag)
@@ -9902,6 +10385,11 @@ def main(argv=None):
         help="Enforce that all newly added living requirements declare a non-empty - **Description**: field against legacy ratchet baseline (REQ-PRO-104.3).",
     )
     parser.add_argument(
+        "--check-req-quality",
+        action="store_true",
+        help="Enforce SWE.1 requirement quality rules (Q1-Q5: status, description, single-SHALL atomicity, solution-free phrasing, verifiability, retirement lifecycle) on new/modified requirements vs --base-ref (REQ-PRO-161 / Finding C-08).",
+    )
+    parser.add_argument(
         "--report-req-field-coverage",
         action="store_true",
         help="Report field completion coverage percentages (Description, Given-When-Then, Allocation) across all living requirements (REQ-PRO-104.3).",
@@ -9995,6 +10483,14 @@ def main(argv=None):
 
     if args.check_req_description:
         ok, diag, _ = verify_req_descriptions(repo_root=args.repo_root, fail_on_missing=True)
+        _record_check(ok, diag, err_only_on_error=True)
+
+    if args.check_req_quality:
+        ok, diag, _ = verify_requirement_quality(
+            repo_root=args.repo_root,
+            diff_text=diff_content,
+            base_ref=args.base_ref,
+        )
         _record_check(ok, diag, err_only_on_error=True)
 
     if args.report_req_field_coverage:

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
+import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
 import android.bluetooth.le.BluetoothLeScanner
 import android.bluetooth.le.ScanCallback
@@ -30,6 +31,7 @@ import android.os.ParcelUuid
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.just
@@ -372,6 +374,62 @@ class PolarSearchPreScanCoordinatorTest {
             assertEquals(1, detected.size)
             assertEquals(1, stoppedCallbacks.count { it === racingCb })
         } finally {
+            scope.cancel()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-071.1")
+    fun testStartPreScan_attachesToSharedPairedSessionZeroExtraStartScan_tstCon071_1() = runTest {
+        val scope = CoroutineScope(StandardTestDispatcher(testScheduler) + SupervisorJob())
+        val coordinator = PolarSearchPreScanCoordinator(context, scope, { 34 })
+        val mockAdapter = mockk<BluetoothAdapter>(relaxed = true)
+        val mockScanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val capturedCb = slot<ScanCallback>()
+        every { mockAdapter.isEnabled } returns true
+        every { mockAdapter.bluetoothLeScanner } returns mockScanner
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), capture(capturedCb)) } returns Unit
+        org.robolectric.Shadows.shadowOf(context as android.app.Application).grantPermissions(
+            android.Manifest.permission.BLUETOOTH_SCAN,
+            android.Manifest.permission.BLUETOOTH_CONNECT
+        )
+        coordinator.hasScanPermissionProvider = { true }
+
+        try {
+            assertTrue(
+                BleScanCoordinator.beginPairedSearchSession(
+                    context,
+                    listOf(BleScanCoordinator.TargetSpec("24:AC:AC:24:82:56", "24825632", requireHrmServiceUuid = true)),
+                    mockAdapter,
+                    34
+                )
+            )
+            val detected = mutableListOf<Pair<String?, String?>>()
+            val gen = coordinator.armPreScanWatchdog(5_000L, { true }) { _, _ -> }!!
+            assertEquals(
+                PolarSearchPreScanCoordinator.StartResult.STARTED,
+                coordinator.startPreScan(
+                    gen, "24:AC:AC:24:82:56", "24825632",
+                    onTargetDetected = { addr, id -> detected.add(addr to id) },
+                    onScanFailed = {}
+                )
+            )
+            // Must reuse the shared paired scan -> strictly 1 OS startScan() total!
+            verify(exactly = 1) { mockScanner.startScan(any(), any(), any<ScanCallback>()) }
+            assertTrue(coordinator.isScanning())
+
+            val dev = mockk<BluetoothDevice>(relaxed = true) { every { address } returns "24:AC:AC:24:82:56" }
+            val rec = mockk<ScanRecord>(relaxed = true) { every { deviceName } returns "Polar Sense 24825632" }
+            val res = mockk<ScanResult>(relaxed = true) {
+                every { device } returns dev
+                every { scanRecord } returns rec
+            }
+            capturedCb.captured.onScanResult(ScanSettings.CALLBACK_TYPE_ALL_MATCHES, res)
+            assertFalse(coordinator.isScanning())
+            assertEquals(listOf("24:AC:AC:24:82:56" to "24825632"), detected)
+            verify(exactly = 1) { mockScanner.stopScan(capturedCb.captured) }
+        } finally {
+            BleScanCoordinator.resetForTesting()
             scope.cancel()
         }
     }

@@ -59,6 +59,7 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
 import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.AthleteMmpBenchmark
@@ -116,7 +117,7 @@ class AthleteMmpCurveCardTest {
         )
 
     private fun assertMmpCardNotVisibleOnBodyTab() {
-        // HorizontalPager uses beyondViewportPageCount = 1, so Page 1 (MMP) is pre-composed offscreen while on Page 0.
+        // HorizontalPager uses beyondViewportPageCount = 1, so adjacent MMP may be pre-composed offscreen while on Body.
         composeTestRule.onNodeWithTag("athlete_mmp_curve_card").assertIsNotDisplayed()
         composeTestRule
             .onAllNodes(hasTestTag("athlete_mmp_curve_card") and hasAnyAncestor(hasTestTag("body_thresholds_list")))
@@ -174,16 +175,23 @@ class AthleteMmpCurveCardTest {
             }
         }
 
-        // Tab 0 (Body & Thresholds) must NOT host the MMP card; dedicated MMP tab must sit at index 1 directly after Body
-        composeTestRule.onNodeWithTag("fitness_hub_tab_body").assertIsSelected()
-        assertMmpCardNotVisibleOnBodyTab()
+        // Default landing tab is PMC; tab bar order is PMC -> HRV -> Wellness -> Body -> MMP
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsSelected()
+        val pmcLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").fetchSemanticsNode().boundsInRoot.left
+        val hrvLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").fetchSemanticsNode().boundsInRoot.left
+        val wellnessLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").fetchSemanticsNode().boundsInRoot.left
         val bodyLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_body").fetchSemanticsNode().boundsInRoot.left
         val mmpLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").fetchSemanticsNode().boundsInRoot.left
-        val pmcLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").fetchSemanticsNode().boundsInRoot.left
         assertTrue(
-            "MMP tab must appear directly after Body and before PMC (bodyLeft=$bodyLeft, mmpLeft=$mmpLeft, pmcLeft=$pmcLeft)",
-            bodyLeft < mmpLeft && mmpLeft < pmcLeft
+            "Tabs must follow daily-workflow order PMC < HRV < Wellness < Body < MMP (pmc=$pmcLeft, hrv=$hrvLeft, wellness=$wellnessLeft, body=$bodyLeft, mmp=$mmpLeft)",
+            pmcLeft < hrvLeft && hrvLeft < wellnessLeft && wellnessLeft < bodyLeft && bodyLeft < mmpLeft
         )
+
+        // Body & Thresholds tab must NOT host the MMP card
+        composeTestRule.onNodeWithTag("fitness_hub_tab_body").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_body").assertIsSelected()
+        assertMmpCardNotVisibleOnBodyTab()
 
         // Navigate to the dedicated conditional Power Curve (MMP) tab
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performScrollTo().performClick()
@@ -280,7 +288,10 @@ class AthleteMmpCurveCardTest {
             }
         }
 
-        // Tab 0 (Körper & Schwellen) stays uncluttered; German MMP tab is present and opens AthleteMmpCurveCard
+        // Body & Thresholds (Körper & Schwellen) stays uncluttered; German MMP tab is present and opens AthleteMmpCurveCard
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_body").performScrollTo().performClick()
+        composeTestRule.waitForIdle()
         assertMmpCardNotVisibleOnBodyTab()
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp")
             .performScrollTo()
@@ -653,12 +664,18 @@ class AthleteMmpCurveCardTest {
 
     @Test
     fun athleteProfileContent_horizontalSwipeOnMmpCanvasSlidesHorizontalPager_TST_SET_140_2() {
+        val mmpTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = true,
+            enableCardioPowerDynamics = true,
+            hasMmpBenchmarks = true
+        ).indexOf(R.string.fitness_tab_mmp)
+
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
                     uiState = AthleteProfileUiState(
                         enablePmcModel = true,
-                        enableCardioPowerDynamics = false,
+                        enableCardioPowerDynamics = true,
                         selectedMmpTimeWindow = MmpTimeWindow.LAST_42_DAYS,
                         selectedMmpBenchmarks = recentBenchmarks,
                         allTimeMmpBenchmarks = allTimeBenchmarks,
@@ -672,25 +689,25 @@ class AthleteMmpCurveCardTest {
                     onAddEntry = { _, _, _ -> },
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
-                    initialTab = 1
+                    initialTab = mmpTabIndex
                 )
             }
         }
 
-        // Start directly on Tab 1: Power Curve (MMP)
+        // Start directly on Power Curve (MMP) tab
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
         composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").assertIsDisplayed()
 
-        // Swipe left directly across the MMP chart canvas -> must advance HorizontalPager to PMC (Tab 2) without trapping
+        // Swipe left directly across the MMP chart canvas -> must advance HorizontalPager to Cardio-Power without trapping
         composeTestRule.onNodeWithTag("athlete_mmp_chart_canvas").performTouchInput {
             swipeLeft(startX = right - 24f, endX = left + 24f, durationMillis = 150L)
         }
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_cardio_power").assertIsSelected()
         composeTestRule.onNodeWithTag("athlete_mmp_scrub_readout").assertDoesNotExist()
 
-        // Return to MMP tab, then swipe right directly across the MMP chart canvas -> must return to Body & Thresholds (Tab 0)
-        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performClick()
+        // Return to MMP tab, then swipe right directly across the MMP chart canvas -> must return to Body & Thresholds
+        composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").performScrollTo().performClick()
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").assertIsSelected()
 
@@ -704,6 +721,12 @@ class AthleteMmpCurveCardTest {
 
     @Test
     fun athleteProfileContent_mmpCanvasTapTogglesAndLongPressDragScrubsWithoutPaging_TST_SET_140_2() {
+        val mmpTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = true,
+            enableCardioPowerDynamics = false,
+            hasMmpBenchmarks = true
+        ).indexOf(R.string.fitness_tab_mmp)
+
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -724,7 +747,7 @@ class AthleteMmpCurveCardTest {
                     onAddEntry = { _, _, _ -> },
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
-                    initialTab = 1
+                    initialTab = mmpTabIndex
                 )
             }
         }

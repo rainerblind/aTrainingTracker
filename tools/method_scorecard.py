@@ -43,7 +43,7 @@ SEPARATOR_MARKER_RE = re.compile(r"^\s*--\s*.+\s*--\s*$")
 V5_MILESTONES = (
     {"id": "M1", "label": "M1: Big Feature Freeze", "kind": "milestone", "start": "2026-11-29", "end": "2026-11-29", "note": "Nov 29 · Frozen", "color": "#10B981"},
     {"id": "M2", "label": "M2: Stabilization & Audit Fixes", "kind": "phase", "start": "2026-11-30", "end": "2026-12-13", "note": "KW49–KW50 (2w)", "color": "#2563EB"},
-    {"id": "M3", "label": "M3: Release Candidate (V5.0.0-rc1)", "kind": "milestone", "start": "2026-12-13", "end": "2026-12-13", "note": "Dec 13 · rc1 Cut", "color": "#D97706"},
+    {"id": "M3", "label": "M3: Beta Cut (5.0.0-beta.2026-12-13)", "kind": "milestone", "start": "2026-12-13", "end": "2026-12-13", "note": "Dec 13 · Beta Cut", "color": "#D97706"},
     {"id": "M4", "label": "M4: Pixel 10 SYS.5 Field Testing", "kind": "phase", "start": "2026-12-14", "end": "2026-12-27", "note": "KW51–KW52 (SYS-VRF-001..008)", "color": "#7C3AED"},
     {"id": "M5", "label": "M5: Target V5.0.0 Release", "kind": "milestone", "start": "2026-12-28", "end": "2026-12-28", "note": "Dec 28 · Target GA", "color": "#059669"},
 )
@@ -1621,7 +1621,7 @@ def render_v5_burnup_markdown(burnup_data, iso_week=None):
         f"| **Total `V5.0.0` Scope (Done + Open)** | **{tot['tickets']}** | **{tot['sp']:.1f}** | Authoritative V5.0.0 release ceiling |",
         f"| *Deferred Out-of-Scope (`V5.1` / `V5.2+`)* | *{defr['total_tickets']}* | *{defr['total_sp']:.1f}* | `V5.1`: {defr['buckets']['v5_1']['tickets']} tkts ({defr['buckets']['v5_1']['sp']:.1f} SP) · `V5.2+`: {defr['buckets']['v5_2_plus']['tickets']} tkts ({defr['buckets']['v5_2_plus']['sp']:.1f} SP) |",
         "",
-        f"**Milestones**: `M1` Feature Freeze (`2026-11-29`, Done) -> `M2` Stabilization (`2026-11-30..12-13`, KW49–KW50) -> `M3` `V5.0.0-rc1` (`2026-12-13`) -> `M4` Pixel 10 `SYS.5` (`2026-12-14..12-27`, KW51–KW52) -> `M5` Target Release (`{burnup_data['target_release_date']}`).",
+        f"**Milestones**: `M1` Feature Freeze (`2026-11-29`, Done) -> `M2` Stabilization (`2026-11-30..12-13`, KW49–KW50) -> `M3` `5.0.0-beta.2026-12-13` (`2026-12-13`) -> `M4` Pixel 10 `SYS.5` (`2026-12-14..12-27`, KW51–KW52) -> `M5` Target Release (`{burnup_data['target_release_date']}`).",
         f"**Rolling Velocity (`aaa-v2`)**: Last {vel.get('last_21_schichten_count', 0)} Schichten = `{vel.get('last_21_tickets', 0)}` tkts / `{vel.get('last_21_sp', 0.0):.1f}` SP (mean `{vel.get('mean_tickets_per_schicht', 0.0)}` tkts / `{vel.get('mean_sp_per_schicht', 0.0)}` SP per Schicht). Graphical Gantt + Burn-Up attached (`v5_0_0_roadmap_burnup.png`).",
     ]
     return "\n".join(lines)
@@ -1831,7 +1831,7 @@ def render_v5_roadmap_burnup_png(burnup_data, output_path=DEFAULT_V5_BURNUP_PNG,
             s_dt = e_dt = target_dt
 
         if row["kind"] == "milestone":
-            # M3 (rc1 cut at end of M2 / Dec 13) aligns cleanly at the M2/M4 boundary (Dec 14 00:00)
+            # M3 (beta cut at end of M2 / Dec 13) aligns cleanly at the M2/M4 boundary (Dec 14 00:00)
             m_dt = (s_dt + dt.timedelta(days=1)) if row["id"] == "M3" else s_dt
             mx = _date_to_x(m_dt)
             r = 19

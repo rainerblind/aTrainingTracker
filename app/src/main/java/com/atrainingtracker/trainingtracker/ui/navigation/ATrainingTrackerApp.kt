@@ -53,9 +53,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -193,6 +196,20 @@ fun checkAreAllPermissionsGranted(context: Context): Boolean {
 }
 
 /**
+ * Navigates from a completed Morning HRV Check directly to Fitness & Physiology's
+ * **HRV & Readiness** tab while popping [NavRoutes.MORNING_HRV_PATTERN] inclusively off the
+ * backstack and avoiding duplicate Athlete Profile entries (`REQ-HRV-058.3`, `ATT-10430`).
+ */
+internal fun navigateFromMorningHrvDoneToAthleteProfileHrv(navController: NavHostController) {
+    navController.navigate(NavRoutes.athleteProfile(tab = NavRoutes.ATHLETE_PROFILE_TAB_HRV)) {
+        popUpTo(NavRoutes.MORNING_HRV_PATTERN) {
+            inclusive = true
+        }
+        launchSingleTop = true
+    }
+}
+
+/**
  * Root Composable hosting the pure Jetpack Compose single-activity architecture (REQ-UI-159).
  *
  * Incorporates Material 3 [ModalNavigationDrawer], [NavHost] mapping all 21 destinations,
@@ -210,6 +227,7 @@ fun ATrainingTrackerApp(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
     val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
+    var athleteProfileTabRequestId by rememberSaveable { mutableLongStateOf(0L) }
 
     // Hoist subscription downgrade & modal collision state so post-workout reliability banners
     // never collide with Jubilee, Quota, or Garage modals (REQ-PRI-007 / ATT-9638).
@@ -708,11 +726,23 @@ fun ATrainingTrackerApp(
                     )
                 }
 
-                composable(NavRoutes.ATHLETE_PROFILE) {
+                composable(
+                    route = NavRoutes.ATHLETE_PROFILE_PATTERN,
+                    arguments = listOf(
+                        navArgument(NavRoutes.ARG_TAB) {
+                            type = NavType.StringType
+                            nullable = true
+                            defaultValue = null
+                        }
+                    )
+                ) { backStackEntry ->
+                    val initialTabKey = backStackEntry.arguments?.getString(NavRoutes.ARG_TAB)
                     val athleteProfileViewModel: com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileViewModel = viewModel(activity)
                     val summariesViewModel: WorkoutSummariesViewModel = viewModel(activity)
                     com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteProfileScreen(
                         viewModel = athleteProfileViewModel,
+                        initialTabKey = initialTabKey,
+                        tabNavigationRequestId = athleteProfileTabRequestId,
                         onOpenDrawer = { activity.openDrawer() },
                         onNavigateToMorningHrv = { navController.navigate(NavRoutes.morningHrv(forceFullHrv = true)) },
                         onNavigateToMorningWellness = {
@@ -848,6 +878,10 @@ fun ATrainingTrackerApp(
                     com.atrainingtracker.trainingtracker.ui.hrv.MorningHrvCheckScreen(
                         viewModel = morningHrvViewModel,
                         onNavigateBack = { navController.popBackStack() },
+                        onDoneNavigateToHrvEvaluation = {
+                            athleteProfileTabRequestId++
+                            navigateFromMorningHrvDoneToAthleteProfileHrv(navController)
+                        },
                         forceFullHrv = forceFullHrv
                     )
                 }

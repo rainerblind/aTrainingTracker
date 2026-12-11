@@ -37,6 +37,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -61,6 +62,10 @@ internal class PolarSearchPreScanCoordinator(
         val scanner: BluetoothLeScanner, val myGen: Long, val attemptGen: Long,
         var callback: ScanCallback? = null, var handledByCallback: Boolean = false
     )
+    private class SharedScanRegistration(
+        val token: BleScanCoordinator.SubscriptionToken, val myGen: Long, val attemptGen: Long
+    )
+    private class SharedCallbackState(val myGen: Long, var handled: Boolean = false)
     @VisibleForTesting internal var scannerProvider: (() -> BluetoothLeScanner?)? = null
     @VisibleForTesting internal var hasScanPermissionProvider: (() -> Boolean)? = null
     @VisibleForTesting internal var hasConnectPermissionProvider: (() -> Boolean)? = null
@@ -73,10 +78,11 @@ internal class PolarSearchPreScanCoordinator(
     private val scanLock = Any()
     private var scanGeneration = 0L
     private var activeScan: ScanRegistration? = null
+    private var activeSharedScan: SharedScanRegistration? = null
     fun currentTimeoutJob(): Job? = synchronized(searchTimeoutLock) { searchTimeoutJob }
     fun isWatchdogGenerationCurrent(expectedGen: Long): Boolean =
         synchronized(searchTimeoutLock) { searchAttemptGeneration == expectedGen }
-    fun isScanning(): Boolean = synchronized(scanLock) { activeScan != null }
+    fun isScanning(): Boolean = synchronized(scanLock) { activeScan != null || activeSharedScan != null }
     fun armPreScanWatchdog(timeoutMs: Long, shouldArm: () -> Boolean, onTimeout: (Long, Long) -> Unit): Long? =
         armWatchdog(timeoutMs, awaitingPreScan = true, connectIssued = false, shouldArm, onTimeout)
     fun armDirectConnectWatchdog(timeoutMs: Long, shouldArm: () -> Boolean, onTimeout: (Long, Long) -> Unit): Long? =
@@ -148,20 +154,84 @@ internal class PolarSearchPreScanCoordinator(
     ): StartResult {
         if (!isWatchdogGenerationCurrent(attemptGen)) return StartResult.UNAVAILABLE
         stopScan()
-        val scanner = if (hasScanPermission()) resolveScanner() else null
-        val filters = if (scanner != null) buildScanFilters(macAddress, polarId) else emptyList()
-        val quotaTs = if (scanner != null && filters.isNotEmpty() && isWatchdogGenerationCurrent(attemptGen)) {
-            tryAcquireQuotaSlot(clockMsProvider())
-        } else null
-        return if (scanner == null || filters.isEmpty() || quotaTs == null) StartResult.UNAVAILABLE else {
-            val reg = synchronized(scanLock) {
-                ScanRegistration(scanner, ++scanGeneration, attemptGen).also { r ->
-                    r.callback = createScanCallback(r, macAddress, polarId, onTargetDetected, onScanFailed)
-                    activeScan = r
+        return if (scannerProvider == null && hasScanPermission()
+            && BleScanCoordinator.hasActivePairedSessionCovering(macAddress, polarId, requireHrmUuid = true)
+        ) {
+            startSharedPreScan(attemptGen, macAddress, polarId, onTargetDetected, onScanFailed)
+        } else {
+            val scanner = if (hasScanPermission()) resolveScanner() else null
+            val filters = if (scanner != null) buildScanFilters(macAddress, polarId) else emptyList()
+            val quotaTs = if (scanner != null && filters.isNotEmpty() && isWatchdogGenerationCurrent(attemptGen)) {
+                tryAcquireQuotaSlot(clockMsProvider())
+            } else null
+            if (scanner == null || filters.isEmpty() || quotaTs == null) StartResult.UNAVAILABLE else {
+                val reg = synchronized(scanLock) {
+                    ScanRegistration(scanner, ++scanGeneration, attemptGen).also { r ->
+                        r.callback = createScanCallback(r, macAddress, polarId, onTargetDetected, onScanFailed)
+                        activeScan = r
+                    }
                 }
+                launchScannerAndVerify(reg, filters, quotaTs, macAddress)
             }
-            launchScannerAndVerify(reg, filters, quotaTs, macAddress)
         }
+    }
+    private fun startSharedPreScan(
+        attemptGen: Long, macAddress: String, polarId: String,
+        onTargetDetected: (String?, String?) -> Unit, onScanFailed: (Int) -> Unit
+    ): StartResult {
+        val state = SharedCallbackState(synchronized(scanLock) { ++scanGeneration })
+        val subscriber = createSharedSubscriber(state, macAddress, polarId, onTargetDetected, onScanFailed)
+        val target = BleScanCoordinator.TargetSpec(macAddress, polarId, requireHrmServiceUuid = true)
+        val handle = BleScanCoordinator.subscribe(context, null, target, subscriber, sdkIntProvider())
+        return when (handle.status) {
+            BleScanCoordinator.SubscribeStatus.CACHE_HIT -> StartResult.STARTED
+            BleScanCoordinator.SubscribeStatus.STARTED_SHARED,
+            BleScanCoordinator.SubscribeStatus.STARTED_NEW -> finalizeSharedSubscription(handle, state, attemptGen)
+            BleScanCoordinator.SubscribeStatus.UNAVAILABLE -> StartResult.UNAVAILABLE
+        }
+    }
+    private fun createSharedSubscriber(
+        state: SharedCallbackState, targetMac: String, targetPolarId: String,
+        onTargetDetected: (String?, String?) -> Unit, onScanFailed: (Int) -> Unit
+    ): BleScanCoordinator.ScanSubscriber = object : BleScanCoordinator.ScanSubscriber {
+        override val stopUnderlyingScanOnMatch: Boolean = true
+        override fun matches(result: ScanResult, normalizedMac: String?, advertisedName: String?): Boolean {
+            val addr = normalizedMac ?: try { result.device?.address } catch (_: Throwable) { null }
+            return matchesTarget(addr, advertisedName, targetMac, targetPolarId)
+        }
+        override fun onTargetMatched(result: ScanResult, normalizedMac: String?, advertisedName: String?) {
+            if (synchronized(scanLock) { clearSharedIfCurrentLocked(state) }) {
+                val addr = normalizedMac ?: try { result.device?.address } catch (_: Throwable) { null }
+                val matchedId = extractMatchingPolarId(advertisedName, targetPolarId)
+                    ?: extractFirstPolarId(advertisedName)
+                onTargetDetected(addr, matchedId)
+            }
+        }
+        override fun onScanFailed(errorCode: Int) {
+            if (synchronized(scanLock) { clearSharedIfCurrentLocked(state) }) onScanFailed(errorCode)
+        }
+    }
+    private fun finalizeSharedSubscription(
+        handle: BleScanCoordinator.SubscriptionHandle, state: SharedCallbackState, attemptGen: Long
+    ): StartResult {
+        val token = handle.token ?: return StartResult.UNAVAILABLE
+        val watchdogCurrent = isWatchdogGenerationCurrent(attemptGen)
+        val stale = synchronized(scanLock) {
+            when {
+                state.handled -> false
+                scanGeneration == state.myGen && watchdogCurrent -> {
+                    activeSharedScan = SharedScanRegistration(token, state.myGen, attemptGen); false
+                }
+                else -> true
+            }
+        }
+        return if (stale) { BleScanCoordinator.unsubscribe(token); StartResult.UNAVAILABLE } else StartResult.STARTED
+    }
+    private fun clearSharedIfCurrentLocked(state: SharedCallbackState): Boolean {
+        val cur = activeSharedScan
+        return if ((cur == null || cur.myGen == state.myGen) && scanGeneration == state.myGen) {
+            state.handled = true; activeSharedScan = null; scanGeneration++; true
+        } else false
     }
     private fun clearIfCurrentLocked(reg: ScanRegistration, markHandled: Boolean = false): Boolean =
         (activeScan === reg && scanGeneration == reg.myGen).also {
@@ -227,12 +297,17 @@ internal class PolarSearchPreScanCoordinator(
         } else null
     }
     private fun detachAndStopScan(expectedAttemptGeneration: Long?) {
-        val detached = synchronized(scanLock) {
+        val (detached, sharedToken) = synchronized(scanLock) {
             val cur = activeScan
             val ok = expectedAttemptGeneration == null || cur?.attemptGen == expectedAttemptGeneration
-            if (cur != null && ok) cur.also { activeScan = null; scanGeneration++ } else null
+            val d = if (cur != null && ok) cur.also { activeScan = null; scanGeneration++ } else null
+            val sh = activeSharedScan
+            val shOk = expectedAttemptGeneration == null || sh?.attemptGen == expectedAttemptGeneration
+            val st = if (sh != null && shOk) sh.token.also { activeSharedScan = null; scanGeneration++ } else null
+            d to st
         }
         if (detached != null) stopScanSafely(detached.scanner, detached.callback)
+        if (sharedToken != null) BleScanCoordinator.unsubscribe(sharedToken)
     }
     @SuppressLint("MissingPermission")
     private fun stopScanSafely(scanner: BluetoothLeScanner?, callback: ScanCallback?) {
@@ -269,26 +344,15 @@ internal class PolarSearchPreScanCoordinator(
     }
     companion object {
         private const val TAG = "PolarSearchPreScan"
-        internal const val MAX_SCANS_IN_WINDOW = 4
-        internal const val SCAN_QUOTA_WINDOW_MS = 30_000L
-        private val BLUETOOTH_MAC_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
+        internal const val MAX_SCANS_IN_WINDOW = BleScanCoordinator.MAX_SCANS_IN_WINDOW
+        internal const val SCAN_QUOTA_WINDOW_MS = BleScanCoordinator.SCAN_QUOTA_WINDOW_MS
         private val POLAR_ID_TOKEN_REGEX = Regex("""\b([0-9A-Fa-f]{8})\b""")
-        private val quotaLock = Any()
-        private val scanTimestamps = ArrayDeque<Long>()
         private fun monotonicNowMs(): Long =
             try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
-        @VisibleForTesting internal fun resetScanQuotaForTesting() = synchronized(quotaLock) { scanTimestamps.clear() }
-        internal fun tryAcquireQuotaSlot(nowMs: Long): Long? = synchronized(quotaLock) {
-            while (scanTimestamps.isNotEmpty() && nowMs - scanTimestamps.first() > SCAN_QUOTA_WINDOW_MS) {
-                scanTimestamps.removeFirst()
-            }
-            if (scanTimestamps.size < MAX_SCANS_IN_WINDOW) nowMs.also { scanTimestamps.addLast(it) } else null
-        }
-        internal fun rollbackQuotaSlot(timestampMs: Long) = synchronized(quotaLock) {
-            scanTimestamps.lastIndexOf(timestampMs).takeIf { it >= 0 }?.let { scanTimestamps.removeAt(it) }
-        }
-        internal fun isValidBluetoothMac(address: String?): Boolean =
-            address != null && BLUETOOTH_MAC_REGEX.matches(address.trim())
+        @VisibleForTesting internal fun resetScanQuotaForTesting() = BleScanCoordinator.resetForTesting()
+        internal fun tryAcquireQuotaSlot(nowMs: Long): Long? = BleScanCoordinator.tryAcquireQuotaSlot(nowMs)
+        internal fun rollbackQuotaSlot(timestampMs: Long) = BleScanCoordinator.rollbackQuotaSlot(timestampMs)
+        internal fun isValidBluetoothMac(address: String?): Boolean = BleScanCoordinator.isValidBluetoothMac(address)
         private fun sanitizePolarName(name: String?): String? =
             BleDisStringSanitizer.sanitize(name)?.takeIf { it.lowercase(Locale.ROOT).contains("polar") }
         internal fun extractMatchingPolarId(advertisedName: String?, targetPolarId: String?): String? {

@@ -28,6 +28,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
@@ -35,12 +38,15 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotSelected
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.height
@@ -482,5 +488,132 @@ class PerformanceManagementChartCardTest {
     @Test
     fun testRow1KpiCards_uniformColoredBordersWithoutTopAccentBarInDarkAmoledTheme_att9558() {
         verifyUniformColoredBordersWithoutTopAccentBar(darkMode = true)
+    }
+
+    @Test
+    fun testAthleteProfileContent_defaultsToPmcTabWithThreeMonthsSelectedAndAllFiveRangesSelectable_att10431() {
+        val selectedRanges = mutableListOf<MetricsTimeRange>()
+        composeTestRule.setContent {
+            val baseConfig = LocalConfiguration.current
+            val deConfig = Configuration(baseConfig).apply { setLocale(Locale.GERMANY) }
+            CompositionLocalProvider(LocalConfiguration provides deConfig) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(360.dp)) {
+                        AthleteProfileContent(
+                            uiState = AthleteProfileUiState(
+                                enablePmcModel = true,
+                                enableCardioPowerDynamics = true,
+                                hasMmpBenchmarks = true,
+                                pmcSummary = pixel10SampleSummary(),
+                                pmcPlotPoints = pixel10ZeroCtlNegativeTsbPoints()
+                            ),
+                            onSelectPlotMetric = {},
+                            onSelectTimeRange = { selectedRanges.add(it) },
+                            onSelectHistoryFilter = {},
+                            onAddEntry = { _, _, _ -> },
+                            onUpdateEntry = { _, _, _, _ -> },
+                            onDeleteEntry = { _, _ -> }
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Default landing tab when PMC enabled is PMC (Fitness & Ermüdung), followed by HRV & Erholung and Wellness
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").assertIsDisplayed().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").assertIsDisplayed().assertIsNotSelected()
+
+        val pmcLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").getUnclippedBoundsInRoot().left
+        val hrvLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").getUnclippedBoundsInRoot().left
+        val wellnessLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").getUnclippedBoundsInRoot().left
+        val bodyLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_body").getUnclippedBoundsInRoot().left
+        val mmpLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_mmp").getUnclippedBoundsInRoot().left
+        val cardioLeft = composeTestRule.onNodeWithTag("fitness_hub_tab_cardio_power").getUnclippedBoundsInRoot().left
+        assertTrue(
+            "Tabs must appear in order PMC < HRV < Wellness < Body < MMP < Cardio-Power (pmc=$pmcLeft, hrv=$hrvLeft, wellness=$wellnessLeft, body=$bodyLeft, mmp=$mmpLeft, cardio=$cardioLeft)",
+            pmcLeft < hrvLeft && hrvLeft < wellnessLeft && wellnessLeft < bodyLeft && bodyLeft < mmpLeft && mmpLeft < cardioLeft
+        )
+
+        // Default PMC time range pill is 3M, while all 5 pills (1M, 3M, 6M, 1Y, ALL) remain displayed and clickable
+        composeTestRule.onNodeWithTag("pmc_range_THREE_MONTHS").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("pmc_range_ONE_MONTH").assertIsDisplayed().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("pmc_range_SIX_MONTHS").assertIsDisplayed().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("pmc_range_ONE_YEAR").assertIsDisplayed().assertIsNotSelected()
+        composeTestRule.onNodeWithTag("pmc_range_ALL").assertIsDisplayed().assertIsNotSelected()
+
+        for (range in MetricsTimeRange.entries) {
+            composeTestRule.onNodeWithTag("pmc_range_${range.name}").performClick()
+        }
+        assertEquals(MetricsTimeRange.entries.toList(), selectedRanges)
+    }
+
+    @Test
+    fun testAthleteProfileContent_whenPmcDisabled_landsDirectlyOnHrvTab_att10431() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                AthleteProfileContent(
+                    uiState = AthleteProfileUiState(
+                        enablePmcModel = false,
+                        enableCardioPowerDynamics = true,
+                        hasMmpBenchmarks = false
+                    ),
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").assertIsDisplayed().assertIsNotSelected()
+    }
+
+    @Test
+    fun testAthleteProfileContent_coldStartAsyncPmcHydrationLandsOnPmcAndPreventsDoubleShift_att10431() {
+        var uiState by mutableStateOf(
+            AthleteProfileUiState(
+                enablePmcModel = false,
+                hasLoadedTuningConfig = false,
+                pmcSummary = pixel10SampleSummary(),
+                pmcPlotPoints = pixel10ZeroCtlNegativeTsbPoints()
+            )
+        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                AthleteProfileContent(
+                    uiState = uiState,
+                    onSelectPlotMetric = {},
+                    onSelectTimeRange = {},
+                    onSelectHistoryFilter = {},
+                    onAddEntry = { _, _, _ -> },
+                    onUpdateEntry = { _, _, _, _ -> },
+                    onDeleteEntry = { _, _ -> }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Frame 1: persisted DataStore emits enablePmcModel = true -> must land cleanly on Page 0 (PMC) with 3M selected
+        uiState = uiState.copy(enablePmcModel = true, hasLoadedTuningConfig = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_pmc").assertIsDisplayed().assertIsSelected()
+        composeTestRule.onNodeWithTag("pmc_range_THREE_MONTHS").assertIsDisplayed().assertIsSelected()
+
+        // Post-hydration: disable PMC (lands on HRV), then re-enable PMC -> HRV stays selected (no double-shift to Wellness!)
+        uiState = uiState.copy(enablePmcModel = false)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").assertIsSelected()
+
+        uiState = uiState.copy(enablePmcModel = true)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_hrv").assertIsSelected()
+        composeTestRule.onNodeWithTag("fitness_hub_tab_wellness").assertIsNotSelected()
     }
 }

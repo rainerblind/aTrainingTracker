@@ -3529,6 +3529,25 @@ def run_automated_gates(
             "details": (out.strip().splitlines()[-1] if out.strip() else err.strip() or "checked"),
         })
 
+        # 6. Diff-Scoped Requirement Quality Check (REQ-PRO-161 / ATT-9522, Finding C-08)
+        req_files_touched = any(
+            f == "docs/requirements.md" or (f.startswith("docs/requirements/") and f.endswith(".md"))
+            for f in files
+        )
+        if req_files_touched:
+            rc_q, out_q, err_q = _run_cmd(
+                [sys.executable, gov_script, "--check-req-quality", "--base-ref", base_ref],
+                cwd=repo_root,
+                timeout=120,
+            )
+            q_lines = [ln.strip() for ln in (out_q + "\n" + err_q).splitlines() if ln.strip()]
+            q_detail = "; ".join(q_lines[-3:]) if rc_q != 0 else (q_lines[-1] if q_lines else "checked")
+            checks.append({
+                "name": "requirement_quality",
+                "passed": rc_q == 0,
+                "details": q_detail,
+            })
+
     overall_pass = all(c["passed"] for c in checks)
     compact_py_res = {k: v for k, v in py_res.items() if k not in ("testcases", "suites")}
     result = {

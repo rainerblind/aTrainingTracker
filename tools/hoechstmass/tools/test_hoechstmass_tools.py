@@ -723,6 +723,9 @@ class TestEpicCommands(unittest.TestCase):
                 }
             return {}
 
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        mock_h_cfg = {}
+
         with patch("tools.hoechstmass.tools.jira_util.jira_request", side_effect=mock_jira_req):
             with tempfile.TemporaryDirectory() as tmpdir:
                 out_file = os.path.join(tmpdir, "docs", "engineering", "reviews", "sprint_2026-46.3.md")
@@ -733,6 +736,8 @@ class TestEpicCommands(unittest.TestCase):
                     verdict="PASS",
                     findings="Human ceremony 2 acceptance notes.",
                     out_path=out_file,
+                    config=mock_cfg,
+                    h_config=mock_h_cfg,
                     repo_root=tmpdir,
                 )
                 self.assertEqual(res_path, out_file)

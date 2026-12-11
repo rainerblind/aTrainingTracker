@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.70  
+**Version**: 1.0.74  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 34
+**Total Requirements**: 36
 
 ---
 
@@ -833,10 +833,63 @@
 
 ---
 
+### REQ-PRO-161: Feature-Structured SWE Requirement Quality Governance, Diff-Scoped Automated Linting & Formal Retirement Lifecycle (`ATT-9522`, Finding `C-08`) [Verified]
+- **Target Release**: `V5.1.0`
+- **Tests**: `TST-PRO-161`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
+- **Localization Parity**: `N/A - Documentation & Python governance tooling only`
+- **Rationale**: Independent ASPICE 4.0 Audit Finding `C-08` (`SWE.1 BP1–BP3`) identified that living SWE requirements evolved into a chronological per-ticket change log with bundled multi-`SHALL` mega-requirements, missing descriptions, leaked implementation/process constraints, and retired requirements still tagged `[Verified]`. Under permanent Lean AAA v2 (`ATT-9543` / `ATT-9548`), deterministic automated enforcement on new and modified requirements replaces retired prose Gate 2 reviews without breaking legacy untouched specifications.
+- **Description**:
+  1. *Codified Requirement-Quality Standard (`REQ-PRO-161.1`)*: `docs/coding_standards.md` (§5.14) SHALL define enforceable SWE requirement-quality rules covering capability-based feature grouping, canonical lifecycle statuses (`[Planned]`, `[Implemented]`, `[Verified]`, `[Open]`, `[Retired]`, `[Superseded]`), mandatory non-empty descriptions, single-`SHALL` atomicity per atomic requirement or explicitly numbered sub-requirement, solution-free and process-constraint-free normative phrasing, verifiability, and formal retirement/supersession archiving.
+  2. *Diff-Scoped Automated Requirement Quality Enforcement (`REQ-PRO-161.2`)*: `tools/verify_requirement_governance.py` (`verify_requirement_quality()`, `--check-req-quality`) and `tools/auto_gate.py` SHALL enforce rules `Q1`–`Q5` deterministically on all newly added or diff-modified requirements against `--base-ref` while leaving unmodified legacy requirements unaffected.
+  3. *Formal `[Retired]` / `[Superseded]` Lifecycle & Traceability Parity (`REQ-PRO-161.3`)*: Living-document governance (`tools/verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`, and master index synchronization) SHALL recognize `[Retired]` and `[Superseded]` as canonical terminal statuses requiring an explicit `- **Retired By**:` or `- **Superseded By**:` pointer while preserving full `@Req`, `TST-*`, and `SYSREQ-*` traceability with zero dangling links.
+  4. *Pilot Domain Feature-Structured Specification (`REQ-PRO-161.4`)*: `docs/requirements/req_tracking_cockpit_part2.md` SHALL serve as the pilot domain restructured into capability sections with zero missing descriptions, single-`SHALL` atomic or numbered sub-requirements, solution-free normative clauses, consolidated bug-fix deltas archived as `[Superseded]`, formally `[Retired]` excised capabilities (`REQ-CON-029`), and 100% passing governance and traceability checks.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a newly added or diff-modified product requirement that omits `- **Description**:`, bundles multiple `SHALL` clauses without single-`SHALL` numbered sub-requirements, embeds banned implementation/process leakage, uses unverifiable placeholder wording, or marks a retired/superseded requirement `[Verified]` without `- **Retired By**:`/`- **Superseded By**:`, *When* `verify_requirement_governance.py --check-req-quality` or `auto_gate.py` executes against `--base-ref`, *Then* the gate fails deterministically with actionable per-REQ diagnostics.
+  • *Given* unmodified legacy requirements in unchanged shards alongside a clean newly added requirement, *When* `verify_requirement_governance.py --check-req-quality` executes against `--base-ref`, *Then* untouched legacy requirements are skipped and the gate passes.
+  • *Given* the restructured pilot shard `docs/requirements/req_tracking_cockpit_part2.md`, *When* `verify_requirement_governance.py --sync-indexes`, `verify_requirement_governance.py --base-ref <base>`, and `test_aspice_swe_audit.py` execute, *Then* all checks pass with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references and `0` requirement-quality violations.
+
+---
+
+### REQ-PRO-162: Two-Mode Ceremony 2 Gate Cadence (`02_Spät` Daily Tier-2 & Fast Merge-Safety Gate on `01_Früh`/`03_Nacht`) (`ATT-10424`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-162`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Empirical measurements across 9 consecutive `Schichten` (`Sprint_Review_and_Retro_ATT-10401.md`, `Sprint_Review_and_Retro_ATT-10392.md`, `Sprint_Review_and_Retro_ATT-10340.md`, `Rule 8.10`) showed Ceremony 2 closeouts consuming 31–57 minutes per `Schicht` (~2–2.5 hours/day), driven by `:app:lintDebug` (18–23 min) and Tier-2 unit/replay batches (10–29 min) with 0 regressions caught across 9 consecutive `Schichten` while `:app:pmdMain` (~14s) caught the sole genuine escape (`ATT-10397`). Moving heavy Tier-2 Lint and repo-wide contract/integration/touched test batches to a once-daily `02_Spät` (`22:00`) cadence while keeping fast Merge-Safety checks on `01_Früh` and `03_Nacht` restores `MAN.3.BP8` 30-min closeout discipline without sacrificing `develop` buildability or ASPICE traceability.
+- **Description**: Two-mode Ceremony 2 gate cadence, cumulative diff evaluation, truthful SUP.8 manifest/evidence verification, and pre-existing vs. in-`Schicht` failure handling.
+  1. *Two-Mode Gate Selection & Skipped-`02_Spät` Cumulative Diff Rollover (`REQ-PRO-162.1`, `tools/baseline_manager.py`)*: The baseline cadence selector SHALL choose `Daily Tier-2 Gate` for `02_Spät` closings or on the next closing `Schicht` after a skipped `02_Spät` (`> 24` hours elapsed since the latest Daily Tier-2 baseline) when cumulative `app/` changes landed since that baseline, and otherwise choose `Merge-Safety Gate` for `01_Früh` and `03_Nacht` closings (reporting fast assemble/androidTest-compile/duplicate-class/governance/PMD/secrets/skills/gitlink checks plus conditional `TranslationParityTest` on `values*/strings*.xml` edits and conditional `tools/test_*.py` on `tools/`/`.agents/` edits while omitting `:app:lintDebug`, repo-wide Android test batches, and `export-test-evidence`).
+  2. *SUP.8 Baseline Manifest Integrity Without Synthetic Sprint XMLs (`REQ-PRO-162.2`, `tools/baseline_manager.py`)*: Baseline manifest generation SHALL record the resolved Tier-2 gate mode, cumulative diff base reference, latest Daily Tier-2 baseline reference, and per-ticket SHA-256 evidence bundle references (`docs/engineering/test_evidence/tickets/<KEY>/`) in `docs/releases/<BASELINE>/manifest.md` without requiring sprint-level XML reports under `Merge-Safety Gate`, while continuing to refuse manifest emission when governance fails or neither sprint test evidence nor valid Merge-Safety evidence exists.
+  3. *Governance Verifier Recognition of Merge-Safety Gate Manifests (`REQ-PRO-162.3`, `tools/verify_requirement_governance.py`)*: Test evidence verification SHALL accept a target baseline whose `manifest.md` records `Merge-Safety Gate` backed by valid per-ticket SHA-256 evidence bundles and/or a valid Daily Tier-2 baseline without requiring synthetic sprint XMLs, while rejecting missing, unparseable, or failing evidence records.
+  4. *Governance, Skill Cadence & Failure Attribution Policy (`REQ-PRO-162.4`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`)*: Governance rules and Ceremony 2 skills SHALL specify the Two-Mode Ceremony 2 Gate Cadence, cumulative diff evaluation from the prior Daily Tier-2 baseline (covering docs-only `02_Spät` and skipped-`02_Spät` rollover), blocking `sprint/YYYY-MM-DD_02_Spät` merge on `02_Spät`-introduced failures, and filing/deduplicating a top-of-backlog `process-escape` Bug (`Rule 2.7` compliant) for verified pre-existing `develop` failures without stalling rollover.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-162` (`.1`–`.4`), refining `REQ-PRO-158` (`Rule 7.5` Ceremony 2 cadence), `REQ-PRO-119.2` (`baseline_manager.py` manifest), and `REQ-PRO-100.4` (`verify_test_evidence`).
+  2. *Historical Origin & Commit Trace*: `REQ-PRO-158` (`ATT-10403`) added `-PskipTestSourceLint=true` to `:app:lintDebug` on every `Schicht`; `REQ-PRO-119` (`ATT-8030`+) mandated `manifest.md` + sprint test evidence per `Schicht`.
+  3. *Root Reason for Existing Formulation*: Prevent Android Lint regressions and unverified `sprint/*` merges from accumulating across days while keeping `develop` buildable.
+  4. *Preservation of Core Invariants*: `-PskipTestSourceLint=true` remains intact for Daily `02_Spät` `:app:lintDebug`, full `:app:lintDebug`/full unit suite remains intact for Weekly Pillar 4 (`Rule 3.5`), CI, and releases, `:app:pmdMain` + compilation + governance remain active on every `Schicht`, and fail-closed evidence refusal on unbacked baselines is preserved.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a closing `01_Früh` or `03_Nacht` `Schicht` touching `app/` files with a completed Daily Tier-2 baseline within `24h`, *When* Ceremony 2 mode resolution and manifest generation run, *Then* `Merge-Safety Gate` is selected, `:app:lintDebug`/repo-wide Android test batches/`export-test-evidence` are omitted, and `manifest.md` truthfully links per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline.
+  • *Given* a closing `02_Spät` `Schicht` (even if `02_Spät` itself is docs-only after an `app/`-touching `01_Früh`/`03_Nacht`) or a closing `Schicht` `> 24h` after the last Daily Tier-2 baseline with cumulative `app/` changes, *When* mode resolution and manifest generation run, *Then* `Daily Tier-2 Gate` is selected with the cumulative diff base since the last Daily Tier-2 baseline and requires sprint-level test evidence.
+  • *Given* a `Merge-Safety Gate` `manifest.md` with valid per-ticket SHA-256 bundles and/or Daily baseline reference, *When* `verify_test_evidence(target_id=...)` runs, *Then* it passes without synthetic sprint XMLs while still failing on missing or failing targets.
+  • *Given* governance rules and Ceremony 2 skills, *When* inspected and checked via `verify_skills.py` and tooling tests, *Then* two-mode cadence, cumulative diff, and pre-existing `process-escape` vs. blocking `02_Spät` failure policies are consistently documented and all existing contract tests pass.
+- **Invariants**: Zero `app/src/main/` or `app/build.gradle` changes; per-ticket `auto_gate.py`, Stage 6 Cold Review, Weekly Full Suite (`Rule 3.5`), and Release gates unchanged; zero synthetic sprint XMLs; `Rule 2.7` write-allowlist preserved; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.74` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `REQ-PRO-162` (`REQ-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after targeted + cross-checked Python verification, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |
+| `1.0.73` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Added `[Planned]` `REQ-PRO-162` (`REQ-PRO-162.1`–`.4`) for Two-Mode Ceremony 2 Gate Cadence (`02_Spät` Daily Tier-2 + skipped-`02_Spät` >24h cumulative rollover vs. `01_Früh`/`03_Nacht` Fast Merge-Safety Gate), truthful SUP.8 `manifest.md` linking per-ticket SHA-256 bundles & latest Daily baseline, `verify_test_evidence` Merge-Safety Gate recognition, and pre-existing vs. in-`Schicht` failure handling. |
+| `1.0.72` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Promoted `REQ-PRO-161` (`REQ-PRO-161.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, and `tools/test_aspice_swe_audit.py`) to `[Verified]` after full Python verification (`956/956` PASS), `0/50` pilot quality violations on `req_tracking_cockpit_part2.md`, and `verify_requirement_governance.py` exit `0`. |
+| `1.0.71` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Added `[Planned]` `REQ-PRO-161` (`REQ-PRO-161.1`–`.4`) for feature-structured SWE requirement quality rules (§5.14), diff-scoped automated linting in `verify_requirement_governance.py` / `auto_gate.py`, `[Retired]`/`[Superseded]` lifecycle support, and the `req_tracking_cockpit_part2.md` pilot restructuring (Finding `C-08`). |
 | `1.0.70` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Promoted `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`, `@tst`-linked in `tools/test_jira_story_points.py` & `tools/test_method_scorecard.py`) to `[Verified]` after targeted + full Python verification (`test_jira_story_points.py`, `test_method_scorecard.py`, `test_host_memory_hygiene.py`, `verify_skills.py` `12/12`, `check_secrets_hygiene.py`, `verify_requirement_governance.py`). |
 | `1.0.69` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Added `[Planned]` `REQ-PRO-160` (`REQ-PRO-160.1`–`.4`) for symmetric `MODEL_PLACEHOLDER_M402` Anthropic registration, Opus-before-Gemini fallback & forward-looking `anthropic_upstream_outage` policy, controlled `--fallback-reason` enum with mandatory Tier-A fallback provenance & fresh-probe guard, and deterministic 36-ticket KW49 post-hoc Claude re-review queue with `method_scorecard.py` PO visibility (`Q49-01`/`Q49-02`, `ATT-10050` S-01). |
 | `1.0.68` | 2026-12-10 | Lane 2 Author (`ATT-10404`, `--as agent1`) | `ATT-10404` | Stage 6 Bounce 1/5 heal: threaded `deferred_benchmark_methods` into `_validate_junit_xml_candidate()` / `_find_reusable_junit_xmls()` / `collect_reused_junit_xmls()` / `_persist_batch_junit_xmls()` (rejecting partial XML reuse when benchmark methods are required and preserving complete cached XMLs), plus single-line multi-annotation `@Test` extraction (`58/58` `test_auto_gate.py` PASS). |

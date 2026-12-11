@@ -3540,6 +3540,7 @@ class PolarOnlineStreamingBridgeTest {
     // REQ-SET-122.2 / TST-SET-124.2
     @Test
     fun testH10StaleAbortedRenegotiationAndConcurrentYieldResume_respectsReplacementAndLinearizesPreAcquire_TST_SET_124_2() = runTest {
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
         val db = DevicesDatabaseManager.getInstance(context)
         val h10Mac = "AA:BB:CC:DD:EE:53"
         val h10Id = "93460008"
@@ -6311,6 +6312,179 @@ class PolarOnlineStreamingBridgeTest {
             }
         } finally {
             vBridge.shutDown()
+        }
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-148.1")
+    @Test
+    fun testOfflineGattYield_pausesLivePmdAccGyroPpiWithoutWarningAndResumesOnDemandOrRisingDemand_TST_SET_148_1() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val h10Mac = "24:AC:AC:25:0F:A6"
+        val h10Id = "250FA637"
+        val verityMac = "24:AC:AC:24:82:56"
+        val verityId = "24825632"
+        val h10DevId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, h10Mac, "Polar H10 $h10Id", "Polar Electro", 90, true)
+        val verityDevId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, verityMac, "Polar Sense $verityId", "Polar Electro", 95, true)
+        PolarOfflineCapabilityStore.recordSdkDeviceType(context, verityMac, PolarOfflineCapabilityStore.PolarDeviceType.VERITY_SENSE, verityId)
+
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        val acc200 = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 200))
+        val acc52 = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        val gyro52 = PolarSensorSetting(mapOf(PolarSensorSetting.SettingType.SAMPLE_RATE to 52))
+        coEvery { sharedApi.requestStreamSettings(h10Id, PolarBleApi.PolarDeviceDataType.ACC) } returns acc200
+        coEvery { sharedApi.requestStreamSettings(verityId, PolarBleApi.PolarDeviceDataType.ACC) } returns acc52
+        coEvery { sharedApi.requestStreamSettings(verityId, PolarBleApi.PolarDeviceDataType.GYRO) } returns gyro52
+        coEvery { sharedApi.getAvailableOnlineStreamDataTypes(verityId) } returns setOf(
+            PolarBleApi.PolarDeviceDataType.ACC,
+            PolarBleApi.PolarDeviceDataType.GYRO,
+            PolarBleApi.PolarDeviceDataType.PPI
+        )
+        every { sharedApi.startHrStreaming(any()) } returns flow { awaitCancellation() }
+        every { sharedApi.startAccStreaming(any(), any()) } returns flow { awaitCancellation() }
+        every { sharedApi.startGyroStreaming(any(), any()) } returns flow { awaitCancellation() }
+        every { sharedApi.startPpiStreaming(any()) } returns flow { awaitCancellation() }
+        PolarOfflineGattCoordinator.deviceManagerProvider = { null }
+
+        val testDispatcher = StandardTestDispatcher(testScheduler)
+        val h10Bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = h10DevId, macAddress = h10Mac,
+            dispatcher = testDispatcher, sdkIntProvider = { 34 }, sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> sharedApi }
+        )
+        val verityBridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = verityDevId, macAddress = verityMac,
+            dispatcher = testDispatcher, sdkIntProvider = { 34 }, sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> sharedApi }
+        )
+
+        try {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            h10Bridge.startSearching(); verityBridge.startSearching()
+            val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+            mux.deviceConnected(PolarDeviceInfo(h10Id, h10Mac, -50, "Polar H10 $h10Id", true))
+            mux.deviceConnected(PolarDeviceInfo(verityId, verityMac, -55, "Polar Sense $verityId", true))
+            mux.bleSdkFeatureReady(h10Id, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            mux.bleSdkFeatureReady(h10Id, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            mux.bleSdkFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_HR)
+            mux.bleSdkFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+            testScheduler.runCurrent()
+
+            assertTrue(h10Bridge.isAccStreamingForTesting())
+            assertTrue(h10Bridge.isHrJobActiveForTesting())
+            assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(h10Id))
+            assertTrue(verityBridge.isAccStreamingForTesting())
+            assertTrue(verityBridge.isGyroStreamingForTesting())
+            assertTrue(verityBridge.isPpiStreamingForTesting())
+
+            // Part A: H10 offline yield pauses & stops H10 ACC without disturbing H10 HR or sibling Verity Sense; !isStreamingDemanded keeps ACC deferred until rising demand
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = h10Mac, polarId = h10Id,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                testScheduler.runCurrent()
+                assertFalse("H10 ACC must be paused during offline yield", h10Bridge.isAccStreamingForTesting())
+                assertNull("H10 ACC_OWNER_ONLINE must be released during offline yield", PolarOfflineGattCoordinator.getAccChannelOwner(h10Id))
+                assertTrue("H10 1 Hz HR must remain active during yield", h10Bridge.isHrJobActiveForTesting())
+                verify(exactly = 1) { sharedApi.stopStreaming(h10Id, PmdMeasurementType.ACC) }
+                // Sibling Verity Sense untouched
+                assertTrue("Sibling Verity ACC must remain undisturbed", verityBridge.isAccStreamingForTesting())
+                assertTrue("Sibling Verity GYRO must remain undisturbed", verityBridge.isGyroStreamingForTesting())
+                verify(exactly = 0) { sharedApi.stopStreaming(verityId, any()) }
+            }
+            testScheduler.runCurrent()
+            assertNull("Zero false PolarPmdStreamWarning during yield", PolarPmdStreamCoordinator.streamWarning.value)
+            assertFalse("Post-yield with !isStreamingDemanded must NOT restart H10 ACC immediately", h10Bridge.isAccStreamingForTesting())
+
+            // Rising demand via live UI while still connected restores deferred H10 ACC
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            testScheduler.runCurrent()
+            assertTrue("Rising live-UI demand while connected must restore deferred H10 ACC", h10Bridge.isAccStreamingForTesting())
+            assertEquals(PolarOfflineGattCoordinator.ACC_OWNER_ONLINE, PolarOfflineGattCoordinator.getAccChannelOwner(h10Id))
+
+            // Repeat yield with !isStreamingDemanded, then rising demand via READY -> TRACKING broadcast restores H10 ACC
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(false)
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = h10Mac, polarId = h10Id,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_H10_EXERCISE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) { testScheduler.runCurrent() }
+            testScheduler.runCurrent()
+            assertFalse(h10Bridge.isAccStreamingForTesting())
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+            h10Bridge.getSportChangedReceiverForTesting().onReceive(context, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+            testScheduler.runCurrent()
+            assertTrue("READY -> TRACKING while connected must restore deferred H10 ACC before isBridgeInactiveForLifecycle", h10Bridge.isAccStreamingForTesting())
+
+            // Part B: Verity Sense yield pauses ACC + GYRO + PPI, skips workout forceStopFirmwarePpi during yield, and resumes on exit when demanded
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            PolarStreamingLifecycleCoordinator.setLiveSensorUiActive(true)
+            verityBridge.syncVerityPpiForTrackingModeForTesting()
+            testScheduler.runCurrent()
+            assertTrue(verityBridge.isPpiStreamingForTesting())
+            clearMocks(sharedApi, answers = false, recordedCalls = true)
+
+            PolarOfflineGattCoordinator.withGattYieldAndPolarApi(
+                context = context, macAddress = verityMac, polarId = verityId,
+                features = setOf(PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_OFFLINE_RECORDING),
+                timeoutMs = 30_000L, disconnectOnExit = false
+            ) {
+                testScheduler.runCurrent()
+                assertFalse(verityBridge.isAccStreamingForTesting())
+                assertFalse(verityBridge.isGyroStreamingForTesting())
+                assertFalse(verityBridge.isPpiStreamingForTesting())
+                verify(exactly = 1) { sharedApi.stopStreaming(verityId, PmdMeasurementType.ACC) }
+                verify(exactly = 1) { sharedApi.stopStreaming(verityId, PmdMeasurementType.GYRO) }
+                verify(exactly = 1) { sharedApi.stopStreaming(verityId, PmdMeasurementType.PPI) }
+                // Workout-mode PPI check during active yield must NOT emit extra forceStopFirmwarePpi
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+                mux.bleSdkFeatureReady(verityId, PolarBleApi.PolarBleSdkFeature.FEATURE_POLAR_ONLINE_STREAMING)
+                testScheduler.runCurrent()
+                verify(exactly = 1) { sharedApi.stopStreaming(verityId, PmdMeasurementType.PPI) }
+                TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            }
+            testScheduler.runCurrent()
+            assertTrue("Verity ACC must resume post-yield when demanded", verityBridge.isAccStreamingForTesting())
+            assertTrue("Verity GYRO must resume post-yield when demanded", verityBridge.isGyroStreamingForTesting())
+            assertTrue("Verity resting PPI must resume post-yield when demanded", verityBridge.isPpiStreamingForTesting())
+            assertNull(PolarPmdStreamCoordinator.streamWarning.value)
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            h10Bridge.shutDown()
+            verityBridge.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-071.3")
+    fun testResetBackoffForBluetoothStateOn_reenablesBleAndAllowsImmediateSearchBeforeSdkCallback_TST_CON_071_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:B9"
+        val polarId = "250FA699"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge.getSearchPreScanCoordinatorForTesting().apply {
+            scannerProvider = { scanner }; hasScanPermissionProvider = { true }
+        }
+        try {
+            // Simulate Bluetooth turned OFF -> bleEnabled becomes false
+            bridge.onBluetoothAdapterTurnedOff()
+            // Debounced DeviceManager STATE_ON fires BEFORE PolarBleApiCallback.blePowerStateChanged(true)
+            bridge.resetBackoffForBluetoothStateOn()
+            assertEquals(
+                com.atrainingtracker.banalservice.devices.SensorReconnectBackoffPolicy.INITIAL_DELAY_MS,
+                bridge.getCurrentReconnectDelayMsForTesting()
+            )
+            bridge.startSearching()
+            assertNotNull("Watchdog must arm immediately after resetBackoffForBluetoothStateOn()", bridge.getSearchTimeoutJobForTesting())
+        } finally {
+            bridge.shutDown()
         }
     }
 }

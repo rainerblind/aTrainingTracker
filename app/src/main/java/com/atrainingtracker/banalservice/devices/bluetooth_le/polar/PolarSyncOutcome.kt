@@ -75,6 +75,32 @@ data class PolarSyncResult(
 object PolarSyncFailureClassifier {
 
     internal const val MAX_CAUSE_DEPTH = 16
+    const val PFTP_ERROR_AIR_PACKET_LOST = 303
+
+    /**
+     * Returns `true` when [throwable] (or its cause chain) represents a recoverable Polar PFTP
+     * RFC76 sequence-mismatch error (`BlePsFtpUtils.PftpResponseError` `Error: 303` /
+     * `"Air packet lost"`) that can be healed by a clean disconnect-reconnect cycle (`REQ-SET-148.3`).
+     */
+    fun isRecoverablePftpSequenceError(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < MAX_CAUSE_DEPTH) {
+            val message = current.message.orEmpty()
+            val is303Error = current is BlePsFtpUtils.PftpResponseError &&
+                (current.error == PFTP_ERROR_AIR_PACKET_LOST ||
+                    message.contains("303") ||
+                    message.contains("air packet", ignoreCase = true))
+            val has303Message = message.contains("air packet lost", ignoreCase = true) ||
+                message.contains("error: 303", ignoreCase = true)
+            if (is303Error || has303Message) return true
+            val next = current.cause
+            if (next === current) break
+            current = next
+            depth++
+        }
+        return false
+    }
 
     fun timeoutFailure(connected: Boolean, detailMessage: String? = null): PolarSyncResult =
         PolarSyncResult.failure(

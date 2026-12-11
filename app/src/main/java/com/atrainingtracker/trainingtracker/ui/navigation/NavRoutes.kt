@@ -71,6 +71,9 @@ object NavRoutes {
     const val ARG_INITIAL_TAB = "initialTab"
     const val ARG_PROMPT_REASON = "promptReason"
     const val ATHLETE_PROFILE = "athlete_profile"
+    const val ARG_TAB = "tab"
+    const val ATHLETE_PROFILE_PATTERN = "athlete_profile?tab={tab}"
+    const val ATHLETE_PROFILE_TAB_HRV = "hrv"
     const val BACKUP_RESTORE = "backup_restore"
     const val ADVANCED_SETTINGS = "advanced_settings"
     const val ADVANCED_SETTINGS_PATTERN = "advanced_settings?pushed={pushed}"
@@ -151,6 +154,15 @@ object NavRoutes {
      */
     fun morningHrv(forceFullHrv: Boolean = false): String =
         if (forceFullHrv) "$MORNING_HRV?$ARG_FORCE_FULL_HRV=true" else MORNING_HRV
+
+    /**
+     * Builds a navigation route to Fitness & Physiology (`AthleteProfileScreen`), optionally
+     * targeting a semantic tab key such as [ATHLETE_PROFILE_TAB_HRV] (`REQ-HRV-058.1`, `ATT-10430`).
+     */
+    fun athleteProfile(tab: String? = null): String {
+        val normalizedTab = tab?.trim()?.takeIf { it.isNotEmpty() }
+        return if (normalizedTab != null) "$ATHLETE_PROFILE?$ARG_TAB=$normalizedTab" else ATHLETE_PROFILE
+    }
 
     /**
      * Builds a navigation route to the Workouts destination, optionally marking it as pushed contextual navigation

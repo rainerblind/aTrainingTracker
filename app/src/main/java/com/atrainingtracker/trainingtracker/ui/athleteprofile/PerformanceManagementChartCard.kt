@@ -79,24 +79,23 @@ import kotlin.math.roundToInt
 fun PerformanceManagementChartCard(
     pmcSummary: PmcSummaryResult,
     pmcPlotPoints: List<PmcDailyPoint>,
-    selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.SIX_MONTHS,
+    selectedPmcTimeRange: MetricsTimeRange = MetricsTimeRange.THREE_MONTHS,
     onSelectPmcTimeRange: (MetricsTimeRange) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val currentLocale = LocalConfiguration.current.locales[0]
     val neutralBorderColor = MaterialTheme.colorScheme.outlineVariant
+    val ctlLabel = stringResource(R.string.athlete_profile_pmc_ctl_label)
+    val atlLabel = stringResource(R.string.athlete_profile_pmc_atl_label)
+    val tsbLabel = stringResource(R.string.athlete_profile_pmc_tsb_label)
 
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
-        )
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Text(
@@ -105,172 +104,177 @@ fun PerformanceManagementChartCard(
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface
             )
-
-            // Row 1: Plotted curves — uniform all-around colored borders anchored to curve colors (REQ-UI-2791.1, ATT-9558)
-            val tsbZoneText = when (pmcSummary.currentTsbZone) {
-                TsbReadinessZone.FRESH_RACE_READY -> stringResource(R.string.athlete_profile_pmc_zone_fresh)
-                TsbReadinessZone.NEUTRAL -> stringResource(R.string.athlete_profile_pmc_zone_neutral)
-                TsbReadinessZone.OPTIMAL_OVERLOAD -> stringResource(R.string.athlete_profile_pmc_zone_optimal)
-                TsbReadinessZone.HIGH_FATIGUE_RISK -> stringResource(R.string.athlete_profile_pmc_zone_fatigue)
-            }
-            val tsbZoneColor = when (pmcSummary.currentTsbZone) {
-                TsbReadinessZone.FRESH_RACE_READY -> TTColor.PmcFreshGreen
-                TsbReadinessZone.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                TsbReadinessZone.OPTIMAL_OVERLOAD -> TTColor.PmcOptimalBlue
-                TsbReadinessZone.HIGH_FATIGUE_RISK -> MaterialTheme.colorScheme.error
-            }
-
-            val ctlLabel = stringResource(R.string.athlete_profile_pmc_ctl_label)
-            val atlLabel = stringResource(R.string.athlete_profile_pmc_atl_label)
-            val tsbLabel = stringResource(R.string.athlete_profile_pmc_tsb_label)
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .testTag("pmc_row_plotted"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PmcStatBadge(
-                    label = ctlLabel,
-                    valueText = String.format(currentLocale, "%.1f", pmcSummary.currentCtl),
-                    badgeText = null,
-                    borderColor = TTColor.PmcCtlBlue,
-                    statusColor = TTColor.PmcCtlBlue,
-                    emphasizeBorder = true,
-                    cardTestTag = "pmc_card_ctl",
-                    labelTestTag = "pmc_label_ctl",
-                    modifier = Modifier.weight(1f)
-                )
-                PmcStatBadge(
-                    label = atlLabel,
-                    valueText = String.format(currentLocale, "%.1f", pmcSummary.currentAtl),
-                    badgeText = null,
-                    borderColor = TTColor.PmcAtlMagenta,
-                    statusColor = TTColor.PmcAtlMagenta,
-                    emphasizeBorder = true,
-                    cardTestTag = "pmc_card_atl",
-                    labelTestTag = "pmc_label_atl",
-                    modifier = Modifier.weight(1f)
-                )
-                PmcStatBadge(
-                    label = tsbLabel,
-                    valueText = String.format(currentLocale, "%+.1f", pmcSummary.currentTsb),
-                    badgeText = tsbZoneText,
-                    borderColor = TTColor.PmcTsbAmber,
-                    statusColor = tsbZoneColor,
-                    emphasizeBorder = true,
-                    cardTestTag = "pmc_card_tsb",
-                    labelTestTag = "pmc_label_tsb",
-                    badgeTextTestTag = "pmc_tsb_readiness_text",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Row 2: Derived non-plotted KPIs — neutral borders avoid colliding with curve colors (REQ-UI-2791.1, .5; REQ-UI-2792.1)
-            val isAcwrBuildingBase = pmcSummary.currentAcwr == null &&
-                (pmcSummary.dailyPoints.isNotEmpty() || pmcPlotPoints.isNotEmpty())
-            val acwrZoneText = when (pmcSummary.currentAcwrZone) {
-                AcwrZone.UNDER_TRAINING -> stringResource(R.string.athlete_profile_pmc_acwr_under)
-                AcwrZone.SWEET_SPOT -> stringResource(R.string.athlete_profile_pmc_acwr_sweet_spot)
-                AcwrZone.HIGH_LOAD_CAUTION -> stringResource(R.string.athlete_profile_pmc_acwr_caution)
-                AcwrZone.DANGER_ZONE -> stringResource(R.string.athlete_profile_pmc_acwr_danger)
-                null -> if (isAcwrBuildingBase) {
-                    stringResource(R.string.athlete_profile_pmc_acwr_building_base)
-                } else {
-                    null
-                }
-            }
-            val acwrStatusColor = when (pmcSummary.currentAcwrZone) {
-                AcwrZone.SWEET_SPOT -> TTColor.PmcFreshGreen
-                AcwrZone.HIGH_LOAD_CAUTION -> TTColor.PmcCautionOrange
-                AcwrZone.DANGER_ZONE -> MaterialTheme.colorScheme.error
-                else -> MaterialTheme.colorScheme.onSurfaceVariant
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-                    .testTag("pmc_row_derived"),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                PmcStatBadge(
-                    label = stringResource(R.string.athlete_profile_pmc_acwr_label),
-                    valueText = pmcSummary.currentAcwr?.let { String.format(currentLocale, "%.2f", it) } ?: "—",
-                    badgeText = acwrZoneText,
-                    borderColor = neutralBorderColor,
-                    statusColor = acwrStatusColor,
-                    emphasizeBorder = false,
-                    cardTestTag = "pmc_card_acwr",
-                    valueTextTestTag = "pmc_acwr_value_text",
-                    badgeTextTestTag = "pmc_acwr_zone_text",
-                    modifier = Modifier.weight(1f)
-                )
-                PmcStatBadge(
-                    label = stringResource(R.string.athlete_profile_pmc_ramp_label),
-                    valueText = stringResource(
-                        R.string.athlete_profile_pmc_ramp_format,
-                        pmcSummary.currentRampRate7d
-                    ),
-                    badgeText = if (pmcSummary.isAggressiveRampUp) {
-                        stringResource(R.string.athlete_profile_pmc_ramp_warning)
-                    } else {
-                        null
-                    },
-                    borderColor = neutralBorderColor,
-                    statusColor = if (pmcSummary.isAggressiveRampUp) {
-                        MaterialTheme.colorScheme.error
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    },
-                    emphasizeBorder = false,
-                    cardTestTag = "pmc_card_ramp",
-                    modifier = Modifier.weight(1f)
-                )
-            }
-
-            // Time Range Selector Pills (Rule 38: compact non-wrapping single-line pills)
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                val rangeOptions = listOf(
-                    MetricsTimeRange.ONE_MONTH to stringResource(R.string.athlete_profile_range_1m),
-                    MetricsTimeRange.THREE_MONTHS to stringResource(R.string.athlete_profile_range_3m),
-                    MetricsTimeRange.SIX_MONTHS to stringResource(R.string.athlete_profile_range_6m),
-                    MetricsTimeRange.ONE_YEAR to stringResource(R.string.athlete_profile_range_1y),
-                    MetricsTimeRange.ALL to stringResource(R.string.athlete_profile_range_all)
-                )
-                rangeOptions.forEach { (range, label) ->
-                    CompactSelectorPill(
-                        label = label,
-                        selected = selectedPmcTimeRange == range,
-                        onClick = { onSelectPmcTimeRange(range) },
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Compact responsive 3-curve legend using existing ATT-5678 trademark-free 9-locale labels (REQ-UI-2791.1)
-            FlowRow(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pmc_chart_legend"),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                PmcLegendItem(color = TTColor.PmcCtlBlue, label = ctlLabel, testTag = "pmc_legend_ctl")
-                PmcLegendItem(color = TTColor.PmcAtlMagenta, label = atlLabel, testTag = "pmc_legend_atl")
-                PmcLegendItem(color = TTColor.PmcTsbAmber, label = tsbLabel, testTag = "pmc_legend_tsb")
-            }
-
+            PmcPlottedKpiRow(pmcSummary, currentLocale, ctlLabel, atlLabel, tsbLabel)
+            PmcDerivedKpiRow(pmcSummary, pmcPlotPoints.isNotEmpty(), currentLocale, neutralBorderColor)
+            PmcTimeRangeSelectorRow(selectedPmcTimeRange, onSelectPmcTimeRange)
+            PmcChartLegendRow(ctlLabel, atlLabel, tsbLabel)
             PerformanceManagementChartCanvas(
                 points = pmcPlotPoints,
+                modifier = Modifier.fillMaxWidth().height(190.dp).testTag("pmc_chart_canvas")
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PmcChartLegendRow(ctlLabel: String, atlLabel: String, tsbLabel: String) {
+    FlowRow(
+        modifier = Modifier.fillMaxWidth().testTag("pmc_chart_legend"),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        PmcLegendItem(color = TTColor.PmcCtlBlue, label = ctlLabel, testTag = "pmc_legend_ctl")
+        PmcLegendItem(color = TTColor.PmcAtlMagenta, label = atlLabel, testTag = "pmc_legend_atl")
+        PmcLegendItem(color = TTColor.PmcTsbAmber, label = tsbLabel, testTag = "pmc_legend_tsb")
+    }
+}
+
+@Composable
+private fun PmcPlottedKpiRow(
+    pmcSummary: PmcSummaryResult,
+    currentLocale: java.util.Locale,
+    ctlLabel: String,
+    atlLabel: String,
+    tsbLabel: String
+) {
+    val (tsbZoneText, tsbZoneColor) = when (pmcSummary.currentTsbZone) {
+        TsbReadinessZone.FRESH_RACE_READY ->
+            stringResource(R.string.athlete_profile_pmc_zone_fresh) to TTColor.PmcFreshGreen
+        TsbReadinessZone.NEUTRAL ->
+            stringResource(R.string.athlete_profile_pmc_zone_neutral) to MaterialTheme.colorScheme.onSurfaceVariant
+        TsbReadinessZone.OPTIMAL_OVERLOAD ->
+            stringResource(R.string.athlete_profile_pmc_zone_optimal) to TTColor.PmcOptimalBlue
+        TsbReadinessZone.HIGH_FATIGUE_RISK ->
+            stringResource(R.string.athlete_profile_pmc_zone_fatigue) to MaterialTheme.colorScheme.error
+    }
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("pmc_row_plotted"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PmcStatBadge(
+            label = ctlLabel,
+            valueText = String.format(currentLocale, "%.1f", pmcSummary.currentCtl),
+            badgeText = null,
+            borderColor = TTColor.PmcCtlBlue,
+            statusColor = TTColor.PmcCtlBlue,
+            emphasizeBorder = true,
+            cardTestTag = "pmc_card_ctl",
+            labelTestTag = "pmc_label_ctl",
+            modifier = Modifier.weight(1f)
+        )
+        PmcStatBadge(
+            label = atlLabel,
+            valueText = String.format(currentLocale, "%.1f", pmcSummary.currentAtl),
+            badgeText = null,
+            borderColor = TTColor.PmcAtlMagenta,
+            statusColor = TTColor.PmcAtlMagenta,
+            emphasizeBorder = true,
+            cardTestTag = "pmc_card_atl",
+            labelTestTag = "pmc_label_atl",
+            modifier = Modifier.weight(1f)
+        )
+        PmcStatBadge(
+            label = tsbLabel,
+            valueText = String.format(currentLocale, "%+.1f", pmcSummary.currentTsb),
+            badgeText = tsbZoneText,
+            borderColor = TTColor.PmcTsbAmber,
+            statusColor = tsbZoneColor,
+            emphasizeBorder = true,
+            cardTestTag = "pmc_card_tsb",
+            labelTestTag = "pmc_label_tsb",
+            badgeTextTestTag = "pmc_tsb_readiness_text",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PmcDerivedKpiRow(
+    pmcSummary: PmcSummaryResult,
+    hasPlotPoints: Boolean,
+    currentLocale: java.util.Locale,
+    neutralBorderColor: Color
+) {
+    val isAcwrBuildingBase = pmcSummary.currentAcwr == null &&
+        (pmcSummary.dailyPoints.isNotEmpty() || hasPlotPoints)
+    val (acwrZoneText, acwrStatusColor) = when (pmcSummary.currentAcwrZone) {
+        AcwrZone.UNDER_TRAINING ->
+            stringResource(R.string.athlete_profile_pmc_acwr_under) to MaterialTheme.colorScheme.onSurfaceVariant
+        AcwrZone.SWEET_SPOT ->
+            stringResource(R.string.athlete_profile_pmc_acwr_sweet_spot) to TTColor.PmcFreshGreen
+        AcwrZone.HIGH_LOAD_CAUTION ->
+            stringResource(R.string.athlete_profile_pmc_acwr_caution) to TTColor.PmcCautionOrange
+        AcwrZone.DANGER_ZONE ->
+            stringResource(R.string.athlete_profile_pmc_acwr_danger) to MaterialTheme.colorScheme.error
+        null -> (if (isAcwrBuildingBase) stringResource(R.string.athlete_profile_pmc_acwr_building_base) else null) to
+            MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val rampBadgeText = if (pmcSummary.isAggressiveRampUp) {
+        stringResource(R.string.athlete_profile_pmc_ramp_warning)
+    } else {
+        null
+    }
+    val rampStatusColor = if (pmcSummary.isAggressiveRampUp) {
+        MaterialTheme.colorScheme.error
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min).testTag("pmc_row_derived"),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        PmcStatBadge(
+            label = stringResource(R.string.athlete_profile_pmc_acwr_label),
+            valueText = pmcSummary.currentAcwr?.let { String.format(currentLocale, "%.2f", it) } ?: "—",
+            badgeText = acwrZoneText,
+            borderColor = neutralBorderColor,
+            statusColor = acwrStatusColor,
+            emphasizeBorder = false,
+            cardTestTag = "pmc_card_acwr",
+            valueTextTestTag = "pmc_acwr_value_text",
+            badgeTextTestTag = "pmc_acwr_zone_text",
+            modifier = Modifier.weight(1f)
+        )
+        PmcStatBadge(
+            label = stringResource(R.string.athlete_profile_pmc_ramp_label),
+            valueText = stringResource(R.string.athlete_profile_pmc_ramp_format, pmcSummary.currentRampRate7d),
+            badgeText = rampBadgeText,
+            borderColor = neutralBorderColor,
+            statusColor = rampStatusColor,
+            emphasizeBorder = false,
+            cardTestTag = "pmc_card_ramp",
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun PmcTimeRangeSelectorRow(
+    selectedPmcTimeRange: MetricsTimeRange,
+    onSelectPmcTimeRange: (MetricsTimeRange) -> Unit
+) {
+    // Time Range Selector Pills (Rule 38: compact non-wrapping single-line pills)
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        val rangeOptions = listOf(
+            MetricsTimeRange.ONE_MONTH to stringResource(R.string.athlete_profile_range_1m),
+            MetricsTimeRange.THREE_MONTHS to stringResource(R.string.athlete_profile_range_3m),
+            MetricsTimeRange.SIX_MONTHS to stringResource(R.string.athlete_profile_range_6m),
+            MetricsTimeRange.ONE_YEAR to stringResource(R.string.athlete_profile_range_1y),
+            MetricsTimeRange.ALL to stringResource(R.string.athlete_profile_range_all)
+        )
+        rangeOptions.forEach { (range, label) ->
+            CompactSelectorPill(
+                label = label,
+                selected = selectedPmcTimeRange == range,
+                onClick = { onSelectPmcTimeRange(range) },
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(190.dp)
-                    .testTag("pmc_chart_canvas")
+                    .weight(1f)
+                    .testTag("pmc_range_${range.name}")
             )
         }
     }

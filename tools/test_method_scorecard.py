@@ -673,6 +673,11 @@ class TestMethodScorecard(unittest.TestCase):
         md = method_scorecard.render_v5_burnup_markdown(burnup, iso_week="2026-KW49")
         self.assertIn("[v5-release-burnup:2026-KW49]", md)
         self.assertIn("2026-12-28", md)
+        self.assertIn("5.0.0-beta.2026-12-13", md)
+        self.assertNotIn("V5.0.0-rc1", md)
+        m3 = next(m for m in method_scorecard.V5_MILESTONES if m["id"] == "M3")
+        self.assertEqual(m3["label"], "M3: Beta Cut (5.0.0-beta.2026-12-13)")
+        self.assertEqual(m3["note"], "Dec 13 · Beta Cut")
         self.assertIn("ATT-5314 (-- Release V5.0.0 --)", md)
         self.assertIn("v5_0_0_roadmap_burnup.png", md)
 

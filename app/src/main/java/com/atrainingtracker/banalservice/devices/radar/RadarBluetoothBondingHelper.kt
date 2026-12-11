@@ -32,7 +32,7 @@ import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.ContextCompat
-import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore
 
 /**
  * Outcome of attempting to bond a V2-capable BLE radar peripheral or opening system Bluetooth settings
@@ -83,11 +83,7 @@ object RadarBluetoothBondingHelper {
 
         try {
             val device: BluetoothDevice = if (sdkInt >= Build.VERSION_CODES.TIRAMISU) {
-                val addressType = if (MyBTLEDevice.isRandomStaticAddress(normalizedMac)) {
-                    BluetoothDevice.ADDRESS_TYPE_RANDOM
-                } else {
-                    BluetoothDevice.ADDRESS_TYPE_PUBLIC
-                }
+                val addressType = BleAddressTypeStore.resolveAddressTypeForConnect(context, normalizedMac)
                 adapter.getRemoteLeDevice(normalizedMac, addressType)
             } else {
                 adapter.getRemoteDevice(normalizedMac)

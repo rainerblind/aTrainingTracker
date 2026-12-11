@@ -375,9 +375,24 @@ class AthleteProfileContractAndLocalizationTest {
         )
         val defaultUiState = AthleteProfileUiState()
         assertEquals(
-            "AthleteProfileUiState must default selectedPmcTimeRange to SIX_MONTHS",
-            MetricsTimeRange.SIX_MONTHS,
+            "AthleteProfileUiState must default selectedPmcTimeRange to THREE_MONTHS",
+            MetricsTimeRange.THREE_MONTHS,
             defaultUiState.selectedPmcTimeRange
+        )
+        assertEquals(
+            "AthletePmcTabUiState must default selectedPmcTimeRange to THREE_MONTHS",
+            MetricsTimeRange.THREE_MONTHS,
+            AthletePmcTabUiState().selectedPmcTimeRange
+        )
+        assertEquals(
+            "Body & Thresholds selectedTimeRange default must remain ALL",
+            MetricsTimeRange.ALL,
+            defaultUiState.selectedTimeRange
+        )
+        assertEquals(
+            "Cardio-Power selectedCardioTimeRange default must remain ALL",
+            MetricsTimeRange.ALL,
+            defaultUiState.selectedCardioTimeRange
         )
     }
 
@@ -428,79 +443,79 @@ class AthleteProfileContractAndLocalizationTest {
         // Permutations without MMP benchmarks (default hasMmpBenchmarks = false)
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false)
         )
 
-        // Permutations with MMP benchmarks (hasMmpBenchmarks = true -> MMP at index 1 directly after Body)
+        // Permutations with MMP benchmarks (hasMmpBenchmarks = true -> MMP directly after Body & Thresholds)
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_hrv,
                 R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_cardio_power
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = true, hasMmpBenchmarks = true)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_pmc,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp
             ),
             resolveFitnessHubTabs(enablePmcModel = true, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
         )
         assertEquals(
             listOf(
-                R.string.fitness_tab_body,
-                R.string.fitness_tab_mmp,
                 R.string.fitness_tab_hrv,
-                R.string.fitness_tab_wellness
+                R.string.fitness_tab_wellness,
+                R.string.fitness_tab_body,
+                R.string.fitness_tab_mmp
             ),
             resolveFitnessHubTabs(enablePmcModel = false, enableCardioPowerDynamics = false, hasMmpBenchmarks = true)
         )

@@ -80,6 +80,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -113,6 +114,7 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.components.DeleteConfirmationDialog
 import com.atrainingtracker.trainingtracker.ui.dialogs.PowerHrDynamicsInfoDialog
+import com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
 import kotlinx.coroutines.launch
@@ -137,12 +139,55 @@ fun resolveZonesTabForPlotMetric(metric: PlotMetricType): Int = when (metric) {
 }
 
 /**
+ * Maps a semantic route tab key (e.g., [NavRoutes.ATHLETE_PROFILE_TAB_HRV]) to its corresponding
+ * Fitness & Physiology tab string resource ID (`REQ-HRV-058.2`, `ATT-10430`).
+ */
+internal fun resolveFitnessHubTabResId(tabKey: String?): Int? =
+    when (tabKey?.trim()?.lowercase(Locale.ROOT)) {
+        NavRoutes.ATHLETE_PROFILE_TAB_HRV -> R.string.fitness_tab_hrv
+        else -> null
+    }
+
+/**
+ * Resolves the pager tab index for [initialTabKey] semantically against [tabTitleResIds],
+ * falling back to [fallbackIndex] coerced into valid bounds when [initialTabKey] is null or unknown.
+ */
+internal fun resolveFitnessHubTabIndex(
+    tabTitleResIds: List<Int>,
+    initialTabKey: String?,
+    fallbackIndex: Int = 0
+): Int {
+    if (tabTitleResIds.isEmpty()) return 0
+    val targetResId = resolveFitnessHubTabResId(initialTabKey)
+    val semanticIndex = targetResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+    return if (semanticIndex >= 0) {
+        semanticIndex
+    } else {
+        fallbackIndex.coerceIn(0, tabTitleResIds.lastIndex)
+    }
+}
+
+/**
+ * Semantic tab navigation request provided to [AthleteProfileContent] (`REQ-HRV-058.2`, `ATT-10430`).
+ */
+internal data class AthleteProfileTabRequest(
+    val tabKey: String? = null,
+    val requestId: Long = 0L
+)
+
+internal val LocalAthleteProfileTabRequest = androidx.compose.runtime.compositionLocalOf {
+    AthleteProfileTabRequest()
+}
+
+/**
  * Stateful entry composable for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`).
  */
 @Composable
 fun AthleteProfileScreen(
     viewModel: AthleteProfileViewModel,
     initialTab: Int = 0,
+    initialTabKey: String? = null,
+    tabNavigationRequestId: Long = 0L,
     onOpenDrawer: (() -> Unit)? = null,
     onNavigateToMorningHrv: (() -> Unit)? = null,
     onNavigateToMorningWellness: (() -> Unit)? = onNavigateToMorningHrv,
@@ -160,6 +205,10 @@ fun AthleteProfileScreen(
         LocalHrvHistoryCallbacks provides HrvHistoryCallbacks(
             onUpdateHrvReadingWellness = viewModel::updateHrvEntryWellness,
             onToggleHrvRestingHr = viewModel::toggleHrvRestingHr
+        ),
+        LocalAthleteProfileTabRequest provides AthleteProfileTabRequest(
+            tabKey = initialTabKey,
+            requestId = tabNavigationRequestId
         )
     ) {
         AthleteProfileContent(
@@ -192,12 +241,12 @@ fun AthleteProfileScreen(
 /**
  * Stateless UI content for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, `REQ-SET-138.2`, Rule 23, Rule 38, Rule 41).
  *
- * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by physiological hierarchy:
- * - Page 0: Body & Thresholds (`R.string.fitness_tab_body`)
- * - Conditional (Page 1 when present): Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
- * - Conditional: PMC (`R.string.fitness_tab_pmc`)
- * - Always: HRV & Readiness (`R.string.fitness_tab_hrv`)
+ * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by daily-workflow priority:
+ * - Conditional (Page 0 when enabled): Fitness & Fatigue / PMC (`R.string.fitness_tab_pmc`)
+ * - Always (Page 0 when PMC disabled): HRV & Readiness (`R.string.fitness_tab_hrv`)
  * - Always: Wellness (`R.string.fitness_tab_wellness`)
+ * - Always: Body & Thresholds (`R.string.fitness_tab_body`)
+ * - Conditional: Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
  * - Conditional: Cardio-Power (`R.string.fitness_tab_cardio_power`)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -245,23 +294,102 @@ fun AthleteProfileContent(
             hasMmpBenchmarks = uiState.hasMmpBenchmarks
         )
     }
+    val tabRequest = LocalAthleteProfileTabRequest.current
+    val tabRequestKey = remember(tabRequest) {
+        val normalizedKey = tabRequest.tabKey?.trim()?.lowercase(Locale.ROOT)
+        resolveFitnessHubTabResId(normalizedKey)?.let { "$normalizedKey|${tabRequest.requestId}" }
+    }
+    val resolvedInitialPage = remember(tabTitleResIds, tabRequest.tabKey, initialTab) {
+        resolveFitnessHubTabIndex(
+            tabTitleResIds = tabTitleResIds,
+            initialTabKey = tabRequest.tabKey,
+            fallbackIndex = initialTab
+        )
+    }
     val pagerState = rememberPagerState(
-        initialPage = initialTab.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0)),
+        initialPage = resolvedInitialPage,
         pageCount = { tabTitleResIds.size }
     )
+    var lastHandledTabRequestKey by rememberSaveable { mutableStateOf<String?>(null) }
     var previousTabIds by remember { mutableStateOf(tabTitleResIds) }
-    LaunchedEffect(tabTitleResIds) {
-        if (tabTitleResIds != previousTabIds) {
-            val previousSelectedResId = previousTabIds.getOrNull(pagerState.currentPage)
+    var activeTabResId by remember {
+        mutableStateOf(tabTitleResIds.getOrNull(pagerState.currentPage))
+    }
+    var hasHydratedInitialTabs by remember { mutableStateOf(uiState.hasLoadedTuningConfig) }
+    LaunchedEffect(tabRequestKey) {
+        val requestKey = tabRequestKey ?: return@LaunchedEffect
+        val targetResId = resolveFitnessHubTabResId(tabRequest.tabKey) ?: return@LaunchedEffect
+        if (lastHandledTabRequestKey == requestKey) return@LaunchedEffect
+        val targetIndex = tabTitleResIds.indexOf(targetResId)
+        if (targetIndex >= 0) {
+            lastHandledTabRequestKey = requestKey
             previousTabIds = tabTitleResIds
-            val preservedIndex = previousSelectedResId?.let { tabTitleResIds.indexOf(it) } ?: -1
-            when {
-                preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
-                    pagerState.scrollToPage(preservedIndex)
+            if (pagerState.currentPage != targetIndex) {
+                pagerState.scrollToPage(targetIndex)
+            }
+            activeTabResId = targetResId
+        }
+    }
+    LaunchedEffect(pagerState.currentPage) {
+        if (tabTitleResIds == previousTabIds) {
+            activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
+        }
+    }
+    LaunchedEffect(uiState.hasLoadedTuningConfig) {
+        if (!hasHydratedInitialTabs && uiState.hasLoadedTuningConfig) {
+            hasHydratedInitialTabs = true
+            previousTabIds = tabTitleResIds
+            val targetPage = resolveFitnessHubTabIndex(
+                tabTitleResIds = tabTitleResIds,
+                initialTabKey = tabRequest.tabKey,
+                fallbackIndex = initialTab
+            )
+            if (pagerState.currentPage != targetPage) {
+                pagerState.scrollToPage(targetPage)
+            }
+            activeTabResId = tabTitleResIds.getOrNull(targetPage)
+        }
+    }
+    LaunchedEffect(tabTitleResIds) {
+        val requestKey = tabRequestKey
+        val pendingTargetResId = if (requestKey != null && lastHandledTabRequestKey != requestKey) {
+            resolveFitnessHubTabResId(tabRequest.tabKey)
+        } else {
+            null
+        }
+        val pendingTargetIndex = pendingTargetResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+        if (pendingTargetIndex >= 0) {
+            lastHandledTabRequestKey = requestKey
+            previousTabIds = tabTitleResIds
+            if (pagerState.currentPage != pendingTargetIndex) {
+                pagerState.scrollToPage(pendingTargetIndex)
+            }
+            activeTabResId = pendingTargetResId
+            return@LaunchedEffect
+        }
+        if (tabTitleResIds != previousTabIds) {
+            previousTabIds = tabTitleResIds
+            if (!hasHydratedInitialTabs) {
+                val targetPage = resolveFitnessHubTabIndex(
+                    tabTitleResIds = tabTitleResIds,
+                    initialTabKey = tabRequest.tabKey,
+                    fallbackIndex = initialTab
+                )
+                if (pagerState.currentPage != targetPage) {
+                    pagerState.scrollToPage(targetPage)
                 }
-                pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
-                    pagerState.scrollToPage(tabTitleResIds.lastIndex)
+                activeTabResId = tabTitleResIds.getOrNull(targetPage)
+            } else {
+                val preservedIndex = activeTabResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+                when {
+                    preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
+                        pagerState.scrollToPage(preservedIndex)
+                    }
+                    pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
+                        pagerState.scrollToPage(tabTitleResIds.lastIndex)
+                    }
                 }
+                activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
             }
         }
     }

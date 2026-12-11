@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.*
@@ -62,8 +63,10 @@ class MyBTLEDeviceAddressAndSearchTest {
     private class ConcreteBTLEDevice(
         context: Context,
         sensorManager: MySensorManager,
-        address: String
+        address: String,
+        var testSdkInt: Int = Build.VERSION.SDK_INT
     ) : MyBTLEDevice(context, sensorManager, DeviceType.HRM, 1L, address) {
+        override fun getBuildVersionSdkInt(): Int = testSdkInt
         override fun addSensors() {}
         override fun measurementCharacteristicUpdate(
             gatt: BluetoothGatt?,
@@ -405,5 +408,140 @@ class MyBTLEDeviceAddressAndSearchTest {
         } finally {
             TrainingApplication.setTrackingModeForTesting(com.atrainingtracker.trainingtracker.TrackingMode.READY)
         }
+    }
+
+    @Tst("TST-CON-071.2")
+    @Test
+    fun publicMacInC0ToFfRange_api33ScanAssistNoPoisonAlternatesAndPersistsOnDirectConnect_tstCon071_2() {
+        val address = "D0:C6:37:33:67:AA"
+        val requestedTypes = mutableListOf<Int>()
+        val mockPublicDev = mockk<BluetoothDevice>(relaxed = true)
+        val mockRandomDev = mockk<BluetoothDevice>(relaxed = true)
+        val mockRandomGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockPublicGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { mockRandomDev.address } returns address
+        every { mockPublicDev.address } returns address
+        every { mockRandomGatt.device } returns mockRandomDev
+        every { mockPublicGatt.device } returns mockPublicDev
+        every { mockRandomDev.connectGatt(any(), any(), any(), any()) } returns mockRandomGatt
+        every { mockPublicDev.connectGatt(any(), any(), any(), any()) } returns mockPublicGatt
+        every { mockAdapter.getRemoteLeDevice(address, any()) } answers {
+            val type = secondArg<Int>()
+            requestedTypes.add(type)
+            if (type == BluetoothDevice.ADDRESS_TYPE_PUBLIC) mockPublicDev else mockRandomDev
+        }
+
+        // 1) Pure scan-assist timeout (mBluetoothGatt == null) must NOT trigger direct-connect alternation
+        val scanOnlyDev = ConcreteBTLEDevice(mockContext, mockSensorManager, address, Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        scanOnlyDev.startSearching()
+        assertTrue(scanOnlyDev.isScanning())
+        assertNull("Scan-assist path must not open speculative GATT before match in READY", scanOnlyDev.getGatt())
+        scanOnlyDev.getSearchTimeoutRunnableRef().run()
+        assertEquals(
+            "Pure scan-assist timeout must preserve RANDOM initial heuristic",
+            BluetoothDevice.ADDRESS_TYPE_RANDOM,
+            BleAddressTypeStore.resolveAddressTypeForConnect(mockContext, address)
+        )
+
+        // 2) API 34 scan-assist connect -> STATE_CONNECTED must NOT poison store with heuristic RANDOM
+        scanOnlyDev.startSearching()
+        val scanResult = mockk<ScanResult>(relaxed = true)
+        val scanResolvedDev = mockk<BluetoothDevice>(relaxed = true)
+        val scanGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { scanResult.device } returns scanResolvedDev
+        every { scanResolvedDev.address } returns address
+        every { scanResolvedDev.connectGatt(any(), any(), any(), any()) } returns scanGatt
+        every { scanGatt.device } returns scanResolvedDev
+        scanOnlyDev.getScanCallback()!!.onScanResult(0, scanResult)
+        scanOnlyDev.getGattCallback().onConnectionStateChange(
+            scanGatt, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED
+        )
+        assertEquals(
+            "API 34 scan-assist connect must leave store unpoisoned (UNKNOWN)",
+            BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN,
+            BleAddressTypeStore.getPersistedAddressType(mockContext, address)
+        )
+
+        // 3) Direct connect (no scanner & no fresh cache): Try 1 uses RANDOM -> timeout -> Try 2 alternates to PUBLIC -> STATE_CONNECTED persists PUBLIC
+        BleScanCoordinator.clearQuotaForTesting()
+        every { mockAdapter.bluetoothLeScanner } returns null
+        requestedTypes.clear()
+        val directDev = ConcreteBTLEDevice(mockContext, mockSensorManager, address, Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
+        directDev.startSearching()
+        assertEquals(listOf(BluetoothDevice.ADDRESS_TYPE_RANDOM), requestedTypes)
+        assertEquals(mockRandomGatt, directDev.getGatt())
+
+        // Timeout on direct RANDOM attempt records failure -> next attempt alternates to PUBLIC
+        directDev.getSearchTimeoutRunnableRef().run()
+        directDev.startSearching()
+        assertEquals(
+            listOf(BluetoothDevice.ADDRESS_TYPE_RANDOM, BluetoothDevice.ADDRESS_TYPE_PUBLIC),
+            requestedTypes
+        )
+        assertEquals(mockPublicGatt, directDev.getGatt())
+
+        // Direct PUBLIC connect succeeds -> confirms and persists ADDRESS_TYPE_PUBLIC!
+        directDev.getGattCallback().onConnectionStateChange(
+            mockPublicGatt, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED
+        )
+        assertEquals(
+            BluetoothDevice.ADDRESS_TYPE_PUBLIC,
+            BleAddressTypeStore.getPersistedAddressType(mockContext, address)
+        )
+        assertEquals(
+            BluetoothDevice.ADDRESS_TYPE_PUBLIC,
+            BleAddressTypeStore.resolveAddressTypeForConnect(mockContext, address)
+        )
+    }
+
+    @Tst("TST-CON-071.2")
+    @Test
+    fun connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2() {
+        val address = "C6:CC:E3:F5:F0:37"
+        val gattLockField = MyBTLEDevice::class.java.getDeclaredField("mGattLock").apply { isAccessible = true }
+
+        // 1) Direct triggerGattConnect executes connectGatt with mGattLock released (0 Binder IPC under lock)
+        every { mockAdapter.bluetoothLeScanner } returns null
+        val directDev = ConcreteBTLEDevice(mockContext, mockSensorManager, address)
+        val directLock = gattLockField.get(directDev)
+        var heldInDirectConnect: Boolean? = null
+        every { mockDevice.connectGatt(any(), any(), any(), any()) } answers {
+            heldInDirectConnect = Thread.holdsLock(directLock)
+            mockk<BluetoothGatt>(relaxed = true)
+        }
+        directDev.startSearching()
+        assertEquals("triggerGattConnect must release mGattLock before connectGatt", false, heldInDirectConnect)
+
+        // 2) Scan-assist handleScanAssistMatched executes connectGatt on mHandler with mGattLock released
+        BleScanCoordinator.resetForTesting()
+        every { mockAdapter.bluetoothLeScanner } returns mockScanner
+        val scanDev = ConcreteBTLEDevice(mockContext, mockSensorManager, address)
+        val scanLock = gattLockField.get(scanDev)
+        var heldInScanConnect: Boolean? = null
+        val mockScanResult = mockk<ScanResult>(relaxed = true)
+        val mockDiscovered = mockk<BluetoothDevice>(relaxed = true)
+        every { mockScanResult.device } returns mockDiscovered
+        every { mockDiscovered.address } returns address
+        every { mockDiscovered.connectGatt(any(), any(), any(), any()) } answers {
+            heldInScanConnect = Thread.holdsLock(scanLock)
+            mockk<BluetoothGatt>(relaxed = true)
+        }
+        scanDev.startSearching()
+        scanDev.getScanCallback()!!.onScanResult(0, mockScanResult)
+        assertEquals("handleScanAssistMatched must release mGattLock before connectGatt", false, heldInScanConnect)
+
+        // 3) Concurrent shutDown() mid-connectGatt closes returned handle cleanly outside mGattLock
+        BleScanCoordinator.resetForTesting()
+        every { mockAdapter.bluetoothLeScanner } returns null
+        val racingDev = ConcreteBTLEDevice(mockContext, mockSensorManager, address)
+        val staleGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { mockDevice.connectGatt(any(), any(), any(), any()) } answers {
+            racingDev.shutDown()
+            staleGatt
+        }
+        racingDev.startSearching()
+        verify(atLeast = 1) { staleGatt.disconnect() }
+        verify(atLeast = 1) { staleGatt.close() }
+        assertNull(racingDev.getGatt())
     }
 }

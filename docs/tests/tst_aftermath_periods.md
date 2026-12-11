@@ -1,16 +1,16 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.112  
+**Version**: 1.0.114  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 98
+**Total Tests**: 99
 
 ---
 
@@ -1902,6 +1902,23 @@
 
 ---
 
+### TST-HRV-058: **Morning HRV Check Done -> Athlete Profile HRV & Readiness Semantic Tab Navigation Suite** (`ATT-10430`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-HRV-058` (`REQ-HRV-058.1`–`REQ-HRV-058.4`)
+- **Component**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AthleteProfileScreen.kt`, `MorningHrvCheckScreen.kt`, `MorningHrvActionComponents.kt`, `NavRoutesClusterTest.kt`, `AthleteProfileSemanticTabNavigationTest.kt`
+- **Jira**: `ATT-10430`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Localization Parity**: `N/A - no UI strings (reuses existing 9-locale fitness_tab_hrv and morning_hrv_pinned_btn_done)`
+- **Test Description**:
+  1. *Semantic Route Building & Drawer Mapping (`TST-HRV-058.1`)*: Verified `NavRoutesClusterTest#testAthleteProfileRoute_parameterizedAndDrawerMapping_TST_HRV_058_1` (`6/6` PASS: bare `NavRoutes.athleteProfile()`, `"athlete_profile?tab=hrv"`, `ATHLETE_PROFILE_PATTERN`, `fromDrawerItemId`, and `toDrawerItemId`).
+  2. *Semantic `"hrv"` Tab Resolution Across All 8 Conditional Permutations, Async `hasLoadedTuningConfig` Hydration, Manual Switch Preservation, Rotation Restoration & `singleTop` Re-Navigation (`TST-HRV-058.2`)*: Verified `AthleteProfileSemanticTabNavigationTest#resolveFitnessHubTabIndex_selectsHrvSemanticallyAcrossAllEightConditionalTabPermutations`, `AthleteProfileSemanticTabNavigationTest#athleteProfileContent_semanticHrvTab_survivesAsyncConditionalTabArrivalWithoutOverridingManualSwitch`, `AthleteProfileSemanticTabNavigationTest#athleteProfileContent_semanticHrvTab_survivesAsyncTuningHydrationPrependingPmc_whileNullTabLandsOnPmc`, `AthleteProfileSemanticTabNavigationTest#athleteProfileContent_nullSemanticTab_preservesAtt10431PmcLandingOnAsyncTuningHydration`, `AthleteProfileSemanticTabNavigationTest#athleteProfileContent_singleTopRepeatedHrvNavigationRequest_switchesBackFromManualTab`, `AthleteProfileSemanticTabNavigationTest#athleteProfileContent_stateRestorationAfterManualTabSwitch_preservesManualTabWithoutSnappingToHrv`, and `AthleteProfileSemanticTabNavigationTest#captureRule85_hrvDoneAndAthleteProfileHrvTabLightDarkScreenshot_ATT_10430` alongside `AthleteProfileContractAndLocalizationTest` (`8/8`) and `AthleteMmpCurveCardTest` (`12/12`).
+  3. *Post-Flush Done Navigation & Backstack Pop Behavior (`TST-HRV-058.3`)*: Verified `AthleteProfileSemanticTabNavigationTest#navHost_morningHrvDone_fromStartAndFromAthleteProfile_popsMorningHrvAndAvoidsDuplicates` and `AthleteProfileSemanticTabNavigationTest#morningHrvCheckScreen_wiresDoneToHrvEvaluationViaViewModelFlush_andSeparatesTopBarBackAndDiscard` alongside `MorningHrvAutoSaveAndWellnessDecouplingTest` (`16/16`, including `testOnDoneClicked_flushesUnsavedWellnessEditsBeforePopAndGuardsDoubleTap_TST_PER_040_5`), `MorningHrvAutoSaveScreenTest` (`7/7`), `MorningHrvLayoutStabilityUiTest` (`15/15`), `ATrainingTrackerAppNavigationTest` (`5/5`), and `SingleActivityNavigationTest` (`16/16`).
+  4. *Back, Discard, Pure Wellness Preservation & Live Emulator Smoke (`TST-HRV-058.4`)*: Verified `AthleteProfileSemanticTabNavigationTest#morningHrvCheckScreen_pureWellnessModeSaveWellness_staysOnScreenWithoutNavigating`, `AthleteProfileSemanticTabNavigationTest#hrvOnlyCompletedDiscardAndDoneButtons_stressLocales360dpFontScale1_3_singleLineNoOverflow`, `MorningHrvCheckScreenTest` (`27/27`), `ArchitectureConformanceContractTest` (`15/15`), `:app:detekt` (`0` issues), live `emulator-5554` (`Pixel_8_Android_15`) install + Drawer -> Fitness & Physiology -> HRV & Readiness -> Measure Morning HRV -> Back (`APP_PID=13001`, `CRASHES=NONE`), and `Rule 8.5` `read_file` audit of 3 PNGs under `docs/engineering/test_evidence/tickets/ATT-10430/screenshots/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2016,3 +2033,5 @@
 | `1.0.109` | 2026-12-09 | Lane 2 Author (`ATT-10309`, `--as agent1`) | `ATT-10309` | Refined and verified (`[Verified]`) `TST-PER-046` (`.1`–`.7`) with verbatim `@Tst("TST-PER-046.*")` citations across `HrvDurabilityCalculatorTest` (`13/13`), `HrvDurabilityCardTest` (`6/6`, behavioral Robolectric Compose UI + Metric/Imperial `PaceFormatter` + Power `W` + dynamic headers/badges/slices + `< 40m` suppression), `WorkoutDataMapperDurabilityTest` (`3/3`), and `TranslationParityTest` (`12/12`) — `34/34` PASS (`0` fail, `0` err, `0` skip; `:app:detekt` `0` issues; `0` Kotlin warnings on modified files), 5 `Rule 8.5` audited Light/Dark/AMOLED `en`/`de`/`pl` PNGs (`docs/engineering/walkthroughs/img/ATT-10309_*.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10309/`). |
 | `1.0.111` | 2026-12-10 | Lane 3 Author (`ATT-10349`, `--as agent1`) | `ATT-10349` | Updated and verified (`[Verified]`) `TST-PER-040` (`.1`, `.6`) with verbatim `@Tst("TST-PER-040.1")` / `@Tst("TST-PER-040.6")` citations in `MorningHrvLayoutStabilityUiTest` (`14/14`), `MorningHrvCheckScreenTest` (`27/27`), `MorningHrvAutoSaveScreenTest` (`7/7`), `MorningHrvCompactHeaderAndPinnedBarUiTest` (`6/6`), `MorningHrvAutoStartAndProgressUiTest` (`6/6`), `MorningHrvAdaptiveExtensionUiTest` (`6/6`), `TranslationParityTest` (`12/12`), and all sibling `ui.hrv.*` suites (`200/200` PASS across 20 suites, `0` fail, `0` err, `0` skip, `0` Kotlin warnings in `ui/hrv/`), live `emulator-5554` verification (`CRASH_LOG_LEN=0`), 5 `Rule 8.5` audited PNGs (`de`, `pl @ 1.3x`, unscrolled/scrolled `COMPLETED`, live emulator), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10349/`). |
 | `1.0.112` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Added and verified (`[Verified]`) `TST-PER-046.8` with verbatim `@Tst("TST-PER-046.8")` citations across `HrvDurabilityCalculatorTest` (`16/16`), `HrvDurabilityCardTest` (`7/7`), `WorkoutRepositoryTelemetryTest` (`20/20`), `TrackOnMapAftermathViewModelTest` (`15/15`), `TrackOnMapViewModelTelemetryTest` (`2/2`), `WorkoutDataMapperDurabilityTest` (`3/3`), `HrvAlpha1ScatterChartTest` (`6/6`), `HrvAlpha1ScatterChartUiTest` (`5/5`), `HrvThresholdEstimatorTest` (`12/12`), `HrvThresholdSummaryCardTest` (`12/12`), `ArchitectureConformanceContractTest` (`15/15`), and `DetailedDesignParityContractTest` (`3/3`) — `116/116` PASS (`0` fail, `0` skip, `:app:detekt` `0` issues), `Rule 8.5` PNG (`docs/engineering/walkthroughs/img/ATT-10351_monday_61m_run_precomputed.png`) audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10351/`). |
+| `1.0.113` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `TST-HRV-056.1` (`[Verified]`): re-verified `AthleteProfileContractAndLocalizationTest` 8-permutation `resolveFitnessHubTabs` order and semantic Wellness tab lookup in `MorningWellnessTrendUiTest` with `R.string.fitness_tab_wellness` immediately after `R.string.fitness_tab_hrv` inside daily-workflow order `[PMC, HRV, Wellness, Body, MMP, Cardio-Power]`. |
+| `1.0.114` | 2026-12-11 | Lane 2 Author (`ATT-10430`, `--as agent1`) | `ATT-10430` | Added and verified (`[Verified]`) `TST-HRV-058` (`.1`–`.4`, symmetric with `REQ-HRV-058`) with verbatim method citations across 11 suites (`476` auto-gate tests across `69` suites PASS, incl. `AthleteProfileSemanticTabNavigationTest` `10/10` covering `ATT-10431` `hasLoadedTuningConfig` PMC-prepend hydration interaction, `:app:detekt` `0` issues, live `emulator-5554` smoke `CRASHES=NONE`, 3 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10430/`). |
