@@ -39,6 +39,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.repositories.WorkoutCropExtremaRecomputer
@@ -226,11 +227,10 @@ fun CropWorkoutScreen(
 
             if (pathPoints.isNotEmpty()) {
                 val mapTrack = remember(workoutId, uiState.bSportType, pathPoints) {
-                    MapTrack(
-                        id = workoutId,
-                        type = TrackType.GPS,
+                    CropWorkoutPreviewMath.buildPreviewMapTrack(
+                        workoutId = workoutId,
                         bSportType = uiState.bSportType,
-                        path = pathPoints
+                        pathPoints = pathPoints
                     )
                 }
 
@@ -243,7 +243,9 @@ fun CropWorkoutScreen(
                 ) {
                     PathPreviewMap(
                         path = mapTrack,
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("crop_workout_map_preview"),
                         start = pathPoints.firstOrNull()?.latLng,
                         end = pathPoints.lastOrNull()?.latLng
                     )
@@ -424,6 +426,21 @@ fun CropWorkoutScreen(
  */
 object CropWorkoutPreviewMath {
     const val MAX_PREVIEW_POINTS = 500
+
+    /**
+     * Builds the preview [MapTrack] for [CropWorkoutScreen] using [TrackType.BEST]
+     * so the cropped workout track renders in the app's canonical blue/cyan primary track style.
+     */
+    fun buildPreviewMapTrack(
+        workoutId: Long,
+        bSportType: BSportType,
+        pathPoints: List<PathPoint>
+    ): MapTrack = MapTrack(
+        id = workoutId,
+        type = TrackType.BEST,
+        bSportType = bSportType,
+        path = pathPoints
+    )
 
     /**
      * Downsamples [points] to at most [maxPoints] evenly spaced samples across the list,
