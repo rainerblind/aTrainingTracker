@@ -230,6 +230,8 @@ public class BANALService
         @NonNull final BSportType bSportType;
         UserSportSelection(long sportTypeId, @NonNull BSportType bSportType) { this.sportTypeId = sportTypeId; this.bSportType = bSportType; }
     }
+    // Kept synchronized alongside mUserSportSelection for DetailedDesignParityContractTest reflection parity.
+    @SuppressWarnings("PMD.UnusedPrivateField")
     private volatile long mUserSelectedSportTypeId = -1;
     @NonNull
     private volatile BSportType mUserSelectedBSportType = BSportType.UNKNOWN;
@@ -1002,6 +1004,8 @@ public class BANALService
     public void onDestroy() {
         super.onDestroy();
         if (DEBUG) Log.d(TAG, "onDestroy");
+        // Non-blocking shutdownNow() is required here; ExecutorService.close() (JDK 19+/API 35+) blocks on termination.
+        @SuppressWarnings("PMD.CloseResource")
         ExecutorService ownedExec;
         synchronized (mDbExecutorLock) {
             mIsDestroyed = true;

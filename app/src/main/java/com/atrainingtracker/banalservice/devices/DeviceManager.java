@@ -794,6 +794,8 @@ public class DeviceManager {
             mMyRemoteDeviceTries.clear();
             mNewlyFoundDevices.clear();
         }
+        // Non-blocking shutdownNow() is required here; ExecutorService.close() (JDK 19+/API 35+) blocks on termination.
+        @SuppressWarnings("PMD.CloseResource")
         ExecutorService ownedExec = mOwnedDbExecutor;
         mOwnedDbExecutor = null;
         if (ownedExec != null && !ownedExec.isShutdown()) {
