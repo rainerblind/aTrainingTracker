@@ -38,6 +38,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.util.concurrent.atomic.AtomicBoolean
 
 open class EquipmentRepository internal constructor(
     private val context: Context,
@@ -252,21 +253,36 @@ open class EquipmentRepository internal constructor(
         private val TAG = "EquipmentRepository"
         private val DEBUG = TrainingApplication.getDebug(true)
 
+        private val syncStateLock = Any()
+        private val syncingGuard = AtomicBoolean(false)
         private val _isSyncing = MutableStateFlow(false)
 
         @JvmStatic
         val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+        /** Atomically acquires the equipment sync lock and updates [isSyncing] (`REQ-EXP-055.4`). */
         @JvmStatic
-        @Synchronized
-        fun setSyncing(syncing: Boolean) {
-            _isSyncing.value = syncing
+        fun tryAcquireSync(): Boolean = synchronized(syncStateLock) {
+            if (!syncingGuard.compareAndSet(false, true)) return false
+            _isSyncing.value = true
+            true
+        }
+
+        /** Clears [isSyncing] before releasing [syncingGuard] under [syncStateLock] (`REQ-EXP-055.4`). */
+        @JvmStatic
+        fun releaseSync() = synchronized(syncStateLock) {
+            _isSyncing.value = false
+            syncingGuard.set(false)
+        }
+
+        @JvmStatic
+        fun setSyncing(syncing: Boolean) = synchronized(syncStateLock) {
+            if (syncing) { syncingGuard.set(true); _isSyncing.value = true }
+            else { _isSyncing.value = false; syncingGuard.set(false) }
         }
 
         @androidx.annotation.VisibleForTesting
-        fun resetSyncingForTesting() {
-            _isSyncing.value = false
-        }
+        fun resetSyncingForTesting() = releaseSync()
 
         @Volatile
         private var _equipmentLinksChanged = MutableSharedFlow<Long?>(
@@ -372,7 +388,10 @@ open class EquipmentRepository internal constructor(
             val previous = synchronized(this) {
                 val old = INSTANCE
                 INSTANCE = newInstance
-                _isSyncing.value = false
+                synchronized(syncStateLock) {
+                    _isSyncing.value = false
+                    syncingGuard.set(false)
+                }
                 _equipmentLinksChanged = MutableSharedFlow(
                     extraBufferCapacity = 64,
                     onBufferOverflow = BufferOverflow.DROP_OLDEST

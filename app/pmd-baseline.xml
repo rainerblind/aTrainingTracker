@@ -2,7 +2,6 @@
 <PmdBaseline>
   <CurrentViolations>
     <ID>CloseResource:com/atrainingtracker/trainingtracker/exporter/BaseExporter.java#BaseExporter#getBufferedWriter#outputStream</ID>
-    <ID>CloseResource:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaEquipmentSynchronizeThread.java#StravaEquipmentSynchronizeThread#readStream#inputStream</ID>
     <ID>CompareObjectsWithEquals:com/atrainingtracker/trainingtracker/database/ActiveDevicesDbHelper.java#ActiveDevicesDbHelper#resetForTesting#</ID>
     <ID>CompareObjectsWithEquals:com/atrainingtracker/trainingtracker/database/EquipmentDbHelper.java#EquipmentDbHelper#resetForTesting#</ID>
     <ID>CompareObjectsWithEquals:com/atrainingtracker/trainingtracker/database/LapsDatabaseManager.java#LapsDatabaseManager#resetForTesting#</ID>
@@ -17,7 +16,6 @@
     <ID>UnusedLocalVariable:com/atrainingtracker/trainingtracker/exporter/writer/CSVFileWriter.java#CSVFileWriter#doExport#lines</ID>
     <ID>UnusedLocalVariable:com/atrainingtracker/trainingtracker/exporter/writer/GCFileWriter.java#GCFileWriter#doExport#RIDE</ID>
     <ID>UnusedLocalVariable:com/atrainingtracker/trainingtracker/exporter/writer/GCFileWriter.java#GCFileWriter#doExport#SAMPLES</ID>
-    <ID>UnusedLocalVariable:com/atrainingtracker/trainingtracker/onlinecommunities/strava/StravaEquipmentSynchronizeThread.java#StravaEquipmentSynchronizeThread#getStravaEquipment#headers</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java#DevicesDbHelper##CREATE_DEVICE_DB_8</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/devices/VerticalSpeedAndSlopeDevice.java#VerticalSpeedAndSlopeDevice##MIN_SPEED</ID>
     <ID>UnusedPrivateField:com/atrainingtracker/banalservice/devices/ant_plus/ANTBikeCadenceDevice.java#ANTBikeCadenceDevice##DEBUG</ID>

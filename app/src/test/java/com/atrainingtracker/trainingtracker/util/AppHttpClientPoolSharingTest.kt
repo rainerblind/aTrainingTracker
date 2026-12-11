@@ -23,7 +23,9 @@ import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveClient
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.exporter.uploader.StravaUploader
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaAuthRepository
+import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaEquipmentSynchronizeThread
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
 import okhttp3.OkHttpClient
 import org.junit.After
@@ -120,5 +122,15 @@ class AppHttpClientPoolSharingTest {
 
         // 5. StravaAuthRepository: defaults to AppHttpClient.shared
         assertSame(shared, StravaAuthRepository.getInstance().client)
+
+        // 6. StravaEquipmentSynchronizeThread: derived client sharing pool/dispatcher with bounded timeouts (REQ-EXP-055.4)
+        val eqThread = StravaEquipmentSynchronizeThread(mockContext)
+        val eqClientField = StravaEquipmentSynchronizeThread::class.java.getDeclaredField("mHttpClient").apply { isAccessible = true }
+        val eqClient = eqClientField.get(eqThread) as OkHttpClient
+        assertSame(shared.connectionPool, eqClient.connectionPool)
+        assertSame(shared.dispatcher, eqClient.dispatcher)
+        assertEquals(15_000, eqClient.connectTimeoutMillis)
+        assertEquals(15_000, eqClient.readTimeoutMillis)
+        assertEquals(20_000, eqClient.callTimeoutMillis)
     }
 }

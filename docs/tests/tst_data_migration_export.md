@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.88  
+**Version**: 1.0.91  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 152
+**Total Tests**: 153
 
 ---
 
@@ -2865,10 +2865,28 @@
 
 ---
 
+### TST-EXP-055: StravaUploader Non-Destructive Error Classification & Cancellable Polling, and StravaEquipmentSync Hardening Verification (`ATT-10193`) [Verified]
+- **Requirement(s)**: `REQ-EXP-055`
+- **Component**: `StravaUploader`, `StravaApiHttpSupport`, `StravaEquipmentSynchronizeThread`, `EquipmentRepository`, `StravaEquipmentSyncWorker`
+- **Jira**: `ATT-10193`
+- **Test Code**: `StravaUploaderTest.kt`, `StravaUploaderNamingTest.kt`, `StravaUploaderRadarSummaryTest.kt`, `StravaUploaderRaceWorkoutTypeTest.kt`, `StravaPhotoDownloadTest.kt`, `StravaEquipmentSyncTest.kt`, `StravaEquipmentSyncWorkerTest.kt`, `EquipmentRepositorySyncTest.kt`, `AppHttpClientPoolSharingTest.kt`, `ExceptionHandlingHygieneTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Evidence**: `132/132` targeted Tier-1 Android unit & contract tests PASS across `12` suites (`StravaUploaderTest` `15/15`, `StravaUploaderNamingTest` `33/33`, `StravaUploaderRadarSummaryTest` `7/7`, `StravaUploaderRaceWorkoutTypeTest` `3/3`, `StravaPhotoDownloadTest` `12/12`, `StravaEquipmentSyncTest` `6/6`, `StravaEquipmentSyncWorkerTest` `16/16`, `EquipmentRepositorySyncTest` `12/12`, `AppHttpClientPoolSharingTest` `2/2`, `ExceptionHandlingHygieneTest` `8/8`, `InterfaceSignatureDriftContractTest` `3/3`, `ArchitectureConformanceContractTest` `15/15`; `0` fail/err/skip), `:app:pmdMain` PASS, `check_static_analysis_baselines.py --require-pmd` PASS (`app/pmd-baseline.xml` `62 -> 60`), `verify_requirement_governance.py` exit `0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10193/`.
+- **Test Description**:
+  1. *Non-Destructive HTTP Error Classification (`TST-EXP-055.1` — `StravaUploaderTest`, `StravaUploaderNamingTest`)*: Verify `doExport()` rejects blank tokens (`isNullOrBlank()`), preserves local Strava record (`0` `deleteStravaWorkout()` calls, `0` `uploadToStrava()` calls), and returns `shallRetry = true` on `429`/`503`/`IOException` (`false` on `401`/`400`), while confirmed HTTP `404` deletes the stale record and recovers via duplicate discovery / upload; verify initial `!isDuplicate` sport-type PUT failure (`404`/`429`/`503`/`401`/`400`) short-circuits immediately without entering polling.
+  2. *Cooperative Cancellation, Poll Error Matrix & Non-Null JSON Guard (`TST-EXP-055.2` — `StravaUploaderTest`, `ExceptionHandlingHygieneTest`)*: Verify `uploadToStrava()` and `doUpdate()` polling loops abort immediately on `isCancelled() == true` or thread interruption (`<= 1` sleep, `0` zero-backoff HTTP burst), preserve `sleepStrategy` non-throwing interrupt restoration, abort `uploadToStrava()` polling immediately on `AuthError`/`NotFound`/`ClientError` (`shallRetry = false`) while continuing resiliently on `TransientError`, abort `doUpdate()` polling immediately on `AuthError`/`NotFound`/`Cancelled`, and never invoke `updateStravaActivityData(fileBaseName, null)` when a transient poll fails.
+  3. *Minimized Duplicate JSON, 9-Locale Radar Dedup & Duplicate Cloud Flag Preservation (`TST-EXP-055.3` — `StravaUploaderNamingTest`, `StravaUploaderRadarSummaryTest`)*: Verify pre-upload discovery and `checkAndUpdateDuplicate()` write strictly v2 minimized JSON (`"v":2`, zero kudos/athlete/error blobs); verify `StravaApiHttpSupport.containsRadarSummary()` prevents duplication across EN (`"📡 Radar:"`), FR (`"📡 Radar :"`), and JA (`"📡 レーダー:"`) while appending on plain notes or stray emoji; verify `isDuplicate = true` omits `trainer` and `commute` while `isDuplicate = false` sends both.
+  4. *`StravaEquipmentSynchronizeThread` & `EquipmentRepository` Hardening (`TST-EXP-055.4` — `StravaEquipmentSyncTest`, `EquipmentRepositorySyncTest`, `AppHttpClientPoolSharingTest`)*: Verify `OkHttpClient` shares `AppHttpClient.shared` pool/dispatcher with bounded timeouts (`15s`/`15s`/`20s`); verify `401`/`429`/`503` without `"errors"` are accurately classified without misreporting `profile:read_all` or overwriting timestamps; verify 1-arg `fillDbFromJsonObject(JSONObject)` strict-mock & `!isNull` compatibility; verify `retired = true` is persisted for bikes and shoes; verify cached/inline `frame_type` skips redundant `/gear/{id}` calls and stops on `429`; verify parse/SQLite failures and uncaught `Throwable` set `RETRYABLE_FAILURE` without fake timestamp; verify concurrent `tryAcquireSync()`/`releaseSync()` ordering never clobbers an active winner's `isSyncing == true`; verify `applicationContext` is retained and receives completion broadcast.
+  5. *`StravaEquipmentSyncWorker` Dispatcher, Retry Cap & Cancellation (`TST-EXP-055.5` — `StravaEquipmentSyncWorkerTest`, `InterfaceSignatureDriftContractTest`, `ArchitectureConformanceContractTest`)*: Verify `StravaHelper.getRefreshedAccessToken()` executes inside `withContext(ioDispatcher)` (never on caller dispatcher); verify blank token skips safely; verify `RETRYABLE_FAILURE` (including `Throwable` in `StravaEquipmentSynchronizeThread.run()`) returns `Result.retry()` for `runAttemptCount < 3` and `Result.failure()` at `>= 3` (never stale-timestamp `Result.success()`); verify `PERMANENT_FAILURE` returns `Result.failure()`; verify `CancellationException` is rethrown (not swallowed); verify `IF-SWE-08` signatures, pruned `app/pmd-baseline.xml` / Detekt baselines, and LoC caps (`<= 1,500`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.91` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Promoted `TST-EXP-055` (`.1`–`.5`) to `[Verified]` after `132/132` targeted Tier-1 tests PASS across `12` suites (`0` fail/err/skip), `:app:pmdMain` PASS (`app/pmd-baseline.xml` `62 -> 60`), `verify_requirement_governance.py` exit `0`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10193/`. |
+| `1.0.90` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Gate 3 (`ATT-10453`) Rev 1 test-spec alignment on `[Planned]` `TST-EXP-055`: added initial sport-type PUT failure short-circuit, upload-status & mid-poll `AuthError`/`NotFound`/`ClientError` abort matrix, concurrent `tryAcquireSync`/`releaseSync` ordering, `Throwable -> RETRYABLE_FAILURE` non-stale-success check, 1-arg `fillDbFromJsonObject` compat, and `app/pmd-baseline.xml` pruning check. |
+| `1.0.89` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Added `[Planned]` `TST-EXP-055` (`.1`–`.5`) covering `StravaUploader` non-destructive error classification/cancellable polling/v2 duplicate persistence/localized radar dedup/duplicate flags and `StravaEquipmentSynchronizeThread`/`EquipmentRepository`/`StravaEquipmentSyncWorker` hardening (`G-03`, `G-09`). |
 | `1.0.88` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Re-promoted `TST-DAT-044` (`TST-DAT-044.4` refined) to `[Verified]` after `RoutesDatabaseManagerTTLTest` (`6/6` PASS incl. `testOnUpgradeFromVersion2_callsOnCreateAndReturnsWithoutRedundantAlterTable_TST_DAT_044_4`) and `159/159` Tier-1 tests PASS across `23` suites (`docs/engineering/test_evidence/tickets/ATT-10134/`). |
 | `1.0.87` | 2026-12-09 | Lane 1 Author (`ATT-10134`, `--as agent1`) | `ATT-10134` | Refined `TST-DAT-044.4` (`[Planned]`, Gate 3 `ATT-10341` Chesterton's Fence): narrowed `RoutesDatabaseManagerTTLTest` destructive early-return test from `v4->11` to incompatible `v2->11` (`oldVersion < 3`), while `v3`/`v4` non-destructive upgrade is verified under `TST-STB-049.4`. |
 | `1.0.86` | 2026-12-08 | Lane 3 Author (`ATT-10079`, `--as agent1`) | `ATT-10079` | Updated and verified `TST-DAT-022`, `TST-DAT-013`, and `TST-DAT-014` (`[Verified]`) for canonical GoldenCheetah `Sport`/`SubSport` tags, FIT Gravel/MTB/Hike/Walk sport/subsport mapping, `Sport.HIKING` FIT import symmetry, 9-locale aliases, and `VirtualRide`/`VirtualRun` indoor precedence (`ExportSportMapperTest` `6/6`, `GCFileWriterTest` `6/6`, `FitFileWriterTest` `21/21`, `FitSportMappingTest` `6/6`, `RepositoryEngineCleanlinessContractTest` `9/9` = `48/48` targeted PASS; `:app:detekt` `0` findings; `auto_gate.py` dependent regression gate & SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10079/`). |
