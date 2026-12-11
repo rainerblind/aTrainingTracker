@@ -1,7 +1,7 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.0.1  
+**Version**: 2.1.0  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
 **Parent Epic**: `ATT-8138` (*ASPICE 4.0 Audit Remediation 2026-11*), `ATT-9494` (*ASPICE 4.0 Audit Remediation 2026-11-21*)  
-**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`  
+**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`  
 **Baseline Date**: 2026-11-30  
 
 ---
@@ -129,14 +129,18 @@ In compliance with ASPICE 4.0 `SWE.6` / `SYS.5` and Finding `K1`:
 
 ---
 
-## 6. Release Quality Gate & Exit Criteria
-A release build for `V5.0.0` may only be tagged and distributed when all following exit criteria are satisfied:
-1. **Zero Open Blocker/Critical Defects**: Zero open issues with Priority `Critical` or `High` in `V5.0.0` scope (including `RISK-012` credential rotation `ATT-9526` closed).
-2. **ASPICE 4.0 Gate Records**: 100% of `V5.0.0` sprint tickets have completed automated/Tier-A gates and Stage 6 Cold Final Review with verified SHA-256 evidence bundles.
-3. **Weekly Dual-Vendor Currency**: Weekly dual-vendor Code Review, ASPICE 4.0 Cross-Audit, QA Sample (`weekly_qa_*.md`), Multi-OS & 9-Language emulator sweep (`REQ-PRO-135`), and Weekly Full Test Suite (`REQ-PRO-136`) are current ($\le 7$ days).
-4. **Living Documentation Master Parity**: `verify_requirement_governance.py` reports 100% parity across `docs/requirements.md` and `docs/tests.md`, with zero ungrounded requirements or dangling references.
-5. **Full Regression & Static Analysis Suite**: Clean execution of `./gradlew testDebugUnitTest :app:lintDebug :app:detekt assembleDebug`.
-6. **Physical `SYS.5` Sign-Off & Signed Release Artifacts**: `docs/releases/V5.0.0/sys_verification_record.md` attested by PO (`Rainer Blind`), APK and AAB built with production keystore aligned with `docs/management/cm_plan.md`.
+## 6. Release Quality Gate & Exit Criteria (`SPL.2` / `SUP.9` — `REQ-PRO-163`)
+Release `V5.0.0` (and subsequent production releases) may branch from an explicit PO-accepted candidate `<TARGET_REF>` without halting continuous 3-`Schicht` delivery on `develop`. Exit criteria are partitioned into **Non-Waivable Hard Invariants** and **Management-Waivable Residual Risks**:
+
+### 6.1 Strictly Non-Waivable Hard Invariants (Hard Block)
+1. **100% Human-Accepted Included Scope (`REQ-PRO-142.1`)**: Every product ticket merged inside `<LAST_RELEASE_TAG>..<TARGET_REF>` MUST be `Erledigt` (`check-release-acceptance --to-ref <TARGET_REF>`).
+2. **Full Regression, Static Analysis & Signed Artifacts (`REQ-PRO-074`)**: Clean `./gradlew testDebugUnitTest :app:lintDebug :app:detekt`, signed APK/AAB, and passing `docs/releases/V5.0.0/verification_summary.md` (`--check-release-gate`).
+3. **Authentic Physical `SYS.5` Sign-Off (`REQ-PRO-072`, `REQ-PRO-098`)**: `docs/releases/V5.0.0/sys_verification_record.md` attested by PO (`Rainer Blind`) on `Pixel 10`.
+4. **Candidate-SHA Living Documentation Parity (`REQ-PRO-163.1`)**: `verify_requirement_governance.py` passes (`exit 0`) on `<TARGET_REF>` with 100% master-index parity.
+
+### 6.2 Management-Waivable Residual Risks (`SPL.2` Cut-Off Gate — `ATT-10381`)
+1. **Unmerged Open Defects/Backlog in `V5.0.0` Queues**: Open unmerged tickets (including `Critical`/`High`/`Major`/`Minor` review/audit findings) in `Vom PO Freigegeben` (`447`), `453`, `454`, Active `Schicht`, or Product Backlog above `ATT-5314` MUST be either resolved prior to cut-off OR formally snapshotted as **Deferred Known Issues** (`V5.0.1`/`V5.1.0`) in `docs/releases/V5.0.0/management_release_approval.md` via `tools/baseline_manager.py prepare-release-approval` / `record-release-approval` with explicit PO rationale — leaving `447` 100% untouched for ongoing `Schichten` and advancing `-- Release V5.0.0 --` (`ATT-5314`) cleanly.
+2. **Weekly 4-Pillar Timers & Historical PO Review Deviations**: Overdue 3-day/5-day weekly pillars (`REQ-PRO-095`/`096`/`135`/`136`) or historical `NOT_PERFORMED` weekly PO session deviations MUST either be current or explicitly documented and waived in `management_release_approval.md`.
 
 ---
 
@@ -144,6 +148,7 @@ A release build for `V5.0.0` may only be tagged and distributed when all followi
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `2.1.0` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Partitioned §6 Exit Criteria into Strictly Non-Waivable Hard Invariants (§6.1) vs. ASPICE `SPL.2`/`SUP.9` Management-Waivable Residual Risks (§6.2) via `baseline_manager.py prepare-release-approval` / `record-release-approval`, candidate-SHA branching without freezing `develop`, `447` continuity, and `ATT-5314` cut-line advancement (`REQ-PRO-163`). |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-MGT-REL` work-product control header and Change History (`ATT-8162` baseline). |
 | `1.1.0` | 2026-11-21 | Independent ASPICE Auditor (Gemini) | `ATT-9494` | Reconciled §2 cadence and §5 exit criteria with live 3-`Schicht` cadence (`05:00`/`15:00`/`22:00`, `max_sp 8`, `YYYY-MM-DD_0x_Schichtname`, `schichtbetrieb.md`) and Stage 6 Cold Final Review + `REQ-PRO-135` emulator sweep (`Finding m1`). |
 | `2.0.0` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Upgraded to full ASPICE 4.0 `MAN.3` release-level project plan (`Finding C-10`): codified PO `2026-11-29` Big Feature Freeze & authoritative `-- Release VX.Y --` Jira cut-line (`ATT-5314`/`ATT-3932`), target GA date `2026-12-28` (`V5.0.0` `id=10372` + RBAC note), milestones `M1`–`M5`, Mermaid roadmap & automated weekly Gantt + Burn-Up PNG (`docs/management/v5_0_0_roadmap_burnup.png`), velocity-grounded effort/capacity estimate & feasibility verdict, and `MAN.3.BP8` Schicht timebox-overrun (`>30 min`) deviation tracking policy. |

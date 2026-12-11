@@ -22,7 +22,9 @@ from tools.baseline_manager import (
     generate_baseline_manifest,
     main as baseline_main,
     normalize_schicht_name,
+    prepare_release_approval,
     prune_stale_local_branches,
+    record_release_approval,
     resolve_cached_apk,
     sanitize_baseline_dirname,
 )
@@ -1719,6 +1721,379 @@ class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
             self.assertIn("Daily Tier-2 Gate", txt, rel)
             self.assertIn(":app:lintDebug", txt, rel)
             self.assertIn("check_static_analysis_baselines.py", txt, rel)
+
+
+class TestSpl2ManagementReleaseApproval(unittest.TestCase):
+    """TST-PRO-163 / REQ-PRO-163 / ATT-10381: Offline tests for SPL.2 Management Release Approval & cut-off gate."""
+
+    def _build_candidate_repo(self, tmpdir: str):
+        env = _git_env()
+        subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+        with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("v4.9.41\n")
+        with open(os.path.join(tmpdir, "tools", "verify_requirement_governance.py"), "w", encoding="utf-8") as f:
+            f.write("import sys\nsys.exit(0)\n")
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+        subprocess.check_call(["git", "commit", "-m", "Release V4.9.41"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "tag", "-a", "V4.9.41", "-m", "Release V4.9.41"], cwd=tmpdir, env=env)
+
+        # Accepted candidate commit (ATT-10001) with passing governance
+        with open(os.path.join(tmpdir, "feature_a.txt"), "w", encoding="utf-8") as f:
+            f.write("accepted feature\n")
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+        subprocess.check_call(["git", "commit", "-m", "ATT-10001: Accepted release feature"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        candidate_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        subprocess.check_call(["git", "tag", "-a", "sprint/2026-12-10_02_Spät", "-m", "Closed Schicht"], cwd=tmpdir, env=env)
+
+        # Newer unaccepted commit on develop HEAD (ATT-10002) + failing governance script on HEAD
+        with open(os.path.join(tmpdir, "feature_b.txt"), "w", encoding="utf-8") as f:
+            f.write("newer schicht commit\n")
+        with open(os.path.join(tmpdir, "tools", "verify_requirement_governance.py"), "w", encoding="utf-8") as f:
+            f.write("import sys\nsys.exit(1)\n")
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env)
+        subprocess.check_call(["git", "commit", "-m", "ATT-10002: Newer unaccepted Schicht feature"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        head_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        return candidate_sha, head_sha
+
+    @staticmethod
+    def _sample_open_issues():
+        return [
+            {"key": "ATT-10001", "fields": {"summary": "Already merged in target", "status": {"name": "Final Review (Human)"}, "issuetype": {"name": "Feature"}, "priority": {"name": "Medium"}, "labels": ["tier-b"], "customfield_10016": 5.0, "customfield_10020": [{"id": 528, "name": "2026-12-11_01_Früh", "state": "active"}]}},
+            {"key": "ATT-20001", "fields": {"summary": "Active WIP not in target", "status": {"name": "Implementation"}, "issuetype": {"name": "Bug"}, "priority": {"name": "High"}, "labels": ["severity-major", "tier-a"], "customfield_10016": 3.0, "customfield_10020": [{"id": 528, "name": "2026-12-11_01_Früh", "state": "active"}]}},
+            {"key": "ATT-20002", "fields": {"summary": "447 critical review bug", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Bug"}, "priority": {"name": "Critical"}, "labels": ["severity-critical", "tier-a"], "customfield_10016": 5.0, "customfield_10020": [{"id": 447, "name": "Vom PO Freigegeben", "state": "future"}]}},
+            {"key": "ATT-20003", "fields": {"summary": "453 PO review item", "status": {"name": "Final Review (Human)"}, "issuetype": {"name": "Verbesserung"}, "priority": {"name": "Medium"}, "labels": ["severity-minor"], "customfield_10016": 2.0, "customfield_10020": [{"id": 453, "name": "Bereit für PO Abnahme", "state": "future"}], "customfield_10206": {"value": "tier-b"}}},
+            {"key": "ATT-20004", "fields": {"summary": "454 Pixel 10 field test", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "priority": {"name": "High"}, "labels": ["human-execution"], "customfield_10016": 1.0, "customfield_10020": [{"id": 454, "name": "Bereit für PO Systemtest", "state": "future"}]}},
+            {"key": "ATT-20005", "fields": {"summary": "Backlog above V5.0.0 cutline", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Verbesserung"}, "priority": {"name": "Low"}, "labels": ["tier-c"], "customfield_10016": 1.0, "customfield_10020": []}},
+            {"key": "ATT-5314", "fields": {"summary": "-- Release V5.0.0 --", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "priority": {"name": "Medium"}, "labels": [], "customfield_10016": 1.0, "customfield_10020": []}},
+            {"key": "ATT-30001", "fields": {"summary": "V5.1 Swim IMU deferred feature", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "priority": {"name": "Medium"}, "labels": ["tier-b"], "customfield_10016": 8.0, "customfield_10020": []}},
+        ]
+
+    @staticmethod
+    def _sample_accepted_fetcher(keys):
+        db = {
+            "ATT-10001": {"key": "ATT-10001", "fields": {"summary": "Accepted release feature", "status": {"name": "Erledigt"}, "issuetype": {"name": "Feature"}, "labels": [], "customfield_10016": 5.0}},
+            "ATT-10002": {"key": "ATT-10002", "fields": {"summary": "Newer unaccepted Schicht feature", "status": {"name": "Final Review (Human)"}, "issuetype": {"name": "Feature"}, "labels": [], "customfield_10016": 3.0}},
+        }
+        return [db[k] for k in keys if k in db]
+
+    @tst("TST-PRO-163.1")
+    def test_tst_pro_163_1_prepare_candidate_sha_detached_governance_and_scope_snapshot(self):
+        """TST-PRO-163.1 / ATT-10381: Candidate-SHA passes acceptance+detached governance while develop HEAD is newer; missing cutline & traversal fail safely."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cand_sha, _ = self._build_candidate_repo(tmpdir)
+            preview_out = os.path.join(tmpdir, "preview.md")
+
+            ok, rep, md = prepare_release_approval(
+                release_tag="V5.0.0__273",
+                target_ref="sprint/2026-12-10_02_Spät",
+                from_ref="V4.9.41",
+                cutline_key="ATT-5314",
+                out_path=preview_out,
+                repo_root=tmpdir,
+                accepted_issues_fetcher=self._sample_accepted_fetcher,
+                open_issues_fetcher=self._sample_open_issues,
+                weekly_overdue_checker=lambda _r: {"code_review": True, "aspice_audit": False, "emulator_sweep": False, "full_test_suite": False},
+                review_deviations_collector=lambda _r: [{"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}],
+            )
+            self.assertTrue(ok, md)
+            self.assertEqual(rep["target_commit_sha"], cand_sha)
+            self.assertEqual(rep["dossier_tag"], "V5.0.0")
+            self.assertTrue(rep["hard_gates"]["release_acceptance"]["passed"])
+            self.assertEqual(rep["included_scope"]["accepted_count"], 1)
+            self.assertEqual(rep["included_scope"]["accepted_sp"], 5.0)
+            # Candidate-SHA governance evaluated in clean detached worktree -> PASS despite broken HEAD script!
+            self.assertTrue(rep["hard_gates"]["governance_parity"]["passed"])
+            self.assertEqual(rep["hard_gates"]["governance_parity"]["evaluated_in"], "detached_worktree")
+            wt_list = subprocess.check_output(["git", "worktree", "list", "--porcelain"], cwd=tmpdir, text=True)
+            self.assertEqual(wt_list.count("worktree "), 1)
+
+            defr = rep["deferred_known_issues"]
+            self.assertEqual(defr["total_count"], 5)
+            self.assertEqual(defr["total_sp"], 12.0)
+            self.assertEqual(defr["by_queue"], {"po_approved_447": 1, "po_acceptance_453": 1, "po_systemtest_454": 1, "active_schicht": 1, "backlog_above_cutline": 1})
+            self.assertEqual(defr["by_severity"], {"critical": 1, "major": 1, "minor": 1, "unspecified": 2})
+            self.assertEqual(defr["by_tier"], {"tier-a": 2, "tier-b": 1, "tier-c": 1, "unclassified": 1})
+            defr_keys = {t["key"] for t in defr["tickets"]}
+            self.assertNotIn("ATT-10001", defr_keys)  # already merged in target_ref
+            self.assertNotIn("ATT-30001", defr_keys)  # V5.1 below ATT-5314
+            self.assertEqual(rep["waived_items"]["weekly_timers_overdue"], ["code_review"])
+            self.assertIn("PREVIEW ONLY — NOT APPROVED", md)
+            self.assertTrue(os.path.isfile(preview_out))
+            self.assertTrue(os.path.isfile(os.path.join(tmpdir, "preview.json")))
+
+            # Missing --cutline-key MUST NOT dump V5.1+ deferred backlog
+            ok_miss, rep_miss, _ = prepare_release_approval(
+                release_tag="V5.0.0", target_ref=cand_sha, from_ref="V4.9.41", cutline_key="ATT-99999", repo_root=tmpdir,
+                accepted_issues_fetcher=self._sample_accepted_fetcher, open_issues_fetcher=self._sample_open_issues,
+                governance_checker=lambda _r, _s: "PASS (exit 0)", weekly_overdue_checker=lambda _r: {}, review_deviations_collector=lambda _r: [],
+            )
+            self.assertTrue(ok_miss)
+            self.assertFalse(rep_miss["deferred_known_issues"]["cutline_found"])
+            self.assertEqual(rep_miss["deferred_known_issues"]["by_queue"]["backlog_above_cutline"], 0)
+            self.assertNotIn("ATT-30001", {t["key"] for t in rep_miss["deferred_known_issues"]["tickets"]})
+
+            # Fail closed on unknown --target-ref, unknown --from-ref, and path-traversal --release
+            ok_bad_ref, _, msg_ref = prepare_release_approval("V5.0.0", "refs/tags/does-not-exist", repo_root=tmpdir)
+            self.assertFalse(ok_bad_ref)
+            self.assertIn("target-ref", msg_ref.lower())
+            ok_bad_from, _, msg_from = prepare_release_approval("V5.0.0", cand_sha, from_ref="refs/tags/no-such-base", repo_root=tmpdir)
+            self.assertFalse(ok_bad_from)
+            self.assertIn("from-ref", msg_from.lower())
+            for bad_rel in ("..", "../evil", "V5/evil", "V5\\evil", ""):
+                ok_trav, _, _ = prepare_release_approval(bad_rel, cand_sha, repo_root=tmpdir)
+                self.assertFalse(ok_trav, f"Expected traversal rejection for {bad_rel!r}")
+
+            # Bounce 1/5 Finding 2: Non-protected future sprint ticket & in-sprint cutline marker MUST NOT pollute backlog_above_cutline
+            issues_with_future = [
+                {"key": "ATT-20999", "fields": {"summary": "Scheduled in future sprint 999", "status": {"name": "Zu erledigen"}, "issuetype": {"name": "Feature"}, "priority": {"name": "Medium"}, "labels": ["tier-b"], "customfield_10016": 2.0, "customfield_10020": [{"id": 999, "name": "2026-12-12_01_Früh", "state": "future"}]}},
+            ] + self._sample_open_issues()
+            ok_fut, rep_fut, _ = prepare_release_approval(
+                "V5.0.0", cand_sha, from_ref="V4.9.41", cutline_key="ATT-5314", repo_root=tmpdir,
+                accepted_issues_fetcher=self._sample_accepted_fetcher, open_issues_fetcher=lambda: issues_with_future,
+                governance_checker=lambda _r, _s: "PASS (exit 0)", weekly_overdue_checker=lambda _r: {}, review_deviations_collector=lambda _r: [],
+            )
+            self.assertTrue(ok_fut)
+            self.assertNotIn("ATT-20999", {t["key"] for t in rep_fut["deferred_known_issues"]["tickets"]})
+            self.assertEqual(rep_fut["deferred_known_issues"]["by_queue"]["backlog_above_cutline"], 1)
+
+            issues_cutline_in_sprint = [
+                {**i, "fields": {**i["fields"], "customfield_10020": [{"id": 447, "name": "Vom PO Freigegeben", "state": "future"}]}} if i["key"] == "ATT-5314" else i
+                for i in self._sample_open_issues()
+            ]
+            ok_cis, rep_cis, _ = prepare_release_approval(
+                "V5.0.0", cand_sha, from_ref="V4.9.41", cutline_key="ATT-5314", repo_root=tmpdir,
+                accepted_issues_fetcher=self._sample_accepted_fetcher, open_issues_fetcher=lambda: issues_cutline_in_sprint,
+                governance_checker=lambda _r, _s: "PASS (exit 0)", weekly_overdue_checker=lambda _r: {}, review_deviations_collector=lambda _r: [],
+            )
+            self.assertTrue(ok_cis)
+            self.assertFalse(rep_cis["deferred_known_issues"]["cutline_found"])
+            self.assertEqual(rep_cis["deferred_known_issues"]["by_queue"]["backlog_above_cutline"], 0)
+            self.assertTrue(any("not Product Backlog" in w for w in rep_cis["deferred_known_issues"]["warnings"]))
+
+    @tst("TST-PRO-163.2")
+    def test_tst_pro_163_2_record_fail_closed_hard_gates_and_signed_artifact(self):
+        """TST-PRO-163.2 / ATT-10381: Hard gates & non-human/placeholder validation fail closed with 0 files written; valid approval writes co-located .md/.json."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cand_sha, head_sha = self._build_candidate_repo(tmpdir)
+            md_expected = os.path.join(tmpdir, "docs", "releases", "V5.0.0", "management_release_approval.md")
+            json_expected = os.path.join(tmpdir, "docs", "releases", "V5.0.0", "management_release_approval.json")
+            base_seams = {
+                "accepted_issues_fetcher": self._sample_accepted_fetcher,
+                "open_issues_fetcher": self._sample_open_issues,
+                "governance_checker": lambda _r, _s: "PASS (exit 0)",
+                "weekly_overdue_checker": lambda _r: {"code_review": True},
+                "review_deviations_collector": lambda _r: [],
+            }
+            good_rat = "PO accepts V5.0.0 candidate after reviewing all open deferred backlog items for V5.0.1."
+
+            # 1. Non-Erledigt commit inside target range (HEAD contains ATT-10002) -> exit 1, 0 files written
+            ok_unacc, _, msg_unacc = record_release_approval("V5.0.0", head_sha, "Rainer Blind (PO)", "APPROVED", good_rat, from_ref="V4.9.41", repo_root=tmpdir, **base_seams)
+            self.assertFalse(ok_unacc)
+            self.assertIn("check-release-acceptance", msg_unacc)
+            self.assertFalse(os.path.exists(md_expected))
+
+            # 2. Failed candidate governance -> exit 1
+            ok_gov, _, _ = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", good_rat, from_ref="V4.9.41", repo_root=tmpdir, **{**base_seams, "governance_checker": lambda _r, _s: "FAIL (exit 1)"})
+            self.assertFalse(ok_gov)
+            self.assertFalse(os.path.exists(md_expected))
+
+            # 3. Missing SYS.5 when --require-sys5 active, and failing verification_summary when --require-verification-summary active
+            ok_s5, _, msg_s5 = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", good_rat, from_ref="V4.9.41", require_sys5=True, repo_root=tmpdir, **base_seams)
+            self.assertFalse(ok_s5)
+            self.assertIn("SYS.5", msg_s5)
+            ok_vs, _, msg_vs = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", good_rat, from_ref="V4.9.41", require_verification_summary=True, repo_root=tmpdir, **base_seams)
+            self.assertFalse(ok_vs)
+            self.assertIn("verification_summary", msg_vs)
+            self.assertFalse(os.path.exists(md_expected))
+
+            # 4. Non-human approvers and short/placeholder rationales rejected
+            for bad_app in ("agent1", "coordinator", "Claude", "Gemini 4 Neon", "Pending PO Sign-Off", ""):
+                ok_a, _, _ = record_release_approval("V5.0.0", cand_sha, bad_app, "APPROVED", good_rat, from_ref="V4.9.41", repo_root=tmpdir, **base_seams)
+                self.assertFalse(ok_a, f"Expected non-human approver rejection for {bad_app!r}")
+            for bad_rat in ("", "too short", "TBD release waiver rationale for V5.0.0", "Approved with <placeholder> rationale"):
+                ok_r, _, _ = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", bad_rat, from_ref="V4.9.41", repo_root=tmpdir, **base_seams)
+                self.assertFalse(ok_r, f"Expected rationale rejection for {bad_rat!r}")
+            self.assertFalse(os.path.exists(md_expected))
+
+            # 5. Valid APPROVED with @FILE rationale and --release V5.0.0__273 co-locates in docs/releases/V5.0.0/
+            rat_file = os.path.join(tmpdir, "rationale.txt")
+            with open(rat_file, "w", encoding="utf-8") as rf:
+                rf.write(good_rat)
+            ok_pass, rep_pass, msg_pass = record_release_approval(
+                "V5.0.0__273", cand_sha, "Rainer Blind (PO)", "APPROVED", f"@{rat_file}",
+                from_ref="V4.9.41", require_sys5=True, require_verification_summary=True, repo_root=tmpdir,
+                sys5_collector=lambda _r, _t: {"available": True, "path": "docs/releases/V5.0.0/sys_verification_record.md", "deviations": []},
+                verification_gate_checker=lambda _r, _t: (True, ["PASS (READY FOR RELEASE)"]),
+                **base_seams,
+            )
+            self.assertTrue(ok_pass, msg_pass)
+            self.assertTrue(os.path.isfile(md_expected))
+            self.assertTrue(os.path.isfile(json_expected))
+            with open(json_expected, "r", encoding="utf-8") as jf:
+                data = json.load(jf)
+            self.assertEqual(data["release_tag"], "V5.0.0__273")
+            self.assertEqual(data["dossier_tag"], "V5.0.0")
+            self.assertEqual(data["included_scope"]["accepted_sp"], 5.0)
+            self.assertEqual(data["approver"], "Rainer Blind (PO)")
+            self.assertEqual(data["rationale"], good_rat)
+            self.assertFalse(data["jira_actions"]["queue_447_mutated"])
+            with open(md_expected, "r", encoding="utf-8") as mf:
+                md_text = mf.read()
+            self.assertIn("Rainer Blind (PO)", md_text)
+            self.assertIn("ATT-20002", md_text)
+            self.assertIn("code_review", md_text)
+
+            # 6. CLI dispatch round-trip (pass + --json failure includes error message & hard_failures)
+            import io
+            from contextlib import redirect_stderr
+            with patch("tools.baseline_manager.record_release_approval", return_value=(True, {"decision": "APPROVED"}, "RECORDED")):
+                rc_cli = baseline_main([
+                    "--repo-root", tmpdir, "record-release-approval", "--release", "V5.0.0",
+                    "--target-ref", cand_sha, "--approver", "Rainer Blind (PO)",
+                    "--decision", "APPROVED", "--rationale", good_rat, "--json",
+                ])
+                self.assertEqual(rc_cli, 0)
+
+            err_buf = io.StringIO()
+            with patch("tools.baseline_manager.record_release_approval", return_value=(False, {"hard_gates": {"all_required_passed": False}}, "ERROR: hard gate failed")):
+                with redirect_stderr(err_buf):
+                    rc_fail_json = baseline_main([
+                        "--repo-root", tmpdir, "record-release-approval", "--release", "V5.0.0",
+                        "--target-ref", cand_sha, "--approver", "Rainer Blind (PO)",
+                        "--decision", "APPROVED", "--rationale", good_rat, "--json",
+                    ])
+            self.assertEqual(rc_fail_json, 1)
+            err_json = json.loads(err_buf.getvalue())
+            self.assertEqual(err_json["error"], "ERROR: hard gate failed")
+            self.assertFalse(err_json["hard_gates"]["all_required_passed"])
+
+            # Bounce 1/5 Finding 1: REJECTED against failing hard gates MUST truthfully record all_required_passed=False & hard_failures
+            ok_rej_fail, rep_rej_fail, _ = record_release_approval(
+                "V5.0.0", head_sha, "Rainer Blind (PO)", "REJECTED",
+                "Rejecting candidate because unaccepted ticket ATT-10002 is still open in range.",
+                from_ref="V4.9.41", require_sys5=True, repo_root=tmpdir, **base_seams,
+            )
+            self.assertTrue(ok_rej_fail)
+            self.assertFalse(rep_rej_fail["hard_gates"]["all_required_passed"])
+            self.assertGreaterEqual(len(rep_rej_fail["hard_gates"]["hard_failures"]), 2)
+            with open(json_expected, "r", encoding="utf-8") as jf:
+                rej_disk = json.load(jf)
+            self.assertFalse(rej_disk["hard_gates"]["all_required_passed"])
+            self.assertEqual(rej_disk["decision"], "REJECTED")
+
+    @tst("TST-PRO-163.3")
+    def test_tst_pro_163_3_447_non_disruption_strict_cutline_and_two_phase_truthfulness(self):
+        """TST-PRO-163.3 / ATT-10381: 447 untouched, pre-flight cutline guard, comment dedup, REJECTED non-advance & truthful two-phase failure handling."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cand_sha, _ = self._build_candidate_repo(tmpdir)
+            md_path = os.path.join(tmpdir, "docs", "releases", "V5.0.0", "management_release_approval.md")
+            json_path = os.path.join(tmpdir, "docs", "releases", "V5.0.0", "management_release_approval.json")
+            base_seams = {
+                "accepted_issues_fetcher": self._sample_accepted_fetcher,
+                "open_issues_fetcher": self._sample_open_issues,
+                "governance_checker": lambda _r, _s: "PASS (exit 0)",
+                "weekly_overdue_checker": lambda _r: {},
+                "review_deviations_collector": lambda _r: [],
+            }
+            rat = "Formal PO release cut-off approval deferring remaining 447 queue to V5.0.1."
+
+            # 1. Pre-flight refusal when --advance-cutline is inside protected 447 (zero files written!)
+            ok_447, _, msg_447 = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41", advance_cutline="ATT-20002", repo_root=tmpdir, **base_seams)
+            self.assertFalse(ok_447)
+            self.assertIn("Rule 9.1", msg_447)
+            self.assertFalse(os.path.exists(md_path))
+
+            # 2. Pre-flight refusal when --advance-cutline is missing from open issues
+            ok_miss, _, _ = record_release_approval("V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41", advance_cutline="ATT-99999", repo_root=tmpdir, **base_seams)
+            self.assertFalse(ok_miss)
+            self.assertFalse(os.path.exists(md_path))
+
+            # 3. Same key for --release-ticket & --advance-cutline deduplicates to strictly 1 comment; 447 never mutated
+            ranks, comments = [], []
+            with patch("tools.jira_util.move_issues_to_sprint_guarded") as mock_move, patch("tools.jira_util.transition_issue") as mock_trans:
+                ok_dedup, rep_dedup, msg_dedup = record_release_approval(
+                    "V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41",
+                    release_ticket="ATT-5314", advance_cutline="ATT-5314", repo_root=tmpdir,
+                    rank_fn=lambda m, b: ranks.append((m, b)), comment_fn=lambda k, body, r: comments.append((k, body, r)),
+                    **base_seams,
+                )
+                self.assertTrue(ok_dedup, msg_dedup)
+                mock_move.assert_not_called()
+                mock_trans.assert_not_called()
+            self.assertEqual(ranks, [("ATT-5314", "ATT-20005")])
+            self.assertEqual(len(comments), 1)
+            self.assertEqual(comments[0][0], "ATT-5314")
+            self.assertTrue(rep_dedup["jira_actions"]["cutline_advanced"])
+            self.assertEqual(rep_dedup["jira_actions"]["commented_tickets"], ["ATT-5314"])
+            self.assertFalse(rep_dedup["jira_actions"]["queue_447_mutated"])
+
+            # 4. Distinct --release-ticket and --advance-cutline post 2 structured comments
+            comments_two = []
+            ok_two, rep_two, _ = record_release_approval(
+                "V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41",
+                release_ticket="ATT-1191", advance_cutline="ATT-5314", repo_root=tmpdir,
+                rank_fn=lambda _m, _b: None, comment_fn=lambda k, body, _r: comments_two.append(k), **base_seams,
+            )
+            self.assertTrue(ok_two)
+            self.assertEqual(comments_two, ["ATT-1191", "ATT-5314"])
+            self.assertEqual(rep_two["jira_actions"]["commented_tickets"], ["ATT-1191", "ATT-5314"])
+
+            # 5. Two-phase truthfulness: rank RuntimeError -> exit 1 & disk JSON/MD truthfully records cutline_advanced=False
+            ok_rf, _, msg_rf = record_release_approval(
+                "V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41",
+                release_ticket="ATT-5314", advance_cutline="ATT-5314", repo_root=tmpdir,
+                rank_fn=lambda _m, _b: (_ for _ in ()).throw(RuntimeError("HTTP 403 rank denied")),
+                comment_fn=lambda _k, _b, _r: None, **base_seams,
+            )
+            self.assertFalse(ok_rf)
+            self.assertIn(md_path, msg_rf)
+            with open(json_path, "r", encoding="utf-8") as jf:
+                disk_rf = json.load(jf)
+            self.assertFalse(disk_rf["jira_actions"]["cutline_advanced"])
+            self.assertEqual(disk_rf["jira_actions"]["commented_tickets"], [])
+            self.assertTrue(disk_rf["jira_actions"]["jira_errors"])
+
+            # 6. Two-phase truthfulness: comment SystemExit(1) after rank success -> exit 1, cutline_advanced=True, commented_tickets=[]
+            ok_cf, _, _ = record_release_approval(
+                "V5.0.0", cand_sha, "Rainer Blind (PO)", "APPROVED", rat, from_ref="V4.9.41",
+                release_ticket="ATT-5314", advance_cutline="ATT-5314", repo_root=tmpdir,
+                rank_fn=lambda _m, _b: None, comment_fn=lambda _k, _b, _r: (_ for _ in ()).throw(SystemExit(1)), **base_seams,
+            )
+            self.assertFalse(ok_cf)
+            with open(json_path, "r", encoding="utf-8") as jf:
+                disk_cf = json.load(jf)
+            self.assertTrue(disk_cf["jira_actions"]["cutline_advanced"])
+            self.assertEqual(disk_cf["jira_actions"]["commented_tickets"], [])
+
+            # 7. REJECTED never advances cut-line and only comments on --release-ticket
+            rej_ranks, rej_comments = [], []
+            ok_rej, rep_rej, _ = record_release_approval(
+                "V5.0.0", cand_sha, "Rainer Blind (PO)", "REJECTED", "Rejecting candidate pending extra Pixel 10 BLE soak verification.",
+                from_ref="V4.9.41", release_ticket="ATT-1191", advance_cutline="ATT-5314", repo_root=tmpdir,
+                rank_fn=lambda m, b: rej_ranks.append((m, b)), comment_fn=lambda k, _b, _r: rej_comments.append(k), **base_seams,
+            )
+            self.assertTrue(ok_rej)
+            self.assertEqual(rej_ranks, [])
+            self.assertEqual(rej_comments, ["ATT-1191"])
+            self.assertFalse(rep_rej["jira_actions"]["cutline_advanced"])
+
+    @tst("TST-PRO-163.4")
+    def test_tst_pro_163_4_release_governance_docs_and_rule_8_10_contract(self):
+        """TST-PRO-163.4 / ATT-10381: Release skill, release_plan, cm_plan & docs/releases/{README,TEMPLATE}.md codify SPL.2 approval with 0 new tools/*.py."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        checks = {
+            os.path.join(".agents", "skills", "release-manager", "SKILL.md"): ("prepare-release-approval", "record-release-approval", "management_release_approval.md", "REQ-PRO-163", "TARGET_REF"),
+            os.path.join("docs", "management", "release_plan.md"): ("REQ-PRO-163", "management_release_approval.md", "Strictly Non-Waivable", "Management-Waivable", "ATT-5314"),
+            os.path.join("docs", "management", "cm_plan.md"): ("REQ-PRO-163", "management_release_approval.md", "TARGET_REF", "prepare-release-approval"),
+            os.path.join("docs", "releases", "README.md"): ("REQ-PRO-163", "management_release_approval.md", "prepare-release-approval", "record-release-approval"),
+            os.path.join("docs", "releases", "TEMPLATE.md"): ("REQ-PRO-163", "management_release_approval.md", "SPL.2 Management Release Approval"),
+        }
+        for rel, tokens in checks.items():
+            with open(os.path.join(repo_root, rel), "r", encoding="utf-8") as f:
+                txt = f.read()
+            for tok in tokens:
+                self.assertIn(tok, txt, f"{rel} missing expected SPL.2 token '{tok}'")
 
 
 if __name__ == "__main__":
