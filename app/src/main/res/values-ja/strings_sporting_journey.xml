@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sporting_journey_title">マイ・スポーツジャーニー</string>
-    <string name="sporting_journey_subtitle_all_time">%1$sからのすべてのキロメートルが紡ぐ物語（%2$d日間）</string>
+    <string name="sporting_journey_subtitle_all_time">全期間トレーニング振り返り · %1$sから（%2$d日間）</string>
     <string name="sporting_journey_subtitle_year">%1$d年のトレーニング振り返り</string>
     <string name="sporting_journey_horizon_all_time">全期間</string>
     <string name="sporting_journey_sport_all">すべて</string>

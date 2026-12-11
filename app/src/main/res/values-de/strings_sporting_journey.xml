@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sporting_journey_title">Meine sportliche Reise</string>
-    <string name="sporting_journey_subtitle_all_time">Jeder Kilometer seit %1$s erzählt eine Geschichte (%2$d Tage)</string>
+    <string name="sporting_journey_subtitle_all_time">Gesamtrückblick · Seit %1$s (%2$d Tage)</string>
     <string name="sporting_journey_subtitle_year">Dein Trainingsrückblick %1$d</string>
     <string name="sporting_journey_horizon_all_time">Gesamt</string>
     <string name="sporting_journey_sport_all">Alle</string>

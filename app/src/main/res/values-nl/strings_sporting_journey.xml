@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sporting_journey_title">Mijn sportreis</string>
-    <string name="sporting_journey_subtitle_all_time">Elke kilometer sinds %1$s vertelt een verhaal (%2$d dagen)</string>
+    <string name="sporting_journey_subtitle_all_time">Totaaloverzicht · Sinds %1$s (%2$d dagen)</string>
     <string name="sporting_journey_subtitle_year">Jouw trainingsoverzicht van %1$d</string>
     <string name="sporting_journey_horizon_all_time">Alles</string>
     <string name="sporting_journey_sport_all">Alle</string>
