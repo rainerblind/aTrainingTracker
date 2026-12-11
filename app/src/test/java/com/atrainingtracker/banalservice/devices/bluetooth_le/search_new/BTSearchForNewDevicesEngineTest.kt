@@ -82,6 +82,7 @@ class BTSearchForNewDevicesEngineTest {
     private lateinit var mockScanner: BluetoothLeScanner
     private lateinit var mockDevicesDbManager: DevicesDatabaseManager
     private val postedRunnables = mutableListOf<Runnable>()
+    private val postedDelayedRunnables = mutableListOf<Pair<Runnable, Long>>()
 
     // Test harness exposing protected and package-private members for test verification
     private class TestSearchEngine(
@@ -135,6 +136,7 @@ class BTSearchForNewDevicesEngineTest {
         BleScanCoordinator.resetForTesting()
         BleAddressTypeStore.clearForTesting()
         postedRunnables.clear()
+        postedDelayedRunnables.clear()
 
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
@@ -163,6 +165,14 @@ class BTSearchForNewDevicesEngineTest {
             val runnable = firstArg<Runnable>()
             postedRunnables.add(runnable)
             true
+        }
+        every { anyConstructed<Handler>().postDelayed(any(), any()) } answers {
+            postedDelayedRunnables.add(firstArg<Runnable>() to secondArg<Long>())
+            true
+        }
+        every { anyConstructed<Handler>().removeCallbacks(any<Runnable>()) } answers {
+            val target = firstArg<Runnable>()
+            postedDelayedRunnables.removeAll { it.first === target }
         }
 
         mockkConstructor(ScanFilter.Builder::class)
@@ -1367,6 +1377,171 @@ class BTSearchForNewDevicesEngineTest {
         failingEngine.startAsyncSearch()
         assertFalse(failingEngine.isScanning())
         assertEquals("Failed startScan must roll back unified quota slot", 0, BleScanCoordinator.getQuotaCountForTesting())
+        assertFalse("Failed startScan must release interactive fence token", BleScanCoordinator.isInteractiveDiscoveryActive())
+    }
+
+    @Test
+    @Tst("TST-CON-074.1")
+    fun interactiveDiscovery_usesReservedSlotFencesBackgroundDefersOn4Of4AndClearsOnFailOrStop_tstCon074_1() {
+        var fakeClockMs = 50_000L
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        every { mockBluetoothAdapter.isEnabled } returns true
+
+        // 1) 3/3 background slots saturate BACKGROUND, but interactive discovery immediately acquires reserved slot #4
+        repeat(3) { i ->
+            assertNotNull(
+                BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + i * 1_000L, BleScanCoordinator.ScanPriority.BACKGROUND)
+            )
+        }
+        assertNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + 3_000L, BleScanCoordinator.ScanPriority.BACKGROUND))
+
+        val engine1 = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        engine1.startAsyncSearch()
+        assertTrue("Interactive discovery must succeed via reserved slot #4", engine1.isScanning())
+        assertTrue("Interactive fence must be active", BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertEquals(4, BleScanCoordinator.getQuotaCountForTesting())
+
+        // Token ownership: a second engine acquiring its own token keeps fence alive if engine1 stops afterwards
+        fakeClockMs += 35_000L
+        val engine2 = TestSearchEngine(mockContext, DeviceType.HRM, mockCallback)
+        engine2.startAsyncSearch()
+        engine1.stopAsyncSearch()
+        assertTrue("Stopping engine1 must NOT drop engine2's interactive fence", BleScanCoordinator.isInteractiveDiscoveryActive())
+
+        // onScanFailed(6) clears scanning=false, releases engine2 token, and records platform rejection backoff
+        engine2.getScanCallback().onScanFailed(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY)
+        assertFalse("onScanFailed must clear volatile scanning flag", engine2.isScanning())
+        assertFalse("onScanFailed must release owner's interactive token", BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertTrue(
+            "onScanFailed(6) must engage background backoff",
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs) >= 5_000L
+        )
+
+        // 2) Transient 4/4 saturation probes connected GATT AND schedules probe-preserving deferred scan launch
+        BleScanCoordinator.resetForTesting()
+        fakeClockMs = 200_000L
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        postedDelayedRunnables.clear()
+        postedRunnables.clear()
+        repeat(4) { i ->
+            assertNotNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + i * 500L, BleScanCoordinator.ScanPriority.INTERACTIVE))
+        }
+        val alreadyConnectedMac = "AA:BB:CC:DD:88:01"
+        val connectedDev = mockk<BluetoothDevice>(relaxed = true)
+        val connectedGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { connectedDev.address } returns alreadyConnectedMac
+        every { connectedDev.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } returns connectedGatt
+        every { mockBluetoothManager.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT) } returns listOf(connectedDev)
+
+        val deferredEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        deferredEngine.startAsyncSearch()
+        drainPostedRunnables()
+        assertFalse(deferredEngine.isScanning())
+        assertTrue("Fence must stay held while deferred retry awaits slot", BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertEquals(connectedGatt, deferredEngine.getGattsMap()[alreadyConnectedMac])
+        deferredEngine.getInformedMap()[alreadyConnectedMac] = true
+        assertEquals("Deferred retry must be scheduled via postDelayed", 1, postedDelayedRunnables.size)
+        val (retryRunnable, scheduledDelayMs) = postedDelayedRunnables.removeAt(0)
+        assertEquals(30_001L, scheduledDelayMs)
+
+        // Advance past 30s expiry and execute deferred retry -> starts scan WITHOUT resetting mBTGatts/mInformedDevices!
+        fakeClockMs += scheduledDelayMs
+        retryRunnable.run()
+        assertTrue("Deferred retry must start interactive scan once slot opens", deferredEngine.isScanning())
+        assertEquals("In-flight connected GATT probe must be preserved", connectedGatt, deferredEngine.getGattsMap()[alreadyConnectedMac])
+        assertTrue("mInformedDevices must be preserved to prevent duplicate callbacks", deferredEngine.getInformedMap()[alreadyConnectedMac] == true)
+        verify(exactly = 1) { connectedDev.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+
+        deferredEngine.stopAsyncSearch()
+        assertFalse(BleScanCoordinator.isInteractiveDiscoveryActive())
+        every { mockBluetoothManager.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT) } returns emptyList()
+
+        // 3) Stage 6 Bounce 1/5 Finding 2b: stopAsyncSearch stops OS scan BEFORE releasing fence token & resuming waiting bg subscriber
+        BleScanCoordinator.resetForTesting()
+        fakeClockMs = 300_000L
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        every { anyConstructed<ScanFilter.Builder>().setDeviceAddress(any()) } answers { self as ScanFilter.Builder }
+        val orderEvents = mutableListOf<String>()
+        val bgSub = object : BleScanCoordinator.ScanSubscriber {
+            override val stopUnderlyingScanOnMatch = false
+            override fun matches(result: android.bluetooth.le.ScanResult, normalizedMac: String?, advertisedName: String?) = false
+            override fun onTargetMatched(result: android.bluetooth.le.ScanResult, normalizedMac: String?, advertisedName: String?) {}
+            override fun onScanFailed(errorCode: Int) {}
+        }
+        val bgHandle = BleScanCoordinator.subscribe(
+            mockContext, mockBluetoothAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            bgSub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.STARTED_NEW, bgHandle.status)
+        val orderEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        orderEngine.startAsyncSearch()
+        assertTrue(orderEngine.isScanning())
+        every { mockScanner.stopScan(any<ScanCallback>()) } answers { orderEvents.add("stopScan") }
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } answers { orderEvents.add("bgResumedStartScan") }
+        orderEngine.stopAsyncSearch()
+        assertEquals(listOf("stopScan", "bgResumedStartScan"), orderEvents)
+        assertFalse(BleScanCoordinator.isInteractiveDiscoveryActive())
+        BleScanCoordinator.unsubscribe(bgHandle.token)
+
+        // 4) Permission revoked before deferred retry fires releases interactive fence cleanly (zero leak)
+        BleScanCoordinator.resetForTesting()
+        fakeClockMs = 400_000L
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        postedDelayedRunnables.clear()
+        repeat(4) { i ->
+            assertNotNull(BleScanCoordinator.tryAcquireQuotaSlot(fakeClockMs + i * 500L, BleScanCoordinator.ScanPriority.INTERACTIVE))
+        }
+        val permRevokedEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        permRevokedEngine.startAsyncSearch()
+        assertTrue(BleScanCoordinator.isInteractiveDiscoveryActive())
+        val (permRetry, permDelay) = postedDelayedRunnables.removeAt(0)
+        every { ContextCompat.checkSelfPermission(mockContext, Manifest.permission.BLUETOOTH_SCAN) } returns PackageManager.PERMISSION_DENIED
+        fakeClockMs += permDelay
+        permRetry.run()
+        assertFalse("Permission-revoked deferred retry must release interactive fence", BleScanCoordinator.isInteractiveDiscoveryActive())
+        every { ContextCompat.checkSelfPermission(mockContext, Manifest.permission.BLUETOOTH_SCAN) } returns PackageManager.PERMISSION_GRANTED
+
+        // 5) Stage 6 Bounce 2/5 Findings 1 & 2: interactive startScan() preserves active background cooldown,
+        //    and interactive onScanFailed(6) records rejection BEFORE releasing fence -> 0 resumed background startScan() calls
+        BleScanCoordinator.resetForTesting()
+        fakeClockMs = 500_000L
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        assertTrue(BleScanCoordinator.recordPlatformScanRejection(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY, fakeClockMs))
+        assertEquals(5_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+        val cooldownPreservingEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        cooldownPreservingEngine.startAsyncSearch()
+        assertTrue(cooldownPreservingEngine.isScanning())
+        // Interactive startScan() alone MUST NOT clear background cooldown prior to onScanResult
+        assertTrue(
+            "Interactive startScan() must NOT wipe active background rejection cooldown before onScanResult",
+            BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs) >= 5_000L
+        )
+        cooldownPreservingEngine.stopAsyncSearch()
+
+        // Interactive onScanFailed(6) with a waiting background subscriber MUST NOT synchronously resume background scan!
+        BleScanCoordinator.resetForTesting()
+        fakeClockMs = 600_000L
+        BleScanCoordinator.clockMsProvider = { fakeClockMs }
+        every { anyConstructed<ScanFilter.Builder>().setDeviceAddress(any()) } answers { self as ScanFilter.Builder }
+        var resumedStartScans = 0
+        val waitingBgHandle = BleScanCoordinator.subscribe(
+            mockContext, mockBluetoothAdapter, BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37"),
+            bgSub, Build.VERSION_CODES.UPSIDE_DOWN_CAKE
+        )
+        assertEquals(BleScanCoordinator.SubscribeStatus.STARTED_NEW, waitingBgHandle.status)
+        val failingInteractive = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        failingInteractive.startAsyncSearch()
+        assertTrue(failingInteractive.isScanning())
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } answers {
+            resumedStartScans++
+        }
+        failingInteractive.getScanCallback().onScanFailed(BleScanCoordinator.SCAN_FAILED_SCANNING_TOO_FREQUENTLY)
+        assertEquals("Interactive onScanFailed(6) must engage backoff BEFORE releasing fence (0 resumed bg startScan)", 0, resumedStartScans)
+        assertFalse("No resumed background OS scan may start after interactive onScanFailed(6)", BleScanCoordinator.isOsScanning())
+        assertFalse(BleScanCoordinator.isInteractiveDiscoveryActive())
+        assertEquals(5_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
+        BleScanCoordinator.unsubscribe(waitingBgHandle.token)
     }
 }
 

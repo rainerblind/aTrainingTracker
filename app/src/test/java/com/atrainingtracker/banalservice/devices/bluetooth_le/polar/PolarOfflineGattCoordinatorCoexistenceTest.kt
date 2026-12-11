@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.polar.androidcommunications.api.ble.BleLogger
 import com.polar.androidcommunications.api.ble.model.DisInfo
@@ -76,6 +77,7 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
     @Before
     fun setUp() {
         context = ApplicationProvider.getApplicationContext()
+        BleScanCoordinator.resetForTesting()
         DevicesDatabaseManager.resetForTesting()
         PolarOfflineCapabilityStore.resetForTesting()
         PolarOfflineGattCoordinator.resetForTesting()
@@ -86,6 +88,7 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
         PolarOfflineGattCoordinator.resetForTesting()
         PolarOfflineCapabilityStore.resetForTesting()
         DevicesDatabaseManager.resetForTesting()
+        BleScanCoordinator.resetForTesting()
     }
 
     @Test
@@ -1240,6 +1243,48 @@ class PolarOfflineGattCoordinatorCoexistenceTest {
             assertEquals("55556666", resolved?.polarId)
         } finally {
             unmockkStatic(BANALService::class)
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-074.2")
+    fun managedConnectWithinTimeout_defersWhenBackgroundQuotaSaturatedOrInteractiveActive_tstCon074_2() = runTest {
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        val polarId = "24825699"
+        val mac = "24:AC:AC:24:82:99"
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        val api = PolarOfflineGattCoordinator.acquirePolarApi(context)
+        val mux = PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+        val info = PolarDeviceInfo(polarId, mac, -55, "Polar Sense $polarId", true)
+
+        try {
+            // 1) Interactive fence blocks connectToDevice() AND events.receive() wakes immediately on deviceConnected!
+            val fenceToken = BleScanCoordinator.beginInteractiveDiscovery()
+            val deferred = async { PolarOfflineGattCoordinator.connectWithinTimeout(api, polarId, 5_000L) }
+            kotlinx.coroutines.yield()
+            verify(exactly = 0) { sharedApi.connectToDevice(any()) }
+            mux.deviceConnected(info)
+            assertTrue(
+                "Managed connectWithinTimeout must wake immediately on deviceConnected during quota deferral",
+                deferred.await()
+            )
+            verify(exactly = 0) { sharedApi.connectToDevice(any()) }
+            BleScanCoordinator.endInteractiveDiscovery(fenceToken)
+
+            // 2) Synchronous throw from connectToDevice rolls back acquired background quota slot cleanly
+            mux.deviceDisconnected(info)
+            BleScanCoordinator.resetForTesting()
+            every { sharedApi.connectToDevice(polarId) } throws IllegalStateException("gatt busy")
+            var caught: Throwable? = null
+            try {
+                PolarOfflineGattCoordinator.connectWithinTimeout(api, polarId, 2_000L)
+            } catch (e: IllegalStateException) {
+                caught = e
+            }
+            assertNotNull("Synchronous throw must propagate", caught)
+            assertEquals("Failed connectToDevice must roll back background quota slot", 0, BleScanCoordinator.getQuotaCountForTesting())
+        } finally {
+            PolarOfflineGattCoordinator.releasePolarApi(api)
         }
     }
 }

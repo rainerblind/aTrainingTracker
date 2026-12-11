@@ -45,25 +45,31 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineS
 import java.util.Locale
 
 /**
- * Shared BLE discovery coordinator & process-wide 30s scan-quota limiter across `MyBTLEDevice`,
- * `PolarSearchPreScanCoordinator`, and `BTSearchForNewDevicesEngine` (`REQ-CON-070.1`, `ATT-10433`).
+ * Shared BLE discovery coordinator & two-tier UID-wide 30s scan-quota governor across
+ * `MyBTLEDevice`, `PolarSearchPreScanCoordinator`, `PolarOnlineStreamingBridge`,
+ * `PolarOfflineGattCoordinator`, and `BTSearchForNewDevicesEngine` (`REQ-CON-070.1`, `REQ-CON-073`).
  * Lock DAG: `scanStateLock` (L4) -> `quotaLock` (L5 leaf); zero BLE Binder IPC or callbacks under locks.
  */
-@Suppress("TooGenericExceptionCaught")
+@Suppress("TooGenericExceptionCaught", "TooManyFunctions")
 object BleScanCoordinator {
     private const val TAG = "BleScanCoordinator"
-    const val MAX_SCANS_IN_WINDOW = 4
-    const val SCAN_QUOTA_WINDOW_MS = 30_000L
-    const val CACHE_TTL_MS = 20_000L
-    private const val MAX_CACHED_RESULTS = 64
-    private const val EPOCH_THRESHOLD_MS = 1_000_000_000_000L
+    const val MAX_SCANS_IN_WINDOW = 4; const val INTERACTIVE_RESERVED_SLOTS = 1
+    const val BACKGROUND_MAX_SCANS_IN_WINDOW = MAX_SCANS_IN_WINDOW - INTERACTIVE_RESERVED_SLOTS
+    const val SCAN_QUOTA_WINDOW_MS = 30_000L; const val CACHE_TTL_MS = 20_000L
+    const val BACKGROUND_INTERACTIVE_YIELD_MS = 1_000L
+    const val SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES = 5; const val SCAN_FAILED_SCANNING_TOO_FREQUENTLY = 6
+    const val PLATFORM_REJECTION_BASE_BACKOFF_MS = 5_000L; const val PLATFORM_REJECTION_MAX_BACKOFF_MS = 30_000L
+    private const val MAX_CACHED_RESULTS = 64; private const val MAX_RECORDED_TIMESTAMPS = MAX_SCANS_IN_WINDOW + 2
+    private const val MAX_REJECTION_STREAK = 4; private const val EPOCH_THRESHOLD_MS = 1_000_000_000_000L
     private val BLUETOOTH_MAC_REGEX = Regex("^([0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}$")
 
+    /** Priority tier for UID-wide 30s BLE scan quota allocation (`REQ-CON-073.1`). */
+    enum class ScanPriority { BACKGROUND, INTERACTIVE }
+    /** Opaque owner-scoped token guarding an active interactive discovery fence (`REQ-CON-073.1`). */
+    class InteractiveDiscoveryToken internal constructor(internal val id: Long)
     /** Target filter specification for paired BLE scan coordination. */
     data class TargetSpec(
-        val macAddress: String?,
-        val polarId: String? = null,
-        val requireHrmServiceUuid: Boolean = false
+        val macAddress: String?, val polarId: String? = null, val requireHrmServiceUuid: Boolean = false
     )
     /** Callback contract for BLE scan subscribers (invoked strictly outside locks). */
     interface ScanSubscriber {
@@ -75,52 +81,108 @@ object BleScanCoordinator {
     /** Opaque token used to unsubscribe from [BleScanCoordinator]. */
     class SubscriptionToken internal constructor(internal val id: Long)
     /** Outcome returned by [subscribe]. */
-    enum class SubscribeStatus { STARTED_SHARED, STARTED_NEW, CACHE_HIT, UNAVAILABLE }
+    enum class SubscribeStatus { STARTED_SHARED, STARTED_NEW, CACHE_HIT, THROTTLED, UNAVAILABLE }
     /** Handle returned by [subscribe]. */
     data class SubscriptionHandle(
-        val status: SubscribeStatus,
-        val token: SubscriptionToken?,
-        val callbackForTesting: ScanCallback?
+        val status: SubscribeStatus, val token: SubscriptionToken?, val callbackForTesting: ScanCallback?
     )
 
-    private class SubscriberEntry(val token: SubscriptionToken, val target: TargetSpec, val subscriber: ScanSubscriber)
+    private class SubscriberEntry(
+        val token: SubscriptionToken, val target: TargetSpec, val subscriber: ScanSubscriber,
+        val context: Context, val adapterOverride: BluetoothAdapter?, val sdkInt: Int
+    )
     private class CachedAd(val result: ScanResult, val mac: String?, val name: String?, val tsMs: Long)
     private class ActiveScan(
         val scanner: BluetoothLeScanner, val callback: ScanCallback, val generation: Long,
         val coveredMacs: Set<String>, val coversHrmUuid: Boolean, val context: Context, val sdkInt: Int
     )
+    private data class ScanCommitOutcome(val status: SubscribeStatus, val scan: ActiveScan?)
+    private data class ScanRequest(
+        val context: Context, val adapterOverride: BluetoothAdapter?, val targets: List<TargetSpec>,
+        val subscriberEntry: SubscriberEntry?, val setSession: Boolean, val sdkInt: Int
+    )
 
-    private val scanStateLock = Any()
-    private val quotaLock = Any()
-    private val scanTimestamps = ArrayDeque<Long>()
+    private val scanStateLock = Any(); private val quotaLock = Any()
+    private val scanTimestamps = ArrayDeque<Long>(); private val interactiveDiscoveryTokens = LinkedHashSet<Long>()
+    private var nextInteractiveTokenId = 0L; private var backgroundBackoffUntilMs = 0L
+    private var platformRejectionStreak = 0; private var lastPlatformRejectionMs = 0L
     private val subscribers = ArrayList<SubscriberEntry>()
-    private val recentResults = LinkedHashMap<String, CachedAd>()
-    private var activeScan: ActiveScan? = null
-    private var scanGeneration = 0L
-    private var nextTokenId = 0L
-    private var pairedSessionActive = false
+    private val recentResults = LinkedHashMap<String, CachedAd>(); private var activeScan: ActiveScan? = null
+    private var scanGeneration = 0L; private var nextTokenId = 0L; private var pairedSessionActive = false
     private var pairedSessionTargets: List<TargetSpec> = emptyList()
-    private var pairedSessionContext: Context? = null
-    private var pairedSessionAdapter: BluetoothAdapter? = null
-
+    private var pairedSessionContext: Context? = null; private var pairedSessionAdapter: BluetoothAdapter? = null
     @Volatile @VisibleForTesting internal var clockMsProvider: () -> Long = ::monotonicNowMs
-
-    /** Pure-JVM 48-bit MAC validator (never calls unmocked `BluetoothAdapter.checkBluetoothAddress`). */
     @JvmStatic fun isValidBluetoothMac(address: String?): Boolean =
         address != null && BLUETOOTH_MAC_REGEX.matches(address.trim())
-
-    /** Reserves one slot from the process-wide 4-in-30s scan quota (`quotaLock`, L5 leaf). */
-    @JvmStatic @JvmOverloads fun tryAcquireQuotaSlot(nowMs: Long = clockMsProvider()): Long? = synchronized(quotaLock) {
-        while (scanTimestamps.isNotEmpty() && nowMs - scanTimestamps.first() > SCAN_QUOTA_WINDOW_MS) {
-            scanTimestamps.removeFirst()
+    @JvmStatic fun isQuotaRejectionError(errorCode: Int): Boolean =
+        errorCode == ScanCallback.SCAN_FAILED_APPLICATION_REGISTRATION_FAILED ||
+            errorCode == SCAN_FAILED_OUT_OF_HARDWARE_RESOURCES || errorCode == SCAN_FAILED_SCANNING_TOO_FREQUENTLY
+    @JvmStatic fun isInteractiveDiscoveryActive(): Boolean =
+        synchronized(quotaLock) { interactiveDiscoveryTokens.isNotEmpty() }
+    /** Reserves one slot from the UID-wide 30s scan quota (`BACKGROUND <= 3`, `INTERACTIVE <= 4`). */
+    @JvmStatic @JvmOverloads
+    fun tryAcquireQuotaSlot(
+        nowMs: Long = clockMsProvider(), priority: ScanPriority = ScanPriority.INTERACTIVE
+    ): Long? = synchronized(quotaLock) {
+        pruneExpiredQuotaLocked(nowMs)
+        when (priority) {
+            ScanPriority.BACKGROUND ->
+                if (interactiveDiscoveryTokens.isEmpty() && nowMs >= backgroundBackoffUntilMs &&
+                    scanTimestamps.size < BACKGROUND_MAX_SCANS_IN_WINDOW
+                ) nowMs.also { scanTimestamps.addLast(it) } else null
+            ScanPriority.INTERACTIVE ->
+                if (scanTimestamps.size < MAX_SCANS_IN_WINDOW) nowMs.also { scanTimestamps.addLast(it) } else null
         }
-        if (scanTimestamps.size < MAX_SCANS_IN_WINDOW) nowMs.also { scanTimestamps.addLast(it) } else null
+    }
+    @JvmStatic @JvmOverloads
+    fun recordExternalScanStart(nowMs: Long = clockMsProvider()): Long = synchronized(quotaLock) {
+        pruneExpiredQuotaLocked(nowMs)
+        while (scanTimestamps.size >= MAX_RECORDED_TIMESTAMPS) scanTimestamps.removeFirst()
+        nowMs.also { scanTimestamps.addLast(it) }
     }
     @JvmStatic fun rollbackQuotaSlot(timestampMs: Long) = synchronized(quotaLock) {
         scanTimestamps.lastIndexOf(timestampMs).takeIf { it >= 0 }?.let { scanTimestamps.removeAt(it) }; Unit
     }
+    /** Applies bounded exponential background cooldown (`5s -> 10s -> 20s -> 30s`) on rejection (`2/5/6`). */
+    @JvmStatic @JvmOverloads
+    fun recordPlatformScanRejection(errorCode: Int, nowMs: Long = clockMsProvider()): Boolean {
+        if (!isQuotaRejectionError(errorCode)) return false
+        synchronized(quotaLock) {
+            if (lastPlatformRejectionMs > 0L && nowMs - lastPlatformRejectionMs > SCAN_QUOTA_WINDOW_MS) {
+                platformRejectionStreak = 0
+            }
+            lastPlatformRejectionMs = nowMs
+            platformRejectionStreak = (platformRejectionStreak + 1).coerceAtMost(MAX_REJECTION_STREAK)
+            val delayMs = (PLATFORM_REJECTION_BASE_BACKOFF_MS shl (platformRejectionStreak - 1))
+                .coerceAtMost(PLATFORM_REJECTION_MAX_BACKOFF_MS)
+            backgroundBackoffUntilMs = maxOf(backgroundBackoffUntilMs, nowMs + delayMs)
+        }
+        return true
+    }
+    @JvmStatic fun clearPlatformRejectionBackoff() = synchronized(quotaLock) { resetBackoffLocked() }
+    private fun resetBackoffLocked() {
+        platformRejectionStreak = 0; backgroundBackoffUntilMs = 0L; lastPlatformRejectionMs = 0L
+    }
+    /** Computes exact ms until the next [priority] slot opens (`+ 1L` strict `>`, `index 1` at `size==4`). */
+    @JvmStatic @JvmOverloads
+    fun nextAvailableSlotDelayMs(
+        priority: ScanPriority = ScanPriority.BACKGROUND, nowMs: Long = clockMsProvider()
+    ): Long = synchronized(quotaLock) {
+        pruneExpiredQuotaLocked(nowMs)
+        val cap = if (priority == ScanPriority.INTERACTIVE) MAX_SCANS_IN_WINDOW else BACKGROUND_MAX_SCANS_IN_WINDOW
+        val quotaRem = if (scanTimestamps.size < cap) 0L else {
+            val releaseTs = scanTimestamps[scanTimestamps.size - cap]
+            (SCAN_QUOTA_WINDOW_MS + 1L - (nowMs - releaseTs)).coerceAtLeast(1L)
+        }
+        if (priority == ScanPriority.INTERACTIVE) quotaRem else {
+            val backoffRem = (backgroundBackoffUntilMs - nowMs).coerceAtLeast(0L)
+            val fenceRem = if (interactiveDiscoveryTokens.isNotEmpty()) BACKGROUND_INTERACTIVE_YIELD_MS else 0L
+            maxOf(quotaRem, backoffRem, fenceRem)
+        }
+    }
+
     @VisibleForTesting @JvmStatic fun clearQuotaForTesting() {
-        synchronized(quotaLock) { scanTimestamps.clear() }
+        synchronized(quotaLock) { scanTimestamps.clear(); resetBackoffLocked() }
         synchronized(scanStateLock) { recentResults.clear() }
     }
     @VisibleForTesting @JvmStatic fun getQuotaCountForTesting(): Int = synchronized(quotaLock) { scanTimestamps.size }
@@ -132,11 +194,10 @@ object BleScanCoordinator {
         synchronized(quotaLock) { scanTimestamps.addLast(norm) }
     }
     @VisibleForTesting @JvmStatic fun resetForTesting() {
-        val old = synchronized(scanStateLock) {
+        synchronized(scanStateLock) {
+            synchronized(quotaLock) { scanTimestamps.clear(); interactiveDiscoveryTokens.clear(); resetBackoffLocked() }
             clearPairedSessionLocked(); subscribers.clear(); recentResults.clear(); detachActiveScanLocked()
-        }
-        if (old != null) stopScanSafely(old)
-        synchronized(quotaLock) { scanTimestamps.clear() }
+        }?.let(::stopScanSafely)
         clockMsProvider = ::monotonicNowMs
     }
     @JvmStatic fun isOsScanning(): Boolean = synchronized(scanStateLock) { activeScan != null }
@@ -177,60 +238,88 @@ object BleScanCoordinator {
         return targets.isNotEmpty() && beginPairedSearchSession(context, targets, adapterOverride, sdkInt)
     }
 
-    /** Opens a shared paired-search session covering [targets] with at most 1 OS `startScan()`. */
+    /** Opens (or coalesces into) a shared paired-search session covering [targets] with at most 1 OS `startScan()`. */
     @JvmStatic @JvmOverloads
     fun beginPairedSearchSession(
         context: Context, targets: List<TargetSpec>,
         adapterOverride: BluetoothAdapter? = null, sdkInt: Int = Build.VERSION.SDK_INT
     ): Boolean {
-        val (scan, ok) = commitAndStartScan(context, adapterOverride, targets, null, setSession = true, sdkInt = sdkInt)
-        return ok && scan != null
+        val outcome = commitAndStartScan(
+            ScanRequest(context, adapterOverride, targets, null, setSession = true, sdkInt = sdkInt)
+        )
+        return outcome.scan != null &&
+            (outcome.status == SubscribeStatus.STARTED_NEW || outcome.status == SubscribeStatus.STARTED_SHARED)
     }
     @JvmStatic fun endPairedSearchSession() {
-        val toStop = synchronized(scanStateLock) {
-            clearPairedSessionLocked()
-            if (subscribers.isEmpty()) detachActiveScanLocked() else null
+        synchronized(scanStateLock) {
+            clearPairedSessionLocked(); if (subscribers.isEmpty()) detachActiveScanLocked() else null
+        }?.let(::stopScanSafely)
+    }
+    @JvmStatic fun beginInteractiveDiscovery(): InteractiveDiscoveryToken {
+        val (token, toStop) = synchronized(scanStateLock) {
+            val tok = synchronized(quotaLock) {
+                InteractiveDiscoveryToken(++nextInteractiveTokenId).also { interactiveDiscoveryTokens.add(it.id) }
+            }
+            clearPairedSessionLocked(); tok to detachActiveScanLocked()
         }
         if (toStop != null) stopScanSafely(toStop)
+        return token
     }
     @JvmStatic fun suspendForNewDeviceDiscovery() {
-        val toStop = synchronized(scanStateLock) { clearPairedSessionLocked(); detachActiveScanLocked() }
-        if (toStop != null) stopScanSafely(toStop)
+        synchronized(scanStateLock) { clearPairedSessionLocked(); detachActiveScanLocked() }?.let(::stopScanSafely)
+    }
+    @JvmStatic fun endInteractiveDiscovery(token: InteractiveDiscoveryToken?) {
+        if (token == null) return
+        val resumeReq = synchronized(scanStateLock) {
+            val clearedAll = synchronized(quotaLock) {
+                interactiveDiscoveryTokens.remove(token.id) && interactiveDiscoveryTokens.isEmpty()
+            }
+            if (clearedAll && activeScan == null && subscribers.isNotEmpty()) {
+                val lead = subscribers.first()
+                ScanRequest(lead.context, lead.adapterOverride, subscribers.map { it.target }, null, false, lead.sdkInt)
+            } else null
+        }
+        if (resumeReq != null) commitAndStartScan(resumeReq)
     }
     @JvmStatic fun onBluetoothAdapterOff() {
-        val toStop = synchronized(scanStateLock) {
+        synchronized(scanStateLock) {
+            synchronized(quotaLock) { interactiveDiscoveryTokens.clear(); resetBackoffLocked() }
             clearPairedSessionLocked(); subscribers.clear(); recentResults.clear(); detachActiveScanLocked()
-        }
-        if (toStop != null) stopScanSafely(toStop)
+        }?.let(::stopScanSafely)
     }
 
-    /** Subscribes [subscriber] for [target] (cache replay, shared attach, or lazy/new scan). */
     @JvmStatic @JvmOverloads
     fun subscribe(
         context: Context, adapterOverride: BluetoothAdapter?, target: TargetSpec,
         subscriber: ScanSubscriber, sdkInt: Int = Build.VERSION.SDK_INT
     ): SubscriptionHandle {
+        var fenced = false
         val hit = synchronized(scanStateLock) {
-            pruneExpiredCacheLocked(clockMsProvider())
-            recentResults.values.firstOrNull { subscriber.matches(it.result, it.mac, it.name) }?.let { ad ->
-                ad to if (subscriber.stopUnderlyingScanOnMatch) detachActiveScanLocked() else null
+            fenced = synchronized(quotaLock) { interactiveDiscoveryTokens.isNotEmpty() }
+            if (fenced) null else {
+                pruneExpiredCacheLocked(clockMsProvider())
+                recentResults.values.firstOrNull { subscriber.matches(it.result, it.mac, it.name) }?.let { ad ->
+                    ad to if (subscriber.stopUnderlyingScanOnMatch) detachActiveScanLocked() else null
+                }
             }
         }
-        return if (hit != null) {
-            hit.second?.let(::stopScanSafely)
-            subscriber.onTargetMatched(hit.first.result, hit.first.mac, hit.first.name)
-            SubscriptionHandle(SubscribeStatus.CACHE_HIT, null, null)
-        } else tryAttachOrLaunchSubscriber(context, adapterOverride, target, subscriber, sdkInt)
+        return when {
+            fenced -> SubscriptionHandle(SubscribeStatus.THROTTLED, null, null)
+            hit != null -> {
+                hit.second?.let(::stopScanSafely)
+                subscriber.onTargetMatched(hit.first.result, hit.first.mac, hit.first.name)
+                SubscriptionHandle(SubscribeStatus.CACHE_HIT, null, null)
+            }
+            else -> tryAttachOrLaunchSubscriber(context, adapterOverride, target, subscriber, sdkInt)
+        }
     }
     @JvmStatic fun unsubscribe(token: SubscriptionToken?) {
         if (token == null) return
-        val toStop = synchronized(scanStateLock) {
+        synchronized(scanStateLock) {
             subscribers.removeAll { it.token.id == token.id }
             if (subscribers.isEmpty() && !pairedSessionActive) detachActiveScanLocked() else null
-        }
-        if (toStop != null) stopScanSafely(toStop)
+        }?.let(::stopScanSafely)
     }
-
     internal fun buildFiltersForTargets(targets: Collection<TargetSpec>): List<ScanFilter> {
         val filters = ArrayList<ScanFilter>(); val seenMacs = HashSet<String>(); var includeHrm = false
         for (t in targets) {
@@ -241,30 +330,36 @@ object BleScanCoordinator {
                 includeHrm = true
             }
         }
-        if (includeHrm) {
-            BluetoothConstants.getServiceUUID(DeviceType.HRM)?.let { uuid ->
-                val f = try {
-                    ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build()
-                } catch (_: Throwable) { null }
-                if (f != null) filters.add(f)
-            }
+        if (includeHrm) BluetoothConstants.getServiceUUID(DeviceType.HRM)?.let { uuid ->
+            try { filters.add(ScanFilter.Builder().setServiceUuid(ParcelUuid(uuid)).build()) } catch (_: Throwable) { }
         }
         return filters
     }
-
     private fun tryAttachOrLaunchSubscriber(
         context: Context, adapterOverride: BluetoothAdapter?, target: TargetSpec,
         subscriber: ScanSubscriber, sdkInt: Int
+    ): SubscriptionHandle = if (isInteractiveDiscoveryActive()) {
+        SubscriptionHandle(SubscribeStatus.THROTTLED, null, null)
+    } else {
+        tryAttachSharedSubscriber(context, adapterOverride, target, subscriber, sdkInt)
+            ?: launchSubscriberScan(context, adapterOverride, target, subscriber, sdkInt)
+    }
+    private fun tryAttachSharedSubscriber(
+        context: Context, adapterOverride: BluetoothAdapter?, target: TargetSpec,
+        subscriber: ScanSubscriber, sdkInt: Int
+    ): SubscriptionHandle? = synchronized(scanStateLock) {
+        val cur = activeScan
+        val fenced = synchronized(quotaLock) { interactiveDiscoveryTokens.isNotEmpty() }
+        if (!fenced && cur != null && isTargetCovered(target, cur.coveredMacs, cur.coversHrmUuid)) {
+            val token = SubscriptionToken(++nextTokenId)
+            subscribers.add(SubscriberEntry(token, target, subscriber, context, adapterOverride, sdkInt))
+            SubscriptionHandle(SubscribeStatus.STARTED_SHARED, token, cur.callback)
+        } else null
+    }
+    private fun launchSubscriberScan(
+        context: Context, adapterOverride: BluetoothAdapter?, target: TargetSpec,
+        subscriber: ScanSubscriber, sdkInt: Int
     ): SubscriptionHandle {
-        val shared = synchronized(scanStateLock) {
-            val cur = activeScan
-            if (cur != null && isTargetCovered(target, cur.coveredMacs, cur.coversHrmUuid)) {
-                val token = SubscriptionToken(++nextTokenId)
-                subscribers.add(SubscriberEntry(token, target, subscriber))
-                SubscriptionHandle(SubscribeStatus.STARTED_SHARED, token, cur.callback)
-            } else null
-        }
-        if (shared != null) return shared
         val (merged, effCtx, effAdapter) = synchronized(scanStateLock) {
             val list = buildList {
                 if (pairedSessionActive) addAll(pairedSessionTargets)
@@ -273,44 +368,92 @@ object BleScanCoordinator {
             Triple(list, pairedSessionContext ?: context, adapterOverride ?: pairedSessionAdapter)
         }
         val token = synchronized(scanStateLock) { SubscriptionToken(++nextTokenId) }
-        val entry = SubscriberEntry(token, target, subscriber)
-        val (scan, ok) = commitAndStartScan(effCtx, effAdapter, merged, entry, setSession = false, sdkInt = sdkInt)
-        return if (ok && scan != null) SubscriptionHandle(SubscribeStatus.STARTED_NEW, token, scan.callback)
-        else SubscriptionHandle(SubscribeStatus.UNAVAILABLE, null, null)
+        val entry = SubscriberEntry(token, target, subscriber, effCtx, effAdapter, sdkInt)
+        val outcome = commitAndStartScan(ScanRequest(effCtx, effAdapter, merged, entry, false, sdkInt))
+        return if (outcome.status == SubscribeStatus.STARTED_NEW && outcome.scan != null) {
+            SubscriptionHandle(SubscribeStatus.STARTED_NEW, token, outcome.scan.callback)
+        } else {
+        val fail = if (outcome.status == SubscribeStatus.THROTTLED) SubscribeStatus.THROTTLED
+            else SubscribeStatus.UNAVAILABLE
+            SubscriptionHandle(fail, null, null)
+        }
     }
 
-    private fun commitAndStartScan(
-        context: Context, adapterOverride: BluetoothAdapter?, targets: List<TargetSpec>,
-        subscriberEntry: SubscriberEntry?, setSession: Boolean, sdkInt: Int
-    ): Pair<ActiveScan?, Boolean> {
-        val filters = buildFiltersForTargets(targets)
-        val scanner = if (filters.isNotEmpty() && hasScanPermission(context, sdkInt)) {
-            resolveScanner(context, adapterOverride)
+    private fun commitAndStartScan(req: ScanRequest): ScanCommitOutcome {
+        val (reqMacs, reqHrm) = collectCoverage(req.targets)
+        val coalesced = if (req.setSession && req.subscriberEntry == null) {
+            tryCoalesceCoveringSession(req, reqMacs, reqHrm)
         } else null
-        val quotaTs = if (scanner != null) tryAcquireQuotaSlot() else null
-        return if (scanner == null || quotaTs == null) null to false else {
-            val (macs, hrm) = collectCoverage(targets)
-            lateinit var scan: ActiveScan
-            val prev = synchronized(scanStateLock) {
-                if (setSession) {
-                    pairedSessionActive = true; pairedSessionTargets = targets.toList()
-                    pairedSessionContext = context; pairedSessionAdapter = adapterOverride
+        return if (coalesced != null) ScanCommitOutcome(SubscribeStatus.STARTED_SHARED, coalesced)
+        else commitFreshBackgroundScan(req, reqMacs, reqHrm)
+    }
+
+    private fun commitFreshBackgroundScan(
+        req: ScanRequest, reqMacs: Set<String>, reqHrm: Boolean
+    ): ScanCommitOutcome {
+        val filters = buildFiltersForTargets(req.targets)
+        val permOk = filters.isNotEmpty() && hasScanPermission(req.context, req.sdkInt)
+        val scanner = if (permOk) resolveScanner(req.context, req.adapterOverride) else null
+        val quotaTs = if (scanner != null) tryAcquireQuotaSlot(priority = ScanPriority.BACKGROUND) else null
+        return if (scanner == null || quotaTs == null) {
+            val fail = if (permOk && (scanner != null || isInteractiveDiscoveryActive())) {
+                SubscribeStatus.THROTTLED
+            } else SubscribeStatus.UNAVAILABLE
+            ScanCommitOutcome(fail, null)
+        } else publishAndLaunchScan(req, reqMacs, reqHrm, scanner, filters, quotaTs)
+    }
+
+    @Suppress("LongParameterList")
+    private fun publishAndLaunchScan(
+        req: ScanRequest, reqMacs: Set<String>, reqHrm: Boolean,
+        scanner: BluetoothLeScanner, filters: List<ScanFilter>, quotaTs: Long
+    ): ScanCommitOutcome {
+        var scan: ActiveScan? = null
+        val prev = synchronized(scanStateLock) {
+            val fenced = synchronized(quotaLock) { interactiveDiscoveryTokens.isNotEmpty() }
+            val staleResume = !req.setSession && req.subscriberEntry == null &&
+                (subscribers.isEmpty() || activeScan != null)
+            if (fenced || staleResume) null else {
+                if (req.setSession) {
+                    pairedSessionActive = true; pairedSessionTargets = req.targets.toList()
+                    pairedSessionContext = req.context; pairedSessionAdapter = req.adapterOverride
                 }
-                if (subscriberEntry != null) subscribers.add(subscriberEntry)
+                req.subscriberEntry?.let { subscribers.add(it) }
                 val old = activeScan; val gen = ++scanGeneration
-                scan = ActiveScan(scanner, createScanCallback(gen), gen, macs, hrm, context, sdkInt)
-                activeScan = scan; old
+                ActiveScan(scanner, createScanCallback(gen), gen, reqMacs, reqHrm, req.context, req.sdkInt).also {
+                    activeScan = it; scan = it
+                }
+                old
             }
-            if (prev != null) stopScanSafely(prev)
-            scan to launchAndVerifyScan(scan, filters, quotaTs, subscriberEntry?.token, clearSessionOnFail = setSession)
         }
+        val active = scan
+        return if (active == null) {
+            rollbackQuotaSlot(quotaTs); ScanCommitOutcome(SubscribeStatus.THROTTLED, null)
+        } else {
+            if (prev != null) stopScanSafely(prev)
+            val status = launchAndVerifyScan(active, filters, quotaTs, req.subscriberEntry?.token, req.setSession)
+            ScanCommitOutcome(status, if (status == SubscribeStatus.STARTED_NEW) active else null)
+        }
+    }
+
+    private fun tryCoalesceCoveringSession(
+        req: ScanRequest, reqMacs: Set<String>, reqHrm: Boolean
+    ): ActiveScan? = synchronized(scanStateLock) {
+        val cur = activeScan
+        val fenced = synchronized(quotaLock) { interactiveDiscoveryTokens.isNotEmpty() }
+        val nonEmpty = reqMacs.isNotEmpty() || reqHrm
+        val coversAll = cur != null && cur.coveredMacs.containsAll(reqMacs) && (!reqHrm || cur.coversHrmUuid)
+        if (!fenced && nonEmpty && coversAll) {
+            pairedSessionActive = true; pairedSessionTargets = req.targets.toList()
+            pairedSessionContext = req.context; pairedSessionAdapter = req.adapterOverride; cur
+        } else null
     }
 
     @SuppressLint("MissingPermission")
     private fun launchAndVerifyScan(
         scan: ActiveScan, filters: List<ScanFilter>, quotaTs: Long,
         tokenToRollback: SubscriptionToken?, clearSessionOnFail: Boolean
-    ): Boolean {
+    ): SubscribeStatus {
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
         val started = try {
             scan.scanner.startScan(filters, settings, scan.callback); true
@@ -323,16 +466,25 @@ object BleScanCoordinator {
             }
             rollbackQuotaSlot(quotaTs); false
         }
-        val leaked = started && synchronized(scanStateLock) {
-            activeScan !== scan || scanGeneration != scan.generation
+        return if (!started) SubscribeStatus.UNAVAILABLE else verifyLaunchedScan(scan, tokenToRollback)
+    }
+
+    private fun verifyLaunchedScan(scan: ActiveScan, tokenToRollback: SubscriptionToken?): SubscribeStatus {
+        val (leaked, preempted) = synchronized(scanStateLock) {
+            val isStale = activeScan !== scan || scanGeneration != scan.generation
+            if (!isStale) false to false else {
+                val stillWaiting = tokenToRollback != null &&
+                    subscribers.removeAll { it.token.id == tokenToRollback.id }
+                true to (stillWaiting || tokenToRollback == null)
+            }
         }
         if (leaked) stopScanSafely(scan)
-        return started && !leaked
+        return if (leaked && preempted) SubscribeStatus.THROTTLED else SubscribeStatus.STARTED_NEW
     }
 
     private fun createScanCallback(myGen: Long): ScanCallback = object : ScanCallback() {
         override fun onScanResult(callbackType: Int, result: ScanResult?) {
-            if (result != null) handleScanResult(myGen, result)
+            result?.let { handleScanResult(myGen, it) }
         }
         override fun onBatchScanResults(results: MutableList<ScanResult>?) {
             results?.forEach { handleScanResult(myGen, it) }
@@ -342,14 +494,13 @@ object BleScanCoordinator {
 
     private fun handleScanResult(myGen: Long, result: ScanResult) {
         val snap = synchronized(scanStateLock) { activeScan?.takeIf { it.generation == myGen } } ?: return
-        BleAddressTypeStore.recordFromScanResult(snap.context, result, snap.sdkInt)
+        clearPlatformRejectionBackoff(); BleAddressTypeStore.recordFromScanResult(snap.context, result, snap.sdkInt)
         val normMac = normalizeValidMac(try { result.device?.address } catch (_: Throwable) { null })
         val advName = extractAdvertisedName(snap.context, snap.sdkInt, result)
         val (matched, toStop) = synchronized(scanStateLock) {
             if (activeScan?.generation != myGen) emptyList<SubscriberEntry>() to null else {
                 recordCacheLocked(result, normMac, advName, clockMsProvider())
-                val hits = ArrayList<SubscriberEntry>()
-                var stopForMatch = false
+                val hits = ArrayList<SubscriberEntry>(); var stopForMatch = false
                 val it = subscribers.iterator()
                 while (it.hasNext()) {
                     val entry = it.next()
@@ -369,6 +520,7 @@ object BleScanCoordinator {
     }
 
     private fun handleScanFailed(myGen: Long, errorCode: Int) {
+        recordPlatformScanRejection(errorCode)
         val drained = synchronized(scanStateLock) {
             if (activeScan?.generation == myGen) {
                 detachActiveScanLocked(); subscribers.toList().also { subscribers.clear() }
@@ -377,6 +529,11 @@ object BleScanCoordinator {
         drained.forEach { it.subscriber.onScanFailed(errorCode) }
     }
 
+    private fun pruneExpiredQuotaLocked(nowMs: Long) {
+        while (scanTimestamps.isNotEmpty() && nowMs - scanTimestamps.first() > SCAN_QUOTA_WINDOW_MS) {
+            scanTimestamps.removeFirst()
+        }
+    }
     private fun detachActiveScanLocked(): ActiveScan? = activeScan?.also { activeScan = null; scanGeneration++ }
     private fun clearPairedSessionLocked() {
         pairedSessionActive = false; pairedSessionTargets = emptyList()
@@ -436,8 +593,7 @@ object BleScanCoordinator {
     } catch (_: Throwable) { false }
     private fun normalizeValidMac(address: String?): String? =
         address?.trim()?.takeIf { BLUETOOTH_MAC_REGEX.matches(it) }?.uppercase(Locale.ROOT)
-    private fun monotonicNowMs(): Long = try {
-        SystemClock.elapsedRealtime()
-    } catch (_: Throwable) { System.currentTimeMillis() }
+    private fun monotonicNowMs(): Long =
+        try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
     private fun logWarn(msg: String) { try { Log.w(TAG, msg) } catch (_: Throwable) { } }
 }

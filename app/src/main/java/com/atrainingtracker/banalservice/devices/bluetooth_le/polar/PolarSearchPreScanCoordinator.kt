@@ -31,7 +31,6 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.ParcelUuid
-import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import androidx.core.content.ContextCompat
@@ -52,9 +51,9 @@ import java.util.Locale
 internal class PolarSearchPreScanCoordinator(
     private val context: Context, private val scope: CoroutineScope,
     private val sdkIntProvider: () -> Int = { Build.VERSION.SDK_INT },
-    private val clockMsProvider: () -> Long = { monotonicNowMs() }
+    private val clockMsProvider: () -> Long = { BleScanCoordinator.clockMsProvider() }
 ) {
-    internal enum class StartResult { STARTED, UNAVAILABLE }
+    internal enum class StartResult { STARTED, THROTTLED, UNAVAILABLE }
     internal sealed class TimeoutOutcome {
         object Stale : TimeoutOutcome(); data class TimedOut(val shouldDisconnectSdk: Boolean) : TimeoutOutcome()
     }
@@ -154,24 +153,29 @@ internal class PolarSearchPreScanCoordinator(
     ): StartResult {
         if (!isWatchdogGenerationCurrent(attemptGen)) return StartResult.UNAVAILABLE
         stopScan()
-        return if (scannerProvider == null && hasScanPermission()
-            && BleScanCoordinator.hasActivePairedSessionCovering(macAddress, polarId, requireHrmUuid = true)
-        ) {
+        return if (scannerProvider == null && hasScanPermission()) {
             startSharedPreScan(attemptGen, macAddress, polarId, onTargetDetected, onScanFailed)
         } else {
             val scanner = if (hasScanPermission()) resolveScanner() else null
             val filters = if (scanner != null) buildScanFilters(macAddress, polarId) else emptyList()
-            val quotaTs = if (scanner != null && filters.isNotEmpty() && isWatchdogGenerationCurrent(attemptGen)) {
-                tryAcquireQuotaSlot(clockMsProvider())
-            } else null
-            if (scanner == null || filters.isEmpty() || quotaTs == null) StartResult.UNAVAILABLE else {
-                val reg = synchronized(scanLock) {
-                    ScanRegistration(scanner, ++scanGeneration, attemptGen).also { r ->
-                        r.callback = createScanCallback(r, macAddress, polarId, onTargetDetected, onScanFailed)
-                        activeScan = r
+            when {
+                scanner == null ->
+                    if (hasScanPermission() && BleScanCoordinator.isInteractiveDiscoveryActive()) {
+                        StartResult.THROTTLED
+                    } else StartResult.UNAVAILABLE
+                filters.isEmpty() || !isWatchdogGenerationCurrent(attemptGen) -> StartResult.UNAVAILABLE
+                else -> {
+                    val quotaTs = tryAcquireQuotaSlot(clockMsProvider())
+                    if (quotaTs == null) StartResult.THROTTLED else {
+                        val reg = synchronized(scanLock) {
+                            ScanRegistration(scanner, ++scanGeneration, attemptGen).also { r ->
+                                r.callback = createScanCallback(r, macAddress, polarId, onTargetDetected, onScanFailed)
+                                activeScan = r
+                            }
+                        }
+                        launchScannerAndVerify(reg, filters, quotaTs, macAddress)
                     }
                 }
-                launchScannerAndVerify(reg, filters, quotaTs, macAddress)
             }
         }
     }
@@ -187,9 +191,33 @@ internal class PolarSearchPreScanCoordinator(
             BleScanCoordinator.SubscribeStatus.CACHE_HIT -> StartResult.STARTED
             BleScanCoordinator.SubscribeStatus.STARTED_SHARED,
             BleScanCoordinator.SubscribeStatus.STARTED_NEW -> finalizeSharedSubscription(handle, state, attemptGen)
+            BleScanCoordinator.SubscribeStatus.THROTTLED -> StartResult.THROTTLED
             BleScanCoordinator.SubscribeStatus.UNAVAILABLE -> StartResult.UNAVAILABLE
         }
     }
+    fun tryAcquirePreScanUnavailableFallback(attemptGen: Long): Long? {
+        val quotaTs = BleScanCoordinator.tryAcquireQuotaSlot(
+            clockMsProvider(), BleScanCoordinator.ScanPriority.BACKGROUND
+        ) ?: return null
+        return if (consumePreScanFallback(attemptGen)) quotaTs else {
+            BleScanCoordinator.rollbackQuotaSlot(quotaTs); null
+        }
+    }
+    fun tryAcquirePreScanFailedFallback(attemptGen: Long, errorCode: Int): Long? {
+        if (BleScanCoordinator.isQuotaRejectionError(errorCode)) return null
+        return tryAcquirePreScanUnavailableFallback(attemptGen)
+    }
+    fun tryAcquireBackgroundConnectSlot(alreadyConnected: Boolean): Long? =
+        if (alreadyConnected) SENTINEL_NO_QUOTA
+        else BleScanCoordinator.tryAcquireQuotaSlot(clockMsProvider(), BleScanCoordinator.ScanPriority.BACKGROUND)
+    fun rollbackAcquiredQuotaIfNeeded(quotaTs: Long?) {
+        if (quotaTs != null && quotaTs >= 0L) BleScanCoordinator.rollbackQuotaSlot(quotaTs)
+    }
+    fun recordPostPreScanConnectDispatch(): Long = BleScanCoordinator.recordExternalScanStart(clockMsProvider())
+    fun computeDeferredBackoffDelayMs(defaultNextDelayMs: Long): Long = maxOf(
+        defaultNextDelayMs,
+        BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, clockMsProvider())
+    )
     private fun createSharedSubscriber(
         state: SharedCallbackState, targetMac: String, targetPolarId: String,
         onTargetDetected: (String?, String?) -> Unit, onScanFailed: (Int) -> Unit
@@ -243,7 +271,9 @@ internal class PolarSearchPreScanCoordinator(
     ): StartResult {
         val cb = reg.callback ?: return StartResult.UNAVAILABLE
         val settings = ScanSettings.Builder().setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY).build()
-        val started = try { reg.scanner.startScan(filters, settings, cb); true } catch (e: RuntimeException) {
+        val started = try {
+            reg.scanner.startScan(filters, settings, cb); true
+        } catch (e: RuntimeException) {
             logWarn("Polar BLE pre-scan start failed for $macAddress: ${e.message}")
             synchronized(scanLock) { clearIfCurrentLocked(reg) }; rollbackQuotaSlot(quotaTs); false
         }
@@ -272,6 +302,7 @@ internal class PolarSearchPreScanCoordinator(
             results?.firstOrNull { handleCandidate(this, reg, it, targetMac, targetPolarId, onTargetDetected) }
         }
         override fun onScanFailed(errorCode: Int) {
+            BleScanCoordinator.recordPlatformScanRejection(errorCode, clockMsProvider())
             if (synchronized(scanLock) { clearIfCurrentLocked(reg, markHandled = true) }) onScanFailed(errorCode)
         }
     }
@@ -279,6 +310,7 @@ internal class PolarSearchPreScanCoordinator(
         cb: ScanCallback, reg: ScanRegistration, result: ScanResult,
         targetMac: String, targetPolarId: String, onTargetDetected: (String?, String?) -> Unit
     ): Boolean {
+        BleScanCoordinator.clearPlatformRejectionBackoff()
         val addr = try { result.device?.address } catch (_: Throwable) { null }
         val name = extractAdvertisedName(result)
         val matched = matchesTarget(addr, name, targetMac, targetPolarId) &&
@@ -344,13 +376,14 @@ internal class PolarSearchPreScanCoordinator(
     }
     companion object {
         private const val TAG = "PolarSearchPreScan"
+        private const val SENTINEL_NO_QUOTA = -1L
         internal const val MAX_SCANS_IN_WINDOW = BleScanCoordinator.MAX_SCANS_IN_WINDOW
+        internal const val BACKGROUND_MAX_SCANS_IN_WINDOW = BleScanCoordinator.BACKGROUND_MAX_SCANS_IN_WINDOW
         internal const val SCAN_QUOTA_WINDOW_MS = BleScanCoordinator.SCAN_QUOTA_WINDOW_MS
         private val POLAR_ID_TOKEN_REGEX = Regex("""\b([0-9A-Fa-f]{8})\b""")
-        private fun monotonicNowMs(): Long =
-            try { SystemClock.elapsedRealtime() } catch (_: Throwable) { System.currentTimeMillis() }
         @VisibleForTesting internal fun resetScanQuotaForTesting() = BleScanCoordinator.resetForTesting()
-        internal fun tryAcquireQuotaSlot(nowMs: Long): Long? = BleScanCoordinator.tryAcquireQuotaSlot(nowMs)
+        internal fun tryAcquireQuotaSlot(nowMs: Long): Long? =
+            BleScanCoordinator.tryAcquireQuotaSlot(nowMs, BleScanCoordinator.ScanPriority.BACKGROUND)
         internal fun rollbackQuotaSlot(timestampMs: Long) = BleScanCoordinator.rollbackQuotaSlot(timestampMs)
         internal fun isValidBluetoothMac(address: String?): Boolean = BleScanCoordinator.isValidBluetoothMac(address)
         private fun sanitizePolarName(name: String?): String? =
