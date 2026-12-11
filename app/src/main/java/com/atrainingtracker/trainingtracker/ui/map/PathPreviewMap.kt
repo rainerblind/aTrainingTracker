@@ -90,6 +90,11 @@ internal const val MAX_CAMERA_RETRY_ATTEMPTS = 3
 internal const val CAMERA_RETRY_DELAY_MS = 16L
 internal const val DEFAULT_PREVIEW_WIDTH_DP = 360f
 internal const val DEFAULT_PREVIEW_HEIGHT_DP = 200f
+internal const val PREVIEW_PRIMARY_ROUTE_WIDTH_DP = 3.75f
+internal const val PREVIEW_HEATMAP_ROUTE_WIDTH_DP = 2.5f
+internal const val PREVIEW_CASING_EXTRA_WIDTH_DP = 2.75f
+internal const val PREVIEW_COMPACT_DOT_DIAMETER_DP = 7.5f
+internal const val PREVIEW_COMPACT_DOT_RING_WIDTH_DP = 1.75f
 
 private const val MAX_LATITUDE = 90.0
 private const val MAX_MERCATOR_LATITUDE = 85.05112878
@@ -102,11 +107,11 @@ private const val CENTER_NORMALIZED = 0.5f
 private const val MIN_POLYLINE_POINTS = 2
 private const val DARK_LUMINANCE_THRESHOLD = 0.5f
 private const val POLYLINE_STROKE_WIDTH_PX = 8f
+private const val CASING_Z_INDEX_OFFSET = 0.1f
+private const val DEFAULT_PATH_Z_INDEX = -1f
 private const val PIN_TOP_CLEARANCE_DP = 40f
 private const val PIN_TOP_MAX_DIVISOR = 3
 private const val INSPECTION_PADDING_DP = 16f
-private const val INSPECTION_STROKE_DP = 3f
-private const val INSPECTION_MARKER_RADIUS_DP = 5f
 private const val INSPECTION_GRID_STEPS = 4
 private const val INSPECTION_GRID_ALPHA = 0.25f
 private const val STUB_FRACTION_18 = 0.18f
@@ -118,15 +123,39 @@ private const val STUB_FRACTION_82 = 0.82f
 
 /**
  * Styled raw-coordinate polyline overlay for [PathPreviewMap], supporting multi-polyline cluster
- * heatmaps and emphasized authoritative routes (`REQ-UI-2789.3`).
+ * heatmaps, density-scaled strokes, and 2-pass cased authoritative routes (`REQ-UI-2789.3`, `REQ-MAP-083.3`).
  */
 data class PreviewPolyline(
     val points: List<LatLng>,
     val color: Color,
     val widthPx: Float = POLYLINE_STROKE_WIDTH_PX,
     val roundCaps: Boolean = false,
-    val zIndex: Float = 0f
+    val zIndex: Float = 0f,
+    val widthDp: Float? = null,
+    val cased: Boolean = false
 )
+
+internal fun resolvePreviewRouteCasingColor(isDark: Boolean): Color =
+    if (isDark) TTColor.PreviewRouteCasingDark else TTColor.PreviewRouteCasingLight
+
+internal fun resolvePreviewMarkerRingColor(isDark: Boolean): Color =
+    if (isDark) TTColor.PreviewMarkerRingDark else TTColor.PreviewMarkerRingLight
+
+internal fun resolvePreviewTrackColor(baseColor: Color, isDark: Boolean): Color =
+    if (isDark && (baseColor == Color.Blue || baseColor == TTColor.RouteSelected)) {
+        TTColor.DarkMapTrackCyan
+    } else {
+        baseColor
+    }
+
+internal fun shouldRenderPreviewApexMarker(apex: LatLng?, apexIconRes: Int): Boolean =
+    apex != null && apexIconRes != R.drawable.ic_distance
+
+internal fun resolvePreviewPolylineCoreWidthPx(poly: PreviewPolyline, density: Float): Float =
+    poly.widthDp?.let { it * density } ?: poly.widthPx
+
+internal fun resolvePreviewPolylineCasingWidthPx(coreWidthPx: Float, density: Float): Float =
+    coreWidthPx + PREVIEW_CASING_EXTRA_WIDTH_DP * density
 
 private fun isValidLatitude(lat: Double?): Boolean =
     lat != null && lat.isFinite() && lat in -MAX_LATITUDE..MAX_LATITUDE
@@ -507,7 +536,8 @@ private fun PathPreviewGoogleOrInspectionContent(
         PathPreviewInspectionCanvas(
             allPaths = allPaths, additionalPaths = additionalPaths, resolvedBounds = resolvedBounds,
             actualStart = actualStart, actualEnd = actualEnd, actualApex = actualApex,
-            apexColor = apexColor, isDark = isDark, onMapClick = onMapClick, onMapLongClick = onMapLongClick
+            apexIconRes = apexIconRes, apexColor = apexColor, isDark = isDark,
+            onMapClick = onMapClick, onMapLongClick = onMapLongClick
         )
     } else {
         PathPreviewLiveMap(
@@ -540,9 +570,9 @@ private fun OfflineOsmPathMapContent(
     isDark: Boolean, isThemeReady: Boolean, onMapClick: () -> Unit, onMapLongClick: (() -> Unit)?,
     onAllTilesUnsupported: () -> Unit
 ) {
-    val hasPinMarkers = actualStart != null || actualEnd != null || actualApex != null
-    val viewport = remember(resolvedBounds, containerSize, boundsPaddingPx, density, hasPinMarkers) {
-        val pinTopPad = if (hasPinMarkers && containerSize.height > 0) {
+    val hasInteractiveApexPin = shouldRenderPreviewApexMarker(actualApex, apexIconRes)
+    val viewport = remember(resolvedBounds, containerSize, boundsPaddingPx, density, hasInteractiveApexPin) {
+        val pinTopPad = if (hasInteractiveApexPin && containerSize.height > 0) {
             (PIN_TOP_CLEARANCE_DP * density).toInt().coerceAtMost(containerSize.height / PIN_TOP_MAX_DIVISOR)
         } else boundsPaddingPx
         OfflineOsmPreviewProjection.computeViewportForBounds(
@@ -550,17 +580,27 @@ private fun OfflineOsmPathMapContent(
             MIN_ESTIMATED_ZOOM, MAX_ESTIMATED_ZOOM, topPaddingPx = maxOf(boundsPaddingPx, pinTopPad)
         )
     }
-    val polylines = remember(allPaths, additionalPaths) {
+    val polylines = remember(allPaths, additionalPaths, isDark) {
         buildList(allPaths.size + additionalPaths.size) {
             allPaths.forEach { p ->
                 if (p.latLngs.isNotEmpty()) {
-                    add(PreviewPolyline(p.latLngs, p.color, POLYLINE_STROKE_WIDTH_PX, true, -1f))
+                    add(
+                        PreviewPolyline(
+                            points = p.latLngs,
+                            color = resolvePreviewTrackColor(p.color, isDark),
+                            roundCaps = true,
+                            zIndex = DEFAULT_PATH_Z_INDEX,
+                            widthDp = PREVIEW_PRIMARY_ROUTE_WIDTH_DP,
+                            cased = true
+                        )
+                    )
                 }
             }
             addAll(additionalPaths)
         }
     }
-    val markers = remember(path, paths, actualStart, actualEnd, actualApex, apexIconRes, apexColor) {
+    val markerRingColor = resolvePreviewMarkerRingColor(isDark)
+    val markers = remember(path, paths, actualStart, actualEnd, actualApex, apexIconRes, apexColor, markerRingColor) {
         buildList {
             if (path is MapRoute) {
                 path.waypoints.forEach { add(OfflineOsmPreviewMarker.WaypointBadge(it.latLng, it.type)) }
@@ -568,12 +608,14 @@ private fun OfflineOsmPathMapContent(
             paths.filterIsInstance<MapRoute>().forEach { r ->
                 r.waypoints.forEach { add(OfflineOsmPreviewMarker.WaypointBadge(it.latLng, it.type)) }
             }
-            actualApex?.let { add(OfflineOsmPreviewMarker.SensorPin(it, apexIconRes, apexColor)) }
+            if (shouldRenderPreviewApexMarker(actualApex, apexIconRes)) {
+                actualApex?.let { add(OfflineOsmPreviewMarker.SensorPin(it, apexIconRes, apexColor)) }
+            }
             actualStart?.let {
-                add(OfflineOsmPreviewMarker.SensorPin(it, R.drawable.control_start, TTColor.StartPoint))
+                add(OfflineOsmPreviewMarker.CompactDot(it, TTColor.StartPoint, markerRingColor))
             }
             actualEnd?.let {
-                add(OfflineOsmPreviewMarker.SensorPin(it, R.drawable.control_stop, TTColor.EndPoint))
+                add(OfflineOsmPreviewMarker.CompactDot(it, TTColor.EndPoint, markerRingColor))
             }
         }
     }
@@ -581,7 +623,7 @@ private fun OfflineOsmPathMapContent(
         viewport = viewport, provider = offlineProvider, providerRevision = providerRevision, isDark = isDark,
         modifier = Modifier.fillMaxSize(), polylines = polylines, markers = markers, showAttribution = true,
         onMapClick = onMapClick, onMapLongClick = onMapLongClick, onAllTilesUnsupported = onAllTilesUnsupported,
-        isThemeReady = isThemeReady
+        isThemeReady = isThemeReady, compactAttribution = true, muteBaseTiles = true
     )
 }
 
@@ -644,7 +686,8 @@ private fun PathPreviewLiveMap(
             endTitle = endTitle,
             apexTitle = apexTitle,
             apexIconRes = apexIconRes,
-            apexColor = apexColor
+            apexColor = apexColor,
+            isDark = isDark
         )
 
         MapEffect(
@@ -719,65 +762,141 @@ private fun PathPreviewMapOverlays(
     endTitle: String?,
     apexTitle: String?,
     apexIconRes: Int,
-    apexColor: Color
+    apexColor: Color,
+    isDark: Boolean
 ) {
     val context = LocalContext.current
+    val density = LocalDensity.current.density
+    val casingColor = resolvePreviewRouteCasingColor(isDark)
 
+    PathPreviewLivePolylines(allPaths, additionalPaths, density, casingColor, isDark)
+    PathPreviewLiveMarkers(
+        path, paths, actualStart, actualEnd, actualApex,
+        startTitle, endTitle, apexTitle, apexIconRes, apexColor, isDark, context
+    )
+}
+
+@Composable
+@GoogleMapComposable
+private fun PreviewLivePolyline(
+    points: List<LatLng>,
+    color: Color,
+    coreWidthPx: Float,
+    density: Float,
+    casingColor: Color,
+    cased: Boolean,
+    roundCaps: Boolean,
+    zIndex: Float
+) {
+    if (cased) {
+        Polyline(
+            points = points,
+            color = casingColor,
+            width = resolvePreviewPolylineCasingWidthPx(coreWidthPx, density),
+            startCap = RoundCap(),
+            endCap = RoundCap(),
+            jointType = JointType.ROUND,
+            zIndex = zIndex - CASING_Z_INDEX_OFFSET
+        )
+    }
+    if (roundCaps || cased) {
+        Polyline(
+            points = points,
+            color = color,
+            width = coreWidthPx,
+            startCap = RoundCap(),
+            endCap = RoundCap(),
+            jointType = JointType.ROUND,
+            zIndex = zIndex
+        )
+    } else {
+        Polyline(points = points, color = color, width = coreWidthPx, zIndex = zIndex)
+    }
+}
+
+@Composable
+@GoogleMapComposable
+private fun PathPreviewLivePolylines(
+    allPaths: List<MappablePath>,
+    additionalPaths: List<PreviewPolyline>,
+    density: Float,
+    casingColor: Color,
+    isDark: Boolean
+) {
+    val primaryCorePx = PREVIEW_PRIMARY_ROUTE_WIDTH_DP * density
     allPaths.forEach { p ->
         if (p.latLngs.isNotEmpty()) {
-            Polyline(
+            PreviewLivePolyline(
                 points = p.latLngs,
-                color = p.color,
-                width = POLYLINE_STROKE_WIDTH_PX
+                color = resolvePreviewTrackColor(p.color, isDark),
+                coreWidthPx = primaryCorePx,
+                density = density,
+                casingColor = casingColor,
+                cased = true,
+                roundCaps = true,
+                zIndex = DEFAULT_PATH_Z_INDEX
             )
         }
     }
-
     additionalPaths.forEach { extra ->
         if (extra.points.isNotEmpty()) {
-            if (extra.roundCaps) {
-                Polyline(
-                    points = extra.points,
-                    color = extra.color,
-                    width = extra.widthPx,
-                    startCap = RoundCap(),
-                    endCap = RoundCap(),
-                    jointType = JointType.ROUND,
-                    zIndex = extra.zIndex
-                )
-            } else {
-                Polyline(
-                    points = extra.points,
-                    color = extra.color,
-                    width = extra.widthPx,
-                    zIndex = extra.zIndex
-                )
-            }
+            PreviewLivePolyline(
+                points = extra.points,
+                color = extra.color,
+                coreWidthPx = resolvePreviewPolylineCoreWidthPx(extra, density),
+                density = density,
+                casingColor = casingColor,
+                cased = extra.cased,
+                roundCaps = extra.roundCaps,
+                zIndex = extra.zIndex
+            )
         }
     }
+}
 
+@Composable
+@GoogleMapComposable
+private fun PathPreviewLiveMarkers(
+    path: MappablePath?,
+    paths: List<MappablePath>,
+    actualStart: LatLng?,
+    actualEnd: LatLng?,
+    actualApex: LatLng?,
+    startTitle: String?,
+    endTitle: String?,
+    apexTitle: String?,
+    apexIconRes: Int,
+    apexColor: Color,
+    isDark: Boolean,
+    context: android.content.Context
+) {
+    val ringColor = resolvePreviewMarkerRingColor(isDark)
+    val centeredAnchor = Offset(CENTER_NORMALIZED, CENTER_NORMALIZED)
     actualStart?.let {
         Marker(
             state = remember(it) { MarkerState(position = it) },
             title = startTitle,
-            icon = remember { createSensorMarker(context, R.drawable.control_start, TTColor.StartPoint) }
+            anchor = centeredAnchor,
+            icon = remember(ringColor) { createCompactDotMarker(context, TTColor.StartPoint, ringColor) }
         )
     }
     actualEnd?.let {
         Marker(
             state = remember(it) { MarkerState(position = it) },
             title = endTitle,
-            icon = remember { createSensorMarker(context, R.drawable.control_stop, TTColor.EndPoint) }
+            anchor = centeredAnchor,
+            icon = remember(ringColor) { createCompactDotMarker(context, TTColor.EndPoint, ringColor) }
         )
     }
-    actualApex?.let {
-        Marker(
-            state = remember(it) { MarkerState(position = it) },
-            title = apexTitle,
-            icon = remember(apexIconRes, apexColor) { createSensorMarker(context, apexIconRes, apexColor) }
-        )
+    if (shouldRenderPreviewApexMarker(actualApex, apexIconRes)) {
+        actualApex?.let {
+            Marker(
+                state = remember(it) { MarkerState(position = it) },
+                title = apexTitle,
+                icon = remember(apexIconRes, apexColor) { createSensorMarker(context, apexIconRes, apexColor) }
+            )
+        }
     }
-
     if (path is MapRoute && path.waypoints.isNotEmpty()) {
         RouteWaypointsLayer(waypoints = path.waypoints, context = context)
     }
@@ -815,6 +934,90 @@ private fun projectPointToCanvas(
     return Offset(padPx + xNorm * drawWidth, padPx + yNorm * drawHeight)
 }
 
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCasedInspectionPath(
+    path: Path,
+    color: Color,
+    coreWidthPx: Float,
+    casingColor: Color,
+    cased: Boolean
+) {
+    if (cased) {
+        val casingWidthPx = resolvePreviewPolylineCasingWidthPx(coreWidthPx, density)
+        drawPath(
+            path = path,
+            color = casingColor,
+            style = Stroke(width = casingWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    }
+    drawPath(
+        path = path,
+        color = color,
+        style = Stroke(width = coreWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+    )
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawCompactInspectionDot(
+    center: Offset,
+    fillColor: Color,
+    ringColor: Color
+) {
+    val fillRadius = (PREVIEW_COMPACT_DOT_DIAMETER_DP / 2f).dp.toPx()
+    val outerRadius = fillRadius + PREVIEW_COMPACT_DOT_RING_WIDTH_DP.dp.toPx()
+    drawCircle(color = ringColor, radius = outerRadius, center = center)
+    drawCircle(color = fillColor, radius = fillRadius, center = center)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInspectionStubPreview(
+    fallbackColor: Color,
+    primaryCorePx: Float,
+    casingColor: Color,
+    ringColor: Color
+) {
+    val startPt = Offset(size.width * STUB_FRACTION_18, size.height * STUB_FRACTION_78)
+    val midTop = Offset(size.width * STUB_FRACTION_48, size.height * STUB_FRACTION_25)
+    val apexPt = Offset(size.width * STUB_FRACTION_82, size.height * STUB_FRACTION_32)
+    val endPt = Offset(size.width * STUB_FRACTION_25, size.height * STUB_FRACTION_82)
+    val stubPath = Path().apply {
+        moveTo(startPt.x, startPt.y)
+        lineTo(midTop.x, midTop.y)
+        lineTo(apexPt.x, apexPt.y)
+        lineTo(endPt.x, endPt.y)
+    }
+    drawCasedInspectionPath(stubPath, fallbackColor, primaryCorePx, casingColor, cased = true)
+    drawCompactInspectionDot(startPt, TTColor.StartPoint, ringColor)
+    drawCompactInspectionDot(endPt, TTColor.EndPoint, ringColor)
+}
+
+private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawInspectionBoundedPaths(
+    allPaths: List<MappablePath>,
+    additionalPaths: List<PreviewPolyline>,
+    toOffset: (LatLng) -> Offset,
+    primaryCorePx: Float,
+    casingColor: Color,
+    isDark: Boolean
+): Boolean {
+    var drewAnyPolyline = false
+    allPaths.forEach { mappablePath ->
+        if (mappablePath.latLngs.size >= MIN_POLYLINE_POINTS) {
+            val composePath = buildInspectionPath(mappablePath.latLngs, toOffset)
+            drawCasedInspectionPath(
+                composePath, resolvePreviewTrackColor(mappablePath.color, isDark),
+                primaryCorePx, casingColor, cased = true
+            )
+            drewAnyPolyline = true
+        }
+    }
+    additionalPaths.sortedBy { it.zIndex }.forEach { extra ->
+        if (extra.points.size >= MIN_POLYLINE_POINTS) {
+            val composePath = buildInspectionPath(extra.points, toOffset)
+            val corePx = resolvePreviewPolylineCoreWidthPx(extra, density)
+            drawCasedInspectionPath(composePath, extra.color, corePx, casingColor, cased = extra.cased)
+            drewAnyPolyline = true
+        }
+    }
+    return drewAnyPolyline
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PathPreviewInspectionCanvas(
@@ -824,6 +1027,7 @@ private fun PathPreviewInspectionCanvas(
     actualStart: LatLng?,
     actualEnd: LatLng?,
     actualApex: LatLng?,
+    apexIconRes: Int,
     apexColor: Color,
     isDark: Boolean,
     onMapClick: () -> Unit,
@@ -831,50 +1035,29 @@ private fun PathPreviewInspectionCanvas(
 ) {
     val gridColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = INSPECTION_GRID_ALPHA)
     val fallbackStrokeColor = if (isDark) TTColor.DarkMapTrackCyan else MaterialTheme.colorScheme.primary
+    val casingColor = resolvePreviewRouteCasingColor(isDark)
+    val ringColor = resolvePreviewMarkerRingColor(isDark)
+    val showApex = shouldRenderPreviewApexMarker(actualApex, apexIconRes)
     val clickModifier = if (onMapLongClick != null) {
         Modifier.combinedClickable(onClick = onMapClick, onLongClick = onMapLongClick)
     } else {
         Modifier.clickable(onClick = onMapClick)
     }
 
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .then(clickModifier)
-    ) {
+    Canvas(modifier = Modifier.fillMaxSize().then(clickModifier)) {
         val stepX = size.width / INSPECTION_GRID_STEPS
         val stepY = size.height / INSPECTION_GRID_STEPS
         for (i in 1 until INSPECTION_GRID_STEPS) {
             drawLine(gridColor, Offset(stepX * i, 0f), Offset(stepX * i, size.height), strokeWidth = 1f)
             drawLine(gridColor, Offset(0f, stepY * i), Offset(size.width, stepY * i), strokeWidth = 1f)
         }
-
-        val strokePx = INSPECTION_STROKE_DP.dp.toPx()
-        val markerRadius = INSPECTION_MARKER_RADIUS_DP.dp.toPx()
+        val primaryCorePx = PREVIEW_PRIMARY_ROUTE_WIDTH_DP.dp.toPx()
+        val fallbackColor = additionalPaths.lastOrNull()?.color ?: fallbackStrokeColor
         val bounds = resolvedBounds
         if (bounds == null) {
-            // Schematic preview fallback when bounds and decoded polylines are absent (e.g., stub @Preview)
-            val startPt = Offset(size.width * STUB_FRACTION_18, size.height * STUB_FRACTION_78)
-            val midTop = Offset(size.width * STUB_FRACTION_48, size.height * STUB_FRACTION_25)
-            val apexPt = Offset(size.width * STUB_FRACTION_82, size.height * STUB_FRACTION_32)
-            val endPt = Offset(size.width * STUB_FRACTION_25, size.height * STUB_FRACTION_82)
-            val stubPath = Path().apply {
-                moveTo(startPt.x, startPt.y)
-                lineTo(midTop.x, midTop.y)
-                lineTo(apexPt.x, apexPt.y)
-                lineTo(endPt.x, endPt.y)
-            }
-            drawPath(
-                path = stubPath,
-                color = additionalPaths.lastOrNull()?.color ?: fallbackStrokeColor,
-                style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-            drawCircle(color = TTColor.StartPoint, radius = markerRadius, center = startPt)
-            drawCircle(color = apexColor, radius = markerRadius, center = apexPt)
-            drawCircle(color = TTColor.EndPoint, radius = markerRadius, center = endPt)
+            drawInspectionStubPreview(fallbackColor, primaryCorePx, casingColor, ringColor)
             return@Canvas
         }
-
         val padPx = INSPECTION_PADDING_DP.dp.toPx()
         val drawWidth = (size.width - padPx * 2f).coerceAtLeast(1f)
         val drawHeight = (size.height - padPx * 2f).coerceAtLeast(1f)
@@ -884,66 +1067,35 @@ private fun PathPreviewInspectionCanvas(
         } else {
             (FULL_WORLD_LONGITUDE_SPAN - bounds.southwest.longitude) + bounds.northeast.longitude
         }
-
         val toOffset: (LatLng) -> Offset = { point ->
             projectPointToCanvas(point, bounds, rawLatSpan, rawLngSpan, padPx, drawWidth, drawHeight)
         }
-
-        var drewAnyPolyline = false
-        allPaths.forEach { mappablePath ->
-            if (mappablePath.latLngs.size >= MIN_POLYLINE_POINTS) {
-                val composePath = Path()
-                mappablePath.latLngs.forEachIndexed { index, latLng ->
-                    val offset = toOffset(latLng)
-                    if (index == 0) composePath.moveTo(offset.x, offset.y) else composePath.lineTo(offset.x, offset.y)
-                }
-                drawPath(
-                    path = composePath,
-                    color = if (isDark) fallbackStrokeColor else mappablePath.color,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-                drewAnyPolyline = true
-            }
-        }
-
-        additionalPaths.sortedBy { it.zIndex }.forEach { extra ->
-            if (extra.points.size >= MIN_POLYLINE_POINTS) {
-                val composePath = Path()
-                extra.points.forEachIndexed { index, latLng ->
-                    val offset = toOffset(latLng)
-                    if (index == 0) composePath.moveTo(offset.x, offset.y) else composePath.lineTo(offset.x, offset.y)
-                }
-                drawPath(
-                    path = composePath,
-                    color = extra.color,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
-                )
-                drewAnyPolyline = true
-            }
-        }
-
-        // Graceful fallback when stub polylines do not decode (e.g., unit/compose tests)
-        if (!drewAnyPolyline) {
+        val drewAny = drawInspectionBoundedPaths(
+            allPaths, additionalPaths, toOffset, primaryCorePx, casingColor, isDark
+        )
+        if (!drewAny) {
             val anchorPoints = listOfNotNull(actualStart, actualApex, actualEnd)
             if (anchorPoints.size >= MIN_POLYLINE_POINTS) {
-                val fallbackPath = Path()
-                anchorPoints.forEachIndexed { index, latLng ->
-                    val offset = toOffset(latLng)
-                    if (index == 0) fallbackPath.moveTo(offset.x, offset.y) else fallbackPath.lineTo(offset.x, offset.y)
-                }
-                drawPath(
-                    path = fallbackPath,
-                    color = additionalPaths.lastOrNull()?.color ?: fallbackStrokeColor,
-                    style = Stroke(width = strokePx, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                drawCasedInspectionPath(
+                    buildInspectionPath(anchorPoints, toOffset), fallbackColor, primaryCorePx, casingColor, cased = true
                 )
             }
         }
-
-        actualApex?.let { drawCircle(color = apexColor, radius = markerRadius, center = toOffset(it)) }
-        actualStart?.let { drawCircle(color = TTColor.StartPoint, radius = markerRadius, center = toOffset(it)) }
-        actualEnd?.let { drawCircle(color = TTColor.EndPoint, radius = markerRadius, center = toOffset(it)) }
+        if (showApex) {
+            actualApex?.let { drawCompactInspectionDot(toOffset(it), apexColor, ringColor) }
+        }
+        actualStart?.let { drawCompactInspectionDot(toOffset(it), TTColor.StartPoint, ringColor) }
+        actualEnd?.let { drawCompactInspectionDot(toOffset(it), TTColor.EndPoint, ringColor) }
     }
 }
+
+private fun buildInspectionPath(points: List<LatLng>, toOffset: (LatLng) -> Offset): Path =
+    Path().apply {
+        points.forEachIndexed { index, latLng ->
+            val offset = toOffset(latLng)
+            if (index == 0) moveTo(offset.x, offset.y) else lineTo(offset.x, offset.y)
+        }
+    }
 
 @Suppress("MagicNumber")
 private fun samplePreviewTrack(): MapTrack {
@@ -987,6 +1139,23 @@ private fun PathPreviewMapLightPreview() {
 @Composable
 private fun PathPreviewMapDarkPreview() {
     ATrainingTrackerTheme(darkTheme = true) {
+        val track = samplePreviewTrack()
+        PathPreviewMap(
+            path = track,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(DEFAULT_PREVIEW_HEIGHT_DP.dp),
+            start = track.latLngs.first(),
+            end = track.latLngs.last(),
+            apex = track.latLngs[2]
+        )
+    }
+}
+
+@Preview(name = "PathPreviewMap AMOLED", showBackground = true)
+@Composable
+private fun PathPreviewMapAmoledPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
         val track = samplePreviewTrack()
         PathPreviewMap(
             path = track,

@@ -52,6 +52,8 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterStats
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_HEATMAP_ROUTE_WIDTH_DP
+import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_PRIMARY_ROUTE_WIDTH_DP
 import com.atrainingtracker.trainingtracker.ui.map.PreviewPolyline
 import com.atrainingtracker.trainingtracker.ui.map.estimateInitialCameraPosition
 import com.atrainingtracker.trainingtracker.ui.map.resolvePreviewBounds
@@ -216,22 +218,25 @@ class ClusterThumbnailPathPreviewDelegationTest {
         val encodedA = PolyUtil.encode(ROUTE_A)
         val encodedB = PolyUtil.encode(ROUTE_B)
 
-        // Single preview path -> full primary alpha, width 4f, roundCaps
+        // Single preview path -> full primary alpha, dp-scaled primary width, cased, roundCaps
         val single = buildClusterThumbnailPolylines(listOf(encodedA), null, primary)
         assertEquals(1, single.size)
         assertEquals(primary, single[0].color)
-        assertEquals(4f, single[0].widthPx, 0.01f)
+        assertEquals(PREVIEW_PRIMARY_ROUTE_WIDTH_DP, single[0].widthDp!!, 0.01f)
+        assertTrue(single[0].cased)
         assertTrue(single[0].roundCaps)
         assertEquals(0f, single[0].zIndex, 0.01f)
 
-        // Multi-polyline heatmap + authoritative route -> alpha 0.2f (width 6f) + RouteSelected (zIndex 10f)
+        // Multi-polyline heatmap + authoritative route -> alpha 0.38f (2.5 dp, uncased) + cased RouteSelected (3.75 dp, zIndex 10f)
         val multi = buildClusterThumbnailPolylines(listOf(encodedA, encodedB), encodedA, primary)
         assertEquals(3, multi.size)
-        assertEquals(0.2f, multi[0].color.alpha, 0.01f)
-        assertEquals(6f, multi[0].widthPx, 0.01f)
-        assertEquals(0.2f, multi[1].color.alpha, 0.01f)
+        assertEquals(HEATMAP_POLYLINE_ALPHA, multi[0].color.alpha, 0.01f)
+        assertEquals(PREVIEW_HEATMAP_ROUTE_WIDTH_DP, multi[0].widthDp!!, 0.01f)
+        assertTrue(!multi[0].cased)
+        assertEquals(HEATMAP_POLYLINE_ALPHA, multi[1].color.alpha, 0.01f)
         assertEquals(TTColor.RouteSelected, multi[2].color)
-        assertEquals(6f, multi[2].widthPx, 0.01f)
+        assertEquals(PREVIEW_PRIMARY_ROUTE_WIDTH_DP, multi[2].widthDp!!, 0.01f)
+        assertTrue(multi[2].cased)
         assertEquals(10f, multi[2].zIndex, 0.01f)
         assertTrue(multi[2].roundCaps)
 

@@ -435,7 +435,7 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
         composeRule.onNodeWithTag(OFFLINE_OSM_PREVIEW_CANVAS_TEST_TAG, useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag(OFFLINE_OSM_ATTRIBUTION_TEST_TAG)
             .assertIsDisplayed()
-            .assertTextEquals(context.getString(R.string.offline_map_osm_attribution))
+            .assertTextEquals(context.getString(R.string.offline_map_osm_attribution_compact))
 
         val lightBmp = composeRule.onNodeWithTag(OFFLINE_OSM_PREVIEW_CANVAS_TEST_TAG, useUnmergedTree = true)
             .captureToImage()

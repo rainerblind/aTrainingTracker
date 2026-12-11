@@ -401,10 +401,16 @@ object TTColor {
         else -> ClimbGradeExtreme
     }
 
-    // Map Canvas & Track Overlays (REQ-UI-381, REQ-UI-2809.3)
+    // Map Canvas & Track Overlays (REQ-UI-381, REQ-UI-2809.3, REQ-MAP-083)
     val LightMapCanvas = Color(0xFFFFFFFF)
     val DarkMapCanvas = Color(0xFF121212)
     val DarkMapTrackCyan = Color(0xFF00E5FF)
+    val PreviewTileWashLight = Color(0xFFFFFFFF)
+    val PreviewTileDimDark = Color(0xFF121212)
+    val PreviewRouteCasingLight = Color(0xFFFFFFFF)
+    val PreviewRouteCasingDark = Color(0xFF0A0D12)
+    val PreviewMarkerRingLight = Color(0xFFFFFFFF)
+    val PreviewMarkerRingDark = Color(0xFF0A0D12)
 
     // Geofences & Location Badges (REQ-UI-381)
     val GeofenceFill = Color(0x332196F3)

@@ -240,7 +240,7 @@ class OfflineOsmPreviewCanvasComposeTest {
 
         composeRule.onNodeWithTag(OFFLINE_OSM_ATTRIBUTION_TEST_TAG)
             .assertIsDisplayed()
-            .assertTextEquals("© OpenStreetMap contributors")
+            .assertTextEquals("© OpenStreetMap")
     }
 
     @Test
@@ -851,7 +851,7 @@ class OfflineOsmPreviewCanvasComposeTest {
         val density = context.resources.displayMetrics.density
         val widthPx = (364f * density).toInt()
         val heightPx = (180f * density).toInt()
-        val topPadPx = maxOf(20, (40f * density).toInt().coerceAtMost(heightPx / 3))
+        val topPadPx = 20
         val expectedUncutTiles = OfflineOsmPreviewProjection.computeViewportForBounds(
             bounds = LatLngBounds(LatLng(uncutGeo.minLat, uncutGeo.minLng), LatLng(uncutGeo.maxLat, uncutGeo.maxLng)),
             widthPx = widthPx,
