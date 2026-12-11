@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.91  
+**Version**: 1.0.92  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 153
+**Total Tests**: 154
 
 ---
 
@@ -2880,10 +2880,27 @@
 
 ---
 
+### TST-MIG-065: Coroutine-Safe Backup Lock Coordination, WAL Snapshot Integrity, Cloud Cancellation/Atomicity & Bounded `BackupWorker` Retries (`ATT-10198`) [Verified]
+- **Requirement(s)**: `REQ-MIG-065`
+- **Component**: `BackupManager`, `BackupOrchestrator`, `DropboxBackupManager`, `GoogleDriveBackupManager`, `BackupWorker`
+- **Jira**: `ATT-10198`
+- **Test Code**: `BackupOrchestratorLockHandoffTest.kt`, `BackupManagerWalAndIntegrityTest.kt`, `CloudBackupResilienceTest.kt`, `BackupOrchestratorTest.kt`, `BackupManagerTest.kt`, `BackupManagerRealSqliteTest.kt`, `BackupManagerConcurrencyTest.kt`, `BackupManagerCredentialExclusionTest.kt`, `GoogleDriveBackupManagerTest.kt`, `BackupWorkerTest.kt`, `BackupWorkerDropboxGatingTest.kt`, `BackupWorkerGoogleDriveTest.kt`, `BackupCloudProviderUnificationTest.kt`, `BackupMigrationCycleTest.kt`, `SportTypeDatabaseUpgradeTest.kt`, `TryWithResourcesCursorAuditTest.kt`, `ExceptionHandlingHygieneTest.kt`, `ArchitectureConformanceContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`
+- **Verification Evidence**: `112/112` Tier-1 targeted & contract unit tests PASS across `19` suites (`0` fail/err/skip; incl. `BackupOrchestratorLockHandoffTest` `3/3`, `BackupManagerWalAndIntegrityTest` `4/4`, `CloudBackupResilienceTest` `5/5`, `TryWithResourcesCursorAuditTest` `5/5`, `ExceptionHandlingHygieneTest` `8/8`, `ArchitectureConformanceContractTest` `15/15`, `InterfaceSignatureDriftContractTest` `3/3`), `check_static_analysis_baselines.py --require-pmd` PASS, `verify_requirement_governance.py` exit `0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10198/`.
+- **Test Description**:
+  1. *Multi-Dispatcher Lock Handoff, Idempotent Close & Contention (`TST-MIG-065.1` — `BackupOrchestratorLockHandoffTest`, `BackupOrchestratorTest`, `BackupManagerTest`)*: Verify `BackupOrchestrator.executeBackupAndUpload()` with a real `BackupManager.BackupLock` acquired on executor $T_A$ while cloud upload suspends onto distinct executor $T_B \neq T_A$: `createBackup()` succeeds under held lock, concurrent/duplicate `acquireLock()` returns `null` (`LOCK_CONTENTION`), both normal completion and mid-upload `CancellationException` release lock cleanly on $T_B$, repeated `close()` is idempotent, and subsequent backups succeed immediately.
+  2. *WAL-Consistent Fallback & Unmanaged DB Snapshotting (`TST-MIG-065.2` — `BackupManagerWalAndIntegrityTest`, `BackupManagerRealSqliteTest`, `BackupManagerConcurrencyTest`)*: Verify via real Robolectric SQLite that when `VACUUM INTO` fails and `checkpointWithRetry` returns `false`, companion `-wal` is copied under write lock and all uncheckpointed WAL rows survive into the `.attbackup` archive, and that unmanaged `.db` + `-wal` files preserve all WAL rows.
+  3. *Strict `PRAGMA integrity_check` & Isolated Prefs/DataStore Staging (`TST-MIG-065.3` — `BackupManagerWalAndIntegrityTest`, `BackupManagerRealSqliteTest`, `BackupManagerCredentialExclusionTest`, `BackupMigrationCycleTest`)*: Verify `verifySnapshotIntegrity()` returns `false` on empty cursor (`moveToFirst == false`), non-`"ok"`, and multi-row cursor (while validating WAL-accompanied staged copies cleanly), and that `shared_prefs/` and `datastore/` are staged to isolated temp directories skipping `auth_credentials_prefs*` and transient `*.bak`/`*.tmp`/`*.lock` files with full `finally` cleanup.
+  4. *Cloud `CancellationException` Propagation (`TST-MIG-065.4` — `CloudBackupResilienceTest`)*: Verify all 5 cloud `suspend` functions (`DropboxBackupManager.uploadBackup`/`downloadBackup`/`fetchAccountEmail`, `GoogleDriveBackupManager.uploadBackup`/`downloadBackup`) rethrow `CancellationException` without swallowing it or writing `"FAILED"` Drive sync status.
+  5. *Atomic Dropbox Download, Refreshed Credential Persistence & Read-Only Drive Restore (`TST-MIG-065.5` — `CloudBackupResilienceTest`, `GoogleDriveBackupManagerTest`)*: Verify `DropboxBackupManager.downloadBackup` streams to a co-located `.part_*` temp file, atomically replaces `destinationFile` on success, and cleans up temp files without corrupting `destinationFile` on failure/cancellation; verify refreshed `DbxCredential` (`accessToken`/`expiresAt` mutation) is persisted via `TrainingApplication.storeDropboxCredential` across all 3 Dropbox methods; verify `GoogleDriveBackupManager.downloadBackup` calls `resolveFolderHierarchy` and never `ensureFolderHierarchy`.
+  6. *Bounded `BackupWorker` Retries & `backup_interval_days` Clamping (`TST-MIG-065.6` — `CloudBackupResilienceTest`, `BackupWorkerTest`, `BackupWorkerDropboxGatingTest`, `BackupWorkerGoogleDriveTest`)*: Verify `BackupWorker.doWork()` returns `Result.retry()` for `runAttemptCount < 3` and `Result.failure()` for `runAttemptCount >= 3` on `LOCK_CONTENTION`, `LOCAL_FAILED`, and `CLOUD_FAILED`, and that `BackupWorker.parseIntervalDays()` maps `"7" -> 7L`, `"0" -> 1L`, `"-3" -> 1L`, and `"" / "abc" / null -> 1L`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.92` | 2026-12-11 | Lane 2 Author (`ATT-10198`, `--as agent1`) | `ATT-10198` | Added and promoted `TST-MIG-065` (`.1`–`.6`) to `[Verified]` (`112/112` Tier-1 targeted & contract tests PASS across `19` suites, `0` fail/err/skip, `check_static_analysis_baselines.py --require-pmd` PASS, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10198/`). |
 | `1.0.91` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Promoted `TST-EXP-055` (`.1`–`.5`) to `[Verified]` after `132/132` targeted Tier-1 tests PASS across `12` suites (`0` fail/err/skip), `:app:pmdMain` PASS (`app/pmd-baseline.xml` `62 -> 60`), `verify_requirement_governance.py` exit `0`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10193/`. |
 | `1.0.90` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Gate 3 (`ATT-10453`) Rev 1 test-spec alignment on `[Planned]` `TST-EXP-055`: added initial sport-type PUT failure short-circuit, upload-status & mid-poll `AuthError`/`NotFound`/`ClientError` abort matrix, concurrent `tryAcquireSync`/`releaseSync` ordering, `Throwable -> RETRYABLE_FAILURE` non-stale-success check, 1-arg `fillDbFromJsonObject` compat, and `app/pmd-baseline.xml` pruning check. |
 | `1.0.89` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Added `[Planned]` `TST-EXP-055` (`.1`–`.5`) covering `StravaUploader` non-destructive error classification/cancellable polling/v2 duplicate persistence/localized radar dedup/duplicate flags and `StravaEquipmentSynchronizeThread`/`EquipmentRepository`/`StravaEquipmentSyncWorker` hardening (`G-03`, `G-09`). |
