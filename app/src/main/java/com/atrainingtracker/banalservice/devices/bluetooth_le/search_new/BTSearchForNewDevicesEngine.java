@@ -49,7 +49,9 @@ import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.devices.SearchForNewDevicesInterface;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEBikePowerDevice;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BleDisStringSanitizer;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants;
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 
@@ -102,6 +104,7 @@ public class BTSearchForNewDevicesEngine
     final DevicesDatabaseManager mDevicesDatabaseManager;
 
     boolean scanning = false;
+    private volatile boolean mQuotaExhaustedProbeActive = false;
     private final IBTSearchForNewDevicesEngineInterface mCallbackInterface;
     // callback to get the manufacturer and battery percentage
     // also check whether this is a bike speed, bike cadence, or combined speed and cadence device
@@ -122,6 +125,7 @@ public class BTSearchForNewDevicesEngine
                     }
                     final String address = gatt.getDevice().getAddress();
                     if (address == null) return;
+                    BleAddressTypeStore.recordFromBluetoothDevice(mContext, gatt.getDevice(), getBuildVersionSdkInt());
                     synchronized (BTSearchForNewDevicesEngine.this) {
                         if (mBTGatts.get(address) != gatt) return;
                         mNameMap.put(address, BleDisStringSanitizer.sanitize(gatt.getDevice().getName()));
@@ -295,6 +299,7 @@ public class BTSearchForNewDevicesEngine
             final BluetoothDevice device = result != null ? result.getDevice() : null;
             final String address = device != null ? device.getAddress() : null;
             if (address == null || address.isEmpty()) return;
+            BleAddressTypeStore.recordFromBluetoothDevice(mContext, device, getBuildVersionSdkInt());
             if (DEBUG) Log.i(TAG, "wow, we found a device: address=" + address + ", name=" + device.getName());
 
             final long sessionGen;
@@ -354,6 +359,7 @@ public class BTSearchForNewDevicesEngine
      */
     protected void resetTrackingState() {
         final List<BluetoothGatt> gattsToClose;
+        mQuotaExhaustedProbeActive = false;
         synchronized (this) {
             mSessionGeneration++;
             gattsToClose = new ArrayList<BluetoothGatt>(mBTGatts.values());
@@ -429,6 +435,15 @@ public class BTSearchForNewDevicesEngine
                 return;
             }
 
+            BleScanCoordinator.suspendForNewDeviceDiscovery();
+            final Long quotaTs = BleScanCoordinator.tryAcquireQuotaSlot();
+            if (quotaTs == null) {
+                Log.w(TAG, "BLE scan quota exhausted; deferring new-device scan (probing connected GATT)");
+                mQuotaExhaustedProbeActive = true;
+                probeAlreadyConnectedGattDevices();
+                return;
+            }
+
             scanning = true;
 
             if (getDeviceType() == DeviceType.HRM) {
@@ -449,6 +464,7 @@ public class BTSearchForNewDevicesEngine
                 probeAlreadyConnectedGattDevices();
             } catch (SecurityException | IllegalStateException e) {
                 Log.e(TAG, "Failed to start BLE scan: " + e.getMessage(), e);
+                BleScanCoordinator.rollbackQuotaSlot(quotaTs);
                 scanning = false;
             }
         } else if (DEBUG) {
@@ -502,7 +518,7 @@ public class BTSearchForNewDevicesEngine
             if (DEBUG) Log.i(TAG, "trying to connect to Gatt");
             boolean denied = getBuildVersionSdkInt() >= Build.VERSION_CODES.S
                     && ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED;
-            if ((isConnectedProbe && !scanning) || denied) {
+            if ((isConnectedProbe && !scanning && !mQuotaExhaustedProbeActive) || denied) {
                 synchronized (BTSearchForNewDevicesEngine.this) {
                     if (sessionGen == mSessionGeneration) {
                         if (isConnectedProbe) mConnectedGattProbes.remove(address);
@@ -522,7 +538,7 @@ public class BTSearchForNewDevicesEngine
             }
             boolean closeStaleGatt = false;
             synchronized (BTSearchForNewDevicesEngine.this) {
-                boolean active = (!isConnectedProbe || scanning)
+                boolean active = (!isConnectedProbe || scanning || mQuotaExhaustedProbeActive)
                         && sessionGen == mSessionGeneration
                         && mHandledAddresses.contains(address)
                         && !mBTGatts.containsKey(address);
@@ -669,6 +685,7 @@ public class BTSearchForNewDevicesEngine
             }
         }
 
+        mQuotaExhaustedProbeActive = false;
         if (scanning) {
             scanning = false;
             BluetoothLeScanner scanner = mBluetoothAdapter.getBluetoothLeScanner();

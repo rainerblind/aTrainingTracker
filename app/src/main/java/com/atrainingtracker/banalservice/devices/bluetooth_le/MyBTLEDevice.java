@@ -18,7 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices.bluetooth_le;
 
-import android.Manifest;
+import android.annotation.SuppressLint;
 import android.bluetooth.BluetoothAdapter;
 import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothGatt;
@@ -28,13 +28,9 @@ import android.bluetooth.BluetoothGattDescriptor;
 import android.bluetooth.BluetoothGattService;
 import android.bluetooth.BluetoothManager;
 import android.bluetooth.BluetoothProfile;
-import android.bluetooth.le.BluetoothLeScanner;
 import android.bluetooth.le.ScanCallback;
-import android.bluetooth.le.ScanFilter;
 import android.bluetooth.le.ScanResult;
-import android.bluetooth.le.ScanSettings;
 import android.content.Context;
-import android.content.pm.PackageManager;
 import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
@@ -43,7 +39,6 @@ import android.util.Log;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
-import androidx.core.content.ContextCompat;
 
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
@@ -51,13 +46,9 @@ import com.atrainingtracker.banalservice.devices.MyRemoteDevice;
 import com.atrainingtracker.banalservice.devices.SensorReconnectBackoffPolicy;
 import com.atrainingtracker.banalservice.Protocol;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager;
 import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.TrackingMode;
 
-import java.util.ArrayDeque;
-import java.util.Collections;
-import java.util.Deque;
 import java.util.Queue;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentLinkedQueue;
@@ -69,6 +60,8 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     private static final long INITIAL_RECONNECT_DELAY_MS = 1000L;
     private static final long MAX_RECONNECT_DELAY_MS = 16000L;
     private static final long NEVER_CONNECTED_WORKOUT_RECONNECT_FLOOR_MS = 60_000L;
+    static final long SCAN_QUOTA_WINDOW_MS = BleScanCoordinator.SCAN_QUOTA_WINDOW_MS;
+    static final int MAX_SCANS_IN_WINDOW = BleScanCoordinator.MAX_SCANS_IN_WINDOW;
     protected String mAddress;
     private final Object mGattLock = new Object();
     protected volatile BluetoothGatt mBluetoothGatt;
@@ -83,13 +76,11 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     private volatile long mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
     private volatile boolean mIsScanning = false;
     private ScanCallback mScanCallback;
+    private volatile BleScanCoordinator.SubscriptionToken mScanToken = null;
+    private volatile int mPendingDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+    private volatile int mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
     private volatile boolean mHasConnectedInSession = false;
     private volatile boolean mIsBackgroundReconnecting = false;
-
-    private static final long SCAN_QUOTA_WINDOW_MS = 30000L;
-    private static final int MAX_SCANS_IN_WINDOW = 4;
-    private static final Deque<Long> sScanTimestamps = new ArrayDeque<>();
-    private static final Object sScanLock = new Object();
 
     public interface GattOperation {
         boolean execute(BluetoothGatt gatt);
@@ -254,16 +245,18 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
     }
 
+    @SuppressLint("NewApi")
     protected BluetoothDevice getBluetoothDevice(BluetoothAdapter btAdapter) {
         if (btAdapter == null || mAddress == null) {
+            mPendingDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
             return null;
         }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            int addressType = isRandomStaticAddress(mAddress)
-                    ? BluetoothDevice.ADDRESS_TYPE_RANDOM
-                    : BluetoothDevice.ADDRESS_TYPE_PUBLIC;
+        if (getBuildVersionSdkInt() >= Build.VERSION_CODES.TIRAMISU) {
+            int addressType = BleAddressTypeStore.resolveAddressTypeForConnect(mContext, mAddress);
+            mPendingDirectConnectAddressType = addressType;
             return btAdapter.getRemoteLeDevice(mAddress, addressType);
         } else {
+            mPendingDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
             return btAdapter.getRemoteDevice(mAddress);
         }
     }
@@ -272,165 +265,125 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     private boolean hasBluetoothConnectPermission() { return BANALService.hasBluetoothConnectPermission(mContext, getBuildVersionSdkInt()); }
 
-    @android.annotation.SuppressLint("MissingPermission")
+    @SuppressLint("MissingPermission")
     protected void triggerGattConnect(final BluetoothDevice dev, final boolean autoConnect) {
         if (mIsShutDown || mIsGattPaused) return;
+        final int pendingAddrType = mPendingDirectConnectAddressType;
         mHandler.post(() -> {
             if (mIsShutDown || mIsGattPaused || dev == null || !hasBluetoothConnectPermission()) return;
+            final boolean shouldConnect;
+            synchronized (mGattLock) {
+                shouldConnect = !mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
+                        && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED));
+            }
+            if (!shouldConnect) return;
+            if (DEBUG) Log.i(TAG, "Connecting GATT (autoConnect=" + autoConnect + ")");
+            final BluetoothGatt newGatt = dev.connectGatt(mContext, autoConnect, mGattCallback, BluetoothDevice.TRANSPORT_LE);
+            if (newGatt == null) return;
+            final boolean closeStale;
             synchronized (mGattLock) {
                 if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
-                    if (DEBUG) Log.i(TAG, "Connecting GATT (autoConnect=" + autoConnect + ")");
-                    mBluetoothGatt = dev.connectGatt(mContext, autoConnect, mGattCallback, BluetoothDevice.TRANSPORT_LE);
-                    mCurrentGattAutoConnect = (mBluetoothGatt != null) && autoConnect;
+                    mBluetoothGatt = newGatt;
+                    mCurrentGattAutoConnect = autoConnect;
+                    mLastDirectConnectAddressType = pendingAddrType;
+                    closeStale = false;
+                } else {
+                    closeStale = true;
                 }
             }
+            if (closeStale) closeGattSafely(newGatt, "superseded direct connectGatt");
         });
     }
 
-    /**
-     * Initiates active scan assistance to populate Android's BluetoothRemoteDevices cache
-     * and accelerate connection to unbonded BLE peripherals with Random Static MAC addresses (REQ-CON-023.2).
-     */
-    private void startScanAssistance(BluetoothAdapter adapter) {
-        if (mIsScanning || mIsShutDown) {
-            return;
-        }
-        if (adapter == null || !adapter.isEnabled()) {
-            return;
-        }
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            if (ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_SCAN) != PackageManager.PERMISSION_GRANTED) {
-                if (DEBUG) Log.d(TAG, "Scan assist skipped: BLUETOOTH_SCAN permission not granted");
-                return;
+    /** Initiates shared scan assistance via {@link BleScanCoordinator} ({@code REQ-CON-023.2}, {@code REQ-CON-070.1}). */
+    private boolean startScanAssistance(BluetoothAdapter adapter) {
+        if (mIsScanning || mIsShutDown || adapter == null || !adapter.isEnabled()) return false;
+        BleScanCoordinator.TargetSpec target = new BleScanCoordinator.TargetSpec(mAddress, null, false);
+        BleScanCoordinator.ScanSubscriber subscriber = new BleScanCoordinator.ScanSubscriber() {
+            @Override public boolean getStopUnderlyingScanOnMatch() { return false; }
+            @Override public boolean matches(@NonNull ScanResult result, @Nullable String normalizedMac, @Nullable String advertisedName) {
+                if (mAddress == null) return false;
+                if (normalizedMac != null) return mAddress.equalsIgnoreCase(normalizedMac);
+                BluetoothDevice d = result.getDevice();
+                return d != null && mAddress.equalsIgnoreCase(d.getAddress());
             }
-        } else {
-            if (ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_ADMIN) != PackageManager.PERMISSION_GRANTED
-                    || ContextCompat.checkSelfPermission(mContext, Manifest.permission.ACCESS_FINE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
-                if (DEBUG) Log.d(TAG, "Scan assist skipped: BLUETOOTH_ADMIN or ACCESS_FINE_LOCATION not granted on API < 31");
-                return;
-            }
-        }
-
-        final BluetoothLeScanner scanner;
-        try {
-            scanner = adapter.getBluetoothLeScanner();
-        } catch (Exception e) {
-            Log.w(TAG, "Unable to get BluetoothLeScanner: " + e.getMessage());
-            return;
-        }
-        if (scanner == null) {
-            return;
-        }
-
-        boolean canScan = false;
-        long now = System.currentTimeMillis();
-        synchronized (sScanLock) {
-            while (!sScanTimestamps.isEmpty() && now - sScanTimestamps.peekFirst() > SCAN_QUOTA_WINDOW_MS) {
-                sScanTimestamps.pollFirst();
-            }
-            if (sScanTimestamps.size() < MAX_SCANS_IN_WINDOW) {
-                sScanTimestamps.addLast(now);
-                canScan = true;
-            }
-        }
-        if (!canScan) {
-            Log.w(TAG, "Scan assist throttled by Android scan quota (>= " + MAX_SCANS_IN_WINDOW + " scans in 30s); skipping scan");
-            mIsScanning = false;
-            return;
-        }
-
-        if (mScanCallback == null) {
-            mScanCallback = new ScanCallback() {
-                @Override @android.annotation.SuppressLint("MissingPermission")
-                public void onScanResult(int callbackType, ScanResult result) {
-                    if (result == null || result.getDevice() == null || mIsShutDown || mIsGattPaused) {
-                        return;
-                    }
-                    BluetoothDevice dev = result.getDevice();
-                    if (mAddress != null && mAddress.equalsIgnoreCase(dev.getAddress())) {
-                        if (DEBUG) Log.i(TAG, "Scan assist discovered target device: " + mAddress);
-                        stopScanAssistance();
-                        final BluetoothGatt gattToClose;
-                        synchronized (mGattLock) {
-                            if (!mIsShutDown && !mIsGattPaused
-                                    && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
-                                gattToClose = mBluetoothGatt;
-                                mBluetoothGatt = null;
-                                mCurrentGattAutoConnect = false;
-                                if (hasBluetoothConnectPermission()) {
-                                    if (DEBUG) Log.i(TAG, "Connecting GATT using scan-resolved device handle");
-                                    mBluetoothGatt = dev.connectGatt(mContext, false, mGattCallback, BluetoothDevice.TRANSPORT_LE);
-                                    mCurrentGattAutoConnect = false;
-                                }
-                            } else {
-                                gattToClose = null;
-                            }
-                        }
-                        if (gattToClose != null) {
-                            mHandler.post(() -> closeGattSafely(gattToClose, "superseded scan-assist GATT"));
-                        }
-                    }
-                }
-
-                @Override
-                public void onScanFailed(int errorCode) {
-                    Log.w(TAG, "Scan assist failed with code: " + errorCode + "; falling back to direct connect");
-                    mIsScanning = false;
-                    if (mIsShutDown || mIsGattPaused) {
-                        return;
-                    }
-                    BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-                    BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
-                    BluetoothDevice dev = getBluetoothDevice(btAdapter);
-                    triggerGattConnect(dev, isMidSessionOrWorkoutActive());
-                }
-            };
-        }
-
-        try {
-            ScanFilter filter = new ScanFilter.Builder()
-                    .setDeviceAddress(mAddress)
-                    .build();
-            ScanSettings settings = new ScanSettings.Builder()
-                    .setScanMode(ScanSettings.SCAN_MODE_LOW_LATENCY)
-                    .build();
-            scanner.startScan(Collections.singletonList(filter), settings, mScanCallback);
+            @Override public void onTargetMatched(@NonNull ScanResult result, @Nullable String normalizedMac, @Nullable String advertisedName) { handleScanAssistMatched(result); }
+            @Override public void onScanFailed(int errorCode) { handleScanAssistFailed(errorCode); }
+        };
+        BleScanCoordinator.SubscriptionHandle handle = BleScanCoordinator.subscribe(mContext, adapter, target, subscriber, getBuildVersionSdkInt());
+        BleScanCoordinator.SubscribeStatus status = handle.getStatus();
+        if (status == BleScanCoordinator.SubscribeStatus.STARTED_SHARED || status == BleScanCoordinator.SubscribeStatus.STARTED_NEW) {
+            mScanToken = handle.getToken();
+            mScanCallback = handle.getCallbackForTesting();
             mIsScanning = true;
-            if (DEBUG) Log.i(TAG, "Scan assist started for " + mAddress);
-        } catch (SecurityException | IllegalStateException | IllegalArgumentException e) {
-            Log.w(TAG, "Failed to start scan assist: " + e.getMessage());
-            mIsScanning = false;
+            if (DEBUG) Log.i(TAG, "Scan assist subscribed (" + status + ") for " + mAddress);
+            return false;
         }
+        mScanToken = null;
+        mIsScanning = false;
+        return status == BleScanCoordinator.SubscribeStatus.CACHE_HIT;
     }
 
-    /**
-     * Defensively stops active BLE scan assistance and clears scanning state.
-     */
-    protected void stopScanAssistance() {
-        if (!mIsScanning) {
-            return;
-        }
-        mIsScanning = false;
-        try {
-            BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-            if (btManager != null && btManager.getAdapter() != null && btManager.getAdapter().isEnabled()) {
-                BluetoothLeScanner scanner = btManager.getAdapter().getBluetoothLeScanner();
-                if (scanner != null && mScanCallback != null) {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        if (ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_SCAN) == PackageManager.PERMISSION_GRANTED) {
-                            scanner.stopScan(mScanCallback);
-                        }
-                    } else {
-                        if (ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_ADMIN) == PackageManager.PERMISSION_GRANTED) {
-                            scanner.stopScan(mScanCallback);
-                        }
-                    }
+    @SuppressLint("MissingPermission")
+    private void handleScanAssistMatched(final ScanResult result) {
+        stopScanAssistance();
+        if (result == null || result.getDevice() == null || mIsShutDown || mIsGattPaused) return;
+        final BluetoothDevice dev = result.getDevice();
+        if (DEBUG) Log.i(TAG, "Scan assist discovered target device: " + mAddress);
+        BleAddressTypeStore.recordFromBluetoothDevice(mContext, dev, getBuildVersionSdkInt());
+        final Runnable connectTask = () -> {
+            if (mIsShutDown || mIsGattPaused) return;
+            final BluetoothGatt gattToClose;
+            final boolean shouldConnect;
+            synchronized (mGattLock) {
+                shouldConnect = !mIsShutDown && !mIsGattPaused && hasBluetoothConnectPermission()
+                        && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED));
+                if (shouldConnect) {
+                    gattToClose = mBluetoothGatt;
+                    mBluetoothGatt = null;
+                    mCurrentGattAutoConnect = false;
+                    mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+                } else {
+                    gattToClose = null;
                 }
             }
-        } catch (SecurityException | IllegalStateException | NullPointerException e) {
-            Log.w(TAG, "Exception while stopping scan assist: " + e.getMessage());
-        }
+            if (gattToClose != null) closeGattSafely(gattToClose, "superseded scan-assist GATT");
+            if (!shouldConnect) return;
+            if (DEBUG) Log.i(TAG, "Connecting GATT using scan-resolved device handle");
+            final BluetoothGatt newGatt = dev.connectGatt(mContext, false, mGattCallback, BluetoothDevice.TRANSPORT_LE);
+            if (newGatt == null) return;
+            final boolean closeNewGatt;
+            synchronized (mGattLock) {
+                if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
+                        && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
+                    mBluetoothGatt = newGatt;
+                    mCurrentGattAutoConnect = false;
+                    closeNewGatt = false;
+                } else {
+                    closeNewGatt = true;
+                }
+            }
+            if (closeNewGatt) closeGattSafely(newGatt, "superseded scan-assist GATT");
+        };
+        if (mHandler == null || !mHandler.post(connectTask)) connectTask.run();
+    }
+
+    private void handleScanAssistFailed(int errorCode) {
+        Log.w(TAG, "Scan assist failed with code: " + errorCode + "; falling back to direct connect");
+        mIsScanning = false;
+        mScanToken = null;
+        if (mIsShutDown || mIsGattPaused) return;
+        BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
+        BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
+        triggerGattConnect(getBluetoothDevice(btAdapter), isMidSessionOrWorkoutActive());
+    }
+
+    protected void stopScanAssistance() {
+        final BleScanCoordinator.SubscriptionToken token = mScanToken;
+        mScanToken = null;
+        mIsScanning = false;
+        if (token != null) BleScanCoordinator.unsubscribe(token);
     }
 
     /**
@@ -461,10 +414,21 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         public void run() {
             if (DEBUG) Log.i(TAG, "search time out");
             stopScanAssistance();
+            final boolean recordDirectFailure;
+            final int failedDirectType;
             synchronized (mGattLock) {
                 if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
                     return;
                 }
+                recordDirectFailure = !mHasConnectedInSession && mBluetoothGatt != null
+                        && mLastDirectConnectAddressType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+                failedDirectType = mLastDirectConnectAddressType;
+                if (recordDirectFailure) {
+                    mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+                }
+            }
+            if (recordDirectFailure) {
+                BleAddressTypeStore.recordDirectConnectFailure(mAddress, failedDirectType);
             }
             if (DEBUG) Log.i(TAG, "device is not receiving data, so this search failed");
             if (mHasConnectedInSession) {
@@ -634,13 +598,17 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
                 final boolean accepted;
                 final boolean closeStale;
+                final int confirmedDirectType;
                 synchronized (mGattLock) {
                     if (mIsShutDown || mIsGattPaused || (mBluetoothGatt != null && gatt != mBluetoothGatt)) {
                         accepted = false;
                         closeStale = (gatt != null && gatt != mBluetoothGatt);
+                        confirmedDirectType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                     } else {
                         accepted = true;
                         closeStale = false;
+                        confirmedDirectType = mLastDirectConnectAddressType;
+                        mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                         mState = State.CONNECTED_TO_GATT;
                         mIsBackgroundReconnecting = false;
                         mHasConnectedInSession = true;
@@ -654,6 +622,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         closeGattSafely(gatt, "stale STATE_CONNECTED TOCTOU");
                     }
                     return;
+                }
+                BleAddressTypeStore.recordFromBluetoothDevice(mContext, gatt != null ? gatt.getDevice() : null, getBuildVersionSdkInt());
+                if (confirmedDirectType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN) {
+                    BleAddressTypeStore.recordConfirmedAddressType(mContext, mAddress, confirmedDirectType);
                 }
                 mHandler.post(() -> {
                     if (!hasBluetoothConnectPermission()) return;
@@ -670,16 +642,27 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || (newState == BluetoothProfile.STATE_CONNECTED && status != BluetoothGatt.GATT_SUCCESS)) {
                 Log.i(TAG, "Disconnected from GATT server (status=" + status + ").");
                 final boolean abortDisconnect;
+                final boolean recordDirectFailure;
+                final int failedDirectType;
                 synchronized (mGattLock) {
                     if (mIsGattPaused || (mBluetoothGatt != null && gatt != mBluetoothGatt)) {
                         abortDisconnect = true;
+                        recordDirectFailure = false;
+                        failedDirectType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                     } else {
                         abortDisconnect = false;
+                        recordDirectFailure = !mHasConnectedInSession && mBluetoothGatt != null
+                                && mLastDirectConnectAddressType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+                        failedDirectType = mLastDirectConnectAddressType;
+                        mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                         mState = State.DISCONNECTED;
                     }
                 }
                 if (abortDisconnect) {
                     return;
+                }
+                if (recordDirectFailure) {
+                    BleAddressTypeStore.recordDirectConnectFailure(mAddress, failedDirectType);
                 }
                 unregisterSensors();
 
@@ -982,12 +965,10 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
         final BluetoothDevice device = getBluetoothDevice(btAdapter);
 
-        if (allowScanAssist) {
-            startScanAssistance(btAdapter);
-        }
+        boolean matchedFromCache = allowScanAssist && startScanAssistance(btAdapter);
 
         boolean autoConnect = isMidSessionOrWorkoutActive();
-        if (!mIsScanning || autoConnect) {
+        if (!matchedFromCache && (!mIsScanning || autoConnect)) {
             triggerGattConnect(device, autoConnect);
         }
     }
@@ -1202,51 +1183,53 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     boolean isCurrentGattAutoConnectForTesting() { synchronized (mGattLock) { return mCurrentGattAutoConnect; } }
 
-    public static void clearScanTimestampsForTesting() {
-        synchronized (sScanLock) {
-            sScanTimestamps.clear();
+    /** Unwinds an active BLE search slot when Bluetooth turns OFF ({@code REQ-CON-070.3}). */
+    public void onBluetoothAdapterTurnedOff() {
+        stopScanAssistance();
+        final boolean wasSearching;
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused) return;
+            if (mHandler != null) mHandler.removeCallbacks(mSearchTimeoutRunnable);
+            wasSearching = isSearching();
+            if (mState == State.SEARCHING) mState = State.DISCONNECTED;
+        }
+        if (wasSearching) notifyStopSearching(false);
+    }
+
+    /** Resets backoff and closes stale pre-toggle GATT handles on Bluetooth {@code STATE_ON} ({@code REQ-CON-070.3}). */
+    public void onBluetoothAdapterTurnedOn() {
+        final BluetoothGatt staleGatt;
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mState != State.DISCONNECTED) return;
+            mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
+            mIsBackgroundReconnecting = false;
+            mGattQueue.clear();
+            mGattOperationPending = false;
+            staleGatt = mBluetoothGatt;
+            mBluetoothGatt = null;
+            mCurrentGattAutoConnect = false;
+            mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+            if (mHandler != null) {
+                mHandler.removeCallbacks(mReconnectRunnable);
+                mHandler.removeCallbacks(mSearchTimeoutRunnable);
+            }
+        }
+        if (staleGatt != null) {
+            final Runnable closeTask = () -> closeGattSafely(staleGatt, "BT STATE_ON reset");
+            if (mHandler == null || !mHandler.post(closeTask)) closeTask.run();
         }
     }
 
-    public static int getScanTimestampsCountForTesting() {
-        synchronized (sScanLock) {
-            return sScanTimestamps.size();
-        }
-    }
-
-    public static void addScanTimestampForTesting(long timestamp) {
-        synchronized (sScanLock) {
-            sScanTimestamps.addLast(timestamp);
-        }
-    }
-
-    // Package-private inspection methods for unit testing
-    boolean isScanningForTesting() {
-        return mIsScanning;
-    }
-
-    ScanCallback getScanCallbackForTesting() {
-        return mScanCallback;
-    }
-    boolean isShutDown() {
-        return mIsShutDown;
-    }
-
-    long getCurrentReconnectDelayMs() {
-        return mCurrentReconnectDelayMs;
-    }
-
-    Runnable getSearchTimeoutRunnable() {
-        return mSearchTimeoutRunnable;
-    }
-
-    Runnable getReconnectRunnable() {
-        return mReconnectRunnable;
-    }
-
-    BluetoothGattCallback getGattCallbackForTesting() {
-        return mGattCallback;
-    }
+    public static void clearScanTimestampsForTesting() { BleScanCoordinator.resetForTesting(); BleAddressTypeStore.clearForTesting(); }
+    public static int getScanTimestampsCountForTesting() { return BleScanCoordinator.getQuotaCountForTesting(); }
+    public static void addScanTimestampForTesting(long timestamp) { BleScanCoordinator.addQuotaTimestampForTesting(timestamp); }
+    boolean isScanningForTesting() { return mIsScanning; }
+    ScanCallback getScanCallbackForTesting() { return mScanCallback; }
+    boolean isShutDown() { return mIsShutDown; }
+    long getCurrentReconnectDelayMs() { return mCurrentReconnectDelayMs; }
+    Runnable getSearchTimeoutRunnable() { return mSearchTimeoutRunnable; }
+    Runnable getReconnectRunnable() { return mReconnectRunnable; }
+    BluetoothGattCallback getGattCallbackForTesting() { return mGattCallback; }
 
     protected abstract void measurementCharacteristicUpdate(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic);
 

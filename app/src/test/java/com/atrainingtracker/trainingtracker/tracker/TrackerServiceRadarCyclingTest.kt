@@ -107,6 +107,7 @@ class TrackerServiceRadarCyclingTest {
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
         every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
         every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any(), any<android.os.Handler>()) } returns true
 
         mockDevice = mockk(relaxed = true)
         every { mockDevice.setLightMode(any()) } returns true

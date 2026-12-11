@@ -1,0 +1,18 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "defef6152a77e41f31a8d10a634d47d244cdf42e",
+  "files": {
+    "evidence_summary.json": "dbc8286280254fab6902ff4e57f96a06401a6e15e13d066329a1a1d993b6cc88",
+    "junit_summary.json": "768a459d955642b9cdc88d399d3df4e536d8bd5359835fef59af8799070053cd",
+    "python_junit_summary.json": "a8f82fb00878dc52f5e0e8eefdd377a879f3af0a9262ef3bd5e356a039e77f9f",
+    "screenshots/ATT-10433_emulator_smoke.png": "561bc31ffd9f31f7720ff76d641eb0b7150b5ce9edb6de5a14e99d963293bd23"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-11T01:57:56.741447+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10433"
+}

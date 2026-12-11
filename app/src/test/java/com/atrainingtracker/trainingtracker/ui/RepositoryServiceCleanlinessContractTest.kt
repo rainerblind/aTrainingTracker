@@ -209,8 +209,8 @@ class RepositoryServiceCleanlinessContractTest {
             poolStrings.any { it.contains("DevicesDbHelper") }
         )
         assertTrue(
-            "DeviceManager must query paired devices via DeviceDataRepository.getPairedRemoteDevices",
-            "getPairedRemoteDevices" in poolStrings
+            "DeviceManager must query paired devices via DeviceRegistryGateway.getPairedRemoteDeviceRecords or DeviceDataRepository.getPairedRemoteDevices",
+            "getPairedRemoteDeviceRecords" in poolStrings || "getPairedRemoteDevices" in poolStrings
         )
     }
 

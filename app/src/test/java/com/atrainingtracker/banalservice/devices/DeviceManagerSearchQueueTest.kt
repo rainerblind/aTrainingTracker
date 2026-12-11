@@ -26,6 +26,8 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -52,6 +54,8 @@ class DeviceManagerSearchQueueTest {
 
     @Before
     fun setUp() {
+        BleScanCoordinator.resetForTesting()
+        BleAddressTypeStore.clearForTesting()
         mockkStatic(Log::class)
         every { Log.d(any(), any()) } returns 0
         every { Log.i(any(), any()) } returns 0
@@ -94,6 +98,8 @@ class DeviceManagerSearchQueueTest {
 
     @After
     fun tearDown() {
+        BleScanCoordinator.resetForTesting()
+        BleAddressTypeStore.clearForTesting()
         try {
             unmockkAll()
         } catch (_: ConcurrentModificationException) {
@@ -585,5 +591,51 @@ class DeviceManagerSearchQueueTest {
             deviceManager.currentlySearchingForRemoteDevice
         )
         setCurrentlySearching(deviceManager, null)
+    }
+
+    @Test
+    @Tst("TST-CON-071.3")
+    fun pairedBleSearch_outsideLockDispatchSingleScanAndDuplicateStateOnSafety_tstCon071_3() {
+        val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
+        var heldLockInStartSearching: Boolean? = null
+        var heldLockInFinishedBroadcast: Boolean? = null
+
+        val bleSensor = mockk<MyRemoteDevice>(relaxed = true)
+        every { bleSensor.deviceId } returns 301L
+        every { bleSensor.deviceType } returns DeviceType.BIKE_POWER
+        every { bleSensor.isSearching } returns false
+        every { bleSensor.isReceivingData } returns false
+        every { bleSensor.startSearching() } answers {
+            heldLockInStartSearching = Thread.holdsLock(deviceManager.searchQueue)
+        }
+        every { mockBanalService.sendBroadcast(any()) } answers {
+            heldLockInFinishedBroadcast = Thread.holdsLock(deviceManager.searchQueue)
+        }
+
+        // 1) searchForNextRemoteDevice() must release mSearchQueue BEFORE calling next.startSearching()
+        setCurrentlySearching(deviceManager, null)
+        deviceManager.searchQueue.clear()
+        deviceManager.searchQueue.addLast(bleSensor)
+        deviceManager.searchForNextRemoteDevice()
+        assertEquals(false, heldLockInStartSearching)
+        assertSame(bleSensor, deviceManager.currentlySearchingForRemoteDevice)
+
+        // 2) Duplicate BT STATE_ON while a search is already healthy must NOT clobber or restart search
+        val onMethod = DeviceManager::class.java.getDeclaredMethod("onBluetoothAdapterTurnedOn").apply {
+            isAccessible = true
+        }
+        onMethod.invoke(deviceManager)
+        assertSame("Duplicate STATE_ON must preserve active searching device", bleSensor, deviceManager.currentlySearchingForRemoteDevice)
+        verify(exactly = 1) { bleSensor.startSearching() }
+
+        // 3) Queue drain releases mSearchQueue BEFORE endPairedSearchSession() & SEARCHING_FINISHED_FOR_ALL broadcast
+        setCurrentlySearching(deviceManager, null)
+        deviceManager.searchQueue.clear()
+        deviceManager.searchForNextRemoteDevice()
+        assertEquals(false, heldLockInFinishedBroadcast)
+        assertEquals(false, BleScanCoordinator.isPairedSessionActive())
+
+        setCurrentlySearching(deviceManager, null)
+        deviceManager.shutDown()
     }
 }

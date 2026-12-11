@@ -26,6 +26,8 @@ import android.content.Intent
 import android.os.Build
 import android.provider.Settings
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -54,11 +56,13 @@ class RadarBluetoothBondingHelperTest {
     fun setUp() {
         appContext = ApplicationProvider.getApplicationContext()
         RadarStateRepository.reset()
+        BleAddressTypeStore.clearForTesting(appContext)
     }
 
     @After
     fun tearDown() {
         RadarStateRepository.reset()
+        BleAddressTypeStore.clearForTesting(appContext)
     }
 
     @Test
@@ -238,5 +242,36 @@ class RadarBluetoothBondingHelperTest {
         )
         assertEquals(RadarBondActionResult.BONDING_INITIATED, result)
         verify(exactly = 0) { mockDevice.createBond() }
+    }
+
+    @Test
+    @Tst("TST-CON-071.2")
+    fun requestBond_honorsLearnedPublicAddressTypeForC0ToFfMac_tstCon071_2() {
+        val publicOuiInC0Range = "D0:C6:37:33:67:AA"
+        BleAddressTypeStore.recordConfirmedAddressType(
+            appContext, publicOuiInC0Range, BluetoothDevice.ADDRESS_TYPE_PUBLIC
+        )
+        val mockAdapter = mockk<BluetoothAdapter>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        every { mockAdapter.isEnabled } returns true
+        every {
+            mockAdapter.getRemoteLeDevice(publicOuiInC0Range, BluetoothDevice.ADDRESS_TYPE_PUBLIC)
+        } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_NONE
+        every { mockDevice.createBond() } returns true
+
+        val result = RadarBluetoothBondingHelper.requestBondOrOpenSettings(
+            context = appContext,
+            macAddress = publicOuiInC0Range,
+            sdkInt = Build.VERSION_CODES.UPSIDE_DOWN_CAKE,
+            hasBluetoothConnectPermission = { true },
+            bluetoothAdapterProvider = { mockAdapter },
+            settingsLauncher = { _, _ -> throw AssertionError("Should not open settings") }
+        )
+        assertEquals(RadarBondActionResult.BONDING_INITIATED, result)
+        verify(exactly = 1) {
+            mockAdapter.getRemoteLeDevice(publicOuiInC0Range, BluetoothDevice.ADDRESS_TYPE_PUBLIC)
+            mockDevice.createBond()
+        }
     }
 }

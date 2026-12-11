@@ -6454,4 +6454,37 @@ class PolarOnlineStreamingBridgeTest {
             verityBridge.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-CON-071.3")
+    fun testResetBackoffForBluetoothStateOn_reenablesBleAndAllowsImmediateSearchBeforeSdkCallback_TST_CON_071_3() = runTest {
+        val db = DevicesDatabaseManager.getInstance(context)
+        val mac = "AA:BB:CC:DD:EE:B9"
+        val polarId = "250FA699"
+        val devId = db.insertNewBluetoothDeviceIntoDB(DeviceType.HRM, mac, "Polar H10 $polarId", "Polar Electro", 90, true)
+        val mockApi = mockk<PolarBleApi>(relaxed = true)
+        val scanner = mockk<BluetoothLeScanner>(relaxed = true)
+        val bridge = PolarOnlineStreamingBridge(
+            context = context, mySensorManager = sensorManager, deviceId = devId, macAddress = mac,
+            dispatcher = StandardTestDispatcher(testScheduler), sdkIntProvider = { 34 },
+            sportTypeProvider = { BSportType.RUN }, apiFactory = { _, _ -> mockApi }, searchTimeoutMsProvider = { 5_000L }
+        )
+        bridge.getSearchPreScanCoordinatorForTesting().apply {
+            scannerProvider = { scanner }; hasScanPermissionProvider = { true }
+        }
+        try {
+            // Simulate Bluetooth turned OFF -> bleEnabled becomes false
+            bridge.onBluetoothAdapterTurnedOff()
+            // Debounced DeviceManager STATE_ON fires BEFORE PolarBleApiCallback.blePowerStateChanged(true)
+            bridge.resetBackoffForBluetoothStateOn()
+            assertEquals(
+                com.atrainingtracker.banalservice.devices.SensorReconnectBackoffPolicy.INITIAL_DELAY_MS,
+                bridge.getCurrentReconnectDelayMsForTesting()
+            )
+            bridge.startSearching()
+            assertNotNull("Watchdog must arm immediately after resetBackoffForBluetoothStateOn()", bridge.getSearchTimeoutJobForTesting())
+        } finally {
+            bridge.shutDown()
+        }
+    }
 }

@@ -55,6 +55,8 @@ import com.atrainingtracker.banalservice.devices.RrBeatSource;
 import com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLEHeartRateDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERunSpeedDevice;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothAdapterStateMonitor;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridge;
@@ -135,6 +137,7 @@ public class DeviceManager {
     private volatile boolean mIsShutDown = false;
     private int mSdkInt = Build.VERSION.SDK_INT;
     private volatile DeviceSearchPeriodicRetryCoordinator mPeriodicRetryCoordinator;
+    private final BluetoothAdapterStateMonitor mBluetoothStateMonitor;
     private final BroadcastReceiver mStopSearchingForNewDevicesReceiver = new BroadcastReceiver() {
         public void onReceive(Context context, Intent intent) {
             if (DEBUG) Log.d(TAG, "Received StopSearchingForNewDevices Broadcast");
@@ -152,6 +155,7 @@ public class DeviceManager {
             long deviceID = intent.getLongExtra(BANALService.DEVICE_ID, -1);
             if (DEBUG)
                 Log.i(TAG, "finished searching for a remote device, success=" + success + ", deviceID=" + deviceID);
+            final boolean shouldSearchNext;
             synchronized (mSearchQueue) {
                 MyRemoteDevice current = cMyRemoteDeviceCurrentlySearchingFor;
                 if (current != null
@@ -159,10 +163,14 @@ public class DeviceManager {
                     cMyRemoteDeviceCurrentlySearchingFor = null;
                     getPeriodicRetryCoordinator().handleSearchStoppedForCurrentDevice(current, deviceID, success, mMyRemoteDevices, mMyRemoteDeviceTries, mSearchQueue,
                             () -> cMyRemoteDeviceCurrentlySearchingFor, () -> { detachIfRrBeatSource(current); current.shutDown(); mMyRemoteDevices.remove(deviceID); }, DeviceManager.this::searchForNextRemoteDevice);
-                    searchForNextRemoteDevice();
+                    shouldSearchNext = true;
                 } else {
+                    shouldSearchNext = false;
                     if (DEBUG) Log.d(TAG, "Ignoring search stop broadcast from non-active peripheral device ID: " + deviceID + " (0x" + Long.toHexString(deviceID) + ")");
                 }
+            }
+            if (shouldSearchNext) {
+                searchForNextRemoteDevice();
             }
         }
     };
@@ -442,6 +450,39 @@ public class DeviceManager {
         ContextCompat.registerReceiver(mContext, mStartSearchingForNewDevicesReceiver, mStartSearchingForNewDevicesFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(mContext, mStopSearchingForNewDevicesReceiver, mStopSearchingForNewDevicesFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(mContext, mTrackingStateChangedReceiver, mTrackingStateChangedFilter, ContextCompat.RECEIVER_NOT_EXPORTED);
+        mBluetoothStateMonitor = new BluetoothAdapterStateMonitor(mContext, this::onBluetoothAdapterTurnedOff, this::onBluetoothAdapterTurnedOn);
+        mBluetoothStateMonitor.register();
+    }
+
+    @VisibleForTesting BluetoothAdapterStateMonitor getBluetoothStateMonitorForTesting() { return mBluetoothStateMonitor; }
+
+    void onBluetoothAdapterTurnedOff() {
+        if (mIsShutDown) return;
+        BleScanCoordinator.onBluetoothAdapterOff();
+        final MyRemoteDevice bleToUnwind;
+        synchronized (mSearchQueue) {
+            mSearchQueue.removeIf(d -> d != null && d.getProtocol() == Protocol.BLUETOOTH_LE);
+            MyRemoteDevice cur = cMyRemoteDeviceCurrentlySearchingFor;
+            if (cur != null && cur.getProtocol() == Protocol.BLUETOOTH_LE) {
+                cMyRemoteDeviceCurrentlySearchingFor = null;
+                bleToUnwind = cur;
+            } else {
+                bleToUnwind = null;
+            }
+        }
+        if (bleToUnwind instanceof MyBTLEDevice) ((MyBTLEDevice) bleToUnwind).onBluetoothAdapterTurnedOff();
+        else if (bleToUnwind instanceof PolarOnlineStreamingBridge) ((PolarOnlineStreamingBridge) bleToUnwind).onBluetoothAdapterTurnedOff();
+        if (bleToUnwind != null) searchForNextRemoteDevice();
+    }
+
+    void onBluetoothAdapterTurnedOn() {
+        if (mIsShutDown) return;
+        getPeriodicRetryCoordinator().cancelAllPending();
+        for (MyRemoteDevice dev : getRemoteDeviceList()) {
+            if (dev instanceof MyBTLEDevice) ((MyBTLEDevice) dev).onBluetoothAdapterTurnedOn();
+            else if (dev instanceof PolarOnlineStreamingBridge) ((PolarOnlineStreamingBridge) dev).resetBackoffForBluetoothStateOn();
+        }
+        if (!isSearchingForNewRemoteDevices() && !isSearchingForARemoteDevice()) startSearchForPairedDevices();
     }
 
     private static boolean isMainLooperAvailable() {
@@ -759,6 +800,8 @@ public class DeviceManager {
             ownedExec.shutdownNow();
         }
         if (mPeriodicRetryCoordinator != null) mPeriodicRetryCoordinator.shutDown();
+        if (mBluetoothStateMonitor != null) mBluetoothStateMonitor.unregister();
+        BleScanCoordinator.endPairedSearchSession();
         mLiveImuHandoffGenerations.clear();
         mPendingTeardownDeviceIds.clear();
 
@@ -833,10 +876,8 @@ public class DeviceManager {
                             mMyRemoteDeviceTries.put(myRemoteDevice, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
                         }
                     }
-                    if (active) {
-                        synchronized (mSearchQueue) {
-                            if (!mIsShutDown && !isSearchingForARemoteDevice()) searchForNextRemoteDevice();
-                        }
+                    if (active && !mIsShutDown && !isSearchingForARemoteDevice()) {
+                        searchForNextRemoteDevice();
                     }
                 }
             }
@@ -878,43 +919,46 @@ public class DeviceManager {
 
     protected void searchForNextRemoteDevice() {
         if (DEBUG) Log.d(TAG, "searchForNextRemoteDevice");
-
+        final MyRemoteDevice deviceToStart;
+        final boolean queueExhausted;
         synchronized (mSearchQueue) {
+            if (cMyRemoteDeviceCurrentlySearchingFor != null) return;
+            MyRemoteDevice selected = null;
+            boolean exhausted = false;
             while (true) {
                 MyRemoteDevice next = mSearchQueue.pollFirst();
                 cMyRemoteDeviceCurrentlySearchingFor = next;
                 if (next == null) {
                     if (DEBUG) Log.d(TAG, "empty search queue");
-                    // finished searching, broadcast this
-                    mContext.sendBroadcast(new Intent(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT)
-                            .setPackage(mContext.getPackageName()));
+                    exhausted = true;
                     break;
                 } else if (next.isSearching()) {
-                    // the device is still searching => probably something went wrong
                     Log.d(TAG, "BUG: should start searching for an already searching device");
                     break;
-                } else if (next.isReceivingData()) { // if the device is already receiving data, we do not have to search for it
+                } else if (next.isReceivingData()) {
                     if (DEBUG) Log.i(TAG, "device is already receiving data, so we continue");
                     continue;
-                } else {
-                    BSportType bSportType = mBanalService.getUserSelectedBSportType();
-
-                    if (!TrainingApplication.searchOnlyForSportSpecificDevices()                                       // either, the sport type is ignored
-                            || bSportType == null || bSportType == UNKNOWN                                             // or the sport type is not yet defined
-                            || next.getDeviceType().getSportType() == UNKNOWN          // or the device is not sport specific (e.g. a heart rate monitor)
-                            || bSportType == next.getDeviceType().getSportType()       // or it is the correct sport type
-                    ) {
-                        if (DEBUG)
-                            Log.i(TAG, "starting to search for the device at the head of the queue");
-                        next.startSearching();                                          // then, we start searching for this device.
-                        break;
-                    } else {
-                        if (DEBUG)
-                            Log.i(TAG, "Device type at the head of the search queue does not fit to the user selected sport type => this device will be ignored");
-                        continue;                                                       // Otherwise, we search for the next device.
-                    }
                 }
+                BSportType bSportType = mBanalService.getUserSelectedBSportType();
+                if (!TrainingApplication.searchOnlyForSportSpecificDevices()
+                        || bSportType == null || bSportType == UNKNOWN
+                        || next.getDeviceType().getSportType() == UNKNOWN
+                        || bSportType == next.getDeviceType().getSportType()) {
+                    if (DEBUG) Log.i(TAG, "starting to search for the device at the head of the queue");
+                    selected = next;
+                    break;
+                }
+                if (DEBUG) Log.i(TAG, "Device type at the head of the search queue does not fit to the user selected sport type => this device will be ignored");
             }
+            deviceToStart = selected;
+            queueExhausted = exhausted;
+        }
+        if (deviceToStart != null) {
+            deviceToStart.startSearching();
+        } else if (queueExhausted) {
+            BleScanCoordinator.endPairedSearchSession();
+            mContext.sendBroadcast(new Intent(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT)
+                    .setPackage(mContext.getPackageName()));
         }
     }
 
@@ -950,12 +994,15 @@ public class DeviceManager {
         LinkedList<MyRemoteDevice> existingRemoteDevices = getRemoteDeviceList();
         createPairedRemoteDevices(Protocol.ANT_PLUS);
         createPairedRemoteDevices(Protocol.BLUETOOTH_LE);
+        final List<MyRemoteDevice> queueSnapshot;
         synchronized (mRemoteDeviceLifecycleLock) {
             if (mIsShutDown) return;
             if (DEBUG) Log.i(TAG, "in startSearchForPairedDevices(): added all paired remote devices");
             for (MyRemoteDevice myRemoteDevice : existingRemoteDevices) {
                 if (DEBUG) Log.i(TAG, "adding existing device with ID " + myRemoteDevice.getDeviceId() + " to the head of the search queue");
-                mSearchQueue.addFirst(myRemoteDevice);
+                if (!mSearchQueue.contains(myRemoteDevice)) {
+                    mSearchQueue.addFirst(myRemoteDevice);
+                }
             }
             if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
                 Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
@@ -967,9 +1014,13 @@ public class DeviceManager {
             for (MyRemoteDevice myRemoteDevice : mSearchQueue) {
                 mMyRemoteDeviceTries.put(myRemoteDevice, TrainingApplication.getNumberOfSearchTries());
             }
+            queueSnapshot = new ArrayList<>(mSearchQueue);
         }
         if (mIsShutDown) return;
 
+        BSportType userSport = mBanalService != null ? mBanalService.getUserSelectedBSportType() : null;
+        BleScanCoordinator.beginPairedSearchSessionForDevices(
+                mContext, queueSnapshot, userSport, TrainingApplication.searchOnlyForSportSpecificDevices(), mSdkInt);
         mContext.sendBroadcast(new Intent(BANALService.SEARCHING_STARTED_FOR_ALL_INTENT)
                 .setPackage(mContext.getPackageName()));
         searchForNextRemoteDevice();
@@ -1246,9 +1297,7 @@ public class DeviceManager {
                 MyRemoteDevice replacement = createRemoteDevice(deviceId);
                 if (replacement != null && !mIsShutDown) {
                     mMyRemoteDeviceTries.put(replacement, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
-                    synchronized (mSearchQueue) {
-                        if (!isSearchingForARemoteDevice()) searchForNextRemoteDevice();
-                    }
+                    if (!isSearchingForARemoteDevice()) searchForNextRemoteDevice();
                 }
             } finally {
                 mPendingTeardownDeviceIds.remove(deviceId);
@@ -1267,12 +1316,18 @@ public class DeviceManager {
         MyRemoteDevice myRemoteDevice = mMyRemoteDevices.remove(deviceId);
         if (myRemoteDevice != null) {
             detachIfRrBeatSource(myRemoteDevice);
+            final boolean shouldSearchNext;
             synchronized (mSearchQueue) {
                 mSearchQueue.remove(myRemoteDevice);
                 if (cMyRemoteDeviceCurrentlySearchingFor == myRemoteDevice) {
                     cMyRemoteDeviceCurrentlySearchingFor = null;
-                    searchForNextRemoteDevice();
+                    shouldSearchNext = true;
+                } else {
+                    shouldSearchNext = false;
                 }
+            }
+            if (shouldSearchNext) {
+                searchForNextRemoteDevice();
             }
             mMyRemoteDeviceTries.remove(myRemoteDevice);
             myRemoteDevice.shutDown(onTeardownComplete);
@@ -1600,10 +1655,8 @@ public class DeviceManager {
                     }
                 }
             }
-            if (queuedDuringActiveSearch && !mIsShutDown) {
-                synchronized (mSearchQueue) {
-                    if (!isSearchingForARemoteDevice() && !mSearchQueue.isEmpty()) searchForNextRemoteDevice();
-                }
+            if (queuedDuringActiveSearch && !mIsShutDown && !isSearchingForARemoteDevice() && !mSearchQueue.isEmpty()) {
+                searchForNextRemoteDevice();
             }
         });
     }

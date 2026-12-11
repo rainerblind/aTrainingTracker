@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.229  
+**Version**: 1.0.233  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 162
+**Total Tests**: 163
 
 ---
 
@@ -3376,6 +3376,35 @@
   3. *Paired Polar H10 & Multi-Session Corpus Replay + Contracts (`TST-FIL-080.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*:
      • Conditionally replay archived paired `2026-12-07_173436.{phone_raw,polar_raw}.csv.gz` (`#8`) asserting `>= 50%` published epochs, `|bias| <= 1.0%`, `MAE <= 1.0%`, `Pearson r >= 0.55` vs Polar H10 200-Hz ground truth, and `0` `nonWaistLeaks`; verify `#47` mean GCTB in `[49.5%, 52.0%]`, `#55` off-center suppression (`< 5%` published), `#46` handheld (`0` leaks), plus LoC/ABI/SWE.3 parity contracts (`N/A - 0 string changes`).
 
+### TST-CON-071: **Unified BLE Scan Coordinator, Cross-Stack 30s Scan Quota, Learned Public/Random Address Resolution & `ACTION_STATE_CHANGED` Recovery Suite (`ATT-10433`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-CON-070` (`REQ-CON-070.1`–`REQ-CON-070.4`)
+- **Component**: `BleScanCoordinator.kt`, `BleAddressTypeStore.kt`, `BluetoothAdapterStateMonitor.kt`, `MyBTLEDevice.java`, `PolarSearchPreScanCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `BTSearchForNewDevicesEngine.java`, `DeviceManager.java`, `DeviceSearchPeriodicRetryCoordinator.kt`, `RadarBluetoothBondingHelper.kt`
+- **Type**: Unit, Integration
+- **Test Methods**:
+  - `BleScanCoordinatorTest#pairedSearchSession_reusesSingleOsScanReplaysCacheAndLazilyResumesAfterPolarMatch_tstCon071_1`
+  - `BleScanCoordinatorTest#unifiedQuota_enforcesFourInThirtySecondsFilterCoverageAndZeroScanEmptyEligibleSet_tstCon071_1`
+  - `BleScanCoordinatorTest#polarTargetMatch_stopsUnderlyingScanOutsideLocksBeforeCallback_tstCon071_1`
+  - `PolarSearchPreScanCoordinatorTest#testStartPreScan_attachesToSharedPairedSessionZeroExtraStartScan_tstCon071_1`
+  - `BTSearchForNewDevicesEngineTest#startAsyncSearch_suspendsPairedSessionEnforcesUnifiedQuotaAndRollsBackOnThrow_tstCon071_1`
+  - `BleAddressTypeStoreTest#stringTokenPersistenceApi35ValidationAndUnconfirmedAlternation_tstCon071_2`
+  - `MyBTLEDeviceAddressAndSearchTest#publicMacInC0ToFfRange_api33ScanAssistNoPoisonAlternatesAndPersistsOnDirectConnect_tstCon071_2`
+  - `MyBTLEDeviceAddressAndSearchTest#connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2`
+  - `RadarBluetoothBondingHelperTest#requestBond_honorsLearnedPublicAddressTypeForC0ToFfMac_tstCon071_2`
+  - `BluetoothAdapterStateMonitorTest#btOffUnwindsBleOnlyPreservingAntAndBtOnResetsPolarBleEnabledAndTriggersSearch_tstCon071_3`
+  - `DeviceManagerSearchQueueTest#pairedBleSearch_outsideLockDispatchSingleScanAndDuplicateStateOnSafety_tstCon071_3`
+  - `PolarOnlineStreamingBridgeTest#testResetBackoffForBluetoothStateOn_reenablesBleAndAllowsImmediateSearchBeforeSdkCallback_TST_CON_071_3`
+- **Test Description**:
+  1. *Shared Paired-Search Session, Lazy Resumption, Coverage & Unified 4/30s Quota (`TST-CON-071.1` — `BleScanCoordinatorTest`, `PolarSearchPreScanCoordinatorTest`, `BTSearchForNewDevicesEngineTest`, `DeviceManagerSearchQueueTest`)*:
+     • Verify `beginPairedSearchSessionForDevices()` filters to eligible unconnected BLE targets (`0` scans when all connected/ANT+/sport-filtered/API<33 Polar), normalizes lowercase MACs safely, executes `1` OS `startScan()` across `4–5` BLE devices (`Polar H10`, `Polar Verity Sense`, 2 wheel sensors, `ATT-Pwr`) × `3` tries, replays fresh (`<= 20 s`) cached `ScanResult`s strictly outside locks, lazily resumes the session scan for remaining queued BLE sensors after a Polar match stops the scan outside locks before `connectToDevice()`, and verifies `isCoveredByActiveFilters` fallback for mid-session added devices.
+     • Verify unified 4-in-30s monotonic quota across `MyBTLEDevice`, `PolarSearchPreScanCoordinator`, and `BTSearchForNewDevicesEngine` (incl. `suspendForNewDeviceDiscovery()` clearing `pairedSessionActive`, clean `scanning = false` abort on quota exhaustion, `startScan()` throw rollback, and `BTSearchForNewDevicesEngineTest` quota reset).
+  2. *String-Token Address-Type Store, API 33–34 Non-Poisoning & Public-MAC Fallback (`TST-CON-071.2` — `BleAddressTypeStoreTest`, `MyBTLEDeviceAddressAndSearchTest`, `RadarBluetoothBondingHelperTest`)*:
+     • Verify `BleAddressTypeStore` persists `"PUBLIC"`/`"RANDOM"` string tokens via `.apply()` (immune to relaxed MockK `getInt() == 0`), validates strictly `PUBLIC (0)`/`RANDOM (1)` on API 35+ `getAddressType()`, exposes `clearForTesting()`, keeps `REQ-CON-023.1` heuristic on unconfirmed Try 1 via injectable `getBuildVersionSdkInt()`, never poisons store on API 33–34 scan-assist connect or pure scan-assist timeout (`mBluetoothGatt == null`), alternates `RANDOM <-> PUBLIC` after direct-connect failure on `D0:C6:37:33:67:AA`, persists `PUBLIC` on direct `STATE_CONNECTED`, and is honored by `RadarBluetoothBondingHelper`.
+  3. *`ACTION_STATE_CHANGED` `STATE_OFF`/`STATE_ON` Recovery, ANT+ Isolation & Outside-Lock Queue Dispatch (`TST-CON-071.3` — `BluetoothAdapterStateMonitorTest`, `DeviceManagerSearchQueueTest`, `MyBTLEDeviceLifecycleTest`, `PolarOnlineStreamingBridgeTest`)*:
+     • Verify `BluetoothAdapterStateMonitor` registers with `RECEIVER_EXPORTED` (`SDK_INT == 0` safe) and unregisters on `shutDown()`; `STATE_TURNING_OFF`/`STATE_OFF` stops active shared scans, clears cache, and unwinds active **BLE-only** search slots without touching `MyANTDevice`; `STATE_ON` sets `PolarOnlineStreamingBridge.bleEnabled = true` + resets backoff, nulls stale disconnected `MyBTLEDevice` GATT handles synchronously before posting `closeGattSafely`, triggers debounced `startSearchForPairedDevices()` strictly when `!isShutDown && !isSearchingForNewRemoteDevices && !isSearchingForARemoteDevice` (duplicate `STATE_ON` never clobbers healthy search), and executes `next.startSearching()` / `endPairedSearchSession()` strictly outside `synchronized (mSearchQueue)`.
+  4. *Behavioral Non-Regression Preservation (`TST-CON-071.4` — `BLEReconnectRobustnessTest`, `PolarOnlineStreamingBridgeTest`, `BTSearchForNewDevicesEngineTest`, `Api26To30PermissionBoundaryMatrixTest`, Contract Suites)*:
+     • Verify `100%` pass preserving `REQ-CON-069.2` exact offline Polar timeout, `REQ-SET-123` zero-scan passive workout convergence, `REQ-CON-052` MIA-only backoff, `REQ-CON-068` discovery GATT release, and `MyBTLEDevice.getScanCallbackForTesting()` compatibility alongside Stage 3 governance/LoC/ABI/SWE.3 verification (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3731,3 +3760,7 @@
 | `1.0.227` | 2026-12-10 | Lane 2 Author (`ATT-10360`, `--as agent1`) | `ATT-10360` | Stage 6 Bounce 1/5 heal: added `2` regression `@Tst("TST-FIL-080.*")` methods (`7` total) verifying active->`null` negative-`tsMs` suppression & post-invalidation fresh 16-step warm-up (`SmartphoneRunningDynamicsEstimatorTest 10/10`) and race-free `device -> rdLock` `flushOutputs()`/`reset()` + unconditional GCTB unregister (`AttFusedRunningDynamicsTest 5/5`); re-verified `37/37` Tier-1 targeted & contract PASS (`#8`: `cov=94.5%` (`3278/3467`), `bias=-0.65%`, `MAE=0.78%`, `r=0.632`; `#47`: `n=2222`, `mean=50.61%`, `0` leaks; `#55`: `0.00%`; `#46`: `0`), `:app:detekt` `0` findings, `fusion_ekf.md` `v1.0.30` (`REQ-FIL-080` trace), and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10360/`. |
 | `1.0.228` | 2026-12-10 | Lane 2 Author (`ATT-10428`, `--as agent1`) | `ATT-10428` | Amended & re-verified `TST-TRK-062` (`.3`, `.6`, `.7`, `.8`, `.9`, `[Verified]`): verified complete suppression of `RadarEdgeOverlay` and `RadarStatusBadgePill` for `DISCONNECTED_ERROR` across all overlay modes, 9-locale `radar_overlay_disconnected` removal, range-latch reset on disconnect, and live `emulator-5554` + `Rule 8.5` screenshot verification (`163/163` targeted PASS across 7 suites: `RadarEdgeOverlayTest 51/51`, `RadarTopDownVehicleMarkerTest 7/7`, `TrackingDesignGuidelineComplianceUiTest 11/11`, `TranslationParityTest 12/12`, `DeadCodeEliminationContractTest 6/6`, `BTLERadarDeviceTest 73/73`, `TrackingTabsFallbackAndPurityUiTest 3/3`; `docs/engineering/test_evidence/tickets/ATT-10428/`). |
 | `1.0.229` | 2026-12-11 | Lane 2 Author (`ATT-10428`, `--as agent1`) | `ATT-10428` | Stage 6 Bounce 1/5 heal (`Rule 8.7`): reconciled `TST-TRK-064.2` (`L492, L500`) to remove stale `onReconnectClick` / `DISCONNECTED_ERROR` badge wording and align with `TST-TRK-062.3` (`onBadgeClick` active-threat routing & zero disconnect badge); cleaned matching stale preview comments in `RadarEdgeOverlayTest.kt`, rebased onto `sprint/2026-12-10_03_Nacht` (`0418457d`), and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10428/`. |
+| `1.0.230` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Added `[Planned]` `TST-CON-071` (`.1`–`.4`, strictly symmetric with `REQ-CON-070` `v1.0.209`) with `7` planned `@Tst("TST-CON-071.*")` methods covering single-scan shared paired BLE discovery & unified 4/30s quota (`BleScanCoordinatorTest`), learned/alternating `ADDRESS_TYPE_PUBLIC`/`RANDOM` resolution (`BleAddressTypeStoreTest`, `MyBTLEDeviceAddressAndSearchTest`), `ACTION_STATE_CHANGED` `STATE_OFF`/`STATE_ON` recovery (`BluetoothAdapterStateMonitorTest`, `DeviceManagerSearchQueueTest`), and LoC/ABI/SWE.2/SWE.3 governance contracts (`N/A - 0 string changes`). |
+| `1.0.231` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Gate 3 (`ATT-10440`) Rev 1 alignment on `[Planned]` `TST-CON-071.1`–`.4` (symmetric with `REQ-CON-070` `v1.0.210`): added assertions for outside-`mSearchQueue` dispatch, lazy session-scan resumption after Polar match, `isCoveredByActiveFilters` mid-session fallback, `0`-scan eligible-target filtering, string-token `"PUBLIC"`/`"RANDOM"` MockK-safe store & API 33–34 non-poisoning, `STATE_OFF` BLE-only unwind preserving `MyANTDevice`, `PolarOnlineStreamingBridge.bleEnabled = true` on `STATE_ON`, duplicate-`STATE_ON` safety, and `BTSearchForNewDevicesEngine` quota abort & test reset (`N/A - 0 string changes`). |
+| `1.0.232` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Promoted `TST-CON-071` (`.1`–`.4`, symmetric with `REQ-CON-070` `v1.0.211`) to `[Verified]` with `11` verbatim `@Tst("TST-CON-071.*")` method citations (`806/806` `auto_gate.py` Android tests + `25/25` Python tests PASS, `:app:detekt` `0` issues, `0` Kotlin compiler warnings on touched files, `0` new PMD findings, `:app:assembleDebug` PASS, live `emulator-5554` smoke `APP_PID=7655` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`). |
+| `1.0.233` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Stage 6 Bounce 1/5 heal (`12` verbatim `@Tst("TST-CON-071.*")` citations): added `MyBTLEDeviceAddressAndSearchTest#connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2` (outside-`mGattLock` `connectGatt` & `mHandler`-posted scan-assist connect + mid-connect `shutDown()` TOCTOU close), extended `BluetoothAdapterStateMonitorTest` for `STATE_OFF` BLE-unwind advancement to queued `MyANTDevice` and BLE-only `SEARCHING_FINISHED_FOR_ALL_INTENT` broadcast, extended `BTSearchForNewDevicesEngineTest` for quota-exhausted `probeAlreadyConnectedGattDevices()` (`0` scans, `REQ-CON-054.2`), eliminated PMD `UnusedPrivateField` on `MyBTLEDevice` quota constants (`0` PMD findings in touched files), rebased onto `add6ace6`, and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`. |

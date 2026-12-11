@@ -39,6 +39,8 @@ import android.os.Looper
 import android.util.Log
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleAddressTypeStore
+import com.atrainingtracker.banalservice.devices.bluetooth_le.BleScanCoordinator
 import com.atrainingtracker.banalservice.devices.bluetooth_le.BluetoothConstants
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
@@ -130,6 +132,8 @@ class BTSearchForNewDevicesEngineTest {
 
     @Before
     fun setUp() {
+        BleScanCoordinator.resetForTesting()
+        BleAddressTypeStore.clearForTesting()
         postedRunnables.clear()
 
         mockkStatic(Log::class)
@@ -1315,6 +1319,54 @@ class BTSearchForNewDevicesEngineTest {
         verify(exactly = 0) { nextSessionGatt.disconnect() }
         verify(exactly = 0) { nextSessionGatt.close() }
         assertEquals(nextSessionGatt, radarEngine.getGattsMap()[zombieMac])
+    }
+
+    @Test
+    @Tst("TST-CON-071.1")
+    fun startAsyncSearch_suspendsPairedSessionEnforcesUnifiedQuotaAndRollsBackOnThrow_tstCon071_1() {
+        BleScanCoordinator.resetForTesting()
+        every { anyConstructed<ScanFilter.Builder>().setDeviceAddress(any()) } answers {
+            self as ScanFilter.Builder
+        }
+        every { mockBluetoothAdapter.isEnabled } returns true
+        assertTrue(
+            BleScanCoordinator.beginPairedSearchSession(
+                mockContext,
+                listOf(BleScanCoordinator.TargetSpec("C6:CC:E3:F5:F0:37")),
+                mockBluetoothAdapter,
+                Build.VERSION_CODES.S
+            )
+        )
+        assertTrue(BleScanCoordinator.isPairedSessionActive())
+
+        // 1) Exhaust unified quota (1 used by paired session + 3 more = 4/4):
+        //    startAsyncSearch suspends paired session, skips OS startScan(), keeps scanning=false,
+        //    AND still probes already-connected unpaired GATT peripherals (REQ-CON-054.2, 0 scans).
+        repeat(3) { assertNotNull(BleScanCoordinator.tryAcquireQuotaSlot()) }
+        val alreadyConnectedMac = "AA:BB:CC:DD:99:01"
+        val connectedDev = mockk<BluetoothDevice>(relaxed = true)
+        val connectedGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { connectedDev.address } returns alreadyConnectedMac
+        every { connectedDev.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) } returns connectedGatt
+        every { mockBluetoothManager.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT) } returns listOf(connectedDev)
+
+        val throttledEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        throttledEngine.startAsyncSearch()
+        drainPostedRunnables()
+        assertFalse("startAsyncSearch must clear pairedSessionActive", BleScanCoordinator.isPairedSessionActive())
+        assertFalse("Quota exhaustion must keep scanning=false", throttledEngine.isScanning())
+        verify(exactly = 1) { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } // only paired session
+        verify(exactly = 1) { connectedDev.connectGatt(mockContext, false, any(), BluetoothDevice.TRANSPORT_LE) }
+        assertEquals(connectedGatt, throttledEngine.getGattsMap()[alreadyConnectedMac])
+        every { mockBluetoothManager.getConnectedDevices(android.bluetooth.BluetoothProfile.GATT) } returns emptyList()
+
+        // 2) startScan() throwing IllegalStateException rolls back unified quota slot cleanly
+        BleScanCoordinator.resetForTesting()
+        every { mockScanner.startScan(any<List<ScanFilter>>(), any<ScanSettings>(), any<ScanCallback>()) } throws IllegalStateException("BT off")
+        val failingEngine = TestSearchEngine(mockContext, DeviceType.BIKE_POWER, mockCallback)
+        failingEngine.startAsyncSearch()
+        assertFalse(failingEngine.isScanning())
+        assertEquals("Failed startScan must roll back unified quota slot", 0, BleScanCoordinator.getQuotaCountForTesting())
     }
 }
 

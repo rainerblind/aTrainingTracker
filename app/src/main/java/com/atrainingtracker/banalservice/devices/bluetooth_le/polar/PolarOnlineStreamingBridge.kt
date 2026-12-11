@@ -538,9 +538,8 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     private fun isBridgeInactiveForLifecycle(): Boolean =
         isShutDown.get() || isReceivingData() || isOfflineGattYielded()
-
-    private fun clearReconnectJobRef(job: Job?) {
-        synchronized(reconnectLock) { if (job === reconnectJob) { reconnectJob = null; armedReconnectDelayMs = 0L } }
+    private fun clearReconnectJobRef(job: Job?) = synchronized(reconnectLock) {
+        if (job === reconnectJob) { reconnectJob = null; armedReconnectDelayMs = 0L }
     }
 
     private fun onTrackingModeChangedForLifecycle() {
@@ -567,6 +566,18 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
 
     override fun hasConnectedInSession(): Boolean = hasConnectedInSession.get()
 
+    /** Resets backoff and re-enables BLE readiness on Bluetooth {@code STATE_ON} ({@code REQ-CON-070.3}). */
+    fun resetBackoffForBluetoothStateOn() {
+        if (isShutDown.get()) return
+        bleEnabled.set(true); idleTornDownAfterSession.set(false); cancelReconnectJob()
+        currentReconnectDelayMs = SensorReconnectBackoffPolicy.INITIAL_DELAY_MS
+    }
+    /** Unwinds an active Polar search slot when Bluetooth turns OFF ({@code REQ-CON-070.3}). */
+    fun onBluetoothAdapterTurnedOff() {
+        if (isShutDown.get()) return
+        bleEnabled.set(false); cancelReconnectJob(); searchCoordinator.cancelWatchdogAndStopScan()
+        if (isSearching) notifyStopSearching(false)
+    }
     override fun resetSessionConnectionState() {
         idleTornDownAfterSession.set(false); teardownIdleReconnectState(markIdleTornDown = false)
     }
