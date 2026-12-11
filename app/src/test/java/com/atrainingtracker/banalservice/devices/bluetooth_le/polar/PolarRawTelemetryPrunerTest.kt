@@ -189,11 +189,18 @@ class PolarRawTelemetryPrunerTest {
 
     @Test
     fun pruneExpiredSidecarsAsync_relaxedMockApplication_doesNotLeakUncaughtException() {
-        val mockApp = mockk<Application>(relaxed = true)
-        PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(mockApp)
-        Thread.sleep(50L)
-        runTest {
-            assertEquals(0, PolarRawTelemetryPruner.pruneExpiredSidecars(mockApp))
+        val scheduler = TestCoroutineScheduler()
+        val managedScope = CoroutineScope(SupervisorJob() + StandardTestDispatcher(scheduler))
+        PolarRawTelemetryPruner.setPruningScopeForTesting(managedScope)
+        try {
+            val mockApp = mockk<Application>(relaxed = true)
+            PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(mockApp)
+            scheduler.advanceUntilIdle()
+            runTest {
+                assertEquals(0, PolarRawTelemetryPruner.pruneExpiredSidecars(mockApp))
+            }
+        } finally {
+            PolarRawTelemetryPruner.resetForTesting()
         }
     }
 

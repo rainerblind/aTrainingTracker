@@ -267,8 +267,9 @@ class DetailedDesignParityContractTest {
 
     private fun assertFusionSymbols(fusionDesign: String) {
         val fusionMembers = collectDeclaredMembers(
-            "com.atrainingtracker.banalservice.devices.SpeedAndLocationDevice_ATTFused",
-            "com.atrainingtracker.banalservice.devices.AltitudeAndSlopeDevice_ATTFused",
+            "com.atrainingtracker.banalservice.devices.AttFusedDevice",
+            "com.atrainingtracker.banalservice.devices.AttFusedHorizontalController",
+            "com.atrainingtracker.banalservice.devices.AttFusedVerticalController",
             "com.atrainingtracker.banalservice.odometry.PhoneCarriageClassifier",
             "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf",
             "com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf\$Companion",

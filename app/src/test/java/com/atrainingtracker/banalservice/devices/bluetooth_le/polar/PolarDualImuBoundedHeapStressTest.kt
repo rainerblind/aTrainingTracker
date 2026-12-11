@@ -251,7 +251,7 @@ class PolarDualImuBoundedHeapStressTest {
     private fun measureUsedHeapBytesAfterGc(): Long {
         val runtime = Runtime.getRuntime()
         System.gc()
-        Thread.sleep(20L)
+        Thread.yield()
         System.gc()
         return runtime.totalMemory() - runtime.freeMemory()
     }

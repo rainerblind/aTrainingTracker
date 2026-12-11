@@ -506,8 +506,13 @@ object PolarH10OfflineController {
     }
 
     /**
-     * Synchronous blocking convenience entry point for TrackerService.endWorkout() (REQ-SET-105.5).
+     * Legacy synchronous blocking entry point kept strictly for `IF-SWE-04` / `SYS-IF-01` ABI compatibility.
+     * Production callers MUST use suspend [stopAndBackfillWorkout] (`ATT-9943`, `ATT-10116`).
      */
+    @Deprecated(
+        message = "Legacy synchronous wrapper; use suspend stopAndBackfillWorkout() instead",
+        level = DeprecationLevel.WARNING
+    )
     @JvmStatic
     @JvmOverloads
     fun stopAndBackfillWorkoutBlocking(
@@ -1033,16 +1038,6 @@ object PolarH10OfflineController {
             } catch (e: Exception) {
                 Log.e(TAG, "Could not persist pending polar sync for workout $workoutId: ${e.message}", e)
             }
-        }
-    }
-
-    /**
-     * Synchronous blocking convenience entry point for deferred Polar H10 sync (REQ-SET-106.3, ATT-7919).
-     */
-    @JvmStatic
-    fun syncPendingWorkoutBlocking(context: Context, workoutId: Long): Boolean {
-        return runBlocking(dispatcher) {
-            syncPendingWorkout(context, workoutId)
         }
     }
 

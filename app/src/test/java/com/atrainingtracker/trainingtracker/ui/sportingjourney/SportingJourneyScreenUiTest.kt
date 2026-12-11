@@ -237,7 +237,8 @@ class SportingJourneyScreenUiTest {
         composeRule.onNodeWithTag("sporting_journey_sport_running").performClick()
         assertEquals(SportingSportFilter.RUNNING, selectedSport)
 
-        // Hero card, Equator bar, and Dawn Climber archetype card visible above the fold
+        // Hero card, Equator bar, factual All-Time subtitle, and Dawn Climber archetype card visible above the fold
+        composeRule.onNodeWithText("All-Time Training Review · Since 12 May 2014 (4912 days)").assertIsDisplayed()
         composeRule.onNodeWithTag("sporting_journey_hero_card").assertIsDisplayed()
         composeRule.onNodeWithTag("sporting_journey_equator_progress").assertIsDisplayed()
         composeRule.onNodeWithTag("sporting_journey_archetype_card").assertIsDisplayed()
@@ -408,6 +409,13 @@ class SportingJourneyScreenUiTest {
                         label = "$localeTag top_bar_title",
                         expectedText = localizedContext.getString(R.string.sporting_journey_title)
                     )
+                    composeRule.onNodeWithText(
+                        localizedContext.getString(
+                            R.string.sporting_journey_subtitle_all_time,
+                            "12 May 2014",
+                            4912
+                        )
+                    ).assertIsDisplayed()
                     if (localeTag == "de") {
                         GoldenScreenshotOutput.saveBitmapPng(
                             composeRule.onRoot().captureToImage().asAndroidBitmap(),

@@ -18,22 +18,41 @@
 
 package com.atrainingtracker.banalservice.ui.devices.editdevice
 
+import android.content.Context
+import androidx.compose.foundation.layout.Column
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit tests for Polar H10 vs. Polar Verity Sense detection and backup toggle UI contract
- * in [EditDeviceDialog] (`ATT-7923`, `REQ-SET-108.1`, `TST-SET-110.5`).
+ * Behavioral Compose UI and unit tests for Polar H10 vs. Polar Verity Sense detection and
+ * backup toggle UI contract in [EditDeviceDialog] (`ATT-7923`, `REQ-SET-108.1`, `TST-SET-110.5`).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class EditDevicePolarBackupTest {
+
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @After
     fun tearDown() {
@@ -166,12 +185,43 @@ class EditDevicePolarBackupTest {
     }
 
     @Test
-    fun testPolarBackupRecordingCard_andStringsContractExist() {
-        val clazz = Class.forName("com.atrainingtracker.banalservice.ui.devices.editdevice.EditDeviceDialogKt")
-        val cardMethod = clazz.declaredMethods.firstOrNull { it.name.startsWith("PolarBackupRecordingCard") }
-        assertNotNull("PolarBackupRecordingCard composable must exist", cardMethod)
-        assertTrue(R.string.device_polar_verity_backup_recording_title != 0)
-        assertTrue(R.string.device_polar_verity_backup_recording_desc != 0)
-        assertTrue(R.string.device_polar_h10_backup_recording_requires_android_13 != 0)
+    fun testPolarBackupRecordingCard_verityVsH10CopyAndApi33SwitchBehavior() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var lastToggledValue: Boolean? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Column {
+                    PolarBackupRecordingCard(
+                        checked = false,
+                        isVeritySense = true,
+                        isAndroid13Plus = true,
+                        onCheckedChange = { lastToggledValue = it }
+                    )
+                    PolarBackupRecordingCard(
+                        checked = true,
+                        isVeritySense = false,
+                        isAndroid13Plus = false,
+                        onCheckedChange = {}
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_verity_backup_recording_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_verity_backup_recording_desc))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_h10_backup_recording_title))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_h10_backup_recording_desc))
+            .assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.device_polar_h10_backup_recording_requires_android_13))
+            .assertIsDisplayed()
+
+        val switches = composeTestRule.onAllNodes(androidx.compose.ui.test.hasTestTag("polar_backup_recording_switch"))
+        switches[0].assertIsEnabled().performClick()
+        assertTrue("Clicking enabled Verity Sense backup switch must invoke callback with true", lastToggledValue == true)
+        switches[1].assertIsNotEnabled()
     }
 }

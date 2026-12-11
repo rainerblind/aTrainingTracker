@@ -349,7 +349,7 @@ class SportingJourneyProgressiveTierTest {
         assertFalse(tier1.isMaxTier)
         assertEquals(1, tier1.tierLevel)
         assertEquals("Half-Way Around World", tier1.name)
-        assertEquals("Tier 1/6", tier1.tierBadgeLabel)
+        assertEquals("Tier 1", tier1.tierBadgeLabel)
         assertEquals("Around the World", tier1.nextTierTitle)
 
         // Tier 2: 45,685.5 km (114.0% Equator) -> Around the World (DE: Einmal um die Welt), 14% toward 2x
@@ -361,7 +361,7 @@ class SportingJourneyProgressiveTierTest {
         assertEquals(2, tier2En.tierLevel)
         assertEquals("Around the World", tier2En.name)
         assertEquals("1× Equator", tier2En.subtitle)
-        assertEquals("Tier 2/6", tier2En.tierBadgeLabel)
+        assertEquals("Tier 2", tier2En.tierBadgeLabel)
         assertEquals("2× Around the World", tier2En.nextTierTitle)
         assertEquals(0.14f, tier2En.nextTierProgressFraction, 0.005f)
         assertTrue(tier2En.nextTierProgressLabel.contains("14%"))
@@ -371,7 +371,7 @@ class SportingJourneyProgressiveTierTest {
             veteranInput(locale = Locale.GERMANY, totalDistanceKm = 45_685.5)
         ).first { it.badgeType == SportingBadgeType.HALF_WAY_WORLD }
         assertEquals("Einmal um die Welt", tier2De.name)
-        assertEquals("Stufe 2/6", tier2De.tierBadgeLabel)
+        assertEquals("Stufe 2", tier2De.tierBadgeLabel)
         assertEquals("2× um die Welt", tier2De.nextTierTitle)
 
         // Tier 3..5: 2x, 3x, 5x Equator
@@ -401,7 +401,7 @@ class SportingJourneyProgressiveTierTest {
         assertTrue(moonMetric.isMaxTier)
         assertEquals(6, moonMetric.tierLevel)
         assertEquals("To the Moon", moonMetric.name)
-        assertEquals("Max 6/6", moonMetric.tierBadgeLabel)
+        assertEquals("Max · Tier 6", moonMetric.tierBadgeLabel)
         assertEquals("", moonMetric.nextTierTitle)
         assertEquals("", moonMetric.nextTierProgressLabel)
         assertEquals("384,400 km", moonMetric.subtitle)
@@ -449,9 +449,9 @@ class SportingJourneyProgressiveTierTest {
         assertEquals("600 kWh", power.nextTierTitle)
 
         val pioneer = byType.getValue(SportingBadgeType.PIONEER_ATHLETE)
-        assertEquals(5, pioneer.tierLevel) // 5,600 d -> 15+ yr (Max 5/5)
+        assertEquals(5, pioneer.tierLevel) // 5,600 d -> 15+ yr (Max · Tier 5)
         assertTrue(pioneer.isMaxTier)
-        assertEquals("Max 5/5", pioneer.tierBadgeLabel)
+        assertEquals("Max · Tier 5", pioneer.tierBadgeLabel)
 
         val dawn = byType.getValue(SportingBadgeType.DAWN_PATROL)
         assertEquals(4, dawn.tierLevel) // 140 -> 100+ Starts (Tier 4/6)
@@ -476,9 +476,9 @@ class SportingJourneyProgressiveTierTest {
         assertEquals("10+ Podiums", podiums.nextTierTitle)
 
         val epics = byType.getValue(SportingBadgeType.EPIC_ADVENTURER)
-        assertEquals(5, epics.tierLevel) // 50 -> 50+ Epics (Max 5/5)
+        assertEquals(5, epics.tierLevel) // 50 -> 50+ Epics (Max · Tier 5)
         assertTrue(epics.isMaxTier)
-        assertEquals("Max 5/5", epics.tierBadgeLabel)
+        assertEquals("Max · Tier 5", epics.tierBadgeLabel)
 
         // Preserve Tier-1 Dawn Patrol >= 1 start and Route Master >= 5 clusters compatibility
         val tier1Compat = SportingJourneyBadgeCatalog.buildAchievements(
@@ -646,9 +646,11 @@ class SportingJourneyProgressiveTierTest {
             "$screenshotDir/01_veteran_hero_and_gallery_en_light_360dp.png"
         )
 
-        // Tap unlocked Around the World (Tier 2/6) -> shows next-tier ring (14%) and detail progress
+        // Tap unlocked Around the World (Tier 2) -> shows next-tier ring (14%) and detail progress without '/Y'
         composeRule.onNodeWithTag("trophy_card_half_way_world").performScrollTo().performClick()
-        composeRule.onNodeWithTag("trophy_tier_pill_half_way_world", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("trophy_tier_pill_half_way_world", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("Tier 2")
         val worldRing = composeRule.onNodeWithTag("trophy_next_tier_ring_half_way_world", useUnmergedTree = true)
             .fetchSemanticsNode()
         val worldProgress = worldRing.config.getOrElseNullable(SemanticsProperties.ProgressBarRangeInfo) { null }
@@ -663,9 +665,13 @@ class SportingJourneyProgressiveTierTest {
             "$screenshotDir/01b_veteran_around_world_detail_en_light_360dp.png"
         )
 
-        // Tap maxed-out Pioneer (Max 5/5) -> shows Highest tier mastered and hides next-tier block
+        // Tap maxed-out Pioneer (Max · Tier 5) -> shows Highest tier mastered and hides next-tier block
         composeRule.onNodeWithTag("trophy_card_pioneer_athlete").performScrollTo().performClick()
+        composeRule.onNodeWithTag("trophy_tier_pill_pioneer_athlete", useUnmergedTree = true)
+            .assertIsDisplayed()
+            .assertTextEquals("Max · Tier 5")
         composeRule.onNodeWithTag("trophy_detail_max_tier", useUnmergedTree = true).performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithText("Highest tier mastered", useUnmergedTree = true).assertIsDisplayed()
         composeRule.onNodeWithTag("trophy_detail_next_tier", useUnmergedTree = true).assertDoesNotExist()
     }
 
@@ -827,6 +833,28 @@ class SportingJourneyProgressiveTierTest {
                         "[$localeTag] World title must stay within card bounds",
                         titleBounds.left >= cardBounds.left && titleBounds.right <= cardBounds.right
                     )
+                    val expectedTierPill = if (localeTag == "de") "Stufe 2" else "Poz. 2"
+                    val pillBounds = composeRule.onNodeWithTag("trophy_tier_pill_half_way_world", useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .assertTextEquals(expectedTierPill)
+                        .getUnclippedBoundsInRoot()
+                    assertTrue(
+                        "[$localeTag] World tier pill must stay within card bounds",
+                        pillBounds.left >= cardBounds.left && pillBounds.right <= cardBounds.right
+                    )
+                    val pioneerCardBounds = composeRule.onNodeWithTag("trophy_card_pioneer_athlete")
+                        .performScrollTo()
+                        .getUnclippedBoundsInRoot()
+                    val expectedMaxPill = if (localeTag == "de") "Max · Stufe 5" else "Maks. · Poz. 5"
+                    val pioneerPillBounds = composeRule.onNodeWithTag("trophy_tier_pill_pioneer_athlete", useUnmergedTree = true)
+                        .assertIsDisplayed()
+                        .assertTextEquals(expectedMaxPill)
+                        .getUnclippedBoundsInRoot()
+                    assertTrue(
+                        "[$localeTag] Pioneer max pill must stay within card bounds",
+                        pioneerPillBounds.left >= pioneerCardBounds.left && pioneerPillBounds.right <= pioneerCardBounds.right
+                    )
+                    composeRule.onNodeWithTag("trophy_card_half_way_world").performScrollTo().performClick()
                     composeRule.onNodeWithTag("trophy_detail_next_tier", useUnmergedTree = true)
                         .performScrollTo()
                         .assertIsDisplayed()

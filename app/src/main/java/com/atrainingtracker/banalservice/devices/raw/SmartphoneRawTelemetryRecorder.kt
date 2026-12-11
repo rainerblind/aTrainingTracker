@@ -62,7 +62,7 @@ import kotlin.math.sqrt
  * Mirrors `PolarRawTelemetryRecorder` (`ATT-9343`, `ATT-9344`):
  * - Opt-in (`recordSmartphoneRawTelemetryEnabled == false` by default -> zero files/writers/allocations)
  * - Self-contained [SmartphoneRawSensorCapture] listener capturing IMU/GYRO/ROTVEC/BARO/STEP
- *   regardless of whether `SpeedAndLocationDevice_ATTFused` is paired or toggled post-startup
+ *   regardless of whether `AttFusedDevice` is paired or toggled post-startup
  * - Unified `CLOCK_BOOTTIME` (`SystemClock.elapsedRealtimeNanos()`) timestamps across all 9 channels
  * - Instance-scoped zero-allocation per-channel GNSS deduplication (`GNSS` vs `GNSS_FUSED`)
  * - Bounded `Channel(capacity = 8192, BufferOverflow.DROP_OLDEST)` with exact `onUndeliveredElement`

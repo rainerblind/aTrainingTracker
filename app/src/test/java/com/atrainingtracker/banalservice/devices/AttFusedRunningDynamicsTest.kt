@@ -60,8 +60,8 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 /**
- * Unit tests verifying [AttFusedRunningDynamicsController] integration in [AttFusedDevice] and
- * legacy [SpeedAndLocationDevice_ATTFused] (`ATT-9970`, `REQ-FIL-067.3`, `TST-FIL-067.3`).
+ * Unit tests verifying [AttFusedRunningDynamicsController] integration in [AttFusedDevice]
+ * (`ATT-9970`, `REQ-FIL-067.3`, `TST-FIL-067.3`).
  */
 class AttFusedRunningDynamicsTest {
 
@@ -263,28 +263,6 @@ class AttFusedRunningDynamicsTest {
         assertNull(device.getSensor(SensorType.GROUND_CONTACT_TIME))
     }
 
-    @Test
-    @Tst("TST-FIL-067.3")
-    fun legacyShimSpeedAndLocationDevice_attFused_wiresRunningDynamicsSymmetrically() {
-        val shim = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
-        assertNull(shim.getSensor(SensorType.VERTICAL_OSCILLATION))
-
-        feedRunningBurst(shim.runningDynamicsController, PhoneCarriageMode.RUN_WAIST_HIP, startMs = 1_000L)
-        assertNotNull(shim.getSensor(SensorType.VERTICAL_OSCILLATION))
-        assertNotNull(shim.getSensor(SensorType.GROUND_CONTACT_TIME))
-
-        // handleSportTypeChanged with currentCarriageMode != RUN_WAIST_HIP suppresses cleanly
-        shim.handleSportTypeChanged(10_000L)
-        assertNull(shim.getSensor(SensorType.VERTICAL_OSCILLATION))
-        assertNull(shim.getSensor(SensorType.GROUND_CONTACT_TIME))
-
-        feedRunningBurst(shim.runningDynamicsController, PhoneCarriageMode.RUN_WAIST_HIP, startMs = 20_000L)
-        assertNotNull(shim.getSensor(SensorType.VERTICAL_OSCILLATION))
-        shim.shutDown()
-        assertNull(shim.getSensor(SensorType.VERTICAL_OSCILLATION))
-        assertNull(shim.getSensor(SensorType.GROUND_CONTACT_TIME))
-    }
-
     private fun feedBilateralRunningBurst(
         controller: AttFusedRunningDynamicsController,
         mode: PhoneCarriageMode,
@@ -380,14 +358,6 @@ class AttFusedRunningDynamicsTest {
         assertNotNull(device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
         device.shutDown()
         assertNull("shutDown() must unregister GCTB", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
-
-        // Legacy shim symmetry
-        val shim = SpeedAndLocationDevice_ATTFused(mockContext, mockSensorManager)
-        assertNull(shim.getSensor(SensorType.GROUND_CONTACT_BALANCE))
-        feedBilateralRunningBurst(shim.runningDynamicsController, PhoneCarriageMode.RUN_WAIST_HIP, startMs = 1_000L)
-        assertNotNull("Legacy shim must lazily register GCTB", shim.getSensor(SensorType.GROUND_CONTACT_BALANCE))
-        shim.shutDown()
-        assertNull("Legacy shim shutDown() must unregister GCTB", shim.getSensor(SensorType.GROUND_CONTACT_BALANCE))
     }
 
     @Test

@@ -94,19 +94,21 @@ object BackupOrchestrator {
             return BackupExecutionResult(outcome = BackupOutcome.LOCK_CONTENTION)
         }
 
-        val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         return lock.use {
-            val backupFile = if (onProgress != null) {
-                BackupManager.createBackup(
-                    context,
-                    object : BackupManager.ProgressListener {
-                        override fun onProgress(message: String) {
-                            onProgress.invoke(message)
+            val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+            val backupFile = BackupManager.withHeldLock(lock) {
+                if (onProgress != null) {
+                    BackupManager.createBackup(
+                        context,
+                        object : BackupManager.ProgressListener {
+                            override fun onProgress(message: String) {
+                                onProgress.invoke(message)
+                            }
                         }
-                    }
-                )
-            } else {
-                BackupManager.createBackup(context)
+                    )
+                } else {
+                    BackupManager.createBackup(context)
+                }
             }
 
             val targets = linkedMapOf<String, Boolean>()

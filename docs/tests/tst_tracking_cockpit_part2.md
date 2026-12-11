@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.242  
+**Version**: 1.0.245  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 166
+**Total Tests**: 167
 
 ---
 
@@ -3481,6 +3481,26 @@
   4. *Behavioral Non-Regression Preservation (`TST-CON-074.4` — Regression & Governance Contract Suites)*:
      • Verify `100%` pass across `MyBTLEDeviceAddressAndSearchTest`, `MyBTLEDeviceLifecycleTest`, `BLEReconnectRobustnessTest`, `DeviceManagerSearchQueueTest`, `PolarOnlineStreamingBridgeTest`, `PolarSearchPreScanCoordinatorTest`, `PolarOfflineGattCoordinatorCoexistenceTest`, `BTSearchForNewDevicesEngineTest`, `ArchitectureConformanceContractTest`, `InterfaceSignatureDriftContractTest`, and `DetailedDesignParityContractTest` (`N/A - 0 string changes`).
 
+### TST-CON-075: **Paired BLE Target GATT Service Validation, Mismatched-Link Teardown & Deferred Search-Match Suite (`ATT-10422`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-CON-074` (`REQ-CON-074.1`–`REQ-CON-074.4`)
+- **Component**: `BleGattServiceValidator.kt`, `MyBTLEDevice.java`
+- **Type**: Unit
+- **Test Methods**:
+  - `BleGattServiceValidatorTest#allBleDeviceTypes_requirePrimaryServiceAndMeasurementChar_andAllowMultiServiceOrLegacyWithoutBattery_tstCon075_1`
+  - `MyBTLEDeviceLifecycleTest#missingTargetServiceOrFailedDiscovery_tearsDownGattWithoutBatterySensorsLastActiveOrLateReconnect_tstCon075_2`
+  - `BLEReconnectRobustnessTest#mismatchedTargetService_defersSessionMatchNotifiesSearchFailureAndPreventsReconnectStorm_tstCon075_3`
+  - `MyBTLEDeviceLifecycleTest#validTargetServiceAndMultiServicePeripherals_completeSearchMatchAndPreserveSubclassParity_tstCon075_4`
+- **Test Description**:
+  1. *Cross-Profile Target Service & Measurement Characteristic Validation (`TST-CON-075.1` — `BleGattServiceValidatorTest`)*:
+     • Verify `BleGattServiceValidator.hasRequiredTargetService(deviceType, gatt)` returns `true` across all 7 BLE `DeviceType`s (`HRM`, `BIKE_POWER`, `BIKE_SPEED`, `BIKE_CADENCE`, `BIKE_SPEED_AND_CADENCE`, `RUN_SPEED`, `BIKE_RADAR` with V1-only, V2-only, or V1+V2 characteristics) with or without optional Battery (`0x180F`), DIS (`0x180A`), RearVue light control (`6a4e2f00`), or co-hosted multi-service profiles, and returns `false` when the target service is absent, the measurement characteristic is absent, or `deviceType`/`gatt` is `null`.
+  2. *Mismatched-Service & Failed-Discovery Teardown Without Spurious Activation (`TST-CON-075.2` — `MyBTLEDeviceLifecycleTest`)*:
+     • Verify that when `onServicesDiscovered()` receives a peripheral exposing only Battery (`0x180F`) + another profile's service (e.g. `HRM`/`BIKE_POWER` connected to a Radar peripheral), or `status != GATT_SUCCESS`, or `discoverServices()` returns `false`, or service discovery times out, or direct `readNextCharacteristic(gatt)` sees a missing target service: `0` Battery reads/notifications, `0` `setLastActive()`, `0` `registerSensors()`, and `0` `configureServices()` run; `mState == DISCONNECTED`; `gatt.disconnect()` + `gatt.close()` execute synchronously; `onGattTeardownCleanup()` runs; and a subsequent late `onConnectionStateChange(rejectedGatt, 0, STATE_DISCONNECTED)` during `TRACKING` schedules `0` `mReconnectRunnable`.
+  3. *Deferred Search-Match Signaling & Non-Poisoning Reconnect Policy (`TST-CON-075.3` — `BLEReconnectRobustnessTest`)*:
+     • Verify `STATE_CONNECTED` keeps `isSearching == true` and does NOT set `mHasConnectedInSession = true` or reset backoff until `onServicesDiscovered(GATT_SUCCESS)` validates the target service; on missing target service during search for a never-matched device, `notifyStopSearching(false)` fires (`SEARCHING_STOPPED_FOR_ONE_INTENT(success=false)`), `mHasConnectedInSession` remains `false`, `mBluetoothGatt == null`, and `0` reconnect/passive `autoConnect` handles are opened; on previously session-matched (`mHasConnectedInSession == true`) mismatch — BOTH during active re-search (`hadConnectedPreviously && wasSearching`, where `DeviceSearchPeriodicRetryCoordinator` relies on `MyBTLEDevice` via `shouldKeepAliveOnSearchTimeout() == true`) AND during background reconnect (`!wasSearching`) — GATT closes immediately, `notifyStopSearching(false)` fires when searching, AND backed-off `mReconnectRunnable` (`1s -> 2s -> 4s`, no `autoConnect = true`) is independently scheduled without resetting backoff on `STATE_CONNECTED`.
+  4. *Valid Multi-Service/Legacy Activation & Subclass Regression Parity (`TST-CON-075.4` — `MyBTLEDeviceLifecycleTest`, Regression & Governance Contract Suites)*:
+     • Verify valid legacy (no Battery/DIS) and co-hosted multi-service peripherals (e.g. CPS+CSC on one MAC) transition to `CONNECTED_WITH_SERVICE`, set `mHasConnectedInSession = true`, update `lastActive`, register sensors, fire `notifyStopSearching(true)`, and run `configureServices(gatt)` + DIS backfill once per GATT handle, alongside `100%` pass across `MyBTLEDeviceAddressAndSearchTest`, `BluetoothAdapterStateMonitorTest`, `BTLERadarDeviceTest`, `BTLEHeartRateDeviceTest`, `BleDisReconnectBackfillHelperTest`, `DeviceManagerSearchQueueTest`, and governance contract suites (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3849,3 +3869,6 @@
 | `1.0.240` | 2026-12-11 | Lane 3 Author (`ATT-10112`, `--as agent1`) | `ATT-10112` | Added `[Planned]` `TST-CON-073` (`.1`–`.5`, strictly symmetric with `REQ-CON-072` `v1.0.217`) with `9` planned `@Tst("TST-CON-073.*")` methods covering BLE GATT shutdown drain & safe close (incl. re-entrant `shutDown` idempotency), null-GATT pre-scan-assist rejection / stale-callback isolation, multi-stage `BTLEHeartRateDevice` staleness rescheduling & paused-gated recovery, `BTSearchForNewDevicesEngine` permission/adapter/clone/Garmin-Member hardening, ANT+ single-broadcast `DEAD` & PCC shutdown lock, `DeviceManager` post-shutdown/disjoint-location/queue/instance isolation, and `RadarLightController` non-active unregister & `CancellationException` propagation (`N/A - 0 string changes`). |
 | `1.0.241` | 2026-12-11 | Lane 3 Author (`ATT-10112`, `--as agent1`) | `ATT-10112` | Promoted `TST-CON-073` (`.1`–`.5`, symmetric with `REQ-CON-072` `v1.0.218`) to `[Verified]` with `9` verbatim `@Tst("TST-CON-073.*")` method citations (`688/688` Tier-1 targeted & contract PASS across `53` suites, `:app:pmdMain` `0` new, `:app:detekt` `0` new, `:app:assembleDebug` PASS, live `emulator-5554` smoke `APP_PID=6357` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10112/`). |
 | `1.0.242` | 2026-12-11 | Lane 3 Author (`ATT-10112`, `--as agent1`) | `ATT-10112` | Stage 6 Bounce 1/5 heal on `TST-CON-073.2`: upgraded `BTLEHeartRateDeviceTest` to exercise `scheduleHrStalenessTimer` `15 s` stale-HR recovery + cooldown rescheduling and non-tautological `!isGattPaused()` suppression on both timer tick and `parseHeartRateMeasurement`, aligned `AtomicLong mHrStalenessGeneration` doc wording, fixed `RadarLightControllerTest` `tmpdir` nullable warning, and integrated cleanly with `ATT-10423`. |
+| `1.0.243` | 2026-12-11 | Lane 2 Author (`ATT-10422`, `--as agent1`) | `ATT-10422` | Added `[Planned]` `TST-CON-075` (`.1`–`.4`, strictly symmetric with `REQ-CON-074` `v1.0.219`) with `4` planned `@Tst("TST-CON-075.*")` test methods covering all-7-profile target service & V1/V2 radar validation (`BleGattServiceValidatorTest`), mismatched-service & failed-discovery teardown + late-disconnect suppression (`MyBTLEDeviceLifecycleTest`), deferred search-match & non-poisoning reconnect backoff (`BLEReconnectRobustnessTest`), and legacy/multi-service activation & cross-subclass regression parity (`MyBTLEDeviceLifecycleTest`, `N/A - 0 string changes`). |
+| `1.0.244` | 2026-12-11 | Lane 2 Author (`ATT-10422`, `--as agent1`) | `ATT-10422` | Gate 3 (`ATT-10451`) Rev 1 alignment on `[Planned]` `TST-CON-075.3`: added explicit coverage for `hadConnectedPreviously && wasSearching` mismatch executing BOTH backed-off `mReconnectRunnable` scheduling (no `autoConnect = true`) and `notifyStopSearching(false)` independently so previously matched devices never strand when `shouldKeepAliveOnSearchTimeout() == true` (`N/A - 0 string changes`). |
+| `1.0.245` | 2026-12-11 | Lane 1 Author (`ATT-10422`, `--as agent1`) | `ATT-10422` | Promoted `TST-CON-075` (`.1`–`.4`, symmetric with `REQ-CON-074` `v1.0.220`) to `[Verified]` with `4` verbatim `@Tst("TST-CON-075.*")` methods (`793/793` Android PASS across `71` suites + `25/25` Python PASS across `2` suites on rebased `d325350a`: `BleGattServiceValidatorTest 1/1`, `MyBTLEDeviceLifecycleTest 22/22`, `BLEReconnectRobustnessTest 20/20`, `MyBTLEDeviceAddressAndSearchTest 14/14`, `BluetoothAdapterStateMonitorTest 2/2`, `BTLERadarDeviceTest 74/74`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, `SystemLiveTrackingRequirementsContractTest 5/5`, plus `61` adjacent BLE/Polar/Tracker/governance suites; `:app:detekt` `0` findings, `:app:pmdMain` `60 <= 62` baseline, live `emulator-5554` smoke `APP_PID=9958` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10422/`). |

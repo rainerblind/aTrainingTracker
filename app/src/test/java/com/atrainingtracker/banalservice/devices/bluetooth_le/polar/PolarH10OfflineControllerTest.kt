@@ -1338,7 +1338,7 @@ class PolarH10OfflineControllerTest {
 
         every { mockSamplesDb.patchMissingHrAndRrSamples(any(), any(), any(), any()) } answers {
             yieldActiveDuringPatch.set(PolarOfflineGattCoordinator.isOfflineGattYieldActive("1C3B2421", "AA:BB:CC:DD:EE:FF"))
-            Thread.sleep(110L) // Exceeds fetchExerciseTimeoutMs=80L: must NOT abort!
+            runBlocking { delay(110L) } // Exceeds fetchExerciseTimeoutMs=80L: must NOT abort!
             WorkoutSamplesHrRrBackfillHelper.BackfillPatchResult(3, 3, 3)
         }
         coEvery { mockRrRepo.insertIntervals(any()) } coAnswers {

@@ -2470,6 +2470,7 @@ class BTLERadarDeviceTest {
             every { ctrlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE) } returns ctrlWriteChar
             every { ctrlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY) } returns ctrlNotifyChar
 
+            every { gatt.discoverServices() } returns true
             every { gatt.writeDescriptor(any()) } returns true
             every { gatt.requestMtu(any()) } returns true
             return mapOf(

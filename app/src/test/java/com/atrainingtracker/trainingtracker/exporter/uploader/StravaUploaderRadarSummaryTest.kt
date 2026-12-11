@@ -29,6 +29,7 @@ import com.atrainingtracker.trainingtracker.exporter.FileFormat
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutSummaryUpdateData
@@ -61,15 +62,15 @@ class StravaUploaderRadarSummaryTest {
         private val onRequestCaptured: (Map<String, String>) -> Unit
     ) : StravaUploader(context) {
 
-        override fun getStravaActivity(stravaActivityId: String): JSONObject? {
-            return JSONObject().apply {
+        override fun getStravaActivityResult(stravaActivityId: String): StravaApiResult<JSONObject> {
+            return StravaApiResult.Success(JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
 
-        override fun updateStravaActivity(stravaActivityId: String, requestBody: RequestBody): JSONObject? {
+        override fun updateStravaActivityResult(stravaActivityId: String, requestBody: RequestBody): StravaApiResult<JSONObject> {
             if (requestBody is FormBody) {
                 val map = mutableMapOf<String, String>()
                 for (i in 0 until requestBody.size) {
@@ -77,11 +78,11 @@ class StravaUploaderRadarSummaryTest {
                 }
                 onRequestCaptured(map)
             }
-            return JSONObject().apply {
+            return StravaApiResult.Success(JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
     }
 
@@ -315,5 +316,56 @@ class StravaUploaderRadarSummaryTest {
 
         assertTrue(result.success())
         assertEquals("Indoor session.", capturedFormBody?.get("description"))
+    }
+
+    @Test
+    @Tst("TST-EXP-055.3")
+    fun containsRadarSummary_handlesFrenchJapaneseCrossLocaleAndPlainNotes() {
+        val frSummary = "📡 Radar : 50 véhicules ont dépassé (1.2/km) • 🚀 Max 90 km/h"
+        val jaSummary = "📡 レーダー: 50 台の車両が通過 (1.2/km) • 🚀 最高 90 km/h"
+        val enSummary = "📡 Radar: 50 vehicles passed (1.2/km) • 🚀 Max 90 km/h"
+
+        assertTrue(StravaApiHttpSupport.containsRadarSummary("Belle sortie.\n\n$frSummary", frSummary))
+        assertTrue(StravaApiHttpSupport.containsRadarSummary("楽しいライド。\n\n$jaSummary", jaSummary))
+        assertTrue("Cross-locale EN->JA must not duplicate", StravaApiHttpSupport.containsRadarSummary("Notes.\n\n$enSummary", jaSummary))
+        assertTrue("Cross-locale JA->EN must not duplicate", StravaApiHttpSupport.containsRadarSummary("Notes.\n\n$jaSummary", enSummary))
+        assertEquals(false, StravaApiHttpSupport.containsRadarSummary("Great ride through the hills.", enSummary))
+        assertEquals(false, StravaApiHttpSupport.containsRadarSummary("Strong signal 📡 today", enSummary))
+    }
+
+    @Test
+    @Tst("TST-EXP-055.3")
+    fun doUpdate_withJapaneseRadarSummaryAlreadyPresent_doesNotDuplicate() {
+        every { TrainingApplication.uploadStravaRadarSummary() } returns true
+        every { context.getString(R.string.radar_summary_header, *anyVararg()) } answers {
+            val formatArgs = args[1] as Array<*>
+            "📡 レーダー: ${formatArgs[0]} 台の車両が通過 (${formatArgs[1]}/km)"
+        }
+
+        val existingJapanese = "朝ライド。\n\n📡 レーダー: 50 台の車両が通過 (1.2/km) • 🚀 Max 90 km/h"
+        val summaryData = WorkoutSummaryUpdateData(
+            sportId = 1L,
+            workoutName = "Morning Ride",
+            description = existingJapanese,
+            trainer = false,
+            commute = false,
+            race = false,
+            bSportString = "BIKE",
+            bSportType = BSportType.BIKE,
+            equipmentId = null
+        )
+        every { mockWorkoutRepository.getWorkoutSummaryUpdateData("test_file") } returns summaryData
+        every { mockWorkoutRepository.getRadarTrafficSummary("test_file") } returns RadarTrafficSummary(
+            totalVehicles = 50,
+            vehiclesPerKm = 1.2,
+            maxVehicleSpeedMps = 90.0 / 3.6,
+            maxApproachSpeedMps = 50.0 / 3.6
+        )
+
+        val uploader = createUploader()
+        val result = uploader.doUpdate(ExportInfo("test_file", FileFormat.TCX, ExportType.COMMUNITY), false)
+
+        assertTrue(result.success())
+        assertEquals(existingJapanese, capturedFormBody?.get("description"))
     }
 }

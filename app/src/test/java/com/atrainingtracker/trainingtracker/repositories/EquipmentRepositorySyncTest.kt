@@ -61,6 +61,7 @@ class EquipmentRepositorySyncTest {
         mockContext = mockk(relaxed = true)
         every { mockContext.applicationContext } returns mockApplication
         every { mockContext.packageName } returns "com.atrainingtracker"
+        every { mockApplication.packageName } returns "com.atrainingtracker"
 
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
@@ -127,6 +128,7 @@ class EquipmentRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-EXP-055.4")
     fun testThrowableInRunGuaranteesResetToFalse() {
         assertFalse(EquipmentRepository.isSyncing.value)
 
@@ -136,6 +138,11 @@ class EquipmentRepositorySyncTest {
         thread.run()
 
         assertFalse("EquipmentRepository.isSyncing MUST reset to false even when an unhandled Throwable occurs", EquipmentRepository.isSyncing.value)
+        assertEquals(
+            "Throwable in run() must set RETRYABLE_FAILURE so workers never fall back to stale-timestamp success",
+            StravaEquipmentSynchronizeThread.SyncOutcome.RETRYABLE_FAILURE,
+            thread.lastOutcome
+        )
     }
 
     @Test
@@ -204,16 +211,62 @@ class EquipmentRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-EXP-055.4")
     fun testNonBlockingDialogFreeExecutionAndBroadcast() {
-        var broadcastCalled = false
+        var appBroadcastCalled = false
+        var rawContextBroadcastCalled = false
+        every { mockApplication.sendBroadcast(any()) } answers {
+            appBroadcastCalled = true
+        }
         every { mockContext.sendBroadcast(any()) } answers {
-            broadcastCalled = true
+            rawContextBroadcastCalled = true
         }
 
         val thread = StravaEquipmentSynchronizeThread(mockContext)
         thread.run()
 
-        assertTrue("Broadcast must be sent upon synchronization completion", broadcastCalled)
+        assertTrue("Broadcast must be sent via applicationContext upon synchronization completion", appBroadcastCalled)
+        assertFalse("Raw Activity context must NOT be retained for broadcasts", rawContextBroadcastCalled)
+    }
+
+    @Test
+    @Tst("TST-EXP-055.4")
+    fun testConcurrentTryAcquireAndReleaseSync_neverAllowsTwoWinnersOrClobbersActiveState() {
+        val threadsCount = 6
+        val rounds = 200
+        val clobberDetected = java.util.concurrent.atomic.AtomicBoolean(false)
+        val executor = java.util.concurrent.Executors.newFixedThreadPool(threadsCount)
+        try {
+            for (round in 0 until rounds) {
+                val startLatch = java.util.concurrent.CountDownLatch(1)
+                val doneLatch = java.util.concurrent.CountDownLatch(threadsCount)
+                val winners = java.util.concurrent.atomic.AtomicInteger(0)
+
+                repeat(threadsCount) {
+                    executor.execute {
+                        try {
+                            startLatch.await()
+                            if (EquipmentRepository.tryAcquireSync()) {
+                                winners.incrementAndGet()
+                                if (!EquipmentRepository.isSyncing.value) {
+                                    clobberDetected.set(true)
+                                }
+                                EquipmentRepository.releaseSync()
+                            }
+                        } finally {
+                            doneLatch.countDown()
+                        }
+                    }
+                }
+                startLatch.countDown()
+                assertTrue(doneLatch.await(10, java.util.concurrent.TimeUnit.SECONDS))
+                assertTrue("At least 1 thread must acquire per round", winners.get() >= 1)
+                assertFalse("isSyncing must return to false after all threads finish round", EquipmentRepository.isSyncing.value)
+            }
+            assertFalse("Active winner's isSyncing == true must never be clobbered by prior releaser", clobberDetected.get())
+        } finally {
+            executor.shutdownNow()
+        }
     }
 
     @Test

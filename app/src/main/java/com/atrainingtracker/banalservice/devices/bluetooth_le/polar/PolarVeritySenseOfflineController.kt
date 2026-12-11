@@ -315,9 +315,13 @@ object PolarVeritySenseOfflineController {
     }
 
     /**
-     * Synchronous blocking convenience entry point invoked by `TrackerService.endWorkout()` before exports
-     * (`REQ-SET-109.1`).
+     * Legacy synchronous blocking entry point kept strictly for `IF-SWE-04` / `SYS-IF-01` ABI compatibility.
+     * Production callers MUST use suspend [stopAndBackfillWorkout] (`ATT-9943`, `ATT-10116`).
      */
+    @Deprecated(
+        message = "Legacy synchronous wrapper; use suspend stopAndBackfillWorkout() instead",
+        level = DeprecationLevel.WARNING
+    )
     @JvmStatic
     @JvmOverloads
     fun stopAndBackfillWorkoutBlocking(
@@ -408,16 +412,6 @@ object PolarVeritySenseOfflineController {
         } finally {
             resetArmedState(expectedArmedToken)
             if (showOwnNotification && needsBackfill) dismissSyncNotification(appContext)
-        }
-    }
-
-    /**
-     * Synchronous blocking convenience wrapper for UI callers (`REQ-SET-109.3`).
-     */
-    @JvmStatic
-    fun syncPendingWorkoutBlocking(context: Context, workoutId: Long): Boolean {
-        return runBlocking(dispatcher) {
-            syncPendingWorkout(context, workoutId)
         }
     }
 

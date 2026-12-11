@@ -29,7 +29,7 @@ import android.util.Log
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
-import com.atrainingtracker.banalservice.devices.AltitudeFromPressureDevice
+import com.atrainingtracker.banalservice.devices.AttFusedDevice
 import com.atrainingtracker.banalservice.devices.ClockDevice
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
@@ -391,17 +391,15 @@ class TrackingRobustnessTest {
     // =========================================================================
 
     @Test
-    fun testAltitudeFromPressureDeviceShutDown_doesNotRegisterReceiver() {
-        val device = AltitudeFromPressureDevice(mockContext, mockSensorManager)
-
-        // Construction registers 2 receivers (MyDevice accumulator receiver + GPS provider receiver)
-        verify(exactly = 2) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
+    fun testAttFusedDeviceShutDown_doesNotRegisterReceiver() {
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        clearStaticMockk(ContextCompat::class, answers = false)
 
         device.shutDown()
 
-        // shutDown() must NOT register any receiver; call count remains exactly 2
-        verify(exactly = 2) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
-        assertFalse("Device must not be calibrated after shutdown", device.isCalibrated)
+        // shutDown() must NOT register any new receiver
+        verify(exactly = 0) { ContextCompat.registerReceiver(any(), any(), any(), any()) }
+        assertFalse("Device must not be calibrated after shutdown", device.isAltimeterCalibrated())
     }
 
     @Test

@@ -28,8 +28,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 
 /**
  * Coordinates lowest-priority virtual `STEP_LENGTH` (`m`) and `VERTICAL_RATIO` (`%`) derivation
- * and Rule-52 dynamic sensor registration for [AttFusedDevice] and legacy
- * [SpeedAndLocationDevice_ATTFused] (`REQ-FIL-075.1`, `ATT-10011`).
+ * and Rule-52 dynamic sensor registration for [AttFusedDevice] (`REQ-FIL-075.1`, `ATT-10011`).
  *
  * Lock discipline: [slLock] is strictly a leaf lock; all [MySensorManager] reads occur BEFORE
  * acquiring [slLock], and all [MySensor] registrations, value updates, and unregistrations execute

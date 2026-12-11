@@ -38,7 +38,7 @@ import androidx.core.content.ContextCompat
  * Registers directly against Android [SensorManager] on a dedicated background [HandlerThread]
  * whenever an opt-in raw recording session starts/resumes, and unregisters cleanly on stop.
  * Decouples raw IMU (`ACC`, `GYRO`, `ROTVEC`), barometer (`BARO`), and step-detector (`STEP`)
- * capture from `SpeedAndLocationDevice_ATTFused` so recording works on default Google Fused /
+ * capture from `AttFusedDevice` so recording works on default Google Fused /
  * GPS / indoor configurations and when toggled on post-startup without duplicate rows.
  */
 internal class SmartphoneRawSensorCapture(

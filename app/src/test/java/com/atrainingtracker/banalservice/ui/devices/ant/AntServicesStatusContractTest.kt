@@ -18,44 +18,91 @@
 
 package com.atrainingtracker.banalservice.ui.devices.ant
 
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.ui.devices.PairingProtocolBottomSheet
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockkStatic
+import io.mockk.unmockkAll
+import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and contract test verifying contextual ANT+ status guidance
+ * Behavioral Compose UI and contract tests verifying contextual ANT+ status guidance
  * components and UI integration (REQ-UI-296, TST-UI-256, ATT-2513).
  */
 // Linked test specs: TST-UI-269
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AntServicesStatusContractTest {
 
-    @Test
-    fun testAntServicesStatusCardDeclaration() {
-        val cardClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusCardKt")
-        assertNotNull("AntServicesStatusCardKt class must exist", cardClass)
-        val hasCardComposable = cardClass.declaredMethods.any { it.name.startsWith("AntServicesStatusCard") }
-        assertTrue("Must declare @Composable AntServicesStatusCard", hasCardComposable)
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
-        val defaultStrings = LocalizationTestCache.getStrings("values")
-        assertTrue("Must define ant_status_card_title", defaultStrings.containsKey("ant_status_card_title"))
-        assertTrue("Must define ant_status_card_desc", defaultStrings.containsKey("ant_status_card_desc"))
-        assertTrue("Must define ant_status_card_action", defaultStrings.containsKey("ant_status_card_action"))
+    @After
+    fun tearDown() {
+        unmockkAll()
     }
 
     @Test
-    fun testAntServicesStatusSheetDeclaration() {
-        val sheetClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.ant.AntServicesStatusSheetKt")
-        assertNotNull("AntServicesStatusSheetKt class must exist", sheetClass)
-        val hasSheetComposable = sheetClass.declaredMethods.any { it.name.startsWith("AntServicesStatusSheet") }
-        assertTrue("Must declare @Composable AntServicesStatusSheet", hasSheetComposable)
+    fun testAntServicesStatusCard_rendersCopyAndInvokesCheckAction() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var checkClicked = false
 
-        val banalClass = Class.forName("com.atrainingtracker.banalservice.BANALService")
-        val banalMethods = banalClass.methods.map { it.name }
-        assertTrue("Must check ANT Plugin service", banalMethods.contains("isANTPluginServiceInstalled"))
-        assertTrue("Must check ANT Radio service", banalMethods.contains("isANTRadioServiceInstalled"))
-        assertTrue("Must check ANT USB service with USB host feature", banalMethods.contains("isANTUSBServiceInstalled"))
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AntServicesStatusCard(onCheckStatusClick = { checkClicked = true })
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_status_card_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_status_card_desc)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_status_card_action))
+            .assertIsDisplayed()
+            .performClick()
+        assertTrue("Clicking ANT+ status action must invoke callback", checkClicked)
+    }
+
+    @Test
+    fun testAntServicesStatusSheet_rendersServicesStatusAndDismissesOnOk() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        mockkStatic(BANALService::class)
+        every { BANALService.isANTPluginServiceInstalled(any()) } returns true
+        every { BANALService.isANTRadioServiceInstalled() } returns false
+        every { BANALService.hasUsbHostFeature(any()) } returns true
+        every { BANALService.isANTUSBServiceInstalled() } returns false
+
+        var dismissed = false
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                AntServicesStatusSheet(onDismiss = { dismissed = true })
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_status_sheet_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_status_usb_dongle_note)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ANT_Installation)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_service_plugin_name)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_service_radio_name)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.ant_service_usb_name)).assertIsDisplayed()
 
         // REQ-UI-309 / ATT-2749: Untinted official ANT+ logo and elimination of BLE hint
         val defaultStrings = LocalizationTestCache.getStrings("values")
@@ -63,35 +110,50 @@ class AntServicesStatusContractTest {
             "Must not reference ant_status_ble_alternative_note (REQ-UI-309)",
             defaultStrings.containsKey("ant_status_ble_alternative_note")
         )
+
+        composeTestRule.onNodeWithText(context.getString(R.string.OK))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertTrue("Clicking OK must dismiss AntServicesStatusSheet", dismissed)
     }
 
     @Test
-    fun testDeviceListScreenIntegratesAntStatusCard() {
-        val listScreenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicelist.DeviceListScreenKt")
-        assertNotNull("DeviceListScreenKt class must exist", listScreenClass)
-        val hasDeviceListComposable = listScreenClass.declaredMethods.any { it.name.startsWith("DeviceListScreen") }
-        assertTrue("Must declare @Composable DeviceListScreen", hasDeviceListComposable)
+    fun testPairingProtocolBottomSheet_gatesAntPlusOnServiceInstallationAndSelectsBle() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        mockkStatic(BANALService::class)
+        var allAntInstalled = false
+        every { BANALService.areAllANTServicesInstalled(any()) } answers { allAntInstalled }
 
-        val banalClass = Class.forName("com.atrainingtracker.banalservice.BANALService")
-        assertTrue("Must evaluate areAllANTServicesInstalled", banalClass.methods.any { it.name == "areAllANTServicesInstalled" })
-    }
+        var selectedProtocol: Protocol? = null
+        var antMissingTriggered = false
 
-    @Test
-    fun testDevicesTabbedScreenIntegratesAntStatusSheetAndMenu() {
-        val tabScreenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenKt")
-        assertNotNull("DevicesTabbedScreenKt class must exist", tabScreenClass)
-        val hasTabScreenComposable = tabScreenClass.declaredMethods.any { it.name.startsWith("DevicesTabbedScreen") }
-        assertTrue("Must declare @Composable DevicesTabbedScreen", hasTabScreenComposable)
-    }
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                PairingProtocolBottomSheet(
+                    onProtocolSelected = { selectedProtocol = it },
+                    onDismiss = {},
+                    onAntServicesMissing = { antMissingTriggered = true }
+                )
+            }
+        }
 
-    @Test
-    fun testPairingProtocolBottomSheetChecksAntServices() {
-        val sheetClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.PairingProtocolBottomSheetKt")
-        assertNotNull("PairingProtocolBottomSheetKt class must exist", sheetClass)
-        val hasPairingComposable = sheetClass.declaredMethods.any { it.name.startsWith("PairingProtocolBottomSheet") }
-        assertTrue("Must declare @Composable PairingProtocolBottomSheet", hasPairingComposable)
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_pair_protocol_ant))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertTrue("Clicking ANT+ when services are missing must invoke onAntServicesMissing", antMissingTriggered)
+        assertEquals(null, selectedProtocol)
 
-        val banalClass = Class.forName("com.atrainingtracker.banalservice.BANALService")
-        assertTrue("Must check areAllANTServicesInstalled before selecting ANT+", banalClass.methods.any { it.name == "areAllANTServicesInstalled" })
+        allAntInstalled = true
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_pair_protocol_ant))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(Protocol.ANT_PLUS, selectedProtocol)
+
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_pair_protocol_ble))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(Protocol.BLUETOOTH_LE, selectedProtocol)
     }
 }

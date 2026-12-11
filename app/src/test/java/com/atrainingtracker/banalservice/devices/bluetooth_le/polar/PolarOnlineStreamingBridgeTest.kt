@@ -3641,8 +3641,11 @@ class PolarOnlineStreamingBridgeTest {
             assertTrue("Replacement renegotiation #2 must enter stopStreaming", stop2Entered.await(5L, java.util.concurrent.TimeUnit.SECONDS))
 
             // 4. Release stale renegotiation #1 so its finally { onAccRenegotiationAborted() } runs WHILE replacement #2 is active
+            val staleRenegotiationExited = java.util.concurrent.CountDownLatch(1)
+            bridge.setOnRenegotiationExitForTesting { staleRenegotiationExited.countDown() }
             stop1Release.countDown()
-            Thread.sleep(60L)
+            assertTrue("Stale renegotiation #1 must complete finally { onAborted() }", staleRenegotiationExited.await(5L, java.util.concurrent.TimeUnit.SECONDS))
+            bridge.setOnRenegotiationExitForTesting(null)
             assertEquals(
                 "Stale cancelled renegotiation's onAborted must NOT launch ACC while replacement renegotiation is in progress",
                 listOf(100, 200),

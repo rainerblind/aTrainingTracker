@@ -108,25 +108,15 @@ class DeviceManagerSearchQueueTest {
     }
 
     private fun setCurrentlySearching(deviceManager: DeviceManager, device: MyRemoteDevice?) {
-        val field = DeviceManager::class.java.getDeclaredField("cMyRemoteDeviceCurrentlySearchingFor")
-        field.isAccessible = true
-        field.set(deviceManager, device)
+        deviceManager.setCurrentlySearchingForTesting(device)
     }
 
     private fun setDeviceTries(deviceManager: DeviceManager, device: MyRemoteDevice, tries: Int) {
-        val field = DeviceManager::class.java.getDeclaredField("mMyRemoteDeviceTries")
-        field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val map = field.get(deviceManager) as MutableMap<MyRemoteDevice, Int>
-        map[device] = tries
+        deviceManager.getMyRemoteDeviceTriesForTesting()[device] = tries
     }
 
-    private fun getRemoteDevicesMap(deviceManager: DeviceManager): MutableMap<Long, MyRemoteDevice> {
-        val field = DeviceManager::class.java.getDeclaredField("mMyRemoteDevices")
-        field.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        return field.get(deviceManager) as MutableMap<Long, MyRemoteDevice>
-    }
+    private fun getRemoteDevicesMap(deviceManager: DeviceManager): MutableMap<Long, MyRemoteDevice> =
+        deviceManager.getMyRemoteDevicesForTesting()
 
     @Test
     fun testAlienDeviceEventIgnoredAndQueueNotPreempted() {
@@ -480,9 +470,7 @@ class DeviceManagerSearchQueueTest {
 
         // Trigger TRACKING -> READY via mTrackingStateChangedReceiver
         every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.READY
-        val receiverField = DeviceManager::class.java.getDeclaredField("mTrackingStateChangedReceiver")
-        receiverField.isAccessible = true
-        val receiver = receiverField.get(deviceManager) as android.content.BroadcastReceiver
+        val receiver = deviceManager.getTrackingStateChangedReceiverForTesting()
         setCurrentlySearching(deviceManager, liveConnected) // prevent startSearchForPairedDevices DB queries
         receiver.onReceive(mockBanalService, mockk(relaxed = true))
 
@@ -500,10 +488,7 @@ class DeviceManagerSearchQueueTest {
     fun testThreeAbsentKeepAliveDevices_withTries3_searchedOnceAndDeviceTriesCleared_TST_SET_125_3() {
         val deviceManager = DeviceManager(mockBanalService, mockSensorManager)
         val devicesMap = getRemoteDevicesMap(deviceManager)
-        val triesField = DeviceManager::class.java.getDeclaredField("mMyRemoteDeviceTries")
-        triesField.isAccessible = true
-        @Suppress("UNCHECKED_CAST")
-        val triesMap = triesField.get(deviceManager) as MutableMap<MyRemoteDevice, Int>
+        val triesMap = deviceManager.getMyRemoteDeviceTriesForTesting()
 
         val d1 = mockk<MyRemoteDevice>(relaxed = true)
         val d2 = mockk<MyRemoteDevice>(relaxed = true)

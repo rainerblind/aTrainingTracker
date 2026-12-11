@@ -18,47 +18,86 @@
 
 package com.atrainingtracker.banalservice.ui.devices
 
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.helpers.UIHelper
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Unit and contract tests for DeviceTypeSelectionDialog (REQ-UI-290, TST-UI-250, ATT-2625).
- * Verifies that the dialog defaults to omitting the "Alle" button (showAllOption = false)
- * during sensor pairing flows while preserving targeted device profile resolution.
+ * Behavioral Compose UI and domain tests for DeviceTypeSelectionDialog (REQ-UI-290, TST-UI-250, ATT-2625).
+ * Verifies that the dialog defaults to omitting the "All" button (showAllOption = false)
+ * during sensor pairing flows while preserving targeted device profile resolution and optional All selection.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DeviceTypeSelectionDialogTest {
 
-    private val dialogClass: Class<*> by lazy {
-        Class.forName("com.atrainingtracker.banalservice.ui.devices.DeviceTypeSelectionDialogKt")
-    }
+    @get:Rule
+    val composeTestRule = createComposeRule()
 
     @Test
-    fun testDialogClassExists() {
-        assertNotNull("DeviceTypeSelectionDialogKt class must exist", dialogClass)
-    }
+    fun testDeviceTypeSelectionDialog_omitsAllOptionByDefaultAndSelectsRemoteType() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var selectedType: DeviceType? = null
 
-    @Test
-    fun testDeviceTypeSelectionDialog_hasShowAllOptionDefaultParameter() {
-        val methods = dialogClass.declaredMethods
-        val hasDefaultMethod = methods.any { method ->
-            method.name.startsWith("DeviceTypeSelectionDialog") &&
-                method.parameterTypes.contains(Boolean::class.javaPrimitiveType)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceTypeSelectionDialog(
+                    protocol = Protocol.BLUETOOTH_LE,
+                    onSelected = { selectedType = it },
+                    onDismiss = {}
+                )
+            }
         }
-        assertTrue(
-            "DeviceTypeSelectionDialog must declare showAllOption boolean parameter",
-            hasDefaultMethod
-        )
+
+        composeTestRule.onNodeWithText(context.getString(R.string.select_device_type)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_all)).assertDoesNotExist()
+
+        val hrmLabel = context.getString(UIHelper.getNameId(DeviceType.HRM))
+        composeTestRule.onNodeWithText(hrmLabel)
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(DeviceType.HRM, selectedType)
     }
 
     @Test
-    fun testDeviceTypeSelectionDialog_declaresComposableSignature() {
-        val methods = dialogClass.declaredMethods
-        val composableMethods = methods.filter { it.name.startsWith("DeviceTypeSelectionDialog") }
-        assertTrue("DeviceTypeSelectionDialog composable must be declared", composableMethods.isNotEmpty())
+    fun testDeviceTypeSelectionDialog_showsAllOptionWhenEnabledAndInvokesCallback() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var selectedType: DeviceType? = null
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                DeviceTypeSelectionDialog(
+                    protocol = Protocol.ANT_PLUS,
+                    onSelected = { selectedType = it },
+                    onDismiss = {},
+                    showAllOption = true
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(context.getString(R.string.devices_all))
+            .assertIsDisplayed()
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(DeviceType.ALL, selectedType)
     }
 
     @Test

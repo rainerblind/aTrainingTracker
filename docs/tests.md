@@ -1,9 +1,9 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.380  
+**Version**: 1.0.383  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
@@ -15,10 +15,10 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |
 | :--- | :--- | :--- | :---: | :---: | :---: | :---: |
 | [Tracking & Live Sensor Cockpit (Part 1)](tests/tst_tracking_cockpit_part1.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 87 | 87 | 0 | 0 |
-| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 166 | 166 | 0 | 0 |
+| [Tracking & Live Sensor Cockpit (Part 2)](tests/tst_tracking_cockpit_part2.md) | Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle. | `CON`, `FIL`, `FUSION`, `SEN`, `TRK` | 167 | 167 | 0 | 0 |
 | [Post-Workout Analytics & Periods](tests/tst_aftermath_periods.md) | Post-workout analytics, period statistics, zone distributions, HRV/workout dynamics, radar analytics. | `HRV`, `PER`, `PERF`, `RAD`, `SPT`, `WKO` | 100 | 97 | 3 | 0 |
 | [Maps, Polylines & Navigation](tests/tst_maps_navigation.md) | Map rendering, polylines, climbs, navigation overlays, GPX track follow-me, radar map overlays. | `CLM`, `GEO`, `MAP`, `NAV`, `RAD` | 84 | 83 | 1 | 0 |
-| [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 152 | 152 | 0 | 0 |
+| [Persistence, Migration & Cloud Export](tests/tst_data_migration_export.md) | Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX/radar export. | `DAT`, `EXP`, `EXT`, `MIG`, `RAD` | 154 | 154 | 0 | 0 |
 | [Settings, Profiles & Localization](tests/tst_settings_profiles.md) | Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity. | `LOC`, `PRI`, `SET` | 138 | 134 | 4 | 0 |
 | [UI Components & Design System (Part 1)](tests/tst_ui_design_system_part1.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI`, `UNT` | 244 | 226 | 18 | 0 |
 | [UI Components & Design System (Part 2)](tests/tst_ui_design_system_part2.md) | Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts. | `UI` | 154 | 154 | 0 | 0 |
@@ -28,7 +28,7 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | [Jubilee Milestones & App Reviews](tests/tst_aftermath_reviews.md) | Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions. | `REV` | 28 | 28 | 0 | 0 |
 | [Store Presence](tests/tst_store_presence.md) | Store presence, Google Play listings, screenshots, store metadata contract testing, and release governance. | `STP` | 11 | 11 | 0 | 0 |
 
-**Total Living Tests**: 1573 across 13 domain shards.
+**Total Living Tests**: 1576 across 13 domain shards.
 
 ---
 
@@ -161,3 +161,4 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.329` | 2026-12-06 | Lane 3 Author (`ATT-10149`, `--as agent1`) | `ATT-10149` | Added `[Planned]` `TST-STB-040` (`.1`–`.4`) in `tst_process_stability_part2.md` (`v1.0.128`) and synchronized master index (`Part2=129/120/0/9`, `Total=1526`). |
 | `1.0.360` | 2026-12-09 | Lane 2 Author (`ATT-10115`, `--as agent1`) | `ATT-10115` | Synchronized master index for verified `TST-SET-147` (`.1`–`.5`) in `tst_settings_profiles.md` (`v1.0.114`, `Settings=136/132/4/0`, `Total=1554`). |
 | `1.0.364` | 2026-12-10 | Lane 2 Author (`ATT-10403`, `--as agent1`) | `ATT-10403` | Synchronized master index for verified `TST-PRO-158` (`.1`–`.3`) in `tst_process_stability_part2.md` (`v1.0.182`, `Part2=149/140/1/8`, `Total=1557`). |
+| `1.0.383` | 2026-12-11 | Lane 2 Author (`ATT-10198`, `--as agent1`) | `ATT-10198` | Added and promoted `TST-MIG-065` (`.1`–`.6`) to `[Verified]` in `tst_data_migration_export.md` (`v1.0.92`, `112/112` Tier-1 PASS across `19` suites, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10198/`) and synchronized master index (`Migration=154/154/0/0`, `Total=1576`). |

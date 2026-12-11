@@ -45,8 +45,8 @@ import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 /**
- * Robolectric lifecycle & Rule-52 tests for [AttFusedStepLengthController], [AttFusedDevice],
- * and legacy [SpeedAndLocationDevice_ATTFused] (`REQ-FIL-075.1`, `TST-FIL-075.1`, `ATT-10011`).
+ * Robolectric lifecycle & Rule-52 tests for [AttFusedStepLengthController] and [AttFusedDevice]
+ * (`REQ-FIL-075.1`, `TST-FIL-075.1`, `ATT-10011`).
  */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
@@ -136,55 +136,6 @@ class AttFusedStepLengthControllerTest {
             assertNull("Switching sport to BIKE must unregister virtual VR", attFused.mVerticalRatioSensor)
         } finally {
             attFused.shutDown()
-        }
-    }
-
-    @Test
-    @Tst("TST-FIL-075.1")
-    fun testLegacySpeedAndLocationDeviceAttFused_postOnNewLocationAndLifecycleParity_tstFil075_1() {
-        val hrmDevice = stubDevice(DeviceType.HRM, "Polar H10")
-        val cadSensor = MySensor<Double>(hrmDevice, SensorType.CADENCE).apply { newValue(90.0) }
-        val voSensor = MySensor<Double>(hrmDevice, SensorType.VERTICAL_OSCILLATION).apply { newValue(8.0) }
-        sensorManager.registerSensor(cadSensor)
-        sensorManager.registerSensor(voSensor)
-
-        val legacy = SpeedAndLocationDevice_ATTFused(context, sensorManager)
-        try {
-            legacy.setSportContextHintForTesting(SportContextHint.RUNNING)
-            assertNull(legacy.mStepLengthSensor)
-
-            // Feed 6 consecutive 1-Hz moving GPS fixes (~16.6 m North at 3.0 m/s) -> releases cold-start pin & emits SL/VR
-            for (i in 0..5) {
-                val tMs = 1_000_000L + i * 1_000L
-                val loc = Location("gps").apply {
-                    latitude = 48.0000 + i * 0.00003
-                    longitude = 9.0000
-                    speed = 3.0f
-                    bearing = 0.0f
-                    accuracy = 4.0f
-                    time = tMs
-                    elapsedRealtimeNanos = tMs * 1_000_000L
-                }
-                legacy.onLocationChanged(loc)
-            }
-            assertNotNull(
-                "Legacy ATT_FUSED must register virtual STEP_LENGTH when running " +
-                    "(ekfSpeed=${legacy.ekf.speedMps}, cad=${sensorManager.getSensor(SensorType.CADENCE)?.value}, " +
-                    "vo=${sensorManager.getSensor(SensorType.VERTICAL_OSCILLATION)?.value}, " +
-                    "sport=${legacy.cadenceController.resolveActiveBSportType()})",
-                legacy.mStepLengthSensor
-            )
-            assertNotNull(
-                "Legacy ATT_FUSED must register virtual VERTICAL_RATIO when running",
-                legacy.mVerticalRatioSensor
-            )
-
-            // Indoor suppression & reset clear cleanly
-            legacy.setIndoorMode(true)
-            assertNull(legacy.mStepLengthSensor)
-            assertNull(legacy.mVerticalRatioSensor)
-        } finally {
-            legacy.shutDown()
         }
     }
 

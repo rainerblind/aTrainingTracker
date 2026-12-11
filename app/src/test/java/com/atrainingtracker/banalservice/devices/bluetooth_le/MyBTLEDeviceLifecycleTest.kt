@@ -101,20 +101,10 @@ class MyBTLEDeviceLifecycleTest {
         public override fun disconnectFromGatt() { super.disconnectFromGatt() }
 
         fun triggerCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {
-            val method = MyBTLEDevice::class.java.getDeclaredMethod(
-                "characteristicUpdate",
-                BluetoothGatt::class.java,
-                BluetoothGattCharacteristic::class.java
-            )
-            method.isAccessible = true
-            method.invoke(this, gatt, characteristic)
+            characteristicUpdateForTesting(gatt, characteristic)
         }
 
-        fun getGattCallback(): BluetoothGattCallback {
-            val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-            field.isAccessible = true
-            return field.get(this) as BluetoothGattCallback
-        }
+        fun getGattCallback(): BluetoothGattCallback = gattCallbackForTesting
     }
 
     @Before
@@ -565,11 +555,7 @@ class MyBTLEDeviceLifecycleTest {
             override fun configureServices(gatt: BluetoothGatt) {
                 configureServicesGatt = gatt
             }
-            fun getGattCallbackForTest(): BluetoothGattCallback {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-                field.isAccessible = true
-                return field.get(this) as BluetoothGattCallback
-            }
+            fun getGattCallbackForTest(): BluetoothGattCallback = gattCallbackForTesting
             fun registerForTest() { registerSensors() }
             fun setGattForTest(g: BluetoothGatt?) { mBluetoothGatt = g }
             fun getGattForTest(): BluetoothGatt? = mBluetoothGatt
@@ -616,7 +602,10 @@ class MyBTLEDeviceLifecycleTest {
         device.setStateForTest(MyBTLEDevice.State.CONNECTED_TO_GATT)
         postedRunnables.clear()
         every { newGatt.services } returns emptyList()
+        val hrSvc = mockk<BluetoothGattService>(relaxed = true)
+        every { hrSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
         every { newGatt.getService(any()) } returns null
+        every { newGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
 
         device.getGattCallbackForTest().onServicesDiscovered(newGatt, BluetoothGatt.GATT_SUCCESS)
         // Drain posted onServicesDiscovered runnable AND nested configureServices runnable
@@ -682,11 +671,7 @@ class MyBTLEDeviceLifecycleTest {
             override fun configureServices(gatt: BluetoothGatt) {
                 configureServicesGatt = gatt
             }
-            fun getGattCallbackForTest(): BluetoothGattCallback {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mGattCallback")
-                field.isAccessible = true
-                return field.get(this) as BluetoothGattCallback
-            }
+            fun getGattCallbackForTest(): BluetoothGattCallback = gattCallbackForTesting
             fun callTriggerGattConnect(dev: BluetoothDevice, autoConnect: Boolean) = triggerGattConnect(dev, autoConnect)
             fun callReadNextCharacteristic(gatt: BluetoothGatt?) = readNextCharacteristic(gatt)
             fun setGattForTest(g: BluetoothGatt?) { mBluetoothGatt = g }
@@ -694,9 +679,7 @@ class MyBTLEDeviceLifecycleTest {
             fun getStateForTest(): State = mState
             fun setStateForTest(s: State) { mState = s }
             fun setBackgroundReconnectingForTest(flag: Boolean) {
-                val field = MyBTLEDevice::class.java.getDeclaredField("mIsBackgroundReconnecting")
-                field.isAccessible = true
-                field.setBoolean(this, flag)
+                setBackgroundReconnectingForTesting(flag)
             }
             fun isBackgroundReconnectingForTest(): Boolean = isBackgroundReconnectingForTesting
             fun isSensorsRegisteredForTest(): Boolean = sensorsRegistered()
@@ -758,7 +741,10 @@ class MyBTLEDeviceLifecycleTest {
         device.resumeGattOperations()
         device.setGattForTest(newGatt)
         device.setStateForTest(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        val hrSvc2 = mockk<BluetoothGattService>(relaxed = true)
+        every { hrSvc2.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
         every { newGatt.getService(any()) } returns null
+        every { newGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc2
         postedRunnables.clear()
         device.getGattCallbackForTest().onServicesDiscovered(newGatt, BluetoothGatt.GATT_SUCCESS)
         while (postedRunnables.isNotEmpty()) {
@@ -849,6 +835,7 @@ class MyBTLEDeviceLifecycleTest {
             every { scanDevice.address } returns "AA:BB:CC:DD:EE:26"
             every { scanDevice.connectGatt(any(), any(), any(), any()) } returns gatt
             every { scanResult.device } returns scanDevice
+            every { gatt.discoverServices() } returns true
             every { gatt.readCharacteristic(any()) } returns true
 
             val device = TestBTLEDevice(mockContext, mockSensorManager, 10L + api, "AA:BB:CC:DD:EE:26").apply {
@@ -925,8 +912,14 @@ class MyBTLEDeviceLifecycleTest {
     fun replacementGattAndSameHandleReconnect_whileSensorsRegistered_reconfiguresServicesAndRemainsIdempotent_tstCon072_1() {
         val gatt1 = mockk<BluetoothGatt>(relaxed = true)
         val gatt2 = mockk<BluetoothGatt>(relaxed = true)
+        val hrSvc = mockk<BluetoothGattService>(relaxed = true)
+        every { hrSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
         every { gatt1.getService(any()) } returns null
         every { gatt2.getService(any()) } returns null
+        every { gatt1.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
+        every { gatt2.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
+        every { gatt1.discoverServices() } returns true
+        every { gatt2.discoverServices() } returns true
 
         var registerCalls = 0
         var lastActiveCalls = 0
@@ -1019,6 +1012,7 @@ class MyBTLEDeviceLifecycleTest {
         // 5. Failed mHandler.post and permission-denied rollback allow subsequent retry to succeed
         val gatt3 = mockk<BluetoothGatt>(relaxed = true)
         every { gatt3.getService(any()) } returns null
+        every { gatt3.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
         device.setBluetoothGattForTesting(gatt3)
         device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
         every { anyConstructed<Handler>().post(any()) } returns false
@@ -1132,5 +1126,223 @@ class MyBTLEDeviceLifecycleTest {
 
         verify(exactly = 1) { activeGatt.setCharacteristicNotification(batteryChar, true) }
         assertTrue("Battery characteristic read must still be enqueued cleanly", device.isGattOperationPendingForTesting)
+    }
+
+    @Test
+    @Tst("TST-CON-075.2")
+    fun missingTargetServiceOrFailedDiscovery_tearsDownGattWithoutBatterySensorsLastActiveOrLateReconnect_tstCon075_2() {
+        val batteryService = mockk<BluetoothGattService>(relaxed = true)
+        val batteryChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val radarService = mockk<BluetoothGattService>(relaxed = true)
+        every { batteryService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL) } returns batteryChar
+
+        fun makeRadarOnlyGatt(): BluetoothGatt {
+            val g = mockk<BluetoothGatt>(relaxed = true)
+            every { g.getService(any()) } returns null
+            every { g.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns batteryService
+            every { g.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns radarService
+            every { g.discoverServices() } returns true
+            return g
+        }
+
+        var registerCalls = 0
+        var lastActiveCalls = 0
+        var configureCalls = 0
+        var teardownCalls = 0
+        val stopSearchResults = mutableListOf<Boolean>()
+        val device = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 752L, "D0:C6:37:33:67:AA") {
+            override fun getBuildVersionSdkInt(): Int = Build.VERSION_CODES.S
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            override fun registerSensors() { registerCalls++; super.registerSensors() }
+            override fun setLastActive() { lastActiveCalls++; super.setLastActive() }
+            override fun configureServices(gatt: BluetoothGatt) { configureCalls++; super.configureServices(gatt) }
+            override fun onGattTeardownCleanup() { teardownCalls++ }
+            override fun notifyStopSearching(success: Boolean) { stopSearchResults.add(success); super.notifyStopSearching(success) }
+            fun getStateForTest(): State = mState
+            fun getGattForTest(): BluetoothGatt? = mBluetoothGatt
+            fun getBatteryCharForTest(): BluetoothGattCharacteristic? = mBatteryCharacteristic
+            fun callReadNext(g: BluetoothGatt?) = readNextCharacteristic(g)
+        }
+
+        // 1. Reused MAC simulator running ATT RDR (Battery + Radar, NO 0x180D) on HRM device
+        com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+            com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        )
+        try {
+            val mismatchGatt = makeRadarOnlyGatt()
+            device.setBluetoothGattForTesting(mismatchGatt)
+            device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+            postedRunnables.clear()
+            delayedRunnables.clear()
+
+            device.gattCallbackForTesting.onServicesDiscovered(mismatchGatt, BluetoothGatt.GATT_SUCCESS)
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+            assertEquals("Mismatched peripheral must return to DISCONNECTED", MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+            assertNull("Mismatched GATT must be cleared", device.getGattForTest())
+            assertNull("Battery char must never be cached on mismatch", device.getBatteryCharForTest())
+            assertEquals("0 registerSensors on mismatch", 0, registerCalls)
+            assertEquals("0 setLastActive on mismatch", 0, lastActiveCalls)
+            assertEquals("0 configureServices on mismatch", 0, configureCalls)
+            assertEquals("onGattTeardownCleanup must run once", 1, teardownCalls)
+            assertFalse("hasConnectedInSession must stay false", device.hasConnectedInSession())
+            verify(exactly = 0) { mismatchGatt.setCharacteristicNotification(batteryChar, true) }
+            verify(exactly = 0) { mismatchGatt.readCharacteristic(any()) }
+            verify(exactly = 1) { mismatchGatt.disconnect() }
+            verify(exactly = 1) { mismatchGatt.close() }
+            assertTrue("0 reconnects scheduled for never-matched mismatch", delayedRunnables.isEmpty())
+
+            // Late STATE_DISCONNECTED for the rejected mismatchGatt during TRACKING must NOT schedule reconnect
+            delayedRunnables.clear()
+            device.gattCallbackForTesting.onConnectionStateChange(mismatchGatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+            assertTrue("Late STATE_DISCONNECTED for mRejectedMismatchGatt must schedule 0 reconnects", delayedRunnables.isEmpty())
+
+            // 2. Non-GATT_SUCCESS status on onServicesDiscovered rejects cleanly even if HR service exists
+            val failedStatusGatt = mockk<BluetoothGatt>(relaxed = true)
+            val hrSvc = mockk<BluetoothGattService>(relaxed = true)
+            every { hrSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
+            every { failedStatusGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
+            device.setBluetoothGattForTesting(failedStatusGatt)
+            device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+            postedRunnables.clear()
+
+            device.gattCallbackForTesting.onServicesDiscovered(failedStatusGatt, BluetoothGatt.GATT_FAILURE)
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            assertEquals(MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+            assertEquals(0, registerCalls)
+            verify(exactly = 1) { failedStatusGatt.disconnect() }
+            verify(exactly = 1) { failedStatusGatt.close() }
+
+            // 3. discoverServices() returning false tears down immediately
+            val failDiscoverGatt = mockk<BluetoothGatt>(relaxed = true)
+            every { failDiscoverGatt.discoverServices() } returns false
+            device.setBluetoothGattForTesting(failDiscoverGatt)
+            device.setStateForTesting(MyBTLEDevice.State.SEARCHING)
+            postedRunnables.clear()
+            device.gattCallbackForTesting.onConnectionStateChange(failDiscoverGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            assertEquals(MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+            assertNull(device.getGattForTest())
+            verify(exactly = 1) { failDiscoverGatt.disconnect() }
+            verify(exactly = 1) { failDiscoverGatt.close() }
+
+            // 4. Service discovery timeout tears down hung CONNECTED_TO_GATT handle
+            val hungGatt = mockk<BluetoothGatt>(relaxed = true)
+            every { hungGatt.discoverServices() } returns true
+            device.setBluetoothGattForTesting(hungGatt)
+            device.setStateForTesting(MyBTLEDevice.State.SEARCHING)
+            postedRunnables.clear()
+            delayedRunnables.clear()
+            device.gattCallbackForTesting.onConnectionStateChange(hungGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+            assertTrue("Service discovery timeout must be armed when discoverServices() returns true", delayedRunnables.contains(device.serviceDiscoveryTimeoutRunnable))
+            device.serviceDiscoveryTimeoutRunnable.run()
+            assertEquals(MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+            verify(exactly = 1) { hungGatt.disconnect() }
+            verify(exactly = 1) { hungGatt.close() }
+
+            // 5. Direct readNextCharacteristic(gatt) defense-in-depth rejects missing target service
+            val directMismatchGatt = makeRadarOnlyGatt()
+            device.setBluetoothGattForTesting(directMismatchGatt)
+            device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+            device.callReadNext(directMismatchGatt)
+            assertEquals(MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+            assertEquals(0, registerCalls)
+            verify(exactly = 1) { directMismatchGatt.disconnect() }
+            verify(exactly = 1) { directMismatchGatt.close() }
+
+            // 6. R_discover stale-state guard: if state changed before R_discover runs, discoverServices() is NOT called
+            val staleGatt = mockk<BluetoothGatt>(relaxed = true)
+            every { staleGatt.discoverServices() } returns true
+            device.setBluetoothGattForTesting(staleGatt)
+            device.setStateForTesting(MyBTLEDevice.State.SEARCHING)
+            postedRunnables.clear()
+            device.gattCallbackForTesting.onConnectionStateChange(staleGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+            val discoverRunnable = postedRunnables.removeAt(0)
+            device.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+            discoverRunnable.run()
+            verify(exactly = 0) { staleGatt.discoverServices() }
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.READY
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-075.4")
+    fun validTargetServiceAndMultiServicePeripherals_completeSearchMatchAndPreserveSubclassParity_tstCon075_4() {
+        // 1. Legacy single-service HRM (NO Battery 0x180F, NO DIS 0x180A) completes search & activates once
+        val legacyGatt = mockk<BluetoothGatt>(relaxed = true)
+        val hrSvc = mockk<BluetoothGattService>(relaxed = true)
+        val hrChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val hrCccd = mockk<android.bluetooth.BluetoothGattDescriptor>(relaxed = true)
+        every { legacyGatt.getService(any()) } returns null
+        every { legacyGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrSvc
+        every { hrSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns hrChar
+        every { hrChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns hrCccd
+        every { legacyGatt.discoverServices() } returns true
+        every { legacyGatt.writeDescriptor(any()) } returns true
+
+        val stopResults = mutableListOf<Boolean>()
+        var registerCalls = 0
+        var lastActiveCalls = 0
+        var configureCalls = 0
+        val hrm = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 754L, "AA:BB:CC:DD:EE:54") {
+            override fun getBuildVersionSdkInt(): Int = Build.VERSION_CODES.S
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            override fun registerSensors() { registerCalls++; super.registerSensors() }
+            override fun setLastActive() { lastActiveCalls++; super.setLastActive() }
+            override fun configureServices(gatt: BluetoothGatt) { configureCalls++; super.configureServices(gatt) }
+            override fun notifyStopSearching(success: Boolean) { stopResults.add(success); super.notifyStopSearching(success) }
+            fun startSearchFlag() { notifyStartSearching() }
+            fun getStateForTest(): State = mState
+        }
+        hrm.startSearchFlag()
+        hrm.setBluetoothGattForTesting(legacyGatt)
+        hrm.setStateForTesting(MyBTLEDevice.State.SEARCHING)
+        postedRunnables.clear()
+
+        hrm.gattCallbackForTesting.onConnectionStateChange(legacyGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertTrue("STATE_CONNECTED must NOT emit notifyStopSearching(true) before service validation", stopResults.isEmpty())
+        assertTrue("isSearching must stay true during service discovery", hrm.isSearching)
+
+        hrm.gattCallbackForTesting.onServicesDiscovered(legacyGatt, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, hrm.getStateForTest())
+        assertTrue(hrm.hasConnectedInSession())
+        assertEquals(listOf(true), stopResults)
+        assertEquals(1, registerCalls)
+        assertEquals(1, lastActiveCalls)
+        assertEquals(1, configureCalls)
+        assertTrue("Discovery timeout must be cancelled on valid discovery", removedRunnables.contains(hrm.serviceDiscoveryTimeoutRunnable))
+
+        // 2. Co-hosted multi-service peripheral (CPS + CSC on same MAC) activates BOTH Power and Cadence devices
+        val multiGatt = mockk<BluetoothGatt>(relaxed = true)
+        val pwrSvc = mockk<BluetoothGattService>(relaxed = true)
+        val cscSvc = mockk<BluetoothGattService>(relaxed = true)
+        every { pwrSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.BIKE_POWER)) } returns mockk(relaxed = true)
+        every { cscSvc.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.BIKE_CADENCE)) } returns mockk(relaxed = true)
+        every { multiGatt.getService(any()) } returns null
+        every { multiGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER)) } returns pwrSvc
+        every { multiGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_CADENCE)) } returns cscSvc
+        every { multiGatt.discoverServices() } returns true
+
+        val powerDev = BTLEBikePowerDevice(mockContext, mockSensorManager, 755L, "AA:BB:CC:DD:EE:55")
+        val cadenceDev = BTLEBikeCadenceDevice(mockContext, mockSensorManager, 756L, "AA:BB:CC:DD:EE:55")
+        powerDev.setBluetoothGattForTesting(multiGatt)
+        powerDev.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        cadenceDev.setBluetoothGattForTesting(multiGatt)
+        cadenceDev.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        postedRunnables.clear()
+
+        powerDev.gattCallbackForTesting.onServicesDiscovered(multiGatt, BluetoothGatt.GATT_SUCCESS)
+        cadenceDev.gattCallbackForTesting.onServicesDiscovered(multiGatt, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertTrue("Multi-service power device must reach CONNECTED_WITH_SERVICE", powerDev.isReceivingData)
+        assertTrue("Multi-service cadence device must reach CONNECTED_WITH_SERVICE", cadenceDev.isReceivingData)
     }
 }

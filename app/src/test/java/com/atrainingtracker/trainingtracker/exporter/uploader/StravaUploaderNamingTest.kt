@@ -37,6 +37,7 @@ import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelpe
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.segments.SegmentsDatabaseManager
 import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -120,7 +121,7 @@ class StravaUploaderNamingTest {
             return super.doExport(exportInfo)
         }
 
-        override fun updateStravaActivity(stravaActivityId: String, requestBody: RequestBody): JSONObject? {
+        override fun updateStravaActivityResult(stravaActivityId: String, requestBody: RequestBody): StravaApiResult<JSONObject> {
             if (requestBody is FormBody) {
                 val map = mutableMapOf<String, String>()
                 for (i in 0 until requestBody.size) {
@@ -128,19 +129,19 @@ class StravaUploaderNamingTest {
                 }
                 onRequestCaptured(map)
             }
-            return JSONObject().apply {
+            return StravaApiResult.Success(JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
 
-        override fun getStravaActivity(stravaActivityId: String): JSONObject? {
-            return stravaActivityResponse ?: JSONObject().apply {
+        override fun getStravaActivityResult(stravaActivityId: String): StravaApiResult<JSONObject> {
+            return StravaApiResult.Success(stravaActivityResponse ?: JSONObject().apply {
                 put("id", stravaActivityId)
                 put("type", "Ride")
                 put("sport_type", "Ride")
-            }
+            })
         }
 
         override fun getGearId(eqId: Long): String? {
@@ -543,6 +544,7 @@ class StravaUploaderNamingTest {
     }
 
     @Test
+    @Tst("TST-EXP-055.3")
     fun testMetadataPreservedAcrossBothPaths() {
         val fileBaseName = "2024-05-12_10-15-30"
         setupMockCursor(
@@ -558,16 +560,24 @@ class StravaUploaderNamingTest {
         }
 
         val exportInfo = ExportInfo(fileBaseName, FileFormat.STRAVA, ExportType.COMMUNITY)
-        val result = uploader.doUpdate(exportInfo, isDuplicate = true)
+        val duplicateResult = uploader.doUpdate(exportInfo, isDuplicate = true)
 
-        assertTrue("Update must succeed", result.success())
+        assertTrue("Duplicate update must succeed", duplicateResult.success())
 
-        val metadataUpdate = capturedStravaRequests.last()
-        // ATT-1114 / REQ-EXP-009: On duplicate, gear_id is omitted to preserve Strava cloud equipment
-        assertNull("gear_id must NOT be sent on duplicate to protect Strava equipment", metadataUpdate["gear_id"])
-        assertEquals("Felt fast", metadataUpdate["description"])
-        assertEquals("true", metadataUpdate["trainer"])
-        assertEquals("true", metadataUpdate["commute"])
+        val duplicateUpdate = capturedStravaRequests.last()
+        // REQ-EXP-009 & REQ-EXP-055.3: On duplicate, omit gear_id, trainer, and commute to preserve Strava cloud flags
+        assertNull("gear_id must NOT be sent on duplicate to protect Strava equipment", duplicateUpdate["gear_id"])
+        assertEquals("Felt fast", duplicateUpdate["description"])
+        assertNull("trainer must NOT be sent on duplicate to protect Strava cloud flags", duplicateUpdate["trainer"])
+        assertNull("commute must NOT be sent on duplicate to protect Strava cloud flags", duplicateUpdate["commute"])
+
+        // Fresh upload (isDuplicate = false) MUST continue sending trainer and commute flags
+        capturedStravaRequests.clear()
+        val freshResult = uploader.doUpdate(exportInfo, isDuplicate = false)
+        assertTrue("Fresh upload update must succeed", freshResult.success())
+        val freshUpdate = capturedStravaRequests.last()
+        assertEquals("true", freshUpdate["trainer"])
+        assertEquals("true", freshUpdate["commute"])
     }
 
     @Test
@@ -914,12 +924,12 @@ class StravaUploaderNamingTest {
             stravaActivityResponse = authenticStravaJson,
             mockExistingActivity = authenticStravaJson
         ) {
-            override fun getStravaActivity(stravaActivityId: String): JSONObject? {
-                // If asked for the stale activity ID, Strava returns 404 (null)
+            override fun getStravaActivityResult(stravaActivityId: String): StravaApiResult<JSONObject> {
+                // If asked for the stale activity ID, Strava returns confirmed HTTP 404
                 if (stravaActivityId == "stale_deleted_id_999") {
-                    return null
+                    return StravaApiResult.NotFound("Strava resource not found (404)")
                 }
-                return authenticStravaJson
+                return StravaApiResult.Success(authenticStravaJson)
             }
         }
 
@@ -1332,6 +1342,62 @@ class StravaUploaderNamingTest {
         val matched = uploader.findExistingStravaActivityForWorkout(fileBaseName)
         assertNotNull("Must match activity using queried DB metadata", matched)
         assertEquals(999L, matched!!.optLong("id"))
+    }
+
+    @Test
+    @Tst("TST-EXP-055.3")
+    fun testDuplicateDiscoveryAndUploadErrorPersistMinimizedV2JsonOnly() {
+        val fileBaseName = "2024-05-12_10-15-30"
+        setupMockCursor(workoutName = fileBaseName, fileBaseName = fileBaseName)
+
+        val capturedStoredJson = mutableListOf<String?>()
+        var trackedActivityId: String? = null
+        every { mockStravaUploadDbHelper.getActivityId(fileBaseName) } answers { trackedActivityId }
+        every { mockStravaUploadDbHelper.updateAll(fileBaseName, any(), any(), any(), any()) } answers {
+            trackedActivityId = thirdArg()
+            capturedStoredJson.add(arg<String?>(4))
+        }
+
+        // 1. Pre-upload discovery with raw third-party social/profile fields must persist minimized v2 JSON
+        val rawStravaSummary = JSONObject().apply {
+            put("id", 888123L)
+            put("name", "Club Ride")
+            put("type", "Ride")
+            put("sport_type", "Ride")
+            put("kudos_count", 42)
+            put("athlete", JSONObject().apply { put("firstname", "Private") })
+        }
+        val uploader = TestableStravaUploader(
+            context = mockContext,
+            stravaActivityResponse = rawStravaSummary,
+            mockExistingActivity = rawStravaSummary
+        )
+        val exportInfo = ExportInfo(fileBaseName, FileFormat.STRAVA, ExportType.COMMUNITY)
+        val preUploadResult = uploader.doExport(exportInfo)
+        assertTrue(preUploadResult.success())
+        val preUploadPersisted = capturedStoredJson.last()
+        assertNotNull(preUploadPersisted)
+        val preUploadJson = JSONObject(preUploadPersisted!!)
+        assertEquals(2, preUploadJson.getInt("v"))
+        assertEquals(888123L, preUploadJson.getLong("id"))
+        assertFalse("Minimized JSON must discard kudos_count", preUploadJson.has("kudos_count"))
+        assertFalse("Minimized JSON must discard athlete profile", preUploadJson.has("athlete"))
+
+        // 2. Upload-error duplicate detection must persist minimized v2 JSON with true activityId (not uploadId or error blob)
+        capturedStoredJson.clear()
+        val uploadDupResponse = JSONObject().apply {
+            put("id", "upload_999")
+            put("error", "activity.fit duplicate of activity 119487747")
+        }
+        val dupResult = uploader.checkAndUpdateDuplicate(exportInfo, uploadDupResponse)
+        assertNotNull(dupResult)
+        assertTrue(dupResult!!.success())
+        val dupPersisted = capturedStoredJson.last()
+        assertNotNull(dupPersisted)
+        val dupJson = JSONObject(dupPersisted!!)
+        assertEquals(2, dupJson.getInt("v"))
+        assertEquals(119487747L, dupJson.getLong("id"))
+        assertFalse("Must not persist raw error text", dupJson.has("error"))
     }
 }
 

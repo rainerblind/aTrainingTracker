@@ -28,7 +28,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 
 /**
  * Intent codec and lock-free hardware telemetry snapshot helpers bridging
- * [MultisportTransitionDetector], [BANALService], [SpeedAndLocationDevice_ATTFused], and
+ * [MultisportTransitionDetector], [BANALService], [com.atrainingtracker.banalservice.devices.AttFusedDevice], and
  * `MultisportLapCoordinator` (`REQ-FIL-031.1`, `REQ-FIL-031.2`, `ATT-8917`).
  */
 object MultisportTransitionBridge {

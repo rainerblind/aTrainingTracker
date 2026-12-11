@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "97b67273546efd7284814cf3e843aabb3dae87a8",
+  "files": {
+    "evidence_summary.json": "509690bf32f529b4e30ce85abc9db6925fc0606dc40378d9322590a24af9866c",
+    "junit_summary.json": "a201685db39d6293764b5a61ef94825c98f507ecc7d6ead6c089e505e2730689",
+    "screenshots/01_veteran_hero_and_gallery_en_light_360dp.png": "4aa7d03de3313d4353b6d27008d507033524be337c370e10becd4b6eb57f652d",
+    "screenshots/01b_veteran_around_world_detail_en_light_360dp.png": "890606d6f6ed05934036209be4d889cd8ced9bcd7ce551ab57a6b50448ccfaa3",
+    "screenshots/02_veteran_hero_and_gallery_en_dark_360dp.png": "01b4a5560f828bc79132ae3e31a250e507d241088b1135f2d4344f74bf746ce6",
+    "screenshots/04b_veteran_de_130pct_scrolled_light_360dp.png": "da510ef2f25d2ad1206b818c4ef752f666c86432ad6719d99bfedcb27f6b54fd",
+    "screenshots/05b_veteran_pl_130pct_scrolled_dark_360dp.png": "5725b42f80165c820c6aaf9f94edaf361bd9f79e6048fd50f6438cdbb501da23"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-11T19:22:51.471976+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10190"
+}

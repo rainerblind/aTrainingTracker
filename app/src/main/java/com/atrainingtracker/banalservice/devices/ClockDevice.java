@@ -155,6 +155,11 @@ public class ClockDevice extends MyDevice {
         return mClockTickListeners.size();
     }
 
+    @VisibleForTesting
+    public boolean hasClockTickListenerForTesting(ClockTickListener listener) {
+        return listener != null && mClockTickListeners.contains(listener);
+    }
+
     @Override
     protected void onAccumulatorsReset() {
         super.onAccumulatorsReset();

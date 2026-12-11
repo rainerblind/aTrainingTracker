@@ -18,7 +18,13 @@
 
 package com.atrainingtracker.trainingtracker.ui.aftermath.crop
 
+import androidx.compose.ui.graphics.Color
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.domain.crop.CropWorkoutMath
+import com.atrainingtracker.trainingtracker.ui.map.MapVisualization
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.ui.map.TrackType
+import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.*
 import org.junit.Test
 
@@ -110,5 +116,26 @@ class CropWorkoutScreenContractTest {
         val clazz = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropWorkoutScreenKt")
         val method = clazz.declaredMethods.find { it.name.startsWith("CropWorkoutScreen") && java.lang.reflect.Modifier.isPublic(it.modifiers) }
         assertNotNull("CropWorkoutScreen composable must exist and be public", method)
+    }
+
+    @Test
+    fun testBuildPreviewMapTrack_usesTrackTypeBestForCanonicalBlueRendering() {
+        val path = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(48.1351, 11.5820), altitude = 520.0, timeSec = 0L),
+            PathPoint(distance = 250.0, latLng = LatLng(48.1375, 11.5850), altitude = 525.0, timeSec = 60L)
+        )
+        val mapTrack = CropWorkoutPreviewMath.buildPreviewMapTrack(
+            workoutId = 42L,
+            bSportType = BSportType.BIKE,
+            pathPoints = path
+        )
+
+        assertEquals(42L, mapTrack.id)
+        assertEquals(TrackType.BEST, mapTrack.type)
+        assertNotEquals(TrackType.GPS, mapTrack.type)
+        assertEquals(BSportType.BIKE, mapTrack.bSportType)
+        assertEquals(Color.Blue, mapTrack.color)
+        assertEquals(MapVisualization.TRACK_WIDTH, mapTrack.width, 1e-4f)
+        assertEquals(path, mapTrack.path)
     }
 }

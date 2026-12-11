@@ -1,7 +1,7 @@
 # System Context and External System Elements Specification
 
 **Document ID**: `DOC-SYS-CTX`  
-**Version**: 1.3.8  
+**Version**: 1.3.9  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1), SYS.3 (System Architectural Design)  
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
@@ -114,10 +114,10 @@ The application interfaces with wireless sports sensors and onboard hardware com
    - Communicates with ANT+ plugins through external Android packages (`com.dsi.ant.plugins.antplus`, `com.dsi.ant.service.socket`, `com.dsi.ant.usbservice`), including ANT+ Bike Radar (`0x28`, `ANTBikeRadarDevice.kt`) and bidirectional ANT+ Bike Lights control (`0x23`, `ANTBikeLightDevice.kt`).
    - Grounded in permissions: `com.dsi.ant.permission.ANT` and `com.dsi.ant.permission.ANT_ADMIN`.
 3. **On-Board Android Hardware Sensors**:
-   - *Barometer* (`Sensor.TYPE_PRESSURE`): Atmospheric pressure measurements for high-resolution altitude and grade calculation (`AltitudeFromPressureDevice.java`, `HavePressureSensor.java`).
+   - *Barometer* (`Sensor.TYPE_PRESSURE`): Atmospheric pressure measurements for high-resolution altitude and grade calculation (`AttFusedDevice.kt`, `HavePressureSensor.java`).
    - *Proximity* (`Sensor.TYPE_PROXIMITY`): Detection of user proximity and pocket state for screen dimming and power conservation during active tracking (`BatterySaverController.kt`, `SmartRadarLightEngine.kt`).
    - *Ambient Light* (`Sensor.TYPE_LIGHT`): Ambient lux measurement for daylight/night automatic radar tail-light mode switching (`SmartRadarLightEngine.kt`).
-   - *Smartphone IMU Kinematics & Carriage Detection* (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`, and opportunistically permission-gated `Sensor.TYPE_STEP_DETECTOR`): Inertial attitude, rest-variance stationary pinning, activity & phone carriage mode classification (`PhoneCarriageMode.kt`, `PhoneCarriageClassifier.kt`), fused odometry, and deceleration brake-light triggers (`SpeedAndLocationDevice_ATTFused.kt`, `QuaternionGyroProjector.kt`, `SmartBrakeLightDetector.kt`, `SpeedAndLocationDevice.java`).
+   - *Smartphone IMU Kinematics & Carriage Detection* (`Sensor.TYPE_ACCELEROMETER`, `Sensor.TYPE_GYROSCOPE`, `Sensor.TYPE_LINEAR_ACCELERATION`, `Sensor.TYPE_GRAVITY`, `Sensor.TYPE_ROTATION_VECTOR`, `Sensor.TYPE_GAME_ROTATION_VECTOR`, and opportunistically permission-gated `Sensor.TYPE_STEP_DETECTOR`): Inertial attitude, rest-variance stationary pinning, activity & phone carriage mode classification (`PhoneCarriageMode.kt`, `PhoneCarriageClassifier.kt`), fused odometry, and deceleration brake-light triggers (`AttFusedDevice.kt`, `QuaternionGyroProjector.kt`, `SmartBrakeLightDetector.kt`, `SpeedAndLocationDevice.java`).
 
 ### 3.2 Domain 2: Platform Frameworks & Operating System
 The application operates within the Android application sandboxing model:
@@ -207,3 +207,4 @@ The application operates within the Android application sandboxing model:
 | `1.3.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Minimized Domain 2 FGS grounding to `FOREGROUND_SERVICE_TYPE_LOCATION` (`TrackerService.java`) + `FOREGROUND_SERVICE_TYPE_SHORT_SERVICE` (`WorkoutPostProcessingService.kt`, removing dead health FGS type and `BANALService` FGS) and Domain 4 Firebase grounding to standalone `firebase-crashlytics` (removing unused analytics SDK) (`REQ-TRK-022`, `REQ-BLD-003.6`). |
 | `1.3.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Resolved Mermaid context-diagram contradictions in §2 (`location|shortService` replacing stale `location|health` and standalone `Firebase Crashlytics` replacing stale `Analytics`) matching §3.2/§3.4 and `system_architecture.md` v1.3.0 (Finding `C-07`). |
 | `1.3.8` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Updated Polar BLE PFTP/PMD service entry in §3.1 for decoupled `120 s` H10 `FETCH_EXERCISE_TIMEOUT_MS` (`5 s` stop connect + PMD quiescence via `PolarPmdStreamCoordinator.kt`, `REQ-SET-148`). |
+| `1.3.9` | 2026-12-11 | Sprint Coordinator (`ATT-10452`) | `ATT-10116` | Replaced removed legacy barometer and ATT-Fused driver references in §3.1 with `AttFusedDevice.kt` (`SystemContextContractTest` parity). |

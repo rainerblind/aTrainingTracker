@@ -18,35 +18,86 @@
 
 package com.atrainingtracker.banalservice.ui.devices.devicetabs
 
-import com.atrainingtracker.testing.LocalizationTestCache
-import org.junit.Assert.assertNotNull
+import android.content.Context
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 
 /**
- * Architectural and UI contract test verifying DevicesTabbedScreen auto-pairing zone onboarding
- * confirmation dialog integration (REQ-UI-374.6, TST-UI-337.2, ATT-4452).
+ * Behavioral Compose UI contract tests verifying [ZoneOnboardingPromptDialog] rendering and
+ * action callbacks for HR and Power zone onboarding prompts (REQ-UI-374.6, TST-UI-337.2, ATT-4452).
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class DevicesTabbedScreenPromptContractTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
     @Test
-    fun testDevicesTabbedScreen_zoneOnboardingPromptContract() {
-        val screenClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicetabs.DevicesTabbedScreenKt")
-        assertNotNull("DevicesTabbedScreenKt class must exist", screenClass)
+    fun testZoneOnboardingPromptDialog_hrPromptRendersAndDispatchesConfigure() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val title = context.getString(R.string.zone_onboarding_prompt_hr_title)
+        val message = context.getString(R.string.zone_onboarding_prompt_hr_message)
+        var configured = false
 
-        val methods = screenClass.declaredMethods.map { it.name }
-        assertTrue(
-            "Must define ZoneOnboardingPromptDialog composable",
-            methods.any { it.startsWith("ZoneOnboardingPromptDialog") }
-        )
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingPromptDialog(
+                    title = title,
+                    message = message,
+                    onConfigure = { configured = true },
+                    onDismiss = {}
+                )
+            }
+        }
 
-        // Verify string resources in localization cache
-        val strings = LocalizationTestCache.getStrings("values")
-        assertTrue("Must define zone_onboarding_prompt_hr_title", strings.containsKey("zone_onboarding_prompt_hr_title"))
-        assertTrue("Must define zone_onboarding_prompt_hr_message", strings.containsKey("zone_onboarding_prompt_hr_message"))
-        assertTrue("Must define zone_onboarding_prompt_pwr_title", strings.containsKey("zone_onboarding_prompt_pwr_title"))
-        assertTrue("Must define zone_onboarding_prompt_pwr_message", strings.containsKey("zone_onboarding_prompt_pwr_message"))
-        assertTrue("Must define zone_onboarding_action_configure", strings.containsKey("zone_onboarding_action_configure"))
-        assertTrue("Must define zone_onboarding_action_later", strings.containsKey("zone_onboarding_action_later"))
+        composeTestRule.onNodeWithText(title).assertIsDisplayed()
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_later)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_configure))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Configure button must invoke onConfigure callback", configured)
+    }
+
+    @Test
+    fun testZoneOnboardingPromptDialog_powerPromptRendersAndDispatchesDismiss() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val title = context.getString(R.string.zone_onboarding_prompt_pwr_title)
+        val message = context.getString(R.string.zone_onboarding_prompt_pwr_message)
+        var dismissed = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                ZoneOnboardingPromptDialog(
+                    title = title,
+                    message = message,
+                    onConfigure = {},
+                    onDismiss = { dismissed = true }
+                )
+            }
+        }
+
+        composeTestRule.onNodeWithText(title).assertIsDisplayed()
+        composeTestRule.onNodeWithText(message).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.zone_onboarding_action_later))
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Later button must invoke onDismiss callback", dismissed)
     }
 }

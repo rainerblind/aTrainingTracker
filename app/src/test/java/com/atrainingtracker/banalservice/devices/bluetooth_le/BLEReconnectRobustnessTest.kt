@@ -160,6 +160,11 @@ class BLEReconnectRobustnessTest {
         mockContext = mockk(relaxed = true)
         mockSensorManager = mockk(relaxed = true)
         mockGatt = mockk(relaxed = true)
+        val mockHrService = mockk<android.bluetooth.BluetoothGattService>(relaxed = true)
+        every { mockHrService.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
+        every { mockGatt.getService(any()) } returns null
+        every { mockGatt.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns mockHrService
+        every { mockGatt.discoverServices() } returns true
         mockBluetoothManager = mockk(relaxed = true)
         mockAdapter = mockk(relaxed = true)
         mockRemoteDevice = mockk(relaxed = true)
@@ -407,9 +412,12 @@ class BLEReconnectRobustnessTest {
         assertTrue("mReconnectRunnable must back off exponentially on successive timeouts", thirdReconnectScheduled)
         assertEquals(8000L, device.currentReconnectDelayMs)
 
-        // Peripheral returns and connects: backoff must reset to 1,000ms
+        // Peripheral returns, connects, and validates its target GATT service: backoff must reset to 1,000ms
         device.setBluetoothGattForTesting(mockGatt)
+        val runPostedHandler = injectTrackingHandler(device, runPosted = true)
+        assertNotNull(runPostedHandler)
         callback.onConnectionStateChange(mockGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        callback.onServicesDiscovered(mockGatt, BluetoothGatt.GATT_SUCCESS)
         assertEquals(1000L, device.currentReconnectDelayMs)
         assertTrue(device.hasConnectedInSession())
     }
@@ -616,11 +624,17 @@ class BLEReconnectRobustnessTest {
         assertTrue("Queue searching flag must remain untouched until notifyStopSearching(true) runs", device.isSearching)
         verify(exactly = 0) { mockContext.sendBroadcast(any()) }
 
-        // Completing the posted discoverServices/notifyStopSearching(true) runnable finishes cleanly
+        // Completing the posted discoverServices runnable starts discovery; notifyStopSearching(true) fires after service validation
         postedToMain.first().run()
-        assertFalse(device.isSearching)
+        assertTrue("Queue searching flag must remain true until target service is validated", device.isSearching)
         verify(exactly = 1) { mockGatt.discoverServices() }
-        verify(exactly = 1) { mockContext.sendBroadcast(any()) }
+        verify(exactly = 0) { mockContext.sendBroadcast(any()) }
+        postedToMain.clear()
+        device.gattCallbackForTesting.onServicesDiscovered(mockGatt, BluetoothGatt.GATT_SUCCESS)
+        while (postedToMain.isNotEmpty()) postedToMain.removeAt(0).run()
+        assertFalse(device.isSearching)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getState())
+        verify(exactly = 2) { mockContext.sendBroadcast(any()) } // SENSORS_CHANGED + SEARCHING_STOPPED_FOR_ONE_INTENT
     }
 
     /**
@@ -658,13 +672,15 @@ class BLEReconnectRobustnessTest {
         }
         assertEquals("3 absent paired sensors must consume strictly 3 scans (<= 4 quota)", 3, MyBTLEDevice.getScanTimestampsCountForTesting())
 
-        // Sensor #1 wakes up mid-ride via passive autoConnect=true -> upgrades to session-connected
+        // Sensor #1 wakes up mid-ride via passive autoConnect=true and validates target service -> upgrades to session-connected
         val awakened = devices.first()
         awakened.gattCallbackForTesting.onConnectionStateChange(
             mockGatt,
             BluetoothGatt.GATT_SUCCESS,
             BluetoothProfile.STATE_CONNECTED
         )
+        assertFalse("STATE_CONNECTED alone must not upgrade hasConnectedInSession before service validation", awakened.hasConnectedInSession())
+        awakened.gattCallbackForTesting.onServicesDiscovered(mockGatt, BluetoothGatt.GATT_SUCCESS)
         assertTrue(awakened.hasConnectedInSession())
         assertEquals(1000L, awakened.currentReconnectDelayMs)
 
@@ -932,5 +948,104 @@ class BLEReconnectRobustnessTest {
             "MIA GATT-133 must still schedule reconnect backoff",
             postedDelayedRunnables.any { it.first == miaSensor.reconnectRunnable }
         )
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-075.3")
+    fun mismatchedTargetService_defersSessionMatchNotifiesSearchFailureAndPreventsReconnectStorm_tstCon075_3() {
+        val batteryOnlyGatt = mockk<BluetoothGatt>(relaxed = true)
+        val batterySvc = mockk<android.bluetooth.BluetoothGattService>(relaxed = true)
+        every { batterySvc.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL) } returns mockk(relaxed = true)
+        every { batteryOnlyGatt.getService(any()) } returns null
+        every { batteryOnlyGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns batterySvc
+        every { batteryOnlyGatt.discoverServices() } returns true
+        every { mockRemoteDevice.connectGatt(mockContext, any(), any(), BluetoothDevice.TRANSPORT_LE) } returns batteryOnlyGatt
+
+        // Case A: Never-matched device searching in READY -> STATE_CONNECTED defers match; mismatch emits notifyStopSearching(false), 0 reconnect, 0 autoConnect
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        val stopResultsA = mutableListOf<Boolean>()
+        val neverMatched = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 7531L, "D0:C6:37:33:67:AA") {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, c: BluetoothGattCharacteristic?) {}
+            override fun notifyStopSearching(success: Boolean) { stopResultsA.add(success); super.notifyStopSearching(success) }
+            fun getState(): State = mState
+        }
+        injectTrackingHandler(neverMatched, runPosted = true)
+        every { mockAdapter.bluetoothLeScanner } returns null
+        neverMatched.startSearching()
+        assertTrue(neverMatched.isSearching)
+        postedDelayedRunnables.clear()
+
+        neverMatched.gattCallbackForTesting.onConnectionStateChange(batteryOnlyGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        assertTrue("STATE_CONNECTED must defer notifyStopSearching(true)", stopResultsA.isEmpty())
+        assertFalse("STATE_CONNECTED must NOT set hasConnectedInSession", neverMatched.hasConnectedInSession())
+
+        neverMatched.gattCallbackForTesting.onServicesDiscovered(batteryOnlyGatt, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.DISCONNECTED, neverMatched.getState())
+        assertFalse(neverMatched.isSearching)
+        assertFalse(neverMatched.hasConnectedInSession())
+        assertEquals("Missing target service during search must emit notifyStopSearching(false)", listOf(false), stopResultsA)
+        assertFalse(
+            "Never-matched mismatch must schedule 0 mReconnectRunnable",
+            postedDelayedRunnables.any { it.first == neverMatched.reconnectRunnable }
+        )
+        verify(atLeast = 1) { batteryOnlyGatt.disconnect() }
+        verify(atLeast = 1) { batteryOnlyGatt.close() }
+
+        // Late STATE_DISCONNECTED after startSearching() with null GATT must STILL be suppressed (mRejectedMismatchGatt preserved until non-null attach)
+        every { mockRemoteDevice.connectGatt(mockContext, any(), any(), BluetoothDevice.TRANSPORT_LE) } returns null
+        neverMatched.startSearching()
+        postedDelayedRunnables.clear()
+        neverMatched.gattCallbackForTesting.onConnectionStateChange(batteryOnlyGatt, 0, BluetoothProfile.STATE_DISCONNECTED)
+        assertTrue("startSearching() with null GATT must not prematurely clear mRejectedMismatchGatt", neverMatched.isSearching)
+
+        // Case B: Previously session-matched device during ACTIVE re-search (hadConnectedPreviously && wasSearching)
+        // MUST emit notifyStopSearching(false) AND independently schedule backed-off mReconnectRunnable (no stranding when shouldKeepAliveOnSearchTimeout()==true)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val mismatchGatt2 = mockk<BluetoothGatt>(relaxed = true)
+        every { mismatchGatt2.getService(any()) } returns null
+        every { mismatchGatt2.discoverServices() } returns true
+        every { mockRemoteDevice.connectGatt(mockContext, any(), any(), BluetoothDevice.TRANSPORT_LE) } returns mismatchGatt2
+
+        val stopResultsB = mutableListOf<Boolean>()
+        val miaDevice = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 7532L, "D0:C6:37:33:67:AA") {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, c: BluetoothGattCharacteristic?) {}
+            override fun notifyStopSearching(success: Boolean) { stopResultsB.add(success); super.notifyStopSearching(success) }
+            fun getState(): State = mState
+        }
+        injectTrackingHandler(miaDevice, runPosted = true)
+        miaDevice.setHasConnectedInSessionForTesting(true)
+        assertTrue("Previously connected device keeps alive on search timeout", miaDevice.shouldKeepAliveOnSearchTimeout())
+        miaDevice.startSearching()
+        postedDelayedRunnables.clear()
+
+        // 1st mismatch while searching -> 1,000ms reconnect + next backoff 2,000ms + notifyStopSearching(false)
+        miaDevice.gattCallbackForTesting.onConnectionStateChange(mismatchGatt2, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        miaDevice.gattCallbackForTesting.onServicesDiscovered(mismatchGatt2, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.DISCONNECTED, miaDevice.getState())
+        assertEquals("hadConnectedPreviously && wasSearching must release search queue via notifyStopSearching(false)", listOf(false), stopResultsB)
+        assertTrue(
+            "hadConnectedPreviously && wasSearching must ALSO schedule mReconnectRunnable at 1,000ms",
+            postedDelayedRunnables.any { it.first == miaDevice.reconnectRunnable && it.second == 1000L }
+        )
+        assertEquals(2000L, miaDevice.currentReconnectDelayMs)
+
+        // 2nd mismatch on background reconnect (!wasSearching) -> STATE_CONNECTED must NOT reset backoff; mismatch schedules 2,000ms -> next 4,000ms
+        val mismatchGatt3 = mockk<BluetoothGatt>(relaxed = true)
+        every { mismatchGatt3.getService(any()) } returns null
+        every { mismatchGatt3.discoverServices() } returns true
+        miaDevice.setBluetoothGattForTesting(mismatchGatt3)
+        postedDelayedRunnables.clear()
+        miaDevice.gattCallbackForTesting.onConnectionStateChange(mismatchGatt3, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        assertEquals("STATE_CONNECTED must NOT reset backoff before target service validation", 2000L, miaDevice.currentReconnectDelayMs)
+        miaDevice.gattCallbackForTesting.onServicesDiscovered(mismatchGatt3, BluetoothGatt.GATT_SUCCESS)
+        assertTrue(
+            "2nd mismatch must back off to 2,000ms without tight-looping",
+            postedDelayedRunnables.any { it.first == miaDevice.reconnectRunnable && it.second == 2000L }
+        )
+        assertEquals(4000L, miaDevice.currentReconnectDelayMs)
+        verify(atLeast = 1) { mismatchGatt3.disconnect() }
+        verify(atLeast = 1) { mismatchGatt3.close() }
     }
 }

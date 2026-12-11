@@ -56,6 +56,7 @@ import java.util.concurrent.ConcurrentLinkedQueue;
 
 public abstract class MyBTLEDevice extends MyRemoteDevice {
     private static final boolean DEBUG = BANALService.getDebug(false);
+    private final String TAG = "MyBTLEDevice";
     private static final int SEARCH_PERIOD = 10 * 1000;
     private static final int READ_BATTERY_PERCENTAGE_PERIOD = 5 * 60 * 1000;
     private static final long INITIAL_RECONNECT_DELAY_MS = 1000L;
@@ -67,6 +68,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     private final Object mGattLock = new Object();
     protected volatile BluetoothGatt mBluetoothGatt;
     private BluetoothGatt mConfiguredGatt;
+    private BluetoothGatt mRejectedMismatchGatt;
     private boolean mCurrentGattAutoConnect = false;
     protected final Queue<BluetoothGattCharacteristic> mReadCharacteristicQueue = new ConcurrentLinkedQueue<BluetoothGattCharacteristic>();
     protected volatile State mState = State.DISCONNECTED;
@@ -170,40 +172,27 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     private volatile boolean mGattOperationPending = false;
     private static final long GATT_OP_TIMEOUT_MS = 2500L;
 
-    private final Runnable mGattTimeoutRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (mIsShutDown) return;
-            Log.w(TAG, "GATT operation timed out after " + GATT_OP_TIMEOUT_MS + " ms; forcing queue advance");
-            onGattOperationCompleted();
+    private final Runnable mGattTimeoutRunnable = () -> {
+        if (mIsShutDown) return;
+        Log.w(TAG, "GATT operation timed out after " + GATT_OP_TIMEOUT_MS + " ms; forcing queue advance");
+        onGattOperationCompleted();
+    };
+    private final Runnable mServiceDiscoveryTimeoutRunnable = () -> {
+        final BluetoothGatt timedOutGatt;
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mState != State.CONNECTED_TO_GATT || mBluetoothGatt == null) return;
+            timedOutGatt = mBluetoothGatt;
         }
+        rejectMismatchedOrFailedDiscovery(timedOutGatt, "service discovery timed out");
     };
 
-    /**
-     * Determines whether a given Bluetooth MAC address is a BLE Random Static Address
-     * per Bluetooth Core Specification Vol 6, Part B, Section 1.3.2.1.
-     *
-     * <p>A Random Static Address is identified by the two most significant bits of the
-     * first (most significant) octet being 11b (i.e. (firstOctet &amp; 0xC0) == 0xC0).
-     *
-     * @param address the 48-bit MAC address string (e.g. "C6:CC:E3:F5:F0:37")
-     * @return true if the address matches BLE Random Static addressing, false otherwise
-     */
+    /** Returns {@code true} iff {@code address} is a BLE Random Static Address ({@code (firstOctet & 0xC0) == 0xC0}). */
     public static boolean isRandomStaticAddress(String address) {
-        if (address == null || address.trim().isEmpty()) {
-            return false;
-        }
-        String clean = address.trim();
-        String[] parts = clean.split(":");
-        if (parts.length != 6) {
-            return false;
-        }
-        try {
-            int firstOctet = Integer.parseInt(parts[0], 16);
-            return (firstOctet & 0xC0) == 0xC0;
-        } catch (NumberFormatException e) {
-            return false;
-        }
+        if (address == null || address.trim().isEmpty()) return false;
+        String[] parts = address.trim().split(":");
+        if (parts.length != 6) return false;
+        try { return (Integer.parseInt(parts[0], 16) & 0xC0) == 0xC0; }
+        catch (NumberFormatException e) { return false; }
     }
 
     @SuppressLint("NewApi")
@@ -246,6 +235,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
                     mBluetoothGatt = newGatt;
+                    mRejectedMismatchGatt = null;
                     mCurrentGattAutoConnect = autoConnect;
                     mLastDirectConnectAddressType = pendingAddrType;
                     closeStale = false;
@@ -323,6 +313,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == null
                         && (mState == State.SEARCHING || (mIsBackgroundReconnecting && mState == State.DISCONNECTED))) {
                     mBluetoothGatt = newGatt;
+                    mRejectedMismatchGatt = null;
                     mCurrentGattAutoConnect = false;
                     closeNewGatt = false;
                 } else {
@@ -351,184 +342,101 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         if (token != null) BleScanCoordinator.unsubscribe(token);
     }
 
-    /**
-     * Obtains an immutable snapshot BluetoothGattCharacteristic with defensively cloned payload
-     * to eliminate main-thread data corruption and ring-buffer pool overrun during continuous
-     * high-frequency telemetry streaming (REQ-CON-020.1).
-     */
+    /** Obtains an immutable snapshot {@link BluetoothGattCharacteristic} with cloned payload ({@code REQ-CON-020.1}). */
     protected BluetoothGattCharacteristic obtainSnapshotCharacteristic(BluetoothGattCharacteristic source, byte[] payload) {
-        if (mIsShutDown) {
-            return null;
-        }
-        BluetoothGattCharacteristic snapshot = new BluetoothGattCharacteristic(
-                source.getUuid(),
-                source.getProperties(),
-                source.getPermissions()
-        );
+        if (mIsShutDown) return null;
+        BluetoothGattCharacteristic snapshot = new BluetoothGattCharacteristic(source.getUuid(), source.getProperties(), source.getPermissions());
         snapshot.setValue(payload != null ? payload.clone() : null);
         return snapshot;
     }
 
-    /**
-     * Timeout runnable for GATT connection and service discovery.
-     * Fires after {@link #SEARCH_PERIOD} if data reception has not started,
-     * disconnecting and notifying that search failed.
-     */
-    private final Runnable mSearchTimeoutRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (DEBUG) Log.i(TAG, "search time out");
-            stopScanAssistance();
-            final boolean recordDirectFailure;
-            final int failedDirectType;
+    private final Runnable mReconnectRunnable = this::attemptBackgroundReconnect;
+    private final Runnable mSearchTimeoutRunnable = () -> {
+        if (DEBUG) Log.i(TAG, "search time out");
+        stopScanAssistance();
+        final boolean recordDirectFailure;
+        final int failedDirectType;
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) return;
+            recordDirectFailure = !mHasConnectedInSession && mBluetoothGatt != null
+                    && mLastDirectConnectAddressType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+            failedDirectType = mLastDirectConnectAddressType;
+            if (recordDirectFailure) mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+        }
+        if (recordDirectFailure) BleAddressTypeStore.recordDirectConnectFailure(mAddress, failedDirectType);
+        if (DEBUG) Log.i(TAG, "device is not receiving data, so this search failed");
+        if (mHasConnectedInSession) {
+            Log.i(TAG, "Search timed out for session-connected device: persisting reconnect");
+            long delay;
             synchronized (mGattLock) {
-                if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
-                    return;
-                }
-                recordDirectFailure = !mHasConnectedInSession && mBluetoothGatt != null
-                        && mLastDirectConnectAddressType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
-                failedDirectType = mLastDirectConnectAddressType;
-                if (recordDirectFailure) {
-                    mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
+                if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) return;
+                if (mState == State.SEARCHING) mState = State.DISCONNECTED;
+                mIsBackgroundReconnecting = true;
+                delay = SensorReconnectBackoffPolicy.effectiveDelayMs(mCurrentReconnectDelayMs, mContext);
+                mCurrentReconnectDelayMs = SensorReconnectBackoffPolicy.nextDelayMs(delay, mContext);
+            }
+            Log.i(TAG, "Scheduling next reconnect attempt in " + delay + " ms (next backoff: " + mCurrentReconnectDelayMs + " ms)");
+            mHandler.removeCallbacks(mReconnectRunnable);
+            mHandler.postDelayed(mReconnectRunnable, delay);
+            synchronized (mGattLock) {
+                if (mBluetoothGatt == null && !mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED) {
+                    BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
+                    BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
+                    triggerGattConnect(getBluetoothDevice(btAdapter), true);
                 }
             }
-            if (recordDirectFailure) {
-                BleAddressTypeStore.recordDirectConnectFailure(mAddress, failedDirectType);
+            if (isSearching()) notifyStopSearching(false);
+        } else if (isMidSessionOrWorkoutActive()) {
+            Log.i(TAG, "Search timed out for never-connected active-workout device: converging to passive autoConnect");
+            boolean needOpenPassiveGatt = false;
+            boolean needReplaceNonAutoConnectGatt = false;
+            synchronized (mGattLock) {
+                if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) return;
+                if (mState == State.SEARCHING) mState = State.DISCONNECTED;
+                mIsBackgroundReconnecting = true;
+                if (mBluetoothGatt == null) needOpenPassiveGatt = true;
+                else if (!mCurrentGattAutoConnect) needReplaceNonAutoConnectGatt = true;
             }
-            if (DEBUG) Log.i(TAG, "device is not receiving data, so this search failed");
-            if (mHasConnectedInSession) {
-                Log.i(TAG, "Search timed out for session-connected device: persisting reconnect");
-                long delay;
-                synchronized (mGattLock) {
-                    if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
-                        return;
-                    }
-                    if (mState == State.SEARCHING) {
-                        mState = State.DISCONNECTED;
-                    }
-                    mIsBackgroundReconnecting = true;
-                    delay = SensorReconnectBackoffPolicy.effectiveDelayMs(mCurrentReconnectDelayMs, mContext);
-                    mCurrentReconnectDelayMs = SensorReconnectBackoffPolicy.nextDelayMs(delay, mContext);
-                }
-                Log.i(TAG, "Scheduling next reconnect attempt in " + delay + " ms (next backoff: " + mCurrentReconnectDelayMs + " ms)");
-                mHandler.removeCallbacks(mReconnectRunnable);
-                mHandler.postDelayed(mReconnectRunnable, delay);
-
-                // Ensure autoConnect remains active in controller if no GATT exists
-                synchronized (mGattLock) {
-                    if (mBluetoothGatt == null && !mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED) {
-                        BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-                        BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
-                        BluetoothDevice dev = getBluetoothDevice(btAdapter);
-                        triggerGattConnect(dev, true);
-                    }
-                }
-                if (isSearching()) {
-                    notifyStopSearching(false);
-                }
-            } else if (isMidSessionOrWorkoutActive()) {
-                Log.i(TAG, "Search timed out for never-connected active-workout device: converging to passive autoConnect");
-                boolean needOpenPassiveGatt = false;
-                boolean needReplaceNonAutoConnectGatt = false;
-                synchronized (mGattLock) {
-                    if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
-                        return;
-                    }
-                    if (mState == State.SEARCHING) {
-                        mState = State.DISCONNECTED;
-                    }
-                    mIsBackgroundReconnecting = true;
-                    if (mBluetoothGatt == null) {
-                        needOpenPassiveGatt = true;
-                    } else if (!mCurrentGattAutoConnect) {
-                        needReplaceNonAutoConnectGatt = true;
-                    }
-                }
-                mHandler.removeCallbacks(mReconnectRunnable);
-
-                if (needReplaceNonAutoConnectGatt) {
-                    disconnectFromGattInternal(new Runnable() {
-                        @Override
-                        public void run() {
-                            final BluetoothDevice dev;
-                            synchronized (mGattLock) {
-                                if (mIsShutDown
-                                        || mIsGattPaused
-                                        || mState != State.DISCONNECTED
-                                        || mBluetoothGatt != null
-                                        || !isMidSessionOrWorkoutActive()) {
-                                    return;
-                                }
-                                mIsBackgroundReconnecting = true;
-                                BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-                                BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
-                                dev = getBluetoothDevice(btAdapter);
-                            }
-                            if (dev != null) {
-                                triggerGattConnect(dev, true);
-                            }
-                        }
-                    }, true);
-                } else if (needOpenPassiveGatt) {
+            mHandler.removeCallbacks(mReconnectRunnable);
+            if (needReplaceNonAutoConnectGatt) {
+                disconnectFromGattInternal(() -> {
                     final BluetoothDevice dev;
                     synchronized (mGattLock) {
-                        if (!mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED && mBluetoothGatt == null) {
-                            BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
-                            BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
-                            dev = getBluetoothDevice(btAdapter);
-                        } else {
-                            dev = null;
-                        }
+                        if (mIsShutDown || mIsGattPaused || mState != State.DISCONNECTED
+                                || mBluetoothGatt != null || !isMidSessionOrWorkoutActive()) return;
+                        mIsBackgroundReconnecting = true;
+                        BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
+                        BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
+                        dev = getBluetoothDevice(btAdapter);
                     }
-                    if (dev != null) {
-                        triggerGattConnect(dev, true);
-                    }
-                }
-                if (isSearching()) {
-                    notifyStopSearching(false);
-                }
-            } else {
+                    if (dev != null) triggerGattConnect(dev, true);
+                }, true);
+            } else if (needOpenPassiveGatt) {
+                final BluetoothDevice dev;
                 synchronized (mGattLock) {
-                    if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) {
-                        return;
-                    }
+                    if (!mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED && mBluetoothGatt == null) {
+                        BluetoothManager btManager = (BluetoothManager) mContext.getSystemService(Context.BLUETOOTH_SERVICE);
+                        BluetoothAdapter btAdapter = (btManager != null) ? btManager.getAdapter() : null;
+                        dev = getBluetoothDevice(btAdapter);
+                    } else dev = null;
                 }
-                disconnectFromGattInternal(null, false, true);
-                if (isSearching()) {
-                    notifyStopSearching(false);  // we did not find the device
-                }
+                if (dev != null) triggerGattConnect(dev, true);
             }
+            if (isSearching()) notifyStopSearching(false);
+        } else {
+            synchronized (mGattLock) {
+                if (mIsShutDown || mIsGattPaused || mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) return;
+            }
+            disconnectFromGattInternal(null, false, true);
+            if (isSearching()) notifyStopSearching(false);
         }
     };
 
-    /**
-     * Exponential backoff reconnect runnable.
-     * Triggered upon unexpected GATT disconnection when not shut down.
-     * Schedules consecutive retry attempts backing off up to {@link #MAX_RECONNECT_DELAY_MS}.
-     */
-    private final Runnable mReconnectRunnable = new Runnable() {
-        @Override
-        public void run() {
-            attemptBackgroundReconnect();
-        }
+    private final Runnable mBatteryReadRunnable = () -> {
+        if (mIsShutDown) return;
+        final BluetoothGattCharacteristic batteryChar = mBatteryCharacteristic;
+        if (batteryChar != null) enqueueReadCharacteristic(batteryChar);
     };
-
-    /**
-     * Periodic runnable to query the BLE battery level characteristic.
-     */
-    private final Runnable mBatteryReadRunnable = new Runnable() {
-        @Override
-        public void run() {
-            if (mIsShutDown) {
-                return;
-            }
-            final BluetoothGattCharacteristic batteryChar = mBatteryCharacteristic;
-            if (batteryChar != null) {
-                enqueueReadCharacteristic(batteryChar);
-            }
-        }
-    };
-    private final String TAG = "MyBTLEDevice";
     private final BluetoothGattCallback mGattCallback = new BluetoothGattCallback() {
         @Override @android.annotation.SuppressLint("MissingPermission")
         public void onConnectionStateChange(BluetoothGatt gatt, int status, int newState) {
@@ -542,9 +450,20 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
             final boolean isPaused;
             final BluetoothGatt currentGatt;
+            final boolean isRejectedMismatch;
             synchronized (mGattLock) {
                 isPaused = mIsGattPaused;
                 currentGatt = mBluetoothGatt;
+                isRejectedMismatch = (gatt != null && gatt == mRejectedMismatchGatt);
+                if (isRejectedMismatch && newState == BluetoothProfile.STATE_DISCONNECTED) {
+                    mRejectedMismatchGatt = null;
+                }
+            }
+            if (isRejectedMismatch) {
+                if (newState == BluetoothProfile.STATE_CONNECTED) {
+                    closeGattSafely(gatt, "late STATE_CONNECTED for rejected mismatch GATT");
+                }
+                return;
             }
             if (isPaused) {
                 if (gatt != currentGatt) {
@@ -581,16 +500,16 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                         mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
                         mState = State.CONNECTED_TO_GATT;
                         mConfiguredGatt = null;
+                        mRejectedMismatchGatt = null;
                         mGattQueue.clear();
                         mGattOperationPending = false;
                         mBatteryCharacteristic = null;
                         mReadCharacteristicQueue.clear();
                         mIsBackgroundReconnecting = false;
-                        mHasConnectedInSession = true;
-                        mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
                         if (mHandler != null) {
                             mHandler.removeCallbacks(mReconnectRunnable);
                             mHandler.removeCallbacks(mSearchTimeoutRunnable);
+                            mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
                             mHandler.removeCallbacks(mGattTimeoutRunnable);
                             mHandler.removeCallbacks(mBatteryReadRunnable);
                         }
@@ -606,18 +525,38 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 if (confirmedDirectType != BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN) {
                     BleAddressTypeStore.recordConfirmedAddressType(mContext, mAddress, confirmedDirectType);
                 }
-                mHandler.post(() -> {
-                    if (!hasBluetoothConnectPermission()) return;
+                final Runnable discoverTask = () -> {
+                    if (!hasBluetoothConnectPermission()) {
+                        rejectMismatchedOrFailedDiscovery(gatt, "missing BLUETOOTH_CONNECT for discoverServices");
+                        return;
+                    }
                     final BluetoothGatt activeGatt;
                     synchronized (mGattLock) {
-                        if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || mBluetoothGatt != gatt) return;
+                        if (mIsShutDown || mIsGattPaused || mState != State.CONNECTED_TO_GATT
+                                || mBluetoothGatt == null || mBluetoothGatt != gatt) return;
                         activeGatt = mBluetoothGatt;
                     }
-                    if (activeGatt != null) {
-                        activeGatt.discoverServices();
-                        notifyStopSearching(true);  // we found the device
+                    boolean started = false;
+                    try {
+                        started = activeGatt.discoverServices();
+                    } catch (SecurityException | IllegalStateException e) {
+                        Log.w(TAG, "discoverServices threw", e);
                     }
-                });
+                    if (!started) {
+                        rejectMismatchedOrFailedDiscovery(activeGatt, "discoverServices returned false");
+                        return;
+                    }
+                    synchronized (mGattLock) {
+                        if (!mIsShutDown && !mIsGattPaused && mBluetoothGatt == activeGatt
+                                && mState == State.CONNECTED_TO_GATT && mHandler != null) {
+                            mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
+                            mHandler.postDelayed(mServiceDiscoveryTimeoutRunnable, TrainingApplication.getBtleSearchPeriodMs());
+                        }
+                    }
+                };
+                if (mHandler == null || !mHandler.post(discoverTask)) {
+                    rejectMismatchedOrFailedDiscovery(gatt, "failed to post discoverServices");
+                }
             } else if (newState == BluetoothProfile.STATE_DISCONNECTED || (newState == BluetoothProfile.STATE_CONNECTED && status != BluetoothGatt.GATT_SUCCESS)) {
                 Log.i(TAG, "Disconnected from GATT server (status=" + status + ").");
                 final boolean abortDisconnect;
@@ -670,40 +609,34 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
 
         @Override
-        public void onServicesDiscovered(final BluetoothGatt gatt, int status) {
-            Log.i(TAG, "onServiceDiscovered");
-
-            mHandler.post(new Runnable() {
-
-                @Override
-                @android.annotation.SuppressLint("MissingPermission")
-                public void run() {
-                    synchronized (mGattLock) {
-                        if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || gatt != mBluetoothGatt) {
-                            return;
-                        }
-                    }
-                    BluetoothGattService btGattService;
-                    BluetoothGattCharacteristic btGattChar;
-
-                    btGattService = gatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY);
-                    if (btGattService != null) { // ok, the battery service is available
-                        btGattChar = btGattService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL);
-                        if (btGattChar != null) {
-                            Log.i(TAG, "go battery service, request to read battery characteristic");
-                            mBatteryCharacteristic = btGattChar;
-                            enqueueReadCharacteristic(btGattChar);
-                            try {
-                                gatt.setCharacteristicNotification(btGattChar, true);
-                            } catch (SecurityException e) {
-                                Log.w(TAG, "Missing BLUETOOTH_CONNECT permission enabling battery notification", e);
-                            }
-                        } else {
-                            Log.d(TAG, "WTF: btGattChar == null for battery characteristic");
-                        }
-                    }
-                    readNextCharacteristic(gatt);
+        @android.annotation.SuppressLint("MissingPermission")
+        public void onServicesDiscovered(final BluetoothGatt gatt, final int status) {
+            Log.i(TAG, "onServiceDiscovered (status=" + status + ")");
+            mHandler.post(() -> {
+                synchronized (mGattLock) {
+                    if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || gatt != mBluetoothGatt) return;
+                    if (mHandler != null) mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
                 }
+                if (status != BluetoothGatt.GATT_SUCCESS || !hasRequiredTargetService(gatt)) {
+                    rejectMismatchedOrFailedDiscovery(gatt, status != BluetoothGatt.GATT_SUCCESS
+                            ? ("onServicesDiscovered status=" + status)
+                            : BleGattServiceValidator.describeMissingTarget(getDeviceType(), gatt));
+                    return;
+                }
+                BluetoothGattService btGattService = gatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY);
+                if (btGattService != null) {
+                    BluetoothGattCharacteristic btGattChar = btGattService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL);
+                    if (btGattChar != null) {
+                        mBatteryCharacteristic = btGattChar;
+                        enqueueReadCharacteristic(btGattChar);
+                        try {
+                            gatt.setCharacteristicNotification(btGattChar, true);
+                        } catch (SecurityException e) {
+                            Log.w(TAG, "Missing BLUETOOTH_CONNECT permission enabling battery notification", e);
+                        }
+                    }
+                }
+                readNextCharacteristic(gatt);
             });
         }
 
@@ -740,39 +673,17 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             handleCharacteristicChanged(gatt, characteristic, characteristic != null ? characteristic.getValue() : null);
         }
 
-        /**
-         * Dispatches characteristic change notifications defensively.
-         * Clones incoming raw telemetry payload bytes and packages them into an immutable
-         * {@link BluetoothGattCharacteristic} snapshot (standard API available since API 18)
-         * to preserve API compatibility across all {@link #measurementCharacteristicUpdate} subclass
-         * implementations while preventing asynchronous buffer mutation races (REQ-CON-020.1).
-         * Telemetry rates are bounded (1-4 Hz), resulting in negligible young-generation GC overhead
-         * while guaranteeing thread and subscriber isolation without risking object pool cross-contamination.
-         *
-         * @param gatt the GATT client instance
-         * @param characteristic the original framework characteristic containing metadata
-         * @param value the raw incoming byte payload (non-null on API 33+) or fallback characteristic value
-         */
-        private void handleCharacteristicChanged(final BluetoothGatt gatt,
-                                                final BluetoothGattCharacteristic characteristic,
-                                                final byte[] value) {
-            if (mIsShutDown) {
-                return;
-            }
-            if (DEBUG) Log.i(TAG, "handleCharacteristicChanged: " + (characteristic != null ? characteristic.getUuid() : "null"));
-            if (characteristic == null) {
-                return;
-            }
+        /** Clones incoming payload bytes into an immutable snapshot to prevent buffer races ({@code REQ-CON-020.1}). */
+        private void handleCharacteristicChanged(final BluetoothGatt gatt, final BluetoothGattCharacteristic characteristic, final byte[] value) {
+            if (mIsShutDown || characteristic == null) return;
+            if (DEBUG) Log.i(TAG, "handleCharacteristicChanged: " + characteristic.getUuid());
             byte[] rawBytes = value != null ? value : characteristic.getValue();
             if (rawBytes == null) {
                 if (DEBUG) Log.w(TAG, "characteristic value is null for " + characteristic.getUuid());
                 return;
             }
-            byte[] cloned = rawBytes.clone();
-            BluetoothGattCharacteristic snapshot = obtainSnapshotCharacteristic(characteristic, cloned);
-            if (snapshot != null) {
-                characteristicUpdate(gatt, snapshot);
-            }
+            BluetoothGattCharacteristic snapshot = obtainSnapshotCharacteristic(characteristic, rawBytes.clone());
+            if (snapshot != null) characteristicUpdate(gatt, snapshot);
         }
 
         @Override
@@ -838,6 +749,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     private void finishGattTeardownOutsideLock(@Nullable final BluetoothGatt gatt, boolean unregister, boolean closeSync, String reason) {
         if (mHandler != null) {
+            mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
             mHandler.removeCallbacks(mBatteryReadRunnable);
             mHandler.removeCallbacks(mGattTimeoutRunnable);
         }
@@ -864,6 +776,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             mIsGattPaused = true;
             shouldUnregisterSensors = (mBluetoothGatt != null || mState != State.DISCONNECTED || sensorsRegistered());
             mState = State.DISCONNECTED;
+            mRejectedMismatchGatt = null;
             gattToClose = mBluetoothGatt;
             clearGattTrackingLocked();
         }
@@ -1028,6 +941,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         stopScanAssistance();
         if (mHandler != null) {
             mHandler.removeCallbacks(mSearchTimeoutRunnable);
+            mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
             mHandler.removeCallbacks(mBatteryReadRunnable);
             mHandler.removeCallbacks(mGattTimeoutRunnable);
         }
@@ -1050,15 +964,11 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     }
 
     private boolean isOnHandlerLooper() {
-        if (mHandler == null) {
-            return false;
-        }
+        if (mHandler == null) return false;
         try {
             Looper handlerLooper = mHandler.getLooper();
             return handlerLooper != null && handlerLooper == Looper.myLooper();
-        } catch (RuntimeException e) {
-            return false;
-        }
+        } catch (RuntimeException e) { return false; }
     }
 
     /**
@@ -1111,11 +1021,13 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         synchronized (mGattLock) {
             mState = State.DISCONNECTED;
             mIsBackgroundReconnecting = false;
+            mRejectedMismatchGatt = null;
             mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
             activeGatt = mBluetoothGatt;
             clearGattTrackingLocked();
             if (mHandler != null) {
                 mHandler.removeCallbacks(mSearchTimeoutRunnable);
+                mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
                 mHandler.removeCallbacks(mReconnectRunnable);
                 mHandler.removeCallbacks(mBatteryReadRunnable);
                 mHandler.removeCallbacksAndMessages(null);
@@ -1136,6 +1048,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         stopScanAssistance();
         if (success) {
             mHandler.removeCallbacks(mSearchTimeoutRunnable);
+            mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
             mHandler.removeCallbacks(mReconnectRunnable);
             synchronized (mGattLock) {
                 mHasConnectedInSession = true;
@@ -1157,6 +1070,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         synchronized (mGattLock) {
             if (mState == State.CONNECTED_TO_GATT || mState == State.CONNECTED_WITH_SERVICE) return;
             mHasConnectedInSession = false;
+            mRejectedMismatchGatt = null;
             mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
             if (mHandler != null) mHandler.removeCallbacks(mReconnectRunnable);
             if (mState == State.DISCONNECTED && !isSearching() && !mIsGattPaused) {
@@ -1182,6 +1096,8 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     public boolean shouldKeepAliveOnSearchTimeout() { return !mIsShutDown && isMidSessionOrWorkoutActive(); }
 
     boolean isBackgroundReconnectingForTesting() { return mIsBackgroundReconnecting; }
+
+    void setBackgroundReconnectingForTesting(boolean flag) { mIsBackgroundReconnecting = flag; }
 
     boolean isCurrentGattAutoConnectForTesting() { synchronized (mGattLock) { return mCurrentGattAutoConnect; } }
 
@@ -1211,6 +1127,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             staleGatt = mBluetoothGatt;
             mState = State.DISCONNECTED;
             mIsBackgroundReconnecting = false;
+            mRejectedMismatchGatt = null;
             mLastDirectConnectAddressType = BleAddressTypeStore.ADDRESS_TYPE_UNKNOWN;
             clearGattTrackingLocked();
         }
@@ -1226,6 +1143,7 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
             if (mIsShutDown || mIsGattPaused || mState != State.DISCONNECTED) return;
             mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
             mIsBackgroundReconnecting = false;
+            mRejectedMismatchGatt = null;
             needUnregister = sensorsRegistered();
             staleGatt = mBluetoothGatt;
             clearGattTrackingLocked();
@@ -1248,8 +1166,13 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
     boolean isShutDown() { return mIsShutDown; }
     long getCurrentReconnectDelayMs() { return mCurrentReconnectDelayMs; }
     Runnable getSearchTimeoutRunnable() { return mSearchTimeoutRunnable; }
+    Runnable getServiceDiscoveryTimeoutRunnable() { return mServiceDiscoveryTimeoutRunnable; }
     Runnable getReconnectRunnable() { return mReconnectRunnable; }
     BluetoothGattCallback getGattCallbackForTesting() { return mGattCallback; }
+
+    void characteristicUpdateForTesting(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
+        characteristicUpdate(gatt, characteristic);
+    }
 
     protected abstract void measurementCharacteristicUpdate(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic);
 
@@ -1262,16 +1185,11 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
         }
 
         if (isMeasurementCharacteristic(characteristic.getUuid())) {
-            mHandler.post(new Runnable() {
-                @Override
-                public void run() {
-                    synchronized (mGattLock) {
-                        if (mIsShutDown || gatt != mBluetoothGatt || mState != State.CONNECTED_WITH_SERVICE) {
-                            return;
-                        }
-                    }
-                    measurementCharacteristicUpdate(gatt, characteristic);
+            mHandler.post(() -> {
+                synchronized (mGattLock) {
+                    if (mIsShutDown || gatt != mBluetoothGatt || mState != State.CONNECTED_WITH_SERVICE) return;
                 }
+                measurementCharacteristicUpdate(gatt, characteristic);
             });
         }
         if (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(characteristic.getUuid())) {
@@ -1334,27 +1252,18 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 if (mHandler != null) {
                     mHandler.removeCallbacks(mGattTimeoutRunnable);
                     mHandler.postDelayed(mGattTimeoutRunnable, GATT_OP_TIMEOUT_MS);
-                    mHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            boolean success = false;
-                            try {
-                                if (hasBluetoothConnectPermission()) {
-                                    final BluetoothGatt currentGatt;
-                                    synchronized (mGattLock) {
-                                        currentGatt = mBluetoothGatt;
-                                    }
-                                    if (currentGatt != null) {
-                                        success = op.execute(currentGatt);
-                                    }
-                                }
-                            } catch (Exception e) {
-                                Log.w(TAG, "Exception executing queued GATT operation", e);
+                    mHandler.post(() -> {
+                        boolean success = false;
+                        try {
+                            if (hasBluetoothConnectPermission()) {
+                                final BluetoothGatt currentGatt;
+                                synchronized (mGattLock) { currentGatt = mBluetoothGatt; }
+                                if (currentGatt != null) success = op.execute(currentGatt);
                             }
-                            if (!success) {
-                                if (DEBUG) Log.w(TAG, "Queued GATT op execute returned false; advancing queue");
-                                onGattOperationCompleted();
-                            }
+                        } catch (Exception e) { Log.w(TAG, "Exception executing queued GATT operation", e); }
+                        if (!success) {
+                            if (DEBUG) Log.w(TAG, "Queued GATT op execute returned false; advancing queue");
+                            onGattOperationCompleted();
                         }
                     });
                 } else {
@@ -1376,7 +1285,33 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
 
     public Queue<GattOperation> getGattQueueForTesting() { return mGattQueue; }
     public boolean isGattOperationPendingForTesting() { return mGattOperationPending; }
-    public void setBluetoothGattForTesting(BluetoothGatt gatt) { synchronized (mGattLock) { if (gatt == null || gatt != mBluetoothGatt) mConfiguredGatt = null; mBluetoothGatt = gatt; } }
+    public void setBluetoothGattForTesting(BluetoothGatt gatt) { synchronized (mGattLock) { if (gatt == null || gatt != mBluetoothGatt) mConfiguredGatt = null; if (gatt != null) mRejectedMismatchGatt = null; mBluetoothGatt = gatt; } }
+    /** Returns {@code true} iff {@code gatt} exposes the required target service & measurement characteristic ({@code REQ-CON-074.1}). */
+    protected boolean hasRequiredTargetService(@NonNull BluetoothGatt gatt) { return BleGattServiceValidator.hasRequiredTargetService(getDeviceType(), gatt); }
+    private void rejectMismatchedOrFailedDiscovery(@Nullable final BluetoothGatt gatt, String reason) {
+        final BluetoothGatt staleGatt; final boolean needUnregister; final boolean wasSearching; final boolean hadConnectedPreviously;
+        synchronized (mGattLock) {
+            if (mIsShutDown || mIsGattPaused || mBluetoothGatt == null || (gatt != null && gatt != mBluetoothGatt)) return;
+            staleGatt = mBluetoothGatt; needUnregister = sensorsRegistered(); wasSearching = isSearching(); hadConnectedPreviously = mHasConnectedInSession;
+            mState = State.DISCONNECTED; mIsBackgroundReconnecting = false; mRejectedMismatchGatt = staleGatt; clearGattTrackingLocked();
+            if (mHandler != null) {
+                mHandler.removeCallbacks(mSearchTimeoutRunnable); mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
+                mHandler.removeCallbacks(mReconnectRunnable); mHandler.removeCallbacks(mBatteryReadRunnable); mHandler.removeCallbacks(mGattTimeoutRunnable);
+            }
+        }
+        Log.w(TAG, "Rejecting BLE GATT (" + getDeviceType() + ", " + mAddress + "): " + reason);
+        finishGattTeardownOutsideLock(staleGatt, needUnregister, true, reason);
+        if (hadConnectedPreviously) {
+            synchronized (mGattLock) {
+                if (!mIsShutDown && !mIsGattPaused && mState == State.DISCONNECTED && mBluetoothGatt == null && mHandler != null) {
+                    long delay = SensorReconnectBackoffPolicy.effectiveDelayMs(mCurrentReconnectDelayMs, mContext);
+                    mCurrentReconnectDelayMs = SensorReconnectBackoffPolicy.nextDelayMs(delay, mContext);
+                    mHandler.removeCallbacks(mReconnectRunnable); mHandler.postDelayed(mReconnectRunnable, delay);
+                }
+            }
+        }
+        if (wasSearching) notifyStopSearching(false);
+    }
     @androidx.annotation.VisibleForTesting
     public void setStateForTesting(State state) { synchronized (mGattLock) { mState = state; } }
     protected void readNextCharacteristic() { readNextCharacteristic(null); }
@@ -1396,11 +1331,24 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 enqueueReadCharacteristic(gattChar);
             } while ((gattChar = mReadCharacteristicQueue.poll()) != null);
         } else {
-            final boolean needRegister;
-            final boolean needConfigure;
-            final BluetoothGatt targetGatt;
+            final BluetoothGatt candidateGatt;
             synchronized (mGattLock) {
                 if (mIsShutDown || mIsGattPaused || (expectedGatt != null && (mBluetoothGatt == null || expectedGatt != mBluetoothGatt))) {
+                    return;
+                }
+                candidateGatt = mBluetoothGatt;
+            }
+            if (candidateGatt != null && !hasRequiredTargetService(candidateGatt)) {
+                rejectMismatchedOrFailedDiscovery(candidateGatt, BleGattServiceValidator.describeMissingTarget(getDeviceType(), candidateGatt));
+                return;
+            }
+            final boolean needRegister;
+            final boolean needConfigure;
+            final boolean wasSearching;
+            final BluetoothGatt targetGatt;
+            synchronized (mGattLock) {
+                if (mIsShutDown || mIsGattPaused || mBluetoothGatt != candidateGatt
+                        || (expectedGatt != null && (mBluetoothGatt == null || expectedGatt != mBluetoothGatt))) {
                     return;
                 }
                 needRegister = !sensorsRegistered();
@@ -1410,10 +1358,18 @@ public abstract class MyBTLEDevice extends MyRemoteDevice {
                 mState = State.CONNECTED_WITH_SERVICE;
                 mHasConnectedInSession = true;
                 mCurrentReconnectDelayMs = INITIAL_RECONNECT_DELAY_MS;
+                mRejectedMismatchGatt = null;
                 if (needConfigure) mConfiguredGatt = targetGatt;
+                if (mHandler != null) {
+                    mHandler.removeCallbacks(mSearchTimeoutRunnable);
+                    mHandler.removeCallbacks(mServiceDiscoveryTimeoutRunnable);
+                    mHandler.removeCallbacks(mReconnectRunnable);
+                }
+                wasSearching = isSearching();
             }
             setLastActive();
             if (needRegister) registerSensors();
+            if (wasSearching) notifyStopSearching(true);
 
             final BluetoothGatt expected = (expectedGatt != null) ? expectedGatt : targetGatt;
             final Runnable configureTask = () -> {

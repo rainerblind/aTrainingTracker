@@ -1,12 +1,12 @@
 # System Integration Verification Specification & Developer Sensor Simulators (ASPICE SYS.4)
 
 **Document ID**: `DOC-SYS-INT`  
-**Version**: 3.0.1  
+**Version**: 3.0.2  
 **ASPICE Process Areas**: SYS.4 (System Integration and Integration Verification, BP1–BP5) & SWE.5 Interface Baseline  
 **Parent Epic**: [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) / [ATT-9494](https://rainerblind.atlassian.net/browse/ATT-9494) (*ASPICE 4.0 Audit Remediation*)  
 **Requirement Reference**: `REQ-PRO-068` (`REQ-PRO-068.1`–`REQ-PRO-068.4`), `REQ-PRO-112`, `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`)  
 **Test Reference**: `TST-PRO-068` (`TST-PRO-068.1`–`TST-PRO-068.4`), `TST-PRO-112`, `TST-PRO-140` (`TST-PRO-140.1`–`TST-PRO-140.4`)  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
@@ -120,7 +120,7 @@ graph TD
 * **Interfacing Elements**: `SYS-EL-01` (App Core) $\longleftrightarrow$ `SYS-EL-04` (Android OS Platform Services)
 * **Traced System Requirements**: `SYSREQ-TRK-005`, `SYSREQ-TRK-006`, `SYSREQ-TRK-007`, `SYSREQ-TRK-008`, `SYSREQ-TRK-009`, `SYSREQ-TRK-010`, `SYSREQ-TRK-012`, `SYSREQ-TRK-013`
 * **APK Instrumented Test**: `SystemInterfaceIntegrationAndroidTest#sysInt004_platformFgsBarometerAndAudioLifecycle` & `AppSmokeAndroidTest.kt` (complemented by `INT-SWE-01..03`, `INT-SWE-05`)
-* **Pass/Fail Criteria**: Real `MainActivityWithNavigation` launches cleanly, `REQUEST_START_TRACKING` starts `TrackerService` Foreground Service with an active OS notification (`NotificationManager.activeNotifications`), `AltitudeFromPressureDevice` registers `SensorType.ALTITUDE` cleanly, `RadarAudioSynthesizer` enforces `AudioAttributes.USAGE_MEDIA` and synthesizes valid PCM, and `REQUEST_STOP_TRACKING` cleanly stops tracking and removes the synthetic session.
+* **Pass/Fail Criteria**: Real `MainActivityWithNavigation` launches cleanly, `REQUEST_START_TRACKING` starts `TrackerService` Foreground Service with an active OS notification (`NotificationManager.activeNotifications`), `AttFusedDevice` registers `SensorType.ALTITUDE` cleanly, `RadarAudioSynthesizer` enforces `AudioAttributes.USAGE_MEDIA` and synthesizes valid PCM, and `REQUEST_STOP_TRACKING` cleanly stops tracking and removes the synthetic session.
 
 ### `SYS-INT-005`: Cloud REST (Strava Upload/Rate-Limit & Open-Meteo DEM) Mocked Endpoint Integration (`SYS-IF-05`)
 * **Target Interface**: `SYS-IF-05` (Cloud REST APIs: Strava `/api/v3/uploads`, Dropbox, Google Drive, Open-Meteo `/v1/elevation`, Health Connect)
@@ -201,3 +201,4 @@ python3 tools/fake_gps.py --sample munich --speed 25
 | `2.0.0` | 2026-11-16 | AI Agent | `ATT-6142` | Prior system specification baseline. |
 | `2.1.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Standardized `DOC-SYS-INT` header, bumped version, reset status to `Reviewed` (`Pending PO Sign-Off`). |
 | `3.0.0` | 2026-11-27 | Lane 2 Author (`ATT-9520`, `--as agent1`) | `ATT-9520` | Specified unified real-APK ASPICE SYS.4 integration measures (`SYS-INT-001`..`SYS-INT-006` mapped 1:1 to `SYS-IF-01`..`SYS-IF-06`, closing `SYS-IF-04` and `SYS-IF-06` gaps) executed via `SystemInterfaceIntegrationAndroidTest.kt` and `tools/run_sys4_apk_integration.py` (`executes_android_app: true`), cleanly separated from non-gating `SIM-*` pure-Python simulator self-tests (`REQ-PRO-140`). |
+| `3.0.2` | 2026-12-11 | Sprint Coordinator (`ATT-10452`) | `ATT-10116` | Updated `SYS-INT-004` pass/fail criteria from deleted legacy `AltitudeFromPressureDevice` to `AttFusedDevice` matching `SystemInterfaceIntegrationAndroidTest.kt`, and reset status to `Reviewed` per `REQ-PRO-120.2`. |

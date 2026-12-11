@@ -1,16 +1,16 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.88  
+**Version**: 1.0.91  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Requirements**: 51
+**Total Requirements**: 53
 
 ---
 
@@ -1692,10 +1692,78 @@
 
 ---
 
+### REQ-EXP-055: StravaUploader Non-Destructive Error Classification & Cancellable Polling, and StravaEquipmentSync Hardening (`ATT-10193`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-055`
+- **System Requirement(s)**: `SYSREQ-DEX-003`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `StravaUploader.kt`, `StravaApiHttpSupport.kt`, `StravaEquipmentSynchronizeThread.java`, `EquipmentRepository.kt`, `StravaEquipmentSyncWorker.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminates critical data-loss and reliability defects identified in Dual-Vendor Code Review `ATT-10185` (`G-03`, `G-09`): blind local Strava record wiping during transient 429/5xx/network errors, non-cancellable zero-backoff polling bursts, null/unminimized JSON persistence, locale-fragile radar dedup, duplicate `trainer`/`commute` flag overwrites, unbounded `HttpURLConnection` timeouts, un-retiring retired gear, fake success timestamps on equipment sync errors, non-atomic sync guards, Activity context leaks, and off-IO token refresh / infinite retries / swallowed `CancellationException` in `StravaEquipmentSyncWorker` (refining `REQ-EXP-008`, `REQ-EXP-013`, `REQ-EXP-016`, `REQ-EXP-017`, `REQ-EXP-019`, `REQ-EXP-021`, `REQ-RAD-007`).
+- **Description**:
+  1. *Structured HTTP Error Classification & Non-Destructive `doExport()` (`REQ-EXP-055.1`)*: `StravaUploader` SHALL classify Strava activity GET/PUT and upload-status HTTP responses into distinct success, confirmed HTTP `404` not-found, retryable transient (`429` logging `X-RateLimit-*` headers, `500..599`, network I/O), authentication (`401` or missing/blank token), non-retryable client error, and cancelled outcomes, returning `shallRetry = true` strictly for transient errors while deleting the local `StravaUpload.db` record and falling through to discovery/upload recovery strictly upon confirmed HTTP `404`.
+  2. *Cooperative Cancellation, Zero-Backoff Burst Prevention & Non-Null JSON Guard (`REQ-EXP-055.2`)*: `StravaUploader` SHALL check cooperative cancellation and thread interruption immediately before and after every backoff wait in both upload-status and sport-type confirmation polling loops, aborting immediately with a non-retryable cancellation result without zero-backoff HTTP bursts while preserving non-throwing interrupt-flag restoration and never overwriting previously persisted valid Strava activity JSON with `null` or blank data.
+  3. *Minimized Duplicate JSON, Locale-Agnostic Radar Dedup & Duplicate Cloud Flag Preservation (`REQ-EXP-055.3`)*: `StravaUploader` SHALL persist strictly `REQ-EXP-013` schema-v2 minimized JSON across all duplicate discovery paths, prevent duplicate radar summary appending across all 9 supported locales (including French `"📡 Radar :"` and Japanese `"📡 レーダー:"`) via `StravaApiHttpSupport`, and omit `trainer` and `commute` parameters during duplicate activity updates while preserving both flags on fresh uploads.
+  4. *Bounded Equipment Sync Timeouts, Status Validation, Retired Gear, Atomic Exclusion & Application-Context Retention (`REQ-EXP-055.4`)*: `StravaEquipmentSynchronizeThread` SHALL route all Strava athlete and gear HTTP requests through the shared application HTTP pool with explicit bounded timeouts (`15s` connect/read, `20s` call), validate HTTP status codes prior to JSON parsing so `401`/`429`/`5xx` responses never misreport missing `profile:read_all`, preserve Strava's `retired` boolean for bikes and shoes, avoid redundant per-bike `/gear/{id}` calls when inline or cached local `frame_type` is available (halting further gear fetches on `429`/`401` while reusing the single refreshed token), propagate parse or database errors without returning fake success timestamps or overwriting prior valid timestamps, retain the application context to prevent Activity leaks, enforce atomic single-winner synchronization exclusion with guaranteed release on all exit paths, and expose a structured synchronization outcome.
+  5. *Off-Caller Equipment Worker Token Refresh, Bounded Retries & Cancellation Propagation (`REQ-EXP-055.5`)*: `StravaEquipmentSyncWorker` SHALL guard against null or blank Strava tokens, execute token refresh and equipment synchronization exclusively on a background I/O worker pool, map retryable synchronization failures and unexpected non-cancellation exceptions to `Result.retry()` strictly while `runAttemptCount < 3` (returning `Result.failure()` at the retry cap or on permanent failures), and propagate coroutine cancellation without swallowing `CancellationException`.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-EXP-008` §4 System Invariants (`docs/requirements/req_data_migration_export_part1.md:122`, targeting `StravaUploader.kt:615-616`).
+2. *Historical Origin & Commit Trace*: `ATT-902`/`ATT-1105` originally sent `TYPE`/`GEAR_ID`/`TRAINER`/`COMMUTE` on both paths; `ATT-1114` (`REQ-EXP-009`) excluded `TYPE`/`SPORT_TYPE`/`GEAR_ID` on `isDuplicate = true` for Strava cloud authority, leaving `TRAINER`/`COMMUTE` inadvertently unconditional.
+3. *Root Reason for Existing Formulation*: Predated `REQ-EXP-009`'s Strava cloud-authority duplicate model when only `NAME` was protected.
+4. *Preservation of Core Invariants*: Fresh uploads (`isDuplicate = false`) keep sending `TRAINER`, `COMMUTE`, `NAME` (when meaningful), `TYPE`/`SPORT_TYPE`, `GEAR_ID`, `DESCRIPTION`, and `WORKOUT_TYPE`; duplicates enrich local DB and append opted-in radar summary without overwriting Strava cloud flags.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a locally linked Strava workout where Strava returns HTTP `429`, `503`, `401`, or `IOException` during `doUpdate()`, *When* `doExport()` executes, *Then* `deleteStravaWorkout()` SHALL NOT be called, `uploadToStrava()` SHALL NOT run, and `doExport()` returns `shallRetry = true` for `429`/`5xx`/`IOException` (`false` for `401`); ONLY confirmed HTTP `404` deletes the stale record and falls through.
+• *Given* `isCancelled() == true` or thread interruption during upload or sport-type polling, *When* polling runs, *Then* `StravaUploader` aborts immediately with `0` zero-backoff bursts and never overwrites persisted Strava JSON with `null`; duplicate paths persist v2 minimized JSON, omit `trainer`/`commute`, and deduplicate radar summaries across all 9 locales (incl. FR/JA).
+• *Given* Strava equipment sync running via `StravaEquipmentSynchronizeThread` or `StravaEquipmentSyncWorker`, *When* HTTP responses return retired gear, `401`/`429`/`5xx`, parse/DB failure, concurrent triggers, `runAttemptCount >= 3`, or coroutine cancellation, *Then* bounded shared HTTP timeouts apply, `retired = true` is preserved, errors never write fake timestamps, atomic exclusion prevents concurrent syncs, `applicationContext` is retained, token refresh runs on the background I/O pool, retries cap at `3`, and `CancellationException` propagates.
+
+**Invariants**: `IF-SWE-08` `StravaUploader`/`BaseExporter` signatures unchanged; `AppHttpClient.shared` pool/dispatcher shared; `sleepStrategy` non-throwing interrupt restoration preserved; `REQ-EXP-013` v2 schema & `REQ-EXP-016`/`017` broadcast/`finally` release preserved; 2-arg `StravaEquipmentSyncWorker` constructor preserved; `0` SQLite schema changes; `0` `strings.xml` changes; LoC caps `<= 1,500`.
+
+---
+
+### REQ-MIG-065: Coroutine-Safe Backup Lock Coordination, WAL-Consistent Snapshot Integrity, Cloud `CancellationException` Propagation & Bounded `BackupWorker` Retries (`ATT-10198`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-065`
+- **System Requirement(s)**: `SYSREQ-DEX-004`, `SYSREQ-DEX-005`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `BackupManager.kt`, `BackupOrchestrator.kt`, `DropboxBackupManager.kt`, `GoogleDriveBackupManager.kt`, `BackupWorker.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: KW50 Code & Architecture Review (`ATT-10181`, Finding `G-01 [Critical]`) identified a permanent process-lifetime lock leak when `BackupOrchestrator.executeBackupAndUpload()` suspends across cloud uploads while holding thread-affine `BackupManager.jvmLock` (`ReentrantLock`), WAL/integrity/live-file snapshotting gaps in `BackupManager`, swallowed `CancellationException` across all 5 cloud backup `suspend` functions, non-atomic Dropbox downloads and unpersisted refreshed `DbxCredential`, mutating Drive folder creation during read-only restore, and unbounded `BackupWorker` retries with unvalidated `backup_interval_days` parsing (`ATT-10198`, extending `REQ-DAT-031`, `REQ-MIG-036`, `REQ-DAT-030`, and `REQ-MIG-061.5`).
+- **Description**:
+  1. *Cross-Thread Backup Lock Release & Contention Isolation (`REQ-MIG-065.1`)*: `BackupManager` and `BackupOrchestrator` SHALL coordinate backup exclusion via a non-thread-affine, non-reentrant lock paired with cross-process `backup.lock` file locking so lock closure is idempotent and releases cleanly from any thread after coroutine suspension or cancellation, while rejecting concurrent or duplicate lock acquisitions and allowing the active orchestrator holder to execute local backup creation without self-deadlock.
+  2. *WAL-Consistent Database Snapshot Fallback & Unmanaged DB Preservation (`REQ-MIG-065.2`)*: When `VACUUM INTO` fails or unmanaged `.db` files are staged in `BackupManager`, the backup pipeline SHALL synchronize database writes and copy any non-empty companion `-wal` file alongside its `.db` file whenever checkpointing does not fully flush the WAL or a `-wal` file remains on disk.
+  3. *Strict Snapshot Integrity Verification & Isolated Preference/DataStore Staging (`REQ-MIG-065.3`)*: `BackupManager` SHALL reject empty, non-`"ok"`, or multi-row `PRAGMA integrity_check` results (recovering and validating WAL-accompanied staged copies completely) and copy `shared_prefs/` and `datastore/` into isolated temporary staging directories excluding `auth_credentials_prefs*` and transient `.bak`/`.tmp`/`.lock` files, unconditionally purging all staging directories before start and on exit.
+  4. *Cloud Backup Cancellation Propagation (`REQ-MIG-065.4`)*: All five suspending cloud backup functions across `DropboxBackupManager` (`uploadBackup`, `downloadBackup`, `fetchAccountEmail`) and `GoogleDriveBackupManager` (`uploadBackup`, `downloadBackup`) SHALL rethrow coroutine `CancellationException` without swallowing it or writing `"FAILED"` sync status on cancellation.
+  5. *Atomic Dropbox Downloads, Refreshed Credential Persistence & Read-Only Drive Restore (`REQ-MIG-065.5`)*: Cloud backup restoration and token handling SHALL persist SDK-refreshed Dropbox credentials via `TrainingApplication.storeDropboxCredential`, stream Dropbox restore downloads through co-located durable temporary files moved atomically into place with failure cleanup, and resolve the Google Drive `aTrainingTracker/Backups` hierarchy read-only without creating missing folders.
+  6. *Bounded `BackupWorker` Retries & Validated Backup Interval Parsing (`REQ-MIG-065.6`)*: `BackupWorker` SHALL cap retry attempts at `MAX_RETRY_ATTEMPTS = 3` (returning terminal failure once `runAttemptCount >= 3` on `LOCK_CONTENTION`, `LOCAL_FAILED`, `CLOUD_FAILED`, or `NO_CLOUD_PROVIDER`) and parse `backup_interval_days` defensively by defaulting malformed values and clamping non-positive intervals to at least `1` day.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Extends `REQ-DAT-031` (`ATT-4011`), `REQ-MIG-036` (`ATT-3472`/`ATT-4518`), `REQ-DAT-030` (`ATT-4011`), and `REQ-MIG-061.5` (`ATT-8135`) via net-new `REQ-MIG-065`.
+2. *Historical Origin & Commit Trace*: `ATT-3472` added `ReentrantLock` + `FileLock`; `ATT-4011` added `VACUUM INTO` and `verifySnapshotIntegrity`; `ATT-8135` extracted `BackupOrchestrator` suspending across cloud uploads inside `lock.use`.
+3. *Root Reason for Existing Formulation*: `isHeldByCurrentThread` avoided `IllegalMonitorStateException` on thread switches while inadvertently leaking the lock forever; `ensureFolderHierarchy` was copied from upload to download; `BackupWorker` assumed all failures were transient.
+4. *Preservation of Core Invariants*: `.attbackup` ZIP schema (`databases/`, `shared_prefs/`, `datastore/`), `O(1)` canonical archive bound, `1.5x` space pre-check, `auth_credentials_prefs*` exclusion (`REQ-DAT-032.3`), `commit = true` `last_backup_*` prefs, `drive.file` scope, and all existing caller/test signatures remain 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `BackupOrchestrator.executeBackupAndUpload()` acquires a real `BackupManager.BackupLock` on thread $T_A$ and suspends across cloud uploads resuming on thread $T_B \neq T_A$ (or cancels mid-upload), *When* execution completes or cancels, *Then* `BackupLock.close()` unlocks `Mutex` and releases `FileLock` on $T_B$ and a subsequent `BackupManager.acquireLock()` succeeds immediately (zero permanent `LOCK_CONTENTION`), while concurrent callers during an active backup still receive `null` / `LOCK_CONTENTION`.
+• *Given* a WAL-mode database where `VACUUM INTO` fails and `checkpointWithRetry` returns `false`, an unmanaged `.db` + `-wal` pair, an empty `PRAGMA integrity_check` cursor, and live `shared_prefs`/`datastore` directories with transient `.bak`/`.tmp` and `auth_credentials_prefs*` files, *When* `BackupManager` snapshots, verifies, and bundles, *Then* WAL frames are preserved and verified, empty/multi-row integrity cursors return `false`, and isolated staged copies exclude credentials and transient files with full `finally` cleanup.
+• *Given* coroutine cancellation on all 5 cloud backup `suspend` functions, a failing Dropbox download, an SDK-refreshed `DbxCredential`, a Google Drive restore on a missing folder hierarchy, and `BackupWorker` with `runAttemptCount >= 3` or invalid/`<= 0` `backup_interval_days`, *When* executed, *Then* `CancellationException` propagates in all 5 methods, partial Dropbox downloads leave zero corrupt files, refreshed `DbxCredential` is persisted, Drive restore never creates folders, `BackupWorker` returns `Result.failure()` at retry cap, and `backup_interval_days` clamps safely to `>= 1L`.
+
+**Invariants**: Zero SQLite schema changes; `0` UI/Compose or `strings*.xml` edits; `BackupManager.acquireLock`/`createBackup` 1-arg and 2-arg public signatures & MockK arity preserved (`Rule 75`); `auth_credentials_prefs*` exclusion preserved (`REQ-DAT-032.3`); all 5 target files remain strictly `<= 500` LoC (`<= 1,500` ceiling).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.91` | 2026-12-11 | Lane 2 Author (`ATT-10198`, `--as agent1`) | `ATT-10198` | Added and promoted `REQ-MIG-065` (`.1`–`.6`, `SYSREQ-DEX-004`, `SYSREQ-DEX-005`) to `[Verified]` after Gate 3 (`ATT-10454`) PASS implementation across `BackupManager.kt` (`463/470` LoC), `BackupOrchestrator.kt` (`193/205` LoC), `DropboxBackupManager.kt` (`186/190` LoC), `GoogleDriveBackupManager.kt` (`168/175` LoC), and `BackupWorker.kt` (`147/160` LoC), `112/112` Tier-1 targeted & contract tests PASS across `19` suites (`0` fail/err/skip), static baselines clean (`detekt` `8168`, `lint` `128`, `pmd` `60`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10198/`). |
+| `1.0.90` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Promoted `REQ-EXP-055` (`.1`–`.5`) to `[Verified]` after Stage 4–5 implementation across `StravaUploader.kt` (`947` LoC), `StravaApiHttpSupport.kt` (`419` LoC), `StravaEquipmentSynchronizeThread.java` (`381` LoC), `EquipmentRepository.kt` (`416` LoC), `StravaEquipmentSyncWorker.kt` (`144` LoC), and `app/pmd-baseline.xml` (`62 -> 60` entries), `132/132` targeted Tier-1 tests PASS across `12` suites (`0` fail/err/skip), `:app:detekt` `0` diff violations, `:app:pmdMain` PASS, `check_static_analysis_baselines.py --require-pmd` PASS, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10193/`). |
+| `1.0.89` | 2026-12-11 | Lane 1 Author (`ATT-10193`, `--as agent1`) | `ATT-10193` | Added `[Planned]` `REQ-EXP-055` (`.1`–`.5`, `SYSREQ-DEX-003`) with Chesterton's Fence audit for `StravaUploader` non-destructive error classification/cancellable polling/v2 duplicate persistence/localized radar dedup/duplicate flag preservation and `StravaEquipmentSynchronizeThread`/`EquipmentRepository`/`StravaEquipmentSyncWorker` hardening (`G-03`, `G-09`). |
 | `1.0.84` | 2026-12-01 | Lane 3 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Stage 6 Bounce 1/5 & 2/5 heal alignment on `REQ-EXP-054.4`: added `TCXFileWriter.kt` `Long.MIN_VALUE` 0-based lap sentinel, restricted `FitFileWriter.kt` / `FitRunningDynamicsCodec.kt` `sessionRdAcc` fallback strictly to single-lap workouts lacking lap/persisted RD, removed off-by-one `lapSeq` accumulator fallback, and hardened `TrackerService.java` explicit VR validation via `RunningDynamicsMath.resolveVerticalRatioPct`. |
 | `1.0.83` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Promoted `REQ-EXP-054` (`.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-9985`) PASS implementation across all 27 production files (incl. `SensorSubCategory.RUNNING_DYNAMICS`, `SensorType` `68 -> 71` with ordinals `0..67` immutable, 4 unit-aware formatters, `RunningDynamicsMath`, 9-locale parity, `Laps.db` v3->v4 with `database.LapRunningDynamics` & zero `.ui.*` imports, `WorkoutRepository` `5,108/5,110` LoC with `saveLapWithRunningDynamics(workoutId, lap)` preserving 8-arg `saveLap`, `FitRunningDynamicsCodec` `226/260` LoC & 0/1-based multi-lap FIT round-trip, SWE.2/SWE.3 docs), `148/148` targeted Tier-1 unit & contract tests PASS across `22` suites (`0` fail/err/skip), `:app:detekt` `0` unbaselined findings, `:app:pmdMain` `0` new findings, live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` (`ATT-8191_emulator_smoke.png`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-8191/`). |
 | `1.0.82` | 2026-12-01 | Lane 1 Author (`ATT-8191`, `--as agent1`) | `ATT-8191` | Gate 3 (`ATT-9985`) Rev 2 alignment on `[Planned]` `REQ-EXP-054`: added `database.LapRunningDynamics` + thin `WorkoutRepository.saveLap` overload (`Rule 75` MockK arity, `<= 5,110` LoC, zero `.ui.*` imports in `LapsDatabaseManager.java`), preserved `rawLap >= 0` for 0-based multi-lap FIT round-trip without Lap 0/1 collision, wired `SensorType.getIconResId()` -> `ic_cadence`, tightened `GroundContactBalanceFormatter` `0.0..100.0` bounds + `formatDominant(leftPct)` Garmin FIT rule + `WorkoutDataMapper` `"--"` guard, and added `tracker_service.md` SWE.3 sync. |

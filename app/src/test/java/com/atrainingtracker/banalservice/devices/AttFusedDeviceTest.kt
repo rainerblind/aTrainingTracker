@@ -1069,4 +1069,178 @@ class AttFusedDeviceTest {
             device.shutDown()
         }
     }
+
+    @Tst("TST-FIL-069.1")
+    @Test
+    fun testHandlebarNinetyDegreeTurnWithWobble_exactGnssLatchedIntervalZeroLagAllPhases_tstFil069_1() {
+        assertEquals(
+            1.0,
+            com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR.profile.yawWindowSec,
+            1e-9
+        )
+
+        val phases = listOf(0.0, 0.2, 0.4, 0.5, 0.6, 0.8)
+        val rotIdentity = floatArrayOf(0f, 0f, 0f, 1f)
+        val dtSec = 0.02
+        val speedMps = 5.5
+        val degPerMeterLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val degPerMeterLon = degPerMeterLat / kotlin.math.cos(Math.toRadians(48.66))
+
+        for (phase in phases) {
+            val device = TestableAttFusedDevice()
+            try {
+                device.cadenceController.explicitSportHintForTest =
+                    com.atrainingtracker.banalservice.odometry.SportContextHint.CYCLING
+                var east = 0.0
+                var north = 0.0
+                var psi = kotlin.math.PI / 2.0
+                var cumTruePsi = 0.0
+                var gnssLatchedPsi = 0.0
+                var nextGnssMs = 1_550L
+                var nextTickMs = (1_000.0 + phase * 1_000.0).toLong()
+                var hasGnss = false
+                val loggedYaw = mutableListOf<Double>()
+                val loggedPsi = mutableListOf<Double>()
+
+                fun mkTurnLoc(lat: Double, lon: Double, spd: Float, brg: Float, monoMs: Long): Location {
+                    val loc = gpsLocation(lat, lon, speedMps = spd, monoMs = monoMs, accuracyM = 4.0f, hasAcc = true)
+                    every { loc.bearing } returns brg
+                    return loc
+                }
+
+                for (step in 1..1500) {
+                    val tMs = step * 20L
+                    val tSec = tMs / 1000.0
+                    val trueOmega = if (tSec in 10.0..14.0) -(kotlin.math.PI / 2.0) / 4.0 else 0.0
+                    val wobble = 0.45 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.3 * tSec) +
+                        0.25 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.3 * tSec)
+                    val measOmega = trueOmega + wobble
+
+                    val psiMid = psi + 0.5 * trueOmega * dtSec
+                    east += speedMps * kotlin.math.cos(psiMid) * dtSec
+                    north += speedMps * kotlin.math.sin(psiMid) * dtSec
+                    psi += trueOmega * dtSec
+                    cumTruePsi += trueOmega * dtSec
+
+                    if (step % 50 == 0) {
+                        device.onWheelMeasurement(speedMps, 0.05, tMs)
+                    }
+                    device.horizontalController.ingestImuMeasurement(
+                        rotIdentity,
+                        floatArrayOf(0f, 0f, measOmega.toFloat()),
+                        dtSec,
+                        tMs
+                    )
+
+                    if (tMs >= nextGnssMs) {
+                        val brgDeg = ((Math.toDegrees(kotlin.math.PI / 2.0 - psi) % 360.0) + 360.0) % 360.0
+                        device.onLocationChanged(
+                            mkTurnLoc(
+                                lat = 48.66 + north * degPerMeterLat,
+                                lon = 9.06 + east * degPerMeterLon,
+                                spd = speedMps.toFloat(),
+                                brg = brgDeg.toFloat(),
+                                monoMs = tMs
+                            )
+                        )
+                        gnssLatchedPsi = cumTruePsi
+                        hasGnss = true
+                        nextGnssMs += 1_000L
+                    }
+
+                    if (tMs >= nextTickMs) {
+                        if (hasGnss) {
+                            val firstRead = device.mWorldYawRateSensor?.value ?: Double.NaN
+                            assertTrue("Logged yaw must be finite at phase=$phase", firstRead.isFinite())
+                            repeat(10) {
+                                assertEquals(firstRead, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.0)
+                            }
+                            loggedYaw.add(firstRead)
+                            loggedPsi.add(gnssLatchedPsi)
+                        }
+                        nextTickMs += 1_000L
+                    }
+                }
+
+                val dPsi = (1 until loggedPsi.size).map { loggedPsi[it] - loggedPsi[it - 1] }
+                val ySeries = loggedYaw.subList(1, loggedYaw.size)
+                val rLag0 = pearsonCorrelation(ySeries, dPsi)
+                val rLagPlus1 = pearsonCorrelation(ySeries.dropLast(1), dPsi.drop(1))
+                val rLagMinus1 = pearsonCorrelation(ySeries.drop(1), dPsi.dropLast(1))
+
+                assertTrue(
+                    "Peak correlation must be at lag=0 (>0.95) for phase=$phase (lag0=$rLag0, lag+1=$rLagPlus1, lag-1=$rLagMinus1)",
+                    rLag0 > 0.95 && rLag0 > rLagPlus1 && rLag0 > rLagMinus1
+                )
+
+                val recoveredAngleDeg = Math.toDegrees(ySeries.sum())
+                val trueAngleDeg = Math.toDegrees(dPsi.sum())
+                assertTrue(
+                    "Integrated turn angle must recover true angle within <2 deg for phase=$phase (est=$recoveredAngleDeg, true=$trueAngleDeg)",
+                    kotlin.math.abs(recoveredAngleDeg - trueAngleDeg) < 2.0
+                )
+
+                device.resetAccumulatorsForTest()
+                assertEquals(0, device.horizontalController.yawRateWindowSizeForTest())
+                device.horizontalController.ingestImuMeasurement(
+                    rotIdentity, floatArrayOf(0f, 0f, 0.1f), dtSec = 0.02, timestampMs = 50_000L
+                )
+                assertEquals(0.1, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-4)
+
+                for (i in 1..250) {
+                    device.horizontalController.ingestImuMeasurement(
+                        rotIdentity, floatArrayOf(0f, 0f, 2.0f), 0.02, 50_000L + i * 20L
+                    )
+                }
+                for (i in 1..50) {
+                    device.horizontalController.ingestImuMeasurement(
+                        rotIdentity, floatArrayOf(0f, 0f, 0.0f), 0.02, 55_000L + i * 20L
+                    )
+                }
+                device.onLocationChanged(mkTurnLoc(48.66, 9.06, 5.0f, 0.0f, 56_000L))
+                assertEquals(0.0, device.mWorldYawRateSensor?.value ?: Double.NaN, 0.05)
+
+                for (i in 1..50) {
+                    device.horizontalController.ingestImuMeasurement(
+                        rotIdentity, floatArrayOf(0f, 0f, -0.3f), 0.02, 56_000L + i * 20L
+                    )
+                }
+                device.onLocationChanged(mkTurnLoc(48.66005, 9.06, 5.0f, 0.0f, 57_000L))
+                assertEquals(-0.3, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+
+                device.horizontalController.ingestImuMeasurement(
+                    rotIdentity, floatArrayOf(0f, 0f, 0.5f), 0.02, 57_010L
+                )
+                device.onLocationChanged(mkTurnLoc(48.66005, 9.06, 5.0f, 0.0f, 57_010L))
+                assertEquals(-0.3, device.mWorldYawRateSensor?.value ?: Double.NaN, 1e-3)
+            } finally {
+                device.shutDown()
+            }
+        }
+    }
+
+    private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
+        val n = minOf(a.size, b.size)
+        if (n < 3) return 0.0
+        var ma = 0.0
+        var mb = 0.0
+        for (i in 0 until n) {
+            ma += a[i]
+            mb += b[i]
+        }
+        ma /= n
+        mb /= n
+        var num = 0.0
+        var da = 0.0
+        var db = 0.0
+        for (i in 0 until n) {
+            val xa = a[i] - ma
+            val xb = b[i] - mb
+            num += xa * xb
+            da += xa * xa
+            db += xb * xb
+        }
+        val den = kotlin.math.sqrt(da * db)
+        return if (den > 1e-12) num / den else 0.0
+    }
 }

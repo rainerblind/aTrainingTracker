@@ -49,19 +49,33 @@ class BackupWorker(
             BackupOrchestrator.BackupOutcome.LOCAL_SUCCESS,
             BackupOrchestrator.BackupOutcome.CLOUD_SUCCESS,
             BackupOrchestrator.BackupOutcome.CLOUD_PARTIAL_SUCCESS -> Result.success()
-            BackupOrchestrator.BackupOutcome.LOCK_CONTENTION -> {
-                Log.w(TAG, "Backup already in progress by manual operation; yielding with retry.")
-                Result.retry()
-            }
+            BackupOrchestrator.BackupOutcome.LOCK_CONTENTION ->
+                retryOrFail("Backup already in progress by manual operation")
             BackupOrchestrator.BackupOutcome.LOCAL_FAILED,
             BackupOrchestrator.BackupOutcome.CLOUD_FAILED,
-            BackupOrchestrator.BackupOutcome.NO_CLOUD_PROVIDER -> Result.retry()
+            BackupOrchestrator.BackupOutcome.NO_CLOUD_PROVIDER ->
+                retryOrFail("Automated backup failed (${execution.outcome})")
+        }
+    }
+
+    private fun retryOrFail(reason: String): Result {
+        return if (runAttemptCount >= MAX_RETRY_ATTEMPTS) {
+            Log.e(TAG, "$reason; retry cap ($MAX_RETRY_ATTEMPTS) reached, failing until next periodic run.")
+            Result.failure()
+        } else {
+            Log.w(TAG, "$reason; yielding with retry (${runAttemptCount + 1}/$MAX_RETRY_ATTEMPTS).")
+            Result.retry()
         }
     }
 
     companion object {
         private const val TAG = "BackupWorker"
         private const val WORK_NAME = "automated_backup_work"
+        const val MAX_RETRY_ATTEMPTS = 3
+
+        internal fun parseIntervalDays(raw: String?): Long {
+            return raw?.trim()?.toLongOrNull()?.coerceAtLeast(1L) ?: 1L
+        }
 
         fun formatTargets(targets: Map<String, Boolean>): String {
             return BackupOrchestrator.formatTargets(targets)
@@ -99,7 +113,7 @@ class BackupWorker(
 
                 val prefs = PreferenceManager.getDefaultSharedPreferences(context)
                 val automatedEnabled = prefs.getBoolean("automated_backups", true)
-                val intervalDays = prefs.getString("backup_interval_days", "1")?.toLong() ?: 1L
+                val intervalDays = parseIntervalDays(prefs.getString("backup_interval_days", "1"))
 
                 // ATT-3472: One-time queue sanitization to break legacy REPLACE loop for existing installations
                 val isQueueMigrated = prefs.getBoolean("workmanager_backup_policy_migrated_v1", false)

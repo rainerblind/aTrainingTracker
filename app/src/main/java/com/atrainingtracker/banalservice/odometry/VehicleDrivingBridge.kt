@@ -33,7 +33,7 @@ import kotlin.math.abs
 /**
  * Package-scoped Intent codec, MSL-preferring GNSS sample forwarders, and non-blocking `1-Hz`
  * [ClockTickSnapshot] bridge connecting [VehicleDrivingDetector] with [BANALService],
- * `SpeedAndLocationDevice` (`GPS`/`GoogleFused`), and `SpeedAndLocationDevice_ATTFused`
+ * `SpeedAndLocationDevice` (`GPS`/`GoogleFused`), and `AttFusedDevice`
  * (`REQ-FIL-059.4`, `ATT-9834`).
  */
 @Suppress("TooGenericExceptionCaught")
@@ -133,7 +133,7 @@ object VehicleDrivingBridge {
         dispatchGnssSample(context, speedMps, accM, altM, altSource, resolveMonotonicTimestampMs(location))
     }
 
-    /** Pre-EKF forwarder invoked from `SpeedAndLocationDevice_ATTFused.onLocationChanged`. */
+    /** Pre-EKF forwarder invoked from `AttFusedDevice`. */
     @JvmStatic
     fun forwardAttFusedGnssSample(
         context: Context?,

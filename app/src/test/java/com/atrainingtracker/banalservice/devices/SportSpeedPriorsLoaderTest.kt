@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Robolectric tests verifying off-main-thread `SportTypes` speed-prior loading, placeholder
- * filtering, `SpeedAndLocationDevice_ATTFused` propagation + shutdown safety, and `SDK_INT == 0`
+ * filtering, `AttFusedDevice` propagation + shutdown safety, and `SDK_INT == 0`
  * plain-JVM isolation (`REQ-FIL-047.1`, `TST-FIL-047.1`, `ATT-9694`).
  */
 // Linked test specs: TST-FIL-047
@@ -102,23 +102,23 @@ class SportSpeedPriorsLoaderTest {
         assertEquals(2.78, loadedRef.get().minBikeSpeedMps, 1e-6)
         assertEquals(4.0, loadedRef.get().maxRunSpeedMps, 1e-6)
 
-        // 2. Verify deterministic propagation into SpeedAndLocationDevice_ATTFused on init & onAccumulatorsReset()
+        // 2. Verify deterministic propagation into AttFusedDevice on init & onAccumulatorsReset()
         SportSpeedPriorsLoader.executorOverride = Executor { it.run() }
-        val device = object : SpeedAndLocationDevice_ATTFused(appContext, MySensorManager(appContext)) {
+        val device = object : AttFusedDevice(appContext, MySensorManager(appContext), autoStartScheduler = false) {
             fun triggerResetForTest() = onAccumulatorsReset()
         }
         try {
-            assertEquals(2.2, device.carriageClassifier.currentSportSpeedPriors.maxWalkSpeedMps, 1e-6)
-            assertEquals(2.78, device.carriageClassifier.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
-            assertEquals(2.78, device.sportDiscriminator.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
-            assertEquals(2.78, device.multisportDetector.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.2, device.horizontalController.carriageClassifier.currentSportSpeedPriors.maxWalkSpeedMps, 1e-6)
+            assertEquals(2.78, device.horizontalController.carriageClassifier.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.78, device.horizontalController.sportDiscriminator.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.78, device.horizontalController.multisportDetector.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
 
             // Mutate SportTypes DB and verify onAccumulatorsReset() refreshes priors
             dbMgr.updateSportType(-1L, "CityBike", BSportType.BIKE, 2.30, 5.0, "Ride", "Biking", "bike")
             device.triggerResetForTest()
-            assertEquals(2.30, device.carriageClassifier.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
-            assertEquals(2.30, device.sportDiscriminator.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
-            assertEquals(2.30, device.multisportDetector.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.30, device.horizontalController.carriageClassifier.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.30, device.horizontalController.sportDiscriminator.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
+            assertEquals(2.30, device.horizontalController.multisportDetector.currentSportSpeedPriors.minBikeSpeedMps, 1e-6)
         } finally {
             device.shutDown()
         }
@@ -145,14 +145,14 @@ class SportSpeedPriorsLoaderTest {
         val dbMgr = SportTypeDatabaseManager.getInstance(appContext)
         dbMgr.updateSportType(-1L, "Einkaufen", BSportType.BIKE, 2.78, 5.56, "Ride", "Biking", "bike")
 
-        val device = SpeedAndLocationDevice_ATTFused(appContext, MySensorManager(appContext))
-        assertEquals(SportSpeedPriors.DEFAULT, device.multisportDetector.currentSportSpeedPriors)
+        val device = AttFusedDevice(appContext, MySensorManager(appContext), autoStartScheduler = false)
+        assertEquals(SportSpeedPriors.DEFAULT, device.horizontalController.multisportDetector.currentSportSpeedPriors)
         device.shutDown()
         pendingTask?.run()
         assertEquals(
             "Late loader callback after shutDown() must not overwrite priors",
             SportSpeedPriors.DEFAULT,
-            device.multisportDetector.currentSportSpeedPriors
+            device.horizontalController.multisportDetector.currentSportSpeedPriors
         )
     }
 }

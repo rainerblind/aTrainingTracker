@@ -259,6 +259,11 @@ public class MySensorManager extends MyDevice {
         }
     }
 
+    @androidx.annotation.VisibleForTesting
+    public boolean hasWheelMeasurementListenerForTesting(WheelMeasurementListener listener) {
+        return listener != null && mWheelMeasurementListeners.contains(listener);
+    }
+
     public void notifyWheelMeasurement(double speedMps, double variance, long timestampMs) {
         notifyWheelMeasurement(0L, speedMps, variance, timestampMs);
     }

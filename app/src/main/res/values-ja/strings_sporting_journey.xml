@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sporting_journey_title">マイ・スポーツジャーニー</string>
-    <string name="sporting_journey_subtitle_all_time">%1$sからのすべてのキロメートルが紡ぐ物語（%2$d日間）</string>
+    <string name="sporting_journey_subtitle_all_time">全期間トレーニング振り返り · %1$sから（%2$d日間）</string>
     <string name="sporting_journey_subtitle_year">%1$d年のトレーニング振り返り</string>
     <string name="sporting_journey_horizon_all_time">全期間</string>
     <string name="sporting_journey_sport_all">すべて</string>
@@ -254,10 +254,10 @@
     <string name="sporting_journey_badge_moon_title">月までの距離</string>
     <string name="sporting_journey_badge_moon_story_title">月までの距離 — 達成！</string>
     <string name="sporting_journey_badge_moon_story_unit">累計%1$sを達成 — 月までの平均距離に到達（赤道%2$.1f周分）。</string>
-    <string name="sporting_journey_badge_tier_pill">段階 %1$d/%2$d</string>
-    <string name="sporting_journey_badge_tier_max_pill">最大 %1$d/%2$d</string>
+    <string name="sporting_journey_badge_tier_pill">段階 %1$d</string>
+    <string name="sporting_journey_badge_tier_max_pill">最大・段階 %1$d</string>
     <string name="sporting_journey_badge_next_tier_label">次: %1$s</string>
-    <string name="sporting_journey_badge_max_tier_reached">最高ランク達成（%1$d/%2$d）</string>
+    <string name="sporting_journey_badge_max_tier_reached">最高ランク達成</string>
     <string name="sporting_journey_badge_everest_tier_sub">エベレスト%1$d回</string>
     <string name="sporting_journey_badge_cranks_tier_sub">%1$dM+ 回転</string>
     <string name="sporting_journey_badge_cranks_story_count">ケイデンス記録ライドでクランクを%1$s回回しました。</string>

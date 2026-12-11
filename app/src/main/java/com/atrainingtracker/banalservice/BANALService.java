@@ -292,6 +292,16 @@ public class BANALService
     private final MySensorManager.WheelMeasurementListener mItpmsWheelMeasurementListener =
             com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.createWheelMeasurementListener();
 
+    @VisibleForTesting
+    com.atrainingtracker.banalservice.devices.ClockTickListener getItpmsClockTickListenerForTesting() {
+        return mItpmsClockTickListener;
+    }
+
+    @VisibleForTesting
+    MySensorManager.WheelMeasurementListener getItpmsWheelMeasurementListenerForTesting() {
+        return mItpmsWheelMeasurementListener;
+    }
+
     public static long getDefaultSportTypeId() {
         return SportTypesRepository.getDefaultSportTypeId();
     }

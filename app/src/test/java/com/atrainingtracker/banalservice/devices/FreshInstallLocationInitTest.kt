@@ -27,17 +27,27 @@ import android.location.LocationProvider
 import android.util.Log
 import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.tracker.TrackerService
+import com.atrainingtracker.trainingtracker.tracker.autopause.AutoPauseConfig
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -45,7 +55,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import java.io.File
 
 /**
  * Unit & Contract tests verifying defensive location device initialization on fresh installs
@@ -78,8 +87,10 @@ class FreshInstallLocationInitTest {
 
         mockkConstructor(Intent::class)
         every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any<String>(), any<String>()) } answers { self as Intent }
 
         mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.getDebug(any()) } returns false
         every { TrainingApplication.startSearchWhenAppStarts() } returns false
         every { TrainingApplication.havePermission(Manifest.permission.ACCESS_FINE_LOCATION) } returns false
         every { TrainingApplication.havePermission(Manifest.permission.ACCESS_COARSE_LOCATION) } returns false
@@ -198,38 +209,63 @@ class FreshInstallLocationInitTest {
         }
     }
 
-    private fun findFile(relativePath: String): File {
-        val candidates = listOf(
-            File(relativePath),
-            File("app/$relativePath"),
-            File("../$relativePath"),
-            File("../../$relativePath")
-        )
-        return candidates.firstOrNull { it.exists() }
-            ?: throw IllegalStateException("File not found: $relativePath")
+    @Test
+    fun testTrackerService_onServiceConnected_callsCheckOrInitializeLocationDevices() {
+        mockkStatic(BANALService::class)
+        every { BANALService.checkOrInitializeLocationDevices() } just Runs
+        every { BANALService.isSearching() } returns true
+
+        val trackerService = object : TrackerService() {
+            override fun getPackageName(): String = "com.atrainingtracker"
+        }
+        val mockComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+        every { mockComm.bSportType } returns BSportType.BIKE
+
+        trackerService.getBanalConnectionForTesting().onServiceConnected(null, mockComm)
+
+        verify(atLeast = 1) { BANALService.checkOrInitializeLocationDevices() }
     }
 
     @Test
-    fun testTrackerService_structuralWiring_callsCheckOrInitializeLocationDevices() {
-        val trackerServiceFile = findFile("src/main/java/com/atrainingtracker/trainingtracker/tracker/TrackerService.java")
-        assertTrue("TrackerService.java must exist", trackerServiceFile.exists())
+    fun testTrainingApplication_startTracking_callsCheckOrInitializeLocationDevices() {
+        mockkStatic(BANALService::class)
+        every { BANALService.checkOrInitializeLocationDevices() } just Runs
+        every { TrainingApplication.startSearchWhenAppStarts() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
 
-        val content = trackerServiceFile.readText()
-        assertTrue(
-            "TrackerService must invoke BANALService.checkOrInitializeLocationDevices() in onServiceConnected",
-            content.contains("BANALService.checkOrInitializeLocationDevices();")
-        )
-    }
+        mockkObject(BANALServiceRepository.Companion)
+        val mockRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockRepo.bSportType } returns MutableStateFlow(BSportType.UNKNOWN)
+        every { mockRepo.currentSpeed } returns MutableStateFlow(null)
+        every { mockRepo.hasSpeedSource } returns false
+        every { BANALServiceRepository.getInstance(any()) } returns mockRepo
 
-    @Test
-    fun testTrainingApplication_structuralWiring_callsCheckOrInitializeLocationDevices() {
-        val appFile = findFile("src/main/java/com/atrainingtracker/trainingtracker/TrainingApplication.java")
-        assertTrue("TrainingApplication.java must exist", appFile.exists())
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getAutoPauseConfig(any()) } returns AutoPauseConfig()
+        Class.forName(TrackerService::class.java.name)
+        mockkStatic(TrackerService::class)
+        every { TrackerService.markForegroundStartRequested() } just Runs
+        every { ContextCompat.startForegroundService(any(), any()) } just Runs
 
-        val content = appFile.readText()
-        assertTrue(
-            "TrainingApplication must invoke BANALService.checkOrInitializeLocationDevices() in startTracking()",
-            content.contains("BANALService.checkOrInitializeLocationDevices();")
-        )
+        val app = object : TrainingApplication() {
+            override fun getApplicationContext(): Context = this
+            override fun sendBroadcast(intent: Intent) {}
+            override fun getPackageName(): String = "com.atrainingtracker"
+            override fun notifyTrackingStateChanged() {}
+            fun startTrackingForTest() {
+                startTracking()
+            }
+            fun resetTrackingModeForTest() {
+                cTrackingMode = TrackingMode.READY
+            }
+        }
+
+        try {
+            app.startTrackingForTest()
+            verify(atLeast = 1) { BANALService.checkOrInitializeLocationDevices() }
+        } finally {
+            TrackerService.resetFgsStartStateForTesting()
+            app.resetTrackingModeForTest()
+        }
     }
 }

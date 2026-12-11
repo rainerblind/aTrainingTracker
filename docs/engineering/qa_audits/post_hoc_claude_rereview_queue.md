@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.1  
+**Version**: 1.0.2  
 **Status**: Active  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -81,6 +81,9 @@
 | P2 | `ATT-10381` | `25a6fb38` | 2026-12-11 | `tier-a` · SPL.2 Management Release Approval & cut-off gate (`baseline_manager.py`) | `anthropic_upstream_outage` (Pass 1 `0fb5d25c`/`43646bc5`, Pass 2 `f4dab503`/`dd3897f1`, 0 steps / 10m) | `PENDING` |
 | P1 | `ATT-10423` | `fa2d51aa` | 2026-12-11 | `severity-major` · UID-wide BLE scan priority quota, interactive fence & Polar connect accounting | `anthropic_upstream_outage` (Pass 3 fresh Sonnet `5fba2344` + Opus `d70245bb`, 0 steps / 10m) | `PENDING` |
 | P1 | `ATT-10112` | `05096e99` | 2026-12-11 | `severity-major` · Harden BLE, ANT+, Radar & `DeviceManager` lifecycles | `anthropic_upstream_outage` (Pass 2 fresh Sonnet `0df7d415` + Opus `47ff2868`, 0 steps / 10m) | `PENDING` |
+| P1 | `ATT-10422` | `d69a0220` | 2026-12-11 | `severity-major` · `MyBTLEDevice` pre-activation target GATT service validation & mismatch teardown | `anthropic_upstream_outage` (fresh Sonnet `54bb19d3` + Opus `6a70d682`, both 0 steps / 10m) | `PENDING` |
+| P0 | `ATT-10193` | `600fe927` | 2026-12-11 | `severity-critical` · `StravaUploader` non-destructive error handling/cancellation & `StravaEquipmentSynchronizeThread`/`Worker` hardening | `anthropic_upstream_outage` (fresh Sonnet `acb028fb` + Opus `2c720f27`, both 0 steps / 10m) | `PENDING` |
+| P0 | `ATT-10198` | `f7ec321f` | 2026-12-11 | `severity-critical` · `BackupOrchestrator` `Mutex`+`FileLock`, `BackupManager` WAL/integrity & cloud `CancellationException` hardening | `anthropic_upstream_outage` (fresh Sonnet `3d8cb9f7` + Opus `079fb43a`, both 0 steps / 10m) | `PENDING` |
 
 ---
 
@@ -90,3 +93,4 @@
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Initial deterministic retrospective Claude re-review queue enumerating all `36` authentic 2026-KW49 `tier-a` same-vendor fallback tickets (`P0`=`5`, `P1`=`10`, `P2`=`21`) with squash commit SHAs and `ATT-10050` S-01 stale-probe notes (`REQ-PRO-160.4`). |
 | `1.0.1` | 2026-12-11 | Schicht Coordinator (`ATT-10442`) | `ATT-10442` | Appended 2026-KW50 Schicht `2026-12-11_01_Früh` (`528`) controlled `anthropic_upstream_outage` fallback cohort (`4` `tier-a` tickets: `ATT-10425`, `ATT-10381`, `ATT-10423`, `ATT-10112`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
+| `1.0.2` | 2026-12-11 | Schicht Coordinator (`ATT-10452`) | `ATT-10452` | Appended 2026-KW50 Schicht `2026-12-11_02_Spät` (`529`) controlled `anthropic_upstream_outage` fallback cohort (`3` `tier-a` tickets: `ATT-10422`, `ATT-10193`, `ATT-10198`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |

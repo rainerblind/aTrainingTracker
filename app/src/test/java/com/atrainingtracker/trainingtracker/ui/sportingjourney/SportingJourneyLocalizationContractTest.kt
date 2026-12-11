@@ -151,4 +151,81 @@ class SportingJourneyLocalizationContractTest {
             )
         }
     }
+
+    @Tst("TST-SPT-012")
+    @Test
+    fun testAllLocales_allTimeSubtitleFactualNoFloweryCopy() {
+        val resDir = findResDir()
+        val subtitlePattern = Pattern.compile("""<string\s+name="sporting_journey_subtitle_all_time">([^<]+)</string>""")
+        val forbiddenFloweryPhrases = listOf(
+            "tells a story",
+            "erzählt eine geschichte",
+            "cuenta una historia",
+            "raconte une histoire",
+            "racconta una storia",
+            "紡ぐ物語",
+            "vertelt een verhaal",
+            "opowiada historię",
+            "conta uma história"
+        )
+
+        for (dirName in localeDirs) {
+            val file = File(resDir, "$dirName/strings_sporting_journey.xml")
+            val content = file.readText()
+            val matcher = subtitlePattern.matcher(content)
+            assertTrue("Locale '$dirName' must define sporting_journey_subtitle_all_time", matcher.find())
+            val subtitleValue = matcher.group(1) ?: ""
+            assertTrue(
+                "Locale '$dirName' sporting_journey_subtitle_all_time must retain %1\$s date specifier: $subtitleValue",
+                subtitleValue.contains("%1\$s")
+            )
+            assertTrue(
+                "Locale '$dirName' sporting_journey_subtitle_all_time must retain %2\$d days specifier: $subtitleValue",
+                subtitleValue.contains("%2\$d")
+            )
+            val lower = subtitleValue.lowercase(Locale.ROOT)
+            for (phrase in forbiddenFloweryPhrases) {
+                assertFalse(
+                    "Locale '$dirName' sporting_journey_subtitle_all_time must use concise factual wording without '$phrase': $subtitleValue",
+                    lower.contains(phrase)
+                )
+            }
+        }
+    }
+
+    @Tst("TST-SPT-011")
+    @Test
+    fun testAllLocales_progressiveTierLabelsOmitDenominator() {
+        val resDir = findResDir()
+        val keys = listOf(
+            "sporting_journey_badge_tier_pill",
+            "sporting_journey_badge_tier_max_pill",
+            "sporting_journey_badge_max_tier_reached"
+        )
+        for (dirName in localeDirs) {
+            val file = File(resDir, "$dirName/strings_sporting_journey.xml")
+            val content = file.readText()
+            for (key in keys) {
+                val pattern = Pattern.compile("""<string\s+name="$key">([^<]+)</string>""")
+                val matcher = pattern.matcher(content)
+                assertTrue("Locale '$dirName' must define $key", matcher.find())
+                val value = matcher.group(1) ?: ""
+                assertFalse(
+                    "Locale '$dirName' $key must omit '/Y' denominator: $value",
+                    value.contains("/") || value.contains("%2\$d")
+                )
+                if (key == "sporting_journey_badge_max_tier_reached") {
+                    assertFalse(
+                        "Locale '$dirName' $key must omit '%1\$d' tier fraction: $value",
+                        value.contains("%1\$d")
+                    )
+                } else {
+                    assertTrue(
+                        "Locale '$dirName' $key must retain '%1\$d' tier level: $value",
+                        value.contains("%1\$d")
+                    )
+                }
+            }
+        }
+    }
 }

@@ -32,7 +32,7 @@ import kotlin.math.sqrt
  * location-naming geofence radius (`REQ-FIL-051`, `ATT-9753`).
  *
  * Shared across both automatic calibration entry points:
- * - [AltitudeFromPressureDevice.initPressureSensor] (sensor warmup)
+ * - [AttFusedDevice] / [AttFusedVerticalController] (barometric sensor warmup)
  * - `TrackingTabsViewModel.locationCalibrationStatus` (1-Hz live cockpit geofence monitor)
  */
 object KnownLocationCalibrationPolicy {

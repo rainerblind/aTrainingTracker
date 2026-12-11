@@ -18,58 +18,107 @@
 
 package com.atrainingtracker.banalservice.ui.devices.devicelist
 
+import android.content.Context
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.testing.LocalizationTestCache
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
-import java.lang.reflect.Modifier
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
 import java.util.regex.Pattern
 
 /**
- * Architectural and resource contract test for SwapOrUpgradeDialog and KeepExternalSensorBottomSheet
+ * Behavioral Compose UI and 9-locale resource contract tests for [SwapOrUpgradeDialog]
  * (REQ-SET-084.4, REQ-SET-084.8, REQ-UI-149, TST-SET-084, TST-UI-102, ATT-5470, ATT-5661, ATT-9931).
- *
- * Verifies via programmatic reflection and resource contract audit (strictly adhering to docs/coding_standards.md §5.4):
- * 1. SwapOrUpgradeDialogKt exposes a public composable function with valid parameters.
- * 2. All 10 quota dialog string keys exist across all 9 supported locales with 100% placeholder parity and zero emojis.
- * 3. Appreciative base version wording ("Basisversion" / "base version"), "1 external sensor" (1/1) scope,
- *    and "Support Development" / "Entwicklung unterstützen" CTAs hold in DE and EN.
  */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class SwapOrUpgradeDialogContractTest {
 
+    @get:Rule
+    val composeTestRule = createComposeRule()
+
+    private fun createDevice(id: Long, name: String): DeviceUiData = DeviceUiData(
+        id = id,
+        protocol = Protocol.BLUETOOTH_LE,
+        deviceType = DeviceType.HRM,
+        lastSeen = null,
+        manufacturer = "Polar",
+        deviceName = name,
+        isPaired = true,
+        linkedEquipment = emptyList(),
+        availableEquipment = emptyList(),
+        powerFeaturesFlags = null,
+        batteryPercentage = 90,
+        deviceTypeIconRes = 0,
+        batteryStatusIconRes = 0,
+        onEquipmentResId = 0,
+        wheelCircumference = null,
+        calibrationFactor = null,
+        powerFeatures = null,
+        isConnected = false,
+        mainValue = null,
+        allValues = null
+    )
+
     @Test
-    fun testSwapOrUpgradeDialog_composableFunctionContract() {
-        val clazz = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicelist.SwapOrUpgradeDialogKt")
-        assertNotNull("SwapOrUpgradeDialogKt class must exist", clazz)
+    fun testSwapOrUpgradeDialog_rendersCandidateAndDispatchesSwapAndSupporterCallbacks() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val candidate = createDevice(id = 30L, name = "Wahoo KICKR")
+        val existing1 = createDevice(id = 10L, name = "Polar H10")
+        val existing2 = createDevice(id = 20L, name = "Garmin Speed")
 
-        val methods = clazz.declaredMethods.filter {
-            it.name.startsWith("SwapOrUpgradeDialog") && Modifier.isPublic(it.modifiers)
+        var swappedPair: Pair<Long, Long>? = null
+        var supporterClicked = false
+        var dismissCount = 0
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                SwapOrUpgradeDialog(
+                    candidateDevice = candidate,
+                    currentlyPairedDevices = listOf(existing1, existing2),
+                    recommendedUnpairDeviceId = existing2.id,
+                    onSwapConfirmed = { unpairId, pairId -> swappedPair = unpairId to pairId },
+                    onNavigateToSupporter = { supporterClicked = true },
+                    onDismiss = { dismissCount++ }
+                )
+            }
         }
-        assertTrue("SwapOrUpgradeDialog composable function must exist and be public", methods.isNotEmpty())
 
-        val method = methods.first()
-        val paramTypes = method.parameterTypes
+        composeTestRule.onNodeWithText(context.getString(R.string.swap_dialog_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(
+            context.getString(R.string.swap_dialog_message, candidate.deviceName)
+        ).assertIsDisplayed()
+        composeTestRule.onNodeWithText(existing1.deviceName).assertExists()
+        composeTestRule.onNodeWithText(existing2.deviceName).assertExists()
 
-        val deviceUiDataClass = Class.forName("com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData")
-        assertTrue(
-            "Must accept candidate device parameter of type DeviceUiData",
-            paramTypes.any { it == deviceUiDataClass }
-        )
-        assertTrue(
-            "Must accept currentlyPairedDevices parameter of type List",
-            paramTypes.any { it == List::class.java }
-        )
-        assertTrue(
-            "Must accept recommendedUnpairDeviceId parameter of type Long",
-            paramTypes.any { it == Long::class.javaPrimitiveType || it == Long::class.javaObjectType }
-        )
-        val functionTypes = paramTypes.filter { it.name.startsWith("kotlin.jvm.functions.Function") }
-        assertTrue(
-            "Must accept at least 3 callback functions (onSwapConfirmed, onNavigateToSupporter, onDismiss)",
-            functionTypes.size >= 3
-        )
+        // Default selection must be recommendedUnpairDeviceId (existing2)
+        composeTestRule.onNodeWithText(context.getString(R.string.swap_dialog_action_swap))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertEquals(existing2.id to candidate.id, swappedPair)
+
+        // Clicking unlock must invoke onDismiss and onNavigateToSupporter
+        composeTestRule.onNodeWithText(context.getString(R.string.swap_dialog_action_unlock))
+            .performSemanticsAction(SemanticsActions.OnClick)
+        composeTestRule.waitForIdle()
+        assertTrue("Unlock CTA must invoke onNavigateToSupporter", supporterClicked)
+        assertTrue("Unlock CTA must dismiss the sheet first", dismissCount >= 1)
     }
 
     @Test
@@ -87,7 +136,9 @@ class SwapOrUpgradeDialogContractTest {
             "keep_two_sensors_action_unlock"
         )
 
-        val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
+        val emojiPattern = Pattern.compile(
+            "[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]"
+        )
 
         for (locale in LocalizationTestCache.LOCALES) {
             val strings = LocalizationTestCache.getStrings(locale)
@@ -103,8 +154,14 @@ class SwapOrUpgradeDialogContractTest {
             }
 
             val swapTitle = strings["swap_dialog_title"]!!
-            assertTrue("swap_dialog_title in $locale must reflect 1/1 slot limit: $swapTitle", swapTitle.contains("1/1"))
-            assertFalse("swap_dialog_title in $locale must NOT contain legacy 2/2: $swapTitle", swapTitle.contains("2/2"))
+            assertTrue(
+                "swap_dialog_title in $locale must reflect 1/1 slot limit: $swapTitle",
+                swapTitle.contains("1/1")
+            )
+            assertFalse(
+                "swap_dialog_title in $locale must NOT contain legacy 2/2: $swapTitle",
+                swapTitle.contains("2/2")
+            )
 
             val swapMessage = strings["swap_dialog_message"]!!
             assertTrue(
@@ -137,14 +194,23 @@ class SwapOrUpgradeDialogContractTest {
         assertEquals("Externes Sensor-Limit (1/1 Platz belegt)", deTitle)
         assertTrue("DE message must contain 'In der Basisversion'", deMessage!!.contains("In der Basisversion"))
         assertTrue("DE message must clarify 1 external sensor", deMessage.contains("1 externer Sensor (BLE/ANT+)"))
-        assertTrue("DE message must contain 'unterstütze die Weiterentwicklung'", deMessage.contains("unterstütze die Weiterentwicklung"))
+        assertTrue(
+            "DE message must contain 'unterstütze die Weiterentwicklung'",
+            deMessage.contains("unterstütze die Weiterentwicklung")
+        )
         assertFalse("DE message must not contain 'Free-Tier'", deMessage.contains("Free-Tier"))
         assertFalse("DE message must not contain 'Pay what you want'", deMessage.contains("Pay what you want"))
         assertEquals("Entwicklung unterstützen", deSwapUnlock)
         assertEquals("1 aktiven externen Sensor auswählen", deKeepTitle)
         assertEquals("Entwicklung unterstützen", deKeepUnlock)
-        assertTrue("DE keep message must contain 'In der Basisversion'", deKeepMessage!!.contains("In der Basisversion"))
-        assertTrue("DE keep message must clarify 1 external sensor", deKeepMessage.contains("1 externer Sensor (BLE/ANT+)"))
+        assertTrue(
+            "DE keep message must contain 'In der Basisversion'",
+            deKeepMessage!!.contains("In der Basisversion")
+        )
+        assertTrue(
+            "DE keep message must clarify 1 external sensor",
+            deKeepMessage.contains("1 externer Sensor (BLE/ANT+)")
+        )
         assertFalse("DE keep message must not contain 'Free-Tarif'", deKeepMessage.contains("Free-Tarif"))
 
         val enStrings = LocalizationTestCache.getStrings("values")
@@ -158,14 +224,23 @@ class SwapOrUpgradeDialogContractTest {
         assertEquals("External Sensor Limit (1/1 Slot Used)", enTitle)
         assertTrue("EN message must contain 'In the base version'", enMessage!!.contains("In the base version"))
         assertTrue("EN message must clarify 1 external sensor", enMessage.contains("1 external sensor (BLE/ANT+)"))
-        assertTrue("EN message must contain 'support the ongoing development'", enMessage.contains("support the ongoing development"))
+        assertTrue(
+            "EN message must contain 'support the ongoing development'",
+            enMessage.contains("support the ongoing development")
+        )
         assertFalse("EN message must not contain 'Free tier'", enMessage.contains("Free tier"))
         assertFalse("EN message must not contain 'Pay what you want'", enMessage.contains("Pay what you want"))
         assertEquals("Support Development", enSwapUnlock)
         assertEquals("Keep 1 Active External Sensor", enKeepTitle)
         assertEquals("Support Development", enKeepUnlock)
-        assertTrue("EN keep message must contain 'In the base version'", enKeepMessage!!.contains("In the base version"))
-        assertTrue("EN keep message must clarify 1 external sensor", enKeepMessage.contains("1 external sensor (BLE/ANT+)"))
+        assertTrue(
+            "EN keep message must contain 'In the base version'",
+            enKeepMessage!!.contains("In the base version")
+        )
+        assertTrue(
+            "EN keep message must clarify 1 external sensor",
+            enKeepMessage.contains("1 external sensor (BLE/ANT+)")
+        )
         assertFalse("EN keep message must not contain 'Free tier'", enKeepMessage.contains("Free tier"))
     }
 }

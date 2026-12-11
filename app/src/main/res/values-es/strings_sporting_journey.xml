@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="sporting_journey_title">Mi viaje deportivo</string>
-    <string name="sporting_journey_subtitle_all_time">Cada kilómetro desde el %1$s cuenta una historia (%2$d días)</string>
+    <string name="sporting_journey_subtitle_all_time">Resumen histórico · Desde el %1$s (%2$d días)</string>
     <string name="sporting_journey_subtitle_year">Tu resumen de entrenamiento %1$d</string>
     <string name="sporting_journey_horizon_all_time">Histórico</string>
     <string name="sporting_journey_sport_all">Todos</string>
@@ -254,10 +254,10 @@
     <string name="sporting_journey_badge_moon_title">Hasta la Luna</string>
     <string name="sporting_journey_badge_moon_story_title">Hasta la Luna — ¡Desbloqueado!</string>
     <string name="sporting_journey_badge_moon_story_unit">Has recorrido %1$s — alcanzando la distancia media a la Luna (%2$.1f× Ecuador).</string>
-    <string name="sporting_journey_badge_tier_pill">Nivel %1$d/%2$d</string>
-    <string name="sporting_journey_badge_tier_max_pill">Máx %1$d/%2$d</string>
+    <string name="sporting_journey_badge_tier_pill">Nivel %1$d</string>
+    <string name="sporting_journey_badge_tier_max_pill">Máx · Nivel %1$d</string>
     <string name="sporting_journey_badge_next_tier_label">Siguiente: %1$s</string>
-    <string name="sporting_journey_badge_max_tier_reached">Nivel máximo alcanzado (%1$d/%2$d)</string>
+    <string name="sporting_journey_badge_max_tier_reached">Nivel máximo alcanzado</string>
     <string name="sporting_journey_badge_everest_tier_sub">%1$d× Mt. Everest</string>
     <string name="sporting_journey_badge_cranks_tier_sub">%1$dM+ vueltas</string>
     <string name="sporting_journey_badge_cranks_story_count">Has dado %1$s pedaladas en tus salidas con cadencia.</string>

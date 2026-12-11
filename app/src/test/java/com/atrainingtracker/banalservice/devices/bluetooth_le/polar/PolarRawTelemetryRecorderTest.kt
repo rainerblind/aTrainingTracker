@@ -784,11 +784,7 @@ class PolarRawTelemetryRecorderTest {
         resumed.recordAcc(hwBaseNs, -990, -50, 125, deviceId = "250FA625")
 
         resumed.start()
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10L)
-        }
-        assertTrue("Salvage must complete before post-salvage live frames", resumed.getRecordedRowCount() >= 2L)
+        assertTrue("Salvage must complete before post-salvage live frames", resumed.awaitRecordedRowCountForTesting(2L))
 
         // Post-salvage 100 Hz frames with wallElapsedMs still < floorMs: MUST advance 12_010, 12_020, 12_030 (zero flatline!)
         for (i in 1..3) {
@@ -838,11 +834,7 @@ class PolarRawTelemetryRecorderTest {
             wallClockMsProvider = { fakeNowMs }
         )
         resumed.start()
-        val deadline = System.currentTimeMillis() + 3_000L
-        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < deadline) {
-            Thread.sleep(10L)
-        }
-        assertTrue("Salvage must complete before named device frames", resumed.getRecordedRowCount() >= 2L)
+        assertTrue("Salvage must complete before named device frames", resumed.awaitRecordedRowCountForTesting(2L))
 
         // Emit multiple live ACC frames from a brand-new named device ("24825632") after v1 salvage
         val verityHwBaseNs = 849_021_728_348_099_584L
@@ -895,10 +887,7 @@ class PolarRawTelemetryRecorderTest {
             PolarRawDeviceMetadata("24825632", "Polar Verity Sense", "2.1.4", 52, 52)
         )
         resumed.start()
-        val resumeDeadline = System.currentTimeMillis() + 3_000L
-        while (resumed.getRecordedRowCount() < 2L && System.currentTimeMillis() < resumeDeadline) {
-            Thread.sleep(10L)
-        }
+        assertTrue("Salvage must complete before stop()", resumed.awaitRecordedRowCountForTesting(2L))
         resumed.stop() // 0 post-crash rows!
 
         val parsedResume = PolarRawTelemetryReader.readFile(resumed.targetFile)
@@ -924,10 +913,7 @@ class PolarRawTelemetryRecorderTest {
         live.start()
         live.recordAcc(849_025_322_951_856_826L, -990, -50, 125, deviceId = "250FA625")
         live.recordAcc(849_025_322_961_856_826L, -985, -45, 130, deviceId = "250FA625")
-        val liveDeadline = System.currentTimeMillis() + 3_000L
-        while (live.getRecordedRowCount() < 2L && System.currentTimeMillis() < liveDeadline) {
-            Thread.sleep(10L)
-        }
+        assertTrue("Live ACC rows must be drained before late DIS update", live.awaitRecordedRowCountForTesting(2L))
         // Late DIS 0x2A26 firmware revision arrives right before stop() with 0 trailing rows
         live.registerDeviceMetadata(PolarRawDeviceMetadata("250FA625", "Polar H10", "3.2.0", 100, 0))
         live.stop()
