@@ -3,7 +3,7 @@
 
 > **Höchst·maß** `/ˈhøːçstˌmaːs/` *(German, neuter)* — ***Höchst-*** (*highest / supreme*) + ***-maß*** (*measure / precision*, as in *Maßarbeit* = bespoke craftsmanship): the utmost degree of engineering precision, rigor, and reliability.
 
-*(Currently incubated inside `aTrainingTracker` under `tools/hoechstmass/`; structured to stand alone as its own repository.)*
+*Höchstmaß emerged organically while building [aTrainingTracker](https://github.com/rainerblind/aTrainingTracker) (an open-source Android sports-tracking app) and proved too useful to stay inside a single project — so it now lives here as a standalone repository to share.*
 
 ---
 
@@ -41,7 +41,11 @@ Half-day sprints are remarkably productive — yet they create a very real pain 
 Once sprints run reliably, automating the cadence itself is a genuine game-changer. **`AAA+`** breaks that bottleneck by turning Agile sprints into a **continuous 3-*Schicht* software factory (*Schichtbetrieb*)** *(German: Schicht = industrial work shift)* — delivering relentless, round-the-clock engineering progress on your schedule, not the sprint clock's:
 * **Fresh context & parallel lanes every *Schicht*:** A lightweight orchestrator runs consecutive *Schichten* (`01_Früh`, `02_Spät`, `03_Nacht`), starting each *Schicht* with a fresh coordinator, a clean context window (so context rot never accumulates), and parallel agent lanes working concurrently on independent epics.
 * **Deterministic *Schichtwechsel* handoffs:** Each *Schicht* integrates verified work, records a persistent *Schichtbuch*, and passes in-flight work cleanly to the next *Schicht*.
-* **Decoupled human & machine cadences:** Agents pull PO-approved work just-in-time and deliver verified tickets into a human acceptance queue — running continuously while **the human keeps exclusive authority over priorities, final acceptance, and releases**.
+* **Decoupled human & machine cadences:** Agents pull human-approved work just-in-time and deliver verified tickets into a human acceptance queue — running continuously while **the human keeps exclusive authority over priorities, final acceptance, and releases**.
+
+Taken together, these four layers form a **cascaded feedback architecture** — fast deterministic checks inside, slower adaptive and human-in-the-loop governance outside:
+
+![Höchstmaß Cascaded Feedback Architecture](assets/cascaded_feedback_loops.svg)
 
 ---
 
@@ -49,7 +53,7 @@ Once sprints run reliably, automating the cadence itself is a genuine game-chang
 
 Höchstmaß is **not** a zero-effort plug-and-play toy — and you do **not** start at `AAA+` on day one. Teams climb this exact ladder from the inside out: starting with human-gated single tickets and adding autonomy only as trust, rules, and tooling mature.
 
-It also requires dedicated issue-tracker/role separation (`agent1`, `agent2`, `coordinator`, `qa`, `human`) and real **Human Discipline**: resisting quick hacks outside tickets, respecting the code lock, and investing focused human attention in prioritization and final acceptance. For engineers willing to pay that price — with their own agents as guides — the payoff is a fast, auditable, continuously running software factory.
+It also requires dedicated issue-tracker/role separation (`agent1`, `agent2`, `coordinator`, `qa`, `human`) and real **Human Discipline**: resisting quick hacks outside tickets, respecting the plan-before-code gate, and investing focused human attention in prioritization and final acceptance. For engineers willing to pay that price — with their own agents as guides — the payoff is a fast, auditable, continuously running software factory.
 
 ---
 
@@ -61,24 +65,20 @@ Trying to document every single gear in static prose so that every reader — fr
 
 **The good news:** every gear is *already* specified in full, unambiguous detail inside `.agents/rules/`, `.agents/skills/`, and `docs/project_protocol.md` — because the agents themselves run on these exact files.
 
-So instead of wading through a static manual, **point your own AI coding agent at this folder and turn it into your personal guide.** You control the zoom level (*"explain it like I'm 5"* vs. *"give me all the technical details"*), ask follow-up questions, challenge assumptions, and explore how it fits your own workflow:
-
-> **1. Explore at your own depth (ELI5 ↔ Full Detail)**  
-> *"Read `docs/project_protocol.md`, `.agents/rules/aspice_governance.md`, and `.agents/skills/` in this Höchstmaß folder. Start with an 'explain it like I'm 5' explanation of how all the gears fit together — then pause for my questions so we can zoom into whatever details I want."*  
-> *(Or replace the second sentence with: "Give me all the technical details on risk tiers, gates, multi-vendor reviews, and `AAA+` Schichtbetrieb.")*
->
-> **2. Inspect the evidence, limits & trade-offs**  
-> *"Using `docs/project_protocol.md`, summarize the empirical results, the dual-vendor (Gemini vs. Claude) audit findings, and the honest ASPICE capability status (`PA 1.1`–`PA 5.2`). Where are the real trade-offs and failure modes?"*
->
-> **3. Adopt it step by step (Inside Out)**  
-> *"Help me adopt Höchstmaß in my repository starting small (human-gated Agentic ASPICE first, before scaling to `AAA` sprints and `AAA+` Schichtbetrieb). Adapt `docs/coding_standards.md` and `docs/design_guidelines.md` to my tech stack and propose a minimal first step."*
+So instead of wading through a static manual, **point your own AI coding agent at this repository and turn it into your personal guide.** You control the zoom level, ask follow-up questions, challenge assumptions, inspect the empirical results and trade-offs, or explore how to adopt it step by step in your own repo.
 
 ### Where Your Agent Finds Everything
 
 | Path | Purpose |
 | :--- | :--- |
-| [`docs/project_protocol.md`](docs/project_protocol.md) | Full protocol, Swiss Cheese defense, ISO/IEC 33020 `PA 1.1`–`PA 5.2` matrix & empirical scorecard |
-| [`.agents/rules/aspice_governance.md`](.agents/rules/aspice_governance.md) | Binding in-sprint governance rules |
-| [`.agents/skills/`](.agents/skills/) | 12 project-agnostic agent skills (`stage1`–`stage6`, `sprint-planner`, `schicht-orchestrator`, `jira-workflow`, `regression-bisect`, `brainstormer`, `release-manager`) |
-| [`templates/`](templates/) & [`docs/`](docs/) | Starter deliverables, coding standards & design guidelines |
-| [`tools/`](tools/) & [`examples/`](examples/) | Reference CLI automation scripts and Android Jetpack Compose example |
+| [`docs/project_protocol.md`](docs/project_protocol.md) | Full methodology, layered quality defenses, ASPICE capability status & empirical results |
+| [`.agents/rules/aspice_governance.md`](.agents/rules/aspice_governance.md) | Binding workflow & governance rules |
+| [`.agents/skills/`](.agents/skills/) | Project-agnostic agent skills (stages 1–6, sprint planning, *Schichtbetrieb*, issue tracking, releases & more) |
+| [`templates/`](templates/) & [`docs/`](docs/) | Deliverable templates, coding standards & design guidelines |
+| [`tools/`](tools/) & [`examples/`](examples/) | Reference CLI automation scripts & Android Jetpack Compose example |
+
+---
+
+## License
+
+Licensed under the [MIT License](LICENSE).
