@@ -275,8 +275,12 @@ class BluetoothAdapterStateMonitorTest {
 
         val gatt1 = mockk<android.bluetooth.BluetoothGatt>(relaxed = true)
         val gatt2 = mockk<android.bluetooth.BluetoothGatt>(relaxed = true)
+        val hrService = mockk<android.bluetooth.BluetoothGattService>(relaxed = true)
+        every { hrService.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
         every { gatt1.getService(any()) } returns null
         every { gatt2.getService(any()) } returns null
+        every { gatt1.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
+        every { gatt2.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
         val configuredGatts = mutableListOf<android.bluetooth.BluetoothGatt>()
         var teardownHooks = 0
         val activeBle = object : MyBTLEDevice(mockBanal, mockk(relaxed = true), DeviceType.HRM, 723L, "AA:BB:CC:DD:EE:73") {

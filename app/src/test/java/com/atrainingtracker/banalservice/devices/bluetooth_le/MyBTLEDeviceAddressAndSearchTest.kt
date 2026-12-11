@@ -553,9 +553,15 @@ class MyBTLEDeviceAddressAndSearchTest {
         val gatt1 = mockk<BluetoothGatt>(relaxed = true)
         val gatt2 = mockk<BluetoothGatt>(relaxed = true)
         val gatt3 = mockk<BluetoothGatt>(relaxed = true)
+        val hrService = mockk<android.bluetooth.BluetoothGattService>(relaxed = true)
+        every { hrService.getCharacteristic(BluetoothConstants.getCharacteristicUUID(DeviceType.HRM)) } returns mockk(relaxed = true)
         every { gatt1.getService(any()) } returns null
         every { gatt2.getService(any()) } returns null
         every { gatt3.getService(any()) } returns null
+        every { gatt1.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
+        every { gatt2.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
+        every { gatt3.getService(BluetoothConstants.getServiceUUID(DeviceType.HRM)) } returns hrService
+        every { gatt3.discoverServices() } returns true
         every { gatt1.writeDescriptor(any()) } returns true
         every { gatt2.writeDescriptor(any()) } returns true
 
