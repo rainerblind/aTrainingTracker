@@ -1038,11 +1038,6 @@ fun TrackingTabsScreen(
                             fullScreenMarkerStyle = tuningConfig.radarFullScreenMarkerStyle,
                             overlayMode = if (isSmartOverlay) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,
                             onBadgeClick = { showRadarLightQuickSwitch = true },
-                            onReconnectClick = {
-                                context.sendBroadcast(
-                                    Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).apply { `package` = context.packageName }
-                                )
-                            },
                             modifier = Modifier
                                 .align(if (isSmartOverlay) Alignment.Center else if (preferredEdgeSide == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
                                 .then(if (isSmartOverlay) Modifier.fillMaxSize() else Modifier.fillMaxHeight())
@@ -1323,19 +1318,19 @@ internal suspend fun navigateToPagerTarget(
 }
 
 /**
- * Evaluates whether the live rearview radar vertical edge overlay should be rendered (REQ-TRK-062.4 / ATT-7744).
- * Strictly suppresses rendering during initial sensor search (CONNECTING) and idle disconnect,
- * while maintaining display for active connections (CONNECTED) and mid-ride disconnect warnings (DISCONNECTED_ERROR).
+ * Evaluates whether the live rearview radar vertical edge overlay should be rendered
+ * (REQ-TRK-062.4 / ATT-7744 / ATT-10428).
+ * Strictly renders only for active radar connections ([RadarConnectionState.CONNECTED]),
+ * suppressing rendering for [RadarConnectionState.CONNECTING], [RadarConnectionState.DISCONNECTED],
+ * and [RadarConnectionState.DISCONNECTED_ERROR] (sensor status is communicated in the top app bar).
  */
 @VisibleForTesting
 fun isRadarOverlayVisible(
     screenMode: ScreenMode,
-    connectionState: com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
+    connectionState: RadarConnectionState
 ): Boolean {
-    return screenMode == ScreenMode.TRACKING && (
-        connectionState == com.atrainingtracker.banalservice.devices.radar.RadarConnectionState.CONNECTED ||
-        connectionState == com.atrainingtracker.banalservice.devices.radar.RadarConnectionState.DISCONNECTED_ERROR
-    )
+    return screenMode == ScreenMode.TRACKING &&
+        connectionState == RadarConnectionState.CONNECTED
 }
 
 /**

@@ -88,29 +88,8 @@ private fun resolveSnoozeLabel(
     else -> stringResource(R.string.radar_snooze_title)
 }
 
-/**
- * Mode-aware clickable radar status badge pill for disconnect errors and active threats
- * (REQ-TRK-062.3/.4, REQ-TRK-064.2, ATT-9718).
- *
- * - In [isFullScreen] mode (`RadarEdgeSide.FULL_SCREEN`), renders a handlebar-legible horizontal
- *   dual-rim stadium capsule matching full-screen vehicle distance pills (solid opaque fill,
- *   [TTColor.RadarFullScreenMarkerInnerBorder] inner rim, [TTColor.RadarFullScreenMarkerScrim]
- *   outer scrim, subtle elevation).
- * - In Edge Rail mode (`LEFT` / `RIGHT`), renders a compact dynamically-sized pill using
- *   [PlatformTextStyle] (`includeFontPadding = false`) and explicit tight `lineHeight` so both
- *   the muted-bell + snooze code (`"P"`, `"15m"`, `"U"`, `"!"`, `"M"`) and the approaching vehicle
- *   count (`targets.size`) remain completely unclipped across `1.0x` and `1.3x` system font scales.
- */
 @Composable
-internal fun RadarStatusBadgePill(
-    radarState: RadarState,
-    isDisconnectError: Boolean,
-    isFullScreen: Boolean,
-    pulseAlphaProvider: () -> Float,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val snoozeState = radarState.audioSnoozeState
+private fun rememberSnoozeClockMs(snoozeState: RadarAudioSnoozeState): Long {
     var snoozeClockMs by remember(snoozeState.snoozeUntilElapsedRealtimeMs) {
         mutableStateOf(RadarSnoozeController.DEFAULT_TIME_PROVIDER())
     }
@@ -125,50 +104,75 @@ internal fun RadarStatusBadgePill(
             }
         }
     }
-    val snoozeBadgeText = RadarOverlayMath.formatSnoozeBadgeText(snoozeState, snoozeClockMs)
-    val isFastApproaching = !isDisconnectError && radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING
+    return snoozeClockMs
+}
 
-    val description: String
-    val badgeColor: Color
-    val badgeTextColor: Color
-
-    when {
-        isDisconnectError -> {
-            description = stringResource(R.string.radar_overlay_disconnected)
-            badgeColor = TTColor.RadarDisconnectedAmber
-            badgeTextColor = TTColor.RadarFullScreenFastContent
-        }
-        isFastApproaching -> {
-            val baseDesc = stringResource(R.string.radar_overlay_threats_fast_format, radarState.targets.size)
-            description = if (snoozeState.isSnoozed) {
-                val snoozeLabel = resolveSnoozeLabel(snoozeState, snoozeBadgeText)
-                "$baseDesc, " + stringResource(R.string.radar_snooze_active_format, snoozeLabel)
-            } else {
-                baseDesc
-            }
-            badgeColor = TTColor.RadarThreatRed
-            badgeTextColor = TTColor.RadarFullScreenFastContent
-        }
-        else -> {
-            val baseDesc = stringResource(R.string.radar_overlay_threats_format, radarState.targets.size)
-            description = if (snoozeState.isSnoozed) {
-                val snoozeLabel = resolveSnoozeLabel(snoozeState, snoozeBadgeText)
-                "$baseDesc, " + stringResource(R.string.radar_snooze_active_format, snoozeLabel)
-            } else {
-                baseDesc
-            }
-            badgeColor = TTColor.RadarThreatAmber
-            badgeTextColor = TTColor.RadarFullScreenApproachingContent
-        }
+@Composable
+private fun resolveThreatBadgeDescription(
+    targetCount: Int,
+    isFastApproaching: Boolean,
+    snoozeState: RadarAudioSnoozeState,
+    snoozeBadgeText: String?
+): String {
+    val baseDescRes = if (isFastApproaching) {
+        R.string.radar_overlay_threats_fast_format
+    } else {
+        R.string.radar_overlay_threats_format
     }
+    val baseDesc = stringResource(baseDescRes, targetCount)
+    return if (snoozeState.isSnoozed) {
+        val snoozeLabel = resolveSnoozeLabel(snoozeState, snoozeBadgeText)
+        "$baseDesc, " + stringResource(R.string.radar_snooze_active_format, snoozeLabel)
+    } else {
+        baseDesc
+    }
+}
 
+/**
+ * Mode-aware clickable radar status badge pill for active approaching vehicle threats
+ * (REQ-TRK-062.3/.4, REQ-TRK-064.2, ATT-9718, ATT-10428).
+ *
+ * - Rendered strictly while the radar is connected and actively tracking approaching threats
+ *   (never for clear-road or disconnected/error states).
+ * - In [isFullScreen] mode (`RadarEdgeSide.FULL_SCREEN`), renders a handlebar-legible horizontal
+ *   dual-rim stadium capsule matching full-screen vehicle distance pills (solid opaque fill,
+ *   [TTColor.RadarFullScreenMarkerInnerBorder] inner rim, [TTColor.RadarFullScreenMarkerScrim]
+ *   outer scrim, subtle elevation).
+ * - In Edge Rail mode (`LEFT` / `RIGHT`), renders a compact dynamically-sized pill using
+ *   [PlatformTextStyle] (`includeFontPadding = false`) and explicit tight `lineHeight` so both
+ *   the muted-bell + snooze code (`"P"`, `"15m"`, `"U"`, `"!"`, `"M"`) and the approaching vehicle
+ *   count (`targets.size`) remain completely unclipped across `1.0x` and `1.3x` system font scales.
+ */
+@Composable
+internal fun RadarStatusBadgePill(
+    radarState: RadarState,
+    isFullScreen: Boolean,
+    pulseAlphaProvider: () -> Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val snoozeState = radarState.audioSnoozeState
+    val snoozeClockMs = rememberSnoozeClockMs(snoozeState)
+    val snoozeBadgeText = RadarOverlayMath.formatSnoozeBadgeText(snoozeState, snoozeClockMs)
+    val isFastApproaching = radarState.overallThreatLevel == ThreatLevel.FAST_APPROACHING
+    val description = resolveThreatBadgeDescription(
+        targetCount = radarState.targets.size,
+        isFastApproaching = isFastApproaching,
+        snoozeState = snoozeState,
+        snoozeBadgeText = snoozeBadgeText
+    )
+    val badgeColor = if (isFastApproaching) TTColor.RadarThreatRed else TTColor.RadarThreatAmber
+    val badgeTextColor = if (isFastApproaching) {
+        TTColor.RadarFullScreenFastContent
+    } else {
+        TTColor.RadarFullScreenApproachingContent
+    }
     val hasThreats = radarState.targets.isNotEmpty() || radarState.overallThreatLevel != ThreatLevel.NONE
-    val isSnoozedWithThreats = snoozeState.isSnoozed && hasThreats && !isDisconnectError
+    val isSnoozedWithThreats = snoozeState.isSnoozed && hasThreats
 
     if (isFullScreen) {
         FullScreenRadarStatusBadgePill(
             targetCount = radarState.targets.size,
-            isDisconnectError = isDisconnectError,
             isSnoozedWithThreats = isSnoozedWithThreats,
             snoozeBadgeText = snoozeBadgeText,
             badgeColor = badgeColor,
@@ -180,7 +184,6 @@ internal fun RadarStatusBadgePill(
     } else {
         EdgeRailRadarStatusBadgePill(
             targetCount = radarState.targets.size,
-            isDisconnectError = isDisconnectError,
             isFastApproaching = isFastApproaching,
             isSnoozedWithThreats = isSnoozedWithThreats,
             snoozeBadgeText = snoozeBadgeText,
@@ -197,7 +200,6 @@ internal fun RadarStatusBadgePill(
 @Composable
 private fun FullScreenRadarStatusBadgePill(
     targetCount: Int,
-    isDisconnectError: Boolean,
     isSnoozedWithThreats: Boolean,
     snoozeBadgeText: String?,
     badgeColor: Color,
@@ -207,21 +209,6 @@ private fun FullScreenRadarStatusBadgePill(
     modifier: Modifier = Modifier
 ) {
     val capsuleShape = RoundedCornerShape(percent = 50)
-    val countTextStyle = TextStyle(
-        fontSize = 15.sp,
-        lineHeight = 17.sp,
-        fontWeight = FontWeight.ExtraBold,
-        fontFeatureSettings = "tnum",
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
-    val snoozeTextStyle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.Bold,
-        fontFeatureSettings = "tnum",
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
-
     // Accessible >= 48.dp touch target wrapping the compact stadium visual capsule (REQ-UI-2810.4)
     Box(
         modifier = modifier
@@ -243,9 +230,7 @@ private fun FullScreenRadarStatusBadgePill(
                     .widthIn(min = 36.dp)
                     .heightIn(min = 32.dp)
                     .clip(capsuleShape)
-                    .drawBehind {
-                        drawRect(color = badgeColor)
-                    }
+                    .drawBehind { drawRect(color = badgeColor) }
                     .border(
                         width = 1.5.dp,
                         color = TTColor.RadarFullScreenMarkerInnerBorder,
@@ -253,73 +238,89 @@ private fun FullScreenRadarStatusBadgePill(
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                when {
-                    isDisconnectError -> {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_device_not_available),
-                            contentDescription = stringResource(R.string.radar_overlay_disconnected),
-                            modifier = Modifier
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
-                                .size(18.dp),
-                            tint = badgeTextColor
-                        )
-                    }
-                    isSnoozedWithThreats -> {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "$targetCount",
-                                color = badgeTextColor,
-                                style = countTextStyle,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("RadarStatusBadgeCount")
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .width(1.dp)
-                                    .height(14.dp)
-                                    .background(badgeTextColor.copy(alpha = 0.35f))
-                            )
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp)
-                            ) {
-                                Icon(
-                                    painter = painterResource(R.drawable.ic_radar_bell_muted),
-                                    contentDescription = null,
-                                    modifier = Modifier.size(14.dp),
-                                    tint = badgeTextColor
-                                )
-                                if (snoozeBadgeText != null) {
-                                    Text(
-                                        text = snoozeBadgeText,
-                                        color = badgeTextColor,
-                                        style = snoozeTextStyle,
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.testTag("RadarStatusBadgeSnooze")
-                                    )
-                                }
-                            }
-                        }
-                    }
-                    else -> {
-                        Text(
-                            text = "$targetCount",
-                            color = badgeTextColor,
-                            style = countTextStyle,
-                            maxLines = 1,
-                            softWrap = false,
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                                .testTag("RadarStatusBadgeCount")
-                        )
-                    }
-                }
+                FullScreenRadarStatusBadgeContent(
+                    targetCount = targetCount,
+                    isSnoozedWithThreats = isSnoozedWithThreats,
+                    snoozeBadgeText = snoozeBadgeText,
+                    badgeTextColor = badgeTextColor
+                )
+            }
+        }
+    }
+}
+
+private fun badgeTabularTextStyle(
+    fontSize: androidx.compose.ui.unit.TextUnit,
+    lineHeight: androidx.compose.ui.unit.TextUnit,
+    fontWeight: FontWeight
+): TextStyle = TextStyle(
+    fontSize = fontSize,
+    lineHeight = lineHeight,
+    fontWeight = fontWeight,
+    fontFeatureSettings = "tnum",
+    platformStyle = PlatformTextStyle(includeFontPadding = false)
+)
+
+@Composable
+private fun FullScreenRadarStatusBadgeContent(
+    targetCount: Int,
+    isSnoozedWithThreats: Boolean,
+    snoozeBadgeText: String?,
+    badgeTextColor: Color
+) {
+    val countTextStyle = badgeTabularTextStyle(15.sp, 17.sp, FontWeight.ExtraBold)
+    if (!isSnoozedWithThreats) {
+        Text(
+            text = "$targetCount",
+            color = badgeTextColor,
+            style = countTextStyle,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .testTag("RadarStatusBadgeCount")
+        )
+        return
+    }
+    val snoozeTextStyle = badgeTabularTextStyle(12.sp, 14.sp, FontWeight.Bold)
+    Row(
+        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Text(
+            text = "$targetCount",
+            color = badgeTextColor,
+            style = countTextStyle,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag("RadarStatusBadgeCount")
+        )
+        Box(
+            modifier = Modifier
+                .width(1.dp)
+                .height(14.dp)
+                .background(badgeTextColor.copy(alpha = 0.35f))
+        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_radar_bell_muted),
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = badgeTextColor
+            )
+            if (snoozeBadgeText != null) {
+                Text(
+                    text = snoozeBadgeText,
+                    color = badgeTextColor,
+                    style = snoozeTextStyle,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.testTag("RadarStatusBadgeSnooze")
+                )
             }
         }
     }
@@ -328,7 +329,6 @@ private fun FullScreenRadarStatusBadgePill(
 @Composable
 private fun EdgeRailRadarStatusBadgePill(
     targetCount: Int,
-    isDisconnectError: Boolean,
     isFastApproaching: Boolean,
     isSnoozedWithThreats: Boolean,
     snoozeBadgeText: String?,
@@ -340,25 +340,20 @@ private fun EdgeRailRadarStatusBadgePill(
     modifier: Modifier = Modifier
 ) {
     val badgeShape = if (isSnoozedWithThreats) RoundedCornerShape(12.dp) else CircleShape
-    val visualSizedModifier = when {
-        isDisconnectError -> Modifier.size(24.dp)
-        isSnoozedWithThreats -> Modifier.widthIn(min = 24.dp).heightIn(min = 38.dp)
-        else -> Modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
+    val visualSizedModifier = if (isSnoozedWithThreats) {
+        Modifier.widthIn(min = 24.dp).heightIn(min = 38.dp)
+    } else {
+        Modifier.widthIn(min = 24.dp).heightIn(min = 24.dp)
     }
-    val snoozeTextStyle = TextStyle(
-        fontSize = 9.sp,
-        lineHeight = 11.sp,
-        fontWeight = FontWeight.Bold,
-        fontFeatureSettings = "tnum",
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
-    val countTextStyle = TextStyle(
-        fontSize = 12.sp,
-        lineHeight = 14.sp,
-        fontWeight = FontWeight.Bold,
-        fontFeatureSettings = "tnum",
-        platformStyle = PlatformTextStyle(includeFontPadding = false)
-    )
+    val borderModifier = if (isSnoozedWithThreats) {
+        Modifier.border(
+            width = 1.dp,
+            color = TTColor.RadarFullScreenMarkerInnerBorder.copy(alpha = 0.7f),
+            shape = badgeShape
+        )
+    } else {
+        Modifier
+    }
 
     // Accessible >= 48.dp touch target wrapping the compact edge-rail visual pill (REQ-UI-2810.4)
     Box(
@@ -376,79 +371,75 @@ private fun EdgeRailRadarStatusBadgePill(
                     val alpha = if (isFastApproaching) pulseAlphaProvider() else 1.0f
                     drawRect(color = badgeColor.copy(alpha = alpha))
                 }
-                .then(
-                    if (isSnoozedWithThreats) {
-                        Modifier.border(
-                            width = 1.dp,
-                            color = TTColor.RadarFullScreenMarkerInnerBorder.copy(alpha = 0.7f),
-                            shape = badgeShape
-                        )
-                    } else {
-                        Modifier
-                    }
-                ),
+                .then(borderModifier),
             contentAlignment = Alignment.Center
         ) {
-        when {
-            isDisconnectError -> {
-                Icon(
-                    painter = painterResource(R.drawable.ic_device_not_available),
-                    contentDescription = stringResource(R.string.radar_overlay_disconnected),
-                    modifier = Modifier.size(16.dp),
-                    tint = badgeTextColor
-                )
-            }
-            isSnoozedWithThreats -> {
-                Column(
-                    modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
-                    ) {
-                        Icon(
-                            painter = painterResource(R.drawable.ic_radar_bell_muted),
-                            contentDescription = null,
-                            modifier = Modifier.size(10.dp),
-                            tint = badgeTextColor
-                        )
-                        if (snoozeBadgeText != null) {
-                            Text(
-                                text = snoozeBadgeText,
-                                color = badgeTextColor,
-                                style = snoozeTextStyle,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("RadarStatusBadgeSnooze")
-                            )
-                        }
-                    }
-                    Text(
-                        text = "$targetCount",
-                        color = badgeTextColor,
-                        style = countTextStyle,
-                        maxLines = 1,
-                        softWrap = false,
-                        modifier = Modifier.testTag("RadarStatusBadgeCount")
-                    )
-                }
-            }
-            else -> {
+            EdgeRailRadarStatusBadgeContent(
+                targetCount = targetCount,
+                isSnoozedWithThreats = isSnoozedWithThreats,
+                snoozeBadgeText = snoozeBadgeText,
+                badgeTextColor = badgeTextColor
+            )
+        }
+    }
+}
+
+@Composable
+private fun EdgeRailRadarStatusBadgeContent(
+    targetCount: Int,
+    isSnoozedWithThreats: Boolean,
+    snoozeBadgeText: String?,
+    badgeTextColor: Color
+) {
+    val countTextStyle = badgeTabularTextStyle(12.sp, 14.sp, FontWeight.Bold)
+    if (!isSnoozedWithThreats) {
+        Text(
+            text = "$targetCount",
+            color = badgeTextColor,
+            style = countTextStyle,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier
+                .padding(horizontal = 4.dp, vertical = 2.dp)
+                .testTag("RadarStatusBadgeCount")
+        )
+        return
+    }
+    val snoozeTextStyle = badgeTabularTextStyle(9.sp, 11.sp, FontWeight.Bold)
+    Column(
+        modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterVertically)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp, Alignment.CenterHorizontally)
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_radar_bell_muted),
+                contentDescription = null,
+                modifier = Modifier.size(10.dp),
+                tint = badgeTextColor
+            )
+            if (snoozeBadgeText != null) {
                 Text(
-                    text = "$targetCount",
+                    text = snoozeBadgeText,
                     color = badgeTextColor,
-                    style = countTextStyle,
+                    style = snoozeTextStyle,
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                        .testTag("RadarStatusBadgeCount")
+                    modifier = Modifier.testTag("RadarStatusBadgeSnooze")
                 )
             }
         }
-        }
+        Text(
+            text = "$targetCount",
+            color = badgeTextColor,
+            style = countTextStyle,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.testTag("RadarStatusBadgeCount")
+        )
     }
 }
 
@@ -477,10 +468,30 @@ private fun PreviewRadarStatusBadgeSnoozedLight() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RadarStatusBadgePill(pelotonApproaching, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(timedFast, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(pelotonApproaching, isDisconnectError = false, isFullScreen = false, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(timedFast, isDisconnectError = false, isFullScreen = false, pulseAlphaProvider = { 1f }, onClick = {})
+                RadarStatusBadgePill(
+                    pelotonApproaching,
+                    isFullScreen = true,
+                    pulseAlphaProvider = { 1f },
+                    onClick = {}
+                )
+                RadarStatusBadgePill(
+                    timedFast,
+                    isFullScreen = true,
+                    pulseAlphaProvider = { 1f },
+                    onClick = {}
+                )
+                RadarStatusBadgePill(
+                    pelotonApproaching,
+                    isFullScreen = false,
+                    pulseAlphaProvider = { 1f },
+                    onClick = {}
+                )
+                RadarStatusBadgePill(
+                    timedFast,
+                    isFullScreen = false,
+                    pulseAlphaProvider = { 1f },
+                    onClick = {}
+                )
             }
         }
     }
@@ -516,10 +527,10 @@ private fun PreviewRadarStatusBadgeSnoozedDark() {
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                RadarStatusBadgePill(urbanApproaching, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(fastOnlyThreat, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(urbanApproaching, isDisconnectError = false, isFullScreen = false, pulseAlphaProvider = { 1f }, onClick = {})
-                RadarStatusBadgePill(fastOnlyThreat, isDisconnectError = false, isFullScreen = false, pulseAlphaProvider = { 1f }, onClick = {})
+                RadarStatusBadgePill(urbanApproaching, isFullScreen = true, { 1f }, {})
+                RadarStatusBadgePill(fastOnlyThreat, isFullScreen = true, { 1f }, {})
+                RadarStatusBadgePill(urbanApproaching, isFullScreen = false, { 1f }, {})
+                RadarStatusBadgePill(fastOnlyThreat, isFullScreen = false, { 1f }, {})
             }
         }
     }

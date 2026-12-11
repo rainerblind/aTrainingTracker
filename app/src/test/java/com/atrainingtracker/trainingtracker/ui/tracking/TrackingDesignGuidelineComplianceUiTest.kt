@@ -768,7 +768,6 @@ class TrackingDesignGuidelineComplianceUiTest {
                                 Box(modifier = if (idx == 0) Modifier.testTag("EdgeBadgeHost") else Modifier) {
                                     RadarStatusBadgePill(
                                         radarState = threatState,
-                                        isDisconnectError = false,
                                         isFullScreen = false,
                                         pulseAlphaProvider = { 1f },
                                         onClick = {}

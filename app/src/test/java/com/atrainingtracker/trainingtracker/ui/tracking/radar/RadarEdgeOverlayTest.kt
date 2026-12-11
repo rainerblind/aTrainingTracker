@@ -162,23 +162,12 @@ class RadarEdgeOverlayTest {
     }
 
     @Test
-    fun isFailSafeDisconnect_identifiesDisconnectErrorStrictly() {
-        // TST-TRK-062.3: DISCONNECTED_ERROR triggers fail-safe warning
-        assertTrue(RadarOverlayMath.isFailSafeDisconnect(RadarConnectionState.DISCONNECTED_ERROR))
-
-        assertFalse(RadarOverlayMath.isFailSafeDisconnect(RadarConnectionState.CONNECTED))
-        assertFalse(RadarOverlayMath.isFailSafeDisconnect(RadarConnectionState.CONNECTING))
-        assertFalse(RadarOverlayMath.isFailSafeDisconnect(RadarConnectionState.DISCONNECTED))
-    }
-
-    @Test
-    fun failSafeDisconnect_neverIndicatesGreenClearRoad() {
-        // REQ-TRK-062.4: When in DISCONNECTED_ERROR, never indicate green clear road
-        val isError = RadarOverlayMath.isFailSafeDisconnect(RadarConnectionState.DISCONNECTED_ERROR)
-        assertTrue(isError)
-
-        val disconnectBadgeColor = TTColor.RadarDisconnectedAmber
-        assertNotEquals(TTColor.RadarClearGreen, disconnectBadgeColor)
+    fun isRadarOverlayVisible_returnsFalseForAllNonConnectedStates() {
+        // TST-TRK-062.3 / REQ-TRK-062.4 (ATT-10428): Only CONNECTED shows overlay; DISCONNECTED_ERROR is suppressed
+        assertTrue(isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.CONNECTED))
+        assertFalse(isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.DISCONNECTED_ERROR))
+        assertFalse(isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.CONNECTING))
+        assertFalse(isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.DISCONNECTED))
     }
 
     @Test
@@ -301,29 +290,6 @@ class RadarEdgeOverlayTest {
             formatBase = "%1\$d Gefahren (hohes Tempo)"
         )
         assertEquals("1 Gefahren (hohes Tempo), Audio stumm", descDeSnooze)
-    }
-
-    @Test
-    fun badgeClick_inDisconnectedError_routesToReconnectWhenAvailable() {
-        // TST-TRK-062.3b: Badge tap routes to reconnect callback during disconnect error
-        var reconnectCalled = false
-        var normalClickCalled = false
-
-        val onReconnect = { reconnectCalled = true }
-        val onBadgeClick = { normalClickCalled = true }
-
-        val isDisconnectError = true
-        val clickAction: () -> Unit = {
-            if (isDisconnectError) {
-                onReconnect()
-            } else {
-                onBadgeClick()
-            }
-        }
-
-        clickAction()
-        assertTrue(reconnectCalled)
-        assertFalse(normalClickCalled)
     }
 
     @Test
@@ -462,37 +428,31 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-062.8: Live Rearview Radar Overlay Visibility Gating (ATT-7744 / REQ-TRK-062.4).
-     * Strictly suppresses overlay rendering during initial sensor search (CONNECTING) and idle disconnect,
-     * while rendering on CONNECTED or DISCONNECTED_ERROR.
+     * TST-TRK-062.8: Live Rearview Radar Overlay Visibility Gating (ATT-7744 / ATT-10428 / REQ-TRK-062.4).
+     * Strictly renders overlay only on CONNECTED in ScreenMode.TRACKING; suppresses CONNECTING,
+     * DISCONNECTED, and DISCONNECTED_ERROR (sensor status is communicated in the top app bar).
      */
     @Test
-    fun isRadarOverlayVisible_suppressesOverlayDuringSearchAndDisconnected() {
-        // Suppressed while searching for sensor
+    fun isRadarOverlayVisible_suppressesOverlayDuringSearchDisconnectedAndDisconnectError() {
         assertFalse(
             "Overlay must be hidden while searching (CONNECTING)",
             isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.CONNECTING)
         )
-
-        // Suppressed when disconnected
         assertFalse(
             "Overlay must be hidden when idle DISCONNECTED",
             isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.DISCONNECTED)
         )
+        assertFalse(
+            "Overlay must be hidden on DISCONNECTED_ERROR (ATT-10428)",
+            isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.DISCONNECTED_ERROR)
+        )
     }
 
     @Test
-    fun isRadarOverlayVisible_rendersOnConnectedAndDisconnectedError() {
-        // Visible on CONNECTED
+    fun isRadarOverlayVisible_rendersStrictlyOnConnected() {
         assertTrue(
             "Overlay must be visible when CONNECTED",
             isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.CONNECTED)
-        )
-
-        // Visible on DISCONNECTED_ERROR (fail-safe amber warning)
-        assertTrue(
-            "Overlay must be visible on DISCONNECTED_ERROR",
-            isRadarOverlayVisible(ScreenMode.TRACKING, RadarConnectionState.DISCONNECTED_ERROR)
         )
     }
 
@@ -502,6 +462,10 @@ class RadarEdgeOverlayTest {
         assertFalse(
             "Overlay must be suppressed outside ScreenMode.TRACKING even if connected",
             isRadarOverlayVisible(ScreenMode.CONFIGURATION, RadarConnectionState.CONNECTED)
+        )
+        assertFalse(
+            "Overlay must be suppressed in PREVIEW mode even if connected",
+            isRadarOverlayVisible(ScreenMode.PREVIEW, RadarConnectionState.CONNECTED)
         )
     }
 
@@ -656,52 +620,85 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-062.3 / REQ-TRK-062.4: DISCONNECTED_ERROR preserves amber hazard badge across
-     * LEFT, RIGHT, FULL_SCREEN, keeps rail aligned below 8dp+24dp+6dp badge header, and routes tap to reconnect.
+     * TST-TRK-062.3 / REQ-TRK-062.4 (ATT-10428): DISCONNECTED_ERROR, DISCONNECTED, and CONNECTING
+     * suppress RadarEdgeOverlay, RadarStatusBadge (broken-link icon), RadarVerticalRail, and
+     * RadarFullScreenThreatOverlay completely across COMPACT_STRIP (LEFT/RIGHT) and SMART_OVERLAY
+     * (LEFT/RIGHT/FULL_SCREEN) modes—even if stale targets are present in the state payload.
      */
     @Test
-    fun disconnectedError_displaysAmberBadge_andRoutesClickToReconnect() {
-        val errorState = RadarState(
-            connectionState = RadarConnectionState.DISCONNECTED_ERROR,
-            overallThreatLevel = ThreatLevel.NONE,
-            targets = emptyList()
+    fun nonConnectedStates_suppressOverlayBadgeAndRailAcrossAllModes() {
+        var currentState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.DISCONNECTED_ERROR,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList()
+            )
         )
         var edgeSide by mutableStateOf(RadarEdgeSide.LEFT)
-        var reconnectCalls = 0
+        var overlayMode by mutableStateOf(RadarOverlayMode.COMPACT_STRIP)
         var badgeCalls = 0
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 Box(modifier = Modifier.width(360.dp).height(300.dp)) {
                     RadarEdgeOverlay(
-                        radarState = errorState,
+                        radarState = currentState,
                         edgeSide = edgeSide,
+                        overlayMode = overlayMode,
                         clearMode = RadarClearMode.SLIM_RAIL,
-                        onBadgeClick = { badgeCalls++ },
-                        onReconnectClick = { reconnectCalls++ }
+                        onBadgeClick = { badgeCalls++ }
                     )
                 }
             }
         }
 
-        for ((idx, side) in RadarEdgeSide.values().withIndex()) {
-            composeTestRule.runOnIdle { edgeSide = side }
-            composeTestRule.waitForIdle()
-            composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed().performClick()
-            assertEquals("Reconnect must be called on $side", idx + 1, reconnectCalls)
-            assertEquals("Normal badge click must not fire on $side", 0, badgeCalls)
-
-            if (side != RadarEdgeSide.FULL_SCREEN) {
-                val railBounds = composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true)
-                    .getUnclippedBoundsInRoot()
-                assertEquals(
-                    "Error rail on $side must sit below 8dp+48dp+6dp accessible badge header (62.dp)",
-                    62f,
-                    railBounds.top.value,
-                    0.5f
+        val testStates = listOf(
+            RadarState(
+                connectionState = RadarConnectionState.DISCONNECTED_ERROR,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList()
+            ),
+            RadarState(
+                connectionState = RadarConnectionState.DISCONNECTED_ERROR,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(
+                    RadarTarget(targetId = 1, rangeMeters = 60f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
                 )
+            ),
+            RadarState(
+                connectionState = RadarConnectionState.DISCONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList()
+            ),
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTING,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList()
+            )
+        )
+        val configurations = listOf(
+            RadarEdgeSide.LEFT to RadarOverlayMode.COMPACT_STRIP,
+            RadarEdgeSide.RIGHT to RadarOverlayMode.COMPACT_STRIP,
+            RadarEdgeSide.LEFT to RadarOverlayMode.SMART_OVERLAY,
+            RadarEdgeSide.RIGHT to RadarOverlayMode.SMART_OVERLAY,
+            RadarEdgeSide.FULL_SCREEN to RadarOverlayMode.SMART_OVERLAY
+        )
+
+        for (state in testStates) {
+            for ((side, mode) in configurations) {
+                composeTestRule.runOnIdle {
+                    currentState = state
+                    edgeSide = side
+                    overlayMode = mode
+                }
+                composeTestRule.waitForIdle()
+                composeTestRule.onNodeWithTag("RadarEdgeOverlay").assertDoesNotExist()
+                composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+                composeTestRule.onNodeWithTag("RadarVerticalRail", useUnmergedTree = true).assertDoesNotExist()
+                composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true).assertDoesNotExist()
             }
         }
+        assertEquals("Suppressed overlay must never invoke onBadgeClick", 0, badgeCalls)
     }
 
     /**
@@ -735,7 +732,6 @@ class RadarEdgeOverlayTest {
         var activeState by mutableStateOf(snoozedThreatState)
         var edgeSide by mutableStateOf(RadarEdgeSide.FULL_SCREEN)
         var badgeClicks = 0
-        var reconnectClicks = 0
 
         composeTestRule.setContent {
             ATrainingTrackerTheme {
@@ -743,8 +739,7 @@ class RadarEdgeOverlayTest {
                     RadarEdgeOverlay(
                         radarState = activeState,
                         edgeSide = edgeSide,
-                        onBadgeClick = { badgeClicks++ },
-                        onReconnectClick = { reconnectClicks++ }
+                        onBadgeClick = { badgeClicks++ }
                     )
                 }
             }
@@ -754,7 +749,6 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithText("15m", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithText("2", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(1, badgeClicks)
-        assertEquals(0, reconnectClicks)
 
         composeTestRule.runOnIdle {
             activeState = unsnoozedApproachState
@@ -764,7 +758,6 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(2, badgeClicks)
-        assertEquals(0, reconnectClicks)
     }
 
     /**
@@ -2361,9 +2354,9 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-064.2 / TST-TRK-062.3 / Rule 8.5 (ATT-9718): Captures Light & Dark visual verification PNG
+     * TST-TRK-064.2 / TST-TRK-062.3 / Rule 8.5 (ATT-9718, ATT-10428): Captures Light & Dark visual verification PNG
      * covering Full-Screen Peloton "P" (1 car @ 85m, matching PO screenshot), Full-Screen Fast "15m" (2 cars),
-     * Full-Screen non-snoozed & disconnect, plus Edge Rail "15m" (1.0x & 1.3x) and "P" states at
+     * Full-Screen active badge variants, plus Edge Rail "15m" (1.0x & 1.3x) and "P" states at
      * docs/engineering/walkthroughs/img/ATT-9718_radar_status_badge_preview.png.
      */
     @Test
@@ -2392,11 +2385,6 @@ class RadarEdgeOverlayTest {
                 RadarTarget(targetId = 1, rangeMeters = 70f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
             )
         )
-        val disconnectState = RadarState(
-            connectionState = RadarConnectionState.DISCONNECTED_ERROR,
-            overallThreatLevel = ThreatLevel.NONE,
-            targets = emptyList()
-        )
 
         composeTestRule.setContent {
             val baseDensity = LocalDensity.current
@@ -2408,7 +2396,7 @@ class RadarEdgeOverlayTest {
                     .testTag("Att9718StatusBadgePreviewComposite"),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Row 1: Full-Screen Light (Peloton P @ 85m), Full-Screen Dark (Fast 15m), Full-Screen Non-Snoozed & Disconnect
+                // Row 1: Full-Screen Light (Peloton P @ 85m), Full-Screen Dark (Fast 15m), Full-Screen Active Badge Variants
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     ATrainingTrackerTheme(darkTheme = false) {
                         Surface(modifier = Modifier.width(236.dp).height(260.dp)) {
@@ -2445,10 +2433,9 @@ class RadarEdgeOverlayTest {
                                 verticalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
                                 Text("FullScreen Badge Variants", fontSize = 11.sp)
-                                RadarStatusBadgePill(pelotonFullScreenState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                                RadarStatusBadgePill(fastSnooze15mState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                                RadarStatusBadgePill(nonSnoozedApproachState, isDisconnectError = false, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
-                                RadarStatusBadgePill(disconnectState, isDisconnectError = true, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(pelotonFullScreenState, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(fastSnooze15mState, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
+                                RadarStatusBadgePill(nonSnoozedApproachState, isFullScreen = true, pulseAlphaProvider = { 1f }, onClick = {})
                             }
                         }
                     }
