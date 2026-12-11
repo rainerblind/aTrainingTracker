@@ -110,6 +110,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.HrvInfoBottomSheet
 fun MorningHrvCheckScreen(
     viewModel: MorningHrvCheckViewModel = viewModel(),
     onNavigateBack: () -> Unit,
+    onDoneNavigateToHrvEvaluation: () -> Unit = onNavigateBack,
     forceFullHrv: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -153,7 +154,7 @@ fun MorningHrvCheckScreen(
         onFinishExtensionNow = viewModel::finishExtensionNow,
         onDiscard = viewModel::onDiscardClicked,
         onSave = viewModel::onSaveClicked,
-        onDone = { viewModel.onDoneClicked(onNavigateBack) },
+        onDone = { viewModel.onDoneClicked(onDoneNavigateToHrvEvaluation) },
         onSaveStandaloneWellness = viewModel::onSaveStandaloneWellnessClicked,
         onDismissProtocolHint = viewModel::dismissProtocolHint,
         modifier = modifier
@@ -312,6 +313,7 @@ private fun MorningHrvScaffoldBody(
             onFinishExtensionNow = onFinishExtensionNow,
             onDiscard = onDiscard,
             onSave = onSave,
+            onDone = onDone,
             onSaveStandaloneWellness = onSaveStandaloneWellness,
             onDismissProtocolHint = onDismissProtocolHint
         )
@@ -339,6 +341,7 @@ private fun ScrollableMorningHrvScaffoldBody(
     onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    onDone: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
     onDismissProtocolHint: () -> Unit
 ) {
@@ -388,6 +391,7 @@ private fun ScrollableMorningHrvScaffoldBody(
                 onFinishExtensionNow = onFinishExtensionNow,
                 onDiscard = onDiscard,
                 onSave = onSave,
+                onDone = onDone,
                 onSaveStandaloneWellness = onSaveStandaloneWellness,
                 onDismissProtocolHint = onDismissProtocolHint
             )
@@ -718,6 +722,7 @@ private fun FullHrvBody(
     onFinishExtensionNow: () -> Unit,
     onDiscard: () -> Unit,
     onSave: () -> Unit,
+    onDone: () -> Unit,
     onSaveStandaloneWellness: () -> Unit,
     onDismissProtocolHint: () -> Unit
 ) {
@@ -755,7 +760,8 @@ private fun FullHrvBody(
         onCancel = onCancel,
         onFinishExtensionNow = onFinishExtensionNow,
         onDiscard = onDiscard,
-        onSave = onSave
+        onSave = onSave,
+        onDone = onDone
     )
     if (uiState.enableMorningSleepAndWellness) {
         MorningWellnessSection(

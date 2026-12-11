@@ -1,16 +1,16 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.104  
+**Version**: 1.0.105  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 89
+**Total Requirements**: 90
 
 ---
 
@@ -2695,6 +2695,34 @@
 
 ---
 
+### REQ-HRV-058: Navigate to Athlete Profile HRV & Readiness Tab on Morning HRV Check Done (`ATT-10430`) [Verified]
+- **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (direct post-measurement navigation from Morning HRV Check to longitudinal HRV & Readiness evaluation)
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-HRV-058`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AthleteProfileScreen.kt`, `MorningHrvCheckScreen.kt`, `MorningHrvActionComponents.kt`
+- **Localization Parity**: `N/A - no UI strings (reuses existing 9-locale fitness_tab_hrv and morning_hrv_pinned_btn_done)`
+- **Rationale**: Tapping **Done** after completing a Morning HRV Check previously popped back to the originating screen rather than taking the athlete directly to their updated HRV & Readiness trend and history (`ATT-10430`). Semantic tab targeting avoids brittle hardcoded tab indices across dynamic conditional tabs (`MMP`, `PMC`, `Cardio-Power`).
+- **Description**:
+  1. *Semantic Athlete Profile Tab Route (`REQ-HRV-058.1`)*: The Athlete Profile navigation destination SHALL accept an optional semantic tab argument identifying `"hrv"` while preserving bare default route compatibility and navigation drawer mapping for all existing callers.
+  2. *Dynamic Tab Resolution & Manual Switch Preservation (`REQ-HRV-058.2`)*: When opened with semantic tab `"hrv"`, Fitness & Physiology SHALL select the **HRV & Readiness** tab by semantic tab identity regardless of preceding conditional tabs or asynchronous tab loading, without overriding subsequent manual user tab switches and without pushing duplicate Athlete Profile entries when already open on the backstack.
+  3. *Post-Flush Done Navigation & Backstack Hygiene (`REQ-HRV-058.3`)*: Upon tapping **Done** after a saved Morning HRV measurement (auto-saved or manually saved after a high-artifact warning), the application SHALL persist any unsaved Sleep & Wellness edits first, remove Morning HRV Check from the backstack, and open Fitness & Physiology directly on the **HRV & Readiness** tab so system Back never returns to the finished measurement screen.
+  4. *Unchanged Back, Discard & Pure Wellness Flows (`REQ-HRV-058.4`)*: Tapping top-bar Back, system Back, or Discard on Morning HRV Check, or saving in Pure Wellness mode, SHALL preserve existing behavior without navigating to Fitness & Physiology.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines Morning HRV completion navigation from `REQ-PER-032` (`.1`, `.5`, `ATT-10349`) and `REQ-HRV-045` (`ATT-8846`) across `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `AthleteProfileScreen.kt`, `MorningHrvCheckScreen.kt`, and `MorningHrvActionComponents.kt`.
+  2. *Historical Origin & Commit Trace*: `REQ-PER-032` introduced in `ATT-3556` (`dc034c08`); pinned **Done** flushing unsaved wellness edits added in `ATT-10349`; `REQ-HRV-045` (`ATT-8846`) added parameterized `morning_hrv?forceFullHrv={forceFullHrv}` routing.
+  3. *Root Reason for Existing Formulation*: `ATT-10349` wired **Done** to `onNavigateBack` (`popBackStack()`) because `NavRoutes.ATHLETE_PROFILE` had no semantic tab route argument.
+  4. *Preservation of Core Invariants*: Explicit user-triggered exit via **Done** (zero auto-navigation at `0:00`), pre-navigation flush of unsaved Sleep & Wellness edits, high-artifact manual Save -> Done parity, Back/Discard `popBackStack()`, Pure Wellness stay-on-screen save (`REQ-HRV-043`), dynamic tab preservation/clamping on `AthleteProfileScreen`, and zero new UI strings.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a user opened Morning HRV Check from any entry point (Navigation Drawer, Start/Tracking screen, or another Fitness & Physiology tab) and completed a Morning HRV measurement (auto-saved or manually saved after high-artifact warning), *When* the user taps **Done**, *Then* unsaved Sleep & Wellness edits are persisted first, Morning HRV Check is popped off the backstack, and Fitness & Physiology opens directly on the **HRV & Readiness** tab showing the newly saved reading.
+  • *Given* conditional tabs on Fitness & Physiology (`MMP`, `PMC`, `Cardio-Power`) are enabled, disabled, or finish loading asynchronously, *When* Fitness & Physiology opens with semantic target tab `"hrv"`, *Then* **HRV & Readiness** is selected deterministically without overriding subsequent manual user tab switches.
+  • *Given* the user navigated to **HRV & Readiness** via **Done**, *When* the user presses Android system Back, *Then* the application does not return to the finished Morning HRV Check screen.
+  • *Given* the user taps top-bar Back, system Back, or Discard on Morning HRV Check, or saves in Pure Wellness mode, *When* the action completes, *Then* Back/Discard returns to the previous screen and Pure Wellness remains on screen without navigating.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2802,3 +2830,4 @@
 | `1.0.102` | 2026-12-10 | Lane 3 Author (`ATT-10349`, `--as agent1`) | `ATT-10349` | Refined and verified (`[Verified]`) `REQ-PER-032` (`.1`, `.2`, `.6`): unified `!isPureWellnessMode && enableMorningSleepAndWellness` onto one persistent `UnifiedPinnedMorningHrvScaffoldBody` with constant-height 5-phase `PinnedLiveHrvBar` (`READY`..`COMPLETED`, `0 dp` height variance), `READY` sensor states in fixed-height `ActiveMeasurementInfoSlot`, continuous `CompactWakingProtocolHint` + `CollapsiblePostureDurationCard` (locked in `MEASURING`/`EXTENDING`/`COMPLETED`), synchronous viewport-anchored `Δheight` scroll compensation (`onGloballyPositioned` + pre-clamp `lastStableScrollPx`, `<= 2.dp` wellness stability & text-field focus retention across `READY -> STABILIZING -> MEASURING -> EXTENDING -> COMPLETED -> READY`, natural top `ReadinessResultCard` when unscrolled), Pure Wellness & HRV-only modes unchanged, and 9-locale parity (`200/200` targeted HRV + `TranslationParityTest` PASS, `0` Kotlin warnings in `ui/hrv/`, live `emulator-5554` `CRASH_LOG_LEN=0`, 5 `Rule 8.5` audited PNGs). |
 | `1.0.103` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Refined and verified (`[Verified]`) `REQ-PER-038` (`.1`, `.2`, `.3`, `.4`, `.6`): single-pass pre-simplification HRV telemetry extraction (`WorkoutRepository.loadWorkoutDetailTelemetry` -> `TrackOnMapAftermathViewModel` -> all 5 `TrackOnMapScreen` hosts -> `WorkoutDetailTabbedContent` -> `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, `HrvDurabilityCard`), precomputed full-resolution `HrvDurabilityResult` (covering non-GPS rows and persisted-summary `referenceIntensity`/`slices`), uniformly time-sampled `hrvTelemetryPath <= 800`, and per-sample `dt` integration with `MAX_SAMPLE_DT_SEC = 30 s` pause-gap capping + `dt`-weighted median/means (`116/116` PASS across 12 targeted/UI/contract suites, `:app:detekt` `0` issues, `Rule 8.5` PNG audited via `read_file`). |
 | `1.0.104` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `REQ-HRV-056.1` (`[Verified]`): documented Wellness placement immediately after *HRV & Readiness* within the new daily-workflow tab sequence `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, MMP (if benchmarks), Cardio-Power (if enabled)]` and aligned `REQ-HRV-056` with `REQ-PRO-161` Q1–Q5 single-`SHALL` atomicity. |
+| `1.0.105` | 2026-12-11 | Lane 2 Author (`ATT-10430`, `--as agent1`) | `ATT-10430` | Added and verified (`[Verified]`) `REQ-HRV-058` (`.1`–`.4`, `SYSREQ-TRK-012`) for semantic Athlete Profile `"hrv"` tab routing and direct post-flush navigation to **HRV & Readiness** when tapping **Done** on Morning HRV Check (popping Morning HRV off backstack, surviving `ATT-10431` `hasLoadedTuningConfig` PMC-prepend hydration without snapping back to `PMC`, and preserving Back/Discard/Pure Wellness flows). |

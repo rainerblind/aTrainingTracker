@@ -128,4 +128,24 @@ class NavRoutesClusterTest {
         assertEquals(R.id.drawer_map, NavRoutes.toDrawerItemId("map?locationId=42"))
         assertEquals(R.id.drawer_map, NavRoutes.toDrawerItemId("map?locationId=1&extra=true"))
     }
+
+    @Test
+    fun testAthleteProfileRoute_parameterizedAndDrawerMapping_TST_HRV_058_1() {
+        assertEquals("athlete_profile", NavRoutes.ATHLETE_PROFILE)
+        assertEquals("tab", NavRoutes.ARG_TAB)
+        assertEquals("hrv", NavRoutes.ATHLETE_PROFILE_TAB_HRV)
+        assertEquals("athlete_profile?tab={tab}", NavRoutes.ATHLETE_PROFILE_PATTERN)
+
+        assertEquals(NavRoutes.ATHLETE_PROFILE, NavRoutes.athleteProfile())
+        assertEquals(NavRoutes.ATHLETE_PROFILE, NavRoutes.athleteProfile(null))
+        assertEquals(NavRoutes.ATHLETE_PROFILE, NavRoutes.athleteProfile(""))
+        assertEquals(NavRoutes.ATHLETE_PROFILE, NavRoutes.athleteProfile("   "))
+        assertEquals("athlete_profile?tab=hrv", NavRoutes.athleteProfile(NavRoutes.ATHLETE_PROFILE_TAB_HRV))
+        assertEquals("athlete_profile?tab=hrv", NavRoutes.athleteProfile(" hrv "))
+
+        assertEquals(NavRoutes.ATHLETE_PROFILE, NavRoutes.fromDrawerItemId(R.id.drawer_athlete_profile))
+        assertEquals(R.id.drawer_athlete_profile, NavRoutes.toDrawerItemId(NavRoutes.ATHLETE_PROFILE))
+        assertEquals(R.id.drawer_athlete_profile, NavRoutes.toDrawerItemId("athlete_profile?tab=hrv"))
+        assertEquals(R.id.drawer_athlete_profile, NavRoutes.toDrawerItemId(NavRoutes.ATHLETE_PROFILE_PATTERN))
+    }
 }
