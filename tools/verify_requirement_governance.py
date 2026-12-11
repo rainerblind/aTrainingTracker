@@ -1777,6 +1777,11 @@ def _validate_single_qa_audit(found_file, sprint_name=None):
         return False, [f"ERROR: Failed to read QA audit file {found_file}: {e}"]
 
 
+QA_AUDIT_AUXILIARY_FILES = frozenset({
+    "post_hoc_claude_rereview_queue.md",
+})
+
+
 def verify_qa_audits(sprint_name=None, repo_root=None):
     """
     REQ-PRO-061.4 / TST-PRO-061.2 / REQ-PRO-091 / TST-PRO-091:
@@ -1789,6 +1794,10 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
     - Auditor role is not independent ('coordinator' or 'agent1' rejected) (REQ-PRO-091.1).
     - Sample size does not meet >= max(2, ceil(N * 0.10)) dynamic threshold (REQ-PRO-091.2).
     - Non-compliant audit lacks Jira corrective action ticket links [ATT-XXXX] in Section 4 (REQ-PRO-091.3).
+
+    When sprint_name is omitted (--check-qa-audits), only sprint_*.md and weekly_qa_*.md
+    audit files are validated; auxiliary tracking ledgers such as
+    post_hoc_claude_rereview_queue.md (ATT-10105 / ATT-10437) are exempted.
     """
     if repo_root is None:
         repo_root = os.getcwd()
@@ -1824,9 +1833,18 @@ def verify_qa_audits(sprint_name=None, repo_root=None):
 
         return _validate_single_qa_audit(found_file, sprint_name=sprint_name)
     else:
-        md_files = [f for f in os.listdir(qa_dir) if f.endswith(".md") and not f.startswith(".")]
+        md_files = sorted(
+            f
+            for f in os.listdir(qa_dir)
+            if f.endswith(".md")
+            and not f.startswith(".")
+            and f.lower() not in QA_AUDIT_AUXILIARY_FILES
+            and f.lower().startswith(("sprint_", "weekly_qa_"))
+        )
         if not md_files:
-            return False, [f"ERROR: No sprint QA process-compliance audit files (*.md) found in {qa_dir}"]
+            return False, [
+                f"ERROR: No sprint QA process-compliance audit files (sprint_*.md / weekly_qa_*.md) found in {qa_dir}"
+            ]
 
         all_errors = []
         valid_files = 0
