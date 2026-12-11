@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.52  
+**Version**: 1.0.53  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -23,25 +23,19 @@
 - **Rationale**: In `AthleteProfileScreen.kt`, live UI audits (`screen_02_profil_zonen.png`, `screen_08_profil_pmc.png`) identified 4 presentation, layout, and localization defects: (1) filter pills in Verlauf and Messwert-Historie use uniform `weight(1f)`, truncating longer labels `Gewicht` and `Ruhe-HF` to `Gewi...` and `Ruhe...`; (2) hardcoded `Locale.US` decimal formatting renders dots (e.g. `80.0 kg`, `3.44 W/kg`, `2.4`, `0.8`, `+1.5`, `0.34`) inconsistent with the German active locale and adjacent localized strings (`-0,4/Wo.`); (3) unequal card heights in the PMC stat badge row because TSB contains 3 text lines while CTL/ATL contain 2 lines; and (4) absence of a time-range selector on `PerformanceManagementChartCard`, plotting all 10 historical years and compressing recent training curves into an unreadable sliver.
 - **Description**:
 1. *Proportional Filter Pill Width Allocation & Non-Truncation (`REQ-UI-495.1`)*:
-   • In `AthleteProfileScreen.kt`, `CompactSelectorPill` items in both the *Verlauf* metric row and the *Messwert-Historie* filter row SHALL be weighted proportionally based on label text length (`Modifier.weight(label.length.coerceIn(3, 9).toFloat())`).
-   • `CompactSelectorPill` horizontal padding SHALL be bounded to `3.dp` to ensure all 6 pills (`Gewicht`, `Ruhe-HF`, `FTP`, `CP`, `W'`, `W/kg`) fit on a single line on standard mobile screen widths ($\ge 360\,\text{dp}$) without ellipsis (`...`) truncation.
+   • In `AthleteProfileScreen.kt`, `CompactSelectorPill` items in both the *Verlauf* metric row and the *Messwert-Historie* filter row SHALL allocate proportional horizontal width by label text length (`coerceIn(3, 9)`) with bounded `3.dp` horizontal padding so all 6 pills (`Gewicht`, `Ruhe-HF`, `FTP`, `CP`, `W'`, `W/kg`) fit on a single line at standard mobile screen widths ($\ge 360\,\text{dp}$) without ellipsis (`...`) truncation.
 2. *Active Locale Decimal Formatting (`REQ-UI-495.2`)*:
-   • In `AthleteMetricsPlotMath.kt`, format functions (`formatWeightValue`, `formatWPrimeValue`, `formatPowerToWeightValue`) SHALL default `locale` to `Locale.getDefault()`.
-   • In `AthleteProfileScreen.kt`, value formatting across chart Y-axis ticks, estimate dialogs, and PMC stat badges (`CTL`, `ATL`, `TSB`, `ACWR`) SHALL format decimals according to `Locale.getDefault()`.
-   • Canonical input parsing in `parseToCanonicalValue` SHALL preserve comma/dot-agnostic tolerance (`replace(',', '.')`).
+   • `AthleteMetricsPlotMath` formatting functions (`formatWeightValue`, `formatWPrimeValue`, `formatPowerToWeightValue`) and `AthleteProfileScreen` decimal displays (chart Y-axis ticks, estimate dialogs, and PMC stat badges `CTL`, `ATL`, `TSB`, `ACWR`) SHALL format decimal numbers using `Locale.getDefault()` while `parseToCanonicalValue` preserves comma/dot-agnostic input parsing (`replace(',', '.')`).
 3. *Uniform PMC Stat Badge Row Heights (`REQ-UI-495.3`)*:
-   • In `AthleteProfileScreen.kt`, enclosing `Row` layouts for PMC stat cards SHALL specify `Modifier.height(IntrinsicSize.Min)` per Design Guideline 5.14.
-   • `PmcStatBadge` SHALL apply `Modifier.fillMaxHeight()` to ensure all cards in the row (`CTL | ATL | TSB` in Row 1; `ACWR | Ramp Rate` in Row 2) match the height of the tallest card without vertical asymmetry.
-4. *Dedicated PMC Chart Time-Range Selector (`REQ-UI-495.4`)*:
-   • `AthleteProfileViewModel` and `AthleteProfileUiState` SHALL provide independent PMC time-range state (`selectedPmcTimeRange: MetricsTimeRange`), defaulting to `MetricsTimeRange.SIX_MONTHS`.
-   • `PerformanceManagementChartCard` SHALL render a dedicated time-range selector row (`1M | 3M | 6M | 1J | Alle`) driving `onSelectPmcTimeRange(range)`.
-   • Physiological CTL/ATL/TSB EWMA calculation SHALL retain full multi-year history, and time-range filtering via `filterPmcPointsByTimeRange` SHALL be executed strictly post-calculation.
+   • Enclosing PMC stat badge rows (`CTL | ATL | TSB` in Row 1 and `ACWR | Ramp Rate` in Row 2) SHALL align every `PmcStatBadge` card to the tallest card height in its row (`IntrinsicSize.Min` with `fillMaxHeight()`) without vertical asymmetry.
+4. *Dedicated PMC Chart Time-Range Selector (`REQ-UI-495.4`, refined `ATT-10431`)*:
+   • `AthleteProfileViewModel`, `AthleteProfileUiState`, `AthletePmcTabUiState`, and `PerformanceManagementChartCard` SHALL provide independent session-scoped PMC time-range state (`selectedPmcTimeRange: MetricsTimeRange`) defaulting to `MetricsTimeRange.THREE_MONTHS` (90 days) with all 5 selectable range pills (`1M | 3M | 6M | 1Y | All`), slicing plotted points via `filterPmcPointsByTimeRange` strictly post-calculation so full-history EWMA CTL/ATL/TSB accuracy is preserved while leaving `Body & Thresholds` (`selectedTimeRange = MetricsTimeRange.ALL`) and `Cardio-Power` (`selectedCardioTimeRange = MetricsTimeRange.ALL`) defaults unchanged.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Refines `REQ-UI-391.5` (*Dedicated AthleteProfileScreen UI, Locale Date Formatting & 9-Language Parity*) and `REQ-UI-401.3` (*PMC UI & Charting*).
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-3704` (commit `b660ef43`) and `ATT-3859` (commit `e5d9225e`).
-3. *Root Reason for Existing Formulation*: Uniform `Modifier.weight(1f)` was a naive placeholder assuming short 2-3 char abbreviations; `Locale.US` was hardcoded during initial prototyping without auditing German decimal separators; PMC was initially launched without a dedicated range selector.
-4. *Preservation of Core Invariants*: Metric input parsing preserves comma and dot tolerance (`replace(',', '.')`); EWMA continues calculating over full history prior to range windowing; `IntrinsicSize.Min` protects against `Constraints.Infinity` crash in scroll containers.
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-3704` (commit `b660ef43`), `ATT-3859` (commit `e5d9225e`), `ATT-5844` (initial `SIX_MONTHS` PMC default), and refined in `ATT-10431` (`THREE_MONTHS` default for crisp daily ATL/TSB readability at ~2× CTL's 42-day time constant).
+3. *Root Reason for Existing Formulation*: Uniform equal-width pills truncated `Gewicht`/`Ruhe-HF`; `Locale.US` conflicted with German decimals; initial 6-month (`180d`) PMC default compressed daily ATL/TSB fluctuations on phone screens compared to 3 months (`90d`).
+4. *Preservation of Core Invariants*: Metric input parsing preserves comma and dot tolerance (`replace(',', '.')`); EWMA continues calculating over full history prior to range windowing; all 5 range pills (`1M`, `3M`, `6M`, `1Y`, `ALL`) remain selectable; `Body & Thresholds` and `Cardio-Power` retain `ALL` defaults; `IntrinsicSize.Min` protects against `Constraints.Infinity` crash in scroll containers.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the *Verlauf* metric selector and *Messwert-Historie* filter rows on a $\ge 360\,\text{dp}$ screen,
@@ -53,8 +47,8 @@
 • *Given* the PMC stat badges in `PerformanceManagementChartCard`,
 • *When* rendered in `Row(Modifier.height(IntrinsicSize.Min))` with `PmcStatBadge(Modifier.fillMaxHeight())`,
 • *Then* all badges within Row 1 (CTL, ATL, TSB) and Row 2 (ACWR, Ramp Rate) have matching heights.
-• *Given* `PerformanceManagementChartCard` displayed with default `6M` time range,
-• *When* the user taps `1M`, `3M`, `1J`, or `Alle`,
+• *Given* `PerformanceManagementChartCard` displayed on cold start with default `3M` (`MetricsTimeRange.THREE_MONTHS`, 90 days) time range,
+• *When* the user taps `1M`, `6M`, `1J`, or `Alle`,
 • *Then* the displayed PMC curve updates to the chosen date window while CTL, ATL, and TSB values retain full-history EWMA mathematical accuracy.
 
 **Invariants**: `Constraints.Infinity` crash prevention per Design Guideline 5.14 via `IntrinsicSize.Min`; complete historical EWMA integrity for CTL/ATL/TSB (slicing post-EWMA); metric input parsing supports both `,` and `.`; 9-language localization parity preserved; 100% test pass rate.
@@ -741,37 +735,19 @@
 - **Rationale**: Fragmented athlete analytics across Periods, Morning HRV, and Athlete Profile degrade scannability and confuse static settings with time-series trends. The system SHALL streamline the *Training* drawer group (4 core destinations, extended with *Races & Epics* below *Fitness & Physiology* per `REQ-REV-019.1` / `ATT-9774`), remove `HrvReadinessTrendCard` from `PeriodsTabsScreen`, consolidate longitudinal fitness and recovery analytics into a 4-tab **Fitness & Physiology** hub with a shared `MetricsTimeRange` X-axis, and restore **Training Zones** as a dedicated top-level destination inside the *Settings* drawer group.
 - **Description**:
   1. *Training Drawer Streamlining (`REQ-UI-513.1`, extended `REQ-REV-019.1` / `ATT-9774`)*:
-     - The *Training* drawer group (`drawer__training`) in `AppNavigationDrawer.kt` SHALL contain 5 items in sequence (4 core streamlined destinations followed by `Races & Epics` per `REQ-REV-019.1` / `ATT-9774`):
-       1. Start Tracking (`R.id.drawer_start_tracking`)
-       2. Workouts (`R.id.drawer_workouts`)
-       3. Periods (`R.id.drawer_periods`, strictly calendar volume summaries)
-       4. Fitness & Physiology (`R.id.drawer_athlete_profile`, title `R.string.drawer_fitness_physiology` / `drawer_athlete_profile`)
-       5. Races & Epics (`R.id.drawer_races_epics`, title `R.string.drawer_races_epics`)
-     - Standalone `drawer_morning_hrv` SHALL be retired from top-level drawer items.
+     - The *Training* drawer group (`drawer__training`) in `AppNavigationDrawer.kt` SHALL contain 5 items in sequence (`Start Tracking`, `Workouts`, `Periods`, `Fitness & Physiology`, `Races & Epics`) with standalone `drawer_morning_hrv` retired from top-level drawer items.
   2. *Settings Drawer Items Ordering (`REQ-UI-513.2`, extended `REQ-MAP-072.4` / `ATT-9862`)*:
-     - The *Settings* drawer group (`drawer__settings`) in `AppNavigationDrawer.kt` SHALL contain 8 release items (plus debug-only Developer Menu directly below Expert Settings when `BuildConfig.DEBUG == true` per `REQ-SET-087.2` / `ATT-8106`) in the following sequence:
-       1. Trainings Zonen (`R.id.drawer_training_zones`, icon `R.drawable.ic_speed`, title `R.string.prefs_training_zones`)
-       2. Sportarten (`R.id.drawer_sport_types`, icon `R.drawable.ic_sports_combined`, title `R.string.sport_types`)
-       3. Tracking Tabs (`R.id.drawer_tracking_layouts`, icon `R.drawable.ic_table_edit`, title `R.string.prefsConfigureDisplaysTitle`)
-       4. Display (`R.id.drawer_display_settings`, icon `R.drawable.ic_display_settings`, title `R.string.Display`)
-       5. Offline-Karten (`R.id.drawer_offline_maps`, icon `R.drawable.ic_map`, title `R.string.offline_maps_title`, added in `ATT-9862`)
-       6. Auto-Pause (`R.id.drawer_auto_pause`, icon `R.drawable.ic_pause_circle`, title `R.string.auto_pause_title`)
-       7. Maßeinheiten (`R.id.drawer_units`, icon `R.drawable.ic_square_foot`, title `R.string.prefsUnitsTitle`)
-       8. Experten-Einstellungen (`R.id.drawer_advanced_tuning`, icon `R.drawable.ic_tune`, title `R.string.advanced_tuning_title`)
-       9. *(Debug builds only)* Developer Menu (`R.id.drawer_developer_menu`, icon `R.drawable.ic_settings_24`, title `R.string.developer_menu_title`)
-     - `isDrawerItemSelected` SHALL recognize `R.id.drawer_training_zones` independently from `R.id.drawer_athlete_profile`, preserving deep-link backward compatibility, and SHALL recognize `R.id.drawer_offline_maps` with `Settings` auto-expanded (`isDrawerGroupInitiallyExpanded`).
+     - The *Settings* drawer group (`drawer__settings`) in `AppNavigationDrawer.kt` SHALL contain 8 release items in order (`Trainings Zonen`, `Sportarten`, `Tracking Tabs`, `Display`, `Offline-Karten`, `Auto-Pause`, `Maßeinheiten`, `Experten-Einstellungen`, plus debug-only `Developer Menu` in debug builds) with `isDrawerItemSelected` recognizing `R.id.drawer_training_zones` independently from `R.id.drawer_athlete_profile` and auto-expanding `Settings` when `R.id.drawer_offline_maps` is selected.
   3. *Clean Periods Screen Decoupling (`REQ-UI-513.3`)*:
      - `PeriodsTabsScreen.kt` and `PeriodsViewModel.kt` SHALL strictly display calendar volume aggregations, removing `HrvReadinessTrendCard` and unnecessary `HrvReadinessRepository` loading overhead.
-  4. *Unified Fitness & Physiology Analytical Hub (`REQ-UI-513.4`, refined `ATT-9792`, `ATT-9952`, `ATT-10012`)*:
-     - `AthleteProfileScreen.kt` (Fitness & Physiology) SHALL host tabs in `PrimaryScrollableTabRow` + `HorizontalPager` with standard fixed header `LayoutConstants.HEADER_TITLE_ROW_HEIGHT` and synchronized `MetricsTimeRange` (`1M | 3M | 6M | 1Y | All`) calendar X-axis:
-       - **Tab 1: Body & Thresholds (`R.string.fitness_tab_body`)**: Primary baseline physiological inputs and thresholds (Weight, Resting HR, FTP, CP, W', W/kg) with `+` Add Entry action visible in top header bar, `AthleteMetricTimeSeriesChart`, and filterable History Log. Default landing tab (`initialTab = 0`).
-       - **Tab 2 (Conditional): Power Curve (MMP) (`R.string.fitness_tab_mmp`)**: Conditionally displayed at index `1` directly after *Body & Thresholds* strictly when `hasMmpBenchmarks == true` (`REQ-SET-138.2`, `ATT-10012`). When `hasMmpBenchmarks == false`, the tab header and page SHALL be omitted entirely from the hub.
-       - **Tab 3 (Conditional): Fitness & Fatigue (PMC) (`R.string.fitness_tab_pmc`)**: Conditionally displayed when `enablePmcModel` is true. `CTL / ATL / TSB / ACWR` + Ramp Rate KPI summary tiles and `PerformanceManagementChartCard`. When `enablePmcModel` is false, the tab header and page SHALL be omitted entirely from the hub (no empty placeholder card).
-       - **Tab 4: HRV & Readiness (`R.string.fitness_tab_hrv`)**: Primary "Measure Morning HRV" CTA button launching `MorningHrvCheckScreen`, empty-state onboarding card when 0 readings exist in `HrvReadiness.db`, `HrvReadinessTrendCard` (60d posture-isolated SWC corridor + 7d rolling trend + optional Training-Load overlay), and chronological history log of recorded morning HRV entries with delete support.
-       - **Tab 5: Wellness (`R.string.fitness_tab_wellness`)**: Dedicated 3-lane morning wellness tab immediately after *HRV & Readiness* (`REQ-HRV-056.1`, `ATT-9952`).
-       - **Tab 6 (Conditional): Cardio-Power (`R.string.fitness_tab_cardio_power`)**: Longitudinal `CardioPowerTrendsCard` (`Fresh HR@200W`, Time Constant `τ`, Slope `1/K`), conditionally displayed when `enableCardioPowerDynamics` is true.
-     - Tab resolution SHALL be executed via pure function `resolveFitnessHubTabs(enablePmcModel: Boolean, enableCardioPowerDynamics: Boolean, hasMmpBenchmarks: Boolean = false): List<Int>`.
-     - On dynamic shrinkage of active tabs, `pagerState.currentPage` MUST be safely clamped to `0..tabTitleResIds.lastIndex`.
+  4. *Unified Fitness & Physiology Analytical Hub (`REQ-UI-513.4`, refined `ATT-9792`, `ATT-9952`, `ATT-10012`, `ATT-10431`)*:
+     - `AthleteProfileScreen.kt` (Fitness & Physiology) SHALL resolve tabs via `resolveFitnessHubTabs(enablePmcModel: Boolean, enableCardioPowerDynamics: Boolean, hasMmpBenchmarks: Boolean = false): List<Int>` in daily-workflow priority order inside `PrimaryScrollableTabRow` + `HorizontalPager` with standard fixed header `LayoutConstants.HEADER_TITLE_ROW_HEIGHT`, shared `MetricsTimeRange` (`1M | 3M | 6M | 1Y | All`) X-axis, active-tab identity preservation, and safe clamping (`0..tabTitleResIds.lastIndex`) on dynamic tab shrinkage:
+       - **Tab 1 (Conditional): Fitness & Fatigue / PMC (`R.string.fitness_tab_pmc`)**: Displayed first (default landing tab when `enablePmcModel == true`) with `CTL / ATL / TSB / ACWR` + Ramp Rate KPI summary tiles and `PerformanceManagementChartCard` defaulting to `MetricsTimeRange.THREE_MONTHS` (`90` days, `REQ-UI-495.4`); omitted entirely when `enablePmcModel == false` (no empty placeholder card).
+       - **Tab 2: HRV & Readiness (`R.string.fitness_tab_hrv`)**: Always visible (default landing tab when `enablePmcModel == false`) with "Measure Morning HRV" CTA launching `MorningHrvCheckScreen`, empty-state onboarding card when 0 readings exist in `HrvReadiness.db`, `HrvReadinessTrendCard`, and chronological history log with edit/delete support.
+       - **Tab 3: Wellness (`R.string.fitness_tab_wellness`)**: Always visible dedicated 3-lane morning wellness tab immediately after *HRV & Readiness* (`REQ-HRV-056.1`, `ATT-9952`).
+       - **Tab 4: Body & Thresholds (`R.string.fitness_tab_body`)**: Always visible baseline physiological inputs and thresholds (Weight, Resting HR, FTP, CP, W', W/kg) with `+` Add Entry action visible in top header bar strictly when viewing `Body & Thresholds`, `AthleteMetricTimeSeriesChart`, and filterable History Log.
+       - **Tab 5 (Conditional): Power Curve (MMP) (`R.string.fitness_tab_mmp`)**: Conditionally displayed directly after *Body & Thresholds* strictly when `hasMmpBenchmarks == true` (`REQ-SET-138.2`), and omitted entirely when `hasMmpBenchmarks == false`.
+       - **Tab 6 (Conditional): Cardio-Power (`R.string.fitness_tab_cardio_power`)**: Longitudinal `CardioPowerTrendsCard` (`Fresh HR@200W`, Time Constant `τ`, Slope `1/K`), conditionally displayed when `enableCardioPowerDynamics == true`.
   5. *Dedicated Settings Training Zones Hub (`REQ-UI-513.5`)*:
      - `NavRoutes.TRAINING_ZONES` SHALL route directly to `ZoneSettingsScreen` in `ZonesSettingsActivity.kt` hosting the 3 zone configuration tabs (`HR Run`, `HR Bike`, `Power Bike`), Zone Calculator dialog, and Zone History dialog.
   6. *9-Language Localization Parity (`REQ-UI-513.6`)*:
@@ -785,25 +761,20 @@
 • *When* opened,
 • *Then* it displays only calendar volume bars with zero HRV trend card overhead.
 • *Given* the Fitness & Physiology hub,
-• *When* navigating between tabs with default settings (`enablePmcModel = true`, `enableCardioPowerDynamics = true`),
-• *Then* Tab 1 renders Body & Thresholds (with `+` Add Entry visible), Tab 2 renders PMC, Tab 3 renders HRV readiness with Morning HRV CTA & log, and Tab 4 renders Cardio-Power.
+• *When* opened with all models enabled (`enablePmcModel = true`, `hasMmpBenchmarks = true`, `enableCardioPowerDynamics = true`),
+• *Then* tabs appear in daily-workflow order `[PMC, HRV & Readiness, Wellness, Body & Thresholds, Power Curve (MMP), Cardio-Power]`, landing directly on PMC with `3M` selected by default and showing `+` Add Entry only when viewing Body & Thresholds.
 • *Given* `enablePmcModel = false` in Expert Settings,
 • *When* opening Fitness & Physiology,
-• *Then* the PMC tab is completely omitted from the tab row, starting on Body & Thresholds followed by HRV readiness (and Cardio-Power if enabled).
+• *Then* the PMC tab is completely omitted from the tab row and the screen lands directly on `HRV & Readiness`, followed by `Wellness`, `Body & Thresholds`, optional `Power Curve (MMP)`, and optional `Cardio-Power`.
 • *Given* selecting Training Zones from Settings,
 • *When* opened,
 • *Then* it loads `ZoneSettingsScreen` with the 3 zone tabs, calculator, and history dialogs.
 
 **Archaeology (Chesterton's Fence)**:
 1. *Original Requirement ID & Target*: Amends `REQ-UI-397.1` & `REQ-UI-397.2` (*Consolidated Equipment & Profile/Zones Destinations*, Sprint 2026-42.7, ATT-3851), `REQ-UI-405.1` (*Training Drawer Order*, Sprint 2026-42.7, ATT-3928), and `REQ-PER-033.5` (*HRV Trend in Periods*, Sprint 2026-46.1, ATT-3557).
-2. *Historical Origin & Commit Trace*: Commit `b660ef43` (ATT-3704), commit `8471b409` (ATT-3851), and Sprint 2026-46.1 (ATT-3557).
-3. *Root Reason for Existing Formulation*: Zones were initially grouped with athlete profile as an interim consolidation step; HRV trend card was introduced into Periods to surface early longitudinal recovery data before a dedicated multi-tab physiology hub was architected.
-4. *Preservation of Core Invariants*: All zone calculation and editing capabilities preserved; all historical athlete metric entries and morning HRV records remain 100% accessible; backward-compatible route mappings (`NavRoutes.ATHLETE_PROFILE`, `NavRoutes.TRAINING_ZONES`) maintained.
-5. *Tab Hierarchy & Inactive PMC Suppression Archaeology (ATT-7531, Sprint 2026-46.5)*:
-   - *Original Requirement ID & Target*: Refines `REQ-UI-513.4` (*Unified Fitness & Physiology Analytical Hub*, Sprint 2026-46.3, ATT-6720 / commit `83e5f529`).
-   - *Historical Origin & Commit Trace*: Sprint 2026-46.3 commit `83e5f529` (`ATT-6720`).
-   - *Root Reason for Existing Formulation*: PMC was placed first as an umbrella fitness chart, and an inactive placeholder card was displayed to inform the user that PMC was disabled in Expert Settings.
-   - *Preservation of Core Invariants*: Opening the hub lands on active, universally applicable baseline parameters (*Körper & Schwellen*) with immediate `+` entry capability; all underlying PMC, HRV, and Cardio-Power calculation engines, charts, and data stores remain 100% intact; hiding inactive tabs ensures consistency with `enableCardioPowerDynamics` behavior; 9-language localization parity is preserved.
+2. *Historical Origin & Commit Trace*: Commit `b660ef43` (ATT-3704), commit `8471b409` (ATT-3851), Sprint 2026-46.1 (ATT-3557), `ATT-7531` (Body-first ordering), `ATT-10012` (MMP after Body), and `ATT-10431` (daily-workflow ordering placing PMC, HRV, and Wellness ahead of slowly-changing Body, MMP, and Cardio-Power reference tabs).
+3. *Root Reason for Existing Formulation*: `ATT-7531` placed Body & Thresholds first when PMC/HRV/Wellness were newer additions; once athletes began opening Fitness & Physiology daily for load/readiness/wellness checks, placing reference tabs ahead of daily tabs added unnecessary horizontal swiping on every visit.
+4. *Preservation of Core Invariants*: All conditional visibility flags (`enablePmcModel`, `hasMmpBenchmarks`, `enableCardioPowerDynamics`), semantic tab identity preservation on dynamic list changes, `+` Body Weight action scoping to `bodyTabIndex`, zone calculation/editing capabilities, historical athlete metric entries, morning HRV records, and backward-compatible route mappings (`NavRoutes.ATHLETE_PROFILE`, `NavRoutes.TRAINING_ZONES`) remain 100% intact.
 
 **Invariants**: DataStore zone persistence preserved; SQLite database tables (`HrvReadiness.db`, `AthleteMetricsDb`) unchanged; navigation deep-links backward-compatible; WCAG AA contrast maintained.
 
@@ -2024,3 +1995,4 @@
 | `1.0.50` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Added and verified `REQ-UI-2810` (`[Verified]`, `.1`–`.4`) for `ui/tracking/` `ATT-10091` `G-08` remediation: destructive tab-delete confirmation (`AppDialogActions.DestructiveConfirmButton`) + last-tab guard in UI/ViewModel/`TrackingViewsDatabaseManager.deleteTabView`, 9-language localization (`TranslationParityTest` `12/12`) & canonical `AltitudeFormatter`/`DistanceFormatter` + localized `SensorStatus` contentDescriptions, M3 `SingleChoiceSegmentedButtonRow` + `AppModalBottomSheet` (`EditSectionDividerDialog`, `PermissionRationaleSheet`) + `navigationBarsPadding()` + `FlowRow` overflow safety (`NonRecordingStatusBanner`, 3-column `SensorFieldView`) + `Hyphens.Auto`/`LineBreak.Heading` (`BatteryOptimizationWarningBanner`), centralized `TTColor`/`colorScheme` tokens (`ThemeColorCentralizationAuditTest` `6/6`), and `>= 48.dp` touch targets (`125/125` targeted tests PASS across 8 suites, `docs/engineering/tickets/ATT-10151.md`). |
 | `1.0.51` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Stage 6 Bounce 1/5 heal on `REQ-UI-2810`: wrapped `TrackingViewsDatabaseManager.deleteTabView` lookup, last-tab guard, cascading deletes, and `layoutNr` shift inside an atomic SQLite transaction (`beginTransaction`/`setTransactionSuccessful`/`endTransaction`), extracted `ElevationProfileScopeConfigControls`, added authentic behavioral Compose UI tests for `ElevationProfileScope` (`de` `130%` `360dp`), `EditSensorFieldDialog` `>= 48.dp` swatches + `kg`/`lbs`/`FTP`, and `PermissionRationaleSheet` (`AppModalBottomSheet`), and refreshed `Rule 8.5` evidence bundle to 11 screenshots (`5` Robolectric + `6` live `emulator-5554` `en`/`de`, `0` crashes in `logcat -b crash`). |
 | `1.0.52` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `REQ-UI-509` (`REQ-UI-509.1`, `[Verified]`): replaced hardcoded `5` in `StartLocationFilterSection.kt` with reactive `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (with optional `minStartsThreshold` override) and parameterized `R.string.filter_locations_show_frequent` with `%1$d` across all 9 locales (`StartLocationFilterSectionTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`). |
+| `1.0.53` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Refined `REQ-UI-495.4` and `REQ-UI-513.4` (`[Verified]`): reordered Fitness & Physiology tabs (`resolveFitnessHubTabs`) to daily-workflow priority `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, Power Curve (MMP, if benchmarks), Cardio-Power (if enabled)]`, changed default `selectedPmcTimeRange` from `SIX_MONTHS` to `THREE_MONTHS` (90 days) while preserving all 5 range pills and `ALL` defaults for Body & Cardio-Power, and aligned touched clauses with `REQ-PRO-161` Q1–Q5 rules. |

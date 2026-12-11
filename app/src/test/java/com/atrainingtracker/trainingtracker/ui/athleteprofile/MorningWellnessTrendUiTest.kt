@@ -219,7 +219,11 @@ class MorningWellnessTrendUiTest {
                         onAddEntry = { _, _, _ -> },
                         onUpdateEntry = { _, _, _, _ -> },
                         onDeleteEntry = { _, _ -> },
-                        initialTab = 4 // Wellness tab (Body, MMP, PMC, HRV, Wellness)
+                        initialTab = resolveFitnessHubTabs(
+                            enablePmcModel = true,
+                            enableCardioPowerDynamics = true,
+                            hasMmpBenchmarks = true
+                        ).indexOf(R.string.fitness_tab_wellness) // Wellness tab (PMC, HRV, Wellness, Body, MMP, Cardio)
                     )
                 }
             }
@@ -369,7 +373,11 @@ class MorningWellnessTrendUiTest {
                         onUpdateEntry = { _, _, _, _ -> },
                         onDeleteEntry = { _, _ -> },
                         onNavigateToMorningHrv = {},
-                        initialTab = 4
+                        initialTab = resolveFitnessHubTabs(
+                            enablePmcModel = true,
+                            enableCardioPowerDynamics = true,
+                            hasMmpBenchmarks = true
+                        ).indexOf(R.string.fitness_tab_wellness)
                     )
                 }
             },

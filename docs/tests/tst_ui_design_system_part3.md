@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.66  
+**Version**: 1.0.67  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -861,8 +861,8 @@
   • Verify decimal points in PMC stat badge format strings conform to `Locale.getDefault()`.
   3. *PMC Card Heights & Intrinsic Layout Contract Test (`TST-UI-495.3`)*:
   • Verify `PmcStatBadge` applies `.fillMaxHeight()` and enclosing `Row` layouts use `Modifier.height(IntrinsicSize.Min)` per Design Guideline 5.14.
-  4. *PMC Time-Range Filtering & EWMA Preservation Test (`TST-UI-495.4`)*:
-  • Verify `PerformanceManagementChartCard` defaults to `MetricsTimeRange.SIX_MONTHS`.
+  4. *PMC Time-Range Filtering & EWMA Preservation Test (`TST-UI-495.4`, refined `ATT-10431`)*:
+  • Verify `AthleteProfileUiState`, `AthletePmcTabUiState`, `AthleteProfileViewModel`, and `PerformanceManagementChartCard` default `selectedPmcTimeRange` to `MetricsTimeRange.THREE_MONTHS` (90 days), while `Body & Thresholds` and `Cardio-Power` retain `MetricsTimeRange.ALL` defaults and all 5 PMC range pills (`1M`, `3M`, `6M`, `1Y`, `ALL`) remain selectable (`AthleteProfileContractAndLocalizationTest`, `AthleteProfileViewModelHrvTest`, `PerformanceManagementChartCardTest`).
   • Verify selecting a range slices plotted points correctly without modifying historical EWMA calculations.
   5. *9-Language Localization & Specifier Audit (`TST-UI-495.5`)*:
   • Verify 100% parity across all 9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) for all athlete profile strings via `TranslationParityTest`.
@@ -1167,12 +1167,12 @@
   • Verify `isDrawerItemSelected` separates `drawer_training_zones` and `drawer_athlete_profile`, and `isDrawerGroupInitiallyExpanded` auto-expands `Settings` when `drawer_offline_maps` is selected.
   2. *Periods Screen Clean Decoupling Test (`TST-UI-513.2`, `PeriodsViewModelTest.kt`)*:
   • Verify `PeriodsViewModel` operates cleanly without `HrvReadinessRepository` dependencies and `PeriodsTabsScreen` contains zero HRV trend composables.
-  3. *Fitness & Physiology Tab Structure & HRV Hub Test (`TST-UI-513.3`, `AthleteProfileContractAndLocalizationTest.kt` / `FitnessPhysiologyTest.kt`)*:
-  • Verify tab ordering starts with Body & Thresholds (`R.string.fitness_tab_body`), followed by conditional Power Curve (MMP) (`R.string.fitness_tab_mmp` at index `1` when `hasMmpBenchmarks == true` per `ATT-10012`), conditional PMC (`R.string.fitness_tab_pmc`), HRV & Readiness (`R.string.fitness_tab_hrv`), Wellness (`R.string.fitness_tab_wellness`), and conditional Cardio-Power (`R.string.fitness_tab_cardio_power`).
+  3. *Fitness & Physiology Tab Structure & HRV Hub Test (`TST-UI-513.3`, refined `ATT-10431`, `AthleteProfileContractAndLocalizationTest.kt` / `PerformanceManagementChartCardTest.kt`)*:
+  • Verify daily-workflow tab ordering starts with conditional PMC (`R.string.fitness_tab_pmc` at index `0` when `enablePmcModel == true`), followed by HRV & Readiness (`R.string.fitness_tab_hrv`, landing tab when `enablePmcModel == false`), Wellness (`R.string.fitness_tab_wellness`), Body & Thresholds (`R.string.fitness_tab_body`), conditional Power Curve (MMP) (`R.string.fitness_tab_mmp` directly after Body when `hasMmpBenchmarks == true`), and conditional Cardio-Power (`R.string.fitness_tab_cardio_power`).
   • Verify all 8 boolean permutations of `resolveFitnessHubTabs(enablePmcModel, enableCardioPowerDynamics, hasMmpBenchmarks)`.
-  • Verify PMC tab is suppressed when `enablePmcModel = false`.
+  • Verify PMC tab is suppressed when `enablePmcModel = false` and screen lands directly on `R.string.fitness_tab_hrv`.
   • Verify Morning HRV measurement CTA and empty state when 0 readings exist.
-  • Verify `+` Add Entry action is visible on default landing tab (`initialTab = 0`).
+  • Verify `+` Add Entry action is visible strictly when viewing `Body & Thresholds` (`bodyTabIndex`).
   4. *9-Language Localization Parity Audit (`TST-UI-513.4`)*:
   • Assert 100% presence and parity of all drawer, tab, and empty state strings across all 9 language folders (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
   5. *Tier 1 Targeted Unit Test Regression Suite (`TST-UI-513.5`)*:
@@ -2148,3 +2148,4 @@
 | `1.0.64` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-UI-455` and `TST-UI-447.6` (`[Planned]`) for zero-permission direct System Photo Picker behavioral Compose UI verification, excision of `WorkoutTimePhotoPickerSheetKt`/`queryWorkoutTimePhotos`, manifest omission of media storage permissions, and 9-locale cleanup parity. |
 | `1.0.65` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `TST-UI-466` and `TST-UI-509` (`[Verified]`): `MapFragmentWithTrackViewModelTest#testUiState_filtersInfrequentAutoLearnedLocationsWhilePreservingHomeManualAndFocused` (`9/9`), `KnownLocationsViewModelTest#testMinStartsThreshold_initializesAndUpdatesReactivelyUntilUserEditsOrClears` (`21/21`), `StartLocationFilterSectionTest` (`4/4` `createComposeRule()`), `TranslationParityTest` (`12/12`), live `emulator-5554` Main Map & Favorite Locations PNGs verified (`CRASH_LOGCAT_COUNT=0`), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10326/`. |
 | `1.0.66` | 2026-12-09 | Lane 3 Author (`ATT-10333`, `--as agent1`) | `ATT-10333` | Refined and verified `TST-UI-466` (`[Verified]`, `.1`–`.6`) for `ATT-10333`: `128/128` PASS across 18 targeted suites (`KnownLocationsFilterCriteriaTest` `8/8`, `KnownLocationsViewModelTest` `22/22`, `KnownLocationsFilterUiTest` `5/5` Robolectric `createComposeRule()`, `KnownLocationsScreenTest` `14/14`, `MapFragmentWithTrackViewModelTest` `9/9`, `ActiveFilterChipsRowClearAllContractTest` `1/1`, `TranslationParityTest` `12/12`, `AndroidViewModelReflectionContractTest` `2/2`, plus all remaining `ui.knownlocations.*` suites); `en` + `de` `360dp` Light/Dark PNGs inspected via `read_file` (`Rule 8.5`); evidence bundle `docs/engineering/test_evidence/tickets/ATT-10333/`. |
+| `1.0.67` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `TST-UI-495.4` and `TST-UI-513.3` (`[Verified]`): updated 8-permutation `resolveFitnessHubTabs` assertion and behavioral Compose UI tests to daily-workflow order `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, MMP (if benchmarks), Cardio-Power (if enabled)]` and `MetricsTimeRange.THREE_MONTHS` PMC default (`AthleteProfileContractAndLocalizationTest`, `AthleteProfileViewModelHrvTest`, `PerformanceManagementChartCardTest`). |

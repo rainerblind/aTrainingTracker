@@ -192,12 +192,12 @@ fun AthleteProfileScreen(
 /**
  * Stateless UI content for the unified **Fitness & Physiology** hub (`REQ-UI-513.4`, `REQ-SET-138.2`, Rule 23, Rule 38, Rule 41).
  *
- * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by physiological hierarchy:
- * - Page 0: Body & Thresholds (`R.string.fitness_tab_body`)
- * - Conditional (Page 1 when present): Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
- * - Conditional: PMC (`R.string.fitness_tab_pmc`)
- * - Always: HRV & Readiness (`R.string.fitness_tab_hrv`)
+ * Hosts tabs in a [PrimaryScrollableTabRow] + [HorizontalPager] ordered by daily-workflow priority:
+ * - Conditional (Page 0 when enabled): Fitness & Fatigue / PMC (`R.string.fitness_tab_pmc`)
+ * - Always (Page 0 when PMC disabled): HRV & Readiness (`R.string.fitness_tab_hrv`)
  * - Always: Wellness (`R.string.fitness_tab_wellness`)
+ * - Always: Body & Thresholds (`R.string.fitness_tab_body`)
+ * - Conditional: Power Curve (MMP) (`R.string.fitness_tab_mmp`, strictly when `hasMmpBenchmarks == true`)
  * - Conditional: Cardio-Power (`R.string.fitness_tab_cardio_power`)
  */
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
@@ -250,18 +250,46 @@ fun AthleteProfileContent(
         pageCount = { tabTitleResIds.size }
     )
     var previousTabIds by remember { mutableStateOf(tabTitleResIds) }
+    var activeTabResId by remember {
+        mutableStateOf(tabTitleResIds.getOrNull(pagerState.currentPage))
+    }
+    var hasHydratedInitialTabs by remember { mutableStateOf(uiState.hasLoadedTuningConfig) }
+    LaunchedEffect(pagerState.currentPage) {
+        if (tabTitleResIds == previousTabIds) {
+            activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
+        }
+    }
+    LaunchedEffect(uiState.hasLoadedTuningConfig) {
+        if (!hasHydratedInitialTabs && uiState.hasLoadedTuningConfig) {
+            hasHydratedInitialTabs = true
+            previousTabIds = tabTitleResIds
+            val targetPage = initialTab.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))
+            if (pagerState.currentPage != targetPage) {
+                pagerState.scrollToPage(targetPage)
+            }
+            activeTabResId = tabTitleResIds.getOrNull(targetPage)
+        }
+    }
     LaunchedEffect(tabTitleResIds) {
         if (tabTitleResIds != previousTabIds) {
-            val previousSelectedResId = previousTabIds.getOrNull(pagerState.currentPage)
             previousTabIds = tabTitleResIds
-            val preservedIndex = previousSelectedResId?.let { tabTitleResIds.indexOf(it) } ?: -1
-            when {
-                preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
-                    pagerState.scrollToPage(preservedIndex)
+            if (!hasHydratedInitialTabs) {
+                val targetPage = initialTab.coerceIn(0, (tabTitleResIds.size - 1).coerceAtLeast(0))
+                if (pagerState.currentPage != targetPage) {
+                    pagerState.scrollToPage(targetPage)
                 }
-                pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
-                    pagerState.scrollToPage(tabTitleResIds.lastIndex)
+                activeTabResId = tabTitleResIds.getOrNull(targetPage)
+            } else {
+                val preservedIndex = activeTabResId?.let { tabTitleResIds.indexOf(it) } ?: -1
+                when {
+                    preservedIndex >= 0 && preservedIndex != pagerState.currentPage -> {
+                        pagerState.scrollToPage(preservedIndex)
+                    }
+                    pagerState.currentPage > tabTitleResIds.lastIndex && tabTitleResIds.isNotEmpty() -> {
+                        pagerState.scrollToPage(tabTitleResIds.lastIndex)
+                    }
                 }
+                activeTabResId = tabTitleResIds.getOrNull(pagerState.currentPage)
             }
         }
     }

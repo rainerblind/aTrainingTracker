@@ -125,6 +125,12 @@ class AthleteProfileThresholdsSeparationTest {
             )
         )
 
+        val bodyTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = uiState.enablePmcModel,
+            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+            hasMmpBenchmarks = uiState.hasMmpBenchmarks
+        ).indexOf(R.string.fitness_tab_body)
+
         composeRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -136,7 +142,7 @@ class AthleteProfileThresholdsSeparationTest {
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
                     onNavigateToZones = { tab -> navigatedTabs.add(tab) },
-                    initialTab = 0
+                    initialTab = bodyTabIndex
                 )
             }
         }
@@ -178,6 +184,12 @@ class AthleteProfileThresholdsSeparationTest {
             enableCriticalPowerModel = true
         )
 
+        val bodyTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = uiState.enablePmcModel,
+            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+            hasMmpBenchmarks = uiState.hasMmpBenchmarks
+        ).indexOf(R.string.fitness_tab_body)
+
         composeRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -189,7 +201,7 @@ class AthleteProfileThresholdsSeparationTest {
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
                     onNavigateToZones = {},
-                    initialTab = 0
+                    initialTab = bodyTabIndex
                 )
             }
         }
@@ -268,6 +280,12 @@ class AthleteProfileThresholdsSeparationTest {
             enableCriticalPowerModel = true
         )
 
+        val bodyTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = uiState.enablePmcModel,
+            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+            hasMmpBenchmarks = uiState.hasMmpBenchmarks
+        ).indexOf(R.string.fitness_tab_body)
+
         composeRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -279,7 +297,7 @@ class AthleteProfileThresholdsSeparationTest {
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
                     onNavigateToZones = {},
-                    initialTab = 0
+                    initialTab = bodyTabIndex
                 )
             }
         }
@@ -315,6 +333,12 @@ class AthleteProfileThresholdsSeparationTest {
             enableCriticalPowerModel = false
         )
 
+        val bodyTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = uiState.enablePmcModel,
+            enableCardioPowerDynamics = uiState.enableCardioPowerDynamics,
+            hasMmpBenchmarks = uiState.hasMmpBenchmarks
+        ).indexOf(R.string.fitness_tab_body)
+
         composeRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -326,7 +350,7 @@ class AthleteProfileThresholdsSeparationTest {
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
                     onNavigateToZones = {},
-                    initialTab = 0
+                    initialTab = bodyTabIndex
                 )
             }
         }

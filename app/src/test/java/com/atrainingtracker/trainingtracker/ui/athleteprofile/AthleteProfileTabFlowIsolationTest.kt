@@ -402,6 +402,10 @@ class AthleteProfileTabFlowIsolationTest {
         val range3mLabel = context.getString(R.string.athlete_profile_range_3m)
         val rangeCalls = mutableListOf<MetricsTimeRange>()
 
+        val pmcTabIndex = resolveFitnessHubTabs(
+            enablePmcModel = true,
+            enableCardioPowerDynamics = true
+        ).indexOf(R.string.fitness_tab_pmc)
         composeRule.setContent {
             ATrainingTrackerTheme {
                 AthleteProfileContent(
@@ -417,7 +421,7 @@ class AthleteProfileTabFlowIsolationTest {
                     onAddEntry = { _, _, _ -> },
                     onUpdateEntry = { _, _, _, _ -> },
                     onDeleteEntry = { _, _ -> },
-                    initialTab = 1 // PMC tab
+                    initialTab = pmcTabIndex
                 )
             }
         }

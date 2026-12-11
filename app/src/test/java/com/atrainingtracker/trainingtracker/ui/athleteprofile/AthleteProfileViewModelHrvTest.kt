@@ -249,6 +249,31 @@ class AthleteProfileViewModelHrvTest {
     }
 
     @Test
+    fun testInitialPmcTimeRange_defaultsToThreeMonthsWhileBodyAndCardioRemainAll_TST_UI_495_4() = runTest(testDispatcher) {
+        val viewModel = createViewModel(emptyList())
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.uiState.collect {}
+        }
+        testScheduler.advanceUntilIdle()
+
+        val initialState = viewModel.uiState.value
+        assertEquals(MetricsTimeRange.THREE_MONTHS, initialState.selectedPmcTimeRange)
+        assertEquals(MetricsTimeRange.THREE_MONTHS, viewModel.pmcUiState.value.selectedPmcTimeRange)
+        assertEquals(MetricsTimeRange.ALL, initialState.selectedTimeRange)
+        assertEquals(MetricsTimeRange.ALL, initialState.selectedCardioTimeRange)
+
+        // All 5 PMC range options remain selectable
+        for (range in MetricsTimeRange.entries) {
+            viewModel.selectPmcTimeRange(range)
+            testScheduler.advanceUntilIdle()
+            assertEquals(range, viewModel.pmcUiState.value.selectedPmcTimeRange)
+            assertEquals(range, viewModel.uiState.value.selectedPmcTimeRange)
+        }
+
+        collectJob.cancel()
+    }
+
+    @Test
     fun testSelectTimeRange_synchronizesPmcAndCardioRanges() = runTest(testDispatcher) {
         val viewModel = createViewModel(emptyList())
         val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) {
@@ -256,13 +281,13 @@ class AthleteProfileViewModelHrvTest {
         }
         testScheduler.advanceUntilIdle()
 
-        viewModel.selectTimeRange(MetricsTimeRange.THREE_MONTHS)
+        viewModel.selectTimeRange(MetricsTimeRange.SIX_MONTHS)
         testScheduler.advanceUntilIdle()
 
         val state = viewModel.uiState.value
-        assertEquals(MetricsTimeRange.THREE_MONTHS, state.selectedTimeRange)
-        assertEquals(MetricsTimeRange.THREE_MONTHS, state.selectedPmcTimeRange)
-        assertEquals(MetricsTimeRange.THREE_MONTHS, state.selectedCardioTimeRange)
+        assertEquals(MetricsTimeRange.SIX_MONTHS, state.selectedTimeRange)
+        assertEquals(MetricsTimeRange.SIX_MONTHS, state.selectedPmcTimeRange)
+        assertEquals(MetricsTimeRange.SIX_MONTHS, state.selectedCardioTimeRange)
 
         collectJob.cancel()
     }
