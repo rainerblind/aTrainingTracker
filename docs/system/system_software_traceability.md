@@ -1,7 +1,7 @@
 # System-to-Software Requirement Traceability & Tailoring Specification
 
 **Document ID**: `DOC-SYS-TRC`  
-**Version**: 2.0.19  
+**Version**: 2.0.20  
 **ASPICE Process Areas**: SYS.1 (Stakeholder Requirements), SYS.2 (System Requirements Analysis, BP5), SWE.1 (Software Requirements Analysis, BP5)  
 **Requirement Reference**: `REQ-PRO-076` (`REQ-PRO-076.1`–`REQ-PRO-076.4`), `REQ-PRO-152` (`REQ-PRO-152.3`)  
 **Test Reference**: `TST-PRO-076` (`TST-PRO-076.1`–`TST-PRO-076.4`), `TST-PRO-152` (`TST-PRO-152.3`)  
@@ -106,10 +106,10 @@ The integrity of this traceability specification is automatically verified by `t
 | `1.2.5` | 2026-11-19 | AI Agent (`ATT-8917`, `--as agent1`) | `ATT-8917` | Added `REQ-FIL-031` (`MultisportTransitionDetector.kt`, `MultisportTransitionBridge.kt`, `MultisportLapCoordinator.kt`, `ATT-8917`) to `SYSREQ-TRK-003`, `SYSREQ-TRK-006`, and `SYSREQ-TRK-010`. |
 | `1.2.6` | 2026-11-19 | AI Agent (`ATT-9064`, `--as agent1`) | `ATT-9064` | Linked `REQ-FIL-032` (`ErtsPostWorkoutRecomputer.kt`, `ExtendedRtsOdometrySmoother.kt`, `UnicycleOdometryEkf.kt`, `ATT-9064`) under `SYSREQ-TRK-003` and `SYSREQ-TRK-004`. |
 | `1.2.7` | 2026-11-19 | AI Agent (`ATT-9063`, `--as agent1`) | `ATT-9063` | Linked `REQ-FIL-033` (`ExtendedRtsAltitudeSlopeSmoother.kt`, `BarometricAltitudeFilter.kt`, `ErtsPostWorkoutRecomputer.kt`, `ATT-9063`) under `SYSREQ-TRK-003` and `SYSREQ-TRK-004`. |
-| `1.2.8` | 2026-11-20 | AI Agent (`ATT-9062`, `--as agent1`) | `ATT-9062` | Linked `REQ-FIL-034` (`PhoneCarriageClassifier.kt`, `SpeedAndLocationDevice_ATTFused.kt`, `ATT-9062`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010`. |
+| `1.2.8` | 2026-11-20 | AI Agent (`ATT-9062`, `--as agent1`) | `ATT-9062` | Linked `REQ-FIL-034` (`PhoneCarriageClassifier.kt`, retired legacy SpeedAndLocationDevice_ATTFused, `ATT-9062`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010`. |
 | `1.2.9` | 2026-11-20 | AI Agent (`ATT-9157`, `--as agent1`) | `ATT-9157` | Linked `REQ-FIL-035` (`PhoneCarriageClassifier.kt`, `ATT-9157`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010`. |
-| `1.2.10` | 2026-11-20 | AI Agent (`ATT-9158`, `--as agent1`) | `ATT-9158` | Linked `REQ-FIL-036` (`SpeedAndLocationDevice_ATTFused.kt`, `SpeedAndLocationDevice.java`, `UnicycleOdometryEkf.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsPostWorkoutRecomputer.kt`, `ATT-9158`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010`. |
-| `1.2.11` | 2026-11-20 | AI Agent (`ATT-9156`, `--as agent1`) | `ATT-9156` | Linked `REQ-FIL-037` (`KinematicAltitudeSlopeEkf.kt`, `AltitudeAndSlopeDevice_ATTFused.kt`, `ATT-9156`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-008`. |
+| `1.2.10` | 2026-11-20 | AI Agent (`ATT-9158`, `--as agent1`) | `ATT-9158` | Linked `REQ-FIL-036` (retired legacy SpeedAndLocationDevice_ATTFused, `SpeedAndLocationDevice.java`, `UnicycleOdometryEkf.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsPostWorkoutRecomputer.kt`, `ATT-9158`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010`. |
+| `1.2.11` | 2026-11-20 | AI Agent (`ATT-9156`, `--as agent1`) | `ATT-9156` | Linked `REQ-FIL-037` (`KinematicAltitudeSlopeEkf.kt`, retired legacy AltitudeAndSlopeDevice_ATTFused, `ATT-9156`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-008`. |
 | `1.2.12` | 2026-11-20 | AI Agent (`ATT-8422`, `--as agent1`) | `ATT-8422` | Linked `REQ-SEN-033` (`EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `EquipmentRepository.kt`, `WheelCircumferenceHistoryChart.kt`, `ATT-8422`) under `SYSREQ-TRK-001` and `SYSREQ-TRK-010`. |
 | `1.2.13` | 2026-11-20 | Lane B Author (`ATT-9176`, `--as agent1`) | `ATT-9176` | Linked `REQ-HRV-051` (`PolarOnlineStreamingBridge.kt`, `PolarPpiStreamProcessor.kt`, `HrvRollingEngine.kt`) under `SYSREQ-TRK-012` (`Rule 81`). |
 | `1.2.14` | 2026-11-20 | AI Agent (`ATT-8421`, `--as agent1`) | `ATT-8421` | Linked `REQ-SEN-034` (`BANALServiceRepository.kt`, `DeviceDataRepository.kt`, `ATT-8421`) under `SYSREQ-TRK-004` and `SYSREQ-TRK-010`. |

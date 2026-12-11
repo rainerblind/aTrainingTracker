@@ -1,7 +1,7 @@
 # System Architectural Design Specification (ASPICE SYS.3)
 
 **Document ID**: `DOC-SYS-ARC`  
-**Version**: 1.3.2  
+**Version**: 1.3.3  
 **ASPICE Process Areas**: SYS.3 (System Architectural Design, BP1–BP6)  
 **Parent Epic**: [ATT-6142](https://atrainingtracker.atlassian.net/browse/ATT-6142) / [ATT-8138](https://atrainingtracker.atlassian.net/browse/ATT-8138) / [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494) (*ASPICE CL2 – System Level & Remediation*)  
 **Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`), `REQ-PRO-152` (`REQ-PRO-152.4`)  
@@ -305,7 +305,7 @@ Every system requirement across both functional domains is allocated to designat
 | `1.1.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Standardized `DOC-SYS-ARC` header, bumped version, reset status to `Reviewed` (`Pending PO Sign-Off`). |
 | `1.2.0` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Synchronized `SYS-EL-01..05` and `SYS-IF-01/02/04/05` with `system_context.md` (IMU, Polar PFTP/PMD, Varia RearVue/Light Control, ANT+ `0x28`/`0x23`, Open-Meteo, Maps v2, Firebase, Play Auth/Review, PebbleKit), modeled synchronous Polar backfill in §4.2, and allocated all `21` `SYSREQ-*` items in §5. |
 | `1.2.1` | 2026-11-18 | AI Agent (`ATT-8201`) | `ATT-8201` | Cold Stage 6 heal: added `Sensor.TYPE_LIGHT`, distinguished H10 `30_000L` vs. Verity Sense `45_000L` `BACKFILL_TIMEOUT_MS`, aligned §4.2 `endWorkout()` sequence (`FINISHED=1` before Polar backfill, then HRV/ERTS recompute & `ExportManager.workoutFinished()`), and removed nonexistent `autoExport()`. |
-| `1.2.2` | 2026-11-18 | AI Agent (`ATT-8890`, `--as agent1`) | `ATT-8890` | Added optional `Sensor.TYPE_STEP_DETECTOR` in `SYS-IF-04` and allocated `PhoneCarriageMode.kt`, `PhoneCarriageClassifier.kt`, `BarometricAltitudeFilter.kt`, `AltitudeAndSlopeDevice_ATTFused.kt`, and `ErtsPostWorkoutRecomputer.kt` under `SYSREQ-TRK-010` (`REQ-FIL-028`). |
+| `1.2.2` | 2026-11-18 | AI Agent (`ATT-8890`, `--as agent1`) | `ATT-8890` | Added optional `Sensor.TYPE_STEP_DETECTOR` in `SYS-IF-04` and allocated `PhoneCarriageMode.kt`, `PhoneCarriageClassifier.kt`, `BarometricAltitudeFilter.kt`, retired legacy AltitudeAndSlopeDevice_ATTFused, and `ErtsPostWorkoutRecomputer.kt` under `SYSREQ-TRK-010` (`REQ-FIL-028`). |
 | `1.2.3` | 2026-11-18 | AI Agent (`ATT-8895`, `--as agent1`) | `ATT-8895` | Allocated `ImuCadenceDsp.kt`, `SmartphoneImuCadenceEstimator.kt`, `PolarLiveRunningCadenceEstimator.kt`, `MySensorManager.java`, and `DeviceType.java` under `SYSREQ-TRK-001` and `SYSREQ-TRK-010` (`REQ-FIL-029`). |
 | `1.2.4` | 2026-11-19 | AI Agent (`ATT-8891`, `--as agent1`) | `ATT-8891` | Allocated `KinematicSportTypeDiscriminator.kt` under `SYSREQ-TRK-010` (`REQ-FIL-030`). |
 | `1.2.5` | 2026-11-19 | AI Agent (`ATT-8917`, `--as agent1`) | `ATT-8917` | Allocated `MultisportTransitionDetector.kt`, `MultisportTransitionBridge.kt`, and `MultisportLapCoordinator.kt` under `SYSREQ-TRK-010` (`REQ-FIL-031`). |

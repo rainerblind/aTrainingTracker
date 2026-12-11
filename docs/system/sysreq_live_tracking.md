@@ -1,7 +1,7 @@
 # System Requirements Specification: Live Tracking with Sensors
 
 **Document ID**: `DOC-SYS-TRK`  
-**Version**: 2.0.19  
+**Version**: 2.0.20  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP5)  
 **Requirement Reference**: `REQ-PRO-054` (`REQ-PRO-054.1`, `REQ-PRO-054.2`), `REQ-PRO-152` (`REQ-PRO-152.2`)  
 **Test Reference**: `TST-PRO-054` (`TST-PRO-054.1`–`TST-PRO-054.3`), `TST-PRO-152` (`TST-PRO-152.2`)  
@@ -300,10 +300,10 @@ Generated deterministically from authoritative `- **System Requirement(s)**:` fi
 | `1.2.5` | 2026-11-19 | AI Agent (`ATT-8917`, `--as agent1`) | `ATT-8917` | Updated `SYSREQ-TRK-010` for multisport transition detection, retroactive dismount/mount anchoring & automatic named laps (`MultisportTransitionDetector.kt`, `MultisportTransitionBridge.kt`, `MultisportLapCoordinator.kt`), added `REQ-FIL-031` to `SYSREQ-TRK-003`/`006`/`010`, and synchronized §3/§4 parity. |
 | `1.2.6` | 2026-11-19 | AI Agent (`ATT-9064`, `--as agent1`) | `ATT-9064` | Linked `REQ-FIL-032` (`ErtsPostWorkoutRecomputer.kt`, `ExtendedRtsOdometrySmoother.kt`, `UnicycleOdometryEkf.kt`) under `SYSREQ-TRK-003` and `SYSREQ-TRK-004` in §3/§4 parity. |
 | `1.2.7` | 2026-11-19 | AI Agent (`ATT-9063`, `--as agent1`) | `ATT-9063` | Linked `REQ-FIL-033` (`ExtendedRtsAltitudeSlopeSmoother.kt`, `BarometricAltitudeFilter.kt`, `ErtsPostWorkoutRecomputer.kt`) under `SYSREQ-TRK-003` and `SYSREQ-TRK-004` in §3/§4 parity. |
-| `1.2.8` | 2026-11-20 | AI Agent (`ATT-9062`, `--as agent1`) | `ATT-9062` | Linked `REQ-FIL-034` (`PhoneCarriageClassifier.kt`, `SpeedAndLocationDevice_ATTFused.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §3/§4 parity. |
+| `1.2.8` | 2026-11-20 | AI Agent (`ATT-9062`, `--as agent1`) | `ATT-9062` | Linked `REQ-FIL-034` (`PhoneCarriageClassifier.kt`, retired legacy SpeedAndLocationDevice_ATTFused) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §3/§4 parity. |
 | `1.2.9` | 2026-11-20 | AI Agent (`ATT-9157`, `--as agent1`) | `ATT-9157` | Linked `REQ-FIL-035` (`PhoneCarriageClassifier.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §3/§4 parity. |
-| `1.2.10` | 2026-11-20 | AI Agent (`ATT-9158`, `--as agent1`) | `ATT-9158` | Linked `REQ-FIL-036` (`SpeedAndLocationDevice_ATTFused.kt`, `SpeedAndLocationDevice.java`, `UnicycleOdometryEkf.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsPostWorkoutRecomputer.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §3/§4 parity. |
-| `1.2.11` | 2026-11-20 | AI Agent (`ATT-9156`, `--as agent1`) | `ATT-9156` | Linked `REQ-FIL-037` (`KinematicAltitudeSlopeEkf.kt`, `AltitudeAndSlopeDevice_ATTFused.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-008` in §3/§4 parity. |
+| `1.2.10` | 2026-11-20 | AI Agent (`ATT-9158`, `--as agent1`) | `ATT-9158` | Linked `REQ-FIL-036` (retired legacy SpeedAndLocationDevice_ATTFused, `SpeedAndLocationDevice.java`, `UnicycleOdometryEkf.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsPostWorkoutRecomputer.kt`) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-010` in §3/§4 parity. |
+| `1.2.11` | 2026-11-20 | AI Agent (`ATT-9156`, `--as agent1`) | `ATT-9156` | Linked `REQ-FIL-037` (`KinematicAltitudeSlopeEkf.kt`, retired legacy AltitudeAndSlopeDevice_ATTFused) under `SYSREQ-TRK-003`, `SYSREQ-TRK-004`, and `SYSREQ-TRK-008` in §3/§4 parity. |
 | `1.2.12` | 2026-11-20 | AI Agent (`ATT-8422`, `--as agent1`) | `ATT-8422` | Linked `REQ-SEN-033` (`EditDeviceDialog.kt`, `EditDeviceViewModel.kt`, `EquipmentRepository.kt`, `WheelCircumferenceHistoryChart.kt`) under `SYSREQ-TRK-001` and `SYSREQ-TRK-010` in §3/§4 parity. |
 | `1.2.13` | 2026-11-20 | Lane B Author (`ATT-9176`, `--as agent1`) | `ATT-9176` | Refined `SYSREQ-TRK-012` and linked `REQ-HRV-051` (`PolarOnlineStreamingBridge.kt`, `PolarPpiStreamProcessor.kt`, `HrvRollingEngine.kt`, `TrackerService.java`) for Polar Verity Sense optical PPI streaming & workout DFA alpha-1 isolation. |
 | `1.2.14` | 2026-11-20 | AI Agent (`ATT-8421`, `--as agent1`) | `ATT-8421` | Linked `REQ-SEN-034` (`BANALServiceRepository.kt`, `DeviceDataRepository.kt`) under `SYSREQ-TRK-004` and `SYSREQ-TRK-010` in §3/§4 parity. |
