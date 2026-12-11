@@ -356,6 +356,36 @@ private fun SingleLineButtonText(text: String) {
 }
 
 /**
+ * Full-width prominent Material 3 primary **Done** (`Fertig`) CTA surfaced near `Messergebnis`
+ * and at the bottom of `Morning Sleep & Wellness` in the unified Morning HRV Check layout
+ * (`REQ-HRV-059.1`, `ATT-10448`).
+ */
+@Composable
+internal fun ProminentDoneButton(
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    Button(
+        onClick = onClick,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 52.dp)
+            .testTag(testTag),
+        shape = RoundedCornerShape(12.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.morning_hrv_pinned_btn_done),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+/**
  * Shared label and saved-checkmark content for standalone wellness save buttons.
  */
 @Composable

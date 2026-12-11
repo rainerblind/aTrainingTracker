@@ -35,6 +35,7 @@ import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.database.hrv.StructuredHrvTagDetails
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -961,5 +962,39 @@ class MorningHrvAutoSaveAndWellnessDecouplingTest {
             assertEquals(1, hrvRepository.getAllEntries().size)
 
             toastJob.cancel()
+        }
+
+    @Test
+    @Tst("TST-HRV-059.2")
+    fun testOnDoneClicked_crossCtaConcurrentTrigger_flushesWellnessOnceAndNavigatesOnce_TST_HRV_059_2() =
+        runTest(testDispatcher) {
+            val viewModel = createViewModel()
+            advanceUntilIdle()
+            enableAllWellnessToggles(viewModel)
+
+            runCleanMeasurementToCompletion(viewModel)
+            val autoSavedId = viewModel.uiState.value.savedEntryId!!
+
+            // Simulate post-completion wellness edits before tapping bottom wellness Done + pinned/result Done rapidly
+            viewModel.setSleepQuality(SLEEP_QUALITY_FOUR)
+            viewModel.setMorningEnergy(ENERGY_FIVE)
+            assertTrue(viewModel.uiState.value.hasUserEditedWellness)
+            assertFalse(viewModel.uiState.value.isWellnessSaved)
+
+            var resultDoneFinished = 0
+            var wellnessDoneFinished = 0
+            viewModel.onDoneClicked { wellnessDoneFinished++ }
+            viewModel.onDoneClicked { resultDoneFinished++ }
+            assertEquals("Navigation must wait for wellness persistence flush", 0, wellnessDoneFinished + resultDoneFinished)
+
+            advanceUntilIdle()
+
+            assertEquals("First prominent Done trigger must complete navigation once", 1, wellnessDoneFinished)
+            assertEquals("Second concurrent Done trigger must be ignored while flushing", 0, resultDoneFinished)
+            assertTrue(viewModel.uiState.value.isWellnessSaved)
+            val merged = hrvRepository.getEntryById(autoSavedId)
+            assertNotNull(merged)
+            assertEquals(SLEEP_QUALITY_FOUR, merged!!.sleepQuality1To5)
+            assertEquals(ENERGY_FIVE, merged.morningEnergy1To5)
         }
 }

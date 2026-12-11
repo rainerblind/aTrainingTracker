@@ -484,6 +484,7 @@ private fun UnifiedPinnedMorningHrvScaffoldBody(
             palette = palette,
             scrollState = scrollState,
             anchorState = anchorState,
+            onDone = onDone,
             onPostureSelected = onPostureSelected,
             onDurationSelected = onDurationSelected,
             onDismissProtocolHint = onDismissProtocolHint,
@@ -510,6 +511,7 @@ private fun UnifiedPinnedScrollableContent(
     palette: PacingWarningPalette,
     scrollState: ScrollState,
     anchorState: SlotScrollCompensationState,
+    onDone: () -> Unit,
     onPostureSelected: (HrvPosture) -> Unit,
     onDurationSelected: (Int) -> Unit,
     onDismissProtocolHint: () -> Unit,
@@ -551,6 +553,7 @@ private fun UnifiedPinnedScrollableContent(
         UnifiedInfoOrResultSlot(
             uiState = uiState,
             palette = palette,
+            onDone = onDone,
             modifier = Modifier
                 .fillMaxWidth()
                 .testTag("morning_hrv_info_or_result_slot")
@@ -561,6 +564,8 @@ private fun UnifiedPinnedScrollableContent(
         MorningWellnessSection(
             uiState = uiState,
             showLeadingDivider = false,
+            showDoneButton = uiState.phase == MorningHrvPhase.COMPLETED && uiState.isSaved,
+            onDone = onDone,
             onSleepDurationChange = onSleepDurationChange,
             onSleepBedtimeChange = onSleepBedtimeChange,
             onSleepWakeChange = onSleepWakeChange,
@@ -579,6 +584,7 @@ private fun UnifiedPinnedScrollableContent(
 private fun UnifiedInfoOrResultSlot(
     uiState: MorningHrvUiState,
     palette: PacingWarningPalette,
+    onDone: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(modifier = modifier) {
@@ -589,6 +595,12 @@ private fun UnifiedInfoOrResultSlot(
                     MorningHrvErrorBanner(errorText = errorText)
                 }
                 CompletedWarningsAndResult(uiState = uiState)
+                if (uiState.isSaved && uiState.computedEntry != null) {
+                    ProminentDoneButton(
+                        onClick = onDone,
+                        testTag = "morning_hrv_result_done_button"
+                    )
+                }
             }
         } else {
             ActiveMeasurementInfoSlot(
@@ -813,6 +825,8 @@ private fun CompletedWarningsAndResult(uiState: MorningHrvUiState) {
 private fun MorningWellnessSection(
     uiState: MorningHrvUiState,
     showLeadingDivider: Boolean,
+    showDoneButton: Boolean = false,
+    onDone: () -> Unit = {},
     onSleepDurationChange: (Int) -> Unit,
     onSleepBedtimeChange: (Int) -> Unit,
     onSleepWakeChange: (Int) -> Unit,
@@ -846,6 +860,12 @@ private fun MorningWellnessSection(
     }
     uiState.wellnessAutoSavedNoticeResId?.let { noticeResId ->
         WellnessAutoSavedBanner(messageResId = noticeResId)
+    }
+    if (showDoneButton) {
+        ProminentDoneButton(
+            onClick = onDone,
+            testTag = "morning_hrv_wellness_done_button"
+        )
     }
 }
 

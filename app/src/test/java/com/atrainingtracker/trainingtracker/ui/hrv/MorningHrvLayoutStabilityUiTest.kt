@@ -586,8 +586,22 @@ class MorningHrvLayoutStabilityUiTest {
                     expectedText = discardText
                 )
                 StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
-                    node = composeTestRule.onNodeWithText(doneText).assertIsDisplayed(),
-                    label = "$localeTag@${fontScale}x/completedDone",
+                    node = composeTestRule.onNodeWithTag("morning_hrv_pinned_done_button").assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedPinnedDone",
+                    expectedText = doneText
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithTag("morning_hrv_result_done_button")
+                        .performScrollTo()
+                        .assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedResultDone",
+                    expectedText = doneText
+                )
+                StressLocaleComposeTestHelper.assertNodeSingleLineNoOverflow(
+                    node = composeTestRule.onNodeWithTag("morning_hrv_wellness_done_button")
+                        .performScrollTo()
+                        .assertIsDisplayed(),
+                    label = "$localeTag@${fontScale}x/completedWellnessDone",
                     expectedText = doneText
                 )
 
