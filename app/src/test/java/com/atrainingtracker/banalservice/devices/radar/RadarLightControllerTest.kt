@@ -1507,4 +1507,42 @@ class RadarLightControllerTest {
         assertEquals(RadarLightMode.OFF, RadarStateRepository.lightState.value.lightMode)
         assertFalse(SmartBrakeLightDetector.isListening)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-073.5")
+    fun nonActiveUnregisterPreservesLiveLightAndHydrateAsyncRethrowsCancellation_tstCon073_5() {
+        // 1. Non-active radar unregister preserves live radar light & SmartBrakeLightDetector (REQ-CON-061.1 / REQ-CON-072.5)
+        val activeRadar = mockk<BTLERadarDevice>(relaxed = true)
+        val nonActiveRadar = mockk<BTLERadarDevice>(relaxed = true)
+        RadarLightController.registerRadarDevice(activeRadar, lightSupported = true, isStvzo = false, hasHardwareBrakeSensor = false)
+        val liveMode = RadarStateRepository.lightState.value.lightMode
+        RadarLightController.unregisterRadarDevice(nonActiveRadar)
+        assertTrue(RadarLightController.isLightControlAvailable.value)
+        assertEquals(liveMode, RadarStateRepository.lightState.value.lightMode)
+        RadarLightController.unregisterRadarDevice(activeRadar)
+
+        // 2. Cancelled coroutine inside hydrateFromPreferencesAsync() must rethrow CancellationException (never swallow it)
+        val mockCtx = mockk<android.content.Context>(relaxed = true)
+        val tmpDir = java.io.File(System.getProperty("java.io.tmpdir") ?: "/tmp")
+        every { mockCtx.applicationContext } returns mockCtx
+        every { mockCtx.filesDir } returns tmpDir
+        val mockStore = mockk<com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore>(relaxed = true)
+        every { mockStore.tuningConfigFlow } returns kotlinx.coroutines.flow.flow {
+            throw kotlinx.coroutines.CancellationException("cancelled")
+        }
+        com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(mockStore)
+        try {
+            var caughtCancellation = false
+            try {
+                kotlinx.coroutines.runBlocking {
+                    RadarLightController.hydrateFromPreferencesAsync(mockCtx)
+                }
+            } catch (_: kotlinx.coroutines.CancellationException) {
+                caughtCancellation = true
+            }
+            assertTrue("hydrateFromPreferencesAsync must rethrow CancellationException", caughtCancellation)
+        } finally {
+            com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
+        }
+    }
 }

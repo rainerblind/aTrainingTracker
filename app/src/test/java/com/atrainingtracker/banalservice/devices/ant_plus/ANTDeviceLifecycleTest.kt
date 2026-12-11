@@ -24,13 +24,19 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dsi.ant.plugins.antplus.pcc.defines.DeviceState
+import com.dsi.ant.plugins.antplus.pcc.defines.RequestAccessResult
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc
+import com.dsi.ant.plugins.antplus.pccbase.AntPlusCommonPcc
 import com.dsi.ant.plugins.antplus.pccbase.PccReleaseHandle
 import io.mockk.*
 import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -51,10 +57,13 @@ class ANTDeviceLifecycleTest {
     ) : MyANTDevice(context, sensorManager, DeviceType.HRM, deviceId, antDeviceNumber) {
 
         var nextHandleToReturn: PccReleaseHandle<*>? = null
+        var specificPccCount = 0
 
         override fun addSensors() {}
 
-        override fun setSpecificPcc(p0: AntPluginPcc?) {}
+        override fun setSpecificPcc(p0: AntPluginPcc?) {
+            specificPccCount++
+        }
 
         override fun subscribeSpecificEvents() {}
 
@@ -66,6 +75,16 @@ class ANTDeviceLifecycleTest {
 
         fun triggerDeviceStateChange(state: DeviceState) {
             onDeviceStateChangeHandler(state)
+        }
+
+        fun createResultReceiver(): MyResultReceiver<AntPlusCommonPcc> = MyResultReceiver()
+
+        fun triggerNewCommonPcc(pcc: AntPlusCommonPcc) {
+            onNewCommonPccFound(pcc)
+        }
+
+        fun callNotifyStopSearching(success: Boolean) {
+            notifyStopSearching(success)
         }
     }
 
@@ -144,5 +163,61 @@ class ANTDeviceLifecycleTest {
 
         verify(exactly = 1) { handle.close() }
         assertNull(device.pccReleaseHandle)
+    }
+
+    @Test
+    @Tst("TST-CON-073.3")
+    fun deadStateDuringSearch_emitsSingleStoppedBroadcastAndGuardsPostShutdownPcc_tstCon073_3() {
+        val device = TestHarnessANTDevice(mockContext, mockSensorManager, 734L, 45678)
+        val handle = mockk<PccReleaseHandle<*>>(relaxed = true)
+        device.nextHandleToReturn = handle
+
+        // 1. startSearching() then DEAD emits strictly ONE SEARCHING_STOPPED_FOR_ONE broadcast
+        device.startSearching()
+        assertTrue(device.isSearching)
+        device.triggerDeviceStateChange(DeviceState.DEAD)
+        assertFalse(device.isSearching)
+        verify(exactly = 1) {
+            anyConstructed<android.content.Intent>().putExtra(
+                com.atrainingtracker.banalservice.BANALService.SEARCHING_FINISHED_SUCCESS,
+                false
+            )
+        }
+
+        // Duplicate notifyStopSearching(false) when !mSearching emits 0 additional SEARCHING_STOPPED_FOR_ONE broadcasts
+        device.callNotifyStopSearching(false)
+        verify(exactly = 1) {
+            anyConstructed<android.content.Intent>().putExtra(
+                com.atrainingtracker.banalservice.BANALService.SEARCHING_FINISHED_SUCCESS,
+                false
+            )
+        }
+
+        // Background notifyStopSearching(true) still marks hasConnectedInSession() without emitting spurious broadcast
+        device.callNotifyStopSearching(true)
+        assertTrue(device.hasConnectedInSession())
+        verify(exactly = 0) {
+            anyConstructed<android.content.Intent>().putExtra(
+                com.atrainingtracker.banalservice.BANALService.SEARCHING_FINISHED_SUCCESS,
+                true
+            )
+        }
+
+        // 2. Post-shutDown(): startSearching() is ignored, late onResultReceived/onNewCommonPccFound releases PCC without subscribing
+        device.shutDown()
+        val lateHandle = mockk<PccReleaseHandle<*>>(relaxed = true)
+        device.nextHandleToReturn = lateHandle
+        device.startSearching()
+        assertNull("startSearching after shutDown must not retain new handle", device.pccReleaseHandle)
+
+        val latePcc = mockk<AntPlusCommonPcc>(relaxed = true)
+        device.createResultReceiver().onResultReceived(latePcc, RequestAccessResult.SUCCESS, DeviceState.TRACKING)
+        verify(exactly = 1) { latePcc.releaseAccess() }
+        assertEquals("Late post-shutdown result must not invoke setSpecificPcc", 0, device.specificPccCount)
+
+        val lateCommonPcc = mockk<AntPlusCommonPcc>(relaxed = true)
+        device.triggerNewCommonPcc(lateCommonPcc)
+        verify(exactly = 1) { lateCommonPcc.releaseAccess() }
+        verify(exactly = 0) { lateCommonPcc.subscribeBatteryStatusEvent(any()) }
     }
 }

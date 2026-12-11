@@ -340,12 +340,12 @@ class DeviceManagerTeardownTest {
         every { mockRepo.getAttFusedDeviceId() } returns 3L
         every { mockRepo.getProtocol(deviceId) } returns Protocol.BLUETOOTH_LE
         every { mockRepo.getDeviceType(deviceId) } returns DeviceType.HRM
-        every { mockRepo.getBluetoothMACAddress(deviceId) } answers {
+        every { mockRepo.getBluetoothMACAddress(deviceId) } returns mac
+        every { mockRepo.isPolarLiveImuBridgeEligible(any(), any()) } answers {
             enteredCreation.countDown()
             allowFinishCreation.await(5, java.util.concurrent.TimeUnit.SECONDS)
-            mac
+            false
         }
-        every { mockRepo.isPolarLiveImuBridgeEligible(any(), any()) } returns false
         every { TrainingApplication.getNumberOfSearchTries() } returns 2
 
         mockkConstructor(BTLEHeartRateDevice::class)
@@ -366,6 +366,7 @@ class DeviceManagerTeardownTest {
         }
         try {
             val dm = DeviceManager(mockBanalService, mockSensorManager, mockRepo, trackedExec, java.util.concurrent.Executor(Runnable::run))
+            dm.setSdkIntForTesting(android.os.Build.VERSION_CODES.TIRAMISU)
             val receiverField = DeviceManager::class.java.getDeclaredField("mPairingChangedReceiver").apply { isAccessible = true }
             val receiver = receiverField.get(dm) as android.content.BroadcastReceiver
             val pairIntent = mockk<Intent>(relaxed = true)
@@ -389,5 +390,47 @@ class DeviceManagerTeardownTest {
         } finally {
             bgExec.shutdownNow()
         }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-073.4")
+    fun lateCallbacksAfterShutDown_instantiateZeroDevicesAndSynchronizeLocationTeardown_tstCon073_4() {
+        val mockRepo = mockk<DeviceDataRepository>(relaxed = true)
+        every { mockRepo.getProtocol(901L) } returns Protocol.BLUETOOTH_LE
+        every { mockRepo.getDeviceType(901L) } returns DeviceType.HRM
+        every { mockRepo.getBluetoothMACAddress(901L) } returns "AA:BB:CC:DD:EE:99"
+        every { mockRepo.getPairedRemoteDeviceRecords(any()) } returns listOf(
+            PairedRemoteDeviceRecord(901L, true, DeviceType.HRM, 0, "AA:BB:CC:DD:EE:99")
+        )
+
+        val dm = DeviceManager(mockBanalService, mockSensorManager, mockRepo)
+        val mockGps = mockk<SpeedAndLocationDevice>(relaxed = true)
+        val mockFused = mockk<SpeedAndLocationDevice>(relaxed = true)
+        val mockAttFused = mockk<AttFusedDevice>(relaxed = true)
+        dm.mSpeedAndLocationDevice_GPS = mockGps
+        dm.mSpeedAndLocationDevice_GoogleFused = mockFused
+        dm.mAttFusedDevice = mockAttFused
+
+        // shutDown() shuts down every location device exactly once (disjoint synchronized(this) snapshot, zero double-shutdown)
+        dm.shutDown()
+        verify(exactly = 1) { mockGps.shutDown() }
+        verify(exactly = 1) { mockFused.shutDown() }
+        verify(exactly = 1) { mockAttFused.shutDown() }
+        assertTrue(dm.mSpeedAndLocationDevice_GPS == null && dm.mSpeedAndLocationDevice_GoogleFused == null && dm.mAttFusedDevice == null)
+
+        // Post-shutDown() entry points must return early with 0 new remote devices and 0 discovery/search starts
+        assertTrue(dm.createRemoteDevice(901L) == null)
+        assertTrue(dm.createNewANTDevice(902L, DeviceType.HRM, 1234) == null)
+        assertTrue(dm.createNewBluetoothLEDevice(903L, DeviceType.HRM, "AA:BB:CC:DD:EE:98") == null)
+        dm.createPairedRemoteDevices(Protocol.BLUETOOTH_LE)
+        dm.startSearchForNewRemoteDevices(Protocol.BLUETOOTH_LE, DeviceType.HRM)
+        dm.mBTSearchInterface.onNewDeviceFound(DeviceType.HRM, "AA:BB:CC:DD:EE:97", "Late", "Polar", 90)
+        dm.mANTAsyncSearchEngineInterface.onNewDeviceFound(DeviceType.HRM, 4321, "LateANT", true, "Garmin", 80)
+
+        assertTrue("Zero remote devices may be created after shutDown()", dm.mMyRemoteDevices.isEmpty())
+        assertTrue("Zero discovery engines may be started after shutDown()", !dm.isSearchingForNewRemoteDevices)
+        verify(exactly = 0) { mockRepo.getPairedRemoteDeviceRecords(any()) }
+        verify(exactly = 0) { mockRepo.insertNewBluetoothDeviceIntoDB(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { mockRepo.insertNewAntDeviceIntoDB(any(), any(), any(), any(), any(), any()) }
     }
 }

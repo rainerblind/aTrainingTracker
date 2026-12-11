@@ -215,7 +215,10 @@ public class BTSearchForNewDevicesEngine
         public void onCharacteristicRead(final BluetoothGatt gatt,
                                          final BluetoothGattCharacteristic characteristic,
                                          final int status) {
-            if (DEBUG) Log.i(TAG, "onCharacteristicRead: " + characteristic.getUuid());
+            final UUID charUuid = (characteristic != null) ? characteristic.getUuid() : null;
+            final byte[] rawVal = (status == BluetoothGatt.GATT_SUCCESS && characteristic != null) ? characteristic.getValue() : null;
+            final byte[] clonedVal = (rawVal != null) ? rawVal.clone() : null;
+            if (DEBUG) Log.i(TAG, "onCharacteristicRead: " + charUuid);
             mHandler.post(() -> {
                 if (gatt == null || gatt.getDevice() == null || characteristic == null) return;
                 String address = gatt.getDevice().getAddress();
@@ -223,36 +226,40 @@ public class BTSearchForNewDevicesEngine
                 synchronized (BTSearchForNewDevicesEngine.this) {
                     if (mBTGatts.get(address) != gatt) return;
                 }
-                if (status == BluetoothGatt.GATT_SUCCESS && characteristic.getValue() != null) {
-                    if (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(characteristic.getUuid())) {
-                        Integer batteryPercentage = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
+                if (status == BluetoothGatt.GATT_SUCCESS && clonedVal != null) {
+                    if (BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL.equals(charUuid)) {
+                        Integer batteryPercentage = (clonedVal.length >= 1)
+                                ? (clonedVal[0] & 0xFF)
+                                : characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
                         if (batteryPercentage != null) {
                             if (DEBUG) Log.d(TAG, "got battery percentage: " + batteryPercentage);
                             synchronized (BTSearchForNewDevicesEngine.this) { mBatteryPercentage.put(address, batteryPercentage); }
                         }
-                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_MANUFACTURER_NAME.equals(characteristic.getUuid())) {
-                        String manufacturerName = BleDisStringSanitizer.readSanitizedString(characteristic);
+                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_MANUFACTURER_NAME.equals(charUuid)) {
+                        String manufacturerName = decodeSanitizedString(clonedVal, characteristic);
                         if (DEBUG) Log.d(TAG, "got manufacturer: " + manufacturerName);
                         if (manufacturerName != null) {
                             synchronized (BTSearchForNewDevicesEngine.this) { mManufacturerMap.put(address, manufacturerName); }
                         }
-                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER.equals(characteristic.getUuid())) {
-                        String modelNumber = BleDisStringSanitizer.readSanitizedString(characteristic);
+                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER.equals(charUuid)) {
+                        String modelNumber = decodeSanitizedString(clonedVal, characteristic);
                         if (DEBUG) Log.d(TAG, "got model number: " + modelNumber);
                         if (modelNumber != null && PolarOfflineCapabilityStore.hasPolarServiceCapability(mContext, address)) {
                             PolarOfflineCapabilityStore.recordDisMetadata(mContext, address, modelNumber, null);
                         }
-                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_SERIAL_NUMBER.equals(characteristic.getUuid())) {
-                        String serialNumber = BleDisStringSanitizer.readSanitizedString(characteristic);
+                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_SERIAL_NUMBER.equals(charUuid)) {
+                        String serialNumber = decodeSanitizedString(clonedVal, characteristic);
                         if (DEBUG) Log.d(TAG, "got serial number: " + serialNumber);
                         if (serialNumber != null && PolarOfflineCapabilityStore.hasPolarServiceCapability(mContext, address)
                                 && PolarOfflineCapabilityStore.isValidCanonicalPolarId(serialNumber)) {
                             PolarOfflineCapabilityStore.recordDisMetadata(mContext, address, null, serialNumber);
                             PolarOfflineGattCoordinator.registerDeviceAliases(serialNumber, address);
                         }
-                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE.equals(characteristic.getUuid())) {
+                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_SPEED_AND_CADENCE_FEATURE.equals(charUuid)) {
                         if (DEBUG) Log.i(TAG, "Received cycling speed and cadence feature");
-                        Integer flag = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
+                        Integer flag = (clonedVal.length >= 1)
+                                ? (clonedVal[0] & 0xFF)
+                                : characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT8, 0);
                         if (flag != null) {
                             DeviceType deviceType = null;
                             switch (flag & 0x03) {
@@ -267,17 +274,20 @@ public class BTSearchForNewDevicesEngine
                                 Log.i(TAG, "hm, the device type is not correct");
                             }
                         }
-                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE.equals(characteristic.getUuid())
+                    } else if (BluetoothConstants.UUID_CHARACTERISTIC_CYCLING_POWER_FEATURE.equals(charUuid)
                             && getDeviceType() == DeviceType.BIKE_POWER) {
-                        Integer feature = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, 0);
+                        Integer feature = (clonedVal.length >= 4)
+                                ? ((clonedVal[0] & 0xFF) | ((clonedVal[1] & 0xFF) << 8)
+                                | ((clonedVal[2] & 0xFF) << 16) | ((clonedVal[3] & 0xFF) << 24))
+                                : characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, 0);
                         if (feature != null) {
                             synchronized (BTSearchForNewDevicesEngine.this) { mBikePowerFeatureMap.put(address, feature); }
                         }
                     } else {
-                        Log.d(TAG, "unknown characteristic: " + characteristic.getUuid());
+                        Log.d(TAG, "unknown characteristic: " + charUuid);
                     }
                 } else if (DEBUG) {
-                    Log.w(TAG, "onCharacteristicRead failed for " + characteristic.getUuid() + " status: " + status);
+                    Log.w(TAG, "onCharacteristicRead failed for " + charUuid + " status: " + status);
                 }
                 readNextCharacteristic(address);
             });
@@ -728,20 +738,28 @@ public class BTSearchForNewDevicesEngine
      *
      * <p>Threading Constraints: May be called from any thread; internal GATT disconnections are scheduled via handler.
      */
+    private static String decodeSanitizedString(byte[] clonedVal, BluetoothGattCharacteristic characteristic) {
+        if (clonedVal.length > 0) {
+            return BleDisStringSanitizer.sanitize(new String(clonedVal, java.nio.charset.StandardCharsets.UTF_8));
+        }
+        return BleDisStringSanitizer.readSanitizedString(characteristic);
+    }
+
     @Override
     public void stopAsyncSearch() {
         if (DEBUG) Log.i(TAG, "stopAsyncSearch()");
         mQuotaExhaustedProbeActive = false;
         cancelDeferredScanRetry();
         try {
-            if (getBuildVersionSdkInt() >= Build.VERSION_CODES.S
-                    && ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_SCAN)
-                            != PackageManager.PERMISSION_GRANTED) {
-                return;
-            }
-            if (scanning) {
-                scanning = false;
-                BluetoothLeScanner scanner = mBluetoothAdapter != null ? mBluetoothAdapter.getBluetoothLeScanner() : null;
+            final boolean wasScanning = scanning;
+            scanning = false;
+            if (wasScanning) {
+                final boolean hasScanPerm = getBuildVersionSdkInt() < Build.VERSION_CODES.S
+                        || ContextCompat.checkSelfPermission(mContext, Manifest.permission.BLUETOOTH_SCAN)
+                                == PackageManager.PERMISSION_GRANTED;
+                final BluetoothLeScanner scanner = (hasScanPerm && mBluetoothAdapter != null)
+                        ? mBluetoothAdapter.getBluetoothLeScanner()
+                        : null;
                 if (scanner != null) {
                     try {
                         scanner.stopScan(mScanCallback);
@@ -832,7 +850,8 @@ public class BTSearchForNewDevicesEngine
                 shouldNotify = hasPowerFeature
                         || gatt.getService(BluetoothConstants.getServiceUUID(DeviceType.BIKE_POWER)) != null;
             } else if (mDeviceType == DeviceType.BIKE_RADAR) {
-                shouldNotify = gatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) != null;
+                shouldNotify = gatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) != null
+                        || gatt.getService(BluetoothConstants.UUID_SERVICE_GARMIN_MEMBER) != null;
             } else {
                 if (mDeviceType == DeviceType.HRM) {
                     boolean hasPmd = gatt.getService(BluetoothConstants.UUID_SERVICE_POLAR_PMD) != null;

@@ -341,10 +341,9 @@ class MyBTLEDeviceLifecycleTest {
         // Act
         callback.onConnectionStateChange(mockGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
 
-        assertEquals(1, postedRunnables.size)
-        postedRunnables.first().run()
-
-        // Verify: Zero exceptions, discoverServices not called on null
+        // REQ-CON-072.2: Null-GATT STATE_CONNECTED is rejected & stale GATT closed immediately without posting or wedging
+        assertEquals(0, postedRunnables.size)
+        verify(exactly = 1) { mockGatt.close() }
         verify(exactly = 0) { mockGatt.discoverServices() }
     }
 
@@ -917,7 +916,8 @@ class MyBTLEDeviceLifecycleTest {
         api31Device.disconnectFromGatt()
         while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
         verify(exactly = 0) { api31Gatt.disconnect() }
-        verify(exactly = 0) { api31Gatt.close() }
+        // REQ-CON-072.1 / REQ-STB-051.3: close() executes in try/finally even on API 31 permission denial to prevent native client_if leaks
+        verify(exactly = 1) { api31Gatt.close() }
     }
 
     @Test
@@ -1034,5 +1034,103 @@ class MyBTLEDeviceLifecycleTest {
         device.readNextCharacteristic(gatt3)
         while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
         assertEquals("Retry after rollback must invoke configureServices(gatt3)", listOf(gatt1, gatt2, gatt2, gatt3), configuredGatts)
+    }
+
+    @Test
+    @Tst("TST-CON-073.1")
+    fun queuedGattClosesDrainOnShutDown_tryFinallyCloseAndMultiCallbackOrdering_tstCon073_1() {
+        val gatt1 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt2 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt3 = mockk<BluetoothGatt>(relaxed = true)
+        every { gatt1.disconnect() } throws RuntimeException("Simulated Binder disconnect failure")
+
+        val events = mutableListOf<String>()
+        every { gatt1.close() } answers { events.add("close:gatt1") }
+        every { gatt2.close() } answers { events.add("close:gatt2") }
+        every { gatt3.close() } answers { events.add("close:gatt3") }
+
+        val device = TestBTLEDevice(mockContext, mockSensorManager, 731L, "AA:BB:CC:DD:EE:73")
+        // Queue deferred closes for gatt1 (via disconnectFromGatt) and gatt2 (via finishGattTeardownOutsideLock on BT OFF)
+        device.setGatt(gatt1)
+        device.disconnectFromGatt()
+        device.setGatt(gatt2)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        device.onBluetoothAdapterTurnedOff()
+        // Set active gatt3 before shutDown() wipes mHandler
+        device.setGatt(gatt3)
+        postedRunnables.clear()
+
+        // First shutDown(cb1) + re-entrant second shutDown(cb2) before teardown runnable executes:
+        // must NOT wipe teardownRunnable1, must close all 3 GATTs exactly once, then invoke cb1 & cb2 in FIFO order
+        device.shutDown { events.add("cb1") }
+        device.shutDown { events.add("cb2") }
+        assertEquals("Re-entrant shutDown must keep single queued teardown runnable", 1, postedRunnables.size)
+
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+        verify(exactly = 1) { gatt1.close() }
+        verify(exactly = 1) { gatt2.close() }
+        verify(exactly = 1) { gatt3.close() }
+        assertTrue("cb1 must run after all GATT closes", events.indexOf("cb1") > events.indexOf("close:gatt1"))
+        assertTrue("cb1 must run after gatt2 close", events.indexOf("cb1") > events.indexOf("close:gatt2"))
+        assertTrue("cb1 must run after gatt3 close", events.indexOf("cb1") > events.indexOf("close:gatt3"))
+        assertEquals("Callbacks must fire in FIFO order after closes", listOf("cb1", "cb2"), events.filter { it.startsWith("cb") })
+
+        // Post-completion shutDown(cb3) dispatches immediately without double-closing any GATT
+        device.shutDown { events.add("cb3") }
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals(listOf("cb1", "cb2", "cb3"), events.filter { it.startsWith("cb") })
+        verify(exactly = 1) { gatt1.close() }
+        verify(exactly = 1) { gatt2.close() }
+        verify(exactly = 1) { gatt3.close() }
+    }
+
+    @Test
+    @Tst("TST-CON-073.2")
+    fun nullGattStateConnected_closesStaleGattWithoutWedgingAndGuardedServicesNotification_tstCon073_2() {
+        var stopScanAssistCalls = 0
+        val device = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 732L, "AA:BB:CC:DD:EE:74") {
+            override fun getBuildVersionSdkInt(): Int = Build.VERSION_CODES.S
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            override fun stopScanAssistance() {
+                stopScanAssistCalls++
+                super.stopScanAssistance()
+            }
+            fun getStateForTest(): State = mState
+        }
+
+        // 1. Null mBluetoothGatt STATE_CONNECTED closes stale GATT BEFORE stopScanAssistance() without wedging state
+        val staleGatt = mockk<BluetoothGatt>(relaxed = true)
+        device.setBluetoothGattForTesting(null)
+        device.setStateForTesting(MyBTLEDevice.State.DISCONNECTED)
+        postedRunnables.clear()
+
+        device.gattCallbackForTesting.onConnectionStateChange(staleGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+
+        assertEquals("Null-GATT STATE_CONNECTED must not stop active scan-assist", 0, stopScanAssistCalls)
+        assertEquals("Null-GATT STATE_CONNECTED must post zero runnables", 0, postedRunnables.size)
+        assertEquals("State must stay DISCONNECTED (not wedged in CONNECTED_TO_GATT)", MyBTLEDevice.State.DISCONNECTED, device.getStateForTest())
+        verify(exactly = 1) { staleGatt.close() }
+        verify(exactly = 0) { staleGatt.discoverServices() }
+
+        // 2. onServicesDiscovered catches SecurityException from setCharacteristicNotification without crashing
+        val activeGatt = mockk<BluetoothGatt>(relaxed = true)
+        val batteryService = mockk<BluetoothGattService>(relaxed = true)
+        val batteryChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { activeGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns batteryService
+        every { batteryService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_BATTERY_LEVEL) } returns batteryChar
+        every { activeGatt.setCharacteristicNotification(batteryChar, true) } throws SecurityException("Revoked BLUETOOTH_CONNECT")
+        every { activeGatt.readCharacteristic(batteryChar) } returns true
+
+        device.setBluetoothGattForTesting(activeGatt)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        postedRunnables.clear()
+
+        device.gattCallbackForTesting.onServicesDiscovered(activeGatt, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+        verify(exactly = 1) { activeGatt.setCharacteristicNotification(batteryChar, true) }
+        assertTrue("Battery characteristic read must still be enqueued cleanly", device.isGattOperationPendingForTesting)
     }
 }

@@ -691,8 +691,9 @@ class BTSearchForNewDevicesEngineTest {
         every { mockDevice.address } returns testAddress
         every { mockDevice.name } returns "Non-Radar BLE Device"
 
-        // Radar service returns null
+        // Radar services return null
         every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_GARMIN_MEMBER) } returns null
         every { mockGatt.readCharacteristic(any()) } returns true
 
         engine.getGattsMap()[testAddress] = mockGatt
@@ -1125,6 +1126,7 @@ class BTSearchForNewDevicesEngineTest {
         val nonRadarMac = "AA:BB:CC:DD:01:06"
         val nonRadarGatt = mockk<BluetoothGatt>(relaxed = true)
         every { nonRadarGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns null
+        every { nonRadarGatt.getService(BluetoothConstants.UUID_SERVICE_GARMIN_MEMBER) } returns null
         radarEngine.getGattsMap()[nonRadarMac] = nonRadarGatt
         radarEngine.getQueueMap()[nonRadarMac] = LinkedList()
         radarEngine.readNextCharacteristic(nonRadarMac)
@@ -1542,6 +1544,66 @@ class BTSearchForNewDevicesEngineTest {
         assertFalse(BleScanCoordinator.isInteractiveDiscoveryActive())
         assertEquals(5_000L, BleScanCoordinator.nextAvailableSlotDelayMs(BleScanCoordinator.ScanPriority.BACKGROUND, fakeClockMs))
         BleScanCoordinator.unsubscribe(waitingBgHandle.token)
+    }
+
+    @Test
+    @Tst("TST-CON-073.2")
+    fun stopWithoutScanPermissionNullAdapterClonedReadAndRadarGarminMemberParity_tstCon073_2() {
+        // 1) stopAsyncSearch() clears volatile scanning and resets/closes open probes even when BLUETOOTH_SCAN is revoked or adapter is null
+        val engine = TestSearchEngine(mockContext, DeviceType.HRM, mockCallback)
+        val probeGatt = mockk<BluetoothGatt>(relaxed = true)
+        engine.scanning = true
+        engine.getGattsMap()["AA:BB:CC:DD:EE:91"] = probeGatt
+
+        every { ContextCompat.checkSelfPermission(mockContext, Manifest.permission.BLUETOOTH_SCAN) } returns PackageManager.PERMISSION_DENIED
+        engine.stopAsyncSearch()
+        drainPostedRunnables()
+        assertFalse("stopAsyncSearch must clear scanning even when BLUETOOTH_SCAN is revoked", engine.isScanning())
+        assertTrue("stopAsyncSearch must clear open GATT map", engine.getGattsMap().isEmpty())
+        verify(exactly = 1) { probeGatt.close() }
+
+        // Null adapter in both startAsyncSearch() and stopAsyncSearch() must never NPE
+        val nullAdapterEngine = TestSearchEngine(mockContext, DeviceType.HRM, mockCallback)
+        nullAdapterEngine.mBluetoothAdapter = null
+        nullAdapterEngine.startAsyncSearch()
+        assertFalse(nullAdapterEngine.isScanning())
+        nullAdapterEngine.scanning = true
+        nullAdapterEngine.stopAsyncSearch()
+        assertFalse(nullAdapterEngine.isScanning())
+
+        // 2) onCharacteristicRead clones characteristic.getValue() synchronously before posting to mHandler
+        val cloneEngine = TestSearchEngine(mockContext, DeviceType.HRM, mockCallback)
+        val addr = "AA:BB:CC:DD:EE:92"
+        val gatt = mockk<BluetoothGatt>(relaxed = true)
+        val dev = mockk<BluetoothDevice>(relaxed = true)
+        every { gatt.device } returns dev
+        every { dev.address } returns addr
+        val mutablePayload = "Garmin\u0000".toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+        val mfgChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mfgChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MANUFACTURER_NAME
+        every { mfgChar.value } returns mutablePayload
+        every { mfgChar.getValue() } returns mutablePayload
+
+        cloneEngine.getGattsMap()[addr] = gatt
+        cloneEngine.getQueueMap()[addr] = java.util.LinkedList()
+        cloneEngine.getGattCallback().onCharacteristicRead(gatt, mfgChar, BluetoothGatt.GATT_SUCCESS)
+        // Mutate underlying buffer BEFORE posted handler runnable executes
+        mutablePayload.fill('X'.code.toByte())
+        drainPostedRunnables()
+        verify(exactly = 1) { mockCallback.onNewDeviceFound(DeviceType.HRM, addr, any(), "Garmin", any()) }
+
+        // 3) BIKE_RADAR discovery accepts UUID_SERVICE_GARMIN_MEMBER symmetrically in readNextCharacteristic()
+        val radarEngine = TestSearchEngine(mockContext, DeviceType.BIKE_RADAR, mockCallback)
+        val radarAddr = "AA:BB:CC:DD:EE:93"
+        val radarGatt = mockk<BluetoothGatt>(relaxed = true)
+        every { radarGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns null
+        every { radarGatt.getService(BluetoothConstants.UUID_SERVICE_GARMIN_MEMBER) } returns mockk(relaxed = true)
+        radarEngine.getGattsMap()[radarAddr] = radarGatt
+        radarEngine.getQueueMap()[radarAddr] = java.util.LinkedList()
+
+        radarEngine.readNextCharacteristic(radarAddr)
+        verify(exactly = 1) { mockCallback.onNewDeviceFound(DeviceType.BIKE_RADAR, radarAddr, any(), any(), any()) }
+        verify(exactly = 1) { radarGatt.close() }
     }
 }
 

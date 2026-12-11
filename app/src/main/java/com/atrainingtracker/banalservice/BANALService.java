@@ -413,10 +413,10 @@ public class BANALService
     }
 
     public static boolean isSearching() {
-        if (DEBUG)
-            Log.d(TAG, "isSearching(): returning " + DeviceManager.isSearchingForARemoteDevice());
-
-        return DeviceManager.isSearchingForARemoteDevice();
+        DeviceManager dm = cDeviceManager;
+        boolean searching = dm != null && dm.isSearchingForARemoteDevice();
+        if (DEBUG) Log.d(TAG, "isSearching(): returning " + searching);
+        return searching;
     }
 
     @Nullable

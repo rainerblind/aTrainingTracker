@@ -391,6 +391,8 @@ object RadarLightController {
                 SmartBrakeLightDetector.isEnabled = cfg.radarBrakeLightEnabled
                 onPreferencesUpdated(cfg)
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Throwable) {
             // Ignore in isolated/unattached contexts
         }

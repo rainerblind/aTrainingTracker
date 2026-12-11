@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -374,5 +375,34 @@ class MyBTLEDeviceQueueTest {
 
         assertFalse("Pending flag must clear after 0x2A29 read callback", testDevice.isGattOperationPendingForTesting)
         assertEquals("Polar Electro Oy", testDevice.manufacturerName)
+    }
+
+    @Test
+    @Tst("TST-CON-073.2")
+    fun staleGattCallbacks_doNotAdvanceActiveQueueOrMutateState_tstCon073_2() {
+        val staleGatt = mockk<BluetoothGatt>(relaxed = true)
+        val desc1 = mockk<BluetoothGattDescriptor>(relaxed = true)
+        val desc2 = mockk<BluetoothGattDescriptor>(relaxed = true)
+        val ch = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockGatt.writeDescriptor(any()) } returns true
+        every { ch.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MANUFACTURER_NAME
+        every { ch.value } returns "StaleMfg".toByteArray(java.nio.charset.StandardCharsets.UTF_8)
+
+        testDevice.enqueueWriteDescriptor(desc1, byteArrayOf(0x01, 0x00))
+        testDevice.enqueueWriteDescriptor(desc2, byteArrayOf(0x02, 0x00))
+        assertTrue(testDevice.isGattOperationPendingForTesting)
+        assertEquals(1, testDevice.gattQueueForTesting.size)
+
+        // Stale gatt1 callbacks across all 4 GATT operation completions must be ignored completely
+        testDevice.gattCallbackForTesting.onCharacteristicRead(staleGatt, ch, BluetoothGatt.GATT_SUCCESS)
+        testDevice.gattCallbackForTesting.onDescriptorWrite(staleGatt, desc1, BluetoothGatt.GATT_SUCCESS)
+        testDevice.gattCallbackForTesting.onCharacteristicWrite(staleGatt, ch, BluetoothGatt.GATT_SUCCESS)
+        testDevice.gattCallbackForTesting.onMtuChanged(staleGatt, 247, BluetoothGatt.GATT_SUCCESS)
+
+        assertTrue("Active op #1 must remain pending after stale callbacks", testDevice.isGattOperationPendingForTesting)
+        assertEquals("Op #2 must remain queued (not prematurely dispatched)", 1, testDevice.gattQueueForTesting.size)
+        io.mockk.verify(exactly = 1) { mockGatt.writeDescriptor(desc1) }
+        io.mockk.verify(exactly = 0) { mockGatt.writeDescriptor(desc2) }
+        assertEquals(null, testDevice.lastWriteCompletedCharacteristic)
     }
 }

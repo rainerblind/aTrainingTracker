@@ -159,8 +159,8 @@ class PolarOnlineStreamingBridgeTest {
         val service = Robolectric.setupService(BANALService::class.java)
         val repo = DeviceDataRepository(context, Dispatchers.Unconfined, Dispatchers.Unconfined)
         val dm = DeviceManager(service, sensorManager, repo)
-        val optedInDevice = dm.createNewBluetoothLEDevice(optedInId, DeviceType.HRM, "AA:BB:CC:DD:EE:11")
-        val disabledDevice = dm.createNewBluetoothLEDevice(disabledId, DeviceType.HRM, "AA:BB:CC:DD:EE:12")
+        val optedInDevice = dm.createNewBluetoothLEDevice(optedInId, DeviceType.HRM, "AA:BB:CC:DD:EE:11") ?: dm.getMyDeviceById(optedInId)
+        val disabledDevice = dm.createNewBluetoothLEDevice(disabledId, DeviceType.HRM, "AA:BB:CC:DD:EE:12") ?: dm.getMyDeviceById(disabledId)
 
         assertTrue("Opted-in Polar H10 must instantiate PolarOnlineStreamingBridge", optedInDevice is PolarOnlineStreamingBridge)
         assertTrue("Disabled Polar H10 must keep BTLEHeartRateDevice", disabledDevice is BTLEHeartRateDevice)

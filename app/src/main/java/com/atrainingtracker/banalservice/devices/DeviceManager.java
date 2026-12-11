@@ -86,7 +86,6 @@ import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
-import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.LongSupplier;
 
 import static com.atrainingtracker.banalservice.BSportType.UNKNOWN;
@@ -101,7 +100,7 @@ import javax.annotation.Nullable;
 public class DeviceManager {
     private static final String TAG = "DeviceManager";
     private static final boolean DEBUG = BANALService.getDebug(false);
-    protected static volatile MyRemoteDevice cMyRemoteDeviceCurrentlySearchingFor = null;
+    protected volatile MyRemoteDevice cMyRemoteDeviceCurrentlySearchingFor = null;
     protected Context mContext;
     protected volatile ClockDevice mClockDevice;
     protected volatile BatteryDevice mBatteryDevice;
@@ -113,8 +112,6 @@ public class DeviceManager {
     protected volatile HRVMetricsDevice mHrvMetricsDevice;
     protected IntentFilter mPairingChangedFilter = new IntentFilter(BANALService.PAIRING_CHANGED);
     protected IntentFilter mPolarLiveImuChangedFilter = new IntentFilter(BANALService.POLAR_LIVE_IMU_CHANGED);
-    // protected IntentFilter mRemoveDeviceFilter            = new IntentFilter(BANALService.REMOVE_DEVICE);
-    // protected IntentFilter mCreateNewDeviceFilter    = new IntentFilter(BANALService.CREATE_NEW_DEVICE);
     protected IntentFilter mSearchingStoppedForOneFilter = new IntentFilter(BANALService.SEARCHING_STOPPED_FOR_ONE_INTENT);
     protected IntentFilter mStartSearchingForNewDevicesFilter = new IntentFilter(BANALService.START_SEARCHING_FOR_NEW_DEVICES_INTENT);
     protected IntentFilter mStopSearchingForNewDevicesFilter = new IntentFilter(BANALService.STOP_SEARCHING_FOR_NEW_DEVICES_INTENT);
@@ -132,7 +129,6 @@ public class DeviceManager {
     private final Executor mMainExecutor;
     private final Object mDeviceDbLock = new Object();
     private final Object mRemoteDeviceLifecycleLock = new Object();
-    private final Map<Long, AtomicLong> mLiveImuHandoffGenerations = new ConcurrentHashMap<>();
     private final Set<Long> mPendingTeardownDeviceIds = ConcurrentHashMap.newKeySet();
     private volatile boolean mIsShutDown = false;
     private int mSdkInt = Build.VERSION.SDK_INT;
@@ -155,23 +151,23 @@ public class DeviceManager {
             long deviceID = intent.getLongExtra(BANALService.DEVICE_ID, -1);
             if (DEBUG)
                 Log.i(TAG, "finished searching for a remote device, success=" + success + ", deviceID=" + deviceID);
+            final MyRemoteDevice deviceToGiveUp;
             final boolean shouldSearchNext;
             synchronized (mSearchQueue) {
                 MyRemoteDevice current = cMyRemoteDeviceCurrentlySearchingFor;
-                if (current != null
-                        && current.getDeviceId() == deviceID) {  // it is indeed the device that we are currently searching
+                if (current != null && current.getDeviceId() == deviceID) {
                     cMyRemoteDeviceCurrentlySearchingFor = null;
-                    getPeriodicRetryCoordinator().handleSearchStoppedForCurrentDevice(current, deviceID, success, mMyRemoteDevices, mMyRemoteDeviceTries, mSearchQueue,
-                            () -> cMyRemoteDeviceCurrentlySearchingFor, () -> { detachIfRrBeatSource(current); current.shutDown(); mMyRemoteDevices.remove(deviceID); }, DeviceManager.this::searchForNextRemoteDevice);
+                    deviceToGiveUp = getPeriodicRetryCoordinator().handleSearchStoppedForCurrentDevice(current, deviceID, success, mMyRemoteDevices, mMyRemoteDeviceTries, mSearchQueue,
+                            () -> cMyRemoteDeviceCurrentlySearchingFor, () -> { detachIfRrBeatSource(current); current.shutDown(); }, DeviceManager.this::searchForNextRemoteDevice);
                     shouldSearchNext = true;
                 } else {
+                    deviceToGiveUp = null;
                     shouldSearchNext = false;
                     if (DEBUG) Log.d(TAG, "Ignoring search stop broadcast from non-active peripheral device ID: " + deviceID + " (0x" + Long.toHexString(deviceID) + ")");
                 }
             }
-            if (shouldSearchNext) {
-                searchForNextRemoteDevice();
-            }
+            if (deviceToGiveUp != null) { detachIfRrBeatSource(deviceToGiveUp); deviceToGiveUp.shutDown(); }
+            if (shouldSearchNext) searchForNextRemoteDevice();
         }
     };
 
@@ -252,6 +248,7 @@ public class DeviceManager {
 
         @Override
         public void onNewDeviceFound(DeviceType deviceType, int antDeviceNumber, String deviceDisplayName, boolean pairingRecommendation, String manufacturer, int batteryPercentage) {
+            if (mIsShutDown) return;
             if (DEBUG)
                 Log.d(TAG, "onNewANTDeviceFound: " + deviceType.name() + ", Ant Nr:" + antDeviceNumber);
 
@@ -292,7 +289,7 @@ public class DeviceManager {
                 }
             }
 
-            if (deviceId > 0) {
+            if (deviceId > 0 && !mIsShutDown) {
                 if (isNew && shouldAutoPair && !isWorkoutActive) {
                     pairingChanged(deviceId, true);
                 }
@@ -311,6 +308,7 @@ public class DeviceManager {
                                      String name,
                                      String manufacturer,
                                      int batteryPercentage) {
+            if (mIsShutDown) return;
             if (DEBUG)
                 Log.d(TAG, "onNewBluetoothDeviceFound: " + deviceType.name() + ", BT address: " + BluetoothMACAddress);
 
@@ -339,7 +337,7 @@ public class DeviceManager {
                 }
             }
 
-            if (deviceId > 0) {
+            if (deviceId > 0 && !mIsShutDown) {
                 if (isNew && shouldAutoPair && !isWorkoutActive) {
                     pairingChanged(deviceId, true);
                 }
@@ -768,7 +766,7 @@ public class DeviceManager {
         }
     }
 
-    public static boolean isSearchingForARemoteDevice() {
+    public boolean isSearchingForARemoteDevice() {
         return cMyRemoteDeviceCurrentlySearchingFor != null;
     }
 
@@ -790,35 +788,41 @@ public class DeviceManager {
 
     public void shutDown() {
         if (DEBUG) Log.d(TAG, "shutDown()");
-        List<MyDevice> devicesToShutDown;
+        final List<MyDevice> devicesToShutDown = new ArrayList<>();
         synchronized (mRemoteDeviceLifecycleLock) {
             mIsShutDown = true;
-            devicesToShutDown = getMyDeviceList();
+            for (MyDevice d : new MyDevice[]{mClockDevice, mBatteryDevice, mVerticalSpeedAndSlopeDevice, mCyclingPowerMetricsDevice, mHrvMetricsDevice}) {
+                if (d != null) devicesToShutDown.add(d);
+            }
+            devicesToShutDown.addAll(mMyRemoteDevices.values());
             mMyRemoteDevices.clear();
-            mSearchQueue.clear();
-            mMyRemoteDeviceTries.clear();
+            synchronized (mSearchQueue) {
+                cMyRemoteDeviceCurrentlySearchingFor = null;
+                mSearchQueue.clear();
+                mMyRemoteDeviceTries.clear();
+            }
             mNewlyFoundDevices.clear();
+        }
+        final List<MyDevice> locationDevicesToShutDown = new ArrayList<>(3);
+        synchronized (this) {
+            if (mSpeedAndLocationDevice_GPS != null) { locationDevicesToShutDown.add(mSpeedAndLocationDevice_GPS); mSpeedAndLocationDevice_GPS = null; }
+            if (mSpeedAndLocationDevice_GoogleFused != null) { locationDevicesToShutDown.add(mSpeedAndLocationDevice_GoogleFused); mSpeedAndLocationDevice_GoogleFused = null; }
+            if (mAttFusedDevice != null) { locationDevicesToShutDown.add(mAttFusedDevice); mAttFusedDevice = null; }
         }
         // Non-blocking shutdownNow() is required here; ExecutorService.close() (JDK 19+/API 35+) blocks on termination.
         @SuppressWarnings("PMD.CloseResource")
         ExecutorService ownedExec = mOwnedDbExecutor;
         mOwnedDbExecutor = null;
-        if (ownedExec != null && !ownedExec.isShutdown()) {
-            ownedExec.shutdownNow();
-        }
+        if (ownedExec != null && !ownedExec.isShutdown()) ownedExec.shutdownNow();
         if (mPeriodicRetryCoordinator != null) mPeriodicRetryCoordinator.shutDown();
         if (mBluetoothStateMonitor != null) mBluetoothStateMonitor.unregister();
         BleScanCoordinator.endPairedSearchSession();
-        mLiveImuHandoffGenerations.clear();
         mPendingTeardownDeviceIds.clear();
 
         stopSearchForNewRemoteDevices();
+        for (MyDevice myDevice : devicesToShutDown) myDevice.shutDown();
+        for (MyDevice locDevice : locationDevicesToShutDown) locDevice.shutDown();
 
-        for (MyDevice myDevice : devicesToShutDown) {
-            myDevice.shutDown();
-        }
-
-        cMyRemoteDeviceCurrentlySearchingFor = null;
         for (RrBeatSource source : new ArrayList<>(mRrSourceRelayListeners.keySet())) {
             detachIfRrBeatSource(source);
         }
@@ -831,9 +835,6 @@ public class DeviceManager {
 
         mClockDevice = null;
         mBatteryDevice = null;
-        mSpeedAndLocationDevice_GPS = null;
-        mSpeedAndLocationDevice_GoogleFused = null;
-        mAttFusedDevice = null;
         mVerticalSpeedAndSlopeDevice = null;
         mCyclingPowerMetricsDevice = null;
         mHrvMetricsDevice = null;
@@ -841,7 +842,6 @@ public class DeviceManager {
         LifecycleUtils.safeUnregisterReceiver(mContext, mPairingChangedReceiver, TAG);
         LifecycleUtils.safeUnregisterReceiver(mContext, mPolarLiveImuChangedReceiver, TAG);
         LifecycleUtils.safeUnregisterReceiver(mContext, mSearchingStoppedForOneReceiver, TAG);
-        // mContext.unregisterReceiver(mStartSearchingReceiver);
         LifecycleUtils.safeUnregisterReceiver(mContext, mStartSearchingForNewDevicesReceiver, TAG);
         LifecycleUtils.safeUnregisterReceiver(mContext, mStopSearchingForNewDevicesReceiver, TAG);
         LifecycleUtils.safeUnregisterReceiver(mContext, mTrackingStateChangedReceiver, TAG);
@@ -879,7 +879,7 @@ public class DeviceManager {
                     boolean active;
                     synchronized (mRemoteDeviceLifecycleLock) {
                         active = !mIsShutDown && mMyRemoteDevices.get(deviceId) == myRemoteDevice;
-                        if (active) {
+                        if (active) synchronized (mSearchQueue) {
                             mMyRemoteDeviceTries.put(myRemoteDevice, Math.max(1, TrainingApplication.getNumberOfSearchTries()));
                         }
                     }
@@ -929,7 +929,7 @@ public class DeviceManager {
         final MyRemoteDevice deviceToStart;
         final boolean queueExhausted;
         synchronized (mSearchQueue) {
-            if (cMyRemoteDeviceCurrentlySearchingFor != null) return;
+            if (mIsShutDown || cMyRemoteDeviceCurrentlySearchingFor != null) return;
             MyRemoteDevice selected = null;
             boolean exhausted = false;
             while (true) {
@@ -960,6 +960,7 @@ public class DeviceManager {
             deviceToStart = selected;
             queueExhausted = exhausted;
         }
+        if (mIsShutDown) return;
         if (deviceToStart != null) {
             deviceToStart.startSearching();
         } else if (queueExhausted) {
@@ -1005,23 +1006,19 @@ public class DeviceManager {
         synchronized (mRemoteDeviceLifecycleLock) {
             if (mIsShutDown) return;
             if (DEBUG) Log.i(TAG, "in startSearchForPairedDevices(): added all paired remote devices");
-            for (MyRemoteDevice myRemoteDevice : existingRemoteDevices) {
-                if (DEBUG) Log.i(TAG, "adding existing device with ID " + myRemoteDevice.getDeviceId() + " to the head of the search queue");
-                if (!mSearchQueue.contains(myRemoteDevice)) {
-                    mSearchQueue.addFirst(myRemoteDevice);
+            synchronized (mSearchQueue) {
+                for (MyRemoteDevice myRemoteDevice : existingRemoteDevices) {
+                    if (DEBUG) Log.i(TAG, "adding existing device with ID " + myRemoteDevice.getDeviceId() + " to the head of the search queue");
+                    if (!mSearchQueue.contains(myRemoteDevice)) mSearchQueue.addFirst(myRemoteDevice);
                 }
-            }
-            if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
-                Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
-                while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
-                    mSearchQueue.removeLast();
+                if (isFreeTierQuotaRestricted() && mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+                    Log.i(TAG, "startSearchForPairedDevices(): Clamping search queue from " + mSearchQueue.size() + " to " + com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES + " on Free tier");
+                    while (mSearchQueue.size() > com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) mSearchQueue.removeLast();
                 }
+                mMyRemoteDeviceTries.clear();
+                for (MyRemoteDevice myRemoteDevice : mSearchQueue) mMyRemoteDeviceTries.put(myRemoteDevice, TrainingApplication.getNumberOfSearchTries());
+                queueSnapshot = new ArrayList<>(mSearchQueue);
             }
-            mMyRemoteDeviceTries.clear();
-            for (MyRemoteDevice myRemoteDevice : mSearchQueue) {
-                mMyRemoteDeviceTries.put(myRemoteDevice, TrainingApplication.getNumberOfSearchTries());
-            }
-            queueSnapshot = new ArrayList<>(mSearchQueue);
         }
         if (mIsShutDown) return;
 
@@ -1287,7 +1284,6 @@ public class DeviceManager {
                 boolean alreadyMatching = wantsBridge ? (current instanceof PolarOnlineStreamingBridge) : (current instanceof BTLEHeartRateDevice);
                 if (alreadyMatching) return;
             }
-            mLiveImuHandoffGenerations.computeIfAbsent(deviceId, id -> new AtomicLong(0L)).incrementAndGet();
             if (!mPendingTeardownDeviceIds.add(deviceId)) return;
             if (current != null) {
                 removeAndStopRemoteDevice(deviceId, () -> onLiveImuTeardownComplete(deviceId));
@@ -1344,6 +1340,7 @@ public class DeviceManager {
     }
 
     public MyRemoteDevice createNewANTDevice(long deviceID, DeviceType deviceType, int antDeviceNumber) {
+        if (mIsShutDown) return null;
         if (DEBUG) Log.d(TAG, "createNewANTDevice: " + deviceType.name());
 
         if (mMyRemoteDevices.containsKey(deviceID)) {
@@ -1372,11 +1369,7 @@ public class DeviceManager {
                 myANTDevice = new ANTBikeCadenceDevice(mContext, mSensorManager, deviceID, antDeviceNumber);
                 break;
             case BIKE_SPEED_AND_CADENCE:
-                if (DEBUG)
-                    Log.d(TAG, "creating combined BikeSpeedAndCadence device => speed and cadence");
-                // MyANTDevice device = new ANTBikeCadenceDevice(mContext, mSensorManager, deviceID, true);
-                // device.startSearching();
-                // mMyANTDeviceMap.put(deviceIDString + "-combined", device);
+                if (DEBUG) Log.d(TAG, "creating combined BikeSpeedAndCadence device => speed and cadence");
                 myANTDevice = new ANTBikeSpeedAndCadenceDevice(mContext, mSensorManager, deviceID, antDeviceNumber);
                 break;
             case BIKE_POWER:
@@ -1411,7 +1404,9 @@ public class DeviceManager {
                     rejected = true;
                 } else {
                     attachIfRrBeatSource(deviceToRegister);
-                    mSearchQueue.addFirst(deviceToRegister);
+                    synchronized (mSearchQueue) {
+                        if (!mSearchQueue.contains(deviceToRegister)) mSearchQueue.addFirst(deviceToRegister);
+                    }
                     rejected = false;
                 }
             }
@@ -1425,6 +1420,7 @@ public class DeviceManager {
 
     @SuppressLint("NewApi")
     public MyRemoteDevice createNewBluetoothLEDevice(long deviceID, DeviceType deviceType, String address) {
+        if (mIsShutDown) return null;
         if (DEBUG) Log.d(TAG, "createNewBluetoothDevice: " + deviceType.name());
 
         if (mMyRemoteDevices.containsKey(deviceID)) {
@@ -1485,6 +1481,7 @@ public class DeviceManager {
 
     // TODO: code is very similar to createPairedRemoteDevices, so the code might be merged?
     protected MyRemoteDevice createRemoteDevice(long deviceId) {
+        if (mIsShutDown) return null;
         Protocol protocol = mDeviceRegistry.getProtocol(deviceId);
         DeviceType deviceType = mDeviceRegistry.getDeviceType(deviceId);
         MyRemoteDevice myRemoteDevice = null;
@@ -1506,10 +1503,12 @@ public class DeviceManager {
     }
 
     public void createPairedRemoteDevices(Protocol protocol) {
+        if (mIsShutDown) return;
         if (DEBUG) Log.d(TAG, "createPairedRemoteDevices()");
 
         List<PairedRemoteDeviceRecord> pairedDevices = mDeviceRegistry.getPairedRemoteDeviceRecords(protocol);
         for (PairedRemoteDeviceRecord device : pairedDevices) {
+            if (mIsShutDown) break;
             if (device.isPaired()) {
                 if (isFreeTierQuotaRestricted() && mMyRemoteDevices.size() >= com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
                     Log.i(TAG, "createPairedRemoteDevices(): Free tier external sensor quota reached (" + mMyRemoteDevices.size() + "), clamping connection");
@@ -1563,37 +1562,27 @@ public class DeviceManager {
 
     public void startSearchForNewRemoteDevices(Protocol protocol, DeviceType deviceType) {
         if (DEBUG) Log.i(TAG, "startSearchForNewRemoteDevices");
-
-        if (deviceType == DeviceType.ALL) return;
-
+        if (mIsShutDown || deviceType == DeviceType.ALL) return;
         mNewlyFoundDevices.clear();
-
         switch (protocol) {
             case ANT_PLUS:
-
                 ANTSearchForNewDevicesEngineMultiDeviceSearch prevAntEngine = mAntAsyncSearchEngine;
-                if (prevAntEngine != null) {
-                    prevAntEngine.stopAsyncSearch();
-                }
-
+                if (prevAntEngine != null) prevAntEngine.stopAsyncSearch();
                 ANTSearchForNewDevicesEngineMultiDeviceSearch newAntEngine = new ANTSearchForNewDevicesEngineMultiDeviceSearch(mContext, deviceType, mANTAsyncSearchEngineInterface);
                 mAntAsyncSearchEngine = newAntEngine;
+                if (mIsShutDown) { mAntAsyncSearchEngine = null; newAntEngine.stopAsyncSearch(); return; }
                 newAntEngine.startAsyncSearch();
-
                 break;
-
             case BLUETOOTH_LE:
-
                 BTSearchForNewDevicesEngine prevBtEngine = mBTSearchForNewDevicesEngine;
                 if (prevBtEngine != null) {
                     if (DEBUG) Log.i(TAG, "stopping previous asyncSearchEngine");
                     prevBtEngine.stopAsyncSearch();
                 }
-
                 BTSearchForNewDevicesEngine newBtEngine = new BTSearchForNewDevicesEngine(mContext, deviceType, mBTSearchInterface);
                 mBTSearchForNewDevicesEngine = newBtEngine;
+                if (mIsShutDown) { mBTSearchForNewDevicesEngine = null; newBtEngine.stopAsyncSearch(); return; }
                 newBtEngine.startAsyncSearch();
-
                 break;
         }
     }

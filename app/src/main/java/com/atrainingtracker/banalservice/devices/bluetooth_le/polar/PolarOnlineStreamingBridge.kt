@@ -862,9 +862,9 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
     }
     @SuppressLint("NewApi")
     override fun startSearching() {
-        if (isShutDown.get() || sdkIntProvider() < Build.VERSION_CODES.TIRAMISU) { notifyStopSearching(false); return }
-        if (isOfflineGattYielded()) { resumeSearchAfterOfflineSync.set(true); notifyStopSearching(false); return }
-        if (isReceivingData()) { notifyStopSearching(true); return }
+        if (isShutDown.get() || sdkIntProvider() < Build.VERSION_CODES.TIRAMISU) { notifySearchResult(false); return }
+        if (isOfflineGattYielded()) { resumeSearchAfterOfflineSync.set(true); notifySearchResult(false); return }
+        if (isReceivingData()) { notifySearchResult(true); return }
         idleTornDownAfterSession.set(false); cancelReconnectJob(); notifyStartSearching()
         PolarOfflineGattCoordinator.registerDeviceAliases(polarId, macAddress)
         val timeoutMs = searchTimeoutMsProvider()

@@ -194,7 +194,7 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
         var detachNever = 0
         var detachMia = 0
 
-        coordinator.handleSearchStoppedForCurrentDevice(
+        val giveUpNever = coordinator.handleSearchStoppedForCurrentDevice(
             current = neverConnected,
             deviceId = 201L,
             success = false,
@@ -205,12 +205,14 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
             detachAndGiveUpDevice = { detachNever++ },
             searchNextRunnable = {}
         )
-        assertEquals("Never-connected sensor must detach and give up cleanly", 1, detachNever)
+        assertTrue("Never-connected sensor must be returned for post-lock give-up", giveUpNever === neverConnected)
+        assertEquals("Immediate give-up must NOT invoke detachAndGiveUpDevice while caller holds mSearchQueue", 0, detachNever)
+        assertFalse("remoteDevices must remove never-connected sensor in-lock", remoteDevices.containsKey(201L))
         assertFalse("Never-connected sensor must NOT schedule periodic retry", coordinator.hasPendingRetryForTesting(201L))
         assertFalse("deviceTries must be cleared on give-up", deviceTries.containsKey(neverConnected))
         assertTrue(scheduled.isEmpty())
 
-        coordinator.handleSearchStoppedForCurrentDevice(
+        val giveUpMia = coordinator.handleSearchStoppedForCurrentDevice(
             current = miaDevice,
             deviceId = 202L,
             success = false,
@@ -221,6 +223,7 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
             detachAndGiveUpDevice = { detachMia++ },
             searchNextRunnable = {}
         )
+        assertNull("MIA sensor must NOT be returned for give-up while periodic retry is enabled", giveUpMia)
         assertEquals("MIA sensor must NOT detach while periodic retry is enabled", 0, detachMia)
         assertTrue("MIA sensor must schedule periodic retry", coordinator.hasPendingRetryForTesting(202L))
         assertEquals(32_000L, scheduled.single().first)
@@ -264,6 +267,7 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
         // Case 2: same device instance had session connection state reset -> clears delay & detaches cleanly
         remoteDevices[301L] = original
         miaConnectedInSession = true
+        var heldLockInDetach = true
         coordinator.handleSearchStoppedForCurrentDevice(
             current = original,
             deviceId = 301L,
@@ -272,12 +276,17 @@ class DeviceSearchPeriodicRetryCoordinatorTest {
             deviceTries = deviceTries,
             searchQueue = searchQueue,
             currentlySearchingSupplier = { null },
-            detachAndGiveUpDevice = { detachCount++ },
+            detachAndGiveUpDevice = {
+                heldLockInDetach = Thread.holdsLock(searchQueue)
+                detachCount++
+            },
             searchNextRunnable = {}
         )
         miaConnectedInSession = false
         scheduled.last().second.run()
         assertEquals("Reset MIA device must detach when timer fires", 1, detachCount)
+        assertFalse("Periodic timer give-up must invoke detachAndGiveUpDevice outside synchronized(searchQueue)", heldLockInDetach)
+        assertFalse("Reset MIA device must be removed from remoteDevices", remoteDevices.containsKey(301L))
         assertNull("Stale delay state must be cleared on reset give-up", coordinator.getLastDelayMsForTesting(301L))
         assertTrue(searchQueue.isEmpty())
     }

@@ -408,6 +408,7 @@ class BLEReconnectRobustnessTest {
         assertEquals(8000L, device.currentReconnectDelayMs)
 
         // Peripheral returns and connects: backoff must reset to 1,000ms
+        device.setBluetoothGattForTesting(mockGatt)
         callback.onConnectionStateChange(mockGatt, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
         assertEquals(1000L, device.currentReconnectDelayMs)
         assertTrue(device.hasConnectedInSession())
