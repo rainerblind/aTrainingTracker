@@ -472,6 +472,11 @@ public class DeviceManager {
         }
         if (bleToUnwind instanceof MyBTLEDevice) ((MyBTLEDevice) bleToUnwind).onBluetoothAdapterTurnedOff();
         else if (bleToUnwind instanceof PolarOnlineStreamingBridge) ((PolarOnlineStreamingBridge) bleToUnwind).onBluetoothAdapterTurnedOff();
+        for (MyRemoteDevice dev : getRemoteDeviceList()) {
+            if (dev != bleToUnwind && dev instanceof MyBTLEDevice && ((MyBTLEDevice) dev).hasActiveGattOrRegisteredSensors()) {
+                ((MyBTLEDevice) dev).onBluetoothAdapterTurnedOff();
+            }
+        }
         if (bleToUnwind != null) searchForNextRemoteDevice();
     }
 

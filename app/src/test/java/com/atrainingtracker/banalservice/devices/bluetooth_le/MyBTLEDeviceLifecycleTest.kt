@@ -919,4 +919,120 @@ class MyBTLEDeviceLifecycleTest {
         verify(exactly = 0) { api31Gatt.disconnect() }
         verify(exactly = 0) { api31Gatt.close() }
     }
+
+    @Test
+    @Tst("TST-CON-072.1")
+    fun replacementGattAndSameHandleReconnect_whileSensorsRegistered_reconfiguresServicesAndRemainsIdempotent_tstCon072_1() {
+        val gatt1 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt2 = mockk<BluetoothGatt>(relaxed = true)
+        every { gatt1.getService(any()) } returns null
+        every { gatt2.getService(any()) } returns null
+
+        var registerCalls = 0
+        var lastActiveCalls = 0
+        val configuredGatts = mutableListOf<BluetoothGatt>()
+        val device = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 721L, "AA:BB:CC:DD:EE:71") {
+            override fun getBuildVersionSdkInt(): Int = Build.VERSION_CODES.S
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            override fun registerSensors() {
+                registerCalls++
+                super.registerSensors()
+            }
+            override fun setLastActive() {
+                lastActiveCalls++
+                super.setLastActive()
+            }
+            override fun configureServices(gatt: BluetoothGatt) {
+                configuredGatts.add(gatt)
+            }
+            fun getStateForTest(): State = mState
+            fun isSensorsRegisteredForTest(): Boolean = sensorsRegistered()
+            fun setBatteryCharForTest(c: BluetoothGattCharacteristic?) { mBatteryCharacteristic = c }
+            fun getBatteryCharForTest(): BluetoothGattCharacteristic? = mBatteryCharacteristic
+        }
+
+        // 1. Initial connection on gatt1 configures services, sets lastActive, and registers sensors once
+        device.setBluetoothGattForTesting(gatt1)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        postedRunnables.clear()
+        device.gattCallbackForTesting.onServicesDiscovered(gatt1, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getStateForTest())
+        assertTrue(device.isSensorsRegisteredForTest())
+        assertEquals(1, registerCalls)
+        assertEquals(1, lastActiveCalls)
+        assertEquals(listOf(gatt1), configuredGatts)
+
+        // 2. Duplicate onServicesDiscovered on SAME already-configured gatt1 is strictly idempotent
+        device.gattCallbackForTesting.onServicesDiscovered(gatt1, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals("Duplicate onServicesDiscovered on same GATT must not re-run configureServices", 1, configuredGatts.size)
+        assertEquals(1, registerCalls)
+        assertEquals(1, lastActiveCalls)
+
+        // 3. Replacement gatt2 while sensorsRegistered()==true MUST configure gatt2 & update lastActive without duplicating registerSensors()
+        device.setBluetoothGattForTesting(gatt2)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        postedRunnables.clear()
+        device.gattCallbackForTesting.onServicesDiscovered(gatt2, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getStateForTest())
+        assertEquals("registerSensors must NOT be duplicated when sensorsRegistered()==true", 1, registerCalls)
+        assertEquals("setLastActive must refresh on replacement GATT", 2, lastActiveCalls)
+        assertEquals(listOf(gatt1, gatt2), configuredGatts)
+
+        // 4. Same-handle autoConnect STATE_CONNECTED without STATE_DISCONNECTED clears stale queue/battery/mConfiguredGatt and aborts stale R1
+        device.enqueueWriteDescriptor(mockk(relaxed = true), byteArrayOf(1))
+        device.setBatteryCharForTest(mockCharacteristic)
+        assertTrue(device.isGattOperationPendingForTesting)
+        // Queue a stale R1 on gatt2 before concurrent STATE_CONNECTED resets mState/mConfiguredGatt
+        device.setBluetoothGattForTesting(null)
+        device.setBluetoothGattForTesting(gatt2)
+        postedRunnables.clear()
+        device.gattCallbackForTesting.onServicesDiscovered(gatt2, BluetoothGatt.GATT_SUCCESS)
+        // Execute outer onServicesDiscovered runnable -> posts inner configureTask (R1)
+        postedRunnables.removeAt(0).run()
+        assertEquals("Inner configureTask R1 must be queued", 1, postedRunnables.size)
+        val staleR1 = postedRunnables.removeAt(0)
+
+        // Concurrent Binder STATE_CONNECTED on same gatt2 clears queue, pending flag, battery ref, and mConfiguredGatt
+        device.gattCallbackForTesting.onConnectionStateChange(gatt2, BluetoothGatt.GATT_SUCCESS, BluetoothProfile.STATE_CONNECTED)
+        assertFalse("STATE_CONNECTED must clear mGattOperationPending", device.isGattOperationPendingForTesting)
+        assertTrue("STATE_CONNECTED must clear mGattQueue", device.gattQueueForTesting.isEmpty())
+        assertNull("STATE_CONNECTED must clear stale mBatteryCharacteristic", device.getBatteryCharForTest())
+        assertEquals(MyBTLEDevice.State.CONNECTED_TO_GATT, device.getStateForTest())
+
+        // Stale R1 running after concurrent STATE_CONNECTED must abort cleanly without premature configureServices
+        staleR1.run()
+        assertEquals("Stale R1 must not invoke configureServices after concurrent STATE_CONNECTED", 2, configuredGatts.size)
+
+        // Fresh onServicesDiscovered(gatt2) after same-handle STATE_CONNECTED configures gatt2 cleanly
+        postedRunnables.clear()
+        device.gattCallbackForTesting.onServicesDiscovered(gatt2, BluetoothGatt.GATT_SUCCESS)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals(listOf(gatt1, gatt2, gatt2), configuredGatts)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getStateForTest())
+
+        // 5. Failed mHandler.post and permission-denied rollback allow subsequent retry to succeed
+        val gatt3 = mockk<BluetoothGatt>(relaxed = true)
+        every { gatt3.getService(any()) } returns null
+        device.setBluetoothGattForTesting(gatt3)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_TO_GATT)
+        every { anyConstructed<Handler>().post(any()) } returns false
+        device.readNextCharacteristic(gatt3)
+        // Restore Handler.post, deny permission on first try, then grant and verify retry succeeds
+        every { anyConstructed<Handler>().post(any()) } answers { postedRunnables.add(firstArg()); true }
+        every { ContextCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_CONNECT) } returns PackageManager.PERMISSION_DENIED
+        device.readNextCharacteristic(gatt3)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals("Permission denial must block configureServices and roll back mConfiguredGatt", 3, configuredGatts.size)
+
+        every { ContextCompat.checkSelfPermission(any(), Manifest.permission.BLUETOOTH_CONNECT) } returns PackageManager.PERMISSION_GRANTED
+        device.readNextCharacteristic(gatt3)
+        while (postedRunnables.isNotEmpty()) postedRunnables.removeAt(0).run()
+        assertEquals("Retry after rollback must invoke configureServices(gatt3)", listOf(gatt1, gatt2, gatt2, gatt3), configuredGatts)
+    }
 }

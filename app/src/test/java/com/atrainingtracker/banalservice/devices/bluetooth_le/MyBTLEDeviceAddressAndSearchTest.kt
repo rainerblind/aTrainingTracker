@@ -544,4 +544,88 @@ class MyBTLEDeviceAddressAndSearchTest {
         verify(atLeast = 1) { staleGatt.close() }
         assertNull(racingDev.getGatt())
     }
+
+    @Suppress("DEPRECATION")
+    @Tst("TST-CON-072.2")
+    @Test
+    fun scanAssistReplacementAndStaleConnectedSearch_clearsQueuesUnregistersAndConfiguresNewGatt_tstCon072_2() {
+        val address = "C6:CC:E3:F5:F0:37"
+        val gatt1 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt2 = mockk<BluetoothGatt>(relaxed = true)
+        val gatt3 = mockk<BluetoothGatt>(relaxed = true)
+        every { gatt1.getService(any()) } returns null
+        every { gatt2.getService(any()) } returns null
+        every { gatt3.getService(any()) } returns null
+        every { gatt1.writeDescriptor(any()) } returns true
+        every { gatt2.writeDescriptor(any()) } returns true
+
+        var unregisterCalls = 0
+        var teardownCleanupCalls = 0
+        val configuredGatts = mutableListOf<BluetoothGatt>()
+        val device = object : MyBTLEDevice(mockContext, mockSensorManager, DeviceType.HRM, 722L, address) {
+            override fun addSensors() {}
+            override fun measurementCharacteristicUpdate(gatt: BluetoothGatt?, characteristic: BluetoothGattCharacteristic?) {}
+            override fun unregisterSensors() { unregisterCalls++; super.unregisterSensors() }
+            override fun onGattTeardownCleanup() { teardownCleanupCalls++ }
+            override fun configureServices(gatt: BluetoothGatt) { configuredGatts.add(gatt) }
+            fun isSensorsRegisteredForTest(): Boolean = sensorsRegistered()
+            fun registerForTest() { registerSensors() }
+            fun setBatteryForTest(c: BluetoothGattCharacteristic?) { mBatteryCharacteristic = c }
+            fun getBatteryForTest(): BluetoothGattCharacteristic? = mBatteryCharacteristic
+            fun getStateForTest(): State = mState
+            fun getGattForTest(): BluetoothGatt? = mBluetoothGatt
+        }
+
+        // 1. Stale connected startSearching() (e.g., watchdog-starved radar) clears queues/battery, unregisters, cleans up, and closes gatt1
+        every { mockAdapter.bluetoothLeScanner } returns null
+        every { mockDevice.connectGatt(any(), any(), any(), any()) } returns gatt2
+        device.setBluetoothGattForTesting(gatt1)
+        device.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        device.registerForTest()
+        device.setBatteryForTest(mockk(relaxed = true))
+        device.enqueueWriteDescriptor(mockk(relaxed = true), byteArrayOf(0x01))
+        assertTrue(device.isGattOperationPendingForTesting)
+
+        device.startSearching()
+        assertEquals(1, unregisterCalls)
+        assertEquals(1, teardownCleanupCalls)
+        assertFalse("startSearching stale teardown must clear sensorsRegistered", device.isSensorsRegisteredForTest())
+        assertFalse("startSearching stale teardown must clear mGattOperationPending", device.isGattOperationPendingForTesting)
+        assertNull("startSearching stale teardown must clear mBatteryCharacteristic", device.getBatteryForTest())
+        verify(atLeast = 1) { gatt1.disconnect() }
+        verify(atLeast = 1) { gatt1.close() }
+        assertSame("Direct fallback must attach replacement gatt2 after closing stale gatt1", gatt2, device.getGattForTest())
+
+        // 2. Scan-assist onScanResult replacement with registered sensors & pending queue clears everything and configures gatt3
+        BleScanCoordinator.resetForTesting()
+        every { mockAdapter.bluetoothLeScanner } returns mockScanner
+        device.setStateForTesting(MyBTLEDevice.State.SEARCHING)
+        device.registerForTest()
+        device.setBatteryForTest(mockk(relaxed = true))
+        device.enqueueWriteDescriptor(mockk(relaxed = true), byteArrayOf(0x02))
+        val startScanMethod = MyBTLEDevice::class.java.getDeclaredMethod("startScanAssistance", BluetoothAdapter::class.java)
+        startScanMethod.isAccessible = true
+        startScanMethod.invoke(device, mockAdapter)
+
+        val scanResult = mockk<ScanResult>(relaxed = true)
+        val scannedDev = mockk<BluetoothDevice>(relaxed = true)
+        every { scanResult.device } returns scannedDev
+        every { scannedDev.address } returns address
+        every { scannedDev.connectGatt(any(), any(), any(), any()) } returns gatt3
+
+        device.scanCallbackForTesting!!.onScanResult(0, scanResult)
+        assertEquals(2, unregisterCalls)
+        assertEquals(2, teardownCleanupCalls)
+        assertFalse(device.isGattOperationPendingForTesting)
+        assertNull(device.getBatteryForTest())
+        verify(atLeast = 1) { gatt2.disconnect() }
+        verify(atLeast = 1) { gatt2.close() }
+        assertSame(gatt3, device.getGattForTest())
+
+        // Connect + discover services on gatt3 -> configureServices(gatt3) executes cleanly
+        device.gattCallbackForTesting.onConnectionStateChange(gatt3, BluetoothGatt.GATT_SUCCESS, android.bluetooth.BluetoothProfile.STATE_CONNECTED)
+        device.gattCallbackForTesting.onServicesDiscovered(gatt3, BluetoothGatt.GATT_SUCCESS)
+        assertEquals(MyBTLEDevice.State.CONNECTED_WITH_SERVICE, device.getStateForTest())
+        assertEquals(listOf(gatt3), configuredGatts)
+    }
 }

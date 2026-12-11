@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.233  
+**Version**: 1.0.236  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 163
+**Total Tests**: 164
 
 ---
 
@@ -3405,6 +3405,26 @@
   4. *Behavioral Non-Regression Preservation (`TST-CON-071.4` — `BLEReconnectRobustnessTest`, `PolarOnlineStreamingBridgeTest`, `BTSearchForNewDevicesEngineTest`, `Api26To30PermissionBoundaryMatrixTest`, Contract Suites)*:
      • Verify `100%` pass preserving `REQ-CON-069.2` exact offline Polar timeout, `REQ-SET-123` zero-scan passive workout convergence, `REQ-CON-052` MIA-only backoff, `REQ-CON-068` discovery GATT release, and `MyBTLEDevice.getScanCallbackForTesting()` compatibility alongside Stage 3 governance/LoC/ABI/SWE.3 verification (`N/A - 0 string changes`).
 
+### TST-CON-072: **Per-GATT BLE Service Configuration, Idempotent Reconnect & Clean Bluetooth-Toggle / Replacement Teardown Suite (`ATT-10425`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement**: `REQ-CON-071` (`REQ-CON-071.1`–`REQ-CON-071.4`)
+- **Component**: `MyBTLEDevice.java`, `BTLERadarDevice.java`, `DeviceManager.java`
+- **Type**: Unit
+- **Test Methods**:
+  - `MyBTLEDeviceLifecycleTest#replacementGattAndSameHandleReconnect_whileSensorsRegistered_reconfiguresServicesAndRemainsIdempotent_tstCon072_1`
+  - `MyBTLEDeviceAddressAndSearchTest#scanAssistReplacementAndStaleConnectedSearch_clearsQueuesUnregistersAndConfiguresNewGatt_tstCon072_2`
+  - `BluetoothAdapterStateMonitorTest#btOffOnWithoutStateDisconnected_tearsDownActiveBlePreservingAntAndReconfiguresOnReconnect_tstCon072_3`
+  - `BTLERadarDeviceTest#replacementGattWhileSensorsRegistered_clearsStaleRadarStateAndResubscribesV1V2AndLightControl_tstCon072_4`
+- **Test Description**:
+  1. *Per-GATT Service Configuration, Idempotency & TOCTOU Rollback (`TST-CON-072.1` — `MyBTLEDeviceLifecycleTest`)*:
+     • Verify that when `gatt1` completes `onServicesDiscovered()` (`sensorsRegistered() == true`) and `gatt2` completes `onServicesDiscovered()` without intermediate `STATE_DISCONNECTED`, `mState` transitions to `CONNECTED_WITH_SERVICE`, `setLastActive()` runs, `registerSensors()` is NOT duplicated, and `configureServices(gatt2)` + DIS backfill run once; verify same-handle `STATE_CONNECTED` -> `onServicesDiscovered(gatt1)` clears configured-GATT tracking, stale `mGattQueue`/`mGattOperationPending`/`mBatteryCharacteristic`, and re-configures `gatt1`; verify repeated `onServicesDiscovered(sameGatt)` on an already-configured `BluetoothGatt` invokes `configureServices()` `0` additional times; verify stale posted `R1` aborts when concurrent `STATE_CONNECTED` resets `mState`/`mConfiguredGatt`, failed-post & permission-denied rollback, `setBluetoothGattForTesting(gatt)` reset on replacement, and 0-arg TC-2 preservation.
+  2. *Scan-Assist GATT Replacement & Stale Connected Re-Search Teardown (`TST-CON-072.2` — `MyBTLEDeviceAddressAndSearchTest`, `MyBTLEDeviceLifecycleTest`)*:
+     • Verify that scan-assist `onScanResult` replacement and stale connected `startSearching()` (`closeSync = false` FIFO ahead of connect) clear `mGattQueue`, `mGattOperationPending`, `mReadCharacteristicQueue`, and `mBatteryCharacteristic`, invoke `unregisterSensors()` + `onGattTeardownCleanup()`, close `gatt1` outside `mGattLock`, and allow `gatt2` to execute `configureServices(gatt2)` immediately without hung-queue blockage.
+  3. *Bluetooth `STATE_OFF` / `STATE_ON` Active BLE Teardown & ANT+ Isolation (`TST-CON-072.3` — `BluetoothAdapterStateMonitorTest`, `MyBTLEDeviceLifecycleTest`)*:
+     • Verify that `DeviceManager.onBluetoothAdapterTurnedOff()` tears down connected/active AND background-reconnecting (`mIsBackgroundReconnecting` / `mIsScanning`) `MyBTLEDevice` and `BTLERadarDevice` instances without `STATE_DISCONNECTED` (closing dead GATT handles, cancelling reconnect timers, clearing queues, unregistering sensors, clearing radar connection/light state strictly post-`super`) while leaving `MyANTDevice` and idle BLE mocks untouched, preserving duplicate-`STATE_ON` safety (`mState != DISCONNECTED` guard), and re-subscribing cleanly on reconnect.
+  4. *`BTLERadarDevice` V1/V2/Light Re-Subscription & Subclass Regression Parity (`TST-CON-072.4` — `BTLERadarDeviceTest`, Regression & Governance Contract Suites)*:
+     • Verify that `BTLERadarDevice` reconnecting on replacement `gatt2` clears stale `mTrackHistory` and pending `mV2SilenceRunnable`, re-subscribes V1 (`6a4e3203`), bonded V2 (`6a4e3204` + MTU 247), and light control (`6a4e3202` legacy & `6a4e2f11`/`6a4e2f14` RearVue 820), cleans up `RadarLightController` & stale light characteristics on stale-`startSearching` / post-`super` `STATE_OFF` via `onGattTeardownCleanup()`, and passes full regression across `BTLEHeartRateDeviceTest`, `BTLEMeasurementParsingTest`, `BTLERunSpeedDeviceTest`, `MyBTLEDeviceQueueTest`, `BLEReconnectRobustnessTest`, `BleDisReconnectBackfillHelperTest`, and governance contract suites (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
@@ -3764,3 +3784,6 @@
 | `1.0.231` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Gate 3 (`ATT-10440`) Rev 1 alignment on `[Planned]` `TST-CON-071.1`–`.4` (symmetric with `REQ-CON-070` `v1.0.210`): added assertions for outside-`mSearchQueue` dispatch, lazy session-scan resumption after Polar match, `isCoveredByActiveFilters` mid-session fallback, `0`-scan eligible-target filtering, string-token `"PUBLIC"`/`"RANDOM"` MockK-safe store & API 33–34 non-poisoning, `STATE_OFF` BLE-only unwind preserving `MyANTDevice`, `PolarOnlineStreamingBridge.bleEnabled = true` on `STATE_ON`, duplicate-`STATE_ON` safety, and `BTSearchForNewDevicesEngine` quota abort & test reset (`N/A - 0 string changes`). |
 | `1.0.232` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Promoted `TST-CON-071` (`.1`–`.4`, symmetric with `REQ-CON-070` `v1.0.211`) to `[Verified]` with `11` verbatim `@Tst("TST-CON-071.*")` method citations (`806/806` `auto_gate.py` Android tests + `25/25` Python tests PASS, `:app:detekt` `0` issues, `0` Kotlin compiler warnings on touched files, `0` new PMD findings, `:app:assembleDebug` PASS, live `emulator-5554` smoke `APP_PID=7655` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`). |
 | `1.0.233` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Stage 6 Bounce 1/5 heal (`12` verbatim `@Tst("TST-CON-071.*")` citations): added `MyBTLEDeviceAddressAndSearchTest#connectGatt_executesOutsideGattLockAcrossDirectAndScanAssistPaths_tstCon071_2` (outside-`mGattLock` `connectGatt` & `mHandler`-posted scan-assist connect + mid-connect `shutDown()` TOCTOU close), extended `BluetoothAdapterStateMonitorTest` for `STATE_OFF` BLE-unwind advancement to queued `MyANTDevice` and BLE-only `SEARCHING_FINISHED_FOR_ALL_INTENT` broadcast, extended `BTSearchForNewDevicesEngineTest` for quota-exhausted `probeAlreadyConnectedGattDevices()` (`0` scans, `REQ-CON-054.2`), eliminated PMD `UnusedPrivateField` on `MyBTLEDevice` quota constants (`0` PMD findings in touched files), rebased onto `add6ace6`, and refreshed SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`. |
+| `1.0.234` | 2026-12-11 | Lane 1 Author (`ATT-10425`, `--as agent1`) | `ATT-10425` | Added `[Planned]` `TST-CON-072` (`.1`–`.4`, strictly symmetric with `REQ-CON-071` `v1.0.212`) with `4` planned `@Tst("TST-CON-072.*")` test methods covering per-GATT `configureServices()` / `setLastActive()` reconnect & same-GATT idempotency (`MyBTLEDeviceLifecycleTest`), scan-assist replacement & stale connected re-search teardown (`MyBTLEDeviceAddressAndSearchTest`), `STATE_OFF`/`STATE_ON` active BLE teardown with ANT+ isolation (`BluetoothAdapterStateMonitorTest`), and `BTLERadarDevice` V1/V2/light re-subscription parity (`BTLERadarDeviceTest`; `N/A - 0 string changes`). |
+| `1.0.235` | 2026-12-11 | Lane 1 Author (`ATT-10425`, `--as agent1`) | `ATT-10425` | Gate 3 (`ATT-10441`) Rev 1 alignment on `[Planned]` `TST-CON-072.1`–`.4`: added assertions for same-handle `STATE_CONNECTED` queue/pending/battery clear, stale posted `R1` abort & failed-post rollback, `mIsBackgroundReconnecting`/`mIsScanning` `STATE_OFF` cancel & duplicate-`STATE_ON` safety, `startSearching()` `closeSync = false` FIFO ordering, and `BTLERadarDevice` `onGattTeardownCleanup()` / post-`super` `STATE_OFF` `RadarLightController` cleanup (`N/A - 0 string changes`). |
+| `1.0.236` | 2026-12-11 | Lane 2 Author (`ATT-10425`, `--as agent1`) | `ATT-10425` | Promoted `TST-CON-072` (`.1`–`.4`, symmetric with `REQ-CON-071` `v1.0.213`) to `[Verified]` with `4` verbatim `@Tst("TST-CON-072.*")` method citations (`581/581` Tier-1 targeted & contract PASS across `42` suites: `MyBTLEDeviceLifecycleTest 18/18`, `MyBTLEDeviceAddressAndSearchTest 14/14`, `BluetoothAdapterStateMonitorTest 2/2`, `BTLERadarDeviceTest 74/74`, `DeviceManagerSearchQueueTest 10/10`, `BLEReconnectRobustnessTest 19/19`, `BTLEHeartRateDeviceTest 20/20`, `BTLEMeasurementParsingTest 25/25`, `BTLERunSpeedDeviceTest 5/5`, `MyBTLEDeviceQueueTest 9/9`, `BleDisReconnectBackfillHelperTest 4/4`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`, plus `28` adjacent BLE/Polar suites; `:app:detekt` `0` issues, `0` new PMD violations, `:app:assembleDebug` PASS, live `emulator-5554` smoke `APP_PID=4033` `CRASHES=NONE`, PNG inspected via `read_file`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10425/`). |

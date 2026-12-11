@@ -1,16 +1,16 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.211  
+**Version**: 1.0.213  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 111
+**Total Requirements**: 112
 
 ---
 
@@ -3408,6 +3408,32 @@
 • *Given* 4–7 paired BLE sensors (including offline Polar H10, Polar Verity Sense, wheel sensors, and advertising `ATT-Pwr`) searching across `3` retries, *When* `DeviceManager.startSearchForPairedDevices()` executes, *Then* at most `1` OS `startScan()` fires for the paired-search pass (`0` `is scanning too frequently`), fresh cached advertisements deliver immediately to queued targets, and all BLE scan callers share one `<= 4 / 30 s` quota limiter.
 • *Given* a public-MAC BLE peripheral in `0xC0..0xFF` (e.g., `D0:C6:37:33:67:AA`) on API 33+, *When* discovered or when direct Try 1 (`ADDRESS_TYPE_RANDOM`) fails without scan-assist, *Then* `BleAddressTypeStore` learns/alternates to `ADDRESS_TYPE_PUBLIC`, connects reliably, and persists `ADDRESS_TYPE_PUBLIC` for future connects; and *When* Bluetooth toggles `STATE_OFF -> STATE_ON`, *Then* stale BLE scans/GATT/backoffs reset and paired search restarts in `< 1 s`.
 
+### REQ-CON-071: Per-GATT BLE Service Configuration, Idempotent Reconnect & Clean Bluetooth-Toggle / Replacement Teardown (`ATT-10425`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-072`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002` — Guarantees BLE characteristic subscription (`configureServices`) and `lastActive` updates execute on every new or reconnected `BluetoothGatt` session even when `sensorsRegistered()` remained `true` across Bluetooth OFF/ON toggles or scan-assist GATT replacement (`REQ-CON-012`, `REQ-CON-070.3`, `REQ-TRK-093.4`; zero new sensors, permissions, RF protocols, or UI strings).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MyBTLEDevice.java`, `BTLERadarDevice.java`, `DeviceManager.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Pixel 10 logcat (`com.atrainingtracker.debug` `1a3f1851`, spotted during PO review of `ATT-9813`) revealed `BTLERadarDevice` (`id=33`) reconnecting on a replacement `BluetoothGatt` after Bluetooth OFF/ON or scan-assist GATT replacement while `sensorsRegistered()` stayed `true`: `MyBTLEDevice.readNextCharacteristic()` gated `mState = CONNECTED_WITH_SERVICE`, `setLastActive()`, `registerSensors()`, and `configureServices(gatt)` solely on `if (!sensorsRegistered())`, permanently skipping measurement and light-control subscriptions and freezing `Devices4.lastActive` until process restart (`ATT-10425`, Epic `ATT-5910`).
+- **Description**:
+  1. *Per-Connection Service Configuration & Reconnect Idempotency (`REQ-CON-071.1`)*: Whenever a BLE peripheral completes GATT service discovery on a new or newly reconnected GATT session, the BLE device driver SHALL transition to the service-connected state, refresh the persisted device last-active timestamp, register any unregistered sensors without duplicating already-registered sensors, and configure device services plus reconnect Device Information backfill exactly once for that active GATT session, suppressing duplicate configuration calls for repeated service-discovery callbacks on the same already-configured GATT session.
+  2. *Clean GATT, Queue & Sensor Teardown on Scan-Assist Replacement and Stale Re-Search (`REQ-CON-071.2`)*: Whenever scan-assisted discovery replaces an existing BLE GATT handle or a paired-device search begins on a BLE device still holding a stale connected GATT handle, the BLE device driver SHALL clear pending GATT queues and cached battery characteristic references, unregister previously registered sensors, and close the superseded GATT handle before initiating the replacement connection so stale operations and stale subclass state cannot block or corrupt the replacement session.
+  3. *Bluetooth Adapter Power-Cycle Teardown Across Active BLE Peripherals (`REQ-CON-071.3`)*: Upon Bluetooth adapter power-off, the sensor management subsystem SHALL tear down active or connected BLE devices (and clear any stale pre-toggle GATT handles or lingering sensor registrations upon Bluetooth power-on) by closing dead GATT handles, clearing queued GATT operations, unregistering active sensors, and resetting radar connection and tail-light state without interrupting active ANT+ searches or idle BLE devices.
+  4. *Radar Re-Subscription & Cross-Subclass Reconnect Parity (`REQ-CON-071.4`)*: Upon service configuration on a replacement BLE GATT session, cycling radar devices and all other BLE sensor profiles (heart rate, cycling speed/cadence, cycling power, and running speed) SHALL re-establish their active telemetry and control subscriptions with cleared stale radar track history, cancelled stale V2 silence timers, and reset sensor-health or revolution-tracker state while preserving pause/resume and passive workout reconnect behavior.
+
+**Chesterton's Fence (`REQ-PRO-022`)**:
+1. *Original Requirement ID & Target*: New `REQ-CON-071`, refining `REQ-CON-012` (`MyBTLEDevice.java`), `REQ-CON-070.3` (`DeviceManager.java` / `MyBTLEDevice.java`), and `REQ-TRK-093.4` (`pauseGattOperations` reconnect recovery).
+2. *Historical Origin & Commit Trace*: `0bc45492` (`ATT-8124`), `43e541e0` (`ATT-8723`), `2f53441f` (`ATT-10111`), `470b5360` (`ATT-10433`).
+3. *Root Reason for Existing Formulation*: Legacy `if (!sensorsRegistered())` prevented duplicate `registerSensors()` and `configureServices()` calls assuming `STATE_DISCONNECTED` always fired before reconnect.
+4. *Preservation of Core Invariants*: Preserves single `configureServices(gatt)` per active GATT, zero duplicate `registerSensors()`, null-GATT safety, `REQ-TRK-093.4` pause/resume, `REQ-CON-070.3` ANT+ isolation, `REQ-SET-123` passive workout convergence, and `REQ-SEN-042` CSC revolution tracker reset.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a `MyBTLEDevice` with `sensorsRegistered() == true` from `gatt1`, *When* `gatt2` completes `onServicesDiscovered()` (or `gatt1` delivers a fresh `STATE_CONNECTED` -> `onServicesDiscovered()`), *Then* `mState` transitions to `CONNECTED_WITH_SERVICE`, `setLastActive()` updates, `registerSensors()` is not duplicated, and `configureServices(gatt)` + DIS backfill run once (while duplicate `onServicesDiscovered()` on the same already-configured GATT triggers `0` additional calls).
+• *Given* connected `MyBTLEDevice` / `BTLERadarDevice` undergoing Bluetooth OFF/ON without `STATE_DISCONNECTED` or scan-assist GATT replacement, *When* teardown and reconnect execute, *Then* dead GATT handles close, queues/radar state reset, `MyANTDevice` searches continue uninterrupted, and V1/V2/light-control subscriptions re-establish on the new GATT.
+
 ---
 
 ## Change History
@@ -3731,3 +3757,5 @@
 | `1.0.209` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Added `[Planned]` `REQ-CON-070` (`.1`–`.4`, linked to `TST-CON-071` and `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-DEX-007`, refining `REQ-CON-023`, `REQ-CON-068`, `REQ-CON-069`) for unified shared BLE discovery session & process-wide 4-in-30s scan quota (`BleScanCoordinator`), learned/persisted & alternating `ADDRESS_TYPE_PUBLIC`/`RANDOM` resolution (`BleAddressTypeStore`), and `BluetoothAdapter.ACTION_STATE_CHANGED` `STATE_OFF`/`STATE_ON` paired-search recovery (`BluetoothAdapterStateMonitor`; `N/A - 0 string changes`). |
 | `1.0.210` | 2026-12-10 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Gate 3 (`ATT-10440`) Rev 1 alignment on `[Planned]` `REQ-CON-070.1`–`.4`: brought all 4 clauses into strict `ATT-9522` §5.14 `Q1`–`Q4` compliance (single-`SHALL` atomicity, solution-free/process-free phrasing moving LoC/Detekt/ABI/doc-sync strictly to Stage 3 plan), added eligible-target filtering & lazy session-scan resumption post-Polar match (`.1`), API 33–34 non-poisoning guard (`.2`), and `STATE_OFF` BLE-only unwind with ANT+ isolation & no-clobber `STATE_ON` guard (`.3`). |
 | `1.0.211` | 2026-12-11 | Lane 1 Author (`ATT-10433`, `--as agent1`) | `ATT-10433` | Promoted `REQ-CON-070` (`.1`–`.4`, symmetric with `TST-CON-071` `v1.0.230`) to `[Verified]` following `100%` targeted unit & contract PASS (`17` suites, `223/223`, `11` `@Tst("TST-CON-071.*")` methods), `:app:detekt` (`0` issues), `0` Kotlin compiler warnings on touched files, `0` new PMD findings, `:app:assembleDebug`, live `emulator-5554` smoke (`APP_PID=7655`, `CRASHES=NONE`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10433/`. |
+| `1.0.212` | 2026-12-11 | Lane 1 Author (`ATT-10425`, `--as agent1`) | `ATT-10425` | Added `[Planned]` `REQ-CON-071` (`.1`–`.4`, linked to `TST-CON-072` and `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, refining `REQ-CON-012`, `REQ-CON-070.3`, `REQ-TRK-093.4`, compliant with `REQ-PRO-161` §5.14 `Q1`–`Q4`) for per-GATT `configureServices()` tracking & idempotency, clean teardown on scan-assist replacement / stale connected re-search / Bluetooth `STATE_OFF`–`STATE_ON` without `STATE_DISCONNECTED`, and `BTLERadarDevice` V1/V2/light re-subscription parity (`N/A - 0 string changes`). |
+| `1.0.213` | 2026-12-11 | Lane 2 Author (`ATT-10425`, `--as agent1`) | `ATT-10425` | Promoted `REQ-CON-071` (`.1`–`.4`, symmetric with `TST-CON-072` `v1.0.236`) to `[Verified]` following `581/581` Tier-1 targeted & contract PASS across `42` suites (`4` `@Tst("TST-CON-072.*")` methods), `:app:detekt` `0` issues, `0` new PMD violations (`MyBTLEDevice.java` `1,472/1,500`, `BTLERadarDevice.java` `1,495/1,500`, `DeviceManager.java` `1,690/1,708`), `0` new compiler warnings on added code, `:app:assembleDebug` PASS, live `emulator-5554` smoke (`APP_PID=4033`, `CRASHES=NONE`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10425/`. |
