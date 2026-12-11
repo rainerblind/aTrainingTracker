@@ -571,7 +571,6 @@ private fun TrophyDetailCard(
                     palette = palette
                 )
                 badge.maxTierLevel > 1 && badge.isMaxTier -> TrophyDetailMaxTierRow(
-                    badge = badge,
                     palette = palette
                 )
             }
@@ -667,7 +666,6 @@ private fun TrophyDetailNextTierSection(
 
 @Composable
 private fun TrophyDetailMaxTierRow(
-    badge: SportingAchievement,
     palette: TTColor.SportingJourneyPalette
 ) {
     HorizontalDivider(color = palette.accent.copy(alpha = DETAIL_DIVIDER_ALPHA))
@@ -685,12 +683,8 @@ private fun TrophyDetailMaxTierRow(
             modifier = Modifier.size(TROPHY_MAX_ICON_DP.dp)
         )
         Text(
-            text = stringResource(
-                R.string.sporting_journey_badge_max_tier_reached,
-                badge.tierLevel,
-                badge.maxTierLevel
-            ),
-            style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"),
+            text = stringResource(R.string.sporting_journey_badge_max_tier_reached),
+            style = MaterialTheme.typography.labelMedium,
             fontWeight = FontWeight.Bold,
             color = palette.onAccentContainer
         )
@@ -769,7 +763,7 @@ private fun previewTrophySample(): List<SportingAchievement> = listOf(
         badgeType = SportingBadgeType.HALF_WAY_WORLD,
         tierLevel = PREVIEW_WORLD_TIER,
         maxTierLevel = PREVIEW_WORLD_MAX_TIER,
-        tierBadgeLabel = "Tier 2/6",
+        tierBadgeLabel = "Tier 2",
         nextTierTitle = "2× Around the World",
         nextTierProgressFraction = PREVIEW_WORLD_NEXT_FRACTION,
         nextTierProgressLabel = "14% · 34,465 km to go",
@@ -787,7 +781,7 @@ private fun previewTrophySample(): List<SportingAchievement> = listOf(
         badgeType = SportingBadgeType.PIONEER_ATHLETE,
         tierLevel = PREVIEW_PIONEER_MAX_TIER,
         maxTierLevel = PREVIEW_PIONEER_MAX_TIER,
-        tierBadgeLabel = "Max 5/5",
+        tierBadgeLabel = "Max · Tier 5",
         isMaxTier = true
     ),
     SportingAchievement(

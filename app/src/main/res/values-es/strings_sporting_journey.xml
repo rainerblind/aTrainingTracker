@@ -254,10 +254,10 @@
     <string name="sporting_journey_badge_moon_title">Hasta la Luna</string>
     <string name="sporting_journey_badge_moon_story_title">Hasta la Luna — ¡Desbloqueado!</string>
     <string name="sporting_journey_badge_moon_story_unit">Has recorrido %1$s — alcanzando la distancia media a la Luna (%2$.1f× Ecuador).</string>
-    <string name="sporting_journey_badge_tier_pill">Nivel %1$d/%2$d</string>
-    <string name="sporting_journey_badge_tier_max_pill">Máx %1$d/%2$d</string>
+    <string name="sporting_journey_badge_tier_pill">Nivel %1$d</string>
+    <string name="sporting_journey_badge_tier_max_pill">Máx · Nivel %1$d</string>
     <string name="sporting_journey_badge_next_tier_label">Siguiente: %1$s</string>
-    <string name="sporting_journey_badge_max_tier_reached">Nivel máximo alcanzado (%1$d/%2$d)</string>
+    <string name="sporting_journey_badge_max_tier_reached">Nivel máximo alcanzado</string>
     <string name="sporting_journey_badge_everest_tier_sub">%1$d× Mt. Everest</string>
     <string name="sporting_journey_badge_cranks_tier_sub">%1$dM+ vueltas</string>
     <string name="sporting_journey_badge_cranks_story_count">Has dado %1$s pedaladas en tus salidas con cadencia.</string>

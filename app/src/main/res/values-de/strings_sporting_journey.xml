@@ -254,10 +254,10 @@
     <string name="sporting_journey_badge_moon_title">Bis zum Mond</string>
     <string name="sporting_journey_badge_moon_story_title">Bis zum Mond — Freigeschaltet!</string>
     <string name="sporting_journey_badge_moon_story_unit">%1$s zurückgelegt — die mittlere Distanz zum Mond erreicht (%2$.1f× Äquator).</string>
-    <string name="sporting_journey_badge_tier_pill">Stufe %1$d/%2$d</string>
-    <string name="sporting_journey_badge_tier_max_pill">Max %1$d/%2$d</string>
+    <string name="sporting_journey_badge_tier_pill">Stufe %1$d</string>
+    <string name="sporting_journey_badge_tier_max_pill">Max · Stufe %1$d</string>
     <string name="sporting_journey_badge_next_tier_label">Nächste: %1$s</string>
-    <string name="sporting_journey_badge_max_tier_reached">Höchste Stufe gemeistert (%1$d/%2$d)</string>
+    <string name="sporting_journey_badge_max_tier_reached">Höchste Stufe gemeistert</string>
     <string name="sporting_journey_badge_everest_tier_sub">%1$d× Mt. Everest</string>
     <string name="sporting_journey_badge_cranks_tier_sub">%1$dM+ Umdr.</string>
     <string name="sporting_journey_badge_cranks_story_count">Die Kurbel %1$s Mal in aufgezeichneten Fahrten gedreht.</string>

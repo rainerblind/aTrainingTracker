@@ -392,12 +392,12 @@ internal object SportingJourneyBadgeCatalog {
         val tierPill = when {
             !unlocked -> ""
             tier.isMaxTier -> strFmt(
-                context, R.string.sporting_journey_badge_tier_max_pill, "Max %1\$d/%2\$d",
-                locale, tier.tierLevel, tier.maxTierLevel
+                context, R.string.sporting_journey_badge_tier_max_pill, "Max · Tier %1\$d",
+                locale, tier.tierLevel
             )
             else -> strFmt(
-                context, R.string.sporting_journey_badge_tier_pill, "Tier %1\$d/%2\$d",
-                locale, tier.tierLevel, tier.maxTierLevel
+                context, R.string.sporting_journey_badge_tier_pill, "Tier %1\$d",
+                locale, tier.tierLevel
             )
         }
         return SportingAchievement(

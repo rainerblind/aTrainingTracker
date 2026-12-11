@@ -192,4 +192,40 @@ class SportingJourneyLocalizationContractTest {
             }
         }
     }
+
+    @Tst("TST-SPT-011")
+    @Test
+    fun testAllLocales_progressiveTierLabelsOmitDenominator() {
+        val resDir = findResDir()
+        val keys = listOf(
+            "sporting_journey_badge_tier_pill",
+            "sporting_journey_badge_tier_max_pill",
+            "sporting_journey_badge_max_tier_reached"
+        )
+        for (dirName in localeDirs) {
+            val file = File(resDir, "$dirName/strings_sporting_journey.xml")
+            val content = file.readText()
+            for (key in keys) {
+                val pattern = Pattern.compile("""<string\s+name="$key">([^<]+)</string>""")
+                val matcher = pattern.matcher(content)
+                assertTrue("Locale '$dirName' must define $key", matcher.find())
+                val value = matcher.group(1) ?: ""
+                assertFalse(
+                    "Locale '$dirName' $key must omit '/Y' denominator: $value",
+                    value.contains("/") || value.contains("%2\$d")
+                )
+                if (key == "sporting_journey_badge_max_tier_reached") {
+                    assertFalse(
+                        "Locale '$dirName' $key must omit '%1\$d' tier fraction: $value",
+                        value.contains("%1\$d")
+                    )
+                } else {
+                    assertTrue(
+                        "Locale '$dirName' $key must retain '%1\$d' tier level: $value",
+                        value.contains("%1\$d")
+                    )
+                }
+            }
+        }
+    }
 }
