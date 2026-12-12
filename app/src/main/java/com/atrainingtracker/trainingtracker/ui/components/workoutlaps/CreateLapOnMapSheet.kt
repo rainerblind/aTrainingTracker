@@ -57,6 +57,7 @@ import kotlin.math.roundToInt
 fun CreateLapOnMapSheet(
     workoutId: Long,
     bSportType: BSportType = BSportType.UNKNOWN,
+    sportTypeId: Long? = null,
     initialSampleIndex: Int? = null,
     onDismiss: () -> Unit,
     onSplitConfirmed: (Int) -> Unit,
@@ -97,187 +98,245 @@ fun CreateLapOnMapSheet(
         iconPainter = painterResource(R.drawable.ic_lap_split_scissors),
         onDismissRequest = { if (!isSplitting) onDismiss() },
         actions = {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                TextButton(
-                    onClick = onDismiss,
-                    enabled = !isSplitting
-                ) {
-                    Text(stringResource(R.string.cancel))
-                }
-                Spacer(modifier = Modifier.width(8.dp))
-                Button(
-                    onClick = {
-                        if (validationResult.isValid && !isSplitting) {
-                            isSplitting = true
-                            onSplitConfirmed(selectedIndex)
-                        }
-                    },
-                    enabled = validationResult.isValid && !isSplitting && !isLoading
-                ) {
-                    Icon(
-                        painter = painterResource(R.drawable.ic_lap_split_scissors),
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.split_lap_confirm))
-                }
-            }
-        }
-    ) {
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
-            }
-            return@AppModalBottomSheet
-        }
-
-        if (samples.size < 2) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(24.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = stringResource(R.string.period_no_gps_data),
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            return@AppModalBottomSheet
-        }
-
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
-        ) {
-            // 1. Map preview of polyline with split pin
-            val preExtractedPathPoints: List<PathPoint> = remember(samples) {
-                samples.mapNotNull { pt ->
-                    pt.latLng?.let { ll ->
-                        PathPoint(
-                            distance = pt.distanceTotalM,
-                            latLng = ll,
-                            altitude = pt.altitude ?: 0.0,
-                            timeSec = pt.timeTotalS
-                        )
+            CreateLapSheetActions(
+                isSplitting = isSplitting,
+                confirmEnabled = validationResult.isValid && !isSplitting && !isLoading,
+                onDismiss = onDismiss,
+                onConfirm = {
+                    if (validationResult.isValid && !isSplitting) {
+                        isSplitting = true
+                        onSplitConfirmed(selectedIndex)
                     }
                 }
-            }
+            )
+        }
+    ) {
+        CreateLapSheetBody(
+            isLoading = isLoading,
+            workoutId = workoutId,
+            bSportType = bSportType,
+            sportTypeId = sportTypeId,
+            samples = samples,
+            selectedIndex = selectedIndex,
+            onSelectedIndexChange = { selectedIndex = it },
+            validationResult = validationResult,
+            distanceFormatter = distanceFormatter
+        )
+    }
+}
 
-            if (preExtractedPathPoints.isNotEmpty()) {
-                val downsampledPath = remember(preExtractedPathPoints) {
-                    CropWorkoutPreviewMath.downsamplePathPoints(preExtractedPathPoints)
-                }
+@Composable
+private fun CreateLapSheetBody(
+    isLoading: Boolean,
+    workoutId: Long,
+    bSportType: BSportType,
+    sportTypeId: Long?,
+    samples: List<CropSamplePoint>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapSplitValidationResult,
+    distanceFormatter: DistanceFormatter
+) {
+    when {
+        isLoading -> Box(
+            modifier = Modifier.fillMaxWidth().height(200.dp),
+            contentAlignment = Alignment.Center
+        ) { CircularProgressIndicator() }
+        samples.size < 2 -> Box(
+            modifier = Modifier.fillMaxWidth().padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = stringResource(R.string.period_no_gps_data),
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        else -> CreateLapSheetContent(
+            workoutId = workoutId,
+            bSportType = bSportType,
+            sportTypeId = sportTypeId,
+            samples = samples,
+            selectedIndex = selectedIndex,
+            onSelectedIndexChange = onSelectedIndexChange,
+            validationResult = validationResult,
+            distanceFormatter = distanceFormatter
+        )
+    }
+}
 
-                val mapTrack = remember(downsampledPath) {
-                    MapTrack(
-                        id = workoutId,
-                        type = TrackType.BEST,
-                        bSportType = bSportType,
-                        path = downsampledPath
-                    )
-                }
+@Composable
+private fun CreateLapSheetActions(
+    isSplitting: Boolean,
+    confirmEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.End,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        TextButton(onClick = onDismiss, enabled = !isSplitting) {
+            Text(stringResource(R.string.cancel))
+        }
+        Spacer(modifier = Modifier.width(8.dp))
+        Button(onClick = onConfirm, enabled = confirmEnabled) {
+            Icon(
+                painter = painterResource(R.drawable.ic_lap_split_scissors),
+                contentDescription = null,
+                modifier = Modifier.size(16.dp)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(stringResource(R.string.split_lap_confirm))
+        }
+    }
+}
 
-                val currentSplitPoint = samples.getOrNull(selectedIndex)?.latLng
-
-                Surface(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(200.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    tonalElevation = 2.dp
-                ) {
-                    PathPreviewMap(
-                        path = mapTrack,
-                        modifier = Modifier.fillMaxSize(),
-                        start = downsampledPath.firstOrNull()?.latLng,
-                        end = downsampledPath.lastOrNull()?.latLng,
-                        apex = currentSplitPoint,
-                        apexIconRes = R.drawable.ic_lap_split_scissors
-                    )
-                }
-            }
-
-            // 2. Precision Slider
-            Column(modifier = Modifier.fillMaxWidth()) {
-                val currentDist = samples.getOrNull(selectedIndex)?.distanceTotalM ?: 0.0
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text(
-                        text = stringResource(R.string.split_lap_slider_label),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    Text(
-                        text = distanceFormatter.format_with_units(currentDist),
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-
-                Slider(
-                    value = selectedIndex.toFloat(),
-                    onValueChange = { selectedIndex = it.roundToInt().coerceIn(0, samples.size - 1) },
-                    valueRange = 0f..(samples.size - 1).toFloat(),
-                    modifier = Modifier.fillMaxWidth()
+@Composable
+private fun CreateLapSheetContent(
+    workoutId: Long,
+    bSportType: BSportType,
+    sportTypeId: Long?,
+    samples: List<CropSamplePoint>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    validationResult: com.atrainingtracker.trainingtracker.domain.laps.LapSplitValidationResult,
+    distanceFormatter: DistanceFormatter
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(16.dp)
+    ) {
+        CreateLapMapPreview(
+            workoutId = workoutId,
+            bSportType = bSportType,
+            sportTypeId = sportTypeId,
+            samples = samples,
+            selectedIndex = selectedIndex
+        )
+        CreateLapSliderSection(
+            samples = samples,
+            selectedIndex = selectedIndex,
+            onSelectedIndexChange = onSelectedIndexChange,
+            distanceFormatter = distanceFormatter
+        )
+        val errorMessage = validationResult.errorMessage
+        if (!validationResult.isValid && errorMessage != null) {
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.errorContainer
+            ) {
+                Text(
+                    text = errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.padding(12.dp)
                 )
             }
-
-            // 3. Validation error banner (if boundary violated)
-            if (!validationResult.isValid && validationResult.errorMessage != null) {
-                Surface(
-                    modifier = Modifier.fillMaxWidth(),
-                    shape = RoundedCornerShape(8.dp),
-                    color = MaterialTheme.colorScheme.errorContainer
-                ) {
-                    Text(
-                        text = validationResult.errorMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onErrorContainer,
-                        modifier = Modifier.padding(12.dp)
-                    )
-                }
-            }
-
-            // 4. Live 2-Lap Metric Preview
-            val before = validationResult.previewLapBefore
-            val after = validationResult.previewLapAfter
-            if (before != null && after != null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    LapPreviewCard(
-                        title = stringResource(R.string.split_lap_preview_before),
-                        lap = before,
-                        bSportType = bSportType,
-                        modifier = Modifier.weight(1f)
-                    )
-                    LapPreviewCard(
-                        title = stringResource(R.string.split_lap_preview_after),
-                        lap = after,
-                        bSportType = bSportType,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
+        }
+        val before = validationResult.previewLapBefore
+        val after = validationResult.previewLapAfter
+        if (before != null && after != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                LapPreviewCard(
+                    title = stringResource(R.string.split_lap_preview_before),
+                    lap = before,
+                    bSportType = bSportType,
+                    modifier = Modifier.weight(1f)
+                )
+                LapPreviewCard(
+                    title = stringResource(R.string.split_lap_preview_after),
+                    lap = after,
+                    bSportType = bSportType,
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun CreateLapMapPreview(
+    workoutId: Long,
+    bSportType: BSportType,
+    sportTypeId: Long?,
+    samples: List<CropSamplePoint>,
+    selectedIndex: Int
+) {
+    val preExtractedPathPoints: List<PathPoint> = remember(samples) {
+        samples.mapNotNull { pt ->
+            pt.latLng?.let { ll ->
+                PathPoint(
+                    distance = pt.distanceTotalM,
+                    latLng = ll,
+                    altitude = pt.altitude ?: 0.0,
+                    timeSec = pt.timeTotalS
+                )
+            }
+        }
+    }
+    if (preExtractedPathPoints.isNotEmpty()) {
+        val downsampledPath = remember(preExtractedPathPoints) {
+            CropWorkoutPreviewMath.downsamplePathPoints(preExtractedPathPoints)
+        }
+        val mapTrack = remember(downsampledPath) {
+            MapTrack(id = workoutId, type = TrackType.BEST, bSportType = bSportType, path = downsampledPath)
+        }
+        Surface(
+            modifier = Modifier.fillMaxWidth().height(200.dp),
+            shape = RoundedCornerShape(12.dp),
+            tonalElevation = 2.dp
+        ) {
+            PathPreviewMap(
+                path = mapTrack,
+                modifier = Modifier.fillMaxSize(),
+                start = downsampledPath.firstOrNull()?.latLng,
+                end = downsampledPath.lastOrNull()?.latLng,
+                apex = samples.getOrNull(selectedIndex)?.latLng,
+                apexIconRes = R.drawable.ic_lap_split_scissors,
+                sportTypeId = sportTypeId,
+                bSportType = bSportType
+            )
+        }
+    }
+}
+
+@Composable
+private fun CreateLapSliderSection(
+    samples: List<CropSamplePoint>,
+    selectedIndex: Int,
+    onSelectedIndexChange: (Int) -> Unit,
+    distanceFormatter: DistanceFormatter
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        val currentDist = samples.getOrNull(selectedIndex)?.distanceTotalM ?: 0.0
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.split_lap_slider_label),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = distanceFormatter.format_with_units(currentDist),
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Slider(
+            value = selectedIndex.toFloat(),
+            onValueChange = { onSelectedIndexChange(it.roundToInt().coerceIn(0, samples.size - 1)) },
+            valueRange = 0f..(samples.size - 1).toFloat(),
+            modifier = Modifier.fillMaxWidth()
+        )
     }
 }
 

@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.63  
+**Version**: 1.0.65  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 90
+**Total Requirements**: 91
 
 ---
 
@@ -3237,6 +3237,24 @@
   • *Given* `Run` inherits from `BSportType.RUN`, *When* the user changes `BSportType.RUN`'s fallback style in `OfflineMapsScreen` from `HIKING_TRAIL` to `MINIMAL_COURSE`, *Then* the `Run` row immediately updates its displayed inherited style to `MINIMAL_COURSE` without manual refresh.
 - **Invariants**: `SportType.db` remains v5 (`0` schema migration); `updateSportTypeWithGcSubSport` preserves `osmRenderTheme`; `OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN*` & `THEME_AUTO_SUMMARY` and `StorageAndControlsCard` hillshading placement preserved; `Other` (`BSportType.UNKNOWN`) always ordered last (`docs/design_guidelines.md §1.2`); `0` nested `ElevatedCard`s; `0` hardcoded `Color(0x...)`; 9/9 `TranslationParityTest` parity.
 
+### REQ-MAP-085: Sport-Specific Offline OSM Render Themes on Map Preview Cards with Bounded Multi-Theme LRU (`ATT-10055`) [Verified]
+- **Tests**: `TST-MAP-085`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `BoundedRenderThemePool.kt`, `PathPreviewMap.kt`, `OfflineOsmPreviewCanvas.kt`, `OfflineOsmPreviewTileCache.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `MapMemoryTrimHelper.kt`, `WorkoutSummary.kt`, `RouteItem.kt`, `WorkoutClusterComponents.kt`, `WorkoutClusterSplitSheet.kt`, `CropWorkoutModels.kt`, `CropWorkoutViewModel.kt`, `CropWorkoutScreen.kt`, `CreateLapOnMapSheet.kt`, `MoveLapBoundaryOnMapSheet.kt`, `TrackOnMapScreen.kt`, `ImportBackupTabsScreen.kt`
+- **Rationale**: After full-screen maps adopted sport-specific Offline OSM render themes (`ATT-10053`, `ATT-10054`), list and summary map preview cards (`PathPreviewMap` / `OfflineOsmPreviewCanvas` across Workouts, Routes, Clusters, and Workout Edit previews) must also resolve each item's effective sport theme while strictly bounding Mapsforge render-theme and bitmap cache memory during rapid mixed-sport list scrolling (`ATT-10055`, Epic `ATT-8171`).
+- **Description**:
+  1. *Sport-Specific Preview Theme Resolution & Caller Wiring (`REQ-MAP-085.1`)*: `PathPreviewMap` SHALL accept optional `sportTypeId: Long? = null` and `bSportType: BSportType? = null` (inferring `bSportType` from `path?.bSportType ?: paths.firstOrNull()?.bSportType` when omitted), resolve each card's effective `OfflineMapRenderTheme` reactively off the main thread via `rememberResolvedOfflineRenderTheme` (holding `isThemeReady = false` during cold asynchronous background lookup per `Rule 82`), and receive `sportTypeId` / `bSportType` from all sport-bearing preview callers (`WorkoutPathPreviewMap` / `WorkoutSummary` / `MilestoneShowcaseComponents`, `RouteItem`, `WorkoutClusterComponents`, `WorkoutClusterSplitSheet`, `CropWorkoutScreen`, `CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`, `ImportBackupTabsScreen`) while preserving `PeriodSummaryCard`'s isolated muted slot (`REQ-MAP-073.5`) and `KnownLocationsScreen`'s Tier-3 Global fallback resolution.
+  2. *Theme-Isolated Decoded Preview Tile Cache (`REQ-MAP-085.2`)*: `OfflineOsmPreviewTileCache` (`DecodedPreviewTileKey`) and `OfflineOsmPreviewCanvas` SHALL key decoded `RGB_565` preview tiles by `(providerId, revision, renderTheme, isDark, x, y, zoom, isMuted)` while retaining the `4 MiB` low-RAM / `8 MiB` standard byte ceiling and revision fencing, guaranteeing zero tile collision or visual bleed-through between cards rendered with distinct sport themes over overlapping coordinates.
+  3. *Bounded Multi-Theme Render-Theme LRU Pool & Zero Ping-Pong (`REQ-MAP-085.3`)*: `MapsforgeOfflineTileProvider` (`MapsforgeVectorTileEngine`) SHALL support multi-theme preview tile rendering over its single shared `MultiMapDataStore` / `DatabaseRenderer` / `ByteBoundedTileLruCache` without triggering `provider.reload()` ping-pong across mixed-sport lists, retaining at most `3` secondary compiled `RenderThemeFuture` instances on standard devices and `2` on low-RAM (`< 256 MB` / `isLowRamDevice`) devices inside a reference-counted LRU pool (`BoundedRenderThemePool`), reusing the primary `RenderThemeFuture` when a card matches the active primary theme, and releasing evicted `RenderThemeFuture` handles via `decrementRefCount()` safely once in-flight renders complete.
+  4. *Memory-Pressure Eviction & Non-Blocking Trim (`REQ-MAP-085.4`)*: `MapMemoryTrimHelper.trimMemory(level)` (for `TRIM_MEMORY_RUNNING_LOW`, `TRIM_MEMORY_RUNNING_CRITICAL`, `>= TRIM_MEMORY_UI_HIDDEN`) and `MapMemoryTrimHelper.onLowMemory()` SHALL evict `OfflineOsmPreviewTileCache`, `OfflineOsmPreviewMarkerCache`, `MapsforgeOfflineTileProvider`'s compressed PNG LRU, and all retained secondary preview `RenderThemeFuture` instances without blocking the Android Main Thread (`REQ-STB-027.3`) and without closing open `.map` handles or breaking singleton provider identity.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* Offline OSM is enabled and a workout list contains both a `Bike` workout (`MAPSFORGE_BIKER`) and a `Run` workout (`HIKING_TRAIL`), *When* the user views the list, *Then* each card's preview renders with its own resolved OSM render theme without tile bleed-through between cards.
+  • *Given* a mixed-sport list with items spanning 4+ distinct OSM render themes, *When* the user scrolls rapidly through the list, *Then* active render-theme instances stay within the bounded LRU cap (`<= 3` standard / `<= 2` low-RAM), `MapMemoryTrimHelper` releases cached preview tiles and secondary render themes under memory pressure, and no OOM or crash occurs.
+- **Invariants**: `PeriodSummaryCard` muted slot (`REQ-MAP-073.5`) & `KnownLocationsScreen` global fallback untouched; single `MultiMapDataStore` per standard provider (zero `.map` FD duplication); `OfflineOsmPreviewTileCache` `4/8 MiB` cap & revision fencing preserved; `OfflineOsmPreviewCanvas` async Light<->Dark anti-flash contract preserved; zero Main-Thread SQLite I/O (`Rule 82`); zero new string keys needed; `<= 1,500` LoC/file; `0` Detekt / `Color(0x...)` violations.
+
 ---
 
 ## Change History
@@ -3303,3 +3321,5 @@
 | `1.0.61` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Promoted `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) to `[Verified]` (`92/92` targeted unit/Robolectric Compose/localization/theme tests PASS across 15 suites, `:app:detekt` `0` violations, `0` new Kotlin warnings, Robolectric Light/Dark/AMOLED gallery + 3 live `emulator-5554` real `monaco.map` screenshots inspected via `read_file`, `CRASH_COUNT=0`). |
 | `1.0.62` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Added `[Planned]` `REQ-MAP-084` (`REQ-MAP-084.1`..`REQ-MAP-084.5`) specifying sport-specific Offline OSM map style configuration UI in `EditSportTypeDialog` and `OfflineMapsScreen` (`Global -> BSportType -> SportType` hierarchical table, reactive inheritance cascade, bidirectional sync, and 9-language localization parity). |
 | `1.0.63` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Promoted `REQ-MAP-084` (`REQ-MAP-084.1`..`REQ-MAP-084.5`) to `[Verified]` (`127/127 PASS` across 15 targeted unit/Robolectric Compose/localization/theme/architecture suites incl. `OfflineMapSportStylesConfigUiTest` `4/4`, `OfflineMapsScreenUiTest` `21/21`, `EditSportTypeDialogComposeTest` `4/4`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `15/15`; `lint_safe_enum.py` PASS; live `emulator-5554` `en` Light & `de` Dark screenshots inspected via `read_file`, `CRASH_COUNT=0`). |
+| `1.0.64` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Added `[Planned]` `REQ-MAP-085` (`REQ-MAP-085.1`..`REQ-MAP-085.4`) specifying sport-specific Offline OSM render theme resolution on map preview cards, `(renderTheme, isDark, x, y, zoom)` decoded tile cache isolation, bounded multi-theme `RenderThemeFuture` LRU pool (`<= 3` standard / `<= 2` low-RAM), and non-blocking `MapMemoryTrimHelper` eviction. |
+| `1.0.65` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Promoted `REQ-MAP-085` (`REQ-MAP-085.1`..`REQ-MAP-085.4`) to `[Verified]` (`66/66 PASS` across 10 targeted unit/Robolectric Compose suites incl. `OfflineOsmPreviewSportThemeTest` `4/4`, `OfflineOsmPreviewProjectionAndCacheTest` `7/7`, `OfflineOsmPreviewCanvasComposeTest` `10/10`, `MapsforgeOfflineTileProviderTest` `18/18`, `MapMemoryTrimHelperTest` `3/3`, `PeriodAndKnownLocationOfflineOsmPreviewTest` `6/6`; `0` new compiler warnings; 3 live `emulator-5554` real `monaco.map` mixed-sport Light & Dark screenshots inspected via `read_file`, `CRASH_COUNT=0`). |

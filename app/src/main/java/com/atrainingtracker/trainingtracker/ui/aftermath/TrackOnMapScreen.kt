@@ -1196,7 +1196,7 @@ private fun TrackOnMapLapSheetsHost(
     val repository = uiState.repository
     if (dialogs.showCreateLapSheetState.value) {
         CreateLapOnMapSheet(
-            workoutId = workoutData.id, bSportType = workoutData.bSportType,
+            workoutId = workoutData.id, bSportType = workoutData.bSportType, sportTypeId = workoutData.sportId,
             initialSampleIndex = dialogs.candidateSplitIndexState.value, existingLaps = workoutData.laps,
             repository = repository, onDismiss = { dialogs.showCreateLapSheetState.value = false },
             onSplitConfirmed = { splitIndex ->
@@ -1210,7 +1210,7 @@ private fun TrackOnMapLapSheetsHost(
     if (dialogs.showMoveBoundarySheetState.value) {
         MoveLapBoundaryOnMapSheet(
             workoutId = workoutData.id, boundaryLapNr = dialogs.moveBoundaryLapNrState.longValue,
-            bSportType = workoutData.bSportType, existingLaps = workoutData.laps,
+            bSportType = workoutData.bSportType, sportTypeId = workoutData.sportId, existingLaps = workoutData.laps,
             repository = repository, onDismiss = { dialogs.showMoveBoundarySheetState.value = false },
             onBoundaryMoved = { boundaryLapNr, newIndex ->
                 coroutineScope.launch {

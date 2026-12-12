@@ -913,7 +913,8 @@ fun ClusterNamingDialog(
             endTitle = stringResource(R.string.marker_end),
             apexTitle = stringResource(R.string.marker_max_distance),
             additionalPaths = previewPolylines,
-            boundsPaddingPx = CLUSTER_NAMING_PREVIEW_BOUNDS_PADDING_PX
+            boundsPaddingPx = CLUSTER_NAMING_PREVIEW_BOUNDS_PADDING_PX,
+            bSportType = state.bSportType
         )
 
         // ATT-5560: Workout Name Display & Inline Editing

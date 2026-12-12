@@ -742,6 +742,7 @@ fun WorkoutSummary(
         CreateLapOnMapSheet(
             workoutId = workoutData.id,
             bSportType = workoutData.bSportType,
+            sportTypeId = workoutData.sportId,
             existingLaps = workoutData.laps,
             repository = repository,
             onDismiss = { showCreateLapSheet = false },
@@ -759,6 +760,7 @@ fun WorkoutSummary(
             workoutId = workoutData.id,
             boundaryLapNr = moveBoundaryLapNr,
             bSportType = workoutData.bSportType,
+            sportTypeId = workoutData.sportId,
             existingLaps = workoutData.laps,
             repository = repository,
             onDismiss = { showMoveBoundarySheet = false },
@@ -821,7 +823,9 @@ internal fun WorkoutPathPreviewMap(
         startTitle = startTitle,
         endTitle = endTitle,
         targetBounds = targetBounds,
-        onMapClick = onMapClick
+        onMapClick = onMapClick,
+        sportTypeId = workoutData.sportId,
+        bSportType = workoutData.bSportType
     )
 }
 

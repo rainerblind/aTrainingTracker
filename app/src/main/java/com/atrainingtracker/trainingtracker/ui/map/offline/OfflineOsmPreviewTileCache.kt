@@ -28,14 +28,19 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import java.util.concurrent.atomic.AtomicBoolean
 
-/** Composite key isolating decoded preview tiles by provider identity, revision, Light/Dark, and muted style. */
+/** Composite key isolating decoded preview tiles by provider, revision, theme, Light/Dark, and muted style. */
 internal data class DecodedPreviewTileKey(
     val providerId: Int,
     val revision: Long,
     val isDark: Boolean,
     val tileKey: Long,
-    val isMuted: Boolean = false
-)
+    val isMuted: Boolean = false,
+    val themeOrdinal: Int = DEFAULT_THEME_ORDINAL
+) {
+    companion object {
+        const val DEFAULT_THEME_ORDINAL: Int = -1
+    }
+}
 
 /**
  * Pure-JVM, thread-safe, byte-bounded, revision-fenced LRU cache (`REQ-MAP-078.3`).
@@ -136,16 +141,28 @@ object OfflineOsmPreviewTileCache {
     }
 
     fun get(
-        provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean, x: Int, y: Int, zoom: Int
+        provider: MapsforgeOfflineTileProvider,
+        revision: Long,
+        isDark: Boolean,
+        x: Int,
+        y: Int,
+        zoom: Int,
+        renderTheme: OfflineMapRenderTheme? = null
     ): ImageBitmap? {
         if (!MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom)) return null
-        return lru.get(buildKey(provider, revision, isDark, x, y, zoom))
+        return lru.get(buildKey(provider, revision, isDark, x, y, zoom, renderTheme))
     }
 
     /** Decodes opaque PNG bytes as `RGB_565` and stores with `allocationByteCount` accounting. */
     fun decodeAndPut(
-        provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean,
-        x: Int, y: Int, zoom: Int, pngBytes: ByteArray
+        provider: MapsforgeOfflineTileProvider,
+        revision: Long,
+        isDark: Boolean,
+        x: Int,
+        y: Int,
+        zoom: Int,
+        pngBytes: ByteArray,
+        renderTheme: OfflineMapRenderTheme? = null
     ): ImageBitmap? {
         if (pngBytes.isEmpty() || !MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom)) return null
         val options = BitmapFactory.Options().apply { inPreferredConfig = Bitmap.Config.RGB_565 }
@@ -153,7 +170,7 @@ object OfflineOsmPreviewTileCache {
         return bitmap?.let { decoded ->
             val byteCount = decoded.allocationByteCount.coerceAtLeast(decoded.byteCount)
             val imageBitmap = decoded.asImageBitmap()
-            lru.put(buildKey(provider, revision, isDark, x, y, zoom), imageBitmap, byteCount)
+            lru.put(buildKey(provider, revision, isDark, x, y, zoom, renderTheme), imageBitmap, byteCount)
             imageBitmap
         }
     }
@@ -166,14 +183,35 @@ object OfflineOsmPreviewTileCache {
     fun maxBytes(): Int = lru.maxBytes()
 
     private fun buildKey(
-        provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean, x: Int, y: Int, zoom: Int
-    ): DecodedPreviewTileKey = DecodedPreviewTileKey(
-        providerId = System.identityHashCode(provider),
-        revision = revision,
-        isDark = isDark,
-        tileKey = MapsforgeOfflineTileProvider.packTileKey(x, y, zoom, provider.isMutedTheme),
-        isMuted = provider.isMutedTheme
-    )
+        provider: MapsforgeOfflineTileProvider,
+        revision: Long,
+        isDark: Boolean,
+        x: Int,
+        y: Int,
+        zoom: Int,
+        renderTheme: OfflineMapRenderTheme? = null
+    ): DecodedPreviewTileKey {
+        val effectiveThemeOrdinal = if (provider.isMutedTheme) {
+            DecodedPreviewTileKey.DEFAULT_THEME_ORDINAL
+        } else {
+            renderTheme?.ordinal ?: DecodedPreviewTileKey.DEFAULT_THEME_ORDINAL
+        }
+        return DecodedPreviewTileKey(
+            providerId = System.identityHashCode(provider),
+            revision = revision,
+            isDark = isDark,
+            tileKey = MapsforgeOfflineTileProvider.packTileKey(
+                x = x,
+                y = y,
+                zoom = zoom,
+                isMutedTheme = provider.isMutedTheme,
+                themeOrdinal = if (effectiveThemeOrdinal >= 0) effectiveThemeOrdinal else 0,
+                isDark = isDark
+            ),
+            isMuted = provider.isMutedTheme,
+            themeOrdinal = effectiveThemeOrdinal
+        )
+    }
 
     @VisibleForTesting
     internal fun resetForTesting(maxBytes: Int = LOW_RAM_MAX_BYTES) {

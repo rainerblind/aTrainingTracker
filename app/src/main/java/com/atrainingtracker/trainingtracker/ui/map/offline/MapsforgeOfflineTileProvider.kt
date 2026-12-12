@@ -44,8 +44,11 @@ import org.mapsforge.map.rendertheme.rule.RenderThemeFuture
 import java.io.ByteArrayOutputStream
 import java.io.Closeable
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.locks.ReentrantLock
 import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
+import kotlin.concurrent.withLock
 import kotlin.concurrent.write
 
 /**
@@ -126,6 +129,16 @@ internal object NoOpMapsforgeTileCache : TileCache {
 }
 
 /**
+ * Opaque borrowed render-theme handle returned by [OfflineVectorTileEngine.borrowRenderTheme].
+ * Callers MUST close the handle in a `finally` block so reference counts are released cleanly.
+ */
+internal interface BorrowedRenderThemeHandle : Closeable
+
+private object NoOpBorrowedRenderThemeHandle : BorrowedRenderThemeHandle {
+    override fun close() = Unit
+}
+
+/**
  * Narrow internal rendering engine abstraction enabling deterministic pure-JVM concurrency,
  * cache, and hot-swap tests without live OpenGL or multi-hundred-MB `.map` fixtures.
  */
@@ -133,57 +146,168 @@ internal interface OfflineVectorTileEngine : Closeable {
     val loadedMapCount: Int
     fun supportsTile(x: Int, y: Int, zoom: Int): Boolean
     fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray?
+
+    /**
+     * Borrows or compiles a render-theme handle for [themeKey] **outside** `renderLock` and
+     * `stateLock.read` so Mapsforge XML parsing never blocks concurrent tile rasterization or
+     * atomic reloads (`REQ-MAP-085.3`, `ATT-10055`).
+     */
+    fun borrowRenderTheme(
+        themeKey: String,
+        xmlRenderThemeProvider: () -> XmlRenderTheme
+    ): BorrowedRenderThemeHandle? = NoOpBorrowedRenderThemeHandle
+
+    /**
+     * Rasterizes a PNG tile using a previously borrowed [themeHandle] obtained from
+     * [borrowRenderTheme]. Invoked strictly under `stateLock.read` + `renderLock` so `renderLock`
+     * guards ONLY `DatabaseRenderer.executeJob(...)` (`ATT-10055`).
+     */
+    fun renderTilePngWithBorrowedTheme(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        themeKey: String,
+        themeHandle: BorrowedRenderThemeHandle
+    ): ByteArray? = renderTilePng(x, y, zoom)
+
+    fun evictSecondaryRenderThemes(): Int = 0
+    fun retainedSecondaryRenderThemeCount(): Int = 0
 }
 
 /**
  * Production Mapsforge `0.25.0` rendering engine backed by
  * `MultiMapDataStore(DataPolicy.RETURN_ALL)`, `DatabaseRenderer(renderLabels = true, cacheLabels = false)`,
- * and `RenderThemeFuture` (`REQ-MAP-071.2`, Gate 3 Watchpoints 1, 2 & 4).
+ * primary `RenderThemeFuture`, and a bounded secondary [BoundedRenderThemePool] for multi-theme
+ * preview cards (`REQ-MAP-071.2`, `REQ-MAP-085.3`, Gate 3 Watchpoints 1, 2 & 4).
  */
 internal class MapsforgeVectorTileEngine private constructor(
     private val multiMapDataStore: MultiMapDataStore,
     private val databaseRenderer: DatabaseRenderer,
     private val renderThemeFuture: RenderThemeFuture,
-    private val hillsRenderConfig: HillsRenderConfig?,
-    private val displayModel: DisplayModel,
-    private val tileSize: Int,
-    private val textScale: Float,
+    private val config: EngineConfig,
     override val loadedMapCount: Int
 ) : OfflineVectorTileEngine {
 
+    private data class EngineConfig(
+        val primaryThemeKey: String?,
+        val hillsRenderConfig: HillsRenderConfig?,
+        val displayModel: DisplayModel,
+        val tileSize: Int,
+        val textScale: Float,
+        val maxSecondaryThemes: Int
+    )
+
+    private val secondaryThemePool = BoundedRenderThemePool<RenderThemeFuture>(
+        maxEntries = config.maxSecondaryThemes.coerceAtLeast(1),
+        onAcquireRef = { it.incrementRefCount() },
+        onReleaseRef = { theme ->
+            try {
+                theme.decrementRefCount()
+            } catch (t: Throwable) {
+                safeLogWarn("Error releasing secondary RenderThemeFuture", t)
+            }
+        }
+    )
+
+    private object PrimaryBorrowedRenderThemeHandle : BorrowedRenderThemeHandle {
+        override fun close() = Unit
+    }
+
+    private class SecondaryBorrowedRenderThemeHandle(
+        val themeFuture: RenderThemeFuture,
+        private val pool: BoundedRenderThemePool<RenderThemeFuture>
+    ) : BorrowedRenderThemeHandle {
+        private val released = AtomicBoolean(false)
+
+        override fun close() {
+            if (released.compareAndSet(false, true)) {
+                pool.releaseBorrowed(themeFuture)
+            }
+        }
+    }
+
     override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean {
         if (!MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom)) return false
-        val mfTile = org.mapsforge.core.model.Tile(x, y, zoom.toByte(), tileSize)
+        val mfTile = org.mapsforge.core.model.Tile(x, y, zoom.toByte(), config.tileSize)
         return multiMapDataStore.supportsTile(mfTile)
     }
 
-    override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray? {
-        if (!MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom)) return null
-        val mfTile = org.mapsforge.core.model.Tile(x, y, zoom.toByte(), tileSize)
-        val job = RendererJob(
-            mfTile,
-            multiMapDataStore,
-            renderThemeFuture,
-            displayModel,
-            textScale,
-            /* isTransparent = */ false,
-            /* labelsOnly = */ false
-        )
-        val rendered: TileBitmap = databaseRenderer.executeJob(job) ?: return null
-        return try {
-            val out = ByteArrayOutputStream(MapsforgeOfflineTileProvider.computePngBufferBytes(tileSize))
-            rendered.compress(out)
-            val bytes = out.toByteArray()
-            if (bytes.isNotEmpty()) bytes else null
-        } finally {
-            rendered.decrementRefCount()
+    override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray? =
+        renderWithThemeFuture(x, y, zoom, renderThemeFuture)
+
+    override fun borrowRenderTheme(
+        themeKey: String,
+        xmlRenderThemeProvider: () -> XmlRenderTheme
+    ): BorrowedRenderThemeHandle? =
+        if (config.primaryThemeKey != null && themeKey == config.primaryThemeKey) {
+            PrimaryBorrowedRenderThemeHandle
+        } else {
+            val borrowed = secondaryThemePool.borrowOrCreate(themeKey) {
+                val xmlTheme = xmlRenderThemeProvider()
+                RenderThemeFuture(AndroidGraphicFactory.INSTANCE, xmlTheme, config.displayModel).apply { run() }
+            }
+            borrowed?.let { SecondaryBorrowedRenderThemeHandle(it, secondaryThemePool) }
+        }
+
+    override fun renderTilePngWithBorrowedTheme(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        themeKey: String,
+        themeHandle: BorrowedRenderThemeHandle
+    ): ByteArray? = when {
+        !MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom) -> null
+        themeHandle === PrimaryBorrowedRenderThemeHandle ->
+            renderWithThemeFuture(x, y, zoom, renderThemeFuture)
+        themeHandle is SecondaryBorrowedRenderThemeHandle ->
+            renderWithThemeFuture(x, y, zoom, themeHandle.themeFuture)
+        else -> null
+    }
+
+    override fun evictSecondaryRenderThemes(): Int = secondaryThemePool.evictAll()
+
+    override fun retainedSecondaryRenderThemeCount(): Int = secondaryThemePool.size()
+
+    private fun renderWithThemeFuture(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        themeFuture: RenderThemeFuture
+    ): ByteArray? {
+        val rendered: TileBitmap? = if (MapsforgeOfflineTileProvider.isValidTileCoordinate(x, y, zoom)) {
+            val mfTile = org.mapsforge.core.model.Tile(x, y, zoom.toByte(), config.tileSize)
+            val job = RendererJob(
+                mfTile,
+                multiMapDataStore,
+                themeFuture,
+                config.displayModel,
+                config.textScale,
+                /* isTransparent = */ false,
+                /* labelsOnly = */ false
+            )
+            databaseRenderer.executeJob(job)
+        } else {
+            null
+        }
+        return if (rendered == null) {
+            null
+        } else {
+            try {
+                val out = ByteArrayOutputStream(MapsforgeOfflineTileProvider.computePngBufferBytes(config.tileSize))
+                rendered.compress(out)
+                out.toByteArray().takeIf { it.isNotEmpty() }
+            } finally {
+                rendered.decrementRefCount()
+            }
         }
     }
 
     override fun close() {
-        if (hillsRenderConfig != null) {
+        secondaryThemePool.close()
+        val hillsConfig = config.hillsRenderConfig
+        if (hillsConfig != null) {
             try {
-                hillsRenderConfig.interruptAndDestroy()
+                hillsConfig.interruptAndDestroy()
             } catch (t: Throwable) {
                 safeLogWarn("Error releasing HillsRenderConfig", t)
             }
@@ -214,7 +338,9 @@ internal class MapsforgeVectorTileEngine private constructor(
             renderTheme: XmlRenderTheme,
             tileSize: Int,
             textScale: Float,
-            hillshadingConfig: OfflineHillshadingConfig? = null
+            hillshadingConfig: OfflineHillshadingConfig? = null,
+            primaryThemeKey: String? = null,
+            maxSecondaryThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES
         ): MapsforgeVectorTileEngine? {
             val opened = if (mapFiles.isEmpty()) null else openMultiMapDataStore(mapFiles)
             return opened?.let { (multiStore, openedCount) ->
@@ -245,10 +371,14 @@ internal class MapsforgeVectorTileEngine private constructor(
                     multiMapDataStore = multiStore,
                     databaseRenderer = renderer,
                     renderThemeFuture = themeFuture,
-                    hillsRenderConfig = hillsRenderConfig,
-                    displayModel = displayModel,
-                    tileSize = tileSize,
-                    textScale = textScale,
+                    config = EngineConfig(
+                        primaryThemeKey = primaryThemeKey,
+                        hillsRenderConfig = hillsRenderConfig,
+                        displayModel = displayModel,
+                        tileSize = tileSize,
+                        textScale = textScale,
+                        maxSecondaryThemes = maxSecondaryThemes
+                    ),
                     loadedMapCount = openedCount
                 )
             }
@@ -326,10 +456,22 @@ class MapsforgeOfflineTileProvider internal constructor(
     val textScale: Float = DEFAULT_TEXT_SCALE,
     val maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
     val isMutedTheme: Boolean = false,
+    val maxPreviewRenderThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES,
     private val engineFactory: (List<File>, XmlRenderTheme, Int, Float) -> OfflineVectorTileEngine?,
     private val resourceCacheClearer: () -> Unit = ::clearAndroidGraphicFactoryResourceCacheSafely,
     private val hillsEngineFactory:
-        ((List<File>, XmlRenderTheme, Int, Float, OfflineHillshadingConfig?) -> OfflineVectorTileEngine?)? = null
+        ((List<File>, XmlRenderTheme, Int, Float, OfflineHillshadingConfig?) -> OfflineVectorTileEngine?)? = null,
+    private val themedEngineFactory: (
+        (
+            List<File>,
+            XmlRenderTheme,
+            Int,
+            Float,
+            OfflineHillshadingConfig?,
+            String?,
+            Int
+        ) -> OfflineVectorTileEngine?
+    )? = null
 ) : TileProvider, Closeable {
 
     init {
@@ -338,36 +480,44 @@ class MapsforgeOfflineTileProvider internal constructor(
         }
     }
 
-    /** Resolved tile dimensions and byte-bounded LRU capacity for a device's capabilities. */
+    /** Resolved tile dimensions, byte-bounded LRU capacity, and bounded preview theme cap. */
     data class TileProviderConfig(
         val tileSize: Int,
-        val maxCacheBytes: Int
+        val maxCacheBytes: Int,
+        val maxPreviewRenderThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES
     )
 
     constructor(
         tileSize: Int = DEFAULT_TILE_SIZE,
         textScale: Float = DEFAULT_TEXT_SCALE,
         maxCacheBytes: Int = DEFAULT_MAX_CACHE_BYTES,
-        isMutedTheme: Boolean = false
+        isMutedTheme: Boolean = false,
+        maxPreviewRenderThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES
     ) : this(
         tileSize = tileSize,
         textScale = textScale,
         maxCacheBytes = maxCacheBytes,
         isMutedTheme = isMutedTheme,
+        maxPreviewRenderThemes = maxPreviewRenderThemes,
         engineFactory = { files, theme, size, scale ->
             MapsforgeVectorTileEngine.open(files, theme, size, scale)
         },
         resourceCacheClearer = ::clearAndroidGraphicFactoryResourceCacheSafely,
         hillsEngineFactory = { files, theme, size, scale, hills ->
             MapsforgeVectorTileEngine.open(files, theme, size, scale, hills)
+        },
+        themedEngineFactory = { files, theme, size, scale, hills, primaryKey, maxThemes ->
+            MapsforgeVectorTileEngine.open(files, theme, size, scale, hills, primaryKey, maxThemes)
         }
     )
 
     private val stateLock = ReentrantReadWriteLock()
-    private val renderLock = Any()
+    private val renderLock = ReentrantLock()
     private val tileCache = ByteBoundedTileLruCache(maxCacheBytes)
 
     private var activeEngine: OfflineVectorTileEngine? = null
+    @Volatile
+    private var activeEngineSnapshot: OfflineVectorTileEngine? = null
     private var activeThemeOrdinal: Int = 0
     private var activeIsDark: Boolean = false
     private var activeHasHillshading: Boolean = false
@@ -413,7 +563,7 @@ class MapsforgeOfflineTileProvider internal constructor(
                 return@read TileProvider.NO_TILE
             }
 
-            synchronized(renderLock) {
+            renderLock.withLock {
                 if (closed || generation != currentGen) {
                     return@read TileProvider.NO_TILE
                 }
@@ -436,6 +586,138 @@ class MapsforgeOfflineTileProvider internal constructor(
         }
     }
 
+    private data class ThemedTileSnapshot(
+        val engine: OfflineVectorTileEngine,
+        val generation: Long,
+        val key: Long
+    )
+
+    private sealed interface ThemedTilePreflight {
+        data class ReadyTile(val tile: Tile) : ThemedTilePreflight
+        data class NeedsRender(val snapshot: ThemedTileSnapshot) : ThemedTilePreflight
+    }
+
+    /**
+     * Renders or returns a cached PNG tile styled with an explicit [renderTheme] and [isDark] mode
+     * over the shared `MultiMapDataStore` / `ByteBoundedTileLruCache` without triggering
+     * `reload()` ping-pong across mixed-sport preview lists (`REQ-MAP-085.3`, `ATT-10055`).
+     *
+     * Theme borrowing / Mapsforge XML compilation (`borrowRenderTheme`) executes **outside** both
+     * `stateLock.read` and `renderLock` so slow cold XML compilation never blocks concurrent tile
+     * rasterization, full-screen `getTile()` calls, or atomic `reload()` / `close()` swaps.
+     */
+    fun getTileForTheme(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        renderTheme: OfflineMapRenderTheme,
+        isDark: Boolean,
+        themeKey: String,
+        xmlRenderThemeProvider: () -> XmlRenderTheme
+    ): Tile {
+        return when {
+            !isValidTileCoordinate(x, y, zoom) -> TileProvider.NO_TILE
+            isMutedTheme -> getTile(x, y, zoom)
+            else -> fetchOrRenderThemedTile(x, y, zoom, renderTheme, isDark, themeKey, xmlRenderThemeProvider)
+        }
+    }
+
+    private fun fetchOrRenderThemedTile(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        renderTheme: OfflineMapRenderTheme,
+        isDark: Boolean,
+        themeKey: String,
+        xmlRenderThemeProvider: () -> XmlRenderTheme
+    ): Tile {
+        val preflight = stateLock.read {
+            preflightThemedTileLocked(x, y, zoom, renderTheme, isDark)
+        }
+        return when (preflight) {
+            is ThemedTilePreflight.ReadyTile -> preflight.tile
+            is ThemedTilePreflight.NeedsRender -> {
+                val snapshot = preflight.snapshot
+                val borrowedTheme = try {
+                    snapshot.engine.borrowRenderTheme(themeKey, xmlRenderThemeProvider)
+                } catch (t: Throwable) {
+                    safeLogWarn("Render theme preparation failed for ($zoom/$x/$y, $themeKey)", t)
+                    null
+                }
+                borrowedTheme?.use { handle ->
+                    stateLock.read {
+                        val valid = !closed && generation == snapshot.generation && activeEngine === snapshot.engine
+                        val cachedBytes = if (valid) tileCache.get(snapshot.key) else null
+                        when {
+                            !valid -> TileProvider.NO_TILE
+                            cachedBytes != null -> Tile(tileSize, tileSize, cachedBytes)
+                            else -> rasterizeThemedTileLocked(
+                                snapshot.generation,
+                                snapshot.key,
+                                "($zoom/$x/$y, $themeKey)"
+                            ) {
+                                snapshot.engine.renderTilePngWithBorrowedTheme(x, y, zoom, themeKey, handle)
+                            }
+                        }
+                    }
+                } ?: TileProvider.NO_TILE
+            }
+        }
+    }
+
+    private fun preflightThemedTileLocked(
+        x: Int,
+        y: Int,
+        zoom: Int,
+        renderTheme: OfflineMapRenderTheme,
+        isDark: Boolean
+    ): ThemedTilePreflight {
+        val engine = if (closed) null else activeEngine
+        if (engine == null) return ThemedTilePreflight.ReadyTile(TileProvider.NO_TILE)
+        val key = packTileKey(
+            x = x,
+            y = y,
+            zoom = zoom,
+            isMutedTheme = false,
+            themeOrdinal = renderTheme.ordinal,
+            isDark = isDark,
+            hasHillshading = activeHasHillshading
+        )
+        val cachedBytes = tileCache.get(key)
+        return when {
+            cachedBytes != null -> ThemedTilePreflight.ReadyTile(Tile(tileSize, tileSize, cachedBytes))
+            !engine.supportsTile(x, y, zoom) -> ThemedTilePreflight.ReadyTile(TileProvider.NO_TILE)
+            else -> ThemedTilePreflight.NeedsRender(ThemedTileSnapshot(engine, generation, key))
+        }
+    }
+
+    private fun rasterizeThemedTileLocked(
+        currentGen: Long,
+        key: Long,
+        logLabel: String,
+        renderPng: () -> ByteArray?
+    ): Tile = renderLock.withLock {
+        val coalescedBytes = if (closed || generation != currentGen) null else tileCache.get(key)
+        when {
+            closed || generation != currentGen -> TileProvider.NO_TILE
+            coalescedBytes != null -> Tile(tileSize, tileSize, coalescedBytes)
+            else -> {
+                val pngBytes = try {
+                    renderPng()
+                } catch (t: Throwable) {
+                    safeLogWarn("Themed tile rasterization failed for $logLabel", t)
+                    null
+                }
+                if (pngBytes == null) {
+                    TileProvider.NO_TILE
+                } else {
+                    if (!closed && generation == currentGen) tileCache.put(key, pngBytes)
+                    Tile(tileSize, tileSize, pngBytes)
+                }
+            }
+        }
+    }
+
     /**
      * Thread-safely hot-swaps the active `.map` file set and [XmlRenderTheme], closing prior
      * file handles, evicting the tile cache, and bumping [revisionFlow] so mounted `TileOverlay`
@@ -448,13 +730,15 @@ class MapsforgeOfflineTileProvider internal constructor(
         renderTheme: XmlRenderTheme = MapsforgeThemes.DEFAULT,
         hillshadingConfig: OfflineHillshadingConfig? = null,
         themeOrdinal: Int = activeThemeOrdinal,
-        isDark: Boolean = activeIsDark
+        isDark: Boolean = activeIsDark,
+        themeKey: String? = null
     ): Int {
         return stateLock.write {
             if (closed) return@write 0
 
             val previous = activeEngine
             activeEngine = null
+            activeEngineSnapshot = null
             activeThemeOrdinal = themeOrdinal.coerceIn(0, TILE_KEY_THEME_MASK)
             activeIsDark = isDark
             activeHasHillshading = hillshadingConfig != null && !isMutedTheme
@@ -470,7 +754,17 @@ class MapsforgeOfflineTileProvider internal constructor(
             }
 
             val nextEngine = try {
-                if (hillsEngineFactory != null) {
+                if (themedEngineFactory != null) {
+                    themedEngineFactory.invoke(
+                        mapFiles,
+                        renderTheme,
+                        tileSize,
+                        textScale,
+                        hillshadingConfig,
+                        themeKey,
+                        maxPreviewRenderThemes
+                    )
+                } else if (hillsEngineFactory != null) {
                     hillsEngineFactory.invoke(mapFiles, renderTheme, tileSize, textScale, hillshadingConfig)
                 } else {
                     engineFactory(mapFiles, renderTheme, tileSize, textScale)
@@ -481,6 +775,7 @@ class MapsforgeOfflineTileProvider internal constructor(
             }
 
             activeEngine = nextEngine
+            activeEngineSnapshot = nextEngine
             val loadedCount = nextEngine?.loadedMapCount ?: 0
             _installedMapCount.value = loadedCount
             _revision.value = _revision.value + 1L
@@ -507,6 +802,7 @@ class MapsforgeOfflineTileProvider internal constructor(
      */
     fun trimMemory(): Boolean {
         tileCache.evictAll()
+        activeEngineSnapshot?.evictSecondaryRenderThemes()
         val writeLock = stateLock.writeLock()
         if (!writeLock.tryLock()) {
             return false
@@ -536,6 +832,7 @@ class MapsforgeOfflineTileProvider internal constructor(
 
             val previous = activeEngine
             activeEngine = null
+            activeEngineSnapshot = null
             _installedMapCount.value = 0
 
             if (previous != null) {
@@ -551,6 +848,9 @@ class MapsforgeOfflineTileProvider internal constructor(
     }
 
     internal fun hasActiveEngine(): Boolean = stateLock.read { activeEngine != null }
+
+    internal fun retainedPreviewRenderThemeCount(): Int =
+        activeEngineSnapshot?.retainedSecondaryRenderThemeCount() ?: 0
 
     /**
      * Returns `true` iff the active Mapsforge engine supports the Web Mercator tile ([x], [y],
@@ -758,7 +1058,15 @@ class MapsforgeOfflineTileProvider internal constructor(
                     isLowRamDevice = isLowRam
                 )
             }
-            return TileProviderConfig(tileSize = tileSize, maxCacheBytes = maxCacheBytes)
+            val maxPreviewThemes = BoundedRenderThemePool.computeMaxPreviewRenderThemes(
+                memoryClassMb = memoryClassMb,
+                isLowRamDevice = isLowRam
+            )
+            return TileProviderConfig(
+                tileSize = tileSize,
+                maxCacheBytes = maxCacheBytes,
+                maxPreviewRenderThemes = maxPreviewThemes
+            )
         }
 
         /**

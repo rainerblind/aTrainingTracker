@@ -80,15 +80,20 @@ class MapMemoryTrimHelperTest {
         assertTrue(MapMemoryTrimHelper.shouldTrimForLevel(ComponentCallbacks2.TRIM_MEMORY_COMPLETE))
     }
 
-    // Linked test specs: TST-STB-027.3
+    // Linked test specs: TST-STB-027.3, TST-MAP-085.4
     @Test
     @Suppress("DEPRECATION")
     fun trimMemoryAndOnLowMemory_evictTileAndRadarCachesWhilePreservingLiveEngineIdentity() {
         val resourceClears = AtomicInteger(0)
+        val secondaryThemeEvictions = AtomicInteger(0)
         val stubEngine = object : OfflineVectorTileEngine {
             override val loadedMapCount: Int = 1
             override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
             override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray = ByteArray(2048) { 0x42 }
+            override fun evictSecondaryRenderThemes(): Int {
+                secondaryThemeEvictions.incrementAndGet()
+                return 2
+            }
             override fun close() {}
         }
         val provider = MapsforgeOfflineTileProvider(
@@ -146,6 +151,7 @@ class MapMemoryTrimHelperTest {
         assertSame(provider, OfflineMapTileProviderManager.getOrCreateProvider(context = null, sdkInt = 0))
         assertEquals(1, provider.installedMapCount)
         assertEquals(0, resourceClears.get())
+        assertEquals(1, secondaryThemeEvictions.get())
 
         // Re-populate and verify onLowMemory() also evicts cleanly without crashing.
         provider.getTile(10, 20, 14)
@@ -157,6 +163,7 @@ class MapMemoryTrimHelperTest {
         assertEquals(0, WorkoutPhotoMarkerIconCache.size())
         assertEquals(0, WorkoutPhotoMarkerIconCache.currentBytes())
         assertEquals(0, resourceClears.get())
+        assertEquals(2, secondaryThemeEvictions.get())
     }
 
     // Linked test specs: TST-STB-027.3

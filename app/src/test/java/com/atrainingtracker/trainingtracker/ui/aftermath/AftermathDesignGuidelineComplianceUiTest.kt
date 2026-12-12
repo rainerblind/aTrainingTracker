@@ -458,6 +458,7 @@ class AftermathDesignGuidelineComplianceUiTest {
     fun cropWorkoutScreen_usesRestrainedOutlinedDestructiveButtonNotSolidRedPill() {
         val mockRepo = mockk<WorkoutRepository>(relaxed = true)
         every { mockRepo.allWorkouts } returns MutableStateFlow(emptyList())
+        every { mockRepo.getWorkoutDataDirect(99L) } returns null
         coEvery { mockRepo.getCropSamplePoints(99L) } returns listOf(
             CropSamplePoint(1, 0, "2026-12-06 08:00:00", 0, 0, 0.0, null, 500.0, 1),
             CropSamplePoint(2, 1, "2026-12-06 08:15:00", 900, 900, 5_000.0, null, 520.0, 1),
@@ -479,6 +480,7 @@ class AftermathDesignGuidelineComplianceUiTest {
             }
         }
 
+        composeTestRule.waitUntil(timeoutMillis = 15_000L) { !vm.uiState.value.isLoading }
         composeTestRule.waitForIdle()
         val cropBtn = composeTestRule.onNodeWithTag("crop_workout_action_button").assertIsDisplayed()
         val cropBitmap = cropBtn.captureToImage().asAndroidBitmap()

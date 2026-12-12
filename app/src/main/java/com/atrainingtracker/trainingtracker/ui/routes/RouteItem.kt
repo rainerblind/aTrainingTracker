@@ -191,7 +191,8 @@ private fun RouteItemPreviewContent(
             start = pathPoints.firstOrNull()?.latLng,
             end = pathPoints.lastOrNull()?.latLng,
             targetBounds = null,
-            onMapClick = onMapClick
+            onMapClick = onMapClick,
+            bSportType = summary.bSportType
         )
     }
 

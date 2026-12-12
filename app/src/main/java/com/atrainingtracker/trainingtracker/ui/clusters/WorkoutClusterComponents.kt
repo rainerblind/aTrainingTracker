@@ -393,7 +393,9 @@ fun ClusterItem(
                             onLongClick = {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                                 showContextMenu = true
-                            }
+                            },
+                            sportTypeId = cluster.probableSportId,
+                            bSportType = cluster.bSportType
                         )
                     }
                 }
@@ -572,7 +574,9 @@ fun UnclusteredWorkoutItem(
                             apex = apex,
                             testTag = WORKOUT_THUMBNAIL_TEST_TAG,
                             onClick = onClick,
-                            onLongClick = null
+                            onLongClick = null,
+                            sportTypeId = workout.sportId,
+                            bSportType = workout.bSportType
                         )
                     }
                 }
@@ -634,7 +638,9 @@ private fun ClusterMapPreviewThumbnail(
     apex: LatLng?,
     testTag: String,
     onClick: () -> Unit,
-    onLongClick: (() -> Unit)?
+    onLongClick: (() -> Unit)?,
+    sportTypeId: Long? = null,
+    bSportType: BSportType? = null
 ) {
     val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE_THRESHOLD
     val pathColor = MaterialTheme.colorScheme.primary
@@ -664,7 +670,9 @@ private fun ClusterMapPreviewThumbnail(
             onMapClick = onClick,
             additionalPaths = additionalPaths,
             boundsPaddingPx = THUMBNAIL_BOUNDS_PADDING_PX,
-            onMapLongClick = onLongClick
+            onMapLongClick = onLongClick,
+            sportTypeId = sportTypeId,
+            bSportType = bSportType
         )
     }
 }

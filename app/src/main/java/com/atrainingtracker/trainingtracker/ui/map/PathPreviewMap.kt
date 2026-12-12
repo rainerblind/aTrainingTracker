@@ -53,10 +53,12 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProvider
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvas
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewMarker
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewProjection
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberOfflineBaseMapState
+import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.CameraUpdateFactory
@@ -460,8 +462,83 @@ fun PathPreviewMap(
     onMapClick: () -> Unit = {},
     additionalPaths: List<PreviewPolyline> = emptyList(),
     boundsPaddingPx: Int = PREVIEW_BOUNDS_PADDING_PX,
-    onMapLongClick: (() -> Unit)? = null
+    onMapLongClick: (() -> Unit)? = null,
+    sportTypeId: Long? = null,
+    bSportType: BSportType? = null
 ) {
+    val density = LocalDensity.current.density
+    var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    val state = rememberPathPreviewState(
+        path = path, paths = paths, start = start, end = end, apex = apex,
+        targetBounds = targetBounds, additionalPaths = additionalPaths,
+        boundsPaddingPx = boundsPaddingPx, containerSize = containerSize,
+        density = density, sportTypeId = sportTypeId, bSportType = bSportType
+    )
+    var allTilesUnsupported by remember(state.resolvedBounds, state.offlineState?.providerRevision) {
+        mutableStateOf(false)
+    }
+    val activeOfflineProvider = state.offlineState
+        ?.takeIf { it.offlineOsmActive && !allTilesUnsupported }
+        ?.offlineProvider
+
+    Box(
+        modifier = modifier
+            .background(if (state.isDark) TTColor.DarkMapCanvas else Color.White)
+            .onSizeChanged { containerSize = it }
+    ) {
+        if (!state.isInspection && activeOfflineProvider != null && state.resolvedBounds != null) {
+            OfflineOsmPathMapContent(
+                path = path, paths = paths, allPaths = state.allPaths, additionalPaths = additionalPaths,
+                resolvedBounds = state.resolvedBounds, containerSize = containerSize, boundsPaddingPx = boundsPaddingPx,
+                density = density, actualStart = state.actualStart, actualEnd = state.actualEnd, actualApex = apex,
+                apexIconRes = apexIconRes, apexColor = apexColor, offlineProvider = activeOfflineProvider,
+                providerRevision = state.offlineState.providerRevision, isDark = state.isDark,
+                isThemeReady = state.offlineState.isThemeReady && state.resolvedRenderTheme != null,
+                renderTheme = state.resolvedRenderTheme,
+                onMapClick = onMapClick, onMapLongClick = onMapLongClick,
+                onAllTilesUnsupported = { allTilesUnsupported = true }
+            )
+        } else {
+            PathPreviewGoogleOrInspectionContent(
+                isInspection = state.isInspection, path = path, paths = paths, allPaths = state.allPaths,
+                additionalPaths = additionalPaths, resolvedBounds = state.resolvedBounds,
+                initialCameraPosition = state.initialCameraPosition, boundsPaddingPx = boundsPaddingPx,
+                containerSize = containerSize, actualStart = state.actualStart, actualEnd = state.actualEnd,
+                actualApex = apex, startTitle = startTitle, endTitle = endTitle, apexTitle = apexTitle,
+                apexIconRes = apexIconRes, apexColor = apexColor, isDark = state.isDark,
+                onMapClick = onMapClick, onMapLongClick = onMapLongClick
+            )
+        }
+    }
+}
+
+private data class PathPreviewState(
+    val allPaths: List<MappablePath>,
+    val actualStart: LatLng?,
+    val actualEnd: LatLng?,
+    val resolvedBounds: LatLngBounds?,
+    val initialCameraPosition: CameraPosition?,
+    val isDark: Boolean,
+    val isInspection: Boolean,
+    val resolvedRenderTheme: OfflineMapRenderTheme?,
+    val offlineState: com.atrainingtracker.trainingtracker.ui.map.offline.OfflineBaseMapState?
+)
+
+@Composable
+private fun rememberPathPreviewState(
+    path: MappablePath?,
+    paths: List<MappablePath>,
+    start: LatLng?,
+    end: LatLng?,
+    apex: LatLng?,
+    targetBounds: LatLngBounds?,
+    additionalPaths: List<PreviewPolyline>,
+    boundsPaddingPx: Int,
+    containerSize: IntSize,
+    density: Float,
+    sportTypeId: Long?,
+    bSportType: BSportType?
+): PathPreviewState {
     val allPaths = remember(path, paths) {
         if (path != null) listOf(path) + paths else paths
     }
@@ -471,9 +548,6 @@ fun PathPreviewMap(
     val resolvedBounds = remember(targetBounds, allPaths, additionalPaths, actualStart, actualEnd, apex) {
         resolvePreviewBounds(targetBounds, allPaths, actualStart, actualEnd, apex, additionalPaths)
     }
-
-    val density = LocalDensity.current.density
-    var containerSize by remember { mutableStateOf(IntSize.Zero) }
     val widthDp = if (containerSize.width > 0) containerSize.width / density else DEFAULT_PREVIEW_WIDTH_DP
     val heightDp = if (containerSize.height > 0) containerSize.height / density else DEFAULT_PREVIEW_HEIGHT_DP
     val initialCameraPosition = remember(resolvedBounds, widthDp, heightDp, boundsPaddingPx, density) {
@@ -483,44 +557,35 @@ fun PathPreviewMap(
     }
     val isDark = MaterialTheme.colorScheme.surface.luminance() < DARK_LUMINANCE_THRESHOLD
     val isInspection = LocalInspectionMode.current
+    val effectiveBSportType = bSportType ?: path?.bSportType ?: paths.firstOrNull()?.bSportType
+    val resolvedRenderTheme = if (isInspection) {
+        null
+    } else {
+        rememberResolvedOfflineRenderTheme(sportTypeId = sportTypeId, bSportType = effectiveBSportType)
+    }
     val targetPoints = remember(allPaths, additionalPaths, actualStart, actualEnd, apex) {
         collectPreviewTargetPoints(allPaths, additionalPaths, actualStart, actualEnd, apex)
     }
-    val offlineState = if (isInspection) null else rememberOfflineBaseMapState(
-        isDark = isDark, targetPoints = targetPoints, targetBounds = resolvedBounds,
-        checkTargetCoverage = true, coveredWhenNoTargetGeometry = false
-    )
-    var allTilesUnsupported by remember(resolvedBounds, offlineState?.providerRevision) { mutableStateOf(false) }
-    val activeOfflineProvider = offlineState?.takeIf { it.offlineOsmActive && !allTilesUnsupported }?.offlineProvider
-
-    Box(
-        modifier = modifier
-            .background(if (isDark) TTColor.DarkMapCanvas else Color.White)
-            .onSizeChanged { containerSize = it }
-    ) {
-        if (!isInspection && activeOfflineProvider != null && resolvedBounds != null) {
-            OfflineOsmPathMapContent(
-                path = path, paths = paths, allPaths = allPaths, additionalPaths = additionalPaths,
-                resolvedBounds = resolvedBounds, containerSize = containerSize, boundsPaddingPx = boundsPaddingPx,
-                density = density, actualStart = actualStart, actualEnd = actualEnd, actualApex = apex,
-                apexIconRes = apexIconRes, apexColor = apexColor, offlineProvider = activeOfflineProvider,
-                providerRevision = offlineState.providerRevision, isDark = isDark,
-                isThemeReady = offlineState.isThemeReady,
-                onMapClick = onMapClick, onMapLongClick = onMapLongClick,
-                onAllTilesUnsupported = { allTilesUnsupported = true }
-            )
-        } else {
-            PathPreviewGoogleOrInspectionContent(
-                isInspection = isInspection, path = path, paths = paths, allPaths = allPaths,
-                additionalPaths = additionalPaths, resolvedBounds = resolvedBounds,
-                initialCameraPosition = initialCameraPosition, boundsPaddingPx = boundsPaddingPx,
-                containerSize = containerSize, actualStart = actualStart, actualEnd = actualEnd, actualApex = apex,
-                startTitle = startTitle, endTitle = endTitle, apexTitle = apexTitle,
-                apexIconRes = apexIconRes, apexColor = apexColor, isDark = isDark,
-                onMapClick = onMapClick, onMapLongClick = onMapLongClick
-            )
-        }
+    val offlineState = if (isInspection) {
+        null
+    } else {
+        rememberOfflineBaseMapState(
+            isDark = isDark, targetPoints = targetPoints, targetBounds = resolvedBounds,
+            checkTargetCoverage = true, coveredWhenNoTargetGeometry = false,
+            preserveActivePrimaryTheme = true
+        )
     }
+    return PathPreviewState(
+        allPaths = allPaths,
+        actualStart = actualStart,
+        actualEnd = actualEnd,
+        resolvedBounds = resolvedBounds,
+        initialCameraPosition = initialCameraPosition,
+        isDark = isDark,
+        isInspection = isInspection,
+        resolvedRenderTheme = resolvedRenderTheme,
+        offlineState = offlineState
+    )
 }
 
 @Composable
@@ -567,7 +632,8 @@ private fun OfflineOsmPathMapContent(
     additionalPaths: List<PreviewPolyline>, resolvedBounds: LatLngBounds, containerSize: IntSize,
     boundsPaddingPx: Int, density: Float, actualStart: LatLng?, actualEnd: LatLng?, actualApex: LatLng?,
     apexIconRes: Int, apexColor: Color, offlineProvider: MapsforgeOfflineTileProvider, providerRevision: Long,
-    isDark: Boolean, isThemeReady: Boolean, onMapClick: () -> Unit, onMapLongClick: (() -> Unit)?,
+    isDark: Boolean, isThemeReady: Boolean, renderTheme: OfflineMapRenderTheme?,
+    onMapClick: () -> Unit, onMapLongClick: (() -> Unit)?,
     onAllTilesUnsupported: () -> Unit
 ) {
     val hasInteractiveApexPin = shouldRenderPreviewApexMarker(actualApex, apexIconRes)
@@ -623,7 +689,8 @@ private fun OfflineOsmPathMapContent(
         viewport = viewport, provider = offlineProvider, providerRevision = providerRevision, isDark = isDark,
         modifier = Modifier.fillMaxSize(), polylines = polylines, markers = markers, showAttribution = true,
         onMapClick = onMapClick, onMapLongClick = onMapLongClick, onAllTilesUnsupported = onAllTilesUnsupported,
-        isThemeReady = isThemeReady, compactAttribution = true, muteBaseTiles = true
+        isThemeReady = isThemeReady, compactAttribution = true, muteBaseTiles = true,
+        renderTheme = renderTheme
     )
 }
 

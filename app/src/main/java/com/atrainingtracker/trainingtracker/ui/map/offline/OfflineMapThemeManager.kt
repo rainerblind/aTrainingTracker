@@ -101,6 +101,7 @@ object OfflineMapThemeManager {
     const val ASSET_PERIOD_MUTED_DARK = "period_muted_dark.xml"
 
     private const val MAX_SUPPORTED_THEME_VERSION = 6
+    private const val BUILTIN_KEY_PART_COUNT = 3
     private val FORBIDDEN_XML_CONSTRUCTS = Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
 
     /**
@@ -207,6 +208,24 @@ object OfflineMapThemeManager {
         preference: OfflineMapRenderTheme,
         isDark: Boolean
     ): String = builtInThemeKeyFor(preference, isDark)
+
+    /**
+     * Parses a `"builtin:<PRESET>:<LIGHT|DARK>"` theme key back into its ([OfflineMapRenderTheme],
+     * `isDark`) pair, or returns `null` when [themeKey] is null or not a built-in preset key
+     * (`ATT-10055`).
+     */
+    @JvmStatic
+    fun parseBuiltInThemeKey(themeKey: String?): Pair<OfflineMapRenderTheme, Boolean>? {
+        val parts = themeKey?.takeIf { it.startsWith("builtin:") }?.split(':')
+            ?.takeIf { it.size == BUILTIN_KEY_PART_COUNT }
+        val preset = parts?.let { p -> OfflineMapRenderTheme.entries.firstOrNull { it.name == p[1] } }
+        val dark = when (parts?.get(2)) {
+            "DARK" -> true
+            "LIGHT" -> false
+            else -> null
+        }
+        return if (preset != null && dark != null) preset to dark else null
+    }
 
     /**
      * Resolves the currently active theme based on persisted [OfflineMapPreferences] and [isDark].

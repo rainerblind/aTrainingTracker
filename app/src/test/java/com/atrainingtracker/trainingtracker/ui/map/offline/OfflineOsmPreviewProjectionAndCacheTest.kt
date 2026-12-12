@@ -231,4 +231,40 @@ class OfflineOsmPreviewProjectionAndCacheTest {
         // Plain-JVM sdkInt == 0 safety no-op
         OfflineOsmPreviewTileCache.ensureConfigured(context = null, sdkInt = 0)
     }
+
+    @Test
+    @Tst("TST-MAP-085.2")
+    fun byteBoundedDecodedTileLru_isolatesDistinctRenderThemeOrdinalsAtIdenticalCoordinates() {
+        val lru = ByteBoundedDecodedTileLru<String>(initialMaxBytes = 2048)
+        val bikerKey = DecodedPreviewTileKey(
+            providerId = 1,
+            revision = 1L,
+            isDark = false,
+            tileKey = 100L,
+            themeOrdinal = OfflineMapRenderTheme.MAPSFORGE_BIKER.ordinal
+        )
+        val hikingKey = DecodedPreviewTileKey(
+            providerId = 1,
+            revision = 1L,
+            isDark = false,
+            tileKey = 100L,
+            themeOrdinal = OfflineMapRenderTheme.HIKING_TRAIL.ordinal
+        )
+        val gravelKey = DecodedPreviewTileKey(
+            providerId = 1,
+            revision = 1L,
+            isDark = false,
+            tileKey = 100L,
+            themeOrdinal = OfflineMapRenderTheme.CYCLING_GRAVEL.ordinal
+        )
+
+        assertTrue(lru.put(bikerKey, "biker_tile", 400))
+        assertTrue(lru.put(hikingKey, "hiking_tile", 400))
+        assertTrue(lru.put(gravelKey, "gravel_tile", 400))
+
+        assertEquals("biker_tile", lru.get(bikerKey))
+        assertEquals("hiking_tile", lru.get(hikingKey))
+        assertEquals("gravel_tile", lru.get(gravelKey))
+        assertEquals(3, lru.entryCount())
+    }
 }

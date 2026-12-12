@@ -1,0 +1,20 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "e68d1ef447a83f6a01f970fdb7e2e7297ee9fb91",
+  "files": {
+    "evidence_summary.json": "e638878bb6f4546dcb1292438451f122a6d081efed3c9acef2d15f5fbb5ffafe",
+    "junit_summary.json": "ede45b3034cc18d763b4900af7daa45981b384131a4ebc36bf3a88e128cdae2e",
+    "python_junit_summary.json": "dd1c982d0eecdc7e92aa4a557f5fb7ea9df7fa4b9a97ff446ceacb79ac699a8a",
+    "screenshots/ATT-10055_routes_bike_vs_run_light.png": "d722b0ebec32a9a822007798ee3af1a663cfdab86994cb695d24dbd8035ebccd",
+    "screenshots/ATT-10055_workouts_bike_vs_run_light.png": "5624367285fb947fc8d370635269149387217228f31ac884bb648fa55feb9dac",
+    "screenshots/ATT-10055_workouts_mixed_sport_dark.png": "44f564aa6b984cb23901f5496a0a0836dde1bc1240f145f6dd11dd6f5c760aaa"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-12T13:15:00.015649+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10055"
+}
