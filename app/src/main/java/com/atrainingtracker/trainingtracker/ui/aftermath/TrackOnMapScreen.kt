@@ -706,10 +706,13 @@ private fun rememberWorkoutSectionAvailability(
     }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
+    val hasRunningDynamics = remember(workoutData, activeScrubPath) {
+        RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath) != null
+    }
     return remember(
         workoutData, showMap, hasGpsTrack, hasTracklessAltitude, hasAltitudeData,
         hasTelemetrySeries, hasZonesData, hasGradeDistribution, hasPowerCurve,
-        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses
+        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses, hasRunningDynamics
     ) {
         WorkoutDetailSectionAvailability.fromWorkoutState(
             workoutData = workoutData,
@@ -724,7 +727,8 @@ private fun rememberWorkoutSectionAvailability(
             hasPowerCurve = hasPowerCurve,
             hasHrvData = hasHrvData,
             hasActivityCarriageBar = hasActivityCarriageBar,
-            hasPauses = hasPauses
+            hasPauses = hasPauses,
+            hasRunningDynamics = hasRunningDynamics
         )
     }
 }

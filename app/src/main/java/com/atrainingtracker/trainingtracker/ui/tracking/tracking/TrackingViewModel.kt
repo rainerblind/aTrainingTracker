@@ -58,6 +58,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.HrvZoneIndicator
 import com.atrainingtracker.trainingtracker.ui.tracking.LiveMmpCurveData
 import com.atrainingtracker.trainingtracker.ui.tracking.MmpSensorFilterHelper
 import com.atrainingtracker.trainingtracker.ui.tracking.PedalPowerBalanceMath
+import com.atrainingtracker.trainingtracker.ui.tracking.RunningDynamicsFormGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
@@ -344,6 +345,7 @@ class TrackingViewModel @JvmOverloads constructor(
             application.getString(R.string.hrv_preview_pill_anaerobic)
         )
     }
+    private val rdFormLabels: List<String> by lazy { RunningDynamicsFormGaugeMath.resolveFormBandLabels(application) }
 
     @Volatile private var targetMmpPrWindow = MmpPrReferenceWindow.ALL_TIME
     private val _powerBenchmarks = MutableStateFlow(MmpPrReferenceWindow.ALL_TIME to emptyMap<Int, Double>())
@@ -710,21 +712,25 @@ class TrackingViewModel @JvmOverloads constructor(
                                     "--"
                                 }
 
-                                val initialZoneGauge = if (config.showBar) {
-                                    if (config.sensorType == SensorType.HRV_DFA_A1) {
-                                        val tuning = _tuningConfig.value
+                                val sport = currentActivity.sportType
+                                val tuning = _tuningConfig.value
+                                val rd = RunningDynamicsFormGaugeMath
+                                val initialZoneGauge = if (!config.showBar) null else when {
+                                    config.sensorType == SensorType.HRV_DFA_A1 ->
                                         HrvZoneIndicator.calculateZoneGaugeState(
-                                            null,
-                                            tuning.dfaA1ThresholdT1,
-                                            tuning.dfaA1ThresholdT2,
-                                            hrvZoneLabels
+                                            null, tuning.dfaA1ThresholdT1, tuning.dfaA1ThresholdT2, hrvZoneLabels
                                         )
-                                    } else {
-                                        calculateZoneGaugeState(zoneType, null)
-                                    }
+                                    rd.isFormGaugeSensor(config.sensorType) -> rd.resolveCockpitFormGaugeState(
+                                        config.sensorType, sport, true, null, rdFormLabels
+                                    )
+                                    else -> calculateZoneGaugeState(zoneType, null)
+                                }
+                                val initialPedalBalance = if (config.showBar && isBike) {
+                                    initialPedalBalanceState
                                 } else null
-                                val initialPedalBalance =
-                                    if (config.showBar && isBike) initialPedalBalanceState else null
+                                val initialGctBalance = rd.resolveCockpitGctBalanceState(
+                                    config.sensorType, sport, config.showBar, null
+                                )
                                 val initialWPrimeState = if (config.showBar && isBike && config.sensorType == SensorType.W_PRIME_BAL) {
                                     WPrimeBatteryMath.calculateBatteryState(
                                         remainingKj = null,
@@ -790,6 +796,7 @@ class TrackingViewModel @JvmOverloads constructor(
                                     zoneDisplayOptions = displayOptions,
                                     zoneGaugeState = initialZoneGauge,
                                     pedalBalanceState = initialPedalBalance,
+                                    groundContactBalanceState = initialGctBalance,
                                     wPrimeBatteryState = initialWPrimeState,
                                     sensorType = config.sensorType,
                                     showValue = config.showValue,
@@ -1098,11 +1105,16 @@ class TrackingViewModel @JvmOverloads constructor(
                 }
                 val zoneType = getZoneType(sType, activityType.sportType)
                 val displayOptions = resolveDisplayOptions(sType, activityType.sportType)
-                val rawZoneGaugeState = if (isDfaA1) {
-                    HrvZoneIndicator.calculateZoneGaugeState(
+                val rd = RunningDynamicsFormGaugeMath
+                val rawZoneGaugeState = when {
+                    isDfaA1 -> HrvZoneIndicator.calculateZoneGaugeState(
                         numericValue, tuning.dfaA1ThresholdT1, tuning.dfaA1ThresholdT2, hrvZoneLabels
                     )
-                } else calculateZoneGaugeState(zoneType, numericValue)
+                    rd.isFormGaugeSensor(sType) -> rd.resolveCockpitFormGaugeState(
+                        sType, activityType.sportType, true, numericValue, rdFormLabels
+                    )
+                    else -> calculateZoneGaugeState(zoneType, numericValue)
+                }
                 val devKey = artifactDeviceKey(sensorData.deviceName)
                 val effectiveArtifactRate = if (isDfaA1) {
                     latestArtifactRateByDevice[devKey] ?: hrvStatus?.artifactRatePercent
@@ -1116,6 +1128,9 @@ class TrackingViewModel @JvmOverloads constructor(
                     val fieldToUpdate = updatedFields[index]
                     val fieldZoneGaugeState = if (fieldToUpdate.showBar) rawZoneGaugeState else null
                     val fieldPedalBalanceState = if (fieldToUpdate.showBar && isBike) newPedalBalanceState else null
+                    val fieldGctBalanceState = rd.resolveCockpitGctBalanceState(
+                        sType, activityType.sportType, fieldToUpdate.showBar, sensorData.value as? Number
+                    )
                     val fieldWPrimeBatteryState = if (fieldToUpdate.showBar && isBike && isWPrimeBal) newWPrimeBatteryState else null
                     val newIsArtifactGated = if (isDfaA1) isArtifactGated else fieldToUpdate.isArtifactGated
                     val newSignalQuality = if (isDfaA1) currentSignalQuality else fieldToUpdate.hrvSignalQualityStatus
@@ -1133,34 +1148,26 @@ class TrackingViewModel @JvmOverloads constructor(
                         showGraph = fieldToUpdate.showGraph
                     )
 
-                    if (fieldToUpdate.value != newFormattedValue ||
-                        fieldToUpdate.zoneColor != newZoneColor ||
-                        fieldToUpdate.zoneDisplayOptions != displayOptions ||
-                        fieldToUpdate.zoneGaugeState != fieldZoneGaugeState ||
-                        fieldToUpdate.pedalBalanceState != fieldPedalBalanceState ||
-                        fieldToUpdate.isArtifactGated != newIsArtifactGated ||
-                        fieldToUpdate.dfaA1ThresholdT1 != tuning.dfaA1ThresholdT1 ||
-                        fieldToUpdate.dfaA1ThresholdT2 != tuning.dfaA1ThresholdT2 ||
-                        fieldToUpdate.hrvSignalQualityStatus != newSignalQuality ||
-                        fieldToUpdate.sparklineZoneThresholds != newSparklineThresholds ||
-                        fieldToUpdate.sparklineYAxisMin != newSparklineYMin ||
-                        fieldToUpdate.sparklineYAxisMax != newSparklineYMax ||
-                        (isWPrimeBal && fieldToUpdate.wPrimeBatteryState != fieldWPrimeBatteryState)) {
-                        updatedFields[index] = fieldToUpdate.copy(
-                            value = newFormattedValue,
-                            zoneColor = newZoneColor,
-                            zoneDisplayOptions = displayOptions,
-                            zoneGaugeState = fieldZoneGaugeState,
-                            pedalBalanceState = fieldPedalBalanceState,
-                            isArtifactGated = newIsArtifactGated,
-                            dfaA1ThresholdT1 = tuning.dfaA1ThresholdT1,
-                            dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
-                            hrvSignalQualityStatus = newSignalQuality,
-                            sparklineZoneThresholds = newSparklineThresholds,
-                            sparklineYAxisMin = newSparklineYMin,
-                            sparklineYAxisMax = newSparklineYMax,
-                            wPrimeBatteryState = if (isWPrimeBal) fieldWPrimeBatteryState else fieldToUpdate.wPrimeBatteryState
-                        )
+                    val nextField = fieldToUpdate.copy(
+                        value = newFormattedValue,
+                        zoneColor = newZoneColor,
+                        zoneDisplayOptions = displayOptions,
+                        zoneGaugeState = fieldZoneGaugeState,
+                        pedalBalanceState = fieldPedalBalanceState,
+                        groundContactBalanceState = fieldGctBalanceState,
+                        isArtifactGated = newIsArtifactGated,
+                        dfaA1ThresholdT1 = tuning.dfaA1ThresholdT1,
+                        dfaA1ThresholdT2 = tuning.dfaA1ThresholdT2,
+                        hrvSignalQualityStatus = newSignalQuality,
+                        sparklineZoneThresholds = newSparklineThresholds,
+                        sparklineYAxisMin = newSparklineYMin,
+                        sparklineYAxisMax = newSparklineYMax,
+                        wPrimeBatteryState = if (isWPrimeBal) {
+                            fieldWPrimeBatteryState
+                        } else fieldToUpdate.wPrimeBatteryState
+                    )
+                    if (nextField != fieldToUpdate) {
+                        updatedFields[index] = nextField
                         hasChanged = true
                     }
                 }

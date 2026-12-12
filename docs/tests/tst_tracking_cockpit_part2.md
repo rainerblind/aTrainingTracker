@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.249  
+**Version**: 1.0.251  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 168
+**Total Tests**: 169
 
 ---
 
@@ -3501,6 +3501,23 @@
   4. *Valid Multi-Service/Legacy Activation & Subclass Regression Parity (`TST-CON-075.4` — `MyBTLEDeviceLifecycleTest`, Regression & Governance Contract Suites)*:
      • Verify valid legacy (no Battery/DIS) and co-hosted multi-service peripherals (e.g. CPS+CSC on one MAC) transition to `CONNECTED_WITH_SERVICE`, set `mHasConnectedInSession = true`, update `lastActive`, register sensors, fire `notifyStopSearching(true)`, and run `configureServices(gatt)` + DIS backfill once per GATT handle, alongside `100%` pass across `MyBTLEDeviceAddressAndSearchTest`, `BluetoothAdapterStateMonitorTest`, `BTLERadarDeviceTest`, `BTLEHeartRateDeviceTest`, `BleDisReconnectBackfillHelperTest`, `DeviceManagerSearchQueueTest`, and governance contract suites (`N/A - 0 string changes`).
 
+### TST-TRK-103: **Live Cockpit Running Dynamics Symmetry Gauge, 5-Tier Form Bars, Dynamic Sparklines & Picker Verification Suite (`ATT-8194`)** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-103` (`REQ-TRK-103.1`..`REQ-TRK-103.3`)
+- **Component**: `RunningDynamicsCockpitMath.kt`, `GroundContactBalanceBar.kt`, `SensorFieldState.kt`, `SensorFieldView.kt`, `ZoneGaugeState.kt`, `ZoneGaugeBar.kt`, `TrackingViewModel.kt`, `TrackingSparklineResolver.kt`, `SensorSparklineView.kt`, `TrackingViewsDatabaseManager.java`, `RunningDynamicsCockpitUiTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `SensorCategoryAndSelectorContractTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-8194` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Field Picker Categorization & `isBarSupported` Sport Gating (`TST-TRK-103.1`, `RunningDynamicsCockpitUiTest.kt`, `TrackingViewsDatabaseManagerTest.kt`, `SensorCategoryAndSelectorContractTest.kt`)*:
+     • Verify all 5 Running Dynamics sensors appear under `SensorCategory.SPEED_PACE_AND_DISTANCE` -> `SensorSubCategory.RUNNING_DYNAMICS`; verify `isBarSupported(sensor, BSportType.RUN)` returns `true` for `GROUND_CONTACT_BALANCE`, `GROUND_CONTACT_TIME`, `VERTICAL_OSCILLATION`, `VERTICAL_RATIO` and `false` for `STEP_LENGTH` and for `BSportType.BIKE` / `UNKNOWN`.
+  2. *Bidirectional Center-Zero GCT Balance Symmetry Math & Compose Gauge Rendering (`TST-TRK-103.2`, `RunningDynamicsCockpitUiTest.kt`)*:
+     • Verify `GroundContactBalanceMath.calculateBalanceState` maps `50.0% -> fraction 0.5f / BALANCED`, `51.5% -> BALANCED`, `51.6% / 51.8% -> fraction < 0.5f / MODERATE`, `52.6% -> fraction < 0.5f / SEVERE`, `48.2% -> fraction > 0.5f / MODERATE`, `47.0% -> fraction > 0.5f / SEVERE`, clamps `>= 55%` to `0.0f` and `<= 45%` to `1.0f`, and returns stale state on `null`/`NaN`.
+     • Render `SensorFieldView` & `GroundContactBalanceBar` via Robolectric `createComposeRule()` in Light, Dark, AMOLED, and `de`/`pl` stress locales (`360.dp @ 1.3x`) asserting directional `L`/`R` labels, needle tag presence/absence, and zero clipping/mid-word wrapping.
+  3. *5-Tier Physiological Form Bars, Dynamic Zone Sparklines & LoC/Theme Contracts (`TST-TRK-103.3`, `RunningDynamicsCockpitUiTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `RunningDynamicsCockpitMath` computes 5-tier `ZoneGaugeState` (`useRunningFormThemePalette = true`) for `VERTICAL_OSCILLATION` (Metric `cm` & Imperial `in`), `GROUND_CONTACT_TIME` (`ms`), and `VERTICAL_RATIO` (`%`) across all 5 bands plus stale `null` handling, and verify `TrackingSparklineResolver` resolves 5-tier `DYNAMIC_ZONE` thresholds for all 3 form metrics.
+     • Verify `TrackingViewModel.kt <= 1,500` LoC, `0` hardcoded hex colors, 9-locale string parity, and live `emulator-5554` visual audit (`Rule 8.5`).
+
 ---
 
 ### TST-FIL-081: **`ATT Fused` GNSS-Outage Stationary ZUPT, Uncorroborated Stale-GNSS Zeroing & Offline Replay Parity Verification Suite (`ATT-10463`)** [Verified]
@@ -3900,3 +3917,5 @@
 | `1.0.247` | 2026-12-12 | Lane 1 Author (`ATT-10463`, `--as agent1`) | `ATT-10463` | Gate 3 (`ATT-10465`) Rev 1 alignment on `[Planned]` `TST-FIL-081.1`–`.3` (symmetric with `REQ-FIL-081` `v1.0.222`): added explicit assertions for active-running `> 15 s` underpass surviving `triggerDecayTick()` -> `onDecayZeroSpeed()`, sustained post-decay `shouldFreezeEkf == true`, cold-start zero `postPauseCatchUpSkipFixes` leak, mid-outage coarse `acc > 20 m` `didZupt` zero-speed re-publish, and `OfflineTelemetryReplayHarness` non-sticky `phoneCadenceEstimator.latestCadence` + `WHEEL` `outageZuptApplied` reset parity (`N/A - 0 string changes`). |
 | `1.0.248` | 2026-12-12 | Lane 1 Author (`ATT-10463`, `--as agent1`) | `ATT-10463` | Promoted `TST-FIL-081` (`.1`–`.4`, symmetric with `REQ-FIL-081` `v1.0.223`) to `[Verified]` with `4` verbatim `@Tst("TST-FIL-081.*")` method citations (`49/49` Tier-1 targeted & contract PASS on `ac123ff9` across `6` suites: `KinematicDistanceIntegratorTest 5/5`, `AttFusedDeviceTest 21/21`, `OfflineTelemetryReplayHarnessTest 2/2` [`tstFil081_3` + `tstFil074_3`: real `2026-12-11_164256` 3-outage distance `6.2 m` (`o1=6.2 m`, `o2=0.0 m`, `o2Stat=0.0 m`, `o3=0.0 m`) down from `2,066.9 m`, workout total `4,316.3 m <= 5,302.5 m` (`-6.4%` vs `4,610.9 m` polyline); `#47` `dist=5,340.6 m`, `spdSum=5,250.8 m`, `j45=0`; `#31` `dist=1,950.2 m`, `maxJ=7.54 m`], `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; `:app:assembleDebug` PASS; live `emulator-5554` smoke `APP_PID=7747`, `CRASHES=NONE`, PNG inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10463/`). |
 | `1.0.249` | 2026-12-12 | Lane 1 Author (`ATT-10463`, `--as agent1`) | `ATT-10463` | Stage 6 Bounce 1/5 heal (symmetric with `REQ-FIL-081` `v1.0.224`): aligned `TST-FIL-081.1`–`.4` with lazy short-circuiting `shouldForceOutageZupt(..., () -> Boolean)` matrix assertions, fresh hardware step / `<= 4 Hz` throttled accelerometer running footstrike corroboration (explicitly excluding sticky `phoneCadenceEstimator.latestCadence`), updated LoC citations (`AttFusedHorizontalController.kt` `869/875`, `AttFusedCarriageCoordinator.kt` `457/1,500`, `KinematicDistanceIntegrator.kt` `223/235`), and re-verified fast targeted + contract suites and SHA-256 bundle on `sprint/2026-12-12_01_Früh`. |
+| `1.0.250` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Added `[Planned]` `TST-TRK-103` (`.1`–`.3`, symmetric with `REQ-TRK-103` `v1.0.225`) covering Cockpit Running Dynamics picker `Bar` discovery, bidirectional center-zero `GROUND_CONTACT_BALANCE` symmetry gauge (`50.0%` center, `> 51.5%` / `> 52.5%` thresholds), 5-tier physiological form bars (`VO`, `GCT`, `VR`) & `DYNAMIC_ZONE` sparklines, Light/Dark/AMOLED & `de`/`pl` visual audits, and LoC/theme/translation contracts. |
+| `1.0.251` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Promoted `TST-TRK-103` (`.1`–`.3`, symmetric with `REQ-TRK-103` `v1.0.226`) to `[Verified]` following `128/128 PASS` across 11 targeted suites, `Rule 8.5` `read_file` visual verification across 9 Light/Dark/AMOLED & `en`/`de`/`pl` `360.dp @ 1.3x` + live `emulator-5554` PNGs (`LOGCAT_CRASH_LEN=0`), and `auto_gate` evidence bundle generation (`docs/engineering/test_evidence/tickets/ATT-8194/`). |

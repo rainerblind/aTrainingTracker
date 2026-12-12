@@ -532,6 +532,20 @@ class TrackingViewsDatabaseManagerTest {
         assertTrue(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(SensorType.HRV_DFA_A1, com.atrainingtracker.banalservice.BSportType.BIKE))
         assertTrue(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupportedSensorType(SensorType.HRV_DFA_A1))
 
+        // Running Dynamics bars supported strictly for RUN (REQ-TRK-103.1, ATT-8194)
+        for (rdBarSensor in listOf(
+            SensorType.GROUND_CONTACT_BALANCE,
+            SensorType.GROUND_CONTACT_TIME,
+            SensorType.VERTICAL_OSCILLATION,
+            SensorType.VERTICAL_RATIO
+        )) {
+            assertTrue(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(rdBarSensor, com.atrainingtracker.banalservice.BSportType.RUN))
+            assertFalse(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(rdBarSensor, com.atrainingtracker.banalservice.BSportType.BIKE))
+            assertFalse(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(rdBarSensor, com.atrainingtracker.banalservice.BSportType.UNKNOWN))
+            assertTrue(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupportedSensorType(rdBarSensor))
+        }
+        assertFalse(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(SensorType.STEP_LENGTH, com.atrainingtracker.banalservice.BSportType.RUN))
+
         // Others: false
         assertFalse(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(SensorType.SPEED_mps, com.atrainingtracker.banalservice.BSportType.BIKE))
         assertFalse(TrackingViewsDatabaseManager.TrackingViewsDbHelper.isBarSupported(null as SensorType?, com.atrainingtracker.banalservice.BSportType.BIKE))

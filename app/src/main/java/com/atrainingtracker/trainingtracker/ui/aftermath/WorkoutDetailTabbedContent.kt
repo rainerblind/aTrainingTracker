@@ -71,6 +71,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabi
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvScatterMath
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresholdSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.RunningDynamicsSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutPausesSection
@@ -1119,6 +1120,22 @@ private fun RenderWorkoutDetailCardSections(
                     if (activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()) {
                         ActivityCarriageTimelineCard(
                             timeline = activityCarriageTimeline,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp)
+                        )
+                    }
+                }
+            }
+            WorkoutDetailSectionType.RUNNING_DYNAMICS -> {
+                val rdSummary = remember(workoutData, activeScrubPath) {
+                    RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath)
+                }
+                if (rdSummary != null) {
+                    Column(modifier = sectionWrapperModifier(section)) {
+                        RunningDynamicsSummaryCard(
+                            summary = rdSummary,
+                            workoutId = workoutData.id,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

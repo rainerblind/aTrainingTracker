@@ -1,7 +1,7 @@
 # Living Test Specification: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-TST-REVIEWS`  
-**Version**: 1.0.36  
+**Version**: 1.0.38  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Tests**: 28
+**Total Tests**: 29
 
 ---
 
@@ -435,6 +435,21 @@
   4. *Full-Screen Map Scrubber Parity, 9-Locale Parity, LoC Contracts & Rule 8.5 Visual Inspection (`TST-REV-028.4`, `FullScreenWorkoutScrubberModelsTest.kt`, `FullScreenWorkoutMapScrubberUiTest.kt`, `AftermathExtendedTelemetryChartsTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
   • Verify `FullScreenScrubberMetric` discovery, `toTelemetryMetricType`, chip labels, and live scrub readouts for all 6 metrics; verify `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest` (`WorkoutRepository <= 5,117`, `TelemetryMetricGraph <= 1,965`), Light/Dark/AMOLED & `de`/`pl`/`en` `360.dp @ 1.3x` Robolectric PNGs, and live `emulator-5554` screenshots audited via `read_file` (`Rule 8.5`, `0` crashes).
 
+### TST-REV-029: **Aftermath Running Dynamics Summary Card, Strict Data-Gated Visibility & `v7|` Tab Migration Verification Suite (`ATT-8194`)** [Verified]
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-REV-029` (`REQ-REV-029.1`..`REQ-REV-029.3`)
+- **Component**: `RunningDynamicsSummary.kt`, `RunningDynamicsSummaryCard.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `RunningDynamicsSummaryCardUiTest.kt`, `WorkoutDetailTabsTest.kt`, `WorkoutDataMappingSymmetryTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-8194` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Summary Extraction, Plausibility Bounds & Cycling/Empty Gating (`TST-REV-029.1`, `RunningDynamicsSummaryCardUiTest.kt`, `WorkoutDataMappingSymmetryTest.kt`)*:
+     • Verify `WorkoutDataMapper.resolveRunningDynamicsSummary` & `RunningDynamicsSummary.fromPathPoints` populate avg/min/max for all 5 RD channels on running workouts, reject out-of-range/NaN values, return `null` on `BSportType.BIKE` (even if extrema rows exist) and on running workouts with zero RD data, and preserve single-row vs batch mapping symmetry.
+  2. *`WorkoutDetailSectionType.RUNNING_DYNAMICS` & `v6| -> v7|` Tab Migration (`TST-REV-029.2`, `WorkoutDetailTabsTest.kt`, `RunningDynamicsSummaryCardUiTest.kt`)*:
+     • Verify `DEFAULT_TABS` includes `RUNNING_DYNAMICS` in `tab_overview` after `DETAILS`, `toWorkoutSectionTypeOrNull() == null`, legacy `v6|` payloads auto-migrate `RUNNING_DYNAMICS` into `tab_overview`, user move/removal persists under `v7|`, and `filterVisibleWorkoutDetailTabs` hides custom RD-only tabs when `hasRunningDynamics == false`.
+  3. *Collapsible Summary Card Rendering, Stress Locales & Live Emulator Verification (`TST-REV-029.3`, `RunningDynamicsSummaryCardUiTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Render `RunningDynamicsSummaryCard` and `WorkoutDetailTabbedContent` via Robolectric `createComposeRule()` verifying avg + min/max for Step Length (`m`/`ft`), VO (`cm`/`in`), VR (`%`), GCT (`ms`), visual `GroundContactBalanceBar`, collapse/expand toggle, zero rendering on cycling/non-RD workouts, `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED PNGs, and live `emulator-5554` scrolled below-the-fold screenshots audited via `read_file` (`Rule 8.5`).
+
 ---
 
 ## Change History
@@ -477,3 +492,5 @@
 | `1.0.34` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Added `[Planned]` `TST-REV-028` (`TST-REV-028.1`..`TST-REV-028.4`) covering `PathPoint` loader symmetry, multi-sensor source overlays across VO/GCT and all 4 new charts, Garmin 5-tier Vertical Ratio bands, 50% GCT Balance symmetry bands, Step Length & negative Temperature scaling, Full-Screen Map Scrubber parity, 9-locale parity, and `Rule 8.5` Light/Dark/AMOLED/`de`/`pl` + live `emulator-5554` verification. |
 | `1.0.35` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Promoted `TST-REV-028` (`TST-REV-028.1`..`TST-REV-028.4`) to `[Verified]` following `119/119` PASS across 12 targeted & contract suites (`AftermathExtendedTelemetryChartsTest` `5/5`, `RunningDynamicsTelemetryChartsTest` `9/9`, `TelemetryChartOrderAndSheetTest` `7/7`, `TelemetryChartStackVisibilityTest` `9/9`, `FullScreenWorkoutScrubberModelsTest` `9/9`, `FullScreenWorkoutMapScrubberUiTest` `4/4`, `TelemetryGraphColorPreferencesTest` `8/8`, `TelemetryMetricUtilsTest` `14/14`, `TelemetryZoneMathTest` `22/22`, `TranslationParityTest` `12/12`, `ArchitectureConformanceContractTest` `14/14`, `ThemeColorCentralizationAuditTest` `6/6`), `0` touched compiler warnings, 8 `read_file`-inspected screenshots (`4` `en`/`de`/`pl` `360.dp @ 1.3x` Light/Dark/AMOLED Robolectric + `4` live `emulator-5554` Light/Dark/Full-Screen Scrubber, `LOGCAT_CRASH_LEN=0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10308/`. |
 | `1.0.36` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Stage 6 Bounce 1/5 heal: threaded localized `gct_balance_left_short`/`gct_balance_right_short` (`L/P`, `G/D`, etc.) through `formatMeanForMetric`, `formatOverlayScalarWithUnit`, `formatTelemetryHeaderWithOverlays`, `FullScreenWorkoutMapScrubberPanel` -> `formatFullScreenScrubReadout`, and `TelemetryMetricUtils.formatValue` (with `"L"`/`"R"` defaults), added `localizedGctBalanceLabels_threadThroughOverlayScrubberAndMetricUtilsFormatters` in `AftermathExtendedTelemetryChartsTest` (`6/6`; `120/120` targeted PASS), and fixed Section 5.3 captions in `ATT-10308.md`. |
+| `1.0.37` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Added `[Planned]` `TST-REV-029` (`.1`–`.3`, symmetric with `REQ-REV-029` `v1.0.34`) covering Aftermath `RunningDynamicsSummary` resolution & strict cycling/zero-data gating, `WorkoutDetailSectionType.RUNNING_DYNAMICS` `v6| -> v7|` tab migration, collapsible card rendering with avg/min-max & shared `GroundContactBalanceBar`, 9-locale `de`/`pl`/`en` stress layouts, and live `emulator-5554` verification. |
+| `1.0.38` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Promoted `TST-REV-029` (`.1`–`.3`, symmetric with `REQ-REV-029` `v1.0.35`) to `[Verified]` following `128/128 PASS` across 11 targeted suites, `Rule 8.5` `read_file` visual verification across Light/Dark/AMOLED & `en`/`de`/`pl` `360.dp @ 1.3x` + live `emulator-5554` scrolled below-the-fold & `Map & Graphs` coordination PNGs (`LOGCAT_CRASH_LEN=0`), and `auto_gate` evidence bundle generation (`docs/engineering/test_evidence/tickets/ATT-8194/`). |

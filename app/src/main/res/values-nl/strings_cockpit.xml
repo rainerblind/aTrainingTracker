@@ -105,4 +105,13 @@
     <string name="cockpit_weight_unit_kg">kg</string>
     <string name="cockpit_weight_unit_lbs">lbs</string>
     <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
+    <!-- Running Dynamics Cockpit Form & Symmetry Indicators (REQ-TRK-103 / ATT-8194) -->
+    <string name="running_form_band_1_short">Top</string>
+    <string name="running_form_band_2_short">Goed</string>
+    <string name="running_form_band_3_short">Gem.</string>
+    <string name="running_form_band_4_short">Matig</string>
+    <string name="running_form_band_5_short">Hoog</string>
+    <string name="gct_balance_status_balanced">In balans</string>
+    <string name="gct_balance_status_moderate">Matig</string>
+    <string name="gct_balance_status_severe">Asymmetrisch</string>
 </resources>
