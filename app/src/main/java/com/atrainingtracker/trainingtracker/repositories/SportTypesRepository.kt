@@ -52,7 +52,7 @@ data class SportTypeEquipmentOption(
     val name: String
 )
 
-/** Encapsulates sport-type save fields (`REQ-SET-147.5`). */
+/** Encapsulates sport-type save fields (`REQ-SET-147.5`, `REQ-MAP-084.1`). */
 data class SportTypeSaveRequest(
     val id: Long,
     val name: String,
@@ -63,7 +63,9 @@ data class SportTypeSaveRequest(
     val tcxName: String,
     val gcName: String,
     val gcSubSport: String,
-    val linkedEquipmentIds: List<Long>
+    val linkedEquipmentIds: List<Long>,
+    val osmRenderTheme: String? = null,
+    val updateOsmRenderTheme: Boolean = false
 )
 
 class SportTypesRepository private constructor(private val context: Context) :
@@ -153,12 +155,24 @@ class SportTypesRepository private constructor(private val context: Context) :
     fun getEquipmentNamesByIds(equipmentIds: List<Long>): List<String> =
         equipmentIds.filter { it > 0 }.mapNotNull { equipmentDbHelper.getEquipmentNameFromId(it) }
 
-    /** Persists a sport type (preserving `osmRenderTheme`) and its equipment links (`REQ-SET-147.5`). */
+    /**
+     * Persists a sport type (updating `osmRenderTheme` when [SportTypeSaveRequest.updateOsmRenderTheme]
+     * is `true`, otherwise preserving existing `osmRenderTheme`) and its equipment links
+     * (`REQ-SET-147.5`, `REQ-MAP-084.1`).
+     */
     fun saveSportType(req: SportTypeSaveRequest): Long {
-        val actualId = sportTypeDatabaseManager.updateSportTypeWithGcSubSport(
-            req.id, req.name, req.bSportType, req.minSpeed, req.maxSpeed,
-            req.stravaName, req.tcxName, req.gcName, req.gcSubSport
-        )
+        val actualId = if (req.updateOsmRenderTheme) {
+            sportTypeDatabaseManager.updateSportTypeFull(
+                req.id, req.name, req.bSportType, req.minSpeed, req.maxSpeed,
+                req.stravaName, req.tcxName, req.gcName, req.gcSubSport,
+                true, req.osmRenderTheme
+            )
+        } else {
+            sportTypeDatabaseManager.updateSportTypeWithGcSubSport(
+                req.id, req.name, req.bSportType, req.minSpeed, req.maxSpeed,
+                req.stravaName, req.tcxName, req.gcName, req.gcSubSport
+            )
+        }
         if (actualId != -1L) {
             sportTypeLinksManager.updateLinksForSportType(actualId, req.linkedEquipmentIds)
         }

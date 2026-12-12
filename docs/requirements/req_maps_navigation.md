@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.61  
+**Version**: 1.0.63  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Requirements**: 89
+**Total Requirements**: 90
 
 ---
 
@@ -3215,6 +3215,28 @@
   • *Given* `OfflineOsmPreviewCanvas` called without `muteBaseTiles` (e.g., `KnownLocationsScreen`, `PeriodSummaryCard`), *When* rendered, *Then* `muteBaseTiles` defaults to `false` preserving existing tile rendering.
 - **Invariants**: Preserves `ATT-10054`/`ATT-10055` sport theme resolution, `muteBaseTiles = false` default on `OfflineOsmPreviewCanvas`, `compact = false` default on `OfflineOsmAttributionBadge`, full-screen `ATrainingTrackerMap` teardrop pins and full localized attribution, `PathPreviewMap` public signature and Lite Mode (`liteMode(true)`), interactive `CreateLapOnMapSheet`/`MoveLapBoundaryOnMapSheet` handles, centralized `TTColor` tokens, and 9-locale `TranslationParityTest` compliance.
 
+### REQ-MAP-084: Sport-Specific Offline OSM Map Style Configuration UI in `EditSportTypeDialog` and `OfflineMapsScreen` [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-084`
+- **System Requirement(s)**: `SYSREQ-TRK-009`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `SportTypeRow.kt`, `SportTypeDatabaseManager.java`, `SportTypesRepository.kt`, `SportTypeViewModel.kt`, `EditSportTypeDialog.kt`, `OfflineMapLayerSwitcher.kt`, `OfflineMapSportStylesSection.kt`, `OfflineMapsViewModel.kt`, `OfflineMapsScreen.kt`, `values*/strings_offline_maps.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_offline_maps.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Following `ATT-10053` (`REQ-MAP-082`), athletes need discoverable, intuitive UI controls to inspect and edit the 3-tier Offline OSM render theme hierarchy (`SportType -> BSportType -> Global`) both inside `EditSportTypeDialog` when editing a single sport and inside a centralized hierarchical table in `OfflineMapsScreen` (`ATT-10054`, Epic `ATT-8171`).
+- **Description**:
+  1. *`EditSportTypeDialog` OSM Map Style Selector (`REQ-MAP-084.1`)*: `EditSportTypeDialog` SHALL expose an **Offline Map Style** selector for all sport types (both editable custom sports and locked default sports `Bike`, `Run`, and `Other`) offering *"Inherit from `<BSportType>` (`<Effective Theme Name>`)"* (`NULL` override) plus all 6 built-in presets, dynamically updating the inherited preview label when `BSportType` changes inside the dialog and persisting the chosen override on save while preserving `gcSubSport`.
+  2. *`OfflineMapsScreen` Sport Map Styles Hierarchy (`REQ-MAP-084.2`)*: `OfflineMapsScreen` SHALL provide a **Sport Map Styles** configuration section containing the **Global Fallback** selector at the top (retaining all 6 built-in presets and automatic Light/Dark summary) followed by a hierarchical grouped list organized by `BSportType` (`BIKE`, `RUN`, `UNKNOWN`/`OTHER`), where each `BSportType` header edits its Tier-2 fallback (*"Inherit Global (`<Global Theme>`)"* or preset) and each nested active `SportType` row visually distinguishes *Inherited* vs. *Explicit Override* with inline editing.
+  3. *Reactive Bidirectional Sync & Inheritance Cascade (`REQ-MAP-084.3`)*: `OfflineMapsScreen` and `EditSportTypeDialog` SHALL observe reactive theme and sport-type change streams so edits made on either screen immediately reflect on the other and modifying a `BSportType` or Global fallback immediately cascades to all inheriting child `SportType` rows without manual refresh.
+  4. *9-Language Localization Parity & Stress-Locale Ergonomics (`REQ-MAP-084.4`)*: All new labels, inheritance format strings, and Inherited/Override badges SHALL maintain 9/9 localization parity in `values*/strings_offline_maps.xml` with indexed positional format specifiers (`%1$s`, `%2$s`), zero inline emojis, and zero mid-word wrapping or horizontal overflow across `en`/`de`/`pl` at `360.dp` width and `1.3x` font scale.
+  5. *Backwards Compatibility & Persistence Preservation (`REQ-MAP-084.5`)*: Saving sport-type edits without altering map style semantics SHALL preserve existing `SportType.db` v5 schema compatibility and legacy `gcSubSport`-only persistence without requiring a database schema migration.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the user opens `EditSportTypeDialog` for `MTB`, *When* they view and change the Offline Map Style dropdown (either to an explicit preset or back to *"Inherit from Bike (`<Effective Theme>`)"*) and save, *Then* the updated preference is persisted to `SportType.db` and immediately reflected in the `OfflineMapsScreen` hierarchy table; changing `BSportType` inside the dialog immediately updates the inherited preview label.
+  • *Given* the user opens `OfflineMapsScreen`, *When* they view the Sport Map Styles section, *Then* they see the Global fallback plus a hierarchy grouped by `BSportType` (`Bike`, `Run`, `Other`) with nested `SportType` rows clearly distinguishing *Inherited* vs. *Override*, and can edit Global, `BSportType`, and `SportType` styles directly inline.
+  • *Given* `Run` inherits from `BSportType.RUN`, *When* the user changes `BSportType.RUN`'s fallback style in `OfflineMapsScreen` from `HIKING_TRAIL` to `MINIMAL_COURSE`, *Then* the `Run` row immediately updates its displayed inherited style to `MINIMAL_COURSE` without manual refresh.
+- **Invariants**: `SportType.db` remains v5 (`0` schema migration); `updateSportTypeWithGcSubSport` preserves `osmRenderTheme`; `OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN*` & `THEME_AUTO_SUMMARY` and `StorageAndControlsCard` hillshading placement preserved; `Other` (`BSportType.UNKNOWN`) always ordered last (`docs/design_guidelines.md §1.2`); `0` nested `ElevatedCard`s; `0` hardcoded `Color(0x...)`; 9/9 `TranslationParityTest` parity.
+
 ---
 
 ## Change History
@@ -3279,3 +3301,5 @@
 | `1.0.59` | 2026-12-08 | Lane 2 Author (`ATT-10170`, `--as agent1`) | `ATT-10170` | Refined & verified (`[Verified]`) `REQ-MAP-073.1` across all 6 contour-bearing bundled Mapsforge v5 XML themes (`outdoor_hiking_trail.xml`, `amoled_hiking_trail_dark.xml`, `outdoor_cycling_topo.xml`, `amoled_outdoor_dark.xml`, `minimal_course_light.xml`, `minimal_course_amoled.xml`): guarded the generic `contour=elevation` fallback behind nested `<rule e="way" k="contour_ext" v="~">` to eliminate Freizeitkarte/OAM contour double-draw and minor/medium label leakage, and added `curve="cubic" stroke-linejoin="round"` to all contour `<line>` rules so Mapsforge `0.25.0` `CanvasRasterer.makeCubicPath(...)` smooths jagged raster DEM staircases (`238/238` `ui.map.offline.*` tests PASS including real `RenderThemeHandler` `Curve.CUBIC` & single-stroke verification in `OfflineMapThemeManagerTest` `9/9`, BEFORE/AFTER native Skia Mapsforge renders + live `emulator-5554` verification inspected via `read_file`). |
 | `1.0.60` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Added `[Planned]` `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) specifying Light/Dark/AMOLED Offline OSM preview tile muting, dp-scaled cased route polylines + cluster heatmap legibility, compact ringed Start/End dots + default apex pin omission (preserving interactive lap sheet handles), and compact `© OpenStreetMap` ODbL preview attribution. |
 | `1.0.61` | 2026-12-11 | Lane 3 Author (`ATT-10429`, `--as agent1`) | `ATT-10429` | Promoted `REQ-MAP-083` (`REQ-MAP-083.1`..`REQ-MAP-083.5`) to `[Verified]` (`92/92` targeted unit/Robolectric Compose/localization/theme tests PASS across 15 suites, `:app:detekt` `0` violations, `0` new Kotlin warnings, Robolectric Light/Dark/AMOLED gallery + 3 live `emulator-5554` real `monaco.map` screenshots inspected via `read_file`, `CRASH_COUNT=0`). |
+| `1.0.62` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Added `[Planned]` `REQ-MAP-084` (`REQ-MAP-084.1`..`REQ-MAP-084.5`) specifying sport-specific Offline OSM map style configuration UI in `EditSportTypeDialog` and `OfflineMapsScreen` (`Global -> BSportType -> SportType` hierarchical table, reactive inheritance cascade, bidirectional sync, and 9-language localization parity). |
+| `1.0.63` | 2026-12-12 | Lane 3 Author (`ATT-10054`, `--as agent1`) | `ATT-10054` | Promoted `REQ-MAP-084` (`REQ-MAP-084.1`..`REQ-MAP-084.5`) to `[Verified]` (`127/127 PASS` across 15 targeted unit/Robolectric Compose/localization/theme/architecture suites incl. `OfflineMapSportStylesConfigUiTest` `4/4`, `OfflineMapsScreenUiTest` `21/21`, `EditSportTypeDialogComposeTest` `4/4`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `15/15`; `lint_safe_enum.py` PASS; live `emulator-5554` `en` Light & `de` Dark screenshots inspected via `read_file`, `CRASH_COUNT=0`). |

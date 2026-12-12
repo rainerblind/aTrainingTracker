@@ -21,13 +21,16 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
 import com.atrainingtracker.trainingtracker.elevation.OfflineDemDownloadPlan
 import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolver
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -83,6 +86,12 @@ data class OfflineMapsUiState(
     val wifiOnlyDownloads: Boolean = OfflineMapPreferences.DEFAULT_DOWNLOAD_WIFI_ONLY,
     val baseSource: MapBaseSource = MapBaseSource.DEFAULT,
     val renderTheme: OfflineMapRenderTheme = OfflineMapRenderTheme.DEFAULT,
+    val bSportRenderThemes: Map<BSportType, OfflineMapRenderTheme?> = mapOf(
+        BSportType.BIKE to OfflineMapPreferences.defaultBSportRenderTheme(BSportType.BIKE),
+        BSportType.RUN to OfflineMapPreferences.defaultBSportRenderTheme(BSportType.RUN),
+        BSportType.UNKNOWN to OfflineMapPreferences.defaultBSportRenderTheme(BSportType.UNKNOWN)
+    ),
+    val sportStyleEntries: List<SportMapStyleEntry> = emptyList(),
     val hillshadingEnabled: Boolean = OfflineMapPreferences.DEFAULT_HILLSHADING_ENABLED,
     val pendingDeleteMap: InstalledOfflineMap? = null,
     val feedback: OfflineMapsFeedback? = null
@@ -102,7 +111,11 @@ class OfflineMapsViewModel @JvmOverloads constructor(
     private val localeProvider: () -> Locale = { Locale.getDefault() },
     private val authenticLocationProvider: (Application) -> LatLng? = { app ->
         MapInitialLocationResolver.resolveAuthenticLocationOrNull(app)
-    }
+    },
+    private val sportTypesRepositoryProvider: (Application) -> SportTypesRepository? = { app ->
+        runCatching { SportTypesRepository.getInstance(app) }.getOrNull()
+    },
+    private val sportTypesChangedFlow: Flow<Unit> = SportTypesRepository.sportTypesChanged
 ) : AndroidViewModel(application) {
 
     @Volatile
@@ -138,6 +151,7 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             wifiOnlyDownloads = OfflineMapPreferences.isWifiOnlyDownloads(application),
             baseSource = OfflineMapPreferences.getBaseSource(application),
             renderTheme = OfflineMapPreferences.getRenderTheme(application),
+            bSportRenderThemes = OfflineMapPreferences.observeBSportRenderThemes(application).value,
             hillshadingEnabled = OfflineMapPreferences.isHillshadingEnabled(application)
         )
     )
@@ -183,6 +197,18 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         viewModelScope.launch {
             OfflineMapPreferences.observeRenderTheme(app).collect { theme ->
                 _uiState.update { it.copy(renderTheme = theme) }
+            }
+        }
+        viewModelScope.launch {
+            OfflineMapPreferences.observeBSportRenderThemes(app).collect { bSportMap ->
+                _uiState.update { it.copy(bSportRenderThemes = bSportMap) }
+            }
+        }
+        viewModelScope.launch(ioDispatcher) {
+            sportTypesChangedFlow.collect {
+                OfflineMapThemeResolver.invalidateSportCache()
+                val entries = loadSportStyleEntries(app)
+                _uiState.update { it.copy(sportStyleEntries = entries) }
             }
         }
         viewModelScope.launch {
@@ -318,6 +344,7 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             latestAuthenticLocation = authenticLocation
 
             val locale = localeProvider()
+            val sportEntries = loadSportStyleEntries(app)
             val recommendation = OfflineMapCatalog.recommendRegions(
                 latitude = authenticLocation?.latitude,
                 longitude = authenticLocation?.longitude,
@@ -336,7 +363,8 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         availableStorageBytes = availableBytes,
                         recommendedRegions = recommendation.regions,
                         recommendationSource = recommendation.source,
-                        prioritizedCountryIso = recommendation.prioritizedCountryIso
+                        prioritizedCountryIso = recommendation.prioritizedCountryIso,
+                        sportStyleEntries = sportEntries
                     ),
                     snapshot = snapshot,
                     locale = locale
@@ -692,6 +720,51 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             OfflineMapTileProviderManager.syncRenderTheme(app)
         }
     }
+
+    /**
+     * Persists a Tier-2 per-[BSportType] Offline OSM map style override (`null` inherits Global)
+     * and synchronizes active tile providers (`REQ-MAP-084.2`, `REQ-MAP-084.3`).
+     */
+    fun setBSportRenderTheme(bSportType: BSportType, theme: OfflineMapRenderTheme?) {
+        val app = getApplication<Application>()
+        OfflineMapPreferences.setBSportRenderTheme(app, bSportType, theme)
+        viewModelScope.launch(ioDispatcher) {
+            OfflineMapTileProviderManager.syncRenderTheme(app)
+        }
+    }
+
+    /**
+     * Persists a Tier-1 per-`SportType` Offline OSM map style override (`null` inherits from
+     * `BSportType`) in `SportType.db`, invalidates resolver caches, refreshes UI state, and
+     * notifies reactive observers (`REQ-MAP-084.2`, `REQ-MAP-084.3`).
+     */
+    fun setSportTypeRenderTheme(sportTypeId: Long, theme: OfflineMapRenderTheme?) {
+        val app = getApplication<Application>()
+        viewModelScope.launch(ioDispatcher) {
+            val repo = sportTypesRepositoryProvider(app) ?: return@launch
+            repo.updateOsmRenderTheme(sportTypeId, theme?.name)
+            OfflineMapThemeResolver.invalidateSportCache()
+            val entries = loadSportStyleEntries(app)
+            _uiState.update { it.copy(sportStyleEntries = entries) }
+            OfflineMapTileProviderManager.syncRenderTheme(app)
+        }
+    }
+
+    private fun loadSportStyleEntries(app: Application): List<SportMapStyleEntry> =
+        runCatching {
+            val repo = sportTypesRepositoryProvider(app) ?: return@runCatching emptyList()
+            repo.getAllSportTypeRows()
+                .filter { !it.isPlaceholder && it.uiName.isNotBlank() }
+                .map { row ->
+                    SportMapStyleEntry(
+                        id = row.id,
+                        name = row.uiName,
+                        bSportType = row.bSportType,
+                        isLockedBaseSport = !repo.canDelete(row.id),
+                        osmRenderTheme = OfflineMapRenderTheme.safeValueOfOrNull(row.osmRenderTheme)
+                    )
+                }
+        }.getOrElse { emptyList() }
 
     /**
      * Persists the 3D hillshading toggle, invalidates mounted offline tile caches (`REQ-MAP-081.3`),

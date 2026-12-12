@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -98,7 +99,9 @@ class EditSportTypeDialogContractTest {
         // Primary fields & collapsed Advanced Options accordion are displayed
         composeTestRule.onNodeWithText(context.getString(R.string.name)).assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.basic_sport_type)).assertIsDisplayed()
-        composeTestRule.onNodeWithText(context.getString(R.string.sport_type_advanced_options)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.sport_type_advanced_options))
+            .performScrollTo()
+            .assertIsDisplayed()
         composeTestRule.onNodeWithText(context.getString(R.string.sport_type_advanced_options_desc)).assertExists()
 
         // Speed detection hint is hidden while Advanced Options accordion is collapsed

@@ -28,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotSelected
 import androidx.compose.ui.test.assertIsSelected
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.hasTestTag
@@ -403,21 +404,30 @@ class OfflineMapsScreenUiTest {
             }
         }
 
-        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).assertIsDisplayed()
-        composeRule.onNodeWithText("Rad & Gravel").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
+            .assertIsDisplayed()
+            .assertTextContains("Rad & Gravel")
         composeRule.onNodeWithText("Folgt automatisch dem Hell- und Dunkelmodus").assertIsDisplayed()
 
         // Open preset dropdown and pick Wandern & Trail
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD).performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithText("Wandern & Trail").assertIsDisplayed()
-        composeRule.onNodeWithText("Minimal / Routenfokus").assertIsDisplayed()
-        composeRule.onNodeWithText("Mapsforge Biker").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
+            .assertIsDisplayed()
+            .assertTextContains("Wandern & Trail")
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.MINIMAL_COURSE))
+            .assertIsDisplayed()
+            .assertTextContains("Minimal / Routenfokus")
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.MAPSFORGE_BIKER))
+            .assertIsDisplayed()
+            .assertTextContains("Mapsforge Biker")
         composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.themeOption(OfflineMapRenderTheme.HIKING_TRAIL))
             .performClick()
         composeRule.waitForIdle()
         assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, selectedTheme)
-        composeRule.onNodeWithText("Wandern & Trail").assertIsDisplayed()
+        composeRule.onNodeWithTag(OfflineMapLayerSwitcherTestTags.THEME_DROPDOWN_FIELD)
+            .assertIsDisplayed()
+            .assertTextContains("Wandern & Trail")
     }
 
     @Test

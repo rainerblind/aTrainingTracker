@@ -124,4 +124,10 @@
     <string name="offline_dem_notification_downloading_title">標高データをダウンロード中</string>
     <string name="offline_dem_attribution">標高データ: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">このセッションのみ</string>
+    <string name="offline_map_sport_styles_title">スポーツ別地図スタイル</string>
+    <string name="offline_map_global_fallback_label">全体の標準スタイル</string>
+    <string name="offline_map_inherit_from_sport_format">%1$s から継承 (%2$s)</string>
+    <string name="offline_map_inherit_global_format">全体から継承 (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">継承</string>
+    <string name="offline_map_style_badge_override">個別設定</string>
 </resources>

@@ -125,4 +125,10 @@
     <string name="offline_dem_notification_downloading_title">Downloading elevation data</string>
     <string name="offline_dem_attribution">Elevation data: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">This session only</string>
+    <string name="offline_map_sport_styles_title">Sport Map Styles</string>
+    <string name="offline_map_global_fallback_label">Global Fallback</string>
+    <string name="offline_map_inherit_from_sport_format">Inherit from %1$s (%2$s)</string>
+    <string name="offline_map_inherit_global_format">Inherit Global (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">Inherited</string>
+    <string name="offline_map_style_badge_override">Override</string>
 </resources>

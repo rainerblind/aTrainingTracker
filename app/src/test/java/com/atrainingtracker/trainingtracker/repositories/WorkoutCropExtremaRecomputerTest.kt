@@ -144,6 +144,7 @@ class WorkoutCropExtremaRecomputerTest {
         ClimbsDatabaseManager.resetForTesting(null)
         ElevationCacheDatabaseManager.resetForTesting(null)
         BANALServiceRepository.resetForTesting(null)
+        KnownLocationsRepository.resetForTesting(null)
         RoutesRepository.resetForTesting(null)
         SportTypeDatabaseManager.resetForTesting(null)
         AthleteMetricsDatabaseManager.resetForTesting(null)
