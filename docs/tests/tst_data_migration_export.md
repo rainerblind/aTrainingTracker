@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.95  
+**Version**: 1.0.98  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 155
+**Total Tests**: 156
 
 ---
 
@@ -2912,10 +2912,28 @@
 
 ---
 
+### TST-MIG-067: SAF `DISPLAY_NAME` Path-Traversal Hardening, `interactionSemaphore` Cancellation, Turkish `.FIT` Parity, Cloud Tab Gating, Off-Main UI I/O & 9-Locale Strings Verification (`ATT-10200`) [Verified]
+- **Requirement(s)**: `REQ-MIG-067`
+- **Component**: `BackupRestoreViewModel`, `SafDirectoryScanner`, `ImportBackupTabsScreen`, `ImportMappingDialog`, `AutoImportTabContent`, `BackupTabContent`, `SecureZipExtractor`
+- **Jira**: `ATT-10200`
+- **Test Code**: `BackupRestoreSecurityAndResilienceTest.kt`, `ImportBackupTabsCloudGatingAndUiTest.kt`, `BackupRestoreInteractionQueueTest.kt`, `SafDirectoryScannerTest.kt`, `BackupImportSecurityTest.kt`, `BackupStagingReuseTest.kt`, `BackupCloudProviderUnificationTest.kt`, `BackupRestoreViewModelFitTest.kt`, `BackupRestoreViewModelGoogleDriveTest.kt`, `BackupRestoreViewModelLocalRestoreTest.kt`, `BackupRestoreViewModelMergeTest.kt`, `BackupRestoreViewModelNavigationTest.kt`, `ImportBackupTabsUiContractTest.kt`, `ImportBackupTabsSealedStateComposeTest.kt`, `AutoImportLocalizationTest.kt`, `HardcodedStringsAndUnitsContractTest.kt`, `TranslationParityTest.kt`, `AndroidViewModelReflectionContractTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Verification Evidence**: `docs/engineering/test_evidence/tickets/ATT-10200/` (`auto_gate.py` Tier-A SHA-256 bundle + `:app:detekt` `0` findings + `emulator-5554` 4-tab visual verification `CRASH_LOGCAT_CLEAN` + `docs/engineering/walkthroughs/ATT-10200_walkthrough.md`)
+- **Test Description**:
+  1. *SAF `DISPLAY_NAME` Path-Traversal Rejection & Temp-File Cleanup (`TST-MIG-067.1` — `BackupRestoreSecurityAndResilienceTest`, `BackupImportSecurityTest`)*: Supply SAF URIs returning `"../databases/WorkoutSummaries.db"`, `"../../escape.fit"`, `"sub\\x.fit"`, `"bad\u0000.fit"`, control chars (`"bad\n.fit"`, `"bad\r.fit"`, `"bad\t.fit"`), Windows drive prefix (`"C:evil.fit"`), and existing/dangling symlinks (while accepting ISO timestamp `"2026-12-12T10:30:00.fit"`); verify `SecurityException` is caught inside per-file `try`, prevents writes/deletions outside `cacheDir/import_temp/`, increments failure count without aborting valid sibling files, derives `fileExt` from `tempFile.name`, and deletes the per-import directory in `finally`; verify `restoreFromDropbox`, `restoreFromGoogleDrive`, and `performFullRestore` delete `.attbackup` temp files in `finally` on failure and cancellation.
+  2. *`interactionSemaphore` Cancellation Cleanup & Atomic Queue Updates (`TST-MIG-067.2` — `BackupRestoreInteractionQueueTest`)*: Cancel 5 consecutive `onNewClusterCandidate` coroutines mid-`deferred.await()` and verify `_interactionQueue` is empty and all 3 semaphore permits remain available for subsequent candidates without deadlock; concurrently enqueue interactions and call `provideClusterDecision()` (`getAndUpdate`) verifying zero lost queue entries; verify `createBackup`, `restoreFromDropbox`, and `restoreFromGoogleDrive` surface exceptions as localized `UiState.Error` while preserving `Unit` return types.
+  3. *Turkish (`Locale("tr", "TR")`) `.FIT` Parity & `CancellationException` Propagation (`TST-MIG-067.3` — `BackupRestoreSecurityAndResilienceTest`, `SafDirectoryScannerTest`, `ImportBackupTabsCloudGatingAndUiTest`)*: Under `Locale.setDefault(Locale("tr", "TR"))`, verify `BackupRestoreViewModel.importWorkoutFiles` / `importWorkoutDirectory` with `"RIDE.FIT"` / `"FIT"`, `SafDirectoryScanner.scanDocumentFile` / `isMatchingFormat`, and `AutoImportTabContentLayout` `"FIT"` segmented button all match cleanly; verify `CancellationException` propagates out of `SafDirectoryScanner` (including flat-directory cancellation via `ensureActive()`, while `cancelSignal` still returns early) and all `BackupRestoreViewModel` loops/catch blocks.
+  4. *Decoupled Cloud Tab Gating, Main-Thread `onBackupReady`, NaN-Safe Progress & Non-1970 Timestamp (`TST-MIG-067.4` — `ImportBackupTabsCloudGatingAndUiTest`, `BackupRestoreSecurityAndResilienceTest`)*: Verify Dropbox/Google Drive connected with `uploadBackupTo* == false` keeps Restore, Dropbox Legacy Import, and Auto-Import active while gating Backup tab uploads; verify `createBackup()` invokes `onBackupReady(uri)` on `Dispatchers.Main` after resetting `UiState.Idle` while `BackupManager.createBackup` runs on `ioDispatcher`; verify `StateOverlaySection` renders both `UiState.Progress(0, 0, "file.fit")` and `UiState.Progress(1, 0, "file.fit")` as `0f` without NaN crash or false `100%`; verify `BackupTabContentLayout` with `LastBackupInfo(timestamp = 0L, status = "SUCCESS")` omits `"1970"`.
+  5. *Off-Main Compose/SAF I/O, Nullable Async `ImportMappingDialog` & 9-Locale String Parity (`TST-MIG-067.5` — `ImportBackupTabsCloudGatingAndUiTest`, `TranslationParityTest`, `AutoImportLocalizationTest`, `AndroidViewModelReflectionContractTest`, `ArchitectureConformanceContractTest`)*: Verify `ImportMappingDialog` disables `OK` while async sport/equipment lists are `null`, resets `sportMapping`/`equipMapping` when `analysis` changes, and hydrates defaults without clobbering user edits; verify `AutoImportTabContentLayout` displays localized connected status (no `"Connected (Connected)"`); verify `TranslationParityTest` passes `9/9` locales for all `33` keys in `values*/strings_migration.xml` (`0` emojis, indexed specifiers); verify `@JvmOverloads` reflective constructor & all modified/extracted files `<= 1,500` LoC; verify live `emulator-5554` UI & `read_file` screenshot inspection (`Rule 8.5`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.98` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Promoted `TST-MIG-067` (`.1`–`.5`) to `[Verified]` (`BackupRestoreSecurityAndResilienceTest`, `ImportBackupTabsCloudGatingAndUiTest`, `BackupRestoreInteractionQueueTest`, `SafDirectoryScannerTest`, `HardcodedStringsAndUnitsContractTest`, `TranslationParityTest` `9/9` locales, `AutoImportLocalizationTest`, `AndroidViewModelReflectionContractTest`, `ArchitectureConformanceContractTest`, and dependent migration suites PASS, `0` fail/err/skip; `:app:detekt` `0` findings; `0` production compiler warnings; live `emulator-5554` 4-tab verification `CRASH_LOGCAT_CLEAN` + `Rule 8.5`-inspected screenshots; `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10200/`). |
+| `1.0.97` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Gate 3 (`ATT-10468`) Rev 1 alignment on `[Planned]` `TST-MIG-067`: added control-char, `C:evil.fit` vs ISO-timestamp, and dangling-symlink tests, flat-dir `SafDirectoryScanner` `ensureActive()` cancellation test, `UiState.Progress(1, 0, ...) -> 0f` assertion, `createBackup`/`restoreFrom*` error-state & `Unit`-return tests, and `ImportMappingDialog` disabled-`OK`-until-loaded assertion. |
+| `1.0.96` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Added `[Planned]` `TST-MIG-067` (`.1`–`.5`, symmetric with `REQ-MIG-067`) covering SAF path-traversal rejection & temp cleanup, `interactionSemaphore` cancellation & atomic queue CAS, Turkish `.FIT` parity & `CancellationException` propagation, decoupled cloud tab gating, Main-thread `onBackupReady`, NaN-safe progress, non-1970 timestamp, off-Main Compose/SAF I/O, keyed `ImportMappingDialog`, and 9-locale `strings_migration.xml` parity. |
 | `1.0.95` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Promoted `TST-MIG-066` (`.1`–`.6`) to `[Verified]` (`134/134` Tier-1 targeted & contract tests PASS across `25` suites, `0` fail/err/skip, live `emulator-5554` boot smoke `0` crashes, `verify_requirement_governance.py` exit `0`, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10199/`). |
 | `1.0.94` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Gate 3 (`ATT-10455`) Rev 1 test-spec alignment on `[Planned]` `TST-MIG-066`: added `*.xml.bak`/XXE/malformed-XML/modify-only rewrite checks, `swapStarted` pre-swap guard & `recordPhaseOrThrow()` failure tests, primary-vs-cache rollback selection, `10 MB` `CountingInputStream` ratio floor & regular-file duplicate checks, and `WorkoutRepository` `hadFailure` marker retention check. |
 | `1.0.93` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Added `[Planned]` `TST-MIG-066` (`.1`–`.6`, symmetric with `REQ-MIG-066`) covering clobber-free XML sanitization, durable climbs backfill marker, lock/space-guarded full restore, non-destructive emergency rollback retention, atomic `RestoreJournalManager`, fail-closed `DatabaseSchemaRegistry`, and `SecureZipExtractor` duplicate/ratio bomb checks. |

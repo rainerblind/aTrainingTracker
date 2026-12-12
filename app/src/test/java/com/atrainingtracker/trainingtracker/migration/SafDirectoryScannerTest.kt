@@ -12,11 +12,17 @@ package com.atrainingtracker.trainingtracker.migration
 
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withContext
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.Locale
 
 /**
  * Unit tests for [SafDirectoryScanner] (REQ-UI-363, TST-UI-326, ATT-3491).
@@ -281,5 +287,88 @@ class SafDirectoryScannerTest {
         assertEquals(uriA, results[0])
         assertEquals(uriB, results[1])
         assertEquals(uriC, results[2])
+    }
+
+    @Test
+    @Tst("TST-MIG-067.3")
+    fun testTurkishLocale_matchesUppercaseFitFilesAndTargets() = runBlocking {
+        val previousLocale = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale("tr", "TR"))
+            assertTrue(SafDirectoryScanner.isMatchingFormat("WORKOUT.FIT", "FIT"))
+            assertTrue(SafDirectoryScanner.isMatchingFormat("WORKOUT.FIT", "fit"))
+            assertTrue(SafDirectoryScanner.isMatchingFormat("ride.fit", "FIT"))
+
+            val rootUri = mockk<Uri>()
+            val fitUri = mockk<Uri>()
+            val fitFile = mockk<DocumentFile>(relaxed = true) {
+                every { isDirectory } returns false
+                every { isFile } returns true
+                every { name } returns "RIDE.FIT"
+                every { uri } returns fitUri
+            }
+            val rootDir = mockk<DocumentFile>(relaxed = true) {
+                every { isDirectory } returns true
+                every { isFile } returns false
+                every { name } returns "root"
+                every { uri } returns rootUri
+                every { listFiles() } returns arrayOf(fitFile)
+            }
+
+            val results = SafDirectoryScanner.scanDocumentFile(rootDir, "FIT")
+            assertEquals(listOf(fitUri), results)
+        } finally {
+            Locale.setDefault(previousLocale)
+        }
+    }
+
+    @Test
+    @Tst("TST-MIG-067.3")
+    fun testScanDocumentFile_rethrowsCancellationOnFlatDirectoryAndPreservesCancelSignal() = runBlocking {
+        val rootUri = mockk<Uri>()
+        val fileUri = mockk<Uri>()
+        val flatFile = mockk<DocumentFile>(relaxed = true) {
+            every { isDirectory } returns false
+            every { isFile } returns true
+            every { name } returns "flat.fit"
+            every { uri } returns fileUri
+        }
+        val rootDir = mockk<DocumentFile>(relaxed = true) {
+            every { isDirectory } returns true
+            every { isFile } returns false
+            every { name } returns "root"
+            every { uri } returns rootUri
+            every { listFiles() } returns arrayOf(flatFile)
+        }
+
+        // cancelSignal returns early with emptyList (no exception)
+        val signalResult = SafDirectoryScanner.scanDocumentFile(rootDir, "fit", cancelSignal = { true })
+        assertTrue(signalResult.isEmpty())
+
+        // Cancelled coroutine context MUST throw CancellationException even in a flat directory
+        val cancelledJob = Job().apply { cancel() }
+        var caughtCancellation = false
+        try {
+            withContext(cancelledJob) {
+                SafDirectoryScanner.scanDocumentFile(rootDir, "fit")
+            }
+        } catch (_: CancellationException) {
+            caughtCancellation = true
+        }
+        assertTrue("Flat directory scan must propagate CancellationException", caughtCancellation)
+
+        // listFiles() throwing CancellationException must propagate instead of returning emptyArray
+        val throwingRoot = mockk<DocumentFile>(relaxed = true) {
+            every { isDirectory } returns true
+            every { uri } returns mockk<Uri>()
+            every { listFiles() } throws CancellationException("cancelled inside SAF")
+        }
+        var caughtListFilesCancel = false
+        try {
+            SafDirectoryScanner.scanDocumentFile(throwingRoot, "fit")
+        } catch (_: CancellationException) {
+            caughtListFilesCancel = true
+        }
+        assertTrue("CancellationException from listFiles() must propagate", caughtListFilesCancel)
     }
 }

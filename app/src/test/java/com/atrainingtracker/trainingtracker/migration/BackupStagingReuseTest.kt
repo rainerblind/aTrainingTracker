@@ -96,6 +96,12 @@ class BackupStagingReuseTest {
         every { mockApp.applicationContext } returns mockApp
         every { mockContext.applicationContext } returns mockApp
         every { mockContext.contentResolver } returns mockResolver
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.migration_success_imported_workouts, *anyVararg())
+        } answers {
+            val args = secondArg<Array<Any>>()
+            "Successfully imported ${args[0]} workouts"
+        }
 
         com.atrainingtracker.trainingtracker.settings.SettingsDataStore.setInstanceForTesting(
             com.atrainingtracker.trainingtracker.settings.SettingsDataStore.createForTesting(

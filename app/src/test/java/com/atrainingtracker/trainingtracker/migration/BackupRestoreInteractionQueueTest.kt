@@ -26,6 +26,7 @@ import androidx.preference.PreferenceManager
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dropbox.core.oauth.DbxCredential
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.coEvery
@@ -201,5 +202,90 @@ class BackupRestoreInteractionQueueTest {
         assertEquals(5, resolved)
         assertEquals(5, startedCandidates.get())
         assertEquals(0, vm.pendingInteractionsCount.value)
+    }
+
+    @Test
+    @Tst("TST-MIG-067.2")
+    fun testInteractionSemaphore_releasesPermitsAndCleansQueueOnCancellation_andAtomicDequeue() = runTest(testDispatcher) {
+        val listenerReady = CompletableDeferred<LegacyImportEngine.ProgressListener>()
+
+        mockkObject(LegacyImportEngine)
+        coEvery {
+            LegacyImportEngine.bulkRecoverFromDropbox(any(), any(), any(), any())
+        } coAnswers {
+            val listener = arg<LegacyImportEngine.ProgressListener>(2)
+            listenerReady.complete(listener)
+            CompletableDeferred<Unit>().await()
+            LegacyImportEngine.RecoveryResult(0, 0, 0, 0)
+        }
+
+        val vm = BackupRestoreViewModel(mockApp)
+        val countCollector = backgroundScope.launch { vm.pendingInteractionsCount.collect {} }
+        val activeCollector = backgroundScope.launch { vm.activeInteraction.collect {} }
+        val recoveryJob = vm.bulkRecoverLegacyData(mockContext, "fit", testDispatcher)
+        advanceUntilIdle()
+        val listener = listenerReady.await()
+
+        // Cancel 5 consecutive interaction requests mid-await; permits & queue must never leak
+        repeat(5) { idx ->
+            val job = launch {
+                listener.onNewClusterCandidate(
+                    date = "2026-12-12 08:0$idx:00",
+                    start = LatLng(48.0, 11.0),
+                    end = LatLng(48.1, 11.1),
+                    apex = LatLng(48.05, 11.05),
+                    distance = 4000.0,
+                    bSportType = BSportType.BIKE,
+                    polyline = "abc",
+                    workoutName = "Cancelled $idx",
+                    candidateSportTypes = setOf(BSportType.BIKE),
+                    minAltPos = null,
+                    maxAltPos = null
+                )
+            }
+            advanceUntilIdle()
+            assertEquals(
+                "idx=$idx active=${vm.activeInteraction.value} jobActive=${job.isActive} ui=${vm.uiState.value}",
+                1,
+                vm.pendingInteractionsCount.value
+            )
+            job.cancel()
+            advanceUntilIdle()
+            assertEquals("Dead interaction must be removed on cancellation", 0, vm.pendingInteractionsCount.value)
+            assertEquals(null, vm.activeInteraction.value)
+        }
+
+        // Subsequent 3 concurrent candidates must acquire all 3 permits without deadlock and dequeue atomically
+        val decisions = (1..3).map { idx ->
+            async {
+                listener.onNewClusterCandidate(
+                    date = "2026-12-12 09:0$idx:00",
+                    start = LatLng(48.0, 11.0),
+                    end = LatLng(48.1, 11.1),
+                    apex = LatLng(48.05, 11.05),
+                    distance = 5000.0,
+                    bSportType = BSportType.BIKE,
+                    polyline = "abc",
+                    workoutName = "Live $idx",
+                    candidateSportTypes = setOf(BSportType.BIKE),
+                    minAltPos = null,
+                    maxAltPos = null
+                )
+            }
+        }
+        advanceUntilIdle()
+        assertEquals("All 3 permits must be available after repeated cancellations", 3, vm.pendingInteractionsCount.value)
+
+        repeat(3) { idx ->
+            vm.provideClusterDecision(LegacyImportEngine.ClusterDecision(idx.toLong(), null, "Resolved $idx"))
+            advanceUntilIdle()
+        }
+        val results = decisions.awaitAll()
+        assertEquals(listOf(0L, 1L, 2L), results.map { it.clusterId })
+        assertEquals(0, vm.pendingInteractionsCount.value)
+
+        recoveryJob.cancel()
+        countCollector.cancel()
+        activeCollector.cancel()
     }
 }

@@ -23,8 +23,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.annotation.StringRes
 import androidx.preference.PreferenceManager
-import java.text.DateFormat
-import java.util.Date
+import java.util.Locale
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
@@ -66,9 +65,8 @@ import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
-import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
-import com.atrainingtracker.trainingtracker.ui.common.rememberSportTypesList
 import com.atrainingtracker.trainingtracker.ui.clusters.WorkoutClusterSelectionDialog
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterTuningContent
 import com.atrainingtracker.trainingtracker.ui.clusters.ClusterInfoDialog
@@ -224,13 +222,23 @@ fun ImportBackupTabsScreen(
     }
 
     val isDropboxConnected = remember(uiState, resumeTrigger, cloudInfoDialog) {
-        TrainingApplication.uploadToDropbox() && TrainingApplication.uploadBackupToDropbox() && TrainingApplication.readDropboxCredential() != null
+        TrainingApplication.uploadToDropbox() && TrainingApplication.readDropboxCredential() != null
     }
     val isGoogleDriveConnected = remember(uiState, resumeTrigger, cloudInfoDialog) {
-        TrainingApplication.uploadToGoogleDrive() && TrainingApplication.uploadBackupToGoogleDrive()
+        TrainingApplication.uploadToGoogleDrive()
     }
-    
+    val isDropboxBackupEnabled = remember(isDropboxConnected, uiState, resumeTrigger, cloudInfoDialog) {
+        isDropboxConnected && TrainingApplication.uploadBackupToDropbox()
+    }
+    val isGoogleDriveBackupEnabled = remember(isGoogleDriveConnected, uiState, resumeTrigger, cloudInfoDialog) {
+        isGoogleDriveConnected && TrainingApplication.uploadBackupToGoogleDrive()
+    }
+    val autoBackupTimestamp by viewModel.automaticBackupTimestamp.collectAsState()
     val isBusy = uiState is BackupRestoreViewModel.UiState.Loading || uiState is BackupRestoreViewModel.UiState.Progress
+
+    LaunchedEffect(pagerState.currentPage, isBusy, resumeTrigger) {
+        viewModel.refreshAutomaticBackupTimestamp(context)
+    }
 
     val createBackupChooserTitle = stringResource(R.string.create_backup)
 
@@ -270,19 +278,24 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val validUris = uris.filter { uri ->
-                val fileName = ImportFileValidator.resolveDisplayName(context, uri)
-                ImportFileValidator.isMatchingFormat(fileName, pendingSingleLegacyFormat)
-            }
-            if (validUris.size < uris.size) {
-                Toast.makeText(
-                    context,
-                    appContext.getString(R.string.invalid_workout_file_format, pendingSingleLegacyFormat.uppercase()),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            if (validUris.isNotEmpty()) {
-                pendingImportSource = PendingImportSource.LegacyFiles(validUris, pendingSingleLegacyFormat)
+            val targetFormat = pendingSingleLegacyFormat
+            scope.launch {
+                val validUris = withContext(Dispatchers.IO) {
+                    uris.filter { uri ->
+                        val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                        ImportFileValidator.isMatchingFormat(fileName, targetFormat)
+                    }
+                }
+                if (validUris.size < uris.size) {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, targetFormat.uppercase(Locale.ROOT)),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (validUris.isNotEmpty()) {
+                    pendingImportSource = PendingImportSource.LegacyFiles(validUris, targetFormat)
+                }
             }
         }
     }
@@ -291,19 +304,23 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
-            val validUris = uris.filter { uri ->
-                val fileName = ImportFileValidator.resolveDisplayName(context, uri)
-                ImportFileValidator.isMatchingFormat(fileName, "fit")
-            }
-            if (validUris.size < uris.size) {
-                Toast.makeText(
-                    context,
-                    appContext.getString(R.string.invalid_workout_file_format, "FIT"),
-                    Toast.LENGTH_LONG
-                ).show()
-            }
-            if (validUris.isNotEmpty()) {
-                pendingImportSource = PendingImportSource.FitFiles(validUris)
+            scope.launch {
+                val validUris = withContext(Dispatchers.IO) {
+                    uris.filter { uri ->
+                        val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                        ImportFileValidator.isMatchingFormat(fileName, "fit")
+                    }
+                }
+                if (validUris.size < uris.size) {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, "FIT"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
+                if (validUris.isNotEmpty()) {
+                    pendingImportSource = PendingImportSource.FitFiles(validUris)
+                }
             }
         }
     }
@@ -312,15 +329,20 @@ fun ImportBackupTabsScreen(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
-            val fileName = ImportFileValidator.resolveDisplayName(context, uri)
-            if (ImportFileValidator.isMatchingFormat(fileName, "zip")) {
-                pendingImportSource = PendingImportSource.StravaArchive(uri)
-            } else {
-                Toast.makeText(
-                    context,
-                    appContext.getString(R.string.invalid_workout_file_format, "ZIP"),
-                    Toast.LENGTH_LONG
-                ).show()
+            scope.launch {
+                val isValidZip = withContext(Dispatchers.IO) {
+                    val fileName = ImportFileValidator.resolveDisplayName(context, uri)
+                    ImportFileValidator.isMatchingFormat(fileName, "zip")
+                }
+                if (isValidZip) {
+                    pendingImportSource = PendingImportSource.StravaArchive(uri)
+                } else {
+                    Toast.makeText(
+                        context,
+                        appContext.getString(R.string.invalid_workout_file_format, "ZIP"),
+                        Toast.LENGTH_LONG
+                    ).show()
+                }
             }
         }
     }
@@ -465,8 +487,8 @@ fun ImportBackupTabsScreen(
                     ImportBackupTabIndex.BACKUP -> BackupTabContent(
                         viewModel = viewModel,
                         isBusy = isBusy,
-                        isDropboxConnected = isDropboxConnected,
-                        isGoogleDriveConnected = isGoogleDriveConnected,
+                        isDropboxConnected = isDropboxBackupEnabled,
+                        isGoogleDriveConnected = isGoogleDriveBackupEnabled,
                         onCreateBackupClick = {
                             viewModel.createBackup(context) { uri ->
                                 val intent = Intent(Intent.ACTION_SEND).apply {
@@ -478,7 +500,7 @@ fun ImportBackupTabsScreen(
                             }
                         },
                         onUploadToCloudClick = {
-                            if (isDropboxConnected || isGoogleDriveConnected) {
+                            if (isDropboxBackupEnabled || isGoogleDriveBackupEnabled) {
                                 viewModel.uploadToCloud(context)
                             } else {
                                 cloudInfoDialog = CloudInfoDialog.NoCloudConnected
@@ -486,9 +508,6 @@ fun ImportBackupTabsScreen(
                         }
                     )
                     ImportBackupTabIndex.RESTORE -> {
-                        val autoBackupTimestamp = remember(pagerState.currentPage, isBusy) {
-                            viewModel.getAutomaticBackupTimestamp(context)
-                        }
                         RestoreTabContent(
                             isBusy = isBusy,
                             isDropboxConnected = isDropboxConnected,
@@ -811,36 +830,26 @@ fun ClusterNamingDialog(
         }
     }
 
-    if (showSelectionDialog) {
-        val clusterEngine = remember { WorkoutClusterEngine.getInstance(localContext) }
-        val candidatesWithScores = remember(existingClusters, state) {
-            clusterEngine.scoreClusters(
-                existingClusters,
-                state.start,
-                state.end,
-                state.apex,
-                state.distance,
-                workoutName = state.workoutName,
-                candidateSportTypes = if (state.candidateSportTypes.isNotEmpty()) state.candidateSportTypes else if (state.bSportType != BSportType.UNKNOWN) setOf(state.bSportType) else emptySet(),
-                minAltPos = state.minAltPos,
-                maxAltPos = state.maxAltPos
-            )
+    val sportTypesById by produceState<Map<Long, SimpleSportTypeInfo>>(initialValue = emptyMap(), localContext) {
+        value = withContext(Dispatchers.IO) {
+            SportTypesRepository.getInstance(localContext).getSportTypes(null).associateBy { it.id }
         }
+    }
+    val sportName by produceState(initialValue = "", state.bSportType, localContext) {
+        value = withContext(Dispatchers.IO) {
+            val sportId = SportTypesRepository.getSportTypeId(state.bSportType)
+            SportTypesRepository.getInstance(localContext).getUIName(sportId)
+        }
+    }
 
-        WorkoutClusterSelectionDialog(
-            title = stringResource(R.string.cluster_naming__select_existing_route),
-            candidates = candidatesWithScores,
-            onSelect = { 
-                selectedCluster = it
-                showSelectionDialog = false
-            },
+    if (showSelectionDialog) {
+        ClusterSelectionOverlay(
+            existingClusters = existingClusters,
+            state = state,
+            sportTypesById = sportTypesById,
+            onSelect = { selectedCluster = it; showSelectionDialog = false },
             onDismiss = { showSelectionDialog = false },
-            sportNameResolver = { SportTypesRepository.getInstance(localContext).getUIName(it) },
-            bSportTypeResolver = { SportTypesRepository.getInstance(localContext).getBSportType(it) },
-            onCreateNew = {
-                selectedCluster = null
-                showSelectionDialog = false
-            }
+            onCreateNew = { selectedCluster = null; showSelectionDialog = false }
         )
     }
 
@@ -884,10 +893,6 @@ fun ClusterNamingDialog(
                     modifier = Modifier.size(24.dp),
                     tint = Color.Unspecified
                 )
-                val sportName = remember(state.bSportType) {
-                    val sportId = SportTypesRepository.getSportTypeId(state.bSportType)
-                    SportTypesRepository.getInstance(localContext).getUIName(sportId)
-                }
                 Text(
                     text = sportName,
                     style = MaterialTheme.typography.bodyMedium
@@ -1000,196 +1005,107 @@ fun ClusterNamingDialog(
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ImportMappingDialog(
-    analysis: ImportEngine.AnalysisResult,
-    onConfirm: (Map<Long, Long>, Map<Long, Long>) -> Unit,
-    onDismiss: () -> Unit
+private fun ClusterSelectionOverlay(
+    existingClusters: List<WorkoutCluster>,
+    state: BackupRestoreViewModel.ClusterInteraction,
+    sportTypesById: Map<Long, SimpleSportTypeInfo>,
+    onSelect: (WorkoutCluster) -> Unit,
+    onDismiss: () -> Unit,
+    onCreateNew: () -> Unit
 ) {
-    val context = LocalContext.current
-    val appContext = context.applicationContext
-    val localSportTypes = rememberSportTypesList(bSportType = null)
-    val localEquipment = remember { EquipmentRepository.getInstance(context).equipmentItems }
-
-    val sportMapping = remember {
-        mutableStateMapOf<Long, Long>().apply {
-            analysis.sportTypes.forEach { source ->
-                val exactMatch = localSportTypes.find { it.name.equals(source.name, ignoreCase = true) }
-                this[source.id] = exactMatch?.id ?: SportTypesRepository.getSportTypeId(source.bSportType)
-            }
+    val localContext = LocalContext.current
+    val clusterEngine = remember(localContext) { WorkoutClusterEngine.getInstance(localContext) }
+    val candidatesWithScores by produceState<List<Pair<WorkoutCluster, Double>>>(emptyList(), existingClusters, state) {
+        val sports = state.candidateSportTypes.ifEmpty {
+            if (state.bSportType != BSportType.UNKNOWN) setOf(state.bSportType) else emptySet()
+        }
+        value = withContext(Dispatchers.Default) {
+            clusterEngine.scoreClusters(
+                existingClusters, state.start, state.end, state.apex, state.distance,
+                workoutName = state.workoutName, candidateSportTypes = sports,
+                minAltPos = state.minAltPos, maxAltPos = state.maxAltPos
+            )
         }
     }
-
-    val equipMapping = remember {
-        mutableStateMapOf<Long, Long>().apply {
-            analysis.equipment.forEach { source ->
-                val exactMatch = localEquipment.find { it.name.equals(source.name, ignoreCase = true) }
-                this[source.id] = exactMatch?.id ?: -1L
-            }
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = MaterialTheme.colorScheme.surface,
-        tonalElevation = 0.dp,
-        title = { Text(stringResource(R.string.import_map_data_title)) },
-        text = {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                if (analysis.sportTypes.isNotEmpty()) {
-                    Text(stringResource(R.string.sport_types), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    analysis.sportTypes.forEach { source ->
-                        Column {
-                            Text("${source.name} (${source.bSportType})", style = MaterialTheme.typography.labelMedium)
-                            var expanded by remember { mutableStateOf(false) }
-                            val currentTarget = localSportTypes.find { it.id == sportMapping[source.id] }
-                            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                                TextField(
-                                    value = currentTarget?.name ?: stringResource(R.string.unknown),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                                    colors = ExposedDropdownMenuDefaults.textFieldColors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    )
-                                )
-                                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    localSportTypes.forEach { local ->
-                                        DropdownMenuItem(text = { Text(local.name) }, onClick = {
-                                            sportMapping[source.id] = local.id
-                                            expanded = false
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                if (analysis.equipment.isNotEmpty()) {
-                    HorizontalDivider()
-                    Text(stringResource(R.string.equipment), style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                    analysis.equipment.forEach { source ->
-                        Column {
-                            Text("${source.name} (${source.bSportType})", style = MaterialTheme.typography.labelMedium)
-                            var expanded by remember { mutableStateOf(false) }
-                            val currentTarget = localEquipment.find { it.id == equipMapping[source.id] }
-                            ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { expanded = !expanded }) {
-                                TextField(
-                                    value = currentTarget?.name ?: stringResource(R.string.none),
-                                    onValueChange = {},
-                                    readOnly = true,
-                                    trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                                    modifier = Modifier.menuAnchor().fillMaxWidth(),
-                                    colors = ExposedDropdownMenuDefaults.textFieldColors(
-                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    )
-                                )
-                                ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-                                    DropdownMenuItem(text = { Text(stringResource(R.string.none)) }, onClick = {
-                                        equipMapping[source.id] = -1L
-                                        expanded = false
-                                    })
-                                    localEquipment.forEach { local ->
-                                        DropdownMenuItem(text = { Text(local.name) }, onClick = {
-                                            equipMapping[source.id] = local.id
-                                            expanded = false
-                                        })
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            Button(onClick = { onConfirm(sportMapping.toMap(), equipMapping.toMap()) }) {
-                Text(stringResource(R.string.OK))
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        }
+    val unknownSportLabel = stringResource(R.string.unknown)
+    WorkoutClusterSelectionDialog(
+        title = stringResource(R.string.cluster_naming__select_existing_route),
+        candidates = candidatesWithScores, onSelect = onSelect, onDismiss = onDismiss,
+        sportNameResolver = { sportTypesById[it]?.name ?: unknownSportLabel },
+        bSportTypeResolver = { sportTypesById[it]?.bSportType ?: BSportType.UNKNOWN },
+        onCreateNew = onCreateNew
     )
 }
 
 @Composable
-private fun StateOverlaySection(
+internal fun StateOverlaySection(
     uiState: BackupRestoreViewModel.UiState,
     onClearState: () -> Unit,
     onNavigateToWorkout: ((Long) -> Unit)? = null
 ) {
+    val secondaryBg = MaterialTheme.colorScheme.secondaryContainer
+    val bodyStyle = MaterialTheme.typography.bodyMedium
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
         when (val state = uiState) {
-            is BackupRestoreViewModel.UiState.Loading -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp)
-                        Spacer(modifier = Modifier.width(16.dp))
-                        Text(text = state.message ?: stringResource(R.string.please_wait), style = MaterialTheme.typography.bodyMedium)
-                    }
+            is BackupRestoreViewModel.UiState.Loading -> StateOverlayCard(secondaryBg) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                    Spacer(Modifier.width(16.dp))
+                    Text(state.message ?: stringResource(R.string.please_wait), style = bodyStyle)
                 }
             }
-            is BackupRestoreViewModel.UiState.Progress -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.secondaryContainer)
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        LinearProgressIndicator(progress = { state.current.toFloat() / state.total.toFloat() }, modifier = Modifier.fillMaxWidth())
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(text = stringResource(R.string.import_processing_format, state.name), style = MaterialTheme.typography.bodyMedium)
-                    }
-                }
-            }
-            is BackupRestoreViewModel.UiState.Success -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = state.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        if (state.importedWorkoutId != null) {
-                            TextButton(onClick = {
-                                val workoutId = state.importedWorkoutId
-                                onClearState()
-                                onNavigateToWorkout?.invoke(workoutId)
-                            }) {
-                                Text(stringResource(R.string.action_view_workout))
-                            }
-                            Spacer(modifier = Modifier.width(8.dp))
-                        }
-                        TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
-                    }
-                }
-            }
-            is BackupRestoreViewModel.UiState.Error -> {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth(),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.errorContainer)
-                ) {
-                    Row(modifier = Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text(text = state.message, modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
-                        TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
-                    }
+            is BackupRestoreViewModel.UiState.Progress -> StateProgressCard(state)
+            is BackupRestoreViewModel.UiState.Success -> StateSuccessCard(state, onClearState, onNavigateToWorkout)
+            is BackupRestoreViewModel.UiState.Error -> StateOverlayCard(MaterialTheme.colorScheme.errorContainer) {
+                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(state.message, Modifier.weight(1f), style = bodyStyle)
+                    TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
                 }
             }
             else -> {}
+        }
+    }
+}
+
+@Composable
+private fun StateOverlayCard(containerColor: Color, content: @Composable ColumnScope.() -> Unit) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        colors = CardDefaults.elevatedCardColors(containerColor = containerColor),
+        content = content
+    )
+}
+
+@Composable
+private fun StateProgressCard(state: BackupRestoreViewModel.UiState.Progress) {
+    val safeProgress = if (state.total <= 0) 0f else (state.current.toFloat() / state.total.toFloat()).coerceIn(0f, 1f)
+    val label = stringResource(R.string.import_processing_format, state.name)
+    StateOverlayCard(MaterialTheme.colorScheme.secondaryContainer) {
+        Column(Modifier.padding(16.dp)) {
+            LinearProgressIndicator(progress = { safeProgress }, modifier = Modifier.fillMaxWidth())
+            Spacer(Modifier.height(8.dp))
+            Text(label, style = MaterialTheme.typography.bodyMedium)
+        }
+    }
+}
+
+@Composable
+private fun StateSuccessCard(
+    state: BackupRestoreViewModel.UiState.Success,
+    onClearState: () -> Unit,
+    onNavigateToWorkout: ((Long) -> Unit)?
+) {
+    StateOverlayCard(MaterialTheme.colorScheme.primaryContainer) {
+        Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text(state.message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+            state.importedWorkoutId?.let { workoutId ->
+                TextButton(onClick = { onClearState(); onNavigateToWorkout?.invoke(workoutId) }) {
+                    Text(stringResource(R.string.action_view_workout))
+                }
+                Spacer(Modifier.width(8.dp))
+            }
+            TextButton(onClick = onClearState) { Text(stringResource(R.string.OK)) }
         }
     }
 }
