@@ -537,10 +537,42 @@ class PeriodsRepository @VisibleForTesting internal constructor(
             Instant.ofEpochSecond(startS).atZone(zone).toLocalDate().plusWeeks(1).atStartOfDay(zone).toEpochSecond() - 1
 
         /**
+         * Disk-only deletion of obsolete `PeriodSummaries*` SQLite files inside [databasesDir]
+         * without touching `SharedPreferences` (`REQ-PER-056.4`, `REQ-MIG-066.1`).
+         *
+         * @return Pair of `(deletedCount, allDeleted)` where `allDeleted` is `true` iff every file deletion succeeded.
+         */
+        @JvmStatic
+        fun cleanupObsoletePeriodDatabasesInDirectory(databasesDir: File?): Pair<Int, Boolean> {
+            if (databasesDir == null || !databasesDir.isDirectory) return 0 to true
+            var deletedCount = 0
+            var allDeleted = true
+            try {
+                val obsoleteFiles = databasesDir.listFiles { f ->
+                    f.isFile && f.name.startsWith(OBSOLETE_DB_PREFIX)
+                } ?: emptyArray()
+                for (file in obsoleteFiles) {
+                    if (file.delete()) {
+                        deletedCount++
+                        Log.i(TAG, "Deleted obsolete period summary file: ${file.name}")
+                    } else {
+                        allDeleted = false
+                        Log.w(TAG, "Failed to delete obsolete period summary file: ${file.name}")
+                    }
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                allDeleted = false
+                Log.w(TAG, "Error deleting obsolete PeriodSummaries database files", e)
+            }
+            return deletedCount to allDeleted
+        }
+
+        /**
          * Deletes obsolete `PeriodSummaries*` SQLite files (`PeriodSummaries.db`, `-wal`, `-shm`,
          * `-journal`, and legacy `PeriodSummaries_v*.db*`) from the app's `databases/` directory
          * (`REQ-PER-056.4`). Gated by [PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED] unless
-         * [force] is `true` (used post-restore in `MigrationEngine`).
+         * [force] is `true`.
          */
         @JvmStatic
         @JvmOverloads
@@ -552,37 +584,25 @@ class PeriodsRepository @VisibleForTesting internal constructor(
                 Log.w(TAG, "Unable to open SharedPreferences for obsolete PeriodSummaries cleanup", e)
                 null
             }
-            if (!force && prefs?.getBoolean(PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false) == true) {
-                return 0
-            }
-
-            var deletedCount = 0
-            var allDeleted = true
-            try {
-                val databasesDir = context.applicationInfo?.dataDir
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let { File(it, "databases") }
-                    ?: context.getDatabasePath("${OBSOLETE_DB_PREFIX}.db")?.parentFile
-                if (databasesDir != null && databasesDir.isDirectory) {
-                    val obsoleteFiles = databasesDir.listFiles { f ->
-                        f.isFile && f.name.startsWith(OBSOLETE_DB_PREFIX)
-                    } ?: emptyArray()
-                    for (file in obsoleteFiles) {
-                        if (file.delete()) {
-                            deletedCount++
-                            Log.i(TAG, "Deleted obsolete period summary file: ${file.name}")
-                        } else {
-                            allDeleted = false
-                            Log.w(TAG, "Failed to delete obsolete period summary file: ${file.name}")
-                        }
-                    }
+            val alreadyCleaned = !force &&
+                prefs?.getBoolean(PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, false) == true
+            val databasesDir = if (alreadyCleaned) {
+                null
+            } else {
+                try {
+                    context.applicationInfo?.dataDir
+                        ?.takeIf { it.isNotBlank() }
+                        ?.let { File(it, "databases") }
+                        ?: context.getDatabasePath("${OBSOLETE_DB_PREFIX}.db")?.parentFile
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.w(TAG, "Error resolving databases directory for obsolete PeriodSummaries cleanup", e)
+                    null
                 }
-            } catch (e: Exception) {
-                e.rethrowIfCancellation()
-                allDeleted = false
-                Log.w(TAG, "Error deleting obsolete PeriodSummaries database files", e)
             }
+            if (databasesDir == null) return 0
 
+            val (deletedCount, allDeleted) = cleanupObsoletePeriodDatabasesInDirectory(databasesDir)
             if (allDeleted) {
                 try {
                     prefs?.edit()?.putBoolean(PREF_PERIOD_SUMMARIES_DB_DECOMMISSIONED_CLEANED, true)?.apply()

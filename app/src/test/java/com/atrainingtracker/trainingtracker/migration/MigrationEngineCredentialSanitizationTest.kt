@@ -139,23 +139,43 @@ class MigrationEngineCredentialSanitizationTest {
             zos.write("<map><string name=\"stravaToken\">archive_token</string></map>".toByteArray())
             zos.closeEntry()
 
-            // shared_prefs default prefs with legacy key
-            val legacyContent = "<map><string name=\"stravaToken\">archive_legacy</string><string name=\"setting_k\">v</string></map>"
-            zos.putNextEntry(ZipEntry("shared_prefs/com.atrainingtracker_preferences.xml"))
+            // shared_prefs default prefs with legacy key, cloud auto-upload flags, and regular user setting
+            val prefsFileName = "${context.packageName}_preferences.xml"
+            val legacyContent =
+                "<map>" +
+                    "<string name=\"stravaToken\">archive_legacy</string>" +
+                    "<boolean name=\"uploadToDropbox\" value=\"true\" />" +
+                    "<boolean name=\"uploadToGoogleDrive\" value=\"true\" />" +
+                    "<string name=\"setting_k\">v</string>" +
+                    "</map>"
+            zos.putNextEntry(ZipEntry("shared_prefs/$prefsFileName"))
             zos.write(legacyContent.toByteArray())
             zos.closeEntry()
         }
 
-        // Pre-populate credentials in current app
+        // Pre-populate live in-memory preferences & credentials before restore (simulates active process cache)
+        PreferenceManager.getDefaultSharedPreferences(context)
+            .edit()
+            .putString("stale_live_key", "old_device_value")
+            .commit()
         AuthCredentialsStore.setStravaAccessToken(context, "current_token")
 
         val result = MigrationEngine.performFullRestore(context, archiveFile)
         assertTrue("Restore should succeed", result)
         assertTrue("Restarter should be called", restarterCalled)
 
-        // After restore: clean re-authentication invariant must hold
-        assertNull(AuthCredentialsStore.getStravaAccessToken(context))
-        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(context)
-        assertFalse(defaultPrefs.contains(AuthCredentialsStore.KEY_STRAVA_TOKEN))
+        // Verify on-disk restored shared_prefs directly (next cold process reads disk XML, not stale in-process cache: REQ-MIG-066.1)
+        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile!!
+        val sharedPrefsDir = File(dataDir, "shared_prefs")
+        assertFalse(
+            "auth_credentials_prefs.xml must not exist on disk after restore",
+            File(sharedPrefsDir, AuthCredentialsStore.PREFS_FILE_NAME).exists()
+        )
+        val restoredDefaultPrefsXml = File(sharedPrefsDir, "${context.packageName}_preferences.xml").readText()
+        assertFalse("Legacy stravaToken must be stripped on disk", restoredDefaultPrefsXml.contains("stravaToken"))
+        assertTrue("uploadToDropbox must be reset to false on disk", restoredDefaultPrefsXml.contains("name=\"uploadToDropbox\" value=\"false\""))
+        assertTrue("uploadToGoogleDrive must be reset to false when no Google account is signed in", restoredDefaultPrefsXml.contains("name=\"uploadToGoogleDrive\" value=\"false\""))
+        assertTrue("Restored user setting_k must be preserved un-clobbered on disk", restoredDefaultPrefsXml.contains("name=\"setting_k\">v</string>"))
+        assertFalse("Stale pre-restore in-memory key must NOT overwrite restored disk XML", restoredDefaultPrefsXml.contains("stale_live_key"))
     }
 }

@@ -65,6 +65,7 @@ object WorkoutClimbIngestionCoordinator {
         context: Context,
         workoutId: Long,
         refreshLiveClimbs: Boolean = true,
+        rethrowErrors: Boolean = false,
         trackPointsProvider: suspend (Long) -> List<PathPoint>
     ): List<Long> = withContext(Dispatchers.IO) {
         try {
@@ -72,36 +73,7 @@ object WorkoutClimbIngestionCoordinator {
             if (points.size >= 2) {
                 val detected = ClimbDetector.detectClimbs(points, routeId = null, context = context)
                 if (detected.isNotEmpty()) {
-                    val elevationCache = ElevationCacheDatabaseManager.getInstance(context)
-                    val validatedClimbs = ArrayList<Climb>(detected.size)
-
-                    for (climb in detected) {
-                        val startDem = elevationCache.getElevation(climb.startLat, climb.startLng, toleranceE5 = 20)
-                        val endDem = elevationCache.getElevation(climb.endLat, climb.endLng, toleranceE5 = 20)
-
-                        if (startDem != null && endDem != null) {
-                            val demGain = endDem - startDem
-                            val demAvgGrade = if (climb.distanceMeters > 0) (demGain / climb.distanceMeters) * 100.0 else 0.0
-
-                            // REQ-CLM-009.2: Reject if DEM gain < 15m, DEM grade < 2.2%, or barometric drift exceeds threshold
-                            if (demGain < 15.0 || demAvgGrade < 2.2 || climb.elevationGainMeters > max(demGain * 1.6 + 18.0, demGain + 35.0)) {
-                                continue
-                            }
-
-                            // Calibrate gain and grade against DEM ground truth
-                            validatedClimbs.add(
-                                climb.copy(
-                                    elevationGainMeters = demGain,
-                                    avgGradePercent = demAvgGrade,
-                                    category = ClimbCategory.fromScore(climb.distanceMeters * demAvgGrade)
-                                )
-                            )
-                        } else {
-                            // DEM cache miss: retain detected climb as-is (governed by ClimbDetector's spike guards)
-                            validatedClimbs.add(climb)
-                        }
-                    }
-
+                    val validatedClimbs = validateClimbsAgainstDem(context, detected)
                     if (validatedClimbs.isNotEmpty()) {
                         val ids = ClimbsDatabaseManager.getInstance(context)
                             .insertClimbsWithDeduplicationBatch(validatedClimbs, thresholdMeters = 50.0f)
@@ -120,8 +92,38 @@ object WorkoutClimbIngestionCoordinator {
         } catch (e: Exception) {
             e.rethrowIfCancellation()
             Log.w(TAG, "Failed to extract and persist climbs for workout $workoutId", e)
+            if (rethrowErrors) throw e
         }
         emptyList()
+    }
+
+    private fun validateClimbsAgainstDem(context: Context, detected: List<Climb>): List<Climb> {
+        val elevationCache = ElevationCacheDatabaseManager.getInstance(context)
+        val validatedClimbs = ArrayList<Climb>(detected.size)
+        for (climb in detected) {
+            val startDem = elevationCache.getElevation(climb.startLat, climb.startLng, toleranceE5 = 20)
+            val endDem = elevationCache.getElevation(climb.endLat, climb.endLng, toleranceE5 = 20)
+            if (startDem != null && endDem != null) {
+                val demGain = endDem - startDem
+                val demAvgGrade = if (climb.distanceMeters > 0) (demGain / climb.distanceMeters) * 100.0 else 0.0
+                val maxBaroGain = max(demGain * 1.6 + 18.0, demGain + 35.0)
+                // REQ-CLM-009.2: Reject if DEM gain < 15m, DEM grade < 2.2%, or barometric drift exceeds threshold
+                if (demGain < 15.0 || demAvgGrade < 2.2 || climb.elevationGainMeters > maxBaroGain) {
+                    continue
+                }
+                validatedClimbs.add(
+                    climb.copy(
+                        elevationGainMeters = demGain,
+                        avgGradePercent = demAvgGrade,
+                        category = ClimbCategory.fromScore(climb.distanceMeters * demAvgGrade)
+                    )
+                )
+            } else {
+                // DEM cache miss: retain detected climb as-is (governed by ClimbDetector's spike guards)
+                validatedClimbs.add(climb)
+            }
+        }
+        return validatedClimbs
     }
 
     /**

@@ -72,13 +72,33 @@ object DatabaseSchemaRegistry {
                 com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager.DB_VERSION
     )
 
+    /**
+     * Explicitly retired legacy database filenames that remain permitted when restoring
+     * historical archives (REQ-PER-056.4 / ATT-8131 / ATT-8130), kept separate from
+     * [SUPPORTED_DB_VERSIONS] so active schema parity checks stay exact.
+     */
+    private val RETIRED_LEGACY_DB_NAMES: Set<String> = setOf(
+        "PeriodSummaries.db",
+        "PebbleView.db"
+    )
+
+    @JvmStatic
+    fun isRetiredLegacyDatabase(dbName: String): Boolean {
+        return dbName in RETIRED_LEGACY_DB_NAMES ||
+            (dbName.startsWith("PeriodSummaries_v") && dbName.endsWith(".db"))
+    }
+
     @JvmStatic
     fun getMaxSupportedVersion(dbName: String): Int? = SUPPORTED_DB_VERSIONS[dbName]
 
     @JvmStatic
     fun isVersionSupported(dbName: String, userVersion: Int): Boolean {
-        val maxSupported = SUPPORTED_DB_VERSIONS[dbName] ?: return true
-        return userVersion <= maxSupported
+        val maxSupported = SUPPORTED_DB_VERSIONS[dbName]
+        return when {
+            userVersion < 0 -> false
+            maxSupported != null -> userVersion <= maxSupported
+            else -> isRetiredLegacyDatabase(dbName)
+        }
     }
 
     @JvmStatic

@@ -39,6 +39,14 @@ object DatabaseBackfillManager {
         "power_peak_backfill_after_restore.flag"
 
     /**
+     * Durable synchronous marker file stored in `filesDir` after `.attbackup` restore of a legacy
+     * archive lacking `Climbs.db`, triggering historical climbs backfill without mutating in-process
+     * `SharedPreferences` (`REQ-MIG-066.2`).
+     */
+    const val CLIMBS_BACKFILL_AFTER_RESTORE_MARKER_FILE: String =
+        "climbs_backfill_after_restore.flag"
+
+    /**
      * Durable synchronous marker file written by `EquipmentDbHelper.onUpgrade` (`oldVersion < 3`)
      * so cross-DB equipment deduplication runs off-upgrade via [reconcileEquipmentDuplicatesIfPending]
      * (`REQ-STB-048.3`).
@@ -189,6 +197,33 @@ object DatabaseBackfillManager {
         synchronized(markerLock) {
             powerPeakBackfillRequestGeneration++
             writeMarkerFile(getPowerPeakBackfillAfterRestoreMarkerFile(context), "post-restore power peak")
+        }
+    }
+
+    internal fun getClimbsBackfillAfterRestoreMarkerFile(context: Context): File? =
+        getMarkerFile(context, CLIMBS_BACKFILL_AFTER_RESTORE_MARKER_FILE)
+
+    /** Marks post-restore historical climbs backfill required (`REQ-MIG-066.2`). */
+    @JvmStatic
+    fun markClimbsBackfillRequiredAfterRestore(context: Context) {
+        synchronized(markerLock) {
+            writeMarkerFile(getClimbsBackfillAfterRestoreMarkerFile(context), "post-restore climbs")
+        }
+    }
+
+    /** Returns true when a durable post-restore climbs backfill marker is pending (`REQ-MIG-066.2`). */
+    @JvmStatic
+    fun hasPendingClimbsBackfillAfterRestore(context: Context?): Boolean =
+        context != null && synchronized(markerLock) {
+            getClimbsBackfillAfterRestoreMarkerFile(context)?.exists() == true
+        }
+
+    /** Clears the durable post-restore climbs backfill marker file (`REQ-MIG-066.2`). */
+    @JvmStatic
+    fun clearClimbsBackfillAfterRestoreMarker(context: Context?) {
+        if (context == null) return
+        synchronized(markerLock) {
+            deleteMarkerFileIfExists(getClimbsBackfillAfterRestoreMarkerFile(context))
         }
     }
 

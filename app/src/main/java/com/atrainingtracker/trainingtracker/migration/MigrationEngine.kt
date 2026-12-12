@@ -25,16 +25,25 @@ import android.util.Log
 import androidx.annotation.StringRes
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+import com.atrainingtracker.trainingtracker.security.AuthCredentialsStore
+import com.atrainingtracker.trainingtracker.security.hasActiveGoogleSignInAccount
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+import com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository
 import java.io.File
 import java.io.IOException
+import kotlin.concurrent.withLock
 
 /**
- * Handles transactional restoration of application state from an .attbackup archive (REQ-MIG-041).
- * Enforces pre-restore archive validation, SQLite integrity checking, schema version bounds,
- * connection teardown, atomic rollback snapshots, and atomic inode/directory swap.
+ * Handles transactional restoration of application state from an .attbackup archive (REQ-MIG-041, REQ-MIG-066).
+ * Enforces pre-restore archive validation, SQLite integrity checking, fail-closed schema version bounds,
+ * outer/inner lock coordination, pre-lock disk-only staging sanitization, usable space guards,
+ * connection teardown, verified atomic rollback snapshots, atomic directory swap, and durable journaling.
  */
 object MigrationEngine {
     private const val TAG = "MigrationEngine"
+    private const val ROLLBACK_SPACE_HEADROOM_MULTIPLIER = 1.5
 
     interface ProgressListener {
         fun onProgress(message: String)
@@ -43,6 +52,12 @@ object MigrationEngine {
     sealed class ValidationResult {
         object Valid : ValidationResult()
         data class Invalid(val reason: String, @StringRes val messageResId: Int = R.string.restore_failed) : ValidationResult()
+    }
+
+    internal enum class RollbackOutcome {
+        SUCCESS,
+        NO_VALID_SNAPSHOT,
+        FAILED
     }
 
     @VisibleForTesting
@@ -56,8 +71,59 @@ object MigrationEngine {
         Runtime.getRuntime().exit(0)
     }
 
+    @VisibleForTesting
+    internal var usableSpaceProvider: (File) -> Long = { it.usableSpace }
+
+    @VisibleForTesting
+    internal var directoryCopier: (File, File) -> Boolean = { source, destination ->
+        source.copyRecursively(destination, overwrite = true)
+    }
+
+    private fun resolveDataDir(context: Context): File =
+        context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir
+
+    private fun copyDirectoryVerified(source: File, destination: File) {
+        if (!directoryCopier(source, destination)) {
+            throw IOException("Failed to copy directory from ${source.absolutePath} to ${destination.absolutePath}")
+        }
+    }
+
+    private fun directorySizeBytes(dir: File): Long = when {
+        !dir.exists() -> 0L
+        dir.isFile -> dir.length()
+        else -> dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    }
+
+    private fun moveDirectoryWithFallback(source: File, destination: File) {
+        if (source.exists() && !source.renameTo(destination)) {
+            copyDirectoryVerified(source, destination)
+            if (!source.deleteRecursively()) {
+                throw IOException("Failed to clear source directory after fallback move: ${source.absolutePath}")
+            }
+        }
+    }
+
+    private fun installStagedDirectory(staged: File, destination: File) {
+        if (!staged.renameTo(destination)) {
+            copyDirectoryVerified(staged, destination)
+        }
+    }
+
+    private fun restoreFromTrash(trashDir: File, liveDir: File) {
+        if (!trashDir.exists()) return
+        try {
+            liveDir.deleteRecursively()
+            if (!trashDir.renameTo(liveDir)) {
+                copyDirectoryVerified(trashDir, liveDir)
+                trashDir.deleteRecursively()
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed immediate trash recovery for ${liveDir.absolutePath}; deferring to rollback snapshot", e)
+        }
+    }
+
     /**
-     * Inspects and validates an unpacked archive before any production data is touched (REQ-MIG-041.1, REQ-MIG-041.2).
+     * Inspects and validates an unpacked archive before any production data is touched (REQ-MIG-041.1, REQ-MIG-041.2, REQ-MIG-066.6).
      *
      * @param tempDir The staging directory containing extracted archive contents.
      * @return [ValidationResult.Valid] if integrity and schemas are verified, or [ValidationResult.Invalid] with reason and string resource.
@@ -79,39 +145,57 @@ object MigrationEngine {
         }
 
         for (dbFile in dbFiles) {
-            var db: SQLiteDatabase? = null
-            try {
-                db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
-                
-                // 1. SQLite integrity check (PRAGMA integrity_check verifies B-trees, freelists, and indexes)
-                db.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
-                    if (!cursor.moveToFirst()) {
-                        return ValidationResult.Invalid("Integrity check returned empty for ${dbFile.name}", R.string.backup_restore_error_integrity_failed)
-                    }
-                    val checkResult = cursor.getString(0)
-                    if (!checkResult.equals("ok", ignoreCase = true)) {
-                        return ValidationResult.Invalid("Integrity check failed for ${dbFile.name}: $checkResult", R.string.backup_restore_error_integrity_failed)
-                    }
-                }
-
-                // 2. Schema version check against supported bounds
-                val version = db.version
-                if (!DatabaseSchemaRegistry.isVersionSupported(dbFile.name, version)) {
-                    val maxAllowed = DatabaseSchemaRegistry.getMaxSupportedVersion(dbFile.name)
-                    return ValidationResult.Invalid("Database ${dbFile.name} schema version $version exceeds supported maximum $maxAllowed", R.string.backup_restore_error_schema_downgrade)
-                }
-            } catch (e: Exception) {
-                return ValidationResult.Invalid("Failed to validate database ${dbFile.name}: ${e.message}", R.string.backup_restore_error_integrity_failed)
-            } finally {
-                try {
-                    db?.close()
-                } catch (e: Exception) {
-                    Log.w(TAG, "Error closing database ${dbFile.name} during pre-validation", e)
-                }
-            }
+            val invalid = validateSingleDatabaseFile(dbFile)
+            if (invalid != null) return invalid
         }
 
         return ValidationResult.Valid
+    }
+
+    private fun validateSingleDatabaseFile(dbFile: File): ValidationResult.Invalid? {
+        var db: SQLiteDatabase? = null
+        return try {
+            db = SQLiteDatabase.openDatabase(dbFile.absolutePath, null, SQLiteDatabase.OPEN_READONLY)
+            validateDatabaseIntegrity(db, dbFile.name) ?: validateDatabaseSchemaVersion(db, dbFile.name)
+        } catch (e: Exception) {
+            ValidationResult.Invalid(
+                "Failed to validate database ${dbFile.name}: ${e.message}",
+                R.string.backup_restore_error_integrity_failed
+            )
+        } finally {
+            try {
+                db?.close()
+            } catch (e: Exception) {
+                Log.w(TAG, "Error closing database ${dbFile.name} during pre-validation", e)
+            }
+        }
+    }
+
+    private fun validateDatabaseIntegrity(db: SQLiteDatabase, dbName: String): ValidationResult.Invalid? =
+        db.rawQuery("PRAGMA integrity_check;", null).use { cursor ->
+            when {
+                !cursor.moveToFirst() -> ValidationResult.Invalid(
+                    "Integrity check returned empty for $dbName",
+                    R.string.backup_restore_error_integrity_failed
+                )
+                !cursor.getString(0).equals("ok", ignoreCase = true) || cursor.moveToNext() -> ValidationResult.Invalid(
+                    "Integrity check failed for $dbName: ${cursor.getString(0)}",
+                    R.string.backup_restore_error_integrity_failed
+                )
+                else -> null
+            }
+        }
+
+    private fun validateDatabaseSchemaVersion(db: SQLiteDatabase, dbName: String): ValidationResult.Invalid? {
+        val version = db.version
+        if (DatabaseSchemaRegistry.isVersionSupported(dbName, version)) return null
+        val maxAllowed = DatabaseSchemaRegistry.getMaxSupportedVersion(dbName)
+        val reason = if (maxAllowed == null) {
+            "Unsupported or unknown database $dbName (version $version) rejected by schema registry"
+        } else {
+            "Database $dbName schema version $version exceeds supported maximum $maxAllowed"
+        }
+        return ValidationResult.Invalid(reason, R.string.backup_restore_error_schema_downgrade)
     }
 
     /**
@@ -124,231 +208,294 @@ object MigrationEngine {
     }
 
     /**
-     * Executes emergency rollback of local data using the snapshot in backup_rollback (REQ-MIG-041.4).
+     * Executes emergency rollback of local data using the snapshot in backup_rollback (REQ-MIG-041.4, REQ-MIG-066.4).
      * Verifies that the rollback directory contains non-empty snapshots before performing any destructive wipe.
      *
      * @param context Application context.
-     * @throws IOException If file rollback fails during disk restoration.
      */
     @JvmStatic
     fun executeEmergencyRollback(context: Context) {
-        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir
-        val primaryRollbackDir = File(dataDir, "backup_rollback")
-        val cacheRollbackDir = File(context.cacheDir, "backup_rollback")
-        val rollbackDir = if (primaryRollbackDir.exists()) primaryRollbackDir else cacheRollbackDir
+        executeEmergencyRollbackInternal(context)
+    }
 
-        val rollbackDb = File(rollbackDir, "databases")
-        if (!rollbackDir.exists() || !rollbackDb.exists() || rollbackDb.listFiles().isNullOrEmpty()) {
-            Log.w(TAG, "Emergency rollback aborted: No valid rollback snapshot found in $rollbackDir")
-            return
+    private fun clearDirectoryVerified(dir: File, label: String) {
+        if (dir.exists() && !dir.deleteRecursively()) {
+            throw IOException("Failed to clear live $label directory prior to rollback")
         }
+    }
 
+    private fun restoreRollbackDirectories(rollbackDir: File, dataDir: File, filesDir: File) {
         val databasesDir = File(dataDir, "databases")
         val sharedPrefsDir = File(dataDir, "shared_prefs")
-        val datastoreDir = File(context.filesDir, "datastore")
+        val datastoreDir = File(filesDir, "datastore")
+        clearDirectoryVerified(databasesDir, "databases")
+        clearDirectoryVerified(sharedPrefsDir, "shared_prefs")
+        clearDirectoryVerified(datastoreDir, "datastore")
 
+        copyDirectoryVerified(File(rollbackDir, "databases"), databasesDir)
         val rollbackPrefs = File(rollbackDir, "shared_prefs")
+        if (rollbackPrefs.exists()) {
+            copyDirectoryVerified(rollbackPrefs, sharedPrefsDir)
+        }
         val rollbackDatastore = File(rollbackDir, "datastore")
+        if (rollbackDatastore.exists()) {
+            copyDirectoryVerified(rollbackDatastore, datastoreDir)
+        }
+    }
 
-        Log.w(TAG, "Restoring previous application state from rollback snapshot...")
-        try {
-            databasesDir.deleteRecursively()
-            sharedPrefsDir.deleteRecursively()
-            datastoreDir.deleteRecursively()
+    internal fun executeEmergencyRollbackInternal(context: Context): RollbackOutcome {
+        val dataDir = resolveDataDir(context)
+        val primaryRollbackDir = File(dataDir, "backup_rollback")
+        val cacheRollbackDir = File(context.cacheDir, "backup_rollback")
+        val primaryDbDir = File(primaryRollbackDir, "databases")
+        val rollbackDir = if (primaryDbDir.isDirectory && primaryDbDir.listFiles()?.isNotEmpty() == true) {
+            primaryRollbackDir
+        } else {
+            cacheRollbackDir
+        }
 
-            rollbackDb.copyRecursively(databasesDir, overwrite = true)
-            if (rollbackPrefs.exists()) rollbackPrefs.copyRecursively(sharedPrefsDir, overwrite = true)
-            if (rollbackDatastore.exists()) rollbackDatastore.copyRecursively(datastoreDir, overwrite = true)
+        return DatabaseConnectionManager.databaseLock.writeLock().withLock {
+            val rollbackDb = File(rollbackDir, "databases")
+            if (!rollbackDir.exists() || !rollbackDb.exists() || rollbackDb.listFiles().isNullOrEmpty()) {
+                Log.w(TAG, "Emergency rollback aborted: No valid rollback snapshot found in $rollbackDir")
+                return@withLock RollbackOutcome.NO_VALID_SNAPSHOT
+            }
 
-            Log.i(TAG, "Emergency rollback completed successfully.")
-        } catch (e: Exception) {
-            Log.e(TAG, "Critical: Error during emergency rollback", e)
-        } finally {
-            rollbackDir.deleteRecursively()
+            Log.w(TAG, "Restoring previous application state from rollback snapshot...")
+            try {
+                // Close active DB handles before deleting or overwriting live database files (REQ-MIG-066.4)
+                closeOpenDatabaseConnections(context)
+                restoreRollbackDirectories(rollbackDir, dataDir, context.filesDir)
+
+                // Only purge rollback snapshot after every directory copy succeeds (REQ-MIG-066.4)
+                rollbackDir.deleteRecursively()
+                Log.i(TAG, "Emergency rollback completed successfully.")
+                RollbackOutcome.SUCCESS
+            } catch (e: Exception) {
+                Log.e(
+                    TAG,
+                    "Critical: Error during emergency rollback; preserving snapshot at ${rollbackDir.absolutePath}",
+                    e
+                )
+                RollbackOutcome.FAILED
+            }
         }
     }
 
     /**
-     * Performs a transactional full restore: pre-validates content, checkpoints open databases,
-     * creates an atomic rollback snapshot, replaces content via atomic directory rename/swap, and restarts the application (REQ-MIG-041).
+     * Performs a transactional full restore: acquires exclusive backup & database locks, enforces usable space checks,
+     * pre-validates content, sanitizes staged preferences on disk before swap, checkpoints open databases,
+     * creates a verified rollback snapshot, swaps directories atomically with durable journaling, and restarts the
+     * application strictly outside both locks (REQ-MIG-041, REQ-MIG-066).
      *
      * @param context Application context.
      * @param backupFile The archive file to restore.
      * @param listener Optional progress observer.
      * @return True if restore and restart succeeded, false if rejected or failed.
-     * @throws SecurityException If the archive breaches path traversal security bounds.
-     * @throws IOException If file system swap operations encounter unrecoverable errors.
      */
     fun performFullRestore(context: Context, backupFile: File, listener: ProgressListener? = null): Boolean {
         Log.i(TAG, "Starting full restore from ${backupFile.absolutePath}")
 
-        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile ?: context.filesDir
+        val backupLock = BackupManager.acquireLock(context)
+        if (backupLock == null) {
+            Log.w(TAG, "Full restore rejected: backup/restore lock is currently held by another operation")
+            return false
+        }
+
+        val dataDir = resolveDataDir(context)
         val tempDir = File(dataDir, "restore_staging")
         val rollbackDir = File(dataDir, "backup_rollback")
+        val dbTrash = File(dataDir, "databases_staging_trash")
+        val prefsTrash = File(dataDir, "shared_prefs_staging_trash")
+        val datastoreTrash = File(context.filesDir, "datastore_staging_trash")
+        var restoreSucceeded = false
 
-        try {
-            // 1. Unzip to temporary directory
-            listener?.onProgress("Unpacking archive...")
-            if (tempDir.exists()) tempDir.deleteRecursively()
-            tempDir.mkdirs()
-
-            SecureZipExtractor.extractBackupArchive(backupFile, tempDir)
-
-            // 2. Pre-validate archive structure, integrity, and schema versions (REQ-MIG-041.1, REQ-MIG-041.2)
-            listener?.onProgress("Validating backup content...")
-            val validation = validateBackupArchive(tempDir)
-            if (validation is ValidationResult.Invalid) {
-                Log.e(TAG, "Restore rejected during pre-validation: ${validation.reason}")
-                tempDir.deleteRecursively()
-                return false
-            }
-
-            // 3. Checkpoint WAL and close active database singletons (REQ-MIG-041.3)
-            listener?.onProgress("Closing database connections...")
-            closeOpenDatabaseConnections(context)
-
-            // 4. Create rollback snapshot before modifying any local state (REQ-MIG-041.4)
-            listener?.onProgress("Creating rollback snapshot...")
-            if (rollbackDir.exists()) rollbackDir.deleteRecursively()
-            rollbackDir.mkdirs()
-
-            val databasesDir = File(dataDir, "databases")
-            val sharedPrefsDir = File(dataDir, "shared_prefs")
-            val datastoreDir = File(context.filesDir, "datastore")
-
-            val rollbackDb = File(rollbackDir, "databases")
-            val rollbackPrefs = File(rollbackDir, "shared_prefs")
-            val rollbackDatastore = File(rollbackDir, "datastore")
-
-            if (databasesDir.exists()) databasesDir.copyRecursively(rollbackDb, overwrite = true)
-            if (sharedPrefsDir.exists()) sharedPrefsDir.copyRecursively(rollbackPrefs, overwrite = true)
-            if (datastoreDir.exists()) datastoreDir.copyRecursively(rollbackDatastore, overwrite = true)
-
-            // Verify rollback snapshot validity before touching live data (when live databases exist)
-            val hasLiveDatabases = databasesDir.exists() && (databasesDir.listFiles()?.isNotEmpty() == true)
-            if (hasLiveDatabases && (rollbackDb.listFiles()?.isEmpty() != false)) {
-                throw IOException("Failed to create valid rollback snapshot for databases")
-            }
-
-            RestoreJournalManager.recordPhase(context, RestoreJournalManager.RestorePhase.STAGED)
-
-            // 5. Execute state swap using atomic directory rename pattern (REQ-MIG-041.4)
-            listener?.onProgress("Installing restored data...")
-            RestoreJournalManager.recordPhase(context, RestoreJournalManager.RestorePhase.SWAPPING)
-
-            val dbTrash = File(dataDir, "databases_staging_trash")
-            val prefsTrash = File(dataDir, "shared_prefs_staging_trash")
-            val datastoreTrash = File(context.filesDir, "datastore_staging_trash")
-
-            if (dbTrash.exists()) dbTrash.deleteRecursively()
-            if (prefsTrash.exists()) prefsTrash.deleteRecursively()
-            if (datastoreTrash.exists()) datastoreTrash.deleteRecursively()
-
+        backupLock.use {
+            var swapStarted = false
+            var journalWritten = false
             try {
-                // Move current live data into staging trash
-                if (databasesDir.exists() && !databasesDir.renameTo(dbTrash)) {
-                    databasesDir.copyRecursively(dbTrash, overwrite = true)
-                    databasesDir.deleteRecursively()
-                }
-                if (sharedPrefsDir.exists() && !sharedPrefsDir.renameTo(prefsTrash)) {
-                    sharedPrefsDir.copyRecursively(prefsTrash, overwrite = true)
-                    sharedPrefsDir.deleteRecursively()
-                }
-                if (datastoreDir.exists() && !datastoreDir.renameTo(datastoreTrash)) {
-                    datastoreDir.copyRecursively(datastoreTrash, overwrite = true)
-                    datastoreDir.deleteRecursively()
+                // 0. Pre-extract usable space check (REQ-MIG-066.3)
+                val archiveSizeBytes = backupFile.length()
+                val preExtractAvailable = usableSpaceProvider(dataDir)
+                if (archiveSizeBytes > 0L && preExtractAvailable < archiveSizeBytes) {
+                    Log.e(
+                        TAG,
+                        "Restore rejected: insufficient space before extract ($preExtractAvailable < $archiveSizeBytes)"
+                    )
+                    return@use
                 }
 
-                // Move restored directories into production paths
-                val restoredDatabases = File(tempDir, "databases")
-                val climbsDbPresentInArchive = File(restoredDatabases, com.atrainingtracker.trainingtracker.database.ClimbsDbHelper.DATABASE_NAME).exists()
-                if (!restoredDatabases.renameTo(databasesDir)) {
-                    restoredDatabases.copyRecursively(databasesDir, overwrite = true)
+                // 1. Unzip to temporary directory
+                listener?.onProgress("Unpacking archive...")
+                if (tempDir.exists()) tempDir.deleteRecursively()
+                tempDir.mkdirs()
+
+                SecureZipExtractor.extractBackupArchive(backupFile, tempDir)
+
+                // 2. Pre-validate archive structure, integrity, and schema versions (REQ-MIG-041, REQ-MIG-066.6)
+                listener?.onProgress("Validating backup content...")
+                val validation = validateBackupArchive(tempDir)
+                if (validation is ValidationResult.Invalid) {
+                    Log.e(TAG, "Restore rejected during pre-validation: ${validation.reason}")
+                    tempDir.deleteRecursively()
+                    return@use
                 }
+
+                // 3. Pre-lock disk-only staging sanitization (zero post-swap prefs mutation: REQ-MIG-066.1/.2)
+                val restoredDatabases = File(tempDir, "databases")
+                val climbsDbPresentInArchive = File(restoredDatabases, ClimbsDbHelper.DATABASE_NAME).exists()
+                PeriodsRepository.cleanupObsoletePeriodDatabasesInDirectory(restoredDatabases)
 
                 val restoredPrefs = File(tempDir, "shared_prefs")
                 if (restoredPrefs.exists()) {
-                    // ATT-4023 / REQ-DAT-032.3: Discard auth_credentials_prefs.xml and purge legacy credential keys
-                    com.atrainingtracker.trainingtracker.security.AuthCredentialsStore.sanitizeStagedPreferencesDirectory(restoredPrefs)
-                    if (!restoredPrefs.renameTo(sharedPrefsDir)) {
-                        restoredPrefs.copyRecursively(sharedPrefsDir, overwrite = true)
+                    val hasGoogleAccount = hasActiveGoogleSignInAccount(context)
+                    val additionalKeysToRemove = if (!climbsDbPresentInArchive) {
+                        setOf(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1)
+                    } else {
+                        emptySet()
                     }
+                    AuthCredentialsStore.sanitizeStagedPreferencesDirectory(
+                        stagingPrefsDir = restoredPrefs,
+                        resetGoogleDrive = !hasGoogleAccount,
+                        additionalKeysToRemove = additionalKeysToRemove
+                    )
                 }
 
-                val restoredDatastore = File(tempDir, "datastore")
-                if (restoredDatastore.exists()) {
-                    if (!restoredDatastore.renameTo(datastoreDir)) {
-                        restoredDatastore.copyRecursively(datastoreDir, overwrite = true)
-                    }
+                val databasesDir = File(dataDir, "databases")
+                val sharedPrefsDir = File(dataDir, "shared_prefs")
+                val datastoreDir = File(context.filesDir, "datastore")
+
+                // 4. Pre-rollback usable space check before mutating live directories (REQ-MIG-066.3)
+                val liveBytes = directorySizeBytes(databasesDir) +
+                    directorySizeBytes(sharedPrefsDir) +
+                    directorySizeBytes(datastoreDir)
+                val requiredRollbackBytes = (liveBytes * ROLLBACK_SPACE_HEADROOM_MULTIPLIER).toLong()
+                val preRollbackAvailable = usableSpaceProvider(dataDir)
+                if (requiredRollbackBytes > 0L && preRollbackAvailable < requiredRollbackBytes) {
+                    Log.e(
+                        TAG,
+                        "Restore rejected: insufficient space for rollback " +
+                            "($preRollbackAvailable < $requiredRollbackBytes)"
+                    )
+                    tempDir.deleteRecursively()
+                    return@use
                 }
 
-                // Everything swapped successfully, purge staging trash
-                dbTrash.deleteRecursively()
-                prefsTrash.deleteRecursively()
-                datastoreTrash.deleteRecursively()
+                // 5. Exclusive DB write lock: quiescence, rollback snapshot, durable journal, swap (REQ-MIG-066.3/.4)
+                DatabaseConnectionManager.databaseLock.writeLock().withLock {
+                    // 5a. Checkpoint WAL and close active database singletons (REQ-MIG-041.3)
+                    listener?.onProgress("Closing database connections...")
+                    closeOpenDatabaseConnections(context)
 
-                // ATT-4023 / REQ-DAT-032.3: Enforce clean re-authentication invariant across application preferences
-                com.atrainingtracker.trainingtracker.security.AuthCredentialsStore.sanitizeAfterRestore(context)
+                    // 5b. Create verified rollback snapshot before modifying any local state (REQ-MIG-041.4)
+                    listener?.onProgress("Creating rollback snapshot...")
+                    if (rollbackDir.exists()) rollbackDir.deleteRecursively()
+                    rollbackDir.mkdirs()
 
-                // ATT-8131 / REQ-PER-056.4: Purge obsolete PeriodSummaries* files from restored legacy archives
-                com.atrainingtracker.trainingtracker.ui.aftermath.periodlist.PeriodsRepository.cleanupObsoletePeriodDatabases(context, force = true)
+                    val rollbackDb = File(rollbackDir, "databases")
+                    val rollbackPrefs = File(rollbackDir, "shared_prefs")
+                    val rollbackDatastore = File(rollbackDir, "datastore")
 
-                // REQ-MAP-066.3 / ATT-6691: If Climbs.db was absent from the restored archive, reset climbs_workout_backfill_v1
-                // so historical workouts will be automatically backfilled into Climbs.db upon next launch.
-                if (!climbsDbPresentInArchive) {
+                    if (databasesDir.exists()) copyDirectoryVerified(databasesDir, rollbackDb)
+                    if (sharedPrefsDir.exists()) copyDirectoryVerified(sharedPrefsDir, rollbackPrefs)
+                    if (datastoreDir.exists()) copyDirectoryVerified(datastoreDir, rollbackDatastore)
+
+                    // Verify rollback snapshot validity before touching live data (when live databases exist)
+                    val hasLiveDatabases = databasesDir.exists() && (databasesDir.listFiles()?.isNotEmpty() == true)
+                    if (hasLiveDatabases && (rollbackDb.listFiles()?.isEmpty() != false)) {
+                        throw IOException("Failed to create valid rollback snapshot for databases")
+                    }
+
+                    // 5c. Durable atomic journal transitions (aborts before live dir mutation on ENOSPC/I/O error)
+                    RestoreJournalManager.recordPhaseOrThrow(context, RestoreJournalManager.RestorePhase.STAGED)
+                    journalWritten = true
+
+                    // 5d. Execute state swap using atomic directory rename pattern (REQ-MIG-041.4)
+                    listener?.onProgress("Installing restored data...")
+                    RestoreJournalManager.recordPhaseOrThrow(context, RestoreJournalManager.RestorePhase.SWAPPING)
+                    swapStarted = true
+
+                    if (dbTrash.exists()) dbTrash.deleteRecursively()
+                    if (prefsTrash.exists()) prefsTrash.deleteRecursively()
+                    if (datastoreTrash.exists()) datastoreTrash.deleteRecursively()
+
                     try {
-                        androidx.preference.PreferenceManager.getDefaultSharedPreferences(context)
-                            .edit()
-                            .remove(com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1)
-                            .commit()
-                        Log.i(TAG, "Reset ${com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1} due to legacy archive restore lacking Climbs.db")
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Failed to reset climbs_workout_backfill_v1 pref after restore", e)
-                    }
-                }
+                        // Move current live data into staging trash
+                        moveDirectoryWithFallback(databasesDir, dbTrash)
+                        moveDirectoryWithFallback(sharedPrefsDir, prefsTrash)
+                        moveDirectoryWithFallback(datastoreDir, datastoreTrash)
 
-                // REQ-DAT-052.4 (ATT-9720): Re-verify historical MMP power peaks after full restore without clobbering restored DataStore
-                com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
-                    .markHistoricalPowerPeakBackfillRequiredAfterRestore(context)
-            } catch (swapError: Exception) {
-                Log.e(TAG, "Error during atomic swap, attempting immediate recovery from staging trash", swapError)
-                if (dbTrash.exists()) {
-                    databasesDir.deleteRecursively()
-                    if (!dbTrash.renameTo(databasesDir)) {
-                        dbTrash.copyRecursively(databasesDir, overwrite = true)
+                        // Move pre-sanitized restored directories into production paths
+                        installStagedDirectory(restoredDatabases, databasesDir)
+                        if (restoredPrefs.exists()) {
+                            installStagedDirectory(restoredPrefs, sharedPrefsDir)
+                        }
+                        val restoredDatastore = File(tempDir, "datastore")
+                        if (restoredDatastore.exists()) {
+                            installStagedDirectory(restoredDatastore, datastoreDir)
+                        }
+
+                        // Everything swapped successfully, purge staging trash
+                        dbTrash.deleteRecursively()
+                        prefsTrash.deleteRecursively()
+                        datastoreTrash.deleteRecursively()
+
+                        // Durable marker files only — ZERO post-swap SharedPreferences calls (REQ-MIG-066.1/.2)
+                        if (!climbsDbPresentInArchive) {
+                            DatabaseBackfillManager.markClimbsBackfillRequiredAfterRestore(context)
+                        } else {
+                            DatabaseBackfillManager.clearClimbsBackfillAfterRestoreMarker(context)
+                        }
+
+                        // REQ-DAT-052.4 (ATT-9720): Re-verify historical MMP power peaks post-restore via marker file
+                        DatabaseBackfillManager.markHistoricalPowerPeakBackfillRequiredAfterRestore(context)
+                    } catch (swapError: Exception) {
+                        Log.e(
+                            TAG,
+                            "Error during atomic swap, attempting immediate recovery from staging trash",
+                            swapError
+                        )
+                        restoreFromTrash(dbTrash, databasesDir)
+                        restoreFromTrash(prefsTrash, sharedPrefsDir)
+                        restoreFromTrash(datastoreTrash, datastoreDir)
+                        throw swapError
+                    }
+
+                    // 6. Commit and finalize
+                    RestoreJournalManager.recordPhase(context, RestoreJournalManager.RestorePhase.COMMITTED)
+                    rollbackDir.deleteRecursively()
+                    tempDir.deleteRecursively()
+                    RestoreJournalManager.clearJournal(context)
+                    restoreSucceeded = true
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Restore failed, reverting to previous state", e)
+                if (swapStarted) {
+                    val outcome = executeEmergencyRollbackInternal(context)
+                    if (outcome != RollbackOutcome.FAILED) {
+                        if (dbTrash.exists()) dbTrash.deleteRecursively()
+                        if (prefsTrash.exists()) prefsTrash.deleteRecursively()
+                        if (datastoreTrash.exists()) datastoreTrash.deleteRecursively()
+                        RestoreJournalManager.clearJournal(context)
+                    }
+                } else {
+                    if (rollbackDir.exists()) rollbackDir.deleteRecursively()
+                    if (journalWritten) {
+                        RestoreJournalManager.clearJournal(context)
                     }
                 }
-                if (prefsTrash.exists()) {
-                    sharedPrefsDir.deleteRecursively()
-                    if (!prefsTrash.renameTo(sharedPrefsDir)) {
-                        prefsTrash.copyRecursively(sharedPrefsDir, overwrite = true)
-                    }
-                }
-                if (datastoreTrash.exists()) {
-                    datastoreDir.deleteRecursively()
-                    if (!datastoreTrash.renameTo(datastoreDir)) {
-                        datastoreTrash.copyRecursively(datastoreDir, overwrite = true)
-                    }
-                }
-                throw swapError
+                if (tempDir.exists()) tempDir.deleteRecursively()
+                restoreSucceeded = false
             }
+        }
 
-            // 6. Commit and finalize
-            RestoreJournalManager.recordPhase(context, RestoreJournalManager.RestorePhase.COMMITTED)
-            rollbackDir.deleteRecursively()
-            tempDir.deleteRecursively()
-            RestoreJournalManager.clearJournal(context)
-
+        // Invoke appRestarter strictly outside both databaseLock.writeLock() and backupLock (REQ-MIG-066.3)
+        if (restoreSucceeded) {
             Log.i(TAG, "Restore successful. Restarting application...")
             listener?.onProgress("Restarting application...")
             appRestarter(context)
             return true
-        } catch (e: Exception) {
-            Log.e(TAG, "Restore failed, reverting to previous state", e)
-            executeEmergencyRollback(context)
-            RestoreJournalManager.clearJournal(context)
-            if (tempDir.exists()) tempDir.deleteRecursively()
-            return false
         }
+        return false
     }
 }

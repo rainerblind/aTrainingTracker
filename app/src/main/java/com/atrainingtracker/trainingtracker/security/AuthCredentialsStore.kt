@@ -23,7 +23,24 @@ import android.content.SharedPreferences
 import android.preference.PreferenceManager
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import org.w3c.dom.Document
+import org.w3c.dom.Element
+import org.xml.sax.InputSource
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.FileOutputStream
+import java.io.IOException
+import java.io.StringReader
+import java.nio.file.AtomicMoveNotSupportedException
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
+import javax.xml.XMLConstants
+import javax.xml.parsers.DocumentBuilderFactory
+import javax.xml.transform.OutputKeys
+import javax.xml.transform.TransformerFactory
+import javax.xml.transform.dom.DOMSource
+import javax.xml.transform.stream.StreamResult
 
 /**
  * Dedicated, encapsulated store for third-party OAuth and API authentication credentials
@@ -33,6 +50,9 @@ import java.io.File
  */
 object AuthCredentialsStore {
     private const val TAG = "AuthCredentialsStore"
+    private const val KEY_UPLOAD_TO_DROPBOX = "uploadToDropbox"
+    private const val KEY_UPLOAD_TO_GOOGLE_DRIVE = "uploadToGoogleDrive"
+    private val FORBIDDEN_XML_CONSTRUCTS = Regex("<!\\s*(DOCTYPE|ENTITY)\\b", RegexOption.IGNORE_CASE)
 
     const val PREFS_NAME = "auth_credentials_prefs"
     const val PREFS_FILE_NAME = "auth_credentials_prefs.xml"
@@ -81,23 +101,8 @@ object AuthCredentialsStore {
 
     val ALL_CREDENTIAL_KEYS_TO_SANITIZE: Set<String> = ALL_CREDENTIAL_KEYS + LEGACY_KEY_MIGRATION_MAP.keys
 
-    fun getPrefs(context: Context): SharedPreferences {
-        return context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-    }
-
-    private fun getDefaultPrefs(context: Context): SharedPreferences? {
-        return try {
-            PreferenceManager.getDefaultSharedPreferences(context)
-        } catch (_: Throwable) {
-            try {
-                val pkg = try { context.packageName } catch (_: Throwable) { null }
-                val prefName = if (pkg.isNullOrBlank()) "com.atrainingtracker_preferences" else "${pkg}_preferences"
-                context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
-            } catch (_: Throwable) {
-                null
-            }
-        }
-    }
+    fun getPrefs(context: Context): SharedPreferences =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     /**
      * Sanitizes preferences after a backup restore:
@@ -107,10 +112,10 @@ object AuthCredentialsStore {
     @JvmStatic
     fun sanitizeAfterRestore(context: Context) {
         try {
-            val defaultPrefs = getDefaultPrefs(context)
+            val defaultPrefs = defaultPrefsOrNull(context)
             if (defaultPrefs != null) {
-                val keysToRemove = ALL_CREDENTIAL_KEYS_TO_SANITIZE.filter { 
-                    try { defaultPrefs.contains(it) } catch (_: Throwable) { false } 
+                val keysToRemove = ALL_CREDENTIAL_KEYS_TO_SANITIZE.filter {
+                    try { defaultPrefs.contains(it) } catch (_: Throwable) { false }
                 }
                 if (keysToRemove.isNotEmpty()) {
                     val editor = defaultPrefs.edit()
@@ -133,18 +138,13 @@ object AuthCredentialsStore {
         // Eliminate zombie connected states: if no active Google account exists on device,
         // reset uploadToGoogleDrive to false; reset uploadToDropbox to false as credentials were wiped.
         try {
-            val defaultPrefs = getDefaultPrefs(context)
+            val defaultPrefs = defaultPrefsOrNull(context)
             if (defaultPrefs != null) {
                 val editor = defaultPrefs.edit()
-                val hasGoogleAccount = try {
-                    com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context) != null
-                } catch (_: Throwable) {
-                    false
+                if (!hasActiveGoogleSignInAccount(context)) {
+                    editor.putBoolean(KEY_UPLOAD_TO_GOOGLE_DRIVE, false)
                 }
-                if (!hasGoogleAccount) {
-                    editor.putBoolean("uploadToGoogleDrive", false)
-                }
-                editor.putBoolean("uploadToDropbox", false)
+                editor.putBoolean(KEY_UPLOAD_TO_DROPBOX, false)
                 editor.commit()
             }
         } catch (e: Throwable) {
@@ -153,44 +153,30 @@ object AuthCredentialsStore {
     }
 
     /**
-     * Sanitizes a staging shared_prefs directory before swap:
-     * Discards auth_credentials_prefs.xml and strips legacy credential entries from all preference XML files.
+     * Disk-only pre-swap sanitization for a staged `shared_prefs/` directory (`REQ-DAT-032.3`, `REQ-MIG-066.1`).
+     * Deletes all `auth_credentials_prefs*` files, promotes any orphan `*.xml.bak` before deleting all
+     * `*.xml.bak` backups (preventing `SharedPreferencesImpl.loadFromDisk()` resurrection), strips
+     * credential keys & [additionalKeysToRemove], resets cloud upload flags (`uploadToDropbox`, and
+     * `uploadToGoogleDrive` when [resetGoogleDrive] is true) via Android Harmony-safe XXE-hardened DOM,
+     * and atomically rewrites files strictly when modified.
+     *
+     * @throws SecurityException If any staged XML contains `<!DOCTYPE` or `<!ENTITY` constructs.
+     * @throws IOException If any staged XML is malformed or atomic write fails.
      */
     @JvmStatic
-    fun sanitizeStagedPreferencesDirectory(stagingPrefsDir: File) {
-        if (!stagingPrefsDir.exists() || !stagingPrefsDir.isDirectory) return
-
-        // 1. Delete any credentials preference file
-        val credFile = File(stagingPrefsDir, PREFS_FILE_NAME)
-        if (credFile.exists()) credFile.delete()
-        val credBak = File(stagingPrefsDir, "$PREFS_FILE_NAME.bak")
-        if (credBak.exists()) credBak.delete()
-
-        // 2. Scan remaining xml files and strip lines containing legacy credential keys
-        val xmlFiles = stagingPrefsDir.listFiles { f -> f.isFile && f.extension == "xml" } ?: return
-        for (file in xmlFiles) {
-            try {
-                val lines = file.readLines()
-                var modified = false
-                val sanitizedLines = mutableListOf<String>()
-                for (line in lines) {
-                    val containsCredKey = ALL_CREDENTIAL_KEYS_TO_SANITIZE.any { key ->
-                        line.contains("name=\"$key\"")
-                    }
-                    if (containsCredKey) {
-                        modified = true
-                    } else {
-                        sanitizedLines.add(line)
-                    }
-                }
-                if (modified) {
-                    file.writeText(sanitizedLines.joinToString("\n"))
-                    Log.i(TAG, "Stripped legacy credentials from staging file: ${file.name}")
-                }
-            } catch (e: Exception) {
-                Log.w(TAG, "Failed to sanitize staging preference file: ${file.name}", e)
-            }
-        }
+    @JvmOverloads
+    fun sanitizeStagedPreferencesDirectory(
+        stagingPrefsDir: File,
+        resetGoogleDrive: Boolean = false,
+        additionalKeysToRemove: Set<String> = emptySet()
+    ) {
+        StagedPrefsXmlSanitizer.sanitizeDirectory(
+            stagingPrefsDir = stagingPrefsDir,
+            prefsPrefix = PREFS_NAME,
+            keysToRemove = ALL_CREDENTIAL_KEYS_TO_SANITIZE + additionalKeysToRemove,
+            resetGoogleDrive = resetGoogleDrive,
+            forbiddenPattern = FORBIDDEN_XML_CONSTRUCTS
+        )
     }
 
     /**
@@ -200,7 +186,7 @@ object AuthCredentialsStore {
     @JvmStatic
     fun migrateLegacyCredentials(context: Context) {
         try {
-            val defaultPrefs = getDefaultPrefs(context) ?: return
+            val defaultPrefs = defaultPrefsOrNull(context) ?: return
             val credPrefs = getPrefs(context)
 
             val keysToMigrate = ALL_CREDENTIAL_KEYS_TO_SANITIZE.filter { 
@@ -425,5 +411,174 @@ object AuthCredentialsStore {
     @VisibleForTesting
     fun resetForTesting(context: Context) {
         getPrefs(context).edit().clear().commit()
+    }
+}
+
+@Suppress("DEPRECATION")
+internal fun hasActiveGoogleSignInAccount(context: Context): Boolean = try {
+    com.google.android.gms.auth.api.signin.GoogleSignIn.getLastSignedInAccount(context) != null
+} catch (_: Throwable) {
+    false
+}
+
+@Suppress("DEPRECATION")
+private fun defaultPrefsOrNull(context: Context): SharedPreferences? = try {
+    PreferenceManager.getDefaultSharedPreferences(context)
+} catch (_: Throwable) {
+    try {
+        val pkg = try { context.packageName } catch (_: Throwable) { null }
+        val prefName = if (pkg.isNullOrBlank()) "com.atrainingtracker_preferences" else "${pkg}_preferences"
+        context.getSharedPreferences(prefName, Context.MODE_PRIVATE)
+    } catch (_: Throwable) {
+        null
+    }
+}
+
+private object StagedPrefsXmlSanitizer {
+
+    private const val TAG = "AuthCredentialsStore"
+    private const val KEY_UPLOAD_TO_DROPBOX = "uploadToDropbox"
+    private const val KEY_UPLOAD_TO_GOOGLE_DRIVE = "uploadToGoogleDrive"
+
+    fun sanitizeDirectory(
+        stagingPrefsDir: File,
+        prefsPrefix: String,
+        keysToRemove: Set<String>,
+        resetGoogleDrive: Boolean,
+        forbiddenPattern: Regex
+    ) {
+        if (!stagingPrefsDir.exists() || !stagingPrefsDir.isDirectory) return
+        stagingPrefsDir.listFiles { f -> f.isFile && f.name.startsWith(prefsPrefix) }?.forEach { it.delete() }
+        promoteOrDeleteBackupFiles(stagingPrefsDir)
+        val xmlFiles = stagingPrefsDir.listFiles { f -> f.isFile && f.extension == "xml" } ?: return
+        xmlFiles.forEach { sanitizeXmlFile(it, keysToRemove, resetGoogleDrive, forbiddenPattern) }
+    }
+
+    private fun promoteOrDeleteBackupFiles(stagingPrefsDir: File) {
+        val bakFiles = stagingPrefsDir.listFiles { f -> f.isFile && f.name.endsWith(".xml.bak") } ?: return
+        for (bakFile in bakFiles) {
+            val targetXml = File(stagingPrefsDir, bakFile.name.removeSuffix(".bak"))
+            if (!targetXml.exists() || targetXml.length() == 0L) {
+                moveAtomicallyWithFallback(bakFile, targetXml)
+            } else if (!bakFile.delete() && bakFile.exists()) {
+                throw IOException("Failed to delete stale preference backup file: ${bakFile.name}")
+            }
+        }
+    }
+
+    private fun sanitizeXmlFile(
+        file: File,
+        keysToRemove: Set<String>,
+        resetGoogleDrive: Boolean,
+        forbiddenPattern: Regex
+    ) {
+        val rawBytes = file.readBytes()
+        if (rawBytes.isEmpty()) {
+            Log.w(TAG, "Removing empty 0-byte staged preference XML file: ${file.name}")
+            file.delete()
+            return
+        }
+        if (forbiddenPattern.containsMatchIn(String(rawBytes, Charsets.UTF_8))) {
+            throw SecurityException("Forbidden XML construct detected in staged preference file: ${file.name}")
+        }
+        val doc = parsePreferenceXmlHardened(rawBytes, file.name)
+        val root = doc.documentElement
+            ?: throw IOException("Staged preference XML missing root element: ${file.name}")
+        if (sanitizeRootElements(root, keysToRemove, resetGoogleDrive)) {
+            writeBytesAtomicallyWithFsync(file, serializeXmlDocument(doc))
+            Log.i(TAG, "Sanitized staged preference XML file: ${file.name}")
+        }
+    }
+
+    private fun sanitizeRootElements(root: Element, keysToRemove: Set<String>, resetGoogleDrive: Boolean): Boolean {
+        var modified = false
+        val children = root.childNodes
+        val nodesToRemove = mutableListOf<org.w3c.dom.Node>()
+        for (i in 0 until children.length) {
+            val node = children.item(i) as? Element ?: continue
+            val nameAttr = node.getAttribute("name")
+            if (nameAttr in keysToRemove) {
+                nodesToRemove.add(node)
+                modified = true
+            } else if (shouldResetCloudFlag(nameAttr, node, resetGoogleDrive)) {
+                node.setAttribute("value", "false")
+                modified = true
+            }
+        }
+        nodesToRemove.forEach { root.removeChild(it) }
+        return modified
+    }
+
+    private fun shouldResetCloudFlag(nameAttr: String, node: Element, resetGoogleDrive: Boolean): Boolean {
+        val isTarget = nameAttr == KEY_UPLOAD_TO_DROPBOX || (resetGoogleDrive && nameAttr == KEY_UPLOAD_TO_GOOGLE_DRIVE)
+        return isTarget && node.getAttribute("value") != "false"
+    }
+
+    private fun parsePreferenceXmlHardened(xmlBytes: ByteArray, fileName: String): Document {
+        val factory = DocumentBuilderFactory.newInstance().apply {
+            isNamespaceAware = false
+            isExpandEntityReferences = false
+            isXIncludeAware = false
+            runCatching { setFeature("http://apache.org/xml/features/disallow-doctype-decl", true) }
+            runCatching { setFeature("http://xml.org/sax/features/external-general-entities", false) }
+            runCatching { setFeature("http://xml.org/sax/features/external-parameter-entities", false) }
+            runCatching { setFeature("http://apache.org/xml/features/nonvalidating/load-external-dtd", false) }
+        }
+        var parseFailure: Exception? = null
+        val doc = try {
+            val builder = factory.newDocumentBuilder()
+            builder.setEntityResolver { _, _ -> InputSource(StringReader("")) }
+            builder.parse(ByteArrayInputStream(xmlBytes))
+        } catch (e: org.xml.sax.SAXException) {
+            parseFailure = e
+            null
+        } catch (e: javax.xml.parsers.ParserConfigurationException) {
+            parseFailure = e
+            null
+        }
+        if (doc == null) {
+            throw IOException("Malformed staged preference XML: $fileName", parseFailure)
+        }
+        if (doc.doctype != null) {
+            throw SecurityException("DOCTYPE declaration prohibited in staged preference file: $fileName")
+        }
+        return doc
+    }
+
+    private fun serializeXmlDocument(doc: Document): ByteArray {
+        val transformerFactory = TransformerFactory.newInstance().apply {
+            runCatching { setFeature(XMLConstants.FEATURE_SECURE_PROCESSING, true) }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalDTD", "") }
+            runCatching { setAttribute("http://javax.xml.XMLConstants/property/accessExternalStylesheet", "") }
+        }
+        val transformer = transformerFactory.newTransformer().apply {
+            setOutputProperty(OutputKeys.ENCODING, "utf-8")
+            setOutputProperty(OutputKeys.STANDALONE, "yes")
+        }
+        val out = ByteArrayOutputStream()
+        transformer.transform(DOMSource(doc), StreamResult(out))
+        return out.toByteArray()
+    }
+
+    private fun writeBytesAtomicallyWithFsync(targetFile: File, bytes: ByteArray) {
+        val parent = targetFile.parentFile ?: throw IOException("Missing parent directory for ${targetFile.name}")
+        val tempFile = File.createTempFile(".pref_sanitize_", ".tmp", parent)
+        try {
+            FileOutputStream(tempFile, false).use { fos -> fos.write(bytes); fos.flush(); fos.fd.sync() }
+            moveAtomicallyWithFallback(tempFile, targetFile)
+        } finally {
+            if (tempFile.exists()) tempFile.delete()
+        }
+    }
+
+    private fun moveAtomicallyWithFallback(source: File, destination: File) {
+        try {
+            Files.move(
+                source.toPath(), destination.toPath(),
+                StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING
+            )
+        } catch (_: AtomicMoveNotSupportedException) {
+            Files.move(source.toPath(), destination.toPath(), StandardCopyOption.REPLACE_EXISTING)
+        }
     }
 }
