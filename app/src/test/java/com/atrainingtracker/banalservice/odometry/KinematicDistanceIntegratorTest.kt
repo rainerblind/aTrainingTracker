@@ -199,4 +199,129 @@ class KinematicDistanceIntegratorTest {
         assertTrue("Returning GNSS fix post-pause must emit bounded remainder (was $pauseGnssRemainder)", pauseGnssRemainder in 2.4..2.9)
         assertEquals("Zero distance lost across initial 1.15 s window post-pause", 12.0, pauseFlushedTotal + pauseGnssRemainder, 1e-6)
     }
+
+    @Test
+    @Tst("TST-FIL-081.1")
+    fun testShouldForceOutageZupt_enforcesStationary4sAndUncorroborated10sWhilePreservingWheelAndLocomotion_tstFil081_1() {
+        val lastGnssMs = 10_000L
+
+        // 1. Stationary pinning enforces STATIONARY_OUTAGE_GNSS_TIMEOUT_MS (4 s)
+        org.junit.Assert.assertFalse(
+            "Fresh moving GNSS within 4 s must not force stationary outage ZUPT",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.STATIONARY_OUTAGE_GNSS_TIMEOUT_MS,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = true,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+        assertTrue(
+            "Stale GNSS > 4 s while STATIONARY must force ZUPT even if locomotion flag were stale",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.STATIONARY_OUTAGE_GNSS_TIMEOUT_MS + 1L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = true,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = true
+            )
+        )
+        assertTrue(
+            "Missing prior moving GNSS (Long.MIN_VALUE) while STATIONARY must force ZUPT",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = 5_000L,
+                lastFreshMovingGnssTimestampMs = Long.MIN_VALUE,
+                forceStationaryPinning = true,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+        assertTrue(
+            "Backward timestamp relative to lastFreshMovingGnssTimestampMs must treat GNSS as not fresh",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs - 1L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = true,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+
+        // 2. Active moving wheel sensor overrides outage ZUPT unconditionally (bike tunnel preservation)
+        org.junit.Assert.assertFalse(
+            "Freshly moving wheel sensor must never trigger outage ZUPT",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + 300_000L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = true,
+                isAnyWheelFreshlyMoving = true,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+
+        // 3. Active non-stationary foot/IMU locomotion preserves underpass carry-through beyond 10 s
+        org.junit.Assert.assertFalse(
+            "Active walking/running locomotion must preserve underpass carry-through",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + 30_000L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = true
+            )
+        )
+
+        // 4. Non-stationary without wheel or locomotion enforces UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS (10 s)
+        org.junit.Assert.assertFalse(
+            "Uncorroborated brief <= 10 s GNSS dropout must not prematurely ZUPT",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+        assertTrue(
+            "Uncorroborated > 10 s GNSS silence must force ZUPT",
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS + 1L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false,
+                isAnyWheelFreshlyMoving = false,
+                hasActiveLocomotionCorroboration = false
+            )
+        )
+
+        // 5. Lazy overload must NOT invoke locomotion provider when wheel, stationary, or fresh <= 10 s GNSS decides
+        var lazyInvocations = 0
+        org.junit.Assert.assertFalse(
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + 30_000L, lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false, isAnyWheelFreshlyMoving = true
+            ) { lazyInvocations++; true }
+        )
+        assertTrue(
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + 5_000L, lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = true, isAnyWheelFreshlyMoving = false
+            ) { lazyInvocations++; true }
+        )
+        org.junit.Assert.assertFalse(
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false, isAnyWheelFreshlyMoving = false
+            ) { lazyInvocations++; true }
+        )
+        assertEquals("Locomotion lambda must be short-circuited when wheel/stationary/fresh-GNSS decides", 0, lazyInvocations)
+        org.junit.Assert.assertFalse(
+            KinematicDistanceIntegrator.shouldForceOutageZupt(
+                timestampMs = lastGnssMs + KinematicDistanceIntegrator.UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS + 1L,
+                lastFreshMovingGnssTimestampMs = lastGnssMs,
+                forceStationaryPinning = false, isAnyWheelFreshlyMoving = false
+            ) { lazyInvocations++; true }
+        )
+        assertEquals("Locomotion lambda must be invoked strictly on > 10 s non-stationary outage", 1, lazyInvocations)
+    }
 }
