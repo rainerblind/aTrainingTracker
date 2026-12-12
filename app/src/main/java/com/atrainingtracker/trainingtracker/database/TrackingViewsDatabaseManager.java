@@ -2407,6 +2407,12 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
             if (sensorType == SensorType.POWER || sensorType == SensorType.PEDAL_POWER_BALANCE || sensorType == SensorType.W_PRIME_BAL) {
                 return sportType == BSportType.BIKE;
             }
+            if (sensorType == SensorType.GROUND_CONTACT_BALANCE
+                    || sensorType == SensorType.GROUND_CONTACT_TIME
+                    || sensorType == SensorType.VERTICAL_OSCILLATION
+                    || sensorType == SensorType.VERTICAL_RATIO) {
+                return sportType == BSportType.RUN;
+            }
             return false;
         }
 
@@ -2421,7 +2427,11 @@ public class TrackingViewsDatabaseManager extends BaseDatabaseManager<TrackingVi
                     sensorType == SensorType.POWER ||
                     sensorType == SensorType.PEDAL_POWER_BALANCE ||
                     sensorType == SensorType.W_PRIME_BAL ||
-                    sensorType == SensorType.HRV_DFA_A1;
+                    sensorType == SensorType.HRV_DFA_A1 ||
+                    sensorType == SensorType.GROUND_CONTACT_BALANCE ||
+                    sensorType == SensorType.GROUND_CONTACT_TIME ||
+                    sensorType == SensorType.VERTICAL_OSCILLATION ||
+                    sensorType == SensorType.VERTICAL_RATIO;
         }
 
         /*******************************************************************************************

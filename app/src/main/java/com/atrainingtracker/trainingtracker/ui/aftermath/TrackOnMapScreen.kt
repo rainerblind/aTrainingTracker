@@ -706,10 +706,13 @@ private fun rememberWorkoutSectionAvailability(
     }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
+    val hasRunningDynamics = remember(workoutData, activeScrubPath) {
+        RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath) != null
+    }
     return remember(
         workoutData, showMap, hasGpsTrack, hasTracklessAltitude, hasAltitudeData,
         hasTelemetrySeries, hasZonesData, hasGradeDistribution, hasPowerCurve,
-        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses
+        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses, hasRunningDynamics
     ) {
         WorkoutDetailSectionAvailability.fromWorkoutState(
             workoutData = workoutData,
@@ -724,7 +727,8 @@ private fun rememberWorkoutSectionAvailability(
             hasPowerCurve = hasPowerCurve,
             hasHrvData = hasHrvData,
             hasActivityCarriageBar = hasActivityCarriageBar,
-            hasPauses = hasPauses
+            hasPauses = hasPauses,
+            hasRunningDynamics = hasRunningDynamics
         )
     }
 }
@@ -1192,7 +1196,7 @@ private fun TrackOnMapLapSheetsHost(
     val repository = uiState.repository
     if (dialogs.showCreateLapSheetState.value) {
         CreateLapOnMapSheet(
-            workoutId = workoutData.id, bSportType = workoutData.bSportType,
+            workoutId = workoutData.id, bSportType = workoutData.bSportType, sportTypeId = workoutData.sportId,
             initialSampleIndex = dialogs.candidateSplitIndexState.value, existingLaps = workoutData.laps,
             repository = repository, onDismiss = { dialogs.showCreateLapSheetState.value = false },
             onSplitConfirmed = { splitIndex ->
@@ -1206,7 +1210,7 @@ private fun TrackOnMapLapSheetsHost(
     if (dialogs.showMoveBoundarySheetState.value) {
         MoveLapBoundaryOnMapSheet(
             workoutId = workoutData.id, boundaryLapNr = dialogs.moveBoundaryLapNrState.longValue,
-            bSportType = workoutData.bSportType, existingLaps = workoutData.laps,
+            bSportType = workoutData.bSportType, sportTypeId = workoutData.sportId, existingLaps = workoutData.laps,
             repository = repository, onDismiss = { dialogs.showMoveBoundarySheetState.value = false },
             onBoundaryMoved = { boundaryLapNr, newIndex ->
                 coroutineScope.launch {

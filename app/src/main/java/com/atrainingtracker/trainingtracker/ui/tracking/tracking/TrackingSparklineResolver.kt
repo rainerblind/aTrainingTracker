@@ -22,9 +22,12 @@ import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.ui.map.RunningDynamicsChartMath
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.tracking.RunningDynamicsFormGaugeMath
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.SparklineZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.tracking.WPrimeBatteryMath
@@ -79,7 +82,10 @@ internal object TrackingSparklineResolver {
         SensorType.POWER_PEAK_5M,
         SensorType.POWER_PEAK_20M,
         SensorType.HRV_DFA_A1,
-        SensorType.W_PRIME_BAL -> true
+        SensorType.W_PRIME_BAL,
+        SensorType.VERTICAL_OSCILLATION,
+        SensorType.GROUND_CONTACT_TIME,
+        SensorType.VERTICAL_RATIO -> true
         else -> false
     }
 
@@ -188,6 +194,24 @@ internal object TrackingSparklineResolver {
                     exclusiveUpperCutoffs = true
                 )
             }
+            SensorType.VERTICAL_OSCILLATION -> SparklineZoneThresholds(
+                cutoffs = RunningDynamicsChartMath.verticalOscillationThresholds(MyUnits.METRIC).map { it.toFloat() },
+                zoneColors = RunningDynamicsFormGaugeMath.FORM_SEGMENT_COLORS_LIGHT,
+                exclusiveUpperCutoffs = true,
+                useRunningFormThemePalette = true
+            )
+            SensorType.GROUND_CONTACT_TIME -> SparklineZoneThresholds(
+                cutoffs = RunningDynamicsChartMath.groundContactTimeThresholds().map { it.toFloat() },
+                zoneColors = RunningDynamicsFormGaugeMath.FORM_SEGMENT_COLORS_LIGHT,
+                exclusiveUpperCutoffs = true,
+                useRunningFormThemePalette = true
+            )
+            SensorType.VERTICAL_RATIO -> SparklineZoneThresholds(
+                cutoffs = RunningDynamicsChartMath.verticalRatioThresholds().map { it.toFloat() },
+                zoneColors = RunningDynamicsFormGaugeMath.FORM_SEGMENT_COLORS_LIGHT,
+                exclusiveUpperCutoffs = true,
+                useRunningFormThemePalette = true
+            )
             else -> null
         }
     }

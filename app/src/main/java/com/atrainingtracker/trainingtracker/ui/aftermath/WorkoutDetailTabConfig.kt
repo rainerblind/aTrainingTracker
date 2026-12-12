@@ -35,6 +35,7 @@ import java.nio.charset.StandardCharsets
 enum class WorkoutDetailSectionType(@StringRes val labelRes: Int) {
     RPE_AND_FEEL(R.string.settings_workout_card_rpe_feel),
     DETAILS(R.string.workout_detail_section_details),
+    RUNNING_DYNAMICS(R.string.workout_detail_section_running_dynamics),
     DESCRIPTION(R.string.settings_workout_card_description),
     EXTREMA(R.string.settings_workout_card_extrema),
     MAP(R.string.settings_workout_card_map),
@@ -57,6 +58,7 @@ enum class WorkoutDetailSectionType(@StringRes val labelRes: Int) {
     fun toWorkoutSectionTypeOrNull(): WorkoutSectionType? = when (this) {
         RPE_AND_FEEL -> WorkoutSectionType.RPE_AND_FEEL
         DETAILS -> WorkoutSectionType.DETAILS
+        RUNNING_DYNAMICS -> null
         DESCRIPTION -> WorkoutSectionType.DESCRIPTION
         EXTREMA -> WorkoutSectionType.EXTREMA
         MAP -> WorkoutSectionType.MAP
@@ -144,6 +146,7 @@ enum class WorkoutDetailTabLayoutMode {
 data class WorkoutDetailSectionAvailability(
     val hasRpeAndFeel: Boolean = false,
     val hasDetails: Boolean = true,
+    val hasRunningDynamics: Boolean = false,
     val hasDescription: Boolean = false,
     val hasExtrema: Boolean = false,
     val hasMap: Boolean = false,
@@ -171,6 +174,7 @@ data class WorkoutDetailSectionAvailability(
     ): Boolean = when (section) {
         WorkoutDetailSectionType.RPE_AND_FEEL -> hasRpeAndFeel
         WorkoutDetailSectionType.DETAILS -> hasDetails
+        WorkoutDetailSectionType.RUNNING_DYNAMICS -> hasRunningDynamics
         WorkoutDetailSectionType.DESCRIPTION -> hasDescription
         WorkoutDetailSectionType.EXTREMA -> hasExtrema
         WorkoutDetailSectionType.MAP -> hasMap
@@ -207,7 +211,9 @@ data class WorkoutDetailSectionAvailability(
             hasPowerCurve: Boolean = false,
             hasHrvData: Boolean = false,
             hasActivityCarriageBar: Boolean = false,
-            hasPauses: Boolean = false
+            hasPauses: Boolean = false,
+            hasRunningDynamics: Boolean = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
+                workoutData.runningDynamicsSummary?.hasAnyMetric == true
         ): WorkoutDetailSectionAvailability {
             val desc = workoutData.descriptionData
             val hasDescriptionContent = !desc.description.isNullOrBlank() ||
@@ -216,6 +222,8 @@ data class WorkoutDetailSectionAvailability(
             return WorkoutDetailSectionAvailability(
                 hasRpeAndFeel = workoutData.rpe != null || workoutData.feel != null,
                 hasDetails = true,
+                hasRunningDynamics = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
+                    hasRunningDynamics,
                 hasDescription = hasDescriptionContent,
                 hasExtrema = workoutData.extremaData.dataRows.isNotEmpty(),
                 hasMap = showMap && hasGpsTrack,
@@ -310,7 +318,8 @@ data class WorkoutDetailTabConfig(
     }
 
     companion object {
-        private const val SCHEMA_PREFIX = "v6|"
+        private const val SCHEMA_PREFIX = "v7|"
+        private const val SCHEMA_PREFIX_V6 = "v6|"
         private const val SCHEMA_PREFIX_V5 = "v5|"
         private const val SCHEMA_PREFIX_V4 = "v4|"
         private const val SCHEMA_PREFIX_V3 = "v3|"
@@ -353,6 +362,7 @@ data class WorkoutDetailTabConfig(
                 sections = listOf(
                     WorkoutDetailSectionType.RPE_AND_FEEL,
                     WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.RUNNING_DYNAMICS,
                     WorkoutDetailSectionType.PHOTOS,
                     WorkoutDetailSectionType.DESCRIPTION,
                     WorkoutDetailSectionType.EXTREMA,
@@ -531,18 +541,21 @@ data class WorkoutDetailTabConfig(
         fun deserializeTabs(raw: String?): List<WorkoutDetailTabConfig> {
             if (raw.isNullOrBlank()) return DEFAULT_TABS
             return runCatching {
-                val isV6 = raw.startsWith(SCHEMA_PREFIX)
+                val isV7 = raw.startsWith(SCHEMA_PREFIX)
+                val isV6 = raw.startsWith(SCHEMA_PREFIX_V6)
                 val isV5 = raw.startsWith(SCHEMA_PREFIX_V5)
                 val isV4 = raw.startsWith(SCHEMA_PREFIX_V4)
                 val isV3 = raw.startsWith(SCHEMA_PREFIX_V3)
                 val isV2 = raw.startsWith(SCHEMA_PREFIX_V2)
-                val isV1 = raw.startsWith(SCHEMA_PREFIX_V1) || (!isV6 && !isV5 && !isV4 && !isV3 && !isV2)
-                val isLegacyPreV3 = !isV6 && !isV5 && !isV4 && !isV3
-                val isLegacyPreV4 = !isV6 && !isV5 && !isV4
-                val isLegacyPreV5 = !isV6 && !isV5
-                val isLegacyPreV6 = !isV6
+                val isV1 = raw.startsWith(SCHEMA_PREFIX_V1) || (!isV7 && !isV6 && !isV5 && !isV4 && !isV3 && !isV2)
+                val isLegacyPreV3 = !isV7 && !isV6 && !isV5 && !isV4 && !isV3
+                val isLegacyPreV4 = !isV7 && !isV6 && !isV5 && !isV4
+                val isLegacyPreV5 = !isV7 && !isV6 && !isV5
+                val isLegacyPreV6 = !isV7 && !isV6
+                val isLegacyPreV7 = !isV7
                 val payload = when {
-                    isV6 -> raw.removePrefix(SCHEMA_PREFIX)
+                    isV7 -> raw.removePrefix(SCHEMA_PREFIX)
+                    isV6 -> raw.removePrefix(SCHEMA_PREFIX_V6)
                     isV5 -> raw.removePrefix(SCHEMA_PREFIX_V5)
                     isV4 -> raw.removePrefix(SCHEMA_PREFIX_V4)
                     isV3 -> raw.removePrefix(SCHEMA_PREFIX_V3)
@@ -709,8 +722,36 @@ data class WorkoutDetailTabConfig(
                 } else {
                     withCarriageBar
                 }
-                migrateLegacyPausesTab(withPowerCurve, isLegacyPreV6)
+                val withPauses = migrateLegacyPausesTab(withPowerCurve, isLegacyPreV6)
+                migrateLegacyRunningDynamicsSection(withPauses, isLegacyPreV7)
             }.getOrElse { DEFAULT_TABS }
+        }
+
+        /**
+         * ATT-8194 / REQ-REV-029.2: For legacy pre-v7 payloads lacking [WorkoutDetailSectionType.RUNNING_DYNAMICS],
+         * inserts `RUNNING_DYNAMICS` into `tab_overview` directly after `DETAILS`, preserving 100% of custom layouts.
+         */
+        private fun migrateLegacyRunningDynamicsSection(
+            tabs: List<WorkoutDetailTabConfig>,
+            isLegacyPreV7: Boolean
+        ): List<WorkoutDetailTabConfig> {
+            if (!isLegacyPreV7 || tabs.any { WorkoutDetailSectionType.RUNNING_DYNAMICS in it.sections }) {
+                return tabs
+            }
+            return tabs.map { tab ->
+                if (tab.id == "tab_overview" || tab.preset == WorkoutDetailTabPreset.OVERVIEW) {
+                    val currentSections = tab.sections.toMutableList()
+                    val detailsIndex = currentSections.indexOf(WorkoutDetailSectionType.DETAILS)
+                    if (detailsIndex >= 0) {
+                        currentSections.add(detailsIndex + 1, WorkoutDetailSectionType.RUNNING_DYNAMICS)
+                    } else {
+                        currentSections.add(0, WorkoutDetailSectionType.RUNNING_DYNAMICS)
+                    }
+                    tab.copy(sections = normalizeTabSections(currentSections))
+                } else {
+                    tab
+                }
+            }
         }
 
         /**

@@ -99,6 +99,13 @@ class BackupRestoreViewModelLocalRestoreTest {
 
         every { mockContext.getString(R.string.restore_automatic_backup_not_found) } returns "No automatic backup found"
         every { mockContext.getString(R.string.restore_failed) } returns "Restore failed"
+        every { mockContext.getString(R.string.migration_status_processing_backup) } returns "Processing backup file..."
+        every {
+            mockContext.getString(R.string.migration_error_restore_local_backup_failed, *anyVararg())
+        } answers {
+            val args = secondArg<Array<Any>>()
+            "Failed to restore local backup: ${args[0]}"
+        }
 
         mockkStatic(TrainingApplication::class)
         every { TrainingApplication.getDebug(any()) } returns false

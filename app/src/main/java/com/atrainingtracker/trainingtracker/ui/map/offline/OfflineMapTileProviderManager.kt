@@ -148,7 +148,8 @@ object OfflineMapTileProviderManager {
                             renderTheme = resolved.xmlRenderTheme,
                             hillshadingConfig = hillsConfig,
                             themeOrdinal = resolved.effectiveTheme.ordinal,
-                            isDark = isDark
+                            isDark = isDark,
+                            themeKey = resolved.themeKey
                         )
                         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
                         _activeThemeKeyFlow.value = resolved.themeKey
@@ -197,12 +198,18 @@ object OfflineMapTileProviderManager {
 
     /**
      * Synchronizes the active Mapsforge render theme with the current [isDark] mode and persisted
-     * [OfflineMapPreferences] (`REQ-MAP-073.2`, `REQ-MAP-073.5`).
+     * [OfflineMapPreferences] (`REQ-MAP-073.2`, `REQ-MAP-073.5`, `REQ-MAP-085`).
      *
      * Fast `O(1)` no-op when the effective theme key has not changed (preserving 1-Hz tracking
      * cache warmth and referential stability per `REQ-MAP-051`); hot-swaps strictly the target
      * slot (`standard` vs `muted`) so Period/Heatmap and regular maps never evict or bleed into
      * each other's tile caches.
+     *
+     * When [preserveActivePrimaryTheme] is `true` (used by `PathPreviewMap` cards which render
+     * their own sport-resolved theme via `getTileForTheme`), an already-active primary preset
+     * (e.g., a sport/session override on `TrackOnMapScreen`) is preserved intact while still
+     * initializing an uninitialized provider and still syncing `isDark` Light<->Dark or
+     * hillshading/DEM changes.
      *
      * @return `true` iff a theme hot-swap reload was triggered.
      */
@@ -211,19 +218,81 @@ object OfflineMapTileProviderManager {
         isDark: Boolean? = null,
         sdkInt: Int = Build.VERSION.SDK_INT,
         useMutedTheme: Boolean = false,
-        renderTheme: OfflineMapRenderTheme? = null
+        renderTheme: OfflineMapRenderTheme? = null,
+        preserveActivePrimaryTheme: Boolean = false
     ): Boolean {
         val effectiveDark = resolveSlotDarkMode(isDark, useMutedTheme)
+        val targetFlow = if (useMutedTheme) _mutedActiveThemeKeyFlow else _activeThemeKeyFlow
+        val effectiveRenderTheme = resolveRequestedRenderTheme(
+            useMutedTheme = useMutedTheme,
+            preserveActivePrimaryTheme = preserveActivePrimaryTheme,
+            activeThemeKey = targetFlow.value,
+            requestedTheme = renderTheme
+        )
+        recordObservedThemeInputs(
+            context = context,
+            useMutedTheme = useMutedTheme,
+            effectiveDark = effectiveDark,
+            effectiveRenderTheme = effectiveRenderTheme,
+            preserveActivePrimaryTheme = preserveActivePrimaryTheme
+        )
+        val params = buildThemeSyncParamsIfNeeded(
+            context = context,
+            sdkInt = sdkInt,
+            useMutedTheme = useMutedTheme,
+            effectiveDark = effectiveDark,
+            effectiveRenderTheme = effectiveRenderTheme,
+            preserveActivePrimaryTheme = preserveActivePrimaryTheme,
+            activeThemeKey = targetFlow.value
+        ) ?: return false
+        return synchronized(this) {
+            syncRenderThemeLocked(context, sdkInt, params, targetFlow)
+        }
+    }
+
+    private fun resolveRequestedRenderTheme(
+        useMutedTheme: Boolean,
+        preserveActivePrimaryTheme: Boolean,
+        activeThemeKey: String?,
+        requestedTheme: OfflineMapRenderTheme?
+    ): OfflineMapRenderTheme? {
+        val preserved = if (!useMutedTheme && preserveActivePrimaryTheme) {
+            OfflineMapThemeManager.parseBuiltInThemeKey(activeThemeKey)?.first ?: lastObservedRenderTheme
+        } else {
+            null
+        }
+        return preserved ?: requestedTheme
+    }
+
+    private fun recordObservedThemeInputs(
+        context: Context?,
+        useMutedTheme: Boolean,
+        effectiveDark: Boolean,
+        effectiveRenderTheme: OfflineMapRenderTheme?,
+        preserveActivePrimaryTheme: Boolean
+    ) {
         if (useMutedTheme) {
             lastObservedMutedDarkMode = effectiveDark
         } else {
             lastObservedDarkMode = effectiveDark
-            lastObservedRenderTheme = renderTheme ?: OfflineMapPreferences.getRenderTheme(context)
+            if (!preserveActivePrimaryTheme) {
+                lastObservedRenderTheme = effectiveRenderTheme ?: OfflineMapPreferences.getRenderTheme(context)
+            }
         }
-        val targetFlow = if (useMutedTheme) _mutedActiveThemeKeyFlow else _activeThemeKeyFlow
+    }
+
+    private fun buildThemeSyncParamsIfNeeded(
+        context: Context?,
+        sdkInt: Int,
+        useMutedTheme: Boolean,
+        effectiveDark: Boolean,
+        effectiveRenderTheme: OfflineMapRenderTheme?,
+        preserveActivePrimaryTheme: Boolean,
+        activeThemeKey: String?
+    ): ThemeSyncParams? {
         val hasProvider = (if (useMutedTheme) mutedProviderInstance else providerInstance) != null
         val resolved = if (hasProvider) {
-            resolveThemeForSlot(context, effectiveDark, useMutedTheme, renderTheme)
+            resolveThemeForSlot(context, effectiveDark, useMutedTheme, effectiveRenderTheme)
         } else {
             null
         }
@@ -233,20 +302,20 @@ object OfflineMapTileProviderManager {
             null
         }
         val expectedHillsKey = OfflineHillshadingConfigFactory.buildCacheKey(hillsConfig)
-        val themeUnchanged = resolved != null && targetFlow.value == resolved.themeKey
-        val hillsUnchanged = useMutedTheme || activeHillshadingKey == expectedHillsKey
-        if (resolved == null || (themeUnchanged && hillsUnchanged)) {
-            return false
-        }
-        val params = ThemeSyncParams(
-            useMutedTheme = useMutedTheme,
-            isDark = effectiveDark,
-            resolved = resolved,
-            hillsConfig = hillsConfig,
-            expectedHillsKey = expectedHillsKey
-        )
-        return synchronized(this) {
-            syncRenderThemeLocked(context, sdkInt, params, targetFlow)
+        val unchanged = resolved != null &&
+            activeThemeKey == resolved.themeKey &&
+            (useMutedTheme || activeHillshadingKey == expectedHillsKey)
+        return if (resolved == null || unchanged) {
+            null
+        } else {
+            ThemeSyncParams(
+                useMutedTheme = useMutedTheme,
+                isDark = effectiveDark,
+                resolved = resolved,
+                hillsConfig = hillsConfig,
+                expectedHillsKey = expectedHillsKey,
+                preserveActivePrimaryTheme = preserveActivePrimaryTheme
+            )
         }
     }
 
@@ -255,7 +324,8 @@ object OfflineMapTileProviderManager {
         val isDark: Boolean,
         val resolved: ResolvedOfflineTheme,
         val hillsConfig: OfflineHillshadingConfig?,
-        val expectedHillsKey: String
+        val expectedHillsKey: String,
+        val preserveActivePrimaryTheme: Boolean = false
     )
 
     private fun syncRenderThemeLocked(
@@ -265,14 +335,27 @@ object OfflineMapTileProviderManager {
         targetFlow: MutableStateFlow<String?>
     ): Boolean {
         val currentProvider = if (params.useMutedTheme) mutedProviderInstance else providerInstance
-        val unchanged = targetFlow.value == params.resolved.themeKey &&
+        val effectiveResolved = if (!params.useMutedTheme && params.preserveActivePrimaryTheme) {
+            val activePreset = OfflineMapThemeManager.parseBuiltInThemeKey(targetFlow.value)?.first
+            if (activePreset != null && activePreset != params.resolved.effectiveTheme) {
+                resolveThemeForSlot(context, params.isDark, useMutedTheme = false, renderTheme = activePreset)
+            } else {
+                params.resolved
+            }
+        } else {
+            params.resolved
+        }
+        val unchanged = targetFlow.value == effectiveResolved.themeKey &&
             (params.useMutedTheme || activeHillshadingKey == params.expectedHillsKey)
         return if (currentProvider == null || unchanged) {
             false
         } else {
+            if (!params.useMutedTheme) {
+                lastObservedRenderTheme = effectiveResolved.effectiveTheme
+            }
             val files = OfflineMapStorage.listInstalledMapFiles(context)
             if (currentProvider.installedMapCount <= 0 && files.isEmpty()) {
-                targetFlow.value = params.resolved.themeKey
+                targetFlow.value = effectiveResolved.themeKey
                 if (!params.useMutedTheme) activeHillshadingKey = params.expectedHillsKey
                 false
             } else {
@@ -280,12 +363,12 @@ object OfflineMapTileProviderManager {
                     provider = currentProvider,
                     context = context,
                     files = files,
-                    renderTheme = params.resolved.xmlRenderTheme,
+                    renderTheme = effectiveResolved.xmlRenderTheme,
                     sdkInt = sdkInt,
-                    themeKey = params.resolved.themeKey,
+                    themeKey = effectiveResolved.themeKey,
                     themeKeyFlow = targetFlow,
                     hillshadingConfig = params.hillsConfig,
-                    themeOrdinal = params.resolved.effectiveTheme.ordinal,
+                    themeOrdinal = effectiveResolved.effectiveTheme.ordinal,
                     isDark = params.isDark
                 )
                 true
@@ -519,7 +602,8 @@ object OfflineMapTileProviderManager {
             renderTheme = renderTheme,
             hillshadingConfig = effectiveHills,
             themeOrdinal = themeOrdinal,
-            isDark = isDark
+            isDark = isDark,
+            themeKey = themeKey
         )
         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
         themeKeyFlow.value = themeKey
@@ -542,7 +626,8 @@ object OfflineMapTileProviderManager {
         return MapsforgeOfflineTileProvider(
             tileSize = config.tileSize,
             maxCacheBytes = config.maxCacheBytes,
-            isMutedTheme = isMutedTheme
+            isMutedTheme = isMutedTheme,
+            maxPreviewRenderThemes = config.maxPreviewRenderThemes
         )
     }
 

@@ -29,18 +29,24 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.googledrive.GoogleDriveAuthManager
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.channels.awaitClose
-import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 import java.security.MessageDigest
+import java.util.Locale
 
 /**
  * ViewModel managing backup creation, cloud/local synchronization, and database restores (REQ-TST-003.4).
@@ -144,6 +150,8 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 }
             }
             digest.digest().joinToString("") { "%02x".format(it) }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w("BackupRestoreVM", "Unable to compute streaming SHA-256 for $uri: ${e.message}")
             null
@@ -165,13 +173,20 @@ class BackupRestoreViewModel @JvmOverloads constructor(
     // Backpressure control: Limit pending UI interactions to 3 to ensure prompt naming (ATT-493 / ATT-349)
     private val interactionSemaphore = Semaphore(3)
 
-    fun provideClusterDecision(decision: LegacyImportEngine.ClusterDecision) {
-        val currentQueue = _interactionQueue.value
-        if (currentQueue.isNotEmpty()) {
-            val first = currentQueue.first()
-            first.deferred.complete(decision)
-            _interactionQueue.value = currentQueue.drop(1)
+    private val _automaticBackupTimestamp = MutableStateFlow<Long?>(null)
+    val automaticBackupTimestamp: StateFlow<Long?> = _automaticBackupTimestamp
+
+    fun refreshAutomaticBackupTimestamp(context: Context) {
+        viewModelScope.launch(ioDispatcher) {
+            _automaticBackupTimestamp.value = getAutomaticBackupTimestamp(context)
         }
+    }
+
+    fun provideClusterDecision(decision: LegacyImportEngine.ClusterDecision) {
+        val target = _interactionQueue.getAndUpdate { queue ->
+            if (queue.isEmpty()) queue else queue.drop(1)
+        }.firstOrNull()
+        target?.deferred?.complete(decision)
     }
 
     fun provideClusterDecision(clusterId: Long?, name: String?, customWorkoutName: String? = null) {
@@ -301,6 +316,8 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 AutoImportManager.syncIncremental(context)
                 autoImportLastSyncTime = TrainingApplication.getAutoImportLastSyncTime()
                 autoImportLastSyncResult = TrainingApplication.getAutoImportLastSyncResult()
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w("BackupRestoreVM", "Auto-import sync failed: ${e.message}")
             } finally {
@@ -358,19 +375,28 @@ class BackupRestoreViewModel @JvmOverloads constructor(
     }
 
     fun createBackup(context: Context, onBackupReady: (Uri) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.value = UiState.Loading("Preparing backup...")
-            val backupFile = BackupManager.createBackup(context, object : BackupManager.ProgressListener {
-                override fun onProgress(message: String) {
-                    _uiState.value = UiState.Loading(message)
+        viewModelScope.launch(ioDispatcher) {
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_preparing_backup))
+            try {
+                val backupFile = BackupManager.createBackup(context, object : BackupManager.ProgressListener {
+                    override fun onProgress(message: String) {
+                        _uiState.value = UiState.Loading(message)
+                    }
+                })
+                if (backupFile != null) {
+                    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", backupFile)
+                    _uiState.value = UiState.Idle
+                    withContext(Dispatchers.Main) {
+                        onBackupReady(uri)
+                    }
+                } else {
+                    _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
                 }
-            })
-            if (backupFile != null) {
-                val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", backupFile)
-                onBackupReady(uri)
-                _uiState.value = UiState.Idle
-            } else {
-                _uiState.value = UiState.Error("Failed to create backup")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e("BackupRestoreVM", "Failed to create backup", e)
+                _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
             }
         }
     }
@@ -382,24 +408,26 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 _uiState.value = UiState.Error(context.getString(R.string.dropbox_disconnected_status))
                 return@launch
             }
-            _uiState.value = UiState.Loading("Creating backup...")
-            val backupFile = withContext(Dispatchers.IO) { 
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_creating_backup))
+            val backupFile = withContext(ioDispatcher) {
                 BackupManager.createBackup(context, object : BackupManager.ProgressListener {
                     override fun onProgress(message: String) {
                         _uiState.value = UiState.Loading(message)
                     }
-                }) 
+                })
             }
             if (backupFile != null) {
-                _uiState.value = UiState.Loading("Uploading to Dropbox...")
+                _uiState.value = UiState.Loading(context.getString(R.string.migration_status_uploading_dropbox))
                 val success = DropboxBackupManager.uploadBackup(context, backupFile)
                 if (success) {
-                    _uiState.value = UiState.Success("Backup uploaded to Dropbox")
+                    _uiState.value = UiState.Success(
+                        context.getString(R.string.migration_success_backup_uploaded_dropbox)
+                    )
                 } else {
-                    _uiState.value = UiState.Error("Dropbox upload failed")
+                    _uiState.value = UiState.Error(context.getString(R.string.migration_error_dropbox_upload_failed))
                 }
             } else {
-                _uiState.value = UiState.Error("Failed to create backup")
+                _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
             }
         }
     }
@@ -410,7 +438,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
      */
     fun uploadToCloud(
         context: Context,
-        dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+        dispatcher: CoroutineDispatcher = ioDispatcher
     ): Job {
         return viewModelScope.launch(dispatcher) {
             val execution = BackupOrchestrator.executeBackupAndUpload(
@@ -422,17 +450,17 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 BackupOrchestrator.BackupOutcome.NO_CLOUD_PROVIDER ->
                     UiState.Error(context.getString(R.string.cloud_backup_no_provider_dialog_message))
                 BackupOrchestrator.BackupOutcome.LOCK_CONTENTION ->
-                    UiState.Error("Backup already in progress")
+                    UiState.Error(context.getString(R.string.migration_error_backup_already_in_progress))
                 BackupOrchestrator.BackupOutcome.LOCAL_FAILED ->
-                    UiState.Error("Failed to create backup")
+                    UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
                 BackupOrchestrator.BackupOutcome.CLOUD_SUCCESS ->
-                    UiState.Success("Backup uploaded to cloud")
+                    UiState.Success(context.getString(R.string.migration_success_backup_uploaded_cloud))
                 BackupOrchestrator.BackupOutcome.CLOUD_PARTIAL_SUCCESS ->
-                    UiState.Success("Backup partially uploaded to cloud")
+                    UiState.Success(context.getString(R.string.migration_success_backup_partially_uploaded_cloud))
                 BackupOrchestrator.BackupOutcome.CLOUD_FAILED ->
-                    UiState.Error("Cloud upload failed")
+                    UiState.Error(context.getString(R.string.migration_error_cloud_upload_failed))
                 BackupOrchestrator.BackupOutcome.LOCAL_SUCCESS ->
-                    UiState.Success("Backup created")
+                    UiState.Success(context.getString(R.string.migration_success_backup_created))
             }
         }
     }
@@ -442,32 +470,45 @@ class BackupRestoreViewModel @JvmOverloads constructor(
      */
     fun uploadToEnabledClouds(
         context: Context,
-        dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+        dispatcher: CoroutineDispatcher = ioDispatcher
     ): Job = uploadToCloud(context, dispatcher)
 
     fun restoreFromDropbox(context: Context) {
-        viewModelScope.launch {
+        viewModelScope.launch(ioDispatcher) {
             val credential = TrainingApplication.readDropboxCredential()
             if (credential == null || !TrainingApplication.uploadToDropbox()) {
                 _uiState.value = UiState.Error(context.getString(R.string.dropbox_disconnected_status))
                 return@launch
             }
-            _uiState.value = UiState.Loading("Downloading from Dropbox...")
-            val tempFile = File(context.cacheDir, "dropbox_restore.attbackup")
-            val downloadSuccess = DropboxBackupManager.downloadBackup(context, tempFile)
-            if (downloadSuccess) {
-                val success = withContext(Dispatchers.IO) { 
-                    MigrationEngine.performFullRestore(context, tempFile, object : MigrationEngine.ProgressListener {
-                        override fun onProgress(message: String) {
-                            _uiState.value = UiState.Loading(message)
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_downloading_dropbox))
+            val tempFile = File(context.cacheDir, "dropbox_restore_${System.nanoTime()}.attbackup")
+            try {
+                val downloadSuccess = DropboxBackupManager.downloadBackup(context, tempFile)
+                if (downloadSuccess) {
+                    val success = MigrationEngine.performFullRestore(
+                        context,
+                        tempFile,
+                        object : MigrationEngine.ProgressListener {
+                            override fun onProgress(message: String) {
+                                _uiState.value = UiState.Loading(message)
+                            }
                         }
-                    }) 
+                    )
+                    if (!success) {
+                        _uiState.value = UiState.Error(context.getString(R.string.restore_failed))
+                    }
+                } else {
+                    _uiState.value = UiState.Error(context.getString(R.string.migration_error_dropbox_download_failed))
                 }
-                if (!success) {
-                    _uiState.value = UiState.Error("Restore failed")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e("BackupRestoreVM", "Dropbox restore failed", e)
+                _uiState.value = UiState.Error(context.getString(R.string.migration_error_dropbox_download_failed))
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
                 }
-            } else {
-                _uiState.value = UiState.Error("Failed to download from Dropbox")
             }
         }
     }
@@ -480,7 +521,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
             }
             var token = TrainingApplication.getGoogleDriveAuthToken()
             if (token.isNullOrBlank()) {
-                token = withContext(Dispatchers.IO) {
+                token = withContext(ioDispatcher) {
                     GoogleDriveAuthManager.refreshTokenSync(context.applicationContext ?: context).getOrNull()
                 }
             }
@@ -488,86 +529,119 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
                 return@launch
             }
-            _uiState.value = UiState.Loading("Creating backup...")
-            val backupFile = withContext(Dispatchers.IO) { 
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_creating_backup))
+            val backupFile = withContext(ioDispatcher) {
                 BackupManager.createBackup(context, object : BackupManager.ProgressListener {
                     override fun onProgress(message: String) {
                         _uiState.value = UiState.Loading(message)
                     }
-                }) 
+                })
             }
             if (backupFile != null) {
-                _uiState.value = UiState.Loading("Uploading to Google Drive...")
+                _uiState.value = UiState.Loading(context.getString(R.string.migration_status_uploading_google_drive))
                 val success = GoogleDriveBackupManager.uploadBackup(context, backupFile)
                 if (success) {
-                    _uiState.value = UiState.Success("Backup uploaded to Google Drive")
+                    _uiState.value = UiState.Success(
+                        context.getString(R.string.migration_success_backup_uploaded_google_drive)
+                    )
                 } else {
-                    _uiState.value = UiState.Error("Google Drive upload failed")
+                    _uiState.value = UiState.Error(
+                        context.getString(R.string.migration_error_google_drive_upload_failed)
+                    )
                 }
             } else {
-                _uiState.value = UiState.Error("Failed to create backup")
+                _uiState.value = UiState.Error(context.getString(R.string.migration_error_create_backup_failed))
             }
         }
     }
 
     fun restoreFromGoogleDrive(context: Context) {
-        viewModelScope.launch {
+        viewModelScope.launch(ioDispatcher) {
             if (!TrainingApplication.uploadToGoogleDrive()) {
                 _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
                 return@launch
             }
-            var token = TrainingApplication.getGoogleDriveAuthToken()
-            if (token.isNullOrBlank()) {
-                token = withContext(Dispatchers.IO) {
-                    GoogleDriveAuthManager.refreshTokenSync(context.applicationContext ?: context).getOrNull()
+            val tempFile = File(context.cacheDir, "google_drive_restore_${System.nanoTime()}.attbackup")
+            try {
+                var token = TrainingApplication.getGoogleDriveAuthToken()
+                if (token.isNullOrBlank()) {
+                    token = GoogleDriveAuthManager.refreshTokenSync(context.applicationContext ?: context).getOrNull()
                 }
-            }
-            if (token.isNullOrBlank()) {
-                _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
-                return@launch
-            }
-            _uiState.value = UiState.Loading("Downloading from Google Drive...")
-            val tempFile = File(context.cacheDir, "google_drive_restore.attbackup")
-            val downloadSuccess = GoogleDriveBackupManager.downloadBackup(context, tempFile)
-            if (downloadSuccess) {
-                val success = withContext(Dispatchers.IO) { 
-                    MigrationEngine.performFullRestore(context, tempFile, object : MigrationEngine.ProgressListener {
-                        override fun onProgress(message: String) {
-                            _uiState.value = UiState.Loading(message)
+                if (token.isNullOrBlank()) {
+                    _uiState.value = UiState.Error(context.getString(R.string.google_drive_disconnected_status))
+                    return@launch
+                }
+                _uiState.value = UiState.Loading(context.getString(R.string.migration_status_downloading_google_drive))
+                val downloadSuccess = GoogleDriveBackupManager.downloadBackup(context, tempFile)
+                if (downloadSuccess) {
+                    val success = MigrationEngine.performFullRestore(
+                        context,
+                        tempFile,
+                        object : MigrationEngine.ProgressListener {
+                            override fun onProgress(message: String) {
+                                _uiState.value = UiState.Loading(message)
+                            }
                         }
-                    }) 
+                    )
+                    if (!success) {
+                        _uiState.value = UiState.Error(context.getString(R.string.restore_failed))
+                    }
+                } else {
+                    _uiState.value = UiState.Error(
+                        context.getString(R.string.migration_error_google_drive_download_failed)
+                    )
                 }
-                if (!success) {
-                    _uiState.value = UiState.Error("Restore failed")
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (e: Exception) {
+                Log.e("BackupRestoreVM", "Google Drive restore failed", e)
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_google_drive_download_failed)
+                )
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
                 }
-            } else {
-                _uiState.value = UiState.Error("Failed to download from Google Drive")
             }
         }
     }
 
     fun performFullRestore(context: Context, uri: Uri) {
-        viewModelScope.launch(Dispatchers.IO) {
-            _uiState.value = UiState.Loading("Processing backup file...")
-            val tempFile = File(context.cacheDir, "restore_upload.attbackup")
+        viewModelScope.launch(ioDispatcher) {
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_processing_backup))
+            val tempFile = File(context.cacheDir, "restore_upload_${System.nanoTime()}.attbackup")
             try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
+                val input = context.contentResolver.openInputStream(uri)
+                    ?: throw IOException("Unable to open backup URI: $uri")
+                input.use { stream ->
                     FileOutputStream(tempFile).use { output ->
-                        input.copyTo(output)
+                        stream.copyTo(output)
                     }
                 }
-                
-                val success = MigrationEngine.performFullRestore(context, tempFile, object : MigrationEngine.ProgressListener {
-                    override fun onProgress(message: String) {
-                        _uiState.value = UiState.Loading(message)
+
+                val success = MigrationEngine.performFullRestore(
+                    context,
+                    tempFile,
+                    object : MigrationEngine.ProgressListener {
+                        override fun onProgress(message: String) {
+                            _uiState.value = UiState.Loading(message)
+                        }
                     }
-                })
+                )
                 if (!success) {
-                    _uiState.value = UiState.Error("Restore failed")
+                    _uiState.value = UiState.Error(context.getString(R.string.restore_failed))
                 }
                 // If success, the app restarts, so we don't need to update state
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _uiState.value = UiState.Error("Failed to process backup file: ${e.message}")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_process_backup_failed, e.message.orEmpty())
+                )
+            } finally {
+                if (tempFile.exists()) {
+                    tempFile.delete()
+                }
             }
         }
     }
@@ -584,25 +658,33 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 _uiState.value = UiState.Error(context.getString(R.string.restore_automatic_backup_not_found))
                 return@launch
             }
-            _uiState.value = UiState.Loading("Processing backup file...")
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_processing_backup))
             try {
-                val success = MigrationEngine.performFullRestore(context, backupFile, object : MigrationEngine.ProgressListener {
-                    override fun onProgress(message: String) {
-                        _uiState.value = UiState.Loading(message)
+                val success = MigrationEngine.performFullRestore(
+                    context,
+                    backupFile,
+                    object : MigrationEngine.ProgressListener {
+                        override fun onProgress(message: String) {
+                            _uiState.value = UiState.Loading(message)
+                        }
                     }
-                })
+                )
                 if (!success) {
                     _uiState.value = UiState.Error(context.getString(R.string.restore_failed))
                 }
+            } catch (ce: CancellationException) {
+                throw ce
             } catch (e: Exception) {
-                _uiState.value = UiState.Error("Failed to restore local backup: ${e.message}")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_restore_local_backup_failed, e.message.orEmpty())
+                )
             }
         }
     }
 
     fun analyzeImport(context: Context, uri: Uri): Job {
         return viewModelScope.launch(ioDispatcher) {
-            _uiState.value = UiState.Loading("Analyzing backup content...")
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_analyzing_backup))
             cleanupActiveStagedImport()
             val stagingRoot = File(context.cacheDir, "import_analysis")
             val stagedDir = File(stagingRoot, "session_${System.nanoTime()}")
@@ -621,14 +703,16 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                     _uiState.value = UiState.MappingRequired(uri, analysis)
                 } else {
                     stagedDir.deleteRecursively()
-                    _uiState.value = UiState.Error("No workouts found in backup file")
+                    _uiState.value = UiState.Error(context.getString(R.string.migration_error_no_workouts_in_backup))
                 }
-            } catch (ce: kotlinx.coroutines.CancellationException) {
+            } catch (ce: CancellationException) {
                 stagedDir.deleteRecursively()
                 throw ce
             } catch (e: Exception) {
                 stagedDir.deleteRecursively()
-                _uiState.value = UiState.Error("Analysis failed: ${e.message}")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_analysis_failed, e.message.orEmpty())
+                )
             } finally {
                 if (tempFile.exists()) {
                     tempFile.delete()
@@ -644,7 +728,7 @@ class BackupRestoreViewModel @JvmOverloads constructor(
         equipmentMapping: Map<Long, Long>
     ): Job {
         return viewModelScope.launch(ioDispatcher) {
-            _uiState.value = UiState.Loading("Preparing import...")
+            _uiState.value = UiState.Loading(context.getString(R.string.migration_status_preparing_import))
             val claimedSession = claimActiveStagedImport()
             val listener = object : ImportEngine.ProgressListener {
                 override fun onProgress(current: Int, total: Int, name: String) {
@@ -685,13 +769,17 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                     }
                 }
 
-                _uiState.value = UiState.Success("Successfully imported $importedCount workouts")
-            } catch (ce: kotlinx.coroutines.CancellationException) {
+                _uiState.value = UiState.Success(
+                    context.getString(R.string.migration_success_imported_workouts, importedCount)
+                )
+            } catch (ce: CancellationException) {
                 claimedSession?.stagedDir?.deleteRecursively()
                 throw ce
             } catch (e: Exception) {
                 claimedSession?.stagedDir?.deleteRecursively()
-                _uiState.value = UiState.Error("Import failed: ${e.message}")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_import_failed, e.message.orEmpty())
+                )
             } finally {
                 claimedSession?.stagedDir?.deleteRecursively()
             }
@@ -768,11 +856,13 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                         null
                     )
                 }
-            } catch (ce: kotlinx.coroutines.CancellationException) {
+            } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
                 Log.e("BackupRestoreVM", "Failed to import Strava archive", e)
-                _uiState.value = UiState.Error("Failed to import Strava archive: ${e.message}")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_strava_archive_failed, e.message.orEmpty())
+                )
             }
         }
     }
@@ -809,8 +899,11 @@ class BackupRestoreViewModel @JvmOverloads constructor(
             )
 
             if (discoveredUris.isEmpty()) {
-                val formatLabel = format.uppercase()
-                _uiState.value = UiState.Success(context.getString(R.string.import_directory_no_files_found, formatLabel), null)
+                val formatLabel = format.uppercase(Locale.ROOT)
+                _uiState.value = UiState.Success(
+                    context.getString(R.string.import_directory_no_files_found, formatLabel),
+                    null
+                )
                 return@launch
             }
 
@@ -848,7 +941,8 @@ class BackupRestoreViewModel @JvmOverloads constructor(
         var lastImportedWorkoutId: Long? = null
         var lastMergedWorkoutId: Long? = null
 
-        val progressFormatString = if (format.lowercase() == "fit") {
+        val normalizedFormat = format.lowercase(Locale.ROOT)
+        val progressFormatString = if (normalizedFormat == "fit") {
             context.getString(R.string.import_fit_progress, 0, totalFiles)
         } else {
             context.getString(R.string.import_workout_files_progress, 0, totalFiles)
@@ -874,7 +968,8 @@ class BackupRestoreViewModel @JvmOverloads constructor(
 
         withBulkImportBatch(enabled = totalFiles > 1) { batch ->
             sortedUris.forEachIndexed { index, uri ->
-                val progressStepString = if (format.lowercase() == "fit") {
+                currentCoroutineContext().ensureActive()
+                val progressStepString = if (normalizedFormat == "fit") {
                     context.getString(R.string.import_fit_progress, index + 1, totalFiles)
                 } else {
                     context.getString(R.string.import_workout_files_progress, index + 1, totalFiles)
@@ -882,14 +977,16 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 _uiState.value = UiState.Loading(progressStepString)
 
                 val displayName = ImportFileValidator.resolveDisplayName(context, uri)
-                val candidateBaseName = if (!displayName.isNullOrBlank() && !displayName.startsWith("legacy_import", ignoreCase = true)) {
+                val candidateBaseName = if (
+                    !displayName.isNullOrBlank() && !displayName.startsWith("legacy_import", ignoreCase = true)
+                ) {
                     displayName.substringBeforeLast(".").removeSuffix("-TMP").removeSuffix("~")
                 } else {
                     null
                 }
                 val incomingSource = displayName?.let {
                     com.atrainingtracker.trainingtracker.migration.parsers.WorkoutParser.forFormat(it)?.workoutSource
-                } ?: LegacyImportEngine.resolveSourceFromFormatHint(format)
+                } ?: LegacyImportEngine.resolveSourceFromFormatHint(normalizedFormat)
 
                 // REQ-MIG-063.1: Skip fast-skip on single-file explicit imports so users can merge same-format files;
                 // on multi-file batches use format-aware canFastSkip so cross-format duplicates proceed to merge.
@@ -901,14 +998,14 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                     return@forEachIndexed
                 }
 
-                val fileName = displayName?.takeIf { it.isNotBlank() } ?: "import_${System.currentTimeMillis()}_$index.$format"
-                val tempFile = File(context.cacheDir, fileName)
+                val importTempDir = File(File(context.cacheDir, "import_temp"), "saf_${System.nanoTime()}_$index")
                 try {
-                    context.contentResolver.openInputStream(uri)?.use { input ->
-                        tempFile.outputStream().use { output -> input.copyTo(output) }
+                    val tempFile = stageSafImportFile(context, uri, displayName, normalizedFormat, index, importTempDir)
+                    val fileExt = if (tempFile.name.contains('.')) {
+                        tempFile.name.substringAfterLast('.').lowercase(Locale.ROOT)
+                    } else {
+                        normalizedFormat
                     }
-
-                    val fileExt = if (fileName.contains('.')) fileName.substringAfterLast('.').lowercase() else format.lowercase()
                     val effectiveSource = LegacyImportEngine.resolveSourceFromFormatHint(fileExt) ?: incomingSource
                     val result = when (fileExt) {
                         "tcx" -> LegacyImportEngine.importFromTcxResult(context, tempFile, createLegacyListener(), uploadToStravaOnImport)
@@ -944,11 +1041,13 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                         }
                         LegacyImportEngine.ImportStatus.FAILED -> failedCount++
                     }
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.e("BackupRestoreVM", "Failed to import $format URI $uri: ${e.message}", e)
                     failedCount++
                 } finally {
-                    tempFile.delete()
+                    importTempDir.deleteRecursively()
                 }
             }
 
@@ -967,14 +1066,19 @@ class BackupRestoreViewModel @JvmOverloads constructor(
                 context.getString(R.string.import_single_merged_success),
                 lastMergedWorkoutId
             )
-        } else if (totalFiles == 1 && format.lowercase() != "fit") {
-            val fileExt = format.uppercase()
+        } else if (totalFiles == 1 && normalizedFormat != "fit") {
+            val fileExt = format.uppercase(Locale.ROOT)
             if (importedCount > 0) {
-                _uiState.value = UiState.Success("Successfully imported workout from $fileExt file.", lastImportedWorkoutId)
+                _uiState.value = UiState.Success(
+                    context.getString(R.string.migration_success_imported_single_format, fileExt),
+                    lastImportedWorkoutId
+                )
             } else if (skippedCount > 0) {
                 _uiState.value = UiState.Success(context.getString(R.string.import_fit_summary_success, 0, 1), null)
             } else {
-                _uiState.value = UiState.Error("Failed to import workout. It might already exist or the file format is invalid.")
+                _uiState.value = UiState.Error(
+                    context.getString(R.string.migration_error_single_workout_import_failed)
+                )
             }
         } else {
             val resultMsg = when {
@@ -996,13 +1100,34 @@ class BackupRestoreViewModel @JvmOverloads constructor(
         }
     }
 
+    private fun stageSafImportFile(
+        context: Context,
+        uri: Uri,
+        displayName: String?,
+        normalizedFormat: String,
+        index: Int,
+        importTempDir: File
+    ): File {
+        importTempDir.mkdirs()
+        val safeFormat = normalizedFormat.filter { it.isLetterOrDigit() }.ifBlank { "dat" }
+        val rawFileName = displayName?.takeIf { it.isNotBlank() }
+            ?: "import_${System.currentTimeMillis()}_$index.$safeFormat"
+        val tempFile = SecureZipExtractor.sanitizeDriveFileName(rawFileName, importTempDir)
+        val input = context.contentResolver.openInputStream(uri)
+            ?: throw IOException("Unable to open workout URI: $uri")
+        input.use { stream ->
+            tempFile.outputStream().use { output -> stream.copyTo(output) }
+        }
+        return tempFile
+    }
+
     fun bulkRecoverLegacyData(
         context: Context,
         format: String = "all",
-        dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+        dispatcher: CoroutineDispatcher = ioDispatcher
     ): Job = executeBulkCloudRecovery(
         dispatcher = dispatcher,
-        initMessage = "Initializing legacy recovery...",
+        initMessage = context.getString(R.string.migration_status_initializing_legacy_recovery),
         precheckErrorMessage = {
             val credential = TrainingApplication.readDropboxCredential()
             if (credential == null || !TrainingApplication.uploadToDropbox()) {
@@ -1020,10 +1145,10 @@ class BackupRestoreViewModel @JvmOverloads constructor(
     fun bulkRecoverGoogleDriveData(
         context: Context,
         format: String = "all",
-        dispatcher: kotlinx.coroutines.CoroutineDispatcher = Dispatchers.IO
+        dispatcher: CoroutineDispatcher = ioDispatcher
     ): Job = executeBulkCloudRecovery(
         dispatcher = dispatcher,
-        initMessage = "Initializing Google Drive recovery...",
+        initMessage = context.getString(R.string.migration_status_initializing_google_drive_recovery),
         precheckErrorMessage = {
             if (!TrainingApplication.uploadToGoogleDrive()) {
                 context.getString(R.string.google_drive_disconnected_status)
@@ -1130,24 +1255,20 @@ class BackupRestoreViewModel @JvmOverloads constructor(
             minAltPos: LatLng?,
             maxAltPos: LatLng?
         ): LegacyImportEngine.ClusterDecision {
-            // ATT-349: Throttling. Pause background engine if 10 items are already pending resolution.
-            interactionSemaphore.acquire()
-
-            val deferred = CompletableDeferred<LegacyImportEngine.ClusterDecision>()
-            
-            // ATT-316: Add to queue and wait. 
-            // We no longer pre-fetch clusters here to avoid stale data in the queue (ATT-316 Refined)
-            val interaction = ClusterInteraction(
-                date, start, end, apex, distance, bSportType, polyline, deferred,
-                workoutName, candidateSportTypes, minAltPos, maxAltPos
-            )
-            _interactionQueue.update { it + interaction }
-            
-            val decision = deferred.await()
-
-            // Resolve permit once user has made a decision
-            interactionSemaphore.release()
-            return decision
+            // ATT-349 / REQ-MIG-067.2: Balanced semaphore permit & guaranteed queue cleanup on cancellation
+            return interactionSemaphore.withPermit {
+                val deferred = CompletableDeferred<LegacyImportEngine.ClusterDecision>()
+                val interaction = ClusterInteraction(
+                    date, start, end, apex, distance, bSportType, polyline, deferred,
+                    workoutName, candidateSportTypes, minAltPos, maxAltPos
+                )
+                try {
+                    _interactionQueue.update { it + interaction }
+                    deferred.await()
+                } finally {
+                    _interactionQueue.update { queue -> queue.filterNot { it === interaction } }
+                }
+            }
         }
     }
 

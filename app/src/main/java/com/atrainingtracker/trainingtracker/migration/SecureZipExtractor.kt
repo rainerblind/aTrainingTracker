@@ -33,6 +33,8 @@ object SecureZipExtractor {
     const val MAX_COMPRESSION_RATIO = 100.0
     const val MIN_BYTES_FOR_RATIO_CHECK = 10L * 1024L * 1024L // 10 MB floor avoids sparse SQLite false positives
     private const val STREAMING_COMPRESSED_BUFFER_TOLERANCE_BYTES = 512L
+    private const val ASCII_CONTROL_MAX = 0x1F
+    private const val ASCII_DEL = 0x7F
 
     val DEFAULT_ALLOWED_TOP_LEVEL_DIRS = setOf("databases", "shared_prefs", "datastore")
 
@@ -386,12 +388,13 @@ object SecureZipExtractor {
     }
 
     /**
-     * Sanitizes a remote cloud filename (Google Drive or Dropbox), ensuring it does not contain
-     * path separators or relative traversal elements, and guarantees the returned [File] resides
-     * strictly within [workerDir] (`REQ-MIG-040`, `REQ-MIG-056`, `REQ-MIG-061.3`).
+     * Sanitizes a remote cloud or SAF filename, rejecting control characters (`0x00..0x1F`, `0x7F`),
+     * path separators, relative traversal (`..`), Windows drive prefixes (`^[A-Za-z]:`), and
+     * existing/dangling symlinks, and guarantees the lexical and canonical [File] resides strictly
+     * within [workerDir] (`REQ-MIG-040`, `REQ-MIG-056`, `REQ-MIG-061.3`, `REQ-MIG-067.1`).
      */
     fun sanitizeDriveFileName(fileName: String, workerDir: File): File {
-        if ('\u0000' in fileName || fileName.contains('/') || fileName.contains('\\') || fileName.contains("..")) {
+        if (hasUnsafeFileNamePattern(fileName)) {
             throw SecurityException("Invalid remote file name containing path traversal characters: $fileName")
         }
         val safeName = File(fileName).name
@@ -403,6 +406,24 @@ object SecureZipExtractor {
         if (!targetPath.startsWith(workerPath) || targetPath == workerPath) {
             throw SecurityException("Path traversal attempt in Drive filename: $fileName")
         }
+        if (Files.isSymbolicLink(targetPath)) {
+            throw SecurityException("Symbolic link target rejected for filename: $fileName")
+        }
+        val canonicalWorker = workerDir.canonicalFile.toPath()
+        val canonicalTarget = targetPath.toFile().canonicalFile.toPath()
+        if (!canonicalTarget.startsWith(canonicalWorker) || canonicalTarget == canonicalWorker) {
+            throw SecurityException("Canonical path traversal attempt in filename: $fileName")
+        }
         return targetPath.toFile()
+    }
+
+    private fun hasUnsafeFileNamePattern(fileName: String): Boolean {
+        val hasControlChar = fileName.any { it.code <= ASCII_CONTROL_MAX || it.code == ASCII_DEL }
+        val hasWindowsDrivePrefix = fileName.length >= 2 && fileName[0].isLetter() && fileName[1] == ':'
+        return hasControlChar ||
+            hasWindowsDrivePrefix ||
+            fileName.contains('/') ||
+            fileName.contains('\\') ||
+            fileName.contains("..")
     }
 }

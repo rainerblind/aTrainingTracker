@@ -88,5 +88,11 @@ data class ZoneGaugeState(
         emptyList()
     },
     val zoneLabels: List<String>? = null,
-    val thresholdMarkers: List<ZoneThresholdMarker> = emptyList()
+    val thresholdMarkers: List<ZoneThresholdMarker> = emptyList(),
+    /**
+     * When `true`, [ZoneGaugeBar] resolves 5-tier Running Dynamics physiological form segment colors
+     * dynamically via [com.atrainingtracker.trainingtracker.ui.theme.TTColor.runningFormBandColor]
+     * for the active Light/Dark/AMOLED theme (`REQ-TRK-103.3`, `ATT-8194`).
+     */
+    val useRunningFormThemePalette: Boolean = false
 )

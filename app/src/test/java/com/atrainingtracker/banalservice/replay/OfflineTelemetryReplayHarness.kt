@@ -290,6 +290,10 @@ object OfflineTelemetryReplayHarness {
         var lastGnssBearing: Double? = null
         var lastGnssAcc: Double? = null
         var lastGnssMs = Long.MIN_VALUE
+        var lastFreshMovingGnssMs = Long.MIN_VALUE
+        var outageZuptApplied = false
+        var lastFootstrikePollMs = Long.MIN_VALUE
+        var cachedFootstrikeActive = false
         var lastGnssAltMs = Long.MIN_VALUE
         var lastGnssAltAcc: Double? = null
         var lastWheelSpeed: Double? = null
@@ -444,6 +448,18 @@ object OfflineTelemetryReplayHarness {
             recordEkfAltitude(tMs)
         }
 
+        fun hasActiveLocomotion(tMs: Long): Boolean {
+            if (currentMode.profile.forceStationaryPinning) return false
+            if (classifier.currentStepFrequencyHz(tMs) != null) return true
+            if (lastFootstrikePollMs == Long.MIN_VALUE || tMs < lastFootstrikePollMs ||
+                (tMs - lastFootstrikePollMs) >= KinematicDistanceIntegrator.OUTAGE_LOCOMOTION_POLL_INTERVAL_MS
+            ) {
+                cachedFootstrikeActive = classifier.hasActiveRunFootstrike(tMs)
+                lastFootstrikePollMs = tMs
+            }
+            return cachedFootstrikeActive
+        }
+
         fun emitUpToSecond(targetSec: Long) {
             while (nextEmitSec <= targetSec) {
                 val secMs = nextEmitSec * 1_000L
@@ -471,7 +487,13 @@ object OfflineTelemetryReplayHarness {
                 }
 
                 val wheelEvalEmit = wheelFreshnessTracker.evaluateAt(secMs, 2.136)
-                val isStatEmit = (currentMode.profile.forceStationaryPinning &&
+                val outageZuptEmit = KinematicDistanceIntegrator.shouldForceOutageZupt(
+                    secMs, lastFreshMovingGnssMs, currentMode.profile.forceStationaryPinning,
+                    wheelEvalEmit.isAnyWheelFreshlyMoving
+                ) { hasActiveLocomotion(secMs) }
+                val freezeEmit = outageZuptEmit &&
+                    (odometryEkf.speedMps > 0.0 || lastFreshMovingGnssMs != Long.MIN_VALUE || outageZuptApplied)
+                val isStatEmit = freezeEmit || (currentMode.profile.forceStationaryPinning &&
                     !wheelEvalEmit.isAnyWheelFreshlyMoving && odometryEkf.speedMps <= 0.25) ||
                     (wheelEvalEmit.isWheelConfirmedStationary && (lastGnssSpeed == null || lastGnssSpeed!! <= 0.6))
                 val speed = if (isStatEmit) 0.0 else odometryEkf.speedMps.coerceAtLeast(0.0)
@@ -706,13 +728,27 @@ object OfflineTelemetryReplayHarness {
                             if (lastGyroMs != Long.MIN_VALUE && tMs > lastGyroMs) {
                                 val dt = (tMs - lastGyroMs) / 1000.0
                                 if (dt in 0.001..0.5) {
-                                    if (wheelStateGyro.hasStaleHeldWheel && wheelStateGyro.physicalUpperBoundSpeedMps.isFinite()) {
-                                        odometryEkf.applySpeedUpperBound(wheelStateGyro.physicalUpperBoundSpeedMps, 0.25, tMs)
+                                    val outageZupt = KinematicDistanceIntegrator.shouldForceOutageZupt(
+                                        tMs, lastFreshMovingGnssMs, currentMode.profile.forceStationaryPinning,
+                                        wheelStateGyro.isAnyWheelFreshlyMoving
+                                    ) { hasActiveLocomotion(tMs) }
+                                    val shouldFreezeEkf = outageZupt &&
+                                        (odometryEkf.speedMps > 0.0 || lastFreshMovingGnssMs != Long.MIN_VALUE || outageZuptApplied)
+                                    if (shouldFreezeEkf) {
+                                        if (odometryEkf.speedMps > 0.0 || !outageZuptApplied) {
+                                            odometryEkf.applyZeroVelocityUpdate(tMs)
+                                            outageZuptApplied = true
+                                        }
+                                        odometryEkf.predict(dt, yawRate, tMs, currentMode.profile.gyroNoiseScale, isStationary = true)
+                                    } else {
+                                        if (wheelStateGyro.hasStaleHeldWheel && wheelStateGyro.physicalUpperBoundSpeedMps.isFinite()) {
+                                            odometryEkf.applySpeedUpperBound(wheelStateGyro.physicalUpperBoundSpeedMps, 0.25, tMs)
+                                        }
+                                        odometryEkf.predict(dt, yawRate, tMs, currentMode.profile.gyroNoiseScale)
                                     }
-                                    odometryEkf.predict(dt, yawRate, tMs, currentMode.profile.gyroNoiseScale)
-                                    val isStatPin = currentMode.profile.forceStationaryPinning &&
+                                    val isStatPin = shouldFreezeEkf || (currentMode.profile.forceStationaryPinning &&
                                         !wheelStateGyro.isAnyWheelFreshlyMoving &&
-                                        odometryEkf.speedMps <= 0.25
+                                        odometryEkf.speedMps <= 0.25)
                                     val wheelSuppresses6B = wheelStateGyro.isAnyWheelFreshlyMoving ||
                                         wheelStateGyro.hasStaleHeldWheel
                                     val gapFlush = kinematicDistanceIntegrator.onKinematicStep(
@@ -948,10 +984,14 @@ object OfflineTelemetryReplayHarness {
                                                     effAcc, hypot(eastM - odometryEkf.eastMeters, northM - odometryEkf.northMeters)
                                                 )
                                             }
-                                        } else if (!newlyAnchored && (cold.shouldReleasePin ||
-                                                wheelStateGnss.isAnyWheelFreshlyMoving || coldStartHelper.hasAnchoredHeading)
-                                        ) {
-                                            coldStartHelper.clearPoorColdStartAnchor()
+                                        } else {
+                                            lastFreshMovingGnssMs = tMs
+                                            outageZuptApplied = false
+                                            if (!newlyAnchored && (cold.shouldReleasePin ||
+                                                    wheelStateGnss.isAnyWheelFreshlyMoving || coldStartHelper.hasAnchoredHeading)
+                                            ) {
+                                                coldStartHelper.clearPoorColdStartAnchor()
+                                            }
                                         }
                                     }
                                     phoneRunningDynamics.onTravelHeading(
@@ -1030,6 +1070,7 @@ object OfflineTelemetryReplayHarness {
                                         syncCadenceSportHint(tMs)
                                     }
                                     odometryEkf.updateSpeed(eff, variance, tMs)
+                                    if (eff > 0.1) outageZuptApplied = false
                                 }
                                 WheelSpeedFreshnessTracker.SpeedAction.STALE_UPPER_BOUND -> {
                                     if (wheelDec.notifyClassifierZero) classifier.ingestWheelSpeed(0.0, tMs)

@@ -47,6 +47,7 @@ data class CropWorkoutUiState(
     val isCropping: Boolean = false,
     val errorMessageResId: Int? = null,
     val workoutName: String = "",
+    val sportTypeId: Long? = null,
     val bSportType: BSportType = BSportType.UNKNOWN,
     val totalPoints: Int = 0,
     val startIndex: Int = 0,

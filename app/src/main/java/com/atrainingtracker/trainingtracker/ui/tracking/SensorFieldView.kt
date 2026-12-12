@@ -204,6 +204,30 @@ fun resolveWPrimeBatteryHeight(viewSize: ViewSize, isBarOnly: Boolean): Dp =
     }
 
 /**
+ * Resolves the effective [SparklineZoneThresholds] for a Cockpit tile sparkline (`REQ-TRK-082`, `REQ-TRK-103.3`).
+ * When rendering [ScreenMode.CONFIGURATION] previews without live samples (`!hasLiveSamples && !isPlaceholder`),
+ * maps sensors whose real physiological cutoffs differ from [DEFAULT_PREVIEW_SPARKLINE_SAMPLES] (`130..171`)
+ * (`W_PRIME_BAL` and Running Dynamics form sensors `VO`/`GCT`/`VR`) onto preview-calibrated thresholds so the
+ * multi-zone gradient previews faithfully instead of collapsing into a monochrome band.
+ */
+internal fun resolveEffectiveSparklineZoneThresholds(
+    sensorType: SensorType?,
+    graphColor: String,
+    configuredThresholds: SparklineZoneThresholds?,
+    hasLiveSamples: Boolean,
+    isPlaceholder: Boolean
+): SparklineZoneThresholds? {
+    if (graphColor != "DYNAMIC_ZONE") return null
+    val needsPreviewCalibration = sensorType == SensorType.W_PRIME_BAL ||
+        RunningDynamicsFormGaugeMath.isFormGaugeSensor(sensorType)
+    return if (!hasLiveSamples && !isPlaceholder && needsPreviewCalibration) {
+        resolvePreviewSparklineZoneThresholds(sensorType, graphColor)
+    } else {
+        configuredThresholds
+    }
+}
+
+/**
  * A Composable that displays a single sensor field.
  * It is a "dumb" component that simply renders the FieldState it's given.
  */
@@ -376,6 +400,7 @@ fun SensorFieldView(
                 val hasActiveBar = fieldState.showBar && (
                     fieldState.zoneGaugeState != null ||
                     fieldState.pedalBalanceState != null ||
+                    fieldState.groundContactBalanceState != null ||
                     fieldState.wPrimeBatteryState != null
                 )
                 val hasActiveVisual = hasActiveBar || fieldState.showGraph
@@ -450,6 +475,19 @@ fun SensorFieldView(
                         )
                     }
 
+                    // Optional Running Ground Contact Balance Symmetry Bar (REQ-TRK-103.2, ATT-8194)
+                    if (fieldState.showBar && fieldState.groundContactBalanceState != null) {
+                        Spacer(modifier = Modifier.height(4.dp))
+                        GroundContactBalanceBar(
+                            state = fieldState.groundContactBalanceState,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 4.dp),
+                            trackHeight = resolvePedalBalanceTrackHeight(fieldState.viewSize, isBarOnly = !fieldState.showValue),
+                            showDirectionalPercentages = !fieldState.showValue
+                        )
+                    }
+
                     // Optional W' Anaerobic Battery Gauge Bar (REQ-UI-416, REQ-TRK-046, REQ-UI-436)
                     if (fieldState.showBar && fieldState.wPrimeBatteryState != null) {
                         Spacer(modifier = Modifier.height(4.dp))
@@ -482,15 +520,13 @@ fun SensorFieldView(
                             fieldState.graphHorizonSeconds
                         )
                         val isPlaceholder = resolveSparklineIsPlaceholder(hasLiveSamples, screenMode)
-                        val sparklineZoneThresholds = if (fieldState.graphColor == "DYNAMIC_ZONE") {
-                            if (!hasLiveSamples && !isPlaceholder && fieldState.sensorType == SensorType.W_PRIME_BAL) {
-                                resolvePreviewSparklineZoneThresholds(fieldState.sensorType, fieldState.graphColor)
-                            } else {
-                                fieldState.sparklineZoneThresholds
-                            }
-                        } else {
-                            null
-                        }
+                        val sparklineZoneThresholds = resolveEffectiveSparklineZoneThresholds(
+                            sensorType = fieldState.sensorType,
+                            graphColor = fieldState.graphColor,
+                            configuredThresholds = fieldState.sparklineZoneThresholds,
+                            hasLiveSamples = hasLiveSamples,
+                            isPlaceholder = isPlaceholder
+                        )
                         val effectiveYAxisMin = if (hasLiveSamples) fieldState.sparklineYAxisMin else null
                         val effectiveYAxisMax = if (hasLiveSamples) fieldState.sparklineYAxisMax else null
 

@@ -60,6 +60,7 @@ import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 
 /**
  * Compact, high-visibility horizontal segmented training zone gauge bar (REQ-UI-376, REQ-UI-390, REQ-UI-436).
@@ -90,6 +91,15 @@ fun ZoneGaugeBar(
     showBadge: Boolean = false
 ) {
     if (state.segmentColors.isEmpty()) return
+
+    val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+    val resolvedSegmentColors = if (state.useRunningFormThemePalette) {
+        (1..state.segmentColors.size).map { band ->
+            TTColor.runningFormBandColor(band, isDarkTheme = isDarkSurface)
+        }
+    } else {
+        state.segmentColors
+    }
 
     val isStale = state.needleFraction == null || !state.needleFraction.isFinite()
     val trackAlpha = if (isStale) 0.35f else 1.0f
@@ -125,7 +135,7 @@ fun ZoneGaugeBar(
                     .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
-                    state.segmentColors.forEachIndexed { index, color ->
+                    resolvedSegmentColors.forEachIndexed { index, color ->
                         val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                         Box(
                             modifier = Modifier
@@ -133,7 +143,7 @@ fun ZoneGaugeBar(
                                 .fillMaxHeight()
                                 .background(color.copy(alpha = trackAlpha))
                         )
-                        if (index < state.segmentColors.lastIndex) {
+                        if (index < resolvedSegmentColors.lastIndex) {
                             Spacer(
                                 modifier = Modifier
                                     .width(1.dp)
@@ -146,14 +156,14 @@ fun ZoneGaugeBar(
             }
 
             // Elevated Active Zone Segment Pill (REQ-UI-436.1)
-            if (!isStale && state.activeZoneIndex != null && state.activeZoneIndex in 1..state.segmentColors.size) {
+            if (!isStale && state.activeZoneIndex != null && state.activeZoneIndex in 1..resolvedSegmentColors.size) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(reservedActiveTrackHeight),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    state.segmentColors.forEachIndexed { index, color ->
+                    resolvedSegmentColors.forEachIndexed { index, color ->
                         val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                         if (index == state.activeZoneIndex - 1) {
                             val activeShape = RoundedCornerShape(reservedActiveTrackHeight / 4)
@@ -168,7 +178,7 @@ fun ZoneGaugeBar(
                         } else {
                             Spacer(modifier = Modifier.weight(segmentWeight))
                         }
-                        if (index < state.segmentColors.lastIndex) {
+                        if (index < resolvedSegmentColors.lastIndex) {
                             Spacer(modifier = Modifier.width(1.dp))
                         }
                     }
@@ -292,36 +302,60 @@ fun ZoneGaugeBar(
         }
 
         // 2. Centered Under-Segment Active Zone Badge
-        if (showBadge && state.activeZoneIndex != null && state.activeZoneIndex in 1..state.segmentColors.size) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 2.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                state.segmentColors.indices.forEach { index ->
-                    val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
-                    Box(
-                        modifier = Modifier.weight(segmentWeight),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        if (index == state.activeZoneIndex - 1) {
-                            val badgeLabel = state.zoneLabels?.getOrNull(index) ?: "Z${state.activeZoneIndex}"
-                            Text(
-                                text = badgeLabel,
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = MaterialTheme.colorScheme.onSurface,
-                                maxLines = 1,
-                                softWrap = false,
-                                modifier = Modifier.testTag("zone_gauge_badge")
-                            )
+        if (showBadge && state.activeZoneIndex != null && state.activeZoneIndex in 1..resolvedSegmentColors.size) {
+            val activeIndex = state.activeZoneIndex - 1
+            val badgeLabel = state.zoneLabels?.getOrNull(activeIndex) ?: "Z${state.activeZoneIndex}"
+            if (state.useRunningFormThemePalette) {
+                // Full-width centered badge prevents multi-character localized form words ("Mittel", "Dobra")
+                // from clipping inside narrow 1/5 segment boxes on 2-column tiles at 130% scale (Rule 8.5).
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        ),
+                        color = resolvedSegmentColors[activeIndex],
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.testTag("zone_gauge_badge")
+                    )
+                }
+            } else {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    resolvedSegmentColors.indices.forEach { index ->
+                        val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
+                        Box(
+                            modifier = Modifier.weight(segmentWeight),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (index == activeIndex) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.Bold
+                                    ),
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.testTag("zone_gauge_badge")
+                                )
+                            }
                         }
-                    }
-                    if (index < state.segmentColors.lastIndex) {
-                        Spacer(modifier = Modifier.width(1.dp))
+                        if (index < resolvedSegmentColors.lastIndex) {
+                            Spacer(modifier = Modifier.width(1.dp))
+                        }
                     }
                 }
             }

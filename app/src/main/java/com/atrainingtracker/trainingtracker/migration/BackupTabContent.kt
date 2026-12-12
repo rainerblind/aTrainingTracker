@@ -32,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 /**
  * Composable rendering the Backup tab of [ImportBackupTabsScreen].
@@ -196,7 +197,9 @@ internal fun BackupTabContentLayout(
                             onValueChange = {},
                             readOnly = true,
                             trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-                            modifier = Modifier.menuAnchor().fillMaxWidth(),
+                            modifier = Modifier
+                                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                                .fillMaxWidth(),
                             colors = ExposedDropdownMenuDefaults.textFieldColors(
                                 focusedContainerColor = MaterialTheme.colorScheme.surface,
                                 unfocusedContainerColor = MaterialTheme.colorScheme.surface
@@ -220,7 +223,11 @@ internal fun BackupTabContentLayout(
 
                     lastBackupInfo?.let { info ->
                         Spacer(modifier = Modifier.height(12.dp))
-                        val dateStr = DateFormat.getDateTimeInstance().format(Date(info.timestamp))
+                        val dateStr = if (info.timestamp > 0L) {
+                            DateFormat.getDateTimeInstance().format(Date(info.timestamp))
+                        } else {
+                            stringResource(R.string.unknown)
+                        }
                         val (statusText, statusColor) = when (info.status) {
                             "SUCCESS" -> stringResource(R.string.last_backup, dateStr) to MaterialTheme.colorScheme.primary
                             "LOCAL_SUCCESS" -> stringResource(R.string.last_backup_local_success, dateStr) to MaterialTheme.colorScheme.primary
@@ -247,7 +254,7 @@ internal fun BackupTabContentLayout(
                                         "local" -> stringResource(R.string.backup_target_local)
                                         "dropbox" -> stringResource(R.string.backup_target_dropbox)
                                         "google_drive" -> stringResource(R.string.backup_target_google_drive)
-                                        else -> targetKey.replaceFirstChar { it.uppercase() }
+                                        else -> targetKey.replaceFirstChar { it.uppercase(Locale.ROOT) }
                                     }
                                     Surface(
                                         shape = RoundedCornerShape(8.dp),

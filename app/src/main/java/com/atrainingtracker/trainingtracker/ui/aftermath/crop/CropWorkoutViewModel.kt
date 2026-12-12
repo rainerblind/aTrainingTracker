@@ -91,10 +91,17 @@ class CropWorkoutViewModel @JvmOverloads constructor(
         loadJob = viewModelScope.launch {
             val workout = repository.allWorkouts.value.find { it.id == workoutId }
                 ?: withContext(ioDispatcher) { repository.getWorkoutDataDirect(workoutId) }
+            val resolvedSportTypeId = workout?.sportId?.takeIf { it > 0L }
             val resolvedSportType = workout?.bSportType ?: BSportType.UNKNOWN
             val points = repository.getCropSamplePoints(workoutId)
             _uiState.update { current ->
-                buildLoadedUiState(current, workout?.workoutName ?: "", resolvedSportType, points)
+                buildLoadedUiState(
+                    current = current,
+                    workoutName = workout?.workoutName ?: "",
+                    sportTypeId = resolvedSportTypeId,
+                    resolvedSportType = resolvedSportType,
+                    points = points
+                )
             }
         }
     }
@@ -102,6 +109,7 @@ class CropWorkoutViewModel @JvmOverloads constructor(
     private fun buildLoadedUiState(
         current: CropWorkoutUiState,
         workoutName: String,
+        sportTypeId: Long?,
         resolvedSportType: BSportType,
         points: List<CropSamplePoint>
     ): CropWorkoutUiState {
@@ -109,6 +117,7 @@ class CropWorkoutViewModel @JvmOverloads constructor(
             return current.copy(
                 isLoading = false,
                 workoutName = workoutName,
+                sportTypeId = sportTypeId,
                 bSportType = resolvedSportType,
                 errorMessageResId = R.string.crop_export_failed_retry,
                 points = emptyList(),
@@ -125,6 +134,7 @@ class CropWorkoutViewModel @JvmOverloads constructor(
         return current.copy(
             isLoading = false,
             workoutName = workoutName,
+            sportTypeId = sportTypeId,
             bSportType = resolvedSportType,
             totalPoints = total,
             startIndex = 0,

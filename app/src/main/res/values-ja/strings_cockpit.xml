@@ -105,4 +105,13 @@
     <string name="cockpit_weight_unit_kg">kg</string>
     <string name="cockpit_weight_unit_lbs">lbs</string>
     <string name="cockpit_ftp_baseline_format">FTP: %1$s</string>
+    <!-- Running Dynamics Cockpit Form & Symmetry Indicators (REQ-TRK-103 / ATT-8194) -->
+    <string name="running_form_band_1_short">優秀</string>
+    <string name="running_form_band_2_short">良好</string>
+    <string name="running_form_band_3_short">平均</string>
+    <string name="running_form_band_4_short">やや高</string>
+    <string name="running_form_band_5_short">高い</string>
+    <string name="gct_balance_status_balanced">均衡</string>
+    <string name="gct_balance_status_moderate">やや偏り</string>
+    <string name="gct_balance_status_severe">非対称</string>
 </resources>

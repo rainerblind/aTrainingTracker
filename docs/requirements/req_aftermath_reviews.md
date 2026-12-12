@@ -1,7 +1,7 @@
 # Living Requirements: Jubilee Milestones & App Reviews
 
 **Document ID**: `DOC-REQ-REVIEWS`  
-**Version**: 1.0.33  
+**Version**: 1.0.35  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  
 **Scope**: Milestone workout auto-naming, jubilee achievements, Google Play in-app reviews, athlete feedback, and supporter tier promotions.  
-**Total Requirements**: 27
+**Total Requirements**: 28
 
 ---
 
@@ -744,6 +744,26 @@
   • *Given* Light, Dark, and AMOLED themes and `de`/`pl`/`en` locales, *When* scrubbing, toggling Distance/Time, opening `FullScreenWorkoutMapOverlay`, or reordering/hiding charts in `TelemetryChartsConfigSheet`, *Then* all charts stay 1:1 synchronized (`startPadding = 50.dp`), persist order/visibility/color overrides, appear in the full-screen map scrubber, and render with zero mid-word wrapping or collisions.
 - **Invariants**: Preserves `REQ-REV-021` & `REQ-REV-025` canonical prefix order (`SPEED_PACE..GROUND_CONTACT_TIME`), `Rule 64` plot alignment, `REQ-UI-2797` `Ø` collision priority, `Rule 69/70` marginal histogram clamping, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` (`WorkoutRepository.kt <= 5,117` LoC, `TelemetryMetricGraph.kt <= 1,965` LoC).
 
+### REQ-REV-029: Aftermath Collapsible & Reorderable Running Dynamics Summary Card with L/R GCT Balance Symmetry Bar & Strict Data-Gated Visibility (`ATT-8194`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-REV-029`
+- **System Requirement(s)**: Derived (SW-only) — Post-workout Running Dynamics summary card coordinating with `ATT-10308`'s synchronized time-series charts without SQLite schema changes or hardware changes.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `RunningDynamicsSummary.kt`, `RunningDynamicsSummaryCard.kt`, `WorkoutData.kt`, `WorkoutDataMapper.kt`, `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `values*/strings_workout_details.xml`
+- **Localization Parity**: Reuses 9-locale Running Dynamics metric names & unit resources; adds 9-locale `workout_detail_section_running_dynamics`, `running_dynamics_summary_range_format`, `running_dynamics_expand_cd`, and `running_dynamics_collapse_cd` across `values*/strings_workout_details.xml`.
+- **Rationale**: While `ATT-10308` provides synchronized time-series graphs for all 5 Running Dynamics channels, runners also need an immediate post-workout summary card displaying workout averages, min/max ranges, physiological 5-tier form badges, and a visual L/R GCT Balance symmetry bar right in Workout Details — while keeping cycling workouts and non-RD runs 100% clutter-free.
+- **Description**:
+  1. *Symmetric Running Dynamics Summary Resolution & Strict Zero-Clutter Gating (`REQ-REV-029.1`)*: `WorkoutDataMapper.fromSnapshot()` (with `RunningDynamicsSummary.fromPathPoints` fallback) SHALL resolve validated workout `avg`/`min`/`max` for `STEP_LENGTH`, `VERTICAL_OSCILLATION`, `VERTICAL_RATIO`, `GROUND_CONTACT_TIME`, and `GROUND_CONTACT_BALANCE` from `batch.extrema` using `RunningDynamicsMath` plausibility bounds, returning `null` whenever `bSportType == BSportType.BIKE` or zero valid Running Dynamics metrics exist.
+  2. *Reorderable `WorkoutDetailSectionType.RUNNING_DYNAMICS` & Upgrade-Safe `v7|` Tab Migration (`REQ-REV-029.2`)*: `WorkoutDetailTabConfig` SHALL expose detail-only `WorkoutDetailSectionType.RUNNING_DYNAMICS` (`toWorkoutSectionTypeOrNull() == null`, placed in `DEFAULT_TABS` `tab_overview` directly after `DETAILS`, migrating legacy pre-`v7|` configs into `tab_overview` while preserving user moves/removals under `v7|`, and hiding both card and custom RD-only tabs whenever `WorkoutDetailSectionAvailability.hasRunningDynamics == false`).
+  3. *Collapsible Biomechanics Summary Card, Shared Symmetry Bar & 9-Locale Visual Integrity (`REQ-REV-029.3`)*: `RunningDynamicsSummaryCard` SHALL render a collapsible `ElevatedCard` (`RoundedCornerShape(12.dp)`, `16.dp` padding, `>= 48.dp` toggle target) displaying workout average, `Min–Max` range, and Garmin 5-tier physiological form badge pills (`TTColor.RunningForm*`) for Step Length (`m`/`ft`), Vertical Oscillation (`cm`/`in`), Vertical Ratio (`%`), and Ground Contact Time (`ms`), together with the shared center-zero `GroundContactBalanceBar` (`GroundContactBalanceFormatter`) and 9-locale parity with zero mid-word wrapping across `en`/`de`/`pl` at `130%` font scale in Light, Dark, and AMOLED themes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a running workout with recorded Running Dynamics telemetry, *When* opening Aftermath Workout Details, *Then* `RunningDynamicsSummaryCard` appears in Overview displaying avg & min/max for Step Length, Vertical Oscillation, Vertical Ratio, Ground Contact Time (with 5-tier form badges) and the visual L/R GCT Balance symmetry bar, can be collapsed/expanded, and coordinates cleanly with `ATT-10308`'s synchronized `CHARTS`.
+  • *Given* a cycling workout (`BSportType.BIKE`) OR a running workout containing zero Running Dynamics data, *When* opening Aftermath Workout Details, *Then* `RunningDynamicsSummaryCard` and RD charts are completely hidden with zero empty placeholder clutter.
+  • *Given* a legacy `v6|` tab configuration, *When* deserializing under `v7|`, *Then* `RUNNING_DYNAMICS` migrates seamlessly into `tab_overview` after `DETAILS`, while moving or removing it in `v7|` persists cleanly across reload.
+- **Invariants**: Preserves `ATT-10308` `TelemetryChartStack` & `FullScreenWorkoutMapScrubberPanel` unchanged, `WorkoutSectionType` (14 list-card sections) unchanged, `WorkoutDataMapper` single-row vs batch symmetry (`Rule 20`), `WorkoutDetailTabbedContent.kt <= 1,500` LoC, `TranslationParityTest`, and `ThemeColorCentralizationAuditTest`.
+
 ---
 
 ## Change History
@@ -783,3 +803,5 @@
 | `1.0.31` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
 | `1.0.32` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Added `[Planned]` `REQ-REV-028` (`REQ-REV-028.1`..`REQ-REV-028.4`) for Aftermath `STEP_LENGTH`, `VERTICAL_RATIO`, `GROUND_CONTACT_BALANCE`, and `TEMPERATURE` charts, multi-sensor source overlays across all Running Dynamics (incl. `VO`/`GCT`) and `TEMPERATURE`, full-screen map scrubber parity, and 9-locale parity. |
 | `1.0.33` | 2026-12-09 | Lane 2 Author (`ATT-10308`, `--as agent1`) | `ATT-10308` | Promoted `REQ-REV-028` (`REQ-REV-028.1`..`REQ-REV-028.4`) to `[Verified]` after `119/119` targeted unit, Robolectric Compose UI, localization parity, theme centralization, and architecture contract tests PASS across 12 suites (`0` compiler warnings in touched files; `WorkoutRepository.kt` `5,051 <= 5,117` LoC; `TelemetryMetricGraph.kt` `1,862 <= 1,965` LoC), 4 Light/Dark/AMOLED `en`/`de`/`pl` `360.dp @ 1.3x` Robolectric screenshots + 4 live `emulator-5554` Light/Dark/Full-Screen Scrubber screenshots (`LOGCAT_CRASH_LEN=0`) inspected via `read_file` (`Rule 8.5`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10308/`. |
+| `1.0.34` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Added `[Planned]` `REQ-REV-029` (`.1`–`.3`, linked to `TST-REV-029`) for Aftermath collapsible/reorderable `RunningDynamicsSummaryCard` (`WorkoutDetailSectionType.RUNNING_DYNAMICS`, `v6| -> v7|` tab migration), workout avg & min/max + 5-tier form badges + visual L/R GCT Balance symmetry bar, strict cycling/zero-data visibility gating, and 9-locale parity. |
+| `1.0.35` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Promoted `REQ-REV-029` (`.1`–`.3`, symmetric with `TST-REV-029` `v1.0.38`) to `[Verified]` after `128/128 PASS` across 11 targeted suites (`RunningDynamicsSummaryCardUiTest` `4/4`, `WorkoutDetailTabsTest` `25/25`, `WorkoutDataMappingSymmetryTest` `12/12`, `WorkoutDetailPowerCurveTabUiTest` `4/4`, `ActivityCarriageSyncBarUiTest` `8/8`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `15/15`), `Rule 8.5` visual audits, and live `emulator-5554` Light/Dark verification (`LOGCAT_CRASH_LEN=0`). |

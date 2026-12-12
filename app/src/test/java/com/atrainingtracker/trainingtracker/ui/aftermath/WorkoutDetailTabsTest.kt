@@ -51,6 +51,7 @@ class WorkoutDetailTabsTest {
             listOf(
                 WorkoutDetailSectionType.RPE_AND_FEEL,
                 WorkoutDetailSectionType.DETAILS,
+                WorkoutDetailSectionType.RUNNING_DYNAMICS,
                 WorkoutDetailSectionType.PHOTOS,
                 WorkoutDetailSectionType.DESCRIPTION,
                 WorkoutDetailSectionType.EXTREMA,
@@ -130,6 +131,7 @@ class WorkoutDetailTabsTest {
         assertEquals(WorkoutDetailSectionType.HRV, WorkoutSectionType.HRV.toWorkoutDetailSectionType())
         assertNull(WorkoutDetailSectionType.POWER_CURVE.toWorkoutSectionTypeOrNull())
         assertNull(WorkoutDetailSectionType.PAUSES.toWorkoutSectionTypeOrNull())
+        assertNull(WorkoutDetailSectionType.RUNNING_DYNAMICS.toWorkoutSectionTypeOrNull())
         for (legacyType in WorkoutSectionType.values()) {
             val detailType = legacyType.toWorkoutDetailSectionType()
             assertEquals(legacyType, detailType.toWorkoutSectionTypeOrNull())
@@ -167,8 +169,8 @@ class WorkoutDetailTabsTest {
 
         val serialized = WorkoutDetailTabConfig.serializeTabs(customTabs)
         assertTrue(
-            "Serialized payload must start with version prefix v6|",
-            serialized.startsWith("v6|")
+            "Serialized payload must start with version prefix v7|",
+            serialized.startsWith("v7|")
         )
 
         val deserialized = WorkoutDetailTabConfig.deserializeTabs(serialized)
@@ -224,6 +226,7 @@ class WorkoutDetailTabsTest {
             listOf(
                 WorkoutDetailSectionType.RPE_AND_FEEL,
                 WorkoutDetailSectionType.DETAILS,
+                WorkoutDetailSectionType.RUNNING_DYNAMICS,
                 WorkoutDetailSectionType.PHOTOS,
                 WorkoutDetailSectionType.DESCRIPTION,
                 WorkoutDetailSectionType.EXTREMA,
@@ -232,13 +235,14 @@ class WorkoutDetailTabsTest {
             migrated[0].sections
         )
 
-        // But v2 payload without PHOTOS honors athlete's deliberate choice (with RPE_AND_FEEL auto-migrated)
+        // But v2 payload without PHOTOS honors athlete's deliberate choice (with RPE_AND_FEEL & RUNNING_DYNAMICS auto-migrated)
         val v2PayloadWithoutPhotos = "v2|tab_overview:OVERVIEW::DETAILS,DESCRIPTION,EXTREMA,EXPORT_STATUS;tab_map_graphs:MAP_AND_GRAPHS::MAP,ELEVATION,CHARTS;tab_zones:ZONES::ZONES;tab_laps_segments:LAPS_AND_SEGMENTS::LAPS,STRAVA"
         val v2Parsed = WorkoutDetailTabConfig.deserializeTabs(v2PayloadWithoutPhotos)
         assertEquals(
             listOf(
                 WorkoutDetailSectionType.RPE_AND_FEEL,
                 WorkoutDetailSectionType.DETAILS,
+                WorkoutDetailSectionType.RUNNING_DYNAMICS,
                 WorkoutDetailSectionType.DESCRIPTION,
                 WorkoutDetailSectionType.EXTREMA,
                 WorkoutDetailSectionType.EXPORT_STATUS
@@ -521,6 +525,7 @@ class WorkoutDetailTabsTest {
             hasLaps = true,
             hasStrava = true,
             hasPauses = true,
+            hasRunningDynamics = true,
             hasExportStatus = true,
             hasPhotos = true
         )
@@ -584,6 +589,7 @@ class WorkoutDetailTabsTest {
             listOf(
                 WorkoutDetailSectionType.RPE_AND_FEEL,
                 WorkoutDetailSectionType.DETAILS,
+                WorkoutDetailSectionType.RUNNING_DYNAMICS,
                 WorkoutDetailSectionType.PHOTOS,
                 WorkoutDetailSectionType.DESCRIPTION,
                 WorkoutDetailSectionType.EXTREMA,
@@ -739,11 +745,12 @@ class WorkoutDetailTabsTest {
         assertEquals("tab_hrv", defaults[4].id)
         assertEquals(WorkoutDetailTabPreset.HRV, defaults[4].preset)
         assertEquals(listOf(WorkoutDetailSectionType.HRV), defaults[4].sections)
-        assertEquals(17, WorkoutDetailSectionType.entries.size)
+        assertEquals(18, WorkoutDetailSectionType.entries.size)
         assertEquals(14, WorkoutSectionType.entries.size)
         assertNull(WorkoutDetailSectionType.ACTIVITY_CARRIAGE_BAR.toWorkoutSectionTypeOrNull())
         assertNull(WorkoutDetailSectionType.POWER_CURVE.toWorkoutSectionTypeOrNull())
         assertNull(WorkoutDetailSectionType.PAUSES.toWorkoutSectionTypeOrNull())
+        assertNull(WorkoutDetailSectionType.RUNNING_DYNAMICS.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutSectionType.HRV, WorkoutDetailSectionType.HRV.toWorkoutSectionTypeOrNull())
         assertEquals(WorkoutDetailSectionType.HRV, WorkoutSectionType.HRV.toWorkoutDetailSectionType())
     }
@@ -815,7 +822,7 @@ class WorkoutDetailTabsTest {
         edited = WorkoutDetailTabConfig.deleteTab(edited, hrvIdx)
 
         val serialized = WorkoutDetailTabConfig.serializeTabs(edited)
-        assertTrue("Serialized payload must use v6| prefix", serialized.startsWith("v6|"))
+        assertTrue("Serialized payload must use v7| prefix", serialized.startsWith("v7|"))
 
         val roundTripped = WorkoutDetailTabConfig.deserializeTabs(serialized)
         assertEquals(6, roundTripped.size)
@@ -962,7 +969,7 @@ class WorkoutDetailTabsTest {
         )
         val withoutDedicatedTab = WorkoutDetailTabConfig.deleteTab(withPowerInOverview, 2)
         val wireV6 = WorkoutDetailTabConfig.serializeTabs(withoutDedicatedTab)
-        assertTrue("Expected v6| wire prefix", wireV6.startsWith("v6|"))
+        assertTrue("Expected v7| wire prefix", wireV6.startsWith("v7|"))
         val roundTrippedMoved = WorkoutDetailTabConfig.deserializeTabs(wireV6)
         assertEquals(3, roundTrippedMoved.size)
         assertTrue(WorkoutDetailSectionType.POWER_CURVE in roundTrippedMoved[0].sections)
@@ -1083,7 +1090,7 @@ class WorkoutDetailTabsTest {
         )
         val withoutDedicated = WorkoutDetailTabConfig.deleteTab(movedToCustom1, 2)
         val wireV6Moved = WorkoutDetailTabConfig.serializeTabs(withoutDedicated)
-        assertTrue("Expected v6| prefix", wireV6Moved.startsWith("v6|"))
+        assertTrue("Expected v7| prefix", wireV6Moved.startsWith("v7|"))
         val reloadedMoved = WorkoutDetailTabConfig.deserializeTabs(wireV6Moved)
         assertEquals(2, reloadedMoved.size)
         assertTrue(WorkoutDetailSectionType.PAUSES in reloadedMoved[0].sections)

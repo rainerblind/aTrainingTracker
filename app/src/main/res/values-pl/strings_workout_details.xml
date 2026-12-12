@@ -139,4 +139,10 @@
     <string name="workout_photo_preview_previous">Poprzednie zdjęcie</string>
     <string name="workout_photo_preview_next">Następne zdjęcie</string>
     <string name="workout_photo_preview_counter">%1$d / %2$d</string>
+
+    <!-- Running Dynamics Summary Card (REQ-REV-029 / ATT-8194) -->
+    <string name="workout_detail_section_running_dynamics">Dynamika biegu</string>
+    <string name="running_dynamics_summary_range_format">%1$s – %2$s</string>
+    <string name="running_dynamics_expand_cd">Rozwiń dynamikę biegu</string>
+    <string name="running_dynamics_collapse_cd">Zwiń dynamikę biegu</string>
 </resources>

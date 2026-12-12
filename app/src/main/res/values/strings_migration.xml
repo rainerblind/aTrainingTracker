@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup, Restore & Import ViewModel / Auto-Import Status Strings (ATT-10200 / REQ-MIG-067) -->
+    <string name="auto_import_cloud_connected_status">Connected</string>
+    <string name="migration_status_preparing_backup">Preparing backup…</string>
+    <string name="migration_status_creating_backup">Creating backup…</string>
+    <string name="migration_status_uploading_dropbox">Uploading to Dropbox…</string>
+    <string name="migration_status_uploading_google_drive">Uploading to Google Drive…</string>
+    <string name="migration_status_downloading_dropbox">Downloading from Dropbox…</string>
+    <string name="migration_status_downloading_google_drive">Downloading from Google Drive…</string>
+    <string name="migration_status_processing_backup">Processing backup file…</string>
+    <string name="migration_status_analyzing_backup">Analyzing backup content…</string>
+    <string name="migration_status_preparing_import">Preparing import…</string>
+    <string name="migration_status_initializing_legacy_recovery">Initializing legacy recovery…</string>
+    <string name="migration_status_initializing_google_drive_recovery">Initializing Google Drive recovery…</string>
+    <string name="migration_success_backup_created">Backup created</string>
+    <string name="migration_success_backup_uploaded_cloud">Backup uploaded to cloud</string>
+    <string name="migration_success_backup_partially_uploaded_cloud">Backup partially uploaded to cloud</string>
+    <string name="migration_success_backup_uploaded_dropbox">Backup uploaded to Dropbox</string>
+    <string name="migration_success_backup_uploaded_google_drive">Backup uploaded to Google Drive</string>
+    <string name="migration_success_imported_workouts">Successfully imported %1$d workouts</string>
+    <string name="migration_success_imported_single_format">Successfully imported workout from %1$s file.</string>
+    <string name="migration_error_backup_already_in_progress">Backup already in progress</string>
+    <string name="migration_error_create_backup_failed">Failed to create backup</string>
+    <string name="migration_error_cloud_upload_failed">Cloud upload failed</string>
+    <string name="migration_error_dropbox_upload_failed">Dropbox upload failed</string>
+    <string name="migration_error_google_drive_upload_failed">Google Drive upload failed</string>
+    <string name="migration_error_dropbox_download_failed">Failed to download from Dropbox</string>
+    <string name="migration_error_google_drive_download_failed">Failed to download from Google Drive</string>
+    <string name="migration_error_process_backup_failed">Failed to process backup file: %1$s</string>
+    <string name="migration_error_restore_local_backup_failed">Failed to restore local backup: %1$s</string>
+    <string name="migration_error_no_workouts_in_backup">No workouts found in backup file</string>
+    <string name="migration_error_analysis_failed">Analysis failed: %1$s</string>
+    <string name="migration_error_import_failed">Import failed: %1$s</string>
+    <string name="migration_error_strava_archive_failed">Failed to import Strava archive: %1$s</string>
+    <string name="migration_error_single_workout_import_failed">Failed to import workout. It might already exist or the file format is invalid.</string>
+</resources>

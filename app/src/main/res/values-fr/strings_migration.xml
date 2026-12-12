@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup, Restore & Import ViewModel / Auto-Import Status Strings (ATT-10200 / REQ-MIG-067) -->
+    <string name="auto_import_cloud_connected_status">Connecté</string>
+    <string name="migration_status_preparing_backup">Préparation de la sauvegarde…</string>
+    <string name="migration_status_creating_backup">Création de la sauvegarde…</string>
+    <string name="migration_status_uploading_dropbox">Envoi vers Dropbox…</string>
+    <string name="migration_status_uploading_google_drive">Envoi vers Google Drive…</string>
+    <string name="migration_status_downloading_dropbox">Téléchargement depuis Dropbox…</string>
+    <string name="migration_status_downloading_google_drive">Téléchargement depuis Google Drive…</string>
+    <string name="migration_status_processing_backup">Traitement du fichier de sauvegarde…</string>
+    <string name="migration_status_analyzing_backup">Analyse du contenu de la sauvegarde…</string>
+    <string name="migration_status_preparing_import">Préparation de l\'importation…</string>
+    <string name="migration_status_initializing_legacy_recovery">Initialisation de la récupération…</string>
+    <string name="migration_status_initializing_google_drive_recovery">Initialisation de la récupération Google Drive…</string>
+    <string name="migration_success_backup_created">Sauvegarde créée</string>
+    <string name="migration_success_backup_uploaded_cloud">Sauvegarde envoyée dans le cloud</string>
+    <string name="migration_success_backup_partially_uploaded_cloud">Sauvegarde partiellement envoyée dans le cloud</string>
+    <string name="migration_success_backup_uploaded_dropbox">Sauvegarde envoyée sur Dropbox</string>
+    <string name="migration_success_backup_uploaded_google_drive">Sauvegarde envoyée sur Google Drive</string>
+    <string name="migration_success_imported_workouts">%1$d séances importées avec succès</string>
+    <string name="migration_success_imported_single_format">Séance importée avec succès depuis le fichier %1$s.</string>
+    <string name="migration_error_backup_already_in_progress">Une sauvegarde est déjà en cours</string>
+    <string name="migration_error_create_backup_failed">Échec de la création de la sauvegarde</string>
+    <string name="migration_error_cloud_upload_failed">Échec de l\'envoi dans le cloud</string>
+    <string name="migration_error_dropbox_upload_failed">Échec de l\'envoi vers Dropbox</string>
+    <string name="migration_error_google_drive_upload_failed">Échec de l\'envoi vers Google Drive</string>
+    <string name="migration_error_dropbox_download_failed">Échec du téléchargement depuis Dropbox</string>
+    <string name="migration_error_google_drive_download_failed">Échec du téléchargement depuis Google Drive</string>
+    <string name="migration_error_process_backup_failed">Échec du traitement du fichier de sauvegarde : %1$s</string>
+    <string name="migration_error_restore_local_backup_failed">Échec de la restauration de la sauvegarde locale : %1$s</string>
+    <string name="migration_error_no_workouts_in_backup">Aucune séance trouvée dans le fichier de sauvegarde</string>
+    <string name="migration_error_analysis_failed">Échec de l\'analyse : %1$s</string>
+    <string name="migration_error_import_failed">Échec de l\'importation : %1$s</string>
+    <string name="migration_error_strava_archive_failed">Échec de l\'importation de l\'archive Strava : %1$s</string>
+    <string name="migration_error_single_workout_import_failed">Échec de l\'importation de la séance. Elle existe peut-être déjà ou le format de fichier est invalide.</string>
+</resources>

@@ -563,8 +563,27 @@ fun resolveSparklineZoneColorForValue(
         }
         idx
     }
-    return resolveSparklineZoneContrastColor(
-        color = thresholds.zoneColors[index],
+    return if (thresholds.useRunningFormThemePalette) {
+        TTColor.runningFormBandColor(index + 1, isDarkTheme = TelemetryGraphColor.isDarkSurface(colorScheme))
+    } else {
+        resolveSparklineZoneContrastColor(
+            color = thresholds.zoneColors[index],
+            colorScheme = colorScheme,
+            useThemeStrokeContrast = thresholds.useThemeStrokeContrast
+        )
+    }
+}
+
+private fun resolveSparklineBandColor(
+    thresholds: SparklineZoneThresholds,
+    zoneIndex: Int,
+    colorScheme: ColorScheme,
+    isDark: Boolean
+): Color = if (thresholds.useRunningFormThemePalette) {
+    TTColor.runningFormBandColor(zoneIndex + 1, isDarkTheme = isDark)
+} else {
+    resolveSparklineZoneContrastColor(
+        color = thresholds.zoneColors[zoneIndex],
         colorScheme = colorScheme,
         useThemeStrokeContrast = thresholds.useThemeStrokeContrast
     )
@@ -583,64 +602,37 @@ fun buildDynamicZoneVerticalGradientStops(
     thresholds: SparklineZoneThresholds,
     colorScheme: ColorScheme
 ): List<Pair<Float, Color>>? {
-    if (!minVal.isFinite() || !maxVal.isFinite() || maxVal <= minVal) {
-        return null
-    }
-    if (thresholds.zoneColors.isEmpty() || thresholds.zoneColors.size != thresholds.cutoffs.size + 1) {
-        return null
-    }
-    for (i in 1 until thresholds.cutoffs.size) {
-        if (thresholds.cutoffs[i] < thresholds.cutoffs[i - 1]) {
-            return null
-        }
-    }
+    if (!minVal.isFinite() || !maxVal.isFinite() || maxVal <= minVal) return null
+    if (thresholds.zoneColors.isEmpty() || thresholds.zoneColors.size != thresholds.cutoffs.size + 1) return null
+    if ((1 until thresholds.cutoffs.size).any { thresholds.cutoffs[it] < thresholds.cutoffs[it - 1] }) return null
 
+    val topVal = if (thresholds.invertedPolarity) minVal else maxVal
+    val bottomVal = if (thresholds.invertedPolarity) maxVal else minVal
+    val topColor = resolveSparklineZoneColorForValue(topVal, thresholds, colorScheme) ?: return null
+    val bottomColor = resolveSparklineZoneColorForValue(bottomVal, thresholds, colorScheme) ?: return null
+    val isDark = TelemetryGraphColor.isDarkSurface(colorScheme)
     val range = maxVal - minVal
-    val stops = mutableListOf<Pair<Float, Color>>()
+    val stops = mutableListOf(0f to topColor)
+    var lastStop = 0f
 
-    if (thresholds.invertedPolarity) {
-        val topColor = resolveSparklineZoneColorForValue(minVal, thresholds, colorScheme) ?: return null
-        val bottomColor = resolveSparklineZoneColorForValue(maxVal, thresholds, colorScheme) ?: return null
-        stops.add(0f to topColor)
-        var lastStop = 0f
-
-        // Traverse cutoffs from lowest value (near top = 0f, higher strain) to highest (near bottom = 1f, lower strain) (REQ-TRK-082.2, ATT-8436)
-        for (i in thresholds.cutoffs.indices) {
-            val cutoff = thresholds.cutoffs[i]
-            if (cutoff > minVal && cutoff < maxVal) {
-                val fraction = ((cutoff - minVal) / range).coerceIn(0f, 1f)
-                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme, thresholds.useThemeStrokeContrast)
-                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme, thresholds.useThemeStrokeContrast)
-                val upperStop = (fraction - GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(lastStop, 1f)
-                val lowerStop = (fraction + GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(upperStop, 1f)
-                stops.add(upperStop to upperColor)
-                stops.add(lowerStop to lowerColor)
-                lastStop = lowerStop
-            }
+    val indices = if (thresholds.invertedPolarity) thresholds.cutoffs.indices else thresholds.cutoffs.indices.reversed()
+    for (i in indices) {
+        val cutoff = thresholds.cutoffs[i]
+        if (cutoff <= minVal || cutoff >= maxVal) continue
+        val fraction = if (thresholds.invertedPolarity) {
+            ((cutoff - minVal) / range).coerceIn(0f, 1f)
+        } else {
+            ((maxVal - cutoff) / range).coerceIn(0f, 1f)
         }
-        stops.add(1f to bottomColor)
-    } else {
-        val topColor = resolveSparklineZoneColorForValue(maxVal, thresholds, colorScheme) ?: return null
-        val bottomColor = resolveSparklineZoneColorForValue(minVal, thresholds, colorScheme) ?: return null
-        stops.add(0f to topColor)
-        var lastStop = 0f
-
-        // Traverse cutoffs strictly inside (minVal, maxVal) from highest (near top = 0f) to lowest (near bottom = 1f)
-        for (i in thresholds.cutoffs.indices.reversed()) {
-            val cutoff = thresholds.cutoffs[i]
-            if (cutoff > minVal && cutoff < maxVal) {
-                val fraction = ((maxVal - cutoff) / range).coerceIn(0f, 1f)
-                val upperColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i + 1], colorScheme, thresholds.useThemeStrokeContrast)
-                val lowerColor = resolveSparklineZoneContrastColor(thresholds.zoneColors[i], colorScheme, thresholds.useThemeStrokeContrast)
-                val upperStop = (fraction - GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(lastStop, 1f)
-                val lowerStop = (fraction + GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(upperStop, 1f)
-                stops.add(upperStop to upperColor)
-                stops.add(lowerStop to lowerColor)
-                lastStop = lowerStop
-            }
-        }
-        stops.add(1f to bottomColor)
+        val upperIdx = if (thresholds.invertedPolarity) i else i + 1
+        val lowerIdx = if (thresholds.invertedPolarity) i + 1 else i
+        val upperStop = (fraction - GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(lastStop, 1f)
+        val lowerStop = (fraction + GRADIENT_STOP_TRANSITION_EPSILON).coerceIn(upperStop, 1f)
+        stops.add(upperStop to resolveSparklineBandColor(thresholds, upperIdx, colorScheme, isDark))
+        stops.add(lowerStop to resolveSparklineBandColor(thresholds, lowerIdx, colorScheme, isDark))
+        lastStop = lowerStop
     }
+    stops.add(1f to bottomColor)
     return stops
 }
 
@@ -747,7 +739,17 @@ fun resolvePreviewSparklineZoneThresholds(
             useThemeStrokeContrast = true,
             exclusiveUpperCutoffs = true
         )
+        SensorType.VERTICAL_OSCILLATION,
+        SensorType.GROUND_CONTACT_TIME,
+        SensorType.VERTICAL_RATIO -> SparklineZoneThresholds(
+            cutoffs = PREVIEW_RUNNING_FORM_SPARKLINE_CUTOFFS,
+            zoneColors = RunningDynamicsFormGaugeMath.FORM_SEGMENT_COLORS_LIGHT,
+            exclusiveUpperCutoffs = true,
+            useRunningFormThemePalette = true
+        )
         else -> null
     }
 }
+
+private val PREVIEW_RUNNING_FORM_SPARKLINE_CUTOFFS: List<Float> = listOf(138f, 146f, 154f, 162f)
 

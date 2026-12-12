@@ -247,7 +247,9 @@ fun CropWorkoutScreen(
                             .fillMaxSize()
                             .testTag("crop_workout_map_preview"),
                         start = pathPoints.firstOrNull()?.latLng,
-                        end = pathPoints.lastOrNull()?.latLng
+                        end = pathPoints.lastOrNull()?.latLng,
+                        sportTypeId = uiState.sportTypeId,
+                        bSportType = uiState.bSportType
                     )
                 }
             }

@@ -3,9 +3,11 @@ package com.atrainingtracker.trainingtracker.migration
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.yield
+import java.util.Locale
 
 /**
  * High-performance, recursive directory scanner for discovering workout files (.fit, .tcx, .gpx)
@@ -30,6 +32,8 @@ object SafDirectoryScanner {
     ): List<Uri> {
         val root = try {
             DocumentFile.fromTreeUri(context, treeUri)
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             null
         }
@@ -49,7 +53,7 @@ object SafDirectoryScanner {
 
         scanDirectoryRecursive(
             directory = root,
-            targetFormat = targetFormat.lowercase().trim(),
+            targetFormat = targetFormat.lowercase(Locale.ROOT).trim(),
             currentDepth = 0,
             maxDepth = maxDepth,
             visitedUris = visitedUris,
@@ -73,7 +77,8 @@ object SafDirectoryScanner {
         result: MutableList<Pair<String, Uri>>,
         cancelSignal: (() -> Boolean)?
     ) {
-        if (!currentCoroutineContext().isActive || (cancelSignal != null && cancelSignal())) {
+        currentCoroutineContext().ensureActive()
+        if (cancelSignal != null && cancelSignal()) {
             return
         }
 
@@ -89,12 +94,15 @@ object SafDirectoryScanner {
 
         val children = try {
             directory.listFiles()
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             emptyArray()
         }
 
         for (child in children) {
-            if (!currentCoroutineContext().isActive || (cancelSignal != null && cancelSignal())) {
+            currentCoroutineContext().ensureActive()
+            if (cancelSignal != null && cancelSignal()) {
                 return
             }
 
@@ -124,8 +132,12 @@ object SafDirectoryScanner {
     }
 
     fun isMatchingFormat(fileName: String, targetFormat: String): Boolean {
-        val normalizedTarget = targetFormat.lowercase().trim()
-        val ext = if (fileName.contains('.')) fileName.substringAfterLast('.').lowercase().trim() else ""
+        val normalizedTarget = targetFormat.lowercase(Locale.ROOT).trim()
+        val ext = if (fileName.contains('.')) {
+            fileName.substringAfterLast('.').lowercase(Locale.ROOT).trim()
+        } else {
+            ""
+        }
         return when (normalizedTarget) {
             "all", "auto" -> ext in listOf("fit", "tcx", "gpx")
             else -> ext == normalizedTarget

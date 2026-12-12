@@ -1219,6 +1219,300 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Test
+    @Tst("TST-FIL-081.1")
+    fun testStationaryGnssOutage20Min_enforcesZuptWithin5sZeroDistanceAndCleanPostOutageResume_tstFil081_1() {
+        val device = TestableAttFusedDevice()
+        try {
+            val baseLat = 48.5200; val baseLon = 9.0570
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val speedSensor = device.sensors.first { it.sensorType == SensorType.SPEED_mps }
+            val paceSensor = device.sensors.first { it.sensorType == SensorType.PACE_spm }
+            val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+
+            fun mkLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+                var cLat = baseLat + northM * degLat; var cLon = baseLon
+                var cSpd = spd; var cAcc = acc; var cBrg = 0f
+                return mockk<Location>(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns true
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns true
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (fakeWallMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                    }
+                }
+            }
+
+            // 0. Cold start (mode == UNKNOWN, 0 GNSS): 50-Hz gyro must NOT spuriously arm postPauseCatchUpSkipFixes
+            for (k in 1..25) {
+                fakeMonoMs = k * 20L
+                device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, fakeMonoMs)
+            }
+            device.horizontalController.kinematicDistanceIntegrator.recordLongitudinalInnovation(
+                dEastM = 0.0, dNorthM = 3.0, headingRad = kotlin.math.PI / 2.0, accuracyMeters = 5.0,
+                isStationary = false, suppressReservoir = false, usedDirectedBaseline6B = false,
+                allowCatchUp = true, isPaused = false
+            )
+            assertEquals(
+                "Cold start gyro prior to first moving GNSS must not spuriously arm postPauseCatchUpSkipFixes",
+                3.0,
+                device.horizontalController.kinematicDistanceIntegrator.currentReservoirMeters(),
+                1e-6
+            )
+            device.horizontalController.kinematicDistanceIntegrator.reset()
+
+            // 1. Active walk at 1.33 m/s for 12 s (establishes moving GNSS & WALKING_TRANSITION)
+            for (sec in 1..12) {
+                val baseMs = sec * 1_000L
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1000.0
+                    val aVert = (9.81 + 1.8 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.75 * tSec)).toFloat()
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.2f, 0.2f, aVert), tMs)
+                    device.horizontalController.ingestImuMeasurement(
+                        rotId, floatArrayOf(0.4f * kotlin.math.sin(2.0 * kotlin.math.PI * 0.9 * tSec).toFloat(), 0f, 0f), 0.02, tMs
+                    )
+                }
+                fakeMonoMs = baseMs
+                device.onLocationChanged(mkLoc(sec * 1.33, 1.33f, 6.0f, baseMs))
+            }
+            assertTrue("Walk EKF speed should be ~1.33 m/s before outage", device.horizontalEkf.speedMps > 1.0)
+
+            // 2. Pre-outage coarse rejected GNSS spikes (acc = 42..95 m) must NOT reset moving GNSS freshness clock
+            for (sec in 13..15) {
+                val tMs = sec * 1_000L
+                fakeMonoMs = tMs
+                device.onLocationChanged(mkLoc(sec * 1.33, 4.5f, 45.0f + sec * 10f, tMs))
+            }
+
+            // 3. Raw GNSS drops out for 21 minutes (1_260 s) while user stops (quiet IMU -> STATIONARY)
+            var enteredStationaryMs: Long? = null
+            var zuptAtMs: Long? = null
+            var distAtStationaryEntry = Double.NaN
+            var eastAtStationaryZupt = Double.NaN
+            var northAtStationaryZupt = Double.NaN
+            for (sec in 16..1_275) {
+                val baseMs = sec * 1_000L
+                val stepCount = if (sec <= 35 || sec == 600 || sec == 1_275) 50 else 5
+                val dt = 1.0 / stepCount
+                val stepMs = (1_000L / stepCount)
+                for (k in 1..stepCount) {
+                    val tMs = baseMs - 1_000L + k * stepMs
+                    fakeMonoMs = tMs
+                    device.horizontalController.ingestAccelerometer(floatArrayOf(0.0f, 0.0f, 9.81f), tMs)
+                    device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0.002f), dt, tMs)
+                    if (enteredStationaryMs == null &&
+                        device.horizontalController.currentCarriageMode == com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.STATIONARY
+                    ) {
+                        enteredStationaryMs = tMs
+                        distAtStationaryEntry = (distSensor.value as? Number)?.toDouble() ?: 0.0
+                    }
+                    if (enteredStationaryMs != null && zuptAtMs == null && device.horizontalEkf.speedMps <= 1e-6) {
+                        zuptAtMs = tMs
+                        eastAtStationaryZupt = device.horizontalEkf.eastMeters
+                        northAtStationaryZupt = device.horizontalEkf.northMeters
+                    }
+                }
+                // Mid-outage coarse rejected spike at sec == 600 temporarily bumps ekf.speedMps -> next gyro tick must re-ZUPT & re-publish 0.0 m/s
+                if (sec == 600) {
+                    device.horizontalEkf.updateSpeed(1.5, 0.05, baseMs)
+                    speedSensor.newValue(1.5)
+                    fakeMonoMs = baseMs + 20L
+                    device.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0.002f), 0.02, fakeMonoMs)
+                    assertEquals("Mid-outage coarse lift must immediately re-ZUPT to 0.0 m/s", 0.0, device.horizontalEkf.speedMps, 1e-6)
+                    assertEquals("Mid-outage coarse lift must re-publish 0.0 m/s speed", 0.0, (speedSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+                    assertEquals("Mid-outage coarse lift must re-publish null pace", null, paceSensor.value)
+                }
+            }
+
+            val enteredMs = requireNotNull(enteredStationaryMs) { "Classifier must enter STATIONARY during indoor GNSS outage" }
+            val zuptMs = requireNotNull(zuptAtMs) { "EKF speed must be pulled to 0.0 m/s via ZUPT" }
+            assertTrue(
+                "ZUPT must fire within <= 5 s of entering STATIONARY (delta=${zuptMs - enteredMs} ms)",
+                (zuptMs - enteredMs) <= 5_000L
+            )
+            assertEquals("EKF speed must remain 0.0 m/s at end of 21-min outage", 0.0, device.horizontalEkf.speedMps, 1e-6)
+            assertEquals("Published speed must be 0.0 m/s during outage", 0.0, (speedSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+            val distAtOutageEnd = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertEquals(
+                "Zero phantom distance ramp allowed during 21-min STATIONARY outage",
+                distAtStationaryEntry,
+                distAtOutageEnd,
+                1e-6
+            )
+            assertEquals("EKF East must remain frozen during stationary outage", eastAtStationaryZupt, device.horizontalEkf.eastMeters, 1e-3)
+            assertEquals("EKF North must remain frozen during stationary outage", northAtStationaryZupt, device.horizontalEkf.northMeters, 1e-3)
+
+            // 4. Resume after 21-min outage with a displaced return fix (+35 m): no chord jump, covariance re-inflates cleanly
+            val resumeMs = 1_276_000L
+            fakeMonoMs = resumeMs
+            device.onLocationChanged(mkLoc(12 * 1.33 + 35.0, 1.35f, 6.0f, resumeMs))
+            val distAfterReturn = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue(
+                "Post-outage return fix must not emit a 35 m chord jump (delta=${distAfterReturn - distAtOutageEnd} m)",
+                (distAfterReturn - distAtOutageEnd) <= 3.0
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-081.2")
+    fun testGnssOutagePreservesWheelTunnelAndActiveRunningWhileZeroingUncorroboratedStaleAndDecay_tstFil081_2() {
+        val rotId = floatArrayOf(0f, 0f, 0f, 1f)
+        val baseLat = 48.5200; val baseLon = 9.0570
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+
+        fun mkLoc(northM: Double, spd: Float, acc: Float, monoMs: Long): Location {
+            var cLat = baseLat + northM * degLat; var cLon = baseLon
+            var cSpd = spd; var cAcc = acc; var cBrg = 0f
+            return mockk<Location>(relaxed = true) {
+                every { latitude } answers { cLat }
+                every { latitude = any() } answers { cLat = firstArg() }
+                every { longitude } answers { cLon }
+                every { longitude = any() } answers { cLon = firstArg() }
+                every { hasAccuracy() } returns true
+                every { accuracy } answers { cAcc }
+                every { accuracy = any() } answers { cAcc = firstArg() }
+                every { hasSpeed() } returns true
+                every { speed } answers { cSpd }
+                every { speed = any() } answers { cSpd = firstArg() }
+                every { hasBearing() } returns true
+                every { bearing } answers { cBrg }
+                every { bearing = any() } answers { cBrg = firstArg() }
+                every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                every { time } returns (fakeWallMs + monoMs)
+                every { distanceTo(any()) } answers {
+                    (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                }
+            }
+        }
+
+        // Part A: Bike with freshly moving wheel sensor in a 16 s tunnel + watchdog triggerDecayTick() -> uninterrupted!
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        val bikeDevice = TestableAttFusedDevice()
+        try {
+            val distSensor = bikeDevice.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            for (sec in 1..5) {
+                val tMs = sec * 1_000L
+                fakeMonoMs = tMs
+                bikeDevice.onWheelDistance(101L, sec * 6.0, tMs)
+                bikeDevice.onWheelMeasurement(101L, 6.0 + (sec % 2) * 0.05, 0.05, tMs)
+                bikeDevice.onLocationChanged(mkLoc(sec * 6.0, 6.0f, 5.0f, tMs))
+            }
+            val distBeforeTunnel = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (sec in 6..21) {
+                val baseMs = sec * 1_000L
+                fakeMonoMs = baseMs
+                bikeDevice.onWheelDistance(101L, sec * 6.0, baseMs)
+                bikeDevice.onWheelMeasurement(101L, 6.0 + (sec % 2) * 0.05, 0.05, baseMs)
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    bikeDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0f, 0f, 0f), 0.02, tMs)
+                }
+                if (sec == 16) {
+                    repeat(8) { bikeDevice.triggerDecayTickForTesting() }
+                }
+            }
+            val distAfterTunnel = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue("Wheel-active tunnel must preserve ~6.0 m/s EKF speed (was ${bikeDevice.horizontalEkf.speedMps})", bikeDevice.horizontalEkf.speedMps > 5.0)
+            assertTrue(
+                "Wheel-active 16 s tunnel must integrate ~96 m uninterrupted (got ${distAfterTunnel - distBeforeTunnel} m)",
+                (distAfterTunnel - distBeforeTunnel) > 75.0
+            )
+        } finally {
+            bikeDevice.shutDown()
+            every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns false
+        }
+
+        // Part B: Active runner in a 16 s underpass with 50-Hz running footstrikes surviving 10 s triggerDecayTick()!
+        val runDevice = TestableAttFusedDevice()
+        try {
+            val distSensor = runDevice.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            for (sec in 1..8) {
+                val baseMs = sec * 1_000L
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    val aVert = (9.81 + 4.8 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * (tMs / 1000.0))).toFloat()
+                    runDevice.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), tMs)
+                    runDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0.2f, 0.1f, 0f), 0.02, tMs)
+                }
+                fakeMonoMs = baseMs
+                runDevice.onLocationChanged(mkLoc(sec * 2.6, 2.6f, 5.0f, baseMs))
+            }
+            val distBeforeUnderpass = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            for (sec in 9..24) {
+                val baseMs = sec * 1_000L
+                for (k in 1..50) {
+                    val tMs = baseMs - 1_000L + k * 20L
+                    fakeMonoMs = tMs
+                    val aVert = (9.81 + 4.8 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * (tMs / 1000.0))).toFloat()
+                    runDevice.horizontalController.ingestAccelerometer(floatArrayOf(0.3f, 0.2f, aVert), tMs)
+                    runDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0.2f, 0.1f, 0f), 0.02, tMs)
+                }
+                if (sec == 19) {
+                    repeat(8) { runDevice.triggerDecayTickForTesting() }
+                }
+            }
+            val distAfterUnderpass = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            assertTrue("Active runner underpass must preserve EKF speed > 2.0 m/s (was ${runDevice.horizontalEkf.speedMps})", runDevice.horizontalEkf.speedMps > 2.0)
+            assertTrue(
+                "Active runner 16 s underpass must integrate > 30 m uninterrupted (got ${distAfterUnderpass - distBeforeUnderpass} m)",
+                (distAfterUnderpass - distBeforeUnderpass) > 30.0
+            )
+        } finally {
+            runDevice.shutDown()
+        }
+
+        // Part C: Uncorroborated > 10 s GNSS silence + post-onDecayZeroSpeed() sustained EKF freeze (zero unfreeze 20 ms later)
+        val staleDevice = TestableAttFusedDevice()
+        try {
+            val distSensor = staleDevice.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            for (sec in 1..5) {
+                val tMs = sec * 1_000L
+                fakeMonoMs = tMs
+                staleDevice.onLocationChanged(mkLoc(sec * 2.0, 2.0f, 5.0f, tMs))
+            }
+            // Trigger inactivity decay without wheel/locomotion -> must ZUPT EKF and keep it frozen on subsequent gyro ticks
+            fakeMonoMs = 15_500L
+            repeat(8) { staleDevice.triggerDecayTickForTesting() }
+            assertEquals("onDecayZeroSpeed() without wheel/locomotion must ZUPT EKF", 0.0, staleDevice.horizontalEkf.speedMps, 1e-6)
+            val distAfterDecay = (distSensor.value as? Number)?.toDouble() ?: 0.0
+            val posVarAfterDecay = staleDevice.horizontalEkf.positionVariance
+            for (k in 1..100) {
+                fakeMonoMs = 15_500L + k * 20L
+                staleDevice.horizontalController.ingestImuMeasurement(rotId, floatArrayOf(0.2f, 0.2f, 0.05f), 0.02, fakeMonoMs)
+            }
+            assertEquals("EKF speed must remain 0.0 m/s post-decay", 0.0, staleDevice.horizontalEkf.speedMps, 1e-6)
+            assertEquals("Distance must remain frozen post-decay", distAfterDecay, (distSensor.value as? Number)?.toDouble() ?: -1.0, 1e-6)
+            assertEquals(
+                "EKF position variance must stay frozen (isStationary = true) instead of unfreezing 20 ms post-decay",
+                posVarAfterDecay,
+                staleDevice.horizontalEkf.positionVariance,
+                1e-6
+            )
+        } finally {
+            staleDevice.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

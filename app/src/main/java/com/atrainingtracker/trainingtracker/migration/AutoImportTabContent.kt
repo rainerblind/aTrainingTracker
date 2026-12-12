@@ -45,6 +45,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
 import java.util.Date
+import java.util.Locale
 
 /**
  * Composable rendering the Auto-Import tab in [ImportBackupTabsScreen] (REQ-MIG-052).
@@ -198,7 +199,7 @@ internal fun AutoImportTabContentLayout(
                             fontWeight = FontWeight.SemiBold
                         )
                         val statusText = if (isDropboxConnected) {
-                            stringResource(R.string.auto_import_cloud_connected, "Connected")
+                            stringResource(R.string.auto_import_cloud_connected_status)
                         } else {
                             stringResource(R.string.auto_import_cloud_not_connected)
                         }
@@ -236,7 +237,7 @@ internal fun AutoImportTabContentLayout(
                             fontWeight = FontWeight.SemiBold
                         )
                         val statusText = if (isGoogleDriveConnected) {
-                            stringResource(R.string.auto_import_cloud_connected, "Connected")
+                            stringResource(R.string.auto_import_cloud_connected_status)
                         } else {
                             stringResource(R.string.auto_import_cloud_not_connected)
                         }
@@ -275,7 +276,7 @@ internal fun AutoImportTabContentLayout(
                         .testTag("auto_import_format_row")
                 ) {
                     formats.forEachIndexed { index, (formatKey, label) ->
-                        val selected = autoImportFormat.lowercase() == formatKey.lowercase()
+                        val selected = autoImportFormat.lowercase(Locale.ROOT) == formatKey.lowercase(Locale.ROOT)
                         SegmentedButton(
                             shape = SegmentedButtonDefaults.itemShape(index = index, count = formats.size),
                             onClick = { onUpdateAutoImportFormat(formatKey) },

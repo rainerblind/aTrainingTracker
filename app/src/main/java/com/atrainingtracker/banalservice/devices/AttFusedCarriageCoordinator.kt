@@ -24,6 +24,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
 import com.atrainingtracker.banalservice.odometry.AttFusedTimestampNormalizer
 import com.atrainingtracker.banalservice.odometry.CarriageFilterProfile
+import com.atrainingtracker.banalservice.odometry.KinematicDistanceIntegrator
 import com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminator
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionBridge
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionDetector
@@ -76,6 +77,12 @@ class AttFusedCarriageCoordinator(
 
     @Volatile
     private var lastObservedSportHint: SportContextHint = SportContextHint.UNKNOWN
+
+    @Volatile
+    private var lastFootstrikePollMs: Long = Long.MIN_VALUE
+
+    @Volatile
+    private var cachedFootstrikeActive: Boolean = false
 
     private val yawRateLock = Any()
     private val ringYawRates = DoubleArray(YAW_RATE_RING_CAPACITY)
@@ -206,6 +213,37 @@ class AttFusedCarriageCoordinator(
 
     fun updateObservedSportHint(hint: SportContextHint) { lastObservedSportHint = hint }
 
+    /**
+     * Checks fresh non-sticky locomotion corroboration (hardware step rate or `<= 4 Hz` throttled
+     * accelerometer running footstrikes; excludes sticky IMU cadence) strictly outside locks
+     * (`REQ-FIL-081.2`, `ATT-10463`).
+     */
+    internal fun hasActiveLocomotionCorroboration(
+        mode: PhoneCarriageMode,
+        timestampMs: Long,
+        forceFresh: Boolean = false
+    ): Boolean = when {
+        mode.profile.forceStationaryPinning -> false
+        carriageClassifier.currentStepFrequencyHz(timestampMs) != null -> true
+        else -> pollRunFootstrikeThrottled(timestampMs, forceFresh)
+    }
+
+    private fun pollRunFootstrikeThrottled(timestampMs: Long, forceFresh: Boolean): Boolean {
+        val lastPoll = lastFootstrikePollMs
+        val pollInterval = KinematicDistanceIntegrator.OUTAGE_LOCOMOTION_POLL_INTERVAL_MS
+        val stale = lastPoll == Long.MIN_VALUE || timestampMs < lastPoll || (timestampMs - lastPoll) >= pollInterval
+        if (forceFresh || stale) {
+            cachedFootstrikeActive = carriageClassifier.hasActiveRunFootstrike(timestampMs)
+            lastFootstrikePollMs = timestampMs
+        }
+        return cachedFootstrikeActive
+    }
+
+    internal fun clearLocomotionCorroborationCache() {
+        lastFootstrikePollMs = Long.MIN_VALUE
+        cachedFootstrikeActive = false
+    }
+
     fun reset() {
         synchronized(yawRateLock) {
             ringHead = 0
@@ -231,6 +269,7 @@ class AttFusedCarriageCoordinator(
         multisportDetector.reset()
         lastPublishedInferredSport = BSportType.UNKNOWN
         lastObservedSportHint = SportContextHint.UNKNOWN
+        clearLocomotionCorroborationCache()
         clearBanalInferredTelemetry()
         host.onEmitCarriageMode(PhoneCarriageMode.UNKNOWN.code)
     }

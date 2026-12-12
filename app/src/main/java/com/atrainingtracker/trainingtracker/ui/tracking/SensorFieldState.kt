@@ -48,7 +48,8 @@ data class SparklineZoneThresholds(
     val zoneColors: List<Color>,
     val invertedPolarity: Boolean = false,
     val useThemeStrokeContrast: Boolean = false,
-    val exclusiveUpperCutoffs: Boolean = false
+    val exclusiveUpperCutoffs: Boolean = false,
+    val useRunningFormThemePalette: Boolean = false
 )
 
 /**
@@ -89,6 +90,9 @@ data class SensorFieldState(
 
     // The optional state of the visual pedal power balance indicator bar (REQ-UI-377).
     val pedalBalanceState: PedalBalanceState? = null,
+
+    // The optional state of the visual Running GCT balance symmetry bar (REQ-TRK-103.2, ATT-8194).
+    val groundContactBalanceState: GroundContactBalanceState? = null,
 
     // The optional state of the W' anaerobic battery gauge bar (REQ-UI-416).
     val wPrimeBatteryState: WPrimeBatteryState? = null,

@@ -749,6 +749,10 @@ class WorkoutDataMapper(
                 minPassingDistanceVal = getBatchVal(SensorType.RADAR_PASSING_DISTANCE_m, ExtremaType.MIN),
                 heavyVehicleCountVal = getBatchVal(SensorType.RADAR_LARGE_VEHICLE_COUNT, ExtremaType.MAX)
             ),
+            runningDynamicsSummary = RunningDynamicsSummary.fromExtrema(
+                bSportType = bSportType,
+                getExtrema = ::getBatchVal
+            ),
 
             dfaA1FreshBaseline = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_FRESH_BASELINE),
             dfaA1LateMean = getBatchVal(SensorType.HRV_DFA_A1, ExtremaType.DFA_A1_LATE_MEAN),

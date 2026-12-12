@@ -260,6 +260,13 @@ private data class PreparedPreviewMarker(
     val compactDot: PreparedCompactDot? = null
 )
 private data class TileFetchBatchResult(val tiles: Map<Long, ImageBitmap>, val allTilesUnsupported: Boolean)
+private data class PreviewTileFetchRequest(
+    val context: Context,
+    val provider: MapsforgeOfflineTileProvider,
+    val revision: Long,
+    val isDark: Boolean,
+    val renderTheme: OfflineMapRenderTheme?
+)
 private data class PreviewDrawLayers(
     val baseTiles: Map<Long, ImageBitmap>,
     val overlayTiles: Map<Long, ImageBitmap>,
@@ -288,13 +295,17 @@ fun OfflineOsmPreviewCanvas(
     compactAttribution: Boolean = false,
     muteBaseTiles: Boolean = false,
     underlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null,
-    overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null
+    overlayContent: (DrawScope.(OfflineOsmPreviewViewport) -> Unit)? = null,
+    renderTheme: OfflineMapRenderTheme? = null
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current.density
     remember(context) { OfflineOsmPreviewTileCache.ensureConfigured(context); true }
+    val fetchRequest = remember(context, provider, providerRevision, isDark, renderTheme) {
+        PreviewTileFetchRequest(context, provider, providerRevision, isDark, renderTheme)
+    }
     val decodedTiles = rememberDecodedBaseTiles(
-        viewport, provider, providerRevision, isDark, isThemeReady, tileDispatcher, onAllTilesUnsupported
+        viewport, fetchRequest, isThemeReady, tileDispatcher, onAllTilesUnsupported
     )
     val decodedOverlayTiles = rememberDecodedOverlayTiles(viewport, overlayTileProvider, tileDispatcher)
     val muteStyle = remember(muteBaseTiles, isDark) {
@@ -338,26 +349,28 @@ fun OfflineOsmPreviewCanvas(
 
 @Composable
 private fun rememberDecodedBaseTiles(
-    viewport: OfflineOsmPreviewViewport?, provider: MapsforgeOfflineTileProvider, providerRevision: Long,
-    isDark: Boolean, isThemeReady: Boolean, tileDispatcher: CoroutineDispatcher,
+    viewport: OfflineOsmPreviewViewport?,
+    request: PreviewTileFetchRequest,
+    isThemeReady: Boolean,
+    tileDispatcher: CoroutineDispatcher,
     onAllTilesUnsupported: (() -> Unit)?
 ): Map<Long, ImageBitmap> {
     val currentOnAllTilesUnsupported by rememberUpdatedState(onAllTilesUnsupported)
-    val initialCached = remember(viewport, provider, providerRevision, isDark, isThemeReady) {
-        if (isThemeReady) lookupCachedTiles(viewport, provider, providerRevision, isDark) else emptyMap()
+    val initialCached = remember(viewport, request, isThemeReady) {
+        if (isThemeReady) lookupCachedTiles(viewport, request) else emptyMap()
     }
-    var decodedTiles by remember(viewport, provider, providerRevision, isDark, isThemeReady) {
+    var decodedTiles by remember(viewport, request, isThemeReady) {
         mutableStateOf(initialCached)
     }
-    LaunchedEffect(viewport, provider, providerRevision, isDark, isThemeReady) {
+    LaunchedEffect(viewport, request, isThemeReady) {
         val ready = isThemeReady && viewport != null &&
             viewport.tiles.isNotEmpty() && initialCached.size < viewport.tiles.size
         if (!ready) return@LaunchedEffect
         val batch = withContext(tileDispatcher) {
-            fetchMissingTiles(viewport, initialCached, provider, providerRevision, isDark)
+            fetchMissingTiles(viewport, initialCached, request)
         }
         ensureActive()
-        if (batch.allTilesUnsupported && provider.installedMapCount > 0) {
+        if (batch.allTilesUnsupported && request.provider.installedMapCount > 0) {
             currentOnAllTilesUnsupported?.invoke(); return@LaunchedEffect
         }
         if (batch.tiles.size != decodedTiles.size) decodedTiles = batch.tiles
@@ -475,12 +488,21 @@ private fun DrawScope.drawPreparedMarker(marker: PreparedPreviewMarker, fallback
 }
 
 private fun lookupCachedTiles(
-    viewport: OfflineOsmPreviewViewport?, provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean
+    viewport: OfflineOsmPreviewViewport?,
+    request: PreviewTileFetchRequest
 ): Map<Long, ImageBitmap> {
     if (viewport == null || viewport.tiles.isEmpty()) return emptyMap()
     return buildMap(viewport.tiles.size) {
         viewport.tiles.forEach { p ->
-            OfflineOsmPreviewTileCache.get(provider, revision, isDark, p.x, p.y, p.zoom)?.let {
+            OfflineOsmPreviewTileCache.get(
+                provider = request.provider,
+                revision = request.revision,
+                isDark = request.isDark,
+                x = p.x,
+                y = p.y,
+                zoom = p.zoom,
+                renderTheme = request.renderTheme
+            )?.let {
                 put(MapsforgeOfflineTileProvider.packTileKey(p.x, p.y, p.zoom), it)
             }
         }
@@ -488,23 +510,42 @@ private fun lookupCachedTiles(
 }
 
 private suspend fun fetchMissingTiles(
-    viewport: OfflineOsmPreviewViewport, initialCached: Map<Long, ImageBitmap>,
-    provider: MapsforgeOfflineTileProvider, revision: Long, isDark: Boolean
+    viewport: OfflineOsmPreviewViewport,
+    initialCached: Map<Long, ImageBitmap>,
+    request: PreviewTileFetchRequest
 ): TileFetchBatchResult {
     val result = HashMap<Long, ImageBitmap>(viewport.tiles.size).apply { putAll(initialCached) }
     var anySupported = initialCached.isNotEmpty()
+    val theme = request.renderTheme
+    val themeKey = if (theme != null && !request.provider.isMutedTheme) {
+        OfflineMapThemeManager.expectedThemeKey(theme, request.isDark)
+    } else null
     for (p in viewport.tiles) {
         coroutineContext.ensureActive()
         val tileKey = MapsforgeOfflineTileProvider.packTileKey(p.x, p.y, p.zoom)
-        if (result.containsKey(tileKey) || !provider.supportsTile(p.x, p.y, p.zoom)) continue
+        if (result.containsKey(tileKey) || !request.provider.supportsTile(p.x, p.y, p.zoom)) continue
         anySupported = true
         coroutineContext.ensureActive()
-        val tile = provider.getTile(p.x, p.y, p.zoom)
+        val tile = if (theme != null && themeKey != null) {
+            request.provider.getTileForTheme(p.x, p.y, p.zoom, theme, request.isDark, themeKey) {
+                OfflineMapThemeManager.resolveTheme(request.context, theme, request.isDark).xmlRenderTheme
+            }
+        } else {
+            request.provider.getTile(p.x, p.y, p.zoom)
+        }
         coroutineContext.ensureActive()
         val bytes = if (tile != TileProvider.NO_TILE) tile.data else null
         if (bytes != null) {
-            OfflineOsmPreviewTileCache.decodeAndPut(provider, revision, isDark, p.x, p.y, p.zoom, bytes)
-                ?.let { result[tileKey] = it }
+            OfflineOsmPreviewTileCache.decodeAndPut(
+                provider = request.provider,
+                revision = request.revision,
+                isDark = request.isDark,
+                x = p.x,
+                y = p.y,
+                zoom = p.zoom,
+                pngBytes = bytes,
+                renderTheme = theme
+            )?.let { result[tileKey] = it }
         }
     }
     return TileFetchBatchResult(result, allTilesUnsupported = !anySupported)

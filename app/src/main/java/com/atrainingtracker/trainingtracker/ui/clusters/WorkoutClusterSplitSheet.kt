@@ -141,7 +141,9 @@ fun WorkoutClusterSplitSheet(
                 PathPreviewMap(
                     paths = splitVariantPaths,
                     modifier = Modifier.fillMaxSize(),
-                    targetBounds = clusterBounds
+                    targetBounds = clusterBounds,
+                    sportTypeId = cluster.probableSportId,
+                    bSportType = cluster.bSportType
                 )
             }
 

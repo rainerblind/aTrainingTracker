@@ -40,6 +40,39 @@ class KinematicDistanceIntegrator {
         const val MAX_KINEMATIC_DT_SEC = 5.0
         const val GYRO_GAP_FLUSH_INTERVAL_MS = 1_150L
         const val POST_PAUSE_CATCHUP_SKIP_FIXES = 3
+        /** GNSS freshness timeout for `STATIONARY` outage ZUPT (`REQ-FIL-081.1`, `ATT-10463`). */
+        const val STATIONARY_OUTAGE_GNSS_TIMEOUT_MS = 4_000L
+        /** Stale-GNSS ZUPT timeout without wheel or active foot/IMU locomotion (`REQ-FIL-081.2`). */
+        const val UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS = 10_000L
+        /** Minimum interval between accelerometer footstrike queries during `> 10 s` outages (`<= 4 Hz`). */
+        const val OUTAGE_LOCOMOTION_POLL_INTERVAL_MS = 250L
+
+        /** Overflow-safe moving-GNSS freshness predicate (`REQ-FIL-081.1`, `REQ-FIL-081.2`). */
+        fun isGnssFresh(
+            timestampMs: Long, lastFreshMovingGnssTimestampMs: Long, timeoutMs: Long
+        ): Boolean = lastFreshMovingGnssTimestampMs != Long.MIN_VALUE &&
+            timestampMs >= lastFreshMovingGnssTimestampMs &&
+            (timestampMs - lastFreshMovingGnssTimestampMs) <= timeoutMs
+
+        /** Shared pure-Kotlin GNSS-outage ZUPT policy (`REQ-FIL-081.1`–`.4`, `ATT-10463`). */
+        fun shouldForceOutageZupt(
+            timestampMs: Long, lastFreshMovingGnssTimestampMs: Long, forceStationaryPinning: Boolean,
+            isAnyWheelFreshlyMoving: Boolean, hasActiveLocomotionCorroboration: Boolean
+        ): Boolean = shouldForceOutageZupt(
+            timestampMs, lastFreshMovingGnssTimestampMs, forceStationaryPinning, isAnyWheelFreshlyMoving
+        ) { hasActiveLocomotionCorroboration }
+
+        /** Lazy short-circuiting overload avoiding 50-Hz locomotion DSP until `> 10 s` non-stationary outage. */
+        inline fun shouldForceOutageZupt(
+            timestampMs: Long, lastFreshMovingGnssTimestampMs: Long, forceStationaryPinning: Boolean,
+            isAnyWheelFreshlyMoving: Boolean, hasActiveLocomotionCorroboration: () -> Boolean
+        ): Boolean = when {
+            isAnyWheelFreshlyMoving -> false
+            forceStationaryPinning ->
+                !isGnssFresh(timestampMs, lastFreshMovingGnssTimestampMs, STATIONARY_OUTAGE_GNSS_TIMEOUT_MS)
+            isGnssFresh(timestampMs, lastFreshMovingGnssTimestampMs, UNCORROBORATED_GNSS_STALENESS_TIMEOUT_MS) -> false
+            else -> !hasActiveLocomotionCorroboration()
+        }
     }
 
     private var reservoirMeters: Double = 0.0

@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Backup, Restore & Import ViewModel / Auto-Import Status Strings (ATT-10200 / REQ-MIG-067) -->
+    <string name="auto_import_cloud_connected_status">Conectado</string>
+    <string name="migration_status_preparing_backup">Preparando copia de seguridad…</string>
+    <string name="migration_status_creating_backup">Creando copia de seguridad…</string>
+    <string name="migration_status_uploading_dropbox">Subiendo a Dropbox…</string>
+    <string name="migration_status_uploading_google_drive">Subiendo a Google Drive…</string>
+    <string name="migration_status_downloading_dropbox">Descargando de Dropbox…</string>
+    <string name="migration_status_downloading_google_drive">Descargando de Google Drive…</string>
+    <string name="migration_status_processing_backup">Procesando archivo de copia de seguridad…</string>
+    <string name="migration_status_analyzing_backup">Analizando contenido de la copia de seguridad…</string>
+    <string name="migration_status_preparing_import">Preparando importación…</string>
+    <string name="migration_status_initializing_legacy_recovery">Inicializando recuperación heredada…</string>
+    <string name="migration_status_initializing_google_drive_recovery">Inicializando recuperación de Google Drive…</string>
+    <string name="migration_success_backup_created">Copia de seguridad creada</string>
+    <string name="migration_success_backup_uploaded_cloud">Copia de seguridad subida a la nube</string>
+    <string name="migration_success_backup_partially_uploaded_cloud">Copia de seguridad subida parcialmente a la nube</string>
+    <string name="migration_success_backup_uploaded_dropbox">Copia de seguridad subida a Dropbox</string>
+    <string name="migration_success_backup_uploaded_google_drive">Copia de seguridad subida a Google Drive</string>
+    <string name="migration_success_imported_workouts">Se importaron %1$d entrenamientos correctamente</string>
+    <string name="migration_success_imported_single_format">Entrenamiento importado correctamente desde archivo %1$s.</string>
+    <string name="migration_error_backup_already_in_progress">Ya hay una copia de seguridad en curso</string>
+    <string name="migration_error_create_backup_failed">Error al crear la copia de seguridad</string>
+    <string name="migration_error_cloud_upload_failed">Error al subir a la nube</string>
+    <string name="migration_error_dropbox_upload_failed">Error al subir a Dropbox</string>
+    <string name="migration_error_google_drive_upload_failed">Error al subir a Google Drive</string>
+    <string name="migration_error_dropbox_download_failed">Error al descargar de Dropbox</string>
+    <string name="migration_error_google_drive_download_failed">Error al descargar de Google Drive</string>
+    <string name="migration_error_process_backup_failed">Error al procesar el archivo de copia de seguridad: %1$s</string>
+    <string name="migration_error_restore_local_backup_failed">Error al restaurar la copia de seguridad local: %1$s</string>
+    <string name="migration_error_no_workouts_in_backup">No se encontraron entrenamientos en el archivo de copia de seguridad</string>
+    <string name="migration_error_analysis_failed">Error en el análisis: %1$s</string>
+    <string name="migration_error_import_failed">Error de importación: %1$s</string>
+    <string name="migration_error_strava_archive_failed">Error al importar el archivo de Strava: %1$s</string>
+    <string name="migration_error_single_workout_import_failed">Error al importar el entrenamiento. Puede que ya exista o que el formato de archivo no sea válido.</string>
+</resources>

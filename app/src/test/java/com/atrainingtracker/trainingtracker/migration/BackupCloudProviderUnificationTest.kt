@@ -136,6 +136,18 @@ class BackupCloudProviderUnificationTest {
 
         every { mockContext.getString(R.string.cloud_backup_no_provider_dialog_message) } returns
                 "No cloud storage connected. Please connect Dropbox or Google Drive in Synchronization settings."
+        every { mockContext.getString(R.string.migration_error_backup_already_in_progress) } returns
+                "Backup already in progress"
+        every { mockContext.getString(R.string.migration_error_create_backup_failed) } returns
+                "Failed to create backup"
+        every { mockContext.getString(R.string.migration_success_backup_uploaded_cloud) } returns
+                "Backup uploaded to cloud"
+        every { mockContext.getString(R.string.migration_success_backup_partially_uploaded_cloud) } returns
+                "Backup partially uploaded to cloud"
+        every { mockContext.getString(R.string.migration_error_cloud_upload_failed) } returns
+                "Cloud upload failed"
+        every { mockContext.getString(R.string.migration_success_backup_created) } returns
+                "Backup created"
     }
 
     @After

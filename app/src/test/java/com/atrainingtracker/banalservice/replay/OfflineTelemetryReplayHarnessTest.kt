@@ -3233,4 +3233,161 @@ class OfflineTelemetryReplayHarnessTest {
         }
         return out
     }
+
+    @Test
+    @Tst("TST-FIL-081.3")
+    fun replay_stationaryGnssOutageWeihnachtsmarktAndExistingCorpusBounds_tstFil081_3() {
+        val baseEpochMs = 1_797_000_000_000L
+        val lat0 = 48.5200; val lon0 = 9.0570
+        val mPerDegLat = Math.toRadians(1.0) * 6371000.0
+
+        // 1. Always-on synthetic walk (60 s @ 1.33 m/s) -> 21.5-min STATIONARY raw-GNSS outage with 50-Hz gyro -> walk resume (60 s @ 1.33 m/s)
+        val rows = ArrayList<PhoneRawTelemetryRow>(150_000)
+        var northM = 0.0
+        for (sec in 0 until 1_410) {
+            val isOutage = sec in 60 until 1_350
+            val subSteps = if (isOutage && sec in 80 until 1_345) 5 else 50
+            val stepMs = 1_000L / subSteps
+            for (k in 0 until subSteps) {
+                val tMs = sec * 1_000L + k * stepMs
+                val tNs = tMs * 1_000_000L
+                val tSec = tMs / 1000.0
+                if (isOutage) {
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.002, 0.002, 0.002))
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.01, 0.01, 9.81))
+                } else {
+                    val halfTilt = Math.toRadians(18.0 + 4.0 * sin(2.0 * PI * 0.9 * tSec)) * 0.5
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, sin(halfTilt), 0.0, 0.0, cos(halfTilt)))
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.45 * sin(2.0 * PI * 0.9 * tSec), 0.05, 0.02))
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.2, 9.81 + 1.8 * sin(2.0 * PI * 1.8 * tSec), 0.2))
+                }
+            }
+            if (!isOutage) {
+                val tMs = sec * 1_000L
+                val tNs = tMs * 1_000_000L
+                rows.add(
+                    PhoneRawTelemetryRow(
+                        tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS,
+                        lat0 + northM / mPerDegLat, lon0, 350.0, 1.33, 0.0, 5.0
+                    )
+                )
+                northM += 1.33
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        var synStatDist = 0.0
+        var synFirstStatSec: Long? = null
+        var synFirstZeroAfterStatSec: Long? = null
+        for (i in 1 until synRes.series.size) {
+            val prev = synRes.series[i - 1]; val curr = synRes.series[i]
+            if (curr.carriageMode == PhoneCarriageMode.STATIONARY) {
+                synStatDist += (curr.ekfDistanceM - prev.ekfDistanceM).coerceAtLeast(0.0)
+                if (synFirstStatSec == null) synFirstStatSec = curr.elapsedSec
+                if (synFirstZeroAfterStatSec == null && curr.ekfSpeedMps <= 1e-6) {
+                    synFirstZeroAfterStatSec = curr.elapsedSec
+                }
+            }
+        }
+        val firstStatSec = requireNotNull(synFirstStatSec) { "Synthetic outage must enter STATIONARY" }
+        val firstZeroSec = requireNotNull(synFirstZeroAfterStatSec) { "Synthetic outage must reach 0.0 m/s via ZUPT" }
+        assertTrue(
+            "Synthetic outage ZUPT must engage within <= 5 s of STATIONARY (delta=${firstZeroSec - firstStatSec} s)",
+            (firstZeroSec - firstStatSec) <= 5L
+        )
+        assertTrue("Synthetic 21.5-min STATIONARY outage distance must be < 5.0 m (was $synStatDist m)", synStatDist < 5.0)
+        assertTrue(
+            "Synthetic total distance must stay near actual 160 m walk (was ${synRes.scorecard.ekfTotalDistanceM} m)",
+            synRes.scorecard.ekfTotalDistanceM in 135.0..200.0
+        )
+
+        // 2. Conditional real Tübinger Weihnachtsmarkt raw sidecar verification (AC #2)
+        val weihnachtsmarktCandidates = listOf(
+            File("/home/rainer/.gemini/antigravity/brain/d425e6c5-760c-460f-b655-1fbf304c655f/scratch/2026-12-11_164256.phone_raw.csv.gz"),
+            File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-12-11_164256.phone_raw.csv.gz")
+        )
+        weihnachtsmarktCandidates.firstOrNull { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            // Workout CSV (2026-12-11_164256.csv) covers 0..16,040 s (16,041..18,504 s is post-workout 24.8 km car drive home)
+            val workoutEndSec = 16_040L
+            var statDistWorkout = 0.0
+            var statDistFull = 0.0
+            var outage1Dist = 0.0
+            var outage2Dist = 0.0
+            var outage2StatDist = 0.0
+            var outage3Dist = 0.0
+            var workoutTotalDist = 0.0
+            val topStatBuckets = mutableMapOf<Long, Double>()
+            for (i in 1 until res.series.size) {
+                val prev = res.series[i - 1]; val curr = res.series[i]
+                val delta = (curr.ekfDistanceM - prev.ekfDistanceM).coerceAtLeast(0.0)
+                if (curr.elapsedSec <= workoutEndSec) workoutTotalDist = curr.ekfDistanceM
+                if (curr.carriageMode == PhoneCarriageMode.STATIONARY) {
+                    statDistFull += delta
+                    if (curr.elapsedSec <= workoutEndSec) {
+                        statDistWorkout += delta
+                        if (delta > 0.0) {
+                            val b = (curr.elapsedSec / 60L) * 60L
+                            topStatBuckets[b] = (topStatBuckets[b] ?: 0.0) + delta
+                        }
+                    }
+                }
+                if (curr.elapsedSec in 799L..935L) outage1Dist += delta
+                if (curr.elapsedSec in 3_800L..5_090L) {
+                    outage2Dist += delta
+                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) outage2StatDist += delta
+                }
+                if (curr.elapsedSec in 15_670L..15_756L) outage3Dist += delta
+            }
+            val topBucketsStr = topStatBuckets.entries.sortedByDescending { it.value }.take(8)
+                .joinToString { "${it.key}s=${"%.1f".format(Locale.US, it.value)}m" }
+            val outageTotalDist = outage1Dist + outage2Dist + outage3Dist
+            val polylineRefM = 4_610.9
+            val maxAllowedTotalM = polylineRefM * 1.15
+            println(
+                "ATT-10463_weihnachtsmarkt: workoutTotal=${"%.1f".format(Locale.US, workoutTotalDist)} " +
+                    "fullTotal=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} " +
+                    "outageTotal=${"%.1f".format(Locale.US, outageTotalDist)} " +
+                    "(o1=${"%.1f".format(Locale.US, outage1Dist)}, o2=${"%.1f".format(Locale.US, outage2Dist)}, " +
+                    "o2Stat=${"%.1f".format(Locale.US, outage2StatDist)}, o3=${"%.1f".format(Locale.US, outage3Dist)}) " +
+                    "liveGnssStatReplay=${"%.1f".format(Locale.US, statDistWorkout)} topStat=[$topBucketsStr]"
+            )
+            // Live CSV accumulated 2,066.9 m during the 3 GNSS outages (188.1 + 1,712.0 + 166.8 m) + 11.1 m live-GNSS
+            // (live SpeedAndLocationDevice.mIsStationaryPinned suppresses single-tick 0.3-0.5 m/s multipath blips that
+            // OfflineTelemetryReplayHarness does not model). All 3 GNSS outages combined must collapse to < 50 m.
+            assertTrue(
+                "2026-12-11_164256 combined 3-outage distance must drop from 2,066.9 m to < 50 m (was $outageTotalDist m)",
+                outageTotalDist < 50.0
+            )
+            assertTrue(
+                "2026-12-11_164256 Outage 2 (21.5 min) STATIONARY distance must be < 5.0 m (was $outage2StatDist m)",
+                outage2StatDist < 5.0
+            )
+            assertTrue(
+                "2026-12-11_164256 workout total distance (0..16040s) must not exceed polyline ($polylineRefM m) by > 15% (<= $maxAllowedTotalM m, was $workoutTotalDist m)",
+                workoutTotalDist <= maxAllowedTotalM
+            )
+        }
+
+        // 3. Conditional wheel-active cycling (#31) & running (#47) regression guard (AC #3 / REQ-FIL-074.3)
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val deltas = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }
+            val j45 = deltas.count { it > 4.5 }
+            val spdSum = res.series.sumOf { it.ekfSpeedMps }
+            println("ATT-10463_47: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} spdSum=${"%.1f".format(Locale.US, spdSum)} j45=$j45")
+            assertTrue("2026-12-02_190618 dist must stay in 5203..5416 m (was ${res.scorecard.ekfTotalDistanceM})", res.scorecard.ekfTotalDistanceM in 5203.0..5416.0)
+            assertTrue("2026-12-02_190618 speed integral must stay in 5203..5416 m (was $spdSum)", spdSum in 5203.0..5416.0)
+            assertEquals("2026-12-02_190618 must have 0 jumps > 4.5 m", 0, j45)
+        }
+        File(corpusDir, "2026-12-02_060348.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val maxJ = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.maxOrNull() ?: 0.0
+            println("ATT-10463_31: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} maxJ=${"%.2f".format(Locale.US, maxJ)}")
+            assertTrue("2026-12-02_060348 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
+        }
+    }
 }
