@@ -3390,4 +3390,205 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("2026-12-02_060348 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
         }
     }
+
+    // REQ-FIL-082 / TST-FIL-082.3 (ATT-10462): Synthetic pocket walk yaw immunity in replay harness +
+    // conditional Tübinger Weihnachtsmarkt (2026-12-11_164256) GNSS chord heading accuracy benchmark &
+    // #31/#47 corpus regression bounds.
+    @Test
+    @Tst("TST-FIL-082.3")
+    fun replay_impactGatedWeihnachtsmarktHeadingAccuracyAndCorpusBounds_tstFil082_3() {
+        // 1. Always-on synthetic 60 s trouser-pocket walk with severely drifting ROTVEC (+120 deg/min)
+        val baseEpochMs = 1_760_000_000_000L
+        val g = 9.80665
+        val rows = ArrayList<PhoneRawTelemetryRow>(10_000)
+        rows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.RUN.ordinal.toDouble(), -1.0))
+        val dt = 0.02
+        var pitchRad = PI / 2.0
+        for (i in 0..3_000) {
+            val tMs = i * 20L
+            val tNs = tMs * 1_000_000L
+            val tSec = tMs / 1000.0
+            val phase = 2.0 * PI * 0.7 * tSec
+            val wx = 3.5 * cos(phase)
+            if (i > 0) pitchRad += wx * dt
+            val ay = sin(pitchRad) * g + 12.0 * sin(phase)
+            val az = cos(pitchRad) * g + 6.0 * cos(phase)
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.0, ay, az))
+            // Inject severely drifting ROTVEC (+2 deg/s around Z) to verify harness uses ImpactGatedAttitudeEstimator
+            val fakeYawHalf = Math.toRadians(2.0 * tSec) * 0.5
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, sin(fakeYawHalf), cos(fakeYawHalf)))
+            rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, wx, 0.0, 0.0))
+            if (i % 50 == 0) {
+                rows.add(
+                    PhoneRawTelemetryRow(
+                        tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS,
+                        48.52 + (1.3 * tSec) / 111_111.0, 9.05, 350.0, 1.3, 0.0, 4.0
+                    )
+                )
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        assertTrue(
+            "Synthetic pocket walk replay EKF distance must stay clean near 78 m (was ${synRes.scorecard.ekfTotalDistanceM} m)",
+            synRes.scorecard.ekfTotalDistanceM in 65.0..95.0
+        )
+        val synMaxJump = synRes.series.maxOfOrNull { it.ekfStepJumpM } ?: 0.0
+        assertTrue("Synthetic pocket walk replay must have bounded 1s jump <= 4.0 m (was $synMaxJump m)", synMaxJump <= 4.0)
+
+        // 2. Conditional Tübinger Weihnachtsmarkt (2026-12-11_164256) AC #1 heading accuracy benchmark
+        val weihnachtsmarktCandidates = listOf(
+            File("/home/rainer/.gemini/antigravity/brain/d425e6c5-760c-460f-b655-1fbf304c655f/scratch/2026-12-11_164256.phone_raw.csv.gz"),
+            File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/2026-12-11_164256.phone_raw.csv.gz")
+        )
+        weihnachtsmarktCandidates.firstOrNull { it.isFile }?.let { rawFile ->
+            val session = PhoneRawTelemetryReader.readAll(rawFile)
+            val est = com.atrainingtracker.banalservice.odometry.ImpactGatedAttitudeEstimator()
+            val rotVec = FloatArray(4)
+            var lastGyroNs = Long.MIN_VALUE
+            var cumPsi = 0.0
+            val psiBySecDeg = HashMap<Int, Double>(20_000)
+
+            data class GnssPt(val tSec: Double, val lat: Double, val lon: Double, val acc: Double)
+            val gnssBySec = java.util.TreeMap<Int, GnssPt>()
+
+            val workoutEndMs = 16_040_000L
+            val t0Ns = session.rows.first().elapsedRealtimeNs
+            for (r in session.rows) {
+                val tMs = (r.elapsedRealtimeNs - t0Ns) / 1_000_000L
+                val tSec = (r.elapsedRealtimeNs - t0Ns) * 1e-9
+                if (tMs > workoutEndMs) break
+                when (r.channel) {
+                    PhoneRawChannel.ACC -> est.ingestAccelerometer(r.v0, r.v1, r.v2, tMs)
+                    PhoneRawChannel.ROTVEC -> {
+                        rotVec[0] = r.v0.toFloat(); rotVec[1] = r.v1.toFloat()
+                        rotVec[2] = r.v2.toFloat(); rotVec[3] = r.v3.toFloat()
+                        est.seedInitialRotationVector(rotVec)
+                    }
+                    PhoneRawChannel.GYRO -> {
+                        val dtSec = if (lastGyroNs != Long.MIN_VALUE) (r.elapsedRealtimeNs - lastGyroNs) * 1e-9 else 0.02
+                        lastGyroNs = r.elapsedRealtimeNs
+                        if (dtSec !in 0.0001..0.5) continue
+                        val yr = est.stepGyroAndProjectYawRate(r.v0, r.v1, r.v2, dtSec, tMs)
+                        if (yr.isFinite()) {
+                            cumPsi += yr * dtSec
+                            psiBySecDeg[tSec.toInt()] = Math.toDegrees(cumPsi)
+                        }
+                    }
+                    PhoneRawChannel.GNSS_FUSED -> {
+                        val acc = r.v5
+                        if (acc.isFinite() && acc <= 6.0 && r.v0.isFinite() && r.v1.isFinite()) {
+                            gnssBySec[kotlin.math.round(tSec).toInt()] = GnssPt(tSec, r.v0, r.v1, acc)
+                        }
+                    }
+                    else -> Unit
+                }
+            }
+
+            fun wrapDeg(a: Double): Double {
+                var d = (a + 180.0) % 360.0
+                if (d < 0.0) d += 360.0
+                return d - 180.0
+            }
+
+            val clean = gnssBySec.values.toList()
+            val lat0 = clean.first().lat; val lon0 = clean.first().lon
+            val rEarth = 6_371_000.0; val cosLat0 = cos(Math.toRadians(lat0))
+            fun toE(lon: Double) = Math.toRadians(lon - lon0) * rEarth * cosLat0
+            fun toN(lat: Double) = Math.toRadians(lat - lat0) * rEarth
+
+            data class Chord(val tMid: Double, val gnssDeg: Double, val estDeg: Double)
+            val chords = ArrayList<Chord>()
+            var i = 0
+            while (i < clean.size - 10) {
+                val ti = clean[i].tSec
+                val ei = toE(clean[i].lon); val ni = toN(clean[i].lat)
+                var ep = ei; var np = ni; var path = 0.0; var j = i; var ok = true
+                while (j + 1 < clean.size && clean[j].tSec - ti < 10.0) {
+                    j++
+                    if (clean[j].tSec - clean[j - 1].tSec > 3.0) { ok = false; break }
+                    val ec = toE(clean[j].lon); val nc = toN(clean[j].lat)
+                    path += kotlin.math.hypot(ec - ep, nc - np); ep = ec; np = nc
+                }
+                if (ok && clean[j].tSec - ti >= 8.0) {
+                    val net = kotlin.math.hypot(ep - ei, np - ni)
+                    if (net >= 5.0 && path > 0.0 && (net / path) >= 0.90) {
+                        val s0 = kotlin.math.round(ti).toInt()
+                        val s1 = kotlin.math.round(clean[j].tSec).toInt()
+                        var sumPsi = 0.0; var cntPsi = 0
+                        for (s in s0..s1) {
+                            psiBySecDeg[s]?.let { sumPsi += it; cntPsi++ }
+                        }
+                        if (cntPsi > 0) {
+                            chords.add(
+                                Chord(
+                                    0.5 * (ti + clean[j].tSec),
+                                    Math.toDegrees(kotlin.math.atan2(np - ni, ep - ei)),
+                                    sumPsi / cntPsi
+                                )
+                            )
+                        }
+                    }
+                }
+                i += 5
+            }
+            assertTrue("2026-12-11_164256 must yield >= 100 clean GNSS chords (got ${chords.size})", chords.size >= 100)
+
+            fun medianDeltaErrDeg(horizonSec: Double): Double {
+                val errs = ArrayList<Double>()
+                for (k in chords.indices) {
+                    val t1 = chords[k].tMid
+                    var best: Chord? = null; var bdt = Double.POSITIVE_INFINITY
+                    for (m in (k + 1) until chords.size) {
+                        val dtC = chords[m].tMid - t1
+                        val diff = kotlin.math.abs(dtC - horizonSec)
+                        if (diff < bdt) { bdt = diff; best = chords[m] }
+                        if (dtC > horizonSec + 15.0) break
+                    }
+                    if (best != null && bdt <= 10.0) {
+                        errs.add(kotlin.math.abs(wrapDeg((best.estDeg - chords[k].estDeg) - wrapDeg(best.gnssDeg - chords[k].gnssDeg))))
+                    }
+                }
+                errs.sort()
+                return errs[errs.size / 2]
+            }
+
+            val med30 = medianDeltaErrDeg(30.0)
+            val med120 = medianDeltaErrDeg(120.0)
+            val med600 = medianDeltaErrDeg(600.0)
+            var prevOff = wrapDeg(chords[0].estDeg - chords[0].gnssDeg)
+            val baseOff = prevOff
+            for (cIdx in 1 until chords.size) {
+                prevOff += wrapDeg(wrapDeg(chords[cIdx].estDeg - chords[cIdx].gnssDeg) - prevOff)
+            }
+            val tSpanMin = (chords.last().tMid - chords.first().tMid) / 60.0
+            val globalDriftDegPerMin = (prevOff - baseOff) / tSpanMin
+            println(
+                "ATT-10462_weihnachtsmarkt: chords=${chords.size} med30=${"%.2f".format(Locale.US, med30)}deg " +
+                    "med120=${"%.2f".format(Locale.US, med120)}deg med600=${"%.2f".format(Locale.US, med600)}deg " +
+                    "globalDrift=${"%.3f".format(Locale.US, globalDriftDegPerMin)}deg/min"
+            )
+            assertTrue("AC #1 30 s median heading error must be <= 10.0 deg (was $med30)", med30 <= 10.0)
+            assertTrue("AC #1 120 s median heading error must be <= 12.0 deg (was $med120)", med120 <= 12.0)
+            assertTrue("AC #1 600 s median heading error must be <= 25.0 deg (was $med600)", med600 <= 25.0)
+            assertTrue("AC #1 global drift must be <= 2.5 deg/min (was $globalDriftDegPerMin)", kotlin.math.abs(globalDriftDegPerMin) <= 2.5)
+        }
+
+        // 3. Conditional #31 & #47 corpus regression bounds (AC #4)
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val j45 = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.count { it > 4.5 }
+            val spdSum = res.series.sumOf { it.ekfSpeedMps }
+            println("ATT-10462_47: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} spdSum=${"%.1f".format(Locale.US, spdSum)} j45=$j45")
+            assertTrue("ATT-10462 #47 dist must stay in 5203..5416 m (was ${res.scorecard.ekfTotalDistanceM})", res.scorecard.ekfTotalDistanceM in 5203.0..5416.0)
+            assertTrue("ATT-10462 #47 spdSum must stay in 5203..5416 m (was $spdSum)", spdSum in 5203.0..5416.0)
+            assertEquals("ATT-10462 #47 must have 0 jumps > 4.5 m", 0, j45)
+        }
+        File(corpusDir, "2026-12-02_060348.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val maxJ = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.maxOrNull() ?: 0.0
+            println("ATT-10462_31: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} maxJ=${"%.2f".format(Locale.US, maxJ)}")
+            assertTrue("ATT-10462 #31 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
+        }
+    }
 }

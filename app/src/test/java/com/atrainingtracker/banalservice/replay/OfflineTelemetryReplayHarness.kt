@@ -36,6 +36,7 @@ import com.atrainingtracker.banalservice.odometry.CanopyHeadingRecoveryHelper
 import com.atrainingtracker.banalservice.odometry.DirectedGnssBaselineEstimator
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
+import com.atrainingtracker.banalservice.odometry.ImpactGatedAttitudeEstimator
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
 import com.atrainingtracker.banalservice.odometry.KinematicDistanceIntegrator
 import com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminator
@@ -150,7 +151,7 @@ object OfflineTelemetryReplayHarness {
         }
 
         val classifier = PhoneCarriageClassifier(sportSpeedPriors = config.sportSpeedPriors)
-        val gyroProjector = QuaternionGyroProjector()
+        val gyroProjector = QuaternionGyroProjector(); val attitudeEstimator = ImpactGatedAttitudeEstimator()
         val sportDiscriminator = KinematicSportTypeDiscriminator(sportSpeedPriors = config.sportSpeedPriors)
         val multisportDetector = MultisportTransitionDetector(sportSpeedPriors = config.sportSpeedPriors)
         val vehicleDrivingDetector = VehicleDrivingDetector(sportSpeedPriors = config.sportSpeedPriors)
@@ -691,6 +692,7 @@ object OfflineTelemetryReplayHarness {
                     when (r.channel) {
                         PhoneRawChannel.ACC -> {
                             recordAccRestSample(r.v0, r.v1, r.v2, tMs)
+                            attitudeEstimator.ingestAccelerometer(r.v0, r.v1, r.v2, tMs)
                             sportDiscriminator.onAccSample(r.v0, r.v1, r.v2, tMs)
                             classifier.ingestAccelerometer(r.v0, r.v1, r.v2, tMs)
                             phoneCadenceEstimator.onAccSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
@@ -704,7 +706,7 @@ object OfflineTelemetryReplayHarness {
                             rotVec[1] = r.v1.toFloat()
                             rotVec[2] = r.v2.toFloat()
                             rotVec[3] = r.v3.toFloat()
-                            hasRotVec = true
+                            hasRotVec = true; attitudeEstimator.seedInitialRotationVector(rotVec)
                             classifier.ingestRotationVector(rotVec, tMs)
                             if (canopyRecoveryHelper.recordRotationVectorAndCheckShift(rotVec, currentMode, tMs)) {
                                 odometryEkf.unlockHeadingCovariance(timestampMs = tMs)
@@ -713,11 +715,16 @@ object OfflineTelemetryReplayHarness {
                             phoneRunningDynamics.onRotationVector(rotVec, tMs)
                         }
                         PhoneRawChannel.GYRO -> {
-                            val gyroArr = floatArrayOf(r.v0.toFloat(), r.v1.toFloat(), r.v2.toFloat())
-                            val yawRate = if (hasRotVec) gyroProjector.projectYawRate(rotVec, gyroArr) else r.v2
+                            val gyroDt = if (lastGyroMs != Long.MIN_VALUE) (tMs - lastGyroMs) / 1000.0 else 0.02
+                            val dampTau = ImpactGatedAttitudeEstimator.resolveSwingDampingTauSec(currentMode)
+                            val estYaw = attitudeEstimator.stepGyroAndProjectYawRate(r.v0, r.v1, r.v2, gyroDt, tMs, dampTau)
+                            val rotYaw = if (hasRotVec) gyroProjector.projectYawRate(
+                                rotVec, floatArrayOf(r.v0.toFloat(), r.v1.toFloat(), r.v2.toFloat())
+                            ) else r.v2
+                            val yawRate = if (estYaw.isFinite()) estYaw else rotYaw
                             val rawMag = sqrt(r.v0 * r.v0 + r.v1 * r.v1 + r.v2 * r.v2)
                             lastWorldYawRate = yawRate
-                            classifier.ingestGyro(yawRate, rawMag, tMs)
+                            classifier.ingestGyro(rotYaw, rawMag, tMs)
                             sportDiscriminator.onGyroSample(rawMag, tMs)
                             phoneCadenceEstimator.onGyroSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
                             phoneRunningDynamics.onGyroscope(r.v0, r.v1, r.v2, tMs)

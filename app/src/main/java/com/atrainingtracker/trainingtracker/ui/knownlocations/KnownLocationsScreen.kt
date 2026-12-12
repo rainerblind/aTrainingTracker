@@ -738,6 +738,7 @@ private fun OfflineOsmKnownLocationThumbnail(
             markers = markers,
             showAttribution = true,
             compactAttribution = true,
+            muteBaseTiles = true,
             onMapClick = onShowOnMap,
             onAllTilesUnsupported = onAllTilesUnsupported,
             isThemeReady = isThemeReady,
@@ -749,10 +750,11 @@ private fun OfflineOsmKnownLocationThumbnail(
 }
 
 /**
- * Compact map preview thumbnail for [KnownLocationCard] (REQ-UI-217, REQ-UI-244, REQ-UI-2785.1, REQ-MAP-078.7).
+ * Compact map preview thumbnail for [KnownLocationCard]
+ * (`REQ-UI-217`, `REQ-UI-244`, `REQ-UI-2785.1`, `REQ-MAP-078.7`, `REQ-MAP-083`).
  * Displays a 175x120dp landscape map centered at the location coordinates with a heart pin marker
- * and geofence circle, rendering zero-OpenGL Offline OSM tiles when `OFFLINE_OSM` is active and
- * locally covered, or falling back seamlessly to Google Maps Lite Mode and inspection preview.
+ * and geofence circle, rendering zero-OpenGL muted Offline OSM tiles when `OFFLINE_OSM` is active
+ * and locally covered, or falling back seamlessly to Google Maps Lite Mode and inspection preview.
  */
 @Composable
 private fun KnownLocationThumbnailMap(

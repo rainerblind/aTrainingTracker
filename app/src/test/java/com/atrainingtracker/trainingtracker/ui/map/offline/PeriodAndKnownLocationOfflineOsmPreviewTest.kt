@@ -22,20 +22,30 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Paint
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.dp
@@ -44,6 +54,7 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationItem
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -76,6 +87,7 @@ import org.robolectric.annotation.GraphicsMode
 import java.io.ByteArrayOutputStream
 import java.io.DataOutputStream
 import java.io.File
+import java.io.FileOutputStream
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.math.abs
@@ -562,6 +574,331 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
         composeRule.onNodeWithTag(OFFLINE_OSM_ATTRIBUTION_TEST_TAG, useUnmergedTree = true).assertDoesNotExist()
     }
 
+    @Test
+    @Config(sdk = [34], qualifiers = "de-rDE-w412dp-h915dp-xhdpi")
+    @Tst("TST-MAP-083.1", "TST-MAP-083.5", "TST-MAP-078.7")
+    fun knownLocationsScreen_offlineOsmThumbnail_appliesMutedTilesAcrossLightDarkAndAmoled() {
+        val tileCounter = AtomicInteger(0)
+        val darkFlag = AtomicBoolean(false)
+        val provider = installStubVividOfflineProvider(dark = darkFlag, renderCounter = tileCounter)
+        val beforeLightProvider = MapsforgeOfflineTileProvider(
+            isMutedTheme = false,
+            engineFactory = { files, _, _, _ ->
+                if (files.isNotEmpty()) stubVividOsmEngine(isDark = false) else null
+            },
+            resourceCacheClearer = {}
+        ).apply { reload(listOf(File("monaco.map"))) }
+        val beforeDarkProvider = MapsforgeOfflineTileProvider(
+            isMutedTheme = false,
+            engineFactory = { files, _, _, _ ->
+                if (files.isNotEmpty()) stubVividOsmEngine(isDark = true) else null
+            },
+            resourceCacheClearer = {}
+        ).apply { reload(listOf(File("monaco.map"))) }
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+
+        val monacoItem = KnownLocationItem(
+            id = 42L,
+            name = "Zuhause – Port Hercule",
+            altitude = 12.0,
+            radius = 350,
+            latLng = LatLng(43.7384, 7.4246),
+            hitCount = 18,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER,
+            isHome = true
+        )
+        val linkedClusters = listOf(
+            WorkoutCluster(
+                id = 101L,
+                name = "Küstenrunde",
+                probableSportId = 1L,
+                startLat = 43.7384,
+                startLng = 7.4246,
+                endLat = 43.7384,
+                endLng = 7.4246,
+                maxDispLat = 43.744,
+                maxDispLng = 7.432,
+                refDistance = 14_200.0,
+                hitCount = 7
+            ),
+            WorkoutCluster(
+                id = 102L,
+                name = "Berglauf",
+                probableSportId = 2L,
+                startLat = 43.7384,
+                startLng = 7.4246,
+                endLat = 43.7384,
+                endLng = 7.4246,
+                maxDispLat = 43.742,
+                maxDispLng = 7.429,
+                refDistance = 8_500.0,
+                hitCount = 4
+            )
+        )
+        val uiState = KnownLocationsUiState(
+            locations = listOf(monacoItem),
+            filteredLocations = listOf(monacoItem),
+            clustersByLocationId = mapOf(42L to linkedClusters),
+            startsByLocationId = mapOf(42L to 18),
+            sportStartsByLocationId = mapOf(42L to SportStartsCount(bike = 12, run = 6, other = 0)),
+            isMetric = true
+        )
+        val density = context.resources.displayMetrics.density
+        val targetZoom = KnownLocationZoomMath.calculateThumbnailZoom(monacoItem.radius, monacoItem.latLng.latitude)
+        val refViewport = OfflineOsmPreviewProjection.computeViewportForCenterZoom(
+            center = monacoItem.latLng,
+            zoom = targetZoom,
+            widthPx = (175f * density).toInt(),
+            heightPx = (120f * density).toInt(),
+            density = density
+        )!!
+        val refMarkers = listOf(
+            OfflineOsmPreviewMarker.CenteredHeart(
+                position = monacoItem.latLng,
+                heartColor = TTColor.GeofencePin,
+                outlineColor = Color.White,
+                alpha = 0.85f
+            )
+        )
+
+        var darkTheme by mutableStateOf(false)
+        var amoledTheme by mutableStateOf(false)
+
+        composeRule.setContent {
+            val activeBeforeProvider = if (darkTheme) beforeDarkProvider else beforeLightProvider
+            ATrainingTrackerTheme(darkTheme = darkTheme, amoled = amoledTheme) {
+                Surface {
+                    Column(
+                        modifier = Modifier
+                            .width(380.dp)
+                            .padding(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(width = 175.dp, height = 120.dp)
+                                .testTag("known_loc_before_unmuted")
+                        ) {
+                            OfflineOsmPreviewCanvas(
+                                viewport = refViewport,
+                                provider = activeBeforeProvider,
+                                providerRevision = activeBeforeProvider.revision,
+                                isDark = darkTheme,
+                                modifier = Modifier.fillMaxSize(),
+                                markers = refMarkers,
+                                showAttribution = true,
+                                compactAttribution = true,
+                                muteBaseTiles = false,
+                                underlayContent = { vp ->
+                                    val r = vp.metersToCanvasRadiusPx(monacoItem.latLng.latitude, monacoItem.radius.toDouble())
+                                    if (r > 0f) {
+                                        val c = vp.project(monacoItem.latLng)
+                                        drawCircle(color = TTColor.GeofenceFill, radius = r, center = c)
+                                        drawCircle(
+                                            color = TTColor.GeofenceStroke,
+                                            radius = r,
+                                            center = c,
+                                            style = Stroke(width = 2.dp.toPx())
+                                        )
+                                    }
+                                }
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .width(364.dp)
+                                .height(180.dp)
+                                .testTag("known_loc_card_container")
+                        ) {
+                            KnownLocationsListContent(
+                                uiState = uiState,
+                                onEdit = {},
+                                onShowOnMap = {},
+                                onDelete = {}
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // --- 1. LIGHT MODE ---
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            val beforeReady = refViewport.tiles.all {
+                OfflineOsmPreviewTileCache.get(beforeLightProvider, beforeLightProvider.revision, false, it.x, it.y, it.zoom) != null
+            }
+            val afterReady = tileCounter.get() > 0 && refViewport.tiles.all {
+                OfflineOsmPreviewTileCache.get(provider, provider.revision, false, it.x, it.y, it.zoom) != null
+            }
+            beforeReady && afterReady
+        }
+        composeRule.waitForIdle()
+
+        val lightBeforeBmp = composeRule.onNodeWithTag("known_loc_before_unmuted", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val lightAfterThumbBmp = composeRule.onNodeWithTag("location_map_preview_42", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val lightAfterCardBmp = composeRule.onNodeWithTag("known_loc_card_container", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+
+        val lightBeforeChroma = meanOuterTileChroma(lightBeforeBmp)
+        val lightAfterChroma = meanOuterTileChroma(lightAfterThumbBmp)
+        assertTrue(
+            "Light KnownLocations thumbnail must strongly desaturate vivid OSM tiles (before=$lightBeforeChroma, after=$lightAfterChroma)",
+            lightBeforeChroma > lightAfterChroma * 2.0 && lightAfterChroma in 1.0..18.0
+        )
+        assertTrue(
+            "Light muted KnownLocations thumbnail must retain visible roads/terrain (not blank white)",
+            nonUniformBackgroundRatio(lightAfterThumbBmp, android.graphics.Color.WHITE) > 0.45
+        )
+        assertTrue(
+            "Light muted KnownLocations thumbnail must preserve geofence stroke above scrim",
+            bitmapContainsColorNear(lightAfterThumbBmp, TTColor.GeofenceStroke.toArgb(), tolerance = 45)
+        )
+        assertTrue(
+            "Light muted KnownLocations thumbnail must preserve centered heart pin above scrim",
+            bitmapCenterContainsColorNear(lightAfterThumbBmp, TTColor.GeofencePin.toArgb(), radiusPx = 18, tolerance = 50)
+        )
+        val attributionNodes = composeRule.onAllNodesWithTag(OFFLINE_OSM_ATTRIBUTION_TEST_TAG)
+        assertEquals(2, attributionNodes.fetchSemanticsNodes().size)
+        attributionNodes[1].assertTextEquals(context.getString(R.string.offline_map_osm_attribution_compact))
+
+        // --- 2. DARK MODE ---
+        darkFlag.set(true)
+        composeRule.runOnIdle {
+            darkTheme = true
+            amoledTheme = false
+        }
+        composeRule.waitForIdle()
+        val darkDeadline = System.currentTimeMillis() + 10_000L
+        while (System.currentTimeMillis() < darkDeadline) {
+            composeRule.waitForIdle()
+            val beforeReady = refViewport.tiles.all {
+                OfflineOsmPreviewTileCache.get(beforeDarkProvider, beforeDarkProvider.revision, true, it.x, it.y, it.zoom) != null
+            }
+            val activeKey = OfflineMapTileProviderManager.getActiveThemeKey(useMutedTheme = false)
+            val afterReady = activeKey != null && activeKey.endsWith(":DARK") && refViewport.tiles.all {
+                OfflineOsmPreviewTileCache.get(provider, provider.revision, true, it.x, it.y, it.zoom) != null
+            }
+            if (beforeReady && afterReady) break
+            Thread.sleep(50L)
+        }
+        composeRule.waitForIdle()
+
+        val darkBeforeBmp = composeRule.onNodeWithTag("known_loc_before_unmuted", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val darkAfterThumbBmp = composeRule.onNodeWithTag("location_map_preview_42", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val darkAfterCardBmp = composeRule.onNodeWithTag("known_loc_card_container", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+
+        val darkBeforeChroma = meanOuterTileChroma(darkBeforeBmp)
+        val darkAfterChroma = meanOuterTileChroma(darkAfterThumbBmp)
+        val darkBeforeLuma = meanOuterTileLuma(darkBeforeBmp)
+        val darkAfterLuma = meanOuterTileLuma(darkAfterThumbBmp)
+        assertTrue(
+            "Dark KnownLocations thumbnail must desaturate vivid OSM roads (before=$darkBeforeChroma, after=$darkAfterChroma)",
+            darkBeforeChroma > darkAfterChroma * 1.4
+        )
+        assertTrue(
+            "Dark KnownLocations thumbnail must dim tiles without gray washout (beforeLuma=$darkBeforeLuma, afterLuma=$darkAfterLuma)",
+            darkAfterLuma < darkBeforeLuma
+        )
+        assertTrue(
+            "Dark muted KnownLocations thumbnail must preserve geofence stroke above scrim",
+            bitmapContainsColorNear(darkAfterThumbBmp, TTColor.GeofenceStroke.toArgb(), tolerance = 50)
+        )
+        assertTrue(
+            "Dark muted KnownLocations thumbnail must preserve centered heart pin above scrim",
+            bitmapCenterContainsColorNear(darkAfterThumbBmp, TTColor.GeofencePin.toArgb(), radiusPx = 18, tolerance = 50)
+        )
+
+        // --- 3. AMOLED MODE ---
+        composeRule.runOnIdle { amoledTheme = true }
+        composeRule.waitForIdle()
+
+        val amoledBeforeBmp = composeRule.onNodeWithTag("known_loc_before_unmuted", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val amoledAfterThumbBmp = composeRule.onNodeWithTag("location_map_preview_42", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+        val amoledAfterCardBmp = composeRule.onNodeWithTag("known_loc_card_container", useUnmergedTree = true)
+            .captureToImage().asAndroidBitmap()
+
+        val amoledBeforeChroma = meanOuterTileChroma(amoledBeforeBmp)
+        val amoledAfterChroma = meanOuterTileChroma(amoledAfterThumbBmp)
+        val amoledBeforeLuma = meanOuterTileLuma(amoledBeforeBmp)
+        val amoledAfterLuma = meanOuterTileLuma(amoledAfterThumbBmp)
+        assertTrue(
+            "AMOLED KnownLocations thumbnail must desaturate vivid OSM roads (before=$amoledBeforeChroma, after=$amoledAfterChroma)",
+            amoledBeforeChroma > amoledAfterChroma * 1.4
+        )
+        assertTrue(
+            "AMOLED KnownLocations thumbnail must dim tiles cleanly (beforeLuma=$amoledBeforeLuma, afterLuma=$amoledAfterLuma)",
+            amoledAfterLuma < amoledBeforeLuma
+        )
+        assertTrue(
+            "AMOLED muted KnownLocations thumbnail must preserve centered heart pin",
+            bitmapCenterContainsColorNear(amoledAfterThumbBmp, TTColor.GeofencePin.toArgb(), radiusPx = 18, tolerance = 50)
+        )
+
+        // Compose labeled BEFORE vs AFTER visual comparison gallery PNG for Rule 8.5 inspection
+        val gallery = composeBeforeAfterGalleryBitmap(
+            sections = listOf(
+                Triple("LIGHT (de) — BEFORE (Unmuted) vs AFTER (Muted) + KnownLocationCard", lightBeforeBmp to lightAfterThumbBmp, lightAfterCardBmp),
+                Triple("DARK (de) — BEFORE (Unmuted) vs AFTER (Muted) + KnownLocationCard", darkBeforeBmp to darkAfterThumbBmp, darkAfterCardBmp),
+                Triple("AMOLED (de) — BEFORE (Unmuted) vs AFTER (Muted) + KnownLocationCard", amoledBeforeBmp to amoledAfterThumbBmp, amoledAfterCardBmp)
+            )
+        )
+        val outDir = File(System.getProperty("java.io.tmpdir"), "att10457_screenshots").apply { mkdirs() }
+        val outFile = File(outDir, "att10457_known_locations_before_after_de_light_dark_amoled.png")
+        FileOutputStream(outFile).use { fos -> gallery.compress(Bitmap.CompressFormat.PNG, 100, fos) }
+        assertTrue("Before/After gallery PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
+    }
+
+    private fun installStubVividOfflineProvider(
+        dark: AtomicBoolean,
+        renderCounter: AtomicInteger? = null
+    ): MapsforgeOfflineTileProvider {
+        writeSyntheticMonacoMap(context)
+        val engine = stubVividOsmEngine(dark = dark, renderCounter = renderCounter)
+        val provider = MapsforgeOfflineTileProvider(
+            isMutedTheme = false,
+            engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) engine else null },
+            resourceCacheClearer = {}
+        )
+        val mutedProvider = MapsforgeOfflineTileProvider(
+            isMutedTheme = true,
+            engineFactory = { files, _, _, _ -> if (files.isNotEmpty()) engine else null },
+            resourceCacheClearer = {}
+        )
+        OfflineMapTileProviderManager.resetForTesting(
+            customProvider = provider,
+            customBounds = listOf(MONACO_BOUNDS),
+            customMutedProvider = mutedProvider
+        )
+        OfflineMapTileProviderManager.reload(context)
+        return provider
+    }
+
+    private fun stubVividOsmEngine(
+        isDark: Boolean,
+        renderCounter: AtomicInteger? = null
+    ): OfflineVectorTileEngine = stubVividOsmEngine(AtomicBoolean(isDark), renderCounter)
+
+    private fun stubVividOsmEngine(
+        dark: AtomicBoolean,
+        renderCounter: AtomicInteger? = null
+    ): OfflineVectorTileEngine = object : OfflineVectorTileEngine {
+        override val loadedMapCount: Int = 1
+        override fun supportsTile(x: Int, y: Int, zoom: Int): Boolean = true
+        override fun renderTilePng(x: Int, y: Int, zoom: Int): ByteArray {
+            renderCounter?.incrementAndGet()
+            return syntheticVividOsmTilePng(dark.get())
+        }
+        override fun close() = Unit
+    }
+
     private fun installStubOfflineProvider(
         supported: Boolean,
         dark: Boolean,
@@ -645,6 +982,138 @@ class PeriodAndKnownLocationOfflineOsmPreviewTest {
             val out = ByteArrayOutputStream(4096)
             bm.compress(Bitmap.CompressFormat.PNG, 100, out)
             return out.toByteArray()
+        }
+
+        fun syntheticVividOsmTilePng(isDark: Boolean): ByteArray {
+            val bm = Bitmap.createBitmap(256, 256, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bm)
+            canvas.drawColor(if (isDark) android.graphics.Color.rgb(30, 36, 44) else android.graphics.Color.rgb(222, 238, 206))
+            val highwayPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isDark) android.graphics.Color.rgb(210, 120, 40) else android.graphics.Color.rgb(255, 130, 0)
+                strokeWidth = 10f
+                style = Paint.Style.STROKE
+            }
+            val primaryRoadPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isDark) android.graphics.Color.rgb(180, 70, 50) else android.graphics.Color.rgb(235, 65, 45)
+                strokeWidth = 7f
+                style = Paint.Style.STROKE
+            }
+            val labelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = if (isDark) android.graphics.Color.rgb(215, 220, 228) else android.graphics.Color.rgb(25, 25, 25)
+                textSize = 22f
+                isFakeBoldText = true
+            }
+            canvas.drawLine(0f, 52f, 256f, 204f, highwayPaint)
+            canvas.drawLine(48f, 0f, 208f, 256f, primaryRoadPaint)
+            canvas.drawText("A8 Autobahn", 24f, 68f, labelPaint)
+            canvas.drawText("Monte Carlo", 92f, 210f, labelPaint)
+            val out = ByteArrayOutputStream(4096)
+            bm.compress(Bitmap.CompressFormat.PNG, 100, out)
+            return out.toByteArray()
+        }
+
+        fun meanOuterTileChroma(bmp: Bitmap): Double {
+            val cx = bmp.width / 2
+            val cy = bmp.height / 2
+            val exclRadiusSq = (minOf(bmp.width, bmp.height) * 0.34).let { it * it }
+            var total = 0.0
+            var samples = 0
+            for (y in 8 until bmp.height - 34 step 3) {
+                for (x in 8 until bmp.width - 8 step 3) {
+                    val dx = (x - cx).toDouble()
+                    val dy = (y - cy).toDouble()
+                    if (dx * dx + dy * dy <= exclRadiusSq) continue
+                    val px = bmp.getPixel(x, y)
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    total += (maxOf(r, g, b) - minOf(r, g, b)).toDouble()
+                    samples++
+                }
+            }
+            return if (samples > 0) total / samples else 0.0
+        }
+
+        fun meanOuterTileLuma(bmp: Bitmap): Double {
+            val cx = bmp.width / 2
+            val cy = bmp.height / 2
+            val exclRadiusSq = (minOf(bmp.width, bmp.height) * 0.34).let { it * it }
+            var total = 0.0
+            var samples = 0
+            for (y in 8 until bmp.height - 34 step 3) {
+                for (x in 8 until bmp.width - 8 step 3) {
+                    val dx = (x - cx).toDouble()
+                    val dy = (y - cy).toDouble()
+                    if (dx * dx + dy * dy <= exclRadiusSq) continue
+                    val px = bmp.getPixel(x, y)
+                    val r = android.graphics.Color.red(px)
+                    val g = android.graphics.Color.green(px)
+                    val b = android.graphics.Color.blue(px)
+                    total += 0.213 * r + 0.715 * g + 0.072 * b
+                    samples++
+                }
+            }
+            return if (samples > 0) total / samples else 0.0
+        }
+
+        fun nonUniformBackgroundRatio(bmp: Bitmap, bgArgb: Int): Double {
+            var nonBg = 0
+            var total = 0
+            val bgR = android.graphics.Color.red(bgArgb)
+            val bgG = android.graphics.Color.green(bgArgb)
+            val bgB = android.graphics.Color.blue(bgArgb)
+            for (y in 4 until bmp.height - 4 step 4) {
+                for (x in 4 until bmp.width - 4 step 4) {
+                    val px = bmp.getPixel(x, y)
+                    val dr = abs(android.graphics.Color.red(px) - bgR)
+                    val dg = abs(android.graphics.Color.green(px) - bgG)
+                    val db = abs(android.graphics.Color.blue(px) - bgB)
+                    if (dr + dg + db > 10) nonBg++
+                    total++
+                }
+            }
+            return if (total > 0) nonBg.toDouble() / total else 0.0
+        }
+
+        fun composeBeforeAfterGalleryBitmap(
+            sections: List<Triple<String, Pair<Bitmap, Bitmap>, Bitmap>>
+        ): Bitmap {
+            val pad = 20
+            val headerH = 38
+            val labelH = 26
+            val gap = 16
+            val width = sections.maxOf { (_, pair, card) ->
+                maxOf(pair.first.width + gap + pair.second.width, card.width)
+            } + pad * 2
+            val totalHeight = pad + sections.sumOf { (_, pair, card) ->
+                headerH + labelH + maxOf(pair.first.height, pair.second.height) + gap + card.height + pad * 2
+            }
+            val out = Bitmap.createBitmap(width, totalHeight, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(out)
+            canvas.drawColor(android.graphics.Color.rgb(244, 246, 248))
+            val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(20, 28, 36)
+                textSize = 22f
+                isFakeBoldText = true
+            }
+            val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = android.graphics.Color.rgb(65, 78, 92)
+                textSize = 18f
+            }
+            var y = pad
+            sections.forEach { (title, pair, card) ->
+                canvas.drawText(title, pad.toFloat(), (y + 24).toFloat(), titlePaint)
+                y += headerH
+                canvas.drawText("BEFORE (Unmuted)", pad.toFloat(), (y + 18).toFloat(), subPaint)
+                canvas.drawText("AFTER (Muted — ATT-10457)", (pad + pair.first.width + gap).toFloat(), (y + 18).toFloat(), subPaint)
+                y += labelH
+                canvas.drawBitmap(pair.first, pad.toFloat(), y.toFloat(), null)
+                canvas.drawBitmap(pair.second, (pad + pair.first.width + gap).toFloat(), y.toFloat(), null)
+                y += maxOf(pair.first.height, pair.second.height) + gap
+                canvas.drawBitmap(card, pad.toFloat(), y.toFloat(), null)
+                y += card.height + pad * 2
+            }
+            return out
         }
 
         fun sampleMonacoPeriodSummary(periodType: PeriodType, trackCount: Int): PeriodSummary {

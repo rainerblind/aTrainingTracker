@@ -23,6 +23,7 @@ import android.content.Intent
 import android.location.LocationManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.BatteryDevice
 import com.atrainingtracker.banalservice.devices.ClockDevice
@@ -30,20 +31,34 @@ import com.atrainingtracker.banalservice.devices.CyclingPowerMetricsDevice
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceRegistryGateway
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.MyRemoteDevice
+import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord
+import com.atrainingtracker.banalservice.devices.ant_plus.ANTRunSpeedDevice
+import com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc
+import com.dsi.ant.plugins.antplus.pccbase.PccReleaseHandle
+import io.mockk.Runs
 import io.mockk.every
+import io.mockk.just
 import io.mockk.mockk
 import io.mockk.mockkConstructor
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
 import io.mockk.verify
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -68,6 +83,19 @@ class BanalServiceOffMainDbTest {
         fun drainAll() {
             while (queue.isNotEmpty()) queue.removeFirst().run()
         }
+    }
+
+    private fun setCurrentlySearching(dm: DeviceManager, device: MyRemoteDevice?) {
+        val m = DeviceManager::class.java.getDeclaredMethod("setCurrentlySearchingForTesting", MyRemoteDevice::class.java)
+        m.isAccessible = true
+        m.invoke(dm, device)
+    }
+
+    @Suppress("UNCHECKED_CAST")
+    private fun getRemoteDevicesMap(dm: DeviceManager): MutableMap<Long, MyRemoteDevice> {
+        val m = DeviceManager::class.java.getDeclaredMethod("getMyRemoteDevicesForTesting")
+        m.isAccessible = true
+        return m.invoke(dm) as MutableMap<Long, MyRemoteDevice>
     }
 
     @Before
@@ -369,5 +397,279 @@ class BanalServiceOffMainDbTest {
         val fetchesBeforeShutdownDrain = fetchCount
         baselineExec.drainAll()
         assertEquals("Queued hydration must be discarded after shutDown()", fetchesBeforeShutdownDrain, fetchCount)
+    }
+
+    @Test
+    @Tst("TST-CON-076.1")
+    fun testDeviceManager_searchDispatchRunsDbOnDbExecutorAndStartSearchingOnMainExecutor_tstCon076_1() {
+        mockkConstructor(ClockDevice::class)
+        mockkConstructor(BatteryDevice::class)
+        every { anyConstructed<ClockDevice>().shutDown() } returns Unit
+        every { anyConstructed<BatteryDevice>().shutDown() } returns Unit
+
+        mockkStatic(DevicesDatabaseManager::class)
+        val mockDevicesDb = mockk<DevicesDatabaseManager>(relaxed = true)
+        every { mockDevicesDb.getDeviceName(any()) } returns "ANT Run Pod"
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDb
+
+        val mockPro = mockk<ProFeatureManager>(relaxed = true)
+        every { mockPro.isProActive } returns MutableStateFlow(true)
+        mockkObject(ProFeatureManager.Companion)
+        every { ProFeatureManager.getInstance(any()) } returns mockPro
+
+        every { TrainingApplication.getNumberOfSearchTries() } returns 2
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+        every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns false
+
+        val mockBanalService = mockk<BANALService>(relaxed = true)
+        every { mockBanalService.getSystemService(Context.LOCATION_SERVICE) } returns mockk<LocationManager>(relaxed = true)
+        every { mockBanalService.getString(any()) } returns "ATT Fused"
+        every { mockBanalService.packageName } returns "com.atrainingtracker.trainingtracker"
+        every { mockBanalService.applicationContext } returns mockBanalService
+        every { mockBanalService.userSelectedBSportType } returns null
+
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val mockRegistry = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { mockRegistry.getSpeedAndLocationGPSDeviceId() } returns 1L
+        every { mockRegistry.getSpeedAndLocationGoogleFusedDeviceId() } returns 2L
+        every { mockRegistry.getAttFusedDeviceId() } returns 3L
+        every { mockRegistry.isPaired(any()) } returns false
+        every { mockRegistry.getPairedRemoteDeviceRecords(any()) } returns emptyList()
+
+        val dbExec = QueueingExecutor()
+        val mainExec = QueueingExecutor()
+        val dm = DeviceManager(mockBanalService, mockSensorManager, mockRegistry, dbExec, mainExec)
+        dbExec.drainAll()
+        mainExec.drainAll()
+
+        var startSearchingCount = 0
+        var heldQueueLockDuringStart: Boolean? = null
+        mockkConstructor(ANTRunSpeedDevice::class)
+        every { anyConstructed<ANTRunSpeedDevice>().deviceType } returns DeviceType.RUN_SPEED
+        every { anyConstructed<ANTRunSpeedDevice>().isSearching } returns false
+        every { anyConstructed<ANTRunSpeedDevice>().isReceivingData } returns false
+        every { anyConstructed<ANTRunSpeedDevice>().name } returns "ANT Run Pod"
+        every { anyConstructed<ANTRunSpeedDevice>().shutDown() } just Runs
+        every { anyConstructed<ANTRunSpeedDevice>().shutDown(any()) } just Runs
+        every { anyConstructed<ANTRunSpeedDevice>().startSearching() } answers {
+            heldQueueLockDuringStart = Thread.holdsLock(dm.searchQueue)
+            startSearchingCount++
+        }
+
+        // 1. pairingChanged(deviceId, true) -> DB on dbExec, startSearching() strictly on mainExec
+        every { mockRegistry.getProtocol(101L) } returns Protocol.ANT_PLUS
+        every { mockRegistry.getDeviceType(101L) } returns DeviceType.RUN_SPEED
+        every { mockRegistry.getAntDeviceNumber(101L) } returns 11111
+        val pairingReceiverField = DeviceManager::class.java.getDeclaredField("mPairingChangedReceiver").apply {
+            isAccessible = true
+        }
+        val pairingReceiver = pairingReceiverField.get(dm) as android.content.BroadcastReceiver
+        val pairIntent = Intent(BANALService.PAIRING_CHANGED)
+            .putExtra(BANALService.DEVICE_ID, 101L)
+            .putExtra(BANALService.PAIRED, true)
+        pairingReceiver.onReceive(mockBanalService, pairIntent)
+
+        verify(exactly = 0) { mockRegistry.getProtocol(101L) }
+        assertEquals(0, startSearchingCount)
+        dbExec.drainAll()
+        verify(exactly = 1) { mockRegistry.getProtocol(101L) }
+        assertNotNull(dm.currentlySearchingForRemoteDevice)
+        assertEquals("startSearching() must NOT execute on dbExec during pairingChanged", 0, startSearchingCount)
+        mainExec.drainAll()
+        assertEquals(1, startSearchingCount)
+        assertEquals("startSearching() must execute outside mSearchQueue lock", false, heldQueueLockDuringStart)
+
+        // 2. startSearchForPairedDevices() -> DB on dbExec, startSearching() strictly on mainExec
+        setCurrentlySearching(dm, null)
+        getRemoteDevicesMap(dm).clear()
+        dm.searchQueue.clear()
+        every { mockRegistry.getPairedRemoteDeviceRecords(Protocol.ANT_PLUS) } returns listOf(
+            PairedRemoteDeviceRecord(102L, true, DeviceType.RUN_SPEED, 22222, null)
+        )
+        dm.startSearchForPairedDevices()
+        dbExec.drainAll()
+        verify(atLeast = 1) { mockRegistry.getPairedRemoteDeviceRecords(Protocol.ANT_PLUS) }
+        assertEquals("startSearching() must NOT execute on dbExec during startSearchForPairedDevices", 1, startSearchingCount)
+        mainExec.drainAll()
+        assertEquals(2, startSearchingCount)
+        assertEquals(false, heldQueueLockDuringStart)
+
+        // 3. requeueStrandedNewlyFoundDevices() -> DB on dbExec, startSearching() strictly on mainExec
+        getRemoteDevicesMap(dm).clear()
+        dm.searchQueue.clear()
+        val otherActive = mockk<MyRemoteDevice>(relaxed = true)
+        every { otherActive.deviceId } returns 999L
+        setCurrentlySearching(dm, otherActive)
+        every { mockRegistry.isPaired(103L) } returns true
+        every { mockRegistry.getProtocol(103L) } answers {
+            setCurrentlySearching(dm, null)
+            Protocol.ANT_PLUS
+        }
+        every { mockRegistry.getDeviceType(103L) } returns DeviceType.RUN_SPEED
+        every { mockRegistry.getAntDeviceNumber(103L) } returns 33333
+        dm.addNewlyFoundDeviceForTesting(103L)
+        dm.stopSearchForNewRemoteDevices()
+        dbExec.drainAll()
+        assertEquals("startSearching() must NOT execute on dbExec during requeueStrandedNewlyFoundDevices", 2, startSearchingCount)
+        mainExec.drainAll()
+        assertEquals(3, startSearchingCount)
+        assertEquals(false, heldQueueLockDuringStart)
+
+        dm.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-076.2")
+    fun testDeviceManager_shutdownOrUnpairBeforeMainDrainSkipsStaleStartSearching_tstCon076_2() {
+        mockkConstructor(ClockDevice::class)
+        mockkConstructor(BatteryDevice::class)
+        every { anyConstructed<ClockDevice>().shutDown() } returns Unit
+        every { anyConstructed<BatteryDevice>().shutDown() } returns Unit
+        every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns false
+
+        val mockBanalService = mockk<BANALService>(relaxed = true)
+        every { mockBanalService.getSystemService(Context.LOCATION_SERVICE) } returns mockk<LocationManager>(relaxed = true)
+        every { mockBanalService.getString(any()) } returns "ATT Fused"
+        every { mockBanalService.packageName } returns "com.atrainingtracker.trainingtracker"
+        every { mockBanalService.applicationContext } returns mockBanalService
+        every { mockBanalService.userSelectedBSportType } returns null
+
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val mockRegistry = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { mockRegistry.isPaired(any()) } returns false
+
+        // (a) Intervening shutDown() before mainExec drains skips stale startSearching()
+        val dbExec1 = QueueingExecutor()
+        val mainExec1 = QueueingExecutor()
+        val dm1 = DeviceManager(mockBanalService, mockSensorManager, mockRegistry, dbExec1, mainExec1)
+        dbExec1.drainAll()
+        mainExec1.drainAll()
+
+        val staleOnShutdown = mockk<MyRemoteDevice>(relaxed = true)
+        every { staleOnShutdown.deviceId } returns 201L
+        every { staleOnShutdown.deviceType } returns DeviceType.RUN_SPEED
+        every { staleOnShutdown.isSearching } returns false
+        every { staleOnShutdown.isReceivingData } returns false
+        getRemoteDevicesMap(dm1)[201L] = staleOnShutdown
+        dm1.searchQueue.addLast(staleOnShutdown)
+
+        val searchMethod = DeviceManager::class.java.getDeclaredMethod("searchForNextRemoteDevice").apply {
+            isAccessible = true
+        }
+        searchMethod.invoke(dm1)
+        assertSame(staleOnShutdown, dm1.currentlySearchingForRemoteDevice)
+        assertEquals(1, mainExec1.queue.size)
+
+        dm1.shutDown()
+        mainExec1.drainAll()
+        verify(exactly = 0) { staleOnShutdown.startSearching() }
+
+        // (b) Intervening removeAndStopRemoteDevice(deviceId) before mainExec drains skips stale dev1 & starts valid dev2
+        val dbExec2 = QueueingExecutor()
+        val mainExec2 = QueueingExecutor()
+        val dm2 = DeviceManager(mockBanalService, mockSensorManager, mockRegistry, dbExec2, mainExec2)
+        dbExec2.drainAll()
+        mainExec2.drainAll()
+
+        val dev1 = mockk<MyRemoteDevice>(relaxed = true)
+        every { dev1.deviceId } returns 301L
+        every { dev1.deviceType } returns DeviceType.RUN_SPEED
+        every { dev1.isSearching } returns false
+        every { dev1.isReceivingData } returns false
+
+        val dev2 = mockk<MyRemoteDevice>(relaxed = true)
+        every { dev2.deviceId } returns 302L
+        every { dev2.deviceType } returns DeviceType.HRM
+        every { dev2.isSearching } returns false
+        every { dev2.isReceivingData } returns false
+
+        getRemoteDevicesMap(dm2)[301L] = dev1
+        getRemoteDevicesMap(dm2)[302L] = dev2
+        dm2.searchQueue.addLast(dev1)
+        dm2.searchQueue.addLast(dev2)
+
+        searchMethod.invoke(dm2)
+        assertSame(dev1, dm2.currentlySearchingForRemoteDevice)
+        assertEquals(1, mainExec2.queue.size)
+
+        // Unpair dev1 BEFORE mainExec2 runs its queued startSearching() -> claims dev2 instead
+        val removeMethod = DeviceManager::class.java.getDeclaredMethod("removeAndStopRemoteDevice", Long::class.javaPrimitiveType).apply {
+            isAccessible = true
+        }
+        removeMethod.invoke(dm2, 301L)
+        assertSame(dev2, dm2.currentlySearchingForRemoteDevice)
+        assertEquals(2, mainExec2.queue.size)
+
+        mainExec2.drainAll()
+        verify(exactly = 0) { dev1.startSearching() }
+        verify(exactly = 1) { dev1.shutDown(any()) }
+        verify(exactly = 1) { dev2.startSearching() }
+        dm2.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-076.4")
+    fun testDeviceManager_searchForNextRemoteDeviceWarmsNameOffMainWithZeroMainDbReads_tstCon076_4() {
+        mockkConstructor(ClockDevice::class)
+        mockkConstructor(BatteryDevice::class)
+        every { anyConstructed<ClockDevice>().shutDown() } returns Unit
+        every { anyConstructed<BatteryDevice>().shutDown() } returns Unit
+        every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns false
+
+        mockkStatic(DevicesDatabaseManager::class)
+        val mockDevicesDb = mockk<DevicesDatabaseManager>(relaxed = true)
+        every { mockDevicesDb.getDeviceName(401L) } returns "Garmin Run Pod"
+        every { mockDevicesDb.getCalibrationFactor(401L) } returns 1.0
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockDevicesDb
+
+        val mockBanalService = mockk<BANALService>(relaxed = true)
+        every { mockBanalService.getSystemService(Context.LOCATION_SERVICE) } returns mockk<LocationManager>(relaxed = true)
+        every { mockBanalService.getString(any()) } returns "ATT Fused"
+        every { mockBanalService.packageName } returns "com.atrainingtracker.trainingtracker"
+        every { mockBanalService.applicationContext } returns mockBanalService
+        every { mockBanalService.userSelectedBSportType } returns null
+
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val mockRegistry = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { mockRegistry.isPaired(any()) } returns false
+
+        val dbExec = QueueingExecutor()
+        val mainExec = QueueingExecutor()
+        val dm = DeviceManager(mockBanalService, mockSensorManager, mockRegistry, dbExec, mainExec)
+        dbExec.drainAll()
+        mainExec.drainAll()
+
+        var requestAccessCount = 0
+        val antDevice = object : MyANTDevice(mockBanalService, mockSensorManager, DeviceType.RUN_SPEED, 401L, 44444) {
+            override fun addSensors() {}
+            override fun setSpecificPcc(antPluginPcc: AntPluginPcc?) {}
+            override fun subscribeSpecificEvents() {}
+            override fun subscribeCommonEvents() {}
+            override fun requestAccess(): PccReleaseHandle<*>? {
+                requestAccessCount++
+                return mockk(relaxed = true)
+            }
+        }
+        getRemoteDevicesMap(dm)[401L] = antDevice
+        dm.searchQueue.addLast(antDevice)
+
+        val searchMethod = DeviceManager::class.java.getDeclaredMethod("searchForNextRemoteDevice").apply {
+            isAccessible = true
+        }
+        dbExec.execute { searchMethod.invoke(dm) }
+
+        verify(exactly = 0) { mockDevicesDb.getDeviceName(401L) }
+        dbExec.drainAll()
+        // Name metadata was warmed on dbExec before dispatching to mainExec
+        verify(exactly = 1) { mockDevicesDb.getDeviceName(401L) }
+        assertEquals(0, requestAccessCount)
+
+        // Draining mainExec calls startSearching() -> notifyStartSearching() -> getName() with ZERO additional DB reads
+        mainExec.drainAll()
+        assertEquals(1, requestAccessCount)
+        assertTrue(antDevice.isSearching)
+        verify(exactly = 1) { mockDevicesDb.getDeviceName(401L) }
+
+        dm.shutDown()
     }
 }
