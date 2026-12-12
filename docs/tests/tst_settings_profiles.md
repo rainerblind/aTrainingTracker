@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.127  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 138
+**Total Tests**: 139
 
 ---
 
@@ -2172,6 +2172,28 @@
 
 ---
 
+### TST-SET-150: Hydration-Gated Sensor Quota Reconciliation, Off-Main Monetization I/O, Cancellation Hygiene & Pending Billing Plan Verification (`ATT-10212`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirements**: `REQ-SET-150`
+- **Priority**: Critical
+- **Test Type**: Unit, Integration
+- **Test Procedure**:
+  1. *Hydration-Gated Cold-Start Quota Reconciliation (`TST-SET-150.1`, `SensorQuotaReconciliationManagerTest`, `ProFeatureManagerTest`, `DeviceListViewModelQuotaTest`, `ControlTrackingViewModelQuotaTest`)*:
+     • Verify `ProFeatureManager` starts with single atomic `hydratedEffectiveTier == null`, joins `initialPioneerCheckJob` and ORs `isPioneer || checkedPioneer` (`_pioneerCheckState`) so first-boot V5.0.0 Pioneers resolve `SupporterTier.PIONEER` atomically without two-flow races, and emits non-null `hydratedEffectiveTier` only after both DataStore and non-cancelled Pioneer check complete.
+     • Verify cold-start `SensorQuotaReconciliationManager.checkDowngradeReconciliation()` reads `hydratedEffectiveTier.value` atomically (`null` -> schedules async check & returns `false`; `.isPro` -> clears event & returns `false`), `checkDowngradeReconciliationSuspended()` / `triggerDowngradeReconciliationCheck()` awaits `awaitHydratedIsProActive()` on `ioDispatcher` (zero false prompts for Pro/Pioneer; prompts confirmed Free), and in-app Pro activation clears any open `KeepExternalSensorBottomSheet`.
+  2. *Off-Main Reconciliation Execution, `reconciliationMutex`, Safe Context & Pro-Safe Confirm/Dismiss Guard (`TST-SET-150.2`, `SensorQuotaReconciliationManagerTest`)*:
+     • Verify constructing `SensorQuotaReconciliationManager` with a non-`Application` `Context` succeeds without `ClassCastException`.
+     • Verify `reconciliationMutex` serializes concurrent check/confirm/dismiss calls (reading `_keepExternalSensorDialogEvent` inside the lock on dismiss), `confirmKeepExternalSensor()` and `dismissKeepExternalSensor()` dispatch `reconcilePairedDevices(...)` on injected `ioDispatcher`, recover cleanly from repository exceptions (still clearing `_keepExternalSensorDialogEvent`), propagate `CancellationException`, and skip `reconcilePairedDevices(...)` symmetrically on both confirm and dismiss whenever `awaitHydratedIsProActive()` returns `true`.
+  3. *`ProFeatureManager` & `GarageLeagueDetector` Off-Main SQLite, Cancellation & Hydration Hygiene (`TST-SET-150.3`, `ProFeatureManagerTest`, `GarageLeagueDetectorTest`, `ExceptionHandlingHygieneTest`)*:
+     • Verify `ProFeatureManager.checkAndPersistPioneerEligibility()` executes SQLite queries on injected `ioDispatcher` (never `Dispatchers.Default`), rethrows `CancellationException` leaving `_pioneerCheckState == null` (`hydratedEffectiveTier == null`), and logs/survives non-cancellation DB exceptions.
+     • Verify `GarageLeagueDetector.evaluateQualifiedLeague()`, `evaluateNudge()`, and `markNudgeShown()` propagate `CancellationException` and `AssertionError`/`Error` (never swallowed), `evaluateNudge()` awaits `proFeatureManager.awaitHydratedEffectiveTier()` (suppressing false Gold/Diamond nudges before hydration), and `markNudgeShown()` executes `finishedWorkoutCount` on `ioDispatcher`.
+  4. *`SupporterBillingClient` Coroutine Exception Safety, Cancellation Hygiene & `PENDING` Plan Retention (`TST-SET-150.4`, `SupporterBillingClientTest`, `SupporterPurchaseProcessorTest`, `ArchitectureConformanceContractTest`)*:
+     • Verify launching `"gold-yearly"` -> `PENDING` -> subsequent `PURCHASED` with `obfuscatedProfileId = null` preserves `pendingLaunchedBasePlanId` and resolves `SupporterTier.GOLD` + `"gold-yearly"` (never `SupporterTier.BRONZE`), while authoritative empty query after `PENDING` clears `pendingLaunchedBasePlanId` so later unrelated untagged purchases do not inherit stale plans.
+     • Verify `SupporterBillingClient` propagates `CancellationException` out of `readPersistedTierSafely()` and `writePersistedTierSafely()` and handles unexpected coroutine exceptions via `CoroutineExceptionHandler` without crashing; verify `ArchitectureConformanceContractTest` LoC ceilings (`<= 1,500`) and `verify_requirement_governance.py` (`Localization Parity: N/A - 0 string changes`).
+- **Verification Evidence**: Verified (`ATT-10212`, `112/112 PASS` across 11 targeted JVM/Contract suites, live `emulator-5554` cold-start/resume/All Sensors smoke verification with `0` crashes/StrictMode/exceptions, `N/A - 0 string changes`): `ProFeatureManagerTest#testHydratedEffectiveTier_startsNullAndResolvesFirstBootPioneerAtomicallyWithoutTransientFree`, `ProFeatureManagerTest#testCheckAndPersistPioneerEligibility_usesInjectedIoDispatcherAndPropagatesCancellation`, `ProFeatureManagerTest#testCreateForTesting_defaultsIoDispatcherToScopeContinuationInterceptor` (`11/11`), `SensorQuotaReconciliationManagerTest#testCheckDowngradeReconciliation_whenUnhydrated_returnsFalseAndDoesNotPromptProOrPioneerOnColdStart`, `SensorQuotaReconciliationManagerTest#testCheckDowngradeReconciliationSuspended_whenProActivates_clearsOpenDialogEvent`, `SensorQuotaReconciliationManagerTest#testConstructor_acceptsNonApplicationContextWithoutClassCastException`, `SensorQuotaReconciliationManagerTest#testConfirmAndDismiss_runOnIoDispatcherSerializeViaMutexRecoverFromErrorsAndSkipUnpairingWhenPro` (`14/14`), `GarageLeagueDetectorTest#evaluateNudge_awaitsHydratedEffectiveTier_suppressingColdStartGoldNudgeForGoldUser`, `GarageLeagueDetectorTest#garageLeagueDetector_propagatesCancellationAndErrorAndRunsMarkNudgeShownOffMain` (`18/18`), `SupporterBillingClientTest#pendingToUntaggedPurchased_preservesPendingLaunchedBasePlanIdAndResolvesGoldNotBronze`, `SupporterBillingClientTest#pendingFollowedByAuthoritativeEmpty_clearsPendingLaunchedBasePlanId`, `SupporterBillingClientTest#persistedTierHelpers_propagateCancellationException_andDefaultScopeInstallsExceptionHandler` (`16/16`), `DeviceListViewModelQuotaTest` (`11/11`), `ControlTrackingViewModelQuotaTest` (`4/4`), `SupporterOfferSelectorTest` (`6/6`), `SupporterPurchaseProcessorTest` (`7/7`), `GarageUpgradeNudgeStringsAuditTest` (`2/2`), `ExceptionHandlingHygieneTest` (`8/8`), `ArchitectureConformanceContractTest` (`15/15`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10212/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2300,3 +2322,6 @@
 | `1.0.125` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Promoted `TST-SET-148` (`.1`–`.4`) to `[Verified]` with verbatim passing test method citations (`700/700 PASS` across 77 `auto_gate.py` Android suites + `25/25` Python tests; `:app:detekt` `0` issues; `0` production warnings; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10383/`). |
 | `1.0.126` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Stage 6 Bounce 1/5 heal & rebase onto `ATT-10359`: added 3 regression unit tests covering yield-exit `stopStreaming()` in `PolarPmdStreamCoordinator.collectPmdWithAlreadyInStateRecovery()`, wrapped parent `CancellationException` propagation in `cleanupCommittedExercisesOnStrap()`, and cold non-bridge Aftermath Phase 3a `pendingConnectionTimeoutMs` vs stop-time `5 s` cap. |
 | `1.0.127` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `TST-SET-138.3` (`[Verified]`): updated `AthleteMmpCurveCardTest` behavioral tab-order and swipe assertions to match daily-workflow order `[PMC, HRV, Wellness, Body, MMP, Cardio-Power]` with `fitness_hub_tab_mmp` directly after `fitness_hub_tab_body`. |
+| `1.0.128` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Added `TST-SET-150` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-150`) covering cold-start Pro/Pioneer hydration gating, off-Main `SensorQuotaReconciliationManager` dispatch + safe `Context` + Pro-safe dismiss guard, `ProFeatureManager`/`GarageLeagueDetector` `ioDispatcher` + cancellation/hydration hygiene, and `SupporterBillingClient` `CoroutineExceptionHandler` + `runCatchingCancellable` + `PENDING` `pendingLaunchedBasePlanId` preservation (`N/A - 0 string changes`). |
+| `1.0.129` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Gate 3 (`ATT-10456`) Rev 1 alignment of `TST-SET-150.1`/`.2`: added atomic single-flow `hydratedEffectiveTier` (`_pioneerCheckState`), in-app Pro activation sheet clearing, `reconciliationMutex` concurrent serialization with in-lock dismiss read, and symmetric Pro-safe confirm/dismiss verification. |
+| `1.0.130` | 2026-12-11 | Lane 2 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Promoted `TST-SET-150` (`.1`–`.4`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`112/112 PASS` across 11 targeted JVM/Contract suites; live `emulator-5554` cold-start/resume/All Sensors verification + `read_file` PNG inspection; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10212/`). |

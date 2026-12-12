@@ -373,8 +373,9 @@ object BleScanCoordinator {
         return if (outcome.status == SubscribeStatus.STARTED_NEW && outcome.scan != null) {
             SubscriptionHandle(SubscribeStatus.STARTED_NEW, token, outcome.scan.callback)
         } else {
-        val fail = if (outcome.status == SubscribeStatus.THROTTLED) SubscribeStatus.THROTTLED
-            else SubscribeStatus.UNAVAILABLE
+            val fail = if (outcome.status == SubscribeStatus.THROTTLED) {
+                SubscribeStatus.THROTTLED
+            } else SubscribeStatus.UNAVAILABLE
             SubscriptionHandle(fail, null, null)
         }
     }

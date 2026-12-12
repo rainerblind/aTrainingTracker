@@ -81,6 +81,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.atrainingtracker.R
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import java.text.DateFormat
@@ -136,6 +137,8 @@ fun OfflineMapsScreen(
         onRetryLoadCountry = viewModel::retryLoadCountrySubfolder,
         onRefreshCatalog = viewModel::refreshRemoteCatalog,
         onSelectRenderTheme = viewModel::setRenderTheme,
+        onSelectBSportRenderTheme = viewModel::setBSportRenderTheme,
+        onSelectSportTypeRenderTheme = viewModel::setSportTypeRenderTheme,
         onToggleHillshading = viewModel::setHillshadingEnabled,
         onRetryDemDownload = viewModel::retryDemDownload,
         onCancelDemDownloadClick = viewModel::cancelDemDownload
@@ -191,6 +194,8 @@ internal fun OfflineMapsScreenContent(
     onRetryLoadCountry: (String) -> Unit = {},
     onRefreshCatalog: () -> Unit = {},
     onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit = {},
+    onSelectBSportRenderTheme: (BSportType, OfflineMapRenderTheme?) -> Unit = { _, _ -> },
+    onSelectSportTypeRenderTheme: (Long, OfflineMapRenderTheme?) -> Unit = { _, _ -> },
     onToggleHillshading: (Boolean) -> Unit = {},
     onRetryDemDownload: () -> Unit = {},
     onCancelDemDownloadClick: () -> Unit = {}
@@ -225,6 +230,8 @@ internal fun OfflineMapsScreenContent(
                     onSelectBaseSource = onSelectBaseSource,
                     onToggleWifiOnly = onToggleWifiOnly,
                     onSelectRenderTheme = onSelectRenderTheme,
+                    onSelectBSportRenderTheme = onSelectBSportRenderTheme,
+                    onSelectSportTypeRenderTheme = onSelectSportTypeRenderTheme,
                     onToggleHillshading = onToggleHillshading,
                     onRetryDemDownload = onRetryDemDownload,
                     onCancelDemDownload = onCancelDemDownloadClick
@@ -757,6 +764,8 @@ private fun StorageAndControlsCard(
     onSelectBaseSource: (MapBaseSource) -> Unit,
     onToggleWifiOnly: (Boolean) -> Unit,
     onSelectRenderTheme: (OfflineMapRenderTheme) -> Unit,
+    onSelectBSportRenderTheme: (BSportType, OfflineMapRenderTheme?) -> Unit,
+    onSelectSportTypeRenderTheme: (Long, OfflineMapRenderTheme?) -> Unit,
     onToggleHillshading: (Boolean) -> Unit,
     onRetryDemDownload: () -> Unit,
     onCancelDemDownload: () -> Unit
@@ -785,9 +794,13 @@ private fun StorageAndControlsCard(
                 onToggleWifiOnly = onToggleWifiOnly
             )
             HorizontalDivider()
-            OfflineMapThemeSettingsSection(
-                selectedTheme = uiState.renderTheme,
-                onSelectTheme = onSelectRenderTheme
+            OfflineMapSportStylesSection(
+                globalTheme = uiState.renderTheme,
+                bSportThemes = uiState.bSportRenderThemes,
+                sportStyleEntries = uiState.sportStyleEntries,
+                onSelectGlobalTheme = onSelectRenderTheme,
+                onSelectBSportTheme = onSelectBSportRenderTheme,
+                onSelectSportTheme = onSelectSportTypeRenderTheme
             )
             HorizontalDivider()
             OfflineDemHillshadingControls(
@@ -1086,7 +1099,8 @@ private fun previewUiState(): OfflineMapsUiState {
             )
         ),
         wifiOnlyDownloads = true,
-        baseSource = MapBaseSource.OFFLINE_OSM
+        baseSource = MapBaseSource.OFFLINE_OSM,
+        sportStyleEntries = previewSportStyleEntries()
     )
 }
 

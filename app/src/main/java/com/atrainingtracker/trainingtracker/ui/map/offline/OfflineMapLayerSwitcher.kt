@@ -503,7 +503,8 @@ private fun OfflineMapHillshadingRow(
 fun OfflineMapThemeSettingsSection(
     selectedTheme: OfflineMapRenderTheme,
     onSelectTheme: (OfflineMapRenderTheme) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    headerText: String = stringResource(R.string.offline_map_theme_header)
 ) {
     val options = OfflineMapRenderTheme.BUILT_IN_PRESETS
     var expanded by remember { mutableStateOf(false) }
@@ -513,7 +514,7 @@ fun OfflineMapThemeSettingsSection(
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         Text(
-            text = stringResource(R.string.offline_map_theme_header),
+            text = headerText,
             style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -640,7 +641,7 @@ private fun OfflineMapThemeOptionText(
 }
 
 @Composable
-internal fun offlineMapRenderThemeLabel(
+fun offlineMapRenderThemeLabel(
     theme: OfflineMapRenderTheme
 ): String = when (theme) {
     OfflineMapRenderTheme.CYCLING_GRAVEL ->
@@ -658,7 +659,7 @@ internal fun offlineMapRenderThemeLabel(
 }
 
 @Composable
-private fun offlineMapRenderThemeSubtitle(
+fun offlineMapRenderThemeSubtitle(
     theme: OfflineMapRenderTheme
 ): String = when (theme) {
     OfflineMapRenderTheme.CYCLING_GRAVEL ->

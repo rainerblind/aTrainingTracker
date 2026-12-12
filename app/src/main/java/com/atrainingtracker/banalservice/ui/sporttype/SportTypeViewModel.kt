@@ -29,6 +29,9 @@ import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsPeriodHelper
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeResolver
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -57,7 +60,8 @@ data class SportTypeItem(
     val firstUsed: String?,
     val lastUsed: String?,
     val statsData: StatsData,
-    val isPlaceholder: Boolean = false
+    val isPlaceholder: Boolean = false,
+    val osmRenderTheme: String? = null
 )
 
 class SportTypeViewModel @JvmOverloads constructor(
@@ -70,6 +74,23 @@ class SportTypeViewModel @JvmOverloads constructor(
 
     private val _sportTypes = MutableStateFlow<List<SportTypeItem>>(emptyList())
     val sportTypes: StateFlow<List<SportTypeItem>> = _sportTypes.asStateFlow()
+
+    /** Reactive Tier-3 Global fallback Offline OSM render theme (`REQ-MAP-084.1`). */
+    val globalOsmRenderTheme: StateFlow<OfflineMapRenderTheme> =
+        OfflineMapPreferences.observeRenderTheme(application)
+
+    /** Reactive Tier-2 per-[BSportType] Offline OSM render theme overrides (`REQ-MAP-084.1`). */
+    val bSportOsmRenderThemes: StateFlow<Map<BSportType, OfflineMapRenderTheme?>> =
+        OfflineMapPreferences.observeBSportRenderThemes(application)
+
+    /** Resolves the effective inherited Offline OSM render theme for [bSportType] (`REQ-MAP-084.1`). */
+    fun resolveInheritedOsmRenderTheme(bSportType: BSportType): OfflineMapRenderTheme =
+        OfflineMapThemeResolver.resolveRenderTheme(
+            sportTypeOverride = null,
+            bSportType = bSportType,
+            bSportOverrides = bSportOsmRenderThemes.value,
+            globalFallback = globalOsmRenderTheme.value
+        )
 
     @Volatile
     private var loadSportTypesJob: Job? = null
@@ -143,7 +164,8 @@ class SportTypeViewModel @JvmOverloads constructor(
                             stats = stats,
                             sportTypeId = row.id
                         ),
-                        isPlaceholder = row.isPlaceholder
+                        isPlaceholder = row.isPlaceholder,
+                        osmRenderTheme = row.osmRenderTheme
                     )
                 )
             }
@@ -186,9 +208,12 @@ class SportTypeViewModel @JvmOverloads constructor(
                     tcxName = item.tcxName,
                     gcName = item.gcName,
                     gcSubSport = item.gcSubSport,
-                    linkedEquipmentIds = item.linkedEquipmentIds
+                    linkedEquipmentIds = item.linkedEquipmentIds,
+                    osmRenderTheme = item.osmRenderTheme,
+                    updateOsmRenderTheme = true
                 )
             )
+            OfflineMapThemeResolver.invalidateSportCache()
             loadSportTypes()
         }
     }

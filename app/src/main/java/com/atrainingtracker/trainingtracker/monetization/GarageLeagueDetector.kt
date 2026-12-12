@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.monetization
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
@@ -27,6 +28,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
@@ -167,7 +169,10 @@ object GarageNudgeEvaluator {
 
 /**
  * Domain service querying persistent equipment, devices, and workout summary databases
- * to evaluate engagement-gated N+1 garage nudges (REQ-SET-088.3, REQ-SET-115.1).
+ * to evaluate engagement-gated N+1 garage nudges (REQ-SET-088.3, REQ-SET-115.1, REQ-SET-150.3).
+ *
+ * Direct [EquipmentDbHelper], [DevicesDatabaseManager], and [WorkoutSummariesDatabaseManager]
+ * usage is cross-referenced to `ATT-10139` for broader repository encapsulation.
  */
 class GarageLeagueDetector @JvmOverloads constructor(
     private val context: Context,
@@ -203,20 +208,25 @@ class GarageLeagueDetector @JvmOverloads constructor(
 
     /**
      * Evaluates the athlete's qualified [GarageLeague] in background IO without mutating
-     * nudge cooldowns (REQ-SET-115.3).
+     * nudge cooldowns (REQ-SET-115.3, REQ-SET-150.3).
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun evaluateQualifiedLeague(): GarageLeague = withContext(ioDispatcher) {
         try {
             GarageNudgeEvaluator.evaluateLeague(queryGarageStats())
-        } catch (_: Throwable) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Unable to evaluate qualified garage league: ${e.message}") }
             GarageLeague.NONE
         }
     }
 
     /**
-     * Evaluates garage state, warm-engagement workout threshold, and bounded seasonal cooldowns,
-     * returning a [GarageNudgeEvent] if eligible, or null (REQ-SET-115.1).
+     * Evaluates garage state, warm-engagement workout threshold, and bounded seasonal cooldowns
+     * against hydrated supporter entitlement, returning a [GarageNudgeEvent] if eligible, or null
+     * (REQ-SET-115.1, REQ-SET-150.3).
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun evaluateNudge(): GarageNudgeEvent? = withContext(ioDispatcher) {
         try {
             val finishedWorkoutCount = resolvedWorkoutSummariesDbManager.finishedWorkoutCount
@@ -236,7 +246,7 @@ class GarageLeagueDetector @JvmOverloads constructor(
             }
 
             val stats = queryGarageStats()
-            val effectiveTier = proFeatureManager.effectiveTier.value
+            val effectiveTier = proFeatureManager.awaitHydratedEffectiveTier()
 
             GarageNudgeEvaluator.shouldTriggerNudge(
                 stats = stats,
@@ -246,23 +256,35 @@ class GarageLeagueDetector @JvmOverloads constructor(
                 goldState = goldState,
                 diamondState = diamondState
             )
-        } catch (e: Throwable) {
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Unable to evaluate garage nudge: ${e.message}") }
             null
         }
     }
 
     /**
-     * Persists that the nudge was presented/dismissed for the given league level with timestamp and workout baseline.
+     * Persists that the nudge was presented/dismissed for the given league level with timestamp and workout baseline
+     * off the Main thread (REQ-SET-150.3).
      */
+    @Suppress("TooGenericExceptionCaught")
     suspend fun markNudgeShown(league: GarageLeague) {
         if (league == GarageLeague.NONE) return
         val nowMs = timeProvider()
-        val finishedWorkoutCount = try {
-            resolvedWorkoutSummariesDbManager.finishedWorkoutCount
-        } catch (_: Throwable) {
-            0
+        val finishedWorkoutCount = withContext(ioDispatcher) {
+            try {
+                resolvedWorkoutSummariesDbManager.finishedWorkoutCount
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Unable to read finished workout count for garage nudge: ${e.message}") }
+                0
+            }
         }
         settingsDataStore.recordGarageNudgeShown(league, nowMs, finishedWorkoutCount)
+    }
+
+    private companion object {
+        private const val TAG = "GarageLeagueDetector"
     }
 }
 

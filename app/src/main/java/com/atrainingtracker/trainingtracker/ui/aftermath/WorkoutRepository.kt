@@ -58,6 +58,7 @@ import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.CardioPowerTrendSample
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.ClusterWorkoutDataPortRegistry
+import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
 import com.atrainingtracker.trainingtracker.database.SummariesManagerClusterWorkoutDataPort
 import com.atrainingtracker.trainingtracker.database.ElevationCacheDatabaseManager
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
@@ -3224,7 +3225,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     fun triggerHistoricalClimbBackfillIfPending(): Job = launch(ioDispatcher) {
         try {
             val prefs = androidx.preference.PreferenceManager.getDefaultSharedPreferences(application)
-            if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false)) {
+            if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) ||
+                DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(application)
+            ) {
                 backfillHistoricalClimbs()
             }
             if (!prefs.getBoolean(PREF_CLIMBS_WORKOUT_CLEANUP_V2, false)) {
@@ -3255,11 +3258,13 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
      */
     suspend fun backfillHistoricalClimbs(): Int = withContext(ioDispatcher) {
         val prefs = defaultPrefs()
-        if (prefs?.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) == true) {
+        val forceAfterRestore = DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(application)
+        if (!forceAfterRestore && prefs?.getBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, false) == true) {
             return@withContext 0
         }
 
         val candidateIds = mutableListOf<Long>()
+        var hadFailure = false
         try {
             val db = summariesManager.database
             if (db != null && db.isOpen) {
@@ -3286,6 +3291,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             }
         } catch (e: Exception) {
             e.rethrowIfCancellation()
+            hadFailure = true
             Log.w(TAG, "Failed to query historical workout candidates for climb backfill", e)
         }
 
@@ -3302,16 +3308,25 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         var totalClimbsPersisted = 0
         for (workoutId in candidateIds) {
             try {
-                val persistedIds = extractAndPersistClimbsWithoutRefresh(workoutId)
+                val persistedIds = WorkoutClimbIngestionCoordinator.extractAndPersistClimbs(
+                    context = application,
+                    workoutId = workoutId,
+                    refreshLiveClimbs = false,
+                    rethrowErrors = true
+                ) { id -> getWorkoutTrackPoints(id, TrackType.BEST) }
                 totalClimbsPersisted += persistedIds.size
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
+                hadFailure = true
                 Log.w(TAG, "Error extracting climbs for historical workout $workoutId", e)
             }
         }
 
         try {
-            prefs?.edit()?.putBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)?.apply()
+            if (!hadFailure) {
+                prefs?.edit()?.putBoolean(PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)?.apply()
+                DatabaseBackfillManager.clearClimbsBackfillAfterRestoreMarker(application)
+            }
             if (totalClimbsPersisted > 0) {
                 LiveClimbsRepository.getInstance(application).refreshClimbs()
             }

@@ -654,9 +654,9 @@ class MainActivityWithNavigation :
             com.atrainingtracker.trainingtracker.monetization.SupporterBillingClient
                 .getInstance(this).refreshPurchases()
             com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
-                .getInstance(this).checkDowngradeReconciliation()
-        } catch (e: Throwable) {
-            // Defensive guard for testing environments
+                .getInstance(this).triggerDowngradeReconciliationCheck()
+        } catch (e: Exception) {
+            runCatching { Log.w(TAG, "Monetization resume check deferred", e) }
         }
 
         if (ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED) {

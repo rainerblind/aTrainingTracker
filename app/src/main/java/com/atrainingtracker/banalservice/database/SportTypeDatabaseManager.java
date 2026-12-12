@@ -499,6 +499,11 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
         return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, false, null, true, gcSubSport);
     }
 
+    /** Updates or inserts a sport type with both gcSubSport and optional osmRenderTheme ({@code REQ-MAP-084.1}). */
+    public long updateSportTypeFull(long id, String name, BSportType bSportType, Double minSpeed, Double maxSpeed, String stravaName, String tcxName, String gcName, @Nullable String gcSubSport, boolean writeOsmRenderTheme, @Nullable String osmRenderTheme) {
+        return updateSportTypeInternal(id, name, bSportType, minSpeed, maxSpeed, stravaName, tcxName, gcName, writeOsmRenderTheme, osmRenderTheme, true, gcSubSport);
+    }
+
     private long updateSportTypeInternal(
             long id,
             String name,
@@ -639,12 +644,15 @@ public class SportTypeDatabaseManager extends BaseDatabaseManager<SportTypeDatab
                 int maxC = c.getColumnIndexOrThrow(SportType.MAX_AVG_SPEED), stravaC = c.getColumnIndexOrThrow(SportType.STRAVA_NAME);
                 int tcxC = c.getColumnIndexOrThrow(SportType.TCX_NAME), gcC = c.getColumnIndexOrThrow(SportType.GOLDEN_CHEETAH_NAME);
                 int subC = c.getColumnIndex(SportType.GOLDEN_CHEETAH_SUB_SPORT), phC = c.getColumnIndex(SportType.IS_PLACEHOLDER);
+                int osmC = c.getColumnIndex(SportType.OSM_RENDER_THEME);
                 while (c.moveToNext()) {
                     String sub = (subC != -1 && !c.isNull(subC) && c.getString(subC) != null) ? c.getString(subC).trim() : "";
+                    String osm = (osmC != -1 && !c.isNull(osmC) && c.getString(osmC) != null) ? c.getString(osmC).trim() : null;
+                    if (osm != null && osm.isEmpty()) osm = null;
                     list.add(new SportTypeRow(c.getLong(idC), c.getString(nameC),
                             EnumUtils.safeValueOf(BSportType.class, c.getString(baseC), BSportType.UNKNOWN, TAG),
                             c.getDouble(minC), c.getDouble(maxC), c.getString(stravaC), c.getString(tcxC),
-                            c.getString(gcC), sub, phC != -1 && c.getInt(phC) == 1));
+                            c.getString(gcC), sub, phC != -1 && c.getInt(phC) == 1, osm));
                 }
             }
         }

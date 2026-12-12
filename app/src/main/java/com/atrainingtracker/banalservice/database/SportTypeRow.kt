@@ -33,5 +33,6 @@ data class SportTypeRow(
     val tcxName: String,
     val gcName: String,
     val gcSubSport: String,
-    val isPlaceholder: Boolean
+    val isPlaceholder: Boolean,
+    val osmRenderTheme: String? = null
 )

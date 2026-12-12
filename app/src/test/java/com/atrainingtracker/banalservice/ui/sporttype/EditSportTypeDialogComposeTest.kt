@@ -152,7 +152,8 @@ class EditSportTypeDialogComposeTest {
         bSportType: BSportType,
         gcName: String,
         gcSubSport: String,
-        isEditable: Boolean = true
+        isEditable: Boolean = true,
+        osmRenderTheme: String? = null
     ) = SportTypeItem(
         id = id,
         name = name,
@@ -168,7 +169,8 @@ class EditSportTypeDialogComposeTest {
         isEditable = isEditable,
         firstUsed = null,
         lastUsed = null,
-        statsData = StatsData(name, "Total", 0, "0", "0", "0")
+        statsData = StatsData(name, "Total", 0, "0", "0", "0"),
+        osmRenderTheme = osmRenderTheme
     )
 
     private fun expandAdvancedOptions() {
@@ -193,7 +195,15 @@ class EditSportTypeDialogComposeTest {
         composeTestRule.setContent {
             ATrainingTrackerTheme {
                 EditSportTypeDialog(
-                    item = sampleItem(3L, "Bike", BSportType.BIKE, "bike", "", isEditable = false),
+                    item = sampleItem(
+                        3L,
+                        "Bike",
+                        BSportType.BIKE,
+                        "bike",
+                        "",
+                        isEditable = false,
+                        osmRenderTheme = dbManager.getOsmRenderTheme(3L)
+                    ),
                     viewModel = viewModel,
                     onDismiss = {},
                     onConfirm = {

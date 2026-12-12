@@ -18,9 +18,11 @@
 
 package com.atrainingtracker.banalservice.ui.sporttype
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import java.util.Locale
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -33,7 +35,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Checkbox
@@ -42,6 +46,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuAnchorType
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,23 +62,35 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringArrayResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.exporter.writer.ExportSportMapper
 import com.atrainingtracker.trainingtracker.repositories.SportTypeEquipmentOption
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapPreferences
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
+import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapThemeResolver
+import com.atrainingtracker.trainingtracker.ui.map.offline.bSportDisplayLabel
+import com.atrainingtracker.trainingtracker.ui.map.offline.offlineMapRenderThemeLabel
+import com.atrainingtracker.trainingtracker.ui.map.offline.offlineMapRenderThemeSubtitle
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningAccordionSection
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.TrainingApplication
@@ -112,6 +129,25 @@ fun EditSportTypeDialog(
     var tcxName by remember { mutableStateOf(item.tcxName) }
     var gcName by remember { mutableStateOf(item.gcName) }
     var gcSubSport by remember { mutableStateOf(item.gcSubSport) }
+    var osmRenderTheme by remember {
+        mutableStateOf(OfflineMapRenderTheme.safeValueOfOrNull(item.osmRenderTheme))
+    }
+
+    val context = LocalContext.current
+    val globalOsmTheme by remember(context) {
+        OfflineMapPreferences.observeRenderTheme(context)
+    }.collectAsStateWithLifecycle()
+    val bSportOsmThemes by remember(context) {
+        OfflineMapPreferences.observeBSportRenderThemes(context)
+    }.collectAsStateWithLifecycle()
+    val inheritedOsmTheme = remember(bSportType, bSportOsmThemes, globalOsmTheme) {
+        OfflineMapThemeResolver.resolveRenderTheme(
+            sportTypeOverride = null,
+            bSportType = bSportType,
+            bSportOverrides = bSportOsmThemes,
+            globalFallback = globalOsmTheme
+        )
+    }
 
     // This will hold the equipment fetched from the repository based on the current bSportType
     var availableEquipment by remember { mutableStateOf<List<SportTypeEquipmentOption>>(emptyList()) }
@@ -175,7 +211,8 @@ fun EditSportTypeDialog(
                         stravaName = stravaName,
                         tcxName = tcxName,
                         gcName = gcName,
-                        gcSubSport = gcSubSport.trim()
+                        gcSubSport = gcSubSport.trim(),
+                        osmRenderTheme = osmRenderTheme?.name
                     ))
                 },
                 onCancel = onDismiss,
@@ -296,6 +333,14 @@ fun EditSportTypeDialog(
                         tint = Color.Unspecified
                     )
                 }
+            )
+
+            // Offline OSM Map Style Selector (REQ-MAP-084.1)
+            OfflineMapStyleDropdown(
+                bSportType = bSportType,
+                selectedTheme = osmRenderTheme,
+                inheritedTheme = inheritedOsmTheme,
+                onSelectTheme = { osmRenderTheme = it }
             )
 
             // Advanced Options: Speed thresholds for auto-detection and third-party export mappings
@@ -593,5 +638,213 @@ private fun GoldenCheetahSubSportDropdownPopulatedDarkPreview() = ATrainingTrack
     GoldenCheetahSubSportDropdown(
         value = "Gravel Cycling", onValueChange = {},
         presets = listOf("Gravel Cycling", "Road", "Mountain"), autoFallbackSubSport = "Gravel Cycling"
+    )
+}
+
+/** Deterministic semantics test tags for [OfflineMapStyleDropdown] (`REQ-MAP-084.1`). */
+object EditSportOsmStyleTestTags {
+    const val DROPDOWN = "edit_sport_osm_style_dropdown"
+    const val FIELD = "edit_sport_osm_style_field"
+    const val MENU = "edit_sport_osm_style_menu"
+    const val OPTION_INHERIT = "edit_sport_osm_style_option_INHERIT"
+    fun option(theme: OfflineMapRenderTheme): String = "edit_sport_osm_style_option_${theme.name}"
+}
+
+private const val OSM_STYLE_DIVIDER_ALPHA = 0.4f
+
+/**
+ * Material 3 [ExposedDropdownMenuBox] for configuring a sport type's Tier-1 Offline OSM map style
+ * (`NULL` inherits from [bSportType] showing the dynamically resolved [inheritedTheme], or any
+ * built-in preset from [OfflineMapRenderTheme.BUILT_IN_PRESETS]) (`REQ-MAP-084.1`).
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun OfflineMapStyleDropdown(
+    bSportType: BSportType,
+    selectedTheme: OfflineMapRenderTheme?,
+    inheritedTheme: OfflineMapRenderTheme,
+    onSelectTheme: (OfflineMapRenderTheme?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var expanded by remember { mutableStateOf(false) }
+    val inheritOptionText = stringResource(
+        R.string.offline_map_inherit_from_sport_format,
+        bSportDisplayLabel(bSportType),
+        offlineMapRenderThemeLabel(inheritedTheme)
+    )
+    val fieldDisplayValue = selectedTheme?.let { offlineMapRenderThemeLabel(it) } ?: inheritOptionText
+
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = !expanded },
+        modifier = modifier.fillMaxWidth().testTag(EditSportOsmStyleTestTags.DROPDOWN)
+    ) {
+        OfflineMapStyleTextField(
+            value = fieldDisplayValue,
+            expanded = expanded,
+            modifier = Modifier
+                .menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable)
+                .fillMaxWidth()
+                .testTag(EditSportOsmStyleTestTags.FIELD)
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier.testTag(EditSportOsmStyleTestTags.MENU)
+        ) {
+            OfflineMapStyleMenuEntries(
+                inheritOptionText = inheritOptionText,
+                selectedTheme = selectedTheme,
+                onSelect = { theme ->
+                    expanded = false
+                    onSelectTheme(theme)
+                }
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun OfflineMapStyleTextField(
+    value: String,
+    expanded: Boolean,
+    modifier: Modifier = Modifier
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = {},
+        readOnly = true,
+        singleLine = true,
+        label = {
+            Text(
+                text = stringResource(R.string.offline_map_theme_header),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        },
+        leadingIcon = {
+            Icon(
+                imageVector = Icons.Default.Palette,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.primary
+            )
+        },
+        trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+        modifier = modifier,
+        colors = ExposedDropdownMenuDefaults.outlinedTextFieldColors()
+    )
+}
+
+@Composable
+private fun OfflineMapStyleMenuEntries(
+    inheritOptionText: String,
+    selectedTheme: OfflineMapRenderTheme?,
+    onSelect: (OfflineMapRenderTheme?) -> Unit
+) {
+    val dividerColor = MaterialTheme.colorScheme.outlineVariant.copy(alpha = OSM_STYLE_DIVIDER_ALPHA)
+    OfflineMapStyleMenuOption(
+        title = inheritOptionText,
+        subtitle = null,
+        isSelected = selectedTheme == null,
+        tag = EditSportOsmStyleTestTags.OPTION_INHERIT,
+        onClick = { onSelect(null) }
+    )
+    HorizontalDivider(color = dividerColor)
+    val presets = OfflineMapRenderTheme.BUILT_IN_PRESETS
+    presets.forEachIndexed { index, preset ->
+        OfflineMapStyleMenuOption(
+            title = offlineMapRenderThemeLabel(preset),
+            subtitle = offlineMapRenderThemeSubtitle(preset),
+            isSelected = selectedTheme == preset,
+            tag = EditSportOsmStyleTestTags.option(preset),
+            onClick = { onSelect(preset) }
+        )
+        if (index < presets.lastIndex) {
+            HorizontalDivider(color = dividerColor)
+        }
+    }
+}
+
+@Composable
+private fun OfflineMapStyleMenuOption(
+    title: String,
+    subtitle: String?,
+    isSelected: Boolean,
+    tag: String,
+    onClick: () -> Unit
+) {
+    DropdownMenuItem(
+        text = {
+            Column {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        },
+        trailingIcon = if (isSelected) {
+            {
+                Icon(
+                    imageVector = Icons.Default.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
+        } else {
+            null
+        },
+        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+        onClick = onClick,
+        modifier = Modifier
+            .then(
+                if (isSelected) {
+                    Modifier.background(MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Subtle))
+                } else {
+                    Modifier
+                }
+            )
+            .semantics { selected = isSelected }
+            .testTag(tag)
+    )
+}
+
+@Preview(showBackground = true, name = "OSM Map Style Inherit (Light)")
+@Composable
+private fun OfflineMapStyleDropdownInheritLightPreview() = ATrainingTrackerTheme {
+    OfflineMapStyleDropdown(
+        bSportType = BSportType.BIKE,
+        selectedTheme = null,
+        inheritedTheme = OfflineMapRenderTheme.CYCLING_GRAVEL,
+        onSelectTheme = {}
+    )
+}
+
+@Preview(showBackground = true, name = "OSM Map Style Override (Dark)")
+@Composable
+private fun OfflineMapStyleDropdownOverrideDarkPreview() = ATrainingTrackerTheme(darkTheme = true) {
+    OfflineMapStyleDropdown(
+        bSportType = BSportType.BIKE,
+        selectedTheme = OfflineMapRenderTheme.HIKING_TRAIL,
+        inheritedTheme = OfflineMapRenderTheme.CYCLING_GRAVEL,
+        onSelectTheme = {}
     )
 }

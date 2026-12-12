@@ -46,7 +46,9 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -77,7 +79,7 @@ import org.robolectric.annotation.Config
  * cold-start cache, prorated replacement, silent restoration, Debug safety, and
  * [handlePlanSelection] (REQ-SET-086.6, REQ-SET-086.9, TST-SET-086.8, TST-SET-086.11, ATT-6291).
  */
-// Linked test specs: TST-SET-086
+// Linked test specs: TST-SET-086, TST-SET-150
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class SupporterBillingClientTest {
@@ -709,5 +711,155 @@ class SupporterBillingClientTest {
         )
         coVerify(exactly = 1) { mockSettings.setSupporterTier(SupporterTier.BRONZE) }
         assertNull(client.activeBasePlanId.value)
+    }
+
+    @Test
+    @Tst("TST-SET-150.4")
+    fun pendingToUntaggedPurchased_preservesPendingLaunchedBasePlanIdAndResolvesGoldNotBronze() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+            coEvery { setSupporterTier(any()) } returns Unit
+        }
+        var capturedListener: PurchasesUpdatedListener? = null
+        val productSlot = slot<ProductDetailsResponseListener>()
+        val purchasesSlot = slot<PurchasesResponseListener>()
+        val mockBilling = mockk<BillingClient>(relaxed = true) {
+            every { isReady } returns true
+            every { queryProductDetailsAsync(any(), capture(productSlot)) } returns Unit
+            every { queryPurchasesAsync(any<QueryPurchasesParams>(), capture(purchasesSlot)) } returns Unit
+            every { launchBillingFlow(activity, any()) } returns billingResult(BillingClient.BillingResponseCode.OK)
+            every { acknowledgePurchase(any(), any()) } answers {
+                secondArg<AcknowledgePurchaseResponseListener>()
+                    .onAcknowledgePurchaseResponse(billingResult(BillingClient.BillingResponseCode.OK))
+            }
+        }
+        val cache = InMemoryBillingCache()
+        val client = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockSettings },
+            billingCache = cache,
+            billingClientFactory = { _, listener -> capturedListener = listener; mockBilling },
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        client.refreshOffers()
+        val queryResult = mockk<QueryProductDetailsResult> { every { productDetailsList } returns listOf(mockProductDetails()) }
+        productSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
+
+        val gold = SupporterBasePlan.fromBasePlanId("gold-yearly")!!
+        assertTrue(client.launchSubscriptionFlow(activity, gold, SupporterTier.FREE, isPioneer = false))
+
+        // Step 1: Slow-payment enters PENDING -> pendingLaunchedBasePlanId MUST be preserved
+        capturedListener!!.onPurchasesUpdated(
+            billingResult(BillingClient.BillingResponseCode.OK),
+            listOf(mockPurchase("tok-gold-slow", profileId = null, state = Purchase.PurchaseState.PENDING, acknowledged = false))
+        )
+
+        // Step 2: Later settles to PURCHASED without obfuscatedProfileId -> MUST resolve GOLD (NOT BRONZE!)
+        client.refreshPurchases()
+        purchasesSlot.captured.onQueryPurchasesResponse(
+            billingResult(BillingClient.BillingResponseCode.OK),
+            listOf(mockPurchase("tok-gold-slow", profileId = null, state = Purchase.PurchaseState.PURCHASED, acknowledged = false))
+        )
+        coVerify(exactly = 1) { mockSettings.setSupporterTier(SupporterTier.GOLD) }
+        assertEquals("gold-yearly", client.activeBasePlanId.value)
+        assertEquals(SupporterTier.GOLD, cache.snapshot.tier)
+    }
+
+    @Test
+    @Tst("TST-SET-150.4")
+    fun pendingFollowedByAuthoritativeEmpty_clearsPendingLaunchedBasePlanId() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+            coEvery { setSupporterTier(any()) } returns Unit
+        }
+        var capturedListener: PurchasesUpdatedListener? = null
+        val productSlot = slot<ProductDetailsResponseListener>()
+        val purchasesSlot = slot<PurchasesResponseListener>()
+        val mockBilling = mockk<BillingClient>(relaxed = true) {
+            every { isReady } returns true
+            every { queryProductDetailsAsync(any(), capture(productSlot)) } returns Unit
+            every { queryPurchasesAsync(any<QueryPurchasesParams>(), capture(purchasesSlot)) } returns Unit
+            every { launchBillingFlow(activity, any()) } returns billingResult(BillingClient.BillingResponseCode.OK)
+        }
+        val client = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockSettings },
+            billingCache = InMemoryBillingCache(),
+            billingClientFactory = { _, listener -> capturedListener = listener; mockBilling },
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        client.refreshOffers()
+        val queryResult = mockk<QueryProductDetailsResult> { every { productDetailsList } returns listOf(mockProductDetails()) }
+        productSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
+
+        val gold = SupporterBasePlan.fromBasePlanId("gold-yearly")!!
+        assertTrue(client.launchSubscriptionFlow(activity, gold, SupporterTier.FREE, isPioneer = false))
+
+        // Enter PENDING, then authoritative empty query (pending purchase cancelled/expired) clears pending plan
+        capturedListener!!.onPurchasesUpdated(
+            billingResult(BillingClient.BillingResponseCode.OK),
+            listOf(mockPurchase("tok-exp", profileId = null, state = Purchase.PurchaseState.PENDING, acknowledged = false))
+        )
+        client.refreshPurchases()
+        purchasesSlot.captured.onQueryPurchasesResponse(billingResult(BillingClient.BillingResponseCode.OK), emptyList())
+
+        // Subsequent unrelated untagged purchase must NOT inherit stale gold-yearly
+        client.refreshPurchases()
+        purchasesSlot.captured.onQueryPurchasesResponse(
+            billingResult(BillingClient.BillingResponseCode.OK),
+            listOf(mockPurchase("tok-unrelated", profileId = null, state = Purchase.PurchaseState.PURCHASED, acknowledged = true))
+        )
+        coVerify(exactly = 1) { mockSettings.setSupporterTier(SupporterTier.BRONZE) }
+        assertNull(client.activeBasePlanId.value)
+    }
+
+    @Test
+    @Tst("TST-SET-150.4")
+    fun persistedTierHelpers_propagateCancellationException_andDefaultScopeInstallsExceptionHandler() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+
+        // 1. Production singleton scope installs a CoroutineExceptionHandler
+        val singleton = SupporterBillingClient.getInstance(appContext) as SupporterBillingClient
+        val scopeField = SupporterBillingClient::class.java.getDeclaredField("coroutineScope")
+        scopeField.isAccessible = true
+        val defaultScope = scopeField.get(singleton) as CoroutineScope
+        assertTrue(
+            "Default SupporterBillingClient coroutineScope must install a CoroutineExceptionHandler",
+            defaultScope.coroutineContext[CoroutineExceptionHandler] != null
+        )
+
+        // 2. CancellationException thrown by DataStore read/write propagates (never swallowed by runCatchingCancellable)
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { supporterTier } returns flow { throw CancellationException("read-cancelled") }
+            coEvery { setSupporterTier(any()) } throws CancellationException("write-cancelled")
+        }
+        val purchasesSlot = slot<PurchasesResponseListener>()
+        val mockBilling = mockk<BillingClient>(relaxed = true) {
+            every { isReady } returns true
+            every { queryPurchasesAsync(any<QueryPurchasesParams>(), capture(purchasesSlot)) } returns Unit
+        }
+        val recordedUnhandled = mutableListOf<Throwable>()
+        val testScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Unconfined + CoroutineExceptionHandler { _, t -> recordedUnhandled.add(t) }
+        )
+        val client = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockSettings },
+            billingCache = InMemoryBillingCache(),
+            billingClientFactory = { _, _ -> mockBilling },
+            coroutineScope = testScope
+        )
+        client.refreshPurchases()
+        purchasesSlot.captured.onQueryPurchasesResponse(
+            billingResult(BillingClient.BillingResponseCode.OK),
+            listOf(mockPurchase("tok-cancel", "plan:silver-yearly", acknowledged = true))
+        )
+        // Because readPersistedTierSafely rethrew CancellationException, writeActive/setSupporterTier were never reached
+        coVerify(exactly = 0) { mockSettings.setSupporterTier(any()) }
+        assertTrue("CancellationException is handled by coroutine machinery, not uncaught handler", recordedUnhandled.isEmpty())
     }
 }

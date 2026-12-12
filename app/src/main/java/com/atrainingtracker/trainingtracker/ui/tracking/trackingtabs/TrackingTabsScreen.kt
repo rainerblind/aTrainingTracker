@@ -29,6 +29,8 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.ui.devices.polar.PolarPmdStreamWarningEffect
 import com.atrainingtracker.banalservice.ui.devices.radar.RadarV2BondingPromptOverlay
 import com.atrainingtracker.util.safeUnregisterReceiver
+import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.CockpitStatus
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.NonRecordingStatusBanner
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridStatusResolver
@@ -309,12 +311,12 @@ fun TrackingTabsScreen(
     val isMorningCheckVisible by controlViewModel.isMorningHrvCheckVisible.collectAsStateWithLifecycle()
     val locationCalibrationStatus by trackingTabsViewModel.locationCalibrationStatus.collectAsState()
 
-    // Subscription Downgrade Quota Reconciliation Check (REQ-SET-084.5)
+    // Subscription Downgrade Quota Reconciliation Check (REQ-SET-084.5, REQ-SET-150.1)
     LaunchedEffect(Unit) {
         try {
-            com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager.getInstance(context).checkDowngradeReconciliation()
-        } catch (e: Throwable) {
-            // Defensive guard for testing environments
+            SensorQuotaReconciliationManager.getInstance(context).checkDowngradeReconciliationSuspended()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
         }
     }
 

@@ -1,0 +1,21 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "3990ceba4660cd93f2ed67e3236e25a5ba9d05d7",
+  "files": {
+    "evidence_summary.json": "b64249481e0092806718b4e016ffee8fd03392463b777da291cfbebb7438bacc",
+    "junit_summary.json": "9bd02da8ab018e687fe9581823a127565a5bce9c84ec76d5e8138d25d37e2cfb",
+    "python_junit_summary.json": "c357ca3c4712570f5a9e972b09188ceb3dcc8ed56b0171f339843067f1942d15",
+    "screenshots/att10054_de_edit_sport_dropdown.png": "1acbecb276f4143346ac757557bd362d1425e35e5ec9be36ec1676d218646825",
+    "screenshots/att10054_de_offline_maps_styles.png": "ee79c4682bc26bf18f10a69f17cbc70bc48d8c9a6cb3d8d9e1cf45144e4954fb",
+    "screenshots/att10054_en_edit_sport_mtb.png": "f11d31ec3d88abd8e5a54ead3917c31670a4a194526e977556fc6b3beacaf06b",
+    "screenshots/att10054_en_offline_maps_global.png": "bf010ad06f209df7f98443b8a2c04bc17e7dded11410ae2f29e9b677ffd3eb7b"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "run_started_utc": "2026-12-12T02:10:19.210187+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10054"
+}

@@ -1,16 +1,16 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.21  
+**Version**: 1.0.22  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,066 LOC)  
-**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,076 LOC)  
+**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
 
 ---
 
@@ -80,9 +80,11 @@ stateDiagram-v2
 * **Deletion Tombstone Protection**: Concurrent `deleteWorkout(id)` during `loadAllWorkouts()` records `id` in `deletedDuringLoadIds`, preventing stale in-memory batches from re-introducing deleted workouts.
 * **Cancellation Safety & Delegate Persistence Isolation (`REQ-STB-038.4`, `REQ-STB-043.2`–`.3`)**: All coroutine `catch` / `runCatching` blocks route through `util/CoroutineSafety.kt` (`rethrowIfCancellation()`, `runCatchingCancellable`) so `CancellationException` and JVM `Error`s always propagate cleanly; `RaceResultsStore.upsertRaceResult()` updates existing `id > 0L` standalone rows in place on workout linking (atomically pruning orphaned standalone rows on `workout_id` collisions) and returns `-1L` on non-cancellation SQLite exceptions; `WorkoutDeletionCoordinator` isolates every secondary store cleanup independently after primary summary deletion succeeds and returns truthful status.
 
+* **Post-Restore Climbs Backfill Durability (`REQ-MIG-066.2`)**: `triggerHistoricalClimbBackfillIfPending()` and `backfillHistoricalClimbs()` honor `DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(application)` even when `PREF_CLIMBS_WORKOUT_BACKFILL_V1` is already `true`, and clear the durable marker (`clearClimbsBackfillAfterRestoreMarker`) + set `PREF_CLIMBS_WORKOUT_BACKFILL_V1 = true` strictly when `!hadFailure` across both query and per-workout climb extraction.
+
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,066 / 5,117` LoC (`ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,076 / 5,117` LoC (`ArchitectureConformanceContractTest`).
 
 ---
 
@@ -124,3 +126,4 @@ stateDiagram-v2
 | `1.0.19` | 2026-12-06 | Lane 1 Author (`ATT-10153`, `--as agent1`) | `ATT-10153` | Hardened `getCropSamplePoints()` with `WorkoutCropExtremaRecomputer.isValidRetainedCoordinate` Null-Island filtering (`§5.9`), delegated `WorkoutCropExtremaRecomputer.computeRetainedGeoExtrema()` apex calculation to pure `WorkoutClusterEngine.Companion.findApexFromPoints()` (`§2.4`), and switched `cropWorkout()` backup persistence to `org.json.JSONObject` via `serializeCropBackupJson()` (`5,047 / 5,117` LoC, `REQ-STB-039.2`). |
 | `1.0.20` | 2026-12-07 | Lane 2 Author (`ATT-10143`, `--as agent1`) | `ATT-10143` | Documented `RaceResultsStore.upsertRaceResult` in-place `id > 0L` standalone-to-workout linking, `workout_id` collision orphan cleanup & cancellation-safe `-1L` error handling, and `WorkoutDeletionCoordinator` truthful primary failure guard + isolated secondary cleanup (`+0 LoC` on `WorkoutRepository.kt` `5,047 / 5,117`, `REQ-STB-043.2`–`.3`, `RaceResultsStoreTest`, `WorkoutDeletionCoordinatorTest`). |
 | `1.0.21` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Documented single-pass pre-simplification HRV telemetry extraction (`WorkoutDetailTelemetry.hrvTelemetryPath <= 800` uniform time-domain samples & full-resolution `WorkoutDetailTelemetry.hrvDurabilityResult` via `HrvDurabilityCalculator`, zero allocation on non-HRV workouts) (`5,066 / 5,117` LoC, `REQ-PER-038.1`). |
+| `1.0.22` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Wired durable post-restore marker `DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore()` into `triggerHistoricalClimbBackfillIfPending()` / `backfillHistoricalClimbs()` and guarded `clearClimbsBackfillAfterRestoreMarker()` + `PREF_CLIMBS_WORKOUT_BACKFILL_V1` persistence strictly behind `!hadFailure` (`5,076 / 5,117` LoC, `REQ-MIG-066.2`). |

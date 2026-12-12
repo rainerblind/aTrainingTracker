@@ -4796,14 +4796,16 @@ def add_to_active_sprint(issue_key, role="agent1"):
 
 def fetch_all_sprint_issues(base, sprint_id, fields_csv, role="agent1"):
     """Paginates /rest/agile/1.0/sprint/{sprint_id}/issue across startAt pages (ATT-6289)."""
+    base_url = (base or "").rstrip("/")
     all_issues = []
     start_at = 0
     while True:
-        url = f"{base}/rest/agile/1.0/sprint/{sprint_id}/issue?fields={fields_csv}&startAt={start_at}&maxResults=100"
-        res = jira_request(url, role=role)
-        batch = res.get("issues", [])
+        url = f"{base_url}/rest/agile/1.0/sprint/{sprint_id}/issue?fields={fields_csv}&startAt={start_at}&maxResults=100"
+        res = jira_request(url, role=role) or {}
+        batch = res.get("issues") or []
         all_issues.extend(batch)
-        total = res.get("total", len(all_issues))
+        raw_total = res.get("total")
+        total = int(raw_total) if raw_total is not None else len(all_issues)
         if not batch or len(all_issues) >= total:
             break
         start_at += len(batch)
@@ -5056,41 +5058,36 @@ TERMINAL_LANE_STATUSES = {
 def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
-    and returns `(active_epics, occupied_lanes)` for issues still occupying a lane
+    via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
+    `(active_epics, occupied_lanes)` for issues still occupying a lane
     (i.e. status NOT in terminal states like 'Final Review (Human)' or 'Erledigt').
     """
     if config is None:
         config = get_config(role=role)
     base = config["JIRA_URL"].rstrip("/")
+    issues = fetch_all_sprint_issues(
+        base,
+        int(target_sprint_id),
+        "summary,status,issuetype,parent,labels",
+        role=role,
+    )
     active_epics = set()
     occupied_lanes = 0
-    start_at = 0
-    while True:
-        url = (
-            f"{base}/rest/agile/1.0/sprint/{int(target_sprint_id)}/issue"
-            f"?startAt={start_at}&maxResults=100&fields=summary,status,issuetype,parent,labels"
-        )
-        res = jira_request(url, role=role)
-        issues = res.get("issues") or []
-        for issue in issues:
-            fields = issue.get("fields") or {}
-            itype = (fields.get("issuetype") or {}).get("name", "").lower()
-            if itype in ("sub-task", "subtask"):
-                continue
-            occ_labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
-            if is_ceremony_retro_ticket(issue) or "weekly-retro" in occ_labels or "weekly-po-session" in occ_labels:
-                continue
-            status_name = ((fields.get("status") or {}).get("name", "") or "").strip().lower()
-            if status_name in TERMINAL_LANE_STATUSES:
-                continue
-            parent_obj = fields.get("parent") or {}
-            epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
-            active_epics.add(epic_key)
-            occupied_lanes += 1
-        start_at += len(issues)
-        total = int(res.get("total", len(issues)))
-        if not issues or start_at >= total:
-            break
+    for issue in issues:
+        fields = issue.get("fields") or {}
+        itype = (fields.get("issuetype") or {}).get("name", "").lower()
+        if itype in ("sub-task", "subtask"):
+            continue
+        occ_labels = [str(l).strip().lower() for l in (fields.get("labels") or [])]
+        if is_ceremony_retro_ticket(issue) or "weekly-retro" in occ_labels or "weekly-po-session" in occ_labels:
+            continue
+        status_name = ((fields.get("status") or {}).get("name", "") or "").strip().lower()
+        if status_name in TERMINAL_LANE_STATUSES:
+            continue
+        parent_obj = fields.get("parent") or {}
+        epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
+        active_epics.add(epic_key)
+        occupied_lanes += 1
     return active_epics, occupied_lanes
 
 
@@ -5191,13 +5188,17 @@ def extract_upstream_dependencies(issue):
     """
     self_key = str((issue or {}).get("key") or "").strip().upper()
     fields = (issue or {}).get("fields") or {}
+    itype = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
+    parent_key = ""
+    if itype not in ("sub-task", "subtask"):
+        parent_key = str((fields.get("parent") or {}).get("key") or "").strip().upper()
     dep_keys = []
     seen = set()
     inline_statuses = {}
 
     def _add_dep(raw_key):
         k = str(raw_key or "").strip().upper()
-        if not k or k == self_key:
+        if not k or k == self_key or (parent_key and k == parent_key):
             return
         if k not in seen:
             seen.add(k)
@@ -5212,7 +5213,10 @@ def extract_upstream_dependencies(issue):
         inward_issue = lk.get("inwardIssue")
         if isinstance(inward_issue, dict) and (inward_label == "is blocked by" or type_name == "blocks"):
             up_key = str(inward_issue.get("key") or "").strip().upper()
-            if up_key and up_key != self_key:
+            up_itype = str(((inward_issue.get("fields") or {}).get("issuetype") or {}).get("name") or "").strip().lower()
+            if up_itype == "epic":
+                continue
+            if up_key and up_key != self_key and up_key != parent_key:
                 _add_dep(up_key)
                 up_status = (((inward_issue.get("fields") or {}).get("status") or {}).get("name") or "").strip()
                 if up_status and up_key not in inline_statuses:
@@ -5266,17 +5270,28 @@ def extract_upstream_dependencies(issue):
     return dep_keys, inline_statuses
 
 
-def _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=None):
+def _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=None, known_epic_keys=None):
     """
     Returns list of `(upstream_key, status_name)` tuples for any unresolved upstream
     dependencies blocking `issue`. Only `Final Review (Human)` and `Erledigt` are
     considered resolved; all other statuses (or missing/unknown) block the candidate.
+    Epics (`issuetype == Epic`, including the candidate's own parent Epic) are excluded.
     """
     dep_keys, inline_statuses = extract_upstream_dependencies(issue)
     if not dep_keys:
         return []
+    epic_keys = known_epic_keys if known_epic_keys is not None else set()
+    fields = (issue or {}).get("fields") or {}
+    itype = str((fields.get("issuetype") or {}).get("name") or "").strip().lower()
+    if itype not in ("sub-task", "subtask"):
+        parent_key = str((fields.get("parent") or {}).get("key") or "").strip().upper()
+        if parent_key:
+            epic_keys.add(parent_key)
+
     blockers = []
     for dep_key in dep_keys:
+        if dep_key in epic_keys:
+            continue
         status_name = known_statuses.get(dep_key)
         if not status_name:
             status_name = inline_statuses.get(dep_key)
@@ -5284,7 +5299,18 @@ def _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=No
                 known_statuses[dep_key] = status_name
         if not status_name and status_resolver is not None:
             resolved = status_resolver(dep_key)
-            status_name = str(resolved).strip() if resolved else "UNKNOWN"
+            dep_itype = ""
+            if isinstance(resolved, dict):
+                dep_itype = str(resolved.get("issuetype") or "").strip().lower()
+                status_name = str(resolved.get("status") or "").strip() or "UNKNOWN"
+            elif isinstance(resolved, tuple) and len(resolved) >= 2:
+                status_name = str(resolved[0] or "").strip() or "UNKNOWN"
+                dep_itype = str(resolved[1] or "").strip().lower()
+            else:
+                status_name = str(resolved).strip() if resolved else "UNKNOWN"
+            if dep_itype == "epic":
+                epic_keys.add(dep_key)
+                continue
             known_statuses[dep_key] = status_name
         if not status_name:
             status_name = "UNKNOWN"
@@ -5362,11 +5388,16 @@ def select_greedy_bin_pack_tickets(
         return []
 
     known_statuses = {}
+    known_epic_keys = set()
     for issue in ranked_issues:
         k = str((issue or {}).get("key") or "").strip().upper()
-        st = ((((issue or {}).get("fields") or {}).get("status") or {}).get("name") or "").strip()
+        f = (issue or {}).get("fields") or {}
+        st = ((f.get("status") or {}).get("name") or "").strip()
+        it = ((f.get("issuetype") or {}).get("name") or "").strip().lower()
         if k and st:
             known_statuses[k] = st
+        if k and it == "epic":
+            known_epic_keys.add(k)
     if upstream_statuses:
         for k, st in upstream_statuses.items():
             if k and st:
@@ -5406,7 +5437,12 @@ def select_greedy_bin_pack_tickets(
         if issue_sp > float(PO_DECISION_ANALYSIS_SP):
             continue
 
-        blockers = _check_candidate_upstream_blockers(issue, known_statuses, status_resolver=status_resolver)
+        blockers = _check_candidate_upstream_blockers(
+            issue,
+            known_statuses,
+            status_resolver=status_resolver,
+            known_epic_keys=known_epic_keys,
+        )
         if blockers:
             candidate_key = str(issue.get("key") or "?").strip().upper()
             for dep_key, dep_status in blockers:
@@ -5467,13 +5503,18 @@ def pack_sprint_from_po_queue(target_sprint_id, max_lanes=3, max_sp_per_lane=Non
 
     def _resolve_upstream_status(dep_key):
         if not base_url:
-            return "UNKNOWN"
+            return {"status": "UNKNOWN", "issuetype": ""}
         try:
-            data = jira_request(f"{base_url}/rest/api/2/issue/{dep_key}?fields=status", role=role)
-            st = (((data or {}).get("fields") or {}).get("status") or {}).get("name")
-            return str(st).strip() if st else "UNKNOWN"
+            data = jira_request(f"{base_url}/rest/api/2/issue/{dep_key}?fields=status,issuetype", role=role)
+            fields_obj = (data or {}).get("fields") or {}
+            st = (fields_obj.get("status") or {}).get("name")
+            itype_name = (fields_obj.get("issuetype") or {}).get("name")
+            return {
+                "status": str(st).strip() if st else "UNKNOWN",
+                "issuetype": str(itype_name).strip() if itype_name else "",
+            }
         except Exception:
-            return "UNKNOWN"
+            return {"status": "UNKNOWN", "issuetype": ""}
 
     chosen = select_greedy_bin_pack_tickets(
         ranked,
@@ -5638,6 +5679,39 @@ def swap_future_sprint_keep_po_queue_last(new_future_sprint_id, role="coordinato
     return True
 
 
+def _wait_for_sprint_issues_visible(
+    base,
+    sprint_id,
+    expected_keys,
+    role="coordinator",
+    max_attempts=6,
+    poll_interval=1.0,
+):
+    """
+    Waits briefly after moving issues into `sprint_id` until `/rest/agile/1.0/sprint/{id}/issue`
+    reflects all `expected_keys`, avoiding transient Jira Cloud index lag when `pack-sprint`
+    runs immediately after `carryover-wip` (ATT-10297).
+    """
+    expected = {str(k).strip().upper() for k in (expected_keys or []) if k}
+    if not expected:
+        return True
+    for attempt in range(max_attempts):
+        try:
+            visible_issues = fetch_all_sprint_issues(base, int(sprint_id), "summary", role=role)
+            visible_keys = {
+                str(item.get("key") or "").strip().upper()
+                for item in (visible_issues or [])
+                if isinstance(item, dict)
+            }
+            if expected.issubset(visible_keys):
+                return True
+        except Exception:
+            pass
+        if attempt + 1 < max_attempts:
+            time.sleep(poll_interval)
+    return False
+
+
 def carryover_wip_to_sprint(from_sprint_arg, to_sprint_arg, role="coordinator"):
     """
     Continuous Schicht Rollover (Rule 2.2):
@@ -5680,7 +5754,9 @@ def carryover_wip_to_sprint(from_sprint_arg, to_sprint_arg, role="coordinator"):
     if not wip_keys:
         print(f"No in-flight WIP tickets to carry over from sprint '{src_sprint.get('name')}' (ID {src_id}).")
         return []
-    return move_issues_to_sprint_guarded(dst_id, wip_keys, role=role, source_sprint_id=src_id, wip_carryover=True)
+    moved = move_issues_to_sprint_guarded(dst_id, wip_keys, role=role, source_sprint_id=src_id, wip_carryover=True)
+    _wait_for_sprint_issues_visible(base, dst_id, moved, role=role)
+    return moved
 
 
 def archive_po_acceptance(sprint_arg=None, role="coordinator"):
@@ -6470,13 +6546,14 @@ def parse_coverage_matrix_rows(matrix_path=None, repo_root=None):
 
 def get_next_review_subsystem(matrix_path=None, repo_root=None):
     """
-    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095 / ATT-10094:
+    REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095 / ATT-10094 / ATT-10297:
     Parses docs/engineering/code_reviews/coverage_matrix.md and returns
     the next target subsystem to audit: (domain, target_path, status).
     3-tier priority order:
       1. First UNREVIEWED subsystem (so all packages get an initial review pass first),
-      2. Once zero UNREVIEWED rows remain, oldest AUDITED_GEMINI_ONLY row by Last Audited Date
-         (so slices missed by Claude get priority on the next cycle),
+      2. Once zero UNREVIEWED rows remain, oldest incomplete dual-vendor row
+         (AUDITED_GEMINI_ONLY or PENDING* such as PENDING / EXTERNAL HANDOFF REQUIRED)
+         by Last Audited Date (so slices missed by Claude get priority on the next cycle),
       3. Otherwise oldest AUDITED row by Last Audited Date.
     """
     subsystems = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
@@ -6495,11 +6572,15 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
         except Exception:
             return datetime.min
 
-    # 2. Once zero UNREVIEWED rows remain, prioritize oldest AUDITED_GEMINI_ONLY by Last Audited Date
-    gemini_only = [s for s in subsystems if s["status"] == "AUDITED_GEMINI_ONLY"]
-    if gemini_only:
-        oldest_gemini = min(gemini_only, key=lambda s: parse_date(s["last_date"]))
-        return (oldest_gemini["domain"], oldest_gemini["target_path"], oldest_gemini["status"])
+    # 2. Once zero UNREVIEWED rows remain, prioritize oldest incomplete dual-vendor row
+    # (AUDITED_GEMINI_ONLY or PENDING*) by Last Audited Date
+    incomplete_dual_vendor = [
+        s for s in subsystems
+        if s["status"] == "AUDITED_GEMINI_ONLY" or s["status"].startswith("PENDING")
+    ]
+    if incomplete_dual_vendor:
+        oldest_incomplete = min(incomplete_dual_vendor, key=lambda s: parse_date(s["last_date"]))
+        return (oldest_incomplete["domain"], oldest_incomplete["target_path"], oldest_incomplete["status"])
 
     # 3. Otherwise find oldest AUDITED (or remaining) row by Last Audited Date
     audited = [s for s in subsystems if s["status"] == "AUDITED"]

@@ -124,4 +124,10 @@
     <string name="offline_dem_notification_downloading_title">Hoogtedata downloaden</string>
     <string name="offline_dem_attribution">Hoogtedata: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Alleen voor deze sessie</string>
+    <string name="offline_map_sport_styles_title">Sport-kaartstijlen</string>
+    <string name="offline_map_global_fallback_label">Algemene standaard</string>
+    <string name="offline_map_inherit_from_sport_format">Overnemen van %1$s (%2$s)</string>
+    <string name="offline_map_inherit_global_format">Algemeen overnemen (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">Geërfd</string>
+    <string name="offline_map_style_badge_override">Aangepast</string>
 </resources>

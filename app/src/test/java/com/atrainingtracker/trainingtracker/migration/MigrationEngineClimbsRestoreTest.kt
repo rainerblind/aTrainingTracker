@@ -23,6 +23,7 @@ import android.content.Context
 import androidx.preference.PreferenceManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.database.ClimbsDbHelper
+import com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import org.junit.After
 import org.junit.Assert.assertFalse
@@ -67,15 +68,17 @@ class MigrationEngineClimbsRestoreTest {
     @After
     fun tearDown() {
         MigrationEngine.appRestarter = originalAppRestarter
+        DatabaseBackfillManager.clearClimbsBackfillAfterRestoreMarker(context)
         PreferenceManager.getDefaultSharedPreferences(context).edit().clear().commit()
     }
 
     @Test
     fun testPerformFullRestore_whenClimbsDbMissing_resetsClimbsBackfillPref() {
-        // Pre-set the backfill flag as true in live preferences
+        // Pre-set the backfill flag + stale setting in live preferences to prove disk XML is not clobbered
         PreferenceManager.getDefaultSharedPreferences(context)
             .edit()
             .putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)
+            .putString("athlete_name", "OldCachedAthlete")
             .commit()
 
         val archiveFile = tempFolder.newFile("legacy_backup_without_climbs.attbackup")
@@ -102,20 +105,34 @@ class MigrationEngineClimbsRestoreTest {
         assertTrue("Restore should succeed", success)
         assertTrue("Restarter should be triggered", restarterCalled)
 
-        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(context)
-        // Flag must be cleared/reset so historical climb backfill runs on subsequent app launch
+        // Verify on-disk XML stripped climbs_workout_backfill_v1 while preserving restored athlete_name without clobbering (REQ-MIG-066.1, REQ-MIG-066.2)
+        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile!!
+        val restoredPrefsXml = File(File(dataDir, "shared_prefs"), "${context.packageName}_preferences.xml").readText()
         assertFalse(
-            "climbs_workout_backfill_v1 must be reset when Climbs.db is absent from restored archive",
-            defaultPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false)
+            "climbs_workout_backfill_v1 must be stripped on disk when Climbs.db is absent from restored archive",
+            restoredPrefsXml.contains(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1)
+        )
+        assertTrue(
+            "Restored athlete_name must remain intact on disk (un-clobbered by pre-restore live cache)",
+            restoredPrefsXml.contains("Rainer")
+        )
+        assertFalse(
+            "Stale pre-restore cached athlete_name must NOT clobber restored disk XML",
+            restoredPrefsXml.contains("OldCachedAthlete")
+        )
+        assertTrue(
+            "Durable climbs backfill marker must be written when Climbs.db is absent",
+            DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(context)
         )
     }
 
     @Test
     fun testPerformFullRestore_whenClimbsDbPresent_preservesClimbsBackfillPref() {
-        // Pre-set the backfill flag as true in live preferences
+        // Pre-set the backfill flag + stale setting in live preferences to prove disk XML is not clobbered
         PreferenceManager.getDefaultSharedPreferences(context)
             .edit()
             .putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, true)
+            .putString("athlete_name", "OldCachedAthlete")
             .commit()
 
         val archiveFile = tempFolder.newFile("modern_backup_with_climbs.attbackup")
@@ -150,10 +167,15 @@ class MigrationEngineClimbsRestoreTest {
         val success = MigrationEngine.performFullRestore(context, archiveFile)
         assertTrue("Restore should succeed", success)
 
-        val defaultPrefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val dataDir = context.applicationInfo?.dataDir?.let { File(it) } ?: context.filesDir.parentFile!!
+        val restoredPrefsXml = File(File(dataDir, "shared_prefs"), "${context.packageName}_preferences.xml").readText()
         assertTrue(
-            "climbs_workout_backfill_v1 should remain true when Climbs.db is present in archive",
-            defaultPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1, false)
+            "climbs_workout_backfill_v1 should remain true on disk when Climbs.db is present in archive",
+            restoredPrefsXml.contains("name=\"${WorkoutRepository.PREF_CLIMBS_WORKOUT_BACKFILL_V1}\" value=\"true\"")
+        )
+        assertFalse(
+            "Durable climbs backfill marker must NOT be pending when Climbs.db is present",
+            DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore(context)
         )
     }
 }

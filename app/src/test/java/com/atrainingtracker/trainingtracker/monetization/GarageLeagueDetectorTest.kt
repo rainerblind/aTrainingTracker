@@ -26,16 +26,21 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -45,13 +50,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Unit test suite verifying N+1 garage league detection, threshold hierarchy,
- * tier monotonicity, warm-engagement gating, bounded seasonal cooldowns, and
- * post-workout priority arbitration (TST-SET-088.1, TST-SET-088.2, TST-SET-117.1..3).
+ * tier monotonicity, warm-engagement gating, bounded seasonal cooldowns, post-workout priority
+ * arbitration, hydration gating, and cancellation/Error hygiene
+ * (TST-SET-088.1, TST-SET-088.2, TST-SET-117.1..3, TST-SET-150.3).
  */
-// Linked test specs: TST-SET-117
+// Linked test specs: TST-SET-117, TST-SET-150
 class GarageLeagueDetectorTest {
 
     @get:Rule
@@ -488,6 +496,7 @@ class GarageLeagueDetectorTest {
         every { mockEquipmentDb.getEquipmentItems(BSportType.RUN, false) } returns emptyList()
         every { mockDevicesDb.allRemoteSensors } returns emptyList()
         every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.BRONZE)
+        coEvery { mockProFeatureManager.awaitHydratedEffectiveTier() } returns SupporterTier.BRONZE
         every { mockSettingsDataStore.goldGarageNudgeState } returns flowOf(
             GarageNudgeCooldownState(nudgeCount = 0, legacyHasShown = true)
         )
@@ -651,6 +660,7 @@ class GarageLeagueDetectorTest {
         every { mockDevicesDb.allRemoteSensors } returns emptyList()
 
         every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.FREE)
+        coEvery { mockProFeatureManager.awaitHydratedEffectiveTier() } returns SupporterTier.FREE
         every { mockSettingsDataStore.goldGarageNudgeState } returns flowOf(GarageNudgeCooldownState())
         every { mockSettingsDataStore.diamondGarageNudgeState } returns flowOf(GarageNudgeCooldownState())
 
@@ -697,5 +707,108 @@ class GarageLeagueDetectorTest {
 
         detector.markNudgeShown(GarageLeague.DIAMOND)
         coVerify { mockSettingsDataStore.recordGarageNudgeShown(GarageLeague.DIAMOND, 1_700_000_000_000L, 12) }
+    }
+
+    @Test
+    @Tst("TST-SET-150.3")
+    fun evaluateNudge_awaitsHydratedEffectiveTier_suppressingColdStartGoldNudgeForGoldUser() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockEquipmentDb = mockk<EquipmentDbHelper>()
+        val mockDevicesDb = mockk<DevicesDatabaseManager>()
+        val mockSettingsDataStore = mockk<SettingsDataStore>()
+        val mockProFeatureManager = mockk<ProFeatureManager>()
+        val mockWorkoutDb = mockk<WorkoutSummariesDatabaseManager>()
+
+        every { mockWorkoutDb.finishedWorkoutCount } returns 12
+        every { mockEquipmentDb.getEquipmentItems(BSportType.BIKE, false) } returns listOf(mockk(), mockk(), mockk())
+        every { mockEquipmentDb.getEquipmentItems(BSportType.RUN, false) } returns emptyList()
+        every { mockDevicesDb.allRemoteSensors } returns emptyList()
+        every { mockSettingsDataStore.goldGarageNudgeState } returns flowOf(GarageNudgeCooldownState())
+        every { mockSettingsDataStore.diamondGarageNudgeState } returns flowOf(GarageNudgeCooldownState())
+
+        // Simulate unhydrated cold-start StateFlow (FREE) while hydrated tier is GOLD
+        every { mockProFeatureManager.effectiveTier } returns MutableStateFlow(SupporterTier.FREE)
+        coEvery { mockProFeatureManager.awaitHydratedEffectiveTier() } returns SupporterTier.GOLD
+
+        val detector = GarageLeagueDetector(
+            context = mockContext,
+            ioDispatcher = StandardTestDispatcher(testScheduler),
+            equipmentDbHelper = mockEquipmentDb,
+            devicesDbHelper = mockDevicesDb,
+            settingsDataStore = mockSettingsDataStore,
+            proFeatureManager = mockProFeatureManager,
+            workoutSummariesDbManager = mockWorkoutDb,
+            timeProvider = { 1_700_000_000_000L }
+        )
+
+        assertNull("Hydrated GOLD user must NOT receive false cold-start Gold nudge", detector.evaluateNudge())
+        coVerify(exactly = 1) { mockProFeatureManager.awaitHydratedEffectiveTier() }
+    }
+
+    @Test
+    @Tst("TST-SET-150.3")
+    fun garageLeagueDetector_propagatesCancellationAndErrorAndRunsMarkNudgeShownOffMain() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockEquipmentDb = mockk<EquipmentDbHelper>()
+        val mockDevicesDb = mockk<DevicesDatabaseManager>()
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
+        val mockWorkoutDb = mockk<WorkoutSummariesDatabaseManager>()
+
+        val dispatchCount = AtomicInteger(0)
+        val delegate = StandardTestDispatcher(testScheduler)
+        val trackingIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatchCount.incrementAndGet()
+                delegate.dispatch(context, block)
+            }
+        }
+
+        val detector = GarageLeagueDetector(
+            context = mockContext,
+            ioDispatcher = trackingIo,
+            equipmentDbHelper = mockEquipmentDb,
+            devicesDbHelper = mockDevicesDb,
+            settingsDataStore = mockSettingsDataStore,
+            proFeatureManager = mockProFeatureManager,
+            workoutSummariesDbManager = mockWorkoutDb,
+            timeProvider = { 1_700_000_000_000L }
+        )
+
+        // 1. markNudgeShown runs finishedWorkoutCount on injected ioDispatcher
+        every { mockWorkoutDb.finishedWorkoutCount } returns 15
+        coEvery { mockSettingsDataStore.recordGarageNudgeShown(any(), any(), any()) } returns Unit
+        detector.markNudgeShown(GarageLeague.GOLD)
+        assertTrue("markNudgeShown must dispatch DB query onto ioDispatcher", dispatchCount.get() >= 1)
+
+        // 2. CancellationException propagates out of evaluateQualifiedLeague, evaluateNudge, markNudgeShown
+        every { mockEquipmentDb.getEquipmentItems(BSportType.BIKE, false) } throws CancellationException("cancel-league")
+        var caughtCancel = false
+        try { detector.evaluateQualifiedLeague() } catch (_: CancellationException) { caughtCancel = true }
+        assertTrue("evaluateQualifiedLeague must rethrow CancellationException", caughtCancel)
+
+        every { mockWorkoutDb.finishedWorkoutCount } throws CancellationException("cancel-nudge")
+        caughtCancel = false
+        try { detector.evaluateNudge() } catch (_: CancellationException) { caughtCancel = true }
+        assertTrue("evaluateNudge must rethrow CancellationException", caughtCancel)
+
+        caughtCancel = false
+        try { detector.markNudgeShown(GarageLeague.GOLD) } catch (_: CancellationException) { caughtCancel = true }
+        assertTrue("markNudgeShown must rethrow CancellationException", caughtCancel)
+
+        // 3. JVM Error propagates (never swallowed)
+        every { mockEquipmentDb.getEquipmentItems(BSportType.BIKE, false) } throws AssertionError("fatal-err")
+        var caughtError = false
+        try { detector.evaluateQualifiedLeague() } catch (_: AssertionError) { caughtError = true }
+        assertTrue("evaluateQualifiedLeague must not swallow Error", caughtError)
+
+        every { mockWorkoutDb.finishedWorkoutCount } throws AssertionError("fatal-err-nudge")
+        caughtError = false
+        try { detector.evaluateNudge() } catch (_: AssertionError) { caughtError = true }
+        assertTrue("evaluateNudge must not swallow Error", caughtError)
+
+        caughtError = false
+        try { detector.markNudgeShown(GarageLeague.GOLD) } catch (_: AssertionError) { caughtError = true }
+        assertTrue("markNudgeShown must not swallow Error", caughtError)
     }
 }

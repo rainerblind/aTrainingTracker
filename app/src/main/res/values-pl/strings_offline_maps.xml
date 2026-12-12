@@ -124,4 +124,10 @@
     <string name="offline_dem_notification_downloading_title">Pobieranie danych wysokości</string>
     <string name="offline_dem_attribution">Dane wysokości: AWS Open Data / Mapzen Terrain Tiles (SRTM1)</string>
     <string name="offline_map_session_style_hint">Tylko na tę sesję</string>
+    <string name="offline_map_sport_styles_title">Style mapy dla sportów</string>
+    <string name="offline_map_global_fallback_label">Styl globalny</string>
+    <string name="offline_map_inherit_from_sport_format">Dziedzicz z %1$s (%2$s)</string>
+    <string name="offline_map_inherit_global_format">Dziedzicz globalny (%1$s)</string>
+    <string name="offline_map_style_badge_inherited">Dziedziczony</string>
+    <string name="offline_map_style_badge_override">Własny</string>
 </resources>

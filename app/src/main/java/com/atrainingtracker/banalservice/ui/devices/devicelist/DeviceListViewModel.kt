@@ -231,11 +231,11 @@ class DeviceListViewModel @JvmOverloads constructor(
 
     /**
      * Reconciles external sensor pairing quota when returning to Free tier with > 1 paired external sensor
-     * (REQ-SET-084.5). Strictly gated on !isTracking() to avoid in-ride disruption.
+     * (REQ-SET-084.5, REQ-SET-150.1). Strictly gated on !isTracking() and hydrated entitlement.
      */
     fun checkDowngradeReconciliation() {
         if (isTrackingProvider()) return
-        reconciliationManager.checkDowngradeReconciliation()
+        reconciliationManager.triggerDowngradeReconciliationCheck()
     }
 
     fun confirmKeepExternalSensor(selectedIds: Set<Long>) {

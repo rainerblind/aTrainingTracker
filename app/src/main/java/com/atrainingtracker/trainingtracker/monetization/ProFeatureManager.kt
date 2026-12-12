@@ -19,101 +19,108 @@
 package com.atrainingtracker.trainingtracker.monetization
 
 import android.content.Context
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import kotlin.coroutines.ContinuationInterceptor
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Manages Pro feature access, Supporter tiers, Pioneer early adopter eligibility,
- * and diagnostic debug overrides (REQ-SET-085, REQ-SET-086, REQ-SET-087).
+ * and diagnostic debug overrides (REQ-SET-085, REQ-SET-086, REQ-SET-087, REQ-SET-150).
+ *
+ * Direct [WorkoutSummariesDatabaseManager] usage is cross-referenced to `ATT-10139` for
+ * broader repository encapsulation.
  */
 class ProFeatureManager private constructor(
     context: Context,
     private val settingsDataStore: SettingsDataStore,
     private val workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager,
-    private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-    private val isDebugBuild: Boolean = BuildConfig.DEBUG
+    private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
+    private val isDebugBuild: Boolean = BuildConfig.DEBUG,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     private val context: Context = context.applicationContext ?: context
 
-    init {
-        checkAndPersistPioneerEligibility()
-    }
+    /** `null` = pending/cancelled, `true` = Pioneer confirmed, `false` = checked non-Pioneer. */
+    private val _pioneerCheckState = MutableStateFlow<Boolean?>(null)
+    private val initialPioneerCheckJob: Job = checkAndPersistPioneerEligibility()
 
-    /**
-     * Eagerly verifies historical workouts in SQLite to detect and persist Pioneer status (REQ-SET-085).
-     */
-    fun checkAndPersistPioneerEligibility(): Job = coroutineScope.launch {
+    /** Checks historical SQLite workouts on [ioDispatcher] for Pioneer eligibility (REQ-SET-085, REQ-SET-150.3). */
+    fun checkAndPersistPioneerEligibility(): Job = coroutineScope.launch(ioDispatcher) {
         try {
             val alreadyPioneer = settingsDataStore.isPioneerEarlyAdopter.first()
-            if (!alreadyPioneer) {
-                val qualifies = workoutSummariesDatabaseManager.hasPioneerEarlyAdopterWorkout()
-                if (qualifies) {
-                    settingsDataStore.setIsPioneerEarlyAdopter(true)
+            val isPioneer = alreadyPioneer || workoutSummariesDatabaseManager.hasPioneerEarlyAdopterWorkout().also {
+                if (it) settingsDataStore.setIsPioneerEarlyAdopter(true)
+            }
+            _pioneerCheckState.value = isPioneer
+            if (settingsDataStore.pioneerSinceYear.first() == null) {
+                workoutSummariesDatabaseManager.getEarliestWorkoutYear()?.let {
+                    settingsDataStore.setPioneerSinceYear(it)
                 }
             }
-            val cachedYear = settingsDataStore.pioneerSinceYear.first()
-            if (cachedYear == null) {
-                val earliestYear = workoutSummariesDatabaseManager.getEarliestWorkoutYear()
-                if (earliestYear != null) {
-                    settingsDataStore.setPioneerSinceYear(earliestYear)
-                }
-            }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
-            // Defensive guard against closed DB during early startup
+            if (_pioneerCheckState.value == null) _pioneerCheckState.value = false
+            runCatching { Log.w(TAG, "Pioneer eligibility check deferred: ${e.message}") }
         }
     }
 
-    /**
-     * Reactive StateFlow emitting the athlete's earliest workout year for Pioneer recognition (REQ-SET-085.3).
-     */
+    /** Reactive StateFlow emitting the athlete's earliest workout year for Pioneer recognition (REQ-SET-085.3). */
     val pioneerSinceYear: StateFlow<Int?> = settingsDataStore.pioneerSinceYear.stateIn(
-        scope = coroutineScope,
-        started = SharingStarted.Eagerly,
-        initialValue = null
+        scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = null
     )
 
-    /**
-     * Reactive StateFlow emitting the resolved effective SupporterTier based on the authoritative hierarchy:
-     * 1. BuildConfig.DEBUG SupporterTierOverride (if not AUTO) (REQ-SET-087)
-     * 2. Active Google Play Subscription tier if greater than PIONEER
-     * 3. Permanent Lifetime Pioneer Status (REQ-SET-085)
-     * 4. Active Google Play Subscription tier
-     * 5. Fallback: FREE tier
-     */
-    val effectiveTier: StateFlow<SupporterTier> = combine(
+    /** Atomic hydrated supporter tier (`null` until DataStore and [initialPioneerCheckJob] complete; REQ-SET-150.1). */
+    val hydratedEffectiveTier: StateFlow<SupporterTier?> = combine(
         settingsDataStore.supporterTierOverride,
         settingsDataStore.isPioneerEarlyAdopter,
-        settingsDataStore.supporterTier
-    ) { override, isPioneer, subscriptionTier ->
-        resolveEffectiveTier(override, isPioneer, subscriptionTier, isDebugBuild)
-    }.stateIn(
-        scope = coroutineScope,
-        started = SharingStarted.Eagerly,
-        initialValue = SupporterTier.FREE
-    )
+        settingsDataStore.supporterTier,
+        _pioneerCheckState
+    ) { override, isPioneer, subscriptionTier, checkedPioneer ->
+        if (checkedPioneer == null) null
+        else resolveEffectiveTier(override, isPioneer || checkedPioneer, subscriptionTier, isDebugBuild)
+    }.stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = null)
 
-    /**
-     * Reactive StateFlow emitting whether Pro privileges (unlimited sensor pairing, exclusive badge) are active.
-     */
-    val isProActive: StateFlow<Boolean> = combine(effectiveTier) { tier ->
-        tier.first().isPro
-    }.stateIn(
-        scope = coroutineScope,
-        started = SharingStarted.Eagerly,
-        initialValue = false
-    )
+    /** Authoritative effective SupporterTier (debug override > higher Play tier > Pioneer > Play tier > FREE). */
+    val effectiveTier: StateFlow<SupporterTier> = hydratedEffectiveTier
+        .map { it ?: SupporterTier.FREE }
+        .stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = SupporterTier.FREE)
+
+    /** Reactive StateFlow emitting whether Pro privileges (unlimited sensor pairing, exclusive badge) are active. */
+    val isProActive: StateFlow<Boolean> = effectiveTier
+        .map { it.isPro }
+        .stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = false)
+
+    /** Suspends on [ioDispatcher] until Pioneer check and DataStore hydrate (REQ-SET-150.1, REQ-SET-150.3). */
+    suspend fun awaitHydratedEffectiveTier(): SupporterTier = withContext(ioDispatcher) {
+        initialPioneerCheckJob.join()
+        val override = settingsDataStore.supporterTierOverride.first()
+        val isPioneer = settingsDataStore.isPioneerEarlyAdopter.first() || (_pioneerCheckState.value == true)
+        val subscriptionTier = settingsDataStore.supporterTier.first()
+        resolveEffectiveTier(override, isPioneer, subscriptionTier, isDebugBuild)
+    }
+
+    /** Suspends until entitlement state is hydrated and returns whether Pro privileges are active (REQ-SET-150.1). */
+    suspend fun awaitHydratedIsProActive(): Boolean = awaitHydratedEffectiveTier().isPro
 
     /**
      * Evaluates whether pairing another external (BLE/ANT+) device is permitted under the current quota
@@ -130,6 +137,14 @@ class ProFeatureManager private constructor(
     }
 
     companion object {
+        private const val TAG = "ProFeatureManager"
+
+        private fun defaultCoroutineScope(): CoroutineScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.Default + CoroutineExceptionHandler { _, throwable ->
+                runCatching { Log.e(TAG, "Unhandled ProFeatureManager coroutine error", throwable) }
+            }
+        )
+
         @Volatile
         private var instance: ProFeatureManager? = null
 
@@ -151,8 +166,11 @@ class ProFeatureManager private constructor(
             context: Context,
             settingsDataStore: SettingsDataStore? = null,
             workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager? = null,
-            coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
-            isDebugBuild: Boolean = BuildConfig.DEBUG
+            coroutineScope: CoroutineScope = defaultCoroutineScope(),
+            isDebugBuild: Boolean = BuildConfig.DEBUG,
+            ioDispatcher: CoroutineDispatcher =
+                (coroutineScope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
+                    ?.takeIf { it != Dispatchers.Default } ?: Dispatchers.IO
         ): ProFeatureManager {
             val appContext = context.applicationContext ?: context
             return ProFeatureManager(
@@ -160,7 +178,8 @@ class ProFeatureManager private constructor(
                 settingsDataStore = settingsDataStore ?: SettingsDataStore.getInstance(appContext),
                 workoutSummariesDatabaseManager = workoutSummariesDatabaseManager ?: WorkoutSummariesDatabaseManager.getInstance(appContext),
                 coroutineScope = coroutineScope,
-                isDebugBuild = isDebugBuild
+                isDebugBuild = isDebugBuild,
+                ioDispatcher = ioDispatcher
             )
         }
 
