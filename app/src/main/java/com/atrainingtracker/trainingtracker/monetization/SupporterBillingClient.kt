@@ -36,6 +36,8 @@ import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -88,7 +90,7 @@ class SupporterBillingClient private constructor(
     private val settingsDataStoreProvider: () -> SettingsDataStore,
     private val billingCache: SupporterBillingCache,
     private val billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
-    private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.IO),
+    private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
     private val isDebugBuild: Boolean = BuildConfig.DEBUG
 ) : SupporterBillingOfferProvider {
 
@@ -377,7 +379,7 @@ class SupporterBillingClient private constructor(
     ) {
         coroutineScope.launch {
             entitlementMutex.withLock {
-                val cached = runCatching { billingCache.read() }.getOrDefault(CachedBillingSnapshot())
+                val cached = runCatchingCancellable { billingCache.read() }.getOrDefault(CachedBillingSnapshot())
                 val persistedTier = readPersistedTierSafely(cached.tier ?: SupporterTier.FREE)
                 val entitlement = SupporterPurchaseProcessor.resolveEntitlement(
                     purchases = records,
@@ -402,7 +404,7 @@ class SupporterBillingClient private constructor(
         when {
             entitlement.tier.isPro -> applyActiveEntitlement(entitlement, isUserInitiated, wasPending)
             entitlement.hasPendingPurchase -> {
-                pendingLaunchedBasePlanId = null
+                // Keep pendingLaunchedBasePlanId on PENDING for untagged settlement (REQ-SET-150.4).
                 if (isUserInitiated || !wasPending) _billingEvents.tryEmit(SupporterBillingEvent.PurchasePending)
             }
             isAuthoritativeQuery -> applyEmptyAuthoritativeResult(cached, isUserInitiated)
@@ -429,6 +431,7 @@ class SupporterBillingClient private constructor(
     }
 
     private suspend fun applyEmptyAuthoritativeResult(cached: CachedBillingSnapshot, isUserInitiated: Boolean) {
+        pendingLaunchedBasePlanId = null
         activePurchaseToken = null
         _activeBasePlanId.value = null
         val shouldClearPersisted = !isDebugBuild || cached.hadPlayPurchase
@@ -464,10 +467,10 @@ class SupporterBillingClient private constructor(
     }
 
     private suspend fun readPersistedTierSafely(fallback: SupporterTier): SupporterTier =
-        runCatching { settingsDataStoreProvider().supporterTier.first() }.getOrDefault(fallback)
+        runCatchingCancellable { settingsDataStoreProvider().supporterTier.first() }.getOrDefault(fallback)
 
     private suspend fun writePersistedTierSafely(tier: SupporterTier) {
-        runCatching { settingsDataStoreProvider().setSupporterTier(tier) }
+        runCatchingCancellable { settingsDataStoreProvider().setSupporterTier(tier) }
     }
 
     private fun clearOffersFailClosed(reason: String) {
@@ -479,6 +482,12 @@ class SupporterBillingClient private constructor(
     companion object {
         private const val TAG = "SupporterBillingClient"
         private const val EVENT_BUFFER_CAPACITY = 8
+
+        private fun defaultCoroutineScope(): CoroutineScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
+                runCatching { Log.e(TAG, "Unhandled SupporterBillingClient coroutine error", throwable) }
+            }
+        )
 
         @Volatile private var instance: SupporterBillingOfferProvider? = null
 

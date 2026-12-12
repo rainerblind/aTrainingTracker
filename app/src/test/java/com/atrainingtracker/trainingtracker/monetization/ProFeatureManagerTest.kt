@@ -22,21 +22,40 @@ import android.content.Context
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Unit tests verifying ProFeatureManager tier resolution hierarchy, Pioneer grandfathering,
- * Free tier device quota checks, and debug override invariants (REQ-SET-085, REQ-SET-086, REQ-SET-087).
+ * Free tier device quota checks, debug override invariants, and atomic hydration/dispatcher
+ * safety (REQ-SET-085, REQ-SET-086, REQ-SET-087, REQ-SET-150, TST-SET-150).
  */
+// Linked test specs: TST-SET-150
+@OptIn(ExperimentalCoroutinesApi::class)
 class ProFeatureManagerTest {
 
     @Test
@@ -179,5 +198,122 @@ class ProFeatureManagerTest {
     @Test
     fun testPioneerCutoffTimestampIsExtendedToEndOfJanuary2027() {
         assertEquals("2027-01-31 23:59:59", WorkoutSummariesDatabaseManager.PIONEER_CUTOFF_TIMESTAMP)
+    }
+
+    @Test
+    @Tst("TST-SET-150.1")
+    fun testHydratedEffectiveTier_startsNullAndResolvesFirstBootPioneerAtomicallyWithoutTransientFree() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        val pioneerGate = CompletableDeferred<Boolean>()
+        val isPioneerFlow = MutableStateFlow(false)
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns isPioneerFlow
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(2020)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } answers {
+            // Simulate first-boot Pioneer check before DataStore flow has echoed true
+            pioneerGate.getCompleted()
+        }
+        coEvery { mockSettingsDataStore.setIsPioneerEarlyAdopter(true) } returns Unit
+
+        val ioDispatcher = StandardTestDispatcher(testScheduler)
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            ioDispatcher = ioDispatcher
+        )
+
+        // Before Pioneer check runs on ioDispatcher, hydratedEffectiveTier MUST remain null
+        assertNull("hydratedEffectiveTier must be null before hydration completes", manager.hydratedEffectiveTier.value)
+
+        pioneerGate.complete(true)
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        // Even while DataStore flow still holds false, isPioneer || checkedPioneer resolves PIONEER atomically
+        assertEquals(SupporterTier.PIONEER, manager.hydratedEffectiveTier.value)
+        assertEquals(SupporterTier.PIONEER, manager.effectiveTier.value)
+        assertTrue(manager.isProActive.value)
+        assertEquals(SupporterTier.PIONEER, manager.awaitHydratedEffectiveTier())
+        assertTrue(manager.awaitHydratedIsProActive())
+    }
+
+    @Test
+    @Tst("TST-SET-150.3")
+    fun testCheckAndPersistPioneerEligibility_usesInjectedIoDispatcherAndPropagatesCancellation() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        val dispatchCount = AtomicInteger(0)
+        val delegate = StandardTestDispatcher(testScheduler)
+        val trackingIoDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatchCount.incrementAndGet()
+                delegate.dispatch(context, block)
+            }
+        }
+
+        val cancellationThrown = AtomicBoolean(false)
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flow {
+            cancellationThrown.set(true)
+            throw CancellationException("test cancellation")
+        }
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(null)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.FREE)
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            ioDispatcher = trackingIoDispatcher
+        )
+
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+
+        assertTrue("Pioneer check must dispatch onto injected ioDispatcher", dispatchCount.get() >= 1)
+        assertTrue("Pioneer check coroutine body must actually execute before asserting cancellation", cancellationThrown.get())
+        assertNull("Cancelled Pioneer check must NOT hydrate to non-null tier", manager.hydratedEffectiveTier.value)
+    }
+
+    @Test
+    @Tst("TST-SET-150.3")
+    fun testCreateForTesting_defaultsIoDispatcherToScopeContinuationInterceptor() = runTest {
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettingsDataStore = mockk<SettingsDataStore>(relaxed = true)
+        val mockDbManager = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+
+        every { mockSettingsDataStore.isPioneerEarlyAdopter } returns flowOf(false)
+        every { mockSettingsDataStore.pioneerSinceYear } returns flowOf(2021)
+        every { mockSettingsDataStore.supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+        every { mockSettingsDataStore.supporterTier } returns flowOf(SupporterTier.GOLD)
+        every { mockDbManager.hasPioneerEarlyAdopterWorkout() } returns false
+
+        val manager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettingsDataStore,
+            workoutSummariesDatabaseManager = mockDbManager,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false
+        )
+
+        // With default ContinuationInterceptor derivation, runCurrent() deterministically finishes on TestScope's scheduler without Dispatchers.IO
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals(SupporterTier.GOLD, manager.hydratedEffectiveTier.value)
+        assertEquals(SupporterTier.GOLD, manager.awaitHydratedEffectiveTier())
     }
 }

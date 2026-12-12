@@ -234,7 +234,7 @@ fun ATrainingTrackerApp(
     val reconciliationManager = remember { SensorQuotaReconciliationManager.getInstance(context) }
     val keepExternalSensorEvent by reconciliationManager.keepExternalSensorDialogEvent.collectAsState()
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
-    val isProActive by proFeatureManager.isProActive.collectAsState()
+    val hydratedEffectiveTier by proFeatureManager.hydratedEffectiveTier.collectAsState()
     val isExternalModalActive = activity.firstJubileeCelebrationState != null ||
         keepExternalSensorEvent != null ||
         activity.garageNudgeState != null
@@ -1030,11 +1030,11 @@ fun ATrainingTrackerApp(
         )
     }
 
-    // Subscription Downgrade External-Sensor Reconciliation Bottom Sheet (REQ-SET-084.5, REQ-SET-115.5, ATT-9931)
+    // Downgrade External-Sensor Reconciliation Sheet (REQ-SET-084.5, REQ-SET-150.1, ATT-10212)
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
-    LaunchedEffect(isProActive) {
-        if (!isProActive) {
-            reconciliationManager.checkDowngradeReconciliation()
+    LaunchedEffect(hydratedEffectiveTier) {
+        if (hydratedEffectiveTier != null) {
+            reconciliationManager.checkDowngradeReconciliationSuspended()
         }
     }
     LaunchedEffect(keepExternalSensorEvent != null) {

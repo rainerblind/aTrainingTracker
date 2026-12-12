@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.124  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 148
+**Total Requirements**: 149
 
 ---
 
@@ -3707,6 +3707,31 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-150: Hydration-Gated Sensor Quota Reconciliation, Off-Main Monetization I/O, Cancellation Hygiene & Pending Billing Plan Preservation (`ATT-10212`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-150`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SensorQuotaReconciliationManager.kt`, `ProFeatureManager.kt`, `GarageLeagueDetector.kt`, `SupporterBillingClient.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`, `DeviceListViewModel.kt`
+- **Localization Parity**: `N/A - 0 string changes` (`0` edits to `res/values*/strings*.xml`)
+- **Rationale**: KW50 Code Review (`ATT-10179`, Finding `G-01` [Critical]) uncovered four monetization reliability defects: (1) cold-start quota checks firing against unhydrated `ProFeatureManager.isProActive = false` and forcibly unpairing paying Pro/Pioneer sensors on sheet dismissal; (2) `SensorQuotaReconciliationManager` launching reconciliation on `Dispatchers.Main.immediate` without `Dispatchers.IO`/error guards and unsafely casting `context as Application`; (3) `ProFeatureManager` executing Pioneer SQLite checks on `Dispatchers.Default` with swallowed `CancellationException`, and `GarageLeagueDetector` catching `Throwable`, reading unhydrated `effectiveTier.value`, and querying SQLite in `markNudgeShown()` on caller threads; (4) `SupporterBillingClient` lacking a `CoroutineExceptionHandler`, swallowing `CancellationException` via `runCatching`, and prematurely clearing `pendingLaunchedBasePlanId` on `PENDING` (causing `SupporterTier.BRONZE` fallback on untagged settlement). Direct `*DatabaseManager` usage in `ProFeatureManager` / `GarageLeagueDetector` is cross-referenced to `ATT-10139`.
+- **Description**:
+  1. *Hydration-Gated Cold-Start Quota Reconciliation (`REQ-SET-150.1`)*: The system SHALL gate all cold-start and resume external-sensor downgrade reconciliation checks (`SensorQuotaReconciliationManager`, `MainActivityWithNavigation`, `ATrainingTrackerApp`, `TrackingTabsScreen`, `DeviceListViewModel`) behind completed entitlement hydration (`ProFeatureManager` persisted preference loading and non-cancelled Pioneer eligibility verification on a background I/O thread), returning `false` without prompting while unhydrated and clearing any pending downgrade prompt whenever Pro or Pioneer status is active.
+  2. *Off-Main Reconciliation Execution, Safe Context & Pro-Safe Confirmation/Dismissal Serialization (`REQ-SET-150.2`)*: `SensorQuotaReconciliationManager` SHALL resolve its repository via safe `Context` normalization without unsafe `Application` casts, serialize concurrent check, confirm, and dismiss operations strictly off the Main thread with a structured exception handler and cancellation-safe cleanup clearing the dialog event, and verify non-Pro hydrated status before unpairing sensors upon either confirmation or dismissal.
+  3. *`ProFeatureManager` & `GarageLeagueDetector` Off-Main SQLite, Cancellation & Hydration Hygiene (`REQ-SET-150.3`)*: `ProFeatureManager` and `GarageLeagueDetector` SHALL execute all Pioneer eligibility and workout-count SQLite queries strictly on a background I/O thread, propagate coroutine cancellation and JVM `Error`s without swallowing them, and evaluate garage upgrade eligibility against hydrated effective supporter tier rather than unhydrated default values (direct `*DatabaseManager` extraction remains cross-referenced to `ATT-10139`).
+  4. *`SupporterBillingClient` Coroutine Exception Safety, Cancellation Hygiene & `PENDING` Plan Retention (`REQ-SET-150.4`)*: `SupporterBillingClient` SHALL guard its background coroutine scope with an exception handler, propagate coroutine cancellation across persisted tier and cache helpers, and preserve the launched base plan identifier across `PENDING` purchase states until terminal settlement (`PURCHASED`, authoritative empty query, user cancellation, already-owned, or launch error) so untagged settlements resolve their launched tier instead of falling back to `SupporterTier.BRONZE`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a paying Pro or first-boot V5.0.0 Pioneer athlete with `> 1` paired external BLE/ANT+ sensors on cold start before `SettingsDataStore` and Pioneer eligibility hydrate, *When* `MainActivityWithNavigation.onResume()`, `ATrainingTrackerApp`, `TrackingTabsScreen`, `DeviceListViewModel`, or `ControlTrackingViewModel` triggers reconciliation, *Then* `0` SQLite queries run on the Main thread, `keepExternalSensorDialogEvent` stays `null`, and `0` sensors are unpaired.
+• *Given* a confirmed Free-tier athlete (`isHydrated == true`, `isProActive == false`) with `> 1` paired external sensors outside active tracking, *When* reconciliation confirms or dismisses, *Then* `KeepExternalSensorBottomSheet` triggers cleanly, `reconcilePairedDevices(...)` runs on `ioDispatcher` with cancellation-safe error handling, any non-Application `Context` constructs cleanly without `ClassCastException`, and dismissing while Pro is active performs `0` unpairing.
+• *Given* `ProFeatureManager.checkAndPersistPioneerEligibility()` and `GarageLeagueDetector.evaluateQualifiedLeague()`/`evaluateNudge()`/`markNudgeShown()`, *When* executed or cancelled, *Then* all SQLite work runs on `ioDispatcher`, `CancellationException` and `Error` propagate (never swallowed), and `evaluateNudge()` uses hydrated `effectiveTier` so Gold/Diamond athletes never get false cold-start nudges.
+• *Given* a user launching `"gold-yearly"` or `"diamond-yearly"` whose purchase first enters `PENDING` and later settles to `PURCHASED` with `obfuscatedProfileId == null`, *When* `SupporterBillingClient` processes both updates, *Then* `pendingLaunchedBasePlanId` survives `PENDING` and resolves `SupporterTier.GOLD`/`DIAMOND` (not `BRONZE`); subsequent authoritative empty/cancel clears `pendingLaunchedBasePlanId`; `CoroutineExceptionHandler` catches unexpected errors; and `CancellationException` propagates out of `readPersistedTierSafely`/`writePersistedTierSafely`.
+
+**Invariants**: `REQ-SET-083` (`MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1`, internal smartphone sensors permanently free); `REQ-SET-084.5` (non-destructive unpairing, `!isTracking()` suppression, `ControlTrackingViewModel` sync boolean gate once hydrated); `REQ-SET-085` (Pioneer cutoff `2027-01-31 23:59:59`); `REQ-SET-086.9` (`SupporterBillingOfferProvider`/`SupporterBillingCache` APIs, single-flight ack deduplication, empty user-initiated pending clear); `DeviceManager.java` binary compatibility with `ProFeatureManager.isProActive`; all modified files `<= 1,500` LoC; `0` DB schema/UI/string changes.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3832,3 +3857,6 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.122` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Promoted `REQ-SET-148` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction & verification (`PolarPmdStreamCoordinator.kt` `817/835` LoC, `PolarOnlineStreamingBridge.kt` `1,487/1,490` LoC, `PolarSyncOutcome.kt` `174/175` LoC, `PolarH10OfflineController.kt` `1,375/1,380` LoC, `my_btle_device.md` `v1.0.29`, `docs/system/*.md` synced; `700/700 PASS` across 77 `auto_gate.py` Android suites + `25/25` Python tests, `:app:detekt` `0` issues, `0` compiler warnings on modified production files, `N/A - 0 string changes`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10383/`). |
 | `1.0.123` | 2026-12-10 | Lane 3 Author (`ATT-10383`, `--as agent1`) | `ATT-10383` | Stage 6 Bounce 1/5 heal & rebase onto `ATT-10359`: added `isOfflineYielded` yield-exit `stopStreaming()` in `PolarPmdStreamCoordinator.collectPmdWithAlreadyInStateRecovery()` (`829/835` LoC), added `currentCoroutineContext().ensureActive()` & parameterized `connectTimeoutMs` (`pendingConnectionTimeoutMs` for cold non-bridge Aftermath vs `stopConnectionTimeoutMs` for stop-time) in `PolarH10OfflineController.cleanupCommittedExercisesOnStrap()` (`1,377/1,380` LoC), and preserved `PolarOnlineStreamingBridge.kt` at `1,488/1,490` LoC. |
 | `1.0.124` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Aligned `REQ-SET-138.2` (`[Verified]`): documented conditional *Power Curve (MMP)* placement directly after *Body & Thresholds* within the daily-workflow sequence `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, MMP (if benchmarks), Cardio-Power (if enabled)]` and aligned `REQ-SET-138` with `REQ-PRO-161` Q1–Q5 rules. |
+| `1.0.125` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Added `REQ-SET-150` (`[Planned]`, `.1`–`.4`, `ATT-10179` Finding `G-01`) for hydration-gated cold-start `SensorQuotaReconciliationManager` + `ProFeatureManager` (`hydratedEffectiveTier`, `isHydrated`, `awaitHydratedEffectiveTier`), off-Main `ioDispatcher` execution + safe `Context` + Pro-safe dismiss guard, `ProFeatureManager`/`GarageLeagueDetector` cancellation & hydration hygiene (cross-ref `ATT-10139`), and `SupporterBillingClient` `CoroutineExceptionHandler` + `runCatchingCancellable` + `PENDING` `pendingLaunchedBasePlanId` retention (`N/A - 0 string changes`). |
+| `1.0.126` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Gate 3 (`ATT-10456`) Rev 1 alignment of `REQ-SET-150.2`: explicitly specified concurrent check/confirm/dismiss serialization and symmetric non-Pro hydrated guard before unpairing on both confirmation and dismissal. |
+| `1.0.127` | 2026-12-11 | Lane 2 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Promoted `REQ-SET-150` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction & verification (`ProFeatureManager.kt` `218/255` LoC, `SensorQuotaReconciliationManager.kt` `295/300` LoC, `GarageLeagueDetector.kt` `312/315` LoC, `SupporterBillingClient.kt` `547/560` LoC, `MainActivityWithNavigation.kt` `1,334/1,340` LoC, `ATrainingTrackerApp.kt` `1,210/1,215` LoC, `TrackingTabsScreen.kt` `1,486/1,488` LoC, `DeviceListViewModel.kt` `288/292` LoC; `112/112 PASS` across 11 targeted JVM/Contract suites & `576/576 PASS` across 77 `auto_gate.py` dependent suites; `0` Detekt diff violations; live `emulator-5554` cold-start/resume/All Sensors verification with `0` crashes/StrictMode/exceptions and visually verified PNGs; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10212/`). |

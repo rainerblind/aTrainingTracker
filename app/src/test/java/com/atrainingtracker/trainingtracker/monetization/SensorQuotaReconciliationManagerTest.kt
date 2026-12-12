@@ -23,11 +23,21 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Runnable
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
@@ -42,13 +52,17 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import java.util.concurrent.atomic.AtomicInteger
+import kotlin.coroutines.CoroutineContext
 
 /**
  * Unit tests for [SensorQuotaReconciliationManager] verifying external-only Free Core quota
- * classification, downgrade reconciliation (> 1 external BLE/ANT+ sensor), internal smartphone
- * sensor exclusion, active tracking suppression, UTC timestamp ranking, and confirmation/dismissal
- * pruning (REQ-SET-083, REQ-SET-084.2, REQ-SET-084.5, TST-SET-083, TST-SET-084.9, ATT-9931).
+ * classification, hydration-gated cold-start checks, off-Main reconciliation dispatch,
+ * `reconciliationMutex` serialization, non-Application Context safety, and confirmation/dismissal
+ * pruning (REQ-SET-083, REQ-SET-084.2, REQ-SET-084.5, REQ-SET-150, TST-SET-083, TST-SET-084.9,
+ * TST-SET-150, ATT-9931, ATT-10212).
  */
+// Linked test specs: TST-SET-083, TST-SET-084, TST-SET-150
 @OptIn(ExperimentalCoroutinesApi::class)
 class SensorQuotaReconciliationManagerTest {
 
@@ -59,13 +73,34 @@ class SensorQuotaReconciliationManagerTest {
     private val mockProFeatureManager = mockk<ProFeatureManager>(relaxed = true)
 
     private val isProActiveFlow = MutableStateFlow(false)
+    private val hydratedTierFlow = MutableStateFlow<SupporterTier?>(SupporterTier.FREE)
 
     @Before
     fun setUp() {
         Dispatchers.setMain(testDispatcher)
         every { mockProFeatureManager.isProActive } returns isProActiveFlow
+        every { mockProFeatureManager.hydratedEffectiveTier } answers {
+            if (hydratedTierFlow.value != null) {
+                hydratedTierFlow.value = if (isProActiveFlow.value) SupporterTier.SILVER else SupporterTier.FREE
+            }
+            hydratedTierFlow
+        }
+        coEvery { mockProFeatureManager.awaitHydratedIsProActive() } answers { isProActiveFlow.value }
         SensorQuotaReconciliationManager.setInstanceForTesting(null)
     }
+
+    private fun createManager(
+        isTracking: () -> Boolean = { false },
+        scope: CoroutineScope = CoroutineScope(SupervisorJob() + testDispatcher),
+        ioDispatcher: CoroutineDispatcher = testDispatcher
+    ): SensorQuotaReconciliationManager = SensorQuotaReconciliationManager(
+        context = mockContext,
+        devicesDBRepository = mockDeviceRepo,
+        proFeatureManager = mockProFeatureManager,
+        isTrackingProvider = isTracking,
+        coroutineScope = scope,
+        ioDispatcher = ioDispatcher
+    )
 
     @After
     fun tearDown() {
@@ -221,12 +256,7 @@ class SensorQuotaReconciliationManagerTest {
         every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
+        val manager = createManager(isTracking = { false })
 
         manager.checkDowngradeReconciliation()
         assertNotNull(manager.keepExternalSensorDialogEvent.value)
@@ -247,12 +277,7 @@ class SensorQuotaReconciliationManagerTest {
         every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
         isProActiveFlow.value = false
 
-        val manager = SensorQuotaReconciliationManager(
-            context = mockContext,
-            devicesDBRepository = mockDeviceRepo,
-            proFeatureManager = mockProFeatureManager,
-            isTrackingProvider = { false }
-        )
+        val manager = createManager(isTracking = { false })
 
         manager.checkDowngradeReconciliation()
         assertNotNull(manager.keepExternalSensorDialogEvent.value)
@@ -357,5 +382,133 @@ class SensorQuotaReconciliationManagerTest {
             java.util.Locale.setDefault(originalLocale)
             java.util.TimeZone.setDefault(originalTz)
         }
+    }
+
+    @Test
+    @Tst("TST-SET-150.1")
+    fun testCheckDowngradeReconciliation_whenUnhydrated_returnsFalseAndDoesNotPromptProOrPioneerOnColdStart() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
+
+        val hydrationGate = CompletableDeferred<Boolean>()
+        hydratedTierFlow.value = null
+        every { mockProFeatureManager.hydratedEffectiveTier } returns hydratedTierFlow
+        coEvery { mockProFeatureManager.awaitHydratedIsProActive() } coAnswers { hydrationGate.await() }
+
+        val manager = createManager(isTracking = { false })
+
+        // Cold-start synchronous check while hydratedEffectiveTier == null MUST return false without prompting
+        assertFalse(manager.checkDowngradeReconciliation())
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+
+        // Hydration finishes resolving paying Pro/Pioneer tier -> still zero prompt and zero unpairing
+        hydrationGate.complete(true)
+        advanceUntilIdle()
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+        coVerify(exactly = 0) { mockDeviceRepo.reconcilePairedDevices(any()) }
+    }
+
+    @Test
+    @Tst("TST-SET-150.1")
+    fun testCheckDowngradeReconciliationSuspended_whenProActivates_clearsOpenDialogEvent() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
+        isProActiveFlow.value = false
+
+        val manager = createManager(isTracking = { false })
+        assertTrue(manager.checkDowngradeReconciliationSuspended())
+        assertNotNull(manager.keepExternalSensorDialogEvent.value)
+
+        // User activates Pro -> checkDowngradeReconciliationSuspended immediately clears open sheet
+        isProActiveFlow.value = true
+        assertFalse(manager.checkDowngradeReconciliationSuspended())
+        assertNull("Activating Pro must clear any open quota sheet", manager.keepExternalSensorDialogEvent.value)
+    }
+
+    @Test
+    @Tst("TST-SET-150.2")
+    fun testConstructor_acceptsNonApplicationContextWithoutClassCastException() {
+        val nonAppContext = mockk<Context>(relaxed = true)
+        every { nonAppContext.applicationContext } returns nonAppContext
+        mockkObject(DeviceDataRepository.Companion)
+        mockkObject(ProFeatureManager.Companion)
+        try {
+            every { DeviceDataRepository.getInstance(any<Context>()) } returns mockDeviceRepo
+            every { ProFeatureManager.getInstance(any()) } returns mockProFeatureManager
+
+            val manager = SensorQuotaReconciliationManager(context = nonAppContext)
+            assertNotNull(manager)
+        } finally {
+            unmockkObject(DeviceDataRepository.Companion)
+            unmockkObject(ProFeatureManager.Companion)
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-150.2")
+    fun testConfirmAndDismiss_runOnIoDispatcherSerializeViaMutexRecoverFromErrorsAndSkipUnpairingWhenPro() = runTest(testDispatcher) {
+        val pairedHrm = createUiDevice(3L, DeviceType.HRM, Protocol.BLUETOOTH_LE, isConnected = true)
+        val pairedPwr = createUiDevice(4L, DeviceType.BIKE_POWER, Protocol.ANT_PLUS, isConnected = false)
+        every { mockDeviceRepo.getPairedExternalDevices() } returns listOf(pairedHrm, pairedPwr)
+
+        val ioDispatchCount = AtomicInteger(0)
+        val trackingIo = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                ioDispatchCount.incrementAndGet()
+                testDispatcher.dispatch(context, block)
+            }
+        }
+        val manager = createManager(isTracking = { false }, ioDispatcher = trackingIo)
+
+        // 1. Symmetric Pro-safe guard: when Pro activates before confirm/dismiss, ZERO unpairing occurs
+        isProActiveFlow.value = false
+        assertTrue(manager.checkDowngradeReconciliationSuspended())
+        isProActiveFlow.value = true
+        manager.confirmKeepExternalSensor(setOf(3L))
+        advanceUntilIdle()
+        coVerify(exactly = 0) { mockDeviceRepo.reconcilePairedDevices(any()) }
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+
+        isProActiveFlow.value = false
+        assertTrue(manager.checkDowngradeReconciliationSuspended())
+        isProActiveFlow.value = true
+        manager.dismissKeepExternalSensor()
+        advanceUntilIdle()
+        coVerify(exactly = 0) { mockDeviceRepo.reconcilePairedDevices(any()) }
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+
+        // 2. Concurrent dismiss calls serialize under reconciliationMutex -> reconcilePairedDevices runs once
+        isProActiveFlow.value = false
+        assertTrue(manager.checkDowngradeReconciliationSuspended())
+        val releaseFirstReconcile = CompletableDeferred<Unit>()
+        coEvery { mockDeviceRepo.reconcilePairedDevices(setOf(3L)) } coAnswers {
+            releaseFirstReconcile.await()
+        }
+        manager.dismissKeepExternalSensor()
+        manager.dismissKeepExternalSensor()
+        releaseFirstReconcile.complete(Unit)
+        advanceUntilIdle()
+        coVerify(exactly = 1) { mockDeviceRepo.reconcilePairedDevices(setOf(3L)) }
+        assertNull(manager.keepExternalSensorDialogEvent.value)
+        assertTrue("Reconciliation must dispatch on injected ioDispatcher", ioDispatchCount.get() >= 4)
+
+        // 3. Repository exception is logged safely and still clears dialog event
+        assertTrue(manager.checkDowngradeReconciliationSuspended())
+        coEvery { mockDeviceRepo.reconcilePairedDevices(any()) } throws IllegalStateException("DB locked")
+        manager.confirmKeepExternalSensor(setOf(4L))
+        advanceUntilIdle()
+        assertNull("Event must still clear after repository exception", manager.keepExternalSensorDialogEvent.value)
+
+        // 4. CancellationException propagates out of checkDowngradeReconciliationSuspended
+        coEvery { mockProFeatureManager.awaitHydratedIsProActive() } throws CancellationException("cancelled")
+        var caughtCancel = false
+        try {
+            manager.checkDowngradeReconciliationSuspended()
+        } catch (_: CancellationException) {
+            caughtCancel = true
+        }
+        assertTrue("CancellationException must propagate", caughtCancel)
     }
 }

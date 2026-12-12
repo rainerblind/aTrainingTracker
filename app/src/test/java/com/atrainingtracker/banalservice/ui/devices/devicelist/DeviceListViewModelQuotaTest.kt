@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
+import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import io.mockk.coEvery
@@ -34,8 +35,10 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.unmockkAll
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.StandardTestDispatcher
@@ -90,6 +93,8 @@ class DeviceListViewModelQuotaTest {
         every { mockSettingsDataStore.isHrZonesConfigured } returns flowOf(true)
         every { mockSettingsDataStore.isPwrZonesConfigured } returns flowOf(true)
         every { mockProFeatureManager.isProActive } returns MutableStateFlow(false)
+        every { mockProFeatureManager.hydratedEffectiveTier } returns MutableStateFlow(SupporterTier.FREE)
+        coEvery { mockProFeatureManager.awaitHydratedIsProActive() } returns false
         every { mockDeviceRepo.getPairedExternalDevices() } returns emptyList()
         coEvery { mockGarageLeagueDetector.evaluateNudge() } returns null
     }
@@ -152,7 +157,15 @@ class DeviceListViewModelQuotaTest {
         banalServiceRepository = mockBanalRepo,
         proFeatureManager = mockProFeatureManager,
         garageLeagueDetector = mockGarageLeagueDetector,
-        isTrackingProvider = { isTracking }
+        isTrackingProvider = { isTracking },
+        reconciliationManager = SensorQuotaReconciliationManager(
+            context = mockApplication,
+            devicesDBRepository = mockDeviceRepo,
+            proFeatureManager = mockProFeatureManager,
+            isTrackingProvider = { isTracking },
+            coroutineScope = CoroutineScope(SupervisorJob() + testDispatcher),
+            ioDispatcher = testDispatcher
+        )
     )
 
     @Test

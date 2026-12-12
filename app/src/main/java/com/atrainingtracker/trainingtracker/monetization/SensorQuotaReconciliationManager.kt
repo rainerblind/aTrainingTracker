@@ -18,8 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.monetization
 
-import android.app.Application
 import android.content.Context
+import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.database.LastActiveDateFormatter
@@ -27,13 +27,20 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataReposit
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicelist.KeepExternalSensorDialogEvent
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Locale
 import java.util.TimeZone
@@ -41,7 +48,7 @@ import java.util.TimeZone
 /**
  * Centralized manager responsible for external-sensor pairing quota reconciliation when an athlete
  * is on the Free Core tier with > [MAX_FREE_EXTERNAL_PAIRED_DEVICES] paired external BLE/ANT+ sensors
- * (REQ-SET-083, REQ-SET-084.5, ATT-9931).
+ * (REQ-SET-083, REQ-SET-084.5, REQ-SET-150, ATT-9931, ATT-10212).
  *
  * Internal smartphone sensors ([Protocol.SMARTPHONE]) are permanently free and strictly excluded
  * from quota counting, downgrade prompts, and non-destructive unpairing.
@@ -49,71 +56,118 @@ import java.util.TimeZone
 class SensorQuotaReconciliationManager @JvmOverloads constructor(
     private val context: Context,
     private val devicesDBRepository: DeviceDataRepository = DeviceDataRepository.getInstance(
-        (context as? Application) ?: (context.applicationContext as? Application) ?: (context as Application)
+        context.applicationContext ?: context
     ),
     private val proFeatureManager: ProFeatureManager = ProFeatureManager.getInstance(context),
     private val isTrackingProvider: () -> Boolean = {
         try {
             TrainingApplication.isTracking()
-        } catch (e: Throwable) {
+        } catch (_: Exception) {
             false
         }
     },
-    private val coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
+
+    private val reconciliationMutex = Mutex()
 
     private val _keepExternalSensorDialogEvent = MutableStateFlow<KeepExternalSensorDialogEvent?>(null)
     val keepExternalSensorDialogEvent: StateFlow<KeepExternalSensorDialogEvent?> =
         _keepExternalSensorDialogEvent.asStateFlow()
 
     /**
-     * Checks if external-sensor quota reconciliation is required on Free tier
-     * (> [MAX_FREE_EXTERNAL_PAIRED_DEVICES] paired external BLE/ANT+ devices outside active tracking).
-     *
-     * @return true if reconciliation event was emitted, false otherwise.
+     * Synchronous quota check gated on [ProFeatureManager.hydratedEffectiveTier]: schedules async
+     * check and returns `false` while unhydrated (`null`), clears sheet when Pro (REQ-SET-150.1).
      */
     fun checkDowngradeReconciliation(): Boolean {
         if (isTrackingProvider()) return false
+        val hydratedTier = proFeatureManager.hydratedEffectiveTier.value
+        if (hydratedTier == null) {
+            triggerDowngradeReconciliationCheck()
+            return false
+        }
+        if (hydratedTier.isPro) {
+            _keepExternalSensorDialogEvent.value = null
+            return false
+        }
+        return emitReconciliationEventIfOverQuota()
+    }
 
-        if (!proFeatureManager.isProActive.value) {
-            val pairedExternalDevices = devicesDBRepository.getPairedExternalDevices()
-                .filter { isExternalDevice(it) }
-            if (pairedExternalDevices.size > MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
-                val defaultKeepIds = determineDefaultKeepDeviceIds(pairedExternalDevices)
-                _keepExternalSensorDialogEvent.value = KeepExternalSensorDialogEvent(
-                    currentlyPairedDevices = pairedExternalDevices,
-                    defaultKeepDeviceIds = defaultKeepIds
-                )
-                return true
+    /** Hydration-aware, off-Main downgrade check serialized via [reconciliationMutex] (REQ-SET-150.1, .2). */
+    @Suppress("TooGenericExceptionCaught")
+    suspend fun checkDowngradeReconciliationSuspended(): Boolean = withContext(ioDispatcher) {
+        reconciliationMutex.withLock {
+            try {
+                if (isTrackingProvider()) return@withLock false
+                if (proFeatureManager.awaitHydratedIsProActive()) {
+                    _keepExternalSensorDialogEvent.value = null
+                    return@withLock false
+                }
+                if (isTrackingProvider()) return@withLock false
+                emitReconciliationEventIfOverQuota()
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                runCatching { Log.w(TAG, "Downgrade reconciliation check deferred: ${e.message}") }
+                false
             }
+        }
+    }
+
+    private fun emitReconciliationEventIfOverQuota(): Boolean {
+        val pairedExternalDevices = devicesDBRepository.getPairedExternalDevices().filter { isExternalDevice(it) }
+        if (pairedExternalDevices.size > MAX_FREE_EXTERNAL_PAIRED_DEVICES) {
+            _keepExternalSensorDialogEvent.value = KeepExternalSensorDialogEvent(
+                currentlyPairedDevices = pairedExternalDevices,
+                defaultKeepDeviceIds = determineDefaultKeepDeviceIds(pairedExternalDevices)
+            )
+            return true
         }
         return false
     }
 
-    /**
-     * Confirms the athlete's selection of up to [MAX_FREE_EXTERNAL_PAIRED_DEVICES] external sensor to keep,
-     * non-destructively unpairing unselected external sensors while leaving all internal smartphone sensors
-     * untouched (REQ-SET-084.5).
-     */
+    /** Schedules [checkDowngradeReconciliationSuspended] asynchronously on [ioDispatcher] (REQ-SET-150.1). */
+    fun triggerDowngradeReconciliationCheck(): Job = coroutineScope.launch(ioDispatcher) {
+        checkDowngradeReconciliationSuspended()
+    }
+
+    /** Confirms external sensor selection on [ioDispatcher], skipping unpairing if Pro hydrated (REQ-SET-150.2). */
+    @Suppress("TooGenericExceptionCaught")
     fun confirmKeepExternalSensor(selectedIds: Set<Long>) {
         val clampedIds = selectedIds.take(MAX_FREE_EXTERNAL_PAIRED_DEVICES).toSet()
-        coroutineScope.launch {
-            devicesDBRepository.reconcilePairedDevices(clampedIds)
-            _keepExternalSensorDialogEvent.value = null
+        coroutineScope.launch(ioDispatcher) {
+            reconciliationMutex.withLock {
+                try {
+                    if (!proFeatureManager.awaitHydratedIsProActive()) {
+                        devicesDBRepository.reconcilePairedDevices(clampedIds)
+                    }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { Log.e(TAG, "Failed to reconcile confirmed external sensors", e) }
+                } finally {
+                    _keepExternalSensorDialogEvent.value = null
+                }
+            }
         }
     }
 
-    /**
-     * Dismisses the reconciliation sheet. To prevent bypassing the Free tier quota,
-     * automatically applies the default kept external sensor while leaving all internal sensors intact.
-     */
+    /** Dismisses reconciliation sheet on [ioDispatcher], applying default keep ID iff non-Pro (REQ-SET-150.2). */
+    @Suppress("TooGenericExceptionCaught")
     fun dismissKeepExternalSensor() {
-        val event = _keepExternalSensorDialogEvent.value
-        coroutineScope.launch {
-            if (event != null) {
-                devicesDBRepository.reconcilePairedDevices(event.defaultKeepDeviceIds)
+        coroutineScope.launch(ioDispatcher) {
+            reconciliationMutex.withLock {
+                val event = _keepExternalSensorDialogEvent.value
+                try {
+                    if (event != null && !proFeatureManager.awaitHydratedIsProActive()) {
+                        devicesDBRepository.reconcilePairedDevices(event.defaultKeepDeviceIds)
+                    }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    runCatching { Log.e(TAG, "Failed to reconcile default external sensors on dismiss", e) }
+                } finally {
+                    _keepExternalSensorDialogEvent.value = null
+                }
             }
-            _keepExternalSensorDialogEvent.value = null
         }
     }
 
@@ -196,7 +250,14 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
     }
 
     companion object {
+        private const val TAG = "SensorQuotaReconcilMgr"
         const val MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1
+
+        private fun defaultCoroutineScope(): CoroutineScope = CoroutineScope(
+            SupervisorJob() + Dispatchers.IO + CoroutineExceptionHandler { _, throwable ->
+                runCatching { Log.e(TAG, "Unhandled SensorQuotaReconciliationManager coroutine error", throwable) }
+            }
+        )
 
         /**
          * Canonical external hardware sensor protocol allowlist (REQ-SET-083.1, ATT-9931).
@@ -219,7 +280,7 @@ class SensorQuotaReconciliationManager @JvmOverloads constructor(
         @JvmStatic
         fun getInstance(context: Context): SensorQuotaReconciliationManager {
             return INSTANCE ?: synchronized(this) {
-                val effectiveContext = (context as? Application) ?: context.applicationContext ?: context
+                val effectiveContext = context.applicationContext ?: context
                 INSTANCE ?: SensorQuotaReconciliationManager(effectiveContext).also {
                     INSTANCE = it
                 }
