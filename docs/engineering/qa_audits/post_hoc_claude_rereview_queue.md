@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.3  
+**Version**: 1.0.4  
 **Status**: Active  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -86,6 +86,7 @@
 | P0 | `ATT-10198` | `f7ec321f` | 2026-12-11 | `severity-critical` · `BackupOrchestrator` `Mutex`+`FileLock`, `BackupManager` WAL/integrity & cloud `CancellationException` hardening | `anthropic_upstream_outage` (fresh Sonnet `3d8cb9f7` + Opus `079fb43a`, both 0 steps / 10m) | `PENDING` |
 | P0 | `ATT-10199` | `5e66b2fa` | 2026-12-12 | `severity-critical` · `MigrationEngine` clobber-free restore, lock/space/rollback hardening, atomic `RestoreJournalManager`, schema & ZIP guards | `anthropic_upstream_outage` (fresh Sonnet `1ab1dcb5` + Opus `2d836a64`, both 0 steps / 10m) | `PENDING` |
 | P0 | `ATT-10212` | `4ea59f0b` | 2026-12-12 | `severity-critical` · `SensorQuotaReconciliationManager` cold-start Pro/Pioneer hydration & off-Main I/O + `ProFeatureManager`/`GarageLeagueDetector`/`SupporterBillingClient` concurrency | `anthropic_upstream_outage` (fresh Sonnet `cd33a75f` + Opus `3c9ec8e0`, both 0 steps / 10m) | `PENDING` |
+| P1 | `ATT-10463` | `6962daba` | 2026-12-12 | `severity-major` · ATT Fused stationary GNSS-outage ZUPT & throttled footstrike corroboration (`10.6×` replay fix) | `anthropic_upstream_outage` (Pass 1 fresh Sonnet `a4054600` + Opus `e93edd95`, Pass 2 fresh Sonnet `59c094fa` + Opus `952643c7`, all 0 steps / 10m; Claude recovered mid-Schicht at `13:37 CET` for `ATT-10462`/`ATT-10200`) | `PENDING` |
 
 ---
 
@@ -97,3 +98,4 @@
 | `1.0.1` | 2026-12-11 | Schicht Coordinator (`ATT-10442`) | `ATT-10442` | Appended 2026-KW50 Schicht `2026-12-11_01_Früh` (`528`) controlled `anthropic_upstream_outage` fallback cohort (`4` `tier-a` tickets: `ATT-10425`, `ATT-10381`, `ATT-10423`, `ATT-10112`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
 | `1.0.2` | 2026-12-11 | Schicht Coordinator (`ATT-10452`) | `ATT-10452` | Appended 2026-KW50 Schicht `2026-12-11_02_Spät` (`529`) controlled `anthropic_upstream_outage` fallback cohort (`3` `tier-a` tickets: `ATT-10422`, `ATT-10193`, `ATT-10198`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
 | `1.0.3` | 2026-12-12 | Schicht Coordinator (`ATT-10464`) | `ATT-10464` | Appended 2026-KW50 Schicht `2026-12-11_03_Nacht` (`530`) controlled `anthropic_upstream_outage` fallback cohort (`2` `tier-a` `severity-critical` tickets: `ATT-10199`, `ATT-10212`, both with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
+| `1.0.4` | 2026-12-12 | Schicht Coordinator (`ATT-10466`) | `ATT-10466` | Appended 2026-KW50 Schicht `2026-12-12_01_Früh` (`531`) controlled `anthropic_upstream_outage` fallback (`1` `tier-a` `severity-major` ticket: `ATT-10463` @ `6962daba`, with fresh per-verdict Sonnet+Opus 10-min probe provenance; `ATT-10200` @ `cb82ba60` subsequently passed authentic Anthropic Claude Sonnet 5.5 High `89465273` on 1st pass and requires no post-hoc queue entry). |
