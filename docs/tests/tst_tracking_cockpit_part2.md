@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 2)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.251  
+**Version**: 1.0.253  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 169
+**Total Tests**: 170
 
 ---
 
@@ -3544,6 +3544,28 @@
 
 ---
 
+### TST-CON-076: **Main-Looper Remote Search Dispatch, Race Safety & ANT+ Non-Looper Guard Verification Suite (`ATT-10474`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-CON-075` (`REQ-CON-075.1`–`REQ-CON-075.4`)
+- **Component**: `DeviceManager.java`, `MyANTDevice.java`
+- **Jira**: `ATT-10474` | **Priority**: Critical | **Type**: Non-Functional | **Verification Method**: Unit, Integration
+- **Verified Test Methods (`@Tst("TST-CON-076.*")`)**:
+  - `BanalServiceOffMainDbTest#testDeviceManager_searchDispatchRunsDbOnDbExecutorAndStartSearchingOnMainExecutor_tstCon076_1`
+  - `BanalServiceOffMainDbTest#testDeviceManager_shutdownOrUnpairBeforeMainDrainSkipsStaleStartSearching_tstCon076_2`
+  - `MyANTDeviceMainLooperDispatchTest#testMyAntDevice_offLooperStartSearchingDispatchesToMainLooperAndHonorsShutdown_tstCon076_3`
+  - `BanalServiceOffMainDbTest#testDeviceManager_searchForNextRemoteDeviceWarmsNameOffMainWithZeroMainDbReads_tstCon076_4`
+- **Test Description**:
+  1. *Discovery Auto-Pair, Paired Startup & Stranded Requeue Main-Executor Dispatch (`TST-CON-076.1`, AC 1 & AC 2 — `BanalServiceOffMainDbTest`)*:
+     • Inject separate `dbExec` and `mainExec` `QueueingExecutor`s into `DeviceManager` and exercise `pairingChanged(deviceId, true)`, `startSearchForPairedDevices()`, and `requeueStrandedNewlyFoundDevices()`; verify DB queries run strictly on `dbExec`, `deviceToStart.startSearching()` is NOT invoked during `dbExec.drainAll()` (`0` calls), and invokes exactly once per claimed device during `mainExec.drainAll()` strictly outside `synchronized (mSearchQueue)` (`Thread.holdsLock(mSearchQueue) == false`).
+  2. *Interleaved Shutdown & Unpair Race Cancellation (`TST-CON-076.2`, AC 3 — `BanalServiceOffMainDbTest`, `DeviceManagerSearchQueueTest`)*:
+     • Claim a device on `dbExec` (enqueuing its `startSearching()` task onto `mainExec`), then invoke (a) `shutDown()` and (b) `removeAndStopRemoteDevice(deviceId)` before draining `mainExec`; verify the stale `startSearching()` is skipped cleanly (`0` calls, `0` leaked `PccReleaseHandle`), while a valid subsequent device claimed by `removeAndStopRemoteDevice` still starts cleanly on `mainExec`.
+  3. *Defense-in-Depth Non-Looper Guard & Plain-JVM Parity (`TST-CON-076.3`, AC 1–3 — `MyANTDeviceMainLooperDispatchTest`, `ANTDeviceLifecycleTest`)*:
+     • Under Robolectric (`Looper.getMainLooper() != null`), call `MyANTDevice.startSearching()` from a real non-Looper background `Thread`; verify `requestAccess()` is NOT called on the background thread, executes strictly on the Main Looper thread after `ShadowLooper.idleMainLooper()`, and is skipped cleanly (`0` `requestAccess()` calls) when `shutDown()` executes before Main Looper drains. Verify plain-JVM `ANTDeviceLifecycleTest` continues inline execution (`REQ-CON-020.4`, `REQ-CON-073.3`).
+  4. *Off-Main SQLite Warmup, LoC Budgets & Governance Parity (`TST-CON-076.4`, AC 4 — `BanalServiceOffMainDbTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `:app:pmdMain`)*:
+     • Verify `deviceToStart.getName()` warms `mCachedDeviceName` during `dbExec.drainAll()` so `notifyStartSearching()` -> `addSearchDetails()` -> `getName()` executes `0` `DevicesDatabaseManager.getDeviceName()` queries during `mainExec.drainAll()`. Verify all existing `BanalServiceOffMainDbTest` tests pass, `DeviceManager.java <= 1,708` LoC, `MyANTDevice.java <= 495` LoC, `0` new PMD violations, and `banal_service.md` parity (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3919,3 +3941,5 @@
 | `1.0.249` | 2026-12-12 | Lane 1 Author (`ATT-10463`, `--as agent1`) | `ATT-10463` | Stage 6 Bounce 1/5 heal (symmetric with `REQ-FIL-081` `v1.0.224`): aligned `TST-FIL-081.1`–`.4` with lazy short-circuiting `shouldForceOutageZupt(..., () -> Boolean)` matrix assertions, fresh hardware step / `<= 4 Hz` throttled accelerometer running footstrike corroboration (explicitly excluding sticky `phoneCadenceEstimator.latestCadence`), updated LoC citations (`AttFusedHorizontalController.kt` `869/875`, `AttFusedCarriageCoordinator.kt` `457/1,500`, `KinematicDistanceIntegrator.kt` `223/235`), and re-verified fast targeted + contract suites and SHA-256 bundle on `sprint/2026-12-12_01_Früh`. |
 | `1.0.250` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Added `[Planned]` `TST-TRK-103` (`.1`–`.3`, symmetric with `REQ-TRK-103` `v1.0.225`) covering Cockpit Running Dynamics picker `Bar` discovery, bidirectional center-zero `GROUND_CONTACT_BALANCE` symmetry gauge (`50.0%` center, `> 51.5%` / `> 52.5%` thresholds), 5-tier physiological form bars (`VO`, `GCT`, `VR`) & `DYNAMIC_ZONE` sparklines, Light/Dark/AMOLED & `de`/`pl` visual audits, and LoC/theme/translation contracts. |
 | `1.0.251` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Promoted `TST-TRK-103` (`.1`–`.3`, symmetric with `REQ-TRK-103` `v1.0.226`) to `[Verified]` following `128/128 PASS` across 11 targeted suites, `Rule 8.5` `read_file` visual verification across 9 Light/Dark/AMOLED & `en`/`de`/`pl` `360.dp @ 1.3x` + live `emulator-5554` PNGs (`LOGCAT_CRASH_LEN=0`), and `auto_gate` evidence bundle generation (`docs/engineering/test_evidence/tickets/ATT-8194/`). |
+| `1.0.252` | 2026-12-12 | Lane 2 Author (`ATT-10474`, `--as agent1`) | `ATT-10474` | Added `[Planned]` `TST-CON-076` (`.1`–`.4`, strictly symmetric with `REQ-CON-075` `v1.0.227`) with `4` planned `@Tst("TST-CON-076.*")` test methods covering Main-Looper search dispatch across `pairingChanged`/`startSearchForPairedDevices`/`requeueStrandedNewlyFoundDevices`, shutdown/unpair stale-claim cancellation, Robolectric non-Looper `MyANTDevice.startSearching()` re-dispatch & plain-JVM inline parity, and off-Main `getName()` warmup + LoC/PMD/SWE.3 parity (`N/A - 0 string changes`). |
+| `1.0.253` | 2026-12-12 | Lane 1 Author (`ATT-10474`, `--as agent1`) | `ATT-10474` | Promoted `TST-CON-076` (`.1`–`.4`, symmetric with `REQ-CON-075` `v1.0.228`) to `[Verified]` with `4/4` verbatim `@Tst("TST-CON-076.*")` methods passing (`82/82` Tier-1 targeted & contract PASS across `12` suites: `BanalServiceOffMainDbTest 10/10`, `MyANTDeviceMainLooperDispatchTest 1/1`, `DeviceManagerSearchQueueTest 11/11`, `DeviceManagerDiscoveryTest 9/9`, `DeviceManagerTeardownTest 8/8`, `DeviceManagerLocationInitTest 3/3`, `DeviceManagerQuotaClampingTest 4/4`, `ANTDeviceLifecycleTest 4/4`, `ANTBikeSpeedAndCadenceDeviceTest 9/9`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`, `SystemLiveTrackingRequirementsContractTest 5/5`; `:app:pmdMain` `0` new findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10474/`). |

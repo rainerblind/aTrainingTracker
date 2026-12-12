@@ -948,7 +948,13 @@ public class DeviceManager {
         }
         if (mIsShutDown) return;
         if (deviceToStart != null) {
-            deviceToStart.startSearching();
+            deviceToStart.getName();
+            runOnMainExecutor(() -> {
+                synchronized (mSearchQueue) {
+                    if (mIsShutDown || cMyRemoteDeviceCurrentlySearchingFor != deviceToStart) return;
+                }
+                deviceToStart.startSearching();
+            });
         } else if (queueExhausted) {
             BleScanCoordinator.endPairedSearchSession();
             mContext.sendBroadcast(new Intent(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT)

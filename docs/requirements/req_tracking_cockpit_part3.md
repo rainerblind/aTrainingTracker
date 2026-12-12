@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.226  
+**Version**: 1.0.228  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 117
+**Total Requirements**: 118
 
 ---
 
@@ -3565,6 +3565,30 @@
 
 ---
 
+### REQ-CON-075: Main-Looper Remote Search Dispatch & Non-Looper ANT+ Defense-in-Depth (`ATT-10474`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-076`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002` — Ensures ANT+ and BLE paired remote sensor search initiation (`startSearching()` / `AntPluginPcc.requestAccess()`) executes on the Android Main Looper after off-Main SQLite metadata warmup while guarding against concurrent shutdown/unpair races and preserving off-Main DB I/O (`REQ-SET-147.1`, `REQ-CON-020.4`, `REQ-CON-070`; zero external RF/protocol/HAL interface changes).
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `DeviceManager.java`, `MyANTDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: `ATT-10115` (`f4fb4f32`) moved synchronous `DeviceManager` SQLite queries onto a non-Looper `DeviceManager-DB-IO` executor (`REQ-SET-147.1`), leaving `searchForNextRemoteDevice()` invoking `deviceToStart.startSearching()` directly on `DeviceManager-DB-IO`. Inside `antpluginlib_3-9-0`, `AntPluginPcc.requestAccess()` constructs `RequestAccessResultHandler` via the no-arg `Handler()` constructor, crashing fatally whenever `Looper.myLooper() == null` across all 7 `MyANTDevice` subclasses (`ATT-10474`, Epic `ATT-5910`).
+- **Description**:
+  1. *Main-Looper Remote Search Dispatch & Off-Main Metadata Warmup (`REQ-CON-075.1`)*: Whenever device search management claims the next queued paired remote sensor across discovery auto-pairing, manual pairing, startup paired search, live-IMU replacement, device removal, stranded-device recovery, or search-completion callbacks, it SHALL pre-warm cached database-backed device metadata prior to leaving the background I/O thread and dispatch remote search initiation onto the Android Main Looper without holding the search-queue lock.
+  2. *Shutdown, Unpair & Stale-Claim Cancellation Guard (`REQ-CON-075.2`)*: Before initiating remote sensor search on the Main Looper, device search management SHALL verify that the manager is not shut down and that the claimed device remains the active searching target, cleanly skipping stale dispatches whenever concurrent shutdown, unpairing, or Bluetooth adapter turn-off intervened so zero orphaned ANT+ release handles leak.
+  3. *Defense-in-Depth Non-Looper Guard for ANT+ Search Initiation (`REQ-CON-075.3`)*: Whenever ANT+ device search initiation is invoked from a thread lacking a prepared Android Looper while the platform Main Looper is available, the ANT+ device driver SHALL re-dispatch search initiation onto the Main Looper while honoring shutdown state before and after handoff, preventing handler-creation crashes while preserving inline execution on Looper threads and in headless JVM test environments.
+  4. *Off-Main SQLite & Architectural Ceiling Preservation (`REQ-CON-075.4`)*: Dispatching remote sensor search initiation onto the Main Looper SHALL preserve zero Main-Thread SQLite queries during device startup, pairing, and search (`REQ-SET-147.1`), preserve outside-lock search dispatch (`REQ-CON-070`), maintain unit LoC ceilings (`DeviceManager.java <= 1,708`, `MyANTDevice.java <= 495`) with zero new static-analysis violations, and maintain up-to-date SWE.3 detailed design documentation (`REQ-PRO-114`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `DeviceManager` uses its asynchronous `DeviceManager-DB-IO` executor and an ANT+ sensor is discovered and auto-paired via `pairingChanged(deviceId, true)`, *When* `searchForNextRemoteDevice()` runs, *Then* DB queries and `getName()` warmup run on `DeviceManager-DB-IO`, `startSearching()` / `AntPluginPcc.requestAccess()` runs on the Main Looper, and zero `RuntimeException` occurs.
+• *Given* paired ANT+ sensors exist and `startSearchWhenAppStarts()` or `startSearchForPairedDevices()` / `requeueStrandedNewlyFoundDevices()` triggers, *When* `DeviceManager` queues and starts searching, *Then* DB queries run off-Main, `startSearching()` runs on the Main Looper, and no `Looper.prepare()` crash occurs.
+• *Given* `searchForNextRemoteDevice()` claimed `deviceToStart` on `DeviceManager-DB-IO` and posted to `mMainExecutor`, *When* `shutDown()` or `removeAndStopRemoteDevice(deviceId)` executes before `mMainExecutor` drains, *Then* the stale `startSearching()` is skipped cleanly with zero leaked `PccReleaseHandle`.
+• *Given* `REQ-SET-147.1` forbids Main-Thread SQLite queries during device startup/pairing/search, *When* `searchForNextRemoteDevice()` dispatches `startSearching()` to Main, *Then* `getName()` is already cached off-Main and zero Main-Thread SQLite queries occur.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3901,3 +3925,5 @@
 | `1.0.224` | 2026-12-12 | Lane 1 Author (`ATT-10463`, `--as agent1`) | `ATT-10463` | Stage 6 Bounce 1/5 heal (symmetric with `TST-FIL-081` `v1.0.249` & `fusion_ekf.md` `v1.0.33`): aligned `REQ-FIL-081.2`/`.3` with fresh hardware step rate and `<= 4 Hz` (`250 ms`) throttled accelerometer running footstrikes (explicitly excluding sticky `SmartphoneImuCadenceEstimator.latestCadence`), added lazy short-circuiting `KinematicDistanceIntegrator.shouldForceOutageZupt(..., () -> Boolean)` + `OUTAGE_LOCOMOTION_POLL_INTERVAL_MS = 250L` (`223/235` LoC), moved throttled `hasActiveLocomotionCorroboration()` into `AttFusedCarriageCoordinator.kt` (`457/1,500` LoC, shrinking `AttFusedHorizontalController.kt` to `869/875` LoC) with symmetric `OfflineTelemetryReplayHarness.kt` (`1,367/1,375` LoC) throttling eliminating 50-Hz ACF overhead, and reconciled post-rebase master index & SYS.2/traceability versions (`N/A - 0 string changes`). |
 | `1.0.225` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Added `[Planned]` `REQ-TRK-103` (`.1`–`.3`, linked to `TST-TRK-103`) for live Cockpit Running Dynamics field picker `Bar` discovery, bidirectional center-zero `GROUND_CONTACT_BALANCE` symmetry gauge (`50.0%` center, `> 51.5%` Amber / `> 52.5%` Red), 5-tier physiological form bars (`VO`, `GCT`, `VR`) & `DYNAMIC_ZONE` sparklines with centralized Light/Dark/AMOLED `TTColor` tokens and 9-locale parity. |
 | `1.0.226` | 2026-12-12 | Lane 2 Author (`ATT-8194`, `--as agent1`) | `ATT-8194` | Promoted `REQ-TRK-103` (`.1`–`.3`, symmetric with `TST-TRK-103` `v1.0.251`) to `[Verified]` after `128/128 PASS` across 11 targeted suites (`RunningDynamicsCockpitUiTest` `4/4`, `TrackingViewsDatabaseManagerTest` `34/34`, `SensorCategoryAndSelectorContractTest` `4/4`, `TranslationParityTest` `12/12`, `ThemeColorCentralizationAuditTest` `6/6`, `ArchitectureConformanceContractTest` `15/15`), `Rule 8.5` visual audits across Light/Dark/AMOLED & `en`/`de`/`pl` `360.dp @ 1.3x`, and crash-free `emulator-5554` verification. |
+| `1.0.227` | 2026-12-12 | Lane 2 Author (`ATT-10474`, `--as agent1`) | `ATT-10474` | Added `[Planned]` `REQ-CON-075` (`.1`–`.4`, linked to `TST-CON-076` and `SYSREQ-TRK-001`, `SYSREQ-TRK-002`) for Main-Looper remote search dispatch after off-Main `getName()` warmup, shutdown/unpair stale-claim race guard, defense-in-depth non-Looper Main-Looper bounce in `MyANTDevice.startSearching()`, and preserved `REQ-SET-147.1` off-Main SQLite & LoC/PMD invariants (`N/A - 0 string changes`). |
+| `1.0.228` | 2026-12-12 | Lane 1 Author (`ATT-10474`, `--as agent1`) | `ATT-10474` | Promoted `REQ-CON-075` (`.1`–`.4`, symmetric with `TST-CON-076` `v1.0.253`) to `[Verified]` following Gate 3 (`ATT-10475`) PASS, Stage 4/5 implementation (`DeviceManager.java` `1,688/1,708` LoC, `MyANTDevice.java` `494/495` LoC, SWE.3 `banal_service.md` `v1.0.36`), `82/82` Tier-1 targeted & contract PASS across `12` suites (`4/4` `@Tst("TST-CON-076.*")`), `:app:pmdMain` (`60 <= 62` baseline, `0` new), `verify_requirement_governance.py` exit `0`, `docs/engineering/walkthroughs/ATT-10474_walkthrough.md`, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10474/`. |

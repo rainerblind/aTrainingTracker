@@ -20,6 +20,8 @@ package com.atrainingtracker.banalservice.devices.ant_plus;
 
 import android.content.Context;
 import android.content.Intent;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Log;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -85,13 +87,18 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     }
 
     /**
-     * Initiates search for the ANT+ device.
-     * Safely releases any active {@link PccReleaseHandle} before invoking {@link #requestAccess()}
-     * to eliminate DEVICE_ALREADY_IN_USE conflicts across repeated search cycles (REQ-CON-020.4).
+     * Initiates search for the ANT+ device on a Looper thread (re-dispatching to the Main Looper
+     * when invoked off-Looper, {@code REQ-CON-075.3}), safely releasing any prior {@link PccReleaseHandle}
+     * before {@link #requestAccess()} ({@code REQ-CON-020.4}).
      */
     @Override
     public void startSearching() {
         if (mIsShutDown) return;
+        Looper mainLooper = resolveMainLooperIfOffLooper();
+        if (mainLooper != null) {
+            new Handler(mainLooper).post(() -> { if (!mIsShutDown) startSearching(); });
+            return;
+        }
         myLog("startSearching()");
         super.notifyStartSearching();
 
@@ -114,6 +121,10 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         }
     }
 
+    private static Looper resolveMainLooperIfOffLooper() {
+        try { return Looper.myLooper() == null ? Looper.getMainLooper() : null; } catch (RuntimeException ignored) { return null; }
+    }
+
     @Override
     public boolean isReceivingData() {
         return mDeviceState == DeviceState.TRACKING;
@@ -122,7 +133,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     protected int getANTDeviceNumber() {
         return mAntDeviceNumber;
     }
-
 
     @Override
     public void shutDown() {
@@ -182,7 +192,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         }
     }
 
-
 //    protected void onResultReceivedHandler(RequestAccessResult resultCode, DeviceState initialDeviceState)
 //    {
 //    	myLog("onResultReceivedHandler: resultCode=" + resultCode + ", initialDeviceStat=" + initialDeviceState);
@@ -229,7 +238,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         intent.putExtra("package_name", AntPluginPcc.getMissingDependencyPackageName());
         mContext.sendBroadcast(intent);
     }
-
 
     protected void onNewLegacyCommonPccFound(final AntPlusLegacyCommonPcc legacyCommonPcc) {
         if (legacyCommonPcc == null) return;
@@ -370,7 +378,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
 //            }});
     }
 
-
     /**
      * will be called when a new Pcc is found
      */
@@ -389,9 +396,7 @@ public abstract class MyANTDevice extends MyRemoteDevice {
     abstract protected void setSpecificPcc(AntPluginPcc antPluginPcc);
 
     abstract protected void subscribeSpecificEvents();
-
     abstract protected void subscribeCommonEvents();
-
 
     /**
      * start searching for this Device
@@ -433,7 +438,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
         synchronized (mPccLock) { this.pccReleaseHandle = handle; }
     }
 
-
     protected class MyDeviceStateChangeReceiver implements IDeviceStateChangeReceiver {
         @Override
         public void onDeviceStateChange(DeviceState newDeviceState) {
@@ -442,7 +446,6 @@ public abstract class MyANTDevice extends MyRemoteDevice {
             MyANTDevice.this.onDeviceStateChangeHandler(newDeviceState);
         }
     }
-
 
     protected class MyResultReceiver<T extends AntPluginPcc> implements IPluginAccessResultReceiver<T> {
         //Handle the result, connecting to events on success or reporting failure to user.
