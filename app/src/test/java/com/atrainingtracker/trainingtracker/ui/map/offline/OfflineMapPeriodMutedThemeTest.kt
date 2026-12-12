@@ -609,11 +609,21 @@ class OfflineMapPeriodMutedThemeTest {
             bitmapContainsColorNear(periodBmp, OUTDOOR_GREEN_ARGB, tolerance = 14)
         )
 
-        // Second canvas (KnownLocationsListContent) must render standard outdoor green tiles (NOT muted gray!)
+        // Second canvas (KnownLocationsListContent) must use standard outdoor provider (NOT period-muted #F5F5F5!)
+        // with Compose-level muteBaseTiles = true applied (REQ-MAP-083 / ATT-10457).
         val locationBmp = canvases[1].captureToImage().asAndroidBitmap()
         assertTrue(
-            "KnownLocations thumbnail must keep standard outdoor tiles",
-            bitmapContainsColorNear(locationBmp, OUTDOOR_GREEN_ARGB, tolerance = 14)
+            "KnownLocations thumbnail must render muted standard outdoor tiles from stdProvider",
+            bitmapContainsColorNear(locationBmp, OUTDOOR_GREEN_MUTED_LIGHT_ARGB, tolerance = 14)
+        )
+        // Sample clean top-left base tile pixel (away from centered white-outlined heart and bottom-right attribution badge)
+        val cornerPx = locationBmp.getPixel(16, 16)
+        assertTrue(
+            "KnownLocations base tile corner must match muted stdProvider green, not period-muted #F5F5F5",
+            abs(android.graphics.Color.red(cornerPx) - android.graphics.Color.red(OUTDOOR_GREEN_MUTED_LIGHT_ARGB)) <= 14 &&
+                abs(android.graphics.Color.green(cornerPx) - android.graphics.Color.green(OUTDOOR_GREEN_MUTED_LIGHT_ARGB)) <= 14 &&
+                abs(android.graphics.Color.blue(cornerPx) - android.graphics.Color.blue(OUTDOOR_GREEN_MUTED_LIGHT_ARGB)) <= 14 &&
+                abs(android.graphics.Color.red(cornerPx) - android.graphics.Color.red(MUTED_LIGHT_ARGB)) > 14
         )
 
         // Flip to Dark mode -> muted provider hot-swaps to period_muted:DARK (#121212) cleanly
@@ -654,6 +664,8 @@ class OfflineMapPeriodMutedThemeTest {
         val MONACO_BOUNDS = OfflineMapBounds(43.72, 7.40, 43.76, 7.45)
         val MUTED_LIGHT_ARGB = android.graphics.Color.rgb(245, 245, 245)
         val OUTDOOR_GREEN_ARGB = android.graphics.Color.rgb(175, 220, 155)
+        // OUTDOOR_GREEN_ARGB after Light muteBaseTiles = true (saturation 0.30f + 0.28f white wash scrim)
+        val OUTDOOR_GREEN_MUTED_LIGHT_ARGB = android.graphics.Color.rgb(213, 223, 209)
 
         fun writeSyntheticMonacoMap(context: Context) {
             val mapsDir = OfflineMapStorage.getMapsDirectory(context, createIfMissing = true)!!
