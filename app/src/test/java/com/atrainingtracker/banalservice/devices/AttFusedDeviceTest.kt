@@ -1513,6 +1513,136 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Tst("TST-FIL-082.2")
+    @Test
+    fun testImpactGatedAttitudeWiringFallbackAndPocketShiftPreservation_tstFil082_2() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.80665f
+
+            // 1. Live ACC + GYRO path uses ImpactGatedAttitudeEstimator (immune to corrupt ROTVEC)
+            var tMs = 1_000L
+            fakeMonoMs = tMs
+            ctrl.ingestAccelerometer(floatArrayOf(0f, 0f, g), tMs)
+            // Feed a tilted 90°-rolled ROTVEC that would falsely project body wz=0.5 as ~0 if ROTVEC were primary
+            val rolledRotVec = floatArrayOf(0f, kotlin.math.sin(kotlin.math.PI / 4.0).toFloat(), 0f, kotlin.math.cos(kotlin.math.PI / 4.0).toFloat())
+            ctrl.ingestRotationVector(rolledRotVec, tMs)
+            assertTrue("Attitude estimator must be initialized from fresh ACC", ctrl.attitudeEstimator.isInitialized)
+            for (k in 1..25) {
+                tMs += 20L
+                fakeMonoMs = tMs
+                ctrl.ingestAccelerometer(floatArrayOf(0f, 0f, g), tMs)
+                assertTrue(ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0.5f), tMs * 1_000_000L, tMs))
+            }
+            val estYawRate = device.mWorldYawRateSensor?.value ?: Double.NaN
+            assertTrue("Impact-gated estimator yaw must stay near +0.5 rad/s despite rolled ROTVEC (was $estYawRate)", kotlin.math.abs(estYawRate - 0.5) < 0.05)
+
+            // 2. Stale ACC (> 500 ms) falls back deterministically to ROTVEC (QuaternionGyroProjector) with zero NaN
+            tMs += 600L // > 500 ms since last ACC -> attitudeEstimator returns NaN -> ROTVEC fallback
+            fakeMonoMs = tMs
+            val firstPostGap = ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0.5f), tMs * 1_000_000L, tMs)
+            assertFalse("600 ms gyro gap exceeds MAX_GYRO_DT_SEC and is safely rejected", firstPostGap)
+            // Subsequent 20 ms gyro ticks over 3.0 s flush the rolling yaw window onto rolled ROTVEC (~0.0 rad/s)
+            for (k in 1..150) {
+                tMs += 20L
+                fakeMonoMs = tMs
+                assertTrue(ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0.5f), tMs * 1_000_000L, tMs))
+            }
+            val fallbackYawRate = device.mWorldYawRateSensor?.value ?: Double.NaN
+            assertTrue("ROTVEC fallback yaw rate must remain finite", fallbackYawRate.isFinite())
+            assertTrue("Stale-ACC fallback must project via rolled ROTVEC near 0 rad/s (was $fallbackYawRate)", kotlin.math.abs(fallbackYawRate) < 0.1)
+
+            // 3. Disabled GYRO preference suppresses ingestGyroEvent cleanly
+            prefsMap[AttFusedPreferences.KEY_USE_GYRO] = false
+            tMs += 20L
+            fakeMonoMs = tMs
+            assertFalse(ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0.5f), tMs * 1_000_000L, tMs))
+            prefsMap[AttFusedPreferences.KEY_USE_GYRO] = true
+
+            // 4. CanopyHeadingRecoveryHelper >= 60° pocket/mount-shift heading unlock remains preserved on ROTVEC
+            // Drive controller authentically into immediate shift-eligible mode BIKE_HANDLEBAR (8.0 m/s cycling,
+            // flat ACC, zero gyro, constant identity ROTVEC) and tightly anchor EKF heading via Doppler bearing.
+            val idQuat = floatArrayOf(0f, 0f, 0f, 1f)
+            val degLon = 1.0 / (Math.toRadians(1.0) * 6371000.0 * kotlin.math.cos(Math.toRadians(48.66)))
+            var eastDistM = 0.0
+            for (sec in 1..6) {
+                for (k in 1..50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0f, 0f, g), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), tMs * 1_000_000L, tMs)
+                }
+                eastDistM += 8.0
+                ctrl.ingestRotationVector(idQuat, tMs)
+                device.onLocationChanged(
+                    gpsLocation(48.66, 9.06 + eastDistM * degLon, speedMps = 8.0f, monoMs = tMs, accuracyM = 4.0f, hasAcc = true)
+                )
+            }
+            assertEquals(
+                "Steady 8 m/s flat ride must classify into shift-eligible BIKE_HANDLEBAR",
+                com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR,
+                ctrl.currentCarriageMode
+            )
+            assertTrue("Doppler bearing must anchor coldStartHelper heading before shift test", ctrl.coldStartHelper.hasAnchoredHeading)
+            assertTrue(
+                "Doppler bearing must tighten EKF heading variance (< 0.2 rad², was ${ctrl.ekf.headingVariance})",
+                ctrl.ekf.headingVariance < 0.2
+            )
+
+            // 4a. Negative control: 6 constant identity ROTVEC samples spaced 600 ms apart (>= 500 ms min interval,
+            // populating both [800..1500] ms and [1700..2600] ms windows) with NO shift must NOT unlock heading.
+            for (i in 1..5) {
+                tMs += 600L
+                fakeMonoMs = tMs
+                ctrl.ingestRotationVector(idQuat, tMs)
+            }
+            val covBeforeNegative = ctrl.ekf.headingVariance
+            tMs += 600L
+            fakeMonoMs = tMs
+            ctrl.ingestRotationVector(idQuat, tMs)
+            assertEquals(
+                "Negative control: constant identity ROTVEC without shift must not unlock heading covariance",
+                covBeforeNegative,
+                ctrl.ekf.headingVariance,
+                1e-12
+            )
+            assertTrue("Negative control: heading anchor must remain intact without shift", ctrl.coldStartHelper.hasAnchoredHeading)
+
+            // 4b. Positive test: 90° (>= 60°) ROTVEC shift vs both history windows ([800..1500] & [1700..2600] ms back)
+            // MUST trigger CanopyHeadingRecoveryHelper -> unlockHeadingForTransition(), inflating P_psi & resetting anchor.
+            val covBeforeShift = ctrl.ekf.headingVariance
+            tMs += 600L
+            fakeMonoMs = tMs
+            val shifted90 = floatArrayOf(kotlin.math.sin(kotlin.math.PI / 4.0).toFloat(), 0f, 0f, kotlin.math.cos(kotlin.math.PI / 4.0).toFloat())
+            ctrl.ingestRotationVector(shifted90, tMs)
+            assertTrue(
+                "90° ROTVEC shift must strictly inflate EKF heading variance by > 1.0 rad² (before=$covBeforeShift, after=${ctrl.ekf.headingVariance})",
+                ctrl.ekf.headingVariance > covBeforeShift + 1.0
+            )
+            assertTrue(
+                "90° ROTVEC shift must unlock heading variance to >= PAUSE_RESUME_HEADING_VAR_RAD2 (was ${ctrl.ekf.headingVariance})",
+                ctrl.ekf.headingVariance >= com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf.PAUSE_RESUME_HEADING_VAR_RAD2 - 1e-6
+            )
+            assertFalse(
+                "90° ROTVEC shift unlock must clear coldStartHelper.hasAnchoredHeading",
+                ctrl.coldStartHelper.hasAnchoredHeading
+            )
+
+            // 5. onPauseResumed() & reset() lifecycle hygiene
+            ctrl.onPauseResumed(tMs + 100L)
+            assertFalse("onPauseResumed must clear attitudeEstimator initialized flag", ctrl.attitudeEstimator.isInitialized)
+            ctrl.ingestRotationVector(floatArrayOf(0f, 0f, 0f, 1f), tMs + 120L)
+            assertFalse("Premature ROTVEC after onPauseResumed must not seed before fresh ACC", ctrl.attitudeEstimator.isInitialized)
+            ctrl.ingestAccelerometer(floatArrayOf(0f, 0f, g), tMs + 140L)
+            assertTrue("Fresh ACC after onPauseResumed must re-initialize attitudeEstimator", ctrl.attitudeEstimator.isInitialized)
+            ctrl.reset()
+            assertFalse("reset() must clear attitudeEstimator initialized flag", ctrl.attitudeEstimator.isInitialized)
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

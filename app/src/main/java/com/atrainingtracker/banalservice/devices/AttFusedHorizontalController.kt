@@ -31,6 +31,7 @@ import com.atrainingtracker.banalservice.odometry.CanopyHeadingRecoveryHelper
 import com.atrainingtracker.banalservice.odometry.CarriageFilterProfile
 import com.atrainingtracker.banalservice.odometry.ColdStartDecision
 import com.atrainingtracker.banalservice.odometry.DirectedGnssBaselineEstimator
+import com.atrainingtracker.banalservice.odometry.ImpactGatedAttitudeEstimator
 import com.atrainingtracker.banalservice.odometry.KinematicDistanceIntegrator
 import com.atrainingtracker.banalservice.odometry.KinematicSportTypeDiscriminator
 import com.atrainingtracker.banalservice.odometry.MultisportTransitionDetector
@@ -120,7 +121,7 @@ class AttFusedHorizontalController(
     )
 
     val ekf = UnicycleOdometryEkf(recordSnapshots = false)
-    val gyroProjector = QuaternionGyroProjector()
+    val gyroProjector = QuaternionGyroProjector(); internal val attitudeEstimator = ImpactGatedAttitudeEstimator()
     val wheelCalibrator = WheelCircumferenceCalibrator()
     internal val wheelFreshnessTracker = WheelSpeedFreshnessTracker()
     internal val coldStartHelper = AttFusedColdStartHelper()
@@ -163,7 +164,7 @@ class AttFusedHorizontalController(
     fun ingestAccelerometer(values: FloatArray, nowMs: Long): PhoneCarriageMode {
         if (values.size >= 3) {
             val x = values[0].toDouble(); val y = values[1].toDouble(); val z = values[2].toDouble()
-            sportDiscriminator.onAccSample(x, y, z, nowMs)
+            sportDiscriminator.onAccSample(x, y, z, nowMs); attitudeEstimator.ingestAccelerometer(x, y, z, nowMs)
             carriageClassifier.ingestAccelerometer(x, y, z, nowMs)
         }
         return classifyAndSyncHeadingUnlock(nowMs)
@@ -172,7 +173,7 @@ class AttFusedHorizontalController(
     fun ingestRotationVector(values: FloatArray, nowMs: Long) {
         if (values.size < 3) return
         if (values.size >= 4) { System.arraycopy(values, 0, rotationVector, 0, 4); hasRotationVector = true }
-        carriageClassifier.ingestRotationVector(values, nowMs)
+        attitudeEstimator.seedInitialRotationVector(values); carriageClassifier.ingestRotationVector(values, nowMs)
         if (canopyRecoveryHelper.recordRotationVectorAndCheckShift(values, currentCarriageMode, nowMs)) {
             unlockHeadingForTransition(nowMs)
         }
@@ -195,13 +196,16 @@ class AttFusedHorizontalController(
 
     fun ingestGyroEvent(values: FloatArray, eventTimestampNs: Long, nowMs: Long): Boolean {
         if (!AttFusedPreferences.isEffectiveGyroActive(context) || values.size < 3) return false
-        val dtSec = if (lastGyroTimestampNs > 0L) (eventTimestampNs - lastGyroTimestampNs) / 1_000_000_000.0
+        val dtSec = if (lastGyroTimestampNs > 0L) (eventTimestampNs - lastGyroTimestampNs) * 1e-9
         else DEFAULT_GYRO_DT_SEC
-        lastGyroTimestampNs = eventTimestampNs
-        if (dtSec !in MIN_GYRO_DT_SEC..MAX_GYRO_DT_SEC) return false
-        val worldYawRate = if (hasRotationVector) gyroProjector.projectYawRate(rotationVector, values)
+        lastGyroTimestampNs = eventTimestampNs; if (dtSec !in MIN_GYRO_DT_SEC..MAX_GYRO_DT_SEC) return false
+        val dampTau = ImpactGatedAttitudeEstimator.resolveSwingDampingTauSec(currentCarriageMode)
+        val estYaw = attitudeEstimator.stepGyroAndProjectYawRate(
+            values[0].toDouble(), values[1].toDouble(), values[2].toDouble(), dtSec, nowMs, dampTau
+        )
+        val rotYaw = if (hasRotationVector) gyroProjector.projectYawRate(rotationVector, values)
         else values[2].toDouble()
-        processWorldYawStep(worldYawRate, computeVectorNorm3(values), dtSec, nowMs)
+        processWorldYawStep(if (estYaw.isFinite()) estYaw else rotYaw, computeVectorNorm3(values), dtSec, nowMs, rotYaw)
         return true
     }
 
@@ -446,12 +450,12 @@ class AttFusedHorizontalController(
         stationarySinceMs = Long.MIN_VALUE; lastFreshMovingGnssTimestampMs = Long.MIN_VALUE
         outageZeroSpeedPublished = false; carriageCoordinator.clearLocomotionCorroborationCache()
         kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
-        directedBaselineEstimator.clearBaseline()
+        directedBaselineEstimator.clearBaseline(); attitudeEstimator.onPauseResumed(); lastGyroTimestampNs = 0L
     }
 
     fun reset() {
         refLat = null; refLon = null; hasValidGnssAnchor = false; hasRotationVector = false; lastGyroTimestampNs = 0L
-        canopyRecoveryHelper.reset(); coldStartHelper.reset()
+        canopyRecoveryHelper.reset(); coldStartHelper.reset(); attitudeEstimator.reset()
         directedBaselineEstimator.reset(); kinematicDistanceIntegrator.reset()
         carriageCoordinator.reset(); timestampNormalizer.reset(); wheelFreshnessTracker.reset()
         lastAcceptedWheelMoving = false; lastTrustedGnssSpeedMps = Double.NaN
@@ -791,10 +795,12 @@ class AttFusedHorizontalController(
         lastCalibRevolutions = curRevs
     }
 
-    private fun processWorldYawStep(worldYawRate: Double, rawGyroMag: Double, dtSec: Double, timestampMs: Long) {
+    private fun processWorldYawStep(
+        worldYawRate: Double, rawGyroMag: Double, dtSec: Double, timestampMs: Long, clfYaw: Double = worldYawRate
+    ) {
         val wheelState = wheelFreshnessTracker.evaluateAt(timestampMs, wheelCalibrator.circumferenceMeters)
         if (wheelState.shouldNotifyClassifierZero) carriageClassifier.ingestWheelSpeed(0.0, timestampMs)
-        carriageClassifier.ingestGyro(worldYawRate, rawGyroMag, timestampMs)
+        carriageClassifier.ingestGyro(clfYaw, rawGyroMag, timestampMs)
         sportDiscriminator.onGyroSample(rawGyroMag, timestampMs)
         val mode = classifyAndSyncHeadingUnlock(timestampMs)
         val (yawForEkf, noiseScale, isGlanceSpike) =

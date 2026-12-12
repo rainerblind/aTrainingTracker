@@ -1,0 +1,47 @@
+# Stage 2 Requirement & Test Specification: ATT-10462 — Impact-Gated 50-Hz 3D Gyro Quaternion Integrator
+
+**Ticket**: [ATT-10462](https://atrainingtracker.atlassian.net/browse/ATT-10462) | **Parent Epic**: [ATT-166](https://atrainingtracker.atlassian.net/browse/ATT-166) | **Target Release**: `V5.0.0` | **Risk Tier**: `tier-a`  
+**Reserved IDs**: `REQ-FIL-082` (`.1`–`.4`), `TST-FIL-082` (`.1`–`.4`) | **Localization Parity**: `N/A - 0 string changes` | **Revision**: `Rev 1` (Gate 3 `ATT-10467`)  
+**Author**: AI Agent 1 (Lane 1 Author) | **Date**: 2026-12-12
+
+---
+
+## 1. Formal Requirement Specification (`REQ-FIL-082`)
+- **Title**: Impact-Gated 50-Hz 3D Gyro Quaternion Integrator & Holonomy-Free World Yaw-Rate Extraction (`ATT-10462`) `[Planned]`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
+- **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Implementation**: `ImpactGatedAttitudeEstimator.kt` *(planned Stage 4)*, `AttFusedHorizontalController.kt`, `QuaternionGyroProjector.kt`
+
+### Normative Clauses
+1. **Impact-Gated 50-Hz 3D Quaternion Integration, Tilt-Only Leveling & Quiet Gyro Bias Calibration (`REQ-FIL-082.1`)**:
+   - The horizontal fusion pipeline SHALL maintain a magnetometer-free, zero-allocation 3D body-to-ENU unit quaternion initialized from the first valid accelerometer gravity vector (`5.0 <= ||a|| <= 15.0 m/s²`, shortest-arc alignment to world `+Z`, or initial `ROTVEC` if received prior to `ACC`), integrating bias-corrected 3D body angular rates via closed-form exact exponential map (`q_next = normalize(q ⊗ exp(0.5 * ω_eff * dt))`), applying slow tilt-only Mahony/complementary gravity correction (`kp = 0.04 rad/s`, `e = kp * (a_hat × v_hat)`, zero world-Z yaw torque) strictly gated when `8.6 <= ||a|| <= 11.1 m/s²`, and updating online stationary 3-axis gyro bias calibration strictly during confirmed stillness (`||ω|| < 0.04 rad/s`, `| ||a|| - g | < 0.3 m/s²`, `||ω_k - ω_{k-1}|| < 0.008 rad/s` sustained `>= 3.0 s`, `tau = 30.0 s`, clamped `|b_i| <= 0.03 rad/s`).
+2. **Dual-Chart Holonomy-Free World Yaw-Rate Extraction Across All `PhoneCarriageMode`s (`REQ-FIL-082.2`)**:
+   - Across all `PhoneCarriageMode`s in `AttFusedHorizontalController` and `OfflineTelemetryReplayHarness`, the estimator SHALL emit the single-step dual-chart swing-twist world-Z yaw rate with wide deep-hemisphere hysteresis (`CHART_HYSTERESIS_VZ = 0.707`, initializing `useSouthChart = (vz < 0.0)`, switching `!useSouthChart && vz_next < -0.707 -> true` and `useSouthChart && vz_next > +0.707 -> false`, evaluating the active chart on both `q` and `q_next`: North `2*atan2(qz, qw)` vs South `2*atan2(qy, qx)`, with defensive `1e-4` pole fallback to `R_2 · (ω - b)`), keeping static-tilt `90°` turn error `< 2.0°` (`0°..180°`, `REQ-FIL-008` parity), near-south-pole (`170°->190°` `2°`-from-face-down pass, `4°` face-down wobble, flip-down/`+90°`/flip-up) yaw drift `< 2.0°` with bounded `|ω_z|`, and 120 s synthetic trouser-pocket pitch oscillation (`±3.5 rad/s` @ `0.7 Hz`, phase-locked `±12 m/s²` linear accel, zero true yaw) false drift `< 2.0°`.
+3. **Deterministic `ROTVEC` Fallback, Internal Gyro Gap Tracking, Lifecycle Hygiene & Downstream Preservation (`REQ-FIL-082.3`)**:
+   - Whenever `TYPE_GYROSCOPE` is disabled/absent, `TYPE_ACCELEROMETER` is absent/stale (`|t_gyro - t_acc| > 500 ms`), or inputs/intervals violate `dt in [0.0001, 0.5] s` / finiteness, `AttFusedHorizontalController` and `OfflineTelemetryReplayHarness` SHALL fall back deterministically to `QuaternionGyroProjector.projectYawRate(ROTVEC, gyro)` (or raw `wz`) with zero NaN or exceptions, while tracking `lastGyroTimestampMs` internally to reset `quietDurationSec` and `hasPrevRawGyro` across any `<= 0` or `> 500 ms` timestamp jump, preserving `ROTVEC` ingestion for `CanopyHeadingRecoveryHelper` (`>= 60°` pocket-shift unlock) and `PhoneCarriageClassifier`, enforcing deterministic `ACC`-first post-pause tilt re-initialization with preserved bias in `onPauseResumed()`, and restoring clean initial state in `reset()`.
+4. **Corpus Accuracy, Lock Discipline & Architecture Ceilings (`REQ-FIL-082.4`)**:
+   - Replaying `2026-12-11_164256.phone_raw.csv.gz` (and an always-on synthetic equivalent) against clean straight GNSS chords (`acc <= 6 m`, `net >= 5 m`, `straightness >= 0.90`) SHALL achieve median heading delta error `<= 10°` (`30 s`), `<= 12°` (`120 s`), `<= 25°` (`600 s`), and global drift rate `<= 2.5°/min` while keeping existing corpus workouts (`#31` `2026-12-02_060348`, `#47` `2026-12-02_190618`) green across all `REQ-FIL-074.3` / `REQ-FIL-078` / `REQ-FIL-081` thresholds and preserving the 3-level lock hierarchy (`REQ-FIL-064.2`), zero new Android sensor registrations, LoC ceilings (`AttFusedHorizontalController.kt <= 875 / 1,500`, `OfflineTelemetryReplayHarness.kt <= 1,375`), public ABIs, and SWE.3 `fusion_ekf.md` parity.
+
+### Chesterton's Fence (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-FIL-082` refining `REQ-FIL-008` (`QuaternionGyroProjector.kt`), `AttFusedHorizontalController.kt`, and `OfflineTelemetryReplayHarness.kt`.
+2. **Historical Origin & Commit Trace**: `ATT-131` (`REQ-FIL-008`), `06990c88` (`ATT-4594`), `ed6acfee` (`ATT-7750`), `f55c9fee` (`ATT-8206`).
+3. **Root Reason for Existing Formulation**: `REQ-FIL-008` chose magnetometer-free `TYPE_GAME_ROTATION_VECTOR` for bike-frame magnetic immunity and mounting-invariant yaw-rate projection without linear-accel double-integration.
+4. **Preservation of Core Invariants**: Remains magnetometer-free (`0` `TYPE_MAGNETIC_FIELD`), prohibits linear-accel double-integration, preserves `QuaternionGyroProjector` public API & `< 2°` static tilt turn accuracy, retains `ROTVEC` fallback & `CanopyHeadingRecoveryHelper` / `PhoneCarriageClassifier` contracts, and makes `0` UI/string/DB edits.
+
+---
+
+## 2. Acceptance Criteria (Given-When-Then)
+- **AC-1 (`REQ-FIL-082.4`)**: *Given* `2026-12-11_164256.phone_raw.csv.gz` replayed through `ImpactGatedAttitudeEstimator`, *When* comparing integrated heading deltas against clean straight GNSS chords (`acc <= 6 m`, `net >= 5 m`, `straightness >= 0.90`), *Then* median error is `<= 10°` (`30 s`), `<= 12°` (`120 s`), `<= 25°` (`600 s`), and global drift rate is `<= 2.5°/min`.
+- **AC-2 (`REQ-FIL-082.1`, `REQ-FIL-082.2`)**: *Given* synthetic trouser-pocket thigh pitch oscillation (`±3.5 rad/s` at `0.7 Hz`) phase-locked to `±12 m/s²` linear acceleration and zero true yaw, *When* integrated for `120 s`, *Then* cumulative false world-yaw drift remains `< 2.0°`.
+- **AC-3 (`REQ-FIL-082.3`)**: *Given* missing/disabled `TYPE_GYROSCOPE` or missing/stale (`> 500 ms`) `TYPE_ACCELEROMETER`, *When* `AttFusedHorizontalController` processes orientation/gyro updates, *Then* it falls back deterministically to `TYPE_GAME_ROTATION_VECTOR` without NaN, exceptions, or broken yaw output, while preserving `CanopyHeadingRecoveryHelper` `>= 60°` pocket-shift unlock.
+- **AC-4 (`REQ-FIL-082.4`)**: *Given* existing offline corpus workouts (`#31` `2026-12-02_060348`, `#47` `2026-12-02_190618`) replayed through `OfflineTelemetryReplayHarness`, *Then* all `REQ-FIL-074.3` & `REQ-FIL-078` distance, speed, and jump regression bounds remain green with zero regressions.
+
+---
+
+## 3. Test Specification & Traceability Matrix (`TST-FIL-082`)
+| Test ID | Target Suite (`app/src/test/...`) | Verification Scope (`4` `@Tst` Methods) | Maps To |
+| :--- | :--- | :--- | :--- |
+| `TST-FIL-082.1` | `ImpactGatedAttitudeEstimatorTest.kt` | AC-2 & dual-chart math: `120 s` trouser-pocket pitch (`±3.5 rad/s` @ `0.7 Hz`) + phase-locked `±12 m/s²` accel -> `< 2.0°` drift (`0` chart switches); `0°/45°/90°/135°/180°` static tilt `90°` turn `< 0.5°`; near-south-pole `170°->190°` (`2°` from face-down, `< 2.0°` & bounded `|yr|`), `4°` face-down wobble, & flip-down/`+90°`/flip-up (`~90°`); banked turn (`||a|| > 11.1`); quiet bias (`<= 0.03`) vs sway; internal `> 500 ms` `timestampMs` gap reset between `0.02 s` `dtSec` calls; `onPauseResumed()` `ACC`-first seed & bias preservation; pocket pull-out, `dt`/NaN/`reset()`. | `REQ-FIL-082.1`, `REQ-FIL-082.2` |
+| `TST-FIL-082.2` | `AttFusedDeviceTest.kt` | AC-3 live wiring: `AttFusedHorizontalController` uses `ImpactGatedAttitudeEstimator` when `ACC`+`GYRO` are fresh across all carriage modes; falls back seamlessly to `ROTVEC` when `ACC` is missing or `> 500 ms` stale and suppresses cleanly when `GYRO` is disabled; preserves `CanopyHeadingRecoveryHelper` `>= 60°` pocket-shift heading unlock & `onPauseResumed()`/`reset()` lifecycle. | `REQ-FIL-082.3` |
+| `TST-FIL-082.3` | `OfflineTelemetryReplayHarnessTest.kt` | AC-1 & AC-4: Always-on synthetic pocket walk replay (`< 2.0°` drift) + conditional `2026-12-11_164256.phone_raw.csv.gz` chord benchmark (`30 s <= 10°`, `120 s <= 12°`, `600 s <= 25°`, global drift `<= 2.5°/min`), plus existing `#31` (`2026-12-02_060348`) & `#47` (`2026-12-02_190618`) corpus regression bounds (`REQ-FIL-074.3`, `REQ-FIL-078`, `REQ-FIL-081`). | `REQ-FIL-082.4` |
+| `TST-FIL-082.4` | Contract & Static Suites | LoC ceilings (`ImpactGatedAttitudeEstimator.kt <= 270/1,500`, `AttFusedHorizontalController.kt <= 875/1,500`, `OfflineTelemetryReplayHarness.kt <= 1,375`), `QuaternionGyroProjectorTest`, `CanopyHeadingRecoveryHelperTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0` findings), SWE.3 `fusion_ekf.md` sync. | `REQ-FIL-082.4` |
