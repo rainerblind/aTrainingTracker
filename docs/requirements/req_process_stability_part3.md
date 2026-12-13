@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.78  
+**Version**: 1.0.80  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 37
+**Total Requirements**: 38
 
 ---
 
@@ -850,7 +850,7 @@
 - **Rationale**: Independent ASPICE 4.0 Audit Finding `C-08` (`SWE.1 BP1–BP3`) identified that living SWE requirements evolved into a chronological per-ticket change log with bundled multi-`SHALL` mega-requirements, missing descriptions, leaked implementation/process constraints, and retired requirements still tagged `[Verified]`. Under permanent Lean AAA v2 (`ATT-9543` / `ATT-9548`), deterministic automated enforcement on new and modified requirements replaces retired prose Gate 2 reviews without breaking legacy untouched specifications.
 - **Description**:
   1. *Codified Requirement-Quality Standard (`REQ-PRO-161.1`)*: `docs/coding_standards.md` (§5.14) SHALL define enforceable SWE requirement-quality rules covering capability-based feature grouping, canonical lifecycle statuses (`[Planned]`, `[Implemented]`, `[Verified]`, `[Open]`, `[Retired]`, `[Superseded]`), mandatory non-empty descriptions, single-`SHALL` atomicity per atomic requirement or explicitly numbered sub-requirement, solution-free and process-constraint-free normative phrasing, verifiability, and formal retirement/supersession archiving.
-  2. *Diff-Scoped Automated Requirement Quality Enforcement (`REQ-PRO-161.2`)*: `tools/verify_requirement_governance.py` (`verify_requirement_quality()`, `--check-req-quality`) and `tools/auto_gate.py` SHALL enforce rules `Q1`–`Q5` deterministically on all newly added or diff-modified requirements against `--base-ref` while leaving unmodified legacy requirements unaffected.
+  2. *Diff-Scoped Automated Requirement Quality Enforcement (`REQ-PRO-161.2`)*: `tools/verify_requirement_governance.py` (`verify_requirement_quality()`, `--check-req-quality`) and `tools/auto_gate.py` SHALL enforce rules `Q1`–`Q5` deterministically on all newly added or diff-modified requirements against `--base-ref` while leaving unmodified legacy requirements unaffected (and in `--weekly` mode scoping strictly to post-codification substantive edits per `REQ-PRO-164.2`).
   3. *Formal `[Retired]` / `[Superseded]` Lifecycle & Traceability Parity (`REQ-PRO-161.3`)*: Living-document governance (`tools/verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`, and master index synchronization) SHALL recognize `[Retired]` and `[Superseded]` as canonical terminal statuses requiring an explicit `- **Retired By**:` or `- **Superseded By**:` pointer while preserving full `@Req`, `TST-*`, and `SYSREQ-*` traceability with zero dangling links.
   4. *Pilot Domain Feature-Structured Specification (`REQ-PRO-161.4`)*: `docs/requirements/req_tracking_cockpit_part2.md` SHALL serve as the pilot domain restructured into capability sections with zero missing descriptions, single-`SHALL` atomic or numbered sub-requirements, solution-free normative clauses, consolidated bug-fix deltas archived as `[Superseded]`, formally `[Retired]` excised capabilities (`REQ-CON-029`), and 100% passing governance and traceability checks.
 - **Acceptance Criteria (Given-When-Then)**:
@@ -915,10 +915,39 @@
 
 ---
 
+### REQ-PRO-164: `--weekly` Governance Noise Elimination — Commit-Attributed `REQ-PRO-120.2` Sign-Off, Post-Codification Substantive `Q1`–`Q5` Scoping, Multi-Commit Archaeology Skip & Summary Table (`ATT-10513`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-164`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: 2026-KW50 Dual-Vendor ASPICE 4.0 Cross-Audit (`ATT-10339`, Findings `G50-01` & `C50-03`) showed `verify_requirement_governance.py --weekly` over KW50 (`dd3c4539..HEAD`, 234 commits) emitting 626 false-positive `ERROR` lines (52 `REQ-PRO-120.2` sign-off errors caused by checking only `commit_shas[0]` instead of the commit modifying `Last-Approved-Baseline`/`Status: Approved`; 571 retroactive `REQ-PRO-161` `Q1`–`Q5` errors on pre-codification metadata edits; and 1 single-deliverable `--text-file` archaeology error), burying 5 genuine defects in noise.
+- **Description**: Multi-commit `--weekly` governance noise elimination preserving full non-weekly per-ticket enforcement.
+  1. *Commit-Attributed `REQ-PRO-120.2` Sign-Off Verification (`REQ-PRO-164.1`, `tools/verify_requirement_governance.py`)*: `_inspect_git_path_signoff()` and `verify_work_product_headers()` SHALL evaluate the commit(s) in `resolved_base..HEAD` (plus dirty working-tree state) that actually added or modified `Last-Approved-Baseline`, `Status: Approved`, `Approver`, `Working-Tip-State` resets, or `APPROVED` rows in `po_sessions.jsonl`, passing when those specific commit(s) carry a valid `Human-Approved:`/`Interactive-PO:` trailer even after subsequent autonomous edits while still rejecting any autonomous commit or dirty edit lacking human sign-off.
+  2. *`--weekly` Post-Codification & Substantive-Edit `Q1`–`Q5` Scoping (`REQ-PRO-164.2`, `tools/verify_requirement_governance.py`)*: In `--weekly` mode (`weekly=True`), `verify_requirement_quality()` SHALL scope enforcement strictly to substantive requirement additions or edits after `REQ-PRO-161` codification (`2026-12-10` / `ATT-9522`), exempting metadata-only line edits (`System Requirement(s)`, `Status`, `Jira`, `Tests`, `Last-Approved-Baseline`, `Working-Tip-State`, `Version`, `Target Release`, `Priority`, `Type`, `Verification Method`, `Implementation`, `Localization Parity`) until Wave 4 (`ATT-10447`) completes, while keeping non-weekly per-ticket `Q1`–`Q5` enforcement unchanged.
+  3. *`--weekly` Multi-Commit Archaeology Skip (`REQ-PRO-164.3`, `tools/verify_requirement_governance.py`)*: In `--weekly` mode (`weekly=True`), `verify_governance()` SHALL skip the single-deliverable `--text-file` archaeology failure when no deliverable text is provided.
+  4. *`--weekly` Grouped Error-Class Summary Table (`REQ-PRO-164.4`, `tools/verify_requirement_governance.py`)*: In `--weekly` mode, `main()` SHALL print a grouped `Error Class -> Count` summary table at the end of `stdout`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-PRO-161.2` (`ATT-9522`), `REQ-PRO-120.2` (`ATT-8164`), and `REQ-PRO-154.2` (`ATT-10123`) in `tools/verify_requirement_governance.py`.
+  2. *Historical Origin & Commit Trace*: `ATT-8164` (`REQ-PRO-120.2`), `ATT-10123` (`REQ-PRO-154.2`), and `307d0c55` (`ATT-9522`, `2026-12-10`, `REQ-PRO-161.2`).
+  3. *Root Reason for Existing Formulation*: Single-ticket branch checks assumed `commit_shas[0]` was the latest sign-off commit, `--weekly` reused single-ticket `base_ref` for `Q1`–`Q5` across pre-codification metadata commits (`4fa294bf` / `ATT-9521`), and `verify_governance()` assumed a single deliverable `--text-file`.
+  4. *Preservation of Core Invariants*: Preserves 100% of `REQ-PRO-120.2` anti-tampering checks, non-weekly per-ticket `REQ-PRO-161` `Q1`–`Q5` enforcement (`auto_gate.py`), and single-ticket archaeology validation when `weekly=False` or `--text-file` is supplied.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a PO baseline commit carrying `Human-Approved:` that sets `Last-Approved-Baseline`/`Status: Approved` followed by autonomous body edits updating `Working-Tip-State`, *When* `verify_work_product_headers()` runs, *Then* it passes; whereas any autonomous commit tampering with `Last-Approved-Baseline`, `Status: Approved`, `Approver`, or `APPROVED` `po_sessions.jsonl` rows without a human trailer still fails.
+  • *Given* pre-codification or metadata-only `REQ-*` edits alongside post-codification substantive edits, *When* `--weekly` runs, *Then* pre-codification/metadata-only lines are exempted while post-codification substantive violations fail `Q1`–`Q5` (and non-weekly per-ticket runs enforce `Q1`–`Q5` on all touched `REQ-*` blocks).
+  • *Given* multi-commit `--weekly` execution without `--text-file`, *When* `verify_requirement_governance.py --weekly` finishes, *Then* no single-deliverable archaeology false positive is emitted and a grouped `Error Class -> Count` summary table appears at the end of `stdout`.
+- **Invariants**: Zero `app/src/main/` edits; stdlib-only imports in `tools/verify_requirement_governance.py`; zero weakening of non-weekly per-ticket governance checks; `Localization Parity: N/A - Python governance tooling & tests only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.80` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `REQ-PRO-164` (`REQ-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full `test_verify_requirement_governance.py`, `--sync-indexes`, `--base-ref sprint/2026-12-13_02_Spät`, and `--weekly` empirical verification (reducing `--weekly` errors from 631 to 4 genuine findings). |
+| `1.0.79` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Refined `REQ-PRO-161.2` (`--weekly` scoping reference) and added `[Planned]` `REQ-PRO-164` (`REQ-PRO-164.1`–`.4`) for commit-attributed `REQ-PRO-120.2` sign-off inspection, `--weekly` post-codification & metadata-exempt `Q1`–`Q5` scoping, multi-commit archaeology skip, and grouped `stdout` summary table (`G50-01`/`C50-03`). |
 | `1.0.76` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `REQ-PRO-163` (`REQ-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`190/190` across `test_baseline_manager.py`, `test_doc_and_system_contracts.py`, `test_jira_accounts.py`), `ReleaseCiAndLintConfigContractTest`, `verify_skills.py` (`12/12`), and `verify_requirement_governance.py` PASS. |
 | `1.0.75` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Added `[Planned]` `REQ-PRO-163` (`REQ-PRO-163.1`–`.4`) for ASPICE `SPL.2` Management Release Approval (`prepare-release-approval` / `record-release-approval`), candidate-SHA release branching, fail-closed non-waivable hard gates vs. signed residual-risk waivers, `447` non-disruption, `--advance-cutline ATT-5314`, and release-doc/contract synchronization. |
 | `1.0.74` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `REQ-PRO-162` (`REQ-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after targeted + cross-checked Python verification, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |

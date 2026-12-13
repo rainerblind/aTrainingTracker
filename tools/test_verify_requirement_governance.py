@@ -7749,5 +7749,530 @@ class TestRequirementQualityGovernance(unittest.TestCase):
             self.assertTrue(any("SHA-256 mismatch" in m for m in msgs_tamp), msgs_tamp)
 
 
+class TestWeeklyGovernanceNoiseElimination(unittest.TestCase):
+    """ATT-10513 (G50-01 / C50-03): REQ-PRO-164 / TST-PRO-164."""
+
+    @staticmethod
+    def _git_env(commit_date):
+        env = os.environ.copy()
+        env.update({
+            "GIT_AUTHOR_NAME": "Test Runner",
+            "GIT_AUTHOR_EMAIL": "runner@example.com",
+            "GIT_COMMITTER_NAME": "Test Runner",
+            "GIT_COMMITTER_EMAIL": "runner@example.com",
+            "GIT_AUTHOR_DATE": commit_date,
+            "GIT_COMMITTER_DATE": commit_date,
+        })
+        return env
+
+    @staticmethod
+    def _write_po_sessions(tmpdir, rows):
+        rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
+        os.makedirs(rev_dir, exist_ok=True)
+        path = os.path.join(rev_dir, "po_sessions.jsonl")
+        with open(path, "w", encoding="utf-8") as fh:
+            for row in rows:
+                fh.write(json.dumps(row, sort_keys=True) + "\n")
+        return path
+
+    @staticmethod
+    def _write_governed_doc(path, version, status, approver, baseline_line=None, tip_line=None, body="Body v1."):
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        extra = ""
+        if baseline_line is not None:
+            extra += f"**Last-Approved-Baseline**: {baseline_line}  \n"
+        if tip_line is not None:
+            extra += f"**Working-Tip-State**: {tip_line}  \n"
+        content = (
+            "# Governed Doc\n\n"
+            "**Document ID**: `DOC-STD-TEST`  \n"
+            f"**Version**: {version}  \n"
+            f"**Status**: {status}  \n"
+            f"**Approver**: {approver}  \n"
+            f"{extra}\n"
+            f"## 1. Scope\n{body}\n\n"
+            "## Change History\n\n"
+            "| Version | Date | Author | Ticket | Summary |\n"
+            "| :--- | :--- | :--- | :--- | :--- |\n"
+            f"| `{version}` | 2026-12-10 | Test | `ATT-10513` | Update. |\n"
+        )
+        with open(path, "w", encoding="utf-8") as fh:
+            fh.write(content)
+
+    @tst("TST-PRO-164.1")
+    def test_tst_pro_164_1_po_baseline_followed_by_autonomous_edits_passes(self):
+        """TST-PRO-164.1: PO Human-Approved baseline commit followed by autonomous doc edits passes headers & --weekly."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cur_year, cur_week, _ = datetime.datetime.now().isocalendar()
+            cur_monday = datetime.datetime.fromisocalendar(cur_year, cur_week, 1)
+            t_pre = (cur_monday - datetime.timedelta(hours=4)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_po = (cur_monday + datetime.timedelta(hours=9)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_auto1 = (cur_monday + datetime.timedelta(hours=20)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_auto2 = (cur_monday + datetime.timedelta(hours=36)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+
+            env = self._git_env(t_pre)
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            doc_path = os.path.join(tmpdir, "docs", "coding_standards.md")
+            doc_legacy_app = os.path.join(tmpdir, "docs", "design_guidelines.md")
+            self._write_governed_doc(doc_path, "1.0.0", "Reviewed", "Pending PO Sign-Off", body="Pre-week body.")
+            self._write_governed_doc(doc_legacy_app, "1.0.0", "Approved", "Rainer Blind (PO)", body="Already Approved pre-week.")
+            self._write_po_sessions(tmpdir, [{"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "minutes": 0}])
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: pre-week"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Commit 1: PO baseline sign-off with Human-Approved trailer
+            env = self._git_env(t_po)
+            kw49_rec = {
+                "iso_week": "2026-KW49",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "01b17236f5f01752646eaacb4acc2d1d321a6f8c",
+                "minutes": 35.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-12-07 baseline=01b17236",
+            }
+            self._write_po_sessions(tmpdir, [kw49_rec])
+            self._write_governed_doc(
+                doc_path, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="PO approved baseline.",
+            )
+            self._write_governed_doc(
+                doc_legacy_app, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="Already Approved pre-week.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore(baseline): ATT-10133 KW49 sign-off\n\nHuman-Approved: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+
+            # Commit 2: Autonomous ticket modifies doc body and sets delta Working-Tip-State (no human trailer)
+            env = self._git_env(t_auto1)
+            self._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Reviewed (delta since 01b17236)",
+                body="Autonomous update 1.",
+            )
+            self._write_governed_doc(
+                doc_legacy_app, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Reviewed (delta since 01b17236)",
+                body="Autonomous update on pre-approved doc.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10401: autonomous doc update"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # Commit 3: Another autonomous commit touches po_sessions.jsonl (NOT_PERFORMED) and doc body
+            env = self._git_env(t_auto2)
+            self._write_po_sessions(tmpdir, [kw49_rec, {"iso_week": "2026-KW50", "status": "NOT_PERFORMED", "minutes": 0}])
+            self._write_governed_doc(
+                doc_path, "1.0.3", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Reviewed (delta since 01b17236)",
+                body="Autonomous update 2.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10402: follow-up doc edit"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            ok_hdr, msgs_hdr = verify_work_product_headers(repo_root=tmpdir, base_ref=base_sha, cutoff_ts=0)
+            self.assertTrue(ok_hdr, f"Expected PO baseline + subsequent autonomous edits to PASS: {msgs_hdr}")
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    governance_cli_main(["--repo-root", tmpdir, "--weekly", "--check-doc-headers"])
+            self.assertEqual(cm.exception.code, 0, err_buf.getvalue())
+            self.assertIn("=== Weekly Governance Summary ===", out_buf.getvalue())
+            self.assertIn("| **Total Errors** | **0** |", out_buf.getvalue())
+
+            # Uncommitted autonomous delta edit also passes without masking earlier PO sign-off commit
+            self._write_governed_doc(
+                doc_path, "1.0.4", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Reviewed (delta since 01b17236)",
+                body="Uncommitted delta edit.",
+            )
+            ok_wt, msgs_wt = verify_work_product_headers(repo_root=tmpdir, base_ref=base_sha, cutoff_ts=0)
+            self.assertTrue(ok_wt, f"Uncommitted delta edit under anchored baseline should PASS: {msgs_wt}")
+
+    @tst("TST-PRO-164.2")
+    def test_tst_pro_164_2_autonomous_tampering_still_rejected(self):
+        """TST-PRO-164.2: Autonomous tampering with Status: Approved / Last-Approved-Baseline / APPROVED jsonl is still caught."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._git_env("2026-12-06T12:00:00+01:00")
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            doc_path = os.path.join(tmpdir, "docs", "coding_standards.md")
+            kw49_rec = {
+                "iso_week": "2026-KW49",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "01b17236f5f01752646eaacb4acc2d1d321a6f8c",
+                "minutes": 30.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-12-07 baseline=01b17236",
+            }
+            kw50_rec = {
+                "iso_week": "2026-KW50",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "abcdef1234567890abcdef1234567890abcdef12",
+                "minutes": 25.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-12-13 baseline=abcdef12",
+            }
+            self._write_po_sessions(tmpdir, [kw49_rec, kw50_rec])
+            self._write_governed_doc(doc_path, "1.0.0", "Reviewed", "Pending PO Sign-Off", body="Base body.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: base"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # 1. Autonomous commit sets Status: Approved & Last-Approved-Baseline without trailer, followed by clean edit -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/tamper-mid"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(
+                doc_path, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="Tampered baseline.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10501: agent sets Approved"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            self._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Reviewed (delta since 01b17236)", body="Later autonomous edit.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10502: later normal edit"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_mid, msgs_mid = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_mid)
+            self.assertTrue(any("Last-Approved-Baseline without human sign-off" in m for m in msgs_mid), msgs_mid)
+            self.assertTrue(any("Status 'Approved'" in m for m in msgs_mid), msgs_mid)
+
+            # 2. Valid PO commit -> later autonomous commit modifies Last-Approved-Baseline -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/tamper-baseline", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(
+                doc_path, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="Legit PO.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: PO sign-off\n\nInteractive-PO: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            self._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW50 @ abcdef12", tip_line="Clean", body="Agent forged KW50 baseline.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10503: agent bumps baseline"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_bl, msgs_bl = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_bl)
+            self.assertTrue(any("adds or modifies Last-Approved-Baseline without human sign-off" in m for m in msgs_bl), msgs_bl)
+
+            # 3. Valid PO commit -> later autonomous commit forges APPROVED row in po_sessions.jsonl -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/tamper-jsonl", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_po_sessions(tmpdir, [kw49_rec, kw50_rec, {
+                "iso_week": "2026-KW51",
+                "status": "APPROVED",
+                "approver": "Rainer Blind (PO)",
+                "baseline_sha": "1111222233334444",
+                "minutes": 20.0,
+                "human_approved_trailer": "Human-Approved: Rainer Blind (PO) 2026-12-20 baseline=11112222",
+            }])
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10504: agent forges po_sessions"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_j, msgs_j = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_j)
+            self.assertTrue(any("po_sessions.jsonl" in m and "APPROVED" in m for m in msgs_j), msgs_j)
+
+            # 4. Dirty working-tree tampering with Status: Approved on clean branch -> FAIL
+            subprocess.run(["git", "checkout", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(doc_path, "1.0.1", "Approved", "Rainer Blind (PO)", body="Dirty approval.")
+            ok_wt, msgs_wt = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_wt)
+            self.assertTrue(any("Status 'Approved'" in m for m in msgs_wt), msgs_wt)
+            subprocess.run(["git", "checkout", "--", "docs/coding_standards.md"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # 5. Bounce 1 Finding 1a: Reviewed -> PO Human-Approved baseline (Clean) -> autonomous body edit leaving Clean -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/post-po-stale-clean", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(
+                doc_path, "1.0.1", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="PO approved baseline.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: PO baseline\n\nHuman-Approved: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            self._write_governed_doc(
+                doc_path, "1.0.2", "Approved", "Rainer Blind (PO)",
+                baseline_line="2026-KW49 @ 01b17236", tip_line="Clean", body="Autonomous body edit leaving Clean.",
+            )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10505: body edit without delta tip"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_sc, msgs_sc = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_sc)
+            self.assertTrue(any("Working-Tip-State" in m for m in msgs_sc), msgs_sc)
+
+            # 6. Bounce 1 Finding 1b: Reviewed -> PO Human-Approved unanchored Approved -> autonomous body edit retaining Approved -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/post-po-unanchored-body", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(doc_path, "1.0.1", "Approved", "Rainer Blind (PO)", body="PO unanchored approval.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: PO unanchored approval\n\nInteractive-PO: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            self._write_governed_doc(doc_path, "1.0.2", "Approved", "Rainer Blind (PO)", body="Autonomous body edit retaining unanchored Approved.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10506: body edit retaining Approved"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_ub, msgs_ub = verify_work_product_headers(repo_root=tmpdir, base_ref="develop", cutoff_ts=0)
+            self.assertFalse(ok_ub)
+            self.assertTrue(any("retains Status 'Approved'" in m for m in msgs_ub), msgs_ub)
+
+            # 7. Bounce 1 Finding 2: Approved at base -> intermediate downgrade to Reviewed -> autonomous re-approval without trailer/body change -> FAIL
+            subprocess.run(["git", "checkout", "-b", "feature/mid-window-reapprove", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            self._write_governed_doc(doc_path, "1.0.1", "Approved", "Rainer Blind (PO)", body="Base body.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(
+                ["git", "commit", "-m", "chore: initial PO Approved\n\nHuman-Approved: Rainer Blind (PO)"],
+                cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL,
+            )
+            mid_base = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            self._write_governed_doc(doc_path, "1.0.2", "Reviewed", "Pending PO Sign-Off", body="Base body.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10507: downgrade to Reviewed"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            self._write_governed_doc(doc_path, "1.0.3", "Approved", "Rainer Blind (PO)", body="Base body.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10508: autonomous re-approval without trailer"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            ok_mw, msgs_mw = verify_work_product_headers(repo_root=tmpdir, base_ref=mid_base, cutoff_ts=0)
+            self.assertFalse(ok_mw)
+            self.assertTrue(any("sets or modifies Status 'Approved'" in m for m in msgs_mw), msgs_mw)
+
+    @tst("TST-PRO-164.3")
+    def test_tst_pro_164_3_weekly_q1_to_q5_post_codification_and_metadata_scoping(self):
+        """TST-PRO-164.3: --weekly exempts pre-codification & metadata-only edits while enforcing post-rule substantive Q1-Q5 and strict non-weekly."""
+        from tools.verify_requirement_governance import verify_requirement_quality
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            shard = os.path.join(req_dir, "req_sample.md")
+
+            legacy_block_1 = (
+                "### REQ-TRK-001: Legacy One [Implemented]\n"
+                "- **Tests**: `TST-TRK-001`\n"
+                "- **Rationale**: Legacy missing Description with `CoroutineStart.LAZY`.\n\n"
+            )
+            legacy_block_2 = (
+                "### REQ-TRK-002: Legacy Two [Implemented]\n"
+                "- **Tests**: `TST-TRK-002`\n"
+                "- **Rationale**: Legacy also missing Description.\n"
+            )
+            base_doc = "# Living Requirements\n\n**Version**: 1.0.0  \n\n" + legacy_block_1 + legacy_block_2
+            with open(shard, "w", encoding="utf-8") as fh:
+                fh.write(base_doc)
+
+            env0 = self._git_env("2026-12-06T12:00:00+01:00")
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env0, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env0, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: base"], cwd=tmpdir, env=env0, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Pre-codification commit (2026-12-07, before 2026-12-10T23:50:18+01:00): modifies REQ-TRK-001 substantively
+            env1 = self._git_env("2026-12-07T13:15:00+01:00")
+            pre_rule_doc = base_doc.replace(
+                "### REQ-TRK-001: Legacy One [Implemented]\n",
+                "### REQ-TRK-001: Legacy One [Implemented]\n- **System Requirement(s)**: Derived\n",
+            ).replace(
+                "- **Rationale**: Legacy missing Description with `CoroutineStart.LAZY`.",
+                "- **Rationale**: Pre-codification edit still missing Description.",
+            )
+            with open(shard, "w", encoding="utf-8") as fh:
+                fh.write(pre_rule_doc)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env1, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9521: pre-codification SYSREQ edit"], cwd=tmpdir, env=env1, check=True, stdout=subprocess.DEVNULL)
+
+            # Post-codification commit (2026-12-11): metadata-only edit on REQ-TRK-002 + clean new REQ-TRK-003
+            env2 = self._git_env("2026-12-11T10:00:00+01:00")
+            post_meta_doc = pre_rule_doc.replace("**Version**: 1.0.0", "**Version**: 1.0.1").replace(
+                "### REQ-TRK-002: Legacy Two [Implemented]\n- **Tests**: `TST-TRK-002`\n",
+                "### REQ-TRK-002: Legacy Two [Verified]\n- **Tests**: `TST-TRK-002`, `TST-TRK-002B`\n- **System Requirement(s)**: `SYSREQ-TRK-001`\n",
+            ) + (
+                "\n### REQ-TRK-003: Clean Post-Rule Capability [Planned]\n"
+                "- **Tests**: `TST-TRK-003`\n"
+                "- **Description**: The tracker SHALL emit speed telemetry at 1 Hz.\n"
+            )
+            with open(shard, "w", encoding="utf-8") as fh:
+                fh.write(post_meta_doc)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10425: metadata update and clean REQ"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+
+            # Weekly mode passes and checks only substantive post-codification REQ-TRK-003
+            ok_wk, diag_wk, rep_wk = verify_requirement_quality(repo_root=tmpdir, base_ref=base_sha, weekly=True)
+            self.assertTrue(ok_wk, f"Weekly mode should exempt pre-rule & metadata-only edits: {diag_wk}")
+            self.assertEqual(rep_wk["checked_reqs"], ["REQ-TRK-003"])
+
+            # Non-weekly per-ticket mode MUST NOT weaken Q1-Q5 enforcement
+            ok_strict, _, rep_strict = verify_requirement_quality(repo_root=tmpdir, base_ref=base_sha, weekly=False)
+            self.assertFalse(ok_strict)
+            self.assertIn("REQ-TRK-001", rep_strict["per_req"])
+            self.assertIn("REQ-TRK-002", rep_strict["per_req"])
+
+            # Post-codification substantive violation MUST still fail --weekly
+            env3 = self._git_env("2026-12-12T10:00:00+01:00")
+            bad_post_doc = post_meta_doc + (
+                "\n### REQ-TRK-004: Bad Post-Rule REQ [Planned]\n"
+                "- **Tests**: `TST-TRK-004`\n"
+                "- **Description**: The tracker SHALL log speed and SHALL save GPX.\n"
+            )
+            with open(shard, "w", encoding="utf-8") as fh:
+                fh.write(bad_post_doc)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10426: post-rule Q2 violation"], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+
+            ok_bad_wk, diag_bad_wk, rep_bad_wk = verify_requirement_quality(repo_root=tmpdir, base_ref=base_sha, weekly=True)
+            self.assertFalse(ok_bad_wk)
+            self.assertIn("REQ-TRK-004", rep_bad_wk["per_req"])
+            self.assertTrue(any("Q2 [REQ-TRK-004]" in d for d in diag_bad_wk), diag_bad_wk)
+
+    @tst("TST-PRO-164.4")
+    def test_tst_pro_164_4_weekly_skips_archaeology_and_prints_summary_table(self):
+        """TST-PRO-164.4: --weekly skips single-deliverable --text-file archaeology error and prints grouped summary table."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            cur_year, cur_week, _ = datetime.datetime.now().isocalendar()
+            cur_monday = datetime.datetime.fromisocalendar(cur_year, cur_week, 1)
+            t_pre = (cur_monday - datetime.timedelta(hours=5)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+            t_post = (cur_monday + datetime.timedelta(days=4, hours=12)).strftime("%Y-%m-%dT%H:%M:%S+01:00")
+
+            os.makedirs(os.path.join(tmpdir, "docs", "requirements"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "tests"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "reviews"), exist_ok=True)
+            for sub in (
+                "analysis", "test_specs", "plans", "walkthroughs", "tickets", "retros",
+                "metrics", "code_reviews", "community", "aspice_audits", "emulator_sweeps",
+                "qa_audits", "gates", "test_evidence",
+            ):
+                os.makedirs(os.path.join(tmpdir, "docs", "engineering", sub), exist_ok=True)
+
+            req_index = os.path.join(tmpdir, "docs", "requirements.md")
+            req_shard = os.path.join(tmpdir, "docs", "requirements", "req_process_stability_part1.md")
+            tst_index = os.path.join(tmpdir, "docs", "tests.md")
+            tst_shard = os.path.join(tmpdir, "docs", "tests", "tst_process_stability_part1.md")
+
+            def _write_docs(version, desc_line):
+                with open(req_shard, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Living Requirements: Process\n\n"
+                        "**Document ID**: `DOC-REQ-PRO`  \n"
+                        f"**Version**: {version}  \n"
+                        "**Status**: Reviewed  \n"
+                        "**Approver**: Pending PO Sign-Off  \n\n"
+                        "**Domain**: `process_stability_part1`  \n"
+                        "**Total Requirements**: 1\n\n"
+                        "### REQ-PRO-001: Governance Rule [Planned]\n"
+                        "- **Tests**: `TST-PRO-001`\n"
+                        "- **Priority**: High\n"
+                        "- **Type**: Non-Functional\n"
+                        "- **Verification Method**: Unit\n"
+                        f"- **Description**: {desc_line}\n\n"
+                        "## Change History\n\n"
+                        "| Version | Date | Author | Ticket | Summary |\n"
+                        "| :--- | :--- | :--- | :--- | :--- |\n"
+                        f"| `{version}` | 2026-12-10 | Test | `ATT-10513` | Entry. |\n"
+                    )
+                with open(req_index, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Master Requirements\n\n"
+                        "**Document ID**: `DOC-REQ-IDX`  \n"
+                        f"**Version**: {version}  \n"
+                        "**Status**: Reviewed  \n"
+                        "**Approver**: Pending PO Sign-Off  \n\n"
+                        "| Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                        "| [Process](requirements/req_process_stability_part1.md) | Process | `PRO` | 1 | 0 | 0 | 1 |\n"
+                        "| **Total** | | | **1** | **0** | **0** | **1** |\n\n"
+                        "## Change History\n\n"
+                        "| Version | Date | Author | Ticket | Summary |\n"
+                        "| :--- | :--- | :--- | :--- | :--- |\n"
+                        f"| `{version}` | 2026-12-10 | Test | `ATT-10513` | Entry. |\n"
+                    )
+                with open(tst_shard, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Living Tests: Process\n\n"
+                        "**Document ID**: `DOC-TST-PRO`  \n"
+                        "**Version**: 1.0.0  \n"
+                        "**Status**: Reviewed  \n"
+                        "**Approver**: Pending PO Sign-Off  \n\n"
+                        "**Domain**: `process_stability_part1`  \n"
+                        "**Total Tests**: 1\n\n"
+                        "### TST-PRO-001: **Governance Test** [Planned]\n"
+                        "- **Requirement(s)**: `REQ-PRO-001`\n"
+                        "- **Priority**: High\n"
+                        "- **Type**: Non-Functional\n"
+                        "- **Verification Method**: Unit\n"
+                        "- **Test Description**: Verify governance.\n\n"
+                        "## Change History\n\n"
+                        "| Version | Date | Author | Ticket | Summary |\n"
+                        "| :--- | :--- | :--- | :--- | :--- |\n"
+                        "| `1.0.0` | 2026-12-10 | Test | `ATT-10513` | Entry. |\n"
+                    )
+                with open(tst_index, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Master Tests\n\n"
+                        "**Document ID**: `DOC-TST-IDX`  \n"
+                        "**Version**: 1.0.0  \n"
+                        "**Status**: Reviewed  \n"
+                        "**Approver**: Pending PO Sign-Off  \n\n"
+                        "| Domain Shard | Scope & Functional Areas | Prefixes | Total | Verified | Implemented | Planned / Open |\n"
+                        "| :--- | :--- | :--- | :---: | :---: | :---: | :---: |\n"
+                        "| [Process](tests/tst_process_stability_part1.md) | Process | `PRO` | 1 | 0 | 0 | 1 |\n"
+                        "| **Total** | | | **1** | **0** | **0** | **1** |\n\n"
+                        "## Change History\n\n"
+                        "| Version | Date | Author | Ticket | Summary |\n"
+                        "| :--- | :--- | :--- | :--- | :--- |\n"
+                        "| `1.0.0` | 2026-12-10 | Test | `ATT-10513` | Entry. |\n"
+                    )
+
+            env = self._git_env(t_pre)
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            _write_docs("1.0.0", "The verifier SHALL enforce governance.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10000: base"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+
+            # Modify REQ-PRO-001 in current week without providing --text-file
+            env2 = self._git_env(t_post)
+            _write_docs("1.0.1", "The verifier SHALL enforce governance deterministically.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10513: refine REQ-PRO-001"], cwd=tmpdir, env=env2, check=True, stdout=subprocess.DEVNULL)
+
+            out_buf = io.StringIO()
+            err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm:
+                    governance_cli_main(["--repo-root", tmpdir, "--weekly", "--skip-tripwires"])
+            self.assertEqual(cm.exception.code, 0, f"stderr:\n{err_buf.getvalue()}\nstdout:\n{out_buf.getvalue()}")
+            stdout_txt = out_buf.getvalue()
+            self.assertIn("skipping single-deliverable --text-file archaeology check", stdout_txt)
+            self.assertIn("=== Weekly Governance Summary ===", stdout_txt)
+            self.assertIn("| Error Class | Count |", stdout_txt)
+            self.assertIn("| **Total Errors** | **0** |", stdout_txt)
+
+            # Introduce a genuine post-codification Q2 violation and confirm grouped summary counts it
+            env3 = self._git_env(t_post)
+            _write_docs("1.0.2", "The verifier SHALL enforce governance AND SHALL report errors.")
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10514: introduce Q2 error"], cwd=tmpdir, env=env3, check=True, stdout=subprocess.DEVNULL)
+
+            out_err_buf = io.StringIO()
+            err_err_buf = io.StringIO()
+            with contextlib.redirect_stdout(out_err_buf), contextlib.redirect_stderr(err_err_buf):
+                with self.assertRaises(SystemExit) as cm_err:
+                    governance_cli_main(["--repo-root", tmpdir, "--weekly", "--skip-tripwires"])
+            self.assertEqual(cm_err.exception.code, 1)
+            self.assertIn("REQ-PRO-161 (Requirement Quality Q1-Q5) | 1", out_err_buf.getvalue())
+            self.assertIn("| **Total Errors** | **1** |", out_err_buf.getvalue())
+
+            # Non-weekly run WITHOUT deliverable_text MUST still enforce archaeology
+            ok_non_weekly, diag_non_weekly = verify_governance(
+                repo_root=tmpdir, base_ref=base_sha, skip_tripwires=True, weekly=False,
+            )
+            self.assertFalse(ok_non_weekly)
+            self.assertTrue(any("no deliverable text was provided" in d for d in diag_non_weekly), diag_non_weekly)
+
+
 if __name__ == "__main__":
     unittest.main()

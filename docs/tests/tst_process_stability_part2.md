@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.196  
+**Version**: 1.0.198  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 154
+**Total Tests**: 155
 
 ---
 
@@ -2785,10 +2785,32 @@
 
 ---
 
+### TST-PRO-164: **`--weekly` Governance Noise Elimination — Commit-Attributed Sign-Off, Post-Codification `Q1`–`Q5` Scoping, Archaeology Skip & Summary Table Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-164` (`REQ-PRO-164.1`–`REQ-PRO-164.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10513`
+- **Test Description**:
+  1. *Commit-Attributed PO Sign-Off Followed by Autonomous Edits (`TST-PRO-164.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in an isolated temporary Git repo that a PO baseline commit carrying `Human-Approved:` / `Interactive-PO:` setting `Last-Approved-Baseline` / `Status: Approved` followed by autonomous doc edits updating `Working-Tip-State` passes `verify_work_product_headers()` and `--weekly` cleanly. Tag `@tst("TST-PRO-164.1")`.
+  2. *Autonomous Tampering Rejection Preservation (`TST-PRO-164.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that any autonomous commit (even when preceded or followed by other commits) or dirty edit that adds/modifies `Status: Approved`, `Last-Approved-Baseline`, `Approver`, or `APPROVED` `po_sessions.jsonl` rows without a valid `Human-Approved:` / `Interactive-PO:` trailer is STILL caught and rejected (`exit 1`). Tag `@tst("TST-PRO-164.2")`.
+  3. *`--weekly` Post-Codification & Metadata-Only `Q1`–`Q5` Scoping (`TST-PRO-164.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that `--weekly` exempts pre-codification (`<= 2026-12-10` / `ATT-9522`) and metadata-only `REQ-*` line edits (`System Requirement(s)`, `Status`, `Jira`, `Tests`, `Last-Approved-Baseline`) on legacy requirements while still enforcing `Q1`–`Q5` strictly on post-codification substantive requirement additions/edits — and verify non-weekly per-ticket `verify_requirement_quality()` remains strictly enforced on all touched `REQ-*` blocks. Tag `@tst("TST-PRO-164.3")`.
+  4. *`--weekly` Archaeology Skip & Grouped Error-Class Summary Table (`TST-PRO-164.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that `--weekly` skips the single-deliverable `--text-file` archaeology error on multi-commit requirement modifications when no deliverable text is supplied, prints a grouped `Error Class -> Count` summary table at the end of `stdout`, and passes cleanly in a multi-commit temporary repo while still validating archaeology when `weekly=False` or `--text-file` is provided. Tag `@tst("TST-PRO-164.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.198` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `TST-PRO-164` (`TST-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python verification and `--weekly` / `--base-ref` governance checks PASS. |
+| `1.0.197` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Added `[Planned]` `TST-PRO-164` (`TST-PRO-164.1`–`.4`) covering commit-attributed `REQ-PRO-120.2` sign-off followed by autonomous edits, autonomous tampering rejection, `--weekly` post-codification & metadata-only `Q1`–`Q5` scoping vs. strict non-weekly enforcement, and `--weekly` archaeology skip + grouped `stdout` summary table. |
 | `1.0.194` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `TST-PRO-163` (`TST-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after `190/190` Python tests, `ReleaseCiAndLintConfigContractTest`, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |
 | `1.0.193` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Added `[Planned]` `TST-PRO-163` (`TST-PRO-163.1`–`.4`) covering candidate-SHA `prepare-release-approval` preview, fail-closed `record-release-approval` hard-gate rejections + signed `management_release_approval.{md,json}` emission, `447` non-disruption + `--advance-cutline ATT-5314` + Jira commenting, and release doc/contract parity. |
 | `1.0.191` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `TST-PRO-162` (`TST-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python & governance verification PASS. |
