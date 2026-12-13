@@ -85,7 +85,7 @@ android {
         if (betaVersionNameProp) {
             versionName = betaVersionNameProp
         }
-        versionCode = 273
+        versionCode = 274
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         manifestPlaceholders = [MAPS_API_KEY: "AIzaSyPlaceholderMapsApiKeyForBuildTestingOnly00"]
     }
