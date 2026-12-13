@@ -1463,5 +1463,26 @@ class TestMethodScorecard(unittest.TestCase):
             self.assertIn("Drift: `21` main / `12` test", md)
 
 
+class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
+    """ATT-10506 (Q50-07 / TST-PRO-165.3): Latest-row-per-week PO minutes resolution."""
+
+    @tst("TST-PRO-165.3")
+    def test_tst_pro_165_3_read_po_minutes_resolves_latest_row_without_double_counting(self):
+        """TST-PRO-165.3 / ATT-10506: read_po_minutes strips iso_week, resolves latest row without double-counting, and returns minutes strictly from APPROVED rows."""
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            with open(jsonl, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": "2026-KW50", "status": "NOT_PERFORMED", "minutes": None}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW50", "status": "APPROVED", "minutes": 30.0}) + "\n")
+                fh.write(json.dumps({"iso_week": " 2026-KW50 ", "status": "APPROVED", "minutes": 35.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "APPROVED", "minutes": 20.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "NOT_PERFORMED", "minutes": 15.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW52", "status": "DRAFT", "minutes": 12.0}) + "\n")
+            self.assertEqual(method_scorecard.read_po_minutes(jsonl, "2026-KW50"), 35.0)
+            self.assertEqual(method_scorecard.read_po_minutes(jsonl, " 2026-KW50 "), 35.0)
+            self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW51"))
+            self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW52"))
+
+
 if __name__ == "__main__":
     unittest.main()

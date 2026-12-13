@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.80  
+**Version**: 1.0.82  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 38
+**Total Requirements**: 39
 
 ---
 
@@ -942,10 +942,39 @@
 
 ---
 
+### REQ-PRO-165: Git-Backed PO Session Authenticity, Trailer/Ancestry Verification, Append-Only `po_sessions.jsonl` & Signed-Commit Evaluation (`ATT-10506`, Finding `Q50-07`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-165`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/verify_requirement_governance.py`, `tools/po_weekly_session.py`, `tools/method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`
+- **Localization Parity**: `N/A - Python governance tooling & tests only`
+- **Rationale**: Weekly Second-Vendor QA Sample 2026-KW50 (`ATT-10399`, Finding `Q50-07`) identified that `_is_authentic_po_session_record()` performs purely syntactic checks (accepting a nonexistent SHA `deadbeefdeadbeef`), that the `2026-KW48` ledger trailer (`baseline=3d0dfa29...`) matches no git commit, that commit `9341a99f` overwrote prior `NOT_PERFORMED` entries in place, and that shared git author identities prevent plain text trailers from cryptographically proving human authorship.
+- **Description**: Hardened git-backed authenticity validation, append-only ledger persistence and verification, latest-row reader resolution, and signed-commit / distinct-trailer enforcement for weekly PO decision session records.
+  1. *Git Commit Resolution, Ancestry, Mandatory `baseline=<sha>` Trailer & Replay Verification (`REQ-PRO-165.1`, `tools/verify_requirement_governance.py`)*: `_is_authentic_po_session_record()`, `load_authentic_po_sessions()`, `verify_po_sessions_ledger()`, `verify_work_product_headers()`, and `verify_independent_reviews()` SHALL verify against git history that every `APPROVED` row in `po_sessions.jsonl` (rejecting malformed JSON while skipping git checks on `NOT_PERFORMED` rows) has finite positive minutes, a single-line `Human-Approved:` trailer (never `Interactive-PO:`) carrying `rec["approver"]` and mandatory `baseline=<7-40 hex>` prefix-matching a real git commit `baseline_sha`, a reachable backing session commit whose ancestry includes `baseline_sha` and which records that `iso_week` without cross-week replay or unapproved agent-trailer contamination (`Agent-Role:`, `Agent-Model:`, `AI-Role:`, `Jira-Actor:` without human-verified `Interactive-PO:`), while live-verifying narrowly pinned pre-Q50-07 entries (`2026-KW47` @ `15917fac` via `42075fc9`, `2026-KW48` @ `3d0dfa29` via cumulative `9341a99f` paired with `2026-KW49`, approver-bound to `"Rainer Blind (PO)"`) without exempting `2026-KW49+` or any new/modified/synthetic record.
+  2. *Append-Only `po_sessions.jsonl` Persistence & Diff-Time Immutability Guard (`REQ-PRO-165.2`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`)*: `save_po_session_record()` and `verify_work_product_headers()` SHALL enforce append-only ledger semantics on `docs/engineering/reviews/po_sessions.jsonl` by atomically preserving all prior bytes verbatim (including bare relative file paths) and appending superseding rows (`supersedes_recorded_at`/`supersedes_status`), validating `baseline_sha` resolves to a real git commit on `performed=True`, keeping `ensure_weekly_session_truthfulness()` idempotent on existing `NOT_PERFORMED`, and rejecting any post-cutoff (`PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671`) commit or dirty working-tree change that deletes `po_sessions.jsonl` or deletes, reorders, or mutates historical rows in place even when zero governed markdown docs are present.
+  3. *Latest-Row-Per-Week Reader Consistency (`REQ-PRO-165.3`, `tools/po_weekly_session.py`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`)*: All `po_sessions.jsonl` readers (`load_authentic_po_sessions()`, `get_last_approved_baseline_sha()`, `ensure_weekly_session_truthfulness()`, `collect_open_po_session_deviations()`, and `method_scorecard.read_po_minutes()`) SHALL resolve the latest chronologically appended row per `iso_week` so superseded `NOT_PERFORMED` or earlier `APPROVED` rows never trigger false open deviations or double-counted PO minutes while preserving full append-only history.
+  4. *Signed-Commit Opt-In Gate & Distinct PO Identity Transparency (`REQ-PRO-165.4`, `tools/verify_requirement_governance.py`)*: `verify_requirement_governance.py` SHALL support opt-in cryptographic commit-signature verification (`require_signed=True` / `--require-signed-po-commits` forwarded across `--check-reviews`, `--check-doc-headers`, and default `verify_governance()` / `ATT_REQUIRE_SIGNED_PO_COMMITS=1`, requiring git `%G? in ('G', 'U')` on the backing session commit) while transparently surfacing unsigned-commit advisories in `--check-reviews` when `require_signed=False`.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-165` (`.1`–`.4`), refining `REQ-PRO-120.2` (`ATT-8164`/`ATT-9901` work-product & `po_sessions.jsonl` sign-off guard) and `REQ-PRO-142.3` (`ATT-9516` weekly PO deviation truthfulness).
+  2. *Historical Origin & Commit Trace*: `ATT-8164` (`REQ-PRO-120.2`), `ATT-9516` (`REQ-PRO-142.3`), `93c2717a` (`ATT-9901`, added `_is_authentic_po_session_record`), and `9341a99f` (`ATT-10133`, recorded cumulative KW48..KW49 sign-off).
+  3. *Root Reason for Existing Formulation*: Syntactic validation and in-place week replacement kept unit fixtures simple and files single-row-per-week before second-vendor QA exposed spoofing and history-overwrite loopholes.
+  4. *Preservation of Core Invariants*: Preserves all 72 governed docs anchored to `2026-KW49 @ 01b17236`, `REQ-PRO-120.2` forged-row diff guards, `REQ-PRO-142.3` truthful `NOT_PERFORMED` surfacing, `po_weekly_session.py record-session --stamp-all` pre-commit staging flow, stdlib-only `tools/`, zero new `tools/*.py` files (`Rule 8.10`), and clean `sprint/2026-12-13_02_Spät` governance passes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a synthetic `APPROVED` PO session record with nonexistent SHA `deadbeefdeadbeef`, a real SHA lacking a matching `Human-Approved:` commit trailer, a trailer commit whose ancestry excludes `baseline_sha`, or an autonomous-agent commit carrying `Agent-Role:` without `Interactive-PO:`, *When* `_is_authentic_po_session_record()` or `verify_po_sessions_ledger()` runs, *Then* validation fails closed (`False` / `ERROR`).
+  • *Given* a `NOT_PERFORMED` row in `po_sessions.jsonl` followed by `record_po_session(..., performed=True)` with a real commit SHA, *When* persisted and later verified against a commit carrying the matching `Human-Approved:` trailer, *Then* the prior `NOT_PERFORMED` line remains verbatim, the superseding `APPROVED` row is appended, latest-row readers report `APPROVED` with exact non-doubled minutes, and any post-cutoff in-place rewrite or deletion fails `verify_work_product_headers()`.
+  • *Given* `--require-signed-po-commits` (or `require_signed=True`), *When* the backing PO session commit is unsigned (`%G? == N`), *Then* validation rejects it, whereas default mode (`require_signed=False`) passes valid git-backed commits and surfaces an unsigned-commit advisory in `--check-reviews`.
+- **Invariants**: Zero `app/src/main/` edits; zero new `tools/*.py` scripts (`Rule 8.10`); stdlib-only imports; clean live repo verification on `sprint/2026-12-13_02_Spät`; `Localization Parity: N/A - Python governance tooling & tests only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.82` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `REQ-PRO-165` (`REQ-PRO-165.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full Python suite (`996/996` PASS, `0` failures) and `--sync-indexes` / `--base-ref` / `--check-reviews` governance PASS. |
+| `1.0.81` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `REQ-PRO-165` (`REQ-PRO-165.1`–`.4`) for git-backed `_is_authentic_po_session_record` commit/ancestry/trailer verification, append-only `po_sessions.jsonl` persistence and diff guard, latest-row-per-week reader consistency, and opt-in signed-commit / distinct-trailer enforcement (`Q50-07`). |
 | `1.0.80` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `REQ-PRO-164` (`REQ-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full `test_verify_requirement_governance.py`, `--sync-indexes`, `--base-ref sprint/2026-12-13_02_Spät`, and `--weekly` empirical verification (reducing `--weekly` errors from 631 to 4 genuine findings). |
 | `1.0.79` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Refined `REQ-PRO-161.2` (`--weekly` scoping reference) and added `[Planned]` `REQ-PRO-164` (`REQ-PRO-164.1`–`.4`) for commit-attributed `REQ-PRO-120.2` sign-off inspection, `--weekly` post-codification & metadata-exempt `Q1`–`Q5` scoping, multi-commit archaeology skip, and grouped `stdout` summary table (`G50-01`/`C50-03`). |
 | `1.0.76` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `REQ-PRO-163` (`REQ-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after Python verification (`190/190` across `test_baseline_manager.py`, `test_doc_and_system_contracts.py`, `test_jira_accounts.py`), `ReleaseCiAndLintConfigContractTest`, `verify_skills.py` (`12/12`), and `verify_requirement_governance.py` PASS. |

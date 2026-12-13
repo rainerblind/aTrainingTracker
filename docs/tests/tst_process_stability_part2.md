@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.198  
+**Version**: 1.0.200  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 155
+**Total Tests**: 156
 
 ---
 
@@ -2805,10 +2805,32 @@
 
 ---
 
+### TST-PRO-165: **Git-Backed PO Session Authenticity, Trailer/Ancestry Verification, Append-Only `po_sessions.jsonl` & Signed-Commit Verification Suite (`ATT-10506`, Finding `Q50-07`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-165` (`REQ-PRO-165.1`–`REQ-PRO-165.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/po_weekly_session.py`, `tools/method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10506`
+- **Test Description**:
+  1. *Synthetic SHA, Ancestry, Mandatory-`baseline=` Trailer, Replay & Agent-Contamination Rejection (`TST-PRO-165.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated temporary Git repos and against the live repo that `_is_authentic_po_session_record()` and `verify_po_sessions_ledger()` reject: (a) synthetic/nonexistent `baseline_sha` (`deadbeefdeadbeef`) even with default `repo_root=None`, (b) missing-`baseline=` trailer hijacking (e.g., `Human-Approved: Rainer Blind (PO) 2026-12-07` without `baseline=<sha>`), `Interactive-PO:` in `human_approved_trailer`, and multi-line trailers, (c) real `baseline_sha` with no commit carrying the matching `Human-Approved:` trailer or mismatched approver/`baseline=<other_sha>`, (d) trailer commit whose ancestry excludes `baseline_sha`, (e) cross-week replay reusing a backing `session_sha` across distinct weeks outside pinned `KW48`/`KW49` on `9341a99f` or a non-legacy `session_sha` not recording that `iso_week`, (f) hidden forged historical `APPROVED` rows and malformed JSON lines (while skipping git checks on `NOT_PERFORMED` rows), (g) autonomous-agent-contaminated commits (`Agent-Role:`, `Agent-Model:`, `AI-Role:`, `Jira-Actor:` without human-verified `Interactive-PO:`), (h) legacy KW47/KW48 approver mismatch, and (i) non-finite/non-positive `minutes`, while PASSing valid git-backed commits and live KW47/KW48/KW49 records. Tag `@tst("TST-PRO-165.1")`.
+  2. *Append-Only `po_sessions.jsonl` Persistence, Deletion & Diff-Guard Enforcement (`TST-PRO-165.2`, `tools/test_po_weekly_session.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `save_po_session_record()` / `record_po_session()` preserve prior `NOT_PERFORMED` lines byte-for-byte verbatim (including bare relative filenames), append superseding `APPROVED` rows with `supersedes_recorded_at`/`supersedes_status`, reject unbacked `baseline_sha` on `performed=True`, keep `ensure_weekly_session_truthfulness()` idempotent on existing `NOT_PERFORMED`, and verify `verify_work_product_headers()` catches `po_sessions.jsonl` deletion, post-cutoff in-place overwrites/deletions/reorderings (even when `not governed` and when combined with forged `APPROVED` rows in the same step), while accepting appended superseding rows with valid `Human-Approved:` commit trailers. Tag `@tst("TST-PRO-165.2")`.
+  3. *Latest-Row-Per-Week Reader Parity (`TST-PRO-165.3`, `tools/test_po_weekly_session.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that when `po_sessions.jsonl` contains multiple appended rows for the same `iso_week` (`NOT_PERFORMED` -> `APPROVED`, or `APPROVED` `30.0` min -> superseding `APPROVED` `35.0` min), `load_authentic_po_sessions()`, `get_last_approved_baseline_sha()`, `collect_open_po_session_deviations()`, `ensure_weekly_session_truthfulness()`, and `method_scorecard.read_po_minutes()` resolve the latest row per week cleanly without false open deviations or double-counted minutes (`35.0`, not `65.0`). Tag `@tst("TST-PRO-165.3")`.
+  4. *Opt-In Signed-Commit Enforcement & `--check-reviews` Unsigned Advisory (`TST-PRO-165.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `_is_authentic_po_session_record(..., require_signed=True)`, `verify_independent_reviews(..., require_signed=True)`, `verify_work_product_headers(..., require_signed=True)`, and CLI `--require-signed-po-commits` (forwarded into `verify_governance()`, `--check-reviews`, and `--check-doc-headers`) fail closed on unsigned (`%G? == N`) or bad-signature commits and pass when git signature check returns `G`/`U` (mocked git output in offline unit tests), while default `require_signed=False` passes valid git-backed commits and emits a transparent unsigned-commit advisory in `--check-reviews`. Tag `@tst("TST-PRO-165.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.200` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `TST-PRO-165` (`TST-PRO-165.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full `tools/test_*.py` (`996/996` PASS) and governance verification PASS. |
+| `1.0.199` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `TST-PRO-165` (`TST-PRO-165.1`–`.4`) covering synthetic-SHA/ancestry/trailer/agent-contamination rejection, append-only `po_sessions.jsonl` persistence & diff guard, latest-row-per-week reader parity (`read_po_minutes` non-doubling), and opt-in signed-commit verification + unsigned advisory. |
 | `1.0.198` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `TST-PRO-164` (`TST-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python verification and `--weekly` / `--base-ref` governance checks PASS. |
 | `1.0.197` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Added `[Planned]` `TST-PRO-164` (`TST-PRO-164.1`–`.4`) covering commit-attributed `REQ-PRO-120.2` sign-off followed by autonomous edits, autonomous tampering rejection, `--weekly` post-codification & metadata-only `Q1`–`Q5` scoping vs. strict non-weekly enforcement, and `--weekly` archaeology skip + grouped `stdout` summary table. |
 | `1.0.194` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `TST-PRO-163` (`TST-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after `190/190` Python tests, `ReleaseCiAndLintConfigContractTest`, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |

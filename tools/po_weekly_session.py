@@ -13,11 +13,13 @@ Replaces unsustainable per-Schicht Layer-4 human checkpoints with one prepared
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import random
 import re
 import subprocess
 import sys
+import tempfile
 
 TOOLS_DIR = os.path.dirname(os.path.abspath(__file__))
 REPO_ROOT = os.path.abspath(os.path.join(TOOLS_DIR, ".."))
@@ -46,21 +48,55 @@ def load_po_sessions(jsonl_path=DEFAULT_PO_SESSIONS_PATH):
     return rows
 
 
+def resolve_latest_po_sessions_by_week(rows):
+    """Resolves the latest chronologically appended row per iso_week."""
+    latest = {}
+    for r in rows or ():
+        if isinstance(r, dict) and r.get("iso_week"):
+            latest[str(r.get("iso_week")).strip()] = r
+    return latest
+
+
 def save_po_session_record(record, jsonl_path=DEFAULT_PO_SESSIONS_PATH):
-    os.makedirs(os.path.dirname(jsonl_path), exist_ok=True)
-    rows = load_po_sessions(jsonl_path)
-    week = record["iso_week"]
-    updated = [r for r in rows if r.get("iso_week") != week]
-    updated.append(record)
-    updated.sort(key=lambda r: r.get("iso_week", ""))
-    with open(jsonl_path, "w", encoding="utf-8") as f:
-        for r in updated:
-            f.write(json.dumps(r, sort_keys=True) + "\n")
+    """Appends record atomically preserving prior bytes verbatim (REQ-PRO-165.2); safe for bare relative paths."""
+    abs_path = os.path.abspath(jsonl_path)
+    parent_dir = os.path.dirname(abs_path)
+    os.makedirs(parent_dir, exist_ok=True)
+    existing_bytes = b""
+    if os.path.isfile(abs_path):
+        with open(abs_path, "rb") as rf:
+            existing_bytes = rf.read()
+    prev = resolve_latest_po_sessions_by_week(load_po_sessions(abs_path)).get(str(record.get("iso_week") or "").strip())
+    if prev is not None:
+        if "supersedes_recorded_at" not in record and prev.get("recorded_at") is not None:
+            record["supersedes_recorded_at"] = prev.get("recorded_at")
+        if "supersedes_status" not in record and prev.get("status") is not None:
+            record["supersedes_status"] = prev.get("status")
+    prefix = existing_bytes + (b"\n" if existing_bytes and not existing_bytes.endswith(b"\n") else b"")
+    new_line = (json.dumps(record, sort_keys=True) + "\n").encode("utf-8")
+    tmp_path = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=parent_dir, delete=False, prefix=".po_sessions.", suffix=".tmp") as tf:
+            tmp_path = tf.name
+            if prefix:
+                tf.write(prefix)
+            tf.write(new_line)
+            tf.flush()
+            os.fsync(tf.fileno())
+        os.replace(tmp_path, abs_path)
+        tmp_path = None
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass
     return jsonl_path
 
 
 def get_last_approved_baseline_sha(jsonl_path=DEFAULT_PO_SESSIONS_PATH, fallback_sha="508e528d"):
-    approved = [r for r in load_po_sessions(jsonl_path) if r.get("status") == "APPROVED" and r.get("baseline_sha")]
+    latest_by_week = resolve_latest_po_sessions_by_week(load_po_sessions(jsonl_path))
+    approved = [r for r in latest_by_week.values() if r.get("status") == "APPROVED" and r.get("baseline_sha")]
     if not approved:
         return fallback_sha
     approved.sort(key=lambda r: r.get("iso_week", ""))
@@ -347,6 +383,7 @@ def stamp_approved_baseline_in_docs(
     repo_root=REPO_ROOT,
     po_sessions_path=DEFAULT_PO_SESSIONS_PATH,
     require_session_record=True,
+    require_trailer_commit=True,
 ):
     """
     Stamps Last-Approved-Baseline and resets Working-Tip-State: Clean across target governed
@@ -361,7 +398,9 @@ def stamp_approved_baseline_in_docs(
 
     if require_session_record:
         sessions = verify_requirement_governance.load_authentic_po_sessions(
-            repo_root=repo_root, po_sessions_path=po_sessions_path
+            repo_root=repo_root,
+            po_sessions_path=po_sessions_path,
+            require_trailer_commit=require_trailer_commit,
         )
         if not verify_requirement_governance.is_authentic_baseline_anchor(week_label, sha_clean, sessions):
             raise ValueError(
@@ -416,20 +455,28 @@ def record_po_session(
     if performed:
         if not baseline_sha:
             raise ValueError("baseline_sha is required when recording an approved PO session.")
-        if not HEX_SHA_RE.match(str(baseline_sha).strip()):
+        sha_clean = str(baseline_sha).strip()
+        if not HEX_SHA_RE.match(sha_clean):
             raise ValueError("baseline_sha must be a valid 7-40 character git commit SHA.")
+        resolved_commit = _git_output(["rev-parse", "--verify", "--quiet", f"{sha_clean}^{{commit}}"], repo_root=repo_root).strip()
+        if not resolved_commit or not verify_requirement_governance._sha_prefix_match(sha_clean, resolved_commit):
+            raise ValueError(f"baseline_sha '{sha_clean}' does not resolve to a real git commit in {repo_root}.")
         if not verify_requirement_governance._is_human_approver(approver):
             raise ValueError(f"Approver '{approver}' must be an authentic human approver.")
-        if minutes is None or float(minutes) <= 0:
-            raise ValueError("Positive measured --minutes is required when recording an approved PO session.")
-        trailer = f"Human-Approved: {approver} {today} baseline={baseline_sha}"
+        try:
+            mins_val = float(minutes) if minutes is not None else float("nan")
+        except (TypeError, ValueError):
+            mins_val = float("nan")
+        if not math.isfinite(mins_val) or mins_val <= 0:
+            raise ValueError("Positive finite measured --minutes is required when recording an approved PO session.")
+        trailer = f"Human-Approved: {approver} {today} baseline={sha_clean}"
         record = {
             "schema_version": "1.0.0",
             "iso_week": week_label,
             "status": "APPROVED",
             "approver": approver,
-            "baseline_sha": baseline_sha,
-            "minutes": round(float(minutes), 1),
+            "baseline_sha": sha_clean,
+            "minutes": round(mins_val, 1),
             "human_approved_trailer": trailer,
             "deviation": None,
             "notes": notes,
@@ -439,12 +486,13 @@ def record_po_session(
         if stamp_all or stamp_docs:
             stamp_approved_baseline_in_docs(
                 iso_week=week_label,
-                baseline_sha=baseline_sha,
+                baseline_sha=sha_clean,
                 approver=approver,
                 doc_paths=None if stamp_all else stamp_docs,
                 repo_root=repo_root,
                 po_sessions_path=po_sessions_path,
                 require_session_record=True,
+                require_trailer_commit=False,
             )
         if tag_git:
             tag_name = f"po-approved/{week_label}"
@@ -489,11 +537,25 @@ def record_po_session(
 
 
 def ensure_weekly_session_truthfulness(iso_week, po_sessions_path=DEFAULT_PO_SESSIONS_PATH, reviews_dir=DEFAULT_REVIEWS_DIR):
-    """Ceremony 2 check: if no APPROVED session exists for iso_week, record truthful NOT_PERFORMED deviation."""
+    """Ceremony 2 check: if no APPROVED session exists for iso_week, record truthful NOT_PERFORMED deviation idempotently."""
     week_label, _, _ = method_scorecard.parse_iso_week(iso_week)
-    for r in load_po_sessions(po_sessions_path):
-        if r.get("iso_week") == week_label and r.get("status") == "APPROVED":
-            return r
+    latest = resolve_latest_po_sessions_by_week(load_po_sessions(po_sessions_path)).get(week_label)
+    if latest is not None:
+        st = str(latest.get("status") or "").strip().upper()
+        if st == "APPROVED":
+            return latest
+        if st == "NOT_PERFORMED":
+            os.makedirs(reviews_dir, exist_ok=True)
+            dev_path = os.path.join(reviews_dir, f"po_deviation_{week_label}.md")
+            if not os.path.isfile(dev_path):
+                with open(dev_path, "w", encoding="utf-8") as f:
+                    f.write(
+                        f"# Open Deviation: PO session not performed ({week_label})\n\n"
+                        f"* **Status**: `NOT_PERFORMED` (Zero synthetic approval generated — `ATT-9545`)\n"
+                        f"* **Recorded At**: `{latest.get('recorded_at', '')}`\n"
+                        f"* **Notes**: {latest.get('notes', '')}\n"
+                    )
+            return latest
     return record_po_session(
         week_label,
         performed=False,

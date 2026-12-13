@@ -21,6 +21,7 @@ import ast
 import csv
 import datetime
 import json
+import math
 import os
 import re
 import subprocess
@@ -2187,12 +2188,13 @@ def _collect_po_session_review_deviations(rev_dir):
     return deviations
 
 
-def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_deviations=False):
+def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_deviations=False, require_signed=None):
     """
-    REQ-PRO-062.4 / TST-PRO-062.2 / REQ-PRO-142.3 (ATT-9516):
+    REQ-PRO-062.4 / TST-PRO-062.2 / REQ-PRO-142.3 (ATT-9516) / REQ-PRO-165 (ATT-10506):
     Verifies that independent QA review records (Weekly PO Decision Session / Cross-Vendor AI /
-    historical Ceremony 2) exist in docs/engineering/reviews/ and satisfy schema requirements,
-    while prominently surfacing any NOT PERFORMED / SKIPPED records as open deviations.
+    historical Ceremony 2) exist in docs/engineering/reviews/ and satisfy schema & git-backed
+    authenticity requirements, while prominently surfacing any NOT PERFORMED / SKIPPED records
+    as open deviations and unsigned-commit advisories.
     """
     if repo_root is None:
         repo_root = os.getcwd()
@@ -2308,6 +2310,17 @@ def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_de
             return False, [f"ERROR: No valid, non-empty independent review records found in {rev_dir}"]
 
         msgs = [f"PASS: Verified {valid_files} independent review record(s) in {rev_dir}."]
+        ledger_ok = True
+        ledger_errors = []
+        if has_po_sessions:
+            ledger_ok, ledger_errors, ledger_advisories = verify_po_sessions_ledger(
+                repo_root=repo_root,
+                po_sessions_path=os.path.join(rev_dir, "po_sessions.jsonl"),
+                require_signed=require_signed,
+            )
+            msgs.extend(ledger_advisories)
+            if not ledger_ok:
+                msgs.extend(ledger_errors)
         for dev in po_deviations:
             msgs.append(dev)
         if deferred_records:
@@ -2316,6 +2329,8 @@ def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_de
                 f"NOT PERFORMED / SKIPPED in {rev_dir} (per-Schicht Layer-4 superseded by weekly PO decision session "
                 f"in po_weekly_session.py / Wochen Review & Retro)."
             )
+        if not ledger_ok:
+            return False, msgs
         if fail_on_open_deviations and (po_deviations or deferred_records):
             return False, msgs
         return True, msgs
@@ -8313,6 +8328,17 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
 DOC_HEADER_CUTOFF_TS = 1794934635  # ATT-8163 baseline commit timestamp; enforces post-ATT-8164 edits
 COMMIT_HYGIENE_CUTOFF_TS = 1794939034  # ATT-8164 baseline commit timestamp; enforces post-ATT-8165 commits
 COMMIT_TRAILER_HYGIENE_CUTOFF_TS = 1796645700  # ATT-9525 baseline timestamp; enforces post-ATT-9525 agent trailers
+PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671  # 9341a99f (2026-12-07); enforces post-Q50-07 append-only po_sessions.jsonl
+_PO_SESSION_TRAILER_BASELINE_RE = re.compile(r"^\s*Human-Approved\s*:\s*(.+?)\bbaseline=([0-9a-fA-F]{7,40})\b(.*)$")
+_AGENT_CONTAMINATION_TRAILER_RE = re.compile(r"^\s*(?:Agent-Role|Agent-Model|AI-Role|Jira-Actor)\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
+_INTERACTIVE_PO_TRAILER_RE = re.compile(r"^\s*Interactive-PO\s*:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_HUMAN_APPROVED_LINE_RE = re.compile(r"^\s*Human-Approved\s*:\s*(.+?)\s*$", re.MULTILINE)
+# Pinned pre-Q50-07 legacy records (still live-verified in git for commit, ancestry, reachability, approver & trailer).
+_PRE_CUTOFF_LEGACY_PO_SESSIONS = {
+    ("2026-KW47", "15917fac1f1c4d7c7047aa647eda511ae91c1107"): ("42075fc94445c10c3adb7cb9884665b1a367bbd0", "Rainer Blind (PO)"),
+    ("2026-KW48", "3d0dfa29c8f38f1908c856b9aa26393a9606a625"): ("9341a99f32fe51171de17449ae42aeb3ef742006", "Rainer Blind (PO)"),
+}
+_PRE_CUTOFF_CUMULATIVE_SESSION_WEEKS = {"9341a99f32fe51171de17449ae42aeb3ef742006": frozenset({"2026-KW48", "2026-KW49"})}
 _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
 _PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
@@ -8390,53 +8416,230 @@ def _sha_prefix_match(sha_a, sha_b):
     return a.startswith(b) or b.startswith(a)
 
 
-def _is_authentic_po_session_record(rec):
-    """Validates that a po_sessions.jsonl row represents an authentic human-approved baseline."""
+def _is_syntactic_po_session_record(rec):
+    """Syntactic validation for APPROVED po_sessions.jsonl row (REQ-PRO-165.1)."""
     if not isinstance(rec, dict) or rec.get("status") != "APPROVED":
         return False
     iso_week = str(rec.get("iso_week") or "").strip()
     baseline_sha = str(rec.get("baseline_sha") or "").strip()
-    if not re.match(r"^\d{4}-KW\d{2}$", iso_week):
+    approver = str(rec.get("approver") or "").strip()
+    if not (re.match(r"^\d{4}-KW\d{2}$", iso_week) and re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha) and _is_human_approver(approver)):
         return False
-    if not re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha):
+    raw_trailer = rec.get("human_approved_trailer")
+    if not isinstance(raw_trailer, str) or "\n" in raw_trailer or "\r" in raw_trailer:
         return False
-    if not _is_human_approver(rec.get("approver")):
-        return False
-    trailer = str(rec.get("human_approved_trailer") or "")
-    if not _HUMAN_TRAILER_RE.search(trailer):
+    m_tr = _PO_SESSION_TRAILER_BASELINE_RE.match(raw_trailer.strip())
+    if not m_tr or approver not in m_tr.group(1) or not _sha_prefix_match(m_tr.group(2), baseline_sha):
         return False
     try:
-        if float(rec.get("minutes") or 0) <= 0:
-            return False
+        mins = float(rec.get("minutes"))
+        return math.isfinite(mins) and mins > 0
     except (TypeError, ValueError):
         return False
-    return True
 
 
-def load_authentic_po_sessions(repo_root=None, po_sessions_path=None):
-    """Loads authentic Human-Approved baseline records from po_sessions.jsonl."""
-    if po_sessions_path is None:
-        if repo_root is None:
-            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-        po_sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
-    if not os.path.isfile(po_sessions_path):
-        return []
-    records = []
+def _git_run_checked(args, cwd, timeout=15):
     try:
-        with open(po_sessions_path, "r", encoding="utf-8") as fh:
+        p = subprocess.run(["git", "-C", cwd] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=timeout, check=False)
+        return p.returncode, p.stdout
+    except Exception:
+        return 1, ""
+
+
+def _commit_has_unapproved_agent_contamination(commit_msg):
+    """True if commit carries Agent-Role/Agent-Model/AI-Role/Jira-Actor without valid human Interactive-PO."""
+    if not _AGENT_CONTAMINATION_TRAILER_RE.search(commit_msg or ""):
+        return False
+    return not any(
+        _is_human_approver(m.group(1).strip()) and not _SYNTHETIC_HUMAN_APPROVED_RE.match(m.group(1).strip())
+        for m in _INTERACTIVE_PO_TRAILER_RE.finditer(commit_msg or "")
+    )
+
+
+def _resolve_require_signed(require_signed):
+    return bool(require_signed) if require_signed is not None else str(os.environ.get("ATT_REQUIRE_SIGNED_PO_COMMITS") or "").strip() == "1"
+
+
+def _po_session_row_signature(rec):
+    """Canonical tuple binding all security-relevant fields of a syntactically valid APPROVED row."""
+    return (str(rec.get("iso_week") or "").strip(), str(rec.get("baseline_sha") or "").strip().lower(), str(rec.get("approver") or "").strip(), str(rec.get("human_approved_trailer") or "").strip(), round(float(rec.get("minutes")), 1), str(rec.get("notes") or ""), rec.get("recorded_at"))
+
+
+def _snapshot_matches_approved_row(snap_text, rec, resolved_sha):
+    target_sig = _po_session_row_signature(rec)
+    for sln in (snap_text or "").splitlines():
+        s = sln.strip()
+        if not s:
+            continue
+        try:
+            srec = json.loads(s)
+        except Exception:
+            continue
+        if _is_syntactic_po_session_record(srec) and _po_session_row_signature(srec) == target_sig and _sha_prefix_match(str(srec.get("baseline_sha") or ""), resolved_sha):
+            return True
+    return False
+
+
+def _validate_po_session_record(rec, repo_root=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Git-backed authenticity validation for APPROVED po_sessions.jsonl row (REQ-PRO-165.1/.4). Returns (ok, reason, meta)."""
+    if not _is_syntactic_po_session_record(rec):
+        return False, "failed syntactic APPROVED record / mandatory Human-Approved baseline=<sha> checks", {}
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    eff_signed = _resolve_require_signed(require_signed)
+    iso_week = str(rec.get("iso_week") or "").strip()
+    baseline_sha = str(rec.get("baseline_sha") or "").strip()
+    approver = str(rec.get("approver") or "").strip()
+    trailer = str(rec.get("human_approved_trailer") or "").strip()
+    trailer_sha = _PO_SESSION_TRAILER_BASELINE_RE.match(trailer).group(2).strip()
+
+    rc_rev, out_rev = _git_run_checked(["rev-parse", "--verify", "--quiet", f"{baseline_sha}^{{commit}}"], root)
+    resolved_sha = out_rev.strip().lower()
+    if rc_rev != 0 or not re.match(r"^[0-9a-f]{40}$", resolved_sha) or not _sha_prefix_match(baseline_sha, resolved_sha):
+        return False, f"baseline_sha '{baseline_sha}' does not resolve to a real git commit in {root}", {}
+    if not _sha_prefix_match(trailer_sha, resolved_sha):
+        return False, f"trailer baseline '{trailer_sha}' does not match resolved baseline commit '{resolved_sha}'", {}
+
+    meta = {"iso_week": iso_week, "resolved_baseline_sha": resolved_sha, "session_sha": None, "legacy_grandfathered": False, "sig_status": None, "advisory": None}
+    if not require_trailer_commit:
+        return True, "ok (staged baseline commit verified)", meta
+
+    rc_log, out_log = _git_run_checked(["log", "HEAD", "--fixed-strings", f"--grep={trailer}", "--format=%H"], root)
+    candidates = [ln.strip().lower() for ln in out_log.splitlines() if ln.strip()] if rc_log == 0 else []
+    matched_sha, rejections = None, []
+    for c_sha in candidates:
+        rc_b, body = _git_run_checked(["show", "-s", "--format=%B", c_sha], root)
+        if rc_b != 0 or trailer not in [ln.strip() for ln in body.splitlines()]:
+            continue
+        if _commit_has_unapproved_agent_contamination(body):
+            rejections.append(f"commit {c_sha[:8]} carries autonomous agent trailers without valid Interactive-PO:")
+            continue
+        if _git_run_checked(["merge-base", "--is-ancestor", resolved_sha, c_sha], root)[0] != 0:
+            rejections.append(f"baseline {resolved_sha[:8]} is not an ancestor of trailer commit {c_sha[:8]}")
+            continue
+        snap = _git_show_path_at(c_sha, "docs/engineering/reviews/po_sessions.jsonl", root)
+        if snap is not None and not _snapshot_matches_approved_row(snap, rec, resolved_sha):
+            rejections.append(f"commit {c_sha[:8]} po_sessions.jsonl snapshot does not match row content (minutes/notes/approver/trailer/recorded_at) for {iso_week} @ {resolved_sha[:8]}")
+            continue
+        matched_sha = c_sha
+        break
+
+    if matched_sha is None and allow_legacy_cumulative:
+        legacy = _PRE_CUTOFF_LEGACY_PO_SESSIONS.get((iso_week, resolved_sha))
+        if legacy is not None:
+            exp_sha, exp_app = legacy
+            if approver != exp_app:
+                return False, f"legacy record {iso_week} approver '{approver}' does not match pinned approver '{exp_app}'", meta
+            rc_lr, out_lr = _git_run_checked(["rev-parse", "--verify", "--quiet", f"{exp_sha}^{{commit}}"], root)
+            rc_lb, leg_body = _git_run_checked(["show", "-s", "--format=%B", exp_sha], root)
+            has_ha = any(exp_app in m.group(1) and not _SYNTHETIC_HUMAN_APPROVED_RE.match(m.group(1).strip()) for m in _HUMAN_APPROVED_LINE_RE.finditer(leg_body or ""))
+            if (rc_lr == 0 and out_lr.strip().lower() == exp_sha and rc_lb == 0 and has_ha
+                    and _git_run_checked(["merge-base", "--is-ancestor", resolved_sha, exp_sha], root)[0] == 0
+                    and _git_run_checked(["merge-base", "--is-ancestor", exp_sha, "HEAD"], root)[0] == 0
+                    and not _commit_has_unapproved_agent_contamination(leg_body)):
+                matched_sha = exp_sha
+                meta["legacy_grandfathered"] = True
+
+    if matched_sha is None:
+        return False, "; ".join(rejections) if rejections else f"no reachable git commit carries exact Human-Approved trailer '{trailer}' with ancestor {resolved_sha[:8]}", meta
+
+    meta["session_sha"] = matched_sha
+    rc_sig, out_sig = _git_run_checked(["show", "-s", "--format=%G?", matched_sha], root)
+    sig_status = out_sig.strip() if rc_sig == 0 else ""
+    meta["sig_status"] = sig_status
+    if eff_signed and sig_status not in ("G", "U"):
+        return False, f"backing PO session commit {matched_sha[:8]} is not validly signed (git %G?='{sig_status or 'N'}'; --require-signed-po-commits active)", meta
+
+    advisories = []
+    if meta["legacy_grandfathered"]:
+        advisories.append(f"INFO: {iso_week} verified via pinned pre-Q50-07 legacy commit {matched_sha[:8]} (live ancestry & approver verified).")
+    if not eff_signed and sig_status not in ("G", "U"):
+        advisories.append(f"INFO (Unsigned PO Commit Advisory): {iso_week} backing commit {matched_sha[:8]} is unsigned (%G?='{sig_status or 'N'}'; enable commit signing + --require-signed-po-commits for cryptographic non-repudiation).")
+    if advisories:
+        meta["advisory"] = " | ".join(advisories)
+    return True, "ok", meta
+
+
+def _is_authentic_po_session_record(rec, repo_root=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Validates that a po_sessions.jsonl row represents an authentic git-backed human-approved baseline."""
+    return _validate_po_session_record(rec, repo_root=repo_root, require_trailer_commit=require_trailer_commit, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)[0]
+
+
+def resolve_latest_po_sessions(records):
+    """Resolves the latest chronologically appended row per iso_week."""
+    latest = {}
+    for rec in records or ():
+        if isinstance(rec, dict) and rec.get("iso_week"):
+            latest[str(rec.get("iso_week")).strip()] = rec
+    return latest
+
+
+def load_authentic_po_sessions(repo_root=None, po_sessions_path=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Loads authentic git-backed Human-Approved baseline records (latest row per week) from po_sessions.jsonl."""
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(path):
+        return []
+    raw_records = []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
             for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except Exception:
-                    continue
-                if _is_authentic_po_session_record(rec):
-                    records.append(rec)
+                if line.strip():
+                    try:
+                        rec = json.loads(line)
+                        if isinstance(rec, dict):
+                            raw_records.append(rec)
+                    except Exception:
+                        pass
     except OSError:
         return []
-    return records
+    latest_by_week = resolve_latest_po_sessions(raw_records)
+    return [latest_by_week[w] for w in sorted(latest_by_week) if _is_authentic_po_session_record(latest_by_week[w], repo_root=root, require_trailer_commit=require_trailer_commit, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)]
+
+
+def verify_po_sessions_ledger(repo_root=None, po_sessions_path=None, require_signed=None, allow_legacy_cumulative=True):
+    """Audits every row in po_sessions.jsonl (all APPROVED rows, malformed JSON, cross-week replay; skips git on NOT_PERFORMED)."""
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(path):
+        return True, [], []
+    errors, advisories, session_sha_weeks = [], [], {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw_lines = fh.readlines()
+    except OSError as exc:
+        return False, [f"ERROR: Failed to read {path}: {exc}"], []
+    for lineno, raw in enumerate(raw_lines, start=1):
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            rec = json.loads(s)
+        except Exception as exc:
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} contains malformed JSON: {exc} (REQ-PRO-165.1).")
+            continue
+        if not isinstance(rec, dict):
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} is not a JSON object (REQ-PRO-165.1).")
+            continue
+        st = str(rec.get("status") or "").strip().upper()
+        if st in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
+            continue
+        if st != "APPROVED":
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} has unsupported status '{rec.get('status')}' (REQ-PRO-165.1).")
+            continue
+        ok, reason, meta = _validate_po_session_record(rec, repo_root=root, require_trailer_commit=True, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)
+        if not ok:
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} ({rec.get('iso_week')}) failed authenticity verification: {reason} (REQ-PRO-165.1).")
+            continue
+        if meta.get("session_sha") and meta.get("iso_week"):
+            session_sha_weeks.setdefault(meta["session_sha"], set()).add(meta["iso_week"])
+        if meta.get("advisory"):
+            advisories.append(meta["advisory"])
+    for s_sha, weeks in sorted(session_sha_weeks.items()):
+        if len(weeks) > 1:
+            allowed = _PRE_CUTOFF_CUMULATIVE_SESSION_WEEKS.get(s_sha, frozenset()) if allow_legacy_cumulative else frozenset()
+            if not weeks.issubset(allowed):
+                errors.append(f"ERROR: po_sessions.jsonl cross-week replay detected: backing session commit {s_sha[:8]} is reused across distinct ISO weeks {sorted(weeks)} (REQ-PRO-165.1).")
+    return len(errors) == 0, errors, advisories
 
 
 def is_authentic_baseline_anchor(iso_week, sha, po_sessions):
@@ -8865,7 +9068,7 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
                 ).decode("utf-8", errors="replace")
-                has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg))
+                has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg)) and not _commit_has_unapproved_agent_contamination(msg)
                 step_text = _git_show_path_at(c_sha, rel_path, repo_root)
                 commit_steps.append((c_sha, c_ts, has_human_trailer, step_text))
     except Exception:
@@ -8886,26 +9089,16 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
 
 
 def _approved_session_keys(jsonl_text):
-    """Returns set of canonical keys for authentic APPROVED rows in jsonl_text."""
+    """Returns set of canonical row signatures for syntactically valid APPROVED rows in jsonl_text."""
     keys = set()
-    if not jsonl_text:
-        return keys
-    for line in jsonl_text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except Exception:
-            continue
-        if _is_authentic_po_session_record(rec):
-            keys.add((
-                str(rec.get("iso_week") or "").strip(),
-                str(rec.get("baseline_sha") or "").strip().lower(),
-                str(rec.get("approver") or "").strip(),
-                str(rec.get("human_approved_trailer") or "").strip(),
-                round(float(rec.get("minutes")), 1),
-            ))
+    for line in (jsonl_text or "").splitlines():
+        if line.strip():
+            try:
+                rec = json.loads(line)
+                if _is_syntactic_po_session_record(rec):
+                    keys.add(_po_session_row_signature(rec))
+            except Exception:
+                pass
     return keys
 
 
@@ -8915,11 +9108,13 @@ def verify_work_product_headers(
     check_diff=True,
     cutoff_ts=DOC_HEADER_CUTOFF_TS,
     po_sessions_path=None,
+    require_signed=None,
 ):
     """
     Validates standardized work-product headers, monotonic version bumps on body changes,
     two-field baseline anchoring ('Last-Approved-Baseline' + 'Working-Tip-State'),
-    and human-only Approved status enforcement (REQ-PRO-120 / GP 2.2 / SUP.8 BP2).
+    git-backed po_sessions.jsonl authenticity + append-only immutability,
+    and human-only Approved status enforcement (REQ-PRO-120 / REQ-PRO-165 / GP 2.2 / SUP.8 BP2).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -8927,14 +9122,23 @@ def verify_work_product_headers(
     sessions_rel = os.path.join("docs", "engineering", "reviews", "po_sessions.jsonl")
     resolved_sessions_path = po_sessions_path or os.path.join(repo_root, sessions_rel)
     authentic_sessions = load_authentic_po_sessions(
-        repo_root=repo_root, po_sessions_path=resolved_sessions_path
+        repo_root=repo_root,
+        po_sessions_path=resolved_sessions_path,
+        require_signed=require_signed,
     )
 
     governed = discover_governed_work_products(repo_root=repo_root)
-    if not governed:
-        return True, ["PASS: Zero governed work products discovered."]
-
     errors = []
+
+    if os.path.isfile(resolved_sessions_path):
+        ledger_ok, ledger_errors, _ = verify_po_sessions_ledger(
+            repo_root=repo_root,
+            po_sessions_path=resolved_sessions_path,
+            require_signed=require_signed,
+        )
+        if not ledger_ok:
+            errors.extend(ledger_errors)
+
     parsed_current = {}
     for rel_path in governed:
         abs_path = os.path.join(repo_root, rel_path)
@@ -9008,26 +9212,47 @@ def verify_work_product_headers(
     if check_diff:
         resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root)
         if resolved_base:
-            # Guard po_sessions.jsonl against agent-forged APPROVED entries in git diff
-            if po_sessions_path is None and os.path.isfile(resolved_sessions_path):
+            # Guard po_sessions.jsonl against agent-forged APPROVED entries, deletion, and in-place rewrites
+            if po_sessions_path is None:
                 s_dirty, s_old, s_steps, s_pre_cutoff = _inspect_git_path_signoff(
                     sessions_rel, resolved_base, repo_root, cutoff_ts
                 )
-                with open(resolved_sessions_path, "r", encoding="utf-8") as sf:
-                    s_cur = sf.read()
-                if not s_pre_cutoff and (s_dirty or (s_old != s_cur)):
+                s_cur = None
+                if os.path.isfile(resolved_sessions_path):
+                    with open(resolved_sessions_path, "r", encoding="utf-8") as sf:
+                        s_cur = sf.read()
+                if (s_old is not None or s_cur is not None) and not s_pre_cutoff and (s_dirty or (s_old != s_cur)):
+                    append_cutoff_ts = (
+                        PO_SESSION_APPEND_ONLY_CUTOFF_TS if cutoff_ts == DOC_HEADER_CUTOFF_TS else cutoff_ts
+                    )
+                    reported_forged = False
+                    reported_append_only = False
                     prev_s_txt = s_old
                     for s_sha, s_ts, s_human_trailer, s_step_txt in s_steps:
-                        if s_ts is not None and cutoff_ts and s_ts <= cutoff_ts:
-                            prev_s_txt = s_step_txt
-                            continue
-                        new_approved = _approved_session_keys(s_step_txt) - _approved_session_keys(prev_s_txt)
-                        if new_approved and (s_sha is None or not s_human_trailer):
-                            errors.append(
-                                f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) without committed "
-                                f"Human-Approved:/Interactive-PO: trailer (REQ-PRO-120.2)."
-                            )
-                            break
+                        if not (s_ts is not None and cutoff_ts and s_ts <= cutoff_ts):
+                            new_approved = _approved_session_keys(s_step_txt) - _approved_session_keys(prev_s_txt)
+                            if new_approved and not reported_forged:
+                                if s_sha is None or not s_human_trailer:
+                                    errors.append(f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) without uncontaminated committed Human-Approved:/Interactive-PO: trailer (REQ-PRO-120.2 / REQ-PRO-165.2).")
+                                    reported_forged = True
+                                else:
+                                    rc_cm, cm_body = _git_run_checked(["show", "-s", "--format=%B", s_sha], repo_root)
+                                    cm_lines = [ln.strip() for ln in cm_body.splitlines()] if rc_cm == 0 else []
+                                    if any(
+                                        k[3] not in cm_lines and (_PRE_CUTOFF_LEGACY_PO_SESSIONS.get((k[0], k[1])) or (None, None))[0] != s_sha
+                                        for k in new_approved
+                                    ):
+                                        errors.append(f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) whose Human-Approved trailer does not match commit {s_sha[:8]} (REQ-PRO-120.2 / REQ-PRO-165.2).")
+                                        reported_forged = True
+                        if not (s_ts is not None and append_cutoff_ts and s_ts <= append_cutoff_ts):
+                            prev_lines = [ln for ln in (prev_s_txt or "").splitlines() if ln.strip()]
+                            if prev_lines and not reported_append_only:
+                                if s_step_txt is None:
+                                    errors.append(f"ERROR: {sessions_rel} was deleted, violating append-only ledger semantics (REQ-PRO-165.2).")
+                                    reported_append_only = True
+                                elif [ln for ln in s_step_txt.splitlines() if ln.strip()][:len(prev_lines)] != prev_lines:
+                                    errors.append(f"ERROR: {sessions_rel} violates append-only ledger semantics (historical row(s) deleted, reordered, or modified in place; append a superseding row instead) (REQ-PRO-165.2).")
+                                    reported_append_only = True
                         prev_s_txt = s_step_txt
 
             for rel_path in governed:
@@ -9192,6 +9417,8 @@ def verify_work_product_headers(
 
     if errors:
         return False, errors
+    if not governed:
+        return True, ["PASS: Zero governed work products discovered."]
     return True, [f"PASS: Work-product headers & human-only approval verified across {len(governed)} governed document(s)."]
 
 
@@ -10338,6 +10565,7 @@ def verify_governance(
     repo_root=None,
     check_req_quality=None,
     weekly=False,
+    require_signed=None,
 ):
     """
     Main governance validation entrypoint.
@@ -10484,6 +10712,7 @@ def verify_governance(
             repo_root=repo_root,
             base_ref=base_ref,
             check_diff=(diff_text is None),
+            require_signed=require_signed,
         )
         _record(hdr_ok, hdr_diag)
 
@@ -10742,6 +10971,11 @@ def main(argv=None):
         "--fail-on-review-deviations",
         action="store_true",
         help="With --check-reviews, fail non-zero if any NOT PERFORMED / SKIPPED weekly or sprint review open deviation exists.",
+    )
+    parser.add_argument(
+        "--require-signed-po-commits",
+        action="store_true",
+        help="Require cryptographic git commit signatures (%%G? in G/U) on backing Human-Approved PO session commits (REQ-PRO-165.4).",
     )
     parser.add_argument(
         "--revert-for-ticket",
@@ -11242,6 +11476,7 @@ def main(argv=None):
             sprint_name=target_sprint,
             repo_root=args.repo_root,
             fail_on_open_deviations=args.fail_on_review_deviations,
+            require_signed=(True if args.require_signed_po_commits else None),
         )
         _record_check(ok, diag)
 
@@ -11285,7 +11520,12 @@ def main(argv=None):
         _record_check(ok, diag)
 
     if args.check_doc_headers:
-        ok, diag = verify_work_product_headers(repo_root=args.repo_root, base_ref=args.base_ref, check_diff=True)
+        ok, diag = verify_work_product_headers(
+            repo_root=args.repo_root,
+            base_ref=args.base_ref,
+            check_diff=True,
+            require_signed=(True if args.require_signed_po_commits else None),
+        )
         _record_check(ok, diag)
 
     if args.check_living_doc_layout:
@@ -11386,6 +11626,7 @@ def main(argv=None):
         fail_on_orphans=args.fail_on_orphans,
         repo_root=args.repo_root,
         weekly=args.weekly,
+        require_signed=(True if args.require_signed_po_commits else None),
     )
 
     for msg in diagnostics:

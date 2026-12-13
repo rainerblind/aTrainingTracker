@@ -12,6 +12,7 @@ and optionally posts a compact scorecard to the rolling Wochen Review & Retro ti
 import argparse
 import datetime as dt
 import json
+import math
 import os
 import re
 import subprocess
@@ -325,21 +326,32 @@ def aggregate_process_metrics(jsonl_path, start_date, end_date, process_version=
 
 
 def read_po_minutes(po_sessions_path, iso_week):
-    """Read measured PO session minutes for iso_week from po_sessions.jsonl; returns None if unrecorded."""
+    """Read measured PO session minutes for iso_week strictly from the latest APPROVED row in po_sessions.jsonl; returns None otherwise."""
     if not os.path.isfile(po_sessions_path):
         return None
-    total = 0.0
-    found = False
+    target_week = str(iso_week or "").strip()
+    if not target_week:
+        return None
+    latest_row = None
     with open(po_sessions_path, "r", encoding="utf-8") as f:
         for line in f:
             line = line.strip()
             if not line:
                 continue
             rec = json.loads(line)
-            if rec.get("iso_week") == iso_week and rec.get("minutes") is not None:
-                total += float(rec["minutes"])
-                found = True
-    return round(total, 1) if found else None
+            if isinstance(rec, dict) and str(rec.get("iso_week") or "").strip() == target_week:
+                latest_row = rec
+    if latest_row is None or str(latest_row.get("status") or "").strip().upper() != "APPROVED":
+        return None
+    if latest_row.get("minutes") is None:
+        return None
+    try:
+        mins = float(latest_row["minutes"])
+    except (TypeError, ValueError):
+        return None
+    if not math.isfinite(mins) or mins <= 0:
+        return None
+    return round(mins, 1)
 
 
 def read_po_session_status_and_deviations(po_sessions_path, iso_week, reviews_dir=None, today=None):
