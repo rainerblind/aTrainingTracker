@@ -7527,9 +7527,9 @@ class TestRequirementQualityGovernance(unittest.TestCase):
         self.assertIn("## 8. Retired & Superseded Requirements (Traceability Archive)", pilot_text)
         self.assertLessEqual(len(pilot_text.splitlines()), 4000)
 
-        # All 50 REQs pass Q1-Q5 with 0 violations
+        # All >= 50 pilot shard REQs pass Q1-Q5 with 0 violations (one-directional lower bound, ATT-10515)
         all_pilot_ids = re.findall(r"^### (REQ-[A-Z0-9_-]+):", pilot_text, flags=re.MULTILINE)
-        self.assertEqual(len(all_pilot_ids), 50)
+        self.assertGreaterEqual(len(all_pilot_ids), 50)
         ok, diag, rep = verify_requirement_quality(
             repo_root=live_root,
             req_ids=all_pilot_ids,

@@ -1330,6 +1330,155 @@ class TestAutoGate(unittest.TestCase):
             summary = method_scorecard.summarize_flake_register(reg_path)
             self.assertEqual(summary["repeat_offenders_count"], 0)
 
+    @tst("TST-PRO-147.1")
+    def test_android_flake_extraction_prefers_nested_xml_fresh_xml_and_gradle_console_before_fallback(self):
+        """ATT-10515 / G50-05: Extract JUnit test_class/test_method from nested/fresh XMLs and Gradle console output before batch fallback."""
+        # 1. Direct Gradle console extraction + simple-name resolution + _split_test_id handling
+        console = (
+            "> Task :app:testDebugUnitTest FAILED\n"
+            "SimpleFlakyTest > raceMethod[0] FAILED\n"
+            "com.example.OuterTest$Inner > innerFail FAILED\n"
+            "1) legacyMethod(com.example.LegacyJUnit4Test)\n"
+        )
+        extracted = auto_gate._extract_gradle_console_failing_tests(
+            console, batch_classes=["com.example.SimpleFlakyTest", "com.example.OuterTest"]
+        )
+        self.assertEqual(
+            extracted,
+            [
+                "com.example.SimpleFlakyTest.raceMethod[0]",
+                "com.example.OuterTest$Inner.innerFail",
+                "com.example.LegacyJUnit4Test.legacyMethod",
+            ],
+        )
+        self.assertEqual(
+            auto_gate._split_test_id("com.example.SimpleFlakyTest.raceMethod(1.5)[0]", domain="android"),
+            ("com.example.SimpleFlakyTest", "raceMethod(1.5)[0]"),
+        )
+        self.assertEqual(
+            auto_gate._split_test_id("Gradle :app:testDebugUnitTest batch 1/2 exited non-zero (rc=1)", domain="android"),
+            (None, None),
+        )
+
+        # 2. Nested ($-suffixed) XML + fresh unmatched failing XML extraction on FAIL -> PASS
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "OuterSuiteTest.kt")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class OuterSuiteTest\n")
+            nested_xml = os.path.join(xml_dir, "TEST-com.example.OuterSuiteTest$Nested.xml")
+            fresh_other_xml = os.path.join(xml_dir, "TEST-com.example.AuxiliaryWorkerTest.xml")
+
+            call_idx = {"n": 0}
+
+            def fake_gradlew_nested(cmd, cwd, timeout=900):
+                call_idx["n"] += 1
+                if call_idx["n"] == 1:
+                    with open(nested_xml, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            '<testsuite name="com.example.OuterSuiteTest$Nested" tests="1" failures="1" errors="0">'
+                            '<testcase classname="com.example.OuterSuiteTest$Nested" name="nestedFlake">'
+                            '<failure message="timing"/></testcase></testsuite>'
+                        )
+                    with open(fresh_other_xml, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            '<testsuite name="com.example.AuxiliaryWorkerTest" tests="1" failures="0" errors="1">'
+                            '<testcase classname="com.example.AuxiliaryWorkerTest" name="auxCrash">'
+                            '<error message="boom"/></testcase></testsuite>'
+                        )
+                    return 1, "", ""
+                for p in (nested_xml, fresh_other_xml):
+                    with open(p, "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="clean" tests="1" failures="0" errors="0"><testcase classname="clean" name="ok"/></testsuite>')
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="112233445566"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_nested):
+                r_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/OuterSuiteTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_fail["verdict"], "FAIL")
+                self.assertIn("com.example.OuterSuiteTest$Nested.nestedFlake", r_fail["failing_tests"])
+                self.assertIn("com.example.AuxiliaryWorkerTest.auxCrash", r_fail["failing_tests"])
+
+                r_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/OuterSuiteTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_pass["verdict"], "PASS")
+                classes = {ev["test_class"] for ev in r_pass["flake_events"]}
+                self.assertEqual(classes, {"com.example.OuterSuiteTest$Nested", "com.example.AuxiliaryWorkerTest"})
+
+        # 3. Gradle stdout/stderr extraction when XML is absent, plus fallback when neither XML nor stdout has test names
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "ConsoleFlakeTest.kt")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class ConsoleFlakeTest\n")
+
+            seq = {"n": 0}
+
+            def fake_gradlew_console(cmd, cwd, timeout=900):
+                seq["n"] += 1
+                if seq["n"] == 1:
+                    return 1, "ConsoleFlakeTest > flakyTick FAILED\n", ""
+                if seq["n"] == 2:
+                    return 0, "BUILD SUCCESSFUL", ""
+                if seq["n"] == 3:
+                    return 1, "Execution failed for task ':app:testDebugUnitTest'.\n", "Worker killed"
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="aabbccddeeff"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_console):
+                r_c_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_c_fail["failing_tests"], ["com.example.ConsoleFlakeTest.flakyTick"])
+                r_c_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(len(r_c_pass["flake_events"]), 1)
+                self.assertEqual(r_c_pass["flake_events"][0]["test_class"], "com.example.ConsoleFlakeTest")
+                self.assertEqual(r_c_pass["flake_events"][0]["test_method"], "flakyTick")
+
+            with patch("auto_gate.get_head_sha", return_value="ffeeddccbbaa"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_console):
+                r_fb_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertTrue(r_fb_fail["failing_tests"][0].startswith("Gradle :app:testDebugUnitTest batch"))
+                r_fb_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(len(r_fb_pass["flake_events"]), 1)
+                self.assertIsNone(r_fb_pass["flake_events"][0]["test_class"])
+                self.assertIsNone(r_fb_pass["flake_events"][0]["test_method"])
+
     @tst("TST-PRO-148.1")
     def test_structured_python_unittest_runner_ignores_error_logs_and_emits_hashed_summary(self):
         """ATT-10106 / Q49-04: ERROR: logs on stdout/stderr do NOT create bogus failing tests; python_junit_summary.json is emitted and SHA-256 hashed."""

@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.build
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.w3c.dom.Element
@@ -169,25 +171,13 @@ class ArchitectureConformanceContractTest {
             }
         }
 
-        val unallowlisted = detectedCallers - BASELINE_ALLOWED_UI_DB_CALLERS
-        assertTrue(
-            "Found net-new unallow-listed UI classes directly referencing DatabaseManager/DbHelper " +
-                "(REQ-PRO-050.1, docs/architecture.md layering violation):\n  " +
-                unallowlisted.joinToString("\n  "),
-            unallowlisted.isEmpty()
-        )
-
-        val staleInBaseline = BASELINE_ALLOWED_UI_DB_CALLERS - detectedCallers
-        assertTrue(
-            "Ratcheted baseline contains refactored files that no longer reference DatabaseManager/DbHelper. " +
-                "Remove them to ratchet down the debt ceiling (REQ-PRO-050.3):\n  " +
-                staleInBaseline.joinToString("\n  "),
-            staleInBaseline.isEmpty()
-        )
-
-        assertTrue(
-            "Detected UI callers (${detectedCallers.size}) exceeds ratcheted ceiling (${BASELINE_ALLOWED_UI_DB_CALLERS.size}) (REQ-PRO-050.3)",
-            detectedCallers.size <= BASELINE_ALLOWED_UI_DB_CALLERS.size
+        AuditBaselineRatchet.assertOneDirectionalSetBaseline(
+            auditName = "ArchitectureConformanceContractTest(UI->DB)",
+            detected = detectedCallers,
+            baseline = BASELINE_ALLOWED_UI_DB_CALLERS,
+            ceiling = 17,
+            baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_UI_DB_CALLERS",
+            requirementRef = "REQ-PRO-050.3"
         )
     }
 
@@ -282,33 +272,74 @@ class ArchitectureConformanceContractTest {
             "com/atrainingtracker/trainingtracker/database/WorkoutClusterEngine.kt" in detectedUiImporters
         )
 
-        val unallowlisted = detectedUiImporters - BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS
-        assertTrue(
-            "Detected unallow-listed database -> ui.* upward imports (REQ-PRO-050.5, REQ-PRO-130.3):\n  " +
-                unallowlisted.joinToString("\n  "),
-            unallowlisted.isEmpty()
-        )
-
-        val staleBaseline = BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS - detectedUiImporters
-        assertTrue(
-            "Database upward-import baseline contains stale entries that no longer import .ui.* (ratchet down):\n  " +
-                staleBaseline.joinToString("\n  "),
-            staleBaseline.isEmpty()
-        )
-
-        assertTrue(
-            "Database upward-import baseline (${BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS.size}) must stay <= 10 (REQ-PRO-130.3)",
-            BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS.size <= 10
+        AuditBaselineRatchet.assertOneDirectionalSetBaseline(
+            auditName = "ArchitectureConformanceContractTest(DB->UI)",
+            detected = detectedUiImporters,
+            baseline = BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS,
+            ceiling = 10,
+            baselineHintPath = "ArchitectureConformanceContractTest.BASELINE_ALLOWED_DATABASE_UPWARD_UI_IMPORTS",
+            requirementRef = "REQ-PRO-130.3"
         )
     }
 
     @Test
+    @Tst("TST-PRO-050.1")
     fun testBaseline_containsExpectedCount() {
-        assertEquals(
-            "Expected exactly 17 recorded legacy UI database callers in ratcheting baseline (REQ-PRO-050.3, ATT-10115)",
-            17,
-            BASELINE_ALLOWED_UI_DB_CALLERS.size
+        val current = BASELINE_ALLOWED_UI_DB_CALLERS.size
+        if (current < 17) {
+            println("INFO [ArchitectureConformanceContractTest] Positive ratchet: UI DB callers shrunk to $current <= 17; lower ceiling when ready.")
+        }
+        assertTrue(
+            "Recorded legacy UI database callers in ratcheting baseline must stay <= 17 (REQ-PRO-050.3, ATT-10115, ATT-10515): current=$current",
+            current <= 17
         )
+    }
+
+    @Test
+    @Tst("TST-PRO-050.1")
+    fun testOneDirectionalBaselineTolerance_uiDbUpwardImportAndMonolithRatchets() {
+        val improvedSet = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "ArchitectureConformanceContractTest(UI->DB)",
+            detected = setOf("ui/A.kt"),
+            baseline = setOf("ui/A.kt", "ui/B.kt"),
+            ceiling = 17,
+            baselineHintPath = "BASELINE_ALLOWED_UI_DB_CALLERS",
+            requirementRef = "REQ-PRO-050.3"
+        )
+        assertTrue(improvedSet.passed)
+        assertNotNull(improvedSet.ratchetInfo)
+        assertTrue(improvedSet.ratchetInfo!!.contains("INFO"))
+
+        val regressedSet = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "ArchitectureConformanceContractTest(UI->DB)",
+            detected = setOf("ui/A.kt", "ui/B.kt", "ui/C.kt"),
+            baseline = setOf("ui/A.kt", "ui/B.kt"),
+            ceiling = 17,
+            baselineHintPath = "BASELINE_ALLOWED_UI_DB_CALLERS",
+            requirementRef = "REQ-PRO-050.3"
+        )
+        assertFalse(regressedSet.passed)
+
+        val monolithImproved = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("Foo.kt" to 1400),
+            baselineMaxLocByPath = mapOf("Foo.kt" to 1700, "Deleted.kt" to 1600),
+            locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
+            maxBaselineCount = 16,
+            requirementRef = "REQ-PRO-129.2"
+        )
+        assertTrue("Monolith shrinking <= 1500 LoC or removed must pass with INFO hint", monolithImproved.passed)
+        assertNull(monolithImproved.failureMessage)
+        assertNotNull(monolithImproved.ratchetInfo)
+        assertTrue(monolithImproved.ratchetInfo!!.contains("Foo.kt"))
+
+        val monolithGrown = AuditBaselineRatchet.evaluateMonolithLocBaseline(
+            actualLocByPath = mapOf("Foo.kt" to 1701),
+            baselineMaxLocByPath = mapOf("Foo.kt" to 1700),
+            locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
+            maxBaselineCount = 16,
+            requirementRef = "REQ-PRO-129.2"
+        )
+        assertFalse("Monolith growing above baseline LoC must fail", monolithGrown.passed)
     }
 
     @Test
@@ -515,37 +546,12 @@ class ArchitectureConformanceContractTest {
             }
         }
 
-        val netNewGodClasses = actualLocByPath
-            .filter { (path, loc) -> loc > MAX_MONOLITH_LOC_THRESHOLD && path !in MAX_MONOLITH_FILE_LOC_BASELINE }
-            .map { (path, loc) -> "$path ($loc LoC > $MAX_MONOLITH_LOC_THRESHOLD)" }
-        assertTrue(
-            "Detected net-new God classes > $MAX_MONOLITH_LOC_THRESHOLD LoC (REQ-PRO-129.2):\n  " +
-                netNewGodClasses.joinToString("\n  "),
-            netNewGodClasses.isEmpty()
-        )
-
-        val growthViolations = mutableListOf<String>()
-        val staleEntries = mutableListOf<String>()
-        MAX_MONOLITH_FILE_LOC_BASELINE.forEach { (path, maxAllowedLoc) ->
-            val actualLoc = actualLocByPath[path]
-            if (actualLoc == null) {
-                staleEntries.add("$path (missing on disk)")
-            } else if (actualLoc > maxAllowedLoc) {
-                growthViolations.add("$path grew from $maxAllowedLoc to $actualLoc LoC")
-            } else if (actualLoc <= MAX_MONOLITH_LOC_THRESHOLD) {
-                staleEntries.add("$path shrunk to $actualLoc <= $MAX_MONOLITH_LOC_THRESHOLD LoC; remove from baseline")
-            }
-        }
-
-        assertTrue(
-            "Existing God classes exceeded ratcheted LoC ceilings (REQ-PRO-129.2):\n  " +
-                growthViolations.joinToString("\n  "),
-            growthViolations.isEmpty()
-        )
-        assertTrue(
-            "Ratcheted monolith baseline contains stale entries that should be removed to lock in improvements:\n  " +
-                staleEntries.joinToString("\n  "),
-            staleEntries.isEmpty()
+        AuditBaselineRatchet.assertOneDirectionalMonolithLocBaseline(
+            actualLocByPath = actualLocByPath,
+            baselineMaxLocByPath = MAX_MONOLITH_FILE_LOC_BASELINE,
+            locThreshold = MAX_MONOLITH_LOC_THRESHOLD,
+            maxBaselineCount = 16,
+            requirementRef = "REQ-PRO-129.2"
         )
     }
 

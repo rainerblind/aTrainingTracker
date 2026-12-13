@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.194  
+**Version**: 1.0.195  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1453,7 +1453,7 @@
   1. *ADR-001 `Keep`-vs-`Migrate` Consistency & `120` `.java` Count Verification (`TST-PRO-129.1`, `JavaCoreMigrationStrategyContractTest.kt`)*:
      • *Given* updated `docs/architecture/adr_001_java_core_services_migration.md` (§§1–8, `120` remaining `.java` `<= 149`, `29` migrated `.kt` with `ATT-7903`/`7905`/`7906` `Completed`, `V5.0.0`, `Status: Reviewed`) and `docs/architecture.md` (§5.3, §5.5), *When* `./gradlew :app:testDebugUnitTest --tests com.atrainingtracker.architecture.JavaCoreMigrationStrategyContractTest` executes, *Then* all decision-consistency assertions (`Keep`-vs-`Migrate` across §§2–8, `120` `.java` count reconciliation, `3` child tickets) pass `100%`. Tag test with `TST-PRO-129.1`.
   2. *God-Class `> 1,500` LoC Ratchet & `WorkoutRepository` SWE.3 Detailed Design Parity (`TST-PRO-129.2`, `ArchitectureConformanceContractTest.kt` & `DetailedDesignParityContractTest.kt`)*:
-     • *Given* the `16` baselined `> 1,500` LoC production files (`WorkoutRepository.kt` `5,117` .. `ImportBackupTabsScreen.kt` `1,513`) and `docs/architecture/detailed_design/workout_repository.md` linked in `docs/architecture.md` §3.5 (`4` detailed-design docs), *When* `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `SourceTextReadingAuditContractTest`, and `AspiceSweAuditContractTest` execute, *Then* LoC ceiling ratchet checks (rejecting net-new `> 1,500` LoC files, upward growth, or stale lowered entries), `WorkoutRepository` Mermaid/JVM-reflection parity, `22` `LEGITIMATE_GOVERNANCE_GUARDS`, and `105` `app/source-reading-baseline.txt` all pass `100%`. Tag tests with `TST-PRO-129.2`.
+     • *Given* baselined `> 1,500` LoC production files (`<= 16`) and `docs/architecture/detailed_design/workout_repository.md` linked in `docs/architecture.md` §3.5 (`4` detailed-design docs), *When* `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `SourceTextReadingAuditContractTest`, and `AspiceSweAuditContractTest` execute, *Then* one-directional LoC ceiling checks (rejecting net-new `> 1,500` LoC files or upward growth while emitting an `INFO` hint when files shrink `<= 1,500` LoC or are removed), `WorkoutRepository` Mermaid/JVM-reflection parity, and `LEGITIMATE_GOVERNANCE_GUARDS` all pass `100%`. Tag tests with `TST-PRO-129.2`.
   3. *Fail-Closed Requirements/Tests Directory Layout Enforcement (`TST-PRO-129.3`, `tools/test_verify_requirement_governance.py`)*:
      • *Given* isolated `tempfile` fixtures containing valid `req_*.md`/`tst_*.md` shards vs misplaced `SCRUM-123_plan.md` / non-`req_*.md` in `docs/requirements/` or non-`tst_*.md` in `docs/tests/`, plus the live repository, *When* `python3 -m unittest tools/test_verify_requirement_governance.py` runs (`Rule 5`), *Then* misplaced files fail closed deterministically while the live repository passes `0` misplaced files. Tag test docstrings with `TST-PRO-129.3`.
   4. *Living Doc Shard Split & Full Governance Parity (`TST-PRO-129.4`, `tools/shard_living_docs.py` & `tools/verify_requirement_governance.py`)*:
@@ -1474,7 +1474,7 @@
   2. *Swim/RadarLight/TPMS/Polar PFTP Coverage & Truthful `IF-SWE-05` Parity (`TST-PRO-130.2`, `InterfaceSignatureDriftContractTest.kt` & `AspiceSweAuditContractTest.kt`)*:
      • *Given* `docs/architecture.md` (§2, §5.1) and `docs/architecture/interfaces.md` documenting Swim, RadarLight, TPMS, Polar PFTP, and truthful `IF-SWE-05` boundaries (distinguishing `Context`/SQLite-backed `WorkoutClusterEngine` `<= 1,635` LoC from pure-JVM calculators), *When* `InterfaceSignatureDriftContractTest` and `AspiceSweAuditContractTest` execute, *Then* `100%` of documented signatures match compiled bytecode via JVM reflection with zero `src/main/` text reads. Tag tests with `TST-PRO-130.2`.
   3. *Full `.ui.*` Database Upward-Import Ratchet & Tripwire (`TST-PRO-130.3`, `ArchitectureConformanceContractTest.kt`)*:
-     • *Given* `ArchitectureConformanceContractTest` scanning `trainingtracker/database/` and `banalservice/database/` using `\bcom\.atrainingtracker\..*\.ui\b` against the ratcheted legacy baseline (excluding decoupled `WorkoutClusterEngine -> WorkoutRepository`), *When* executed against the live tree and a negative tripwire importing `com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository`, *Then* the live tree passes with `0` unallowlisted upward imports, `0` stale baseline entries, `banalservice/database/` == `0`, and the tripwire detects `ui.aftermath` deterministically. Tag tests with `TST-PRO-130.3`.
+     • *Given* `ArchitectureConformanceContractTest` scanning `trainingtracker/database/` and `banalservice/database/` using `\bcom\.atrainingtracker\..*\.ui\b` against the ratcheted legacy baseline (excluding decoupled `WorkoutClusterEngine -> WorkoutRepository`), *When* executed against the live tree and a negative tripwire importing `com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository`, *Then* the live tree passes with `0` unallowlisted upward imports (`actual <= baseline <= 10`, emitting `INFO` ratchet hint if `< baseline`), `banalservice/database/` == `0`, and the tripwire detects `ui.aftermath` deterministically. Tag tests with `TST-PRO-130.3`.
   4. *Monolith Ceiling, Governance & Shard-Size Invariants (`TST-PRO-130.4`, `SourceTextReadingAuditContractTest` & `verify_requirement_governance.py`)*:
      • *Given* `WorkoutRepository.kt <= 5,117` LoC, `WorkoutClusterEngine.kt <= 1,635` LoC, `LEGITIMATE_GOVERNANCE_GUARDS == 22`, `app/source-reading-baseline.txt == 105`, and all `28` living-doc shards `<= 4,000` lines, *When* `SourceTextReadingAuditContractTest`, `shard_living_docs.py --check-size --strict`, and `verify_requirement_governance.py` execute, *Then* all invariants pass and governance exits `0` (`Localization Parity: N/A - no UI strings`).
 
@@ -1501,7 +1501,7 @@
 
 ---
 
-### TST-PRO-132: **Behavioral Compose UI Testing Mandate, Reflection-Only UI Test Ratchet & `RadarSettingsSectionTest` / `ElevationProfileGradeColorTest` Remediation Suite (ATT-8198, ATT-9179)** [Verified]
+### TST-PRO-132: **Behavioral Compose UI Testing Mandate, Reflection-Only UI Test Ratchet & `RadarSettingsSectionTest` / `ElevationProfileGradeColorTest` Remediation Suite (ATT-8198, ATT-9179, ATT-10515)** [Verified]
 - **Requirement(s)**: `REQ-PRO-132`
 - **Priority**: Medium
 - **Type**: Non-Functional
@@ -1510,8 +1510,8 @@
 - **Verification Evidence**: `UiReflectionOnlyTestAuditContractTest#testUiReflectionAudit_noUnallowlistedReflectionOnlyUiTests`, `UiReflectionOnlyTestAuditContractTest#testBaseline_containsOnlyExpectedLegacyCount`, `UiReflectionOnlyTestAuditContractTest#testRatchetingTripwire_andLegitimateReflectionProtections`, `UiReflectionOnlyTestAuditContractTest#testBehavioralComposeMandate_codingStandardsAndSkillsAligned` (`4/4` PASS), `ElevationProfileGradeColorTest#testElevationProfile_contractAndLegendSevenZones` (`5/5` PASS), `SourceTextReadingAuditContractTest#testSourceReadingAudit_noUnallowlistedSourceReaders` (`6/6` PASS) (`ATT-9179`, SHA `10bde5ec`, Gate 4 `ATT-9342`)
 - **Jira**: `ATT-8198`, `ATT-9179`
 - **Test Description**:
-  1. *Reflection-Only UI Test Ratchet & Baseline Enforcement (`TST-PRO-132.1`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
-     • *Given* `app/src/test/java/` scanned across `(?:^|/)ui/` (`com/atrainingtracker/trainingtracker/ui/` [`177`, ratcheted from `178` in `ATT-9179`] and `com/atrainingtracker/banalservice/ui/` [`11`]) and `app/ui-reflection-baseline.txt` (`188` entries ceiling, ratcheted `189 -> 188` in `ATT-9179`), *When* `UiReflectionOnlyTestAuditContractTest` executes against the live repository and synthetic tripwire fixtures (unallowlisted `Class.forName("...Kt")` without `createComposeRule()`, stale baseline entry), *Then* `0` unallowlisted reflection-only UI tests exist, `0` stale baseline entries exist, `baseline.size == 188`, and the synthetic tripwire fails deterministically. Tag tests with `TST-PRO-132.1`.
+  1. *Reflection-Only UI Test Ratchet & One-Directional Baseline Enforcement (`TST-PRO-132.1`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
+     • *Given* `app/src/test/java/` scanned across `(?:^|/)ui/` and `app/ui-reflection-baseline.txt` (`<= 188` entries ceiling), *When* `UiReflectionOnlyTestAuditContractTest` executes against the live repository and synthetic fixtures (unallowlisted `Class.forName("...Kt")` without `createComposeRule()` vs. `actual < baseline`), *Then* `0` unallowlisted reflection-only UI tests exist, `actual < baseline` passes with an `INFO` ratchet suggestion without failing Tier-2, and `actual > baseline` / synthetic tripwires fail deterministically. Tag tests with `@Tst("TST-PRO-132.1")`.
   2. *Legitimate Reflection Guard Preservation (`TST-PRO-132.2`, `UiReflectionOnlyTestAuditContractTest.kt`, `AndroidViewModelReflectionContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `AdrCompletenessContractTest.kt`)*:
      • *Given* `build/` reflection contract tests, non-`*Kt` classpath/decoupling checks (`CoreDependencyAlignmentTest`, `WorkoutRepositoryDeleteTest`), and `createComposeRule()` + signature tests (`RadarLightQuickSwitchSheetTest`, `SensorSourceDialogContractTest`), *When* `UiReflectionOnlyTestAuditContractTest` and the `build/` suites run, *Then* all pass with `0` false positives and `SourceTextReadingAuditContractTest` (`22` guards, `105` baseline) passes `4/4`. Tag tests with `TST-PRO-132.2`.
   3. *Coding Standard & Stage 4/5 Behavioral Compose Mandate Parity (`TST-PRO-132.3`, `AspiceSweAuditContractTest.kt` & `UiReflectionOnlyTestAuditContractTest.kt`)*:
@@ -2145,7 +2145,7 @@
 
 ---
 
-### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`)** [Verified]
+### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`, `ATT-10515`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
@@ -2155,7 +2155,7 @@
 - **Jira**: `ATT-10107`
 - **Test Description**:
   1. *Same-Commit `FAIL->PASS` & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
-     • Verify `auto_gate.py` records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for both Android and Python tests (and prior-run failing JUnit XMLs overridden on rerun), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
+     • Verify `auto_gate.py` extracts failing JUnit class/method names from matched `TEST-{tc}.xml`, nested `TEST-{tc}$*.xml`, fresh failing `TEST-*.xml` files in `xml_dir`, and Gradle console lines (`Class > method FAILED`, JUnit4 `method(cls)`, resolving simple names against batch FQCNs) before falling back to batch status text (with `test_class = None`, `test_method = None` on unresolved `"Gradle ..."` banners), records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for Android and Python tests (plus overridden failing XMLs), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
   2. *Scorecard Repeat-Offender Surfacing (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
      • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts and surface repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
   3. *Rule 2.7 Allowlist & Seeded Register Schema (`TST-PRO-147.3`, `tools/test_verify_requirement_governance.py`)*:
@@ -2985,3 +2985,4 @@
 | `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
 | `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
 | `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |
+| `1.0.195` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-129`, `TST-PRO-130`, `TST-PRO-132` (`5/5` PASS), and `TST-PRO-147` (`60/60` `test_auto_gate.py` PASS) to `[Verified]` (`C50-05`/`G50-05`). |

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.76  
+**Version**: 1.0.77  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -161,7 +161,7 @@
 
 ---
 
-### REQ-PRO-147: Flake Register Logging on Same-Commit `auto_gate` `FAIL->PASS` Transitions & Repeat-Offender Scorecard Surfacing (`ATT-10107`, Finding `Q49-06`) [Verified]
+### REQ-PRO-147: Flake Register Logging on Same-Commit `auto_gate` `FAIL->PASS` Transitions & Repeat-Offender Scorecard Surfacing (`ATT-10107`, `ATT-10515`, Findings `Q49-06`/`G50-05`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-PRO-147`
 - **Priority**: Medium
@@ -171,7 +171,7 @@
 - **Localization Parity**: `N/A - Python tooling, metrics & test isolation only`
 - **Rationale**: Weekly QA Audit 2026-KW49 Finding `Q49-06` (`docs/engineering/qa_audits/weekly_qa_2026_KW49.md`) and ASPICE Cross-Audit `ATT-10050` Scope Extension `S-02` identified that `auto_gate.py`'s XML reuse and failing-class reruns silently turn intermittent `FAIL->PASS` flips on the same commit (`ATT-9939` `ce02ec97`, `ATT-9515` `d4ee8436`) into `PASS` without persistent tracking or scorecard visibility.
 - **Description**:
-  1. *Same-Commit `FAIL->PASS` Detection & Idempotent `flake_register.jsonl` Logging (`REQ-PRO-147.1`, `tools/auto_gate.py`)*: `tools/auto_gate.py` SHALL record `FAIL` runs with failing tests in gitignored `app/build/auto_gate_runs.jsonl` and inspect pre-existing failing JUnit XMLs in `app/build/test-results/testDebugUnitTest/` before batch clearing (`_clear_batch_junit_xmls`). Whenever a subsequent `PASS` run (`run_tests=True`) observes a prior recorded `FAIL` on the same `(ticket_key, commit_sha)` OR overrides a prior-run failing XML from the same commit/source state, `auto_gate.py` SHALL idempotently append structured JSONL records to `docs/engineering/metrics/flake_register.jsonl` (capturing `schema_version`, `ticket_key`, `commit_sha`, `domain`, `test_id`, `test_class`, `test_method`, `tst_id`, `transition`, `detection_mode`, `failed_at_utc`, `passed_at_utc`, `iso_week`, `root_cause_status`, `notes`), keep the gate verdict as `PASS`, and surface a visible notice in CLI stdout and `render_gate_report_markdown()`.
+  1. *Same-Commit `FAIL->PASS` Detection & Idempotent `flake_register.jsonl` Logging (`REQ-PRO-147.1`, `tools/auto_gate.py`)*: `tools/auto_gate.py` SHALL extract failing Android JUnit class/method names from matched `TEST-{tc}.xml`, nested `TEST-{tc}$*.xml`, newly written failing `TEST-*.xml` files in `xml_dir`, and Gradle console failure lines (`Class > method FAILED`, JUnit4 `method(cls)`, resolving simple class names against batch FQCNs) before falling back to generic batch exit banners (recording `test_class = None`, `test_method = None` on unresolved `"Gradle ..."` banners), record `FAIL` runs in gitignored `app/build/auto_gate_runs.jsonl`, inspect pre-existing failing JUnit XMLs (`TEST-{tc}.xml` and `TEST-{tc}$*.xml`) before batch clearing, and whenever a subsequent `PASS` run (`run_tests=True`) observes a prior same-commit `FAIL` or overridden failing XML, idempotently append structured JSONL records to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS` and surface a visible notice in CLI stdout and `render_gate_report_markdown()`.
   2. *Repeat-Offender Weekly Scorecard Surfacing (`REQ-PRO-147.2`, `tools/method_scorecard.py`)*: `tools/method_scorecard.py` SHALL expose `summarize_flake_register()`, attach `card["flakes"]` in `compute_scorecard()`, and render weekly/total flake counts plus repeat offenders (`occurrences >= 2`) in `render_scorecard_markdown()`.
   3. *Governance & Rule 2.7 Allowlisting (`REQ-PRO-147.3`, `tools/verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`)*: `docs/engineering/metrics/flake_register.jsonl` SHALL be seeded with authentic historical Q49-06 (`ATT-9939`, `ATT-9515`) and `ATT-10050` S-02 (`TrackerServiceErtsFinalizationTest`, `ElevationSmoothingMathTest.testHighDensityBenchmark_10000Points`, `ControlTrackingViewModelTest` `ATT-10118`) entries and allowlisted in `RETRO_ALLOWLIST_PATTERNS` and `Rule 2.7`.
 - **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-147` (`.1`–`.3`) extending `REQ-PRO-137` (`tools/auto_gate.py`) and `REQ-PRO-097` (`tools/method_scorecard.py`) without blocking `PASS` reruns on non-flaky fixes or modifying `Rule 2.7` protected-path guardrails.
@@ -994,3 +994,4 @@
 | `1.0.37` | 2026-12-08 | Lane 2 Author (`ATT-10320`, `--as agent1`) | `ATT-10320` | Promoted `REQ-PRO-144` (`.1`–`.2`) to `[Verified]` after `test_baseline_manager.py` (`26/26` PASS), `test_jira_util.py` (`59/59` PASS), `check_secrets_hygiene.py` PASS, and `verify_requirement_governance.py` exit `0`. |
 | `1.0.38` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `REQ-PRO-150.2`, `.3`, `.5` to replace no-helper `EXIT_PAUSE_MANUAL_RESTART` halt with always-continue exit `0` + fail-open deduplicated Product Backlog Jira PO notification tickets (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`) and updated `Rule 2.2` / `schicht-orchestrator`. |
 | `1.0.39` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `REQ-PRO-150` (`REQ-PRO-150.1`–`.5`) to `[Verified]` after `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` (`19/19` PASS, `@tst("TST-PRO-150.2")`, `.3`, `.5`), `verify_skills.py` (`12/12` PASS), and `verify_requirement_governance.py` PASS. |
+| `1.0.77` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `REQ-PRO-147` to `[Verified]` (`test_auto_gate.py` `60/60` OK; extracts JUnit `test_class`/`test_method` from nested/fresh XMLs and Gradle console output before batch fallback per `G50-05`). |

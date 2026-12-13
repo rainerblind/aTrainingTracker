@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.build
 
-import org.junit.Assert.assertEquals
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -109,26 +111,71 @@ class UiReflectionOnlyTestAuditContractTest {
     }
 
     /**
-     * TST-PRO-132.1: Ensures the legacy UI reflection baseline is monotonically shrinking and free of stale entries.
+     * TST-PRO-132.1: Enforces one-directional upper-bound baseline compliance (`actual <= baseline <= ceiling`)
+     * and emits an `INFO` ratchet suggestion whenever burn-down improvements shrink `detected` below `baseline`.
      */
     @Test
+    @Tst("TST-PRO-132.1")
     fun testBaseline_containsOnlyExpectedLegacyCount() {
         val testDir = findTestDir()
         val detected = scanReflectionOnlyUiTests(testDir)
         val baseline = loadBaselineLegacyReflectionTests()
 
-        val staleEntries = baseline - detected
-        assertTrue(
-            "UI reflection baseline contains stale entries that now execute Compose UI or no longer use *Kt reflection " +
-                "(REQ-PRO-132.1):\n  " + staleEntries.joinToString("\n  "),
-            staleEntries.isEmpty()
+        AuditBaselineRatchet.assertOneDirectionalSetBaseline(
+            auditName = "UiReflectionOnlyTestAuditContractTest",
+            detected = detected,
+            baseline = baseline,
+            ceiling = LEGACY_BASELINE_CEILING,
+            baselineHintPath = "app/ui-reflection-baseline.txt",
+            requirementRef = "REQ-PRO-132.1"
         )
+    }
 
-        assertTrue(
-            "Baseline legacy reflection-only UI test count must not exceed ratcheted ceiling of $LEGACY_BASELINE_CEILING: " +
-                "current=${baseline.size}",
-            baseline.size <= LEGACY_BASELINE_CEILING
+    /**
+     * TST-PRO-132.1 (ATT-10515): Verifies one-directional baseline tolerance (`actual < baseline` passes
+     * with an `INFO` ratchet suggestion; `actual > baseline` or ceiling breach fails deterministically).
+     */
+    @Test
+    @Tst("TST-PRO-132.1")
+    fun testOneDirectionalBaselineTolerance_passesWithRatchetHintAndFailsAboveBaseline() {
+        val baseline = setOf("ui/A.kt", "ui/B.kt", "ui/C.kt")
+
+        val improved = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "UiReflectionOnlyTestAuditContractTest",
+            detected = setOf("ui/A.kt"),
+            baseline = baseline,
+            ceiling = 3,
+            baselineHintPath = "app/ui-reflection-baseline.txt",
+            requirementRef = "REQ-PRO-132.1"
         )
+        assertTrue("Shrinking detected count below baseline must pass without failing Tier-2", improved.passed)
+        assertNull(improved.failureMessage)
+        assertNotNull("Shrinking detected count below baseline must emit INFO ratchet hint", improved.ratchetInfo)
+        val ratchetInfo = requireNotNull(improved.ratchetInfo)
+        assertTrue(ratchetInfo.contains("INFO"))
+        assertTrue(ratchetInfo.contains("actual=1 <= baseline=3"))
+        assertTrue(ratchetInfo.contains("ui/B.kt"))
+
+        val regressed = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "UiReflectionOnlyTestAuditContractTest",
+            detected = baseline + "ui/NewViolation.kt",
+            baseline = baseline,
+            ceiling = 5,
+            baselineHintPath = "app/ui-reflection-baseline.txt",
+            requirementRef = "REQ-PRO-132.1"
+        )
+        assertFalse("Adding unallowlisted violation (actual > baseline) must fail", regressed.passed)
+        assertTrue(requireNotNull(regressed.failureMessage).contains("ui/NewViolation.kt"))
+
+        val ceilingBreached = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "UiReflectionOnlyTestAuditContractTest",
+            detected = baseline,
+            baseline = baseline,
+            ceiling = 2,
+            baselineHintPath = "app/ui-reflection-baseline.txt",
+            requirementRef = "REQ-PRO-132.1"
+        )
+        assertFalse("Exceeding ratcheted ceiling must fail", ceilingBreached.passed)
     }
 
     /**

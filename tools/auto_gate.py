@@ -2256,6 +2256,134 @@ def _get_head_commit_timestamp(repo_root=REPO_ROOT):
         return None
 
 
+def _resolve_batch_test_class(raw_cls, batch_classes=None):
+    """Resolve simple or inner Gradle class names against batch FQCNs when unambiguous."""
+    cls = str(raw_cls or "").strip()
+    if not cls or "." in cls or not batch_classes:
+        return cls
+    base_cls, sep, suffix = cls.partition("$")
+    matches = [
+        tc for tc in batch_classes
+        if tc.rsplit(".", 1)[-1] == base_cls
+    ]
+    if len(matches) == 1:
+        return f"{matches[0]}{sep}{suffix}" if sep else matches[0]
+    return cls
+
+
+def _extract_gradle_console_failing_tests(output_text, batch_classes=None):
+    """
+    Parse failing JUnit test class/method identifiers from Gradle stdout/stderr
+    before falling back to generic batch exit text (ATT-10515 / G50-05).
+    """
+    if not output_text:
+        return []
+    found = []
+    seen = set()
+
+    def _add(cls_name, method_name=None):
+        resolved = _resolve_batch_test_class(cls_name, batch_classes=batch_classes)
+        if not resolved:
+            return
+        m_clean = str(method_name or "").strip()
+        tid = f"{resolved}.{m_clean}" if m_clean else resolved
+        if tid not in seen:
+            seen.add(tid)
+            found.append(tid)
+
+    gradle_failed_re = re.compile(
+        r"^\s*([A-Za-z_][A-Za-z0-9_.$]*)\s+>\s+(.+?)\s+FAILED\s*$"
+    )
+    junit4_line_re = re.compile(
+        r"^\s*\d+\)\s+([A-Za-z_][A-Za-z0-9_$.\[\]() -]+?)\(([A-Za-z_][A-Za-z0-9_.$]+)\)\s*$"
+    )
+    test_hash_re = re.compile(
+        r"^\s*(?:Test\s+)?([A-Za-z_][A-Za-z0-9_.]*\.[A-Za-z_][A-Za-z0-9_$]*)(?:#|\.)([A-Za-z_][A-Za-z0-9_]*)\s+failed\b"
+    )
+
+    for line in str(output_text).splitlines():
+        m = gradle_failed_re.match(line)
+        if m:
+            _add(m.group(1), m.group(2))
+            continue
+        m = junit4_line_re.match(line)
+        if m:
+            _add(m.group(2), m.group(1))
+            continue
+        m = test_hash_re.match(line)
+        if m:
+            _add(m.group(1), m.group(2))
+    return found
+
+
+def _snapshot_junit_xml_mtimes(xml_dir):
+    """Snapshot mtime_ns (or mtime) of existing TEST-*.xml files before a Gradle batch run."""
+    mtimes = {}
+    if not os.path.isdir(xml_dir):
+        return mtimes
+    for fname in os.listdir(xml_dir):
+        if fname.startswith("TEST-") and fname.endswith(".xml"):
+            full = os.path.join(xml_dir, fname)
+            if os.path.isfile(full):
+                try:
+                    mtimes[fname] = os.stat(full).st_mtime_ns
+                except OSError:
+                    pass
+    return mtimes
+
+
+def _collect_batch_junit_xmls(xml_dir, batch, batch_stage_dir, staged_xml_by_tc, pre_xml_mtimes=None):
+    """
+    Collect and stage JUnit XMLs for a Gradle batch, including exact TEST-<tc>.xml,
+    nested TEST-<tc>$*.xml, and any newly written/updated failing TEST-*.xml files.
+    """
+    if not os.path.isdir(xml_dir):
+        return []
+    batch_xmls = []
+    staged_names = set()
+    batch_set = set(batch)
+    inner_prefixes = tuple(f"TEST-{tc}$" for tc in batch)
+
+    def _stage_and_record(src_path, tc_owner=None):
+        fname = os.path.basename(src_path)
+        if fname in staged_names:
+            return
+        staged = _stage_xml_file(src_path, batch_stage_dir)
+        staged_names.add(fname)
+        batch_xmls.append(staged)
+        if tc_owner is not None and tc_owner not in staged_xml_by_tc:
+            staged_xml_by_tc[tc_owner] = staged
+
+    for tc in batch:
+        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if os.path.isfile(cand):
+            _stage_and_record(cand, tc_owner=tc)
+
+    for fname in sorted(os.listdir(xml_dir)):
+        if not (fname.startswith("TEST-") and fname.endswith(".xml")):
+            continue
+        if fname in staged_names:
+            continue
+        full = os.path.join(xml_dir, fname)
+        if not os.path.isfile(full):
+            continue
+        if fname.startswith(inner_prefixes):
+            tc_prefix = fname[len("TEST-") :].split("$", 1)[0]
+            _stage_and_record(full, tc_owner=tc_prefix if tc_prefix in batch_set else None)
+            continue
+        if pre_xml_mtimes is not None:
+            try:
+                cur_mtime = os.stat(full).st_mtime_ns
+            except OSError:
+                continue
+            prev_mtime = pre_xml_mtimes.get(fname)
+            if prev_mtime is None or cur_mtime > prev_mtime:
+                parsed = parse_junit_xml_files([full])
+                if parsed["failures"] > 0 or parsed["errors"] > 0:
+                    _stage_and_record(full)
+    return batch_xmls
+
+
 def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
     """
     Detect prior-run failing JUnit XMLs in app/build/test-results/testDebugUnitTest/
@@ -2272,11 +2400,17 @@ def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files
     cutoffs = [t for t in (min_mtime, commit_ts) if t is not None]
     cutoff_mtime = max(cutoffs) if cutoffs else None
 
+    exact_names = {f"TEST-{tc}.xml" for tc in test_classes}
+    inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes)
+    cand_paths = []
+    for fname in sorted(os.listdir(xml_dir)):
+        if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
+            full = os.path.join(xml_dir, fname)
+            if os.path.isfile(full):
+                cand_paths.append(full)
+
     found = []
-    for tc in test_classes:
-        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
-        if not os.path.isfile(cand):
-            continue
+    for cand in cand_paths:
         try:
             xml_mtime = os.path.getmtime(cand)
         except OSError:
@@ -2308,12 +2442,17 @@ def _iso_week_from_utc(iso_ts):
 
 def _split_test_id(test_id, domain="android"):
     raw = str(test_id or "").strip()
+    if not raw or raw.startswith(("Gradle ", "BLOCKED:", "Selected ")):
+        return None, None
     if "::" in raw:
         cls, method = raw.split("::", 1)
         return cls, method
-    if domain == "android" and "." in raw:
-        cls, method = raw.rsplit(".", 1)
-        return cls, method
+    if domain == "android":
+        head = re.sub(r"(?:\([^)]*\)|\[[^\]]*\])+$", "", raw)
+        if "." in head:
+            cls, _ = head.rsplit(".", 1)
+            method = raw[len(cls) + 1 :]
+            return cls, method
     return raw, None
 
 
@@ -2730,6 +2869,7 @@ def run_android_tests(
 
     for batch_idx, batch in enumerate(batches, start=1):
         _clear_batch_junit_xmls(xml_dir, batch)
+        pre_xml_mtimes = _snapshot_junit_xml_mtimes(xml_dir)
         cmd = ["./gradlew", ":app:testDebugUnitTest", "--rerun"]
         for test_filter in resolve_gradle_test_filters(
             batch, deferred_benchmark_methods=deferred_benchmark_methods, repo_root=repo_root
@@ -2739,23 +2879,30 @@ def run_android_tests(
         batches_executed += 1
 
         batch_stage_dir = os.path.join(stage_root, f"batch_{batch_idx}")
-        batch_xmls = []
+        batch_xmls = _collect_batch_junit_xmls(
+            xml_dir=xml_dir,
+            batch=batch,
+            batch_stage_dir=batch_stage_dir,
+            staged_xml_by_tc=staged_xml_by_tc,
+            pre_xml_mtimes=pre_xml_mtimes,
+        )
         if os.path.isdir(xml_dir):
-            for tc in batch:
-                cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
-                if os.path.isfile(cand):
-                    staged = _stage_xml_file(cand, batch_stage_dir)
-                    staged_xml_by_tc[tc] = staged
-                    batch_xmls.append(staged)
             _record_junit_freshness_stamps(batch, xml_dir, head_sha, repo_root=repo_root)
 
         batch_parsed = parse_junit_xml_files(batch_xmls)
         batch_failing = list(batch_parsed["failing_tests"])
         if rc != 0 or batch_parsed["failures"] > 0 or batch_parsed["errors"] > 0:
             if rc != 0 and not batch_failing:
-                batch_failing.append(
-                    f"Gradle :app:testDebugUnitTest batch {batch_idx}/{len(batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                console_failing = _extract_gradle_console_failing_tests(
+                    f"{out or ''}\n{err or ''}",
+                    batch_classes=batch,
                 )
+                if console_failing:
+                    batch_failing.extend(console_failing)
+                else:
+                    batch_failing.append(
+                        f"Gradle :app:testDebugUnitTest batch {batch_idx}/{len(batches)} exited non-zero (rc={rc}; check compilation/test logs)"
+                    )
             batch_failure_msgs.extend(batch_failing)
             failed_batch_idx = batch_idx
             break

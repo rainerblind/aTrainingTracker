@@ -18,8 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.build
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
@@ -402,22 +405,51 @@ class SourceTextReadingAuditContractTest {
     }
 
     @Test
+    @Tst("TST-PRO-049.3")
     fun testBaseline_containsOnlyExpectedLegacyCount() {
         val testDir = findTestDir()
-        val detectedReaders = scanTestSourceFiles(testDir)
+        val detectedLegacyReaders = scanTestSourceFiles(testDir) - LEGITIMATE_GOVERNANCE_GUARDS
         val baseline = loadBaselineLegacyReaders()
 
-        val staleBaselineEntries = baseline - detectedReaders
-        assertTrue(
-            "Baseline contains stale entries that no longer read source files (REQ-PRO-049.3): " +
-                staleBaselineEntries.joinToString("\n  "),
-            staleBaselineEntries.isEmpty()
+        AuditBaselineRatchet.assertOneDirectionalSetBaseline(
+            auditName = "SourceTextReadingAuditContractTest",
+            detected = detectedLegacyReaders,
+            baseline = baseline,
+            ceiling = 104,
+            baselineHintPath = "app/source-reading-baseline.txt",
+            requirementRef = "REQ-PRO-049.3"
         )
+    }
 
-        assertTrue(
-            "Baseline legacy source-reading tests debt must not exceed ratcheted ceiling of 104 (REQ-PRO-049.3): current=${baseline.size}",
-            baseline.size <= 104
+    @Test
+    @Tst("TST-PRO-049.3")
+    fun testOneDirectionalBaselineTolerance_passesWithRatchetHintAndFailsAboveBaseline() {
+        val baseline = setOf("ui/LegacyOneTest.kt", "ui/LegacyTwoTest.kt")
+
+        val improved = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "SourceTextReadingAuditContractTest",
+            detected = setOf("ui/LegacyOneTest.kt"),
+            baseline = baseline,
+            ceiling = 104,
+            baselineHintPath = "app/source-reading-baseline.txt",
+            requirementRef = "REQ-PRO-049.3"
         )
+        assertTrue("Remediating a source-reading test below baseline must pass Tier-2", improved.passed)
+        assertNull(improved.failureMessage)
+        val ratchetInfo = requireNotNull(improved.ratchetInfo)
+        assertTrue(ratchetInfo.contains("INFO"))
+        assertTrue(ratchetInfo.contains("ui/LegacyTwoTest.kt"))
+
+        val regressed = AuditBaselineRatchet.evaluateSetBaseline(
+            auditName = "SourceTextReadingAuditContractTest",
+            detected = baseline + "ui/NewReaderTest.kt",
+            baseline = baseline,
+            ceiling = 104,
+            baselineHintPath = "app/source-reading-baseline.txt",
+            requirementRef = "REQ-PRO-049.3"
+        )
+        assertFalse("Adding a new source-reading test above baseline must fail", regressed.passed)
+        assertTrue(requireNotNull(regressed.failureMessage).contains("ui/NewReaderTest.kt"))
     }
 
     @Test
