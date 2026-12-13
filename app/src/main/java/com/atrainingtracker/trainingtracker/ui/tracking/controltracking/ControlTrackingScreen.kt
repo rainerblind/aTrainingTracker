@@ -75,6 +75,7 @@ fun ControlTrackingScreen(
     searchingFor: String?,
     devices: List<RemoteDeviceUIData>,
     currentSport: BSportType,
+    isUserSportLocked: Boolean = false,
     onSearch: () -> Unit,
     onDeviceClick: (RemoteDeviceUIData) -> Unit,
     onSportSelected: (BSportType) -> Unit,
@@ -471,6 +472,7 @@ fun ControlTrackingScreen(
                     // Sport Selection
                     SportTypeSelector(
                         currentSport = currentSport,
+                        isUserSportLocked = isUserSportLocked,
                         onSportSelected = onSportSelected
                     )
                 }

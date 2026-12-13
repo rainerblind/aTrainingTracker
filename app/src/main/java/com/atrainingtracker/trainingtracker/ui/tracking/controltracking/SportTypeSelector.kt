@@ -31,6 +31,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsBike
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -40,7 +41,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
@@ -67,7 +71,8 @@ private data class SportItemSpec(
 fun SportTypeSelector(
     currentSport: BSportType,
     onSportSelected: (BSportType) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isUserSportLocked: Boolean = false
 ) {
     // Parity with your current implementation's drawables, strings, and defensive fallback vectors
     val sports = listOf(
@@ -86,6 +91,7 @@ fun SportTypeSelector(
         sports.forEach { (sport, iconRes, fallbackVector, labelRes) ->
             SportItem(
                 isSelected = currentSport == sport,
+                isLocked = isUserSportLocked && currentSport == sport,
                 iconRes = iconRes,
                 fallbackVector = fallbackVector,
                 labelRes = labelRes,
@@ -98,14 +104,17 @@ fun SportTypeSelector(
 @Composable
 private fun SportItem(
     isSelected: Boolean,
+    isLocked: Boolean,
     iconRes: Int,
     fallbackVector: ImageVector,
     labelRes: Int,
     onClick: () -> Unit
 ) {
+    val lockedDescription = if (isLocked) stringResource(R.string.sport_type_lock_tap_to_auto_cd) else null
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         modifier = Modifier
+            .semantics { if (lockedDescription != null) stateDescription = lockedDescription }
             .clickable(onClick = onClick)
             .padding(4.dp)
     ) {
@@ -117,11 +126,26 @@ private fun SportItem(
             modifier = Modifier.size(48.dp)
         )
         Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = stringResource(id = labelRes),
-            style = MaterialTheme.typography.labelMedium,
-            color = if (isSelected) MaterialTheme.colorScheme.onSurface else unselectedColor
-        )
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            if (isLocked) {
+                Icon(
+                    imageVector = Icons.Default.Lock,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .size(12.dp)
+                        .testTag("sport_lock_indicator")
+                )
+            }
+            Text(
+                text = stringResource(id = labelRes),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isSelected) MaterialTheme.colorScheme.onSurface else unselectedColor
+            )
+        }
     }
 }
 

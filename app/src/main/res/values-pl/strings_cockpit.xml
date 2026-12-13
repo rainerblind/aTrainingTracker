@@ -114,4 +114,5 @@
     <string name="gct_balance_status_balanced">Równowaga</string>
     <string name="gct_balance_status_moderate">Umiark.</string>
     <string name="gct_balance_status_severe">Asymetria</string>
+    <string name="sport_type_lock_tap_to_auto_cd">Ręczna blokada sportu aktywna. Dotknij ponownie, aby włączyć automatyczne wykrywanie.</string>
 </resources>

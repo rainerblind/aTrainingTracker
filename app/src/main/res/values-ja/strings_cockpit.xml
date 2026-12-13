@@ -114,4 +114,5 @@
     <string name="gct_balance_status_balanced">均衡</string>
     <string name="gct_balance_status_moderate">やや偏り</string>
     <string name="gct_balance_status_severe">非対称</string>
+    <string name="sport_type_lock_tap_to_auto_cd">手動スポーツ固定が有効です。もう一度タップすると自動検出に戻ります。</string>
 </resources>

@@ -31,6 +31,7 @@ import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
@@ -956,6 +957,9 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         timerJob.getAndSet(null)?.cancel()
         cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
+        if (TrainingApplication.getTrackingMode() == TrackingMode.READY) {
+            banalServiceRepository.clearUserSelectedSportType()
+        }
     }
 
     companion object {

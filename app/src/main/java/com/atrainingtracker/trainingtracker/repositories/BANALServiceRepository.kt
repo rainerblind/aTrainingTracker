@@ -172,6 +172,8 @@ class BANALServiceRepository private constructor(context: Context) {
 
     private val _bSportType = MutableStateFlow<BSportType>(BSportType.UNKNOWN)
     val bSportType: StateFlow<BSportType> = _bSportType.asStateFlow()
+    private val _isUserSportLocked = MutableStateFlow(false)
+    val isUserSportLocked: StateFlow<Boolean> = _isUserSportLocked.asStateFlow()
 
     /**
      * Live specific `SportType` ID when explicitly selected by the athlete or uniquely inferred via
@@ -394,6 +396,7 @@ class BANALServiceRepository private constructor(context: Context) {
         override fun onReceive(context: Context?, intent: Intent?) {
             val binder = _serviceBinder.value ?: return
             _bSportType.value = binder.bSportType
+            _isUserSportLocked.value = binder.isUserSportLocked
             refreshActiveSportTypeId(binder, force = true)
         }
     }
@@ -677,6 +680,7 @@ class BANALServiceRepository private constructor(context: Context) {
         _searchingForDevice.value = binder.nameOfSearchingDevice
         _isSearchingForNewDevices.value = binder.isSearchingForNewRemoteDevices()
         _bSportType.value = binder.bSportType
+        _isUserSportLocked.value = binder.isUserSportLocked
         val currentActiveIds = binder.databaseIdsOfActiveRemoteDevices ?: emptyList()
         if (_activeRemoteDevicesIds.value != currentActiveIds) {
             _activeRemoteDevicesIds.value = currentActiveIds
@@ -1306,7 +1310,21 @@ class BANALServiceRepository private constructor(context: Context) {
 
     fun setUserSelectedSportType(bSportType: BSportType) {
         _bSportType.value = bSportType
+        _isUserSportLocked.value = true
         _serviceBinder.value?.setUserSelectedSportType(bSportType)
+    }
+
+    /** Active user-locked sport, falling back to optimistic lock during async DB resolution (`REQ-SEN-043.3`). */
+    fun getUserSelectedBSportType(): BSportType? =
+        _serviceBinder.value?.userSelectedBSportType ?: if (_isUserSportLocked.value) _bSportType.value else null
+
+    /** Releases manual sport lock back to automatic detection (`REQ-SEN-043.2`, `REQ-SEN-043.3`). */
+    fun clearUserSelectedSportType() {
+        _isUserSportLocked.value = false
+        val binder = _serviceBinder.value ?: run { _bSportType.value = BSportType.UNKNOWN; return }
+        binder.clearUserSelectedSportType()
+        _bSportType.value = binder.bSportType
+        refreshActiveSportTypeId(binder, force = true)
     }
 
     /**

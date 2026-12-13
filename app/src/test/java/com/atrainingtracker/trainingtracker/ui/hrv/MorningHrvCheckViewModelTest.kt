@@ -28,7 +28,9 @@ import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
@@ -762,6 +764,43 @@ class MorningHrvCheckViewModelTest {
                 )
             } finally {
                 com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
+            }
+        }
+
+    @Test
+    @Tst("TST-SEN-043.2")
+    fun onCleared_clearsUserSelectedSportTypeOnlyWhenTrackingModeReady_tstSen043_2() =
+        runTest(testDispatcher) {
+            mockkStatic(TrainingApplication::class)
+            try {
+                // 1. TrackingMode.READY -> exiting Morning HRV Check clears stale pre-HRV sport lock
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+                banalRepository.setUserSelectedSportType(com.atrainingtracker.banalservice.BSportType.RUN)
+                assertTrue(banalRepository.isUserSportLocked.value)
+                val readyVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                readyVm.onCleared()
+                assertFalse(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.UNKNOWN, banalRepository.bSportType.value)
+
+                // 2. TrackingMode.TRACKING -> active workout sport lock must NOT be cleared
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+                banalRepository.setUserSelectedSportType(com.atrainingtracker.banalservice.BSportType.BIKE)
+                val trackingVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                trackingVm.onCleared()
+                assertTrue(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.BIKE, banalRepository.bSportType.value)
+
+                // 3. TrackingMode.PAUSED -> paused workout sport lock must NOT be cleared
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.PAUSED
+                val pausedVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                pausedVm.onCleared()
+                assertTrue(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.BIKE, banalRepository.bSportType.value)
+            } finally {
+                unmockkStatic(TrainingApplication::class)
             }
         }
 }

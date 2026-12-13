@@ -2834,6 +2834,75 @@ class TrackerServiceFinalizationTest {
             WorkoutRepository.resetForTesting(null)
         }
     }
+
+    @Test
+    @Tst("TST-SEN-043.5")
+    fun testEndWorkout_derivesGcDataFromObservedSensorsWhenLiveSessionActive_andFallsBackWhenNull() {
+        service.delegateToRealEndWorkout = true
+        val workoutId = 8484L
+        setWorkoutId(workoutId)
+        setField("mBaseFileName", "2026-12-12_083338")
+        setField("mTimeActive_s", 2119)
+        setField("mDistanceTotal_m", 6500.0)
+
+        mockkConstructor(ContentValues::class)
+        every { anyConstructed<ContentValues>().put(any(), any<Int>()) } returns Unit
+        every { anyConstructed<ContentValues>().put(any(), any<Long>()) } returns Unit
+        every { anyConstructed<ContentValues>().put(any(), any<String>()) } returns Unit
+        every { anyConstructed<ContentValues>().size() } returns 1
+
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        every { anyConstructed<Intent>().putExtra(any(), any<Long>()) } answers { self as Intent }
+
+        val repositoryMock = mockk<WorkoutRepository>(relaxed = true)
+        setField("mWorkoutRepository", repositoryMock)
+
+        // 1. Active liveSession with 0 HR samples despite tainted snapshot ("TDS-HC-AG--") -> must omit 'H'
+        val liveSession = LiveWorkoutSession(workoutId, TrackerService.IMPORTANT_SENSOR_TYPES)
+        listOf(
+            SensorType.TIME_TOTAL,
+            SensorType.DISTANCE_m,
+            SensorType.SPEED_mps,
+            SensorType.CADENCE,
+            SensorType.ALTITUDE,
+            SensorType.LATITUDE,
+            SensorType.LONGITUDE
+        ).forEach { liveSession.recordObservedSensorType(it) }
+        setField("mLiveSession", liveSession)
+
+        val taintedSnapshot = TrackerService.BanalFinalizationSnapshot(
+            1, 2119, 6500.0,
+            emptySet(), emptySet(), "TDS-HC-AG--",
+            BSportType.BIKE, null, 3L,
+            3.07, true, 6500.0, 2119
+        )
+
+        service.endWorkout(taintedSnapshot)
+
+        val observedGcSlot = slot<String>()
+        verify(exactly = 1) {
+            repositoryMock.updateWorkoutAuxiliaryMetadata(workoutId, capture(observedGcSlot), 3L, BSportType.BIKE)
+        }
+        assertEquals("TDS--C-AG--", observedGcSlot.captured)
+
+        // 2. Fallback when liveSession == null preserves snapshot.accumulatedGCDataString (REQ-TRK-035.3)
+        setField("mLiveSession", null)
+        val fallbackWorkoutId = 8485L
+        setWorkoutId(fallbackWorkoutId)
+        val fallbackSnapshot = TrackerService.BanalFinalizationSnapshot(
+            1, 600, 3000.0,
+            emptySet(), setOf(SensorType.HR), "TDS-H--AG--",
+            BSportType.RUN, null, 2L,
+            5.0, true, 3000.0, 600
+        )
+
+        service.endWorkout(fallbackSnapshot)
+
+        verify(exactly = 1) {
+            repositoryMock.updateWorkoutAuxiliaryMetadata(fallbackWorkoutId, "TDS-H--AG--", 2L, BSportType.RUN)
+        }
+    }
 }
 
 

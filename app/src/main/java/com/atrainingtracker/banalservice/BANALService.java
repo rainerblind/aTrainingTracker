@@ -125,6 +125,8 @@ public class BANALService
     // public static final String STOP_TIMER_INTENT     = "de.rainerblind.banalservice.STOP_TIMER_INTENT";
 
     public static final String RESET_ACCUMULATORS_INTENT = "com.atrainingtracker.banalservice.RESET_ACCUMULATORS_INTENT";
+    /** Optional boolean extra on {@link #RESET_ACCUMULATORS_INTENT} to clear manual sport lock at session end ({@code REQ-SEN-043.1}). */
+    public static final String EXTRA_CLEAR_USER_SPORT_SELECTION = "com.atrainingtracker.banalservice.EXTRA_CLEAR_USER_SPORT_SELECTION";
 
     public static final String PAIRING_CHANGED = "com.atrainingtracker.banalservice.PAIRING_CHANGED";
     public static final String PAIRED = "com.atrainingtracker.banalservice.PAIRED";
@@ -222,6 +224,9 @@ public class BANALService
         @Override
         public void onReceive(Context context, Intent intent) {
             clearInferredSportTelemetry();
+            if (intent != null && intent.getBooleanExtra(EXTRA_CLEAR_USER_SPORT_SELECTION, false)) {
+                clearUserSelectedSportType(false);
+            }
         }
     };
     private static final class UserSportSelection {
@@ -671,6 +676,10 @@ public class BANALService
     }
 
     private void setUserSelectedSportTypeId(long sportTypeId) {
+        if (sportTypeId <= 0L) {
+            clearUserSelectedSportType(true);
+            return;
+        }
         final long gen = mSportSelectionGeneration.incrementAndGet();
         submitDbTask(() -> {
             if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
@@ -714,8 +723,39 @@ public class BANALService
         return mHaveUserSelectedSportType ? mUserSportSelection.bSportType : null;
     }
 
-    private void setUserSelectedBSportType(BSportType bSportType) {
+    private void setUserSelectedBSportType(@Nullable BSportType bSportType) {
+        if (bSportType == null) {
+            clearUserSelectedSportType(true);
+            return;
+        }
         setUserSelectedSportTypeId(SportTypesRepository.getSportTypeId(bSportType));
+    }
+
+    private void clearUserSelectedSportType(boolean triggerDeviceSearch) {
+        mSportSelectionGeneration.incrementAndGet();
+        final boolean wasLocked;
+        synchronized (mUserSportLock) {
+            wasLocked = mHaveUserSelectedSportType;
+            mHaveUserSelectedSportType = false;
+            mUserSportSelection = UserSportSelection.NONE;
+            mUserSelectedSportTypeId = -1;
+            mUserSelectedBSportType = BSportType.UNKNOWN;
+        }
+        if (!wasLocked) {
+            return;
+        }
+        mActivityTypeMax = ActivityType.getDefaultActivityType();
+        updateIndoorModeForSportType(getSportTypeId());
+        try {
+            sendBroadcast(new Intent(SPORT_TYPE_CHANGED_BY_USER_INTENT)
+                    .setPackage(this.getPackageName()));
+            if (triggerDeviceSearch && TrainingApplication.startSearchWhenUserChangesSport()) {
+                sendBroadcast(new Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                        .setPackage(this.getPackageName()));
+            }
+        } catch (Throwable ignored) {
+            // Detached JVM unit-test context without broadcast infrastructure
+        }
     }
 
     /** Tier 1 (user selection) or Tier 2 (external hardware) sport type only (REQ-FIL-030.2). */
@@ -1222,8 +1262,16 @@ public class BANALService
             BANALService.this.setUserSelectedSportTypeId(sportTypeId);
         }
 
-        public void setUserSelectedSportType(BSportType bSportType) {
+        public void setUserSelectedSportType(@Nullable BSportType bSportType) {
             BANALService.this.setUserSelectedBSportType(bSportType);
+        }
+
+        public void clearUserSelectedSportType() {
+            BANALService.this.clearUserSelectedSportType(true);
+        }
+
+        public boolean isUserSportLocked() {
+            return BANALService.this.isUserSportLocked();
         }
 
         public void setIndoorMode(boolean indoorMode) {

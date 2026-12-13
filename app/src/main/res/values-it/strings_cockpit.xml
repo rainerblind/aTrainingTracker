@@ -114,4 +114,5 @@
     <string name="gct_balance_status_balanced">Bilanciato</string>
     <string name="gct_balance_status_moderate">Moderato</string>
     <string name="gct_balance_status_severe">Asimmetrico</string>
+    <string name="sport_type_lock_tap_to_auto_cd">Blocco manuale sport attivo. Tocca di nuovo per il rilevamento automatico.</string>
 </resources>
