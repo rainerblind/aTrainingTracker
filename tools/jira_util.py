@@ -2779,7 +2779,77 @@ def validate_clean_review_text(text, context="review"):
     return (len(errors) == 0), errors
 
 
+KNOWN_STAGE6_PROVENANCE_KEYS = (
+    "vendor",
+    "model",
+    "author_vendor",
+    "independent",
+    "fallback",
+    "author_model",
+    "quota_probe",
+    "probe_conv_id",
+    "conv_id",
+    "plan_model",
+    "requested_model",
+)
+STAGE6_PROVENANCE_KEY_BOUNDARY_RE = re.compile(
+    r"(?:^|\s)(" + "|".join(KNOWN_STAGE6_PROVENANCE_KEYS) + r")="
+)
 STAGE6_PROVENANCE_LINE_RE = re.compile(r"\[STAGE6-PROVENANCE\s+([^\]]+)\]")
+
+
+def parse_stage6_provenance_fields(tag_body):
+    """
+    Parse key=value pairs inside a single [STAGE6-PROVENANCE ...] body without truncating
+    at literal spaces or embedded '=' inside quota_probe=... / fallback=... (ATT-10502 / Q50-02).
+    """
+    text = str(tag_body or "").strip()
+    if not text:
+        return {}
+    matches = list(STAGE6_PROVENANCE_KEY_BOUNDARY_RE.finditer(text))
+    if not matches:
+        fields = {}
+        for token in text.split():
+            if "=" in token:
+                k, v = token.split("=", 1)
+                k_clean = k.strip()
+                v_clean = v.strip()
+                if k_clean and v_clean:
+                    fields[k_clean] = v_clean
+        return fields
+
+    fields = {}
+    prefix = text[: matches[0].start()].strip()
+    if prefix:
+        for token in prefix.split():
+            if "=" in token:
+                k, v = token.split("=", 1)
+                k_clean = k.strip()
+                v_clean = v.strip()
+                if k_clean and v_clean:
+                    fields[k_clean] = v_clean
+
+    for idx, match in enumerate(matches):
+        key = match.group(1)
+        val_start = match.end()
+        val_end = matches[idx + 1].start() if idx + 1 < len(matches) else len(text)
+        raw_val = text[val_start:val_end].strip()
+        if not raw_val:
+            continue
+        if key in ("quota_probe", "fallback"):
+            fields[key] = raw_val
+        else:
+            parts = raw_val.split()
+            if parts:
+                fields[key] = parts[0]
+                for extra in parts[1:]:
+                    if "=" in extra:
+                        ek, ev = extra.split("=", 1)
+                        ek_clean = ek.strip()
+                        ev_clean = ev.strip()
+                        if ek_clean and ev_clean:
+                            fields[ek_clean] = ev_clean
+    return fields
 
 
 def parse_stage6_provenance_from_comments(comments):
@@ -2792,14 +2862,7 @@ def parse_stage6_provenance_from_comments(comments):
         if not body:
             continue
         for match in STAGE6_PROVENANCE_LINE_RE.finditer(body):
-            fields = {}
-            for token in match.group(1).split():
-                if "=" in token:
-                    k, v = token.split("=", 1)
-                    k_clean = k.strip()
-                    v_clean = v.strip()
-                    if k_clean and v_clean:
-                        fields[k_clean] = v_clean
+            fields = parse_stage6_provenance_fields(match.group(1))
             if fields:
                 records.append(fields)
     return records
@@ -3050,8 +3113,17 @@ STAGE6_PROBE_UUID_RE = re.compile(
     r"(?<![0-9a-f])([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![0-9a-f])",
     re.IGNORECASE,
 )
+STAGE6_PROBE_TRUNCATED_UUID_RE = re.compile(
+    r"(?<![0-9a-f])([0-9a-f]{8})-[0-9a-f]{4}-[0-9a-f]{4}-(?:[0-9a-f]{4}-[0-9a-f]{1,12}|[0-9a-f]{1,4})(?![0-9a-f])",
+    re.IGNORECASE,
+)
 STAGE6_PROBE_CONV_TOKEN_RE = re.compile(
-    r"(?:^|[^a-z0-9])conv[_=:-]([0-9a-f]{8,})(?![0-9a-f])",
+    r"(?:^|[^a-z0-9])(?:conv|probes?)[_=:-]([0-9a-f]{8,})(?![0-9a-f])",
+    re.IGNORECASE,
+)
+STAGE6_PROBE_CONTEXT_TOKEN_RE = re.compile(
+    r"(?:^|[^a-z0-9])(?:m40[25]|step0)[_=:-]([0-9a-f]{8})(?![0-9a-f])"
+    r"|(?:^|[^0-9a-f])([0-9a-f]{8})_stalled(?![a-z0-9])",
     re.IGNORECASE,
 )
 FINAL_REVIEW_BOUNCE_RE = re.compile(
@@ -3063,7 +3135,7 @@ FINAL_REVIEW_ESCALATED_TAG = f"[FINAL REVIEW (AGENT) — ESCALATED AFTER {MAX_ST
 
 
 def _normalize_probe_id(raw_id):
-    """Normalize a probe conversation ID (collapsing full UUIDs to their 8-hex prefix for reuse matching)."""
+    """Normalize a probe conversation ID (collapsing full UUIDs and prefixed 8+ hex tokens to 8-hex prefix)."""
     cleaned = _sanitize_provenance_token(raw_id, max_len=128)
     if not cleaned:
         return None
@@ -3073,14 +3145,18 @@ def _normalize_probe_id(raw_id):
         return m_uuid.group(1)
     if re.fullmatch(r"[0-9a-f]{8,}", low):
         return low[:8]
+    m_tok = STAGE6_PROBE_CONV_TOKEN_RE.fullmatch(low)
+    if m_tok:
+        return m_tok.group(1)[:8]
     return low
 
 
 def extract_stage6_probe_ids(prov_or_text):
     """
     Extract normalized probe conversation IDs from a [STAGE6-PROVENANCE ...] tag dict or text
-    (checking explicit probe_conv_id plus embedded UUID / conv_<hex> tokens in quota_probe/fallback).
-    Used to enforce fresh per-verdict probes (ATT-10105 / ATT-10050 S-01).
+    (checking explicit probe_conv_id plus embedded UUID, truncated UUID, *_probe_<hex>,
+    conv_<hex>, and KW50 probe-context tokens in quota_probe/fallback while ignoring
+    unrelated 8-hex git SHAs). Used to enforce fresh per-verdict probes (ATT-10105 / ATT-10502).
     """
     ids = set()
     if not prov_or_text:
@@ -3099,8 +3175,14 @@ def extract_stage6_probe_ids(prov_or_text):
             continue
         for m in STAGE6_PROBE_UUID_RE.finditer(text):
             ids.add(m.group(1).lower())
+        for m in STAGE6_PROBE_TRUNCATED_UUID_RE.finditer(text):
+            ids.add(m.group(1).lower())
         for m in STAGE6_PROBE_CONV_TOKEN_RE.finditer(text):
             ids.add(m.group(1).lower()[:8])
+        for m in STAGE6_PROBE_CONTEXT_TOKEN_RE.finditer(text):
+            tok = m.group(1) or m.group(2)
+            if tok:
+                ids.add(tok.lower())
     return ids
 
 

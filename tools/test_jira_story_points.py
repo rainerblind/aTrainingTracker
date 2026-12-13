@@ -1171,6 +1171,57 @@ class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
                 self.assertEqual(cols[1], "`ATT-10910`")
                 self.assertEqual(cols[6], "`PENDING`")
 
+    @tst("TST-PRO-160.3")
+    def test_fresh_probe_guard_blocks_full_uuid_reusing_prior_bare_hex_probe(self):
+        """ATT-10502 (Q50-02): final_review_verdict normalizes prior bare 8-hex *_probe_<hex> vs new full UUID."""
+        valid_report = (
+            "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+            "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+            "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+        )
+        issue_payload = {
+            "fields": {
+                "summary": "Tier-A fallback fresh-probe normalization",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {
+                    "comments": [
+                        {
+                            "body": (
+                                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                "independent=false fallback=anthropic_upstream_outage_probe_2ee9c317 "
+                                "quota_probe=claude-sonnet-5-5-high:100%_outage_probe_2ee9c317_step0_10m]\n\n"
+                                "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                            )
+                        }
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value=issue_payload), \
+             patch("jira_util.assign_issue"), \
+             patch("jira_util.add_comment"):
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.final_review_verdict(
+                    "ATT-10960",
+                    "PASS",
+                    valid_report,
+                    config={"JIRA_URL": "https://example.atlassian.net"},
+                    vendor="google",
+                    model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True,
+                    fallback_reason="anthropic_upstream_outage",
+                    quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                    reviewer_conv_id="conv-neon-10960",
+                    probe_conv_id="2ee9c317-1111-2222-3333-444444444444",
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                    metadata_resolver=lambda _cid: {},
+                )
+            self.assertEqual(ctx.exception.code, 1)
+
 
 if __name__ == "__main__":
     unittest.main()

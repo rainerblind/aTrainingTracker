@@ -413,30 +413,23 @@ def _extract_comment_text(body):
 
 def parse_stage6_provenance_from_comments(comments):
     """
-    Parse [STAGE6-PROVENANCE key=value ...] tags from Jira issue comments (ATT-9546, ATT-9902).
-    Returns a list of dicts preserving comment order.
+    Parse [STAGE6-PROVENANCE key=value ...] tags from Jira issue comments (ATT-9546, ATT-9902, ATT-10502).
+    Delegates to jira_util.parse_stage6_provenance_from_comments() for ADF-safe key-boundary parsing.
     """
-    records = []
-    for c in (comments or []):
-        text = _extract_comment_text((c or {}).get("body", ""))
-        if not text:
-            continue
-        for match in STAGE6_PROVENANCE_RE.finditer(text):
-            fields = {}
-            for token in match.group(1).split():
-                if "=" in token:
-                    k, v = token.split("=", 1)
-                    fields[k.strip()] = v.strip()
-            if fields:
-                records.append(fields)
-    return records
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    return jira_util.parse_stage6_provenance_from_comments(comments)
 
 
 def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_path=None):
     """
-    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105) across Jira issues.
-    Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket, aggregates fallback reasons,
-    detects cross-ticket stale probe conversation ID reuse (ATT-10050 S-01), and optionally cross-checks
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502) across Jira issues.
+    Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket for verdict metrics, scans ALL Stage 6
+    provenance rows per tier-a ticket for cross-ticket stale probe conversation ID reuse (ATT-10050 S-01 / Q50-02,
+    deduplicating per-ticket so intra-ticket bounce reuse is not double-counted), and optionally cross-checks
     tier-a independent=false tickets against post_hoc_claude_rereview_queue.md (ATT-10501 / Q50-01).
     `independent_stage6_rate` measures the Tier-A second-vendor independence percentage (0.0..100.0),
     or None when no Tier-A tickets carry Stage 6 provenance.
@@ -513,8 +506,11 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
                     tier_a_fallback_by_reason["unsanctioned_other"] += 1
                 if quota_probe and quota_probe.lower() != "unverified":
                     tier_a_fallback_with_quota_probe += 1
-                for pid in jira_util.extract_stage6_probe_ids(prov):
-                    probe_id_tickets.setdefault(pid, set()).add(issue_key)
+            for row_prov in prov_list:
+                row_fb = (row_prov.get("fallback") or "none").strip().lower()
+                if row_fb not in ("", "none") or row_prov.get("probe_conv_id"):
+                    for pid in jira_util.extract_stage6_probe_ids(row_prov):
+                        probe_id_tickets.setdefault(pid, set()).add(issue_key.upper())
             if plan_model or prov.get("conv_id"):
                 tier_a_verified_plan_model += 1
 

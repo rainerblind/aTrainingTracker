@@ -1649,6 +1649,338 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
             self.assertIn("Stage 6 Re-Review Queue Cross-Check Violation", md)
             self.assertIn("`ATT-10149`", md)
 
+    @tst("TST-PRO-160.4")
+    @tst("TST-PRO-160.5")
+    def test_kw50_adf_bare_hex_literal_space_and_multi_tag_stale_probe_reuse(self):
+        """ATT-10502 (Q50-02): Detect reused bare-hex, literal-space ADF, and earlier-tag probes without bounce double-counting."""
+        def _adf(text):
+            return {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [{"type": "text", "text": text}],
+                    }
+                ],
+            }
+
+        issues = [
+            # 1. Literal-space ADF quota_probe + multi-tag (c[0] shares 7a28ce53 with ATT-10322; c[1] shares 779ab943 with ATT-10136)
+            {
+                "key": "ATT-10080",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_api_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_7a28ce53-d259-4bf0-96eb-c84886d06472 "
+                                    "(MODEL_PLACEHOLDER_M405) stalled_at_step_index=0_for_108+_min (]\n\n[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_api_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_779ab943-4d78-4e0a-a466-d7717cfb0c85 "
+                                    "(MODEL_PLACEHOLDER_M405)_stalled_at_step_index=0_for_12+_min]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10322",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_api_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_7a28ce53-d259-4bf0-96eb-c84886d06472 "
+                                    "(MODEL_PLACEHOLDER_M405) stalled_at_step_index=0_for_10+_min (1]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10136",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_api_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_779ab943-4d78-4e0a-a466-d7717cfb0c85 "
+                                    "(MODEL_PLACEHOLDER_M405)_stalled_at_step_index=0_for_118+_min]\n\n[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # 2. Bare 8-hex *_probe_<hex> (2ee9c317 across ATT-10113 & ATT-10114; ca47dc48 in ATT-9813 earlier row vs 14963674 in ATT-9813 final row)
+            {
+                "key": "ATT-10113",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage_probe_2ee9c317 "
+                                    "quota_probe=claude-sonnet-5-5-high:100%_outage_probe_2ee9c317_step0_10m]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10114",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage_probe_2ee9c317 "
+                                    "quota_probe=claude-sonnet-5-5-high:100%_outage_probe_2ee9c317_step0_48m]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-9813",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_m405_outage_probe_ca47dc48]\n\n"
+                                    "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_m405_outage_probe_14963674]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10115",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_m405_outage_probe_ca47dc48]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10361",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_m405_outage_probe_14963674]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            # 3. Earlier-bounce literal-space probe (8fe9d6a6 in ATT-10383 c[0], fresh in c[1])
+            {
+                "key": "ATT-10359",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_upstream_outage_m405 quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_8fe9d6a6-bfb1-4670-8ee0-76a3a7d3a932 "
+                                    "(MODEL_PLACEHOLDER_M405) stalled_at_step_index=0_for >110_min "
+                                    "conv_id=195d0435-a0e4-4e4f-86c1-fa70c5071e6d plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10383",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=claude_upstream_outage_m405 quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high_100%;_live_probe_conv_8fe9d6a6-bfb1-4670-8ee0-76a3a7d3a932 "
+                                    "(MODEL_PLACEHOLDER_M405) stalled_at_step_index=0_for >195_min "
+                                    "conv_id=c0c36d0a-3523-4780-9055-5dff5554a28a plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage quota_probe=swarm_models: "
+                                    "claude-sonnet-5-5-high=100% (M405_probe_8191273f-d978-4e79-9584-f32af9b4e726_0_steps_after_21m), "
+                                    "claude-opus-5-5-high=100% (M402_probe_90a359d4-7b "
+                                    "probe_conv_id=90a359d4-7bbd-4c4f-9dc7-df652c05020c "
+                                    "conv_id=34bc0de9-8a98-4cfe-9f4b-ddbc9c446922 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # 4. Intra-ticket bounce citing the SAME unique probe twice (94bb8e90) + unrelated git SHA (deadbeef) -> MUST NOT count as reused
+            {
+                "key": "ATT-10147",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high=100% (git_commit_deadbeef);_live_probe_94bb8e90-93c5-4188-b39a-8870f8880aae]\n\n"
+                                    "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                                )
+                            },
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage quota_probe=swarm(models): "
+                                    "claude-sonnet-5-5-high=100% (sha=deadbeef);_live_probe_94bb8e90-93c5-4188-b39a-8870f8880aae]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            },
+                        ]
+                    },
+                },
+            },
+            # 5. Cross-format match: full UUID on one ticket vs bare 8-hex *_probe_<hex> on another (abcd1234) + unrelated git SHA on both
+            {
+                "key": "ATT-10950",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=sonnet_sha=deadbeef "
+                                    "probe_conv_id=abcd1234-1111-2222-3333-444444444444 conv_id=c-n1 plan_model=MODEL_PLACEHOLDER_M532]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10951",
+                "fields": {
+                    "labels": ["tier-a"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": _adf(
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                    "independent=false fallback=anthropic_upstream_outage_probe_abcd1234 "
+                                    "quota_probe=sonnet_commit_deadbeef conv_id=c-n2 plan_model=MODEL_PLACEHOLDER_M532]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["tier_a_total"], 13)
+        self.assertEqual(prov["tier_a_fallback"], 13)
+        self.assertEqual(
+            prov["reused_probe_ids"],
+            ["14963674", "2ee9c317", "779ab943", "7a28ce53", "8fe9d6a6", "abcd1234", "ca47dc48"],
+        )
+        self.assertEqual(prov["stale_probe_reuse_count"], 7)
+        self.assertNotIn("94bb8e90", prov["reused_probe_ids"])
+        self.assertNotIn("deadbeef", prov["reused_probe_ids"])
+        # ATT-10383 prov_list[-1] is anthropic_upstream_outage while c[0] was unsanctioned
+        self.assertEqual(prov["tier_a_fallback_by_reason"]["anthropic_upstream_outage"], 3)
+        self.assertEqual(prov["tier_a_fallback_by_reason"]["unsanctioned_other"], 10)
+
 
 if __name__ == "__main__":
     unittest.main()
