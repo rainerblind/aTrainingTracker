@@ -1322,6 +1322,63 @@ class ControlTrackingViewModelTest {
         verify(exactly = 1) { application.sendBroadcast(any()) }
     }
 
+    @Test
+    @Tst("TST-SEN-043.3")
+    fun setSport_retapLockedSportTogglesAuto_andOtherLocksFromAuto() {
+        val sportFlow = MutableStateFlow(BSportType.UNKNOWN)
+        val lockedFlow = MutableStateFlow(false)
+        var userSelectedSport: BSportType? = null
+
+        every { mockBanalRepo.bSportType } returns sportFlow
+        every { mockBanalRepo.isUserSportLocked } returns lockedFlow
+        every { mockBanalRepo.getUserSelectedBSportType() } answers {
+            userSelectedSport ?: if (lockedFlow.value) sportFlow.value else null
+        }
+        every { mockBanalRepo.setUserSelectedSportType(any()) } answers {
+            val selected = firstArg<BSportType>()
+            sportFlow.value = selected
+            lockedFlow.value = true
+            // Intentionally keep userSelectedSport null on first call to exercise async DB window fallback
+        }
+        every { mockBanalRepo.clearUserSelectedSportType() } answers {
+            lockedFlow.value = false
+            userSelectedSport = null
+            sportFlow.value = BSportType.UNKNOWN
+        }
+
+        val viewModel = ControlTrackingViewModel(application = application, ioDispatcher = testDispatcher)
+
+        // 1. Tap RUN from Auto -> locks RUN
+        viewModel.setSport(BSportType.RUN)
+        verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.RUN) }
+        assertTrue(viewModel.isUserSportLocked.value)
+
+        // 2. Rapid re-tap RUN even before async binder resolves -> toggles back to Auto (Watchpoint 1)
+        viewModel.setSport(BSportType.RUN)
+        verify(exactly = 1) { mockBanalRepo.clearUserSelectedSportType() }
+        assertFalse(viewModel.isUserSportLocked.value)
+
+        // 3. Tap RUN -> then tap BIKE -> switches lock to BIKE; re-tap BIKE -> unlocks to Auto
+        viewModel.setSport(BSportType.RUN)
+        userSelectedSport = BSportType.RUN
+        viewModel.setSport(BSportType.BIKE)
+        verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.BIKE) }
+        assertTrue(viewModel.isUserSportLocked.value)
+        userSelectedSport = BSportType.BIKE
+        viewModel.setSport(BSportType.BIKE)
+        verify(exactly = 2) { mockBanalRepo.clearUserSelectedSportType() }
+        assertFalse(viewModel.isUserSportLocked.value)
+
+        // 4. Tap OTHER from Auto -> locks Tier-1 OTHER; re-tap OTHER -> unlocks to Auto
+        viewModel.setSport(BSportType.UNKNOWN)
+        verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.UNKNOWN) }
+        assertTrue(viewModel.isUserSportLocked.value)
+        userSelectedSport = BSportType.UNKNOWN
+        viewModel.setSport(BSportType.UNKNOWN)
+        verify(exactly = 3) { mockBanalRepo.clearUserSelectedSportType() }
+        assertFalse(viewModel.isUserSportLocked.value)
+    }
+
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {
         return DeviceUiData(
             id = id,

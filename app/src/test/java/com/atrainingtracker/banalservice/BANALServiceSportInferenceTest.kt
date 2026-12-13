@@ -22,13 +22,16 @@ import android.content.Intent
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -251,6 +254,70 @@ class BANALServiceSportInferenceTest {
             assertEquals(true, BANALService.isActiveUserSportLocked())
         } finally {
             remoteDevices.clear()
+            controller.destroy()
+        }
+    }
+
+    @Test
+    @Tst("TST-SEN-043.1")
+    fun sessionEndResetAndExplicitUnlock_clearsUserSportLockWhilePreservingPreStartAndOther_tstSen043_1() {
+        val controller = Robolectric.buildService(BANALService::class.java).create()
+        val service = controller.get()
+        val binder = service.onBind(Intent()) as BANALService.BANALServiceComm
+
+        try {
+            // 1. Pre-start RUN selection survives bare RESET_ACCUMULATORS_INTENT (startTracking)
+            binder.setUserSelectedSportType(BSportType.RUN)
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.RUN, binder.userSelectedBSportType)
+            assertEquals(ActivityType.RUN_SPEED_AND_CADENCE, service.activityType)
+
+            service.mResetAccumulatorsReceiver.onReceive(service, Intent(BANALService.RESET_ACCUMULATORS_INTENT))
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.RUN, binder.userSelectedBSportType)
+
+            // 2. Post-workout/abort RESET_ACCUMULATORS_INTENT with EXTRA_CLEAR_USER_SPORT_SELECTION clears lock & mActivityTypeMax
+            val endIntent = Intent(BANALService.RESET_ACCUMULATORS_INTENT)
+                .putExtra(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION, true)
+            service.mResetAccumulatorsReceiver.onReceive(service, endIntent)
+            assertFalse(binder.isUserSportLocked)
+            assertNull(binder.userSelectedBSportType)
+            assertEquals(BSportType.UNKNOWN, service.bSportType)
+            assertEquals(ActivityType.getDefaultActivityType(), service.mActivityTypeMax)
+
+            // 3. Explicit unlock APIs: clearUserSelectedSportType(), setUserSelectedSportTypeId(<=0), setUserSelectedSportType(null)
+            binder.setUserSelectedSportType(BSportType.BIKE)
+            assertTrue(binder.isUserSportLocked)
+            binder.clearUserSelectedSportType()
+            assertFalse(binder.isUserSportLocked)
+            assertNull(binder.userSelectedBSportType)
+
+            binder.setUserSelectedSportType(BSportType.RUN)
+            assertTrue(binder.isUserSportLocked)
+            binder.setUserSelectedSportTypeId(-1L)
+            assertFalse(binder.isUserSportLocked)
+
+            binder.setUserSelectedSportType(BSportType.BIKE)
+            assertTrue(binder.isUserSportLocked)
+            binder.setUserSelectedSportType(null)
+            assertFalse(binder.isUserSportLocked)
+
+            // 4. Explicit OTHER (sportId=1 / BSportType.UNKNOWN) remains a locked Tier-1 sport choice (REQ-FIL-046.3)
+            binder.setUserSelectedSportType(BSportType.UNKNOWN)
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.UNKNOWN, binder.userSelectedBSportType)
+
+            // 5. Clearing cancels queued async DB sport lookup via monotonic generation fence
+            val pendingTasks = mutableListOf<Runnable>()
+            service.setDbExecutorForTesting { task -> pendingTasks.add(task) }
+            binder.setUserSelectedSportType(BSportType.RUN)
+            assertEquals(1, pendingTasks.size)
+            service.mResetAccumulatorsReceiver.onReceive(service, endIntent)
+            pendingTasks.forEach { it.run() }
+            assertFalse(binder.isUserSportLocked)
+            assertNull(binder.userSelectedBSportType)
+        } finally {
+            service.setDbExecutorForTesting(null)
             controller.destroy()
         }
     }

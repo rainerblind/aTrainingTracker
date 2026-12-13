@@ -114,4 +114,5 @@
     <string name="gct_balance_status_balanced">Équilibré</string>
     <string name="gct_balance_status_moderate">Modéré</string>
     <string name="gct_balance_status_severe">Asymétrique</string>
+    <string name="sport_type_lock_tap_to_auto_cd">Verrouillage manuel du sport actif. Appuyez de nouveau pour la détection automatique.</string>
 </resources>

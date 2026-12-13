@@ -663,4 +663,216 @@ class DeviceManagerSearchQueueTest {
         dm1.shutDown()
         dm2.shutDown()
     }
+
+    @Test
+    @Tst("TST-CON-077.2")
+    fun startSearchForPairedDevices_hrmScoped_idleIsolatesHrmAndPreservesConnectedNonHrm_tstCon077_2() {
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+        every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns true
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.READY
+        every { mockBanalService.userSelectedBSportType } returns com.atrainingtracker.banalservice.BSportType.BIKE
+
+        val registry = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE) } returns listOf(
+            PairedRemoteDeviceRecord(11L, true, DeviceType.BIKE_SPEED, 0, "AA:BB:CC:DD:EE:11"),
+            PairedRemoteDeviceRecord(12L, true, DeviceType.BIKE_RADAR, 0, "AA:BB:CC:DD:EE:12"),
+            PairedRemoteDeviceRecord(13L, true, DeviceType.HRM, 0, "AA:BB:CC:DD:EE:13")
+        )
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.ANT_PLUS) } returns listOf(
+            PairedRemoteDeviceRecord(21L, true, DeviceType.RUN_SPEED, 1001, null),
+            PairedRemoteDeviceRecord(22L, true, DeviceType.HRM, 1002, null)
+        )
+
+        val dm = spyk(DeviceManager(mockBanalService, mockSensorManager, registry))
+        every { dm.isFreeTierQuotaRestricted() } returns false
+        val bleHrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 13L; every { deviceType } returns DeviceType.HRM
+            every { isSearching } returns false; every { isReceivingData } returns false
+        }
+        val antHrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 22L; every { deviceType } returns DeviceType.HRM
+            every { isSearching } returns false; every { isReceivingData } returns false
+        }
+        val connectedBike = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 99L; every { deviceType } returns DeviceType.BIKE_POWER
+            every { isReceivingData } returns true; every { hasConnectedInSession() } returns true
+        }
+        getRemoteDevicesMap(dm)[99L] = connectedBike
+
+        every { dm.createNewBluetoothLEDevice(13L, DeviceType.HRM, "AA:BB:CC:DD:EE:13") } answers {
+            getRemoteDevicesMap(dm)[13L] = bleHrm; dm.searchQueue.addFirst(bleHrm); bleHrm
+        }
+        every { dm.createNewANTDevice(22L, DeviceType.HRM, 1002) } answers {
+            getRemoteDevicesMap(dm)[22L] = antHrm; dm.searchQueue.addFirst(antHrm); antHrm
+        }
+
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+
+        verify(exactly = 0) { dm.createNewBluetoothLEDevice(11L, any(), any()) }
+        verify(exactly = 0) { dm.createNewBluetoothLEDevice(12L, any(), any()) }
+        verify(exactly = 0) { dm.createNewANTDevice(21L, any(), any()) }
+        verify(exactly = 1) { dm.createNewBluetoothLEDevice(13L, DeviceType.HRM, "AA:BB:CC:DD:EE:13") }
+        verify(exactly = 1) { dm.createNewANTDevice(22L, DeviceType.HRM, 1002) }
+        assertTrue("Connected non-HRM sensor must stay untouched", getRemoteDevicesMap(dm).containsKey(99L))
+        verify(exactly = 0) { connectedBike.shutDown() }
+        val activeOrQueued = listOfNotNull(dm.currentlySearchingForRemoteDevice) + dm.searchQueue.toList()
+        assertEquals(setOf(bleHrm, antHrm), activeOrQueued.toSet())
+
+        // Zero paired HRMs -> immediate SEARCHING_FINISHED_FOR_ALL_INTENT with 0 OS scans
+        setCurrentlySearching(dm, null)
+        dm.searchQueue.clear()
+        getRemoteDevicesMap(dm).clear()
+        every { registry.getPairedRemoteDeviceRecords(any()) } returns listOf(
+            PairedRemoteDeviceRecord(31L, true, DeviceType.BIKE_SPEED, 0, "AA:BB:CC:DD:EE:31")
+        )
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+        assertEquals(null, dm.currentlySearchingForRemoteDevice)
+        assertEquals(false, BleScanCoordinator.isOsScanning())
+        dm.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-077.3")
+    fun startSearchForPairedDevices_activeReprioritizationOutsideLockTeardownAndWidening_tstCon077_3() {
+        every { TrainingApplication.getNumberOfSearchTries() } returns 3
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.READY
+
+        val registry = mockk<DeviceRegistryGateway>(relaxed = true)
+        val dm = spyk(DeviceManager(mockBanalService, mockSensorManager, registry))
+        every { dm.isFreeTierQuotaRestricted() } returns false
+
+        val bikeCur = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 501L; every { deviceType } returns DeviceType.BIKE_SPEED
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns false
+        }
+        val bikeQueued = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 502L; every { deviceType } returns DeviceType.BIKE_POWER
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns false
+        }
+        val hrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 503L; every { deviceType } returns DeviceType.HRM
+            every { isReceivingData } returns false; every { isSearching } returns false
+        }
+        val heldLockOnEvictShutdown = java.util.concurrent.atomic.AtomicBoolean(true)
+        every { bikeQueued.shutDown() } answers { heldLockOnEvictShutdown.set(Thread.holdsLock(dm.searchQueue)) }
+
+        getRemoteDevicesMap(dm)[501L] = bikeCur
+        getRemoteDevicesMap(dm)[502L] = bikeQueued
+        getRemoteDevicesMap(dm)[503L] = hrm
+        setCurrentlySearching(dm, bikeCur)
+        dm.searchQueue.clear()
+        dm.searchQueue.addLast(bikeQueued)
+        dm.searchQueue.addLast(hrm)
+        setDeviceTries(dm, bikeCur, 3)
+        setDeviceTries(dm, bikeQueued, 3)
+
+        // 1. Active unscoped -> scoped HRM reprioritization
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+
+        verify(exactly = 1) { bikeQueued.shutDown() }
+        assertEquals("Evicted device shutDown() must execute outside mSearchQueue lock", false, heldLockOnEvictShutdown.get())
+        assertEquals(false, getRemoteDevicesMap(dm).containsKey(502L))
+        verify(exactly = 0) { bikeCur.shutDown() }
+        assertEquals(1, dm.getMyRemoteDeviceTriesForTesting()[bikeCur])
+        assertSame(hrm, dm.searchQueue.peekFirst())
+        assertEquals(1, dm.searchQueue.size)
+
+        // 2. Active scoped (HRM) -> unscoped widening must NOT early-return; queues newly paired bike sensor
+        val bikeWidened = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 504L; every { deviceType } returns DeviceType.BIKE_RADAR
+            every { isReceivingData } returns false
+        }
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE) } returns listOf(
+            PairedRemoteDeviceRecord(504L, true, DeviceType.BIKE_RADAR, 0, "AA:BB:CC:DD:EE:54")
+        )
+        every { dm.createNewBluetoothLEDevice(504L, DeviceType.BIKE_RADAR, "AA:BB:CC:DD:EE:54") } answers {
+            getRemoteDevicesMap(dm)[504L] = bikeWidened; dm.searchQueue.addFirst(bikeWidened); bikeWidened
+        }
+
+        dm.startSearchForPairedDevices()
+
+        verify(exactly = 1) { dm.createNewBluetoothLEDevice(504L, DeviceType.BIKE_RADAR, "AA:BB:CC:DD:EE:54") }
+        assertEquals(listOf(hrm, bikeWidened), dm.searchQueue.toList())
+
+        // 3. Subsequent unscoped -> unscoped (mActiveSearchDeviceTypeFilter == null) preserves early-return (0 DB calls)
+        clearMocks(registry, answers = false, recordedCalls = true)
+        dm.startSearchForPairedDevices()
+        verify(exactly = 0) { registry.getPairedRemoteDeviceRecords(any()) }
+
+        // 4. Verify real BleScanCoordinator target refresh: 0 extra quota when already covered, fresh scan on uncovered BLE target
+        every { ContextCompat.checkSelfPermission(any(), any()) } returns android.content.pm.PackageManager.PERMISSION_GRANTED
+        mockkConstructor(android.bluetooth.le.ScanFilter.Builder::class)
+        every { anyConstructed<android.bluetooth.le.ScanFilter.Builder>().setDeviceAddress(any()) } answers {
+            self as android.bluetooth.le.ScanFilter.Builder
+        }
+        every { anyConstructed<android.bluetooth.le.ScanFilter.Builder>().setServiceUuid(any()) } answers {
+            self as android.bluetooth.le.ScanFilter.Builder
+        }
+        every { anyConstructed<android.bluetooth.le.ScanFilter.Builder>().build() } returns mockk(relaxed = true)
+        mockkConstructor(android.bluetooth.le.ScanSettings.Builder::class)
+        every { anyConstructed<android.bluetooth.le.ScanSettings.Builder>().setScanMode(any()) } answers {
+            self as android.bluetooth.le.ScanSettings.Builder
+        }
+        every { anyConstructed<android.bluetooth.le.ScanSettings.Builder>().build() } returns mockk(relaxed = true)
+
+        val mockBtManager = mockk<android.bluetooth.BluetoothManager>(relaxed = true)
+        val mockAdapter = mockk<android.bluetooth.BluetoothAdapter>(relaxed = true)
+        val mockScanner = mockk<android.bluetooth.le.BluetoothLeScanner>(relaxed = true)
+        every { mockBanalService.getSystemService(Context.BLUETOOTH_SERVICE) } returns mockBtManager
+        every { mockBtManager.adapter } returns mockAdapter
+        every { mockAdapter.isEnabled } returns true
+        every { mockAdapter.bluetoothLeScanner } returns mockScanner
+
+        BleScanCoordinator.resetForTesting()
+        BleScanCoordinator.clockMsProvider = { 100_000L }
+
+        val bleBike = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice>(relaxed = true).apply {
+            every { deviceId } returns 601L; every { deviceType } returns DeviceType.BIKE_SPEED
+            every { address } returns "AA:BB:CC:DD:EE:61"; every { isReceivingData } returns false
+            every { hasConnectedInSession() } returns false
+        }
+        val bleHrm = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice>(relaxed = true).apply {
+            every { deviceId } returns 602L; every { deviceType } returns DeviceType.HRM
+            every { address } returns "AA:BB:CC:DD:EE:62"; every { isReceivingData } returns false
+            every { hasConnectedInSession() } returns false
+        }
+        val bleWidened = mockk<com.atrainingtracker.banalservice.devices.bluetooth_le.MyBTLEDevice>(relaxed = true).apply {
+            every { deviceId } returns 603L; every { deviceType } returns DeviceType.BIKE_POWER
+            every { address } returns "AA:BB:CC:DD:EE:63"; every { isReceivingData } returns false
+            every { hasConnectedInSession() } returns false
+        }
+
+        // Seed initial shared BLE scan covering [bleBike, bleHrm] (1 quota slot)
+        assertTrue(BleScanCoordinator.beginPairedSearchSessionForDevices(mockBanalService, listOf(bleBike, bleHrm), null, false, 34))
+        assertEquals(1, BleScanCoordinator.getQuotaCountForTesting())
+
+        getRemoteDevicesMap(dm).clear()
+        getRemoteDevicesMap(dm)[601L] = bleBike
+        getRemoteDevicesMap(dm)[602L] = bleHrm
+        setCurrentlySearching(dm, bleBike)
+        dm.searchQueue.clear()
+        dm.searchQueue.addLast(bleHrm)
+        every { registry.getPairedRemoteDeviceRecords(any()) } returns emptyList()
+
+        // Active scoped HRM reprioritization when already covered must coalesce with 0 extra 30s scan-quota slots
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+        assertEquals("Already-covered BLE targets must not burn extra scan quota", 1, BleScanCoordinator.getQuotaCountForTesting())
+        verify(exactly = 1) { mockScanner.startScan(any(), any(), any<android.bluetooth.le.ScanCallback>()) }
+        assertTrue(BleScanCoordinator.hasActivePairedSessionCovering("AA:BB:CC:DD:EE:62", null, false))
+
+        // Active scoped -> unscoped widening adds uncovered BLE power meter -> refreshes scan (+1 slot) covering all 3
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE) } returns listOf(
+            PairedRemoteDeviceRecord(603L, true, DeviceType.BIKE_POWER, 0, "AA:BB:CC:DD:EE:63")
+        )
+        every { dm.createNewBluetoothLEDevice(603L, DeviceType.BIKE_POWER, "AA:BB:CC:DD:EE:63") } answers {
+            getRemoteDevicesMap(dm)[603L] = bleWidened; dm.searchQueue.addFirst(bleWidened); bleWidened
+        }
+        dm.startSearchForPairedDevices()
+        assertEquals("Uncovered widened BLE target must refresh shared scan", 2, BleScanCoordinator.getQuotaCountForTesting())
+        verify(exactly = 2) { mockScanner.startScan(any(), any(), any<android.bluetooth.le.ScanCallback>()) }
+        assertTrue(BleScanCoordinator.hasActivePairedSessionCovering("AA:BB:CC:DD:EE:63", null, false))
+
+        setCurrentlySearching(dm, null)
+        dm.shutDown()
+    }
 }

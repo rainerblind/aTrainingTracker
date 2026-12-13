@@ -85,6 +85,9 @@ class HrvReadinessTrendCardTest {
             // REQ-HRV-049.2 / TST-HRV-049.2: Polar Verity Sense Optical PPI strings across all 9 locales
             "morning_hrv_optical_guidance_title",
             "morning_hrv_optical_guidance_desc",
+            "morning_hrv_optical_guidance_desc_optical_only",
+            "morning_hrv_active_slot_optical_body",
+            "morning_hrv_active_slot_optical_body_optical_only",
             "morning_hrv_optical_artifact_warning_desc",
             "hrv_modality_ecg_short",
             "hrv_modality_optical_ppi_short",

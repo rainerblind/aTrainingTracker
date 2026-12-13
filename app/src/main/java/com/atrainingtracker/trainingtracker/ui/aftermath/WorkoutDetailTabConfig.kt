@@ -26,11 +26,11 @@ import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
 
 /**
- * Enumeration of all 17 assignable sections in the multi-tab Workout Details screen
- * (`REQ-UI-408.1` / `ATT-3920`, `REQ-REV-023` / `ATT-9765`, `REQ-WKO-043` / `ATT-9904`).
+ * Enumeration of all 18 assignable sections in the multi-tab Workout Details screen
+ * (`REQ-UI-408.1` / `ATT-3920`, `REQ-REV-023` / `ATT-9765`, `REQ-WKO-043` / `ATT-9904`, `REQ-REV-029` / `ATT-8194`).
  *
  * Note: [WorkoutSectionType] (14 values) remains unchanged for the Workout Summary list card (`WorkoutSummary.kt`),
- * where detail-only sections (`ACTIVITY_CARRIAGE_BAR`, `POWER_CURVE`, `PAUSES`) return `null` from [toWorkoutSectionTypeOrNull].
+ * where detail-only sections (`RUNNING_DYNAMICS`, `ACTIVITY_CARRIAGE_BAR`, `POWER_CURVE`, `PAUSES`) return `null` from [toWorkoutSectionTypeOrNull].
  */
 enum class WorkoutDetailSectionType(@StringRes val labelRes: Int) {
     RPE_AND_FEEL(R.string.settings_workout_card_rpe_feel),
@@ -346,7 +346,7 @@ data class WorkoutDetailTabConfig(
         /**
          * Canonical 7-tab default configuration (`REQ-UI-408.1` / `ATT-5655` / `REQ-UI-527.1` / `ATT-7756`
          * / `REQ-REV-023` / `ATT-9765` / `REQ-WKO-043` / `ATT-9904`):
-         * 1. Overview: `[RPE_AND_FEEL, DETAILS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`
+         * 1. Overview: `[RPE_AND_FEEL, DETAILS, RUNNING_DYNAMICS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`
          * 2. Map & Graphs: `[MAP, ACTIVITY_CARRIAGE_BAR, ELEVATION, CHARTS]`
          * 3. Zones: `[ZONES, GRADE_DISTRIBUTION]`
          * 4. Power Curve: `[POWER_CURVE]`

@@ -191,8 +191,36 @@ class VehicleDrivingBridgeAndServiceTest {
 
             // Forward active static helper reaches service detector cleanly
             BANALService.forwardActiveVehicleGnssSample(14.0, 9.0, 320.0, AltitudeSource.GNSS_MSL, 5_000L)
+            // Confirm vehicle driving on service detector -> bridge reports active until dismissed
+            var dist = 0.0
+            for (sec in 0..25) {
+                service.vehicleDrivingDetector.onTick(
+                    com.atrainingtracker.banalservice.odometry.VehicleDrivingTelemetry(
+                        carriageMode = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.STATIONARY,
+                        sportContext = BSportType.RUN,
+                        anchor = MultisportTelemetryAnchor(1_760_000_000_000L + sec * 1_000L, sec, sec, dist),
+                        isTracking = true,
+                        isPausedOrAutoPaused = false,
+                        monotonicTimestampMs = 10_000L + sec * 1_000L,
+                        gnssSpeedMps = 15.0,
+                        gnssAccuracyMeters = 5.0
+                    )
+                )
+                dist += 15.0
+            }
+            assertTrue(
+                "VehicleDrivingBridge.isVehicleDrivingActive must be true while vehicle driving is active & undismissed",
+                VehicleDrivingBridge.isVehicleDrivingActive(service)
+            )
+            assertTrue(BANALService.isActiveVehicleDrivingDetected())
+
             BANALService.dismissActiveVehicleDrivingAlertForCurrentWorkout()
             assertTrue(service.isVehicleDrivingAlertDismissed)
+            assertFalse(
+                "Dismissing alert must immediately clear VehicleDrivingBridge.isVehicleDrivingActive",
+                VehicleDrivingBridge.isVehicleDrivingActive(service)
+            )
+            assertFalse(BANALService.isActiveVehicleDrivingDetected())
 
             controller.destroy()
             assertFalse(service.isVehicleDrivingAlertDismissed)

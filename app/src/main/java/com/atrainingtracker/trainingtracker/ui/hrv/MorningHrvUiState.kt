@@ -105,6 +105,7 @@ data class MorningHrvUiState(
     val injuredDetails: StructuredHrvTagDetails? = null,
     val sickDetails: StructuredHrvTagDetails? = null,
     val isOpticalPpiSession: Boolean = false,
+    val hasEcgBaselineHistory: Boolean = false,
     val isHrSensorAvailable: Boolean = currentHeartRateBpm != null,
     val isRrStreamAvailable: Boolean = currentHeartRateBpm != null && isHrSensorAvailable
 ) {

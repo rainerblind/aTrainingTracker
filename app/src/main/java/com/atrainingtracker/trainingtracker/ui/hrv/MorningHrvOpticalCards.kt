@@ -50,10 +50,16 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 
 /**
  * Optical PPG PPI stillness and snug-contact guidance banner shown during Polar Verity Sense
- * morning HRV checks (`REQ-HRV-049.2`).
+ * morning HRV checks (`REQ-HRV-049.2`, `ATT-10472`).
+ *
+ * When [hasEcgBaselineHistory] is `false` (optical-only / first-time users), omits the
+ * separate-optical-baseline explanation and shows only stillness and snug-contact guidance.
  */
 @Composable
-internal fun OpticalPpiGuidanceCard(modifier: Modifier = Modifier) {
+internal fun OpticalPpiGuidanceCard(
+    hasEcgBaselineHistory: Boolean = false,
+    modifier: Modifier = Modifier
+) {
     Card(
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
@@ -83,7 +89,13 @@ internal fun OpticalPpiGuidanceCard(modifier: Modifier = Modifier) {
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
                 Text(
-                    text = stringResource(R.string.morning_hrv_optical_guidance_desc),
+                    text = stringResource(
+                        if (hasEcgBaselineHistory) {
+                            R.string.morning_hrv_optical_guidance_desc
+                        } else {
+                            R.string.morning_hrv_optical_guidance_desc_optical_only
+                        }
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
@@ -146,7 +158,7 @@ private fun MorningHrvOpticalPpiPreviewLight() {
     }
 }
 
-@Preview(name = "Optical PPI Morning HRV - Dark Mode", showBackground = true)
+@Preview(name = "Optical PPI Morning HRV - Dark Mode (With ECG History)", showBackground = true)
 @Composable
 private fun MorningHrvOpticalPpiPreviewDark() {
     ATrainingTrackerTheme(darkTheme = true) {
@@ -156,6 +168,7 @@ private fun MorningHrvOpticalPpiPreviewDark() {
                 posture = HrvPosture.SEATED,
                 currentHeartRateBpm = 54,
                 isOpticalPpiSession = true,
+                hasEcgBaselineHistory = true,
                 computedEntry = HrvReadinessEntry(
                     timestampMs = 1731222000000L,
                     dateIso = "2026-11-20",
@@ -174,5 +187,19 @@ private fun MorningHrvOpticalPpiPreviewDark() {
             onNavigateBack = {},
             forceFullHrv = true
         )
+    }
+}
+
+@Preview(name = "Optical Guidance Card - Optical Only vs Dual Modality", showBackground = true)
+@Composable
+private fun OpticalPpiGuidanceCardStatesPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OpticalPpiGuidanceCard(hasEcgBaselineHistory = false)
+            OpticalPpiGuidanceCard(hasEcgBaselineHistory = true)
+        }
     }
 }

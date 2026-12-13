@@ -22,6 +22,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
@@ -31,6 +32,7 @@ import com.atrainingtracker.banalservice.devices.hrv.RrArtifactFilter
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.database.hrv.HrvContextTagCodec
@@ -57,8 +59,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -166,7 +170,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         )
 
         banalServiceRepository.bindToBANALService()
-        banalServiceRepository.startSearchingForPairedDevices()
+        banalServiceRepository.startSearchingForPairedDevices(DeviceType.HRM)
         banalServiceRepository.addRrBeatListener(rrBeatListener)
 
         viewModelScope.launch(dispatcher) {
@@ -214,8 +218,28 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
         sleepCoordinator.launchInitialLoads(viewModelScope, application, dispatcher, ioDispatcher)
         contextTagCoordinator.launchPriorEntryPreload(viewModelScope, ioDispatcher)
+        observeEcgBaselineHistory()
         if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
             launchHealthConnectHrvImport(application)
+        }
+    }
+
+    private fun observeEcgBaselineHistory() {
+        viewModelScope.launch(ioDispatcher) {
+            hrvReadinessRepository.readinessMutationEvents
+                .onStart { emit(Unit) }
+                .conflate()
+                .collect {
+                    refreshEcgBaselineHistory()
+                }
+        }
+    }
+
+    private suspend fun refreshEcgBaselineHistory() {
+        val hasEcg = hrvReadinessRepository.hasEcgMorningHrvHistory()
+        _uiState.update { current ->
+            if (current.hasEcgBaselineHistory == hasEcg) current
+            else current.copy(hasEcgBaselineHistory = hasEcg)
         }
     }
 
@@ -956,6 +980,9 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         timerJob.getAndSet(null)?.cancel()
         cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
+        if (TrainingApplication.getTrackingMode() == TrackingMode.READY) {
+            banalServiceRepository.clearUserSelectedSportType()
+        }
     }
 
     companion object {

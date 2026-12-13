@@ -363,6 +363,7 @@
     <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
     <string name="morning_hrv_optical_guidance_title">Optisches PPI (Verity Sense)</string>
     <string name="morning_hrv_optical_guidance_desc">Bleibe vollkommen ruhig mit festem Hautkontakt des Armbands. Wird in einer separaten optischen Baseline gespeichert, damit EKG-Brustgurt-Trends unverfälscht bleiben.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Bleibe vollkommen ruhig mit festem Hautkontakt des Armbands.</string>
     <string name="morning_hrv_optical_artifact_warning_desc">Optische Kontakt- oder Bewegungsartefakte überschreiten 5%% (%1$.1f%%). Halte den Arm vollkommen ruhig und prüfe den engen Hautkontakt des Armbands.</string>
     <string name="hrv_modality_ecg_short">EKG</string>
     <string name="hrv_modality_optical_ppi_short">Optisch (PPI)</string>
@@ -481,6 +482,7 @@
     <string name="morning_hrv_active_slot_measuring_title">Ruhige Messung</string>
     <string name="morning_hrv_active_slot_measuring_body">Ruhig bleiben und normal atmen. Schlaf &amp; Wohlbefinden kannst du unten erfassen.</string>
     <string name="morning_hrv_active_slot_optical_body">Arm ruhig halten mit engem Hautkontakt. Eigene optische Baseline bleibt sauber.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Arm ruhig halten mit engem Hautkontakt.</string>
     <string name="morning_hrv_active_slot_extending_title">Messung wird verlängert</string>
     <string name="morning_hrv_active_slot_extending_body" formatted="false">Bleibe ruhig für Artefakte unter 4 %, oder tippe auf Jetzt beenden.</string>
     <string name="morning_hrv_active_slot_strap_artifact_body">Artefakte %1$.1f%% (&gt;5%%). Gurt-Elektroden anfeuchten und Sitz prüfen.</string>

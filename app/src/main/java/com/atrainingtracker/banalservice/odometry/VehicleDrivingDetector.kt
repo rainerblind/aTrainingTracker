@@ -96,6 +96,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         private const val MAX_NORMAL_BIKE_SPEED_MPS = 11.0
         private const val SAME_SPORT_RESUME_DWELL_MS = 8_000L
         private const val UNCORROBORATED_RESUME_DWELL_MS = 30_000L
+        private const val POST_DRIVE_WALK_CLEAR_MS = 10_000L
         private const val GRADE_RING_MAX_SAMPLES = 30
         private const val GRADE_RING_MIN_SPAN_M = 60.0
         private const val GRADE_RING_MAX_AGE_MS = 25_000L
@@ -135,18 +136,26 @@ class VehicleDrivingDetector @JvmOverloads constructor(
     private var candidateSpeedSumMps: Double = 0.0
     private var candidateSpeedCount: Int = 0
     private var candidateReason: VehicleDrivingTriggerReason? = null
-    private var dismissedForSession: Boolean = false
-    private var hasEmittedForSession: Boolean = false
+    @Volatile private var dismissedForSession: Boolean = false
+    @Volatile private var hasEmittedForSession: Boolean = false
+    @Volatile private var vehicleDrivingCurrentlyActive: Boolean = false
+    private var postDriveHumanMotionMs: Long = 0L
 
     val currentSportSpeedPriors: SportSpeedPriors @Synchronized get() = sportSpeedPriors
     val currentEstablishedPreDriveSport: BSportType @Synchronized get() = establishedPreDriveSport
     val pendingPreDriveExitAnchor: MultisportTelemetryAnchor? @Synchronized get() = preDriveExitAnchor
     val isDismissedForSession: Boolean @Synchronized get() = dismissedForSession
-    val hasEmittedEvent: Boolean @Synchronized get() = hasEmittedForSession
+    val hasEmittedEvent: Boolean get() = hasEmittedForSession
+    val isVehicleDrivingCurrentlyActive: Boolean get() = vehicleDrivingCurrentlyActive && !dismissedForSession
 
     @Synchronized fun setSportSpeedPriors(priors: SportSpeedPriors) { sportSpeedPriors = priors.clamped() }
 
-    @Synchronized fun dismissForCurrentSession() { dismissedForSession = true; clearCandidate() }
+    @Synchronized fun dismissForCurrentSession() {
+        dismissedForSession = true
+        vehicleDrivingCurrentlyActive = false
+        postDriveHumanMotionMs = 0L
+        clearCandidate()
+    }
 
     /** Ingests a raw GNSS fix in the monotonic timestamp domain (`REQ-FIL-059.4`). */
     @Synchronized
@@ -184,7 +193,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         if (telemetry.isTracking && telemetry.carriageMode != PhoneCarriageMode.UNKNOWN) {
             sawNonUnknownCarriage = true
         }
-        val blocked = handleSessionAndPauseGates(telemetry, nowMs) ||
+        val blocked = handleSessionAndPauseGates(telemetry, nowMs, tickDtMs) ||
             handleActiveHardwareOrFootstrikeVeto(telemetry, nowMs)
         if (blocked) return null
         val trustedSpeedMps = resolveFreshTrustedSpeedMps(telemetry, nowMs)
@@ -224,15 +233,39 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         }
     }
 
-    private fun handleSessionAndPauseGates(telemetry: VehicleDrivingTelemetry, nowMs: Long): Boolean = when {
+    private fun handleSessionAndPauseGates(
+        telemetry: VehicleDrivingTelemetry, nowMs: Long, tickDtMs: Long
+    ): Boolean = when {
         !telemetry.isTracking -> { resetInternal(clearCachedGnss = false); true }
         telemetry.isDismissedForSession || dismissedForSession || hasEmittedForSession -> {
-            if (telemetry.isDismissedForSession) dismissedForSession = true
+            if (telemetry.isDismissedForSession) {
+                dismissedForSession = true
+                vehicleDrivingCurrentlyActive = false
+                postDriveHumanMotionMs = 0L
+            } else if (vehicleDrivingCurrentlyActive && !telemetry.isPausedOrAutoPaused) {
+                updatePostDriveWalkClear(telemetry, nowMs, tickDtMs)
+            }
             clearCandidate()
             true
         }
         telemetry.isPausedOrAutoPaused -> { handlePausedTick(telemetry, nowMs); true }
         else -> false
+    }
+
+    private fun updatePostDriveWalkClear(telemetry: VehicleDrivingTelemetry, nowMs: Long, tickDtMs: Long) {
+        val speed = resolveFreshTrustedSpeedMps(telemetry, nowMs)
+        val mode = telemetry.carriageMode
+        val hw = telemetry.hardwareSignals
+        val hasHumanHw = hw.hasActiveBikeHardware || hw.hasActiveRunHardware || telemetry.hasActiveRunFootstrike
+        val walking = mode == PhoneCarriageMode.WALKING_TRANSITION &&
+            (speed == null || speed <= sportSpeedPriors.maxWalkSpeedMps)
+        val running = mode.isRunningMode() && (speed == null || speed <= computeRunSpeedCeilingMps())
+        if (hasHumanHw || walking || running) {
+            postDriveHumanMotionMs += tickDtMs
+            if (postDriveHumanMotionMs >= POST_DRIVE_WALK_CLEAR_MS) vehicleDrivingCurrentlyActive = false
+        } else {
+            postDriveHumanMotionMs = 0L
+        }
     }
 
     @Synchronized fun reset() = resetInternal(clearCachedGnss = true)
@@ -256,6 +289,8 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         clearCandidate()
         dismissedForSession = false
         hasEmittedForSession = false
+        vehicleDrivingCurrentlyActive = false
+        postDriveHumanMotionMs = 0L
     }
 
     private fun handlePausedTick(telemetry: VehicleDrivingTelemetry, nowMs: Long) {
@@ -570,6 +605,8 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         )
         val meanSpeed = if (candidateSpeedCount > 0) candidateSpeedSumMps / candidateSpeedCount else speedMps
         hasEmittedForSession = true
+        vehicleDrivingCurrentlyActive = !dismissedForSession
+        postDriveHumanMotionMs = 0L
         clearCandidate()
         return VehicleDrivingEvent(
             confirmedExit, telemetry.anchor, meanSpeed, reason, gradePct, hadPriorActiveBikeHardware

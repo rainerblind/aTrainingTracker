@@ -107,6 +107,15 @@ open class AttFusedDevice @JvmOverloads constructor(
     private var mHorizontalSensorsAdded = false
     private var mSportChangedReceiverRegistered = false
     private var mDemResolver: AttFusedDemResolver? = null
+    private val locationPublishLock = Any()
+    @VisibleForTesting internal var fallbackLocationCopyFactory: (Location) -> Location = { Location(it) }
+    @VisibleForTesting internal var drLocationFactory: (AttFusedHorizontalController.LocationFusionResult) -> Location =
+        { result ->
+            Location(LocationManager.GPS_PROVIDER).apply {
+                time = timestampNormalizer.toWallClockEpochMs(result.timestampMs)
+                elapsedRealtimeNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(result.timestampMs)
+            }
+        }
     private val hardwareBinder: AttFusedDeviceHardwareHelper.AttFusedHardwareBinder
 
     protected val mUpdatesRegistered: Boolean get() = hardwareBinder.updatesRegistered
@@ -291,9 +300,16 @@ open class AttFusedDevice @JvmOverloads constructor(
         else if (isAltitudeFusionEnabled) handleLocationVerticalOnly(location)
     }
 
-    /** Ingests auxiliary `GNSS_FUSED` fix for cadence-backed canopy fallback (`REQ-FIL-078.2`). */
+    /** Ingests auxiliary `GNSS_FUSED` fix and publishes blackout Tier-1 fixes (`REQ-FIL-078.2`, `REQ-FIL-083.3`). */
     fun onFallbackFusedLocation(location: Location) {
-        if (!mIsShuttingDown && isPositionFusionEnabled) horizontalController.ingestFallbackFusedLocation(location)
+        if (mIsShuttingDown || !isPositionFusionEnabled) return
+        val result = horizontalController.ingestFallbackFusedLocation(location) ?: return
+        if (result.accepted) {
+            publishAcceptedLocationResult(fallbackLocationCopyFactory(location), result)
+            if (isAltitudeFusionEnabled && verticalController.isEffectiveDem) {
+                getOrCreateDemResolver()?.resolveLocation(result.fusedLat, result.fusedLon)
+            }
+        }
     }
 
     override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
@@ -484,27 +500,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             return
         }
         if (result.accepted) {
-            AttFusedDeviceHardwareHelper.applyFusedLocation(location, result)
-            if (result.shouldPinStationary) {
-                mStationaryAnchor = location
-                mIsStationaryPinned = true
-                mStationaryHysteresisCount = 0
-                mFilteredLatitude = result.fusedLat
-                mFilteredLongitude = result.fusedLon
-            }
-            mAllowColdStartPinRelease = result.allowColdStartPinRelease
-            mHasFreshMovingWheel = result.isFreshWheelMovingFast
-            onNewLocation(location)
-            val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
-                result.carriageMode == PhoneCarriageMode.STATIONARY
-            stepLengthController.onLocationSpeedSample(
-                mSpeed, isStationary, cadenceController.resolveActiveBSportType()
-            )
-            val authoritativeSpeed = minOf(mSpeed, result.fusedSpeed)
-            val headingRad = Math.toRadians(NORTH_BEARING_OFFSET_DEG - result.fusedBearing)
-            runningDynamicsController.onTravelHeadingSample(
-                headingRad, authoritativeSpeed, isStationary, result.timestampMs
-            )
+            publishAcceptedLocationResult(location, result)
         } else {
             stepLengthController.onStationaryOrSuppressed()
             runningDynamicsController.onTravelHeadingInvalidated()
@@ -515,6 +511,33 @@ open class AttFusedDevice @JvmOverloads constructor(
                 getOrCreateDemResolver()?.resolveLocation(result.fusedLat, result.fusedLon)
             }
         }
+    }
+
+    private fun publishAcceptedLocationResult(
+        location: Location, result: AttFusedHorizontalController.LocationFusionResult
+    ) = synchronized(locationPublishLock) {
+        if (!mIsShuttingDown && isPositionFusionEnabled) publishAcceptedLocationResultLocked(location, result)
+    }
+
+    private fun publishAcceptedLocationResultLocked(
+        location: Location, result: AttFusedHorizontalController.LocationFusionResult
+    ) {
+        AttFusedDeviceHardwareHelper.applyFusedLocation(location, result)
+        if (result.shouldPinStationary) {
+            mStationaryAnchor = location; mIsStationaryPinned = true; mStationaryHysteresisCount = 0
+            mFilteredLatitude = result.fusedLat; mFilteredLongitude = result.fusedLon
+        }
+        mAllowColdStartPinRelease = result.allowColdStartPinRelease
+        mHasFreshMovingWheel = result.isFreshWheelMovingFast
+        onNewLocation(location)
+        val isStationary = mIsStationaryPinned || mIsIndoorMode || result.shouldPinStationary ||
+            result.carriageMode == PhoneCarriageMode.STATIONARY
+        stepLengthController.onLocationSpeedSample(mSpeed, isStationary, cadenceController.resolveActiveBSportType())
+        val authoritativeSpeed = minOf(mSpeed, result.fusedSpeed)
+        val headingRad = Math.toRadians(NORTH_BEARING_OFFSET_DEG - result.fusedBearing)
+        runningDynamicsController.onTravelHeadingSample(
+            headingRad, authoritativeSpeed, isStationary, result.timestampMs
+        )
     }
 
     private fun handleLocationVerticalOnly(location: Location) {
@@ -643,6 +666,14 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
         override fun currentImuCadenceStridesPerMin(): Double =
             cadenceController.cadenceEstimator.latestCadence ?: Double.NaN
+        override fun onPublishOutageDeadReckonedLocation(result: AttFusedHorizontalController.LocationFusionResult) {
+            synchronized(locationPublishLock) {
+                val active = isPositionFusionEnabled && !mIsShuttingDown
+                val moving = !mIsIndoorMode && !mIsStationaryPinned
+                if (!active || !moving) return
+                publishAcceptedLocationResultLocked(drLocationFactory(result), result)
+            }
+        }
     }
 
     private fun createVerticalHost() = object : AttFusedVerticalController.VerticalHost {

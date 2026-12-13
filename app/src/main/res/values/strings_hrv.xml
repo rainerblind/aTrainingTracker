@@ -363,6 +363,7 @@
     <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
     <string name="morning_hrv_optical_guidance_title">Optical PPI (Verity Sense)</string>
     <string name="morning_hrv_optical_guidance_desc">Remain completely still with snug armband skin contact. Saved under a separate optical baseline so ECG chest-strap trends stay clean.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Remain completely still with snug armband skin contact.</string>
     <string name="morning_hrv_optical_artifact_warning_desc">Optical contact or motion artifact rate exceeds 5%% (%1$.1f%%). Keep your arm completely still and ensure snug armband skin contact.</string>
     <string name="hrv_modality_ecg_short">ECG</string>
     <string name="hrv_modality_optical_ppi_short">Optical (PPI)</string>
@@ -482,6 +483,7 @@
     <string name="morning_hrv_active_slot_measuring_title">Steady Measurement</string>
     <string name="morning_hrv_active_slot_measuring_body">Remain still and breathe naturally. You can log Sleep &amp; Wellness below.</string>
     <string name="morning_hrv_active_slot_optical_body">Keep your arm still with snug contact. Saved under a separate optical baseline.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Keep your arm still with snug contact.</string>
     <string name="morning_hrv_active_slot_extending_title">Extending Measurement</string>
     <string name="morning_hrv_active_slot_extending_body" formatted="false">Stay still to bring artifacts below 4%, or tap Finish now to end early.</string>
     <string name="morning_hrv_active_slot_strap_artifact_body">Artifacts %1$.1f%% (&gt;5%%). Moisten chest strap electrodes and check firm contact.</string>

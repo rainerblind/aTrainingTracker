@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.124  
+**Version**: 1.0.128  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, rearview radar acquisition/alerts/tail-light control, Bluetooth/ANT+ connectivity, kinematic sensor fusion, HRV signal quality, and tracking cockpit resilience (Feature-Structured Pilot Domain — `ATT-9522` / Finding `C-08`).  
-**Total Requirements**: 50
+**Total Requirements**: 52
 
 ---
 
@@ -1869,6 +1869,63 @@
 
 **Invariants**: Zero extra per-sample color allocations in `List<Float>` ring buffers; zero SQLite v22 schema changes; monotonically non-decreasing `Brush.verticalGradient` stops in `[0f, 1f]`; zero Compose snapshot state writes during composition; clean-room test pass rate and Rule 8.5 PNG inspection.
 
+### REQ-SEN-043: Cross-Session Sport-Lock Reset, Explicit Auto Unlock & Observed-Only Session `GCData` Hygiene (`ATT-10471`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-043`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-006`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `BANALService.java`, `MySensorManager.java`, `TrackerService.java`, `TrainingApplication.java`, `BANALServiceRepository.kt`, `ControlTrackingViewModel.kt`, `ControlTrackingScreen.kt`, `SportTypeSelector.kt`, `TrackingTabsScreen.kt`, `MorningHrvCheckViewModel.kt`, `values*/strings_cockpit.xml`
+- **Localization Parity**: `1` new accessibility string (`sport_type_lock_tap_to_auto_cd`) across all `9` locales (`values*/strings_cockpit.xml`)
+- **Rationale**: Retaining a manual sport lock indefinitely across the app process lifetime and never resetting accumulated sensor metadata between sessions allows a pre-HRV or prior-workout selection (such as `RUN` with a Polar Verity Sense HRM) to filter out cycling wheel sensors, misclassify subsequent workouts, disable bike auto-pause, trigger false vehicle alerts, and write phantom `'H'` flags into `WorkoutSummaries.GC_DATA` despite zero recorded HR samples (`ATT-10471`).
+- **Description**:
+  - **REQ-SEN-043.1** (*Workout-Boundary & Abort Sport-Lock Reset*): Upon workout completion or tracking abort, the tracking lifecycle SHALL clear any active manual sport lock (returning sport resolution to automatic detection, resetting stale peak activity-type state, refreshing indoor mode for the auto-resolved sport, and invalidating any in-flight asynchronous sport-metadata lookup) while preserving intentional pre-start and in-workout manual sport selections for the current workout.
+  - **REQ-SEN-043.2** (*Morning HRV Check Exit Sport-Lock Release*): When a Morning HRV Check screen exits while no workout is active or paused, the system SHALL release any active manual sport lock so a pre-HRV sport selection cannot persist into a subsequent workout.
+  - **REQ-SEN-043.3** (*Explicit Auto Sport Reset & Lock Indicator*): The system SHALL allow explicit unlocking of manual sport selection back to automatic detection without restarting the application—via direct service/repository unlock operations (including non-positive sport IDs or null sport type) and by re-tapping the currently locked sport item on the tracking control screen, which displays a visual lock indicator while manually locked—while preserving explicit `OTHER` selection as a locked Tier-1 sport choice.
+  - **REQ-SEN-043.4** (*Session-Bounded Accumulated Sensor Metadata Reset*): Upon accumulator reset between sessions, the sensor manager SHALL reset its session-accumulated sensor set and accumulated `GCData` mask strictly to currently bound live sensors (dispatching value updates outside its monitor lock) so disconnected sensors from prior sessions cannot leak into subsequent sessions.
+  - **REQ-SEN-043.5** (*Observed-Sample `GCData` Finalization Parity*): When finalizing a live workout session, the tracker SHALL derive the persisted `WorkoutSummaries.GC_DATA` 11-character mask strictly from sensor types that recorded at least one valid non-null telemetry sample during that workout (retaining the finalization snapshot or service mask fallback only when no live session is present), preventing phantom `'H'` or other sensor flags for sensors with zero recorded samples.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-SEN-043` complementing `REQ-FIL-030`, `REQ-FIL-046`, `REQ-TRK-030.2`, `REQ-TRK-035.3`, and `REQ-TRK-084.1`.
+2. *Historical Origin & Commit Trace*: `ATT-3986` (`0bf6fb05`), `ATT-4099` (`aa0e9097`), `ATT-8578` (`REQ-TRK-084`), `ATT-8891` (`REQ-FIL-030`), `ATT-9695` (`REQ-FIL-046`).
+3. *Root Reason for Existing Formulation*: Bare `RESET_ACCUMULATORS_INTENT` executes at workout start and must preserve pre-start manual/route selection; locked `BSportType.UNKNOWN` distinguishes explicit `OTHER` (`SportContextHint.OTHER`); `liveSession == null` snapshot fallback supports legacy finalization tests.
+4. *Preservation of Core Invariants*: Preserves pre-start/in-workout manual selection, Tier-1 explicit `OTHER` lock, outside-lock sensor dispatch (`REQ-SEN-021.3`), `FINISHED = 1` first-commit isolation (`REQ-TRK-030.1`), `getAccumulatedSensorTypeSet()` registration visibility (`REQ-TRK-030.2`), and `liveSession == null` snapshot fallback (`REQ-TRK-035.3`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* manual sport lock `RUN` active during a workout, *When* the workout finishes or aborts, *Then* `isUserSportLocked()` returns `false` and bike sensor discovery is unfiltered, whereas selecting `RUN` pre-start and starting tracking preserves the lock for the current workout.
+• *Given* manual sport lock `RUN` active before opening Morning HRV Check in `READY`, *When* Morning HRV Check exits, *Then* the sport lock resets to automatic detection while active/paused workouts remain unaffected.
+• *Given* a manual sport lock active on the tracking control screen, *When* the user re-taps the locked sport item or invokes the unlock API, *Then* manual lock clears to automatic detection and the lock indicator hides without restarting the process, while tapping `Other` from Auto locks Tier-1 `OTHER`.
+• *Given* an HRM connected during a prior HRV check and disconnected before a workout that records `0` HR samples, *When* accumulators reset and the workout finalizes, *Then* stale `'H'` is absent from both `MySensorManager` accumulated state and persisted `WorkoutSummaries.GC_DATA`.
+
+### REQ-CON-076: HRM-Scoped Paired Device Search for Morning HRV Check & Active-Queue Reprioritization (`ATT-10470`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-077`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, `SYSREQ-TRK-012`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MorningHrvCheckViewModel.kt`, `BANALServiceRepository.kt`, `BANALService.java`, `DeviceManager.java`, `PairedDeviceSearchQueuePlanner.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Opening Morning HRV Check previously triggered an unscoped paired-device search across all paired cycling and running sensors, delaying Heart Rate Monitor (Polar H10 / Polar Verity Sense / generic BLE & ANT+ HRM) connection behind unreachable bike sensors and forcing athletes to manually lock `RUN` as a workaround (`ATT-10470`).
+- **Description**:
+  - **REQ-CON-076.1** (*HRM-Scoped Morning HRV Search Dispatch & Cold-Bind Delivery*): When Morning HRV Check initializes, the system SHALL request a paired-device search scoped strictly to `DeviceType.HRM` (via an optional device-type filter extra on `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES`, with a cold-bind pending request replayed once upon service connection, cancelled by any subsequent unscoped search request, and cleared on unbind, force-unbind, disconnect, or late-unbind rejection) without mutating any global `BANALService` user-selected sport lock and without altering unscoped paired-device search for normal workouts or guided HRV ramp tests (`HrvRampTestViewModel`).
+  - **REQ-CON-076.2** (*Idle Scoped Paired Device Creation, Free-Tier Quota & BLE Target Isolation*): When `DeviceManager` executes a device-type-scoped paired search while idle, it SHALL instantiate, enqueue, and open shared `BleScanCoordinator` paired-search targets strictly for paired BLE and ANT+ devices matching the requested `DeviceType` (filtering non-matching records before Free-tier quota evaluation and counting only matching or actively receiving devices toward Free-tier scoped quota so unreachable non-matching sensors cannot block paired HRM creation), regardless of any global workout sport selection, while leaving already-connected non-matching devices undisturbed.
+  - **REQ-CON-076.3** (*Active-Search Reprioritization, Evicted Teardown & BLE Target Refresh*): When a device-type-scoped paired search arrives while a search is already active (e.g. immediately after app startup), `DeviceManager` SHALL instantiate any missing paired devices of the requested `DeviceType`, reprioritize `mSearchQueue` under its strict lock order (`mRemoteDeviceLifecycleLock -> mSearchQueue`) without tearing down an in-flight peripheral search—evicting queued never-connected non-matching devices (removing them from `mMyRemoteDevices`/`mMyRemoteDeviceTries` and shutting them down outside locks), clamping a non-matching currently searching device's remaining tries to `1`, seeding/refreshing remaining tries if the currently searching device already matches `filterDeviceType`, placing unconnected matching devices at the head of `mSearchQueue` in `TrackingMode.READY`/`IDLE` (or promoting matching devices without evicting active-workout sensors in `TRACKING`/`PAUSED`), and refreshing `BleScanCoordinator` paired-search targets outside locks without consuming scan quota when existing scan coverage already includes the active targets.
+  - **REQ-CON-076.4** (*Unscoped Widening, Preservation & Safe Intent Extra Parsing*): When `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES` omits the device-type filter extra or specifies `DeviceType.ALL` / an unrecognized token (parsed exception-free via `DeviceType.fromPersistedNameOrNull`), `BANALService` and `DeviceManager` SHALL execute standard unscoped multi-sensor paired search—preserving fast-path early return when an unscoped search is already active (`mActiveSearchDeviceTypeFilter == null`), while actively widening an in-progress scoped search (`mActiveSearchDeviceTypeFilter != null`) by clearing the active filter, instantiating and enqueueing missing paired sensors behind active matching devices, and refreshing `BleScanCoordinator` coverage.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-CON-076` complementing `REQ-CON-051` (search-queue progression), `REQ-CON-070` (`BleScanCoordinator` paired sessions), `REQ-CON-075` (Main-Looper search dispatch), `REQ-SEN-043` (sport-lock non-mutation/reset), and `REQ-SET-084.7` (Free-tier clamping).
+2. *Historical Origin & Commit Trace*: `ATT-10433` (`470b5360`), `ATT-10474` (`bc57b505`), `ATT-10471` (`8c71145f`).
+3. *Root Reason for Existing Formulation*: Unscoped `startSearchForPairedDevices()` served general workout startup where all sport-compatible peripherals should connect, and early-returned while searching to avoid redundant DB queries.
+4. *Preservation of Core Invariants*: Preserves unscoped workout and `HrvRampTestViewModel` multi-sensor discovery, `mRemoteDeviceLifecycleLock -> mSearchQueue` lock hierarchy with zero BLE/ANT+ IPC under locks, active connected devices (`isReceivingData() == true`), zero global sport-lock mutation, and `DeviceManagerSearchQueueTest` unscoped early-return semantics.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* paired bike sensors (`BIKE_SPEED`, `BIKE_POWER`, `BIKE_RADAR`) and paired HRM devices (BLE/ANT+), *When* Morning HRV Check opens while `DeviceManager` is idle (regardless of global sport `BIKE`, `RUN`, or Auto), *Then* only paired `DeviceType.HRM` devices are instantiated, enqueued, and passed to `BleScanCoordinator`, zero bike/run sensors are searched, and `isUserSportLocked()` remains unchanged.
+• *Given* an unscoped startup search already running on a `BIKE_SPEED` sensor with `BIKE_POWER`, `BIKE_RADAR`, and `HRM` queued in `TrackingMode.READY`, *When* Morning HRV Check dispatches an HRM-scoped search, *Then* queued bike sensors are evicted, the in-flight `BIKE_SPEED` tries clamp to `1`, and paired `HRM` moves to the head of `mSearchQueue` (whereas in `TRACKING`/`PAUSED`, `HRM` is promoted to the head while workout sensors remain queued behind it).
+• *Given* a Free-tier profile with a paired bike sensor ordered before a paired HRM in `Devices.db` and `0` active remote devices, *When* an HRM-scoped search executes, *Then* the bike sensor is skipped before quota evaluation and the paired HRM is instantiated and searched.
+• *Given* normal `ControlTracking` or `HrvRampTestViewModel` search initiation without a device-type filter extra, *When* `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES` is received, *Then* full unscoped paired-device discovery runs identically to prior behavior.
+
 ---
 
 ## 8. Retired & Superseded Requirements (Traceability Archive)
@@ -2041,6 +2098,10 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.128` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Promoted `REQ-CON-076` (`.1`–`.4`) to `[Verified]` following targeted unit/contract verification (`PairedDeviceSearchQueuePlannerTest`, `DeviceManagerSearchQueueTest`, `DeviceManagerQuotaClampingTest`, `BANALServiceLifecycleTest`, `BANALServiceSportInferenceTest`, `BanalServiceOffMainDbTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`, `ControlTrackingViewModelQuotaTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), SWE.3 `banal_service.md` (`v1.0.38`) parity, and `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10470/`. |
+| `1.0.127` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Added `[Planned]` `REQ-CON-076` (`.1`–`.4`, linked to `TST-CON-077`, `SYSREQ-TRK-001`/`002`/`012`) for HRM-scoped Morning HRV Check paired-device search, cold-bind delivery, idle BLE/ANT+ target isolation, active-search reprioritization (`READY` vs `TRACKING`/`PAUSED`), and unscoped workout/`HrvRampTestViewModel` preservation (`N/A - 0 string changes`). |
+| `1.0.126` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Promoted `REQ-SEN-043` (`.1`–`.5`) to `[Verified]` following `273/273` targeted PASS across `35` suites (incl. `BANALServiceSportInferenceTest`, `MySensorManagerGcDataResetTest`, `TrackerServiceFinalizationTest`, `MorningHrvCheckViewModelTest`, `ControlTrackingViewModelTest`, `SportTypeSelectorUiTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), Light EN + Dark DE `Rule 8.5` PNG inspection, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10471/`. |
+| `1.0.125` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Added `[Planned]` `REQ-SEN-043` (`.1`–`.5`, linked to `TST-SEN-043`, `SYSREQ-TRK-001`/`003`/`006`) for workout-boundary/abort & Morning HRV exit sport-lock reset, explicit Auto unlock + inline lock indicator, `MySensorManager` session-bounded accumulated sensor reset, and live-observed `GCData` finalization parity (`1` accessibility string across `9` locales). |
 | `1.0.124` | 2026-12-10 | Lane 2 Author (`ATT-10428`, `--as agent1`) | `ATT-10428` | Amended & re-verified `REQ-TRK-062` (`REQ-TRK-062.3.2/.3/.5`, `REQ-TRK-062.4.1–.6`, `REQ-TRK-062.6.2`, `[Verified]`): suppressed `RadarEdgeOverlay` and removed non-interactive disconnected-radar broken-link `RadarStatusBadgePill` across `DISCONNECTED_ERROR`, cleaned orphaned 9-locale `radar_overlay_disconnected`, preserved range-latch reset, active-threat badges, and protocol/audio disconnect invariants (`163/163` targeted PASS across 7 suites + live `emulator-5554` verification & `Rule 8.5` PNGs; `docs/engineering/test_evidence/tickets/ATT-10428/`). |
 | `1.0.123` | 2026-12-10 | Lane 2 Author (`ATT-9522`, `--as agent1`) | `ATT-9522` | Pilot feature-structured restructuring (`REQ-PRO-161.4`, Finding `C-08`): grouped all `50` REQs into `7` capability sections + `1` archive section, filled all `13` missing `- **Description**:` fields, split bundled multi-`SHALL` clauses into single-`SHALL` numbered sub-requirements, removed implementation-detail leakage from normative descriptions, formally retired `REQ-CON-029` (`[Retired]`), and consolidated `13` bug-fix delta REQs into owning feature specifications (`[Superseded]`) with `100%` preserved `REQ`/`TST`/`SYSREQ` traceability. |
 | `1.0.104` | 2026-11-22 | Interactive-PO (`ATT-9504`) | `ATT-9504` | Split tracking cockpit requirements into 3 parts (`part2` + `part3`) to keep all shards comfortably below 4,000 lines (`ATT-9504`). |

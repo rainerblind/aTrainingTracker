@@ -28,12 +28,16 @@ import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrvImporter
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -763,6 +767,220 @@ class MorningHrvCheckViewModelTest {
             } finally {
                 com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
             }
+        }
+
+    @Test
+    @Tst("TST-SEN-043.2")
+    fun onCleared_clearsUserSelectedSportTypeOnlyWhenTrackingModeReady_tstSen043_2() =
+        runTest(testDispatcher) {
+            mockkStatic(TrainingApplication::class)
+            try {
+                // 1. TrackingMode.READY -> exiting Morning HRV Check clears stale pre-HRV sport lock
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+                banalRepository.setUserSelectedSportType(com.atrainingtracker.banalservice.BSportType.RUN)
+                assertTrue(banalRepository.isUserSportLocked.value)
+                val readyVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                readyVm.onCleared()
+                assertFalse(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.UNKNOWN, banalRepository.bSportType.value)
+
+                // 2. TrackingMode.TRACKING -> active workout sport lock must NOT be cleared
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+                banalRepository.setUserSelectedSportType(com.atrainingtracker.banalservice.BSportType.BIKE)
+                val trackingVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                trackingVm.onCleared()
+                assertTrue(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.BIKE, banalRepository.bSportType.value)
+
+                // 3. TrackingMode.PAUSED -> paused workout sport lock must NOT be cleared
+                every { TrainingApplication.getTrackingMode() } returns TrackingMode.PAUSED
+                val pausedVm = newViewModel()
+                testDispatcher.scheduler.advanceUntilIdle()
+                pausedVm.onCleared()
+                assertTrue(banalRepository.isUserSportLocked.value)
+                assertEquals(com.atrainingtracker.banalservice.BSportType.BIKE, banalRepository.bSportType.value)
+            } finally {
+                unmockkStatic(TrainingApplication::class)
+            }
+        }
+
+    @Test
+    @Tst("TST-CON-077.1")
+    fun init_dispatchesHrmScopedSearchColdBindReplayCancelAndCleanupWithoutSportLockMutation_tstCon077_1() =
+        runTest(testDispatcher) {
+            val shadowApp = shadowOf(application)
+            shadowApp.clearBroadcastIntents()
+            assertFalse(banalRepository.isUserSportLocked.value)
+
+            // 1. MorningHrvCheckViewModel.init emits HRM-scoped search without mutating global sport lock
+            val vm = newViewModel()
+            testDispatcher.scheduler.advanceUntilIdle()
+            val searchBroadcasts = shadowApp.broadcastIntents.filter {
+                it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES
+            }
+            assertTrue("Expected HRM-scoped paired search broadcast", searchBroadcasts.isNotEmpty())
+            assertEquals(
+                com.atrainingtracker.banalservice.devices.DeviceType.HRM.name,
+                searchBroadcasts.last().getStringExtra(com.atrainingtracker.banalservice.BANALService.EXTRA_SEARCH_DEVICE_TYPE)
+            )
+            assertFalse("Morning HRV Check must NOT mutate global user sport lock", banalRepository.isUserSportLocked.value)
+
+            // 2. Cold-bind replay fires once on onServiceConnected, and does NOT duplicate when already bound
+            val connField = BANALServiceRepository::class.java.getDeclaredField("banalServiceConnection").apply {
+                isAccessible = true
+            }
+            val conn = connField.get(banalRepository) as android.content.ServiceConnection
+            val mockBinder = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            val replayed = shadowApp.broadcastIntents.filter {
+                it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES &&
+                    it.getStringExtra(com.atrainingtracker.banalservice.BANALService.EXTRA_SEARCH_DEVICE_TYPE) ==
+                    com.atrainingtracker.banalservice.devices.DeviceType.HRM.name
+            }
+            assertEquals("Cold-bind pending HRM search must replay once on onServiceConnected", 1, replayed.size)
+
+            // Already bound -> no second replay on reconnect
+            shadowApp.clearBroadcastIntents()
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            conn.onServiceDisconnected(null)
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "onServiceDisconnected must clear pendingScopedSearchDeviceType",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            // 3. Unscoped call while unbound cancels pending HRM-scoped request before onServiceConnected
+            conn.onServiceDisconnected(null)
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.startSearchingForPairedDevices()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "Unscoped search before onServiceConnected must cancel pending scoped replay",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            // 4. unbindFromBANALService, forceUnbindFromBANALService & late-unbind rejection clear pending search
+            conn.onServiceDisconnected(null)
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.forceUnbindFromBANALService()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder) // bindReferenceCount == 0 -> late-unbind rejection
+            assertTrue(
+                "forceUnbind & late-unbind rejection must not replay pending scoped search",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            banalRepository.bindToBANALService()
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.unbindFromBANALService()
+            banalRepository.bindToBANALService()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "unbindFromBANALService reaching 0 must clear pending scoped search",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+            vm.onCleared()
+        }
+
+    @Test
+    fun testHasEcgBaselineHistory_hydratesInitiallyAndRefreshesReactivelyOnMutations_TST_HRV_049() =
+        runTest(testDispatcher) {
+            // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): initial hydration + reactive readinessMutationEvents refresh
+            val viewModel = newViewModel()
+            advanceUntilIdle()
+            assertFalse("Empty DB must initialize hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Optical PPI entry does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733000000000L,
+                    dateIso = "2026-12-01",
+                    timezoneId = "UTC",
+                    restingHrBpm = 55,
+                    rmssdMs = 50.0,
+                    lnRmssd = kotlin.math.ln(50.0),
+                    hrvScore100 = 78.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SEATED,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.OPTICAL_PPI
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Optical-only insert must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Standalone wellness-only row (rmssdMs = null) does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733086400000L,
+                    dateIso = "2026-12-02",
+                    timezoneId = "UTC",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 460
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Standalone wellness insert must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Health Connect OVERNIGHT_WEARABLE import does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733172800000L,
+                    dateIso = "2026-12-03",
+                    timezoneId = "UTC",
+                    restingHrBpm = 48,
+                    rmssdMs = 70.0,
+                    lnRmssd = kotlin.math.ln(70.0),
+                    hrvScore100 = 85.0,
+                    durationSec = 3600,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.ECG
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Overnight wearable import must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Inserting a real ECG morning HRV entry flips hasEcgBaselineHistory reactively to true
+            val ecgId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733259200000L,
+                    dateIso = "2026-12-04",
+                    timezoneId = "UTC",
+                    restingHrBpm = 50,
+                    rmssdMs = 64.0,
+                    lnRmssd = kotlin.math.ln(64.0),
+                    hrvScore100 = 83.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.ECG
+                )
+            )
+            advanceUntilIdle()
+            assertTrue("ECG morning HRV insert must reactively set hasEcgBaselineHistory = true", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Fresh ViewModel opened with existing ECG history hydrates immediately to true
+            val secondViewModel = newViewModel()
+            advanceUntilIdle()
+            assertTrue("Pre-existing ECG history must hydrate hasEcgBaselineHistory = true", secondViewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Deleting the ECG morning entry flips both active ViewModels back to false
+            hrvRepository.deleteEntry(ecgId)
+            advanceUntilIdle()
+            assertFalse("Deleting ECG entry must reactively reset hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+            assertFalse("Second ViewModel must also reactively reset hasEcgBaselineHistory = false", secondViewModel.uiState.value.hasEcgBaselineHistory)
+
+            secondViewModel.onCleared()
+            viewModel.onCleared()
         }
 }
 

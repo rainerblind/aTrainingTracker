@@ -86,6 +86,7 @@ class FreshInstallLocationInitTest {
         every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
 
         mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setAction(any()) } answers { self as Intent }
         every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
         every { anyConstructed<Intent>().putExtra(any<String>(), any<String>()) } answers { self as Intent }
 

@@ -31,7 +31,9 @@ import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.helpers.HavePressureSensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import io.mockk.every
@@ -232,5 +234,65 @@ class DeviceManagerQuotaClampingTest {
             caughtError = e
         }
         org.junit.Assert.assertNotNull("JVM Error (LinkageError) must propagate and never be swallowed", caughtError)
+    }
+
+    @Test
+    @Tst("TST-CON-077.2")
+    fun testStartSearchForPairedDevices_hrmScoped_freeTierIdleAndActiveSearchRace_tstCon077_2() {
+        isProActiveFlow.value = false
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.READY
+
+        val registry = mockk<DeviceRegistryGateway>(relaxed = true)
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE) } returns listOf(
+            PairedRemoteDeviceRecord(101L, true, DeviceType.BIKE_SPEED, 0, "AA:BB:CC:DD:EE:01"),
+            PairedRemoteDeviceRecord(102L, true, DeviceType.HRM, 0, "AA:BB:CC:DD:EE:02")
+        )
+        every { registry.getPairedRemoteDeviceRecords(com.atrainingtracker.banalservice.Protocol.ANT_PLUS) } returns emptyList()
+
+        val dm = io.mockk.spyk(DeviceManager(mockBanalService, mockSensorManager, registry))
+        val hrm = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 102L; every { deviceType } returns DeviceType.HRM
+            every { isReceivingData } returns false; every { isSearching } returns false
+        }
+        every { dm.createNewBluetoothLEDevice(102L, DeviceType.HRM, "AA:BB:CC:DD:EE:02") } answers {
+            dm.getMyRemoteDevicesForTesting()[102L] = hrm; dm.searchQueue.addFirst(hrm); hrm
+        }
+
+        // 1. Idle Free-tier HRM search: bike sensor ordered first must NOT consume the 1 Free-tier slot
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+        io.mockk.verify(exactly = 0) { dm.createNewBluetoothLEDevice(101L, any(), any()) }
+        io.mockk.verify(exactly = 1) { dm.createNewBluetoothLEDevice(102L, DeviceType.HRM, "AA:BB:CC:DD:EE:02") }
+        assertEquals(hrm, dm.currentlySearchingForRemoteDevice)
+
+        // 2. Active-search Free-tier race: unconnected BIKE_SPEED in mMyRemoteDevices must NOT block HRM creation
+        dm.setCurrentlySearchingForTesting(null)
+        dm.searchQueue.clear()
+        dm.getMyRemoteDevicesForTesting().clear()
+        val bikeSearching = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 101L; every { deviceType } returns DeviceType.BIKE_SPEED
+            every { isReceivingData } returns false; every { hasConnectedInSession() } returns false
+        }
+        dm.getMyRemoteDevicesForTesting()[101L] = bikeSearching
+        dm.setCurrentlySearchingForTesting(bikeSearching)
+        dm.getMyRemoteDeviceTriesForTesting()[bikeSearching] = 3
+
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+        io.mockk.verify(exactly = 2) { dm.createNewBluetoothLEDevice(102L, DeviceType.HRM, "AA:BB:CC:DD:EE:02") }
+        assertEquals(1, dm.getMyRemoteDeviceTriesForTesting()[bikeSearching])
+        assertEquals(hrm, dm.searchQueue.peekFirst())
+
+        // 3. Actively connected bike sensor (isReceivingData == true) STILL enforces Free-tier 1-active-sensor cap
+        dm.setCurrentlySearchingForTesting(null)
+        dm.searchQueue.clear()
+        dm.getMyRemoteDevicesForTesting().clear()
+        val activeBike = mockk<MyRemoteDevice>(relaxed = true).apply {
+            every { deviceId } returns 101L; every { deviceType } returns DeviceType.BIKE_SPEED
+            every { isReceivingData } returns true; every { hasConnectedInSession() } returns true
+        }
+        dm.getMyRemoteDevicesForTesting()[101L] = activeBike
+
+        dm.startSearchForPairedDevices(DeviceType.HRM)
+        io.mockk.verify(exactly = 2) { dm.createNewBluetoothLEDevice(102L, DeviceType.HRM, "AA:BB:CC:DD:EE:02") }
+        dm.shutDown()
     }
 }

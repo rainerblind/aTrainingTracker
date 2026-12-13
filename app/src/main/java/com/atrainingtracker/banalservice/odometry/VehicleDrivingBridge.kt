@@ -109,6 +109,17 @@ object VehicleDrivingBridge {
         )
     }
 
+    /** Lock-free check whether motorized vehicle driving is currently active & undismissed (`REQ-FIL-083.2`). */
+    @JvmStatic
+    fun isVehicleDrivingActive(context: Context?): Boolean = safeCall {
+        val service = context as? BANALService
+        if (service != null) {
+            !service.isVehicleDrivingAlertDismissed && service.vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
+        } else {
+            BANALService.isActiveVehicleDrivingDetected()
+        }
+    } ?: false
+
     /** Loads user-configured [SportSpeedPriors] off the main thread into [detector] (`REQ-FIL-059.4`). */
     @JvmStatic
     fun refreshSportSpeedPriorsAsync(context: Context, detector: VehicleDrivingDetector) {

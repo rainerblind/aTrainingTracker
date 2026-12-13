@@ -280,4 +280,113 @@ class CanopyHeadingRecoveryHelperTest {
         )
         assertNull("Backward timestamp must clear chord ring", afterBackward.anchoredUpdateHeadingRad)
     }
+
+    @Test
+    @Tst("TST-FIL-083.2")
+    fun testWalkingTransitionCanopyFallbackAndRestGating_tstFil083_2() {
+        val helper = CanopyHeadingRecoveryHelper()
+        // 1. WALKING_TRANSITION without active pocket walking must NOT activate canopy fallback
+        helper.recordFallbackFusedFix(48.5201, 9.0551, 0.9, 6.0, 10_000L)
+        for (i in 0..3) {
+            val noWalk = helper.evaluateCanopyFallback(
+                48.5205, 9.0555, 28.0, 10_000L + i * 1_000L,
+                isStationary = false, isStationaryByClassifier = false, isIndoorMode = false,
+                isWheelStationary = false, isAccelAtRest = false,
+                activeMode = PhoneCarriageMode.WALKING_TRANSITION,
+                imuCadenceStridesPerMin = Double.NaN, hasActiveRunFootstrike = false,
+                hasActivePocketWalking = false
+            )
+            assertFalse("WALKING_TRANSITION without pocket walking must not activate fallback", noWalk.isCanopyFallbackActive)
+        }
+
+        // 2. With active pocket walking, Tier 1 GNSS_FUSED activates after MIN_CONSECUTIVE_DEGRADED_FIXES
+        helper.reset()
+        helper.recordFallbackFusedFix(48.5202, 9.0552, 1.0, 5.5, 22_000L)
+        var tier1: CanopyFallbackDecision? = null
+        for (i in 0..2) {
+            tier1 = helper.evaluateCanopyFallback(
+                48.5208, 9.0558, 30.0, 20_000L + i * 1_000L,
+                isStationary = false, isStationaryByClassifier = false, isIndoorMode = false,
+                isWheelStationary = false, isAccelAtRest = false,
+                activeMode = PhoneCarriageMode.WALKING_TRANSITION,
+                imuCadenceStridesPerMin = Double.NaN, hasActiveRunFootstrike = false,
+                hasActivePocketWalking = true
+            )
+        }
+        assertTrue("Active pocket walking must enable Tier-1 fused canopy fallback", tier1!!.useFusedPosition)
+        assertTrue("Tier-1 fallback must set isCanopyFallbackActive", tier1.isCanopyFallbackActive)
+
+        // 3. Rest / stationary / indoor / wheel-stopped must block WALKING_TRANSITION canopy fallback
+        val blockedRest = helper.evaluateCanopyFallback(
+            48.5208, 9.0558, 30.0, 23_000L,
+            isStationary = false, isStationaryByClassifier = false, isIndoorMode = false,
+            isWheelStationary = false, isAccelAtRest = true,
+            activeMode = PhoneCarriageMode.WALKING_TRANSITION,
+            imuCadenceStridesPerMin = Double.NaN, hasActiveRunFootstrike = false,
+            hasActivePocketWalking = true
+        )
+        assertFalse("Accel at rest must block WALKING_TRANSITION canopy fallback", blockedRest.isCanopyFallbackActive)
+        val blockedIndoor = helper.evaluateCanopyFallback(
+            48.5208, 9.0558, 30.0, 24_000L,
+            isStationary = false, isStationaryByClassifier = false, isIndoorMode = true,
+            isWheelStationary = false, isAccelAtRest = false,
+            activeMode = PhoneCarriageMode.WALKING_TRANSITION,
+            imuCadenceStridesPerMin = Double.NaN, hasActiveRunFootstrike = false,
+            hasActivePocketWalking = true
+        )
+        assertFalse("Indoor mode must block WALKING_TRANSITION canopy fallback", blockedIndoor.isCanopyFallbackActive)
+
+        // 4. Walking canopy chord threshold (0.40 m/s) emits heading at 0.55 m/s strolling speed
+        val walkHelper = CanopyHeadingRecoveryHelper()
+        var chordHeading: Double? = null
+        for (sec in 0..25) {
+            val res = walkHelper.recordMeasuredEnuAndEvaluateCanopyChord(
+                effEastM = sec * 0.55, effNorthM = 0.0, effAccuracyMeters = 12.0,
+                timestampMs = 50_000L + sec * 1_000L,
+                isCanopyActive = true, isStationary = false, isIndoorMode = false,
+                hasAnchoredHeading = false, useFusedPosition = false, hasBaselineEst = false,
+                wheelSuppresses6B = false,
+                minChordSpeedMps = CanopyHeadingRecoveryHelper.WALKING_CANOPY_CHORD_MIN_SPEED_MPS
+            )
+            if (res.seedHeadingRad != null) chordHeading = res.seedHeadingRad
+        }
+        assertNotNull("Strolling 0.55 m/s canopy chord must seed heading", chordHeading)
+
+        // 5. Guarded >= 3 s raw-GNSS blackout Tier-1 GNSS_FUSED consumption & deduplication
+        val boHelper = CanopyHeadingRecoveryHelper()
+        boHelper.recordFallbackFusedFix(48.5210, 9.0560, 1.1, 6.0, 102_000L)
+        assertNull(
+            "Blackout < 3 s raw silence must NOT consume fallback fix",
+            boHelper.consumeBlackoutFallbackFusedFix(
+                102_000L, lastRawGnssTsMs = 100_000L, isStationary = false, isIndoorMode = false,
+                isWheelStationary = false, isAccelAtRest = false,
+                activeMode = PhoneCarriageMode.WALKING_TRANSITION, hasActivePocketWalking = true
+            )
+        )
+        boHelper.recordFallbackFusedFix(48.5211, 9.0561, 1.1, 6.0, 104_000L)
+        val consumed = boHelper.consumeBlackoutFallbackFusedFix(
+            104_000L, lastRawGnssTsMs = 100_000L, isStationary = false, isIndoorMode = false,
+            isWheelStationary = false, isAccelAtRest = false,
+            activeMode = PhoneCarriageMode.WALKING_TRANSITION, hasActivePocketWalking = true
+        )
+        assertNotNull("Blackout >= 3 s raw silence during active pocket walking must consume Tier-1 fix", consumed)
+        assertTrue(consumed!!.useFusedPosition && consumed.isCanopyFallbackActive)
+        assertNull(
+            "Duplicate fusedTsMs must not be re-consumed",
+            boHelper.consumeBlackoutFallbackFusedFix(
+                104_500L, lastRawGnssTsMs = 100_000L, isStationary = false, isIndoorMode = false,
+                isWheelStationary = false, isAccelAtRest = false,
+                activeMode = PhoneCarriageMode.WALKING_TRANSITION, hasActivePocketWalking = true
+            )
+        )
+        boHelper.recordFallbackFusedFix(48.5212, 9.0562, 1.1, 6.0, 106_000L)
+        assertNull(
+            "Stationary state must block blackout Tier-1 consumption",
+            boHelper.consumeBlackoutFallbackFusedFix(
+                106_000L, lastRawGnssTsMs = 100_000L, isStationary = true, isIndoorMode = false,
+                isWheelStationary = false, isAccelAtRest = false,
+                activeMode = PhoneCarriageMode.WALKING_TRANSITION, hasActivePocketWalking = true
+            )
+        )
+    }
 }

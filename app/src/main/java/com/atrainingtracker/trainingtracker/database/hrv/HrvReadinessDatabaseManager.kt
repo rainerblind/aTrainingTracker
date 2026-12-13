@@ -509,6 +509,34 @@ class HrvReadinessDatabaseManager private constructor(context: Context) {
     }
 
     /**
+     * Checks whether at least one non-optical (ECG chest-strap) morning HRV measurement exists in
+     * `HrvReadiness.db` (`REQ-HRV-049.2`, `ATT-10472`).
+     *
+     * Excludes standalone wellness-only rows (`rmssd_ms IS NULL` or `<= 0`) and passive Health Connect
+     * overnight wearable imports ([HrvPosture.OVERNIGHT_WEARABLE]), which default to `ECG` modality
+     * without representing ECG chest-strap morning HRV history.
+     */
+    @Synchronized
+    fun hasEcgMorningHrvHistory(): Boolean {
+        val db = database
+        if (!db.isOpen) return false
+        val query = """
+            SELECT ${HrvReadinessDbHelper.COLUMN_ID} FROM ${HrvReadinessDbHelper.TABLE_HRV_READINESS}
+            WHERE ${HrvReadinessDbHelper.COLUMN_SENSOR_MODALITY} = ?
+              AND ${HrvReadinessDbHelper.COLUMN_RMSSD_MS} IS NOT NULL
+              AND ${HrvReadinessDbHelper.COLUMN_RMSSD_MS} > 0
+              AND ${HrvReadinessDbHelper.COLUMN_POSTURE} != ?
+            LIMIT 1
+        """
+        db.rawQuery(
+            query,
+            arrayOf(HrvSensorModality.ECG.name, HrvPosture.OVERNIGHT_WEARABLE.name)
+        ).use { cursor ->
+            return cursor.moveToFirst()
+        }
+    }
+
+    /**
      * Retrieves the primary valid reading for a specific [dateIso], [posture], and optional [sensorModality] (`REQ-PER-030.3`, `REQ-HRV-049.3`).
      */
     @Synchronized

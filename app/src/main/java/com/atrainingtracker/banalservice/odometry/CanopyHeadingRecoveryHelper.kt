@@ -53,6 +53,7 @@ class CanopyHeadingRecoveryHelper {
         const val MIN_CADENCE_STRIDES_PER_MIN = 65.0; const val MIN_CONSECUTIVE_DEGRADED_FIXES = 3
         const val MAX_FUSED_FALLBACK_AGE_MS = 2_500L; const val MAX_FUSED_FALLBACK_LEAD_MS = 500L
         const val MAX_FUSED_FALLBACK_ACCURACY_M = 10.0
+        const val BLACKOUT_MAX_FUSED_FALLBACK_ACCURACY_M = UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
         const val MIN_FUSED_EFFECTIVE_ACCURACY_M = 12.0; const val FUSED_ACCURACY_SCALE = 2.0
         const val FUSED_SPEED_VARIANCE = 1.0
         const val CANOPY_RELAXED_MAX_ACCURACY_M = UnicycleOdometryEkf.CANOPY_RELAXED_MAX_ACCURACY_METERS
@@ -68,6 +69,7 @@ class CanopyHeadingRecoveryHelper {
         const val CANOPY_CHORD_MIN_SAMPLES = 3; const val CANOPY_CHORD_MIN_DT_SEC = 3.0
         const val CANOPY_CHORD_MIN_NET_DIST_M = 10.0; const val CANOPY_CHORD_MIN_STRAIGHTNESS = 0.70
         const val CANOPY_CHORD_MIN_SPEED_MPS = 0.8; const val CANOPY_CHORD_MAX_SPEED_MPS = 8.0
+        const val WALKING_CANOPY_CHORD_MIN_SPEED_MPS = 0.40; const val BLACKOUT_RAW_GNSS_SILENCE_MS = 3_000L
         const val CANOPY_SEED_HEADING_VAR_RAD2 = 0.25; private const val CANOPY_CHORD_RING_CAPACITY = 16
         private const val CANOPY_HEADING_MIN_VAR_RAD2 = 0.08; private const val CANOPY_HEADING_MAX_VAR_RAD2 = 0.50
         private const val CANOPY_ACCURACY_CAP_M = 25.0; private const val CANOPY_MIN_SPEED_VAR = 1.0
@@ -86,6 +88,7 @@ class CanopyHeadingRecoveryHelper {
     private var rvHead = 0; private var rvSize = 0
     private var hasFusedFix = false; private var fusedLat = Double.NaN; private var fusedLon = Double.NaN
     private var fusedSpeedMps = Double.NaN; private var fusedAccM = Double.NaN; private var fusedTsMs = Long.MIN_VALUE
+    private var lastConsumedBlackoutFusedTsMs = Long.MIN_VALUE
     private var consecutiveDegradedRawFixes = 0
     private val chTs = LongArray(CANOPY_CHORD_RING_CAPACITY)
     private val chE = DoubleArray(CANOPY_CHORD_RING_CAPACITY); private val chN = DoubleArray(CANOPY_CHORD_RING_CAPACITY)
@@ -162,7 +165,8 @@ class CanopyHeadingRecoveryHelper {
         rawLat: Double, rawLon: Double, rawAccuracyMeters: Double, timestampMs: Long,
         isStationary: Boolean, isStationaryByClassifier: Boolean, isIndoorMode: Boolean,
         isWheelStationary: Boolean, isAccelAtRest: Boolean, activeMode: PhoneCarriageMode,
-        imuCadenceStridesPerMin: Double, hasActiveRunFootstrike: Boolean
+        imuCadenceStridesPerMin: Double, hasActiveRunFootstrike: Boolean,
+        hasActivePocketWalking: Boolean = false
     ): CanopyFallbackDecision {
         val defaultMax = UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
         if (isStationary || isStationaryByClassifier || isIndoorMode) {
@@ -174,9 +178,11 @@ class CanopyHeadingRecoveryHelper {
             return passThrough(rawLat, rawLon, rawAccuracyMeters, defaultMax)
         }
         consecutiveDegradedRawFixes++
-        val cadenceBacked = isCanopyCadenceBacked(activeMode, imuCadenceStridesPerMin, hasActiveRunFootstrike)
-        val blockedByRest = isWheelStationary || isAccelAtRest
-        if (!cadenceBacked || blockedByRest || consecutiveDegradedRawFixes < MIN_CONSECUTIVE_DEGRADED_FIXES) {
+        val cadenceBacked = isCanopyCadenceBacked(
+            activeMode, imuCadenceStridesPerMin, hasActiveRunFootstrike, hasActivePocketWalking
+        )
+        val blocked = isWheelStationary || isAccelAtRest
+        if (!cadenceBacked || blocked || consecutiveDegradedRawFixes < MIN_CONSECUTIVE_DEGRADED_FIXES) {
             return passThrough(rawLat, rawLon, rawAccuracyMeters, defaultMax)
         }
         val fusedAgeMs = if (hasFusedFix && fusedTsMs != Long.MIN_VALUE) timestampMs - fusedTsMs else Long.MAX_VALUE
@@ -196,35 +202,56 @@ class CanopyHeadingRecoveryHelper {
         } else passThrough(rawLat, rawLon, rawAccuracyMeters, defaultMax)
     }
 
+    @Synchronized
+    fun consumeBlackoutFallbackFusedFix(
+        tsMs: Long, lastRawGnssTsMs: Long, isStationary: Boolean, isIndoorMode: Boolean,
+        isWheelStationary: Boolean, isAccelAtRest: Boolean, activeMode: PhoneCarriageMode,
+        hasActivePocketWalking: Boolean
+    ): CanopyFallbackDecision? {
+        val blocked = isStationary || isIndoorMode
+        if (blocked || isWheelStationary || isAccelAtRest) return null
+        if (activeMode != PhoneCarriageMode.WALKING_TRANSITION || !hasActivePocketWalking) return null
+        if (!hasFusedFix || fusedTsMs == Long.MIN_VALUE || fusedTsMs <= lastConsumedBlackoutFusedTsMs) return null
+        val rawSilent = lastRawGnssTsMs != Long.MIN_VALUE && tsMs >= lastRawGnssTsMs &&
+            (tsMs - lastRawGnssTsMs) >= BLACKOUT_RAW_GNSS_SILENCE_MS
+        val fusedAgeMs = tsMs - fusedTsMs
+        if (!rawSilent || fusedAccM !in 0.0001..BLACKOUT_MAX_FUSED_FALLBACK_ACCURACY_M ||
+            fusedAgeMs !in -MAX_FUSED_FALLBACK_LEAD_MS..MAX_FUSED_FALLBACK_AGE_MS
+        ) return null
+        lastConsumedBlackoutFusedTsMs = fusedTsMs
+        val maxAcc = UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
+        val effAcc = max(MIN_FUSED_EFFECTIVE_ACCURACY_M, fusedAccM * FUSED_ACCURACY_SCALE).coerceAtMost(maxAcc)
+        return CanopyFallbackDecision(
+            true, fusedLat, fusedLon, effAcc, maxAcc, fusedSpeedMps, FUSED_SPEED_VARIANCE, true
+        )
+    }
+
     /** Ingests measured ENU `(effEastM, effNorthM)` BEFORE `runEkfLocationStep()` for canopy chord heading/speed. */
     @Synchronized
     fun recordMeasuredEnuAndEvaluateCanopyChord(
         effEastM: Double, effNorthM: Double, effAccuracyMeters: Double, timestampMs: Long,
         isCanopyActive: Boolean, isStationary: Boolean, isIndoorMode: Boolean,
-        hasAnchoredHeading: Boolean, useFusedPosition: Boolean, hasBaselineEst: Boolean, wheelSuppresses6B: Boolean
+        hasAnchoredHeading: Boolean, useFusedPosition: Boolean, hasBaselineEst: Boolean, wheelSuppresses6B: Boolean,
+        minChordSpeedMps: Double = CANOPY_CHORD_MIN_SPEED_MPS
     ): CanopyChordResult {
         if (isStationary || isIndoorMode) { clearCanopyChordLocked(); return EMPTY_CHORD }
         if (!isCanopyActive || !isValidCanopyEnu(effEastM, effNorthM, effAccuracyMeters)) return EMPTY_CHORD
         if (chSize > 0) {
             val lastTs = chTs[ringSlot(chHead, chSize - 1, CANOPY_CHORD_RING_CAPACITY)]
-            if (timestampMs <= lastTs || (timestampMs - lastTs) > CANOPY_CHORD_MAX_STEP_GAP_MS) {
-                clearCanopyChordLocked()
-            }
+            if (timestampMs <= lastTs || (timestampMs - lastTs) > CANOPY_CHORD_MAX_STEP_GAP_MS) clearCanopyChordLocked()
         }
         appendCanopyChordLocked(timestampMs, effEastM, effNorthM)
         val cutoff = timestampMs - CANOPY_CHORD_WINDOW_MS
-        while (chSize > 1 && chTs[chHead] < cutoff) {
-            chHead = (chHead + 1) % CANOPY_CHORD_RING_CAPACITY; chSize--
-        }
+        while (chSize > 1 && chTs[chHead] < cutoff) { chHead = (chHead + 1) % CANOPY_CHORD_RING_CAPACITY; chSize-- }
         if (chSize < CANOPY_CHORD_MIN_SAMPLES) return EMPTY_CHORD
-        val dtSec = (timestampMs - chTs[chHead]) / 1000.0
-        if (dtSec < CANOPY_CHORD_MIN_DT_SEC) return EMPTY_CHORD
+        val dtSec = (timestampMs - chTs[chHead]) / 1000.0; if (dtSec < CANOPY_CHORD_MIN_DT_SEC) return EMPTY_CHORD
         val dE = effEastM - chE[chHead]; val dN = effNorthM - chN[chHead]
         val netDist = hypot(dE, dN); val pathDist = computeCanopyChordPathDistLocked()
         val straightness = if (pathDist > 1e-6) netDist / pathDist else 0.0; val speed = netDist / dtSec
-        val chordValid = netDist >= CANOPY_CHORD_MIN_NET_DIST_M &&
-            straightness >= CANOPY_CHORD_MIN_STRAIGHTNESS && speed >= CANOPY_CHORD_MIN_SPEED_MPS
-        if (!chordValid) return EMPTY_CHORD
+        val minDist = if (minChordSpeedMps < CANOPY_CHORD_MIN_SPEED_MPS) 6.0 else CANOPY_CHORD_MIN_NET_DIST_M
+        if (netDist < minDist || straightness < CANOPY_CHORD_MIN_STRAIGHTNESS || speed < minChordSpeedMps) {
+            return EMPTY_CHORD
+        }
         val headingRad = atan2(dN, dE); val cappedAcc = min(effAccuracyMeters, CANOPY_ACCURACY_CAP_M)
         val angSigma = atan2(cappedAcc, netDist)
         val updateVar = (angSigma * angSigma).coerceIn(CANOPY_HEADING_MIN_VAR_RAD2, CANOPY_HEADING_MAX_VAR_RAD2)
@@ -265,25 +292,22 @@ class CanopyHeadingRecoveryHelper {
         updateCleanSkyChordAnchorLocked(eastM, northM, timestampMs)
 
     @Synchronized fun clearCleanSkyChordAnchor() = clearCleanSkyChordLocked()
-
     @Synchronized fun clearChordAnchor() = clearChordRingsLocked()
-
     @Synchronized
     fun reset() {
         lastObservedMode = PhoneCarriageMode.UNKNOWN
         pendingPostShiftHeadingUnlock = false; lastShiftTriggerMs = Long.MIN_VALUE
         clearRotVecRingLocked(); hasFusedFix = false; fusedLat = Double.NaN; fusedLon = Double.NaN
         fusedSpeedMps = Double.NaN; fusedAccM = Double.NaN; fusedTsMs = Long.MIN_VALUE
-        consecutiveDegradedRawFixes = 0; clearChordRingsLocked()
+        lastConsumedBlackoutFusedTsMs = Long.MIN_VALUE; consecutiveDegradedRawFixes = 0; clearChordRingsLocked()
     }
 
-    private fun isCanopyCadenceBacked(mode: PhoneCarriageMode, cadenceSpm: Double, hasFootstrike: Boolean): Boolean =
-        mode.isRunningMode() &&
-            ((cadenceSpm.isFinite() && cadenceSpm >= MIN_CADENCE_STRIDES_PER_MIN) || hasFootstrike)
-
+    private fun isCanopyCadenceBacked(
+        m: PhoneCarriageMode, cad: Double, foot: Boolean, pocketWalk: Boolean
+    ): Boolean = (m.isRunningMode() && ((cad.isFinite() && cad >= MIN_CADENCE_STRIDES_PER_MIN) || foot)) ||
+        (m == PhoneCarriageMode.WALKING_TRANSITION && pocketWalk)
     private fun isValidCanopyEnu(e: Double, n: Double, acc: Double): Boolean =
         e.isFinite() && n.isFinite() && acc.isFinite() && acc in 0.0001..CANOPY_RELAXED_MAX_ACCURACY_M
-
     private fun isShiftEligibleMode(m: PhoneCarriageMode): Boolean = m == PhoneCarriageMode.STATIONARY ||
         m == PhoneCarriageMode.WALKING_TRANSITION || m == PhoneCarriageMode.BIKE_HANDLEBAR ||
         m == PhoneCarriageMode.BIKE_JERSEY_BACK || m == PhoneCarriageMode.RUN_WAIST_HIP
@@ -323,8 +347,8 @@ class CanopyHeadingRecoveryHelper {
     private fun retainLatestTwoCanopyChordLocked() {
         while (chSize > 2) { chHead = (chHead + 1) % CANOPY_CHORD_RING_CAPACITY; chSize-- }
     }
-    private fun updateCleanSkyChordAnchorLocked(eastM: Double, northM: Double, timestampMs: Long) {
-        cleanChordEastM = eastM; cleanChordNorthM = northM; cleanChordTsMs = timestampMs
+    private fun updateCleanSkyChordAnchorLocked(e: Double, n: Double, ts: Long) {
+        cleanChordEastM = e; cleanChordNorthM = n; cleanChordTsMs = ts
     }
     private fun clearRotVecRingLocked() { rvHead = 0; rvSize = 0 }
     private fun clearCanopyChordLocked() { chHead = 0; chSize = 0 }

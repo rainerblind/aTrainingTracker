@@ -1,0 +1,30 @@
+{
+  "commit_metadata": {
+    "branch": "feature/ATT-10438",
+    "clean_tree": true,
+    "commit": "2cf76316593e3f9df86e0b593ea2548421ac79f9",
+    "dirty_paths_count": 0,
+    "head_commit": "2cf76316593e3f9df86e0b593ea2548421ac79f9",
+    "in_git_worktree": true,
+    "is_detached": false,
+    "is_reachable_on_branch": true,
+    "non_baseline_dirty_tree": false,
+    "reachable_branches": [
+      "feature/ATT-10438"
+    ]
+  },
+  "commit_sha": "2cf76316593e3f9df86e0b593ea2548421ac79f9",
+  "files": {
+    "weekly_2026_KW50.json": "528a416754109c078b563abff456e31445c49b7f79c80be6c797dee4bb74bfa0",
+    "weekly_2026_KW50.md": "1464838c803fb14b78c5c169f5dee8437dc10d35abc58e06578143102e64139e"
+  },
+  "generated_by": {
+    "script_sha256": "f434433618c7171650b1c8c737d1a9258893c5d7dd241df6296ce851e4c8158e",
+    "tool": "tools/generate_test_evidence.py"
+  },
+  "non_baseline_dirty_tree": false,
+  "schema_version": "1.0.0",
+  "target": "weekly_2026_KW50",
+  "timestamp_utc": "2026-12-13T04:19:32.128984+00:00",
+  "type": "generic"
+}

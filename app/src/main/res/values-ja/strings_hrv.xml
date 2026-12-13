@@ -363,6 +363,7 @@
     <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
     <string name="morning_hrv_optical_guidance_title">光学PPI (Verity Sense)</string>
     <string name="morning_hrv_optical_guidance_desc">アームバンドを肌に密着させ、完全に静止してください。心電図チェストストラップの基準線を乱さないよう独立した光学ベースラインに保存されます。</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">アームバンドを肌に密着させ、完全に静止してください。</string>
     <string name="morning_hrv_optical_artifact_warning_desc">光学センサーの接触不良または体動によるアーティファクト率が5%%を超えています (%1$.1f%%)。腕を動かさずアームバンドの密着を確認してください。</string>
     <string name="hrv_modality_ecg_short">ECG</string>
     <string name="hrv_modality_optical_ppi_short">光学 (PPI)</string>
@@ -481,6 +482,7 @@
     <string name="morning_hrv_active_slot_measuring_title">安定測定中</string>
     <string name="morning_hrv_active_slot_measuring_body">静止して自然に呼吸してください。待機中に下の睡眠・体調を入力できます。</string>
     <string name="morning_hrv_active_slot_optical_body">腕を動かさず密着させてください。独立した光学ベースラインに保存されます。</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">腕を動かさず密着させてください。</string>
     <string name="morning_hrv_active_slot_extending_title">高精度信号のため延長中</string>
     <string name="morning_hrv_active_slot_extending_body" formatted="false">アーチファクト4%未満まで静止するか、「今すぐ終了」を押してください。</string>
     <string name="morning_hrv_active_slot_strap_artifact_body">アーチファクト %1$.1f%% (&gt;5%%)。電極を湿らせ胸部ストラップの密着を確認してください。</string>

@@ -692,7 +692,36 @@ public class MySensorManager extends MyDevice {
         return GCdata.toString();
     }
 
-    private void addGCSensor(SensorType sensorType, StringBuilder gcDataString) {
+    @Override
+    protected void onAccumulatorsReset() { super.onAccumulatorsReset(); resetAccumulatedSensors(); }
+
+    /** Resets session-accumulated sensor metadata to currently bound live sensors outside lock ({@code REQ-SEN-043.4}, {@code REQ-SEN-021.3}). */
+    public void resetAccumulatedSensors() {
+        final String currentGcData;
+        synchronized (this) {
+            mAccumulatedSensorTypeSet.clear();
+            mAccumulatedGCData = new StringBuilder(EMPTY_GC_DATA);
+            for (MySensor mySensor : getSensors()) {
+                if (mySensor instanceof ProxySensor && getBestSensor(mySensor.getSensorType()) == null) continue;
+                SensorType sensorType = mySensor.getSensorType();
+                if (sensorType == null || sensorType == SensorType.SENSORS || sensorType == SensorType.ACCUMULATED_SENSORS) continue;
+                mAccumulatedSensorTypeSet.add(sensorType);
+                addGCSensor(sensorType, mAccumulatedGCData);
+            }
+            currentGcData = mAccumulatedGCData.toString();
+        }
+        if (mAccumulatedSensorsSensor != null) mAccumulatedSensorsSensor.newValue(currentGcData);
+    }
+
+    /** Builds the 11-char GoldenCheetah {@code GCData} mask from {@code sensorTypes} ({@code REQ-SEN-043.4}, {@code REQ-SEN-043.5}). */
+    public static String buildGCDataString(@androidx.annotation.Nullable Collection<SensorType> sensorTypes) {
+        StringBuilder gcData = new StringBuilder(EMPTY_GC_DATA);
+        if (sensorTypes != null) for (SensorType sensorType : sensorTypes) addGCSensor(sensorType, gcData);
+        return gcData.toString();
+    }
+
+    private static void addGCSensor(@androidx.annotation.Nullable SensorType sensorType, StringBuilder gcDataString) {
+        if (sensorType == null) return;
 
         switch (sensorType) {
             case TIME_TOTAL:

@@ -2462,10 +2462,14 @@ public class TrackerService extends Service {
             }
 
             // 3. Update auxiliary summary metadata (GC_DATA, SPORT_ID, B_SPORT) in an isolated block
+            // REQ-SEN-043.5: Derive GC_DATA strictly from liveSession observed non-null samples when active;
+            // preserve snapshot/BANAL fallback when liveSession == null (REQ-TRK-035.3, TST-TRK-027.3).
             try {
-                String gcData = (snapshot != null && snapshot.accumulatedGCDataString != null)
-                        ? snapshot.accumulatedGCDataString
-                        : (banalService != null ? banalService.getAccumulatedGCDataString() : null);
+                String gcData = (liveSession != null)
+                        ? MySensorManager.buildGCDataString(accumulatedSensors)
+                        : ((snapshot != null && snapshot.accumulatedGCDataString != null)
+                                ? snapshot.accumulatedGCDataString
+                                : (banalService != null ? banalService.getAccumulatedGCDataString() : null));
 
                 long sportTypeId = (snapshot != null)
                         ? snapshot.sportTypeId

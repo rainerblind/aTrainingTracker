@@ -3318,6 +3318,7 @@ class OfflineTelemetryReplayHarnessTest {
             var outage2Dist = 0.0
             var outage2StatDist = 0.0
             var outage3Dist = 0.0
+            var outageStatDist = 0.0
             var workoutTotalDist = 0.0
             val topStatBuckets = mutableMapOf<Long, Double>()
             for (i in 1 until res.series.size) {
@@ -3334,12 +3335,21 @@ class OfflineTelemetryReplayHarnessTest {
                         }
                     }
                 }
-                if (curr.elapsedSec in 799L..935L) outage1Dist += delta
+                if (curr.elapsedSec in 799L..935L) {
+                    outage1Dist += delta
+                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) outageStatDist += delta
+                }
                 if (curr.elapsedSec in 3_800L..5_090L) {
                     outage2Dist += delta
-                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) outage2StatDist += delta
+                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) {
+                        outage2StatDist += delta
+                        outageStatDist += delta
+                    }
                 }
-                if (curr.elapsedSec in 15_670L..15_756L) outage3Dist += delta
+                if (curr.elapsedSec in 15_670L..15_756L) {
+                    outage3Dist += delta
+                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) outageStatDist += delta
+                }
             }
             val topBucketsStr = topStatBuckets.entries.sortedByDescending { it.value }.take(8)
                 .joinToString { "${it.key}s=${"%.1f".format(Locale.US, it.value)}m" }
@@ -3349,17 +3359,21 @@ class OfflineTelemetryReplayHarnessTest {
             println(
                 "ATT-10463_weihnachtsmarkt: workoutTotal=${"%.1f".format(Locale.US, workoutTotalDist)} " +
                     "fullTotal=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} " +
-                    "outageTotal=${"%.1f".format(Locale.US, outageTotalDist)} " +
+                    "outageTotal=${"%.1f".format(Locale.US, outageTotalDist)} outageStat=${"%.1f".format(Locale.US, outageStatDist)} " +
                     "(o1=${"%.1f".format(Locale.US, outage1Dist)}, o2=${"%.1f".format(Locale.US, outage2Dist)}, " +
                     "o2Stat=${"%.1f".format(Locale.US, outage2StatDist)}, o3=${"%.1f".format(Locale.US, outage3Dist)}) " +
                     "liveGnssStatReplay=${"%.1f".format(Locale.US, statDistWorkout)} topStat=[$topBucketsStr]"
             )
-            // Live CSV accumulated 2,066.9 m during the 3 GNSS outages (188.1 + 1,712.0 + 166.8 m) + 11.1 m live-GNSS
-            // (live SpeedAndLocationDevice.mIsStationaryPinned suppresses single-tick 0.3-0.5 m/s multipath blips that
-            // OfflineTelemetryReplayHarness does not model). All 3 GNSS outages combined must collapse to < 50 m.
+            // Aligned with REQ-FIL-081 / REQ-FIL-083 (ATT-10461): Outages 1 & 3 are actively walked underpasses
+            // bridged by pocket walking PDR (AC #2: ~110 m & ~90 m), whereas stationary epochs across all 3 outages
+            // and the entire 21.5-min indoor Outage 2 must stay < 50 m (and Outage 2 STATIONARY < 5.0 m).
             assertTrue(
-                "2026-12-11_164256 combined 3-outage distance must drop from 2,066.9 m to < 50 m (was $outageTotalDist m)",
-                outageTotalDist < 50.0
+                "2026-12-11_164256 combined 3-outage STATIONARY distance must be < 50 m (was $outageStatDist m)",
+                outageStatDist < 50.0
+            )
+            assertTrue(
+                "2026-12-11_164256 Outage 2 (21.5 min indoor) total distance must remain < 50 m (was $outage2Dist m)",
+                outage2Dist < 50.0
             )
             assertTrue(
                 "2026-12-11_164256 Outage 2 (21.5 min) STATIONARY distance must be < 5.0 m (was $outage2StatDist m)",
@@ -3589,6 +3603,131 @@ class OfflineTelemetryReplayHarnessTest {
             val maxJ = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.maxOrNull() ?: 0.0
             println("ATT-10462_31: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} maxJ=${"%.2f".format(Locale.US, maxJ)}")
             assertTrue("ATT-10462 #31 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
+        }
+    }
+
+    // REQ-FIL-083 / TST-FIL-083.3 (ATT-10461): Always-on synthetic pocket walk + standstill drift + 90 s blackout
+    // replay AND conditional Tübinger Weihnachtsmarkt (2026-12-11_164256) AC #1-#3 & #31/#47 regression bounds.
+    @Test
+    @Tst("TST-FIL-083.3")
+    fun replay_weihnachtsmarktPocketWalkingPdrAndCorpusBounds_tstFil083_3() {
+        // 1. Always-on synthetic: 0..40s clean pocket walk (1.1 m/s), 40..130s (90 s) raw-GNSS underpass blackout
+        //    while walking (~99 m) with GNSS_FUSED Tier-1 active, 130..190s market-stall standstill with 22 m GPS drift
+        val baseEpochMs = 1_761_000_000_000L
+        val g = 9.80665
+        val degLat = 1.0 / 111_111.0
+        val rows = ArrayList<PhoneRawTelemetryRow>(25_000)
+        rows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.UNKNOWN.ordinal.toDouble(), -1.0))
+        var trueDistM = 0.0
+        for (i in 0..9_500) { // 190 s @ 50 Hz
+            val tMs = i * 20L
+            val tNs = tMs * 1_000_000L
+            val tSec = tMs / 1_000.0
+            val walking = tSec < 130.0
+            if (walking && i > 0) trueDistM += 1.1 * 0.02
+            if (walking) {
+                val stepOsc = 2.1 * sin(2.0 * PI * 1.6 * tSec)
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.15, 0.93 * g + 0.93 * stepOsc, 0.37 * g + 0.37 * stepOsc))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 1.9 * cos(2.0 * PI * 0.8 * tSec), 0.0, 0.0))
+            } else {
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.ACC, 0.02, 0.94 * g, 0.34 * g))
+                rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GYRO, 0.02, 0.01, 0.02))
+            }
+            if (i % 50 == 0) {
+                if (tSec < 40.0) {
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, 48.52 + trueDistM * degLat, 9.055, 350.0, 1.1, 0.0, 4.5))
+                } else if (tSec < 130.0) {
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS_FUSED, 48.52 + trueDistM * degLat, 9.055, 350.0, 1.1, 0.0, 6.0))
+                } else {
+                    val driftM = 22.0 * sin(2.0 * PI * tSec / 18.0)
+                    rows.add(PhoneRawTelemetryRow(tNs, baseEpochMs + tMs, PhoneRawChannel.GNSS, 48.52 + (trueDistM + driftM) * degLat, 9.055, 350.0, 0.9, 0.0, 26.0))
+                }
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        var synStandDist = 0.0
+        var synOutageDist = 0.0
+        var synOutageMaxJump = 0.0
+        for (i in 1 until synRes.series.size) {
+            val prev = synRes.series[i - 1]
+            val curr = synRes.series[i]
+            val delta = (curr.ekfDistanceM - prev.ekfDistanceM).coerceAtLeast(0.0)
+            if (curr.elapsedSec in 40L..129L) {
+                synOutageDist += delta
+                if (curr.ekfStepJumpM > synOutageMaxJump) synOutageMaxJump = curr.ekfStepJumpM
+            }
+            if (curr.elapsedSec in 134L..190L) synStandDist += delta
+        }
+        println("ATT-10461_synthetic: total=${"%.1f".format(Locale.US, synRes.scorecard.ekfTotalDistanceM)} standDrift=${"%.1f".format(Locale.US, synStandDist)} outageDist=${"%.1f".format(Locale.US, synOutageDist)} outageMaxJump=${"%.2f".format(Locale.US, synOutageMaxJump)}")
+        assertTrue("Synthetic standstill drift with 22 m GPS wobble must be < 5.0 m (was $synStandDist)", synStandDist < 5.0)
+        assertTrue("Synthetic 90 s underpass outage (~99 m) must be in 75..125 m (was $synOutageDist)", synOutageDist in 75.0..125.0)
+        assertTrue("Synthetic 90 s blackout must have 0 step jumps > 10 m (max=$synOutageMaxJump)", synOutageMaxJump <= 10.0)
+
+        // 2. Conditional real Tübinger Weihnachtsmarkt (2026-12-11_164256) AC #1-#3 benchmark
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-11_164256.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            var workoutTotalDist = 0.0
+            var standingDriftDist = 0.0
+            var outage1Dist = 0.0
+            var outage2Dist = 0.0
+            var outage2StatDist = 0.0
+            var outage3Dist = 0.0
+            var outage13MaxJump = 0.0
+            for (i in 1 until res.series.size) {
+                val prev = res.series[i - 1]
+                val curr = res.series[i]
+                if (curr.elapsedSec > 16_040L) break
+                val delta = (curr.ekfDistanceM - prev.ekfDistanceM).coerceAtLeast(0.0)
+                workoutTotalDist += delta
+                if (curr.carriageMode == PhoneCarriageMode.STATIONARY) standingDriftDist += delta
+                if (curr.elapsedSec in 799L..935L) {
+                    outage1Dist += delta
+                    if (curr.ekfStepJumpM > outage13MaxJump) outage13MaxJump = curr.ekfStepJumpM
+                }
+                if (curr.elapsedSec in 3_800L..5_090L) {
+                    outage2Dist += delta
+                    if (curr.carriageMode == PhoneCarriageMode.STATIONARY) outage2StatDist += delta
+                }
+                if (curr.elapsedSec in 15_670L..15_756L) {
+                    outage3Dist += delta
+                    if (curr.ekfStepJumpM > outage13MaxJump) outage13MaxJump = curr.ekfStepJumpM
+                }
+            }
+            println(
+                "ATT-10461_weihnachtsmarkt: workoutTotal=${"%.1f".format(Locale.US, workoutTotalDist)} " +
+                    "standingDrift=${"%.1f".format(Locale.US, standingDriftDist)} " +
+                    "o1=${"%.1f".format(Locale.US, outage1Dist)} (ref ~110) " +
+                    "o2=${"%.1f".format(Locale.US, outage2Dist)} o2Stat=${"%.1f".format(Locale.US, outage2StatDist)} " +
+                    "o3=${"%.1f".format(Locale.US, outage3Dist)} (ref ~90) " +
+                    "o13MaxJump=${"%.2f".format(Locale.US, outage13MaxJump)} " +
+                    "phoneCadenceStrides=${res.scorecard.phoneTotalStrides}"
+            )
+            assertTrue("AC #1 standing drift must be < 30.0 m (was $standingDriftDist m)", standingDriftDist < 30.0)
+            assertTrue("AC #2 Outage 1 (16:56, ~110 m) must be within ±20% (88..132 m, was $outage1Dist m)", outage1Dist in 88.0..132.0)
+            assertTrue("AC #2 Outage 3 (21:04, ~90 m) must be within ±20% (72..108 m, was $outage3Dist m)", outage3Dist in 72.0..108.0)
+            assertTrue("AC #2 Outages 1 & 3 must have 0 step jumps > 10.0 m (max=$outage13MaxJump m)", outage13MaxJump <= 10.0)
+            assertTrue("REQ-FIL-081 Outage 2 (21.5 min) STATIONARY distance must remain < 5.0 m (was $outage2StatDist m)", outage2StatDist < 5.0)
+            assertTrue("AC #3 workout total distance must be within ±8% of 4450..4600 m (4094..4968 m, was $workoutTotalDist m)", workoutTotalDist in 4_094.0..4_968.0)
+        }
+
+        // 3. Conditional #31 (cycling) & #47 (running) corpus regression bounds (AC #3)
+        File(corpusDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val j45 = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.count { it > 4.5 }
+            val spdSum = res.series.sumOf { it.ekfSpeedMps }
+            println("ATT-10461_47: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} spdSum=${"%.1f".format(Locale.US, spdSum)} j45=$j45")
+            assertTrue("ATT-10461 #47 dist must stay in 5203..5416 m (was ${res.scorecard.ekfTotalDistanceM})", res.scorecard.ekfTotalDistanceM in 5203.0..5416.0)
+            assertTrue("ATT-10461 #47 spdSum must stay in 5203..5416 m (was $spdSum)", spdSum in 5203.0..5416.0)
+            assertEquals("ATT-10461 #47 must have 0 jumps > 4.5 m", 0, j45)
+        }
+        File(corpusDir, "2026-12-02_060348.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f, config = ReplayConfig(enableErtsSmoothing = false)))
+            val maxJ = res.series.zipWithNext { a, b -> b.ekfDistanceM - a.ekfDistanceM }.maxOrNull() ?: 0.0
+            println("ATT-10461_31: dist=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} maxJ=${"%.2f".format(Locale.US, maxJ)}")
+            assertTrue("ATT-10461 #31 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
         }
     }
 }

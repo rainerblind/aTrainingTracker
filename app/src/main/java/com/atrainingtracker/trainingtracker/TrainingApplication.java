@@ -1744,8 +1744,7 @@ public class TrainingApplication extends Application {
         BANALService.checkOrInitializeLocationDevices();
 
         if (!cResumeFromCrash) {
-            sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT)
-                    .setPackage(getPackageName()));
+            sendBroadcast(createResetAccumulatorsIntent(this, false));
             BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
             BANALServiceRepository.Companion.getInstance(this).discardPendingItpmsSnapshot();
         }
@@ -1876,6 +1875,16 @@ public class TrainingApplication extends Application {
         setAutoPaused(false, context);
     }
 
+    private static Intent createResetAccumulatorsIntent(@NonNull Context context, boolean clearUserSportSelection) {
+        Intent intent = new Intent(BANALService.RESET_ACCUMULATORS_INTENT)
+                .setAction(BANALService.RESET_ACCUMULATORS_INTENT)
+                .setPackage(context.getPackageName());
+        if (clearUserSportSelection) {
+            intent.putExtra(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION, true);
+        }
+        return intent;
+    }
+
     private static void resetActiveTrackingState(
             @Nullable Context context,
             boolean broadcastResetAccumulators,
@@ -1884,7 +1893,7 @@ public class TrainingApplication extends Application {
         sActiveWorkoutId = -1;
         if (context != null) {
             if (broadcastResetAccumulators) {
-                context.sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(context.getPackageName()));
+                context.sendBroadcast(createResetAccumulatorsIntent(context, true));
             }
             BANALServiceRepository.Companion.getInstance(context).clearBreadcrumbs();
             if (discardPendingItpmsSnapshot) {
@@ -1910,7 +1919,7 @@ public class TrainingApplication extends Application {
             }
         }
 
-        resetActiveTrackingState(this, false, !trackerWasRunning);
+        resetActiveTrackingState(this, !trackerWasRunning, !trackerWasRunning);
         notifyTrackingStateChanged();
     }
 
@@ -1948,8 +1957,8 @@ public class TrainingApplication extends Application {
     }
 
     protected void trackingStopped() {
-        // send broadcast to reset the accumulators
-        sendBroadcast(new Intent(BANALService.RESET_ACCUMULATORS_INTENT).setPackage(getPackageName()));
+        // send broadcast to reset accumulators and release session-scoped sport lock (REQ-SEN-043.1)
+        sendBroadcast(createResetAccumulatorsIntent(this, true));
         BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
 
         // start EditWorkoutActivity

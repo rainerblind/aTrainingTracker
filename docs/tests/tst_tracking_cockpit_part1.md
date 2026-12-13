@@ -1,16 +1,16 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.133  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.137  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 87
+**Total Tests**: 89
 
 ---
 
@@ -1990,12 +1990,55 @@
   4. *Tier-1 Targeted Regression & Governance (`TST-CON-065.4`)*:
   • Execute targeted unit, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` suites with `--rerun` (`100%` pass; `N/A - 0 string changes`).
 
+### TST-SEN-043: Cross-Session Sport-Lock Reset, Explicit Auto Unlock & Observed-Only Session `GCData` Hygiene (`ATT-10471`) [Verified]
+- **Requirement(s)**: `REQ-SEN-043` (`REQ-SEN-043.1`–`REQ-SEN-043.5`)
+- **Verification Method**: Unit, Integration
+- **Target Suites**: `BANALServiceSportInferenceTest.kt`, `TrainingApplicationTrackingTest.kt`, `MorningHrvCheckViewModelTest.kt`, `ControlTrackingViewModelTest.kt`, `SportTypeSelectorUiTest.kt`, `MySensorManagerGcDataResetTest.kt`, `TrackerServiceFinalizationTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Procedure & Expected Results**:
+  1. *Workout-Boundary Reset, Pre-Start Preservation & Unlock API (`TST-SEN-043.1`, `BANALServiceSportInferenceTest.kt`, `TrainingApplicationTrackingTest.kt`)*:
+  • Verify `TrainingApplication` broadcasts `RESET_ACCUMULATORS_INTENT` carrying `EXTRA_CLEAR_USER_SPORT_SELECTION=true` on `onTrackingAborted()`, `resetTrackingStateOnAbort()`, `trackingStopped()`, and idle `stopTracking()` (`!TrackerService.isRunning()`), while `startTracking()` sends bare `RESET_ACCUMULATORS_INTENT` without `EXTRA_CLEAR_USER_SPORT_SELECTION`.
+  • Verify `BANALService` clears `mHaveUserSelectedSportType`, `mUserSportSelection`, and `mActivityTypeMax` while cancelling in-flight async sport lookups when `EXTRA_CLEAR_USER_SPORT_SELECTION=true`, whereas bare `RESET_ACCUMULATORS_INTENT` preserves pre-start user selection for the current workout.
+  • Verify `BANALServiceComm.clearUserSelectedSportType()`, `setUserSelectedSportTypeId(<=0)`, and `setUserSelectedBSportType(null)` unlock back to Auto (`isUserSportLocked == false`), while `setUserSelectedSportTypeId(1L)` preserves Tier-1 locked `OTHER`.
+  2. *Morning HRV Check Exit Sport-Lock Release (`TST-SEN-043.2`, `MorningHrvCheckViewModelTest.kt`)*:
+  • Verify `MorningHrvCheckViewModel.onCleared()` invokes `clearUserSelectedSportType()` when `TrackingMode.READY`, and does not clear an active lock during `TrackingMode.TRACKING` or `TrackingMode.PAUSED`.
+  3. *Control Tracking Explicit Re-Tap Toggle & Visual Lock Indicator (`TST-SEN-043.3`, `ControlTrackingViewModelTest.kt`, `SportTypeSelectorUiTest.kt`)*:
+  • Verify re-tapping the currently locked sport icon calls `clearUserSelectedSportType()`, tapping another sport switches the lock, and tapping `Other` from Auto locks Tier-1 `OTHER`.
+  • Verify Compose UI renders the inline lock indicator and localized `stateDescription` strictly when `isUserSportLocked == true` (Light/Dark + `de` `Rule 8.5` PNG) and clicking the real `SportItem` node dispatches the tap callback without regressing `ControlTrackingRouteBoundsUiTest`.
+  4. *`MySensorManager` Session-Bounded Reset & `buildGCDataString()` (`TST-SEN-043.4`, `MySensorManagerGcDataResetTest.kt`)*:
+  • Register and unregister `SensorType.HR` alongside active live sensors (`TIME_TOTAL`, `SPEED_mps`, `LATITUDE`), trigger `onAccumulatorsReset()`, and assert stale `'H'` is removed from `mAccumulatedGCData`, `mAccumulatedSensorTypeSet`, and `mAccumulatedSensorsSensor` while live sensors remain and listener callbacks execute outside `synchronized (this)` (`REQ-SEN-021.3`).
+  • Verify `MySensorManager.buildGCDataString()` maps all 9 canonical `GCData` slots accurately and returns `EMPTY_GC_DATA` for empty/null input.
+  5. *`TrackerService.endWorkout()` Observed-Only `GCData` & Parity (`TST-SEN-043.5`, `TrackerServiceFinalizationTest.kt`)*:
+  • Verify `endWorkout()` with active `liveSession` derives `WorkoutSummaries.GC_DATA` strictly from `liveSession.getObservedSensorTypes()` (zero `'H'` when `0` HR samples observed even if snapshot carries `"TDS-HC-AG--"`), while preserving `liveSession == null` snapshot fallback (`TST-TRK-027.3`), 9-locale `TranslationParityTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest`.
+
+### TST-CON-077: HRM-Scoped Paired Device Search, Active-Queue Reprioritization & Non-Mutation Verification (`ATT-10470`) [Verified]
+- **Requirement(s)**: `REQ-CON-076` (`REQ-CON-076.1`–`REQ-CON-076.4`)
+- **Verification Method**: Unit, Integration
+- **Target Suites**: `PairedDeviceSearchQueuePlannerTest.kt`, `DeviceManagerSearchQueueTest.kt`, `DeviceManagerQuotaClampingTest.kt`, `BANALServiceLifecycleTest.kt`, `MorningHrvCheckViewModelTest.kt`, `ControlTrackingViewModelQuotaTest.kt`, `HrvRampTestViewModelTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Procedure & Expected Results**:
+  1. *Morning HRV Scoped Dispatch, Cold-Bind Replay & Non-Mutation (`TST-CON-077.1`, `MorningHrvCheckViewModelTest.kt`, `HrvRampTestViewModelTest.kt`, `ControlTrackingViewModelQuotaTest.kt`)*:
+  • Verify `MorningHrvCheckViewModel` initialization calls `banalServiceRepository.startSearchingForPairedDevices(DeviceType.HRM)` and emits `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES` carrying `BANALService.EXTRA_SEARCH_DEVICE_TYPE == DeviceType.HRM.name` without invoking `setUserSelectedSportType*` or mutating `BANALService.isUserSportLocked()`.
+  • Verify cold-bind replay in `BANALServiceRepository`: calling `startSearchingForPairedDevices(DeviceType.HRM)` before service connection replays the scoped broadcast once upon `onServiceConnected`, does not duplicate when already bound, is cancelled if an unscoped `startSearchingForPairedDevices()` arrives before `onServiceConnected`, and is cleared across all 4 cleanup paths (`unbindFromBANALService`, `forceUnbindFromBANALService`, `onServiceDisconnected`, rejected late `onServiceConnected` when `bindReferenceCount <= 0`); verify `ControlTrackingViewModel` and `HrvRampTestViewModel` remain unscoped.
+  2. *Idle Scoped Device Creation, Queue Isolation, BLE Targets & Free-Tier Quota (`TST-CON-077.2`, `DeviceManagerSearchQueueTest.kt`, `DeviceManagerQuotaClampingTest.kt`)*:
+  • Seed paired `BIKE_SPEED`, `BIKE_POWER`, `BIKE_RADAR`, `RUN_SPEED`, BLE `HRM`, and ANT+ `HRM` records in `DeviceRegistryGateway` (including under `BSportType.BIKE` sport lock, Free-tier idle with bike sensor first, and Free-tier active-search race where an unconnected `BIKE_SPEED` is already in `mMyRemoteDevices` vs an actively receiving bike sensor).
+  • Invoke `DeviceManager.startSearchForPairedDevices(DeviceType.HRM)` and assert strictly paired `DeviceType.HRM` devices are instantiated, enqueued, searched, and passed to `BleScanCoordinator`, zero bike/run sensors are created or scanned, already-connected non-HRM devices remain untouched (and cap Free-tier quota), and zero paired HRMs cleanly broadcasts `SEARCHING_FINISHED_FOR_ALL_INTENT` with `0` OS scans.
+  3. *Active-Search Reprioritization, Zombie Teardown, Widening & BLE Target Refresh (`TST-CON-077.3`, `PairedDeviceSearchQueuePlannerTest.kt`, `DeviceManagerSearchQueueTest.kt`)*:
+  • With an active unscoped search running on `BIKE_SPEED` (`tries = 3`) and `[BIKE_POWER, BIKE_RADAR, HRM]` queued, dispatch `startSearchForPairedDevices(DeviceType.HRM)` in `TrackingMode.READY` and assert queued never-connected bike sensors are removed from `mSearchQueue`/`mMyRemoteDevices`/`mMyRemoteDeviceTries` and shut down strictly outside locks, `BIKE_SPEED` tries clamp to `1` without mid-flight `shutDown()`, `HRM` sits at the head of `mSearchQueue`, and `deviceTries[currentlySearching]` is seeded/refreshed when `currentlySearching.deviceType == DeviceType.HRM` (closing the `registerCreatedRemoteDevice` race).
+  • Repeat in `TrackingMode.TRACKING` / `PAUSED` and assert `HRM` is promoted to the head while workout bike sensors remain queued behind it with intact tries.
+  • Verify active `scoped -> unscoped` widening (`mActiveSearchDeviceTypeFilter == HRM` followed by `startSearchForPairedDevices(null)`) clears `mActiveSearchDeviceTypeFilter`, instantiates and queues missing non-HRM sensors behind HRM, and refreshes `BleScanCoordinator` coverage (zero extra 30s scan-quota slot consumed when active OS scan already covers target MACs; refreshed scan when an uncovered BLE target is added).
+  4. *`BANALService` Extra Parsing, Unscoped Early-Return & Architecture/Design Parity (`TST-CON-077.4`, `BANALServiceLifecycleTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+  • Verify `BANALService.mStartSearchForPairedDevices` routes `EXTRA_SEARCH_DEVICE_TYPE="HRM"` to `DeviceManager.startSearchForPairedDevices(DeviceType.HRM)`, while missing extra, `"ALL"`, and unrecognized strings safely resolve to `null` (unscoped full search) without throwing, and unscoped-on-unscoped (`mActiveSearchDeviceTypeFilter == null`) preserves fast-path early return.
+  • Execute targeted regression suites plus `ArchitectureConformanceContractTest` (verifying monolith LoC ceilings) and `DetailedDesignParityContractTest` (`banal_service.md` parity; `N/A - 0 string changes`).
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.137` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Promoted `TST-CON-077` (`.1`–`.4`) to `[Verified]` following `100%` targeted unit & contract PASS across `PairedDeviceSearchQueuePlannerTest`, `DeviceManagerSearchQueueTest`, `DeviceManagerQuotaClampingTest`, `BANALServiceLifecycleTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`, `ControlTrackingViewModelQuotaTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` (bundle `docs/engineering/test_evidence/tickets/ATT-10470/`). |
+| `1.0.136` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Added `[Planned]` `TST-CON-077` (`.1`–`.4`, linked to `REQ-CON-076`) covering HRM-scoped Morning HRV Check dispatch & cold-bind replay, idle BLE/ANT+ target isolation & Free-tier quota priority, active-search queue reprioritization (`READY` vs `TRACKING`/`PAUSED`), safe `BANALService` intent extra parsing, and unscoped regression parity (`N/A - 0 string changes`). |
+| `1.0.135` | 2026-12-13 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Promoted `TST-SEN-043` (`.1`–`.5`) to `[Verified]` (`297/297` PASS across `36` targeted suites incl. `TrainingApplicationTrackingTest 24/24`, `BANALServiceSportInferenceTest 5/5`, `MySensorManagerGcDataResetTest 2/2`, `TrackerServiceFinalizationTest 43/43`, `MorningHrvCheckViewModelTest 32/32`, `ControlTrackingViewModelTest 28/28`, `SportTypeSelectorUiTest 2/2`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`; Light EN & Dark DE `Rule 8.5` PNGs; bundle `docs/engineering/test_evidence/tickets/ATT-10471/`). |
+| `1.0.134` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Added `[Planned]` `TST-SEN-043` (`.1`–`.5`, linked to `REQ-SEN-043`) covering workout/abort & Morning HRV exit sport-lock reset, explicit Auto unlock + Compose lock badge, `MySensorManager` `onAccumulatorsReset()` / `buildGCDataString()`, and `TrackerService.endWorkout()` observed-only `GCData` parity. |
 | `1.0.132` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `TST-TRK-059.13` (`TrackingTabsBackNavigationTest.kt`: `4/4` PASS; `68/68` PASS across 9 targeted suites + live `emulator-5554` verification) covering Back press from non-zero tracking tabs returning to Control tab `0`, page `0` fallthrough to `moveTaskToBack(true)`, and overlay/`CONFIGURATION`/`PREVIEW` LIFO precedence. |
 | `1.0.131` | 2026-12-01 | Lane 1 Author (`ATT-9950`, `--as agent1`) | `ATT-9950` | Refined `TST-TRK-050.5` with `TpmsAlertBannerUiTest.kt` (`7/7` PASS, `164/164` dependent Android tests PASS, `0` Detekt issues) covering enlarged typography/icon, `56.dp × 56.dp` dismiss target, bidirectional swipe-to-dismiss inside `HorizontalPager`, and Light/Dark/AMOLED + `de`/`pl` `360dp` @ `1.3x` font-scale screenshots. |
 | `1.0.130` | 2026-11-28 | Lane 3 Author (`ATT-9814`, `--as agent1`) | `ATT-9814` | Promoted `TST-CON-065` to `[Verified]` (`206/206` PASS across 12 targeted unit/contract suites including `RadarLightControllerTest`, `TrackerServiceRadarCyclingTest`, `BANALServiceSportInferenceTest`, `BTLERadarDeviceTest`, `ANTBikeRadarDeviceTest`, `RadarBrakeLightConcurrencyStressTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`; `N/A - 0 string changes`). |

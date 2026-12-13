@@ -145,8 +145,16 @@ class ControlTrackingViewModel @JvmOverloads constructor(
      * Control Sport Type
      */
     val bSportType = banalServiceRepository.bSportType
+    val isUserSportLocked = banalServiceRepository.isUserSportLocked
+
     fun setSport(bSportType: BSportType) {
-        banalServiceRepository.setUserSelectedSportType(bSportType)
+        val currentLocked = banalServiceRepository.isUserSportLocked.value
+        val currentUserSport = banalServiceRepository.getUserSelectedBSportType()
+        if (currentLocked && currentUserSport == bSportType) {
+            banalServiceRepository.clearUserSelectedSportType()
+        } else {
+            banalServiceRepository.setUserSelectedSportType(bSportType)
+        }
     }
 
     /**

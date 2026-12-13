@@ -248,4 +248,43 @@ class BANALServiceLifecycleTest {
             )
         }
     }
+
+    @Test
+    @Tst("TST-CON-077.4")
+    fun startSearchBroadcast_parsesDeviceTypeFilterSafelyAndPreservesUnscopedFallback_tstCon077_4() {
+        val controller = Robolectric.buildService(BANALService::class.java)
+        val service = controller.create().get()
+        val originalDm = BANALService.getDeviceManager()
+        val mockDm = io.mockk.mockk<DeviceManager>(relaxed = true)
+        val dmField = BANALService::class.java.getDeclaredField("cDeviceManager").apply { isAccessible = true }
+        try {
+            dmField.set(null, mockDm)
+
+            service.mStartSearchForPairedDevices.onReceive(
+                service,
+                android.content.Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                    .putExtra(BANALService.EXTRA_SEARCH_DEVICE_TYPE, DeviceType.HRM.name)
+            )
+            service.mStartSearchForPairedDevices.onReceive(
+                service,
+                android.content.Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+            )
+            service.mStartSearchForPairedDevices.onReceive(
+                service,
+                android.content.Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                    .putExtra(BANALService.EXTRA_SEARCH_DEVICE_TYPE, DeviceType.ALL.name)
+            )
+            service.mStartSearchForPairedDevices.onReceive(
+                service,
+                android.content.Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                    .putExtra(BANALService.EXTRA_SEARCH_DEVICE_TYPE, "UNKNOWN_SENSOR_TOKEN")
+            )
+
+            io.mockk.verify(exactly = 1) { mockDm.startSearchForPairedDevices(DeviceType.HRM) }
+            io.mockk.verify(exactly = 3) { mockDm.startSearchForPairedDevices(null) }
+        } finally {
+            dmField.set(null, originalDm)
+            controller.destroy()
+        }
+    }
 }
