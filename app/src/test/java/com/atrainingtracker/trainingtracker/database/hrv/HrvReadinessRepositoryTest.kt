@@ -247,4 +247,47 @@ class HrvReadinessRepositoryTest {
 
         collectJob.cancel()
     }
+
+    @Test
+    fun hasEcgMorningHrvHistory_delegatesOffMainThread_TST_HRV_049() = runTest(testDispatcher) {
+        // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): Repository off-Main-thread ECG history check
+        assertFalse("Empty repository has no ECG history", repository.hasEcgMorningHrvHistory())
+
+        repository.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732900000000L,
+                dateIso = "2026-12-01",
+                timezoneId = "UTC",
+                restingHrBpm = 54,
+                rmssdMs = 55.0,
+                lnRmssd = kotlin.math.ln(55.0),
+                hrvScore100 = 80.1,
+                durationSec = 60,
+                posture = HrvPosture.SEATED,
+                isPrimaryForDay = true,
+                sensorModality = HrvSensorModality.OPTICAL_PPI
+            )
+        )
+        assertFalse("Optical-only entry must not count as ECG history", repository.hasEcgMorningHrvHistory())
+
+        val ecgId = repository.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732986400000L,
+                dateIso = "2026-12-02",
+                timezoneId = "UTC",
+                restingHrBpm = 50,
+                rmssdMs = 66.0,
+                lnRmssd = kotlin.math.ln(66.0),
+                hrvScore100 = 83.8,
+                durationSec = 60,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sensorModality = HrvSensorModality.ECG
+            )
+        )
+        assertTrue("Inserted ECG morning HRV entry must return true", repository.hasEcgMorningHrvHistory())
+
+        assertTrue(repository.deleteEntry(ecgId))
+        assertFalse("Deleting ECG entry must return false", repository.hasEcgMorningHrvHistory())
+    }
 }

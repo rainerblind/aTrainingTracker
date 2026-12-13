@@ -1261,7 +1261,9 @@ private fun ActiveMeasurementInfoSlotContent(
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("morning_hrv_active_info_slot_title")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("morning_hrv_active_info_slot_title")
             )
             Text(
                 text = style.body,
@@ -1272,7 +1274,9 @@ private fun ActiveMeasurementInfoSlotContent(
                 color = style.bodyColor,
                 maxLines = bodyMaxLines,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.testTag("morning_hrv_active_info_slot_body")
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("morning_hrv_active_info_slot_body")
             )
         }
     }
@@ -1405,7 +1409,13 @@ private fun resolveActiveNominalSlotStyle(
         titleColor = MaterialTheme.colorScheme.onSecondaryContainer,
         bodyColor = MaterialTheme.colorScheme.onSecondaryContainer,
         title = stringResource(R.string.morning_hrv_optical_guidance_title),
-        body = stringResource(R.string.morning_hrv_active_slot_optical_body)
+        body = stringResource(
+            if (uiState.hasEcgBaselineHistory) {
+                R.string.morning_hrv_active_slot_optical_body
+            } else {
+                R.string.morning_hrv_active_slot_optical_body_optical_only
+            }
+        )
     )
     uiState.phase == MorningHrvPhase.STABILIZING -> ActiveInfoSlotStyle(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,

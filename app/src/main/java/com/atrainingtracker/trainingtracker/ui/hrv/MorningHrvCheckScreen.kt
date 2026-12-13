@@ -757,7 +757,7 @@ private fun FullHrvBody(
         )
     }
     if (uiState.isOpticalPpiSession) {
-        OpticalPpiGuidanceCard()
+        OpticalPpiGuidanceCard(hasEcgBaselineHistory = uiState.hasEcgBaselineHistory)
     }
     MeasurementPacingCard(
         uiState = uiState,

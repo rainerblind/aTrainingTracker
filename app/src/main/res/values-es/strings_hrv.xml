@@ -363,6 +363,7 @@
     <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
     <string name="morning_hrv_optical_guidance_title">PPI óptico (Verity Sense)</string>
     <string name="morning_hrv_optical_guidance_desc">Permanece completamente inmóvil con el brazalete bien ajustado a la piel. Se guarda en una línea base óptica separada para no alterar las tendencias de banda ECG.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Permanece completamente inmóvil con el brazalete bien ajustado a la piel.</string>
     <string name="morning_hrv_optical_artifact_warning_desc">La tasa de artefactos ópticos por contacto o movimiento supera el 5%% (%1$.1f%%). Mantén el brazo totalmente quieto y asegura un contacto firme del brazalete.</string>
     <string name="hrv_modality_ecg_short">ECG</string>
     <string name="hrv_modality_optical_ppi_short">Óptico (PPI)</string>
@@ -481,6 +482,7 @@
     <string name="morning_hrv_active_slot_measuring_title">Medición estable</string>
     <string name="morning_hrv_active_slot_measuring_body">Quédate quieto y respira normal. Puedes registrar sueño y bienestar abajo.</string>
     <string name="morning_hrv_active_slot_optical_body">Mantén el brazo quieto y bien ajustado. Guardado en base óptica separada.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Mantén el brazo quieto y bien ajustado.</string>
     <string name="morning_hrv_active_slot_extending_title">Ampliando medición</string>
     <string name="morning_hrv_active_slot_extending_body" formatted="false">Quédate quieto para bajar del 4% de artefactos o pulsa Finalizar ahora.</string>
     <string name="morning_hrv_active_slot_strap_artifact_body">Artefactos %1$.1f%% (&gt;5%%). Humedece los electrodos y ajusta la banda pectoral.</string>

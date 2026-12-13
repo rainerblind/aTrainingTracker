@@ -26,6 +26,7 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import kotlin.math.ln
 
 /**
  * TST-PER-038.1 / TST-PER-038.2: Real SQLite integration tests for [HrvReadinessDatabaseManager]
@@ -906,5 +907,106 @@ class HrvReadinessDatabaseManagerTest {
         assertEquals(23 * 60 + 15, inserted.sleepBedtimeMin)
         assertEquals(6 * 60 + 40, inserted.sleepWakeMin)
         assertEquals(listOf(inserted), manager.getEntriesForDateIso("2026-12-01"))
+    }
+
+    @Test
+    fun hasEcgMorningHrvHistory_filtersOpticalWellnessAndOvernightRows_TST_HRV_049() {
+        // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): O(1) ECG morning HRV existence check
+        assertFalse("Empty DB has no ECG baseline history", manager.hasEcgMorningHrvHistory())
+
+        // 1. Optical PPI morning HRV entry must not count as ECG history
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732000000000L,
+                dateIso = "2026-12-01",
+                timezoneId = "UTC",
+                restingHrBpm = 54,
+                rmssdMs = 52.0,
+                lnRmssd = ln(52.0),
+                hrvScore100 = 79.0,
+                durationSec = 60,
+                posture = HrvPosture.SEATED,
+                isPrimaryForDay = true,
+                sensorModality = HrvSensorModality.OPTICAL_PPI
+            )
+        )
+        assertFalse("Optical-only history must return false", manager.hasEcgMorningHrvHistory())
+
+        // 2. Standalone wellness-only row (rmssdMs == null, defaults to ECG modality) must not count
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732086400000L,
+                dateIso = "2026-12-02",
+                timezoneId = "UTC",
+                restingHrBpm = null,
+                rmssdMs = null,
+                lnRmssd = null,
+                hrvScore100 = null,
+                durationSec = null,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sleepDurationMin = 450,
+                sleepQuality1To5 = 4
+            )
+        )
+        assertFalse("Standalone wellness-only row must return false", manager.hasEcgMorningHrvHistory())
+
+        // 3. Health Connect OVERNIGHT_WEARABLE import (defaults to ECG modality) must not count
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732172800000L,
+                dateIso = "2026-12-03",
+                timezoneId = "UTC",
+                restingHrBpm = 49,
+                rmssdMs = 68.0,
+                lnRmssd = ln(68.0),
+                hrvScore100 = 84.4,
+                durationSec = 3600,
+                posture = HrvPosture.OVERNIGHT_WEARABLE,
+                isPrimaryForDay = true,
+                sensorModality = HrvSensorModality.ECG
+            )
+        )
+        assertFalse("Overnight wearable import must return false", manager.hasEcgMorningHrvHistory())
+
+        // 4. Zero-rMSSD invalid ECG row must not count
+        manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732259200000L,
+                dateIso = "2026-12-04",
+                timezoneId = "UTC",
+                restingHrBpm = 52,
+                rmssdMs = 0.0,
+                lnRmssd = 0.0,
+                hrvScore100 = 0.0,
+                durationSec = 60,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = false,
+                sensorModality = HrvSensorModality.ECG
+            )
+        )
+        assertFalse("Zero-rMSSD ECG row must return false", manager.hasEcgMorningHrvHistory())
+
+        // 5. Genuine ECG morning HRV row must return true
+        val ecgId = manager.insertEntry(
+            HrvReadinessEntry(
+                timestampMs = 1732345600000L,
+                dateIso = "2026-12-05",
+                timezoneId = "UTC",
+                restingHrBpm = 50,
+                rmssdMs = 64.5,
+                lnRmssd = ln(64.5),
+                hrvScore100 = 83.3,
+                durationSec = 60,
+                posture = HrvPosture.SUPINE,
+                isPrimaryForDay = true,
+                sensorModality = HrvSensorModality.ECG
+            )
+        )
+        assertTrue("Valid ECG morning HRV entry must return true", manager.hasEcgMorningHrvHistory())
+
+        // 6. Deleting the ECG morning HRV row returns false again
+        assertTrue(manager.deleteEntry(ecgId))
+        assertFalse("After deleting the only ECG morning row, must return false", manager.hasEcgMorningHrvHistory())
     }
 }

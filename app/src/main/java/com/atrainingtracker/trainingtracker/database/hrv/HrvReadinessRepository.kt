@@ -96,6 +96,14 @@ class HrvReadinessRepository(
         databaseManager.hasCompletedMorningCheck(dateIso)
     }
 
+    /**
+     * Checks off the Main thread whether at least one ECG chest-strap morning HRV entry exists in
+     * `HrvReadiness.db` (`REQ-HRV-049.2`, `ATT-10472`).
+     */
+    suspend fun hasEcgMorningHrvHistory(): Boolean = withContext(ioDispatcher) {
+        databaseManager.hasEcgMorningHrvHistory()
+    }
+
     suspend fun getAllEntries(
         posture: HrvPosture? = null,
         sensorModality: HrvSensorModality? = null

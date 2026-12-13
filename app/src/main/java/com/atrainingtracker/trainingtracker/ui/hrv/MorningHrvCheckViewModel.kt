@@ -59,8 +59,10 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.getAndUpdate
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -216,8 +218,28 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
 
         sleepCoordinator.launchInitialLoads(viewModelScope, application, dispatcher, ioDispatcher)
         contextTagCoordinator.launchPriorEntryPreload(viewModelScope, ioDispatcher)
+        observeEcgBaselineHistory()
         if (TrainingApplication.isHealthConnectHrvImportEnabled()) {
             launchHealthConnectHrvImport(application)
+        }
+    }
+
+    private fun observeEcgBaselineHistory() {
+        viewModelScope.launch(ioDispatcher) {
+            hrvReadinessRepository.readinessMutationEvents
+                .onStart { emit(Unit) }
+                .conflate()
+                .collect {
+                    refreshEcgBaselineHistory()
+                }
+        }
+    }
+
+    private suspend fun refreshEcgBaselineHistory() {
+        val hasEcg = hrvReadinessRepository.hasEcgMorningHrvHistory()
+        _uiState.update { current ->
+            if (current.hasEcgBaselineHistory == hasEcg) current
+            else current.copy(hasEcgBaselineHistory = hasEcg)
         }
     }
 

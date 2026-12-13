@@ -363,6 +363,7 @@
     <!-- Polar Verity Sense Optical PPI Morning HRV & Baseline Isolation (ATT-9177 / REQ-HRV-049) -->
     <string name="morning_hrv_optical_guidance_title">Optische PPI (Verity Sense)</string>
     <string name="morning_hrv_optical_guidance_desc">Blijf volledig stil met de armband stevig tegen de huid. Wordt opgeslagen in een aparte optische basislijn zodat ECG-borstbandtrends zuiver blijven.</string>
+    <string name="morning_hrv_optical_guidance_desc_optical_only">Blijf volledig stil met de armband stevig tegen de huid.</string>
     <string name="morning_hrv_optical_artifact_warning_desc">Optisch contact- of bewegingsartefactpercentage overschrijdt 5%% (%1$.1f%%). Houd je arm volledig stil en controleer het stevige huidcontact van de armband.</string>
     <string name="hrv_modality_ecg_short">ECG</string>
     <string name="hrv_modality_optical_ppi_short">Optisch (PPI)</string>
@@ -481,6 +482,7 @@
     <string name="morning_hrv_active_slot_measuring_title">Stabiele meting</string>
     <string name="morning_hrv_active_slot_measuring_body">Blijf stil en adem natuurlijk. Je kunt hieronder slaap en welzijn invullen.</string>
     <string name="morning_hrv_active_slot_optical_body">Houd je arm stil met strak huidcontact. Opgeslagen in aparte optische baseline.</string>
+    <string name="morning_hrv_active_slot_optical_body_optical_only">Houd je arm stil met strak huidcontact.</string>
     <string name="morning_hrv_active_slot_extending_title">Meting wordt verlengd</string>
     <string name="morning_hrv_active_slot_extending_body" formatted="false">Blijf stil om artefacten onder 4% te brengen, of tik op Nu beëindigen.</string>
     <string name="morning_hrv_active_slot_strap_artifact_body">Artefacten %1$.1f%% (&gt;5%%). Bevochtig elektroden en controleer de borstband.</string>

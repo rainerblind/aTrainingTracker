@@ -35,7 +35,9 @@ import com.atrainingtracker.trainingtracker.cloud.healthconnect.HealthConnectHrv
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDatabaseManager
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessDbHelper
+import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.database.hrv.HrvSensorModality
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -885,6 +887,100 @@ class MorningHrvCheckViewModelTest {
                 shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
             )
             vm.onCleared()
+        }
+
+    @Test
+    fun testHasEcgBaselineHistory_hydratesInitiallyAndRefreshesReactivelyOnMutations_TST_HRV_049() =
+        runTest(testDispatcher) {
+            // REQ-HRV-049.2 / TST-HRV-049.2 (ATT-10472): initial hydration + reactive readinessMutationEvents refresh
+            val viewModel = newViewModel()
+            advanceUntilIdle()
+            assertFalse("Empty DB must initialize hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Optical PPI entry does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733000000000L,
+                    dateIso = "2026-12-01",
+                    timezoneId = "UTC",
+                    restingHrBpm = 55,
+                    rmssdMs = 50.0,
+                    lnRmssd = kotlin.math.ln(50.0),
+                    hrvScore100 = 78.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SEATED,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.OPTICAL_PPI
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Optical-only insert must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Standalone wellness-only row (rmssdMs = null) does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733086400000L,
+                    dateIso = "2026-12-02",
+                    timezoneId = "UTC",
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sleepDurationMin = 460
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Standalone wellness insert must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Health Connect OVERNIGHT_WEARABLE import does not enable ECG baseline note
+            hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733172800000L,
+                    dateIso = "2026-12-03",
+                    timezoneId = "UTC",
+                    restingHrBpm = 48,
+                    rmssdMs = 70.0,
+                    lnRmssd = kotlin.math.ln(70.0),
+                    hrvScore100 = 85.0,
+                    durationSec = 3600,
+                    posture = HrvPosture.OVERNIGHT_WEARABLE,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.ECG
+                )
+            )
+            advanceUntilIdle()
+            assertFalse("Overnight wearable import must keep hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Inserting a real ECG morning HRV entry flips hasEcgBaselineHistory reactively to true
+            val ecgId = hrvRepository.insertEntry(
+                HrvReadinessEntry(
+                    timestampMs = 1733259200000L,
+                    dateIso = "2026-12-04",
+                    timezoneId = "UTC",
+                    restingHrBpm = 50,
+                    rmssdMs = 64.0,
+                    lnRmssd = kotlin.math.ln(64.0),
+                    hrvScore100 = 83.2,
+                    durationSec = 60,
+                    posture = HrvPosture.SUPINE,
+                    isPrimaryForDay = true,
+                    sensorModality = HrvSensorModality.ECG
+                )
+            )
+            advanceUntilIdle()
+            assertTrue("ECG morning HRV insert must reactively set hasEcgBaselineHistory = true", viewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Fresh ViewModel opened with existing ECG history hydrates immediately to true
+            val secondViewModel = newViewModel()
+            advanceUntilIdle()
+            assertTrue("Pre-existing ECG history must hydrate hasEcgBaselineHistory = true", secondViewModel.uiState.value.hasEcgBaselineHistory)
+
+            // Deleting the ECG morning entry flips both active ViewModels back to false
+            hrvRepository.deleteEntry(ecgId)
+            advanceUntilIdle()
+            assertFalse("Deleting ECG entry must reactively reset hasEcgBaselineHistory = false", viewModel.uiState.value.hasEcgBaselineHistory)
+            assertFalse("Second ViewModel must also reactively reset hasEcgBaselineHistory = false", secondViewModel.uiState.value.hasEcgBaselineHistory)
+
+            secondViewModel.onCleared()
+            viewModel.onCleared()
         }
 }
 
