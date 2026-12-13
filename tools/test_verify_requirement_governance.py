@@ -48,6 +48,7 @@ from tools.verify_requirement_governance import (
     verify_gate_records,
     verify_governance,
     verify_master_table_parity,
+    verify_post_hoc_rereview_queue_completeness,
     verify_qa_audits,
     verify_repository_encapsulation,
     verify_retro_write_allowlist,
@@ -8659,6 +8660,87 @@ class TestPoSessionAuthenticityAndAppendOnlyLedger(unittest.TestCase):
                 ok_g, msgs_g = verify_independent_reviews(repo_root=tmpdir, require_signed=True)
                 self.assertTrue(ok_g, msgs_g)
                 self.assertFalse(any("Unsigned PO Commit Advisory" in m for m in msgs_g), msgs_g)
+
+
+class TestPostHocRereviewQueueCompleteness(unittest.TestCase):
+    """ATT-10501 (Q50-01): Offline gate-to-queue completeness verification tests."""
+
+    @tst("TST-PRO-166.2")
+    def test_verify_post_hoc_rereview_queue_completeness(self):
+        """ATT-10501 (Q50-01): Offline gate-to-queue cross-check rejects omitted tier-a independent=false tickets and duplicates."""
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, diag_live = verify_post_hoc_rereview_queue_completeness(repo_root=live_root)
+        self.assertTrue(ok_live, diag_live)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            gates_dir = os.path.join(tmpdir, "docs", "engineering", "gates")
+            audits_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets")
+            os.makedirs(gates_dir, exist_ok=True)
+            os.makedirs(audits_dir, exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10141"), exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10149"), exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10325"), exist_ok=True)
+            with open(os.path.join(ev_dir, "ATT-10141", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-a"}, fh)
+            with open(os.path.join(ev_dir, "ATT-10149", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-a"}, fh)
+            with open(os.path.join(ev_dir, "ATT-10325", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-b"}, fh)
+
+            # Pre-cutoff KW48 gate file with unqueued fallback must be ignored cleanly
+            with open(os.path.join(gates_dir, "sprint_2026-11-28_01_früh.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-9789 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-11-28T02:07:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=claude_quota_exhausted] |\n"
+                )
+            # Post-cutoff KW50 gate file: tier-a ATT-10141 & ATT-10149 fallbacks + tier-b ATT-10325 fallback=none
+            with open(os.path.join(gates_dir, "sprint_2026-12-08_01_früh.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-10141 | ATT-10316 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-08T04:53:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-10141 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-08T09:04:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=claude_upstream_outage] |\n"
+                    "| ATT-10149 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-07T10:31:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=anthropic_upstream_outage] |\n"
+                    "| ATT-10325 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-08T12:25:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=none] |\n"
+                )
+
+            q_path = os.path.join(audits_dir, "post_hoc_claude_rereview_queue.md")
+            # 1. Missing ATT-10149 fails deterministically
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                )
+            ok_miss, diag_miss = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_miss)
+            self.assertTrue(any("ATT-10149" in d for d in diag_miss), diag_miss)
+
+            # 2. Duplicate ATT-10141 rejected
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P1 | `ATT-10149` | `016d1cbe` | 2026-12-07 | Tracking | `anthropic_upstream_outage` | `3f8abc48` | `PENDING` |\n"
+                )
+            ok_dup, diag_dup = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_dup)
+            self.assertTrue(any("Duplicate ticket key" in d and "ATT-10141" in d for d in diag_dup), diag_dup)
+
+            # 3. Complete unique queue passes (even though tier-b ATT-10325 and pre-cutoff ATT-9789 are absent)
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P1 | `ATT-10149` | `016d1cbe` | 2026-12-07 | Tracking | `anthropic_upstream_outage` | `3f8abc48` | `PENDING` |\n"
+                )
+            ok_full, diag_full = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertTrue(ok_full, diag_full)
 
 
 if __name__ == "__main__":

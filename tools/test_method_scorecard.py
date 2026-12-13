@@ -1551,5 +1551,104 @@ class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
             self.assertIn("claude_defect_catch_rate`: 0.0% (0/1; 0 defect(s))", md_done)
 
 
+class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
+    """ATT-10501 (Q50-01 / Q50-03): Scorecard queue backfill & missing-row cross-check tests."""
+
+    @tst("TST-PRO-166.1")
+    def test_kw50_backfill_32_omitted_tickets_and_deviation_record_in_queue(self):
+        """ATT-10501 (Q50-01 / Q50-03): Live queue includes all 32 backfilled KW50 tickets (78 total) and Q50-03 deviation notice."""
+        q = method_scorecard.read_post_hoc_rereview_queue()
+        self.assertIsNotNone(q)
+        self.assertEqual(q["total"], 78)
+        self.assertEqual(len(set(q["ticket_keys"])), 78)
+        self.assertEqual(q["p0_total"], 19)
+        omitted_32 = [
+            "ATT-9813", "ATT-10080", "ATT-10111", "ATT-10113", "ATT-10114", "ATT-10115",
+            "ATT-10134", "ATT-10135", "ATT-10136", "ATT-10141", "ATT-10142", "ATT-10143",
+            "ATT-10147", "ATT-10148", "ATT-10149", "ATT-10153", "ATT-10154", "ATT-10167",
+            "ATT-10168", "ATT-10293", "ATT-10294", "ATT-10295", "ATT-10321", "ATT-10322",
+            "ATT-10323", "ATT-10359", "ATT-10360", "ATT-10361", "ATT-10383", "ATT-10386",
+            "ATT-10387", "ATT-10433",
+        ]
+        for key in omitted_32:
+            self.assertIn(key, q["ticket_keys"], f"Missing backfilled KW50 ticket {key}")
+        with open(method_scorecard.DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH, "r", encoding="utf-8") as fh:
+            q_text = fh.read()
+        self.assertIn("Q50-03", q_text)
+        self.assertIn("2026-KW50 Pre-`ATT-10105` PO Deviation Notice", q_text)
+
+    @tst("TST-PRO-166.3")
+    def test_scorecard_crosschecks_tier_a_fallbacks_against_rereview_queue(self):
+        """ATT-10501 (Q50-01): method_scorecard detects and alerts on tier-a independent=false tickets absent from queue."""
+        issues = [
+            {
+                "key": "ATT-10141",
+                "fields": {
+                    "labels": ["tier-a", "severity-critical"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=claude_upstream_outage]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+            {
+                "key": "ATT-10149",
+                "fields": {
+                    "labels": ["tier-a", "severity-major"],
+                    "status": {"name": "Erledigt"},
+                    "issuelinks": [],
+                    "comment": {
+                        "comments": [
+                            {
+                                "body": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=anthropic_upstream_outage]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                )
+                            }
+                        ]
+                    },
+                },
+            },
+        ]
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            q_path = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                )
+            prov = method_scorecard.compute_independent_stage6_metrics(issues, queue_path=q_path)
+            self.assertTrue(prov["queue_crosscheck_enabled"])
+            self.assertEqual(prov["missing_from_rereview_queue_count"], 1)
+            self.assertEqual(prov["missing_from_rereview_queue_keys"], ["ATT-10149"])
+
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=True,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=q_path,
+                )
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("Stage 6 Re-Review Queue Cross-Check Violation", md)
+            self.assertIn("`ATT-10149`", md)
+
+
 if __name__ == "__main__":
     unittest.main()

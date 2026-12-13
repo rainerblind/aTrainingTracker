@@ -776,5 +776,148 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
         self.assertNotIn("STAGED_INDEX", json.dumps(kw50))
 
 
+class TestMergeTicketRereviewQueueCarry(unittest.TestCase):
+    """ATT-10501 (REQ-PRO-166.4): Cross-worktree --merge-ticket staged queue folding."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_merge_q.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    def _setup_rereview_queue_repo(self, name, ticket_key, multi_section=False):
+        main_repo = os.path.join(self.temp_dir.name, f"main_{name}")
+        wt_feat = os.path.join(self.temp_dir.name, f"wt_{name}")
+        os.makedirs(os.path.join(main_repo, "docs", "engineering", "qa_audits"), exist_ok=True)
+        sprint_name = "sprint/2026-12-13_03_Nacht"
+        subprocess.run(["git", "init", "-b", sprint_name], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.name", "Test Agent"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "config", "user.email", "agent@example.com"], cwd=main_repo, check=True, capture_output=True)
+        q_rel = os.path.join("docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md")
+        q_abs_main = os.path.join(main_repo, q_rel)
+        if multi_section:
+            baseline_q = (
+                "## 2026-KW50 Backfill Cohort\n\n"
+                "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Stale Probe Note (S-01) | Status |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| P0 | `ATT-9813` | `abc12345` | 2026-12-08 | `severity-critical` | `fallback` | `KW50 stale probe` | `PENDING` |\n\n"
+                "## 2026-KW50 Forward Cohort\n\n"
+                "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Status |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |\n\n"
+                "---\n\n## Change History\n"
+            )
+        else:
+            baseline_q = (
+                "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Status |\n"
+                "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |\n\n"
+                "---\n\n## Change History\n"
+            )
+        with open(q_abs_main, "w", encoding="utf-8") as fh:
+            fh.write(baseline_q)
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "Sprint baseline"], cwd=main_repo, check=True, capture_output=True)
+        subprocess.run(["git", "worktree", "add", "-b", f"feature/{ticket_key}", wt_feat, sprint_name], cwd=main_repo, check=True, capture_output=True)
+        with open(os.path.join(wt_feat, "README_FEAT.md"), "w", encoding="utf-8") as fh:
+            fh.write(f"Feature {ticket_key} work\n")
+        subprocess.run(["git", "add", "README_FEAT.md"], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", f"{ticket_key}: feature work"], cwd=wt_feat, check=True, capture_output=True)
+        return main_repo, wt_feat, sprint_name, q_rel, q_abs_main, baseline_q
+
+    @tst("TST-PRO-166.4")
+    def test_merge_ticket_folds_cross_worktree_staged_rereview_queue_row(self):
+        """ATT-10501 (REQ-PRO-166.4): Cross-worktree --merge-ticket folds staged queue row into 7-col Forward Cohort only."""
+        main_repo, _wt_feat, sprint_name, q_rel, q_abs_main, baseline_q = self._setup_rereview_queue_repo(
+            "fold", "ATT-10905", multi_section=True
+        )
+        # Simulate final-review-verdict appending & staging the 7-col row in main_repo (sprint worktree)
+        staged_q = baseline_q.replace(
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |",
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |\n"
+            "| P0 | `ATT-10905` | `Pending merge` | 2026-12-13 | `severity-critical` · BLE | `anthropic_upstream_outage` | `PENDING` |",
+        )
+        with open(q_abs_main, "w", encoding="utf-8") as fh:
+            fh.write(staged_q)
+        subprocess.run(["git", "add", "--", q_rel], cwd=main_repo, check=True)
+
+        ret = run_merge_ticket(
+            ticket_key="ATT-10905",
+            sprint=sprint_name,
+            summary="ATT-10905: Critical BLE fix",
+            cwd=main_repo,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+            compile_smoke_check=False,
+        )
+        self.assertEqual(ret, 0)
+        with open(q_abs_main, "r", encoding="utf-8") as fh:
+            final_q = fh.read()
+        backfill_section = final_q.split("## 2026-KW50 Backfill Cohort", 1)[1].split("## 2026-KW50 Forward Cohort", 1)[0]
+        forward_section = final_q.split("## 2026-KW50 Forward Cohort", 1)[1].split("## Change History", 1)[0]
+        self.assertNotIn("ATT-10905", backfill_section)
+        self.assertIn("ATT-10905", forward_section)
+        self.assertIn("ATT-10425", forward_section)
+        inserted = [ln for ln in forward_section.splitlines() if "ATT-10905" in ln]
+        self.assertEqual(len(inserted), 1)
+        self.assertEqual(len([c.strip() for c in inserted[0].strip("|").split("|")]), 7)
+        status_clean = subprocess.check_output(["git", "status", "--porcelain"], cwd=main_repo, text=True).strip()
+        self.assertEqual(status_clean, "")
+
+    @tst("TST-PRO-166.4")
+    def test_merge_ticket_refuses_and_preserves_unrelated_rereview_queue_edits(self):
+        """ATT-10501 (REQ-PRO-166.4): --merge-ticket refuses and preserves unrelated dirty/staged queue edits."""
+        main_repo, _wt_feat, sprint_name, q_rel, q_abs_main, baseline_q = self._setup_rereview_queue_repo(
+            "dirty_guard", "ATT-10906", multi_section=True
+        )
+        # Case 1: Staged edit for a different ticket (ATT-9999) + unrelated note must NOT be discarded
+        unrelated_content = baseline_q + "\nUnrelated operator note\n"
+        unrelated_content = unrelated_content.replace(
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |",
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |\n"
+            "| P1 | `ATT-9999` | `Pending merge` | 2026-12-13 | `severity-major` | `other` | `PENDING` |",
+        )
+        with open(q_abs_main, "w", encoding="utf-8") as fh:
+            fh.write(unrelated_content)
+        subprocess.run(["git", "add", "--", q_rel], cwd=main_repo, check=True)
+
+        with self.assertRaises(RuntimeError):
+            run_merge_ticket(
+                ticket_key="ATT-10906",
+                sprint=sprint_name,
+                summary="ATT-10906: Guard test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+                compile_smoke_check=False,
+            )
+        with open(q_abs_main, "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), unrelated_content)
+
+        # Case 2: Target ticket row PLUS an unrelated edit must ALSO refuse and preserve both edits
+        mixed_content = baseline_q.replace(
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |",
+            "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` | `anthropic_upstream_outage` | `PENDING` |\n"
+            "| P0 | `ATT-10906` | `Pending merge` | 2026-12-13 | `severity-critical` | `anthropic_upstream_outage` | `PENDING` |",
+        ) + "\nUnrelated operator note 2\n"
+        with open(q_abs_main, "w", encoding="utf-8") as fh:
+            fh.write(mixed_content)
+        subprocess.run(["git", "add", "--", q_rel], cwd=main_repo, check=True)
+
+        with self.assertRaises(RuntimeError):
+            run_merge_ticket(
+                ticket_key="ATT-10906",
+                sprint=sprint_name,
+                summary="ATT-10906: Mixed dirty guard test",
+                cwd=main_repo,
+                lock_path=self.lock_file,
+                verify_stage6_verdict=False,
+                compile_smoke_check=False,
+            )
+        with open(q_abs_main, "r", encoding="utf-8") as fh:
+            self.assertEqual(fh.read(), mixed_content)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.200  
+**Version**: 1.0.202  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 156
+**Total Tests**: 157
 
 ---
 
@@ -2825,10 +2825,32 @@
 
 ---
 
+### TST-PRO-166: **Post-Hoc Claude Re-Review Queue Backfill, Governance/Scorecard Cross-Check & Atomic `final-review-verdict` Enqueueing Suite (`ATT-10501`, `Q50-01`/`Q50-03`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-166` (`REQ-PRO-166.1`–`REQ-PRO-166.4`)
+- **Component**: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`, `tools/jira_util.py`, `tools/parallel_sprint_lock.py`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_parallel_sprint_lock.py`
+- **Jira**: `ATT-10501`
+- **Test Description**:
+  1. *KW50 32-Ticket Queue Backfill & `Q50-03` Deviation Integrity (`TST-PRO-166.1`, `tools/test_method_scorecard.py`)*:
+     • Verify `read_post_hoc_rereview_queue()` and `parse_post_hoc_rereview_queue_rows()` parse all `78` unique rows (`36` KW49 + `32` KW50 backfill + `10` KW50 forward) in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, including all `32` newly backfilled KW50 keys (`ATT-9813`..`ATT-10433`) with accurate `P0` (`10` `severity-critical` + `5` KW49 + `4` KW50 forward = `19` total) / `P1` / `P2` counts and `Q50-03` deviation note. Tag `@tst("TST-PRO-166.1")`.
+  2. *Offline Governance Queue Completeness Cross-Check (`TST-PRO-166.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_post_hoc_rereview_queue_completeness()` (and `verify_governance()`) passes on the live repo and on temp fixtures where every post-`2026-11-29` `tier-a` `Gate 6` `independent=false` ticket exists uniquely in `post_hoc_claude_rereview_queue.md`, while failing deterministically when any `tier-a` `independent=false` ticket is missing or duplicated (and ignoring `tier-b`/`tier-c` `independent=false` `fallback=none` rows and pre-`2026-11-29` historical files). Tag `@tst("TST-PRO-166.2")`.
+  3. *Live Jira Scorecard Cross-Check & Markdown Alert (`TST-PRO-166.3`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_independent_stage6_metrics(..., queue_path=...)` and `compute_scorecard()` report `missing_from_rereview_queue_count` and `missing_from_rereview_queue_keys` when any `tier-a` `[STAGE6-PROVENANCE] independent=false` ticket is absent from the queue, and verify `render_scorecard_markdown()` emits the `Stage 6 Re-Review Queue Cross-Check Violation` alert when non-zero. Tag `@tst("TST-PRO-166.3")`.
+  4. *Atomic `final-review-verdict` Queue Append/Stage & Merge-Ticket Compatibility (`TST-PRO-166.4`, `tools/test_jira_story_points.py`, `tools/test_parallel_sprint_lock.py`)*:
+     • Verify `final_review_verdict()` on `tier-a` same-vendor fallback `PASS` (and 5-bounce `ESCALATED`) atomically appends a `P0`/`P1`/`P2` row to `post_hoc_claude_rereview_queue.md` (idempotent on repeated calls, skipping `tier-a` `independent=true` and `tier-b`/`tier-c`, staging via `git add` in a git repo, and never mutating the live repo queue during mocked unit tests without explicit `queue_path`/`repo_root`), and verify `--merge-ticket` cleanly merges cross-worktree when `post_hoc_claude_rereview_queue.md` is staged. Tag `@tst("TST-PRO-166.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.202` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Promoted `TST-PRO-166` (`TST-PRO-166.1`–`.4`, `@tst`-linked across `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_story_points.py`, and `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `237/237` Python tests PASS and `verify_requirement_governance.py` PASS. |
+| `1.0.201` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Added `[Planned]` `TST-PRO-166` (`TST-PRO-166.1`–`.4`) covering the 32-ticket KW50 queue backfill (`78` total), offline `verify_requirement_governance.py` queue completeness cross-check, live Jira `method_scorecard.py` missing-queue alert, and atomic `final_review_verdict()` append/stage + cross-worktree `--merge-ticket` compatibility. |
 | `1.0.200` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `TST-PRO-165` (`TST-PRO-165.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full `tools/test_*.py` (`996/996` PASS) and governance verification PASS. |
 | `1.0.199` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `TST-PRO-165` (`TST-PRO-165.1`–`.4`) covering synthetic-SHA/ancestry/trailer/agent-contamination rejection, append-only `po_sessions.jsonl` persistence & diff guard, latest-row-per-week reader parity (`read_po_minutes` non-doubling), and opt-in signed-commit verification + unsigned advisory. |
 | `1.0.198` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `TST-PRO-164` (`TST-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python verification and `--weekly` / `--base-ref` governance checks PASS. |

@@ -12,6 +12,7 @@ import re
 import ssl
 import subprocess
 import sys
+import tempfile
 import time
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import urlencode
@@ -3296,6 +3297,9 @@ def final_review_verdict(
     plan_model=None,
     probe_conv_id=None,
     metadata_resolver=None,
+    queue_path=None,
+    repo_root=None,
+    auto_queue_rereview=None,
 ):
     """
     REQ-PRO-058.2 / REQ-PRO-109.2 / REQ-PRO-109.4 / ATT-9546 / ATT-9902:
@@ -3493,6 +3497,40 @@ def final_review_verdict(
 
     assign_issue(parent_key, auditor_role, role=auditor_role)
 
+    def _maybe_queue_same_vendor_fallback():
+        if not (ticket_tier == "tier-a" and norm_vendor == norm_author_vendor and allow_same_vendor_fallback):
+            return
+        if auto_queue_rereview is not None:
+            should_queue = bool(auto_queue_rereview)
+        elif queue_path is not None or repo_root is not None:
+            should_queue = True
+        else:
+            should_queue = (config is None) or (
+                not hasattr(jira_request, "assert_called")
+                and not str((config or {}).get("JIRA_URL", "")).startswith(("https://example.", "https://mock."))
+            )
+        if not should_queue:
+            return
+        q_res = append_post_hoc_rereview_queue_row(
+            parent_key,
+            summary=fields_data.get("summary") or "",
+            labels=fields_data.get("labels") or [],
+            squash_sha="Pending merge",
+            fallback_reason=norm_fb_reason or "fallback",
+            probe_conv_id=norm_probe_conv_id,
+            reviewer_conv_id=norm_conv_id,
+            plan_model=norm_plan_model,
+            queue_path=queue_path,
+            repo_root=repo_root,
+            stage_in_git=True,
+        )
+        action = q_res.get("action")
+        if action in ("appended", "already_queued"):
+            staged_note = ", staged in git" if q_res.get("staged") else ""
+            print(
+                f"POST_HOC_REREVIEW_QUEUE: {parent_key} ({action}, priority={q_res.get('priority')}{staged_note})."
+            )
+
     if is_pass:
         is_valid_structure, structure_errors = validate_stage6_review_structure(report_text)
         if not is_valid_structure:
@@ -3517,6 +3555,7 @@ def final_review_verdict(
         add_comment(parent_key, comment_body, role=auditor_role)
         transition_issue(parent_key, "final review (human)", role=auditor_role, inject_context=False)
         assign_issue(parent_key, "human", role=auditor_role)
+        _maybe_queue_same_vendor_fallback()
         print(f"FINAL_REVIEW_VERDICT: PASS recorded on {parent_key} by {auditor_role} (moved to Final Review (Human), assigned to human).")
         return "PASS"
 
@@ -3586,6 +3625,7 @@ def final_review_verdict(
         add_comment(parent_key, comment_body, role=auditor_role)
         transition_issue(parent_key, "final review (human)", role=auditor_role, inject_context=False)
         assign_issue(parent_key, "human", role=auditor_role)
+        _maybe_queue_same_vendor_fallback()
         print(f"FINAL_REVIEW_VERDICT: ESCALATED AFTER {MAX_STAGE6_BOUNCES} BOUNCES on {parent_key} by {auditor_role} (moved to Final Review (Human), assigned to human).")
         return "ESCALATED"
 
@@ -7017,8 +7057,236 @@ _POST_HOC_QUEUE_STATUS_TOKEN_RE = re.compile(
 
 def _default_post_hoc_rereview_queue_path(repo_root=None):
     if repo_root is None:
-        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        try:
+            proc = subprocess.run(
+                ["git", "rev-parse", "--show-toplevel"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip():
+                repo_root = proc.stdout.strip()
+        except Exception:
+            pass
+        if repo_root is None:
+            repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     return os.path.join(repo_root, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md")
+
+
+def _sanitize_rereview_md_cell(text, max_len=140):
+    """Sanitize text for single-line Markdown table cells (no pipes or newlines)."""
+    cleaned = re.sub(r"[\r\n]+", " ", str(text or ""))
+    cleaned = cleaned.replace("|", "/").strip()
+    cleaned = re.sub(r"\s+", " ", cleaned)
+    if max_len and len(cleaned) > max_len:
+        cleaned = cleaned[: max_len - 3].rstrip() + "..."
+    return cleaned
+
+
+def insert_post_hoc_rereview_queue_row_lines(lines, row_line):
+    """
+    Insert a 7-column forward-cohort queue row into the Forward Cohort table
+    (explicitly targeting '## ... Forward Cohort', or the last 7-column '| Priority | Ticket |'
+    table before '## Change History', never into an 8-column Backfill table).
+    """
+    change_hist_idx = len(lines)
+    for idx, raw in enumerate(lines):
+        if raw.strip().startswith("## Change History"):
+            change_hist_idx = idx
+            break
+
+    section_indices = []
+    for idx in range(change_hist_idx):
+        st = lines[idx].strip()
+        if st.startswith("## "):
+            section_indices.append((idx, st))
+
+    def _find_table_insert_in_slice(start_i, end_i, require_7_col=False):
+        header_cols_count = None
+        sep_idx = None
+        last_data_idx = None
+        for idx in range(start_i, end_i):
+            st = lines[idx].strip()
+            if not st.startswith("|"):
+                continue
+            cols = [c.strip() for c in st.split("|")[1:-1]]
+            if st.startswith("| Priority"):
+                header_cols_count = len(cols)
+                sep_idx = None
+                last_data_idx = None
+            elif re.match(r"^\|\s*:?-{3,}", st):
+                if header_cols_count is not None:
+                    sep_idx = idx
+            elif len(cols) >= 5 and re.match(r"^P\d+$", cols[0].strip("` "), re.IGNORECASE):
+                if not require_7_col or (header_cols_count == 7 and len(cols) == 7):
+                    last_data_idx = idx
+        if require_7_col and header_cols_count != 7:
+            return None
+        if last_data_idx is not None:
+            return last_data_idx + 1
+        if sep_idx is not None:
+            return sep_idx + 1
+        return None
+
+    insert_idx = None
+    # 1. Prefer explicit '## ... Forward Cohort' section
+    for s_pos, (s_idx, s_heading) in enumerate(section_indices):
+        if re.search(r"\bForward Cohort\b", s_heading, re.IGNORECASE):
+            end_i = section_indices[s_pos + 1][0] if s_pos + 1 < len(section_indices) else change_hist_idx
+            insert_idx = _find_table_insert_in_slice(s_idx, end_i, require_7_col=False)
+            if insert_idx is not None:
+                break
+
+    # 2. Otherwise prefer last 7-column table before Change History
+    if insert_idx is None:
+        sections_to_scan = [
+            (
+                section_indices[p][0],
+                section_indices[p + 1][0] if p + 1 < len(section_indices) else change_hist_idx,
+            )
+            for p in range(len(section_indices))
+        ] or [(0, change_hist_idx)]
+        for start_i, end_i in reversed(sections_to_scan):
+            cand = _find_table_insert_in_slice(start_i, end_i, require_7_col=True)
+            if cand is not None:
+                insert_idx = cand
+                break
+
+    # 3. Fallback for minimal single-table test fixtures
+    if insert_idx is None:
+        insert_idx = _find_table_insert_in_slice(0, change_hist_idx, require_7_col=False)
+
+    if insert_idx is None:
+        if change_hist_idx < len(lines):
+            insert_idx = change_hist_idx
+            if insert_idx > 0 and lines[insert_idx - 1].strip() == "---":
+                insert_idx -= 1
+        else:
+            insert_idx = len(lines)
+
+    return lines[:insert_idx] + [row_line] + lines[insert_idx:]
+
+
+def append_post_hoc_rereview_queue_row(
+    ticket_key,
+    summary="",
+    labels=None,
+    squash_sha="Pending merge",
+    resolved_date=None,
+    fallback_reason="",
+    probe_conv_id=None,
+    reviewer_conv_id=None,
+    plan_model=None,
+    queue_path=None,
+    repo_root=None,
+    stage_in_git=True,
+):
+    """
+    REQ-PRO-166.4 / ATT-10501: Atomically append (via flock + tempfile + os.replace, idempotent
+    per ticket key) and optionally stage in git a P0/P1/P2 row in post_hoc_claude_rereview_queue.md
+    for a tier-a same-vendor fallback verdict.
+    """
+    norm_key = str(ticket_key or "").strip().upper()
+    if not norm_key or not re.match(r"^ATT-\d+$", norm_key):
+        raise ValueError(f"Invalid Jira ticket key: {ticket_key!r}")
+
+    target_path = queue_path or _default_post_hoc_rereview_queue_path(repo_root=repo_root)
+    if not target_path or not os.path.isfile(target_path):
+        return {"action": "skipped_missing_queue", "ticket": norm_key, "queue_path": target_path, "staged": False}
+
+    norm_labels = {str(lbl).strip().lower() for lbl in (labels or []) if str(lbl).strip()}
+    if "severity-critical" in norm_labels:
+        priority = "P0"
+        sev_prefix = "`severity-critical`"
+    elif "severity-major" in norm_labels:
+        priority = "P1"
+        sev_prefix = "`severity-major`"
+    else:
+        priority = "P2"
+        sev_prefix = "`tier-a`"
+
+    clean_summary = _sanitize_rereview_md_cell(summary, max_len=140)
+    risk_area = f"{sev_prefix} · {clean_summary}" if clean_summary else sev_prefix
+    clean_sha = _sanitize_rereview_md_cell(squash_sha or "Pending merge", max_len=40) or "Pending merge"
+    clean_date = _sanitize_rereview_md_cell(
+        resolved_date or datetime.now(timezone.utc).strftime("%Y-%m-%d"), max_len=24
+    )
+    clean_reason = _sanitize_rereview_md_cell(fallback_reason or "anthropic_upstream_outage", max_len=64)
+    prov_details = []
+    if probe_conv_id:
+        prov_details.append(f"probe `{_sanitize_rereview_md_cell(probe_conv_id, max_len=48)}`")
+    if reviewer_conv_id:
+        prov_details.append(f"rev `{_sanitize_rereview_md_cell(reviewer_conv_id, max_len=48)}`")
+    if plan_model:
+        prov_details.append(f"`{_sanitize_rereview_md_cell(plan_model, max_len=48)}`")
+    reason_cell = f"`{clean_reason}`" + (f" ({', '.join(prov_details)})" if prov_details else "")
+    row_line = f"| {priority} | `{norm_key}` | `{clean_sha}` | {clean_date} | {risk_area} | {reason_cell} | `PENDING` |\n"
+
+    lock_key = hashlib.sha256(os.path.realpath(target_path).encode("utf-8")).hexdigest()[:16]
+    lock_path = os.path.join(tempfile.gettempdir(), f"att_rereview_queue_{lock_key}.lock")
+    action = "appended"
+    with open(lock_path, "w", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            existing_rows = parse_post_hoc_rereview_queue_rows(queue_path=target_path)
+            existing_match = next((r for r in existing_rows if r["ticket"] == norm_key), None)
+            if existing_match is not None:
+                action = "already_queued"
+                priority = existing_match["priority"]
+            else:
+                with open(target_path, "r", encoding="utf-8") as fh:
+                    lines = fh.readlines()
+
+                new_lines = insert_post_hoc_rereview_queue_row_lines(lines, row_line)
+                parent_dir = os.path.dirname(os.path.abspath(target_path))
+                tmp_fd, tmp_name = tempfile.mkstemp(prefix=".rereview_q_", suffix=".tmp", dir=parent_dir)
+                try:
+                    with os.fdopen(tmp_fd, "w", encoding="utf-8") as tf:
+                        tf.writelines(new_lines)
+                    os.replace(tmp_name, target_path)
+                except Exception:
+                    try:
+                        os.unlink(tmp_name)
+                    except OSError:
+                        pass
+                    raise
+        finally:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+    staged = False
+    if stage_in_git and action == "appended":
+        try:
+            q_dir = os.path.dirname(os.path.abspath(target_path))
+            top_proc = subprocess.run(
+                ["git", "-C", q_dir, "rev-parse", "--show-toplevel"],
+                capture_output=True,
+                text=True,
+                timeout=3,
+                check=False,
+            )
+            if top_proc.returncode == 0 and top_proc.stdout.strip():
+                top_dir = top_proc.stdout.strip()
+                rel = os.path.relpath(os.path.abspath(target_path), os.path.abspath(top_dir))
+                if not rel.startswith(".."):
+                    add_proc = subprocess.run(
+                        ["git", "-C", top_dir, "add", "--", rel],
+                        capture_output=True,
+                        text=True,
+                        timeout=5,
+                        check=False,
+                    )
+                    staged = add_proc.returncode == 0
+        except Exception:
+            staged = False
+
+    return {
+        "action": action,
+        "ticket": norm_key,
+        "priority": priority,
+        "queue_path": target_path,
+        "staged": staged,
+    }
 
 
 def parse_post_hoc_rereview_queue_rows(queue_path=None, repo_root=None):

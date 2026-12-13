@@ -1983,6 +1983,152 @@ QA_AUDIT_AUXILIARY_FILES = frozenset({
     "post_hoc_claude_rereview_queue.md",
 })
 
+POST_HOC_REREVIEW_QUEUE_START_DATE = "2026-11-29"
+_SPRINT_GATE_FILE_DATE_RE = re.compile(r"^sprint_(\d{4}-\d{2}-\d{2})_.*\.md$", re.IGNORECASE)
+
+
+def _parse_rereview_queue_ticket_keys(queue_path):
+    """Parse ticket keys from post_hoc_claude_rereview_queue.md table rows, returning (keys, duplicate_keys)."""
+    keys = []
+    seen = set()
+    duplicates = []
+    with open(queue_path, "r", encoding="utf-8") as fh:
+        for raw_line in fh:
+            line = raw_line.strip()
+            if not line.startswith("|") or line.startswith("| :---"):
+                continue
+            cols = [c.strip() for c in line.split("|")[1:-1]]
+            if len(cols) < 5:
+                continue
+            if not re.match(r"^P\d+$", cols[0].strip("` "), re.IGNORECASE):
+                continue
+            m_key = re.match(r"^(ATT-\d+)$", cols[1].strip("` "), re.IGNORECASE)
+            if not m_key:
+                continue
+            key = m_key.group(1).upper()
+            keys.append(key)
+            if key in seen and key not in duplicates:
+                duplicates.append(key)
+            seen.add(key)
+    return keys, duplicates
+
+
+def _is_tier_a_ticket_offline(ticket_key, gate3_keys, provenance_excerpts, evidence_dir, analysis_dir):
+    """Deterministically classify whether a ticket is tier-a using local evidence/gate/analysis artifacts."""
+    if evidence_dir:
+        ev_path = os.path.join(evidence_dir, ticket_key, "evidence_summary.json")
+        if os.path.isfile(ev_path):
+            try:
+                with open(ev_path, "r", encoding="utf-8") as fh:
+                    rt = str((json.load(fh) or {}).get("risk_tier") or "").strip().lower()
+                if rt in ("tier-a", "tier-b", "tier-c"):
+                    return rt == "tier-a"
+            except Exception:
+                pass
+    if ticket_key in gate3_keys:
+        return True
+    if analysis_dir and os.path.isfile(os.path.join(analysis_dir, f"{ticket_key}_analysis.md")):
+        return True
+    for ex in provenance_excerpts:
+        m = re.search(r"\bfallback=([^\s\]]+)", ex or "", re.IGNORECASE)
+        if m and m.group(1).strip().lower() not in ("", "none"):
+            return True
+    return False
+
+
+def verify_post_hoc_rereview_queue_completeness(
+    repo_root=None,
+    gates_dir=None,
+    queue_path=None,
+    evidence_dir=None,
+    analysis_dir=None,
+    start_date=POST_HOC_REREVIEW_QUEUE_START_DATE,
+):
+    """
+    REQ-PRO-166.2 / ATT-10501 (Q50-01):
+    Verifies deterministically offline that every tier-a ticket in docs/engineering/gates/sprint_*.md
+    from `start_date` ('2026-11-29', KW49 queue inception) onward whose latest Gate 6
+    [STAGE6-PROVENANCE] tag carries independent=false has a unique queue row in
+    docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md.
+    """
+    if repo_root is None:
+        repo_root = os.getcwd()
+    if gates_dir is None:
+        gates_dir = os.path.join(repo_root, "docs", "engineering", "gates")
+    if queue_path is None:
+        queue_path = os.path.join(repo_root, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md")
+    if evidence_dir is None:
+        evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence", "tickets")
+    if analysis_dir is None:
+        analysis_dir = os.path.join(repo_root, "docs", "engineering", "analysis")
+
+    if not os.path.isdir(gates_dir):
+        return True, ["INFO: Gate records directory not present; skipping post-hoc Claude re-review queue cross-check."]
+
+    gate3_keys = set()
+    gate6_by_key = {}
+    for fname in sorted(os.listdir(gates_dir)):
+        m_date = _SPRINT_GATE_FILE_DATE_RE.match(fname)
+        if not m_date or m_date.group(1) < start_date:
+            continue
+        fpath = os.path.join(gates_dir, fname)
+        if not os.path.isfile(fpath):
+            continue
+        with open(fpath, "r", encoding="utf-8") as fh:
+            for line in fh:
+                if not line.startswith("| ATT-"):
+                    continue
+                cols = [c.strip() for c in line.split("|")[1:-1]]
+                if len(cols) < 9:
+                    continue
+                key = cols[0].strip("` ").upper()
+                gate = cols[2].strip()
+                verdict = cols[4].strip()
+                ts = cols[7].strip()
+                excerpt = cols[8].strip()
+                if gate == "Gate 3":
+                    gate3_keys.add(key)
+                elif gate == "Gate 6" and "[STAGE6-PROVENANCE" in excerpt:
+                    gate6_by_key.setdefault(key, []).append((ts, verdict, excerpt))
+
+    required_keys = []
+    for key, entries in sorted(gate6_by_key.items()):
+        entries_sorted = sorted(entries, key=lambda item: item[0])
+        latest_excerpt = entries_sorted[-1][2]
+        if _is_tier_a_ticket_offline(key, gate3_keys, [e[2] for e in entries_sorted], evidence_dir, analysis_dir):
+            if re.search(r"\bindependent=false\b", latest_excerpt, re.IGNORECASE):
+                required_keys.append(key)
+
+    if not os.path.isfile(queue_path):
+        if required_keys:
+            return False, [
+                f"ERROR: Post-hoc Claude re-review queue missing at {queue_path} while {len(required_keys)} "
+                f"tier-a independent=false ticket(s) exist since {start_date} ({', '.join(required_keys[:10])})."
+            ]
+        return True, ["INFO: Post-hoc Claude re-review queue not present and zero post-cutoff tier-a fallbacks recorded."]
+
+    queue_keys, duplicate_keys = _parse_rereview_queue_ticket_keys(queue_path)
+    errors = []
+    if duplicate_keys:
+        errors.append(
+            f"ERROR: Duplicate ticket key(s) in {queue_path}: {', '.join(duplicate_keys)}."
+        )
+    missing_keys = sorted(set(required_keys) - set(queue_keys))
+    if missing_keys:
+        sample = ", ".join(missing_keys[:15])
+        suffix = f" (+{len(missing_keys) - 15} more)" if len(missing_keys) > 15 else ""
+        errors.append(
+            f"ERROR: Post-hoc Claude re-review queue ({queue_path}) omits {len(missing_keys)} tier-a "
+            f"[STAGE6-PROVENANCE] independent=false ticket(s) since {start_date}: {sample}{suffix} (ATT-10501 / Q50-01)."
+        )
+
+    if errors:
+        return False, errors
+    return True, [
+        f"PASS: Post-hoc Claude re-review queue completeness verified ({len(required_keys)} tier-a "
+        f"independent=false ticket(s) since {start_date} present; {len(queue_keys)} unique row(s))."
+    ]
+
 
 def verify_qa_audits(sprint_name=None, repo_root=None):
     """
@@ -10728,6 +10874,9 @@ def verify_governance(
         st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
         _record(st_ok, st_diag)
 
+        rq_ok, rq_diag = verify_post_hoc_rereview_queue_completeness(repo_root=repo_root)
+        _record(rq_ok, rq_diag)
+
     if diff_text is None:
         diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)
 
@@ -10794,6 +10943,8 @@ def _classify_governance_error(msg):
         return "Git Conflict Markers"
     if "SensorType" in text:
         return "SensorType Javadocs & Units"
+    if "rereview" in text.lower() or "re-review queue" in text.lower() or "post_hoc_claude_rereview_queue" in text:
+        return "Post-Hoc Claude Re-Review Queue (ATT-10501)"
     if "archaeology" in text.lower() or "deliverable text" in text.lower():
         return "Requirement Archaeology (REQ-PRO-022)"
     if "Composable" in text or "island" in text.lower():
@@ -11143,6 +11294,11 @@ def main(argv=None):
         help="Verify that all Tests fields in requirement shards conform to valid TST ID and placeholder syntax (REQ-PRO-075).",
     )
     parser.add_argument(
+        "--check-rereview-queue",
+        action="store_true",
+        help="Verify every tier-a [STAGE6-PROVENANCE] independent=false ticket since 2026-11-29 is queued in post_hoc_claude_rereview_queue.md (ATT-10501).",
+    )
+    parser.add_argument(
         "--enforce-attributes",
         "--fail-on-missing-attributes",
         dest="enforce_attributes",
@@ -11402,6 +11558,10 @@ def main(argv=None):
 
     if args.check_tests_format:
         ok, diag = verify_tests_field_format(repo_root=args.repo_root)
+        _record_check(ok, diag)
+
+    if args.check_rereview_queue:
+        ok, diag = verify_post_hoc_rereview_queue_completeness(repo_root=args.repo_root)
         _record_check(ok, diag)
 
     if args.check_attributes:

@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.82  
+**Version**: 1.0.84  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 39
+**Total Requirements**: 40
 
 ---
 
@@ -969,10 +969,35 @@
 
 ---
 
+### REQ-PRO-166: Post-Hoc Claude Re-Review Queue Completeness Backfill, Governance/Scorecard Cross-Checks & Atomic `final-review-verdict` Enqueueing (`ATT-10501`, `Q50-01`/`Q50-03`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-166`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`, `tools/jira_util.py`, `tools/parallel_sprint_lock.py`
+- **Localization Parity**: `N/A - Python governance tooling & QA ledger only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW50` (`ATT-10399`, Findings `Q50-01` & `Q50-03`) identified `32` omitted 2026-KW50 `tier-a` same-vendor-fallback tickets in `post_hoc_claude_rereview_queue.md` (including `10` `severity-critical` `P0` tickets such as `ATT-10141` and `2` post-`ATT-10105` compliant fallbacks `ATT-10383`/`ATT-10433`), alongside missing deterministic governance/scorecard cross-checks and non-atomic manual queue updates.
+- **Description**: Complete KW50 `tier-a` fallback backfill, automated governance/scorecard cross-checks, and atomic Stage 6 fallback queue appending/staging.
+  1. *KW50 `tier-a` Fallback Backfill & `Q50-03` Deviation Record (`REQ-PRO-166.1`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`)*: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` SHALL enumerate all `32` omitted 2026-KW50 `tier-a` same-vendor fallback tickets (`10` `P0`, `12` `P1`, `10` `P2`) alongside the existing `36` KW49 and `10` KW50 forward tickets (`78` total) with authentic squash SHAs, dates, severities, `S-01` stale-probe notes, and an explicit `Q50-03` pre-`ATT-10105` KW50 PO deviation notice.
+  2. *Offline Governance Queue Completeness Cross-Check (`REQ-PRO-166.2`, `tools/verify_requirement_governance.py`)*: `tools/verify_requirement_governance.py` (`verify_post_hoc_rereview_queue_completeness()`, wired into `verify_governance()`) SHALL deterministically verify that every `tier-a` ticket in `docs/engineering/gates/sprint_*.md` from `2026-11-29` onward whose latest `Gate 6` `[STAGE6-PROVENANCE]` carries `independent=false` has a unique queue row in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`.
+  3. *Live Jira Scorecard Cross-Check & Alerting (`REQ-PRO-166.3`, `tools/method_scorecard.py`)*: `tools/method_scorecard.py` (`compute_independent_stage6_metrics()`, `collect_jira_metrics()`, `render_scorecard_markdown()`) SHALL cross-check `tier-a` Jira issues carrying `[STAGE6-PROVENANCE] independent=false` against `post_hoc_claude_rereview_queue.md`, exposing `missing_from_rereview_queue_count` / `missing_from_rereview_queue_keys` and surfacing non-zero omissions in rendered Markdown.
+  4. *Atomic Queue Append/Stage in `final-review-verdict` & Merge Compatibility (`REQ-PRO-166.4`, `tools/jira_util.py`, `tools/parallel_sprint_lock.py`)*: `tools/jira_util.py` `final_review_verdict()` SHALL atomically append (under lock via `tempfile` + `os.replace`, idempotent per ticket key) and `git add` a `P0`/`P1`/`P2`-prioritized row in `post_hoc_claude_rereview_queue.md` whenever a `tier-a` same-vendor fallback verdict advances to `Final Review (Human)` (while leaving mocked unit tests without explicit `queue_path`/`repo_root` isolated and keeping `parallel_sprint_lock.py` `--merge-ticket` compatible with staged cross-worktree queue updates).
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-PRO-166` (`.1`–`.4`) extending `REQ-PRO-160.3`/`.4` (`ATT-10105`) and `REQ-PRO-125` (`ATT-8207`) while preserving all `36` KW49 + `10` KW50 forward rows, `ATT-10516` `COMPLETED` provenance syntax, `61` pre-KW49 (`<= 2026-11-28`) exclusion, `Rule 8.2` atomic squash commits, and zero new `tools/*.py` scripts (`Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` after backfill, *When* parsed by `parse_post_hoc_rereview_queue_rows()`, `read_post_hoc_rereview_queue()`, and `verify_post_hoc_rereview_queue_completeness()`, *Then* all `78` (`36` KW49 + `32` KW50 backfill + `10` KW50 forward) `tier-a` `independent=false` tickets from `2026-11-29` onward are present with zero duplicates and exit `0`.
+  • *Given* a `tier-a` ticket in `docs/engineering/gates/sprint_*.md` (`>= 2026-11-29`) or Jira with `[STAGE6-PROVENANCE] independent=false` omitted from `post_hoc_claude_rereview_queue.md`, *When* `verify_post_hoc_rereview_queue_completeness()` or `compute_independent_stage6_metrics()` runs, *Then* `verify_requirement_governance.py` fails with an actionable error and `method_scorecard.py` reports `missing_from_rereview_queue_count >= 1` and surfaces the alert.
+  • *Given* `final_review_verdict()` issuing `PASS` (or 5-bounce `ESCALATED`) for a `tier-a` same-vendor fallback (`allow_same_vendor_fallback=True`), *When* executed in a real CLI run or with explicit `queue_path`/`repo_root`, *Then* the ticket row is atomically appended (idempotently) and staged in git without blocking cross-worktree `--merge-ticket`.
+- **Invariants**: Zero `app/src/main/` or `values*/strings*.xml` edits; zero new `tools/*.py` scripts (`Rule 8.10`); zero regression of `ATT-10516` `COMPLETED` parser or `ATT-10105` fallback guards; `Localization Parity: N/A - Python governance tooling & QA ledger only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.84` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Promoted `REQ-PRO-166` (`REQ-PRO-166.1`–`.4`, `@tst`-linked across `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_story_points.py`, and `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `237/237` targeted Python tests PASS (`69 + 168`) and governance verification PASS. |
+| `1.0.83` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Added `[Planned]` `REQ-PRO-166` (`REQ-PRO-166.1`–`.4`) for 32-ticket KW50 `post_hoc_claude_rereview_queue.md` backfill + `Q50-03` deviation note, offline/live governance & scorecard completeness cross-checks, and atomic `final-review-verdict` queue append/stage + `--merge-ticket` compatibility. |
 | `1.0.82` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `REQ-PRO-165` (`REQ-PRO-165.1`–`.4`, `@tst`-linked across `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full Python suite (`996/996` PASS, `0` failures) and `--sync-indexes` / `--base-ref` / `--check-reviews` governance PASS. |
 | `1.0.81` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `REQ-PRO-165` (`REQ-PRO-165.1`–`.4`) for git-backed `_is_authentic_po_session_record` commit/ancestry/trailer verification, append-only `po_sessions.jsonl` persistence and diff guard, latest-row-per-week reader consistency, and opt-in signed-commit / distinct-trailer enforcement (`Q50-07`). |
 | `1.0.80` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `REQ-PRO-164` (`REQ-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full `test_verify_requirement_governance.py`, `--sync-indexes`, `--base-ref sprint/2026-12-13_02_Spät`, and `--weekly` empirical verification (reducing `--weekly` errors from 631 to 4 genuine findings). |

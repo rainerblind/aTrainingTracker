@@ -650,12 +650,102 @@ def validate_commit_trailers(commit_message):
 
 
 GOVERNED_INDEX_FILES = ("docs/requirements.md", "docs/tests.md")
+POST_HOC_REREVIEW_QUEUE_REL_PATH = "docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md"
+
+
+def _get_dirty_paths(wt_path):
+    """Returns set of repo-relative paths that have staged, unstaged, or untracked changes."""
+    res = git_cmd(["status", "--porcelain", "-z"], cwd=wt_path, check=True)
+    raw = res.stdout or ""
+    if not raw:
+        return set()
+    dirty = set()
+    entries = raw.split("\x00")
+    i = 0
+    while i < len(entries):
+        entry = entries[i]
+        if len(entry) >= 4:
+            status_code = entry[:2]
+            path_part = entry[3:].replace("\\", "/")
+            dirty.add(path_part)
+            if status_code[0] in ("R", "C") and i + 1 < len(entries):
+                i += 1
+        i += 1
+    return dirty
 
 
 def _is_worktree_dirty(wt_path):
     """Returns True if wt_path has staged, unstaged, or untracked changes."""
-    res = git_cmd(["status", "--porcelain"], cwd=wt_path, check=True)
-    return bool(res.stdout.strip())
+    return bool(_get_dirty_paths(wt_path))
+
+
+def _extract_sole_ticket_rereview_queue_row_or_none(wt_path, ticket_key):
+    """
+    Verify that HEAD..working+staged changes to POST_HOC_REREVIEW_QUEUE_REL_PATH consist
+    strictly of a single added table row for `ticket_key` (zero deletions, zero edits to
+    other lines/tickets). Returns that row line if valid, else None (so unrelated edits
+    are never discarded by --merge-ticket).
+    """
+    q_abs = os.path.join(wt_path, POST_HOC_REREVIEW_QUEUE_REL_PATH)
+    if not os.path.isfile(q_abs):
+        return None
+    tracked_res = git_cmd(["ls-files", "--error-unmatch", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=wt_path, check=False)
+    if tracked_res.returncode != 0:
+        return None
+    diff_res = git_cmd(["diff", "-U0", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=wt_path, check=False)
+    if diff_res.returncode != 0:
+        return None
+    added_lines = []
+    for raw_ln in (diff_res.stdout or "").splitlines():
+        if raw_ln.startswith(("diff ", "index ", "--- ", "+++ ", "@@ ", "\\ ")):
+            continue
+        if raw_ln.startswith("-"):
+            return None
+        if raw_ln.startswith("+"):
+            added_lines.append(raw_ln[1:])
+    if len(added_lines) != 1:
+        return None
+    sole_line = added_lines[0]
+    pat = re.compile(rf"^\|\s*P\d+\s*\|\s*`?{re.escape(ticket_key)}`?\s*\|", re.IGNORECASE)
+    if not pat.match(sole_line.strip()):
+        return None
+    return sole_line if sole_line.endswith("\n") else f"{sole_line}\n"
+
+
+def _extract_rereview_queue_row_for_ticket(wt_path, ticket_key):
+    """Extracts the queue table line for ticket_key from post_hoc_claude_rereview_queue.md if present."""
+    q_abs = os.path.join(wt_path, POST_HOC_REREVIEW_QUEUE_REL_PATH)
+    if not os.path.isfile(q_abs):
+        return None
+    pat = re.compile(rf"^\|\s*P\d+\s*\|\s*`?{re.escape(ticket_key)}`?\s*\|", re.IGNORECASE)
+    with open(q_abs, "r", encoding="utf-8") as fh:
+        for line in fh:
+            if pat.match(line.strip()):
+                return line if line.endswith("\n") else f"{line}\n"
+    return None
+
+
+def _fold_carried_rereview_queue_row(wt_path, ticket_key, carried_row):
+    """Inserts carried_row into the Forward Cohort table of post_hoc_claude_rereview_queue.md if absent and stages it."""
+    if not carried_row:
+        return
+    q_abs = os.path.join(wt_path, POST_HOC_REREVIEW_QUEUE_REL_PATH)
+    if not os.path.isfile(q_abs):
+        return
+    if _extract_rereview_queue_row_for_ticket(wt_path, ticket_key) is not None:
+        return
+    with open(q_abs, "r", encoding="utf-8") as fh:
+        lines = fh.readlines()
+
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    new_lines = jira_util.insert_post_hoc_rereview_queue_row_lines(lines, carried_row)
+    with open(q_abs, "w", encoding="utf-8") as fh:
+        fh.writelines(new_lines)
+    git_cmd(["add", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=wt_path)
 
 
 def _stage_living_doc_updates(cwd):
@@ -1278,9 +1368,21 @@ def _merge_ticket_impl(
         )
 
     detached_feat_wt = None
+    carried_queue_row = None
     if existing_fb and not in_feature_wt:
         # Cross-worktree invocation: fail fast on dirty unrelated worktree (never blind git add -A)
-        if _is_worktree_dirty(current_wt):
+        cur_dirty = _get_dirty_paths(current_wt)
+        if cur_dirty == {POST_HOC_REREVIEW_QUEUE_REL_PATH}:
+            carried_queue_row = _extract_sole_ticket_rereview_queue_row_or_none(current_wt, clean_key)
+            if carried_queue_row is not None:
+                git_cmd(["reset", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+                git_cmd(["checkout", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+            else:
+                raise RuntimeError(
+                    f"Current worktree '{current_wt}' has uncommitted changes in '{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; "
+                    f"refusing cross-worktree --merge-ticket for '{clean_key}'."
+                )
+        elif cur_dirty:
             raise RuntimeError(
                 f"Current worktree '{current_wt}' has uncommitted changes; refusing cross-worktree --merge-ticket for '{clean_key}'."
             )
@@ -1289,7 +1391,19 @@ def _merge_ticket_impl(
             if wt.get("branch") == feature_full_ref:
                 feat_wt = wt["path"]
                 guard_submodules(feat_wt)
-                if _is_worktree_dirty(feat_wt):
+                feat_dirty = _get_dirty_paths(feat_wt)
+                if feat_dirty == {POST_HOC_REREVIEW_QUEUE_REL_PATH}:
+                    feat_row = _extract_sole_ticket_rereview_queue_row_or_none(feat_wt, clean_key)
+                    if feat_row is not None and (carried_queue_row is None or carried_queue_row == feat_row):
+                        carried_queue_row = feat_row
+                        git_cmd(["-C", feat_wt, "reset", "HEAD", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+                        git_cmd(["-C", feat_wt, "checkout", "--", POST_HOC_REREVIEW_QUEUE_REL_PATH], cwd=current_wt, check=False)
+                    else:
+                        raise RuntimeError(
+                            f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes in "
+                            f"'{POST_HOC_REREVIEW_QUEUE_REL_PATH}'; commit before post-Stage-6 merge."
+                        )
+                elif feat_dirty:
                     raise RuntimeError(
                         f"Feature worktree '{feat_wt}' on '{existing_fb}' has uncommitted changes; commit before post-Stage-6 merge."
                     )
@@ -1326,6 +1440,7 @@ def _merge_ticket_impl(
     # Explicitly stage updated living-doc indexes/shards only (no blind git add -A)
     guard_submodules(current_wt)
     _stage_living_doc_updates(current_wt)
+    _fold_carried_rereview_queue_row(current_wt, clean_key, carried_queue_row)
     guard_submodules_staged(current_wt)
 
     # Create the single atomic commit if there are changes

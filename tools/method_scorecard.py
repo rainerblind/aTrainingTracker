@@ -432,11 +432,12 @@ def parse_stage6_provenance_from_comments(comments):
     return records
 
 
-def compute_independent_stage6_metrics(issues):
+def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_path=None):
     """
     Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105) across Jira issues.
     Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket, aggregates fallback reasons,
-    and detects cross-ticket stale probe conversation ID reuse (ATT-10050 S-01).
+    detects cross-ticket stale probe conversation ID reuse (ATT-10050 S-01), and optionally cross-checks
+    tier-a independent=false tickets against post_hoc_claude_rereview_queue.md (ATT-10501 / Q50-01).
     `independent_stage6_rate` measures the Tier-A second-vendor independence percentage (0.0..100.0),
     or None when no Tier-A tickets carry Stage 6 provenance.
     """
@@ -453,6 +454,17 @@ def compute_independent_stage6_metrics(issues):
     probe_id_tickets = {}
     all_tagged_total = 0
     all_independent = 0
+    tier_a_non_independent_keys = []
+
+    queue_key_set = None
+    if queued_ticket_keys is not None:
+        queue_key_set = {str(k).strip().upper() for k in queued_ticket_keys if str(k).strip()}
+    elif queue_path is not None:
+        q_info = read_post_hoc_rereview_queue(queue_path=queue_path)
+        if q_info is not None:
+            queue_key_set = {str(k).strip().upper() for k in (q_info.get("ticket_keys") or []) if str(k).strip()}
+        else:
+            queue_key_set = set()
 
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
@@ -491,6 +503,8 @@ def compute_independent_stage6_metrics(issues):
             tier_a_total += 1
             if is_independent:
                 tier_a_independent += 1
+            if (prov.get("independent") or "").strip().lower() == "false":
+                tier_a_non_independent_keys.append(issue_key.upper())
             if fallback not in ("", "none"):
                 tier_a_fallback += 1
                 if fallback in ALLOWED_STAGE6_FALLBACK_REASONS:
@@ -505,6 +519,11 @@ def compute_independent_stage6_metrics(issues):
                 tier_a_verified_plan_model += 1
 
     reused_probe_ids = sorted(pid for pid, tkeys in probe_id_tickets.items() if len(tkeys) >= 2)
+    missing_from_queue_keys = (
+        sorted(set(tier_a_non_independent_keys) - queue_key_set)
+        if queue_key_set is not None
+        else []
+    )
     rate = round(100.0 * tier_a_independent / tier_a_total, 1) if tier_a_total > 0 else None
     return {
         "independent_stage6_rate": rate,
@@ -519,6 +538,9 @@ def compute_independent_stage6_metrics(issues):
         "tier_a_verified_plan_model": tier_a_verified_plan_model,
         "all_tagged_total": all_tagged_total,
         "all_independent": all_independent,
+        "queue_crosscheck_enabled": queue_key_set is not None,
+        "missing_from_rereview_queue_count": len(missing_from_queue_keys) if queue_key_set is not None else None,
+        "missing_from_rereview_queue_keys": missing_from_queue_keys,
     }
 
 
@@ -664,7 +686,12 @@ def _classify_issue_schicht_cohort(issue, start_date, end_date):
     return "later_schicht_updated_in_window"
 
 
-def collect_jira_metrics(start_date, end_date, role="coordinator"):
+def collect_jira_metrics(
+    start_date,
+    end_date,
+    role="coordinator",
+    post_hoc_rereview_queue_path=DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH,
+):
     """Query Jira for process-escape bugs, field bugs, tier breakdown, Stage 6 provenance, and 3-way PO acceptance split."""
     tools_dir = os.path.dirname(os.path.abspath(__file__))
     if tools_dir not in sys.path:
@@ -729,7 +756,10 @@ def collect_jira_metrics(start_date, end_date, role="coordinator"):
     }
     po_acceptance_split = classify_po_acceptance_buckets(accepted_issues, followup_types)
     po_bug_details = sprint_metrics.collect_po_review_bug_followup_details(accepted_issues, followup_types)
-    stage6_provenance = compute_independent_stage6_metrics(parent_issues)
+    stage6_provenance = compute_independent_stage6_metrics(
+        parent_issues,
+        queue_path=post_hoc_rereview_queue_path,
+    )
 
     return {
         "process_escape_bugs_count": len(escapes),
@@ -1016,7 +1046,12 @@ def compute_scorecard(
     resolved_git_ref = resolve_git_commit_sha(repo_root, ref)
 
     if query_jira:
-        jira_stats = collect_jira_metrics(start_date, end_date, role=role)
+        jira_stats = collect_jira_metrics(
+            start_date,
+            end_date,
+            role=role,
+            post_hoc_rereview_queue_path=post_hoc_rereview_queue_path,
+        )
     else:
         jira_stats = {
             "process_escape_bugs_count": None,
@@ -1317,6 +1352,17 @@ def render_scorecard_markdown(card):
             lines.append(
                 f"⚠️ **Stage 6 Stale Probe Reuse Detected (`ATT-10105` / S-01)**: "
                 f"{prov.get('stale_probe_reuse_count')} probe ID(s) reused across multiple `tier-a` tickets ({reused_str})."
+            )
+        missing_q_cnt = int(prov.get("missing_from_rereview_queue_count") or 0)
+        if missing_q_cnt > 0:
+            missing_q_keys = ", ".join(
+                f"`{k}`" for k in (prov.get("missing_from_rereview_queue_keys") or [])[:10]
+            )
+            suffix = f" (+{missing_q_cnt - 10} more)" if missing_q_cnt > 10 else ""
+            lines.append(
+                f"⚠️ **Stage 6 Re-Review Queue Cross-Check Violation (`ATT-10501` / `Q50-01`)**: "
+                f"{missing_q_cnt} `tier-a` `independent=false` ticket(s) missing from "
+                f"`post_hoc_claude_rereview_queue.md` ({missing_q_keys}{suffix})."
             )
     rereview_q = card.get("post_hoc_claude_rereview_queue")
     if rereview_q and rereview_q.get("total", 0) > 0:

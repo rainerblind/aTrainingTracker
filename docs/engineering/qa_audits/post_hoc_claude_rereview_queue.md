@@ -1,17 +1,23 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.5  
+**Version**: 1.0.6  
 **Status**: Active  
-**Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
+**Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
 
 > [!IMPORTANT]
 > **Non-Retroactive Honesty Notice (`ATT-10050` S-01 / `REQ-PRO-160.2`)**: The `anthropic_upstream_outage` rule path introduced by `ATT-10105` (`Rule 3.3`, `aspice_governance.md` v`1.0.48`) is strictly **forward-looking**. The `36` historical 2026-KW49 (`2026-11-29`..`2026-12-06`) `tier-a` same-vendor fallbacks below remain transparently classified as KW49 process deviations (`Q49-01`) until audited retrospectively by an authentic Anthropic Claude reviewer (`independent=true`, `plan_model` in `{MODEL_PLACEHOLDER_M402, MODEL_PLACEHOLDER_M405}`). No unauthorized Jira backlog tickets were created (`Rule 5.1`); this ledger is surfaced directly to the PO via `tools/method_scorecard.py`.
 
-## Queue Summary (2026-KW49 Baseline Cohort)
+> [!WARNING]
+> **2026-KW50 Pre-`ATT-10105` PO Deviation Notice (`ATT-10399` Findings `Q50-01` & `Q50-03` / `ATT-10501`)**: Between `2026-12-06` and `2026-12-10 22:43 CET` (prior to `ATT-10105` commit `4232230f`), `30` squashed `tier-a` tickets (`31` total including pre-`ATT-10105` bounces on `ATT-10383`; `45` fallback verdict rows) bypassed second-vendor Anthropic Claude review using uncontrolled free-text `fallback=` strings (`39` rows across `9` variants), Sonnet-only probing without Opus (`M402`), missing `quota_probe` (`13` rows), and `11` cross-ticket reused probe IDs (`2ee9c317` `7x`, `14963674` `4x`, `7a28ce53` `3x`, `7b948c13` `3x`, `9d965cab` `3x`, `ca47dc48` `3x`, `8fe9d6a6` `3x`, `1b9f3a97` `2x`, `3e975186` `2x`, `3f8abc48` `2x`, `779ab943` `2x` — plus `025bfdb5` reused across `ATT-10148`/`ATT-10153`). Additionally, `2` compliant post-`ATT-10105` fallbacks (`ATT-10383`, `ATT-10433`) were omitted before manual queuing started at `2026-12-11_01_Früh`. All `32` omitted KW50 tickets are backfilled below (`10` `P0`, `12` `P1`, `10` `P2`) alongside the `10` KW50 forward rows so `PO` out-of-band Claude prioritization and `P0`-first Coordinator drainage (`ATT-10516`) have `100%` coverage.
 
-* **Total Queued KW49 `tier-a` Same-Vendor Fallback Tickets**: `36` (`5` `P0` Critical / Data-Loss / DB Migration + `10` `P1` `severity-major` + `21` `P2` Standard `tier-a`)
+## Queue Summary (2026-KW49 + 2026-KW50 Cohorts)
+
+* **Total Queued `tier-a` Same-Vendor Fallback Tickets**: `78` (`19` `P0` Critical / Data-Loss / DB Migration + `27` `P1` `severity-major` + `32` `P2` Standard `tier-a`)
+  * *2026-KW49 Baseline Cohort*: `36` (`5` `P0` + `10` `P1` + `21` `P2`)
+  * *2026-KW50 Backfill Cohort (`Q50-01` / `Q50-03`)*: `32` (`10` `P0` + `12` `P1` + `10` `P2`)
+  * *2026-KW50 Forward Cohort (`2026-12-11_01_Früh`+)*: `10` (`4` `P0` + `5` `P1` + `1` `P2`)
 * **Verification Workflow**: For each `PENDING` row, spawn an independent Anthropic Claude reviewer (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`), inspect `git show <Squash SHA>`, verify no latent defects escaped same-vendor Stage 6, record findings (filing any genuine defect via `create-issue` per `Rule 5.1`), and update the row status from `PENDING` to `COMPLETED` with reviewer conversation ID and `planModel`.
 
 ## Coordinator-Owned `P0`-First Drainage Workflow (`ATT-10516` / `C50-07`)
@@ -87,6 +93,45 @@
 
 ---
 
+## 2026-KW50 Backfill Cohort (`Q50-01` / `Q50-03` — `32` Omitted Tickets: `10` `P0`, `12` `P1`, `10` `P2`)
+
+| Priority | Ticket | Squash SHA | Resolved (UTC/CET) | Severity / Risk Area | Recorded KW50 Fallback Reason | Stale Probe Note (`S-01`) | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| P0 | `ATT-10148` | `91e85b63` | 2026-12-06 | `severity-critical` · Live cockpit 1-Hz altitude input wipe, European decimal-comma, route fallback & `POWER_TO_WEIGHT` zone | `anthropic_backend_stall` | Reused `7b948c13` (3x, 258m@step0), `9d965cab` (3x, 246m@step0), `025bfdb5` (2x, 56m@step0); Sonnet+Opus probed | `PENDING` |
+| P0 | `ATT-10153` | `9788c5a2` | 2026-12-06 | `severity-critical` · `ui/aftermath/` stale `CropWorkoutViewModel` re-crop corruption, Null-Island/§2.4 apex & NaN/OOM | `anthropic_backend_stall` | Reused `7b948c13` (3x, 290m@step0), `9d965cab` (3x, 278m@step0), `025bfdb5` (2x, 90m@step0); Sonnet+Opus probed | `PENDING` |
+| P0 | `ATT-10154` | `e7ece674` | 2026-12-06 | `severity-critical` · `ui/aftermath/` Main-thread SQLite, spatial scoring, list sort/filter, `CancellationException` & leaks | `anthropic_backend_stall` | Reused `7b948c13` (3x, 22m@step0), `9d965cab` (3x, 10m@step0); Sonnet+Opus probed | `PENDING` |
+| P0 | `ATT-10147` | `d0fd40bd` | 2026-12-07 | `severity-critical` · `ui/tracking/` Compose snapshot-state composition writes, recovery dialog & NaN/width crashes | `anthropic_upstream_outage` (pre-`ATT-10105` free-text) | Sonnet-only probe `94bb8e90` (>10m@step0); Opus not probed; no `probe_conv_id` | `PENDING` |
+| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | `severity-critical` · `BANALServiceRepository` & `ItpmsSessionCoordinator` 1-Hz loop, rehydration/binding races & GPS | `claude_upstream_outage` (pre-`ATT-10105` free-text) | Probes `0b9f53db` (16m+) & `5361ffe2` (5m+, `<10m` stall criterion); no `conv_id` | `PENDING` |
+| P0 | `ATT-10142` | `6b077b38` | 2026-12-08 | `severity-critical` · `KnownLocationsRepository` DB-thread network starvation & `RoutesRepository` pagination/I/O | `anthropic_m405_upstream_stall_4e1b5034` | Sonnet-only `4e1b5034` embedded in reason; no `quota_probe`; Opus not probed | `PENDING` |
+| P0 | `ATT-10111` | `2f53441f` | 2026-12-09 | `severity-critical` · `CyclingPowerMetricsDevice` reset, `ANTBikeRadarDevice` scalar sensors & API 26–30 BLE gate | `anthropic_upstream_outage` (pre-`ATT-10105` free-text) | Reused Sonnet-only `3e975186` (2x, ~111m old); Opus not probed; truncated `quota_probe` | `PENDING` |
+| P0 | `ATT-10134` | `4a407558` | 2026-12-09 | `severity-critical` · `TrackingViews` cross-sport layout corruption, v4 duplicate-row upgrade & DDL exceptions | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 255m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P0 | `ATT-10135` | `030b59a0` | 2026-12-09 | `severity-critical` · Unclosed `SQLiteStatement` leaks, blocking `Geocoder` in SQLite locks & cross-DB mutations | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 10m & 68m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P0 | `ATT-10323` | `693be348` | 2026-12-09 | `severity-critical` · Auto-Pause split-brain deadlock when queued pause broadcast races 1-Hz tick | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 410m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10143` | `374282c0` | 2026-12-07 | `severity-major` · `RaceResultsStore` standalone duplicate, `WorkoutSensorMergeRepository` & non-atomic deletions | `claude_upstream_outage_step0_1b9f3a97` | Reused `1b9f3a97` (2x); no `quota_probe`; Opus not probed | `PENDING` |
+| P1 | `ATT-10149` | `016d1cbe` | 2026-12-07 | `severity-major` · `ui/tracking/` ViewModel leaks, off-screen 1-Hz, Main-thread SQLite, `!!` & dead code | `anthropic_upstream_outage` (pre-`ATT-10105` free-text) | Reused `3f8abc48` (2x, >22m); truncated Opus UUID `9df38fd0-72b6-4270-b013` (`Q50-04`) | `PENDING` |
+| P1 | `ATT-10322` | `7b86d186` | 2026-12-08 | `severity-major` · Preserve BLE wheel distance accumulation across mid-workout GATT disconnects | `claude_api_outage` | Reused `7a28ce53` (3x, 10+m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10113` | `c67067e2` | 2026-12-09 | `severity-major` · Polar GATT & ACC concurrency: alias-aware mutex, paired-only check & lease races | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 10m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10114` | `a0e7dcb0` | 2026-12-09 | `severity-major` · Sensor/filter pipeline finite gate, monotonic clock, bounds & accumulator ordering | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 10m & 48m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10136` | `2c28bdc7` | 2026-12-09 | `severity-major` · SQLite timestamp TEXT comparison, SQL interpolation, thread-unsafe EXIF format | `claude_api_outage` | Reused `779ab943` (2x, 118+m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10293` | `82caaa95` | 2026-12-09 | `severity-major` · Prevent ERTS post-workout distance freeze, +-35% slope spikes & indoor-stop inflation | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 307m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10295` | `f61bf22e` | 2026-12-09 | `severity-major` · Suppress Polar Verity Sense running cadence spikes from stationary phone-handling | `anthropic_upstream_outage_probe_2ee9c317` | Reused `2ee9c317` (7x, 366m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P1 | `ATT-10115` | `f4fb4f32` | 2026-12-10 | `severity-major` · Main-Thread SQLite, 50Hz UI-looper IMU EKF, Cursor leaks, v3 crash & §2.5 backdoors | `anthropic_m405_outage_probe_ca47dc48` | Reused `ca47dc48` (3x); no `quota_probe`; Opus not probed | `PENDING` |
+| P1 | `ATT-10294` | `1cb3cef4` | 2026-12-10 | `severity-major` · Unlock ATT Fused live EKF heading & prevent canopy position stall after turn | `anthropic_m405_outage_probe_ca47dc48` | Reused `3e975186` (2x) & `ca47dc48` (3x); no `quota_probe` on Pass 2; Opus not probed | `PENDING` |
+| P1 | `ATT-10383` | `3ab34e4f` | 2026-12-10 | `severity-major` · Polar H10 offline RR backfill PMD quiescence, decoupled budget & PFTP 303 | `anthropic_upstream_outage` (Pass 3 compliant; prior bounces `claude_upstream_outage_m405`) | Post-`ATT-10105` Pass 3 compliant fresh Sonnet `8191273f` + Opus `90a359d4` (`conv_id=34bc0de9`); prior bounces reused `8fe9d6a6` (3x) | `PENDING` |
+| P1 | `ATT-10433` | `470b5360` | 2026-12-11 | `severity-major` · Unified BLE scan coordinator, learned address types & BT `STATE_ON` recovery | `anthropic_upstream_outage` (`ATT-10105` compliant) | Post-`ATT-10105` compliant: Pass 1 fresh Sonnet `95b1f529` + Opus `0ab7623c`, Pass 2 fresh Sonnet `24511653` + Opus `43cf3f23` | `PENDING` |
+| P2 | `ATT-10167` | `7611fc60` | 2026-12-07 | `tier-a` · Update `privacy.md` for V5.0.0, unify `url_privacy` & Health Connect rationale sheet | `claude_upstream_outage_step0_1b9f3a97_37m` | Reused `1b9f3a97` (2x, 37m); no `quota_probe`; Opus not probed | `PENDING` |
+| P2 | `ATT-10168` | `14f78056` | 2026-12-07 | `tier-a` · Minimize `AndroidManifest.xml` media & foreground service permissions for Google Play | `anthropic_upstream_outage` (pre-`ATT-10105` free-text) | Reused Sonnet `3f8abc48` (2x, shared with `ATT-10149`); Opus quota 100% not probed | `PENDING` |
+| P2 | `ATT-10321` | `8385c64d` | 2026-12-08 | `severity-minor` · Prevent ERTS 10m cold-start altitude cliff across pause gaps & wheel undershoot | `claude_api_outage` | Reused `7a28ce53` (3x, 29+m@step0); Sonnet-only; Opus not probed | `PENDING` |
+| P2 | `ATT-10080` | `45224fa8` | 2026-12-09 | `tier-a` · Configurable Golden Cheetah SubSport tags across all relevant sport types | `claude_api_outage` | Reused `7a28ce53` (3x, 108+m) & `779ab943` (2x, 12+m); Sonnet-only; Opus not probed | `PENDING` |
+| P2 | `ATT-9813` | `e6ec8c3c` | 2026-12-10 | `tier-a` · Radar V2 persistent dismissible bonding prompt & multi-radar state isolation | `anthropic_m405_outage_probe_14963674` | Reused `ca47dc48` (3x) & `14963674` (4x); no `quota_probe`; Opus not probed | `PENDING` |
+| P2 | `ATT-10359` | `440ed21a` | 2026-12-10 | `tier-a` · Derive live `GROUND_CONTACT_BALANCE` (% L / % R) from 200 Hz Polar H10 3D accel | `claude_upstream_outage_m405` | Reused `8fe9d6a6` (3x, >10m/>110m); Sonnet-only; Opus not probed | `PENDING` |
+| P2 | `ATT-10360` | `00b46afc` | 2026-12-10 | `tier-a` · Derive confidence-gated Smartphone waist-belt `GROUND_CONTACT_BALANCE` via ROTVEC | `claude_upstream_outage_m405` | Reused `8fe9d6a6` (3x, >95m/>150m); Sonnet-only; Opus not probed | `PENDING` |
+| P2 | `ATT-10361` | `28d482eb` | 2026-12-10 | `tier-a` · Harmonize Smartphone vs Polar H10 VO/GCT, damp whip & prevent `RUN_HANDHELD` gaps | `anthropic_m405_outage_probe_14963674` | Reused `14963674` (4x); no `quota_probe`; Opus not probed | `PENDING` |
+| P2 | `ATT-10386` | `530b576f` | 2026-12-10 | `tier-a` · Suppress Polar H10 Vertical Oscillation below 130 spm to match GCT & ATT Fused | `anthropic_m405_outage_probe_14963674` | Reused `14963674` (4x); no `quota_probe`; Opus not probed | `PENDING` |
+| P2 | `ATT-10387` | `be9c098c` | 2026-12-10 | `tier-a` · Lower ATT Fused Step Length minimum speed threshold from 1.2 to 1.0 m/s | `anthropic_m405_outage_probe_14963674` | Reused `14963674` (4x); no `quota_probe`; Opus not probed | `PENDING` |
+
+---
+
 ## 2026-KW50 Forward Cohort (`ATT-10105` Controlled `anthropic_upstream_outage` Fallbacks)
 
 | Priority | Ticket | Squash SHA | Resolved (UTC/CET) | Severity / Risk Area | Recorded Fallback Reason & Fresh Probes | Status |
@@ -108,6 +153,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.6` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Backfilled all `32` omitted 2026-KW50 `tier-a` same-vendor fallback tickets (`10` `P0`, `12` `P1`, `10` `P2`; bringing total queue to `78` unique rows) with authentic SHAs, dates, severities, `S-01` stale-probe notes, and `Q50-03` KW50 pre-`ATT-10105` PO deviation notice (`REQ-PRO-166.1`). |
 | `1.0.0` | 2026-12-10 | Lane 1 Author (`ATT-10105`, `--as agent1`) | `ATT-10105` | Initial deterministic retrospective Claude re-review queue enumerating all `36` authentic 2026-KW49 `tier-a` same-vendor fallback tickets (`P0`=`5`, `P1`=`10`, `P2`=`21`) with squash commit SHAs and `ATT-10050` S-01 stale-probe notes (`REQ-PRO-160.4`). |
 | `1.0.1` | 2026-12-11 | Schicht Coordinator (`ATT-10442`) | `ATT-10442` | Appended 2026-KW50 Schicht `2026-12-11_01_Früh` (`528`) controlled `anthropic_upstream_outage` fallback cohort (`4` `tier-a` tickets: `ATT-10425`, `ATT-10381`, `ATT-10423`, `ATT-10112`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
 | `1.0.2` | 2026-12-11 | Schicht Coordinator (`ATT-10452`) | `ATT-10452` | Appended 2026-KW50 Schicht `2026-12-11_02_Spät` (`529`) controlled `anthropic_upstream_outage` fallback cohort (`3` `tier-a` tickets: `ATT-10422`, `ATT-10193`, `ATT-10198`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
