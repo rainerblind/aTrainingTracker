@@ -147,7 +147,7 @@ class SmartphoneImuCadenceEstimator(
                 ingestBikeAcc(axMps2, ayMps2, azMps2, timestampMs, category, isGyroEnabled)
             }
             ModeCategory.RUNNING_STEP, ModeCategory.RUNNING_ARM -> {
-                ingestRunAcc(axMps2, ayMps2, azMps2, timestampMs, category, isGyroEnabled)
+                ingestRunAcc(axMps2, ayMps2, azMps2, timestampMs, mode, category, isGyroEnabled)
             }
             ModeCategory.SUPPRESSED -> Unit
         }
@@ -521,6 +521,7 @@ class SmartphoneImuCadenceEstimator(
         ay: Double,
         az: Double,
         timestampMs: Long,
+        mode: PhoneCarriageMode,
         category: ModeCategory,
         isGyroEnabled: Boolean
     ) {
@@ -541,8 +542,15 @@ class SmartphoneImuCadenceEstimator(
 
             val useImpactFallback = category == ModeCategory.RUNNING_STEP ||
                 (category == ModeCategory.RUNNING_ARM && !isGyroStreamActive(tMs, isGyroEnabled))
+            val quietStandingSuppressed = isZeroed || mode == PhoneCarriageMode.STATIONARY ||
+                rawDevRms < RUN_ACC_MOTION_RMS_MPS2 ||
+                runImpactRing.recentRms(MOTION_RMS_WINDOW) < STEP_FALLBACK_ACC_RMS_MPS2
             if (useImpactFallback && !hasRecentHardwareSteps(tMs)) {
-                detectImpactWaveformStep(tMs, impactFiltered)
+                if (quietStandingSuppressed) {
+                    prevWave = 0.0; prevPrevWave = 0.0; pendingWaveSteps = 0
+                } else {
+                    detectImpactWaveformStep(tMs, impactFiltered)
+                }
             }
         }
     }
@@ -919,13 +927,19 @@ class SmartphoneImuCadenceEstimator(
             prevWave >= threshold &&
             (lastWaveStepTsMs == Long.MIN_VALUE || tMs - lastWaveStepTsMs >= refractoryMs)
         ) {
+            val prevTs = lastWaveStepTsMs
             lastWaveStepTsMs = tMs
-            hasActiveCadenceSession = true
-            pendingWaveSteps++
-            if (pendingWaveSteps >= STEPS_PER_STRIDE) {
-                pendingWaveSteps -= STEPS_PER_STRIDE
-                totalStrides++
-                onStride(totalStrides)
+            val rhythmicContinuation = prevTs != Long.MIN_VALUE && (tMs - prevTs) <= MAX_STEP_INTERVAL_MS
+            if (!rhythmicContinuation) {
+                pendingWaveSteps = 0
+            } else {
+                hasActiveCadenceSession = true
+                pendingWaveSteps++
+                if (pendingWaveSteps >= STEPS_PER_STRIDE) {
+                    pendingWaveSteps -= STEPS_PER_STRIDE
+                    totalStrides++
+                    onStride(totalStrides)
+                }
             }
         }
         prevPrevWave = prevWave

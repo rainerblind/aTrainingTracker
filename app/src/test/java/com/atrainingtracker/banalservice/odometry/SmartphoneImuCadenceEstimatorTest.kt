@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -872,5 +873,41 @@ class SmartphoneImuCadenceEstimatorTest {
         estimator.onAccSample(0.2, 10.5, 0.3, 10_000L, PhoneCarriageMode.WALKING_TRANSITION, SportContextHint.UNKNOWN)
         estimator.onAccSample(0.2, 10.5, 0.3, 4_000L, PhoneCarriageMode.WALKING_TRANSITION, SportContextHint.UNKNOWN)
         assertTrue("Backwards timestamp must reset dwell without promoting", !estimator.isRunningOrWalkingActive)
+    }
+
+    @Test
+    @Tst("TST-FIL-083.2")
+    fun testQuietStandingAndPreStationaryFidget_emitsZeroPhantomWaveformStrides_tstFil083_2() {
+        val estimator = SmartphoneImuCadenceEstimator()
+        // 1. 20 s of quiet standing in STATIONARY and WALKING_TRANSITION with minor body sway/tremor
+        for (tick in 0..1_000) {
+            val ts = 1_000L + tick * 20L
+            val tSec = tick * 0.02
+            val mode = if (tick < 500) PhoneCarriageMode.STATIONARY else PhoneCarriageMode.WALKING_TRANSITION
+            estimator.onAccSample(
+                axMps2 = 0.06 * sin(2.0 * PI * 1.1 * tSec),
+                ayMps2 = 9.81 + 0.09 * sin(2.0 * PI * 1.6 * tSec),
+                azMps2 = 0.05 * cos(2.0 * PI * 0.9 * tSec),
+                timestampMs = ts,
+                mode = mode,
+                sportContext = SportContextHint.RUNNING
+            )
+        }
+        assertEquals("Quiet standing must emit 0 phantom waveform strides", 0, estimator.totalStrides)
+
+        // 2. Pre-STATIONARY (WALKING_TRANSITION) isolated single fidget spikes spaced > 2 s apart
+        for (tick in 0..500) {
+            val ts = 25_000L + tick * 20L
+            val fidget = if (tick == 100 || tick == 280) 2.2 else 0.0
+            estimator.onAccSample(
+                axMps2 = 0.05,
+                ayMps2 = 9.81 + fidget,
+                azMps2 = 0.04,
+                timestampMs = ts,
+                mode = PhoneCarriageMode.WALKING_TRANSITION,
+                sportContext = SportContextHint.RUNNING
+            )
+        }
+        assertEquals("Pre-STATIONARY isolated fidget spikes must emit 0 phantom strides", 0, estimator.totalStrides)
     }
 }

@@ -1013,4 +1013,53 @@ class VehicleDrivingDetectorTest {
             emitted.preDriveExitAnchor.activeTimeS <= 125
         )
     }
+
+    // REQ-FIL-083.2 / TST-FIL-083.2 (ATT-10461 Bounce 1/5 Finding 3): Vehicle driving active flag clears
+    // on dismissal OR sustained walking so pocket PDR is re-enabled after alighting or dismissing false positive.
+    @Tst("TST-FIL-083.2")
+    @Test
+    fun vehicleDrivingActiveFlag_clearsOnDismissalAndSustainedWalkingToReEnablePdr_tstFil083_2() {
+        // 1. Confirmed driving -> dismissal clears isVehicleDrivingCurrentlyActive immediately
+        val detDismiss = VehicleDrivingDetector()
+        var dist = 0.0
+        var ev: VehicleDrivingEvent? = null
+        for (sec in 0..25) {
+            val out = tick(detDismiss, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (out != null) ev = out
+            dist += 15.0
+        }
+        assertNotNull("Expected vehicle driving confirmation", ev)
+        assertTrue("hasEmittedEvent must be true", detDismiss.hasEmittedEvent)
+        assertTrue("isVehicleDrivingCurrentlyActive must be true right after confirmation", detDismiss.isVehicleDrivingCurrentlyActive)
+
+        detDismiss.dismissForCurrentSession()
+        assertFalse(
+            "Dismissing vehicle alert must clear isVehicleDrivingCurrentlyActive so pocket PDR re-enables",
+            detDismiss.isVehicleDrivingCurrentlyActive
+        )
+        assertTrue("hasEmittedEvent preserves single-alert-per-session latch", detDismiss.hasEmittedEvent)
+
+        // 2. Confirmed driving -> alighting and walking >= 10 s clears isVehicleDrivingCurrentlyActive
+        val detWalk = VehicleDrivingDetector()
+        dist = 0.0
+        ev = null
+        for (sec in 0..25) {
+            val out = tick(detWalk, sec, dist, speedMps = 15.0, sport = BSportType.RUN)
+            if (out != null) ev = out
+            dist += 15.0
+        }
+        assertNotNull(ev)
+        assertTrue(detWalk.isVehicleDrivingCurrentlyActive)
+        // Walk for 12 s in WALKING_TRANSITION at 1.1 m/s
+        for (sec in 26..37) {
+            assertNull(
+                tick(detWalk, sec, dist, speedMps = 1.1, sport = BSportType.RUN, mode = PhoneCarriageMode.WALKING_TRANSITION)
+            )
+            dist += 1.1
+        }
+        assertFalse(
+            "Sustained walking >= 10 s after alighting must clear isVehicleDrivingCurrentlyActive so pocket PDR re-enables",
+            detWalk.isVehicleDrivingCurrentlyActive
+        )
+    }
 }

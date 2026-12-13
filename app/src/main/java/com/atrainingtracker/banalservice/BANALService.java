@@ -528,6 +528,13 @@ public class BANALService
         return inst != null && inst.isVehicleDrivingAlertDismissed();
     }
 
+    /** Lock-free check whether the active service's vehicle detector is currently active & undismissed (`REQ-FIL-083.2`). */
+    public static boolean isActiveVehicleDrivingDetected() {
+        BANALService inst = activeInstance();
+        return inst != null && !inst.isVehicleDrivingAlertDismissed()
+                && inst.mVehicleDrivingDetector.isVehicleDrivingCurrentlyActive();
+    }
+
     public static void notifyActiveVehicleDrivingDetected(@NonNull VehicleDrivingEvent event) {
         BANALService inst = activeInstance();
         if (inst != null) inst.onConfirmedVehicleDriving(event);

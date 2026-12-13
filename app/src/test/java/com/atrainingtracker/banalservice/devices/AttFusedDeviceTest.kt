@@ -95,7 +95,7 @@ class AttFusedDeviceTest {
         override fun execute(command: Runnable) { if (!down) command.run() }
     }
 
-    private inner class TestableAttFusedDevice(
+    private open inner class TestableAttFusedDevice(
         demResolverFactory: (((Double) -> Unit) -> AttFusedDemResolver)? = { cb ->
             AttFusedDemResolver(
                 elevationCacheDbProvider = { mockCacheDb },
@@ -111,10 +111,47 @@ class AttFusedDeviceTest {
         autoStartScheduler = false,
         demResolverFactory = demResolverFactory
     ) {
+        init {
+            fallbackLocationCopyFactory = { src -> src }
+            drLocationFactory = { res -> createMutableMockLocation(res.fusedLat, res.fusedLon, res.fusedSpeed.toFloat(), res.fusedAccuracy.toFloat(), res.timestampMs) }
+        }
         override fun currentTimeMillis(): Long = fakeWallMs
         override fun elapsedRealtimeNanos(): Long = fakeMonoMs * 1_000_000L
         override fun hasActivityRecognitionPermission(): Boolean = false
         fun invokeLocationUnavailableForTest() = LocationUnavailable()
+    }
+
+    private fun createMutableMockLocation(
+        initLat: Double, initLon: Double, initSpd: Float, initAcc: Float, monoMs: Long
+    ): Location {
+        val degLat = 1.0 / 111_111.0
+        var cLat = initLat; var cLon = initLon; var cSpd = initSpd; var cAcc = initAcc; var cBrg = 0f
+        var cTime = fakeWallMs + monoMs; var cElapsedNs = monoMs * 1_000_000L
+        return mockk<Location>(relaxed = true) {
+            every { latitude } answers { cLat }
+            every { latitude = any() } answers { cLat = firstArg() }
+            every { longitude } answers { cLon }
+            every { longitude = any() } answers { cLon = firstArg() }
+            every { hasAccuracy() } returns true
+            every { accuracy } answers { cAcc }
+            every { accuracy = any() } answers { cAcc = firstArg() }
+            every { hasSpeed() } returns true
+            every { speed } answers { cSpd }
+            every { speed = any() } answers { cSpd = firstArg() }
+            every { hasBearing() } returns true
+            every { bearing } answers { cBrg }
+            every { bearing = any() } answers { cBrg = firstArg() }
+            every { elapsedRealtimeNanos } answers { cElapsedNs }
+            every { elapsedRealtimeNanos = any() } answers { cElapsedNs = firstArg() }
+            every { time } answers { cTime }
+            every { time = any() } answers { cTime = firstArg() }
+            every { distanceTo(any()) } answers {
+                val other = firstArg<Location>()
+                val dN = (cLat - other.latitude) / degLat
+                val dE = (cLon - other.longitude) / degLat * kotlin.math.cos(Math.toRadians(cLat))
+                kotlin.math.hypot(dN, dE).toFloat()
+            }
+        }
     }
 
     @Before
@@ -1638,6 +1675,304 @@ class AttFusedDeviceTest {
             assertTrue("Fresh ACC after onPauseResumed must re-initialize attitudeEstimator", ctrl.attitudeEstimator.isInitialized)
             ctrl.reset()
             assertFalse("reset() must clear attitudeEstimator initialized flag", ctrl.attitudeEstimator.isInitialized)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-083.2")
+    @Test
+    fun testPocketWalkingPdrLiveWiringZuptBlackoutPublicationAndVehicleCyclingIsolation_tstFil083_2() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.80665f
+            val degLat = 1.0 / 111_111.0
+            var tMs = 1_000L
+
+            // 1. Anchor & establish pocket walking (WALKING_TRANSITION) with clean GNSS fixes (>15 m to release cold-start pin)
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            fun mkWalkLoc(lat: Double, spd: Float, acc: Float, monoMs: Long): Location {
+                var cLat = lat; var cLon = lon0; var cSpd = spd; var cAcc = acc; var cBrg = 0f
+                return mockk<Location>(relaxed = true) {
+                    every { latitude } answers { cLat }
+                    every { latitude = any() } answers { cLat = firstArg() }
+                    every { longitude } answers { cLon }
+                    every { longitude = any() } answers { cLon = firstArg() }
+                    every { hasAccuracy() } returns true
+                    every { accuracy } answers { cAcc }
+                    every { accuracy = any() } answers { cAcc = firstArg() }
+                    every { hasSpeed() } returns true
+                    every { speed } answers { cSpd }
+                    every { speed = any() } answers { cSpd = firstArg() }
+                    every { hasBearing() } returns true
+                    every { bearing } answers { cBrg }
+                    every { bearing = any() } answers { cBrg = firstArg() }
+                    every { elapsedRealtimeNanos } returns monoMs * 1_000_000L
+                    every { time } returns (fakeWallMs + monoMs)
+                    every { distanceTo(any()) } answers {
+                        (kotlin.math.abs(cLat - firstArg<Location>().latitude) / degLat).toFloat()
+                    }
+                }
+            }
+            for (sec in 0..16) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * g + 0.93 * stepOsc).toFloat(), (0.37 * g + 0.37 * stepOsc).toFloat()), tMs)
+                    ctrl.ingestGyroEvent(
+                        floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f),
+                        tMs * 1_000_000L, tMs
+                    )
+                }
+                val loc = mkWalkLoc(lat0 + (sec * 1.1) * degLat, spd = 1.1f, acc = 4.5f, monoMs = tMs)
+                device.onLocationChanged(loc)
+            }
+            assertEquals(
+                "Pocket walking must classify into WALKING_TRANSITION",
+                com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.WALKING_TRANSITION,
+                ctrl.currentCarriageMode
+            )
+            assertTrue("Pocket walking must confirm strides", ctrl.pocketWalkingPdr.isConfirmedWalking(tMs))
+
+            // 2. Pure-PDR outage DR publication (zero GPS AND zero GNSS_FUSED for 6 s -> 1-Hz IMU DR advances live sensors)
+            val latBeforePureOutage = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            for (sec in 1..6) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * g + 0.93 * stepOsc).toFloat(), (0.37 * g + 0.37 * stepOsc).toFloat()), tMs)
+                    ctrl.ingestGyroEvent(
+                        floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f),
+                        tMs * 1_000_000L, tMs
+                    )
+                }
+            }
+            val latAfterPureOutage = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            assertTrue(
+                "Pure-PDR outage 1-Hz DR publication must advance live latitude without SDK_INT==0 bypass " +
+                    "(before=$latBeforePureOutage, after=$latAfterPureOutage)",
+                latAfterPureOutage > latBeforePureOutage + 1.0 * degLat
+            )
+
+            // 3. Simulate >= 3 s complete raw-GNSS blackout while continuing to walk; Tier-1 GNSS_FUSED publishes live via onFallbackFusedLocation()
+            val latBeforeBlackout = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            for (sec in 1..6) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * g + 0.93 * stepOsc).toFloat(), (0.37 * g + 0.37 * stepOsc).toFloat()), tMs)
+                    ctrl.ingestGyroEvent(
+                        floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f),
+                        tMs * 1_000_000L, tMs
+                    )
+                }
+                val fusedLat = lat0 + ((22 + sec) * 1.1) * degLat
+                val fusedLoc = mkWalkLoc(fusedLat, spd = 1.1f, acc = 6.0f, monoMs = tMs)
+                device.onFallbackFusedLocation(fusedLoc)
+            }
+            val latAfterBlackout = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            assertTrue("Blackout Tier-1 GNSS_FUSED must advance live published latitude (before=$latBeforeBlackout, after=$latAfterBlackout)", latAfterBlackout > latBeforeBlackout + 2.0 * degLat)
+            assertTrue("Blackout pocket walking must sustain positive EKF speed", ctrl.ekf.speedMps > 0.3)
+
+            // 4. Stop walking at market stall with 25 m GPS drift -> pocket ZUPT pins speed to 0.0 m/s
+            for (sec in 1..5) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.02f, 0.94f * g, 0.34f * g), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.03f, 0.01f, 0.02f), tMs * 1_000_000L, tMs)
+                }
+                val driftLoc = mkWalkLoc(lat0 + 25.0 * degLat, spd = 0.8f, acc = 25.0f, monoMs = tMs)
+                device.onLocationChanged(driftLoc)
+            }
+            assertTrue("Quiet standing >= 1.5 s must confirm pocket ZUPT stationary", ctrl.pocketWalkingPdr.isConfirmedStationary(tMs))
+            assertEquals("Pocket ZUPT standstill must pin EKF speed to 0.0 m/s despite 25 m GPS drift", 0.0, ctrl.ekf.speedMps, 1e-6)
+
+            // 5. Stationary blackout GNSS_FUSED must NOT publish or move position
+            val latPinned = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            tMs += 4_000L
+            fakeMonoMs = tMs
+            device.onFallbackFusedLocation(mkWalkLoc(lat0 + 60.0 * degLat, spd = 1.2f, acc = 5.0f, monoMs = tMs))
+            val latAfterPinnedBlackout = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            assertEquals("Stationary blackout Tier-1 fix must be blocked", latPinned, latAfterPinnedBlackout, 1e-9)
+
+            // 6. Lock-free VehicleDrivingBridge check & lifecycle onPauseResumed()/reset()
+            assertFalse(
+                "VehicleDrivingBridge.isVehicleDrivingActive must be lock-free false in idle test context",
+                com.atrainingtracker.banalservice.odometry.VehicleDrivingBridge.isVehicleDrivingActive(mockContext)
+            )
+            ctrl.onPauseResumed(tMs + 100L)
+            assertFalse("onPauseResumed must clear transient pocket stationary flag", ctrl.pocketWalkingPdr.isConfirmedStationary(tMs + 120L))
+            ctrl.reset()
+            assertFalse("reset must clear pocket calibration lock", ctrl.pocketWalkingPdr.isCalibrationLocked)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-083.2")
+    @Test
+    fun testNonThighWalkingWithTrustedGpsDoesNotPinInProductionController_tstFil083_2() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.80665f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            var tMs = 1_000L
+
+            // Phase A: Hand/chest-pocket walking (quiet gyro < 0.10 rad/s, active vertical ACC) with trusted GPS 1.2 m/s (acc=5 m)
+            for (sec in 0..18) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 1.8 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.8 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.08f, (0.94 * g + stepOsc).toFloat(), 0.34f * g), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.05f, 0.03f, 0.04f), tMs * 1_000_000L, tMs)
+                }
+                val loc = createMutableMockLocation(lat0 + (sec * 1.2) * degLat, lon0, 1.2f, 5.0f, tMs)
+                device.onLocationChanged(loc)
+            }
+            val latAfterHandWalk = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            assertTrue(
+                "Trusted 1.2 m/s GPS with quiet gyro + active ACC must NOT pin EKF speed (was ${ctrl.ekf.speedMps})",
+                ctrl.ekf.speedMps > 0.8
+            )
+            assertTrue(
+                "Non-thigh walk with trusted GPS must advance live latitude",
+                latAfterHandWalk > lat0 + 10.0 * degLat
+            )
+
+            // Phase B: Smooth stroller/gimbal walk (BOTH gyro and ACC quiet) with trusted GPS 1.2 m/s (acc=5 m)
+            for (sec in 19..25) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.02f, 0.94f * g, 0.34f * g), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.03f, 0.01f, 0.02f), tMs * 1_000_000L, tMs)
+                }
+                val loc = createMutableMockLocation(lat0 + (sec * 1.2) * degLat, lon0, 1.2f, 5.0f, tMs)
+                device.onLocationChanged(loc)
+            }
+            assertTrue(
+                "Trusted 1.2 m/s GPS (acc=5 m) must veto pocket ZUPT even when both gyro and ACC are quiet (speed=${ctrl.ekf.speedMps})",
+                ctrl.ekf.speedMps > 0.8
+            )
+            val latAfterSmoothWalk = (device.mLatitudeSensor?.value as? Number)?.toDouble() ?: Double.NaN
+            assertTrue(
+                "Smooth walk with trusted GPS must continue advancing latitude",
+                latAfterSmoothWalk > latAfterHandWalk + 4.0 * degLat
+            )
+
+            // Phase C: Stop at stall with drifting raw GPS (acc=25 m, untrusted speed 1.0 m/s) -> MUST pin after >3 s
+            for (sec in 1..6) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.02f, 0.94f * g, 0.34f * g), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.03f, 0.01f, 0.02f), tMs * 1_000_000L, tMs)
+                }
+                val driftLoc = createMutableMockLocation(lat0 + (25.0 + sec * 3.0) * degLat, lon0, 1.0f, 25.0f, tMs)
+                device.onLocationChanged(driftLoc)
+            }
+            assertEquals(
+                "Confirmed pocket standstill with drifting acc=25 m GPS must still pin EKF speed to 0.0 m/s",
+                0.0, ctrl.ekf.speedMps, 1e-6
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-083.4")
+    @Test
+    fun testConcurrentGpsAndOutageDrPublicationAreSerialized_tstFil083_4() {
+        val activeEntries = java.util.concurrent.atomic.AtomicInteger(0)
+        val maxConcurrent = java.util.concurrent.atomic.AtomicInteger(0)
+        val totalPublishes = java.util.concurrent.atomic.AtomicInteger(0)
+        val device = object : TestableAttFusedDevice() {
+            override fun onNewLocation(location: Location?) {
+                val cur = activeEntries.incrementAndGet()
+                maxConcurrent.accumulateAndGet(cur, java.lang.Math::max)
+                try {
+                    Thread.yield()
+                    super.onNewLocation(location)
+                    totalPublishes.incrementAndGet()
+                } finally {
+                    activeEntries.decrementAndGet()
+                }
+            }
+        }
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.80665f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            var tMs = 1_000L
+            for (sec in 0..16) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * g + 0.93 * stepOsc).toFloat(), (0.37 * g + 0.37 * stepOsc).toFloat()), tMs)
+                    ctrl.ingestGyroEvent(
+                        floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f),
+                        tMs * 1_000_000L, tMs
+                    )
+                }
+                device.onLocationChanged(createMutableMockLocation(lat0 + (sec * 1.1) * degLat, lon0, 1.1f, 4.5f, tMs))
+            }
+
+            // Hammer GPS/fallback thread and IMU DR thread concurrently
+            val startGate = java.util.concurrent.CountDownLatch(1)
+            val errors = java.util.concurrent.CopyOnWriteArrayList<Throwable>()
+            val baseT = tMs
+            val gpsThread = Thread {
+                try {
+                    startGate.await()
+                    for (i in 1..40) {
+                        val ts = baseT + i * 1_000L
+                        device.onLocationChanged(createMutableMockLocation(lat0 + ((16 + i) * 1.1) * degLat, lon0, 1.1f, 18.0f, ts))
+                    }
+                } catch (t: Throwable) { errors.add(t) }
+            }
+            val imuThread = Thread {
+                try {
+                    startGate.await()
+                    var imuTs = baseT
+                    for (i in 1..200) {
+                        imuTs += 20L
+                        fakeMonoMs = imuTs
+                        val tSec = imuTs / 1_000.0
+                        val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                        ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * g + 0.93 * stepOsc).toFloat(), (0.37 * g + 0.37 * stepOsc).toFloat()), imuTs)
+                        ctrl.ingestGyroEvent(
+                            floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f),
+                            imuTs * 1_000_000L, imuTs
+                        )
+                    }
+                } catch (t: Throwable) { errors.add(t) }
+            }
+            gpsThread.start(); imuThread.start(); startGate.countDown()
+            gpsThread.join(10_000L); imuThread.join(10_000L)
+            assertTrue("Concurrent GPS + IMU DR publication must throw 0 errors (got $errors)", errors.isEmpty())
+            assertTrue("Expected published locations during concurrent stress test", totalPublishes.get() > 16)
+            assertEquals(
+                "onNewLocation must NEVER execute concurrently from Main GPS and IMU DR threads",
+                1, maxConcurrent.get()
+            )
         } finally {
             device.shutDown()
         }
