@@ -51,21 +51,29 @@ object RawSensorSidecarFiles {
             // Safe fallback in headless unit tests
         }
 
-        try {
-            val phoneFile = SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
-            if (phoneFile != null) {
+        resolvePhoneRawSidecar(context, fileBaseName)?.let { result.add(it) }
+
+        return result
+    }
+
+    /**
+     * Resolves an existing finalized or crash-salvaged `.phone_raw.csv.gz` sidecar for
+     * [fileBaseName] without touching Polar sidecar recovery (`REQ-FIL-084.3`, `ATT-10460`).
+     * Returns `null` when absent, empty, or in headless/unmocked contexts.
+     */
+    @JvmStatic
+    fun resolvePhoneRawSidecar(context: Context?, fileBaseName: String?): File? {
+        if (context == null || fileBaseName.isNullOrBlank()) return null
+        return try {
+            SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName)?.let { phoneFile ->
                 if (!phoneFile.exists() || phoneFile.length() == 0L) {
                     PhoneRawSidecarRecovery.recoverAbandonedTmpToFinal(context, fileBaseName)
                 }
-                if (phoneFile.exists() && phoneFile.length() > 0L) {
-                    result.add(phoneFile)
-                }
+                phoneFile.takeIf { it.exists() && it.length() > 0L }
             }
         } catch (_: Throwable) {
-            // Safe fallback in headless unit tests
+            null
         }
-
-        return result
     }
 
     /**

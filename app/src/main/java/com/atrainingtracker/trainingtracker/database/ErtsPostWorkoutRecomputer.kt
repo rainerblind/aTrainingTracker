@@ -33,6 +33,7 @@ import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.RawAltitudeSample
 import com.atrainingtracker.banalservice.odometry.RawOdometrySample
+import com.atrainingtracker.banalservice.odometry.RawSidecarPdrRtsRefiner
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
@@ -179,14 +180,12 @@ object ErtsPostWorkoutRecomputer {
                 return@withContext false
             }
 
-            // 1. Run 5-State Odometry ERTS Backward Smoother if valid GPS data present
+            // 1. Run Raw-Sidecar Pocket-PDR + Huber-IRLS RTS or 5-State Odometry ERTS (REQ-FIL-084)
             val hasGpsData = rawRows.any { ExtendedRtsOdometrySmoother.hasValidGnssFix(it.latitude, it.longitude) }
-            val smoothedOdometry = if (hasGpsData) {
-                val odom = runOdometrySmoothing(rawRows)
-                if (odom.isNotEmpty()) odom else null
-            } else {
-                null
-            }
+            val odomRefinement = if (hasGpsData) {
+                runOdometrySmoothing(context, baseFileName, rawRows, sportType)
+            } else null
+            val smoothedOdometry = odomRefinement?.points?.takeIf { it.isNotEmpty() }
 
             // 2. Run Kinematic Altitude & Slope ERTS Backward Smoother if altitude or reference present (REQ-FIL-033.3)
             val hasAltitudeData = rawRows.any { it.rawAltitude != null || it.referenceAltitude != null }
@@ -202,7 +201,7 @@ object ErtsPostWorkoutRecomputer {
             }
 
             // REQ-FIL-019.4: Output Sanity Guard before modifying SQLite
-            if (!isSmoothedOutputSane(rawRows, smoothedOdometry, smoothedAltitude)) {
+            if (!isSmoothedOutputSane(rawRows, smoothedOdometry, smoothedAltitude, odomRefinement)) {
                 Log.e(
                     TAG,
                     "ERTS smoothed output failed sanity check for workout $workoutId; aborting recomputation and preserving live data"
@@ -839,23 +838,22 @@ object ErtsPostWorkoutRecomputer {
         return PhoneCarriageMode.UNKNOWN
     }
 
-    private fun runOdometrySmoothing(rawRows: List<RawSampleRow>): List<SmoothedOdometryPoint> {
+    private fun runOdometrySmoothing(
+        context: Context,
+        baseFileName: String,
+        rawRows: List<RawSampleRow>,
+        sportType: BSportType
+    ): RawSidecarPdrRtsRefiner.RefinementResult {
         val rawSamples = rawRows.map { row ->
             RawOdometrySample(
-                timestampMs = row.timestampMs,
-                latitude = row.latitude,
-                longitude = row.longitude,
-                speedMps = row.speedMps,
-                bearingDeg = row.bearingDeg,
-                accuracyMeters = row.accuracyM,
-                worldYawRateRadPerSec = row.yawRateRadPerSec,
-                wheelSpeedMps = row.wheelSpeedMps,
-                carriageMode = row.effectiveCarriageMode,
-                isPauseGap = row.isPauseGap,
+                timestampMs = row.timestampMs, latitude = row.latitude, longitude = row.longitude,
+                speedMps = row.speedMps, bearingDeg = row.bearingDeg, accuracyMeters = row.accuracyM,
+                worldYawRateRadPerSec = row.yawRateRadPerSec, wheelSpeedMps = row.wheelSpeedMps,
+                carriageMode = row.effectiveCarriageMode, isPauseGap = row.isPauseGap,
                 wheelStoppedConfirmed = row.wheelStoppedConfirmed
             )
         }
-        return ExtendedRtsOdometrySmoother.smoothSamples(rawSamples)
+        return RawSidecarPdrRtsRefiner.smoothOrRefine(context, baseFileName, rawSamples, sportType)
     }
 
     private fun resolveGnssFixAt(
@@ -1319,20 +1317,19 @@ object ErtsPostWorkoutRecomputer {
     internal fun isSmoothedOutputSane(
         rawRows: List<RawSampleRow>,
         smoothedOdometry: List<SmoothedOdometryPoint>?,
-        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?
-    ): Boolean {
-        if (smoothedOdometry != null && !isOdometrySane(rawRows, smoothedOdometry)) {
-            return false
-        }
-        if (smoothedAltitude != null && !isAltitudeSane(smoothedAltitude)) {
-            return false
-        }
-        return true
-    }
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        odometryRefinement: RawSidecarPdrRtsRefiner.RefinementResult? = null
+    ): Boolean = (smoothedOdometry == null || isOdometrySane(rawRows, smoothedOdometry, odometryRefinement)) &&
+        (smoothedAltitude == null || isAltitudeSane(smoothedAltitude))
 
     private fun isNonFinite(vararg values: Double): Boolean = values.any { it.isNaN() || it.isInfinite() }
 
-    private fun isOdometrySane(rawRows: List<RawSampleRow>, smoothedOdometry: List<SmoothedOdometryPoint>): Boolean {
+    @Suppress("ReturnCount")
+    private fun isOdometrySane(
+        rawRows: List<RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>,
+        odometryRefinement: RawSidecarPdrRtsRefiner.RefinementResult? = null
+    ): Boolean {
         var cumulativeDist = 0.0
         for (pt in smoothedOdometry) {
             if (isNonFinite(pt.speedMps, pt.latitude, pt.longitude, pt.deltaDistanceMeters)) {
@@ -1360,6 +1357,11 @@ object ErtsPostWorkoutRecomputer {
         }
 
         val rawRefDist = estimateRawReferenceDistanceMeters(rawRows)
+        if (odometryRefinement?.usedRawSidecarPdr == true) {
+            return RawSidecarPdrRtsRefiner.isRefinedDistanceSane(
+                cumulativeDist, rawRefDist, MIN_RAW_DISTANCE_FOR_DIVERGENCE_CHECK_M, odometryRefinement
+            )
+        }
         if (rawRefDist != null && rawRefDist >= MIN_RAW_DISTANCE_FOR_DIVERGENCE_CHECK_M) {
             if (cumulativeDist > rawRefDist * MAX_DISTANCE_DIVERGENCE_FACTOR) {
                 Log.w(

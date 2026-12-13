@@ -156,4 +156,31 @@ class PhoneRawTelemetryReaderTest {
         assertEquals(null, PhoneRawTelemetryRow.fromCsvLine("6500,1795331657100,GNSS_FUSED,48.13,11.57,493.2,3.1,181.5,"))
         assertEquals(null, PhoneRawTelemetryRow.fromCsvLine("6500,1795331657100,GNSS_FUSED,NaN,11.57,493.2,3.1,181.5,5.8"))
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-084.2")
+    fun streamRowsWhile_haltsInflationImmediatelyOnFalseReturn_tstFil084_2() {
+        val gzFile = File(tempFolder.root, "early_stop.phone_raw.csv.gz")
+        GZIPOutputStream(gzFile.outputStream()).use { gzip ->
+            OutputStreamWriter(gzip, StandardCharsets.UTF_8).use { w ->
+                w.write("${PhoneRawMetadata(appVersion = "5.0.0", deviceModel = "Test", sportId = 1L, sessionStartTimeMs = 1_000L).toHeaderLine()}\n")
+                w.write("${PhoneRawTelemetryRow.CSV_HEADER}\n")
+                for (i in 0 until 2_000) {
+                    w.write("${PhoneRawTelemetryRow(i * 20_000_000L, 1_000L + i * 20L, PhoneRawChannel.ACC, 0.0, 9.81, 0.0).toCsvLine()}\n")
+                }
+            }
+        }
+        var seen = 0
+        var lastEpoch = -1L
+        val stats = PhoneRawTelemetryReader.streamRowsWhile(gzFile) { row ->
+            seen++
+            lastEpoch = row.epochMs
+            row.epochMs < 1_000L + 50 * 20L
+        }
+        assertEquals(51, seen)
+        assertEquals(51L, stats.rowCount)
+        assertEquals(1_000L + 50 * 20L, lastEpoch)
+        assertFalse(stats.truncatedEof)
+        assertEquals(0, stats.skippedMalformedLines)
+    }
 }
