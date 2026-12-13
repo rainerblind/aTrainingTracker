@@ -1364,6 +1364,104 @@ class TestMethodScorecard(unittest.TestCase):
             self.assertIn("Post-Hoc Claude Re-Review Queue", md)
             self.assertIn("2/3 pending", md)
 
+    @tst("TST-PRO-153.1")
+    def test_scorecard_consumes_weekly_pass_reconciled_and_drift(self):
+        """ATT-10512 / C50-08 AC 4: method_scorecard consumes PASS (reconciled) and baseline drift from weekly evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            wk50_path = os.path.join(ev_dir, "weekly_2026_KW50.json")
+            with open(wk50_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW50",
+                    "commit": "2cf76316",
+                    "integrated_commit": "3ab48e49",
+                    "overall_result": "PASS (reconciled)",
+                    "unit_tests": {"total": 11373, "passed": 11373, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 9},
+                    "coverage": {"global": {"line_percent": 89.92, "branch_percent": 70.16}},
+                    "drift_since_baseline": {
+                        "available": True,
+                        "app_src_main_changed_count": 21,
+                        "app_src_test_changed_count": 12,
+                    },
+                }, f)
+
+            wte = method_scorecard.summarize_weekly_test_evidence("2026-KW50", repo_root=tmp)
+            self.assertIsNotNone(wte)
+            self.assertEqual(wte["overall_result"], method_scorecard.WEEKLY_VERDICT_PASS_RECONCILED)
+            self.assertTrue(wte["is_reconciled"])
+            self.assertEqual(wte["first_run_failures"], 9)
+            self.assertEqual(wte["integrated_commit"], "3ab48e49")
+
+            # Fallback for pre-ATT-10512 JSON lacking explicit overall_result
+            wk49_path = os.path.join(ev_dir, "weekly_2026_KW49.json")
+            with open(wk49_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW49",
+                    "unit_tests": {"total": 9762, "passed": 9762, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 2},
+                }, f)
+            wte49 = method_scorecard.summarize_weekly_test_evidence("2026-KW49", repo_root=tmp)
+            self.assertEqual(wte49["overall_result"], "PASS (reconciled)")
+            self.assertTrue(wte49["is_reconciled"])
+
+            # Contradictory overall_result='PASS' must be overridden when first_run_failures > 0 or failures > 0
+            wk51_path = os.path.join(ev_dir, "weekly_2026_KW51.json")
+            with open(wk51_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW51",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 100, "passed": 100, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 5},
+                }, f)
+            wte51 = method_scorecard.summarize_weekly_test_evidence("2026-KW51", repo_root=tmp)
+            self.assertEqual(wte51["overall_result"], "PASS (reconciled)")
+            self.assertTrue(wte51["is_reconciled"])
+
+            wk52_path = os.path.join(ev_dir, "weekly_2026_KW52.json")
+            with open(wk52_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW52",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 100, "passed": 99, "failures": 1, "errors": 0},
+                }, f)
+            wte52 = method_scorecard.summarize_weekly_test_evidence("2026-KW52", repo_root=tmp)
+            self.assertEqual(wte52["overall_result"], "FAIL")
+            self.assertFalse(wte52["is_reconciled"])
+
+            fake_git = {
+                "commits": {
+                    "total_commits": 1,
+                    "commits_touching_production_code": 0,
+                    "commits_touching_production_code_percent": 0.0,
+                },
+                "effort_split": {
+                    "total_lines_added": 10,
+                    "classes": {
+                        "production_code": {"lines_added": 0, "share_percent": 0.0},
+                        "tests": {"lines_added": 10, "share_percent": 100.0},
+                        "per_ticket_docs": {"lines_added": 0, "share_percent": 0.0},
+                        "living_specs": {"lines_added": 0, "share_percent": 0.0},
+                        "process_tooling_and_other_docs": {"lines_added": 0, "share_percent": 0.0},
+                    },
+                },
+            }
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    repo_root=tmp,
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                )
+            self.assertEqual(card["weekly_test_evidence"]["overall_result"], "PASS (reconciled)")
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("**Weekly Test Suite (`weekly_2026_KW50`)**: `PASS (reconciled)`", md)
+            self.assertIn("9 first-run failure(s) reconciled", md)
+            self.assertIn("Drift: `21` main / `12` test", md)
+
 
 if __name__ == "__main__":
     unittest.main()

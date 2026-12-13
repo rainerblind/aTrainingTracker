@@ -810,7 +810,114 @@ def verify_tier_b_ticket_deliverable(ticket_key, repo_root=None):
 
 EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS = 1796018800  # 2026-11-30T07:06:40+01:00 (post-ATT-9896 baseline)
 LEGACY_INFLIGHT_BUNDLE_TICKETS = frozenset({"ATT-9894", "ATT-9895"})
+# ATT-10512: Cutoff past 2026-12-13_02_Spät merge window so ATT-10512 & concurrent in-flight lanes
+# do not self-fail before the new --merge-ticket reconciliation lands; any bundle carrying
+# integrated_commit is enforced immediately regardless of timestamp.
+INTEGRATION_ANCESTRY_CUTOFF_UTC = datetime.datetime(2026, 12, 13, 21, 0, 0, tzinfo=datetime.timezone.utc)
+LEGACY_INFLIGHT_ANCESTRY_TICKETS = frozenset({"ATT-10512", "ATT-8977", "ATT-10477", "ATT-10460"})
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _parse_iso_utc(ts_value):
+    """Parses an ISO-8601 timestamp into a timezone-aware UTC datetime, or returns None."""
+    raw = str(ts_value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
+
+
+def _is_git_worktree(repo_root):
+    """Returns True if repo_root is inside a Git working tree."""
+    if not repo_root or not os.path.isdir(repo_root):
+        return False
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def _is_commit_ancestor_of_refs(repo_root, sha, refs=None):
+    """
+    Returns True if sha is a valid Git commit object and is an ancestor of at least one ref
+    in refs (default: ['HEAD']). Used to enforce ATT-10512 post-squash reachability.
+    """
+    clean_sha = str(sha or "").strip()
+    if not clean_sha or clean_sha in ("UNKNOWN", "UNKNOWN_COMMIT"):
+        return False
+    try:
+        obj_res = subprocess.run(
+            ["git", "cat-file", "-t", clean_sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if obj_res.returncode != 0 or obj_res.stdout.strip() != "commit":
+            return False
+        target_refs = list(refs) if refs else ["HEAD"]
+        for ref in target_refs:
+            anc_res = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", clean_sha, str(ref).strip()],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if anc_res.returncode == 0:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _verify_weekly_manifest_integrity(manifest_path):
+    """Validates a companion weekly_*.manifest.json SHA-256 file map (stdlib-only)."""
+    import hashlib
+    if not os.path.isfile(manifest_path):
+        return False, [f"ERROR: Weekly manifest missing: {manifest_path}"], None
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+    except Exception as exc:
+        return False, [f"ERROR: Failed to parse weekly manifest {manifest_path}: {exc}"], None
+    if not isinstance(manifest, dict):
+        return False, [f"ERROR: Weekly manifest {manifest_path} must be a JSON object."], None
+    files_map = manifest.get("files")
+    if not isinstance(files_map, dict) or not files_map:
+        return False, [f"ERROR: Weekly manifest {manifest_path} missing non-empty files hash map."], manifest
+    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+    errors = []
+    for rel_name, expected_sha in sorted(files_map.items()):
+        target_file = os.path.join(manifest_dir, rel_name)
+        if not os.path.isfile(target_file):
+            errors.append(f"ERROR: Weekly manifest artifact missing: {rel_name}")
+            continue
+        h = hashlib.sha256()
+        with open(target_file, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        if h.hexdigest() != expected_sha:
+            errors.append(
+                f"ERROR: Weekly manifest SHA-256 mismatch for {rel_name}: expected {expected_sha}, got {h.hexdigest()}"
+            )
+    if errors:
+        return False, errors, manifest
+    return True, [], manifest
 
 
 def _validate_generated_by_provenance(prov, label, errors):
@@ -903,15 +1010,22 @@ def _validate_junit_summary_payload(
     return sum_tests, len(suites)
 
 
-def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance=False):
+def verify_ticket_evidence_bundle(
+    ticket_key,
+    repo_root=None,
+    require_provenance=False,
+    require_ancestry=None,
+    ancestry_refs=None,
+):
     """
-    ATT-9544 / ATT-9896: Verify a per-ticket machine-generated evidence bundle at
+    ATT-9544 / ATT-9896 / ATT-10512: Verify a per-ticket machine-generated evidence bundle at
     docs/engineering/test_evidence/tickets/<KEY>/:
       - manifest.json SHA-256 hashes, commit_sha, run_started_utc
       - evidence_summary.json + mandatory screenshots for UI tickets
       - Compact junit_summary.json (no raw junit/*.xml copies) OR legacy junit/*.xml bundles
       - JUnit total cross-check against evidence_summary.json android_test_summary.ran
       - Tool provenance (generated_by) when present or when require_provenance=True
+      - Commit / integrated_commit ancestry on sprint/develop/HEAD refs (post-cutoff or require_ancestry=True)
     """
     import hashlib
     root = repo_root or os.getcwd()
@@ -987,6 +1101,58 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
                             )
         except Exception as exc:
             errors.append(f"Invalid evidence_summary.json: {exc}")
+
+    # ATT-10512 (C50-02): Enforce commit_sha or integrated_commit ancestry on HEAD / sprint / develop refs
+    man_commit = str(manifest.get("commit_sha") or manifest.get("commit") or "").strip()
+    sum_commit = str((summary or {}).get("commit_sha") or (summary or {}).get("commit") or "").strip() if summary else ""
+    if man_commit and sum_commit and man_commit != sum_commit:
+        errors.append(f"manifest.json commit_sha ({man_commit}) does not match evidence_summary.json ({sum_commit})")
+    man_integrated = str(manifest.get("integrated_commit") or "").strip()
+    sum_integrated = str((summary or {}).get("integrated_commit") or "").strip() if summary else ""
+    if summary is not None and bool(man_integrated) != bool(sum_integrated):
+        errors.append(
+            f"integrated_commit asymmetry between manifest.json ({man_integrated or 'None'}) "
+            f"and evidence_summary.json ({sum_integrated or 'None'})"
+        )
+    elif man_integrated and sum_integrated and man_integrated != sum_integrated:
+        errors.append(
+            f"manifest.json integrated_commit ({man_integrated}) does not match evidence_summary.json ({sum_integrated})"
+        )
+    effective_commit = man_commit or sum_commit
+    effective_integrated = sum_integrated if summary is not None else man_integrated
+    if summary is not None and man_integrated != sum_integrated:
+        effective_integrated = ""
+    parsed_run_ts = _parse_iso_utc(manifest.get("run_started_utc") or (summary or {}).get("run_started_utc"))
+    in_git = _is_git_worktree(root)
+    if require_ancestry is False:
+        enforce_ancestry = False
+    elif require_ancestry is True:
+        enforce_ancestry = True
+    else:
+        is_post_cutoff_ticket = (
+            ticket_key not in LEGACY_INFLIGHT_ANCESTRY_TICKETS
+            and parsed_run_ts is not None
+            and parsed_run_ts >= INTEGRATION_ANCESTRY_CUTOFF_UTC
+        )
+        enforce_ancestry = bool(
+            in_git
+            and (
+                bool(effective_integrated)
+                or is_post_cutoff_ticket
+            )
+        )
+    if enforce_ancestry:
+        if not in_git:
+            errors.append(
+                "Cannot verify commit/integrated_commit ancestry outside a Git repository (ATT-10512)"
+            )
+        else:
+            candidates = [c for c in (effective_commit, effective_integrated) if c]
+            if not any(_is_commit_ancestor_of_refs(root, c, refs=ancestry_refs) for c in candidates):
+                errors.append(
+                    f"Neither commit ({effective_commit or 'None'}) nor integrated_commit "
+                    f"({effective_integrated or 'None'}) is an ancestor of HEAD (ATT-10512)"
+                )
 
     junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
     is_compact = (
@@ -2561,17 +2727,78 @@ def _verify_merge_safety_manifest_evidence(target_id, candidates, repo_root):
     ]
 
 
-def verify_test_evidence(target_id=None, repo_root=None):
+def verify_test_evidence(target_id=None, repo_root=None, require_ancestry=None, ancestry_refs=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3:
+    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3 / REQ-PRO-153.3:
     Verifies that persistent test and coverage evidence records in docs/engineering/test_evidence/
-    conform to schema and report zero test failures, and recognizes Merge-Safety Gate manifests
-    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs.
+    conform to schema and report zero test failures, recognizes Merge-Safety Gate manifests
+    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs,
+    and enforces weekly_*.manifest.json SHA-256 integrity + commit/integrated_commit ancestry on post-cutoff baselines.
     """
     if repo_root is None:
         repo_root = os.getcwd()
 
     evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
+    in_git = _is_git_worktree(repo_root)
+
+    def _validate_weekly_record(json_path, data):
+        fname = os.path.basename(json_path)
+        if not fname.startswith("weekly_"):
+            return []
+        rec_errors = []
+        stem = fname[:-5]
+        manifest_path = os.path.join(os.path.dirname(json_path), f"{stem}.manifest.json")
+        manifest_data = None
+        if os.path.isfile(manifest_path):
+            m_ok, m_errs, manifest_data = _verify_weekly_manifest_integrity(manifest_path)
+            if not m_ok:
+                rec_errors.extend(m_errs)
+        ts_val = _parse_iso_utc(data.get("timestamp"))
+        eff_commit = str(data.get("commit") or "").strip()
+        eff_integrated = str(data.get("integrated_commit") or "").strip()
+        if isinstance(manifest_data, dict):
+            m_int = str(manifest_data.get("integrated_commit") or "").strip()
+            if bool(eff_integrated) != bool(m_int):
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} integrated_commit ({eff_integrated or 'None'}) "
+                    f"asymmetric with manifest ({m_int or 'None'})."
+                )
+                eff_integrated = ""
+            elif m_int and eff_integrated and m_int != eff_integrated:
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} integrated_commit ({eff_integrated}) != manifest ({m_int})."
+                )
+                eff_integrated = ""
+
+        if require_ancestry is False:
+            check_anc = False
+        elif require_ancestry is True:
+            check_anc = True
+        else:
+            check_anc = bool(
+                in_git
+                and (
+                    (ts_val is not None and ts_val >= INTEGRATION_ANCESTRY_CUTOFF_UTC)
+                    or bool(eff_integrated)
+                )
+            )
+        if check_anc:
+            if not os.path.isfile(manifest_path):
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} missing companion SHA-256 manifest {stem}.manifest.json (ATT-10512)."
+                )
+            if not in_git:
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} ancestry verification requires a Git repository (ATT-10512)."
+                )
+            else:
+                cands = [c for c in (eff_commit, eff_integrated) if c]
+                if not any(_is_commit_ancestor_of_refs(repo_root, c, refs=ancestry_refs) for c in cands):
+                    rec_errors.append(
+                        f"ERROR: Weekly evidence {fname} neither commit ({eff_commit or 'None'}) nor "
+                        f"integrated_commit ({eff_integrated or 'None'}) is an ancestor of HEAD (ATT-10512)."
+                    )
+        return rec_errors
 
     if target_id and str(target_id).strip():
         clean_target = str(target_id).strip()
@@ -2611,6 +2838,9 @@ def verify_test_evidence(target_id=None, repo_root=None):
             errors = unit_tests.get("errors", 0)
             if failures > 0 or errors > 0:
                 return False, [f"ERROR: Test evidence for '{target_id}' reports {failures} failure(s) and {errors} error(s)."]
+            w_errs = _validate_weekly_record(found_json, data)
+            if w_errs:
+                return False, w_errs
         except Exception as e:
             return False, [f"ERROR: Failed to parse test evidence JSON {found_json}: {e}"]
 
@@ -2619,8 +2849,8 @@ def verify_test_evidence(target_id=None, repo_root=None):
     if not os.path.isdir(evidence_dir):
         return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
-    all_files = os.listdir(evidence_dir)
-    json_files = [f for f in all_files if f.endswith(".json")]
+    all_files = sorted(os.listdir(evidence_dir))
+    json_files = [f for f in all_files if f.endswith(".json") and not f.endswith(".manifest.json")]
 
     if not json_files:
         readme_path = os.path.join(evidence_dir, "README.md")
@@ -2640,6 +2870,10 @@ def verify_test_evidence(target_id=None, repo_root=None):
             errors = unit_tests.get("errors", 0)
             if failures > 0 or errors > 0:
                 diagnostics.append(f"ERROR: Test evidence {jf} reports {failures} failure(s) and {errors} error(s).")
+                has_failing = True
+            w_errs = _validate_weekly_record(jp, data)
+            if w_errs:
+                diagnostics.extend(w_errs)
                 has_failing = True
         except Exception as e:
             diagnostics.append(f"ERROR: Failed to parse test evidence {jf}: {e}")
@@ -5914,6 +6148,9 @@ def load_archived_baseline_test_results(repo_root=None, baseline_json_path=None)
         "path": target_path,
         "target": data.get("target", os.path.splitext(os.path.basename(target_path))[0]),
         "commit": data.get("commit", ""),
+        "integrated_commit": data.get("integrated_commit", ""),
+        "overall_result": data.get("overall_result"),
+        "drift_since_baseline": data.get("drift_since_baseline"),
         "timestamp": data.get("timestamp", ""),
         "unit_tests": data.get("unit_tests", {}),
         "correlation_mode": data.get("correlation_mode", "legacy_class_level"),

@@ -34,6 +34,45 @@ DEFAULT_PYTHON_SUMMARY_REL_PATHS = (
     os.path.join("app", "build", "reports", "python", "python_junit_summary.json"),
 )
 
+OVERALL_RESULT_PASS = "PASS"
+OVERALL_RESULT_PASS_RECONCILED = "PASS (reconciled)"
+OVERALL_RESULT_FAIL = "FAIL"
+OVERALL_RESULT_UNKNOWN = "UNKNOWN"
+VALID_OVERALL_RESULTS = frozenset({
+    OVERALL_RESULT_PASS,
+    OVERALL_RESULT_PASS_RECONCILED,
+    OVERALL_RESULT_FAIL,
+    OVERALL_RESULT_UNKNOWN,
+})
+
+
+def derive_overall_test_result(
+    test_summary: Dict[str, Any],
+    rerun_provenance: Optional[Dict[str, Any]] = None,
+    single_full_green_run: bool = False,
+) -> str:
+    """
+    Derives the machine-readable Overall Test Result enum (AC 4 / ATT-10512 / C50-08):
+      - 'FAIL' when failures > 0 or errors > 0
+      - 'UNKNOWN' when total <= 0
+      - 'PASS (reconciled)' when first_run_failures > 0 (or had_first_run_failures is True)
+        unless single_full_green_run=True certifies a full green run on the integrated SHA
+      - 'PASS' otherwise.
+    """
+    failures = int((test_summary or {}).get("failures", 0) or 0)
+    errors = int((test_summary or {}).get("errors", 0) or 0)
+    total = int((test_summary or {}).get("total", 0) or 0)
+    if failures > 0 or errors > 0:
+        return OVERALL_RESULT_FAIL
+    if total <= 0:
+        return OVERALL_RESULT_UNKNOWN
+    rp = rerun_provenance or {}
+    fr_failures = int(rp.get("first_run_failures") or 0)
+    had_fr = bool(rp.get("had_first_run_failures")) or fr_failures > 0
+    if had_fr and not single_full_green_run:
+        return OVERALL_RESULT_PASS_RECONCILED
+    return OVERALL_RESULT_PASS
+
 
 def _load_sibling_auto_gate():
     """Loads sibling tools/auto_gate.py without colliding with unrelated cached sys.modules entries."""
@@ -311,6 +350,137 @@ def get_git_commit_metadata(repo_root: str, commit_sha: Optional[str] = None) ->
         "reachable_branches": reachable_branches,
         "is_reachable_on_branch": len(reachable_branches) > 0 if in_git else None,
     }
+
+
+def _is_valid_git_commit(repo_root: str, sha: Optional[str]) -> bool:
+    """Returns True if sha resolves to a valid git commit object inside repo_root."""
+    if not sha or sha == "UNKNOWN_COMMIT" or not is_git_worktree(repo_root):
+        return False
+    try:
+        res = subprocess.run(
+            ["git", "cat-file", "-t", str(sha).strip()],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip() == "commit"
+    except Exception:
+        return False
+
+
+def compute_baseline_drift(
+    repo_root: str,
+    baseline_commit: Optional[str],
+    target_ref: str = "HEAD",
+    baseline_target: Optional[str] = None,
+    cached: bool = False,
+) -> Dict[str, Any]:
+    """
+    Computes 'drift since baseline' (app/src/main and app/src/test files changed)
+    between baseline_commit and target_ref (or the staged index when cached=True) (AC 3 / ATT-10512).
+    """
+    empty = {
+        "available": False,
+        "baseline_commit": baseline_commit,
+        "baseline_target": baseline_target,
+        "target_ref": target_ref,
+        "app_src_main_changed_count": 0,
+        "app_src_test_changed_count": 0,
+        "app_src_main_changed": [],
+        "app_src_test_changed": [],
+    }
+    if not baseline_commit or not _is_valid_git_commit(repo_root, baseline_commit):
+        empty["reason"] = "Baseline commit unavailable or unreachable in git object database."
+        return empty
+    if not cached and target_ref != "HEAD" and not _is_valid_git_commit(repo_root, target_ref):
+        empty["reason"] = f"Target ref '{target_ref}' unavailable in git object database."
+        return empty
+
+    cmd = ["git", "-c", "core.quotePath=false", "diff"]
+    if cached:
+        cmd.extend(["--cached", "--name-only", str(baseline_commit).strip()])
+    else:
+        cmd.extend(["--name-only", str(baseline_commit).strip(), str(target_ref).strip()])
+    cmd.extend(["--", "app/src/main", "app/src/test"])
+
+    res = subprocess.run(cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+    if res.returncode != 0:
+        empty["reason"] = (res.stderr or res.stdout or "git diff failed").strip()
+        return empty
+
+    main_files: List[str] = []
+    test_files: List[str] = []
+    for raw_line in res.stdout.splitlines():
+        rel = raw_line.strip().replace("\\", "/")
+        if not rel:
+            continue
+        if rel.startswith("app/src/main/"):
+            main_files.append(rel)
+        elif rel.startswith("app/src/test/"):
+            test_files.append(rel)
+
+    main_files = sorted(set(main_files))
+    test_files = sorted(set(test_files))
+    return {
+        "available": True,
+        "baseline_commit": str(baseline_commit).strip(),
+        "baseline_target": baseline_target,
+        "target_ref": str(target_ref).strip(),
+        "app_src_main_changed_count": len(main_files),
+        "app_src_test_changed_count": len(test_files),
+        "app_src_main_changed": main_files,
+        "app_src_test_changed": test_files,
+    }
+
+
+def _find_prior_weekly_baseline(output_directory: str, current_file_stem: str) -> Optional[Tuple[str, str]]:
+    """Finds the latest prior weekly_*.json (excluding *.manifest.json) and returns (target_id, commit_sha)."""
+    if not output_directory or not os.path.isdir(output_directory):
+        return None
+    current_json = f"{current_file_stem}.json"
+    candidates = sorted(
+        (
+            fn
+            for fn in os.listdir(output_directory)
+            if fn.startswith("weekly_")
+            and fn.endswith(".json")
+            and not fn.endswith(".manifest.json")
+            and fn != current_json
+        ),
+        reverse=True,
+    )
+    for fn in candidates:
+        fp = os.path.join(output_directory, fn)
+        try:
+            with open(fp, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                continue
+            sha = str(data.get("integrated_commit") or data.get("commit") or "").strip()
+            if sha and sha != "UNKNOWN_COMMIT":
+                return str(data.get("target") or fn[:-5]), sha
+        except Exception:
+            continue
+    return None
+
+
+def format_drift_since_baseline_line(drift_summary: Dict[str, Any]) -> str:
+    """Formats a concise Markdown summary line for weekly drift since baseline (AC 3 / ATT-10512)."""
+    main_cnt = int(drift_summary.get("app_src_main_changed_count") or 0)
+    test_cnt = int(drift_summary.get("app_src_test_changed_count") or 0)
+    base_target = drift_summary.get("baseline_target")
+    base_sha = str(drift_summary.get("baseline_commit") or "")
+    target_ref = str(drift_summary.get("target_ref") or "HEAD")
+    if not drift_summary.get("available"):
+        reason = drift_summary.get("reason") or "Baseline unavailable"
+        return f"- **Drift Since Baseline**: Not computed ({reason})"
+    base_label = f"`{base_target}` (`{base_sha[:8]}`)" if base_target and base_sha else f"`{base_sha[:8]}`"
+    target_label = f"`{target_ref[:8]}`" if len(target_ref) >= 8 and target_ref != "STAGED_INDEX" else f"`{target_ref}`"
+    return (
+        f"- **Drift Since Baseline**: `{main_cnt}` `app/src/main` file(s), "
+        f"`{test_cnt}` `app/src/test` file(s) changed ({base_label} -> {target_label})"
+    )
 
 
 def _normalize_targeted_rerun_suites(suites: Optional[List[str]]) -> List[str]:
@@ -801,6 +971,9 @@ def render_markdown_evidence(
     commit_metadata: Optional[Dict[str, Any]] = None,
     non_baseline_dirty_tree: bool = False,
     rerun_provenance: Optional[Dict[str, Any]] = None,
+    integrated_commit: Optional[str] = None,
+    drift_since_baseline: Optional[Dict[str, Any]] = None,
+    single_full_green_run: bool = False,
 ) -> str:
     """Renders structured Markdown test evidence deliverable (REQ-PRO-100.1)."""
     failures = test_summary.get("failures", 0)
@@ -810,7 +983,11 @@ def render_markdown_evidence(
     skipped = test_summary.get("skipped", 0)
     time_sec = test_summary.get("time", 0.0)
 
-    overall_result = "PASS" if failures == 0 and errors == 0 and total > 0 else ("FAIL" if (failures > 0 or errors > 0) else "UNKNOWN")
+    overall_result = derive_overall_test_result(
+        test_summary,
+        rerun_provenance=rerun_provenance,
+        single_full_green_run=single_full_green_run,
+    )
 
     md = [
         f"# Test & Coverage Evidence: {target_id}",
@@ -818,6 +995,8 @@ def render_markdown_evidence(
         f"- **Target**: `{target_id}` (Type: `{target_type}`)",
         f"- **Git Commit**: `{commit_sha}`",
     ]
+    if integrated_commit:
+        md.append(f"- **Integrated Commit**: `{integrated_commit}`")
     if commit_metadata:
         branch_label = commit_metadata.get("branch") or "N/A"
         reachable = commit_metadata.get("reachable_branches") or []
@@ -833,10 +1012,20 @@ def render_markdown_evidence(
         )
     first_run_note = ""
     if rerun_provenance and int(rerun_provenance.get("first_run_failures") or 0) > 0:
-        first_run_note = f"; first-run had {int(rerun_provenance['first_run_failures'])} failure(s) before targeted re-run"
+        if single_full_green_run:
+            first_run_note = (
+                f"; prior run had {int(rerun_provenance['first_run_failures'])} failure(s), "
+                "superseded by single full green run on integrated SHA"
+            )
+        else:
+            first_run_note = f"; first-run had {int(rerun_provenance['first_run_failures'])} failure(s) before targeted re-run"
     md.extend([
         f"- **Timestamp**: `{timestamp}`",
         f"- **Overall Test Result**: **{overall_result}** ({failures} failure(s), {errors} error(s){first_run_note})",
+    ])
+    if drift_since_baseline is not None:
+        md.append(format_drift_since_baseline_line(drift_since_baseline))
+    md.extend([
         "",
         "---",
         "",
@@ -1149,9 +1338,12 @@ def generate_test_evidence(
     first_run_failures: Optional[int] = None,
     targeted_rerun_suites: Optional[List[str]] = None,
     rerun_note: Optional[str] = None,
+    integrated_commit: Optional[str] = None,
+    baseline_commit: Optional[str] = None,
+    single_full_green_run: bool = False,
 ) -> Tuple[str, str, Dict[str, Any]]:
     """
-    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124).
+    Main test evidence generator function (REQ-PRO-100 / ATT-9497 / ATT-9900 / ATT-10124 / ATT-10512).
     Produces:
       docs/engineering/test_evidence/<target_id>.md
       docs/engineering/test_evidence/<target_id>.json
@@ -1197,15 +1389,48 @@ def generate_test_evidence(
     non_baseline_dirty = bool(allow_dirty_non_baseline and is_clean_tree is False)
     commit_metadata["non_baseline_dirty_tree"] = non_baseline_dirty
 
+    cur_br = str(commit_metadata.get("branch") or "")
+    reach = commit_metadata.get("reachable_branches") or []
+    on_integrated_ref = bool(
+        commit_metadata.get("in_git_worktree")
+        and not cur_br.startswith(("feature/", "feat/"))
+        and (
+            cur_br == "develop"
+            or cur_br.startswith("sprint/")
+            or (cur_br == "HEAD (detached)" and any(b == "develop" or b.startswith("sprint/") for b in reach))
+        )
+    )
+    resolved_integrated_commit = str(integrated_commit).strip() if integrated_commit else None
+    if not resolved_integrated_commit and on_integrated_ref and commit == head_commit:
+        resolved_integrated_commit = commit
+    if resolved_integrated_commit:
+        commit_metadata["integrated_commit"] = resolved_integrated_commit
+
     normalized_rerun_suites = _normalize_targeted_rerun_suites(targeted_rerun_suites)
+    if single_full_green_run:
+        if is_clean_tree is not True:
+            raise ValueError(
+                "--single-full-green-run requires a strictly clean git working tree (got clean_tree="
+                f"{is_clean_tree!r})."
+            )
+        if not resolved_integrated_commit or not on_integrated_ref or resolved_integrated_commit != commit:
+            raise ValueError(
+                "--single-full-green-run requires an integrated sprint/* or develop SHA matching HEAD "
+                "(refusing feature/* or unintegrated SHAs)."
+            )
+        if normalized_rerun_suites:
+            raise ValueError(
+                "--single-full-green-run cannot be combined with --targeted-rerun-suites."
+            )
     rerun_provenance: Optional[Dict[str, Any]] = None
-    if first_run_failures is not None or normalized_rerun_suites or (rerun_note and str(rerun_note).strip()):
+    if first_run_failures is not None or normalized_rerun_suites or (rerun_note and str(rerun_note).strip()) or single_full_green_run:
         fr_count = int(first_run_failures) if first_run_failures is not None else 0
         rerun_provenance = {
             "had_first_run_failures": fr_count > 0,
             "first_run_failures": fr_count,
             "targeted_rerun_suites": normalized_rerun_suites,
             "rerun_note": str(rerun_note).strip() if rerun_note and str(rerun_note).strip() else None,
+            "single_full_green_run": bool(single_full_green_run),
         }
 
     ts = timestamp or datetime.datetime.now(datetime.timezone.utc).isoformat()
@@ -1446,12 +1671,39 @@ def generate_test_evidence(
     file_stem = target_id.replace("/", "_")
     manifest_path = os.path.join(output_directory, f"{file_stem}.manifest.json") if is_weekly_target else None
 
+    overall_result = derive_overall_test_result(
+        test_summary,
+        rerun_provenance=rerun_provenance,
+        single_full_green_run=single_full_green_run,
+    )
+
+    drift_since_baseline: Optional[Dict[str, Any]] = None
+    if is_weekly_target or baseline_commit:
+        eff_base = baseline_commit
+        eff_base_target: Optional[str] = None
+        eff_target_ref = commit
+        if not eff_base and commit_metadata.get("in_git_worktree") and head_commit and commit != head_commit and _is_valid_git_commit(root, commit):
+            eff_base = commit
+            eff_base_target = target_id
+            eff_target_ref = head_commit
+        elif not eff_base:
+            prior_info = _find_prior_weekly_baseline(output_directory, file_stem)
+            if prior_info:
+                eff_base_target, eff_base = prior_info
+        drift_since_baseline = compute_baseline_drift(
+            repo_root=root,
+            baseline_commit=eff_base,
+            target_ref=eff_target_ref,
+            baseline_target=eff_base_target,
+        )
+
     payload = {
         "target": target_id,
         "type": target_type,
         "commit": commit,
         "commit_metadata": commit_metadata,
         "timestamp": ts,
+        "overall_result": overall_result,
         "correlation_mode": "method_level",
         "unit_tests": test_summary,
         "coverage": coverage_summary,
@@ -1461,6 +1713,10 @@ def generate_test_evidence(
         "skipped_methods": skipped_methods_by_class,
         "nfr_verification": nfr_summary,
     }
+    if resolved_integrated_commit:
+        payload["integrated_commit"] = resolved_integrated_commit
+    if drift_since_baseline is not None:
+        payload["drift_since_baseline"] = drift_since_baseline
     if non_baseline_dirty:
         payload["non_baseline_dirty_tree"] = True
     if rerun_provenance is not None:
@@ -1494,6 +1750,9 @@ def generate_test_evidence(
         commit_metadata=commit_metadata,
         non_baseline_dirty_tree=non_baseline_dirty,
         rerun_provenance=rerun_provenance,
+        integrated_commit=resolved_integrated_commit,
+        drift_since_baseline=drift_since_baseline,
+        single_full_green_run=single_full_green_run,
     )
     with open(md_path, "w", encoding="utf-8") as f:
         f.write(md_content)
@@ -1504,6 +1763,7 @@ def generate_test_evidence(
             "target": target_id,
             "type": target_type,
             "commit_sha": commit,
+            "overall_result": overall_result,
             "timestamp_utc": ts,
             "non_baseline_dirty_tree": non_baseline_dirty,
             "commit_metadata": commit_metadata,
@@ -1516,6 +1776,8 @@ def generate_test_evidence(
                 os.path.basename(md_path): _sha256_file(md_path),
             },
         }
+        if resolved_integrated_commit:
+            manifest_payload["integrated_commit"] = resolved_integrated_commit
         with open(manifest_path, "w", encoding="utf-8") as mf:
             json.dump(manifest_payload, mf, indent=2, sort_keys=True)
 
@@ -1684,6 +1946,23 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         default=None,
         help="Explanation of initial failures and targeted re-run resolution recorded in rerun_provenance (ATT-10124).",
     )
+    parser.add_argument(
+        "--integrated-commit",
+        type=str,
+        default=None,
+        help="Optional integrated sprint/develop commit SHA bound to the baseline (ATT-10512).",
+    )
+    parser.add_argument(
+        "--baseline-commit",
+        type=str,
+        default=None,
+        help="Optional prior baseline commit SHA for drift_since_baseline calculation (ATT-10512).",
+    )
+    parser.add_argument(
+        "--single-full-green-run",
+        action="store_true",
+        help="Certify a single full green run on the integrated SHA, overriding PASS (reconciled) to PASS (ATT-10512).",
+    )
     return parser.parse_args(argv)
 
 
@@ -1754,6 +2033,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             first_run_failures=args.first_run_failures,
             targeted_rerun_suites=args.targeted_rerun_suites,
             rerun_note=args.rerun_note,
+            integrated_commit=args.integrated_commit,
+            baseline_commit=args.baseline_commit,
+            single_full_green_run=args.single_full_green_run,
         )
     except ValueError as err:
         print(f"Error: {err}", file=sys.stderr)

@@ -4184,6 +4184,88 @@ class TestAutoGate(unittest.TestCase):
             self.assertFalse(any(c["name"] == "requirement_quality" for c in res_no_req["checks"]))
             self.assertFalse(any("--check-req-quality" in cmd for cmd in invoked_cmds))
 
+    @tst("TST-PRO-153.3")
+    def test_build_evidence_bundle_stamps_integrated_commit_on_sprint_or_develop_only(self):
+        """ATT-10512: build_evidence_bundle stamps integrated_commit on sprint/* or develop, leaving it unset on feature/*."""
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as f:
+                f.write("init\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: init"], cwd=tmp, check=True, capture_output=True)
+
+            xml_src = os.path.join(tmp, "TEST-com.example.DemoTest.xml")
+            with open(xml_src, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.DemoTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.DemoTest" name="ok"/></testsuite>'
+                )
+
+            # 1. On feature/ATT-10512 -> integrated_commit is omitted; commit_sha == feature HEAD
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10512"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(tmp, "feat.txt"), "w", encoding="utf-8") as f:
+                f.write("feat\n")
+            subprocess.run(["git", "add", "feat.txt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: feat commit"], cwd=tmp, check=True, capture_output=True)
+            feat_sha = auto_gate.get_head_sha(tmp)
+
+            res_feat = {
+                "ticket_key": "ATT-10512",
+                "risk_tier": "tier-b",
+                "commit_sha": feat_sha,
+                "run_started_utc": "2026-12-13T16:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 1},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_f, rel_f, msgs_f = auto_gate.build_evidence_bundle(res_feat, repo_root=tmp)
+            self.assertTrue(ok_f, msgs_f)
+            with open(os.path.join(tmp, rel_f, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es_f = json.load(sf)
+            with open(os.path.join(tmp, rel_f, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_f = json.load(mf)
+            self.assertNotIn("integrated_commit", es_f)
+            self.assertNotIn("integrated_commit", man_f)
+            v_ok_f, v_msgs_f = vrg.verify_ticket_evidence_bundle(
+                "ATT-10512", repo_root=tmp, require_provenance=True, require_ancestry=True
+            )
+            self.assertTrue(v_ok_f, v_msgs_f)
+
+            # 2. On sprint/2026-12-13_02_Spät -> integrated_commit == sprint HEAD
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-13_02_Spät", "develop"], cwd=tmp, check=True, capture_output=True)
+            sprint_sha = auto_gate.get_head_sha(tmp)
+            res_spr = {
+                "ticket_key": "ATT-10513",
+                "risk_tier": "tier-b",
+                "commit_sha": sprint_sha,
+                "run_started_utc": "2026-12-13T16:05:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 1},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_s, rel_s, msgs_s = auto_gate.build_evidence_bundle(res_spr, repo_root=tmp)
+            self.assertTrue(ok_s, msgs_s)
+            with open(os.path.join(tmp, rel_s, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es_s = json.load(sf)
+            with open(os.path.join(tmp, rel_s, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_s = json.load(mf)
+            self.assertEqual(es_s["integrated_commit"], sprint_sha)
+            self.assertEqual(man_s["integrated_commit"], sprint_sha)
+            v_ok_s, v_msgs_s = vrg.verify_ticket_evidence_bundle(
+                "ATT-10513", repo_root=tmp, require_provenance=True, require_ancestry=True
+            )
+            self.assertTrue(v_ok_s, v_msgs_s)
+
 
 if __name__ == "__main__":
     unittest.main()

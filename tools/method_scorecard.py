@@ -26,6 +26,17 @@ DEFAULT_FLAKE_REGISTER_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "m
 DEFAULT_PO_SESSIONS_JSONL = os.path.join(REPO_ROOT, "docs", "engineering", "reviews", "po_sessions.jsonl")
 DEFAULT_V5_BURNUP_PNG = os.path.join(REPO_ROOT, "docs", "management", "v5_0_0_roadmap_burnup.png")
 DEFAULT_TST_RATCHET_JSON = os.path.join(REPO_ROOT, "tools", "verified_tst_ratchet_baseline.json")
+
+WEEKLY_VERDICT_PASS = "PASS"
+WEEKLY_VERDICT_PASS_RECONCILED = "PASS (reconciled)"
+WEEKLY_VERDICT_FAIL = "FAIL"
+WEEKLY_VERDICT_UNKNOWN = "UNKNOWN"
+VALID_WEEKLY_VERDICTS = frozenset({
+    WEEKLY_VERDICT_PASS,
+    WEEKLY_VERDICT_PASS_RECONCILED,
+    WEEKLY_VERDICT_FAIL,
+    WEEKLY_VERDICT_UNKNOWN,
+})
 DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH = os.path.join(
     REPO_ROOT, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md"
 )
@@ -837,6 +848,72 @@ def summarize_verified_tst_ratchet(repo_root=REPO_ROOT, ratchet_path=None):
     }
 
 
+def summarize_weekly_test_evidence(iso_week, repo_root=REPO_ROOT, test_evidence_dir=None):
+    """
+    Reads docs/engineering/test_evidence/weekly_<YYYY>_KW<ww>.json for iso_week and
+    extracts the machine-readable overall_result ('PASS', 'PASS (reconciled)', 'FAIL', 'UNKNOWN'),
+    rerun provenance, commit/integrated_commit binding, and baseline drift summary (ATT-10512 / AC 4).
+    """
+    week_label, _, _ = parse_iso_week(iso_week)
+    target_slug = f"weekly_{week_label.replace('-', '_')}"
+    ev_dir = test_evidence_dir or (
+        os.path.join(repo_root, "docs", "engineering", "test_evidence") if repo_root else ""
+    )
+    if not ev_dir or not os.path.isdir(ev_dir):
+        return None
+    json_path = os.path.join(ev_dir, f"{target_slug}.json")
+    if not os.path.isfile(json_path):
+        return None
+    try:
+        with open(json_path, "r", encoding="utf-8") as fh:
+            data = json.load(fh)
+    except Exception:
+        return None
+    if not isinstance(data, dict):
+        return None
+
+    ut = data.get("unit_tests") or {}
+    total = int(ut.get("total", 0) or 0)
+    passed = int(ut.get("passed", 0) or 0)
+    failures = int(ut.get("failures", 0) or 0)
+    errors = int(ut.get("errors", 0) or 0)
+    rp = data.get("rerun_provenance") or {}
+    fr_failures = int(rp.get("first_run_failures") or 0)
+    single_full_green = bool(rp.get("single_full_green_run", False))
+
+    raw_verdict = str(data.get("overall_result") or data.get("verdict") or "").strip()
+    if failures > 0 or errors > 0:
+        overall_result = WEEKLY_VERDICT_FAIL
+    elif total <= 0:
+        overall_result = WEEKLY_VERDICT_UNKNOWN
+    elif (fr_failures > 0 or bool(rp.get("had_first_run_failures"))) and not single_full_green:
+        overall_result = WEEKLY_VERDICT_PASS_RECONCILED
+    elif raw_verdict in VALID_WEEKLY_VERDICTS:
+        overall_result = raw_verdict
+    else:
+        overall_result = WEEKLY_VERDICT_PASS
+
+    cov_glob = (data.get("coverage") or {}).get("global") or {}
+    drift = data.get("drift_since_baseline")
+    return {
+        "target": str(data.get("target") or target_slug),
+        "path": json_path,
+        "overall_result": overall_result,
+        "is_reconciled": overall_result == WEEKLY_VERDICT_PASS_RECONCILED,
+        "first_run_failures": fr_failures,
+        "single_full_green_run": single_full_green,
+        "commit": data.get("commit"),
+        "integrated_commit": data.get("integrated_commit"),
+        "total_tests": total,
+        "passed_tests": passed,
+        "failures": failures,
+        "errors": errors,
+        "line_coverage_percent": cov_glob.get("line_percent"),
+        "branch_coverage_percent": cov_glob.get("branch_percent"),
+        "drift_since_baseline": drift if isinstance(drift, dict) else None,
+    }
+
+
 def compute_scorecard(
     iso_week,
     repo_root=REPO_ROOT,
@@ -871,6 +948,7 @@ def compute_scorecard(
     )
     ratchet_summary = summarize_verified_tst_ratchet(repo_root=repo_root, ratchet_path=ratchet_path)
     rereview_queue_summary = read_post_hoc_rereview_queue(queue_path=post_hoc_rereview_queue_path)
+    weekly_test_evidence = summarize_weekly_test_evidence(week_label, repo_root=repo_root)
 
     resolved_git_ref = resolve_git_commit_sha(repo_root, ref)
 
@@ -1034,6 +1112,7 @@ def compute_scorecard(
         "flakes": flake_summary,
         "verified_tst_ratchet": ratchet_summary,
         "post_hoc_claude_rereview_queue": rereview_queue_summary,
+        "weekly_test_evidence": weekly_test_evidence,
         "comparisons": comparisons,
     }
 
@@ -1223,6 +1302,24 @@ def render_scorecard_markdown(card):
             f"(-{ratchet.get('burned_down_since_initial', 0)} / {ratchet.get('burned_down_pct', 0.0):.1f}% burned down; "
             f"{ratchet.get('doc_lint_only_count', 0)} doc-lint-only)"
             + (f" | Top domains: {top_doms}" if top_doms else "")
+        )
+    wte = card.get("weekly_test_evidence")
+    if wte:
+        fr_note = (
+            f"; {wte.get('first_run_failures', 0)} first-run failure(s) reconciled"
+            if wte.get("is_reconciled")
+            else ""
+        )
+        drift = wte.get("drift_since_baseline") or {}
+        drift_note = ""
+        if drift.get("available"):
+            drift_note = (
+                f" | Drift: `{drift.get('app_src_main_changed_count', 0)}` main / "
+                f"`{drift.get('app_src_test_changed_count', 0)}` test"
+            )
+        lines.append(
+            f"**Weekly Test Suite (`{wte.get('target')}`)**: `{wte.get('overall_result')}` "
+            f"({wte.get('passed_tests', 0):,}/{wte.get('total_tests', 0):,} passed{fr_note}){drift_note}"
         )
     return "\n".join(lines)
 

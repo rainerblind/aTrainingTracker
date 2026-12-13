@@ -30,6 +30,8 @@ else:
 _has_kotlin_or_java_changes = _psl_mod._has_kotlin_or_java_changes
 run_merge_ticket = _psl_mod.run_merge_ticket
 
+from verify_requirement_governance import tst
+
 
 class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
     """ATT-9898: Validates incremental post-squash :app:compileDebugUnitTestKotlin smoke check and rollback."""
@@ -75,6 +77,7 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
         self.assertFalse(_has_kotlin_or_java_changes(["docs/README.md", "tools/parallel_sprint_lock.py", "app/src/main/res/values/strings.xml"]))
         self.assertFalse(_has_kotlin_or_java_changes([]))
 
+    @tst("TST-PRO-125.1")
     def test_merge_ticket_runs_incremental_smoke_check_on_kotlin_change_and_passes(self):
         """Kotlin changes invoke ./gradlew :app:compileDebugUnitTestKotlin (without --rerun-tasks or -PstampGitHash=true) and squash cleanly."""
         main_repo = self._init_git_repo(gradlew_exit_code=0, gradlew_output="> Task :app:compileDebugUnitTestKotlin UP-TO-DATE")
@@ -536,6 +539,241 @@ class TestMergeTicketCompileSmokeCheck(unittest.TestCase):
         self.assertIn("Agent-Model: gemini-4-neon-high", cli_body)
         self.assertIn("Reviewed-by: Agent 2 (Reviewer, anthropic/claude-sonnet-5-5-high)", cli_body)
         self.assertNotIn("Human-Approved:", cli_body)
+
+    @tst("TST-PRO-125.1")
+    def test_merge_ticket_reconciles_per_ticket_and_weekly_evidence_with_integrated_commit_and_manifests(self):
+        """ATT-10512 / AC 1: --merge-ticket stamps integrated_commit, weekly drift, and refreshed SHA-256 manifests while keeping 1 atomic commit."""
+        import json
+        import auto_gate
+        import generate_test_evidence as gte
+        import verify_requirement_governance as vrg
+
+        main_repo = self._init_git_repo(gradlew_exit_code=0)
+        sprint_name = "sprint/2026-11-30_01_Früh"
+        app_main = os.path.join(main_repo, "app", "src", "main", "java", "com", "example")
+        app_test = os.path.join(main_repo, "app", "src", "test", "java", "com", "example")
+        os.makedirs(app_main, exist_ok=True)
+        os.makedirs(app_test, exist_ok=True)
+        with open(os.path.join(main_repo, ".gitignore"), "a", encoding="utf-8") as f:
+            f.write("app/build/\n")
+        with open(os.path.join(app_main, "Base.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass Base\n")
+        with open(os.path.join(app_test, "BaseTest.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass BaseTest\n")
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-0001: base code"], cwd=main_repo, check=True, capture_output=True)
+        sprint_base = subprocess.check_output(["git", "rev-parse", sprint_name], cwd=main_repo, text=True).strip()
+
+        wt_feat = os.path.join(self.temp_dir.name, "wt_att_10512")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10512", wt_feat, sprint_name],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+
+        # Feature branch commits its code, a weekly baseline, and a per-ticket evidence bundle
+        with open(os.path.join(wt_feat, "feature_note.md"), "w", encoding="utf-8") as f:
+            f.write("feature change\n")
+        res_dir = os.path.join(wt_feat, "app", "build", "test-results", "testDebugUnitTest")
+        os.makedirs(res_dir, exist_ok=True)
+        xml_path = os.path.join(res_dir, "TEST-com.example.BaseTest.xml")
+        with open(xml_path, "w", encoding="utf-8") as f:
+            f.write('<testsuite name="com.example.BaseTest" tests="1" failures="0" errors="0"><testcase classname="com.example.BaseTest" name="t0"/></testsuite>')
+        subprocess.run(["git", "add", "feature_note.md"], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10512: feature work"], cwd=wt_feat, check=True, capture_output=True)
+        feat_code_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=wt_feat, text=True).strip()
+
+        # Generate weekly_2026_KW50 on feature branch (bound to feat_code_sha)
+        gte.generate_test_evidence(
+            target_id="weekly_2026_KW50",
+            target_type="generic",
+            repo_root=wt_feat,
+            results_dir=res_dir,
+            skip_kover=True,
+            min_tests=1,
+            first_run_failures=2,
+            targeted_rerun_suites=["BaseTest"],
+        )
+        # Generate per-ticket bundle bound to feat_code_sha
+        ok_b, _, msgs_b = auto_gate.build_evidence_bundle({
+            "ticket_key": "ATT-10512",
+            "risk_tier": "tier-b",
+            "commit_sha": feat_code_sha,
+            "run_started_utc": "2026-12-13T16:10:00+00:00",
+            "ui_touching": False,
+            "verdict": "PASS",
+            "android_xml_files": [xml_path],
+            "android_test_summary": {"passed": True, "ran": 1},
+            "python_test_summary": {"passed": True, "ran": 0},
+            "checks": [],
+        }, repo_root=wt_feat)
+        self.assertTrue(ok_b, msgs_b)
+        subprocess.run(["git", "add", "docs/engineering/test_evidence"], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10512: add bundles"], cwd=wt_feat, check=True, capture_output=True)
+
+        # Sibling commit lands on sprint branch modifying 1 app/src/main and 1 app/src/test file
+        with open(os.path.join(app_main, "DriftMain.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass DriftMain\n")
+        with open(os.path.join(app_test, "DriftTest.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass DriftTest\n")
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-SIB: drift code"], cwd=main_repo, check=True, capture_output=True)
+        sprint_pre_merge = subprocess.check_output(["git", "rev-parse", sprint_name], cwd=main_repo, text=True).strip()
+
+        # Run --merge-ticket
+        ret = run_merge_ticket(
+            ticket_key="ATT-10512",
+            sprint=sprint_name,
+            summary="ATT-10512: Reconcile evidence at merge",
+            cwd=wt_feat,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+            compile_smoke_check=False,
+        )
+        self.assertEqual(ret, 0)
+
+        # Strictly 1 atomic squash commit after sprint_pre_merge, and feature/ATT-10512 deleted
+        cnt = subprocess.check_output(
+            ["git", "rev-list", "--count", f"{sprint_pre_merge}..{sprint_name}"],
+            cwd=main_repo,
+            text=True,
+        ).strip()
+        self.assertEqual(cnt, "1")
+        ref_check = subprocess.run(
+            ["git", "show-ref", "--verify", "refs/heads/feature/ATT-10512"],
+            cwd=main_repo,
+            capture_output=True,
+        )
+        self.assertNotEqual(ref_check.returncode, 0)
+
+        # Per-ticket bundle passes strict ancestry + provenance verification on sprint HEAD
+        ok_v, msgs_v = vrg.verify_ticket_evidence_bundle(
+            "ATT-10512", repo_root=main_repo, require_provenance=True, require_ancestry=True
+        )
+        self.assertTrue(ok_v, msgs_v)
+        with open(os.path.join(main_repo, "docs", "engineering", "test_evidence", "tickets", "ATT-10512", "evidence_summary.json"), "r", encoding="utf-8") as sf:
+            es = json.load(sf)
+        self.assertEqual(es["integrated_commit"], sprint_pre_merge)
+        self.assertEqual(es["pre_squash_commit"], feat_code_sha)
+        self.assertTrue(es["integration_ancestry_verified"])
+        self.assertTrue(es["integrated_source_tree_sha"])
+
+        # Weekly evidence passes ancestry + manifest verification and records exact drift
+        ok_w, msgs_w = vrg.verify_test_evidence(
+            target_id="weekly_2026_KW50", repo_root=main_repo, require_ancestry=True
+        )
+        self.assertTrue(ok_w, msgs_w)
+        with open(os.path.join(main_repo, "docs", "engineering", "test_evidence", "weekly_2026_KW50.json"), "r", encoding="utf-8") as wf:
+            wk = json.load(wf)
+        with open(os.path.join(main_repo, "docs", "engineering", "test_evidence", "weekly_2026_KW50.md"), "r", encoding="utf-8") as mf:
+            wk_md = mf.read()
+        self.assertEqual(wk["integrated_commit"], sprint_pre_merge)
+        self.assertEqual(wk["overall_result"], "PASS (reconciled)")
+        self.assertEqual(wk["drift_since_baseline"]["app_src_main_changed_count"], 1)
+        self.assertEqual(wk["drift_since_baseline"]["app_src_test_changed_count"], 1)
+        self.assertEqual(wk["drift_since_baseline"]["target_ref"], sprint_pre_merge)
+        self.assertNotIn("STAGED_INDEX", wk_md)
+        self.assertNotIn("STAGED_INDEX", json.dumps(wk))
+        self.assertIn(f"- **Integrated Commit**: `{sprint_pre_merge}`", wk_md)
+        self.assertIn("`1` `app/src/main` file(s), `1` `app/src/test` file(s) changed", wk_md)
+
+    @tst("TST-PRO-125.1")
+    def test_merge_ticket_preserves_week_over_week_drift_and_never_clobbers_prior_weekly(self):
+        """ATT-10512 Bounce 1: --merge-ticket preserves week-over-week drift_since_baseline, records pre_squash_integration_drift, and leaves untouched prior weekly files alone."""
+        import json
+        import generate_test_evidence as gte
+
+        main_repo = self._init_git_repo(gradlew_exit_code=0)
+        sprint_name = "sprint/2026-11-30_01_Früh"
+        app_main = os.path.join(main_repo, "app", "src", "main", "java", "com", "example")
+        os.makedirs(app_main, exist_ok=True)
+        with open(os.path.join(main_repo, ".gitignore"), "a", encoding="utf-8") as f:
+            f.write("app/build/\n")
+        with open(os.path.join(app_main, "Base.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass Base\n")
+        res_dir = os.path.join(main_repo, "app", "build", "test-results", "testDebugUnitTest")
+        os.makedirs(res_dir, exist_ok=True)
+        with open(os.path.join(res_dir, "TEST-com.example.BaseTest.xml"), "w", encoding="utf-8") as f:
+            f.write('<testsuite name="com.example.BaseTest" tests="1" failures="0" errors="0"><testcase classname="com.example.BaseTest" name="t0"/></testsuite>')
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-0001: base"], cwd=main_repo, check=True, capture_output=True)
+
+        # Generate and commit prior weekly_2026_KW49 on sprint_name
+        gte.generate_test_evidence(
+            target_id="weekly_2026_KW49",
+            target_type="generic",
+            repo_root=main_repo,
+            results_dir=res_dir,
+            skip_kover=True,
+            min_tests=1,
+        )
+        subprocess.run(["git", "add", "docs/engineering/test_evidence"], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-0002: KW49 baseline"], cwd=main_repo, check=True, capture_output=True)
+        kw49_path = os.path.join(main_repo, "docs", "engineering", "test_evidence", "weekly_2026_KW49.json")
+        with open(kw49_path, "r", encoding="utf-8") as f:
+            kw49_before = f.read()
+
+        # Create feature/ATT-10520 changing 1 main file and generating weekly_2026_KW50 (which captures KW49->feature drift)
+        wt_feat = os.path.join(self.temp_dir.name, "wt_kw50")
+        subprocess.run(
+            ["git", "worktree", "add", "-b", "feature/ATT-10520", wt_feat, sprint_name],
+            cwd=main_repo,
+            check=True,
+            capture_output=True,
+        )
+        wt_main = os.path.join(wt_feat, "app", "src", "main", "java", "com", "example")
+        with open(os.path.join(wt_main, "FeatMain.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass FeatMain\n")
+        subprocess.run(["git", "add", "."], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10520: feat main"], cwd=wt_feat, check=True, capture_output=True)
+
+        wt_res_dir = os.path.join(wt_feat, "app", "build", "test-results", "testDebugUnitTest")
+        os.makedirs(wt_res_dir, exist_ok=True)
+        with open(os.path.join(wt_res_dir, "TEST-com.example.BaseTest.xml"), "w", encoding="utf-8") as f:
+            f.write('<testsuite name="com.example.BaseTest" tests="1" failures="0" errors="0"><testcase classname="com.example.BaseTest" name="t0"/></testsuite>')
+        gte.generate_test_evidence(
+            target_id="weekly_2026_KW50",
+            target_type="generic",
+            repo_root=wt_feat,
+            results_dir=wt_res_dir,
+            skip_kover=True,
+            min_tests=1,
+        )
+        subprocess.run(["git", "add", "docs/engineering/test_evidence"], cwd=wt_feat, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-10520: KW50 baseline"], cwd=wt_feat, check=True, capture_output=True)
+
+        # Sibling lands another main file on sprint_name before merge
+        with open(os.path.join(app_main, "SiblingMain.kt"), "w", encoding="utf-8") as f:
+            f.write("package com.example\nclass SiblingMain\n")
+        subprocess.run(["git", "add", "."], cwd=main_repo, check=True)
+        subprocess.run(["git", "commit", "-m", "ATT-SIB: sibling main"], cwd=main_repo, check=True, capture_output=True)
+        sprint_pre_merge = subprocess.check_output(["git", "rev-parse", sprint_name], cwd=main_repo, text=True).strip()
+
+        ret = run_merge_ticket(
+            ticket_key="ATT-10520",
+            sprint=sprint_name,
+            summary="ATT-10520: Merge KW50",
+            cwd=wt_feat,
+            lock_path=self.lock_file,
+            verify_stage6_verdict=False,
+            compile_smoke_check=False,
+        )
+        self.assertEqual(ret, 0)
+
+        # Prior weekly_2026_KW49.json must be untouched!
+        with open(kw49_path, "r", encoding="utf-8") as f:
+            self.assertEqual(f.read(), kw49_before)
+
+        # KW50 drift_since_baseline must preserve weekly_2026_KW49 baseline (2 main files: FeatMain + SiblingMain)
+        # while pre_squash_integration_drift captures only SiblingMain (1 main file) and zero STAGED_INDEX leakage
+        with open(os.path.join(main_repo, "docs", "engineering", "test_evidence", "weekly_2026_KW50.json"), "r", encoding="utf-8") as f:
+            kw50 = json.load(f)
+        self.assertEqual(kw50["drift_since_baseline"]["baseline_target"], "weekly_2026_KW49")
+        self.assertEqual(kw50["drift_since_baseline"]["app_src_main_changed_count"], 2)
+        self.assertEqual(kw50["drift_since_baseline"]["target_ref"], sprint_pre_merge)
+        self.assertEqual(kw50["pre_squash_integration_drift"]["app_src_main_changed_count"], 1)
+        self.assertNotIn("STAGED_INDEX", json.dumps(kw50))
 
 
 if __name__ == "__main__":

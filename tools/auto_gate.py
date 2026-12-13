@@ -103,6 +103,31 @@ def get_head_sha(repo_root=REPO_ROOT):
         return "UNKNOWN"
 
 
+def resolve_integrated_commit_for_head(repo_root=REPO_ROOT, commit_sha=None):
+    """
+    ATT-10512: Returns commit_sha as integrated_commit ONLY when HEAD is directly on an
+    integrated sprint/* or develop branch AND commit_sha matches HEAD (never on feature/*
+    branches or synthetic pre-merge/non-HEAD SHAs).
+    """
+    head_sha = get_head_sha(repo_root)
+    if not head_sha or head_sha == "UNKNOWN":
+        return None
+    sha = str(commit_sha or head_sha).strip()
+    if sha != head_sha:
+        return None
+    try:
+        branch = subprocess.check_output(
+            ["git", "-C", repo_root, "rev-parse", "--abbrev-ref", "HEAD"],
+            text=True,
+            stderr=subprocess.DEVNULL,
+        ).strip()
+    except Exception:
+        return None
+    if branch == "develop" or branch.startswith("sprint/"):
+        return sha
+    return None
+
+
 def discover_changed_files(repo_root=REPO_ROOT, base_ref="develop"):
     """Return sorted repo-relative paths changed vs base_ref (plus working tree modifications)."""
     changed = set()
@@ -3429,6 +3454,7 @@ def run_automated_gates(
 
     run_started_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     commit_sha = get_head_sha(repo_root)
+    integrated_commit = resolve_integrated_commit_for_head(repo_root, commit_sha=commit_sha)
     files = changed_files if changed_files is not None else discover_changed_files(repo_root, base_ref)
     selected = select_dependent_tests(
         files,
@@ -3704,6 +3730,7 @@ def run_automated_gates(
         "jira_risk_tier": resolved_jira_tier,
         "tier_mismatch_blocked": tier_mismatch_blocked,
         "commit_sha": commit_sha,
+        "integrated_commit": integrated_commit,
         "run_started_utc": run_started_utc,
         "ui_touching": ui_changed,
         "prod_or_test_changed": prod_or_test_changed,
@@ -4258,6 +4285,9 @@ def build_evidence_bundle(
 
     compact_py_summary = {k: v for k, v in py_summary_in.items() if k not in ("testcases", "suites")}
     overall_bundle_status = "PASS" if str(gate_verdict or "").strip().upper() == "PASS" else "FAIL"
+    resolved_integrated = result.get("integrated_commit")
+    if resolved_integrated is None:
+        resolved_integrated = resolve_integrated_commit_for_head(repo_root, commit_sha=result.get("commit_sha"))
     summary = {
         "schema_version": "2.0.0",
         "ticket_key": ticket_key,
@@ -4304,6 +4334,8 @@ def build_evidence_bundle(
         "detekt_summary": result.get("detekt_summary"),
         "checks": result.get("checks"),
     }
+    if resolved_integrated:
+        summary["integrated_commit"] = resolved_integrated
     summary_path = os.path.join(bundle_dir, "evidence_summary.json")
     with open(summary_path, "w", encoding="utf-8") as f:
         json.dump(summary, f, indent=2, sort_keys=True)
@@ -4327,6 +4359,8 @@ def build_evidence_bundle(
         "generated_by": provenance,
         "files": file_hashes,
     }
+    if resolved_integrated:
+        manifest["integrated_commit"] = resolved_integrated
     manifest_path = os.path.join(bundle_dir, "manifest.json")
     with open(manifest_path, "w", encoding="utf-8") as f:
         json.dump(manifest, f, indent=2, sort_keys=True)

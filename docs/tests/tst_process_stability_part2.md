@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.195  
+**Version**: 1.0.196  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1364,16 +1364,16 @@
 
 ---
 
-### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207)** [Verified]
+### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Evidence Reconciliation, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207, ATT-10512)** [Verified]
 - **Requirement(s)**: `REQ-PRO-125`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/parallel_sprint_lock.py`, `tools/locked_build_merge.py`, `tools/test_jira_accounts.py`, `tools/test_flock_serialization.py`, `tools/test_parallel_sprint_lock.py`, `tools/hoechstmass/tools/jira_util.py`, `tools/hoechstmass/tools/parallel_sprint_lock.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, `docs/management/cm_plan.md`
-- **Jira**: `ATT-8207`
+- **Jira**: `ATT-8207`, `ATT-10512`
 - **Test Description**:
-  1. *Post-Stage-6 Atomic Squash-Merge, Rebase & Post-Squash Compile Smoke Under `flock` (`TST-PRO-125.1`, tools/test_flock_serialization.py, tools/test_parallel_sprint_lock.py)*:
-     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, when Kotlin/Java files changed `./gradlew :app:compileDebugUnitTestKotlin` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) before finalizing the commit (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`).
+  1. *Post-Stage-6 Atomic Squash-Merge, Evidence Reconciliation, Rebase & Post-Squash Compile Smoke Under `flock` (`TST-PRO-125.1`, tools/test_flock_serialization.py, tools/test_parallel_sprint_lock.py)*:
+     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6, plus staged per-ticket `docs/engineering/test_evidence/tickets/<KEY>/` and/or `weekly_*.{json,md,manifest.json}` evidence bundles), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, staged per-ticket and weekly evidence bundles are stamped with ancestral `integrated_commit` (`sprint_sha`), `integrated_source_tree_sha`, weekly `drift_since_baseline`, and refreshed SHA-256 manifests prior to commit, when Kotlin/Java files changed `./gradlew :app:compileDebugUnitTestKotlin` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) before finalizing the commit (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`, `ATT-10512`). Tag `@tst("TST-PRO-125.1")`.
   2. *Zero-Build / Zero-Lock Stage 6 Branch-Diff Audit (`TST-PRO-125.2`, skills/rules/cm_plan review & grep)*:
      • *Given* updated `.agents/rules/aspice_governance.md` (`Rule 3.3`, `Rule 8.2`), `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, and `docs/management/cm_plan.md`, *When* reviewed, *Then* Gate 5 `PASS` keeps `feature/<KEY>` intact, Stage 6 audits `git diff sprint/<SPRINT_NAME>...feature/<KEY>` strictly read-only (zero `./gradlew` and zero `/tmp/att_build_merge.lock` calls during review), and `--merge-ticket` triggers strictly post-`PASS`.
   3. *Subtask Reuse & Reopening on `final-review-verdict BOUNCE` (`TST-PRO-125.3`, tools/test_jira_accounts.py)*:
@@ -2348,19 +2348,21 @@
 
 ---
 
-### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Rerun Provenance, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `C49-03`/`C49-12`)** [Verified]
+### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Ancestry Enforcement, Drift Reporting, `PASS (reconciled)` Labeling, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `ATT-10512`, `C49-03`/`C49-12`/`C50-01`/`C50-02`/`C50-08`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.2`)
-- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
-- **Jira**: `ATT-10124`
+- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.3`)
+- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
+- **Jira**: `ATT-10124`, `ATT-10512`
 - **Test Description**:
-  1. *Clean-Tree Guard, Commit Reachability, Rerun Provenance & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`)*:
-     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, and ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`. Tag `@tst("TST-PRO-153.1")`.
+  1. *Clean-Tree Guard, Commit Reachability, Drift Summary, `PASS (reconciled)` Enum, Scorecard Consumption & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, emits `drift_since_baseline` (`app/src/main` and `app/src/test` changed files) in JSON & Markdown, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, labels `overall_result` as `"PASS (reconciled)"` when `first_run_failures > 0` unless `--single-full-green-run` passes on the integrated SHA, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`, and verifies `method_scorecard.py` consumes `PASS (reconciled)`. Tag `@tst("TST-PRO-153.1")`.
   2. *KW48 Kover `INVALID` Retro-Annotation Parity (`TST-PRO-153.2`, `tools/test_generate_test_evidence.py`)*:
      • Verify `docs/engineering/test_evidence/weekly_2026_KW48.md` and `docs/engineering/test_evidence/weekly_2026_KW48.json` both contain explicit `INVALID (worker OOM — ATT-9890)` banner/status and `invalid_reason` while strictly preserving original raw metrics (`40.2%`/`40.2`, `29.13%`/`29.13`, `8,806` tests, critical subsystem percentages). Tag `@tst("TST-PRO-153.2")`.
+  3. *Commit/Integration Ancestry Enforcement & `auto_gate` Integrated Commit Binding (`TST-PRO-153.3`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`)*:
+     • Verify `verify_ticket_evidence_bundle()` and `verify_test_evidence()` fail on post-cutoff / `integrated_commit`-carrying / `require_ancestry=True` bundles when neither `commit`/`commit_sha` nor `integrated_commit` is an ancestor of `HEAD` on sprint/develop refs, pass when an ancestral `integrated_commit` is present, validate `weekly_*.manifest.json` hashes, and preserve pre-cutoff historical KW48–KW50 compatibility; verify `auto_gate.build_evidence_bundle()` stamps `integrated_commit` on `sprint/*`/`develop` runs. Tag `@tst("TST-PRO-153.3")`.
 
 ---
 
@@ -2986,3 +2988,4 @@
 | `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
 | `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |
 | `1.0.195` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-129`, `TST-PRO-130`, `TST-PRO-132` (`5/5` PASS), and `TST-PRO-147` (`60/60` `test_auto_gate.py` PASS) to `[Verified]` (`C50-05`/`G50-05`). |
+| `1.0.196` | 2026-12-13 | Lane 2 Author (`ATT-10512`, `--as agent1`) | `ATT-10512` | Updated and promoted `TST-PRO-125.1` and `TST-PRO-153` (`.1`, `.3`) to `[Verified]` (`@tst`-linked across `test_generate_test_evidence.py`, `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`, and `test_method_scorecard.py`). |

@@ -7556,6 +7556,198 @@ class TestRequirementQualityGovernance(unittest.TestCase):
         ):
             self.assertNotIn(fixed_id, LEGACY_MISSING_DESCRIPTION_REQS)
 
+    @tst("TST-PRO-153.3")
+    def test_verify_ticket_evidence_bundle_enforces_commit_or_integrated_commit_ancestry(self):
+        """ATT-10512 / C50-02 AC 2: verify_ticket_evidence_bundle fails when neither commit nor integrated_commit is an ancestor of HEAD."""
+        import hashlib
+        from tools import auto_gate
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "base"], cwd=tmp, check=True, capture_output=True)
+            sprint_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            # Create an orphaned pre-squash commit on a temporary branch and delete the branch
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10599"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(tmp, "work.txt"), "w", encoding="utf-8") as f:
+                f.write("work\n")
+            subprocess.run(["git", "add", "work.txt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "pre-squash"], cwd=tmp, check=True, capture_output=True)
+            orphan_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            subprocess.run(["git", "checkout", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "branch", "-D", "feature/ATT-10599"], cwd=tmp, check=True, capture_output=True)
+
+            xml_src = os.path.join(tmp, "TEST-com.example.AncTest.xml")
+            with open(xml_src, "w", encoding="utf-8") as xf:
+                xf.write('<testsuite name="com.example.AncTest" tests="1" failures="0" errors="0"><testcase classname="com.example.AncTest" name="t0"/></testsuite>')
+
+            def _write_bundle(ticket_key, commit_sha, run_started_utc, integrated_commit=None):
+                res = {
+                    "ticket_key": ticket_key,
+                    "risk_tier": "tier-b",
+                    "commit_sha": commit_sha,
+                    "integrated_commit": integrated_commit,
+                    "run_started_utc": run_started_utc,
+                    "ui_touching": False,
+                    "verdict": "PASS",
+                    "android_xml_files": [xml_src],
+                    "android_test_summary": {"passed": True, "ran": 1},
+                    "python_test_summary": {"passed": True, "ran": 0},
+                    "checks": [],
+                }
+                ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+                self.assertTrue(ok, msgs)
+
+            # 1. Pre-cutoff bundle with orphan SHA is grandfathered by default, rejected if require_ancestry=True
+            _write_bundle("ATT-10400", orphan_sha, "2026-12-10T10:00:00+00:00")
+            ok_pre, msgs_pre = vrg.verify_ticket_evidence_bundle("ATT-10400", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_pre, msgs_pre)
+            ok_pre_strict, msgs_pre_strict = vrg.verify_ticket_evidence_bundle(
+                "ATT-10400", repo_root=tmp, require_provenance=True, require_ancestry=True
+            )
+            self.assertFalse(ok_pre_strict)
+            self.assertTrue(any("ancestor of HEAD" in m for m in msgs_pre_strict), msgs_pre_strict)
+
+            # 1b. Bootstrap-exempt ATT-10512 / ATT-8977 without integrated_commit passes even post-cutoff
+            # (simulates pre-ATT-10512 --merge-ticket squashing ATT-10512 before reconciliation code lands),
+            # while stamping a non-ancestral integrated_commit on ATT-10512 still fails immediately.
+            _write_bundle("ATT-10512", orphan_sha, "2026-12-13T21:30:00+00:00")
+            ok_boot, msgs_boot = vrg.verify_ticket_evidence_bundle("ATT-10512", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_boot, msgs_boot)
+
+            # 2. Post-cutoff non-exempt bundle with orphan commit_sha and no integrated_commit MUST fail
+            _write_bundle("ATT-10599", orphan_sha, "2026-12-13T21:30:00+00:00")
+            ok_orp, msgs_orp = vrg.verify_ticket_evidence_bundle("ATT-10599", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_orp)
+            self.assertTrue(any("Neither commit" in m and "ancestor of HEAD" in m for m in msgs_orp), msgs_orp)
+
+            # 3. Post-cutoff bundle with orphan commit_sha AND ancestral integrated_commit PASSES (even pre-21:00Z!)
+            _write_bundle("ATT-10598", orphan_sha, "2026-12-13T16:00:00+00:00", integrated_commit=sprint_sha)
+            ok_int, msgs_int = vrg.verify_ticket_evidence_bundle("ATT-10598", repo_root=tmp, require_provenance=True)
+            self.assertTrue(ok_int, msgs_int)
+
+            # 3b. Asymmetric integrated_commit (present only in manifest.json, absent in evidence_summary.json) MUST fail
+            _write_bundle("ATT-10597", orphan_sha, "2026-12-13T16:00:00+00:00")
+            b_asym = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10597")
+            with open(os.path.join(b_asym, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_asym = json.load(mf)
+            man_asym["integrated_commit"] = sprint_sha
+            with open(os.path.join(b_asym, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man_asym, mf, indent=2, sort_keys=True)
+            ok_asym, msgs_asym = vrg.verify_ticket_evidence_bundle("ATT-10597", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_asym)
+            self.assertTrue(any("integrated_commit asymmetry" in m for m in msgs_asym), msgs_asym)
+
+            # 4. Tampered integrated_commit mismatch between manifest.json and evidence_summary.json fails
+            bdir = os.path.join(tmp, "docs", "engineering", "test_evidence", "tickets", "ATT-10598")
+            with open(os.path.join(bdir, "manifest.json"), "r", encoding="utf-8") as mf:
+                man = json.load(mf)
+            man["integrated_commit"] = orphan_sha
+            with open(os.path.join(bdir, "manifest.json"), "w", encoding="utf-8") as mf:
+                json.dump(man, mf, indent=2, sort_keys=True)
+            ok_mis, msgs_mis = vrg.verify_ticket_evidence_bundle("ATT-10598", repo_root=tmp, require_provenance=True)
+            self.assertFalse(ok_mis)
+            self.assertTrue(any("integrated_commit" in m and "does not match" in m for m in msgs_mis), msgs_mis)
+
+    @tst("TST-PRO-153.3")
+    def test_verify_test_evidence_enforces_weekly_ancestry_and_manifest_integrity(self):
+        """ATT-10512 / C50-01 AC 2: verify_test_evidence enforces weekly commit/integrated_commit ancestry and manifest SHA-256."""
+        import hashlib
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as f:
+                f.write("base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "base"], cwd=tmp, check=True, capture_output=True)
+            develop_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-W1"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(tmp, "w.txt"), "w", encoding="utf-8") as f:
+                f.write("w\n")
+            subprocess.run(["git", "add", "w.txt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "orphan"], cwd=tmp, check=True, capture_output=True)
+            orphan_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+            subprocess.run(["git", "checkout", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "branch", "-D", "feature/ATT-W1"], cwd=tmp, check=True, capture_output=True)
+
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+
+            def _write_weekly(stem, commit, ts, integrated_commit=None, manifest_integrated_commit=None, with_manifest=True):
+                jp = os.path.join(ev_dir, f"{stem}.json")
+                mp = os.path.join(ev_dir, f"{stem}.md")
+                payload = {
+                    "target": stem,
+                    "commit": commit,
+                    "timestamp": ts,
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 10, "passed": 10, "failures": 0, "errors": 0, "skipped": 0},
+                }
+                if integrated_commit:
+                    payload["integrated_commit"] = integrated_commit
+                with open(jp, "w", encoding="utf-8") as f:
+                    json.dump(payload, f, indent=2)
+                with open(mp, "w", encoding="utf-8") as f:
+                    f.write(f"# {stem}\n")
+                if with_manifest:
+                    with open(jp, "rb") as jfh:
+                        j_sha = hashlib.sha256(jfh.read()).hexdigest()
+                    with open(mp, "rb") as mfh:
+                        m_sha = hashlib.sha256(mfh.read()).hexdigest()
+                    man = {
+                        "schema_version": "1.0.0",
+                        "target": stem,
+                        "commit_sha": commit,
+                        "timestamp_utc": ts,
+                        "files": {
+                            f"{stem}.json": j_sha,
+                            f"{stem}.md": m_sha,
+                        },
+                    }
+                    m_ic = manifest_integrated_commit if manifest_integrated_commit is not None else integrated_commit
+                    if m_ic:
+                        man["integrated_commit"] = m_ic
+                    with open(os.path.join(ev_dir, f"{stem}.manifest.json"), "w", encoding="utf-8") as f:
+                        json.dump(man, f, indent=2)
+
+            # 1. Post-cutoff dangling commit without integrated_commit fails
+            _write_weekly("weekly_2026_KW51", orphan_sha, "2026-12-13T21:30:00+00:00")
+            ok_bad, msgs_bad = vrg.verify_test_evidence(target_id="weekly_2026_KW51", repo_root=tmp)
+            self.assertFalse(ok_bad)
+            self.assertTrue(any("ancestor of HEAD" in m for m in msgs_bad), msgs_bad)
+
+            # 1b. Manifest-only integrated_commit (absent from weekly JSON) is rejected as asymmetric
+            _write_weekly(
+                "weekly_2026_KW51", orphan_sha, "2026-12-13T21:30:00+00:00",
+                integrated_commit=None, manifest_integrated_commit=develop_sha,
+            )
+            ok_asym, msgs_asym = vrg.verify_test_evidence(target_id="weekly_2026_KW51", repo_root=tmp)
+            self.assertFalse(ok_asym)
+            self.assertTrue(any("asymmetric" in m for m in msgs_asym), msgs_asym)
+
+            # 2. Adding ancestral integrated_commit in both JSON & manifest passes
+            _write_weekly("weekly_2026_KW51", orphan_sha, "2026-12-13T21:30:00+00:00", integrated_commit=develop_sha)
+            ok_good, msgs_good = vrg.verify_test_evidence(target_id="weekly_2026_KW51", repo_root=tmp)
+            self.assertTrue(ok_good, msgs_good)
+
+            # 3. Tampering weekly JSON fails SHA-256 manifest verification
+            with open(os.path.join(ev_dir, "weekly_2026_KW51.json"), "a", encoding="utf-8") as f:
+                f.write("\n")
+            ok_tamp, msgs_tamp = vrg.verify_test_evidence(target_id="weekly_2026_KW51", repo_root=tmp)
+            self.assertFalse(ok_tamp)
+            self.assertTrue(any("SHA-256 mismatch" in m for m in msgs_tamp), msgs_tamp)
+
 
 if __name__ == "__main__":
     unittest.main()

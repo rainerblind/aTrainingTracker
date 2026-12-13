@@ -1289,6 +1289,194 @@ class TestGenerateTestEvidence(unittest.TestCase):
         self.assertEqual(data["coverage"]["critical_packages"]["filters"]["line_percent"], 12.93)
         self.assertEqual(data["coverage"]["critical_packages"]["sensors"]["line_percent"], 30.51)
 
+    @tst("TST-PRO-153.1")
+    def test_pass_reconciled_verdict_and_single_full_green_run_override(self):
+        """ATT-10512 / C50-08: first_run_failures > 0 emits PASS (reconciled) unless --single-full-green-run passes."""
+        try:
+            from tools.generate_test_evidence import (
+                OVERALL_RESULT_PASS,
+                OVERALL_RESULT_PASS_RECONCILED,
+                main as gte_main,
+            )
+        except ImportError:
+            from generate_test_evidence import (  # type: ignore
+                OVERALL_RESULT_PASS,
+                OVERALL_RESULT_PASS_RECONCILED,
+                main as gte_main,
+            )
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            _, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+
+            # 1. first_run_failures > 0 without single-full-green-run -> PASS (reconciled)
+            rc = gte_main([
+                "--target", "weekly_2026_KW51",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "4",
+                "--targeted-rerun-suites", "SampleBaselineTest",
+            ])
+            self.assertEqual(rc, 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW51.json"), "r", encoding="utf-8") as f:
+                rec_payload = json.load(f)
+            with open(os.path.join(out_dir, "weekly_2026_KW51.md"), "r", encoding="utf-8") as f:
+                rec_md = f.read()
+            with open(os.path.join(out_dir, "weekly_2026_KW51.manifest.json"), "r", encoding="utf-8") as f:
+                rec_man = json.load(f)
+            self.assertEqual(rec_payload["overall_result"], OVERALL_RESULT_PASS_RECONCILED)
+            self.assertEqual(rec_man["overall_result"], OVERALL_RESULT_PASS_RECONCILED)
+            self.assertIn("**Overall Test Result**: **PASS (reconciled)**", rec_md)
+
+            # Commit weekly_2026_KW51 so the git working tree is clean for --single-full-green-run
+            subprocess.run(["git", "add", "docs/engineering/test_evidence"], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: commit reconciled KW51"], cwd=tmp_root, check=True, capture_output=True)
+
+            # 2. --single-full-green-run rejects targeted-rerun-suites, feature/* branch, and dirty/non-git trees
+            with self.assertRaises(ValueError) as ctx_rerun:
+                generate_test_evidence(
+                    target_id="weekly_2026_KW51_bad",
+                    target_type="generic",
+                    repo_root=tmp_root,
+                    results_dir=results_dir,
+                    out_dir=out_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    first_run_failures=4,
+                    targeted_rerun_suites=["SampleBaselineTest"],
+                    single_full_green_run=True,
+                )
+            self.assertIn("--targeted-rerun-suites", str(ctx_rerun.exception))
+
+            rc_bad_rerun = gte_main([
+                "--target", "weekly_2026_KW51_bad_rerun",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "4",
+                "--targeted-rerun-suites", "SampleBaselineTest",
+                "--single-full-green-run",
+            ])
+            self.assertEqual(rc_bad_rerun, 1)
+
+            # Reject on feature/* branch (unintegrated SHA)
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-9999"], cwd=tmp_root, check=True, capture_output=True)
+            with open(os.path.join(tmp_root, "feat_only.txt"), "w", encoding="utf-8") as f:
+                f.write("feat only\n")
+            subprocess.run(["git", "add", "feat_only.txt"], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-9999: feature commit"], cwd=tmp_root, check=True, capture_output=True)
+            rc_bad_feat = gte_main([
+                "--target", "weekly_2026_KW51_bad_feat",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "4",
+                "--single-full-green-run",
+            ])
+            self.assertEqual(rc_bad_feat, 1)
+            subprocess.run(["git", "checkout", "develop"], cwd=tmp_root, check=True, capture_output=True)
+
+            # Reject outside git repo (clean_tree is None, no integrated SHA)
+            with tempfile.TemporaryDirectory() as non_git:
+                rc_non_git = gte_main([
+                    "--target", "weekly_2026_KW51_nongit",
+                    "--repo-root", non_git,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", os.path.join(non_git, "ev"),
+                    "--commit", "abcd1234",
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--single-full-green-run",
+                ])
+                self.assertEqual(rc_non_git, 1)
+
+            # 3. --single-full-green-run on clean develop branch without --targeted-rerun-suites -> PASS
+            rc_green = gte_main([
+                "--target", "weekly_2026_KW51_green",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+                "--first-run-failures", "4",
+                "--single-full-green-run",
+            ])
+            self.assertEqual(rc_green, 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW51_green.json"), "r", encoding="utf-8") as f:
+                green_payload = json.load(f)
+            with open(os.path.join(out_dir, "weekly_2026_KW51_green.md"), "r", encoding="utf-8") as f:
+                green_md = f.read()
+            self.assertEqual(green_payload["overall_result"], OVERALL_RESULT_PASS)
+            self.assertTrue(green_payload["rerun_provenance"]["single_full_green_run"])
+            self.assertIn("**Overall Test Result**: **PASS**", green_md)
+
+    @tst("TST-PRO-153.1")
+    def test_weekly_drift_since_baseline_reports_main_and_test_changes(self):
+        """ATT-10512 / C50-01 AC 3: Weekly evidence computes app/src/main and app/src/test drift since prior baseline."""
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main  # type: ignore
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            base_sha, results_dir, out_dir = self._init_git_repo_with_sample_suite(tmp_root)
+
+            # Generate prior KW50 baseline on base_sha and commit it cleanly
+            self.assertEqual(gte_main([
+                "--target", "weekly_2026_KW50",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+            ]), 0)
+            subprocess.run(["git", "add", "docs/engineering/test_evidence"], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: archive KW50 baseline"], cwd=tmp_root, check=True, capture_output=True)
+
+            # Land 2 app/src/main files, 1 app/src/test file, and 1 docs/ file before KW51
+            main_dir = os.path.join(tmp_root, "app", "src", "main", "java", "com", "example")
+            test_dir = os.path.join(tmp_root, "app", "src", "test", "java", "com", "example")
+            os.makedirs(main_dir, exist_ok=True)
+            for fname in ("Alpha.kt", "Beta.kt"):
+                with open(os.path.join(main_dir, fname), "w", encoding="utf-8") as f:
+                    f.write(f"package com.example\nclass {fname[:-3]}\n")
+            with open(os.path.join(test_dir, "AlphaTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nclass AlphaTest\n")
+            with open(os.path.join(tmp_root, "docs", "notes.md"), "w", encoding="utf-8") as f:
+                f.write("ignored in main/test drift\n")
+            subprocess.run(["git", "add", "."], cwd=tmp_root, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: code changes after KW50"], cwd=tmp_root, check=True, capture_output=True)
+
+            self.assertEqual(gte_main([
+                "--target", "weekly_2026_KW51",
+                "--repo-root", tmp_root,
+                "--test-results-dir", results_dir,
+                "--out-dir", out_dir,
+                "--no-kover",
+                "--min-tests", "1",
+            ]), 0)
+            with open(os.path.join(out_dir, "weekly_2026_KW51.json"), "r", encoding="utf-8") as f:
+                kw51 = json.load(f)
+            with open(os.path.join(out_dir, "weekly_2026_KW51.md"), "r", encoding="utf-8") as f:
+                kw51_md = f.read()
+
+            drift = kw51["drift_since_baseline"]
+            self.assertTrue(drift["available"])
+            self.assertEqual(drift["baseline_target"], "weekly_2026_KW50")
+            self.assertEqual(drift["baseline_commit"], base_sha)
+            self.assertEqual(drift["app_src_main_changed_count"], 2)
+            self.assertEqual(drift["app_src_test_changed_count"], 1)
+            self.assertIn("app/src/main/java/com/example/Alpha.kt", drift["app_src_main_changed"])
+            self.assertIn("app/src/test/java/com/example/AlphaTest.kt", drift["app_src_test_changed"])
+            self.assertIn("Drift Since Baseline", kw51_md)
+            self.assertIn("`2` `app/src/main` file(s), `1` `app/src/test` file(s) changed", kw51_md)
+
 
 if __name__ == "__main__":
     unittest.main()
