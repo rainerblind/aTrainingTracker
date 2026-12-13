@@ -160,6 +160,7 @@ public class BANALService
 
     public static final String SEARCHING_STARTED_FOR_ALL_INTENT = "com.trainingtracker.banalservice.SEARCHING_STARTED_FOR_ALL_INTENT";
     public static final String SEARCHING_FINISHED_FOR_ALL_INTENT = "com.trainingtracker.banalservice.SEARCHING_FINISHED_FOR_ALL_INTENT";
+    public static final String EXTRA_SEARCH_DEVICE_TYPE = "com.atrainingtracker.banalservice.EXTRA_SEARCH_DEVICE_TYPE";
 
     public static final String CALIBRATION_FACTOR_CHANGED = "com.trainingtracker.banalservice.CALIBRATION_FACTOR_CHANGED";
     public static final String CALIBRATION_FACTOR = "com.trainingtracker.banalservice.CALIBRATION_FACTOR";
@@ -211,9 +212,16 @@ public class BANALService
     protected BroadcastReceiver mStartSearchForPairedDevices = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
-            startSearchForPairedDevices();
+            startSearchForPairedDevices(parseSearchDeviceTypeFilter(intent));
         }
     };
+
+    @Nullable
+    private static DeviceType parseSearchDeviceTypeFilter(@Nullable Intent intent) {
+        if (intent == null) return null;
+        DeviceType parsed = DeviceType.fromPersistedNameOrNull(intent.getStringExtra(EXTRA_SEARCH_DEVICE_TYPE));
+        return (parsed == DeviceType.ALL) ? null : parsed;
+    }
     protected BroadcastReceiver mNewLapReceiver = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
@@ -857,9 +865,13 @@ public class BANALService
     }
 
     protected void startSearchForPairedDevices() {
+        startSearchForPairedDevices(null);
+    }
+
+    protected void startSearchForPairedDevices(@Nullable DeviceType filterDeviceType) {
         DeviceManager deviceManager = cDeviceManager;
         if (deviceManager != null) {
-            deviceManager.startSearchForPairedDevices();
+            deviceManager.startSearchForPairedDevices(filterDeviceType);
         }
     }
 

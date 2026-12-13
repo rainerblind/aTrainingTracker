@@ -141,6 +141,7 @@ class BANALServiceRepository private constructor(context: Context) {
     private var isBinding = false
     // Reference count to manage multiple ViewModels binding/unbinding
     private var bindReferenceCount = 0
+    private var pendingScopedSearchDeviceType: DeviceType? = null
     private val registeredRrBeatListeners = java.util.concurrent.CopyOnWriteArraySet<RrBeatListener>()
 
 
@@ -505,42 +506,39 @@ class BANALServiceRepository private constructor(context: Context) {
         startObservingBANALService()
     }
 
-    // Handles the low-level Android Service Connection
+    private fun releaseServiceConnectionLocked(unbindFromContext: Boolean) {
+        _serviceBinder.value = null; isBoundToBanalService = false
+        isBinding = false; pendingScopedSearchDeviceType = null
+        if (unbindFromContext) {
+            try { appContext.unbindService(banalServiceConnection) } catch (e: IllegalArgumentException) {
+                runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
+            }
+        }
+    }
+
     private val banalServiceConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             val binder = service as? BANALService.BANALServiceComm
             if (DEBUG) Log.i(TAG, "onServiceConnected - binder=$binder")
+            var pendingScopedSearch: DeviceType? = null
             val accepted = synchronized(connectionLock) {
                 isBinding = false
                 if (bindReferenceCount <= 0) {
-                    isBoundToBanalService = false
-                    _serviceBinder.value = null
-                    try {
-                        appContext.unbindService(this)
-                    } catch (e: IllegalArgumentException) {
-                        runCatching { Log.e(TAG, "Late unbindService skipped: ${e.message}") }
-                    }
-                    false
+                    releaseServiceConnectionLocked(unbindFromContext = true); false
                 } else {
-                    isBoundToBanalService = true
-                    _serviceBinder.value = binder // This "wakes up" the observation loop
-                    true
+                    isBoundToBanalService = true; _serviceBinder.value = binder
+                    pendingScopedSearch = pendingScopedSearchDeviceType; pendingScopedSearchDeviceType = null; true
                 }
             }
             if (!accepted) return
-            if (binder != null) {
-                registeredRrBeatListeners.forEach { binder.addRrBeatListener(it) }
-            }
+            if (binder != null) registeredRrBeatListeners.forEach { binder.addRrBeatListener(it) }
+            pendingScopedSearch?.let { startSearchingForPairedDevices(it) }
             checkAndTriggerRehydration()
         }
 
         override fun onServiceDisconnected(name: ComponentName?) {
             if (DEBUG) Log.i(TAG, "onServiceDisconnected")
-            synchronized(connectionLock) {
-                _serviceBinder.value = null // This suspends the observation loop
-                isBoundToBanalService = false
-                isBinding = false
-            }
+            synchronized(connectionLock) { releaseServiceConnectionLocked(unbindFromContext = false) }
         }
     }
 
@@ -576,15 +574,9 @@ class BANALServiceRepository private constructor(context: Context) {
         synchronized(connectionLock) {
             if (bindReferenceCount > 0) bindReferenceCount--
             if (DEBUG) Log.i(TAG, "unbindFromBANALService() - count=$bindReferenceCount")
-            if (bindReferenceCount == 0 && (isBoundToBanalService || isBinding)) {
-                _serviceBinder.value = null
-                isBoundToBanalService = false
-                isBinding = false
-                try {
-                    appContext.unbindService(banalServiceConnection)
-                } catch (e: IllegalArgumentException) {
-                    runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
-                }
+            if (bindReferenceCount == 0) {
+                if (isBoundToBanalService || isBinding) releaseServiceConnectionLocked(unbindFromContext = true)
+                else pendingScopedSearchDeviceType = null
             }
         }
     }
@@ -599,16 +591,8 @@ class BANALServiceRepository private constructor(context: Context) {
                 Log.i(TAG, "forceUnbindFromBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
             }
             bindReferenceCount = 0
-            if (isBoundToBanalService || isBinding) {
-                _serviceBinder.value = null
-                isBoundToBanalService = false
-                isBinding = false
-                try {
-                    appContext.unbindService(banalServiceConnection)
-                } catch (e: IllegalArgumentException) {
-                    runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
-                }
-            }
+            if (isBoundToBanalService || isBinding) releaseServiceConnectionLocked(unbindFromContext = true)
+            else pendingScopedSearchDeviceType = null
         }
     }
 
@@ -1348,8 +1332,18 @@ class BANALServiceRepository private constructor(context: Context) {
         _serviceBinder.value?.updateIndoorModeForSportType(sportTypeId)
     }
 
-    fun startSearchingForPairedDevices() {
-        sendBroadcast(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+    fun startSearchingForPairedDevices() = startSearchingForPairedDevices(null)
+
+    /** Requests paired-device search, optionally scoped to [deviceTypeFilter] (`REQ-CON-076.1`). */
+    fun startSearchingForPairedDevices(deviceTypeFilter: DeviceType?) {
+        synchronized(connectionLock) {
+            pendingScopedSearchDeviceType = if (_serviceBinder.value == null) deviceTypeFilter else null
+        }
+        val intent = Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).apply {
+            deviceTypeFilter?.let { putExtra(BANALService.EXTRA_SEARCH_DEVICE_TYPE, it.name) }
+            `package` = appContext.packageName
+        }
+        appContext.sendBroadcast(intent)
     }
 
     fun startSearchingForNewDevices(protocol: Protocol, deviceType: DeviceType) {

@@ -803,6 +803,89 @@ class MorningHrvCheckViewModelTest {
                 unmockkStatic(TrainingApplication::class)
             }
         }
+
+    @Test
+    @Tst("TST-CON-077.1")
+    fun init_dispatchesHrmScopedSearchColdBindReplayCancelAndCleanupWithoutSportLockMutation_tstCon077_1() =
+        runTest(testDispatcher) {
+            val shadowApp = shadowOf(application)
+            shadowApp.clearBroadcastIntents()
+            assertFalse(banalRepository.isUserSportLocked.value)
+
+            // 1. MorningHrvCheckViewModel.init emits HRM-scoped search without mutating global sport lock
+            val vm = newViewModel()
+            testDispatcher.scheduler.advanceUntilIdle()
+            val searchBroadcasts = shadowApp.broadcastIntents.filter {
+                it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES
+            }
+            assertTrue("Expected HRM-scoped paired search broadcast", searchBroadcasts.isNotEmpty())
+            assertEquals(
+                com.atrainingtracker.banalservice.devices.DeviceType.HRM.name,
+                searchBroadcasts.last().getStringExtra(com.atrainingtracker.banalservice.BANALService.EXTRA_SEARCH_DEVICE_TYPE)
+            )
+            assertFalse("Morning HRV Check must NOT mutate global user sport lock", banalRepository.isUserSportLocked.value)
+
+            // 2. Cold-bind replay fires once on onServiceConnected, and does NOT duplicate when already bound
+            val connField = BANALServiceRepository::class.java.getDeclaredField("banalServiceConnection").apply {
+                isAccessible = true
+            }
+            val conn = connField.get(banalRepository) as android.content.ServiceConnection
+            val mockBinder = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            val replayed = shadowApp.broadcastIntents.filter {
+                it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES &&
+                    it.getStringExtra(com.atrainingtracker.banalservice.BANALService.EXTRA_SEARCH_DEVICE_TYPE) ==
+                    com.atrainingtracker.banalservice.devices.DeviceType.HRM.name
+            }
+            assertEquals("Cold-bind pending HRM search must replay once on onServiceConnected", 1, replayed.size)
+
+            // Already bound -> no second replay on reconnect
+            shadowApp.clearBroadcastIntents()
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            conn.onServiceDisconnected(null)
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "onServiceDisconnected must clear pendingScopedSearchDeviceType",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            // 3. Unscoped call while unbound cancels pending HRM-scoped request before onServiceConnected
+            conn.onServiceDisconnected(null)
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.startSearchingForPairedDevices()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "Unscoped search before onServiceConnected must cancel pending scoped replay",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            // 4. unbindFromBANALService, forceUnbindFromBANALService & late-unbind rejection clear pending search
+            conn.onServiceDisconnected(null)
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.forceUnbindFromBANALService()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder) // bindReferenceCount == 0 -> late-unbind rejection
+            assertTrue(
+                "forceUnbind & late-unbind rejection must not replay pending scoped search",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+
+            banalRepository.bindToBANALService()
+            banalRepository.startSearchingForPairedDevices(com.atrainingtracker.banalservice.devices.DeviceType.HRM)
+            banalRepository.unbindFromBANALService()
+            banalRepository.bindToBANALService()
+            shadowApp.clearBroadcastIntents()
+            conn.onServiceConnected(null, mockBinder)
+            assertTrue(
+                "unbindFromBANALService reaching 0 must clear pending scoped search",
+                shadowApp.broadcastIntents.none { it.action == TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES }
+            )
+            vm.onCleared()
+        }
 }
 
 internal data class MockBanalSensorHarness(

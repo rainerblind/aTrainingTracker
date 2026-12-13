@@ -22,6 +22,7 @@ import android.app.Application
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.devices.RrBeatListener
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator
@@ -167,7 +168,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         )
 
         banalServiceRepository.bindToBANALService()
-        banalServiceRepository.startSearchingForPairedDevices()
+        banalServiceRepository.startSearchingForPairedDevices(DeviceType.HRM)
         banalServiceRepository.addRrBeatListener(rrBeatListener)
 
         viewModelScope.launch(dispatcher) {
