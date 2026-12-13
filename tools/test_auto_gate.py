@@ -1330,6 +1330,155 @@ class TestAutoGate(unittest.TestCase):
             summary = method_scorecard.summarize_flake_register(reg_path)
             self.assertEqual(summary["repeat_offenders_count"], 0)
 
+    @tst("TST-PRO-147.1")
+    def test_android_flake_extraction_prefers_nested_xml_fresh_xml_and_gradle_console_before_fallback(self):
+        """ATT-10515 / G50-05: Extract JUnit test_class/test_method from nested/fresh XMLs and Gradle console output before batch fallback."""
+        # 1. Direct Gradle console extraction + simple-name resolution + _split_test_id handling
+        console = (
+            "> Task :app:testDebugUnitTest FAILED\n"
+            "SimpleFlakyTest > raceMethod[0] FAILED\n"
+            "com.example.OuterTest$Inner > innerFail FAILED\n"
+            "1) legacyMethod(com.example.LegacyJUnit4Test)\n"
+        )
+        extracted = auto_gate._extract_gradle_console_failing_tests(
+            console, batch_classes=["com.example.SimpleFlakyTest", "com.example.OuterTest"]
+        )
+        self.assertEqual(
+            extracted,
+            [
+                "com.example.SimpleFlakyTest.raceMethod[0]",
+                "com.example.OuterTest$Inner.innerFail",
+                "com.example.LegacyJUnit4Test.legacyMethod",
+            ],
+        )
+        self.assertEqual(
+            auto_gate._split_test_id("com.example.SimpleFlakyTest.raceMethod(1.5)[0]", domain="android"),
+            ("com.example.SimpleFlakyTest", "raceMethod(1.5)[0]"),
+        )
+        self.assertEqual(
+            auto_gate._split_test_id("Gradle :app:testDebugUnitTest batch 1/2 exited non-zero (rc=1)", domain="android"),
+            (None, None),
+        )
+
+        # 2. Nested ($-suffixed) XML + fresh unmatched failing XML extraction on FAIL -> PASS
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "OuterSuiteTest.kt")
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            os.makedirs(xml_dir, exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class OuterSuiteTest\n")
+            nested_xml = os.path.join(xml_dir, "TEST-com.example.OuterSuiteTest$Nested.xml")
+            fresh_other_xml = os.path.join(xml_dir, "TEST-com.example.AuxiliaryWorkerTest.xml")
+
+            call_idx = {"n": 0}
+
+            def fake_gradlew_nested(cmd, cwd, timeout=900):
+                call_idx["n"] += 1
+                if call_idx["n"] == 1:
+                    with open(nested_xml, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            '<testsuite name="com.example.OuterSuiteTest$Nested" tests="1" failures="1" errors="0">'
+                            '<testcase classname="com.example.OuterSuiteTest$Nested" name="nestedFlake">'
+                            '<failure message="timing"/></testcase></testsuite>'
+                        )
+                    with open(fresh_other_xml, "w", encoding="utf-8") as xf:
+                        xf.write(
+                            '<testsuite name="com.example.AuxiliaryWorkerTest" tests="1" failures="0" errors="1">'
+                            '<testcase classname="com.example.AuxiliaryWorkerTest" name="auxCrash">'
+                            '<error message="boom"/></testcase></testsuite>'
+                        )
+                    return 1, "", ""
+                for p in (nested_xml, fresh_other_xml):
+                    with open(p, "w", encoding="utf-8") as xf:
+                        xf.write('<testsuite name="clean" tests="1" failures="0" errors="0"><testcase classname="clean" name="ok"/></testsuite>')
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="112233445566"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_nested):
+                r_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/OuterSuiteTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_fail["verdict"], "FAIL")
+                self.assertIn("com.example.OuterSuiteTest$Nested.nestedFlake", r_fail["failing_tests"])
+                self.assertIn("com.example.AuxiliaryWorkerTest.auxCrash", r_fail["failing_tests"])
+
+                r_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/OuterSuiteTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_pass["verdict"], "PASS")
+                classes = {ev["test_class"] for ev in r_pass["flake_events"]}
+                self.assertEqual(classes, {"com.example.OuterSuiteTest$Nested", "com.example.AuxiliaryWorkerTest"})
+
+        # 3. Gradle stdout/stderr extraction when XML is absent, plus fallback when neither XML nor stdout has test names
+        with tempfile.TemporaryDirectory() as tmp:
+            test_file = os.path.join(tmp, "app", "src", "test", "java", "com", "example", "ConsoleFlakeTest.kt")
+            os.makedirs(os.path.dirname(test_file), exist_ok=True)
+            with open(test_file, "w", encoding="utf-8") as tf:
+                tf.write("class ConsoleFlakeTest\n")
+
+            seq = {"n": 0}
+
+            def fake_gradlew_console(cmd, cwd, timeout=900):
+                seq["n"] += 1
+                if seq["n"] == 1:
+                    return 1, "ConsoleFlakeTest > flakyTick FAILED\n", ""
+                if seq["n"] == 2:
+                    return 0, "BUILD SUCCESSFUL", ""
+                if seq["n"] == 3:
+                    return 1, "Execution failed for task ':app:testDebugUnitTest'.\n", "Worker killed"
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="aabbccddeeff"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_console):
+                r_c_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_c_fail["failing_tests"], ["com.example.ConsoleFlakeTest.flakyTick"])
+                r_c_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(len(r_c_pass["flake_events"]), 1)
+                self.assertEqual(r_c_pass["flake_events"][0]["test_class"], "com.example.ConsoleFlakeTest")
+                self.assertEqual(r_c_pass["flake_events"][0]["test_method"], "flakyTick")
+
+            with patch("auto_gate.get_head_sha", return_value="ffeeddccbbaa"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradlew_console):
+                r_fb_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertTrue(r_fb_fail["failing_tests"][0].startswith("Gradle :app:testDebugUnitTest batch"))
+                r_fb_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10515",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
+                    run_detekt=False,
+                )
+                self.assertEqual(len(r_fb_pass["flake_events"]), 1)
+                self.assertIsNone(r_fb_pass["flake_events"][0]["test_class"])
+                self.assertIsNone(r_fb_pass["flake_events"][0]["test_method"])
+
     @tst("TST-PRO-148.1")
     def test_structured_python_unittest_runner_ignores_error_logs_and_emits_hashed_summary(self):
         """ATT-10106 / Q49-04: ERROR: logs on stdout/stderr do NOT create bogus failing tests; python_junit_summary.json is emitted and SHA-256 hashed."""
@@ -4034,6 +4183,88 @@ class TestAutoGate(unittest.TestCase):
             self.assertEqual(res_no_req["verdict"], "PASS")
             self.assertFalse(any(c["name"] == "requirement_quality" for c in res_no_req["checks"]))
             self.assertFalse(any("--check-req-quality" in cmd for cmd in invoked_cmds))
+
+    @tst("TST-PRO-153.3")
+    def test_build_evidence_bundle_stamps_integrated_commit_on_sprint_or_develop_only(self):
+        """ATT-10512: build_evidence_bundle stamps integrated_commit on sprint/* or develop, leaving it unset on feature/*."""
+        import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "tester@example.com"], cwd=tmp, check=True)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as f:
+                f.write("init\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: init"], cwd=tmp, check=True, capture_output=True)
+
+            xml_src = os.path.join(tmp, "TEST-com.example.DemoTest.xml")
+            with open(xml_src, "w", encoding="utf-8") as f:
+                f.write(
+                    '<testsuite name="com.example.DemoTest" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                    '<testcase classname="com.example.DemoTest" name="ok"/></testsuite>'
+                )
+
+            # 1. On feature/ATT-10512 -> integrated_commit is omitted; commit_sha == feature HEAD
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10512"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(tmp, "feat.txt"), "w", encoding="utf-8") as f:
+                f.write("feat\n")
+            subprocess.run(["git", "add", "feat.txt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10512: feat commit"], cwd=tmp, check=True, capture_output=True)
+            feat_sha = auto_gate.get_head_sha(tmp)
+
+            res_feat = {
+                "ticket_key": "ATT-10512",
+                "risk_tier": "tier-b",
+                "commit_sha": feat_sha,
+                "run_started_utc": "2026-12-13T16:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 1},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_f, rel_f, msgs_f = auto_gate.build_evidence_bundle(res_feat, repo_root=tmp)
+            self.assertTrue(ok_f, msgs_f)
+            with open(os.path.join(tmp, rel_f, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es_f = json.load(sf)
+            with open(os.path.join(tmp, rel_f, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_f = json.load(mf)
+            self.assertNotIn("integrated_commit", es_f)
+            self.assertNotIn("integrated_commit", man_f)
+            v_ok_f, v_msgs_f = vrg.verify_ticket_evidence_bundle(
+                "ATT-10512", repo_root=tmp, require_provenance=True, require_ancestry=True
+            )
+            self.assertTrue(v_ok_f, v_msgs_f)
+
+            # 2. On sprint/2026-12-13_02_Spät -> integrated_commit == sprint HEAD
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-13_02_Spät", "develop"], cwd=tmp, check=True, capture_output=True)
+            sprint_sha = auto_gate.get_head_sha(tmp)
+            res_spr = {
+                "ticket_key": "ATT-10513",
+                "risk_tier": "tier-b",
+                "commit_sha": sprint_sha,
+                "run_started_utc": "2026-12-13T16:05:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": [xml_src],
+                "android_test_summary": {"passed": True, "ran": 1},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok_s, rel_s, msgs_s = auto_gate.build_evidence_bundle(res_spr, repo_root=tmp)
+            self.assertTrue(ok_s, msgs_s)
+            with open(os.path.join(tmp, rel_s, "evidence_summary.json"), "r", encoding="utf-8") as sf:
+                es_s = json.load(sf)
+            with open(os.path.join(tmp, rel_s, "manifest.json"), "r", encoding="utf-8") as mf:
+                man_s = json.load(mf)
+            self.assertEqual(es_s["integrated_commit"], sprint_sha)
+            self.assertEqual(man_s["integrated_commit"], sprint_sha)
+            v_ok_s, v_msgs_s = vrg.verify_ticket_evidence_bundle(
+                "ATT-10513", repo_root=tmp, require_provenance=True, require_ancestry=True
+            )
+            self.assertTrue(v_ok_s, v_msgs_s)
 
 
 if __name__ == "__main__":

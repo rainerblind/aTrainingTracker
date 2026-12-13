@@ -22,26 +22,45 @@ from verify_requirement_governance import tst
 
 
 class TestPoWeeklySession(unittest.TestCase):
+    @staticmethod
+    def _init_git_repo(tmp):
+        git_env = dict(os.environ)
+        git_env.update({
+            "GIT_AUTHOR_NAME": "Rainer Blind",
+            "GIT_AUTHOR_EMAIL": "rainer.blind@gmail.com",
+            "GIT_COMMITTER_NAME": "Rainer Blind",
+            "GIT_COMMITTER_EMAIL": "rainer.blind@gmail.com",
+        })
+        subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+        with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+            fh.write("seed\n")
+        subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+        subprocess.run(["git", "commit", "-m", "ATT-10506: seed"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+        sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=tmp, text=True).strip()
+        return git_env, sha
+
     def test_record_approved_session_and_scorecard_reads_minutes(self):
         """ATT-9545 Criterion 1: Approved session writes Human-Approved record referencing baseline commit."""
         with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
             jsonl = os.path.join(tmp, "po_sessions.jsonl")
             reviews = os.path.join(tmp, "reviews")
             rec = po_weekly_session.record_po_session(
                 iso_week="2026-KW48",
                 performed=True,
-                baseline_sha="8bcbb880",
+                baseline_sha=real_sha,
                 minutes=42.5,
                 approver="Rainer",
                 notes="Approved KW48 baseline and Lean AAA v2 rules.",
                 po_sessions_path=jsonl,
                 reviews_dir=reviews,
+                repo_root=tmp,
             )
             self.assertEqual(rec["status"], "APPROVED")
             self.assertIn("Human-Approved: Rainer", rec["human_approved_trailer"])
-            self.assertIn("baseline=8bcbb880", rec["human_approved_trailer"])
+            self.assertIn(f"baseline={real_sha}", rec["human_approved_trailer"])
             self.assertIsNone(rec["deviation"])
-            self.assertEqual(po_weekly_session.get_last_approved_baseline_sha(jsonl), "8bcbb880")
+            self.assertEqual(po_weekly_session.get_last_approved_baseline_sha(jsonl), real_sha)
             self.assertEqual(method_scorecard.read_po_minutes(jsonl, "2026-KW48"), 42.5)
 
     def test_unperformed_session_records_truthful_deviation_never_synthetic_approval(self):
@@ -93,6 +112,7 @@ class TestPoWeeklySession(unittest.TestCase):
     def test_record_session_stamps_last_approved_baseline_and_resets_clean(self):
         """ATT-9901 AC 1 & AC 2: record_po_session stamps Last-Approved-Baseline & Working-Tip-State: Clean and rejects non-human/unanchored stamping."""
         with tempfile.TemporaryDirectory() as tmp:
+            git_env, _ = self._init_git_repo(tmp)
             jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
             reviews = os.path.join(tmp, "docs", "engineering", "reviews")
             os.makedirs(os.path.join(tmp, "docs", "management"), exist_ok=True)
@@ -131,10 +151,14 @@ class TestPoWeeklySession(unittest.TestCase):
                     "## Change History\n| Version |\n| :--- |\n| `1.2.0` |\n"
                 )
 
+            subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-9901: track docs"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            real_sha = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=tmp, text=True).strip()
+
             rec = po_weekly_session.record_po_session(
                 iso_week="2026-KW48",
                 performed=True,
-                baseline_sha="abcdef1234567890",
+                baseline_sha=real_sha,
                 minutes=35.0,
                 approver="Rainer Blind (PO)",
                 notes="KW48 PO baseline sign-off.",
@@ -151,7 +175,7 @@ class TestPoWeeklySession(unittest.TestCase):
                     hdr = vrg.parse_work_product_header(f.read())
                 self.assertEqual(hdr["status"], "Approved", path)
                 self.assertEqual(hdr["approver"], "Rainer Blind (PO)", path)
-                self.assertEqual(hdr["last_approved_baseline"], "2026-KW48 @ abcdef12", path)
+                self.assertEqual(hdr["last_approved_baseline"], f"2026-KW48 @ {real_sha[:8]}", path)
                 self.assertEqual(hdr["working_tip_state"], "Clean", path)
 
             # Reject non-human approver & unanchored baseline
@@ -159,11 +183,12 @@ class TestPoWeeklySession(unittest.TestCase):
                 po_weekly_session.record_po_session(
                     iso_week="2026-KW49",
                     performed=True,
-                    baseline_sha="11223344",
+                    baseline_sha=real_sha,
                     minutes=15.0,
                     approver="AI Agent",
                     po_sessions_path=jsonl,
                     reviews_dir=reviews,
+                    repo_root=tmp,
                 )
             with self.assertRaises(ValueError):
                 po_weekly_session.stamp_approved_baseline_in_docs(
@@ -259,13 +284,14 @@ class TestPoWeeklySession(unittest.TestCase):
         import datetime as dt
 
         with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
             jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
             reviews = os.path.join(tmp, "docs", "engineering", "reviews")
             os.makedirs(reviews, exist_ok=True)
             po_weekly_session.record_po_session(
                 iso_week="2026-KW46",
                 performed=True,
-                baseline_sha="8bcbb880",
+                baseline_sha=real_sha,
                 minutes=30.0,
                 approver="Rainer Blind (PO)",
                 po_sessions_path=jsonl,
@@ -338,6 +364,7 @@ class TestPoWeeklySession(unittest.TestCase):
         import jira_util
 
         with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
             jsonl = os.path.join(tmp, "po_sessions.jsonl")
             reviews = os.path.join(tmp, "reviews")
             with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
@@ -349,12 +376,13 @@ class TestPoWeeklySession(unittest.TestCase):
                 rec = po_weekly_session.record_po_session(
                     iso_week="2026-KW49",
                     performed=True,
-                    baseline_sha="abcdef12",
+                    baseline_sha=real_sha,
                     minutes=35.0,
                     approver="Rainer Blind (PO)",
                     notes="Monday unified session.",
                     po_sessions_path=jsonl,
                     reviews_dir=reviews,
+                    repo_root=tmp,
                     post_jira=True,
                     role="coordinator",
                 )
@@ -374,17 +402,102 @@ class TestPoWeeklySession(unittest.TestCase):
                 po_weekly_session.record_po_session(
                     iso_week="2026-KW49",
                     performed=True,
-                    baseline_sha="abcdef12",
+                    baseline_sha=real_sha,
                     minutes=35.0,
                     approver="Rainer Blind (PO)",
                     po_sessions_path=jsonl,
                     reviews_dir=reviews,
+                    repo_root=tmp,
                     post_jira=True,
                     role="coordinator",
                 )
             mock_ensure.assert_not_called()
             mock_comment2.assert_called_once()
             self.assertEqual(mock_comment2.call_args.args[0], "ATT-10500")
+
+
+class TestPoWeeklySessionAppendOnlyLedger(unittest.TestCase):
+    """ATT-10506 (Q50-07 / TST-PRO-165.2 & TST-PRO-165.3): Append-only po_sessions.jsonl & latest-row readers."""
+
+    @staticmethod
+    def _init_git_repo(tmp):
+        return TestPoWeeklySession._init_git_repo(tmp)
+
+    @tst("TST-PRO-165.2")
+    def test_tst_pro_165_2_append_only_supersession_unbacked_sha_and_bare_filename(self):
+        """TST-PRO-165.2 / ATT-10506: save_po_session_record preserves prior bytes verbatim, supersedes NOT_PERFORMED, handles bare relative filenames, rejects unbacked SHAs, and keeps ensure-truthfulness idempotent."""
+        with tempfile.TemporaryDirectory() as tmp:
+            _, real_sha = self._init_git_repo(tmp)
+            jsonl = os.path.join(tmp, "docs", "engineering", "reviews", "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "docs", "engineering", "reviews")
+
+            # Reject nonexistent SHA deadbeefdeadbeef and non-finite minutes
+            with self.assertRaises(ValueError):
+                po_weekly_session.record_po_session(
+                    iso_week="2026-KW50", performed=True, baseline_sha="deadbeefdeadbeef",
+                    minutes=30.0, approver="Rainer Blind (PO)", po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                )
+            with self.assertRaises(ValueError):
+                po_weekly_session.record_po_session(
+                    iso_week="2026-KW50", performed=True, baseline_sha=real_sha,
+                    minutes=float("nan"), approver="Rainer Blind (PO)", po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+                )
+
+            # 1. Record NOT_PERFORMED, then verify ensure_weekly_session_truthfulness is idempotent (still 1 line)
+            r1 = po_weekly_session.ensure_weekly_session_truthfulness("2026-KW50", po_sessions_path=jsonl, reviews_dir=reviews)
+            with open(jsonl, "rb") as fh:
+                raw_after_np = fh.read()
+            r1_again = po_weekly_session.ensure_weekly_session_truthfulness("2026-KW50", po_sessions_path=jsonl, reviews_dir=reviews)
+            self.assertEqual(r1_again["recorded_at"], r1["recorded_at"])
+            with open(jsonl, "rb") as fh:
+                self.assertEqual(fh.read(), raw_after_np)
+
+            # 2. Supersede NOT_PERFORMED with APPROVED -> prior bytes preserved verbatim + supersedes metadata added
+            r2 = po_weekly_session.record_po_session(
+                iso_week="2026-KW50", performed=True, baseline_sha=real_sha, minutes=30.0,
+                approver="Rainer Blind (PO)", po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp,
+            )
+            self.assertEqual(r2.get("supersedes_status"), "NOT_PERFORMED")
+            self.assertEqual(r2.get("supersedes_recorded_at"), r1["recorded_at"])
+            with open(jsonl, "rb") as fh:
+                raw_after_app = fh.read()
+            self.assertTrue(raw_after_app.startswith(raw_after_np), "Prior NOT_PERFORMED line bytes must be preserved verbatim")
+            self.assertEqual(len(po_weekly_session.load_po_sessions(jsonl)), 2)
+
+            # 3. Bare relative filename works cleanly without FileNotFoundError on os.makedirs("")
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(tmp)
+                po_weekly_session.save_po_session_record(
+                    {"iso_week": "2026-KW50", "status": "NOT_PERFORMED", "recorded_at": "2026-12-13T00:00:00+00:00"},
+                    jsonl_path="bare_po_sessions.jsonl",
+                )
+                self.assertTrue(os.path.isfile(os.path.join(tmp, "bare_po_sessions.jsonl")))
+            finally:
+                os.chdir(old_cwd)
+
+    @tst("TST-PRO-165.3")
+    def test_tst_pro_165_3_latest_row_per_week_baseline_and_deviation_resolution(self):
+        """TST-PRO-165.3 / ATT-10506: get_last_approved_baseline_sha and collect_open_review_deviations resolve latest row per iso_week."""
+        with tempfile.TemporaryDirectory() as tmp:
+            git_env, sha1 = self._init_git_repo(tmp)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("v2\n")
+            subprocess.run(["git", "add", "."], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10506: v2"], cwd=tmp, env=git_env, check=True, stdout=subprocess.DEVNULL)
+            sha2 = subprocess.check_output(["git", "rev-parse", "--short", "HEAD"], cwd=tmp, text=True).strip()
+
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            reviews = os.path.join(tmp, "reviews")
+            po_weekly_session.record_po_session("2026-KW50", performed=False, po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp)
+            po_weekly_session.record_po_session("2026-KW50", performed=True, baseline_sha=sha1, minutes=20.0, approver="Rainer Blind (PO)", po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp)
+            po_weekly_session.record_po_session("2026-KW50", performed=True, baseline_sha=sha2, minutes=35.0, approver="Rainer Blind (PO)", po_sessions_path=jsonl, reviews_dir=reviews, repo_root=tmp)
+
+            self.assertEqual(len(po_weekly_session.load_po_sessions(jsonl)), 3)
+            self.assertEqual(po_weekly_session.get_last_approved_baseline_sha(jsonl), sha2)
+            self.assertEqual(method_scorecard.read_po_minutes(jsonl, "2026-KW50"), 35.0)
+            devs = po_weekly_session.collect_open_review_deviations(po_sessions_path=jsonl, reviews_dir=reviews)
+            self.assertEqual(devs, [])
 
 
 if __name__ == "__main__":

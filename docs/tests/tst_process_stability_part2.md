@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.194  
+**Version**: 1.0.200  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 154
+**Total Tests**: 156
 
 ---
 
@@ -1364,16 +1364,16 @@
 
 ---
 
-### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207)** [Verified]
+### TST-PRO-125: **Post-Stage-6 Atomic Sprint Integration, Evidence Reconciliation, Branch-Diff Audit & BOUNCE Subtask Reuse Suite (ATT-8207, ATT-10512)** [Verified]
 - **Requirement(s)**: `REQ-PRO-125`
 - **Priority**: Medium
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Component**: `tools/jira_util.py`, `tools/parallel_sprint_lock.py`, `tools/locked_build_merge.py`, `tools/test_jira_accounts.py`, `tools/test_flock_serialization.py`, `tools/test_parallel_sprint_lock.py`, `tools/hoechstmass/tools/jira_util.py`, `tools/hoechstmass/tools/parallel_sprint_lock.py`, `tools/hoechstmass/tools/test_hoechstmass_tools.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, `docs/management/cm_plan.md`
-- **Jira**: `ATT-8207`
+- **Jira**: `ATT-8207`, `ATT-10512`
 - **Test Description**:
-  1. *Post-Stage-6 Atomic Squash-Merge, Rebase & Post-Squash Compile Smoke Under `flock` (`TST-PRO-125.1`, tools/test_flock_serialization.py, tools/test_parallel_sprint_lock.py)*:
-     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, when Kotlin/Java files changed `./gradlew :app:compileDebugUnitTestKotlin` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) before finalizing the commit (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`).
+  1. *Post-Stage-6 Atomic Squash-Merge, Evidence Reconciliation, Rebase & Post-Squash Compile Smoke Under `flock` (`TST-PRO-125.1`, tools/test_flock_serialization.py, tools/test_parallel_sprint_lock.py)*:
+     • *Given* an isolated temporary multi-worktree Git repository with `sprint/<SPRINT>` and `feature/<KEY>` (including concurrent sibling commits + `docs/requirements.md` / `docs/tests.md` index updates landed on `sprint/<SPRINT>` while `<KEY>` waited in Stage 6, plus staged per-ticket `docs/engineering/test_evidence/tickets/<KEY>/` and/or `weekly_*.{json,md,manifest.json}` evidence bundles), *When* `parallel_sprint_lock.py --merge-ticket <KEY>` executes post-`PASS`, *Then* `feature/<KEY>` rebases cleanly without conflict, `--sync-indexes` reconciles counters, staged per-ticket and weekly evidence bundles are stamped with ancestral `integrated_commit` (`sprint_sha`), `integrated_source_tree_sha`, weekly `drift_since_baseline`, and refreshed SHA-256 manifests prior to commit, when Kotlin/Java files changed `./gradlew :app:compileDebugUnitTestKotlin` runs incrementally (never `--rerun-tasks`, never `-PstampGitHash=true`) before finalizing the commit (rolling back index/working tree cleanly and preserving `sprint/<SPRINT>` and `feature/<KEY>` on compile failure; skipping `./gradlew` on non-Kotlin/Java changes), `sprint/<SPRINT>` receives strictly one squashed atomic commit with `REQ-PRO-108.3` trailers, and `feature/<KEY>` is deleted (`ATT-9898`, `ATT-10512`). Tag `@tst("TST-PRO-125.1")`.
   2. *Zero-Build / Zero-Lock Stage 6 Branch-Diff Audit (`TST-PRO-125.2`, skills/rules/cm_plan review & grep)*:
      • *Given* updated `.agents/rules/aspice_governance.md` (`Rule 3.3`, `Rule 8.2`), `.agents/skills/{stage5-verification,stage6-final-review,sprint-planner}/SKILL.md`, and `docs/management/cm_plan.md`, *When* reviewed, *Then* Gate 5 `PASS` keeps `feature/<KEY>` intact, Stage 6 audits `git diff sprint/<SPRINT_NAME>...feature/<KEY>` strictly read-only (zero `./gradlew` and zero `/tmp/att_build_merge.lock` calls during review), and `--merge-ticket` triggers strictly post-`PASS`.
   3. *Subtask Reuse & Reopening on `final-review-verdict BOUNCE` (`TST-PRO-125.3`, tools/test_jira_accounts.py)*:
@@ -1453,7 +1453,7 @@
   1. *ADR-001 `Keep`-vs-`Migrate` Consistency & `120` `.java` Count Verification (`TST-PRO-129.1`, `JavaCoreMigrationStrategyContractTest.kt`)*:
      • *Given* updated `docs/architecture/adr_001_java_core_services_migration.md` (§§1–8, `120` remaining `.java` `<= 149`, `29` migrated `.kt` with `ATT-7903`/`7905`/`7906` `Completed`, `V5.0.0`, `Status: Reviewed`) and `docs/architecture.md` (§5.3, §5.5), *When* `./gradlew :app:testDebugUnitTest --tests com.atrainingtracker.architecture.JavaCoreMigrationStrategyContractTest` executes, *Then* all decision-consistency assertions (`Keep`-vs-`Migrate` across §§2–8, `120` `.java` count reconciliation, `3` child tickets) pass `100%`. Tag test with `TST-PRO-129.1`.
   2. *God-Class `> 1,500` LoC Ratchet & `WorkoutRepository` SWE.3 Detailed Design Parity (`TST-PRO-129.2`, `ArchitectureConformanceContractTest.kt` & `DetailedDesignParityContractTest.kt`)*:
-     • *Given* the `16` baselined `> 1,500` LoC production files (`WorkoutRepository.kt` `5,117` .. `ImportBackupTabsScreen.kt` `1,513`) and `docs/architecture/detailed_design/workout_repository.md` linked in `docs/architecture.md` §3.5 (`4` detailed-design docs), *When* `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `SourceTextReadingAuditContractTest`, and `AspiceSweAuditContractTest` execute, *Then* LoC ceiling ratchet checks (rejecting net-new `> 1,500` LoC files, upward growth, or stale lowered entries), `WorkoutRepository` Mermaid/JVM-reflection parity, `22` `LEGITIMATE_GOVERNANCE_GUARDS`, and `105` `app/source-reading-baseline.txt` all pass `100%`. Tag tests with `TST-PRO-129.2`.
+     • *Given* baselined `> 1,500` LoC production files (`<= 16`) and `docs/architecture/detailed_design/workout_repository.md` linked in `docs/architecture.md` §3.5 (`4` detailed-design docs), *When* `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `SourceTextReadingAuditContractTest`, and `AspiceSweAuditContractTest` execute, *Then* one-directional LoC ceiling checks (rejecting net-new `> 1,500` LoC files or upward growth while emitting an `INFO` hint when files shrink `<= 1,500` LoC or are removed), `WorkoutRepository` Mermaid/JVM-reflection parity, and `LEGITIMATE_GOVERNANCE_GUARDS` all pass `100%`. Tag tests with `TST-PRO-129.2`.
   3. *Fail-Closed Requirements/Tests Directory Layout Enforcement (`TST-PRO-129.3`, `tools/test_verify_requirement_governance.py`)*:
      • *Given* isolated `tempfile` fixtures containing valid `req_*.md`/`tst_*.md` shards vs misplaced `SCRUM-123_plan.md` / non-`req_*.md` in `docs/requirements/` or non-`tst_*.md` in `docs/tests/`, plus the live repository, *When* `python3 -m unittest tools/test_verify_requirement_governance.py` runs (`Rule 5`), *Then* misplaced files fail closed deterministically while the live repository passes `0` misplaced files. Tag test docstrings with `TST-PRO-129.3`.
   4. *Living Doc Shard Split & Full Governance Parity (`TST-PRO-129.4`, `tools/shard_living_docs.py` & `tools/verify_requirement_governance.py`)*:
@@ -1474,7 +1474,7 @@
   2. *Swim/RadarLight/TPMS/Polar PFTP Coverage & Truthful `IF-SWE-05` Parity (`TST-PRO-130.2`, `InterfaceSignatureDriftContractTest.kt` & `AspiceSweAuditContractTest.kt`)*:
      • *Given* `docs/architecture.md` (§2, §5.1) and `docs/architecture/interfaces.md` documenting Swim, RadarLight, TPMS, Polar PFTP, and truthful `IF-SWE-05` boundaries (distinguishing `Context`/SQLite-backed `WorkoutClusterEngine` `<= 1,635` LoC from pure-JVM calculators), *When* `InterfaceSignatureDriftContractTest` and `AspiceSweAuditContractTest` execute, *Then* `100%` of documented signatures match compiled bytecode via JVM reflection with zero `src/main/` text reads. Tag tests with `TST-PRO-130.2`.
   3. *Full `.ui.*` Database Upward-Import Ratchet & Tripwire (`TST-PRO-130.3`, `ArchitectureConformanceContractTest.kt`)*:
-     • *Given* `ArchitectureConformanceContractTest` scanning `trainingtracker/database/` and `banalservice/database/` using `\bcom\.atrainingtracker\..*\.ui\b` against the ratcheted legacy baseline (excluding decoupled `WorkoutClusterEngine -> WorkoutRepository`), *When* executed against the live tree and a negative tripwire importing `com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository`, *Then* the live tree passes with `0` unallowlisted upward imports, `0` stale baseline entries, `banalservice/database/` == `0`, and the tripwire detects `ui.aftermath` deterministically. Tag tests with `TST-PRO-130.3`.
+     • *Given* `ArchitectureConformanceContractTest` scanning `trainingtracker/database/` and `banalservice/database/` using `\bcom\.atrainingtracker\..*\.ui\b` against the ratcheted legacy baseline (excluding decoupled `WorkoutClusterEngine -> WorkoutRepository`), *When* executed against the live tree and a negative tripwire importing `com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository`, *Then* the live tree passes with `0` unallowlisted upward imports (`actual <= baseline <= 10`, emitting `INFO` ratchet hint if `< baseline`), `banalservice/database/` == `0`, and the tripwire detects `ui.aftermath` deterministically. Tag tests with `TST-PRO-130.3`.
   4. *Monolith Ceiling, Governance & Shard-Size Invariants (`TST-PRO-130.4`, `SourceTextReadingAuditContractTest` & `verify_requirement_governance.py`)*:
      • *Given* `WorkoutRepository.kt <= 5,117` LoC, `WorkoutClusterEngine.kt <= 1,635` LoC, `LEGITIMATE_GOVERNANCE_GUARDS == 22`, `app/source-reading-baseline.txt == 105`, and all `28` living-doc shards `<= 4,000` lines, *When* `SourceTextReadingAuditContractTest`, `shard_living_docs.py --check-size --strict`, and `verify_requirement_governance.py` execute, *Then* all invariants pass and governance exits `0` (`Localization Parity: N/A - no UI strings`).
 
@@ -1501,7 +1501,7 @@
 
 ---
 
-### TST-PRO-132: **Behavioral Compose UI Testing Mandate, Reflection-Only UI Test Ratchet & `RadarSettingsSectionTest` / `ElevationProfileGradeColorTest` Remediation Suite (ATT-8198, ATT-9179)** [Verified]
+### TST-PRO-132: **Behavioral Compose UI Testing Mandate, Reflection-Only UI Test Ratchet & `RadarSettingsSectionTest` / `ElevationProfileGradeColorTest` Remediation Suite (ATT-8198, ATT-9179, ATT-10515)** [Verified]
 - **Requirement(s)**: `REQ-PRO-132`
 - **Priority**: Medium
 - **Type**: Non-Functional
@@ -1510,8 +1510,8 @@
 - **Verification Evidence**: `UiReflectionOnlyTestAuditContractTest#testUiReflectionAudit_noUnallowlistedReflectionOnlyUiTests`, `UiReflectionOnlyTestAuditContractTest#testBaseline_containsOnlyExpectedLegacyCount`, `UiReflectionOnlyTestAuditContractTest#testRatchetingTripwire_andLegitimateReflectionProtections`, `UiReflectionOnlyTestAuditContractTest#testBehavioralComposeMandate_codingStandardsAndSkillsAligned` (`4/4` PASS), `ElevationProfileGradeColorTest#testElevationProfile_contractAndLegendSevenZones` (`5/5` PASS), `SourceTextReadingAuditContractTest#testSourceReadingAudit_noUnallowlistedSourceReaders` (`6/6` PASS) (`ATT-9179`, SHA `10bde5ec`, Gate 4 `ATT-9342`)
 - **Jira**: `ATT-8198`, `ATT-9179`
 - **Test Description**:
-  1. *Reflection-Only UI Test Ratchet & Baseline Enforcement (`TST-PRO-132.1`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
-     • *Given* `app/src/test/java/` scanned across `(?:^|/)ui/` (`com/atrainingtracker/trainingtracker/ui/` [`177`, ratcheted from `178` in `ATT-9179`] and `com/atrainingtracker/banalservice/ui/` [`11`]) and `app/ui-reflection-baseline.txt` (`188` entries ceiling, ratcheted `189 -> 188` in `ATT-9179`), *When* `UiReflectionOnlyTestAuditContractTest` executes against the live repository and synthetic tripwire fixtures (unallowlisted `Class.forName("...Kt")` without `createComposeRule()`, stale baseline entry), *Then* `0` unallowlisted reflection-only UI tests exist, `0` stale baseline entries exist, `baseline.size == 188`, and the synthetic tripwire fails deterministically. Tag tests with `TST-PRO-132.1`.
+  1. *Reflection-Only UI Test Ratchet & One-Directional Baseline Enforcement (`TST-PRO-132.1`, `UiReflectionOnlyTestAuditContractTest.kt`)*:
+     • *Given* `app/src/test/java/` scanned across `(?:^|/)ui/` and `app/ui-reflection-baseline.txt` (`<= 188` entries ceiling), *When* `UiReflectionOnlyTestAuditContractTest` executes against the live repository and synthetic fixtures (unallowlisted `Class.forName("...Kt")` without `createComposeRule()` vs. `actual < baseline`), *Then* `0` unallowlisted reflection-only UI tests exist, `actual < baseline` passes with an `INFO` ratchet suggestion without failing Tier-2, and `actual > baseline` / synthetic tripwires fail deterministically. Tag tests with `@Tst("TST-PRO-132.1")`.
   2. *Legitimate Reflection Guard Preservation (`TST-PRO-132.2`, `UiReflectionOnlyTestAuditContractTest.kt`, `AndroidViewModelReflectionContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`, `AdrCompletenessContractTest.kt`)*:
      • *Given* `build/` reflection contract tests, non-`*Kt` classpath/decoupling checks (`CoreDependencyAlignmentTest`, `WorkoutRepositoryDeleteTest`), and `createComposeRule()` + signature tests (`RadarLightQuickSwitchSheetTest`, `SensorSourceDialogContractTest`), *When* `UiReflectionOnlyTestAuditContractTest` and the `build/` suites run, *Then* all pass with `0` false positives and `SourceTextReadingAuditContractTest` (`22` guards, `105` baseline) passes `4/4`. Tag tests with `TST-PRO-132.2`.
   3. *Coding Standard & Stage 4/5 Behavioral Compose Mandate Parity (`TST-PRO-132.3`, `AspiceSweAuditContractTest.kt` & `UiReflectionOnlyTestAuditContractTest.kt`)*:
@@ -2145,7 +2145,7 @@
 
 ---
 
-### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`)** [Verified]
+### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`, `ATT-10515`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
@@ -2155,7 +2155,7 @@
 - **Jira**: `ATT-10107`
 - **Test Description**:
   1. *Same-Commit `FAIL->PASS` & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
-     • Verify `auto_gate.py` records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for both Android and Python tests (and prior-run failing JUnit XMLs overridden on rerun), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
+     • Verify `auto_gate.py` extracts failing JUnit class/method names from matched `TEST-{tc}.xml`, nested `TEST-{tc}$*.xml`, fresh failing `TEST-*.xml` files in `xml_dir`, and Gradle console lines (`Class > method FAILED`, JUnit4 `method(cls)`, resolving simple names against batch FQCNs) before falling back to batch status text (with `test_class = None`, `test_method = None` on unresolved `"Gradle ..."` banners), records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for Android and Python tests (plus overridden failing XMLs), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
   2. *Scorecard Repeat-Offender Surfacing (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
      • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts and surface repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
   3. *Rule 2.7 Allowlist & Seeded Register Schema (`TST-PRO-147.3`, `tools/test_verify_requirement_governance.py`)*:
@@ -2348,19 +2348,21 @@
 
 ---
 
-### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Rerun Provenance, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `C49-03`/`C49-12`)** [Verified]
+### TST-PRO-153: **Weekly Baseline Clean-Tree Binding, Ancestry Enforcement, Drift Reporting, `PASS (reconciled)` Labeling, SHA-256 Manifest & KW48 `INVALID` Annotation Suite (`ATT-10124`, `ATT-10512`, `C49-03`/`C49-12`/`C50-01`/`C50-02`/`C50-08`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.2`)
-- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
-- **Jira**: `ATT-10124`
+- **Requirement(s)**: `REQ-PRO-153` (`REQ-PRO-153.1`–`REQ-PRO-153.3`)
+- **Component**: `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/parallel_sprint_lock.py`, `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/jira_util.py`, `tools/test_generate_test_evidence.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `docs/engineering/test_evidence/weekly_2026_KW48.md`, `docs/engineering/test_evidence/weekly_2026_KW48.json`
+- **Jira**: `ATT-10124`, `ATT-10512`
 - **Test Description**:
-  1. *Clean-Tree Guard, Commit Reachability, Rerun Provenance & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`)*:
-     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, and ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`. Tag `@tst("TST-PRO-153.1")`.
+  1. *Clean-Tree Guard, Commit Reachability, Drift Summary, `PASS (reconciled)` Enum, Scorecard Consumption & SHA-256 Manifest (`TST-PRO-153.1`, `tools/test_generate_test_evidence.py`, `tools/test_method_scorecard.py`)*:
+     • Verify `generate_test_evidence` / CLI rejects dirty git trees on `weekly_*` targets (non-zero exit / `ValueError`), permits explicit `--allow-dirty-non-baseline` while recording `"non_baseline_dirty_tree": true`, captures `HEAD` SHA + branch/reachability metadata on clean commits, emits `drift_since_baseline` (`app/src/main` and `app/src/test` changed files) in JSON & Markdown, persists `--first-run-failures` / `--targeted-rerun-suites` / `--rerun-note` in JSON (`rerun_provenance`) & Markdown, labels `overall_result` as `"PASS (reconciled)"` when `first_run_failures > 0` unless `--single-full-green-run` passes on the integrated SHA, writes `weekly_YYYY_KWww.manifest.json` with verified SHA-256 digests of `.json` and `.md`, ensures `load_archived_baseline_test_results()` ignores `*.manifest.json`, and verifies `method_scorecard.py` consumes `PASS (reconciled)`. Tag `@tst("TST-PRO-153.1")`.
   2. *KW48 Kover `INVALID` Retro-Annotation Parity (`TST-PRO-153.2`, `tools/test_generate_test_evidence.py`)*:
      • Verify `docs/engineering/test_evidence/weekly_2026_KW48.md` and `docs/engineering/test_evidence/weekly_2026_KW48.json` both contain explicit `INVALID (worker OOM — ATT-9890)` banner/status and `invalid_reason` while strictly preserving original raw metrics (`40.2%`/`40.2`, `29.13%`/`29.13`, `8,806` tests, critical subsystem percentages). Tag `@tst("TST-PRO-153.2")`.
+  3. *Commit/Integration Ancestry Enforcement & `auto_gate` Integrated Commit Binding (`TST-PRO-153.3`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`)*:
+     • Verify `verify_ticket_evidence_bundle()` and `verify_test_evidence()` fail on post-cutoff / `integrated_commit`-carrying / `require_ancestry=True` bundles when neither `commit`/`commit_sha` nor `integrated_commit` is an ancestor of `HEAD` on sprint/develop refs, pass when an ancestral `integrated_commit` is present, validate `weekly_*.manifest.json` hashes, and preserve pre-cutoff historical KW48–KW50 compatibility; verify `auto_gate.build_evidence_bundle()` stamps `integrated_commit` on `sprint/*`/`develop` runs. Tag `@tst("TST-PRO-153.3")`.
 
 ---
 
@@ -2783,10 +2785,54 @@
 
 ---
 
+### TST-PRO-164: **`--weekly` Governance Noise Elimination — Commit-Attributed Sign-Off, Post-Codification `Q1`–`Q5` Scoping, Archaeology Skip & Summary Table Suite** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-164` (`REQ-PRO-164.1`–`REQ-PRO-164.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10513`
+- **Test Description**:
+  1. *Commit-Attributed PO Sign-Off Followed by Autonomous Edits (`TST-PRO-164.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in an isolated temporary Git repo that a PO baseline commit carrying `Human-Approved:` / `Interactive-PO:` setting `Last-Approved-Baseline` / `Status: Approved` followed by autonomous doc edits updating `Working-Tip-State` passes `verify_work_product_headers()` and `--weekly` cleanly. Tag `@tst("TST-PRO-164.1")`.
+  2. *Autonomous Tampering Rejection Preservation (`TST-PRO-164.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that any autonomous commit (even when preceded or followed by other commits) or dirty edit that adds/modifies `Status: Approved`, `Last-Approved-Baseline`, `Approver`, or `APPROVED` `po_sessions.jsonl` rows without a valid `Human-Approved:` / `Interactive-PO:` trailer is STILL caught and rejected (`exit 1`). Tag `@tst("TST-PRO-164.2")`.
+  3. *`--weekly` Post-Codification & Metadata-Only `Q1`–`Q5` Scoping (`TST-PRO-164.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that `--weekly` exempts pre-codification (`<= 2026-12-10` / `ATT-9522`) and metadata-only `REQ-*` line edits (`System Requirement(s)`, `Status`, `Jira`, `Tests`, `Last-Approved-Baseline`) on legacy requirements while still enforcing `Q1`–`Q5` strictly on post-codification substantive requirement additions/edits — and verify non-weekly per-ticket `verify_requirement_quality()` remains strictly enforced on all touched `REQ-*` blocks. Tag `@tst("TST-PRO-164.3")`.
+  4. *`--weekly` Archaeology Skip & Grouped Error-Class Summary Table (`TST-PRO-164.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that `--weekly` skips the single-deliverable `--text-file` archaeology error on multi-commit requirement modifications when no deliverable text is supplied, prints a grouped `Error Class -> Count` summary table at the end of `stdout`, and passes cleanly in a multi-commit temporary repo while still validating archaeology when `weekly=False` or `--text-file` is provided. Tag `@tst("TST-PRO-164.4")`.
+
+---
+
+### TST-PRO-165: **Git-Backed PO Session Authenticity, Trailer/Ancestry Verification, Append-Only `po_sessions.jsonl` & Signed-Commit Verification Suite (`ATT-10506`, Finding `Q50-07`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-165` (`REQ-PRO-165.1`–`REQ-PRO-165.4`)
+- **Component**: `tools/verify_requirement_governance.py`, `tools/po_weekly_session.py`, `tools/method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, `tools/test_method_scorecard.py`
+- **Jira**: `ATT-10506`
+- **Test Description**:
+  1. *Synthetic SHA, Ancestry, Mandatory-`baseline=` Trailer, Replay & Agent-Contamination Rejection (`TST-PRO-165.1`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify in isolated temporary Git repos and against the live repo that `_is_authentic_po_session_record()` and `verify_po_sessions_ledger()` reject: (a) synthetic/nonexistent `baseline_sha` (`deadbeefdeadbeef`) even with default `repo_root=None`, (b) missing-`baseline=` trailer hijacking (e.g., `Human-Approved: Rainer Blind (PO) 2026-12-07` without `baseline=<sha>`), `Interactive-PO:` in `human_approved_trailer`, and multi-line trailers, (c) real `baseline_sha` with no commit carrying the matching `Human-Approved:` trailer or mismatched approver/`baseline=<other_sha>`, (d) trailer commit whose ancestry excludes `baseline_sha`, (e) cross-week replay reusing a backing `session_sha` across distinct weeks outside pinned `KW48`/`KW49` on `9341a99f` or a non-legacy `session_sha` not recording that `iso_week`, (f) hidden forged historical `APPROVED` rows and malformed JSON lines (while skipping git checks on `NOT_PERFORMED` rows), (g) autonomous-agent-contaminated commits (`Agent-Role:`, `Agent-Model:`, `AI-Role:`, `Jira-Actor:` without human-verified `Interactive-PO:`), (h) legacy KW47/KW48 approver mismatch, and (i) non-finite/non-positive `minutes`, while PASSing valid git-backed commits and live KW47/KW48/KW49 records. Tag `@tst("TST-PRO-165.1")`.
+  2. *Append-Only `po_sessions.jsonl` Persistence, Deletion & Diff-Guard Enforcement (`TST-PRO-165.2`, `tools/test_po_weekly_session.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `save_po_session_record()` / `record_po_session()` preserve prior `NOT_PERFORMED` lines byte-for-byte verbatim (including bare relative filenames), append superseding `APPROVED` rows with `supersedes_recorded_at`/`supersedes_status`, reject unbacked `baseline_sha` on `performed=True`, keep `ensure_weekly_session_truthfulness()` idempotent on existing `NOT_PERFORMED`, and verify `verify_work_product_headers()` catches `po_sessions.jsonl` deletion, post-cutoff in-place overwrites/deletions/reorderings (even when `not governed` and when combined with forged `APPROVED` rows in the same step), while accepting appended superseding rows with valid `Human-Approved:` commit trailers. Tag `@tst("TST-PRO-165.2")`.
+  3. *Latest-Row-Per-Week Reader Parity (`TST-PRO-165.3`, `tools/test_po_weekly_session.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify that when `po_sessions.jsonl` contains multiple appended rows for the same `iso_week` (`NOT_PERFORMED` -> `APPROVED`, or `APPROVED` `30.0` min -> superseding `APPROVED` `35.0` min), `load_authentic_po_sessions()`, `get_last_approved_baseline_sha()`, `collect_open_po_session_deviations()`, `ensure_weekly_session_truthfulness()`, and `method_scorecard.read_po_minutes()` resolve the latest row per week cleanly without false open deviations or double-counted minutes (`35.0`, not `65.0`). Tag `@tst("TST-PRO-165.3")`.
+  4. *Opt-In Signed-Commit Enforcement & `--check-reviews` Unsigned Advisory (`TST-PRO-165.4`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `_is_authentic_po_session_record(..., require_signed=True)`, `verify_independent_reviews(..., require_signed=True)`, `verify_work_product_headers(..., require_signed=True)`, and CLI `--require-signed-po-commits` (forwarded into `verify_governance()`, `--check-reviews`, and `--check-doc-headers`) fail closed on unsigned (`%G? == N`) or bad-signature commits and pass when git signature check returns `G`/`U` (mocked git output in offline unit tests), while default `require_signed=False` passes valid git-backed commits and emits a transparent unsigned-commit advisory in `--check-reviews`. Tag `@tst("TST-PRO-165.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.200` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `TST-PRO-165` (`TST-PRO-165.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full `tools/test_*.py` (`996/996` PASS) and governance verification PASS. |
+| `1.0.199` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `TST-PRO-165` (`TST-PRO-165.1`–`.4`) covering synthetic-SHA/ancestry/trailer/agent-contamination rejection, append-only `po_sessions.jsonl` persistence & diff guard, latest-row-per-week reader parity (`read_po_minutes` non-doubling), and opt-in signed-commit verification + unsigned advisory. |
+| `1.0.198` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `TST-PRO-164` (`TST-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python verification and `--weekly` / `--base-ref` governance checks PASS. |
+| `1.0.197` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Added `[Planned]` `TST-PRO-164` (`TST-PRO-164.1`–`.4`) covering commit-attributed `REQ-PRO-120.2` sign-off followed by autonomous edits, autonomous tampering rejection, `--weekly` post-codification & metadata-only `Q1`–`Q5` scoping vs. strict non-weekly enforcement, and `--weekly` archaeology skip + grouped `stdout` summary table. |
 | `1.0.194` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Promoted `TST-PRO-163` (`TST-PRO-163.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py`) to `[Verified]` after `190/190` Python tests, `ReleaseCiAndLintConfigContractTest`, `verify_skills.py`, and `verify_requirement_governance.py` PASS. |
 | `1.0.193` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Added `[Planned]` `TST-PRO-163` (`TST-PRO-163.1`–`.4`) covering candidate-SHA `prepare-release-approval` preview, fail-closed `record-release-approval` hard-gate rejections + signed `management_release_approval.{md,json}` emission, `447` non-disruption + `--advance-cutline ATT-5314` + Jira commenting, and release doc/contract parity. |
 | `1.0.191` | 2026-12-10 | Lane 3 Author (`ATT-10424`, `--as agent1`) | `ATT-10424` | Promoted `TST-PRO-162` (`TST-PRO-162.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` & `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python & governance verification PASS. |
@@ -2985,3 +3031,5 @@
 | `1.0.145` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Refined `[Planned]` `TST-PRO-150.2`, `.3`, `.5` for always-continue exit `0`, deduplicated top-of-Product-Backlog Jira alerts (`host-memory-hygiene-alert`, `master-transcript-rotation-alert`), fail-open Jira resilience, and resilient `aspice_governance.md` version verification. |
 | `1.0.146` | 2026-12-09 | Lane 2 Author (`ATT-10350`, `--as agent1`) | `ATT-10350` | Promoted `TST-PRO-150` (`TST-PRO-150.1`–`.5`, `@tst`-linked across `test_host_memory_hygiene.py`, `test_archive_schicht_chats.py`, `test_agent_emulator.py`) to `[Verified]` (`19/19` `test_host_memory_hygiene.py` + `test_host_hygiene_watchdog.py` PASS, `verify_skills.py` `12/12` PASS, `verify_requirement_governance.py` PASS). |
 | `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |
+| `1.0.195` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-129`, `TST-PRO-130`, `TST-PRO-132` (`5/5` PASS), and `TST-PRO-147` (`60/60` `test_auto_gate.py` PASS) to `[Verified]` (`C50-05`/`G50-05`). |
+| `1.0.196` | 2026-12-13 | Lane 2 Author (`ATT-10512`, `--as agent1`) | `ATT-10512` | Updated and promoted `TST-PRO-125.1` and `TST-PRO-153` (`.1`, `.3`) to `[Verified]` (`@tst`-linked across `test_generate_test_evidence.py`, `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`, and `test_method_scorecard.py`). |

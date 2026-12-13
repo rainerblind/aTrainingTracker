@@ -3404,4 +3404,173 @@ class ErtsPostWorkoutRecomputerTest {
             )
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-FIL-084.3")
+    fun testRawSidecarPdrRtsIntegrationImmutabilitySanityGuardAndFallback_tstFil084_3(): Unit = runBlocking {
+        // 1. Create a walking workout in SQLite with inflated live distance (6,000m live vs ~200m walk)
+        //    plus leading NULL pre-fix row & raw device-attributed columns that must remain immutable.
+        val baseFileName = "2026-12-13_160000_pdr"
+        val baseTimeMs = 1_797_177_600_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+
+        val cvSummary = ContentValues().apply {
+            put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummaries.TIME_START, fmt.format(java.util.Date(baseTimeMs)))
+            put(WorkoutSummaries.TIME_ACTIVE_s, 140)
+            put(WorkoutSummaries.TIME_TOTAL_s, 140)
+            put(WorkoutSummaries.DISTANCE_TOTAL_m, 650.0)
+            put(WorkoutSummaries.B_SPORT, BSportType.UNKNOWN.name)
+        }
+        val workoutId = summariesDbManager.database.insert(WorkoutSummaries.TABLE, null, cvSummary)
+        assertTrue(workoutId > 0L)
+
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(baseFileName, listOf(
+            SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE,
+            SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.SPEED_mps, SensorType.PACE_spm,
+            SensorType.BEARING, SensorType.ACCURACY, SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP,
+            SensorType.ACTIVITY_AND_CARRIAGE_MODE
+        ))
+        val samplesDb = samplesDbManager.database
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"LATITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"LONGITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"LATITUDE (Google Fused)\" REAL")
+
+        val lat0 = 48.5200
+        val lon0 = 9.0550
+        val cosLat = kotlin.math.cos(Math.toRadians(lat0))
+        val rEarth = 6_371_000.0
+        fun toLon(eM: Double) = lon0 + Math.toDegrees(eM / (rEarth * cosLat))
+
+        // Write .phone_raw.csv.gz.tmp (verifies automatic crash-salvage via RawSensorSidecarFiles.resolvePhoneRawSidecar!)
+        val rawDir = com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.getRawSensorDir(context)!!
+        rawDir.mkdirs()
+        val tmpSidecar = java.io.File(rawDir, "$baseFileName.phone_raw.csv.gz.tmp")
+        val finalSidecar = java.io.File(rawDir, "$baseFileName.phone_raw.csv.gz")
+        if (finalSidecar.exists()) finalSidecar.delete()
+
+        val g = com.atrainingtracker.banalservice.odometry.PocketWalkingPdrEstimator.GRAVITY_MPS2
+        java.util.zip.GZIPOutputStream(tmpSidecar.outputStream()).use { gz ->
+            java.io.OutputStreamWriter(gz, java.nio.charset.StandardCharsets.UTF_8).use { w ->
+                w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawMetadata(appVersion = "5.0.0", deviceModel = "Test", sportId = 1L, sessionStartTimeMs = baseTimeMs).toHeaderLine()}\n")
+                w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow.CSV_HEADER}\n")
+                var trueE = 0.0
+                for (sec in 0..140) {
+                    val walking = sec in 1..60 || sec in 101..140
+                    for (k in 0 until 50) {
+                        val tMs = sec * 1_000L + k * 20L
+                        val tNs = tMs * 1_000_000L
+                        val tSec = sec + k * 0.02
+                        if (walking) {
+                            val osc = 2.3 * kotlin.math.sin(2.0 * Math.PI * 1.65 * tSec)
+                            w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(tNs, baseTimeMs + tMs, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.ACC, 0.1, 0.93 * g + 0.93 * osc, 0.37 * g + 0.37 * osc).toCsvLine()}\n")
+                            w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(tNs, baseTimeMs + tMs, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.GYRO, 2.1 * kotlin.math.cos(2.0 * Math.PI * 0.825 * tSec), 0.0, 0.0).toCsvLine()}\n")
+                        } else {
+                            w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(tNs, baseTimeMs + tMs, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.ACC, 0.01, 0.94 * g, 0.34 * g).toCsvLine()}\n")
+                            w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(tNs, baseTimeMs + tMs, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.GYRO, 0.005, 0.004, 0.003).toCsvLine()}\n")
+                        }
+                    }
+                    if (walking) trueE += 1.2
+                    val gnssE = if (!walking && sec > 0) trueE + 20.0 * kotlin.math.sin(sec * 0.6) else trueE
+                    val gnssAcc = if (!walking && sec > 0) 24.0 else 4.5
+                    if (sec > 0) {
+                        w.write("${com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(sec * 1_000_000_000L, baseTimeMs + sec * 1_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.GNSS, lat0, toLon(gnssE), 320.0, if (walking) 1.2 else 0.7, 90.0, gnssAcc).toCsvLine()}\n")
+                    }
+                }
+            }
+        }
+
+        // Insert 141 rows (row 0 has NULL lat/lon per REQ-FIL-017.8; live DISTANCE_m inflated to 650 m vs ~120 m true walk!)
+        var trueE = 0.0
+        for (sec in 0..140) {
+            val walking = sec in 1..60 || sec in 101..140
+            if (walking) trueE += 1.2
+            val cv = ContentValues().apply {
+                put("time", fmt.format(java.util.Date(baseTimeMs + sec * 1_000L)))
+                put("TIME_TOTAL", sec)
+                put("TIME_ACTIVE", sec)
+                if (sec == 0) {
+                    putNull("LATITUDE"); putNull("LONGITUDE")
+                } else {
+                    put("LATITUDE", lat0)
+                    put("LONGITUDE", toLon(trueE + if (!walking) 18.0 * kotlin.math.sin(sec * 0.6) else 0.0))
+                }
+                put("SPEED_mps", if (walking) 1.2 else 0.8)
+                put("BEARING", 90.0)
+                put("ACCURACY", if (walking) 4.5 else 24.0)
+                put("DISTANCE_m", sec * (650.0 / 140.0)) // inflated live drift!
+                put("DISTANCE_m_LAP", sec * (650.0 / 140.0))
+                put("ACTIVITY_AND_CARRIAGE_MODE", if (walking) PhoneCarriageMode.WALKING_TRANSITION.code else PhoneCarriageMode.STATIONARY.code)
+                put("\"LATITUDE (GPS)\"", 48.123456)
+                put("\"LONGITUDE (GPS)\"", 9.654321)
+                put("\"LATITUDE (Google Fused)\"", 48.222222)
+            }
+            samplesDb.insert(tableName, null, cv)
+        }
+
+        // Run ErtsPostWorkoutRecomputer — must auto-salvage .tmp, refine, pass PDR sanity (~0.19x -> wait let's keep live 165m -> ~0.73x!)
+        // Adjust raw DISTANCE_m to 165 m (~0.73x ratio, which WOULD fail 1-Hz ERTS 0.85x floor!)
+        samplesDb.execSQL("UPDATE $tableName SET DISTANCE_m = (_id - 1) * (165.0 / 140.0)")
+
+        val ok = ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        assertTrue("ERTS recompute with salvaged raw sidecar must succeed even at ~0.73x live drift ratio", ok)
+        assertTrue("Salvaged .phone_raw.csv.gz must exist", finalSidecar.exists())
+
+        // Verify REQ-FIL-017.8 leading NULL preserved & REQ-FIL-017.3 raw columns 100% byte-for-byte untouched
+        samplesDb.query(
+            tableName,
+            arrayOf("LATITUDE", "LONGITUDE", "\"LATITUDE (GPS)\"", "\"LONGITUDE (GPS)\"", "\"LATITUDE (Google Fused)\"", "DISTANCE_m"),
+            null, null, null, null, "_id ASC"
+        ).use { cursor ->
+            var idx = 0
+            var lastDist = 0.0
+            while (cursor.moveToNext()) {
+                if (idx == 0) {
+                    assertTrue("Leading pre-fix LATITUDE must preserve SQLite NULL (REQ-FIL-017.8)", cursor.isNull(0))
+                    assertTrue("Leading pre-fix LONGITUDE must preserve SQLite NULL (REQ-FIL-017.8)", cursor.isNull(1))
+                } else {
+                    assertFalse(cursor.isNull(0))
+                }
+                assertEquals("Raw LATITUDE (GPS) immutable (REQ-FIL-017.3)", 48.123456, cursor.getDouble(2), 0.0)
+                assertEquals("Raw LONGITUDE (GPS) immutable (REQ-FIL-017.3)", 9.654321, cursor.getDouble(3), 0.0)
+                assertEquals("Raw LATITUDE (Google Fused) immutable (REQ-FIL-017.3)", 48.222222, cursor.getDouble(4), 0.0)
+                lastDist = cursor.getDouble(5)
+                idx++
+            }
+            assertEquals(141, idx)
+            assertTrue("PDR-refined total distance must match ~120 m true walk (was $lastDist)", lastDist in 85.0..155.0)
+        }
+
+        // 2. Verify standard 1-Hz ERTS (odometryRefinement = null) STILL enforces the 0.85x lower floor!
+        val standardRows = (0 until 100).map { i ->
+            ErtsPostWorkoutRecomputer.RawSampleRow(
+                rowId = i.toLong() + 1, timestampMs = baseTimeMs + i * 1_000L,
+                latitude = 48.52, longitude = 9.05 + i * 0.0001, speedMps = 6.0,
+                bearingDeg = 90.0, accuracyM = 5.0, yawRateRadPerSec = 0.0,
+                rawAltitude = null, referenceAltitude = null, wheelSpeedMps = null,
+                rawDistanceM = i * 6.0 // 594 m raw
+            )
+        }
+        val collapsed1Hz = (0 until 100).map { i ->
+            com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint(
+                baseTimeMs + i * 1_000L, i * 4.2, 0.0, 4.2, 0.0, 0.0, 48.52, 9.05, 90.0, if (i == 0) 0.0 else 4.2 // 415.8 m = 0.70x < 0.85
+            )
+        }
+        assertFalse(
+            "Standard 1-Hz ERTS must still reject 0.70x (< 0.85x) collapse",
+            ErtsPostWorkoutRecomputer.isSmoothedOutputSane(standardRows, collapsed1Hz, null)
+        )
+        val pdrMeta = com.atrainingtracker.banalservice.odometry.RawSidecarPdrRtsRefiner.RefinementResult(
+            points = collapsed1Hz, usedRawSidecarPdr = true, imuWalkingDistanceM = 420.0, nonPdrComposedDistanceM = 0.0
+        )
+        assertTrue(
+            "PDR-refined trajectory at 0.70x of drift-inflated live distance must pass PDR sanity check",
+            ErtsPostWorkoutRecomputer.isSmoothedOutputSane(standardRows, collapsed1Hz, null, pdrMeta)
+        )
+
+        // Cleanup temp sidecar
+        finalSidecar.delete()
+        tmpSidecar.delete()
+    }
 }

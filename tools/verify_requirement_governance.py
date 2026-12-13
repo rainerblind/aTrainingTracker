@@ -21,6 +21,7 @@ import ast
 import csv
 import datetime
 import json
+import math
 import os
 import re
 import subprocess
@@ -391,20 +392,20 @@ def _find_enclosing_req_in_lines(lines, line_1based):
     return None, False
 
 
-def parse_diff_requirements(diff_text, repo_root=None):
+def _scan_diff_requirements(diff_text, repo_root=None):
     """
     Parses git diff output for docs/requirements.md and docs/requirements/*.md.
     Supports both legacy table rows (| **REQ-XXX**) and multi-line markdown headings (### REQ-XXX:).
     When the target working-tree file exists on disk under `repo_root` (or CWD), walks backward
     from each hunk's line number to the nearest enclosing `### REQ-` heading rather than stopping
     at 3 diff context lines (C49-02 / REQ-PRO-154.3), halting cleanly at `## Change History`.
-    Returns:
-      modified_reqs: set of REQ IDs that appear in both deleted (-) and added (+) lines.
-      added_reqs: set of REQ IDs that appear ONLY in added (+) lines.
-      deleted_reqs: set of REQ IDs that appear ONLY in deleted (-) lines.
+    Returns (modified_reqs, purely_added_reqs, purely_deleted_reqs, req_changed_lines, added_heading_ids).
     """
     added_ids = set()
     deleted_ids = set()
+    added_heading_ids = set()
+    deleted_heading_ids = set()
+    req_changed_lines = {}
     current_added_req = None
     current_deleted_req = None
     in_history_added = False
@@ -429,6 +430,10 @@ def parse_diff_requirements(diff_text, repo_root=None):
             else:
                 wt_lines_cache[rel_path] = None
         return wt_lines_cache[rel_path]
+
+    def _record_line(req_id, sign, body):
+        if req_id:
+            req_changed_lines.setdefault(req_id, []).append((sign, body))
 
     for line in diff_text.splitlines():
         if line.startswith("diff --git "):
@@ -518,8 +523,10 @@ def parse_diff_requirements(diff_text, repo_root=None):
                 current_added_req = None
                 continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
+            is_heading_line = False
             if not m:
                 m = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)(?:[:\s]|$)", line)
+                is_heading_line = bool(m)
             if not m and not in_history_added:
                 m = re.search(r"\*\*REQ-([A-Z0-9_-]+)\.\d+\*\*", line)
             if m:
@@ -527,11 +534,15 @@ def parse_diff_requirements(diff_text, repo_root=None):
                 req_id = f"REQ-{m.group(1)}"
                 if req_id not in PLACEHOLDER_IDS:
                     added_ids.add(req_id)
+                    if is_heading_line:
+                        added_heading_ids.add(req_id)
                     current_added_req = req_id
+                    _record_line(req_id, "+", body_plus)
                 else:
                     current_added_req = None
             elif not in_history_added and current_added_req and current_added_req not in PLACEHOLDER_IDS:
                 added_ids.add(current_added_req)
+                _record_line(current_added_req, "+", body_plus)
         elif line.startswith("-"):
             body_minus = line[1:].strip()
             if not body_minus or re.match(r"^-{3,}$", body_minus):
@@ -544,8 +555,10 @@ def parse_diff_requirements(diff_text, repo_root=None):
                 current_deleted_req = None
                 continue
             m = re.search(r"\|\s*\*\*REQ-([A-Z0-9_-]+)\*\*", line)
+            is_heading_line = False
             if not m:
                 m = re.search(r"#{2,4}\s*REQ-([A-Z0-9_-]+)(?:[:\s]|$)", line)
+                is_heading_line = bool(m)
             if not m and not in_history_deleted:
                 m = re.search(r"\*\*REQ-([A-Z0-9_-]+)\.\d+\*\*", line)
             if m:
@@ -553,17 +566,40 @@ def parse_diff_requirements(diff_text, repo_root=None):
                 req_id = f"REQ-{m.group(1)}"
                 if req_id not in PLACEHOLDER_IDS:
                     deleted_ids.add(req_id)
+                    if is_heading_line:
+                        deleted_heading_ids.add(req_id)
                     current_deleted_req = req_id
+                    _record_line(req_id, "-", body_minus)
                 else:
                     current_deleted_req = None
             elif not in_history_deleted and current_deleted_req and current_deleted_req not in PLACEHOLDER_IDS:
                 deleted_ids.add(current_deleted_req)
+                _record_line(current_deleted_req, "-", body_minus)
 
     # Modified requirements appear in both added and deleted sets
     modified_reqs = added_ids.intersection(deleted_ids)
     purely_added_reqs = added_ids - modified_reqs
     purely_deleted_reqs = deleted_ids - modified_reqs
+    newly_added_headings = added_heading_ids - deleted_heading_ids
 
+    return modified_reqs, purely_added_reqs, purely_deleted_reqs, req_changed_lines, newly_added_headings
+
+
+def parse_diff_requirements(diff_text, repo_root=None):
+    """
+    Parses git diff output for docs/requirements.md and docs/requirements/*.md.
+    Supports both legacy table rows (| **REQ-XXX**) and multi-line markdown headings (### REQ-XXX:).
+    When the target working-tree file exists on disk under `repo_root` (or CWD), walks backward
+    from each hunk's line number to the nearest enclosing `### REQ-` heading rather than stopping
+    at 3 diff context lines (C49-02 / REQ-PRO-154.3), halting cleanly at `## Change History`.
+    Returns:
+      modified_reqs: set of REQ IDs that appear in both deleted (-) and added (+) lines.
+      added_reqs: set of REQ IDs that appear ONLY in added (+) lines.
+      deleted_reqs: set of REQ IDs that appear ONLY in deleted (-) lines.
+    """
+    modified_reqs, purely_added_reqs, purely_deleted_reqs, _, _ = _scan_diff_requirements(
+        diff_text, repo_root=repo_root
+    )
     return modified_reqs, purely_added_reqs, purely_deleted_reqs
 
 
@@ -810,7 +846,114 @@ def verify_tier_b_ticket_deliverable(ticket_key, repo_root=None):
 
 EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS = 1796018800  # 2026-11-30T07:06:40+01:00 (post-ATT-9896 baseline)
 LEGACY_INFLIGHT_BUNDLE_TICKETS = frozenset({"ATT-9894", "ATT-9895"})
+# ATT-10512: Cutoff past 2026-12-13_02_Spät merge window so ATT-10512 & concurrent in-flight lanes
+# do not self-fail before the new --merge-ticket reconciliation lands; any bundle carrying
+# integrated_commit is enforced immediately regardless of timestamp.
+INTEGRATION_ANCESTRY_CUTOFF_UTC = datetime.datetime(2026, 12, 13, 21, 0, 0, tzinfo=datetime.timezone.utc)
+LEGACY_INFLIGHT_ANCESTRY_TICKETS = frozenset({"ATT-10512", "ATT-8977", "ATT-10477", "ATT-10460"})
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+
+
+def _parse_iso_utc(ts_value):
+    """Parses an ISO-8601 timestamp into a timezone-aware UTC datetime, or returns None."""
+    raw = str(ts_value or "").strip()
+    if not raw:
+        return None
+    if raw.endswith("Z"):
+        raw = raw[:-1] + "+00:00"
+    try:
+        dt = datetime.datetime.fromisoformat(raw)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=datetime.timezone.utc)
+    return dt.astimezone(datetime.timezone.utc)
+
+
+def _is_git_worktree(repo_root):
+    """Returns True if repo_root is inside a Git working tree."""
+    if not repo_root or not os.path.isdir(repo_root):
+        return False
+    try:
+        res = subprocess.run(
+            ["git", "rev-parse", "--is-inside-work-tree"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0 and res.stdout.strip().lower() == "true"
+    except Exception:
+        return False
+
+
+def _is_commit_ancestor_of_refs(repo_root, sha, refs=None):
+    """
+    Returns True if sha is a valid Git commit object and is an ancestor of at least one ref
+    in refs (default: ['HEAD']). Used to enforce ATT-10512 post-squash reachability.
+    """
+    clean_sha = str(sha or "").strip()
+    if not clean_sha or clean_sha in ("UNKNOWN", "UNKNOWN_COMMIT"):
+        return False
+    try:
+        obj_res = subprocess.run(
+            ["git", "cat-file", "-t", clean_sha],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if obj_res.returncode != 0 or obj_res.stdout.strip() != "commit":
+            return False
+        target_refs = list(refs) if refs else ["HEAD"]
+        for ref in target_refs:
+            anc_res = subprocess.run(
+                ["git", "merge-base", "--is-ancestor", clean_sha, str(ref).strip()],
+                cwd=repo_root,
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if anc_res.returncode == 0:
+                return True
+    except Exception:
+        return False
+    return False
+
+
+def _verify_weekly_manifest_integrity(manifest_path):
+    """Validates a companion weekly_*.manifest.json SHA-256 file map (stdlib-only)."""
+    import hashlib
+    if not os.path.isfile(manifest_path):
+        return False, [f"ERROR: Weekly manifest missing: {manifest_path}"], None
+    try:
+        with open(manifest_path, "r", encoding="utf-8") as mf:
+            manifest = json.load(mf)
+    except Exception as exc:
+        return False, [f"ERROR: Failed to parse weekly manifest {manifest_path}: {exc}"], None
+    if not isinstance(manifest, dict):
+        return False, [f"ERROR: Weekly manifest {manifest_path} must be a JSON object."], None
+    files_map = manifest.get("files")
+    if not isinstance(files_map, dict) or not files_map:
+        return False, [f"ERROR: Weekly manifest {manifest_path} missing non-empty files hash map."], manifest
+    manifest_dir = os.path.dirname(os.path.abspath(manifest_path))
+    errors = []
+    for rel_name, expected_sha in sorted(files_map.items()):
+        target_file = os.path.join(manifest_dir, rel_name)
+        if not os.path.isfile(target_file):
+            errors.append(f"ERROR: Weekly manifest artifact missing: {rel_name}")
+            continue
+        h = hashlib.sha256()
+        with open(target_file, "rb") as fh:
+            for chunk in iter(lambda: fh.read(65536), b""):
+                h.update(chunk)
+        if h.hexdigest() != expected_sha:
+            errors.append(
+                f"ERROR: Weekly manifest SHA-256 mismatch for {rel_name}: expected {expected_sha}, got {h.hexdigest()}"
+            )
+    if errors:
+        return False, errors, manifest
+    return True, [], manifest
 
 
 def _validate_generated_by_provenance(prov, label, errors):
@@ -903,15 +1046,22 @@ def _validate_junit_summary_payload(
     return sum_tests, len(suites)
 
 
-def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance=False):
+def verify_ticket_evidence_bundle(
+    ticket_key,
+    repo_root=None,
+    require_provenance=False,
+    require_ancestry=None,
+    ancestry_refs=None,
+):
     """
-    ATT-9544 / ATT-9896: Verify a per-ticket machine-generated evidence bundle at
+    ATT-9544 / ATT-9896 / ATT-10512: Verify a per-ticket machine-generated evidence bundle at
     docs/engineering/test_evidence/tickets/<KEY>/:
       - manifest.json SHA-256 hashes, commit_sha, run_started_utc
       - evidence_summary.json + mandatory screenshots for UI tickets
       - Compact junit_summary.json (no raw junit/*.xml copies) OR legacy junit/*.xml bundles
       - JUnit total cross-check against evidence_summary.json android_test_summary.ran
       - Tool provenance (generated_by) when present or when require_provenance=True
+      - Commit / integrated_commit ancestry on sprint/develop/HEAD refs (post-cutoff or require_ancestry=True)
     """
     import hashlib
     root = repo_root or os.getcwd()
@@ -987,6 +1137,58 @@ def verify_ticket_evidence_bundle(ticket_key, repo_root=None, require_provenance
                             )
         except Exception as exc:
             errors.append(f"Invalid evidence_summary.json: {exc}")
+
+    # ATT-10512 (C50-02): Enforce commit_sha or integrated_commit ancestry on HEAD / sprint / develop refs
+    man_commit = str(manifest.get("commit_sha") or manifest.get("commit") or "").strip()
+    sum_commit = str((summary or {}).get("commit_sha") or (summary or {}).get("commit") or "").strip() if summary else ""
+    if man_commit and sum_commit and man_commit != sum_commit:
+        errors.append(f"manifest.json commit_sha ({man_commit}) does not match evidence_summary.json ({sum_commit})")
+    man_integrated = str(manifest.get("integrated_commit") or "").strip()
+    sum_integrated = str((summary or {}).get("integrated_commit") or "").strip() if summary else ""
+    if summary is not None and bool(man_integrated) != bool(sum_integrated):
+        errors.append(
+            f"integrated_commit asymmetry between manifest.json ({man_integrated or 'None'}) "
+            f"and evidence_summary.json ({sum_integrated or 'None'})"
+        )
+    elif man_integrated and sum_integrated and man_integrated != sum_integrated:
+        errors.append(
+            f"manifest.json integrated_commit ({man_integrated}) does not match evidence_summary.json ({sum_integrated})"
+        )
+    effective_commit = man_commit or sum_commit
+    effective_integrated = sum_integrated if summary is not None else man_integrated
+    if summary is not None and man_integrated != sum_integrated:
+        effective_integrated = ""
+    parsed_run_ts = _parse_iso_utc(manifest.get("run_started_utc") or (summary or {}).get("run_started_utc"))
+    in_git = _is_git_worktree(root)
+    if require_ancestry is False:
+        enforce_ancestry = False
+    elif require_ancestry is True:
+        enforce_ancestry = True
+    else:
+        is_post_cutoff_ticket = (
+            ticket_key not in LEGACY_INFLIGHT_ANCESTRY_TICKETS
+            and parsed_run_ts is not None
+            and parsed_run_ts >= INTEGRATION_ANCESTRY_CUTOFF_UTC
+        )
+        enforce_ancestry = bool(
+            in_git
+            and (
+                bool(effective_integrated)
+                or is_post_cutoff_ticket
+            )
+        )
+    if enforce_ancestry:
+        if not in_git:
+            errors.append(
+                "Cannot verify commit/integrated_commit ancestry outside a Git repository (ATT-10512)"
+            )
+        else:
+            candidates = [c for c in (effective_commit, effective_integrated) if c]
+            if not any(_is_commit_ancestor_of_refs(root, c, refs=ancestry_refs) for c in candidates):
+                errors.append(
+                    f"Neither commit ({effective_commit or 'None'}) nor integrated_commit "
+                    f"({effective_integrated or 'None'}) is an ancestor of HEAD (ATT-10512)"
+                )
 
     junit_summary_path = os.path.join(bundle_dir, "junit_summary.json")
     is_compact = (
@@ -1986,12 +2188,13 @@ def _collect_po_session_review_deviations(rev_dir):
     return deviations
 
 
-def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_deviations=False):
+def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_deviations=False, require_signed=None):
     """
-    REQ-PRO-062.4 / TST-PRO-062.2 / REQ-PRO-142.3 (ATT-9516):
+    REQ-PRO-062.4 / TST-PRO-062.2 / REQ-PRO-142.3 (ATT-9516) / REQ-PRO-165 (ATT-10506):
     Verifies that independent QA review records (Weekly PO Decision Session / Cross-Vendor AI /
-    historical Ceremony 2) exist in docs/engineering/reviews/ and satisfy schema requirements,
-    while prominently surfacing any NOT PERFORMED / SKIPPED records as open deviations.
+    historical Ceremony 2) exist in docs/engineering/reviews/ and satisfy schema & git-backed
+    authenticity requirements, while prominently surfacing any NOT PERFORMED / SKIPPED records
+    as open deviations and unsigned-commit advisories.
     """
     if repo_root is None:
         repo_root = os.getcwd()
@@ -2107,6 +2310,17 @@ def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_de
             return False, [f"ERROR: No valid, non-empty independent review records found in {rev_dir}"]
 
         msgs = [f"PASS: Verified {valid_files} independent review record(s) in {rev_dir}."]
+        ledger_ok = True
+        ledger_errors = []
+        if has_po_sessions:
+            ledger_ok, ledger_errors, ledger_advisories = verify_po_sessions_ledger(
+                repo_root=repo_root,
+                po_sessions_path=os.path.join(rev_dir, "po_sessions.jsonl"),
+                require_signed=require_signed,
+            )
+            msgs.extend(ledger_advisories)
+            if not ledger_ok:
+                msgs.extend(ledger_errors)
         for dev in po_deviations:
             msgs.append(dev)
         if deferred_records:
@@ -2115,6 +2329,8 @@ def verify_independent_reviews(sprint_name=None, repo_root=None, fail_on_open_de
                 f"NOT PERFORMED / SKIPPED in {rev_dir} (per-Schicht Layer-4 superseded by weekly PO decision session "
                 f"in po_weekly_session.py / Wochen Review & Retro)."
             )
+        if not ledger_ok:
+            return False, msgs
         if fail_on_open_deviations and (po_deviations or deferred_records):
             return False, msgs
         return True, msgs
@@ -2561,17 +2777,78 @@ def _verify_merge_safety_manifest_evidence(target_id, candidates, repo_root):
     ]
 
 
-def verify_test_evidence(target_id=None, repo_root=None):
+def verify_test_evidence(target_id=None, repo_root=None, require_ancestry=None, ancestry_refs=None):
     """
-    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3:
+    REQ-PRO-100.4 / TST-PRO-100.2 / REQ-PRO-162.3 / REQ-PRO-153.3:
     Verifies that persistent test and coverage evidence records in docs/engineering/test_evidence/
-    conform to schema and report zero test failures, and recognizes Merge-Safety Gate manifests
-    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs.
+    conform to schema and report zero test failures, recognizes Merge-Safety Gate manifests
+    referencing per-ticket SHA-256 bundles and the latest Daily Tier-2 baseline without synthetic sprint XMLs,
+    and enforces weekly_*.manifest.json SHA-256 integrity + commit/integrated_commit ancestry on post-cutoff baselines.
     """
     if repo_root is None:
         repo_root = os.getcwd()
 
     evidence_dir = os.path.join(repo_root, "docs", "engineering", "test_evidence")
+    in_git = _is_git_worktree(repo_root)
+
+    def _validate_weekly_record(json_path, data):
+        fname = os.path.basename(json_path)
+        if not fname.startswith("weekly_"):
+            return []
+        rec_errors = []
+        stem = fname[:-5]
+        manifest_path = os.path.join(os.path.dirname(json_path), f"{stem}.manifest.json")
+        manifest_data = None
+        if os.path.isfile(manifest_path):
+            m_ok, m_errs, manifest_data = _verify_weekly_manifest_integrity(manifest_path)
+            if not m_ok:
+                rec_errors.extend(m_errs)
+        ts_val = _parse_iso_utc(data.get("timestamp"))
+        eff_commit = str(data.get("commit") or "").strip()
+        eff_integrated = str(data.get("integrated_commit") or "").strip()
+        if isinstance(manifest_data, dict):
+            m_int = str(manifest_data.get("integrated_commit") or "").strip()
+            if bool(eff_integrated) != bool(m_int):
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} integrated_commit ({eff_integrated or 'None'}) "
+                    f"asymmetric with manifest ({m_int or 'None'})."
+                )
+                eff_integrated = ""
+            elif m_int and eff_integrated and m_int != eff_integrated:
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} integrated_commit ({eff_integrated}) != manifest ({m_int})."
+                )
+                eff_integrated = ""
+
+        if require_ancestry is False:
+            check_anc = False
+        elif require_ancestry is True:
+            check_anc = True
+        else:
+            check_anc = bool(
+                in_git
+                and (
+                    (ts_val is not None and ts_val >= INTEGRATION_ANCESTRY_CUTOFF_UTC)
+                    or bool(eff_integrated)
+                )
+            )
+        if check_anc:
+            if not os.path.isfile(manifest_path):
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} missing companion SHA-256 manifest {stem}.manifest.json (ATT-10512)."
+                )
+            if not in_git:
+                rec_errors.append(
+                    f"ERROR: Weekly evidence {fname} ancestry verification requires a Git repository (ATT-10512)."
+                )
+            else:
+                cands = [c for c in (eff_commit, eff_integrated) if c]
+                if not any(_is_commit_ancestor_of_refs(repo_root, c, refs=ancestry_refs) for c in cands):
+                    rec_errors.append(
+                        f"ERROR: Weekly evidence {fname} neither commit ({eff_commit or 'None'}) nor "
+                        f"integrated_commit ({eff_integrated or 'None'}) is an ancestor of HEAD (ATT-10512)."
+                    )
+        return rec_errors
 
     if target_id and str(target_id).strip():
         clean_target = str(target_id).strip()
@@ -2611,6 +2888,9 @@ def verify_test_evidence(target_id=None, repo_root=None):
             errors = unit_tests.get("errors", 0)
             if failures > 0 or errors > 0:
                 return False, [f"ERROR: Test evidence for '{target_id}' reports {failures} failure(s) and {errors} error(s)."]
+            w_errs = _validate_weekly_record(found_json, data)
+            if w_errs:
+                return False, w_errs
         except Exception as e:
             return False, [f"ERROR: Failed to parse test evidence JSON {found_json}: {e}"]
 
@@ -2619,8 +2899,8 @@ def verify_test_evidence(target_id=None, repo_root=None):
     if not os.path.isdir(evidence_dir):
         return False, [f"ERROR: Test evidence directory does not exist: {evidence_dir} (REQ-PRO-100.1)."]
 
-    all_files = os.listdir(evidence_dir)
-    json_files = [f for f in all_files if f.endswith(".json")]
+    all_files = sorted(os.listdir(evidence_dir))
+    json_files = [f for f in all_files if f.endswith(".json") and not f.endswith(".manifest.json")]
 
     if not json_files:
         readme_path = os.path.join(evidence_dir, "README.md")
@@ -2640,6 +2920,10 @@ def verify_test_evidence(target_id=None, repo_root=None):
             errors = unit_tests.get("errors", 0)
             if failures > 0 or errors > 0:
                 diagnostics.append(f"ERROR: Test evidence {jf} reports {failures} failure(s) and {errors} error(s).")
+                has_failing = True
+            w_errs = _validate_weekly_record(jp, data)
+            if w_errs:
+                diagnostics.extend(w_errs)
                 has_failing = True
         except Exception as e:
             diagnostics.append(f"ERROR: Failed to parse test evidence {jf}: {e}")
@@ -4227,6 +4511,20 @@ def verify_req_descriptions(
 
 # --- Diff-Scoped Requirement Quality Linter (REQ-PRO-161 / ATT-9522, Finding C-08) ---
 
+REQ_QUALITY_CODIFICATION_CUTOFF_TS = 1796943018  # 2026-12-10T23:50:18+01:00 (307d0c55 / ATT-9522)
+
+_WEEKLY_REQ_METADATA_LINE_RE = re.compile(
+    r"^(?:"
+    r"-\s+\*\*(?:System Requirement\(s\)|Status|Jira|Tests|Priority|Type|Verification Method|"
+    r"Implementation|Target Release|Localization Parity|Component|Reverted By)\*\*:"
+    r"|\*\*(?:Document ID|Version|Status|Approver|Last-Approved-Baseline|Working-Tip-State|"
+    r"Domain|Prefixes|Scope|Total Requirements|Total Tests|Target Release)\*\*:"
+    r")"
+)
+_WEEKLY_NON_TERMINAL_HEADING_STATUS_RE = re.compile(
+    r"\s*\[(?:Planned|Implemented|Verified|Open)\]\s*$"
+)
+
 REQ_QUALITY_CANONICAL_STATUSES = (
     "[Planned]",
     "[Implemented]",
@@ -4479,17 +4777,105 @@ def evaluate_requirement_quality(req_id, block_text):
     }
 
 
+def _resolve_weekly_req_quality_base(base_ref, repo_root, cutoff_ts):
+    """
+    In `--weekly` mode, advances `base_ref` to the latest commit in `base_ref..HEAD` at or before
+    `cutoff_ts` (REQ-PRO-161 codification, ATT-9522) when `base_ref` predates codification,
+    avoiding retroactive Q1-Q5 failures on pre-rule edits while preserving all post-rule edits.
+    """
+    if not cutoff_ts or not base_ref:
+        return base_ref
+    resolved = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root) or base_ref
+    try:
+        base_ts_out = subprocess.check_output(
+            ["git", "log", "-n", "1", "--format=%ct", resolved],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").strip()
+        base_ts = int(base_ts_out) if base_ts_out else None
+    except Exception:
+        base_ts = None
+
+    if base_ts is not None and base_ts >= cutoff_ts:
+        return base_ref
+
+    try:
+        rows = subprocess.check_output(
+            ["git", "log", "--format=%H%x1f%ct", f"{resolved}..HEAD"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace").splitlines()
+        for row in rows:
+            if "\x1f" not in row:
+                continue
+            sha, ts_s = row.split("\x1f", 1)
+            try:
+                ts = int(ts_s.strip())
+            except ValueError:
+                continue
+            if ts <= cutoff_ts:
+                return sha.strip()
+    except Exception:
+        pass
+    return base_ref
+
+
+def _is_weekly_metadata_only_req_edit(req_id, changed_lines, newly_added_headings):
+    """
+    Returns True when a touched REQ in `--weekly` mode had exclusively metadata-only line edits
+    (e.g. `System Requirement(s)`, `Status`, `Jira`, `Tests`, `Last-Approved-Baseline`) or pure
+    non-terminal heading status promotions until Wave 4 (`ATT-10447`) completes.
+    Newly added REQ headings are never exempted.
+    """
+    if req_id in newly_added_headings:
+        return False
+    if not changed_lines:
+        return False
+
+    heading_re = re.compile(rf"^#{{2,4}}\s*{re.escape(req_id)}(?:[:\s]|$)")
+    minus_headings = []
+    plus_headings = []
+    for sign, body in changed_lines:
+        if heading_re.match(body):
+            if sign == "-":
+                minus_headings.append(body)
+            else:
+                plus_headings.append(body)
+            continue
+        if not _WEEKLY_REQ_METADATA_LINE_RE.match(body):
+            return False
+
+    if minus_headings or plus_headings:
+        if len(minus_headings) != len(plus_headings):
+            return False
+        for mh, ph in zip(minus_headings, plus_headings):
+            if not (
+                _WEEKLY_NON_TERMINAL_HEADING_STATUS_RE.search(mh)
+                and _WEEKLY_NON_TERMINAL_HEADING_STATUS_RE.search(ph)
+            ):
+                return False
+            norm_m = _WEEKLY_NON_TERMINAL_HEADING_STATUS_RE.sub("", mh).strip()
+            norm_p = _WEEKLY_NON_TERMINAL_HEADING_STATUS_RE.sub("", ph).strip()
+            if norm_m != norm_p:
+                return False
+    return True
+
+
 def verify_requirement_quality(
     repo_root=None,
     diff_text=None,
     base_ref="develop",
     req_ids=None,
     req_shards=None,
+    weekly=False,
+    codification_cutoff_ts=REQ_QUALITY_CODIFICATION_CUTOFF_TS,
 ):
     """
     Diff-scoped automated SWE.1 requirement-quality linter (REQ-PRO-161 / ATT-9522 / Finding C-08).
     Evaluates rules Q1-Q5 strictly on newly added or modified requirements vs base_ref
     (or an explicit `req_ids` collection), leaving untouched legacy requirements unaffected.
+    When `weekly=True` (REQ-PRO-164.2), scopes strictly to substantive requirement additions/edits
+    after `codification_cutoff_ts` and exempts metadata-only lines until Wave 4 (`ATT-10447`).
     Returns (success: bool, diagnostics: list[str], report: dict).
     """
     if repo_root is None:
@@ -4498,10 +4884,28 @@ def verify_requirement_quality(
     if req_ids is not None:
         target_ids = sorted(set(req_ids))
     else:
-        if diff_text is None:
-            diff_text = get_git_diff(base_ref=base_ref, repo_root=repo_root)
-        modified_reqs, added_reqs, _ = parse_diff_requirements(diff_text, repo_root=repo_root)
-        target_ids = sorted(modified_reqs | added_reqs)
+        effective_diff = diff_text
+        if effective_diff is None:
+            effective_base = (
+                _resolve_weekly_req_quality_base(base_ref, repo_root, codification_cutoff_ts)
+                if weekly
+                else base_ref
+            )
+            effective_diff = get_git_diff(base_ref=effective_base, repo_root=repo_root)
+        modified_reqs, added_reqs, _, req_changed_lines, newly_added_headings = _scan_diff_requirements(
+            effective_diff, repo_root=repo_root
+        )
+        candidate_ids = sorted(modified_reqs | added_reqs)
+        if weekly:
+            target_ids = [
+                rid
+                for rid in candidate_ids
+                if not _is_weekly_metadata_only_req_edit(
+                    rid, req_changed_lines.get(rid, []), newly_added_headings
+                )
+            ]
+        else:
+            target_ids = candidate_ids
 
     if not target_ids:
         return (
@@ -5914,6 +6318,9 @@ def load_archived_baseline_test_results(repo_root=None, baseline_json_path=None)
         "path": target_path,
         "target": data.get("target", os.path.splitext(os.path.basename(target_path))[0]),
         "commit": data.get("commit", ""),
+        "integrated_commit": data.get("integrated_commit", ""),
+        "overall_result": data.get("overall_result"),
+        "drift_since_baseline": data.get("drift_since_baseline"),
         "timestamp": data.get("timestamp", ""),
         "unit_tests": data.get("unit_tests", {}),
         "correlation_mode": data.get("correlation_mode", "legacy_class_level"),
@@ -7921,6 +8328,17 @@ def verify_architecture_and_system_specs(diff_text=None, repo_root=None, base_re
 DOC_HEADER_CUTOFF_TS = 1794934635  # ATT-8163 baseline commit timestamp; enforces post-ATT-8164 edits
 COMMIT_HYGIENE_CUTOFF_TS = 1794939034  # ATT-8164 baseline commit timestamp; enforces post-ATT-8165 commits
 COMMIT_TRAILER_HYGIENE_CUTOFF_TS = 1796645700  # ATT-9525 baseline timestamp; enforces post-ATT-9525 agent trailers
+PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671  # 9341a99f (2026-12-07); enforces post-Q50-07 append-only po_sessions.jsonl
+_PO_SESSION_TRAILER_BASELINE_RE = re.compile(r"^\s*Human-Approved\s*:\s*(.+?)\bbaseline=([0-9a-fA-F]{7,40})\b(.*)$")
+_AGENT_CONTAMINATION_TRAILER_RE = re.compile(r"^\s*(?:Agent-Role|Agent-Model|AI-Role|Jira-Actor)\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
+_INTERACTIVE_PO_TRAILER_RE = re.compile(r"^\s*Interactive-PO\s*:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
+_HUMAN_APPROVED_LINE_RE = re.compile(r"^\s*Human-Approved\s*:\s*(.+?)\s*$", re.MULTILINE)
+# Pinned pre-Q50-07 legacy records (still live-verified in git for commit, ancestry, reachability, approver & trailer).
+_PRE_CUTOFF_LEGACY_PO_SESSIONS = {
+    ("2026-KW47", "15917fac1f1c4d7c7047aa647eda511ae91c1107"): ("42075fc94445c10c3adb7cb9884665b1a367bbd0", "Rainer Blind (PO)"),
+    ("2026-KW48", "3d0dfa29c8f38f1908c856b9aa26393a9606a625"): ("9341a99f32fe51171de17449ae42aeb3ef742006", "Rainer Blind (PO)"),
+}
+_PRE_CUTOFF_CUMULATIVE_SESSION_WEEKS = {"9341a99f32fe51171de17449ae42aeb3ef742006": frozenset({"2026-KW48", "2026-KW49"})}
 _CONFLICT_MARKER_LINE_RE = re.compile(r"^(?:<{7}(?: .*)?|={7}|>{7}(?: .*)?)$")
 _COMMIT_TICKET_KEY_RE = re.compile(r"\bATT-\d+\b")
 _PO_OVERRIDE_NO_TICKET_RE = re.compile(r"\[PO-OVERRIDE:\s*NO-TICKET\]", re.IGNORECASE)
@@ -7998,53 +8416,230 @@ def _sha_prefix_match(sha_a, sha_b):
     return a.startswith(b) or b.startswith(a)
 
 
-def _is_authentic_po_session_record(rec):
-    """Validates that a po_sessions.jsonl row represents an authentic human-approved baseline."""
+def _is_syntactic_po_session_record(rec):
+    """Syntactic validation for APPROVED po_sessions.jsonl row (REQ-PRO-165.1)."""
     if not isinstance(rec, dict) or rec.get("status") != "APPROVED":
         return False
     iso_week = str(rec.get("iso_week") or "").strip()
     baseline_sha = str(rec.get("baseline_sha") or "").strip()
-    if not re.match(r"^\d{4}-KW\d{2}$", iso_week):
+    approver = str(rec.get("approver") or "").strip()
+    if not (re.match(r"^\d{4}-KW\d{2}$", iso_week) and re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha) and _is_human_approver(approver)):
         return False
-    if not re.match(r"^[0-9a-fA-F]{7,40}$", baseline_sha):
+    raw_trailer = rec.get("human_approved_trailer")
+    if not isinstance(raw_trailer, str) or "\n" in raw_trailer or "\r" in raw_trailer:
         return False
-    if not _is_human_approver(rec.get("approver")):
-        return False
-    trailer = str(rec.get("human_approved_trailer") or "")
-    if not _HUMAN_TRAILER_RE.search(trailer):
+    m_tr = _PO_SESSION_TRAILER_BASELINE_RE.match(raw_trailer.strip())
+    if not m_tr or approver not in m_tr.group(1) or not _sha_prefix_match(m_tr.group(2), baseline_sha):
         return False
     try:
-        if float(rec.get("minutes") or 0) <= 0:
-            return False
+        mins = float(rec.get("minutes"))
+        return math.isfinite(mins) and mins > 0
     except (TypeError, ValueError):
         return False
-    return True
 
 
-def load_authentic_po_sessions(repo_root=None, po_sessions_path=None):
-    """Loads authentic Human-Approved baseline records from po_sessions.jsonl."""
-    if po_sessions_path is None:
-        if repo_root is None:
-            repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
-        po_sessions_path = os.path.join(repo_root, "docs", "engineering", "reviews", "po_sessions.jsonl")
-    if not os.path.isfile(po_sessions_path):
-        return []
-    records = []
+def _git_run_checked(args, cwd, timeout=15):
     try:
-        with open(po_sessions_path, "r", encoding="utf-8") as fh:
+        p = subprocess.run(["git", "-C", cwd] + list(args), stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, timeout=timeout, check=False)
+        return p.returncode, p.stdout
+    except Exception:
+        return 1, ""
+
+
+def _commit_has_unapproved_agent_contamination(commit_msg):
+    """True if commit carries Agent-Role/Agent-Model/AI-Role/Jira-Actor without valid human Interactive-PO."""
+    if not _AGENT_CONTAMINATION_TRAILER_RE.search(commit_msg or ""):
+        return False
+    return not any(
+        _is_human_approver(m.group(1).strip()) and not _SYNTHETIC_HUMAN_APPROVED_RE.match(m.group(1).strip())
+        for m in _INTERACTIVE_PO_TRAILER_RE.finditer(commit_msg or "")
+    )
+
+
+def _resolve_require_signed(require_signed):
+    return bool(require_signed) if require_signed is not None else str(os.environ.get("ATT_REQUIRE_SIGNED_PO_COMMITS") or "").strip() == "1"
+
+
+def _po_session_row_signature(rec):
+    """Canonical tuple binding all security-relevant fields of a syntactically valid APPROVED row."""
+    return (str(rec.get("iso_week") or "").strip(), str(rec.get("baseline_sha") or "").strip().lower(), str(rec.get("approver") or "").strip(), str(rec.get("human_approved_trailer") or "").strip(), round(float(rec.get("minutes")), 1), str(rec.get("notes") or ""), rec.get("recorded_at"))
+
+
+def _snapshot_matches_approved_row(snap_text, rec, resolved_sha):
+    target_sig = _po_session_row_signature(rec)
+    for sln in (snap_text or "").splitlines():
+        s = sln.strip()
+        if not s:
+            continue
+        try:
+            srec = json.loads(s)
+        except Exception:
+            continue
+        if _is_syntactic_po_session_record(srec) and _po_session_row_signature(srec) == target_sig and _sha_prefix_match(str(srec.get("baseline_sha") or ""), resolved_sha):
+            return True
+    return False
+
+
+def _validate_po_session_record(rec, repo_root=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Git-backed authenticity validation for APPROVED po_sessions.jsonl row (REQ-PRO-165.1/.4). Returns (ok, reason, meta)."""
+    if not _is_syntactic_po_session_record(rec):
+        return False, "failed syntactic APPROVED record / mandatory Human-Approved baseline=<sha> checks", {}
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    eff_signed = _resolve_require_signed(require_signed)
+    iso_week = str(rec.get("iso_week") or "").strip()
+    baseline_sha = str(rec.get("baseline_sha") or "").strip()
+    approver = str(rec.get("approver") or "").strip()
+    trailer = str(rec.get("human_approved_trailer") or "").strip()
+    trailer_sha = _PO_SESSION_TRAILER_BASELINE_RE.match(trailer).group(2).strip()
+
+    rc_rev, out_rev = _git_run_checked(["rev-parse", "--verify", "--quiet", f"{baseline_sha}^{{commit}}"], root)
+    resolved_sha = out_rev.strip().lower()
+    if rc_rev != 0 or not re.match(r"^[0-9a-f]{40}$", resolved_sha) or not _sha_prefix_match(baseline_sha, resolved_sha):
+        return False, f"baseline_sha '{baseline_sha}' does not resolve to a real git commit in {root}", {}
+    if not _sha_prefix_match(trailer_sha, resolved_sha):
+        return False, f"trailer baseline '{trailer_sha}' does not match resolved baseline commit '{resolved_sha}'", {}
+
+    meta = {"iso_week": iso_week, "resolved_baseline_sha": resolved_sha, "session_sha": None, "legacy_grandfathered": False, "sig_status": None, "advisory": None}
+    if not require_trailer_commit:
+        return True, "ok (staged baseline commit verified)", meta
+
+    rc_log, out_log = _git_run_checked(["log", "HEAD", "--fixed-strings", f"--grep={trailer}", "--format=%H"], root)
+    candidates = [ln.strip().lower() for ln in out_log.splitlines() if ln.strip()] if rc_log == 0 else []
+    matched_sha, rejections = None, []
+    for c_sha in candidates:
+        rc_b, body = _git_run_checked(["show", "-s", "--format=%B", c_sha], root)
+        if rc_b != 0 or trailer not in [ln.strip() for ln in body.splitlines()]:
+            continue
+        if _commit_has_unapproved_agent_contamination(body):
+            rejections.append(f"commit {c_sha[:8]} carries autonomous agent trailers without valid Interactive-PO:")
+            continue
+        if _git_run_checked(["merge-base", "--is-ancestor", resolved_sha, c_sha], root)[0] != 0:
+            rejections.append(f"baseline {resolved_sha[:8]} is not an ancestor of trailer commit {c_sha[:8]}")
+            continue
+        snap = _git_show_path_at(c_sha, "docs/engineering/reviews/po_sessions.jsonl", root)
+        if snap is not None and not _snapshot_matches_approved_row(snap, rec, resolved_sha):
+            rejections.append(f"commit {c_sha[:8]} po_sessions.jsonl snapshot does not match row content (minutes/notes/approver/trailer/recorded_at) for {iso_week} @ {resolved_sha[:8]}")
+            continue
+        matched_sha = c_sha
+        break
+
+    if matched_sha is None and allow_legacy_cumulative:
+        legacy = _PRE_CUTOFF_LEGACY_PO_SESSIONS.get((iso_week, resolved_sha))
+        if legacy is not None:
+            exp_sha, exp_app = legacy
+            if approver != exp_app:
+                return False, f"legacy record {iso_week} approver '{approver}' does not match pinned approver '{exp_app}'", meta
+            rc_lr, out_lr = _git_run_checked(["rev-parse", "--verify", "--quiet", f"{exp_sha}^{{commit}}"], root)
+            rc_lb, leg_body = _git_run_checked(["show", "-s", "--format=%B", exp_sha], root)
+            has_ha = any(exp_app in m.group(1) and not _SYNTHETIC_HUMAN_APPROVED_RE.match(m.group(1).strip()) for m in _HUMAN_APPROVED_LINE_RE.finditer(leg_body or ""))
+            if (rc_lr == 0 and out_lr.strip().lower() == exp_sha and rc_lb == 0 and has_ha
+                    and _git_run_checked(["merge-base", "--is-ancestor", resolved_sha, exp_sha], root)[0] == 0
+                    and _git_run_checked(["merge-base", "--is-ancestor", exp_sha, "HEAD"], root)[0] == 0
+                    and not _commit_has_unapproved_agent_contamination(leg_body)):
+                matched_sha = exp_sha
+                meta["legacy_grandfathered"] = True
+
+    if matched_sha is None:
+        return False, "; ".join(rejections) if rejections else f"no reachable git commit carries exact Human-Approved trailer '{trailer}' with ancestor {resolved_sha[:8]}", meta
+
+    meta["session_sha"] = matched_sha
+    rc_sig, out_sig = _git_run_checked(["show", "-s", "--format=%G?", matched_sha], root)
+    sig_status = out_sig.strip() if rc_sig == 0 else ""
+    meta["sig_status"] = sig_status
+    if eff_signed and sig_status not in ("G", "U"):
+        return False, f"backing PO session commit {matched_sha[:8]} is not validly signed (git %G?='{sig_status or 'N'}'; --require-signed-po-commits active)", meta
+
+    advisories = []
+    if meta["legacy_grandfathered"]:
+        advisories.append(f"INFO: {iso_week} verified via pinned pre-Q50-07 legacy commit {matched_sha[:8]} (live ancestry & approver verified).")
+    if not eff_signed and sig_status not in ("G", "U"):
+        advisories.append(f"INFO (Unsigned PO Commit Advisory): {iso_week} backing commit {matched_sha[:8]} is unsigned (%G?='{sig_status or 'N'}'; enable commit signing + --require-signed-po-commits for cryptographic non-repudiation).")
+    if advisories:
+        meta["advisory"] = " | ".join(advisories)
+    return True, "ok", meta
+
+
+def _is_authentic_po_session_record(rec, repo_root=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Validates that a po_sessions.jsonl row represents an authentic git-backed human-approved baseline."""
+    return _validate_po_session_record(rec, repo_root=repo_root, require_trailer_commit=require_trailer_commit, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)[0]
+
+
+def resolve_latest_po_sessions(records):
+    """Resolves the latest chronologically appended row per iso_week."""
+    latest = {}
+    for rec in records or ():
+        if isinstance(rec, dict) and rec.get("iso_week"):
+            latest[str(rec.get("iso_week")).strip()] = rec
+    return latest
+
+
+def load_authentic_po_sessions(repo_root=None, po_sessions_path=None, require_trailer_commit=True, require_signed=None, allow_legacy_cumulative=True):
+    """Loads authentic git-backed Human-Approved baseline records (latest row per week) from po_sessions.jsonl."""
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(path):
+        return []
+    raw_records = []
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
             for line in fh:
-                line = line.strip()
-                if not line:
-                    continue
-                try:
-                    rec = json.loads(line)
-                except Exception:
-                    continue
-                if _is_authentic_po_session_record(rec):
-                    records.append(rec)
+                if line.strip():
+                    try:
+                        rec = json.loads(line)
+                        if isinstance(rec, dict):
+                            raw_records.append(rec)
+                    except Exception:
+                        pass
     except OSError:
         return []
-    return records
+    latest_by_week = resolve_latest_po_sessions(raw_records)
+    return [latest_by_week[w] for w in sorted(latest_by_week) if _is_authentic_po_session_record(latest_by_week[w], repo_root=root, require_trailer_commit=require_trailer_commit, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)]
+
+
+def verify_po_sessions_ledger(repo_root=None, po_sessions_path=None, require_signed=None, allow_legacy_cumulative=True):
+    """Audits every row in po_sessions.jsonl (all APPROVED rows, malformed JSON, cross-week replay; skips git on NOT_PERFORMED)."""
+    root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    path = po_sessions_path or os.path.join(root, "docs", "engineering", "reviews", "po_sessions.jsonl")
+    if not os.path.isfile(path):
+        return True, [], []
+    errors, advisories, session_sha_weeks = [], [], {}
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            raw_lines = fh.readlines()
+    except OSError as exc:
+        return False, [f"ERROR: Failed to read {path}: {exc}"], []
+    for lineno, raw in enumerate(raw_lines, start=1):
+        s = raw.strip()
+        if not s:
+            continue
+        try:
+            rec = json.loads(s)
+        except Exception as exc:
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} contains malformed JSON: {exc} (REQ-PRO-165.1).")
+            continue
+        if not isinstance(rec, dict):
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} is not a JSON object (REQ-PRO-165.1).")
+            continue
+        st = str(rec.get("status") or "").strip().upper()
+        if st in ("NOT_PERFORMED", "NOT PERFORMED", "SKIPPED"):
+            continue
+        if st != "APPROVED":
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} has unsupported status '{rec.get('status')}' (REQ-PRO-165.1).")
+            continue
+        ok, reason, meta = _validate_po_session_record(rec, repo_root=root, require_trailer_commit=True, require_signed=require_signed, allow_legacy_cumulative=allow_legacy_cumulative)
+        if not ok:
+            errors.append(f"ERROR: po_sessions.jsonl line {lineno} ({rec.get('iso_week')}) failed authenticity verification: {reason} (REQ-PRO-165.1).")
+            continue
+        if meta.get("session_sha") and meta.get("iso_week"):
+            session_sha_weeks.setdefault(meta["session_sha"], set()).add(meta["iso_week"])
+        if meta.get("advisory"):
+            advisories.append(meta["advisory"])
+    for s_sha, weeks in sorted(session_sha_weeks.items()):
+        if len(weeks) > 1:
+            allowed = _PRE_CUTOFF_CUMULATIVE_SESSION_WEEKS.get(s_sha, frozenset()) if allow_legacy_cumulative else frozenset()
+            if not weeks.issubset(allowed):
+                errors.append(f"ERROR: po_sessions.jsonl cross-week replay detected: backing session commit {s_sha[:8]} is reused across distinct ISO weeks {sorted(weeks)} (REQ-PRO-165.1).")
+    return len(errors) == 0, errors, advisories
 
 
 def is_authentic_baseline_anchor(iso_week, sha, po_sessions):
@@ -8418,8 +9013,25 @@ def _is_human_approver(approver):
     return not bool(_UNAPPROVED_APPROVER_RE.search(approver.strip()))
 
 
+def _git_show_path_at(rev, rel_path, repo_root):
+    """Returns file text at `<rev>:<rel_path>`, or None if absent."""
+    try:
+        return subprocess.check_output(
+            ["git", "show", f"{rev}:{rel_path}"],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+    except Exception:
+        return None
+
+
 def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
-    """Returns (wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff) for rel_path."""
+    """
+    Inspects working-tree status, base snapshot, and chronological commits in `resolved_base..HEAD`
+    for `rel_path`.
+    Returns (wt_dirty, old_text, commit_steps, all_pre_cutoff), where `commit_steps` is a
+    chronological list of `(sha_or_None, commit_ts_or_None, has_human_trailer, text_at_step)`.
+    """
     wt_dirty = False
     try:
         wt_out = subprocess.check_output(
@@ -8431,68 +9043,62 @@ def _inspect_git_path_signoff(rel_path, resolved_base, repo_root, cutoff_ts):
     except Exception:
         wt_dirty = False
 
-    old_text = None
+    old_text = _git_show_path_at(resolved_base, rel_path, repo_root)
+
+    commit_steps = []
+    all_pre_cutoff = False
     try:
-        old_text = subprocess.check_output(
-            ["git", "show", f"{resolved_base}:{rel_path}"],
+        log_out = subprocess.check_output(
+            ["git", "log", "--reverse", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
             cwd=repo_root,
             stderr=subprocess.DEVNULL,
-        ).decode("utf-8", errors="replace")
-    except Exception:
-        old_text = None
-
-    latest_has_human_trailer = False
-    all_pre_cutoff = False
-    if not wt_dirty:
-        try:
-            log_out = subprocess.check_output(
-                ["git", "log", "--format=%H%x1f%ct", f"{resolved_base}..HEAD", "--", rel_path],
-                cwd=repo_root,
-                stderr=subprocess.DEVNULL,
-            ).decode("utf-8", errors="replace").splitlines()
-            parsed_commits = []
-            for row in log_out:
-                if "\x1f" not in row:
-                    continue
-                c_sha, c_ts = row.split("\x1f", 1)
-                parsed_commits.append((c_sha.strip(), int(c_ts.strip())))
-            commit_shas = [c[0] for c in parsed_commits]
-            if parsed_commits and all(ts <= cutoff_ts for _, ts in parsed_commits):
-                all_pre_cutoff = True
-            if commit_shas:
+        ).decode("utf-8", errors="replace").splitlines()
+        parsed_commits = []
+        for row in log_out:
+            if "\x1f" not in row:
+                continue
+            c_sha, c_ts = row.split("\x1f", 1)
+            parsed_commits.append((c_sha.strip(), int(c_ts.strip())))
+        if not wt_dirty and parsed_commits and all(ts <= cutoff_ts for _, ts in parsed_commits):
+            all_pre_cutoff = True
+        if not all_pre_cutoff:
+            for c_sha, c_ts in parsed_commits:
                 msg = subprocess.check_output(
-                    ["git", "log", "-n", "1", "--format=%B", commit_shas[0]],
+                    ["git", "log", "-n", "1", "--format=%B", c_sha],
                     cwd=repo_root,
                     stderr=subprocess.DEVNULL,
                 ).decode("utf-8", errors="replace")
-                latest_has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg))
-        except Exception:
-            pass
+                has_human_trailer = bool(_HUMAN_TRAILER_RE.search(msg)) and not _commit_has_unapproved_agent_contamination(msg)
+                step_text = _git_show_path_at(c_sha, rel_path, repo_root)
+                commit_steps.append((c_sha, c_ts, has_human_trailer, step_text))
+    except Exception:
+        pass
 
-    return wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff
+    if wt_dirty:
+        abs_wt = os.path.join(repo_root, rel_path)
+        wt_text = None
+        if os.path.isfile(abs_wt):
+            try:
+                with open(abs_wt, "r", encoding="utf-8", errors="replace") as fh:
+                    wt_text = fh.read()
+            except Exception:
+                wt_text = None
+        commit_steps.append((None, None, False, wt_text))
+
+    return wt_dirty, old_text, commit_steps, all_pre_cutoff
 
 
 def _approved_session_keys(jsonl_text):
-    """Returns set of canonical keys for authentic APPROVED rows in jsonl_text."""
+    """Returns set of canonical row signatures for syntactically valid APPROVED rows in jsonl_text."""
     keys = set()
-    if not jsonl_text:
-        return keys
-    for line in jsonl_text.splitlines():
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            rec = json.loads(line)
-        except Exception:
-            continue
-        if _is_authentic_po_session_record(rec):
-            keys.add((
-                str(rec.get("iso_week") or "").strip(),
-                str(rec.get("baseline_sha") or "").strip().lower(),
-                str(rec.get("approver") or "").strip(),
-                str(rec.get("human_approved_trailer") or "").strip(),
-                round(float(rec.get("minutes")), 1),
-            ))
+    for line in (jsonl_text or "").splitlines():
+        if line.strip():
+            try:
+                rec = json.loads(line)
+                if _is_syntactic_po_session_record(rec):
+                    keys.add(_po_session_row_signature(rec))
+            except Exception:
+                pass
     return keys
 
 
@@ -8502,11 +9108,13 @@ def verify_work_product_headers(
     check_diff=True,
     cutoff_ts=DOC_HEADER_CUTOFF_TS,
     po_sessions_path=None,
+    require_signed=None,
 ):
     """
     Validates standardized work-product headers, monotonic version bumps on body changes,
     two-field baseline anchoring ('Last-Approved-Baseline' + 'Working-Tip-State'),
-    and human-only Approved status enforcement (REQ-PRO-120 / GP 2.2 / SUP.8 BP2).
+    git-backed po_sessions.jsonl authenticity + append-only immutability,
+    and human-only Approved status enforcement (REQ-PRO-120 / REQ-PRO-165 / GP 2.2 / SUP.8 BP2).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -8514,14 +9122,23 @@ def verify_work_product_headers(
     sessions_rel = os.path.join("docs", "engineering", "reviews", "po_sessions.jsonl")
     resolved_sessions_path = po_sessions_path or os.path.join(repo_root, sessions_rel)
     authentic_sessions = load_authentic_po_sessions(
-        repo_root=repo_root, po_sessions_path=resolved_sessions_path
+        repo_root=repo_root,
+        po_sessions_path=resolved_sessions_path,
+        require_signed=require_signed,
     )
 
     governed = discover_governed_work_products(repo_root=repo_root)
-    if not governed:
-        return True, ["PASS: Zero governed work products discovered."]
-
     errors = []
+
+    if os.path.isfile(resolved_sessions_path):
+        ledger_ok, ledger_errors, _ = verify_po_sessions_ledger(
+            repo_root=repo_root,
+            po_sessions_path=resolved_sessions_path,
+            require_signed=require_signed,
+        )
+        if not ledger_ok:
+            errors.extend(ledger_errors)
+
     parsed_current = {}
     for rel_path in governed:
         abs_path = os.path.join(repo_root, rel_path)
@@ -8595,20 +9212,48 @@ def verify_work_product_headers(
     if check_diff:
         resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=repo_root)
         if resolved_base:
-            # Guard po_sessions.jsonl against agent-forged APPROVED entries in git diff
-            if po_sessions_path is None and os.path.isfile(resolved_sessions_path):
-                s_dirty, s_old, s_human_trailer, s_pre_cutoff = _inspect_git_path_signoff(
+            # Guard po_sessions.jsonl against agent-forged APPROVED entries, deletion, and in-place rewrites
+            if po_sessions_path is None:
+                s_dirty, s_old, s_steps, s_pre_cutoff = _inspect_git_path_signoff(
                     sessions_rel, resolved_base, repo_root, cutoff_ts
                 )
-                with open(resolved_sessions_path, "r", encoding="utf-8") as sf:
-                    s_cur = sf.read()
-                if not s_pre_cutoff and (s_dirty or (s_old != s_cur)):
-                    new_approved = _approved_session_keys(s_cur) - _approved_session_keys(s_old)
-                    if new_approved and (s_dirty or not s_human_trailer):
-                        errors.append(
-                            f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) without committed "
-                            f"Human-Approved:/Interactive-PO: trailer (REQ-PRO-120.2)."
-                        )
+                s_cur = None
+                if os.path.isfile(resolved_sessions_path):
+                    with open(resolved_sessions_path, "r", encoding="utf-8") as sf:
+                        s_cur = sf.read()
+                if (s_old is not None or s_cur is not None) and not s_pre_cutoff and (s_dirty or (s_old != s_cur)):
+                    append_cutoff_ts = (
+                        PO_SESSION_APPEND_ONLY_CUTOFF_TS if cutoff_ts == DOC_HEADER_CUTOFF_TS else cutoff_ts
+                    )
+                    reported_forged = False
+                    reported_append_only = False
+                    prev_s_txt = s_old
+                    for s_sha, s_ts, s_human_trailer, s_step_txt in s_steps:
+                        if not (s_ts is not None and cutoff_ts and s_ts <= cutoff_ts):
+                            new_approved = _approved_session_keys(s_step_txt) - _approved_session_keys(prev_s_txt)
+                            if new_approved and not reported_forged:
+                                if s_sha is None or not s_human_trailer:
+                                    errors.append(f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) without uncontaminated committed Human-Approved:/Interactive-PO: trailer (REQ-PRO-120.2 / REQ-PRO-165.2).")
+                                    reported_forged = True
+                                else:
+                                    rc_cm, cm_body = _git_run_checked(["show", "-s", "--format=%B", s_sha], repo_root)
+                                    cm_lines = [ln.strip() for ln in cm_body.splitlines()] if rc_cm == 0 else []
+                                    if any(
+                                        k[3] not in cm_lines and (_PRE_CUTOFF_LEGACY_PO_SESSIONS.get((k[0], k[1])) or (None, None))[0] != s_sha
+                                        for k in new_approved
+                                    ):
+                                        errors.append(f"ERROR: {sessions_rel} adds or modifies APPROVED record(s) whose Human-Approved trailer does not match commit {s_sha[:8]} (REQ-PRO-120.2 / REQ-PRO-165.2).")
+                                        reported_forged = True
+                        if not (s_ts is not None and append_cutoff_ts and s_ts <= append_cutoff_ts):
+                            prev_lines = [ln for ln in (prev_s_txt or "").splitlines() if ln.strip()]
+                            if prev_lines and not reported_append_only:
+                                if s_step_txt is None:
+                                    errors.append(f"ERROR: {sessions_rel} was deleted, violating append-only ledger semantics (REQ-PRO-165.2).")
+                                    reported_append_only = True
+                                elif [ln for ln in s_step_txt.splitlines() if ln.strip()][:len(prev_lines)] != prev_lines:
+                                    errors.append(f"ERROR: {sessions_rel} violates append-only ledger semantics (historical row(s) deleted, reordered, or modified in place; append a superseding row instead) (REQ-PRO-165.2).")
+                                    reported_append_only = True
+                        prev_s_txt = s_step_txt
 
             for rel_path in governed:
                 if rel_path not in parsed_current:
@@ -8617,7 +9262,7 @@ def verify_work_product_headers(
                 if not hdr["version"] or not hdr["status"]:
                     continue
 
-                wt_dirty, old_text, latest_has_human_trailer, all_pre_cutoff = _inspect_git_path_signoff(
+                wt_dirty, old_text, commit_steps, all_pre_cutoff = _inspect_git_path_signoff(
                     rel_path, resolved_base, repo_root, cutoff_ts
                 )
 
@@ -8640,56 +9285,124 @@ def verify_work_product_headers(
                             f"({old_hdr['version']} -> {hdr['version']}) (REQ-PRO-120.2)."
                         )
 
-                human_signed_commit = (not wt_dirty) and latest_has_human_trailer and _is_human_approver(hdr["approver"])
+                if not commit_steps:
+                    commit_steps = [(None, None, False, new_text)]
+
+                # Build chronological transition table (prev_text, prev_hdr, step_sha, step_ts, step_human_signed, step_text, step_hdr)
+                transitions = []
+                p_text = old_text
+                p_hdr = old_hdr
+                for step_sha, step_ts, step_has_trailer, step_text in commit_steps:
+                    if step_text is None:
+                        p_text = None
+                        p_hdr = None
+                        continue
+                    s_hdr = parse_work_product_header(step_text)
+                    is_pre = step_ts is not None and cutoff_ts and step_ts <= cutoff_ts
+                    s_human_signed = (
+                        is_pre
+                        or (
+                            (step_sha is not None)
+                            and step_has_trailer
+                            and _is_human_approver(s_hdr["approver"])
+                        )
+                    )
+                    transitions.append((p_text, p_hdr, s_human_signed, step_text, s_hdr))
+                    p_text = step_text
+                    p_hdr = s_hdr
+
+                def _find_latest_transition(pred):
+                    for tr in reversed(transitions):
+                        if pred(*tr):
+                            return tr
+                    return None
+
                 baseline_changed = (
                     (old_hdr is None and hdr["last_approved_baseline"] is not None)
                     or (old_hdr is not None and old_hdr["last_approved_baseline"] != hdr["last_approved_baseline"])
                 )
-                if baseline_changed and hdr["last_approved_baseline"] is not None and not human_signed_commit:
-                    errors.append(
-                        f"ERROR: {rel_path} adds or modifies Last-Approved-Baseline without human sign-off "
-                        f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver) (REQ-PRO-120.2)."
+                baseline_change_human_signed = True
+                if hdr["last_approved_baseline"] is not None:
+                    tr_base = _find_latest_transition(
+                        lambda _pt, ph, _hs, _st, sh: (
+                            sh["last_approved_baseline"] == hdr["last_approved_baseline"]
+                            and (ph is None or ph["last_approved_baseline"] != sh["last_approved_baseline"])
+                        )
                     )
+                    if tr_base is not None:
+                        baseline_change_human_signed = bool(tr_base[2])
+                        if not baseline_change_human_signed:
+                            errors.append(
+                                f"ERROR: {rel_path} adds or modifies Last-Approved-Baseline without human sign-off "
+                                f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver) (REQ-PRO-120.2)."
+                            )
 
-                old_tip = parse_working_tip_state(old_hdr.get("working_tip_state")) if old_hdr else None
                 new_tip = parse_working_tip_state(hdr.get("working_tip_state"))
-                if (
-                    hdr["status"] == "Approved"
-                    and old_tip
-                    and old_tip[0] != "Clean"
-                    and (new_tip is None or new_tip[0] == "Clean")
-                    and not human_signed_commit
-                ):
-                    errors.append(
-                        f"ERROR: {rel_path} resets or removes Working-Tip-State from '{old_hdr['working_tip_state']}' "
-                        f"without human sign-off (REQ-PRO-120.2)."
+                if hdr["status"] == "Approved" and (new_tip is None or new_tip[0] == "Clean"):
+                    tr_tip = _find_latest_transition(
+                        lambda _pt, ph, _hs, _st, sh: (
+                            sh["status"] == "Approved"
+                            and ph is not None
+                            and parse_working_tip_state(ph.get("working_tip_state")) is not None
+                            and parse_working_tip_state(ph.get("working_tip_state"))[0] != "Clean"
+                            and (
+                                parse_working_tip_state(sh.get("working_tip_state")) is None
+                                or parse_working_tip_state(sh.get("working_tip_state"))[0] == "Clean"
+                            )
+                        )
                     )
+                    if tr_tip is not None and not tr_tip[2]:
+                        prev_tip_label = tr_tip[1].get("working_tip_state")
+                        errors.append(
+                            f"ERROR: {rel_path} resets or removes Working-Tip-State from '{prev_tip_label}' "
+                            f"without human sign-off (REQ-PRO-120.2)."
+                        )
 
                 if hdr["status"] == "Approved":
-                    status_newly_approved = (old_hdr is None) or (old_hdr["status"] != "Approved")
-                    approver_changed = (old_hdr is None) or (old_hdr["approver"] != hdr["approver"])
-                    if status_newly_approved or approver_changed:
-                        if not human_signed_commit:
-                            errors.append(
-                                f"ERROR: {rel_path} sets or modifies Status 'Approved' / Approver without human sign-off "
-                                f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver; "
-                                f"agents must reset to 'Reviewed' or 'Draft') (REQ-PRO-120.2)."
+                    tr_app = _find_latest_transition(
+                        lambda _pt, ph, _hs, _st, sh: (
+                            sh["status"] == "Approved"
+                            and (
+                                ph is None
+                                or ph["status"] != "Approved"
+                                or ph["approver"] != sh["approver"]
                             )
-                    elif body_changed:
+                        )
+                    )
+                    if tr_app is not None and not tr_app[2]:
+                        errors.append(
+                            f"ERROR: {rel_path} sets or modifies Status 'Approved' / Approver without human sign-off "
+                            f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver; "
+                            f"agents must reset to 'Reviewed' or 'Draft') (REQ-PRO-120.2)."
+                        )
+                    if body_changed:
                         parsed_baseline = parse_last_approved_baseline(hdr["last_approved_baseline"])
                         anchored_unchanged_baseline = (
                             parsed_baseline is not None
-                            and not baseline_changed
+                            and (not baseline_changed or baseline_change_human_signed)
                             and is_authentic_baseline_anchor(parsed_baseline[0], parsed_baseline[1], authentic_sessions)
                         )
+                        tr_body_idx = None
+                        for idx in range(len(transitions) - 1, -1, -1):
+                            pt, _ph, _hs, st, _sh = transitions[idx]
+                            if pt is None or _strip_header_and_history(pt) != _strip_header_and_history(st):
+                                tr_body_idx = idx
+                                break
+                        body_human_signed = (
+                            tr_body_idx is not None
+                            and any(
+                                tr[2] and tr[4]["status"] == "Approved"
+                                for tr in transitions[tr_body_idx:]
+                            )
+                        )
                         if not anchored_unchanged_baseline:
-                            if not human_signed_commit:
+                            if not body_human_signed:
                                 errors.append(
                                     f"ERROR: {rel_path} sets or retains Status 'Approved' without human sign-off "
                                     f"(requires committed Human-Approved:/Interactive-PO: trailer and human Approver; "
                                     f"agents must reset to 'Reviewed' or 'Draft') (REQ-PRO-120.2)."
                                 )
-                        elif not human_signed_commit:
+                        elif not body_human_signed:
                             if (
                                 not new_tip
                                 or new_tip[0] not in ("Reviewed", "Draft")
@@ -8704,6 +9417,8 @@ def verify_work_product_headers(
 
     if errors:
         return False, errors
+    if not governed:
+        return True, ["PASS: Zero governed work products discovered."]
     return True, [f"PASS: Work-product headers & human-only approval verified across {len(governed)} governed document(s)."]
 
 
@@ -9849,6 +10564,8 @@ def verify_governance(
     fail_on_orphans=True,
     repo_root=None,
     check_req_quality=None,
+    weekly=False,
+    require_signed=None,
 ):
     """
     Main governance validation entrypoint.
@@ -9946,6 +10663,7 @@ def verify_governance(
             repo_root=repo_root,
             diff_text=diff_text,
             base_ref=base_ref,
+            weekly=weekly,
         )
         _record(qual_ok, qual_diag)
 
@@ -9994,6 +10712,7 @@ def verify_governance(
             repo_root=repo_root,
             base_ref=base_ref,
             check_diff=(diff_text is None),
+            require_signed=require_signed,
         )
         _record(hdr_ok, hdr_diag)
 
@@ -10032,6 +10751,12 @@ def verify_governance(
     )
 
     if not deliverable_text:
+        if weekly:
+            diagnostics.append(
+                f"INFO: --weekly multi-commit mode: skipping single-deliverable --text-file "
+                f"archaeology check across {len(flagged_reqs)} modified/altered requirement(s)."
+            )
+            return overall_ok, diagnostics
         diagnostics.append(
             "ERROR: Existing requirements were modified, but no deliverable text was provided "
             "for archaeology audit validation."
@@ -10048,6 +10773,83 @@ def verify_governance(
         "PASS: Requirement Archaeology & Chesterton's Fence Audit successfully verified with all 4 mandatory fields."
     )
     return overall_ok, diagnostics
+
+
+def _classify_governance_error(msg):
+    """Maps a governance ERROR/FAIL message to a canonical error class label."""
+    text = str(msg or "")
+    if "(REQ-PRO-120" in text or "Last-Approved-Baseline" in text or "Working-Tip-State" in text or "Status 'Approved'" in text:
+        return "REQ-PRO-120.2 (Work-Product Headers & Sign-Off)"
+    if "Requirement quality check (REQ-PRO-161" in text or re.search(r"\bQ[1-5]\s+\[REQ-", text):
+        return "REQ-PRO-161 (Requirement Quality Q1-Q5)"
+    if "Ungrounded architecture/system symbol" in text or "sysreq" in text.lower() or "architecture" in text.lower():
+        return "Architecture / System Spec Grounding"
+    if "Per-ticket evidence" in text or "evidence_summary" in text or "manifest.json" in text:
+        return "Ticket Evidence Bundles"
+    if "Commit " in text or "ATT-\\d+" in text or "chore(" in text:
+        return "Commit Hygiene (REQ-PRO-121.3 / REQ-PRO-151.2)"
+    if "allowlist" in text.lower() or "Ceremony 2" in text or "REQ-PRO-117" in text:
+        return "Retro Write-Allowlist (REQ-PRO-117)"
+    if "conflict marker" in text.lower():
+        return "Git Conflict Markers"
+    if "SensorType" in text:
+        return "SensorType Javadocs & Units"
+    if "archaeology" in text.lower() or "deliverable text" in text.lower():
+        return "Requirement Archaeology (REQ-PRO-022)"
+    if "Composable" in text or "island" in text.lower():
+        return "Composable Island Tripwire (Rule 81)"
+    if "encapsulation" in text.lower() or "DatabaseManager" in text:
+        return "Repository Encapsulation (Rule 81)"
+    if (
+        "Master table" in text
+        or "shard" in text.lower()
+        or "directory" in text.lower()
+        or "grand total mismatch" in text.lower()
+        or "count mismatch" in text.lower()
+    ):
+        return "Living Doc Structure & Parity"
+    if "orphan" in text.lower() or "dangling" in text.lower() or "duplicate" in text.lower() or "unbacked" in text.lower():
+        return "REQ/TST Traceability & Evidence"
+    return "Other Governance Errors"
+
+
+def summarize_governance_errors(diagnostics):
+    """
+    Aggregates ERROR/FAIL lines from `diagnostics` by canonical error class.
+    Skips the aggregate REQ-PRO-161 summary banner line when individual Q1-Q5 violation lines exist.
+    Returns dict {error_class: count}.
+    """
+    err_lines = [
+        str(m) for m in (diagnostics or [])
+        if str(m).startswith("ERROR") or str(m).startswith("FAIL")
+    ]
+    has_granular_q = any(re.search(r"\bQ[1-5]\s+\[REQ-", m) for m in err_lines)
+    counts = {}
+    for line in err_lines:
+        if has_granular_q and line.startswith("ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with"):
+            continue
+        cls = _classify_governance_error(line)
+        counts[cls] = counts.get(cls, 0) + 1
+    return dict(sorted(counts.items(), key=lambda kv: (-kv[1], kv[0])))
+
+
+def format_weekly_summary_table(diagnostics):
+    """Formats a grouped Error Class -> Count summary table for `--weekly` stdout output."""
+    counts = summarize_governance_errors(diagnostics)
+    total = sum(counts.values())
+    lines = [
+        "",
+        "=== Weekly Governance Summary ===",
+        "| Error Class | Count |",
+        "| :--- | ---: |",
+    ]
+    if counts:
+        for cls, cnt in counts.items():
+            lines.append(f"| {cls} | {cnt} |")
+    else:
+        lines.append("| *(None)* | 0 |")
+    lines.append(f"| **Total Errors** | **{total}** |")
+    return "\n".join(lines)
 
 
 def main(argv=None):
@@ -10169,6 +10971,11 @@ def main(argv=None):
         "--fail-on-review-deviations",
         action="store_true",
         help="With --check-reviews, fail non-zero if any NOT PERFORMED / SKIPPED weekly or sprint review open deviation exists.",
+    )
+    parser.add_argument(
+        "--require-signed-po-commits",
+        action="store_true",
+        help="Require cryptographic git commit signatures (%%G? in G/U) on backing Human-Approved PO session commits (REQ-PRO-165.4).",
     )
     parser.add_argument(
         "--revert-for-ticket",
@@ -10461,12 +11268,14 @@ def main(argv=None):
 
     ran_checks = False
     all_ok = True
+    collected_diagnostics = []
 
     def _record_check(ok, diag, err_only_on_error=False, error_prefix_only=False):
         nonlocal ran_checks, all_ok
         ran_checks = True
         if not ok:
             all_ok = False
+        collected_diagnostics.extend(diag)
         for msg in diag:
             if error_prefix_only:
                 is_err = not ok and msg.startswith("ERROR")
@@ -10508,6 +11317,7 @@ def main(argv=None):
             repo_root=args.repo_root,
             diff_text=diff_content,
             base_ref=args.base_ref,
+            weekly=args.weekly,
         )
         _record_check(ok, diag, err_only_on_error=True)
 
@@ -10666,6 +11476,7 @@ def main(argv=None):
             sprint_name=target_sprint,
             repo_root=args.repo_root,
             fail_on_open_deviations=args.fail_on_review_deviations,
+            require_signed=(True if args.require_signed_po_commits else None),
         )
         _record_check(ok, diag)
 
@@ -10709,7 +11520,12 @@ def main(argv=None):
         _record_check(ok, diag)
 
     if args.check_doc_headers:
-        ok, diag = verify_work_product_headers(repo_root=args.repo_root, base_ref=args.base_ref, check_diff=True)
+        ok, diag = verify_work_product_headers(
+            repo_root=args.repo_root,
+            base_ref=args.base_ref,
+            check_diff=True,
+            require_signed=(True if args.require_signed_po_commits else None),
+        )
         _record_check(ok, diag)
 
     if args.check_living_doc_layout:
@@ -10729,6 +11545,8 @@ def main(argv=None):
         _record_check(ok, diag)
 
     if ran_checks and not args.check_text_only:
+        if args.weekly and not getattr(args, "coverage_json", False):
+            print(format_weekly_summary_table(collected_diagnostics))
         sys.exit(0 if all_ok else 1)
 
     text_content = ""
@@ -10741,11 +11559,13 @@ def main(argv=None):
     elif not sys.stdin.isatty():
         text_content = sys.stdin.read()
 
-    if not text_content:
+    if not text_content and not args.weekly:
         # Attempt auto-discovery based on current branch or engineering docs
         try:
+            git_cwd = args.repo_root if args.repo_root else None
             branch = subprocess.check_output(
                 ["git", "rev-parse", "--abbrev-ref", "HEAD"],
+                cwd=git_cwd,
                 stderr=subprocess.DEVNULL,
             ).decode("utf-8").strip()
             ticket_m = re.search(r"([A-Z]+-\d+)", branch)
@@ -10753,7 +11573,7 @@ def main(argv=None):
             if not ticket_key:
                 try:
                     for cmd in [["git", "branch", "--contains", "HEAD"], ["git", "log", "-1", "--pretty=%B"], ["git", "status"]]:
-                        out = subprocess.check_output(cmd, stderr=subprocess.DEVNULL).decode("utf-8")
+                        out = subprocess.check_output(cmd, cwd=git_cwd, stderr=subprocess.DEVNULL).decode("utf-8")
                         m = re.search(r"([A-Z]+-\d+)", out)
                         if m:
                             ticket_key = m.group(1)
@@ -10768,9 +11588,11 @@ def main(argv=None):
                     f"docs/engineering/walkthroughs/{ticket_key}_walkthrough.md",
                     f"docs/engineering/analysis/{ticket_key}_analysis.md",
                 ]
+                base_dir = args.repo_root if args.repo_root else "."
                 for cand in candidates:
-                    if os.path.exists(cand):
-                        with open(cand, "r", encoding="utf-8") as f:
+                    cand_path = os.path.join(base_dir, cand)
+                    if os.path.exists(cand_path):
+                        with open(cand_path, "r", encoding="utf-8") as f:
                             text_content = f.read()
                         break
         except Exception:
@@ -10803,6 +11625,8 @@ def main(argv=None):
         baseline_path=args.traceability_baseline,
         fail_on_orphans=args.fail_on_orphans,
         repo_root=args.repo_root,
+        weekly=args.weekly,
+        require_signed=(True if args.require_signed_po_commits else None),
     )
 
     for msg in diagnostics:
@@ -10810,6 +11634,9 @@ def main(argv=None):
             print(msg, file=sys.stderr)
         else:
             print(msg)
+
+    if args.weekly:
+        print(format_weekly_summary_table(diagnostics))
 
     sys.exit(0 if success else 1)
 

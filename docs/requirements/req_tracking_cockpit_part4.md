@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.1  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 1
+**Total Requirements**: 2
 
 ---
 
@@ -32,9 +32,31 @@
 
 ---
 
+### REQ-FIL-084: Post-Workout Raw-Sidecar Pocket-PDR & Huber-IRLS RTS Trajectory Refinement (`ATT-10460`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-084`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010` — Adds memory-bounded streaming `.phone_raw.csv.gz` 50-Hz Pocket-PDR feature extraction, global non-causal heading alignment, and exact $O(N)$ tridiagonal Huber-IRLS RTS post-workout trajectory smoothing integrated into post-workout ERTS recomputation with zero new external HAL/RF/API interfaces (`REQ-FIL-017`, `REQ-FIL-025.3`, `REQ-FIL-045.2`, `REQ-FIL-082`, `REQ-FIL-083`, `REQ-EXP-045`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RawSidecarPdrRtsRefiner.kt`, `TridiagonalHuberRtsSolver.kt`, `ErtsPostWorkoutRecomputer.kt`, `RawSensorSidecarFiles.kt`, `PhoneRawTelemetryReader.kt`, `ImpactGatedAttitudeEstimator.kt`, `PocketWalkingPdrEstimator.kt`, `ExtendedRtsOdometrySmoother.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: 1-Hz post-workout ERTS (`REQ-FIL-017`) operates exclusively on persisted 1-Hz columns and cannot recover 50-Hz pocket thigh-swing ZUPT, drift-free 3D gyro heading, or multi-minute zero-GPS indoor/underpass loops on severe multipath walks such as the Tübinger Weihnachtsmarkt recording (`2026-12-11_164256.phone_raw.csv.gz`, `13.8%` fixes `> 20 m`, `158.5 min` standing drift, and `136 s` / `21.5 min` / `86 s` outages) (`ATT-10460`, Epic `ATT-166`).
+- **Description**:
+  1. *Bounded Streaming Sidecar Ingestion & Timestamp Alignment (`REQ-FIL-084.1`)*: Post-workout horizontal refinement SHALL stream `.phone_raw.csv.gz` records directly through 50-Hz impact-gated 3D attitude integration (`REQ-FIL-082`) and pocket thigh-swing stride/ZUPT estimation (`REQ-FIL-083`), including raw GNSS observations (leaving outage epochs without fresh raw GNSS unanchored) and wheel-channel detection, into compact 1-Hz primitive arrays occupying `< 2 MB` heap for 5-hour (`~18,000`-epoch) recordings without materializing raw rows in memory, halting stream inflation past the workout end and strictly aligning outputs 1:1 to persisted workout sample timestamps while excluding trimmed post-workout tails.
+  2. *Global Heading Alignment & Exact Tridiagonal Huber-IRLS RTS Smoothing (`REQ-FIL-084.2`)*: For eligible walking segments with at least two clean straight raw GNSS chords (`acc <= 12.0 m`, `straightness >= 0.85`, `net >= 6.0 m`), the refiner SHALL self-calibrate bounded walking speeds (`[0.15, 2.30] m/s`, interpolating base speed across morphologically bridged 1–2 s ZUPT gaps), compute a phase-unwrapped smoothed non-causal heading offset `theta(t)` independently per pause-delimited active segment, and solve the exact $O(N)$ cancellation-free symmetric positive-definite tridiagonal Huber-IRLS RTS trajectory system (`n_irls = 6`, `huber_k = 2.0`, standstill ZUPT `sigma = 0.01 m`, pause decoupling across `dt > 5 s`) to emit finite, jump-free horizontal coordinates, speeds, bearings, and step distances.
+  3. *Automatic Post-Workout ERTS Composition, Immutability & Fallback (`REQ-FIL-084.3`)*: During post-workout ERTS recomputation (requiring zero new UI, settings, or schema changes), the system SHALL automatically discover any non-empty finalized or crash-salvaged `.phone_raw.csv.gz` sidecar, compose raw-sidecar PDR refinement on walking segments with standard 1-Hz `ExtendedRtsOdometrySmoother` on cycling, wheel-sensor, running, or zero-chord indoor segments, apply a PDR-aware collapse sanity guard while preserving the `0.85` floor for standard 1-Hz ERTS, preserve all raw device-attributed columns byte-for-byte (`REQ-FIL-017.3`) plus leading/trailing `NULL` fixes (`REQ-FIL-017.8`), and fall back silently to standard 1-Hz ERTS whenever a sidecar is absent, truncated, corrupted, or missing `GYRO` or `ACC`.
+  4. *Empirical Corpus Fidelity & Non-Target Isolation (`REQ-FIL-084.4`)*: Refining `2026-12-11_164256.phone_raw.csv.gz` over its `16,041` persisted walk epochs (`16:42:56–21:10:16`) SHALL yield total distance within `±5%` of `4,450 m` (`4,228..4,673 m`), standstill drift `< 10 m`, `0` track jumps `> 10 m/s`, clean-GPS (`acc <= 8 m`) median residual `<= 2.5 m`, and Outage 1 / 2 / 3 reconstructions within `< 15 m` endpoint or reference bounds while preserving `ExtendedRtsAltitudeSlopeSmoother` and all cycling (`#31`) and running (`#47`) corpus benchmarks with zero regressions.
+- **Chesterton's Fence (`REQ-PRO-022`)**: Extends `REQ-FIL-017` (`ATT-7750`) and refines `REQ-FIL-025.3` (`ATT-8705` `MIN_DISTANCE_DIVERGENCE_FACTOR = 0.85` lower ratio strictly on PDR-refined output where live distance is inflated by `+30–60%` standstill/indoor drift, retaining a PDR collapse guard and leaving the `0.85` floor intact for standard 1-Hz ERTS), preserving `REQ-FIL-017.3` raw-column immutability, `REQ-FIL-017.5` `false` opt-in default, `REQ-FIL-017.8` leading/trailing `NULL` integrity, `REQ-FIL-045.2` pause decoupling, and `ExtendedRtsAltitudeSlopeSmoother`.
+- **Acceptance Criteria (Given-When-Then)**: (1) `2026-12-11_164256` (`16,041` samples + sidecar) refined -> total distance `4,228..4,673 m`, standing drift `< 10 m`, `0` jumps `> 10 m/s`, clean-GPS (`acc <= 8 m`) median residual `<= 2.5 m`, Outage 1/2/3 `< 15 m`; (2) 5-hour (`~140 MB`) sidecar with trimmed drive tail -> streaming bounded `< 2 MB` 1-Hz arrays, output strictly restricted to persisted DB timestamps, raw `(GPS)`/`(Google Fused)` columns unchanged, zero UI interaction; (3) Absent/truncated/gyro-less sidecar or zero-chord indoor workout -> transparent fallback to standard 1-Hz `ExtendedRtsOdometrySmoother` with zero errors; (4) Cycling (`#31`) & running (`#47`) corpus workouts -> zero ERTS distance/jump/accuracy regressions.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-12 | Lane 2 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Created continuation shard `req_tracking_cockpit_part4.md` (keeping `part3` safely below 4,000-line cap) with Gate 3 Rev 1 `[Planned]` `REQ-FIL-083` (`.1`–`.4`, linked to `TST-FIL-083` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`). |
 | `1.0.1` | 2026-12-13 | Lane 1 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Promoted `REQ-FIL-083` to `[Verified]` after Stage 4–5 implementation, targeted unit/contract/corpus verification (`83/83 PASS`), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10461_walkthrough.md`). |
+| `1.0.2` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Added `[Planned]` `REQ-FIL-084` (`.1`–`.4`, linked to `TST-FIL-084` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`) for post-workout raw-sidecar `.phone_raw.csv.gz` Pocket-PDR & Huber-IRLS RTS trajectory refinement. |
+| `1.0.3` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Promoted `REQ-FIL-084` to `[Verified]` with grounded `RawSidecarPdrRtsRefiner.kt` & `TridiagonalHuberRtsSolver.kt` after Stage 4–5 implementation, targeted unit/contract/corpus verification (`63/63 PASS`, `:app:detekt` `0`, `:app:pmdMain` `0` new), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10460_walkthrough.md`). |

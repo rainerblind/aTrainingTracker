@@ -84,37 +84,46 @@ object PhoneRawTelemetryReader {
         val truncatedEof: Boolean
     )
 
-    /**
-     * Streams metadata and validated [PhoneRawTelemetryRow] records in $O(1)$ memory with
-     * graceful handling of truncated GZIP streams.
-     */
+    /** Streams metadata and validated [PhoneRawTelemetryRow] records in $O(1)$ memory. */
     @JvmStatic
     fun streamRows(
         file: File,
         onMetadata: (PhoneRawMetadata) -> Unit = {},
         onRow: (PhoneRawTelemetryRow) -> Unit
-    ): StreamStats {
-        if (!file.exists() || file.length() == 0L) {
-            return StreamStats(0L, 0, false)
-        }
-        return FileInputStream(file).use { fis ->
-            streamRows(fis, onMetadata, onRow)
-        }
-    }
+    ): StreamStats = streamRowsWhile(file, onMetadata) { row -> onRow(row); true }
 
-    /**
-     * Streams metadata and validated [PhoneRawTelemetryRow] records from a GZIP [InputStream].
-     */
+    /** Streams metadata and validated [PhoneRawTelemetryRow] records from a GZIP [InputStream]. */
     @JvmStatic
     fun streamRows(
         inputStream: InputStream,
         onMetadata: (PhoneRawMetadata) -> Unit = {},
         onRow: (PhoneRawTelemetryRow) -> Unit
+    ): StreamStats = streamRowsWhile(inputStream, onMetadata) { row -> onRow(row); true }
+
+    /** Streams rows in $O(1)$ memory, halting GZIP inflation when [onRow] returns `false` (`REQ-FIL-084.1`). */
+    @JvmStatic
+    fun streamRowsWhile(
+        file: File,
+        onMetadata: (PhoneRawMetadata) -> Unit = {},
+        onRow: (PhoneRawTelemetryRow) -> Boolean
+    ): StreamStats {
+        if (!file.exists() || file.length() == 0L) return StreamStats(0L, 0, false)
+        return FileInputStream(file).use { fis -> streamRowsWhile(fis, onMetadata, onRow) }
+    }
+
+    /** Streams rows from [inputStream], halting inflation when [onRow] returns `false` (`REQ-FIL-084.1`). */
+    @JvmStatic
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    fun streamRowsWhile(
+        inputStream: InputStream,
+        onMetadata: (PhoneRawMetadata) -> Unit = {},
+        onRow: (PhoneRawTelemetryRow) -> Boolean
     ): StreamStats {
         var rowCount = 0L
         var skipped = 0
         var truncated = false
         var metadataEmitted = false
+        var stoppedEarly = false
 
         try {
             GZIPInputStream(inputStream, GZIP_READ_BUFFER_BYTES).use { gzipIn ->
@@ -122,10 +131,10 @@ object PhoneRawTelemetryReader {
                 val lineBuf = ByteArrayOutputStream(INFLATE_CHUNK_BYTES)
                 var overflowLine = false
 
-                fun processLine(rawLine: String) {
+                fun processLine(rawLine: String): Boolean {
                     val trimmed = rawLine.trim()
-                    if (trimmed.isEmpty()) return
-                    when {
+                    if (trimmed.isEmpty()) return true
+                    return when {
                         trimmed.startsWith(PhoneRawMetadata.METADATA_PREFIX) -> {
                             if (!metadataEmitted) {
                                 PhoneRawMetadata.parseHeaderLine(trimmed)?.let {
@@ -133,8 +142,9 @@ object PhoneRawTelemetryReader {
                                     onMetadata(it)
                                 }
                             }
+                            true
                         }
-                        trimmed == PhoneRawTelemetryRow.CSV_HEADER -> Unit
+                        trimmed == PhoneRawTelemetryRow.CSV_HEADER -> true
                         else -> {
                             val row = PhoneRawTelemetryRow.fromCsvLine(trimmed)
                             if (row != null) {
@@ -142,23 +152,21 @@ object PhoneRawTelemetryReader {
                                 onRow(row)
                             } else {
                                 skipped++
+                                true
                             }
                         }
                     }
                 }
 
-                while (true) {
+                while (!stoppedEarly) {
                     val n = try {
                         gzipIn.read(chunk)
                     } catch (_: EOFException) {
-                        truncated = true
-                        -1
+                        truncated = true; -1
                     } catch (_: ZipException) {
-                        truncated = true
-                        -1
+                        truncated = true; -1
                     } catch (_: IOException) {
-                        truncated = true
-                        -1
+                        truncated = true; -1
                     }
                     if (n <= 0) break
 
@@ -166,26 +174,24 @@ object PhoneRawTelemetryReader {
                         val b = chunk[i]
                         if (b == '\n'.code.toByte()) {
                             if (!overflowLine && lineBuf.size() > 0) {
-                                processLine(lineBuf.toString(StandardCharsets.UTF_8.name()))
+                                if (!processLine(lineBuf.toString(StandardCharsets.UTF_8.name()))) {
+                                    stoppedEarly = true
+                                    lineBuf.reset()
+                                    overflowLine = false
+                                    break
+                                }
                             } else if (overflowLine) {
                                 skipped++
                             }
                             lineBuf.reset()
                             overflowLine = false
                         } else if (b != '\r'.code.toByte() && !overflowLine) {
-                            if (lineBuf.size() < MAX_LINE_BYTES) {
-                                lineBuf.write(b.toInt())
-                            } else {
-                                overflowLine = true
-                            }
+                            if (lineBuf.size() < MAX_LINE_BYTES) lineBuf.write(b.toInt()) else overflowLine = true
                         }
                     }
                 }
-                // Intentionally discard any non-newline-terminated trailing bytes in lineBuf so
-                // crash-truncated trailing numeric fields never corrupt replayed rows.
-                if (lineBuf.size() > 0 || overflowLine) {
-                    skipped++
-                }
+                // Discard non-newline-terminated trailing bytes so crash-truncated fields never corrupt rows.
+                if (!stoppedEarly && (lineBuf.size() > 0 || overflowLine)) skipped++
             }
         } catch (_: EOFException) {
             truncated = true
@@ -194,7 +200,6 @@ object PhoneRawTelemetryReader {
         } catch (_: IOException) {
             truncated = true
         }
-
         return StreamStats(rowCount, skipped, truncated)
     }
 }

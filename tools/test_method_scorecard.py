@@ -1364,6 +1364,192 @@ class TestMethodScorecard(unittest.TestCase):
             self.assertIn("Post-Hoc Claude Re-Review Queue", md)
             self.assertIn("2/3 pending", md)
 
+    @tst("TST-PRO-153.1")
+    def test_scorecard_consumes_weekly_pass_reconciled_and_drift(self):
+        """ATT-10512 / C50-08 AC 4: method_scorecard consumes PASS (reconciled) and baseline drift from weekly evidence."""
+        with tempfile.TemporaryDirectory() as tmp:
+            ev_dir = os.path.join(tmp, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            wk50_path = os.path.join(ev_dir, "weekly_2026_KW50.json")
+            with open(wk50_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW50",
+                    "commit": "2cf76316",
+                    "integrated_commit": "3ab48e49",
+                    "overall_result": "PASS (reconciled)",
+                    "unit_tests": {"total": 11373, "passed": 11373, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 9},
+                    "coverage": {"global": {"line_percent": 89.92, "branch_percent": 70.16}},
+                    "drift_since_baseline": {
+                        "available": True,
+                        "app_src_main_changed_count": 21,
+                        "app_src_test_changed_count": 12,
+                    },
+                }, f)
+
+            wte = method_scorecard.summarize_weekly_test_evidence("2026-KW50", repo_root=tmp)
+            self.assertIsNotNone(wte)
+            self.assertEqual(wte["overall_result"], method_scorecard.WEEKLY_VERDICT_PASS_RECONCILED)
+            self.assertTrue(wte["is_reconciled"])
+            self.assertEqual(wte["first_run_failures"], 9)
+            self.assertEqual(wte["integrated_commit"], "3ab48e49")
+
+            # Fallback for pre-ATT-10512 JSON lacking explicit overall_result
+            wk49_path = os.path.join(ev_dir, "weekly_2026_KW49.json")
+            with open(wk49_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW49",
+                    "unit_tests": {"total": 9762, "passed": 9762, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 2},
+                }, f)
+            wte49 = method_scorecard.summarize_weekly_test_evidence("2026-KW49", repo_root=tmp)
+            self.assertEqual(wte49["overall_result"], "PASS (reconciled)")
+            self.assertTrue(wte49["is_reconciled"])
+
+            # Contradictory overall_result='PASS' must be overridden when first_run_failures > 0 or failures > 0
+            wk51_path = os.path.join(ev_dir, "weekly_2026_KW51.json")
+            with open(wk51_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW51",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 100, "passed": 100, "failures": 0, "errors": 0},
+                    "rerun_provenance": {"had_first_run_failures": True, "first_run_failures": 5},
+                }, f)
+            wte51 = method_scorecard.summarize_weekly_test_evidence("2026-KW51", repo_root=tmp)
+            self.assertEqual(wte51["overall_result"], "PASS (reconciled)")
+            self.assertTrue(wte51["is_reconciled"])
+
+            wk52_path = os.path.join(ev_dir, "weekly_2026_KW52.json")
+            with open(wk52_path, "w", encoding="utf-8") as f:
+                json.dump({
+                    "target": "weekly_2026_KW52",
+                    "overall_result": "PASS",
+                    "unit_tests": {"total": 100, "passed": 99, "failures": 1, "errors": 0},
+                }, f)
+            wte52 = method_scorecard.summarize_weekly_test_evidence("2026-KW52", repo_root=tmp)
+            self.assertEqual(wte52["overall_result"], "FAIL")
+            self.assertFalse(wte52["is_reconciled"])
+
+            fake_git = {
+                "commits": {
+                    "total_commits": 1,
+                    "commits_touching_production_code": 0,
+                    "commits_touching_production_code_percent": 0.0,
+                },
+                "effort_split": {
+                    "total_lines_added": 10,
+                    "classes": {
+                        "production_code": {"lines_added": 0, "share_percent": 0.0},
+                        "tests": {"lines_added": 10, "share_percent": 100.0},
+                        "per_ticket_docs": {"lines_added": 0, "share_percent": 0.0},
+                        "living_specs": {"lines_added": 0, "share_percent": 0.0},
+                        "process_tooling_and_other_docs": {"lines_added": 0, "share_percent": 0.0},
+                    },
+                },
+            }
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    repo_root=tmp,
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                )
+            self.assertEqual(card["weekly_test_evidence"]["overall_result"], "PASS (reconciled)")
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("**Weekly Test Suite (`weekly_2026_KW50`)**: `PASS (reconciled)`", md)
+            self.assertIn("9 first-run failure(s) reconciled", md)
+            self.assertIn("Drift: `21` main / `12` test", md)
+
+
+class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
+    """ATT-10506 (Q50-07 / TST-PRO-165.3): Latest-row-per-week PO minutes resolution."""
+
+    @tst("TST-PRO-165.3")
+    def test_tst_pro_165_3_read_po_minutes_resolves_latest_row_without_double_counting(self):
+        """TST-PRO-165.3 / ATT-10506: read_po_minutes strips iso_week, resolves latest row without double-counting, and returns minutes strictly from APPROVED rows."""
+        with tempfile.TemporaryDirectory() as tmp:
+            jsonl = os.path.join(tmp, "po_sessions.jsonl")
+            with open(jsonl, "w", encoding="utf-8") as fh:
+                fh.write(json.dumps({"iso_week": "2026-KW50", "status": "NOT_PERFORMED", "minutes": None}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW50", "status": "APPROVED", "minutes": 30.0}) + "\n")
+                fh.write(json.dumps({"iso_week": " 2026-KW50 ", "status": "APPROVED", "minutes": 35.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "APPROVED", "minutes": 20.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW51", "status": "NOT_PERFORMED", "minutes": 15.0}) + "\n")
+                fh.write(json.dumps({"iso_week": "2026-KW52", "status": "DRAFT", "minutes": 12.0}) + "\n")
+            self.assertEqual(method_scorecard.read_po_minutes(jsonl, "2026-KW50"), 35.0)
+            self.assertEqual(method_scorecard.read_po_minutes(jsonl, " 2026-KW50 "), 35.0)
+            self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW51"))
+            self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW52"))
+
+    @tst("TST-PRO-160.4")
+    def test_att_10516_post_hoc_rereview_queue_p0_first_and_claude_defect_catch_rate(self):
+        """ATT-10516 AC3 & AC4 (C50-07): Scorecard surfaces P0-first queue order, COMPLETED conv_id/planModel provenance, and Claude defect-catch rate."""
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/method_scorecard.py\n")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            q_path = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P2 | `ATT-9851` | `6d0a4760` | 2026-12-02 | OSM | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9939` | `bd4706c0` | 2026-12-01 | TrackerService | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` (`conv_id=c-m405-1`, `planModel=MODEL_PLACEHOLDER_M405`, `defects=1`, `followup=ATT-10999`) |\n"
+                    "| P1 | `ATT-9928` | `51a64192` | 2026-12-04 | BLE Sensors | `claude_quota_exhausted` | - | `COMPLETED` (`conv_id=c-m402-2`, `planModel=MODEL_PLACEHOLDER_M402`, `defects=0`) |\n"
+                    "| P2 | `ATT-9895` | `c33c2601` | 2026-11-30 | Pause map | `anthropic_upstream_outage` | - | `WAIVED` |\n"
+                )
+
+            q = method_scorecard.read_post_hoc_rereview_queue(queue_path=q_path)
+            self.assertEqual(q["total"], 5)
+            self.assertEqual(q["pending"], 2)
+            self.assertEqual(q["completed"], 3)
+            self.assertEqual(q["completed_audited"], 2)
+            self.assertEqual(q["completed_with_provenance"], 2)
+            self.assertEqual(q["completed_missing_provenance"], 0)
+            self.assertEqual(q["completion_rate_percent"], 60.0)
+            self.assertEqual(q["defects_caught_tickets"], 1)
+            self.assertEqual(q["defects_caught_total"], 1)
+            self.assertEqual(q["claude_defect_catch_rate_percent"], 50.0)
+            self.assertEqual(q["defect_ticket_keys"], ["ATT-10999"])
+            self.assertEqual(q["next_p0_first_keys"], ["ATT-9939", "ATT-9851"])
+
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=q_path,
+                )
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("2/5 pending", md)
+            self.assertIn("completed`: 3/5 (60.0%)", md)
+            self.assertIn("claude_defect_catch_rate`: 50.0% (1/2; 1 defect(s))", md)
+
+            # Even when 0 pending remain, completion & defect-catch rate stay visible
+            q_done = os.path.join(tmpdir, "done_queue.md")
+            with open(q_done, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` (`conv_id=c-m405-1`, `planModel=MODEL_PLACEHOLDER_M405`, `defects=0`) |\n"
+                )
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card_done = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=q_done,
+                )
+            md_done = method_scorecard.render_scorecard_markdown(card_done)
+            self.assertIn("0/1 pending", md_done)
+            self.assertIn("completed`: 1/1 (100.0%)", md_done)
+            self.assertIn("claude_defect_catch_rate`: 0.0% (0/1; 0 defect(s))", md_done)
+
 
 if __name__ == "__main__":
     unittest.main()

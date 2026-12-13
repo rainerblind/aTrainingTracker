@@ -3352,5 +3352,233 @@ class TestAtt10297JiraUtilRegressions(unittest.TestCase):
         )
 
 
+class TestAtt10516ClaudeCompletionAndPostHocQueue(unittest.TestCase):
+    """ATT-10516 (G50-03 / C50-06 / C50-07): Claude-completion code-review mode and P0-first post-hoc re-review queue drainage."""
+
+    @tst("TST-PRO-095.3")
+    def test_claude_completion_mode_ticket_and_prompt_for_audited_gemini_only_and_pending(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            reviews_dir = os.path.join(tmpdir, "docs", "engineering", "code_reviews")
+            os.makedirs(reviews_dir, exist_ok=True)
+            matrix_file = os.path.join(reviews_dir, "coverage_matrix.md")
+            db_report = os.path.join(reviews_dir, "2026-12-05_dual_vendor_code_review_database.md")
+            tools_report = os.path.join(reviews_dir, "2026-12-07_dual_vendor_code_review_tools.md")
+            for p in (db_report, tools_report):
+                with open(p, "w", encoding="utf-8") as fh:
+                    fh.write("# Existing Gemini Review\n")
+
+            with open(matrix_file, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |\n"
+                    "| `database/` | `app/database/` | 2026-12-05 | `8ba2a9ab` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | `NEXT` |\n"
+                    "| `tools/` | `tools/` | 2026-12-07 | `e4c7ce2b` | Gemini 4 Neon High | PENDING / EXTERNAL HANDOFF REQUIRED | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                )
+
+            incomplete = jira_util.get_incomplete_claude_review_subsystems(
+                matrix_path=matrix_file,
+                reviews_dir=reviews_dir,
+                repo_root=tmpdir,
+            )
+            self.assertEqual([r["domain"] for r in incomplete], ["database/", "tools/"])
+            self.assertEqual(incomplete[0]["last_sha"], "8ba2a9ab")
+            self.assertEqual(incomplete[0]["existing_report"], "docs/engineering/code_reviews/2026-12-05_dual_vendor_code_review_database.md")
+            self.assertEqual(incomplete[1]["existing_report"], "docs/engineering/code_reviews/2026-12-07_dual_vendor_code_review_tools.md")
+
+            with patch("jira_util.is_weekly_review_overdue", return_value=True), \
+                 patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=[]), \
+                 patch("jira_util.create_issue", return_value="ATT-10901") as mock_create:
+                key = jira_util.ensure_weekly_review_ticket(
+                    role="coordinator",
+                    matrix_path=matrix_file,
+                    reviews_dir=reviews_dir,
+                    repo_root=tmpdir,
+                )
+            self.assertEqual(key, "ATT-10901")
+            call_kw = mock_create.call_args.kwargs
+            self.assertIn("Claude Completion", call_kw["summary"])
+            self.assertIn("database/", call_kw["summary"])
+            self.assertIn("claude-completion", call_kw["labels"])
+            desc = call_kw["description"]
+            self.assertIn("Do NOT re-run Google Gemini Pass A", desc)
+            self.assertIn("8ba2a9ab", desc)
+            self.assertIn("docs/engineering/code_reviews/2026-12-05_dual_vendor_code_review_database.md", desc)
+            self.assertIn("MODEL_PLACEHOLDER_M405", desc)
+            self.assertIn("MODEL_PLACEHOLDER_M402", desc)
+            self.assertIn("AUDITED_GEMINI_ONLY", desc)
+
+            # PENDING / EXTERNAL HANDOFF REQUIRED also uses Claude-completion mode
+            p_sum, p_desc, p_labels = jira_util.build_code_review_ticket_payload(
+                target_domain="tools/",
+                target_path="tools/",
+                target_status="PENDING / EXTERNAL HANDOFF REQUIRED",
+                week_label="2026-KW50",
+                last_sha="e4c7ce2b",
+                last_date="2026-12-07",
+                gemini_model="Gemini 4 Neon High",
+                existing_report="docs/engineering/code_reviews/2026-12-07_dual_vendor_code_review_tools.md",
+            )
+            self.assertIn("Claude Completion", p_sum)
+            self.assertIn("claude-completion", p_labels)
+            self.assertIn("e4c7ce2b", p_desc)
+            self.assertIn("Do NOT re-run Google Gemini Pass A", p_desc)
+            self.assertIn("2026-12-07_dual_vendor_code_review_tools.md", p_desc)
+
+            # Explicit claude_completion=False preserves standard dual-vendor mode
+            std_sum, std_desc, std_labels = jira_util.build_code_review_ticket_payload(
+                target_domain="tools/",
+                target_path="tools/",
+                target_status="PENDING / EXTERNAL HANDOFF REQUIRED",
+                week_label="2026-KW50",
+                claude_completion=False,
+            )
+            self.assertNotIn("Claude Completion", std_sum)
+            self.assertNotIn("claude-completion", std_labels)
+            self.assertIn("Independent blind evaluations by Gemini and Claude", std_desc)
+
+    @tst("TST-PRO-095.3")
+    def test_ensure_claude_completion_review_tickets_dedups_open_and_limits(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            reviews_dir = os.path.join(tmpdir, "docs", "engineering", "code_reviews")
+            os.makedirs(reviews_dir, exist_ok=True)
+            matrix_file = os.path.join(reviews_dir, "coverage_matrix.md")
+            with open(matrix_file, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |\n"
+                    "| `database/` | `app/database/` | 2026-12-05 | `8ba2a9ab` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | `NEXT` |\n"
+                    "| `repositories/` | `app/repositories/` | 2026-12-05 | `d09cf20c` | Gemini 4 Neon High | SKIPPED (claude_quota_exhausted) | `AUDITED_GEMINI_ONLY` | - |\n"
+                    "| `tools/` | `tools/` | 2026-12-07 | `e4c7ce2b` | Gemini 4 Neon High | PENDING | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                )
+
+            open_jira = [
+                {
+                    "key": "ATT-10317",
+                    "fields": {
+                        "summary": "Weekly Dual-Vendor Gemini and Claude Code Review - database/ (2026-KW50)",
+                        "status": {"name": "Zu erledigen"},
+                        "labels": ["code-review"],
+                    },
+                }
+            ]
+            with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+                 patch("jira_util.paged_jql_search", return_value=open_jira), \
+                 patch("jira_util.create_issue", side_effect=["ATT-10910", "ATT-10911"]) as mock_create:
+                dry_res = jira_util.ensure_claude_completion_review_tickets(
+                    role="coordinator",
+                    dry_run=True,
+                    matrix_path=matrix_file,
+                    reviews_dir=reviews_dir,
+                    repo_root=tmpdir,
+                )
+                self.assertEqual([(r["domain"], r["action"]) for r in dry_res], [
+                    ("database/", "existing"),
+                    ("repositories/", "dry_run"),
+                    ("tools/", "dry_run"),
+                ])
+                mock_create.assert_not_called()
+
+                created_res = jira_util.ensure_claude_completion_review_tickets(
+                    role="coordinator",
+                    limit=1,
+                    matrix_path=matrix_file,
+                    reviews_dir=reviews_dir,
+                    repo_root=tmpdir,
+                )
+
+            self.assertEqual([(r["domain"], r["action"], r["ticket_key"]) for r in created_res], [
+                ("database/", "existing", "ATT-10317"),
+                ("repositories/", "created", "ATT-10910"),
+            ])
+            mock_create.assert_called_once()
+            self.assertEqual(mock_create.call_args.kwargs["tier"], "tier-c")
+            self.assertIn("repositories/", mock_create.call_args.kwargs["summary"])
+            self.assertIn("d09cf20c", mock_create.call_args.kwargs["description"])
+
+    def test_live_coverage_matrix_and_template_align_with_lifecycle_and_claude_completion(self):
+        matrix_path = os.path.join(REPO_ROOT, "docs", "engineering", "code_reviews", "coverage_matrix.md")
+        tmpl_path = os.path.join(REPO_ROOT, "docs", "engineering", "code_reviews", "template_dual_vendor_code_review.md")
+        with open(matrix_path, "r", encoding="utf-8") as fh:
+            matrix_text = fh.read()
+        with open(tmpl_path, "r", encoding="utf-8") as fh:
+            tmpl_text = fh.read()
+
+        self.assertIn("**Status**: Reviewed", matrix_text)
+        self.assertIn("AUDITED_GEMINI_ONLY", matrix_text)
+        self.assertIn("PENDING*", matrix_text)
+        self.assertIn("Gemini cycle complete, Claude 2/19", matrix_text)
+        self.assertIn("Claude-Completion Mode", matrix_text)
+        self.assertIn("Claude-Completion Mode Protocol", tmpl_text)
+        self.assertIn("Do NOT re-run Google Gemini Pass A", tmpl_text)
+
+    @tst("TST-PRO-160.4")
+    def test_post_hoc_rereview_queue_p0_first_order_and_completion_contract(self):
+        with tempfile.TemporaryDirectory() as tmpdir:
+            q_path = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P2 | `ATT-9851` | `6d0a4760` | 2026-12-02 | OSM | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P1 | `ATT-9928` | `51a64192` | 2026-12-04 | BLE | `claude_quota_exhausted` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9939` | `bd4706c0` | 2026-12-01 | TrackerService | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-10193` | `600fe927` | 2026-12-11 | StravaUploader | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                )
+
+            ordered = jira_util.get_next_post_hoc_rereview_items(queue_path=q_path)
+            self.assertEqual([r["ticket"] for r in ordered], ["ATT-9939", "ATT-10193", "ATT-9928", "ATT-9851"])
+
+            with self.assertRaises(ValueError):
+                jira_util.record_post_hoc_rereview_completion(
+                    "ATT-9939",
+                    conv_id="conv-g1",
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                    queue_path=q_path,
+                )
+            with self.assertRaises(ValueError):
+                jira_util.record_post_hoc_rereview_completion(
+                    "ATT-9939",
+                    conv_id="",
+                    plan_model="MODEL_PLACEHOLDER_M405",
+                    queue_path=q_path,
+                )
+
+            res = jira_util.record_post_hoc_rereview_completion(
+                "ATT-9939",
+                conv_id="claude-conv-123",
+                plan_model="MODEL_PLACEHOLDER_M405",
+                defects=1,
+                followups=["ATT-10999"],
+                queue_path=q_path,
+            )
+            self.assertEqual(res["status"], "COMPLETED")
+            self.assertEqual(res["defects"], 1)
+            self.assertEqual(res["followups"], ["ATT-10999"])
+
+            remaining = jira_util.get_next_post_hoc_rereview_items(queue_path=q_path)
+            self.assertEqual([r["ticket"] for r in remaining], ["ATT-10193", "ATT-9928", "ATT-9851"])
+
+            parsed = jira_util.parse_post_hoc_rereview_queue_rows(queue_path=q_path)
+            done_row = next(r for r in parsed if r["ticket"] == "ATT-9939")
+            self.assertEqual(done_row["status"], "COMPLETED")
+            self.assertEqual(done_row["conv_id"], "claude-conv-123")
+            self.assertEqual(done_row["plan_model"], "MODEL_PLACEHOLDER_M405")
+            self.assertEqual(done_row["defects"], 1)
+            self.assertEqual(done_row["followups"], ["ATT-10999"])
+
+        # Live queue file verification
+        live_items = jira_util.get_next_post_hoc_rereview_items()
+        self.assertGreaterEqual(len(live_items), 9)
+        seen_non_p0 = False
+        for item in live_items:
+            if item["priority"] != "P0":
+                seen_non_p0 = True
+            else:
+                self.assertFalse(seen_non_p0, "P0 items must strictly precede P1/P2 items")
+
+
 if __name__ == "__main__":
     unittest.main()

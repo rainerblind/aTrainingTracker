@@ -18,6 +18,8 @@ import argparse
 import contextlib
 import errno
 import fcntl
+import hashlib
+import importlib.util
 import json
 import os
 import re
@@ -854,6 +856,254 @@ def _has_kotlin_or_java_changes(paths):
     return any(str(p).strip().lower().endswith((".kt", ".java")) for p in (paths or []))
 
 
+def _sha256_file(path):
+    """Computes lowercase hex SHA-256 digest of a file."""
+    h = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(65536), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _load_sibling_generate_test_evidence():
+    """Loads sibling tools/generate_test_evidence.py cleanly without module name collisions."""
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "generate_test_evidence.py"))
+    if not os.path.isfile(sibling_path):
+        return None
+    cached = sys.modules.get("generate_test_evidence")
+    if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+        return cached
+    spec = importlib.util.spec_from_file_location("_att_sibling_gte_merge", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+def _compute_staged_non_evidence_tree_sha(cwd):
+    """
+    Computes a deterministic SHA-256 digest of all staged index entries outside
+    docs/engineering/test_evidence/ so evidence bundles bind cryptographically to the
+    exact integrated source/doc state of the single atomic squash commit (ATT-10512).
+    """
+    res = git_cmd(["ls-files", "--stage"], cwd=cwd, check=False)
+    if res.returncode != 0:
+        return None
+    h = hashlib.sha256()
+    for line in sorted(res.stdout.splitlines()):
+        if not line.strip() or "\t" not in line:
+            continue
+        meta, path = line.split("\t", 1)
+        norm_path = path.strip().replace("\\", "/")
+        if norm_path.startswith("docs/engineering/test_evidence/"):
+            continue
+        h.update(f"{meta.strip()}\t{norm_path}\n".encode("utf-8"))
+    return h.hexdigest()
+
+
+def _upsert_weekly_markdown_integration_lines(md_text, integrated_commit, sprint_ref, drift_line):
+    """Updates or inserts Integrated Commit and Drift Since Baseline lines in weekly_*.md."""
+    lines = md_text.splitlines()
+    int_line = f"- **Integrated Commit**: `{integrated_commit}` (`{sprint_ref}`)"
+
+    def _upsert_after(prefix_to_replace, anchor_prefix, new_line):
+        for idx, ln in enumerate(lines):
+            if ln.startswith(prefix_to_replace):
+                lines[idx] = new_line
+                return
+        for idx, ln in enumerate(lines):
+            if ln.startswith(anchor_prefix):
+                lines.insert(idx + 1, new_line)
+                return
+        lines.append(new_line)
+
+    _upsert_after("- **Integrated Commit**:", "- **Git Commit**:", int_line)
+    if drift_line:
+        _upsert_after("- **Drift Since Baseline**:", "- **Overall Test Result**:", drift_line)
+    return "\n".join(lines) + ("\n" if md_text.endswith("\n") or lines else "")
+
+
+def _reconcile_evidence_bundles_at_merge(current_wt, sprint_ref, sprint_sha, pre_squash_commit, clean_key):
+    """
+    ATT-10512 (AC 1 / REQ-PRO-125.1): Reconciles staged per-ticket evidence bundles
+    (docs/engineering/test_evidence/tickets/<KEY>/) and staged weekly baselines
+    (docs/engineering/test_evidence/weekly_*.json/.md/.manifest.json) prior to the
+    single atomic squash commit:
+      - Records integrated_commit = sprint_sha (ancestral parent of the squash commit)
+      - Preserves original commit_sha / commit as pre_squash_commit for auditability
+      - Binds integrated_source_tree_sha over the staged non-evidence index
+      - Computes weekly drift_since_baseline (app/src/main & app/src/test changed files)
+      - Recomputes SHA-256 digests in manifest.json / weekly_*.manifest.json and re-stages.
+    """
+    staged = _get_staged_files(current_wt)
+    if not staged:
+        return
+
+    source_tree_sha = _compute_staged_non_evidence_tree_sha(current_wt)
+    reconciled_paths = []
+
+    # 1. Per-ticket evidence bundle for clean_key (when staged by this ticket)
+    ticket_prefix = f"docs/engineering/test_evidence/tickets/{clean_key}/"
+    if any(p.startswith(ticket_prefix) for p in staged):
+        bundle_dir = os.path.join(current_wt, "docs", "engineering", "test_evidence", "tickets", clean_key)
+        summary_path = os.path.join(bundle_dir, "evidence_summary.json")
+        manifest_path = os.path.join(bundle_dir, "manifest.json")
+        if os.path.isfile(summary_path) and os.path.isfile(manifest_path):
+            with open(summary_path, "r", encoding="utf-8") as sf:
+                summary = json.load(sf)
+            with open(manifest_path, "r", encoding="utf-8") as mf:
+                manifest = json.load(mf)
+            if isinstance(summary, dict) and isinstance(manifest, dict):
+                orig_sha = str(summary.get("commit_sha") or manifest.get("commit_sha") or pre_squash_commit or "").strip()
+                integration_fields = {
+                    "integrated_commit": sprint_sha,
+                    "integrated_sprint": sprint_ref,
+                    "pre_squash_commit": orig_sha,
+                    "integration_ancestry_verified": True,
+                }
+                if source_tree_sha:
+                    integration_fields["integrated_source_tree_sha"] = source_tree_sha
+
+                summary.update(integration_fields)
+                with open(summary_path, "w", encoding="utf-8") as sf:
+                    json.dump(summary, sf, indent=2, sort_keys=True)
+
+                manifest.update(integration_fields)
+                files_map = manifest.get("files")
+                if isinstance(files_map, dict):
+                    for rel_name in list(files_map.keys()):
+                        abs_art = os.path.join(bundle_dir, rel_name)
+                        if os.path.isfile(abs_art):
+                            files_map[rel_name] = _sha256_file(abs_art)
+                with open(manifest_path, "w", encoding="utf-8") as mf:
+                    json.dump(manifest, mf, indent=2, sort_keys=True)
+
+                reconciled_paths.extend([
+                    os.path.join("docs", "engineering", "test_evidence", "tickets", clean_key, "evidence_summary.json"),
+                    os.path.join("docs", "engineering", "test_evidence", "tickets", clean_key, "manifest.json"),
+                ])
+
+    # 2. Weekly baselines staged by this ticket (e.g. weekly_2026_KW50.json/.md/.manifest.json)
+    weekly_jsons = [
+        p for p in staged
+        if p.startswith("docs/engineering/test_evidence/weekly_")
+        and p.endswith(".json")
+        and not p.endswith(".manifest.json")
+    ]
+    if weekly_jsons:
+        gte_mod = _load_sibling_generate_test_evidence()
+        for w_rel in weekly_jsons:
+            w_abs = os.path.join(current_wt, w_rel)
+            if not os.path.isfile(w_abs):
+                continue
+            with open(w_abs, "r", encoding="utf-8") as wf:
+                w_data = json.load(wf)
+            if not isinstance(w_data, dict):
+                continue
+            orig_commit = str(w_data.get("commit") or pre_squash_commit or "").strip()
+            existing_drift = w_data.get("drift_since_baseline")
+            pre_squash_drift = None
+            drift_summary = None
+            drift_line = None
+            if gte_mod is not None and hasattr(gte_mod, "compute_baseline_drift"):
+                pre_squash_drift = gte_mod.compute_baseline_drift(
+                    repo_root=current_wt,
+                    baseline_commit=orig_commit,
+                    target_ref=sprint_sha,
+                    baseline_target=w_data.get("target"),
+                    cached=True,
+                )
+                prior_base = (
+                    str(existing_drift.get("baseline_commit") or "").strip()
+                    if isinstance(existing_drift, dict) and existing_drift.get("available")
+                    else ""
+                )
+                if prior_base and prior_base != orig_commit:
+                    drift_summary = gte_mod.compute_baseline_drift(
+                        repo_root=current_wt,
+                        baseline_commit=prior_base,
+                        target_ref=sprint_sha,
+                        baseline_target=existing_drift.get("baseline_target"),
+                        cached=True,
+                    )
+                else:
+                    drift_summary = pre_squash_drift
+                drift_line = gte_mod.format_drift_since_baseline_line(drift_summary)
+
+            w_data["integrated_commit"] = sprint_sha
+            w_data["integrated_sprint"] = sprint_ref
+            w_data["pre_squash_commit"] = orig_commit
+            w_data["integration_ancestry_verified"] = True
+            if source_tree_sha:
+                w_data["integrated_source_tree_sha"] = source_tree_sha
+            if pre_squash_drift is not None:
+                w_data["pre_squash_integration_drift"] = pre_squash_drift
+            if drift_summary is not None:
+                w_data["drift_since_baseline"] = drift_summary
+            c_meta = w_data.get("commit_metadata")
+            if isinstance(c_meta, dict):
+                c_meta["integrated_commit"] = sprint_sha
+                c_meta["integrated_sprint"] = sprint_ref
+                c_meta["is_reachable_on_branch"] = True
+                branches = list(c_meta.get("reachable_branches") or [])
+                if sprint_ref not in branches:
+                    branches.append(sprint_ref)
+                c_meta["reachable_branches"] = sorted(set(branches))
+
+            with open(w_abs, "w", encoding="utf-8") as wf:
+                json.dump(w_data, wf, indent=2)
+            reconciled_paths.append(w_rel)
+
+            stem_rel = w_rel[:-5]
+            md_rel = f"{stem_rel}.md"
+            md_abs = os.path.join(current_wt, md_rel)
+            if os.path.isfile(md_abs):
+                with open(md_abs, "r", encoding="utf-8") as mf:
+                    md_text = mf.read()
+                updated_md = _upsert_weekly_markdown_integration_lines(
+                    md_text,
+                    integrated_commit=sprint_sha,
+                    sprint_ref=sprint_ref,
+                    drift_line=drift_line,
+                )
+                with open(md_abs, "w", encoding="utf-8") as mf:
+                    mf.write(updated_md)
+                reconciled_paths.append(md_rel)
+
+            man_rel = f"{stem_rel}.manifest.json"
+            man_abs = os.path.join(current_wt, man_rel)
+            if os.path.isfile(man_abs):
+                with open(man_abs, "r", encoding="utf-8") as mmf:
+                    man_data = json.load(mmf)
+                if isinstance(man_data, dict):
+                    man_data["integrated_commit"] = sprint_sha
+                    man_data["integrated_sprint"] = sprint_ref
+                    man_data["pre_squash_commit"] = orig_commit
+                    man_data["integration_ancestry_verified"] = True
+                    if source_tree_sha:
+                        man_data["integrated_source_tree_sha"] = source_tree_sha
+                    if isinstance(c_meta, dict):
+                        man_data["commit_metadata"] = c_meta
+                    man_files = man_data.get("files")
+                    if isinstance(man_files, dict):
+                        man_dir = os.path.dirname(man_abs)
+                        for rel_name in list(man_files.keys()):
+                            art_abs = os.path.join(man_dir, rel_name)
+                            if os.path.isfile(art_abs):
+                                man_files[rel_name] = _sha256_file(art_abs)
+                    with open(man_abs, "w", encoding="utf-8") as mmf:
+                        json.dump(man_data, mmf, indent=2, sort_keys=True)
+                    reconciled_paths.append(man_rel)
+
+    if reconciled_paths:
+        git_cmd(["add", "--"] + sorted(set(reconciled_paths)), cwd=current_wt)
+        print(
+            f"[merge-ticket] Reconciled {len(set(reconciled_paths))} evidence artifact(s) with integrated_commit {sprint_sha[:8]}.",
+            file=sys.stderr,
+        )
+
+
 def _rollback_merge_ticket_state(
     current_wt,
     sprint_sha,
@@ -1058,6 +1308,7 @@ def _merge_ticket_impl(
             git_cmd(["commit", "-m", f"wip({clean_key})"], cwd=current_wt)
 
     # 4. Rebase onto local sprint branch (auto-recovering conflicts strictly on governed index files)
+    pre_squash_commit = git_cmd(["rev-parse", "HEAD"], cwd=current_wt).stdout.strip()
     _rebase_onto_sprint_with_index_recovery(current_wt, sprint_ref)
 
     # Soft-reset onto sprint_ref to collapse all ticket changes onto a single commit
@@ -1081,6 +1332,14 @@ def _merge_ticket_impl(
     diff_final = git_cmd(["diff", "--cached", "--quiet"], cwd=current_wt, check=False)
     sprint_sha = git_cmd(["rev-parse", f"refs/heads/{sprint_ref}"], cwd=current_wt).stdout.strip()
     if diff_final.returncode != 0:
+        # ATT-10512: Reconcile staged per-ticket & weekly evidence bundles with integrated_commit & SHA-256 manifests
+        _reconcile_evidence_bundles_at_merge(
+            current_wt=current_wt,
+            sprint_ref=sprint_ref,
+            sprint_sha=sprint_sha,
+            pre_squash_commit=pre_squash_commit,
+            clean_key=clean_key,
+        )
         # ATT-9898: Verify squashed Kotlin/Java changes compile before finalizing squash commit
         smoke_ok, smoke_msg = _run_post_squash_compile_smoke_check(
             current_wt, main_wt, compile_smoke_check=compile_smoke_check

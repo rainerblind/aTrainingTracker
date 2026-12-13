@@ -3,11 +3,11 @@
 **Document ID**: `DOC-MGT-LEAN-AAA-EVAL`  
 **Document Identifier**: `EVAL-LEAN-AAA-V2`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `PA 4.1–5.2` (Measured Method Evaluation)  
-**Target Release**: `V5.0.0` | **Version**: 1.0.0  
+**Target Release**: `V5.0.0` | **Version**: 1.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 **Last Review Date**: 2026-12-06  
 **Governing Ticket**: [ATT-9548](https://rainerblind.atlassian.net/browse/ATT-9548) (Parent Epic [ATT-9537](https://rainerblind.atlassian.net/browse/ATT-9537))  
 **Experiment Protocol**: [`docs/management/lean_aaa_v2_experiment.md`](lean_aaa_v2_experiment.md) (`DOC-MGT-LEAN-AAA` v1.0.0)  
@@ -161,3 +161,17 @@ Per Product Owner decision (`2026-12-06`), **Lean AAA v2 (`aaa-v2`) is adopted p
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-06 | Workflow Architect (`Interactive-PO`) & Rainer Blind (PO) | `ATT-9548` | Completed two-week Lean AAA v2 empirical evaluation (`KW48`–`KW49`, `40` Schichten, `339` tickets, `846.0 SP` vs KW47 baseline `508e528d`), reconciled independent Claude Opus 5.5 High capability re-assessment (`2026-12-05`, `9/15` CL 1 / `0/15` CL 2), and recorded PO-approved **Keep & Adjust** adoption decision. |
+| `1.0.1` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Appended non-retroactive **Section 10 (KW50 H2 Addendum)** per `C50-05`/`G50-05` (`ATT-10339`), documenting the KW50 `13`-bug `process-escape` surge (`> 5/wk` H2 threshold) and distinguishing `2` ratchet-driven false positives (`ATT-10289`, `ATT-10328`) from `11` genuine/contract-coupling escapes without altering KW48–KW49 tables. |
+
+---
+
+## 10. Post-Experiment Addendum: 2026-KW50 `H2` Trend (`ATT-10515`, `C50-05` / `G50-05`)
+
+* **Non-Retroactive Principle**: Sections 1–8 preserve the exact frozen `2026-KW48`–`2026-KW49` experiment baseline (`b5073fa4`, `process-escape` `5 -> 3 -> 1/wk`). This addendum records post-experiment `2026-KW50` (`2026-12-07`–`2026-12-13`) evidence surfaced by the KW50 Dual-Vendor ASPICE Cross-Audit (`ATT-10339`, Findings `G50-05` & `C50-05`).
+* **KW50 Outcome (`method_scorecard.jsonl`)**:
+  * `process-escape` bugs rose to **`13`** in KW50 (exceeding the **`<= 5/wk`** H2 threshold), while post-release **`field-escape` bugs remained `0`** and pre-release PO-Abnahme Bug follow-ups continued falling (**`6` in KW48 $\rightarrow$ `5` in KW49 $\rightarrow$ `3` in KW50**).
+* **Root-Cause Decomposition of the 13 KW50 `process-escape` Bugs**:
+  1. **Ratchet-Driven False Positives (`2/13`) — `ATT-10289`, `ATT-10328`**: Exact-count / zero-stale assertions (`(baseline - detected).isEmpty()`) in `UiReflectionOnlyTestAuditContractTest` and `SourceTextReadingAuditContractTest` turned Tier-2 red whenever burn-down tickets *improved* the codebase (`ATT-10168`, `ATT-10326`), driving `11` consecutive red Tier-2 runs (`Q50-09`) until converted to one-directional `actual <= baseline` bounds in `ATT-10515`.
+  2. **Genuine Code, Static-Analysis & Audit Escapes (`6/13`)**: Three Android Lint ingress escapes (`ATT-10240`, `ATT-10459`, `ATT-10491`), one PMD violation escape (`ATT-10397`), one unit-test regression (`ATT-10402`), and one unregistered audit guard (`ATT-10314`).
+  3. **Governance & Contract-Coupling Breaks (`5/13`)**: Shard `> 4,000`-line overflow (`ATT-10312`), pre-approval test coupling (`ATT-10313`), rigid NFR template stamp assertion (`ATT-10436`), QA-audit allowlist exemption (`ATT-10437`), and hardcoded re-review queue total (`ATT-10458`).
+* **Revised H2 Operational Status (`2026-12-13`)**: Even excluding the `2` ratchet false positives, **`11`** genuine/coupling escapes exceeded `<= 5/wk` in KW50 — largely because stricter Daily Tier-2 Lint/PMD gates (`ATT-10125`, `ATT-10424`) exposed pre-existing/cross-ticket escapes rather than letting them leak to the field (`0` `field-escape`). `H2` remains **supported on defect-leakage containment**, is flagged **`WATCH (KW50 > 5/wk)`** until open KW50 escapes (`ATT-10240`, `ATT-10491`) are drained, and `process-escape` remains a standing weekly trend KPI in `po_weekly_session.py` / `method_scorecard.py`.

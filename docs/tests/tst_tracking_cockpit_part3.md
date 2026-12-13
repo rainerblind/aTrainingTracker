@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.1  
+**Version**: 1.0.3  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 1
+**Total Tests**: 2
 
 ---
 
@@ -31,9 +31,29 @@
 
 ---
 
+### TST-FIL-084: **Post-Workout Raw-Sidecar Pocket-PDR & Huber-IRLS RTS Trajectory Refinement Verification Suite (`ATT-10460`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10460` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-084` (`REQ-FIL-084.1`–`REQ-FIL-084.4`)
+- **Component**: `RawSidecarPdrRtsRefiner.kt`, `TridiagonalHuberRtsSolver.kt`, `ErtsPostWorkoutRecomputer.kt`, `RawSensorSidecarFiles.kt`, `PhoneRawTelemetryReader.kt`, `ImpactGatedAttitudeEstimator.kt`, `PocketWalkingPdrEstimator.kt`, `ExtendedRtsOdometrySmoother.kt`
+- **Test Methods (`@Tst("TST-FIL-084.*")`)**:
+  - `RawSidecarPdrRtsRefinerTest#testTridiagonalHuberRtsSolverAndPauseDecoupling_tstFil084_1`
+  - `RawSidecarPdrRtsRefinerTest#testStreamingTailTrimExclusionMissingGyroCorruptAndZeroChordFallback_tstFil084_2`
+  - `PhoneRawTelemetryReaderTest#streamRowsWhile_haltsInflationImmediatelyOnFalseReturn_tstFil084_2`
+  - `ErtsPostWorkoutRecomputerTest#testRawSidecarPdrRtsIntegrationImmutabilitySanityGuardAndFallback_tstFil084_3`
+  - `RawSidecarPdrRtsRefinerTest#testWeihnachtsmarktAndCorpus31And47RefinementBenchmarks_tstFil084_4`
+- **Test Description**:
+  1. *Exact $O(N)$ Cancellation-Free Schur-Complement Thomas SPD Tridiagonal Huber-IRLS Solver, Hard ZUPT & Pause Decoupling (`TST-FIL-084.1` — `RawSidecarPdrRtsRefinerTest`)*: Verify exact cancellation-free Schur-complement tridiagonal SPD solution under extreme `w_odom = 1e4` (`sigma = 0.01 m` hard ZUPT) vs `w_g ~ 1e-5` across `10,000+` standing epochs, Huber-IRLS (`n_irls = 6`, `huber_k = 2.0`) multipath outlier rejection (`25–40 m` spikes down-weighted with `< 2.5 m` clean-fix median residual), hard ZUPT standstill pinning (`< 1 m` drift over 10 min standing with `25 m` GPS wander), `dt > 5 s` pause boundary block decoupling (zero cross-pause pull), explicit `len == 1` and zero-GNSS block unrefinable fallback (never cross-pause propagation or `(0, 0)` teleport), non-finite/degenerate diagonal safety, and `< 20 ms` solve time for `18,000` epochs.
+  2. *Early-Stop Bounded Streaming Ingestion, Raw-GNSS Outage Isolation, Circular Unwrapped Per-Segment `theta(t)`, Bridged-Gap Speed & Fallback (`TST-FIL-084.2` — `RawSidecarPdrRtsRefinerTest`, `PhoneRawTelemetryReaderTest`)*: Verify early-stop `PhoneRawTelemetryReader.streamRowsWhile` halts GZIP inflation past `lastTimestampMs + 2,000 ms` without full-file row materialization; strict 1:1 timestamp alignment excluding trimmed car-drive tails; raw `PhoneRawChannel.GNSS` ingestion keeping outage epochs `NaN` (`w_g = 0`, never anchored to frozen canonical `ATT Fused` fixes) and `PhoneRawChannel.WHEEL` detection; `1.5 s` circular `(cos, sin)` yaw extraction, continuous `wrapPi` phase unwrapping across `±π`, strict per-pause-segment `theta(t)` estimation (`< 2` chords segment fallback), and non-zero base-speed interpolation across morphologically bridged 1–2 s ZUPT gaps; graceful fallback on absent/empty/truncated/corrupt/gyro-less/zero-raw-GNSS/zero-chord sidecars; wheel/cycling/running/mixed-mode composition with `expectedComposedDistanceM` sanity predicate.
+  3. *Automatic Post-Workout ERTS Persistence, Raw-Column Immutability & Mixed-Mode PDR Sanity Guard (`TST-FIL-084.3` — `ErtsPostWorkoutRecomputerTest`)*: Verify `ErtsPostWorkoutRecomputer.recomputeWorkout()` automatically resolves finalized or crash-salvaged `.phone_raw.csv.gz` via `RawSensorSidecarFiles.resolvePhoneRawSidecar()`, updates strictly canonical `ALLOWED_CANONICAL_COLUMNS` + `WorkoutSummaries.db` + `Laps.db` while leaving raw `(GPS)`/`(Google Fused)` columns 100% byte-for-byte identical (`REQ-FIL-017.3`) and leading/trailing `NULL` rows preserved (`REQ-FIL-017.8`), accepts genuine PDR drift-reduction (`~0.73×`) and mixed-mode `expectedComposedDistanceM` ratios while rejecting collapsed/non-finite outputs and keeping the `0.85` floor unchanged for standard 1-Hz ERTS, and falls back identically to `ExtendedRtsOdometrySmoother` when sidecar is absent or corrupt.
+  4. *Weihnachtsmarkt Corpus Benchmark, `#31`/`#47` Regression Guard & LoC/SWE.3 Contracts (`TST-FIL-084.4` — `RawSidecarPdrRtsRefinerTest` & Contract Suites)*: Verify always-on synthetic multipath-alley + standstill + multi-minute outage PDR+RTS benchmark AND conditional `2026-12-11_164256.phone_raw.csv.gz` (`16,041` walk samples): total distance in `4,228..4,673 m` (`4,450 m ± 5%`), standing drift `< 10 m`, `0` jumps `> 10 m/s`, clean-GPS (`acc <= 8 m`) median residual `<= 2.5 m`, Outage 1 / 2 / 3 open-loop/RTS bounds `< 15 m`; verify `#31` (`2026-12-02_060348`) & `#47` (`2026-12-02_190618`) zero ERTS regressions; verify LoC budgets (`TridiagonalHuberRtsSolver.kt <= 220`, `RawSidecarPdrRtsRefiner.kt <= 650`, `PhoneRawTelemetryReader.kt <= 230`, `RawSensorSidecarFiles.kt <= 185`, `ErtsPostWorkoutRecomputer.kt <= 1,489 / 1,500`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `:app:detekt` (`0`), `:app:pmdMain` (`0` new), and synced `fusion_ekf.md` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
 | `1.0.0` | 2026-12-12 | Lane 2 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Created continuation shard `tst_tracking_cockpit_part3.md` (keeping `part2` safely below 4,000-line cap) with Gate 3 Rev 1 `[Planned]` `TST-FIL-083` (`.1`–`.4`, symmetric with `REQ-FIL-083`, `6` planned `@Tst` methods incl. `SmartphoneImuCadenceEstimatorTest`). |
 | `1.0.1` | 2026-12-13 | Lane 1 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Promoted `TST-FIL-083` to `[Verified]` with 6 passing `@Tst("TST-FIL-083.*")` methods (`83/83 PASS` across 10 unit/contract/corpus suites) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10461/`). |
+| `1.0.2` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Added `[Planned]` `TST-FIL-084` (`.1`–`.4`, symmetric with `REQ-FIL-084`, `4` planned `@Tst` methods) for post-workout raw-sidecar Pocket-PDR & Huber-IRLS RTS trajectory refinement. |
+| `1.0.3` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Promoted `TST-FIL-084` to `[Verified]` with 5 passing `@Tst("TST-FIL-084.*")` methods (`63/63 PASS` across 7 unit/contract/corpus suites, `:app:detekt` `0`, `:app:pmdMain` `0` new) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10460/`). |
