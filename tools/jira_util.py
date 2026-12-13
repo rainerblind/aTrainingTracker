@@ -6544,6 +6544,132 @@ def parse_coverage_matrix_rows(matrix_path=None, repo_root=None):
     return subsystems
 
 
+def is_claude_completion_eligible_status(status):
+    """Return True if a coverage_matrix.md status represents an incomplete Gemini-only/pending slice."""
+    norm = str(status or "").strip("` ").upper()
+    return norm == "AUDITED_GEMINI_ONLY" or norm.startswith("PENDING")
+
+
+def _review_domain_slug(domain):
+    return re.sub(r"[^a-z0-9]+", "_", str(domain or "").lower()).strip("_")
+
+
+def find_existing_code_review_report(domain, last_date=None, reviews_dir=None, repo_root=None):
+    """
+    ATT-10516 (G50-03 / C50-06): Resolve the existing Gemini-audited code review report
+    path for a coverage_matrix.md subsystem domain (e.g. YYYY-MM-DD_dual_vendor_code_review_<slug>.md).
+    Returns repo-relative path if repo_root contains reviews_dir, else full path or None.
+    """
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    if reviews_dir is None:
+        reviews_dir = os.path.join(repo_root, "docs", "engineering", "code_reviews")
+    if not os.path.isdir(reviews_dir):
+        return None
+
+    slug = _review_domain_slug(domain)
+    date_str = str(last_date or "").strip()
+    candidates = []
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", date_str) and slug:
+        candidates.append(f"{date_str}_dual_vendor_code_review_{slug}.md")
+    if slug:
+        pat = re.compile(rf"^\d{{4}}-\d{{2}}-\d{{2}}_dual_vendor_code_review_{re.escape(slug)}\.md$")
+        for fname in sorted(os.listdir(reviews_dir), reverse=True):
+            if pat.match(fname) and fname not in candidates:
+                candidates.append(fname)
+    if re.match(r"^\d{4}-\d{2}-\d{2}$", date_str):
+        candidates.append(f"{date_str}_dual_vendor_code_review.md")
+
+    for fname in candidates:
+        full_path = os.path.join(reviews_dir, fname)
+        if os.path.isfile(full_path):
+            try:
+                rel = os.path.relpath(full_path, repo_root)
+                if not rel.startswith(".."):
+                    return rel.replace(os.sep, "/")
+            except ValueError:
+                pass
+            return full_path
+    return None
+
+
+def _parse_review_date_for_sort(d_str):
+    try:
+        return datetime.strptime(str(d_str or "").strip(), "%Y-%m-%d")
+    except Exception:
+        return datetime.min
+
+
+def get_incomplete_claude_review_subsystems(matrix_path=None, reviews_dir=None, repo_root=None):
+    """
+    ATT-10516 (G50-03 / C50-06): Return all coverage_matrix.md rows eligible for
+    Claude-completion mode (AUDITED_GEMINI_ONLY or PENDING*), sorted oldest-first by Last Audited Date,
+    each enriched with its existing_report path when present.
+    """
+    rows = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
+    incomplete = [dict(r) for r in rows if is_claude_completion_eligible_status(r.get("status"))]
+    incomplete.sort(key=lambda r: _parse_review_date_for_sort(r.get("last_date")))
+    for row in incomplete:
+        row["existing_report"] = find_existing_code_review_report(
+            row.get("domain"),
+            last_date=row.get("last_date"),
+            reviews_dir=reviews_dir,
+            repo_root=repo_root,
+        )
+        row["claude_completion_eligible"] = True
+    return incomplete
+
+
+def get_next_review_subsystem_entry(matrix_path=None, reviews_dir=None, repo_root=None):
+    """
+    ATT-10516: Same 3-tier priority selection as get_next_review_subsystem(), returning
+    the full coverage_matrix.md row dict enriched with existing_report and claude_completion_eligible.
+    """
+    subsystems = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
+    if not subsystems:
+        return {
+            "domain": "tracker/",
+            "target_path": "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/",
+            "target_paths": ["app/src/main/java/com/atrainingtracker/trainingtracker/tracker/"],
+            "last_date": "-",
+            "last_sha": "-",
+            "gemini_model": "-",
+            "claude_model": "-",
+            "status": "UNREVIEWED",
+            "next_target": "",
+            "existing_report": None,
+            "claude_completion_eligible": False,
+        }
+
+    chosen = None
+    for s in subsystems:
+        if s["status"] == "UNREVIEWED":
+            chosen = dict(s)
+            break
+
+    if chosen is None:
+        incomplete_dual_vendor = [
+            s for s in subsystems
+            if is_claude_completion_eligible_status(s.get("status"))
+        ]
+        if incomplete_dual_vendor:
+            chosen = dict(min(incomplete_dual_vendor, key=lambda s: _parse_review_date_for_sort(s.get("last_date"))))
+
+    if chosen is None:
+        audited = [s for s in subsystems if s["status"] == "AUDITED"]
+        pool = audited if audited else subsystems
+        chosen = dict(min(pool, key=lambda s: _parse_review_date_for_sort(s.get("last_date"))))
+
+    chosen["existing_report"] = find_existing_code_review_report(
+        chosen.get("domain"),
+        last_date=chosen.get("last_date"),
+        reviews_dir=reviews_dir,
+        repo_root=repo_root,
+    )
+    chosen["claude_completion_eligible"] = is_claude_completion_eligible_status(chosen.get("status"))
+    return chosen
+
+
 def get_next_review_subsystem(matrix_path=None, repo_root=None):
     """
     REQ-PRO-095.2 / REQ-PRO-095.3 / ATT-10095 / ATT-10094 / ATT-10297:
@@ -6556,37 +6682,92 @@ def get_next_review_subsystem(matrix_path=None, repo_root=None):
          by Last Audited Date (so slices missed by Claude get priority on the next cycle),
       3. Otherwise oldest AUDITED row by Last Audited Date.
     """
-    subsystems = parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
+    chosen = get_next_review_subsystem_entry(matrix_path=matrix_path, repo_root=repo_root)
+    return (chosen["domain"], chosen["target_path"], chosen["status"])
 
-    if not subsystems:
-        return ("tracker/", "app/src/main/java/com/atrainingtracker/trainingtracker/tracker/", "UNREVIEWED")
 
-    # 1. First check for UNREVIEWED
-    for s in subsystems:
-        if s["status"] == "UNREVIEWED":
-            return (s["domain"], s["target_path"], "UNREVIEWED")
+def build_code_review_ticket_payload(
+    target_domain,
+    target_path,
+    target_status="UNREVIEWED",
+    week_label=None,
+    today_str=None,
+    last_sha=None,
+    last_date=None,
+    gemini_model=None,
+    existing_report=None,
+    claude_completion=None,
+):
+    """
+    ATT-10516 (G50-03 / C50-06): Build (summary, description, labels) for either:
+    - Claude-completion mode (when claude_completion=True or claude_completion is None
+      and target_status is AUDITED_GEMINI_ONLY / PENDING*), reviewing the existing
+      Gemini-audited slice at its recorded SHA without re-running Google Gemini, OR
+    - Full dual-vendor mode (UNREVIEWED / AUDITED / claude_completion=False).
+    """
+    if week_label is None:
+        iso_year, iso_week, _ = datetime.now().isocalendar()
+        week_label = f"{iso_year}-KW{iso_week:02d}"
+    if today_str is None:
+        today_str = datetime.now().strftime("%Y-%m-%d")
 
-    def parse_date(d_str):
-        try:
-            return datetime.strptime(d_str, "%Y-%m-%d")
-        except Exception:
-            return datetime.min
+    use_claude_completion = (
+        bool(claude_completion)
+        if claude_completion is not None
+        else is_claude_completion_eligible_status(target_status)
+    )
+    if use_claude_completion:
+        sha_display = (last_sha or "").strip() or "<recorded SHA in coverage_matrix.md>"
+        date_display = (last_date or "").strip() or "<recorded date>"
+        gemini_display = (gemini_model or "").strip() or "Google Gemini"
+        slug = _review_domain_slug(target_domain) or "slice"
+        report_display = existing_report or f"docs/engineering/code_reviews/{date_display}_dual_vendor_code_review_{slug}.md"
+        summary = f"Weekly Dual-Vendor Code Review (Claude Completion) - {target_domain} ({week_label})"
+        desc = (
+            f"h2. Weekly Code & Architecture Review — Claude-Completion Mode ({week_label})\n"
+            f"*Mode*: Claude-Completion (ATT-10516 / G50-03 / C50-06) — Pass B Anthropic Claude completion ONLY (do NOT re-run Google Gemini Pass A).\n"
+            f"*Target Subsystem*: `{target_domain}` ({target_path})\n"
+            f"*Matrix Status*: `{target_status}` | *Recorded Audited Commit SHA*: `{sha_display}` (Gemini Pass A Date: `{date_display}`, Gemini Model: `{gemini_display}`)\n"
+            f"*Existing Report to Update In-Place*: `{report_display}`\n"
+            f"*Dual AI Vendors*: Pass A complete ({gemini_display}); Pass B requires Current Top Model of Anthropic Claude (`claude-sonnet-5-5-high` `MODEL_PLACEHOLDER_M405` or `claude-opus-5-5-high` `MODEL_PLACEHOLDER_M402`, REQ-PRO-095.1).\n\n"
+            "h3. Claude-Completion Execution Protocol\n"
+            f"1. Do NOT re-run Google Gemini Pass A — reuse the completed Gemini Pass A audit recorded at `{sha_display}` in `{report_display}`.\n"
+            f"2. Spawn a fresh blind Anthropic Claude session (`claude-sonnet-5-5-high` `M405` or `claude-opus-5-5-high` `M402`) to audit `{target_domain}` at recorded SHA `{sha_display}` (noting any critical post-SHA delta if present) covering:\n"
+            "   - Concurrency & thread safety (coroutine dispatchers, race conditions)\n"
+            "   - Resource leaks (SQLite cursors, broadcast receivers, memory)\n"
+            "   - Architectural boundaries, monolith complexity & repository encapsulation\n"
+            "   - Defensive error handling and test assertion validity\n"
+            "   - Only read Pass A findings AFTER Claude freezes its independent Pass B findings list.\n"
+            "3. Claude Non-Simulation Protocol (ATT-8426, ATT-10095): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (ATT-9546 / ATT-10095), record `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the report and `coverage_matrix.md` without simulating Claude. Otherwise, if external Claude API / CLI execution is unavailable without verified `0%` quota exhaustion, keep status strictly as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
+            f"4. Reconcile Claude Pass B findings and severity adjudication in-place inside `{report_display}` (Sections 2.2 & 3; record `conv_id` and `planModel`).\n"
+            "5. File any newly discovered defects/refactorings as Jira tickets under Epic ATT-232 (or relevant active product/remediation Epic) without auto-implementing (`Rule 5.1`).\n"
+            f"6. Update `{target_domain}` row in `docs/engineering/code_reviews/coverage_matrix.md` from `{target_status}` to `AUDITED` with executed Claude model and bump matrix patch version.\n"
+        )
+        labels = ["process", "code-review", "dual-vendor", "claude-completion", "weekly-review"]
+        return summary, desc, labels
 
-    # 2. Once zero UNREVIEWED rows remain, prioritize oldest incomplete dual-vendor row
-    # (AUDITED_GEMINI_ONLY or PENDING*) by Last Audited Date
-    incomplete_dual_vendor = [
-        s for s in subsystems
-        if s["status"] == "AUDITED_GEMINI_ONLY" or s["status"].startswith("PENDING")
-    ]
-    if incomplete_dual_vendor:
-        oldest_incomplete = min(incomplete_dual_vendor, key=lambda s: parse_date(s["last_date"]))
-        return (oldest_incomplete["domain"], oldest_incomplete["target_path"], oldest_incomplete["status"])
-
-    # 3. Otherwise find oldest AUDITED (or remaining) row by Last Audited Date
-    audited = [s for s in subsystems if s["status"] == "AUDITED"]
-    pool = audited if audited else subsystems
-    oldest = min(pool, key=lambda s: parse_date(s["last_date"]))
-    return (oldest["domain"], oldest["target_path"], oldest["status"])
+    summary = f"Weekly Dual-Vendor Gemini and Claude Code Review - {target_domain} ({week_label})"
+    desc = (
+        f"h2. Mandatory Weekly Dual-Vendor Code & Architecture Review ({week_label})\n"
+        f"*Target Subsystem*: `{target_domain}` ({target_path})\n"
+        f"*Cadence*: Weekly dual-vendor holistic code & architecture review (REQ-PRO-095 / ATT-8213 / ATT-8426).\n"
+        f"*Dual AI Vendors*: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-095.1).\n\n"
+        "h3. Review Scope & Execution Protocol\n"
+        f"1. Audit full subsystem `{target_domain}` alongside recent commits on develop (not restricted to incremental diffs!).\n"
+        "2. Independent blind evaluations by Gemini and Claude covering:\n"
+        "   - Concurrency & thread safety (coroutine dispatchers, race conditions)\n"
+        "   - Resource leaks (SQLite cursors, broadcast receivers, memory)\n"
+        "   - Architectural boundaries, monolith complexity & repository encapsulation\n"
+        "   - Defensive error handling and test assertion validity\n"
+        "   - Static analysis & Android hygiene: run `./gradlew :app:lintDebug :app:detekt --max-workers=2`, review new findings deliberately, and derive concrete remediation tickets where warranted\n"
+        f"   - Scenario-gap diagnostic: run `./gradlew :app:koverXmlReportDebug --max-workers=2` and inspect `{target_domain}` coverage to spot untested real-world edge cases (never write artificial coverage-padding tests)\n"
+        "3. Claude Non-Simulation Protocol (ATT-8426, ATT-10095): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (ATT-9546 / ATT-10095), Gemini may complete the full review alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the report and `coverage_matrix.md` (prioritizing this slice on the next cycle once `UNREVIEWED` slices finish). Otherwise, if external Claude API / CLI execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
+        f"4. Reconcile findings into docs/engineering/code_reviews/{today_str}_dual_vendor_code_review.md.\n"
+        "5. File discovered defects/refactorings as Jira tickets under Epic ATT-232 (or relevant active domain/remediation Epic).\n"
+        f"6. Update {target_domain} status in docs/engineering/code_reviews/coverage_matrix.md to AUDITED once both vendor evaluations complete, or AUDITED_GEMINI_ONLY (with `Claude Model: SKIPPED (claude_quota_exhausted)`) when Claude quota is verified at `0%`.\n"
+    )
+    labels = ["process", "code-review", "dual-vendor", "weekly-review"]
+    return summary, desc, labels
 
 
 def is_weekly_review_overdue(reviews_dir=None, days_threshold=3, repo_root=None):
@@ -6629,14 +6810,21 @@ def is_weekly_review_overdue(reviews_dir=None, days_threshold=3, repo_root=None)
     return elapsed >= days_threshold
 
 
-def ensure_weekly_review_ticket(role="coordinator", force=False):
+def ensure_weekly_review_ticket(
+    role="coordinator",
+    force=False,
+    claude_completion=None,
+    matrix_path=None,
+    reviews_dir=None,
+    repo_root=None,
+):
     """
-    REQ-PRO-095.3 / ATT-9567 / ATT-10089:
-    Ensures one open Weekly Dual-Vendor (Gemini + Claude) Code Review ticket exists
+    REQ-PRO-095.3 / ATT-9567 / ATT-10089 / ATT-10516:
+    Ensures one open Weekly Dual-Vendor (or Claude-Completion) Code Review ticket exists
     under Epic ATT-232 when overdue (>= 3 days), ranked at rank-top, pre-populated
     with the next target subsystem. Evaluates local overdue status before querying Jira.
     """
-    if not force and not is_weekly_review_overdue():
+    if not force and not is_weekly_review_overdue(reviews_dir=reviews_dir, repo_root=repo_root):
         print("Weekly Dual-Vendor Code Review is not overdue (< 3 days).")
         return None
 
@@ -6650,28 +6838,39 @@ def ensure_weekly_review_ticket(role="coordinator", force=False):
             print(f"Weekly Dual-Vendor Code Review ticket already open: {issue['key']} — {summary} [{status}]")
             return issue["key"]
 
-    target_domain, target_path, _ = get_next_review_subsystem()
+    target_domain, target_path, target_status = get_next_review_subsystem(
+        matrix_path=matrix_path,
+        repo_root=repo_root,
+    )
+    matched_row = next(
+        (
+            r for r in parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=repo_root)
+            if r.get("domain") == target_domain
+        ),
+        {},
+    )
+    last_sha = matched_row.get("last_sha")
+    last_date = matched_row.get("last_date")
+    gemini_model = matched_row.get("gemini_model")
+    existing_report = find_existing_code_review_report(
+        target_domain,
+        last_date=last_date,
+        reviews_dir=reviews_dir,
+        repo_root=repo_root,
+    )
+
     iso_year, iso_week, _ = datetime.now().isocalendar()
     week_label = f"{iso_year}-KW{iso_week:02d}"
-    summary = f"Weekly Dual-Vendor Gemini and Claude Code Review - {target_domain} ({week_label})"
-    desc = (
-        f"h2. Mandatory Weekly Dual-Vendor Code & Architecture Review ({week_label})\n"
-        f"*Target Subsystem*: `{target_domain}` ({target_path})\n"
-        f"*Cadence*: Weekly dual-vendor holistic code & architecture review (REQ-PRO-095 / ATT-8213 / ATT-8426).\n"
-        f"*Dual AI Vendors*: Current Top Model of Google Gemini + Current Top Model of Anthropic Claude (REQ-PRO-095.1).\n\n"
-        "h3. Review Scope & Execution Protocol\n"
-        f"1. Audit full subsystem `{target_domain}` alongside recent commits on develop (not restricted to incremental diffs!).\n"
-        "2. Independent blind evaluations by Gemini and Claude covering:\n"
-        "   - Concurrency & thread safety (coroutine dispatchers, race conditions)\n"
-        "   - Resource leaks (SQLite cursors, broadcast receivers, memory)\n"
-        "   - Architectural boundaries, monolith complexity & repository encapsulation\n"
-        "   - Defensive error handling and test assertion validity\n"
-        "   - Static analysis & Android hygiene: run `./gradlew :app:lintDebug :app:detekt --max-workers=2`, review new findings deliberately, and derive concrete remediation tickets where warranted\n"
-        f"   - Scenario-gap diagnostic: run `./gradlew :app:koverXmlReportDebug --max-workers=2` and inspect `{target_domain}` coverage to spot untested real-world edge cases (never write artificial coverage-padding tests)\n"
-        "3. Claude Non-Simulation Protocol (ATT-8426, ATT-10095): Antigravity agents running on Google models SHALL NEVER simulate or fabricate Anthropic Claude evaluations. If Anthropic Claude weekly quota is verified at `0%` via `swarm(action=\"models\", all=true)` (ATT-9546 / ATT-10095), Gemini may complete the full review alone and close cleanly by recording `Claude Model: SKIPPED (claude_quota_exhausted)` and `Status: AUDITED_GEMINI_ONLY` in the report and `coverage_matrix.md` (prioritizing this slice on the next cycle once `UNREVIEWED` slices finish). Otherwise, if external Claude API / CLI execution is unavailable without verified `0%` quota exhaustion, mark Claude evaluation as PENDING / EXTERNAL HANDOFF REQUIRED until genuine external review completes.\n"
-        f"4. Reconcile findings into docs/engineering/code_reviews/{datetime.now().strftime('%Y-%m-%d')}_dual_vendor_code_review.md.\n"
-        "5. File discovered defects/refactorings as Jira tickets under Epic ATT-232 (or relevant active domain/remediation Epic).\n"
-        f"6. Update {target_domain} status in docs/engineering/code_reviews/coverage_matrix.md to AUDITED once both vendor evaluations complete, or AUDITED_GEMINI_ONLY (with `Claude Model: SKIPPED (claude_quota_exhausted)`) when Claude quota is verified at `0%`.\n"
+    summary, desc, labels = build_code_review_ticket_payload(
+        target_domain=target_domain,
+        target_path=target_path,
+        target_status=target_status,
+        week_label=week_label,
+        last_sha=last_sha,
+        last_date=last_date,
+        gemini_model=gemini_model,
+        existing_report=existing_report,
+        claude_completion=claude_completion,
     )
     new_key = create_issue(
         summary=summary,
@@ -6680,12 +6879,309 @@ def ensure_weekly_review_ticket(role="coordinator", force=False):
         parent_key="ATT-232",
         role=role,
         add_to_sprint=False,
-        labels=["process", "code-review", "dual-vendor", "weekly-review"],
+        labels=labels,
         rank_top=True,
         points=2.0,
     )
-    print(f"Created Weekly Dual-Vendor Code Review ticket {new_key} for {target_domain} ({week_label}) ranked at top of backlog.")
+    mode_tag = "Claude-Completion" if (claude_completion is True or (claude_completion is None and is_claude_completion_eligible_status(target_status))) else "Weekly Dual-Vendor"
+    print(f"Created {mode_tag} Code Review ticket {new_key} for {target_domain} ({week_label}) ranked at top of backlog.")
     return new_key
+
+
+def _summary_matches_review_domain(summary, domain):
+    s_lower = str(summary or "").strip().lower()
+    d_lower = str(domain or "").strip().lower()
+    if not d_lower:
+        return False
+    return (
+        f"- {d_lower} (" in s_lower
+        or f": {d_lower} (" in s_lower
+        or s_lower.endswith(f"- {d_lower}")
+        or s_lower.endswith(f"`{d_lower}`")
+    )
+
+
+def ensure_claude_completion_review_tickets(
+    role="coordinator",
+    domains=None,
+    limit=None,
+    dry_run=False,
+    rank_top=False,
+    matrix_path=None,
+    reviews_dir=None,
+    repo_root=None,
+):
+    """
+    ATT-10516 (G50-03 / C50-06): Schedule Claude-completion code-review tickets for
+    incomplete slices (AUDITED_GEMINI_ONLY and PENDING*) at their recorded SHA without
+    re-running Gemini, deduplicating against open Code Review tickets under ATT-232.
+    """
+    candidates = get_incomplete_claude_review_subsystems(
+        matrix_path=matrix_path,
+        reviews_dir=reviews_dir,
+        repo_root=repo_root,
+    )
+    if domains:
+        wanted = {str(d).strip().lower() for d in domains if str(d).strip()}
+        candidates = [c for c in candidates if c.get("domain", "").strip().lower() in wanted]
+
+    config = get_config()
+    jql = 'project = ATT AND parent = ATT-232 AND status != "Erledigt" AND summary ~ "Code Review" ORDER BY created DESC'
+    open_issues = paged_jql_search(jql, ["summary", "status", "labels"], role=role, config=config)
+
+    iso_year, iso_week, _ = datetime.now().isocalendar()
+    week_label = f"{iso_year}-KW{iso_week:02d}"
+    results = []
+    created_count = 0
+
+    for entry in candidates:
+        domain = entry["domain"]
+        existing_issue = next(
+            (iss for iss in open_issues if _summary_matches_review_domain((iss.get("fields") or {}).get("summary", ""), domain)),
+            None,
+        )
+        if existing_issue is not None:
+            results.append({
+                "domain": domain,
+                "status": entry["status"],
+                "last_sha": entry.get("last_sha"),
+                "existing_report": entry.get("existing_report"),
+                "ticket_key": existing_issue["key"],
+                "action": "existing",
+            })
+            continue
+
+        if limit is not None and created_count >= limit:
+            break
+
+        summary, desc, labels = build_code_review_ticket_payload(
+            target_domain=domain,
+            target_path=entry["target_path"],
+            target_status=entry["status"],
+            week_label=week_label,
+            last_sha=entry.get("last_sha"),
+            last_date=entry.get("last_date"),
+            gemini_model=entry.get("gemini_model"),
+            existing_report=entry.get("existing_report"),
+            claude_completion=True,
+        )
+        if dry_run:
+            results.append({
+                "domain": domain,
+                "status": entry["status"],
+                "last_sha": entry.get("last_sha"),
+                "existing_report": entry.get("existing_report"),
+                "summary": summary,
+                "ticket_key": None,
+                "action": "dry_run",
+            })
+            created_count += 1
+            continue
+
+        new_key = create_issue(
+            summary=summary,
+            description=desc,
+            issuetype_id="Verbesserung",
+            parent_key="ATT-232",
+            role=role,
+            add_to_sprint=False,
+            labels=labels,
+            rank_top=rank_top,
+            points=1.0,
+            tier="tier-c",
+        )
+        results.append({
+            "domain": domain,
+            "status": entry["status"],
+            "last_sha": entry.get("last_sha"),
+            "existing_report": entry.get("existing_report"),
+            "ticket_key": new_key,
+            "action": "created",
+        })
+        created_count += 1
+
+    return results
+
+
+ALLOWED_POST_HOC_CLAUDE_PLAN_MODELS = frozenset({
+    "MODEL_PLACEHOLDER_M402",
+    "MODEL_PLACEHOLDER_M405",
+    "claude-opus-5-5-high",
+    "claude-sonnet-5-5-high",
+})
+_POST_HOC_QUEUE_STATUS_TOKEN_RE = re.compile(
+    r"\b(PENDING|IN_PROGRESS|COMPLETED|DONE|WAIVED)\b",
+    re.IGNORECASE,
+)
+
+
+def _default_post_hoc_rereview_queue_path(repo_root=None):
+    if repo_root is None:
+        repo_root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    return os.path.join(repo_root, "docs", "engineering", "qa_audits", "post_hoc_claude_rereview_queue.md")
+
+
+def parse_post_hoc_rereview_queue_rows(queue_path=None, repo_root=None):
+    """
+    ATT-10516 (C50-07): Parse rows from docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md
+    with priority rank, ticket key, squash SHA, status, and optional completion provenance
+    (conv_id, planModel, defects, followup).
+    """
+    path = queue_path or _default_post_hoc_rereview_queue_path(repo_root=repo_root)
+    if not path or not os.path.isfile(path):
+        return []
+
+    rows = []
+    with open(path, "r", encoding="utf-8") as fh:
+        for line_no, raw_line in enumerate(fh, start=1):
+            line = raw_line.strip()
+            if not line.startswith("|") or line.startswith("| :---"):
+                continue
+            cols = [c.strip() for c in line.split("|")[1:-1]]
+            if len(cols) < 5:
+                continue
+            prio_m = re.match(r"^P(\d+)$", cols[0].strip("` "), re.IGNORECASE)
+            ticket_m = re.match(r"^(ATT-\d+)$", cols[1].strip("` "), re.IGNORECASE)
+            if not prio_m or not ticket_m:
+                continue
+
+            status_cell = cols[-1]
+            status_m = _POST_HOC_QUEUE_STATUS_TOKEN_RE.search(status_cell)
+            if not status_m and len(cols) >= 8:
+                status_cell = cols[7]
+                status_m = _POST_HOC_QUEUE_STATUS_TOKEN_RE.search(status_cell)
+            status = status_m.group(1).upper() if status_m else "UNKNOWN"
+
+            meta_blob = " | ".join(cols[7:]) if len(cols) > 7 else status_cell
+            conv_m = re.search(r"\bconv_id=([A-Za-z0-9_.:-]+)", meta_blob)
+            pm_m = re.search(r"\b(?:planModel|plan_model)=([A-Za-z0-9_.:-]+)", meta_blob)
+            defects_m = re.search(r"\b(?:defects|defects_found|findings)=(\d+)", meta_blob)
+            followup_m = re.search(r"\bfollowup=([A-Za-z0-9_,-]+)", meta_blob)
+            followup_keys = []
+            if followup_m and followup_m.group(1).lower() not in ("none", "-"):
+                followup_keys = re.findall(r"ATT-\d+", followup_m.group(1), re.IGNORECASE)
+            defects_val = int(defects_m.group(1)) if defects_m else (len(followup_keys) if followup_keys else 0)
+
+            rows.append({
+                "line_no": line_no,
+                "priority": f"P{prio_m.group(1)}",
+                "priority_rank": int(prio_m.group(1)),
+                "ticket": ticket_m.group(1).upper(),
+                "squash_sha": cols[2].strip("` "),
+                "resolved": cols[3].strip("` "),
+                "summary": cols[4].strip(),
+                "reason": cols[5].strip("` ") if len(cols) > 5 else "",
+                "status": status,
+                "conv_id": conv_m.group(1) if conv_m else None,
+                "plan_model": pm_m.group(1) if pm_m else None,
+                "defects": defects_val,
+                "followups": [k.upper() for k in followup_keys],
+            })
+    return rows
+
+
+def get_next_post_hoc_rereview_items(queue_path=None, repo_root=None, limit=None, priority=None):
+    """
+    ATT-10516 (C50-07): Return PENDING rows from post_hoc_claude_rereview_queue.md ordered
+    strictly P0-first (P0 -> P1 -> P2), preserving queue order within each priority tier.
+    """
+    rows = parse_post_hoc_rereview_queue_rows(queue_path=queue_path, repo_root=repo_root)
+    pending = [r for r in rows if r["status"] == "PENDING"]
+    if priority:
+        wanted_prio = str(priority).strip().upper()
+        pending = [r for r in pending if r["priority"] == wanted_prio]
+    pending.sort(key=lambda r: (r["priority_rank"], r["line_no"]))
+    if limit is not None and limit >= 0:
+        return pending[:limit]
+    return pending
+
+
+def record_post_hoc_rereview_completion(
+    ticket_key,
+    conv_id,
+    plan_model,
+    defects=0,
+    followups=None,
+    queue_path=None,
+    repo_root=None,
+):
+    """
+    ATT-10516 (C50-07): Update a row in post_hoc_claude_rereview_queue.md from PENDING
+    to COMPLETED with verified Anthropic Claude conv_id, planModel, and defect count.
+    """
+    norm_key = str(ticket_key or "").strip().upper()
+    norm_conv = str(conv_id or "").strip()
+    norm_model = str(plan_model or "").strip()
+    if not norm_key or not re.match(r"^ATT-\d+$", norm_key):
+        raise ValueError(f"Invalid Jira ticket key: {ticket_key!r}")
+    if not norm_conv:
+        raise ValueError("conv_id is required to mark a post-hoc Claude re-review COMPLETED.")
+    if norm_model not in ALLOWED_POST_HOC_CLAUDE_PLAN_MODELS:
+        raise ValueError(
+            f"Invalid Anthropic Claude planModel {plan_model!r}; expected one of {sorted(ALLOWED_POST_HOC_CLAUDE_PLAN_MODELS)}."
+        )
+    try:
+        defects_int = int(defects)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"defects must be a non-negative integer, got {defects!r}") from exc
+    if defects_int < 0:
+        raise ValueError(f"defects must be >= 0, got {defects_int}")
+
+    followup_list = []
+    if followups:
+        if isinstance(followups, str):
+            followup_list = [k.strip().upper() for k in followups.split(",") if k.strip()]
+        else:
+            followup_list = [str(k).strip().upper() for k in followups if str(k).strip()]
+        if followup_list and defects_int == 0:
+            defects_int = len(followup_list)
+
+    path = queue_path or _default_post_hoc_rereview_queue_path(repo_root=repo_root)
+    if not path or not os.path.isfile(path):
+        raise FileNotFoundError(f"Post-hoc Claude re-review queue file not found: {path}")
+
+    with open(path, "r", encoding="utf-8") as fh:
+        lines = fh.readlines()
+
+    meta_parts = [f"`conv_id={norm_conv}`", f"`planModel={norm_model}`", f"`defects={defects_int}`"]
+    if followup_list:
+        meta_parts.append(f"`followup={','.join(followup_list)}`")
+    new_status_cell = f" `COMPLETED` ({', '.join(meta_parts)}) "
+
+    updated = False
+    new_lines = []
+    for raw_line in lines:
+        stripped = raw_line.strip()
+        if not updated and stripped.startswith("|") and not stripped.startswith("| :---"):
+            parts = raw_line.rstrip("\r\n").split("|")
+            if len(parts) >= 9:
+                row_ticket = parts[2].strip("` ").upper()
+                if row_ticket == norm_key:
+                    target_idx = len(parts) - 2
+                    if not _POST_HOC_QUEUE_STATUS_TOKEN_RE.search(parts[target_idx]) and _POST_HOC_QUEUE_STATUS_TOKEN_RE.search(parts[8]):
+                        target_idx = 8
+                    parts[target_idx] = new_status_cell
+                    newline = "\n" if raw_line.endswith("\n") else ""
+                    new_lines.append("|".join(parts) + newline)
+                    updated = True
+                    continue
+        new_lines.append(raw_line)
+
+    if not updated:
+        raise KeyError(f"Ticket {norm_key} not found in {path}")
+
+    with open(path, "w", encoding="utf-8") as fh:
+        fh.writelines(new_lines)
+
+    return {
+        "ticket": norm_key,
+        "status": "COMPLETED",
+        "conv_id": norm_conv,
+        "plan_model": norm_model,
+        "defects": defects_int,
+        "followups": followup_list,
+        "queue_path": path,
+    }
 
 
 def is_weekly_aspice_audit_overdue(audits_dir=None, days_threshold=5, repo_root=None):
@@ -8027,10 +8523,13 @@ def ensure_weekly_po_session_ticket(role="coordinator", force=False, now=None):
     return routed_keys[0] if routed_keys else None
 
 
-def ensure_weekly_reviews(role="coordinator", force=False):
+def ensure_weekly_reviews(role="coordinator", force=False, claude_completion=None):
     """Coordinates all 8 weekly governance, verification, Open Testing, community scan & PO decision session pillars (REQ-PRO-095/096/135/136/144/145/146)."""
+    code_review_kwargs = {"role": role, "force": force}
+    if claude_completion is not None:
+        code_review_kwargs["claude_completion"] = claude_completion
     return {
-        "code_review": ensure_weekly_review_ticket(role=role, force=force),
+        "code_review": ensure_weekly_review_ticket(**code_review_kwargs),
         "aspice_audit": ensure_weekly_aspice_audit_ticket(role=role, force=force),
         "emulator_sweep": ensure_weekly_emulator_sweep_ticket(role=role, force=force),
         "full_test_suite": ensure_weekly_full_test_suite_ticket(role=role, force=force),
@@ -10338,7 +10837,14 @@ USAGE_TEXT = (
     "  ensure-weekly-retro                                   Check/create rolling 'Wochen Review & Retro' ticket under ATT-232\n"
     "  post-weekly-rollup [--sprint <ID|NAME>] [--retro-file <FILE>] [--note <TEXT>]\n"
     "                                                        Idempotently post Schicht Retro insights, proposals & QA findings to rolling Wochen Review & Retro\n"
-    "  ensure-weekly-reviews [--force]                       Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
+    "  ensure-weekly-reviews [--force] [--claude-completion]\n"
+    "                                                        Check/create mandatory 8-pillar Weekly Review, ASPICE Audit, Emulator Sweep, Full Test Suite, QA Sample, Play Store Beta, Reddit Community Scan & PO Decision Session tickets\n"
+    "  ensure-claude-completion-reviews [--domain SLICE] [--limit N] [--dry-run] [--rank-top]\n"
+    "                                                        Schedule Claude-completion code-review tickets for AUDITED_GEMINI_ONLY / PENDING* slices at their recorded SHA (ATT-10516)\n"
+    "  post-hoc-rereview-next [--limit N] [--priority P0|P1|P2] [--json]\n"
+    "                                                        List PENDING rows in post_hoc_claude_rereview_queue.md in strict P0-first drainage order (ATT-10516)\n"
+    "  post-hoc-rereview-complete KEY --conv-id ID --plan-model MODEL [--defects N] [--followups K1,K2]\n"
+    "                                                        Mark a post_hoc_claude_rereview_queue.md row COMPLETED with Claude conv_id, planModel & defect count (ATT-10516)\n"
     "  add-label KEY LABEL[,LABEL2]                          Append label(s) to an issue idempotently\n"
     "  link-issue FROM_KEY TO_KEY [LINK_TYPE]                Create Jira issueLink where FROM_KEY <outward> TO_KEY (e.g. Follow-up, Beifang, Relates, Blocks)\n"
     "  pack-sprint TARGET_SPRINT_ID [--lanes N] [--max-sp-per-lane SP]\n"
@@ -10492,12 +10998,106 @@ if __name__ == "__main__":
         )
     elif cmd in ("ensure-weekly-reviews", "ensure_weekly_reviews", "ensure-weekly-review", "ensure_weekly_review"):
         force = "--force" in remaining_argv
-        ensure_weekly_reviews(role=active_role, force=force)
+        claude_comp = True if "--claude-completion" in remaining_argv else (False if "--no-claude-completion" in remaining_argv else None)
+        ensure_weekly_reviews(role=active_role, force=force, claude_completion=claude_comp)
         try:
             repo_root_cli = os.path.abspath(os.path.join(_tools_dir, ".."))
             ensure_prior_week_method_scorecard_recorded(repo_root=repo_root_cli, role=active_role)
         except Exception as exc:
             print(f"Warning: Failed to backfill prior-week method scorecard during ensure-weekly-reviews: {exc}", file=sys.stderr)
+    elif cmd in ("ensure-claude-completion-reviews", "ensure_claude_completion_reviews", "claude-completion-reviews"):
+        domains_arg = []
+        limit_arg = None
+        dry_run_arg = "--dry-run" in remaining_argv
+        rank_top_arg = "--rank-top" in remaining_argv
+        idx = 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--domain="):
+                domains_arg.append(a.split("=", 1)[1])
+            elif a == "--domain" and idx + 1 < len(remaining_argv):
+                domains_arg.append(remaining_argv[idx + 1])
+                idx += 1
+            elif a.startswith("--limit="):
+                limit_arg = int(a.split("=", 1)[1])
+            elif a == "--limit" and idx + 1 < len(remaining_argv):
+                limit_arg = int(remaining_argv[idx + 1])
+                idx += 1
+            idx += 1
+        res = ensure_claude_completion_review_tickets(
+            role=active_role,
+            domains=domains_arg or None,
+            limit=limit_arg,
+            dry_run=dry_run_arg,
+            rank_top=rank_top_arg,
+        )
+        print(json.dumps(res, indent=2, ensure_ascii=False))
+    elif cmd in ("post-hoc-rereview-next", "post_hoc_rereview_next"):
+        limit_arg = None
+        prio_arg = None
+        as_json = "--json" in remaining_argv
+        idx = 1
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--limit="):
+                limit_arg = int(a.split("=", 1)[1])
+            elif a == "--limit" and idx + 1 < len(remaining_argv):
+                limit_arg = int(remaining_argv[idx + 1])
+                idx += 1
+            elif a.startswith("--priority="):
+                prio_arg = a.split("=", 1)[1]
+            elif a == "--priority" and idx + 1 < len(remaining_argv):
+                prio_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        items = get_next_post_hoc_rereview_items(limit=limit_arg, priority=prio_arg)
+        if as_json:
+            print(json.dumps(items, indent=2, ensure_ascii=False))
+        else:
+            for it in items:
+                print(f"{it['priority']} | {it['ticket']} | {it['squash_sha']} | {it['resolved']} | {it['summary']}")
+    elif cmd in ("post-hoc-rereview-complete", "post_hoc_rereview_complete") and len(remaining_argv) >= 2:
+        t_key = remaining_argv[1]
+        conv_arg = None
+        pm_arg = None
+        defects_arg = 0
+        followups_arg = None
+        idx = 2
+        while idx < len(remaining_argv):
+            a = remaining_argv[idx]
+            if a.startswith("--conv-id="):
+                conv_arg = a.split("=", 1)[1]
+            elif a == "--conv-id" and idx + 1 < len(remaining_argv):
+                conv_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--plan-model="):
+                pm_arg = a.split("=", 1)[1]
+            elif a == "--plan-model" and idx + 1 < len(remaining_argv):
+                pm_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--defects="):
+                defects_arg = int(a.split("=", 1)[1])
+            elif a == "--defects" and idx + 1 < len(remaining_argv):
+                defects_arg = int(remaining_argv[idx + 1])
+                idx += 1
+            elif a.startswith("--followups="):
+                followups_arg = a.split("=", 1)[1]
+            elif a == "--followups" and idx + 1 < len(remaining_argv):
+                followups_arg = remaining_argv[idx + 1]
+                idx += 1
+            idx += 1
+        try:
+            res = record_post_hoc_rereview_completion(
+                t_key,
+                conv_id=conv_arg,
+                plan_model=pm_arg,
+                defects=defects_arg,
+                followups=followups_arg,
+            )
+            print(json.dumps(res, indent=2, ensure_ascii=False))
+        except Exception as exc:
+            print(f"Error: {exc}", file=sys.stderr)
+            sys.exit(1)
     elif cmd in ("add-label", "add_label") and len(remaining_argv) == 3:
         add_label(remaining_argv[1], remaining_argv[2], role=active_role)
     elif cmd in ("link-issue", "link_issue") and len(remaining_argv) in (3, 4):

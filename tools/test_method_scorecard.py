@@ -1483,6 +1483,73 @@ class TestMethodScorecardAppendOnlyMinutes(unittest.TestCase):
             self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW51"))
             self.assertIsNone(method_scorecard.read_po_minutes(jsonl, "2026-KW52"))
 
+    @tst("TST-PRO-160.4")
+    def test_att_10516_post_hoc_rereview_queue_p0_first_and_claude_defect_catch_rate(self):
+        """ATT-10516 AC3 & AC4 (C50-07): Scorecard surfaces P0-first queue order, COMPLETED conv_id/planModel provenance, and Claude defect-catch rate."""
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/method_scorecard.py\n")
+        with tempfile.TemporaryDirectory() as tmpdir:
+            q_path = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P2 | `ATT-9851` | `6d0a4760` | 2026-12-02 | OSM | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9939` | `bd4706c0` | 2026-12-01 | TrackerService | `anthropic_upstream_outage` | - | `PENDING` |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` (`conv_id=c-m405-1`, `planModel=MODEL_PLACEHOLDER_M405`, `defects=1`, `followup=ATT-10999`) |\n"
+                    "| P1 | `ATT-9928` | `51a64192` | 2026-12-04 | BLE Sensors | `claude_quota_exhausted` | - | `COMPLETED` (`conv_id=c-m402-2`, `planModel=MODEL_PLACEHOLDER_M402`, `defects=0`) |\n"
+                    "| P2 | `ATT-9895` | `c33c2601` | 2026-11-30 | Pause map | `anthropic_upstream_outage` | - | `WAIVED` |\n"
+                )
+
+            q = method_scorecard.read_post_hoc_rereview_queue(queue_path=q_path)
+            self.assertEqual(q["total"], 5)
+            self.assertEqual(q["pending"], 2)
+            self.assertEqual(q["completed"], 3)
+            self.assertEqual(q["completed_audited"], 2)
+            self.assertEqual(q["completed_with_provenance"], 2)
+            self.assertEqual(q["completed_missing_provenance"], 0)
+            self.assertEqual(q["completion_rate_percent"], 60.0)
+            self.assertEqual(q["defects_caught_tickets"], 1)
+            self.assertEqual(q["defects_caught_total"], 1)
+            self.assertEqual(q["claude_defect_catch_rate_percent"], 50.0)
+            self.assertEqual(q["defect_ticket_keys"], ["ATT-10999"])
+            self.assertEqual(q["next_p0_first_keys"], ["ATT-9939", "ATT-9851"])
+
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=q_path,
+                )
+            md = method_scorecard.render_scorecard_markdown(card)
+            self.assertIn("2/5 pending", md)
+            self.assertIn("completed`: 3/5 (60.0%)", md)
+            self.assertIn("claude_defect_catch_rate`: 50.0% (1/2; 1 defect(s))", md)
+
+            # Even when 0 pending remain, completion & defect-catch rate stay visible
+            q_done = os.path.join(tmpdir, "done_queue.md")
+            with open(q_done, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Summary | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-9943` | `a3c5af14` | 2026-12-01 | Main-Thread SQLite | `anthropic_upstream_outage` | - | `COMPLETED` (`conv_id=c-m405-1`, `planModel=MODEL_PLACEHOLDER_M405`, `defects=0`) |\n"
+                )
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
+                card_done = method_scorecard.compute_scorecard(
+                    iso_week="2026-KW50",
+                    query_jira=False,
+                    baseline_path="/nonexistent/baseline.json",
+                    process_metrics_path="/nonexistent/pm.jsonl",
+                    po_sessions_path="/nonexistent/po.jsonl",
+                    post_hoc_rereview_queue_path=q_done,
+                )
+            md_done = method_scorecard.render_scorecard_markdown(card_done)
+            self.assertIn("0/1 pending", md_done)
+            self.assertIn("completed`: 1/1 (100.0%)", md_done)
+            self.assertIn("claude_defect_catch_rate`: 0.0% (0/1; 0 defect(s))", md_done)
+
 
 if __name__ == "__main__":
     unittest.main()

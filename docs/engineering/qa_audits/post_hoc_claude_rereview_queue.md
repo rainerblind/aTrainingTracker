@@ -1,9 +1,9 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.4  
+**Version**: 1.0.5  
 **Status**: Active  
-**Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`)  
+**Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
 
 > [!IMPORTANT]
@@ -13,6 +13,20 @@
 
 * **Total Queued KW49 `tier-a` Same-Vendor Fallback Tickets**: `36` (`5` `P0` Critical / Data-Loss / DB Migration + `10` `P1` `severity-major` + `21` `P2` Standard `tier-a`)
 * **Verification Workflow**: For each `PENDING` row, spawn an independent Anthropic Claude reviewer (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`), inspect `git show <Squash SHA>`, verify no latent defects escaped same-vendor Stage 6, record findings (filing any genuine defect via `create-issue` per `Rule 5.1`), and update the row status from `PENDING` to `COMPLETED` with reviewer conversation ID and `planModel`.
+
+## Coordinator-Owned `P0`-First Drainage Workflow (`ATT-10516` / `C50-07`)
+
+* **Execution Owner**: The active **`Schicht Coordinator`** (`--as coordinator`) owns draining `PENDING` rows during normal `Schicht` windows whenever Anthropic Claude (`M405` / `M402`) is responsive.
+* **Strict Priority Order (`P0` $\to$ `P1` $\to$ `P2`)**: Query `python3 tools/jira_util.py post-hoc-rereview-next [--limit N]` to pull the next `PENDING` batch in strict **`P0` first**, then **`P1`**, then **`P2`** order. Never pull `P1`/`P2` rows ahead of open `P0` rows.
+* **Per-Row Execution & Provenance Contract**:
+  1. Spawn a fresh, read-only Anthropic Claude reviewer (`agentapi new-conversation --model=claude-sonnet-5-5-high`, falling back to `claude-opus-5-5-high` `M402` if `M405` stalls or has `0%` quota — never a Google model).
+  2. Supply the ticket key, `git show <Squash SHA>`, and `docs/engineering/test_evidence/tickets/<KEY>/` bundle path.
+  3. Verify via `agentapi get-conversation-metadata` that `planModel` is in `{"MODEL_PLACEHOLDER_M405", "MODEL_PLACEHOLDER_M402"}` (Claude Non-Simulation Protocol).
+  4. If Claude uncovers a latent defect, file a Backlog `Bug` ticket via `python3 tools/jira_util.py --as coordinator create-issue ... --follow-up-of=<KEY>` (`Rule 5.1`, `Rule 3.1.4`).
+  5. Update the row's `Status` cell atomically via `python3 tools/jira_util.py post-hoc-rereview-complete <KEY> --conv-id <CONV_ID> --plan-model <MODEL_PLACEHOLDER_M405|MODEL_PLACEHOLDER_M402> --defects <N> [--followups ATT-XXXX,...]`, writing:
+     `` `COMPLETED` (`conv_id=<CONV_ID>`, `planModel=<MODEL_PLACEHOLDER_M405|MODEL_PLACEHOLDER_M402>`, `defects=<N>`) ``
+     *(plus `, followup=<KEYS>` when follow-up defect ticket(s) were filed)*.
+* **Scorecard Visibility**: `tools/method_scorecard.py` (`read_post_hoc_rereview_queue()`, `render_scorecard_markdown()`) parses this contract to report queue completion progress (`completed/total`, `P0` pending) and **Claude defect-catch rate** (`claude_defect_catch_rate_percent` = % of `COMPLETED` Claude re-reviews catching $\ge 1$ latent defect).
 
 ---
 
@@ -99,3 +113,4 @@
 | `1.0.2` | 2026-12-11 | Schicht Coordinator (`ATT-10452`) | `ATT-10452` | Appended 2026-KW50 Schicht `2026-12-11_02_Spät` (`529`) controlled `anthropic_upstream_outage` fallback cohort (`3` `tier-a` tickets: `ATT-10422`, `ATT-10193`, `ATT-10198`, all with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
 | `1.0.3` | 2026-12-12 | Schicht Coordinator (`ATT-10464`) | `ATT-10464` | Appended 2026-KW50 Schicht `2026-12-11_03_Nacht` (`530`) controlled `anthropic_upstream_outage` fallback cohort (`2` `tier-a` `severity-critical` tickets: `ATT-10199`, `ATT-10212`, both with fresh per-verdict Sonnet+Opus 10-min probe provenance). |
 | `1.0.4` | 2026-12-12 | Schicht Coordinator (`ATT-10466`) | `ATT-10466` | Appended 2026-KW50 Schicht `2026-12-12_01_Früh` (`531`) controlled `anthropic_upstream_outage` fallback (`1` `tier-a` `severity-major` ticket: `ATT-10463` @ `6962daba`, with fresh per-verdict Sonnet+Opus 10-min probe provenance; `ATT-10200` @ `cb82ba60` subsequently passed authentic Anthropic Claude Sonnet 5.5 High `89465273` on 1st pass and requires no post-hoc queue entry). |
+| `1.0.5` | 2026-12-13 | Lane 2 Author (`ATT-10516`, `--as agent1`) | `ATT-10516` | Established Coordinator-owned `P0`-first queue drainage workflow (`C50-07`), `COMPLETED` (`conv_id=...`, `planModel=...`, `defects=...`) row contract, and `method_scorecard.py` Claude defect-catch rate surfacing. |

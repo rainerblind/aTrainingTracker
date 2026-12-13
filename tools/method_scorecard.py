@@ -524,46 +524,97 @@ def compute_independent_stage6_metrics(issues):
 
 def read_post_hoc_rereview_queue(queue_path=DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH):
     """
-    Parse docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md (ATT-10105 AC4)
-    and return deterministic counts by priority and status for PO weekly visibility.
+    Parse docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md (ATT-10105 AC4, ATT-10516 AC3)
+    and return deterministic counts by priority/status, P0-first next queue order,
+    provenance coverage, and Claude defect-catch rate for PO weekly visibility.
     Returns None when the queue file does not exist.
     """
     if not queue_path or not os.path.isfile(queue_path):
         return None
-    total = 0
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import jira_util
+
+    parsed_rows = jira_util.parse_post_hoc_rereview_queue_rows(queue_path=queue_path, repo_root=REPO_ROOT)
+    total = len(parsed_rows)
     pending = 0
     completed = 0
+    completed_audited = 0
+    completed_with_provenance = 0
+    defects_caught_tickets = 0
+    defects_caught_total = 0
+    defect_ticket_keys = []
+    seen_defect_keys = set()
     p0_pending_keys = []
+    p0_total = 0
+    p0_completed = 0
     all_keys = []
     by_priority = {}
-    with open(queue_path, "r", encoding="utf-8") as fh:
-        for raw_line in fh:
-            line = raw_line.strip()
-            m = POST_HOC_QUEUE_ROW_RE.match(line)
-            if not m:
-                continue
-            prio = m.group(1).upper()
-            key = m.group(2).upper()
-            status = m.group(3).upper()
-            total += 1
-            all_keys.append(key)
-            bucket = by_priority.setdefault(prio, {"total": 0, "pending": 0, "completed": 0})
-            bucket["total"] += 1
-            if status in ("COMPLETED", "DONE", "WAIVED"):
-                completed += 1
-                bucket["completed"] += 1
-            else:
-                pending += 1
-                bucket["pending"] += 1
-                if prio == "P0":
-                    p0_pending_keys.append(key)
+    pending_rows_for_order = []
+
+    for row in parsed_rows:
+        prio = row["priority"]
+        key = row["ticket"]
+        status = row["status"]
+        all_keys.append(key)
+        bucket = by_priority.setdefault(
+            prio, {"total": 0, "pending": 0, "completed": 0, "defects_caught": 0}
+        )
+        bucket["total"] += 1
+        if prio == "P0":
+            p0_total += 1
+        if status in ("COMPLETED", "DONE", "WAIVED"):
+            completed += 1
+            bucket["completed"] += 1
+            if prio == "P0":
+                p0_completed += 1
+            if status in ("COMPLETED", "DONE"):
+                completed_audited += 1
+                if row.get("conv_id") and row.get("plan_model") in jira_util.ALLOWED_POST_HOC_CLAUDE_PLAN_MODELS:
+                    completed_with_provenance += 1
+                row_defects = max(int(row.get("defects") or 0), len(row.get("followups") or []))
+                if row_defects > 0:
+                    defects_caught_tickets += 1
+                    defects_caught_total += row_defects
+                    bucket["defects_caught"] += row_defects
+                for fk in row.get("followups") or []:
+                    if fk not in seen_defect_keys:
+                        seen_defect_keys.add(fk)
+                        defect_ticket_keys.append(fk)
+        else:
+            pending += 1
+            bucket["pending"] += 1
+            if status == "PENDING":
+                pending_rows_for_order.append(row)
+            if prio == "P0":
+                p0_pending_keys.append(key)
+
+    pending_rows_for_order.sort(key=lambda r: (r["priority_rank"], r["line_no"]))
+    completion_rate = round((completed / total) * 100.0, 1) if total > 0 else None
+    catch_rate = (
+        round((defects_caught_tickets / completed_audited) * 100.0, 1)
+        if completed_audited > 0
+        else None
+    )
     return {
         "path": os.path.relpath(queue_path, REPO_ROOT) if queue_path.startswith(REPO_ROOT) else queue_path,
         "total": total,
         "pending": pending,
         "completed": completed,
+        "completed_audited": completed_audited,
+        "completed_with_provenance": completed_with_provenance,
+        "completed_missing_provenance": completed_audited - completed_with_provenance,
+        "completion_rate_percent": completion_rate,
+        "defects_caught_tickets": defects_caught_tickets,
+        "defects_caught_total": defects_caught_total,
+        "claude_defect_catch_rate_percent": catch_rate,
+        "defect_ticket_keys": defect_ticket_keys,
+        "p0_total": p0_total,
+        "p0_completed": p0_completed,
         "p0_pending": len(p0_pending_keys),
         "p0_pending_keys": p0_pending_keys,
+        "next_p0_first_keys": [r["ticket"] for r in pending_rows_for_order],
         "ticket_keys": all_keys,
         "by_priority": by_priority,
     }
@@ -1268,12 +1319,22 @@ def render_scorecard_markdown(card):
                 f"{prov.get('stale_probe_reuse_count')} probe ID(s) reused across multiple `tier-a` tickets ({reused_str})."
             )
     rereview_q = card.get("post_hoc_claude_rereview_queue")
-    if rereview_q and rereview_q.get("pending", 0) > 0:
+    if rereview_q and rereview_q.get("total", 0) > 0:
         p0_keys = ", ".join(rereview_q.get("p0_pending_keys") or []) or "none"
+        catch_rate = rereview_q.get("claude_defect_catch_rate_percent")
+        catch_str = (
+            f"{catch_rate}% ({rereview_q.get('defects_caught_tickets', 0)}/{rereview_q.get('completed_audited', 0)}; "
+            f"{rereview_q.get('defects_caught_total', 0)} defect(s))"
+            if catch_rate is not None
+            else "n/a (0 completed)"
+        )
+        comp_pct = _fmt(rereview_q.get("completion_rate_percent"), "%")
         lines.append(
             f"**Post-Hoc Claude Re-Review Queue (`{rereview_q.get('path')}`)**: "
             f"{rereview_q.get('pending', 0)}/{rereview_q.get('total', 0)} pending "
-            f"(`P0`: {rereview_q.get('p0_pending', 0)} [{p0_keys}], `completed`: {rereview_q.get('completed', 0)})"
+            f"(`P0`: {rereview_q.get('p0_pending', 0)} [{p0_keys}], "
+            f"`completed`: {rereview_q.get('completed', 0)}/{rereview_q.get('total', 0)} ({comp_pct}), "
+            f"`claude_defect_catch_rate`: {catch_str})"
         )
     po_sess_status = card.get("po_session_status")
     open_po_devs = card.get("open_po_deviations") or []

@@ -49,3 +49,12 @@ Antigravity agents running on Google models SHALL NEVER simulate, fabricate, or 
 ## 4. Coverage Matrix Update
 * Subsystem `<domain>` status updated in `docs/engineering/code_reviews/coverage_matrix.md` to `AUDITED` (when both vendor evaluations completed) or `AUDITED_GEMINI_ONLY` (with `Claude Model: SKIPPED (claude_quota_exhausted)` when Claude weekly quota was verified at `0%` via `swarm(action="models", all=true)`).
 * *(If Claude execution is pending/unavailable without verified `0%` quota exhaustion, keep status `UNREVIEWED` / `PENDING / EXTERNAL HANDOFF REQUIRED` until external Claude evaluation completes.)*
+
+---
+
+## 5. Claude-Completion Mode Protocol (`ATT-10516`, `G50-03` / `C50-06`)
+*(Use this mode when completing Pass B on an existing `AUDITED_GEMINI_ONLY` or `PENDING / EXTERNAL HANDOFF REQUIRED` report without re-running Google Gemini.)*
+1. **Anchor to Recorded SHA**: Inspect the subsystem files at the `Audited Commit SHA` recorded in `coverage_matrix.md` and the existing report (plus note any major post-SHA delta if critical). **Do NOT re-run Google Gemini Pass A.**
+2. **Independent Claude Audit (`M405` / `M402`)**: Spawn a fresh read-only Anthropic Claude session (`claude-sonnet-5-5-high` `MODEL_PLACEHOLDER_M405`, or `claude-opus-5-5-high` `MODEL_PLACEHOLDER_M402`) before reading Pass A's findings list so Pass B remains blind.
+3. **In-Place Reconciliation**: Populate Section 2.2 (Anthropic Claude Findings + `conv_id` / `planModel` provenance), add net-new Claude findings and cross-vendor severity adjudication in Section 3, and file any uncovered defects under Epic `ATT-232` (or relevant product Epic).
+4. **Promote Matrix & Report**: Update the report header `Claude Model` and `Review Status: AUDITED`, and update the `coverage_matrix.md` row from `AUDITED_GEMINI_ONLY` / `PENDING / EXTERNAL HANDOFF REQUIRED` to `AUDITED` (bumping `Version` and `Change History`).
