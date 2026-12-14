@@ -3328,6 +3328,84 @@ diff --git a/docs/requirements/req_process_stability.md b/docs/requirements/req_
             self.assertFalse(bad_ceremony_ok, f"Genuine ceremony key ATT-10392 editing app/src/** must fail: {bad_ceremony_msgs}")
             self.assertTrue(any("ATT-10392" in m and "app/src/**" in m for m in bad_ceremony_msgs), bad_ceremony_msgs)
 
+    def test_scenario_79d_att_10521_exclude_ceremony_tier_classification_product_keys(self):
+        """ATT-10521: Do not misclassify product ticket keys in chore(ceremony1/2) tier_changes.jsonl or risk_register.md notes as ceremony keys."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            git_env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Test Agent",
+                GIT_AUTHOR_EMAIL="test@atrainingtracker.local",
+                GIT_COMMITTER_NAME="Test Agent",
+                GIT_COMMITTER_EMAIL="test@atrainingtracker.local",
+                GIT_AUTHOR_DATE="2026-12-13T10:00:00+01:00",
+                GIT_COMMITTER_DATE="2026-12-13T10:00:00+01:00",
+            )
+            subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            metrics_dir = os.path.join(tmpdir, "docs", "engineering", "metrics")
+            os.makedirs(metrics_dir, exist_ok=True)
+            tier_log = os.path.join(metrics_dir, "tier_changes.jsonl")
+
+            ceremony_subjects = [
+                "chore(ceremony1): record ATT-8977..ATT-10447 tier classifications in tier_changes.jsonl (ATT-10494)",
+                "chore(ceremony1): record ATT-10496..ATT-10498 tier classifications in tier_changes.jsonl (ATT-10494)",
+                "chore(ceremony1): record ATT-10487 tier classification in tier_changes.jsonl (ATT-10494)",
+                "chore(ceremony1): record queued ticket ATT-10473 tier-b classification in tier_changes.jsonl (ATT-10466)",
+                "chore(ceremony2): log risk tier classifications for ATT-10477..ATT-10486 (ATT-10476)",
+                "chore(ceremony1): record risk_register.md note for ATT-10499 without trailing key",
+                "chore(ceremony1): ATT-10523 record ATT-10501 escalation note in tier_changes.jsonl",
+            ]
+            for idx, subj in enumerate(ceremony_subjects):
+                with open(tier_log, "a", encoding="utf-8") as f:
+                    f.write(json.dumps({"seq": idx, "subject": subj}) + "\n")
+                subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+                subprocess.check_call(["git", "commit", "-m", subj], cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL)
+
+            ceremony_keys = vrg._collect_retro_ceremony_ticket_keys(repo_root=tmpdir)
+            for prod_key in (
+                "ATT-8977",
+                "ATT-10447",
+                "ATT-10496",
+                "ATT-10498",
+                "ATT-10487",
+                "ATT-10473",
+                "ATT-10477",
+                "ATT-10486",
+                "ATT-10499",
+                "ATT-10501",
+            ):
+                self.assertNotIn(prod_key, ceremony_keys, f"{prod_key} must not be classified as ceremony key")
+            for ceremony_key in ("ATT-10494", "ATT-10466", "ATT-10476", "ATT-10523"):
+                self.assertIn(ceremony_key, ceremony_keys, f"{ceremony_key} must remain classified as ceremony key")
+
+            # Subsequent product commits under ATT-8977 and ATT-10447 modifying app/src/** must PASS
+            src_dir = os.path.join(tmpdir, "app", "src", "main", "java")
+            os.makedirs(src_dir, exist_ok=True)
+            for prod_key, fname in (("ATT-8977", "FeatureA.kt"), ("ATT-10447", "FeatureB.kt")):
+                with open(os.path.join(src_dir, fname), "w", encoding="utf-8") as f:
+                    f.write(f"class {fname[:-3]}\n")
+                subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+                subprocess.check_call(
+                    ["git", "commit", "-m", f"{prod_key}: implement product ticket"],
+                    cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+                )
+                ok, msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+                self.assertTrue(ok, f"{prod_key} product commit must pass: {msgs}")
+
+            # Genuine ceremony key ATT-10494 modifying app/src/** without chore(ceremony2) must still FAIL
+            with open(os.path.join(src_dir, "UnauthorizedCeremonyEdit.kt"), "w", encoding="utf-8") as f:
+                f.write("class UnauthorizedCeremonyEdit\n")
+            subprocess.check_call(["git", "add", "--all"], cwd=tmpdir)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10494: unauthorized product edit under ceremony key"],
+                cwd=tmpdir, env=git_env, stdout=subprocess.DEVNULL,
+            )
+            bad_ok, bad_msgs = verify_retro_write_allowlist(commit_ref="HEAD", repo_root=tmpdir)
+            self.assertFalse(bad_ok, f"Genuine ceremony key ATT-10494 editing app/src/** must fail: {bad_msgs}")
+            self.assertTrue(any("ATT-10494" in m and "app/src/**" in m for m in bad_msgs), bad_msgs)
+
     def test_scenario_80_tst_pro_120_1_work_product_header_validation(self):
         """TST-PRO-120.1: verify_work_product_headers validates DOC-* header fields and rejects unapproved Approved claims."""
         with tempfile.TemporaryDirectory() as tmpdir:
