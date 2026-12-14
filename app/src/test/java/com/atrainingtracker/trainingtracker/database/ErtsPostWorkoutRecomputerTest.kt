@@ -3573,4 +3573,152 @@ class ErtsPostWorkoutRecomputerTest {
         finalSidecar.delete()
         tmpSidecar.delete()
     }
+
+    @Tst("TST-FIL-086.3")
+    @Test
+    fun testErtsRecomputerFootPodPass2RefinementAltitudeResyncAndRawImmutability() = runBlocking {
+        val baseFileName = "2026-12-14_104780"
+        val summariesDb = summariesDbManager.database
+        val workoutCv = ContentValues().apply {
+            put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummaries.TIME_START, "2026-12-14 09:00:00")
+            put(WorkoutSummaries.TIME_TOTAL_s, 360.0)
+            put(WorkoutSummaries.TIME_ACTIVE_s, 360.0)
+            put(WorkoutSummaries.SPORT_ID, 1L)
+            put(WorkoutSummaries.B_SPORT, BSportType.RUN.name)
+        }
+        val workoutId = summariesDb.insertOrThrow(WorkoutSummaries.TABLE, null, workoutCv)
+
+        // Reset foot-pod / equipment singletons cleanly for deterministic calibration verification
+        FootPodPostWorkoutCalibrator.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        ActiveDevicesDbHelper.resetForTesting()
+
+        // Register uncalibrated RUN_SPEED foot pod (initial factor 1.0, autoCalib = true, true scale = 1.12)
+        val devicesDb = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val podName = "StrydRunPod"
+        val podDeviceId = devicesDb.insertNewBluetoothDeviceIntoDB(
+            com.atrainingtracker.banalservice.devices.DeviceType.RUN_SPEED,
+            "AA:BB:CC:DD:10:79", podName, "Stryd", 90, true
+        )
+        assertTrue("podDeviceId must be positive (was $podDeviceId)", podDeviceId > 0L)
+        devicesDb.setCalibrationFactor(podDeviceId, 1.0)
+        devicesDb.setFootPodAutoCalibrateEnabled(podDeviceId, true)
+        ActiveDevicesDbHelper.getInstance(context).addActiveDevice(workoutId, podDeviceId)
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.SPEED_mps, SensorType.PACE_spm,
+                SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT, SensorType.CADENCE, SensorType.STEP_LENGTH,
+                SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"SPEED_mps ($podName)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"DISTANCE_m ($podName)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"CADENCE ($podName)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE (Barometer)\" REAL")
+
+        // 360 s run at true 3.0 m/s (1,077 m): 0..239 s open-sky (acc=3.5 m, 720 m >= 500 m calibration quorum),
+        // 240..359 s dense forest canopy (acc=24 m, -15% biased low GPS Doppler = 2.55 m/s).
+        // Uncalibrated pod recorded raw = true / 1.12 = 2.67857 m/s.
+        val trueSpeed = 3.0
+        val trueFactor = 1.12
+        val rawPodSpeed = trueSpeed / trueFactor
+        val baseTimeMs = 1_797_238_800_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val degLat = 1.0 / 111_111.0
+        val lat0 = 48.5200; val lon0 = 9.0550
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0 until 360) {
+                val isCanopy = sec >= 240
+                val gpsSpeed = if (isCanopy) 2.55 else trueSpeed
+                val cv = ContentValues().apply {
+                    put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(baseTimeMs + sec * 1_000L)))
+                    put(SensorType.LATITUDE.name, lat0 + (sec * trueSpeed) * degLat)
+                    put(SensorType.LONGITUDE.name, lon0)
+                    put(SensorType.SPEED_mps.name, gpsSpeed)
+                    put(SensorType.PACE_spm.name, 1.0 / gpsSpeed)
+                    put(SensorType.DISTANCE_m.name, sec * gpsSpeed)
+                    put(SensorType.DISTANCE_m_LAP.name, sec * gpsSpeed)
+                    put(SensorType.BEARING.name, 0.0)
+                    put(SensorType.ACCURACY.name, if (isCanopy) 24.0 else 3.5)
+                    put(SensorType.ALTITUDE.name, 500.0 + sec * 0.03)
+                    put(SensorType.CADENCE.name, 87.0)
+                    put(SensorType.STEP_LENGTH.name, 1.0)
+                    put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+                    put("\"SPEED_mps ($podName)\"", rawPodSpeed)
+                    put("\"DISTANCE_m ($podName)\"", sec * rawPodSpeed)
+                    put("\"CADENCE ($podName)\"", 87.0)
+                    put("\"ALTITUDE (Barometer)\"", 500.0 + sec * 0.03)
+                }
+                samplesDb.insertOrThrow(tableName, null, cv)
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val ok = ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        assertTrue("ERTS recompute with Pass-2 foot-pod refinement must succeed", ok)
+
+        // Verify canonical SPEED_mps, DISTANCE_m, STEP_LENGTH, and byte-identical raw pod columns
+        samplesDb.query(
+            tableName,
+            arrayOf(
+                SensorType.SPEED_mps.name, SensorType.DISTANCE_m.name, SensorType.STEP_LENGTH.name,
+                "\"SPEED_mps ($podName)\"", "\"DISTANCE_m ($podName)\"", SensorType.ALTITUDE.name
+            ),
+            null, null, null, null, "_id ASC"
+        ).use { c ->
+            var idx = 0
+            var canopySpeedSum = 0.0; var canopyCount = 0
+            var lastDist = 0.0; var lastStepLen = 0.0; var lastAlt = 0.0
+            while (c.moveToNext()) {
+                val spd = c.getDouble(0)
+                lastDist = c.getDouble(1)
+                lastStepLen = c.getDouble(2)
+                assertEquals("Raw SPEED_mps ($podName) must be byte-immutable", rawPodSpeed, c.getDouble(3), 0.0)
+                assertEquals("Raw DISTANCE_m ($podName) must be byte-immutable", idx * rawPodSpeed, c.getDouble(4), 0.0)
+                lastAlt = c.getDouble(5)
+                if (idx in 260..345) { canopySpeedSum += spd; canopyCount++ }
+                idx++
+            }
+            assertEquals(360, idx)
+            val meanCanopySpd = canopySpeedSum / canopyCount
+            assertTrue("Pass-2 refined foot-pod speed in canopy must track ~3.00 m/s (not 2.55 m/s; was $meanCanopySpd)", meanCanopySpd in 2.90..3.10)
+            val expectedDist = 359.0 * trueSpeed
+            val distErrPct = abs(lastDist - expectedDist) / expectedDist * 100.0
+            assertTrue("Total smoothed distance must agree within <= 2.0% of 3D arc (err=$distErrPct%, dist=$lastDist vs $expectedDist)", distErrPct <= 2.0)
+            assertTrue("STEP_LENGTH must be recomputed from Pass-2 speed (~1.03 m; was $lastStepLen)", lastStepLen in 0.95..1.12)
+            assertTrue("Re-synced altitude must remain finite and track climb (was $lastAlt)", lastAlt in 505.0..516.0)
+        }
+
+        // Verify post-commit POST_WORKOUT_ERTS calibration persisted cleanly (~1.12)
+        val equipRepo = com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.getInstance(context)
+        val persistedFactor = devicesDb.getCalibrationFactor(podDeviceId)
+        assertTrue(
+            "Post-commit POST_WORKOUT_ERTS calibration must converge near 1.12 (was $persistedFactor)",
+            persistedFactor in 1.09..1.15
+        )
+        assertTrue(
+            "POST_WORKOUT_ERTS calibration history row must be persisted",
+            equipRepo.hasPostWorkoutFootPodCalibration(podDeviceId, workoutId)
+        )
+        FootPodPostWorkoutCalibrator.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        ActiveDevicesDbHelper.resetForTesting()
+    }
 }

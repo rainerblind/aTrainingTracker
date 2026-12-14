@@ -2045,6 +2045,214 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Tst("TST-FIL-086.1")
+    @Test
+    fun testLiveFootPodCanopyFusionGradeBlendingStopClampAndBikePrecedence() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.81f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            val podSpeed = 3.00
+            var tMs = 1_000L
+
+            // 1. Open-sky warm-up (0..10 s)
+            for (sec in 0..10) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    val osc = 5.0 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * (tMs / 1000.0))
+                    ctrl.ingestAccelerometer(floatArrayOf(0.2f, g + osc.toFloat(), 0.2f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.1f, 0.1f, 0.0f), tMs * 1_000_000L, tMs)
+                }
+                device.onFootPodMeasurement(55L, podSpeed, fakeWallMs + tMs)
+                device.onFootPodDistance(55L, sec * podSpeed, fakeWallMs + tMs)
+                device.onFootPodCadence(55L, 174.0, fakeWallMs + tMs)
+                device.onLocationChanged(createMutableMockLocation(lat0 + (sec * podSpeed) * degLat, lon0, podSpeed.toFloat(), 5.0f, tMs))
+            }
+
+            // 2. Forest canopy (11..40 s): acc=14 m, -15% biased low Doppler (2.55 m/s) while pod reports 3.00 m/s
+            val canopySpeeds = mutableListOf<Double>()
+            for (sec in 11..40) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    val osc = 5.0 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * (tMs / 1000.0))
+                    ctrl.ingestAccelerometer(floatArrayOf(0.2f, g + osc.toFloat(), 0.2f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.1f, 0.1f, 0.0f), tMs * 1_000_000L, tMs)
+                }
+                device.onFootPodMeasurement(55L, podSpeed, fakeWallMs + tMs)
+                device.onFootPodDistance(55L, sec * podSpeed, fakeWallMs + tMs)
+                device.onLocationChanged(createMutableMockLocation(lat0 + (sec * podSpeed) * degLat, lon0, 2.55f, 14.0f, tMs))
+                if (sec >= 20) canopySpeeds.add(ctrl.currentFusedSpeedMps)
+            }
+            val meanCanopy = canopySpeeds.average()
+            assertTrue("Canopy fused speed must track calibrated pod 3.00 m/s within <= 3% (was $meanCanopy)", meanCanopy in 2.91..3.09)
+            assertFalse("Foot pod must NEVER trigger cycling carriage mode", ctrl.currentCarriageMode.isCyclingMode())
+
+            // 3. Steep grade (12% uphill) open-sky blending: vertical slope inflates R_pod from 0.08 to 0.24
+            device.verticalController.ekf.updateBarometer(500.0, 0.04)
+            device.verticalController.ekf.predict(1.0, 3.0)
+            device.verticalController.ekf.updateBarometer(500.36, 0.04)
+            val gradeSlope = device.verticalController.ekf.slope
+            assertTrue(
+                "Grade-adjusted variance must increase monotonically on steep slope",
+                com.atrainingtracker.banalservice.odometry.FootPodSpeedFreshnessTracker.computeGradeAdjustedVariance(0.12) > 0.20 &&
+                    gradeSlope.isFinite()
+            )
+
+            // 4. Bike-wheel precedence: active moving bike wheel (8.0 m/s) strictly outranks foot pod (3.0 m/s)
+            prefsMap["pref_att_fused_wheel"] = true
+            every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+            for (step in 1..15) {
+                tMs += 1_000L; fakeMonoMs = tMs
+                ctrl.ekf.predict(1.0, 0.0, tMs)
+                device.onWheelMeasurement(99L, 8.0, 0.05, fakeWallMs + tMs)
+                device.onFootPodMeasurement(55L, 3.0, fakeWallMs + tMs + 100L)
+            }
+            assertTrue("Moving bike wheel (8.0 m/s) must strictly outrank foot pod (was ${ctrl.currentFusedSpeedMps})", ctrl.currentFusedSpeedMps > 6.5)
+            device.onWheelSensorRemoved(99L)
+
+            // 5. Immediate stop clamp when pod reports 0.0 speed & 0.0 cadence
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodCadence(55L, 0.0, fakeWallMs + tMs)
+            device.onFootPodMeasurement(55L, 0.0, fakeWallMs + tMs)
+            assertEquals("Confirmed pod standstill must clamp EKF speed to 0.0 m/s", 0.0, ctrl.currentFusedSpeedMps, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-086.2")
+    @Test
+    fun testIndoorAndGnssAbsentFootPodDrivesSpeedPaceDistanceWithoutGpsDriftOrLeak() {
+        val device = TestableAttFusedDevice()
+        try {
+            // Part A: GNSS-absent pre-lock (LocationAvailable == false)
+            var tMs = 2_000L; fakeMonoMs = tMs
+            device.onFootPodDistance(77L, 10.0, fakeWallMs + tMs)
+            device.onFootPodMeasurement(77L, 3.2, fakeWallMs + tMs)
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodDistance(77L, 13.2, fakeWallMs + tMs)
+            device.onFootPodMeasurement(77L, 3.2, fakeWallMs + tMs)
+
+            assertEquals("GNSS-absent foot pod must publish calibrated speed", 3.2, device.speed, 1e-3)
+            assertEquals("GNSS-absent foot pod must publish SPEED_mps sensor", 3.2, (device.getSensor(SensorType.SPEED_mps)?.value as Number).toDouble(), 1e-3)
+            assertEquals("GNSS-absent foot pod must publish derived PACE_spm", 1.0 / 3.2, (device.getSensor(SensorType.PACE_spm)?.value as Number).toDouble(), 1e-3)
+            assertEquals("GNSS-absent foot pod must accumulate differential DISTANCE_m", 3.2, (device.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble(), 1e-3)
+            verify(exactly = 1) { mockSensorManager.registerSensor(match { it.sensorType == SensorType.SPEED_mps }) }
+            verify(exactly = 0) { mockSensorManager.registerSensor(match { it.sensorType == SensorType.LATITUDE }) }
+
+            // Pause gates distance accumulation cleanly
+            every { TrainingApplication.isPaused() } returns true
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodDistance(77L, 16.4, fakeWallMs + tMs)
+            device.onFootPodMeasurement(77L, 3.2, fakeWallMs + tMs)
+            assertEquals("Paused indoor run must NOT accumulate distance", 3.2, (device.getSensor(SensorType.DISTANCE_m)?.value as Number).toDouble(), 1e-3)
+            every { TrainingApplication.isPaused() } returns false
+
+            // R3 teardown: pod disconnect without GPS unregisters the 4 indoor sensors cleanly
+            device.onFootPodSensorRemoved(77L)
+            verify(atLeast = 1) { mockSensorManager.unregisterSensor(match { it.sensorType == SensorType.SPEED_mps }) }
+
+            // Part B: Indoor mode with stray window GPS fixes, inactivity watchdog, and resting treadmill-console IMU
+            device.setIndoorMode(true)
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodDistance(77L, 20.0, fakeWallMs + tMs)
+            device.onFootPodMeasurement(77L, 3.5, fakeWallMs + tMs)
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodDistance(77L, 23.5, fakeWallMs + tMs)
+            device.onFootPodMeasurement(77L, 3.5, fakeWallMs + tMs)
+
+            val strayFix1 = createMutableMockLocation(48.5200, 9.0550, 0.8f, 12.0f, tMs)
+            device.onLocationChanged(strayFix1)
+            val strayFix2 = createMutableMockLocation(48.5205, 9.0555, 1.2f, 12.0f, tMs + 1_000L)
+            tMs += 1_000L; fakeMonoMs = tMs
+            device.onFootPodMeasurement(77L, 3.5, fakeWallMs + tMs)
+            device.onLocationChanged(strayFix2)
+
+            assertTrue("Indoor mode must keep GPS coordinates strictly pinned", device.isStationaryPinned)
+            assertEquals("Stray indoor GPS fix must NOT overwrite active foot-pod speed", 3.5, device.speed, 1e-3)
+
+            // Watchdog decay & outage ZUPT while phone rests on treadmill console must NOT zero active indoor pod speed
+            device.triggerDecayTickForTesting()
+            device.horizontalController.onDecayZeroSpeed()
+            assertEquals("Watchdog decay must NOT clobber active indoor foot-pod speed", 3.5, device.speed, 1e-3)
+            assertEquals("Outage ZUPT must NOT zero active treadmill foot-pod EKF speed", 3.5, device.horizontalController.currentFusedSpeedMps, 0.2)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Tst("TST-FIL-086.4")
+    @Test
+    fun testFaultyFootPodZeroPacketVetoedInExternalStationaryAndFallbackToGnssImu() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.81f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            var tMs = 1_000L
+
+            // Mock a live MySensor(RUN_SPEED, SPEED_mps) reporting 0.0 inside MySensorManager (R1!)
+            val mockRunSpeedSensor = mockk<MySensor<Double>>(relaxed = true)
+            every { mockRunSpeedSensor.isActivated } returns true
+            every { mockRunSpeedSensor.lastUpdateTimestamp } answers { fakeWallMs + tMs }
+            every { mockRunSpeedSensor.value } returns 0.0
+            every { mockSensorManager.getSensorForDeviceType(SensorType.SPEED_mps, DeviceType.RUN_SPEED) } returns mockRunSpeedSensor
+
+            // 1. Runner running outdoors at 3.0 m/s with active IMU and healthy GNSS
+            for (sec in 0..8) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    val osc = 5.5 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * (tMs / 1000.0))
+                    ctrl.ingestAccelerometer(floatArrayOf(0.2f, g + osc.toFloat(), 0.2f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.1f, 0.1f, 0.0f), tMs * 1_000_000L, tMs)
+                }
+                device.onLocationChanged(createMutableMockLocation(lat0 + (sec * 3.0) * degLat, lon0, 3.0f, 5.0f, tMs))
+            }
+
+            // 2. Faulty RUN_SPEED == 0.0 arrives while running -> R1 veto MUST exclude RUN_SPEED from isExternalSpeedSensorStationary
+            tMs += 1_000L; fakeMonoMs = tMs
+            val wallNow = fakeWallMs + tMs
+            device.onFootPodMeasurement(88L, 0.0, wallNow)
+            assertFalse(
+                "R1: Faulty RUN_SPEED==0.0 under corroborated GNSS+IMU running must NOT mark extStationary=true",
+                device.isExternalSpeedSensorStationary(wallNow)
+            )
+            device.onLocationChanged(createMutableMockLocation(lat0 + (9 * 3.0) * degLat, lon0, 3.0f, 5.0f, tMs))
+            assertFalse("Faulty pod zero must NOT falsely pin runner stationary", device.isStationaryPinned)
+            assertTrue("Fused speed must fall back cleanly to ~3.0 m/s GNSS+IMU (was ${ctrl.currentFusedSpeedMps})", ctrl.currentFusedSpeedMps > 2.5)
+
+            // 3. Bike wheel sensor at 0.0 MUST STILL return extStationary=true (zero cycling regression!)
+            val mockBikeSpeedSensor = mockk<MySensor<Double>>(relaxed = true)
+            every { mockBikeSpeedSensor.isActivated } returns true
+            every { mockBikeSpeedSensor.lastUpdateTimestamp } returns wallNow
+            every { mockBikeSpeedSensor.value } returns 0.0
+            every { mockSensorManager.getSensorForDeviceType(SensorType.SPEED_mps, DeviceType.BIKE_SPEED) } returns mockBikeSpeedSensor
+            assertTrue("Bike wheel 0.0 must still report extStationary=true", device.isExternalSpeedSensorStationary(wallNow))
+            every { mockSensorManager.getSensorForDeviceType(SensorType.SPEED_mps, DeviceType.BIKE_SPEED) } returns null
+
+            // 4. Genuine standstill (GNSS=0.0 + resting IMU + pod=0.0) -> extStationary=true & ATT-10463 ZUPT clamps to 0.0
+            val stopLat = lat0 + (9 * 3.0) * degLat
+            for (sec in 1..4) {
+                for (k in 0 until 25) {
+                    tMs += 40L; fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.01f, g, 0.01f), tMs)
+                    device.processAccelerometerMeasurement(0.01f, g, 0.01f, fakeWallMs + tMs)
+                }
+                device.onLocationChanged(createMutableMockLocation(stopLat, lon0, 0.0f, 6.0f, tMs))
+                device.onFootPodMeasurement(88L, 0.0, fakeWallMs + tMs)
+            }
+            assertTrue("Genuine standstill with RUN_SPEED==0.0 must report extStationary=true", device.isExternalSpeedSensorStationary(fakeWallMs + tMs))
+            assertEquals("Genuine standstill must clamp EKF speed to 0.0 m/s (ATT-10463)", 0.0, ctrl.currentFusedSpeedMps, 1e-6)
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

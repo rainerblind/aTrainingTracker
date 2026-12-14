@@ -144,7 +144,9 @@ object RawSidecarPdrRtsRefiner {
         var movingCount = 0; var runMoving = 0; var bikeMoving = 0
         val movingSpeeds = ArrayList<Double>()
         for (s in rawSamples) {
-            if (s.wheelSpeedMps?.isFinite() == true || s.wheelStoppedConfirmed) return false
+            if (s.wheelSpeedMps?.isFinite() == true || s.wheelStoppedConfirmed ||
+                s.footPodSpeedMps?.isFinite() == true || s.footPodStoppedConfirmed
+            ) return false
             val spd = s.speedMps?.takeIf { it.isFinite() && it > 0.35 } ?: continue
             movingCount++; movingSpeeds.add(spd)
             if (s.carriageMode.isRunningMode()) runMoving++
@@ -467,7 +469,9 @@ object RawSidecarPdrRtsRefiner {
         var moving = 0; var nonWalk = 0
         for (i in segStart..segEnd) {
             val s = rawSamples[i]
-            if (s.wheelSpeedMps?.isFinite() == true || s.wheelStoppedConfirmed) return false
+            if (s.wheelSpeedMps?.isFinite() == true || s.wheelStoppedConfirmed ||
+                s.footPodSpeedMps?.isFinite() == true || s.footPodStoppedConfirmed
+            ) return false
             val spd = s.speedMps?.takeIf { it.isFinite() && it > 0.35 } ?: continue
             moving++
             if (s.carriageMode.isCyclingMode() || s.carriageMode.isRunningMode() || spd > 3.2) nonWalk++

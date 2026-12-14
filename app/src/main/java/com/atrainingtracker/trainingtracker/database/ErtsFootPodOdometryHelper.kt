@@ -1,0 +1,339 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see <https://www.gnu.org/licenses/gpl-3.0/>.
+ */
+
+package com.atrainingtracker.trainingtracker.database
+
+import android.content.Context
+import android.database.Cursor
+import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
+import com.atrainingtracker.banalservice.odometry.FootPodSpeedFreshnessTracker
+import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
+import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
+import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+import kotlin.math.abs
+
+/**
+ * Wheel and running foot-pod (`DeviceType.RUN_SPEED`) ERTS column discovery, calibration timeline
+ * re-scaling, and bounded Pass-2 refinement helper (`REQ-FIL-086.3`, `REQ-FIL-086.4`, `ATT-10478`).
+ */
+internal object ErtsFootPodOdometryHelper {
+
+    internal const val PASS2_MIN_FACTOR_DELTA = 0.005
+    private const val NON_TRIVIAL_FACTOR_EPS = 1e-4
+    private val EXCLUDED_WHEEL_TOKENS = listOf("RADAR", "YAW", "CADENCE", "ATT", "GPS", "Google")
+
+    internal fun isWheelSpeedColumn(colName: String, knownWheelDeviceNames: Set<String> = emptySet()): Boolean {
+        val prefix = "${SensorType.SPEED_mps.name} ("
+        if (!colName.startsWith(prefix, ignoreCase = true) || !colName.endsWith(")")) return false
+        val devName = colName.substring(prefix.length, colName.length - 1).trim()
+        val matchedKnown = knownWheelDeviceNames.any { it.equals(devName, ignoreCase = true) }
+        val matchedFallback = !EXCLUDED_WHEEL_TOKENS.any { colName.contains(it, ignoreCase = true) } &&
+            (colName.contains("Rad", ignoreCase = true) || colName.contains("Wheel", ignoreCase = true))
+        return matchedKnown || matchedFallback
+    }
+
+    internal fun resolveKnownWheelDeviceNames(context: Context): Set<String> = runCatching {
+        DevicesDatabaseManager.getInstance(context).allDevicesForCache.asSequence()
+            .filter { MySensorManager.isWheelDevice(it.type) && !it.name.isNullOrBlank() }
+            .map { it.name.trim() }.toSet()
+    }.getOrDefault(emptySet())
+    internal class WheelColumnsCapture(
+        private val colPairs: List<Pair<Int, Int>>,
+        private val speedLists: List<MutableList<Double>>,
+        private val distLists: List<MutableList<Double>?>
+    ) {
+        val isNotEmpty: Boolean get() = colPairs.isNotEmpty()
+        fun captureRow(cursor: Cursor) {
+            for (wIdx in colPairs.indices) {
+                val (sIdx, dIdx) = colPairs[wIdx]
+                speedLists[wIdx].add(readDoubleOrNaN(cursor, sIdx))
+                if (dIdx >= 0) distLists[wIdx]?.add(readDoubleOrNaN(cursor, dIdx))
+            }
+        }
+        fun aggregate(
+            ts: LongArray, gnss: DoubleArray, pause: BooleanArray
+        ): WheelSpeedFreshnessTracker.ErtsWheelSanitizationResult? {
+            if (colPairs.isEmpty() || ts.isEmpty()) return null
+            val series = colPairs.indices.map { i ->
+                WheelSpeedFreshnessTracker.ErtsWheelSeries(speedLists[i].toDoubleArray(), distLists[i]?.toDoubleArray())
+            }
+            return WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(ts, series, gnss, pause)
+        }
+    }
+    internal fun discoverWheelColumns(context: Context, colNames: Set<String>, cursor: Cursor): WheelColumnsCapture {
+        val known = resolveKnownWheelDeviceNames(context); val prefix = "${SensorType.SPEED_mps.name} ("
+        val pairs = colNames.filter { isWheelSpeedColumn(it, known) }.map { spdCol ->
+            val suf = spdCol.substring(prefix.length)
+            val dCol = colNames.firstOrNull { it.equals("${SensorType.DISTANCE_m.name} ($suf", ignoreCase = true) }
+            cursor.getColumnIndex(spdCol) to (if (dCol != null) cursor.getColumnIndex(dCol) else -1)
+        }
+        return WheelColumnsCapture(
+            pairs, List(pairs.size) { mutableListOf() }, pairs.map { (_, d) -> if (d >= 0) mutableListOf() else null }
+        )
+    }
+    internal data class FootPodDeviceCapture(
+        val deviceId: Long, val deviceName: String, val speedIdx: Int, val distIdx: Int, val cadenceIdx: Int,
+        val speeds: MutableList<Double> = mutableListOf(),
+        val distances: MutableList<Double>? = null, val cadences: MutableList<Double>? = null
+    ) {
+        fun captureRow(cursor: Cursor) {
+            speeds.add(readDoubleOrNaN(cursor, speedIdx))
+            if (distIdx >= 0) distances?.add(readDoubleOrNaN(cursor, distIdx))
+            if (cadenceIdx >= 0) cadences?.add(readDoubleOrNaN(cursor, cadenceIdx))
+        }
+        fun toDeviceSampleSeries(): FootPodPostWorkoutCalibrator.DeviceSampleSeries =
+            FootPodPostWorkoutCalibrator.DeviceSampleSeries(
+                List(speeds.size) { i -> distances?.getOrNull(i)?.takeIf { it.isFinite() } },
+                List(speeds.size) { i -> speeds[i].takeIf { it.isFinite() } },
+                List(speeds.size) { i -> cadences?.getOrNull(i)?.takeIf { it.isFinite() } }
+            )
+    }
+    internal data class FootPodDeviceCalibrationPlan(
+        val capture: FootPodDeviceCapture, val timeline: List<FootPodPostWorkoutCalibrator.FactorTimelineEntry>,
+        val preWorkoutFallback: Double, val activeTargetFactor: Double, val hasConvergedCalibration: Boolean
+    )
+    internal data class FootPodPass1Result(
+        val aggregation: FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult?,
+        val plans: List<FootPodDeviceCalibrationPlan>
+    )
+
+    internal fun discoverFootPodColumns(
+        context: Context, workoutId: Long, sportType: BSportType,
+        hasWheelColumns: Boolean, colNames: Set<String>, cursor: Cursor
+    ): List<FootPodDeviceCapture> {
+        if (sportType != BSportType.RUN || hasWheelColumns) return emptyList()
+        val appContext = context.applicationContext
+        val devicesDb = DevicesDatabaseManager.getInstance(appContext)
+        return resolveFootPodDevices(appContext, devicesDb, workoutId).mapNotNull { (deviceId, devName) ->
+            matchFootPodCapture(deviceId, devName, colNames, cursor)
+        }
+    }
+
+    private fun matchFootPodCapture(
+        deviceId: Long, devName: String, colNames: Set<String>, cursor: Cursor
+    ): FootPodDeviceCapture? {
+        val spdCol = colNames.firstOrNull { it.equals("${SensorType.SPEED_mps.name} ($devName)", ignoreCase = true) }
+        val sIdx = if (spdCol != null) cursor.getColumnIndex(spdCol) else -1
+        if (sIdx < 0) return null
+        val dCol = colNames.firstOrNull { it.equals("${SensorType.DISTANCE_m.name} ($devName)", ignoreCase = true) }
+        val cCol = colNames.firstOrNull { it.equals("${SensorType.CADENCE.name} ($devName)", ignoreCase = true) }
+        val dIdx = if (dCol != null) cursor.getColumnIndex(dCol) else -1
+        val cIdx = if (cCol != null) cursor.getColumnIndex(cCol) else -1
+        return FootPodDeviceCapture(
+            deviceId, devName, sIdx, dIdx, cIdx,
+            distances = if (dIdx >= 0) mutableListOf() else null, cadences = if (cIdx >= 0) mutableListOf() else null
+        )
+    }
+
+    internal fun buildPass1FootPodAggregation(
+        context: Context, workoutId: Long, captures: List<FootPodDeviceCapture>,
+        timestampsMs: LongArray, gnssSpeeds: DoubleArray, pauseGapMask: BooleanArray
+    ): FootPodPass1Result {
+        if (captures.isEmpty() || timestampsMs.isEmpty()) return FootPodPass1Result(null, emptyList())
+        val app = context.applicationContext
+        val devicesDb = DevicesDatabaseManager.getInstance(app)
+        val equipRepo = EquipmentRepository.getInstance(app)
+        val verifiedShoe = if (workoutId > 0L) {
+            WorkoutSummariesDatabaseManager.getInstance(app).getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
+                ?.takeIf { it > 0L && equipRepo.isRunShoeEquipment(it) }
+        } else null
+        val startMs = timestampsMs.first(); val endMs = timestampsMs.last()
+        val plans = captures.map {
+            buildCalibrationPlan(it, workoutId, verifiedShoe, startMs, endMs, devicesDb, equipRepo)
+        }
+        val calSeries = plans.filter { it.hasConvergedCalibration }.map {
+            rescaleCapturedSeries(it.capture, timestampsMs, it.timeline, it.preWorkoutFallback, it.activeTargetFactor)
+        }
+        val agg = if (calSeries.isNotEmpty()) {
+            aggregateFootPodSeries(timestampsMs, calSeries, gnssSpeeds, pauseGapMask)
+        } else null
+        return FootPodPass1Result(agg, plans)
+    }
+
+    @Suppress("LongParameterList")
+    private fun buildCalibrationPlan(
+        cap: FootPodDeviceCapture, workoutId: Long, verifiedShoeId: Long?,
+        startMs: Long, endMs: Long, devicesDb: DevicesDatabaseManager, equipmentRepo: EquipmentRepository
+    ): FootPodDeviceCalibrationPlan {
+        val liveShoeId = equipmentRepo.resolveUniqueActiveRunShoeForDevice(cap.deviceId)?.id
+        val targetShoeId = verifiedShoeId ?: liveShoeId
+        val allHistory = equipmentRepo.getFootPodCalibrationHistoryForDevice(cap.deviceId)
+        val liveHistory = allHistory.filter { it.equipmentId == liveShoeId }
+        val devFactor = sanitizeFactor(devicesDb.getCalibrationFactor(cap.deviceId))
+        val preFallback = resolveLivePreWorkoutFallback(
+            equipmentRepo, cap.deviceId, workoutId, liveShoeId, startMs, devFactor
+        )
+        val timeline = FootPodPostWorkoutCalibrator.buildFactorTimeline(liveHistory, startMs, endMs, preFallback)
+        val shoeRow = targetShoeId?.let { equipmentRepo.getFootPodShoeCalibrationFactor(cap.deviceId, it) }
+        val targetFactor = sanitizeFactor(shoeRow?.calibrationFactor ?: devFactor)
+        val hasCalib = shoeRow != null || allHistory.isNotEmpty() || abs(targetFactor - 1.0) > NON_TRIVIAL_FACTOR_EPS
+        return FootPodDeviceCalibrationPlan(cap, timeline, preFallback, targetFactor, hasCalib)
+    }
+
+    /** Evaluates bounded Pass-2 foot-pod refinement (`REQ-FIL-086.3`). Zero SQLite writes. */
+    @Suppress("LongParameterList")
+    internal fun maybeBuildPass2Rows(
+        context: Context, workoutId: Long, plans: List<FootPodDeviceCalibrationPlan>,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        pass1Odometry: List<SmoothedOdometryPoint>?,
+        pass1Altitude: List<SmoothedAltitudeSlopePoint>?,
+        pauseMask: BooleanArray
+    ): List<ErtsPostWorkoutRecomputer.RawSampleRow>? {
+        val invalidInput = plans.isEmpty() || pass1Odometry == null || rawRows.size < 2
+        if (invalidInput || pass1Odometry.size != rawRows.size) return null
+        val timestampsMs = LongArray(rawRows.size) { rawRows[it].timestampMs }
+        val gnssSpeeds = DoubleArray(rawRows.size) { rawRows[it].speedMps ?: Double.NaN }
+        val (triggered, seriesList) = collectPass2Series(
+            context, workoutId, plans, rawRows, pass1Odometry, pass1Altitude, pauseMask, timestampsMs
+        )
+        return if (!triggered || seriesList.isEmpty()) null else {
+            val agg = aggregateFootPodSeries(timestampsMs, seriesList, gnssSpeeds, pauseMask)
+            rawRows.mapIndexed { i, row ->
+                row.copy(
+                    footPodSpeedMps = agg.sanitizedSpeeds[i].takeIf { it.isFinite() },
+                    footPodStoppedConfirmed = agg.confirmedStoppedMask[i]
+                )
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun collectPass2Series(
+        context: Context, workoutId: Long, plans: List<FootPodDeviceCalibrationPlan>,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>, pass1Odometry: List<SmoothedOdometryPoint>,
+        pass1Altitude: List<SmoothedAltitudeSlopePoint>?, pauseMask: BooleanArray, timestampsMs: LongArray
+    ): Pair<Boolean, List<FootPodSpeedFreshnessTracker.ErtsFootPodSeries>> {
+        var anyTriggered = false
+        val out = mutableListOf<FootPodSpeedFreshnessTracker.ErtsFootPodSeries>()
+        for (plan in plans) {
+            val est = runCatching {
+                FootPodPostWorkoutCalibrator.estimateRefinedFactorInMemory(
+                    context, workoutId, plan.capture.deviceId, plan.capture.toDeviceSampleSeries(),
+                    rawRows, pass1Odometry, pass1Altitude, pauseMask
+                )
+            }.getOrNull()
+            val shifted = est != null && !est.isStale && (!plan.hasConvergedCalibration ||
+                abs(est.refinedFactor - plan.activeTargetFactor) >= PASS2_MIN_FACTOR_DELTA)
+            val chosen = when {
+                shifted -> { anyTriggered = true; est.refinedFactor }
+                plan.hasConvergedCalibration -> plan.activeTargetFactor
+                else -> null
+            }
+            if (chosen != null) {
+                out.add(
+                    rescaleCapturedSeries(plan.capture, timestampsMs, plan.timeline, plan.preWorkoutFallback, chosen)
+                )
+            }
+        }
+        return anyTriggered to out
+    }
+    /** Re-scales recorded foot-pod speed & cumulative distance from live applied timeline to [targetFactor]. */
+    internal fun rescaleCapturedSeries(
+        capture: FootPodDeviceCapture, timestampsMs: LongArray,
+        timeline: List<FootPodPostWorkoutCalibrator.FactorTimelineEntry>,
+        fallbackFactor: Double, targetFactor: Double
+    ): FootPodSpeedFreshnessTracker.ErtsFootPodSeries {
+        val n = minOf(timestampsMs.size, capture.speeds.size)
+        val safeTarget = sanitizeFactor(targetFactor)
+        val outSpeeds = DoubleArray(n) { Double.NaN }
+        val outDistances = capture.distances?.let { DoubleArray(n) { Double.NaN } }
+        val outCadences = capture.cadences?.let { DoubleArray(n) { i -> it.getOrNull(i) ?: Double.NaN } }
+        var prevRecordedDist = Double.NaN
+        var rescaledCumDist = 0.0
+        for (i in 0 until n) {
+            val ratio = safeTarget / FootPodPostWorkoutCalibrator.resolveFactorAt(
+                timeline, timestampsMs[i], fallbackFactor
+            )
+            val spd = capture.speeds[i]
+            if (spd.isFinite() && spd >= 0.0) outSpeeds[i] = spd * ratio
+            val d = capture.distances?.getOrNull(i) ?: Double.NaN
+            if (outDistances != null && d.isFinite() && d >= 0.0) {
+                val delta = if (prevRecordedDist.isFinite()) d - prevRecordedDist else -1.0
+                rescaledCumDist = if (delta >= 0.0) rescaledCumDist + delta * ratio else d * ratio
+                prevRecordedDist = d
+                outDistances[i] = rescaledCumDist
+            }
+        }
+        return FootPodSpeedFreshnessTracker.ErtsFootPodSeries(outSpeeds, outDistances, outCadences)
+    }
+    private fun resolveFootPodDevices(
+        appContext: Context, devicesDb: DevicesDatabaseManager, workoutId: Long
+    ): List<Pair<Long, String>> {
+        val fromActive = if (workoutId > 0L) {
+            runCatching { ActiveDevicesDbHelper.getInstance(appContext).getDatabaseIdsOfActiveDevices(workoutId) }
+                .getOrDefault(emptyList()).distinct()
+                .filter { it > 0L && devicesDb.getDeviceType(it) == DeviceType.RUN_SPEED }
+                .mapNotNull { id -> devicesDb.getDeviceName(id)?.trim()?.takeIf { it.isNotEmpty() }?.let { id to it } }
+        } else emptyList()
+        if (fromActive.isNotEmpty()) return fromActive
+        return runCatching {
+            devicesDb.allDevicesForCache.filter { MySensorManager.isFootPodDevice(it.type) && !it.name.isNullOrBlank() }
+                .map { it.id to it.name.trim() }
+        }.getOrDefault(emptyList())
+    }
+    private fun resolveLivePreWorkoutFallback(
+        equipmentRepo: EquipmentRepository, deviceId: Long, workoutId: Long,
+        liveShoeId: Long?, workoutStartMs: Long, deviceFallback: Double
+    ): Double {
+        val sessionInit = if (workoutId > 0L) {
+            FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()
+                ?.getWorkoutInitialLiveFactor(workoutId, deviceId)
+        } else null
+        val shoeInit = if (sessionInit == null && liveShoeId != null) {
+            equipmentRepo.getFootPodShoeCalibrationFactor(deviceId, liveShoeId)
+                ?.takeIf { it.updatedAtMs <= workoutStartMs }?.calibrationFactor
+        } else null
+        return sanitizeFactor(sessionInit ?: shoeInit ?: deviceFallback)
+    }
+
+    private fun aggregateFootPodSeries(
+        ts: LongArray, seriesList: List<FootPodSpeedFreshnessTracker.ErtsFootPodSeries>,
+        gnss: DoubleArray, pause: BooleanArray
+    ): FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult {
+        val n = ts.size; val outSpd = DoubleArray(n) { Double.NaN }; val outStop = BooleanArray(n)
+        val perPod = seriesList.map { s ->
+            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(
+                ts, s.speedsMps, s.distancesM, s.cadencesSpm, gnss, pause
+            )
+        }
+        val zeroThr = FootPodSpeedFreshnessTracker.SPEED_ZERO_THRESHOLD_MPS
+        for (i in 0 until n) {
+            var sum = 0.0; var cnt = 0; var anyStop = false
+            for (r in perPod) {
+                val v = r.sanitizedSpeeds[i]
+                if (v.isFinite() && v > zeroThr) { sum += v; cnt++ } else if (r.confirmedStoppedMask[i]) anyStop = true
+            }
+            if (cnt > 0) outSpd[i] = sum / cnt else if (anyStop) { outSpd[i] = 0.0; outStop[i] = true }
+        }
+        return FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult(outSpd, outStop)
+    }
+    private fun readDoubleOrNaN(cursor: Cursor, idx: Int): Double =
+        if (idx >= 0 && !cursor.isNull(idx)) cursor.getDouble(idx) else Double.NaN
+    private fun sanitizeFactor(raw: Double): Double =
+        if (raw.isFinite() && raw > 0.0) {
+            raw.coerceIn(FootPodCalibrator.MIN_CALIBRATION_FACTOR, FootPodCalibrator.MAX_CALIBRATION_FACTOR)
+        } else 1.0
+}

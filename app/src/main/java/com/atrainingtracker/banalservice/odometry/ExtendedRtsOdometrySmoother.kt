@@ -69,7 +69,9 @@ data class RawOdometrySample(
     val carriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN,
     val isPauseGap: Boolean = false,
     val wheelDistanceM: Double? = null,
-    val wheelStoppedConfirmed: Boolean = false
+    val wheelStoppedConfirmed: Boolean = false,
+    val footPodSpeedMps: Double? = null,
+    val footPodStoppedConfirmed: Boolean = false
 ) {
     /**
      * Checks whether this sample contains a physically valid, non-Null-Island GNSS position fix (REQ-FIL-019.1).
@@ -91,6 +93,7 @@ object ExtendedRtsOdometrySmoother {
     const val EARTH_RADIUS_METERS = 6371000.0
     const val MAX_ACTIVE_SAMPLE_GAP_MS = 5_000L
     const val WHEEL_SPEED_VARIANCE_MPS2 = 0.05 // Matches live ATT Fused calibrated wheel variance (REQ-FIL-076.2)
+    const val FOOT_POD_SPEED_VARIANCE_MPS2 = 0.08 // Matches live flat calibrated foot-pod variance (REQ-FIL-086.1, .3)
     private const val ISOLATED_WHEEL_SPIKE_VARIANCE_MPS2 = 25.0 // Damping for uncorroborated 1-tick wheel slip spikes
     private const val MIN_CHORD_DISPLACEMENT_METERS = 5.0
     private const val MIN_RUNNING_HEADING_SPEED_MPS = 0.8
@@ -126,7 +129,9 @@ object ExtendedRtsOdometrySmoother {
 
     private fun isPrefixRest(s: RawOdometrySample, stat: Boolean, acc: Double?, lim: Double): Boolean {
         val wMove = s.wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
-        val rest = !wMove && (s.carriageMode == PhoneCarriageMode.STATIONARY || s.wheelStoppedConfirmed)
+        val pMove = s.footPodSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
+        val extStop = s.wheelStoppedConfirmed || s.footPodStoppedConfirmed
+        val rest = !(wMove || pMove) && (s.carriageMode == PhoneCarriageMode.STATIONARY || extStop)
         val poor = acc == null || acc > lim
         return stat || (rest && poor)
     }
@@ -149,16 +154,19 @@ object ExtendedRtsOdometrySmoother {
         return seedIdx
     }
 
+    private fun isMovingExternalSpeed(sample: RawOdometrySample): Boolean =
+        sample.wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true ||
+            sample.footPodSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
+
     private fun isStationarySample(sample: RawOdometrySample): Boolean {
-        val wheel = sample.wheelSpeedMps?.takeIf { it.isFinite() }
+        if (isMovingExternalSpeed(sample)) return false
         val speed = sample.speedMps?.takeIf { it.isFinite() }
-        if (wheel != null && wheel > STATIONARY_SPEED_THRESHOLD_MPS) return false
         val gnssTrusted = isGnssSpeedTrusted(sample)
-        val wheelStop = sample.wheelStoppedConfirmed &&
+        val extStop = (sample.wheelStoppedConfirmed || sample.footPodStoppedConfirmed) &&
             (!gnssTrusted || speed == null || speed <= WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
         val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY &&
             (!gnssTrusted || speed == null || speed <= 0.25)
-        return wheelStop || carriageStop || (speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS)
+        return extStop || carriageStop || (speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS)
     }
 
     private fun sanitizeNonNegativeFinite(value: Double): Double {
@@ -571,13 +579,25 @@ object ExtendedRtsOdometrySmoother {
             DoubleArray(samples.size) { samples[it].wheelDistanceM ?: Double.NaN }
         } else null
         val wheelSan = WheelSpeedFreshnessTracker.sanitizeErtsWheelSpeeds(segTs, segRawWheel, segWheelDist, segGnss)
+        val hasFootPod = samples.any { it.footPodSpeedMps != null }
+        val podSan = if (hasFootPod) {
+            val segRawPod = DoubleArray(samples.size) { samples[it].footPodSpeedMps ?: Double.NaN }
+            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(segTs, segRawPod, null, null, segGnss)
+        } else null
         val effectiveSamples = samples.mapIndexed { i, s ->
             val sanW = wheelSan.sanitizedSpeeds[i].takeIf { it.isFinite() }
             val wStopped = s.wheelStoppedConfirmed || wheelSan.confirmedStoppedMask[i]
-            if (sanW == s.wheelSpeedMps && wStopped == s.wheelStoppedConfirmed) {
+            val sanP = if (podSan != null) podSan.sanitizedSpeeds[i].takeIf { it.isFinite() } else s.footPodSpeedMps
+            val pStopped = s.footPodStoppedConfirmed || (podSan?.confirmedStoppedMask?.get(i) == true)
+            val wheelSame = sanW == s.wheelSpeedMps && wStopped == s.wheelStoppedConfirmed
+            val podSame = sanP == s.footPodSpeedMps && pStopped == s.footPodStoppedConfirmed
+            if (wheelSame && podSame) {
                 s
             } else {
-                s.copy(wheelSpeedMps = sanW, wheelStoppedConfirmed = wStopped)
+                s.copy(
+                    wheelSpeedMps = sanW, wheelStoppedConfirmed = wStopped,
+                    footPodSpeedMps = sanP, footPodStoppedConfirmed = pStopped
+                )
             }
         }
 
@@ -586,6 +606,7 @@ object ExtendedRtsOdometrySmoother {
         val hasDirectSpeed = effectiveSamples.indices.any { i ->
             !stationaryMask[i] && (
                 effectiveSamples[i].wheelSpeedMps?.isFinite() == true ||
+                    effectiveSamples[i].footPodSpeedMps?.isFinite() == true ||
                     (gatedSpeeds[i].isFinite() && isDopplerSpeedTrusted(effectiveSamples[i]))
                 )
         }
@@ -621,6 +642,7 @@ object ExtendedRtsOdometrySmoother {
         val initialGatedSpeed = gatedSpeeds.firstOrNull()
             ?.takeIf { it.isFinite() && isDopplerSpeedTrusted(effectiveSamples[0]) }
             ?: effectiveSamples.firstOrNull()?.wheelSpeedMps?.takeIf { it.isFinite() }
+            ?: effectiveSamples.firstOrNull()?.footPodSpeedMps?.takeIf { it.isFinite() }
             ?: 0.0
         val ekf = UnicycleOdometryEkf(
             initialEast = initEast,
@@ -659,9 +681,18 @@ object ExtendedRtsOdometrySmoother {
                         validSpeed != null && validSpeed > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
                 )
             val validWheelSpeed = if (dismountOverride) null else rawSanWheel
+            val rawSanPod = if (validWheelSpeed != null) null else effSample.footPodSpeedMps?.takeIf { it.isFinite() }
+            val podZeroVeto = !isStationary && isGnssSpeedTrusted(effSample) && (
+                effSample.footPodStoppedConfirmed ||
+                    (rawSanPod != null && rawSanPod <= STATIONARY_SPEED_THRESHOLD_MPS &&
+                        validSpeed != null && validSpeed > FootPodSpeedFreshnessTracker.FAULT_VETO_MIN_GNSS_SPEED_MPS)
+                )
+            val validFootPodSpeed = if (podZeroVeto) null else rawSanPod
             val wheelActive = !isStationary && validWheelSpeed != null &&
                 validWheelSpeed > STATIONARY_SPEED_THRESHOLD_MPS
-            wheelSpeedActiveMask[i] = wheelActive
+            val footPodActive = !isStationary && validFootPodSpeed != null &&
+                validFootPodSpeed > STATIONARY_SPEED_THRESHOLD_MPS
+            wheelSpeedActiveMask[i] = wheelActive || footPodActive
             val useAntiAliasedYaw = dtSec >= ONE_HZ_REPLAY_MIN_DT_SEC && validWheelSpeed == null
             val rawYawRate = sample.worldYawRateRadPerSec?.takeIf { it.isFinite() } ?: 0.0
             val yawRate = if (useAntiAliasedYaw) filteredYawRates[i] else rawYawRate
@@ -698,7 +729,7 @@ object ExtendedRtsOdometrySmoother {
                     val dtGnssSec = (sample.timestampMs - lastValidGnssTsMs) / 1000.0
                     if (dtGnssSec > 0.0 && dtGnssSec <= DISCONTINUITY_MAX_DT_GNSS_SEC) {
                         val stepDist = hypot(enuCoords.first - lastValidGnssEast, enuCoords.second - lastValidGnssNorth)
-                        val localSpeedRef = validWheelSpeed ?: validSpeed ?: ekf.speedMps
+                        val localSpeedRef = validWheelSpeed ?: validFootPodSpeed ?: validSpeed ?: ekf.speedMps
                         val rapidTeleport = (stepDist / dtGnssSec) > max(6.0, localSpeedRef * 2.2 + 2.5)
                         val postStandstillJump = i > 0 && stationaryMask[i - 1] &&
                             stepDist > max(5.0, localSpeedRef * dtGnssSec * 2.0 + 2.0)
@@ -764,6 +795,8 @@ object ExtendedRtsOdometrySmoother {
                         WHEEL_SPEED_VARIANCE_MPS2
                     }
                     ekf.updateSpeed(ws, wVar, sample.timestampMs)
+                } ?: validFootPodSpeed?.let { ps ->
+                    ekf.updateSpeed(ps, FOOT_POD_SPEED_VARIANCE_MPS2, sample.timestampMs)
                 } ?: trustedDopplerSpeed?.let { s ->
                     val sVar = AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc)
                     ekf.updateSpeed(s, sVar, sample.timestampMs)
@@ -778,7 +811,7 @@ object ExtendedRtsOdometrySmoother {
                     accuracyMeters = acc,
                     timestampMs = sample.timestampMs,
                     isStationary = isStationary,
-                    decoupleVelocity = isDiscontinuity || wheelActive || hasDirectSpeed
+                    decoupleVelocity = isDiscontinuity || wheelActive || footPodActive || hasDirectSpeed
                 )
             } else {
                 false
@@ -964,6 +997,7 @@ object ExtendedRtsOdometrySmoother {
                 if (stationaryMask[m]) continue
                 if (abs(samples[m].timestampMs - centerTs) > SPEED_ENVELOPE_MAX_GAP_MS) continue
                 val spd = samples[m].wheelSpeedMps?.takeIf { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS }
+                    ?: samples[m].footPodSpeedMps?.takeIf { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS }
                     ?: gatedSpeeds[m].takeIf { it.isFinite() && it >= 0.0 }
                     ?: continue
                 if (spd > localMax) localMax = spd

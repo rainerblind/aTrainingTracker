@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.9  
+**Version**: 1.0.12  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 4
+**Total Tests**: 5
 
 ---
 
@@ -95,6 +95,29 @@
 
 ---
 
+### TST-FIL-086: **Auto-Calibrated Foot Pod (`RUN_SPEED`) Live ATT Fused EKF & Post-Workout ERTS Odometry Fusion Verification Suite (`ATT-10478`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10478` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-086` (`REQ-FIL-086.1`–`REQ-FIL-086.4`)
+- **Component**: `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`, `MySensorManager.java`, `SpeedAndLocationDevice.java`, `AttFusedDevice.kt`, `AttFusedDeviceHardwareHelper.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `RawSidecarPdrRtsRefiner.kt`, `ErtsPostWorkoutRecomputer.kt`, `FootPodPostWorkoutCalibrator.kt`
+- **Test Methods (`@Tst("TST-FIL-086.*")`)**:
+  - `FootPodSpeedFreshnessTrackerTest#testGradeVarianceSpikeGuardAndStandstillConfirmation`
+  - `AttFusedDeviceTest#testLiveFootPodCanopyFusionGradeBlendingStopClampAndBikePrecedence`
+  - `AttFusedDeviceTest#testIndoorAndGnssAbsentFootPodDrivesSpeedPaceDistanceWithoutGpsDriftOrLeak`
+  - `ErtsFootPodOdometryHelperTest#testFootPodDiscoveryBikePrecedenceAndTimelineRescaling`
+  - `ExtendedRtsOdometrySmootherTest#testFootPodForestCanopy68MinRunAccuracyAndPreservedYawAntiAliasing`
+  - `ErtsPostWorkoutRecomputerTest#testErtsRecomputerFootPodPass2RefinementAltitudeResyncAndRawImmutability`
+  - `FootPodSpeedFreshnessTrackerTest#testDisconnectTimeoutDistanceArmedFlatStallAndGnssImuZeroVeto`
+  - `AttFusedDeviceTest#testFaultyFootPodZeroPacketVetoedInExternalStationaryAndFallbackToGnssImu`
+  - `ExtendedRtsOdometrySmootherTest#testFootPodFaultyZeroSpikeAndStationaryZuptInErts`
+  - `MySensorManagerFootPodListenerTest#testFootPodListenerIsolationAndDisconnectCleanup`
+- **Test Description**:
+  1. *Live Calibrated Foot Pod Variance, Canopy Resilience, Grade Blend & Stop Clamping (`TST-FIL-086.1` — `FootPodSpeedFreshnessTrackerTest`, `AttFusedDeviceTest`)*: Verify `FootPodSpeedFreshnessTracker` applies `0.08 (m/s)^2` flat variance and monotonic steep-grade scaling (`|slope| > 4%` up to `0.36 (m/s)^2` at `>= 15%`), rejects non-finite/negative/`> 12 m/s`/1-tick spikes, and confirms standstill when pod speed `<= 0.05 m/s` and cadence `<= 0`; verify live `AttFusedDevice` under degraded canopy (`acc = 12–16 m`, `−12%` Doppler bias) tracks calibrated foot-pod speed and distance within `<= 3%`, blends smoothly with open-sky GNSS on `12%` grade, clamps immediately on stop, yields to moving bike wheel sensors, and never triggers cycling carriage/sport classification.
+  2. *Indoor / Treadmill Mode & GNSS-Absent Foot Pod Driving (`TST-FIL-086.2` — `AttFusedDeviceTest`)*: Verify both `mIsIndoorMode == true` (with stray window GPS fixes) and GNSS-absent mode (`LocationAvailable == false`): calibrated foot pod drives `ATT Fused` `SPEED_mps`, `PACE_spm`, `DISTANCE_m`, and `DISTANCE_m_LAP` (pause-gated) while keeping GPS coordinates strictly pinned with zero drift and without registering GPS coordinate sensors or broadcasting `LOCATION_AVAILABLE_INTENT` when GNSS is absent.
+  3. *Post-Workout ERTS Foot Pod Discovery, Calibration Re-Scaling, Smoother Fusion & Raw-Column Immutability (`TST-FIL-086.3` — `ErtsFootPodOdometryHelperTest`, `ExtendedRtsOdometrySmootherTest`, `ErtsPostWorkoutRecomputerTest`)*: Verify `RUN_SPEED` column discovery strictly for `BSportType.RUN` (yielding to bike wheel columns), timeline un-scaling/re-scaling to converged or in-memory Pass-2 refined calibration factor (with `POST_WORKOUT_ERTS` persistence strictly post-commit), preserved running 1-Hz yaw anti-aliasing and carriage gyro noise scaling in `ExtendedRtsOdometrySmoother`, canonical `SPEED_mps`/`PACE_spm`/`DISTANCE_m`/`STEP_LENGTH` agreeing within `<= 2.0%` of smoothed 3D forest trajectory, and byte-for-byte immutability of raw `SPEED_mps (<pod>)`/`DISTANCE_m (<pod>)` columns (`ALLOWED_CANONICAL_COLUMNS`).
+  4. *Dropout, Flat-Distance Stall, Zero-While-Moving `extStationary` Veto, Cycling/iTPMS Isolation & Contracts (`TST-FIL-086.4` — `FootPodSpeedFreshnessTrackerTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`, `MySensorManagerFootPodListenerTest` & Contract Suites)*: Verify mid-run disconnect (`onFootPodSensorRemoved` + `> 5 s` timeout), per-slot distance-armed active flat-distance stall (`> 3.5 s`), and zero-packet while GNSS (`> 1.2 m/s`) + IMU running exclude vetoed `RUN_SPEED == 0.0` from `SpeedAndLocationDevice.isExternalSpeedSensorStationary()` in `AttFusedDevice` (preventing false pinning) and gate out faulty pod data cleanly in live EKF and ERTS with seamless GNSS+IMU fallback and zero speed drops/distance stalls; verify `MySensorManager.isWheelDevice(RUN_SPEED) == false` and zero `WheelMeasurementListener`/`ItpmsLocationBridge` pollution; verify `ATT-10463` ZUPT, LoC ceilings, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, and `:app:detekt` (`0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -109,3 +132,6 @@
 | `1.0.7` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Added `[Planned]` `TST-FIL-085` (`.1`–`.4`, symmetric with `REQ-FIL-085`, `6` planned `@Tst` methods) for forest-canopy GNSS Doppler variance inflation and ERTS trajectory-to-distance reconciliation (`N/A - 0 string changes`). |
 | `1.0.8` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Gate 3 (`ATT-10531`) Rev 1 alignment on `[Planned]` `TST-FIL-085`: aligned `C^0` canopy Doppler variance expectations (`0.64..144.0`, `48 m` handoff), forward ERTS `(E, N)` RMSE & near-zero `<= 1.25 m/s` cap assertions, live `2026-12-07_173436` zero-drop guard, and `ATT-10478` companion scope note (`N/A - 0 string changes`). |
 | `1.0.9` | 2026-12-14 | Lane 3 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Promoted `TST-FIL-085` to `[Verified]` with 6 passing `@Tst("TST-FIL-085.*")` methods aligned to empirically calibrated canopy ramp (`0.64..64.0`, `32 m` handoff) and strictly tighter unconditional `<= 1.5 * v_rts` near-zero cap (`<= 0.15 m/s`), `:app:detekt` (`0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10481/`). |
+| `1.0.10` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Added `[Planned]` `TST-FIL-086` (`.1`–`.4`, symmetric with `REQ-FIL-086`, `8` planned `@Tst` methods) for auto-calibrated `RUN_SPEED` foot-pod live EKF and post-workout ERTS odometry fusion (`N/A - 0 string changes`). |
+| `1.0.11` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Gate 3 (`ATT-10538`) Rev 1 alignment on `[Planned]` `TST-FIL-086.4`: added explicit `AttFusedDeviceTest` `isExternalSpeedSensorStationary()` veto test (`9` planned `@Tst` methods) and per-slot distance-armed flat-distance stall verification (`N/A - 0 string changes`). |
+| `1.0.12` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Promoted `TST-FIL-086` (`.1`–`.4`) to `[Verified]` with grounded helper components (`FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`), `10` passing `@Tst("TST-FIL-086.*")` methods (`125/125 PASS` across 11 unit/contract suites, `:app:detekt` `0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10478/`). |

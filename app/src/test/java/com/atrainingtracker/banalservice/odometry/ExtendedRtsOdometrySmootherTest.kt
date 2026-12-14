@@ -2212,4 +2212,93 @@ class ExtendedRtsOdometrySmootherTest {
             0.05
         )
     }
+
+    @Tst("TST-FIL-086.3")
+    @Test
+    fun testFootPodForestCanopy68MinRunAccuracyAndPreservedYawAntiAliasing() {
+        // 68-minute (4,080 s) curved forest-canopy run at true speed 2.80 m/s with degraded GNSS (acc=14 m, -12% Doppler)
+        // plus alternating 1-Hz running torso yaw jitter (+/- 0.5 rad/s) to verify running yaw anti-aliasing is preserved!
+        val n = 4_080
+        val trueSpeed = 2.80
+        val baseTs = 1_760_000_000_000L
+        var east = 0.0; var north = 0.0; var heading = 0.0
+        val samples = ArrayList<RawOdometrySample>(n)
+        for (t in 0 until n) {
+            val turnRate = 0.002 * sin(t * 0.01)
+            heading += turnRate
+            if (t > 0) {
+                east += trueSpeed * cos(heading)
+                north += trueSpeed * sin(heading)
+            }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, north, originLat, originLon)
+            val jitterYaw = turnRate + if (t % 2 == 0) 0.50 else -0.50
+            samples.add(
+                RawOdometrySample(
+                    timestampMs = baseTs + t * 1_000L,
+                    latitude = lat,
+                    longitude = lon,
+                    speedMps = trueSpeed * 0.88, // -12% canopy Doppler under-read
+                    bearingDeg = (90.0 - Math.toDegrees(heading) + 360.0) % 360.0,
+                    accuracyMeters = 14.0,
+                    worldYawRateRadPerSec = jitterYaw,
+                    footPodSpeedMps = trueSpeed,
+                    carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+                )
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        val totalDist = smoothed.sumOf { it.deltaDistanceMeters }
+        val expectedDist = (n - 1) * trueSpeed
+        val errPct = abs(totalDist - expectedDist) / expectedDist * 100.0
+        assertTrue("68-min forest canopy run with calibrated foot pod must agree within <= 2.0% (err=$errPct%, dist=$totalDist vs $expectedDist)", errPct <= 2.0)
+
+        // Verify bike wheel strictly outranks foot pod when both are present
+        val mixed = (0 until 30).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 8.0, 0.0, originLat, originLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L, latitude = lat, longitude = lon,
+                speedMps = 8.0, bearingDeg = 90.0, accuracyMeters = 4.0,
+                wheelSpeedMps = 8.0, footPodSpeedMps = 3.0, carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val mixedSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(mixed)
+        assertEquals("Bike wheel speed (8.0 m/s) must strictly outrank foot pod (3.0 m/s)", 8.0, mixedSmoothed[15].speedMps, 0.25)
+    }
+
+    @Tst("TST-FIL-086.4")
+    @Test
+    fun testFootPodFaultyZeroSpikeAndStationaryZuptInErts() {
+        val baseTs = 1_760_100_000_000L
+        // 1. Running at 3.0 m/s with faulty 0.0 pod packet at t=15 and isolated 11.0 m/s spike at t=22
+        val runSamples = (0 until 40).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 3.0, 0.0, originLat, originLon)
+            val podSpd = when (t) {
+                15 -> 0.0
+                22 -> 11.0
+                else -> 3.0
+            }
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L, latitude = lat, longitude = lon,
+                speedMps = 3.0, bearingDeg = 90.0, accuracyMeters = 4.0,
+                footPodSpeedMps = podSpd, carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val runSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(runSamples)
+        assertTrue("Faulty pod 0.0 at t=15 while GNSS=3.0 must be vetoed without speed drop (was ${runSmoothed[15].speedMps})", runSmoothed[15].speedMps > 2.6)
+        assertTrue("Isolated 1-tick 11.0 m/s pod spike at t=22 must be gated (was ${runSmoothed[22].speedMps})", runSmoothed[22].speedMps < 3.6)
+
+        // 2. Genuine standstill confirmed by footPodStoppedConfirmed -> 0.0 m distance creep (ATT-10463 parity)
+        val stopSamples = (0 until 20).map { t ->
+            val jitter = if (t % 2 == 0) 3.0 else -3.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(jitter, jitter, originLat, originLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 100_000L + t * 1_000L, latitude = lat, longitude = lon,
+                speedMps = 0.0, accuracyMeters = 14.0,
+                footPodSpeedMps = 0.0, footPodStoppedConfirmed = true, carriageMode = PhoneCarriageMode.STATIONARY
+            )
+        }
+        val stopSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(stopSamples)
+        assertEquals("Genuine foot-pod standstill must yield 0.0 m distance", 0.0, stopSmoothed.sumOf { it.deltaDistanceMeters }, 1e-9)
+        assertTrue("Genuine foot-pod standstill must clamp all speeds to 0.0 m/s", stopSmoothed.all { it.speedMps == 0.0 })
+    }
 }

@@ -146,7 +146,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         mWatchdogHandler = handler;
     }
 
-    private synchronized void resetWatchdog() {
+    protected synchronized void resetWatchdog() {
         Handler handler = getWatchdogHandler();
         if (handler != null) {
             try {
@@ -159,7 +159,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         }
     }
 
-    private synchronized void cancelWatchdog() {
+    protected synchronized void cancelWatchdog() {
         if (mWatchdogHandler != null) {
             try {
                 mWatchdogHandler.removeCallbacks(mInactivityRunnable);
@@ -192,6 +192,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
     }
 
     protected synchronized void triggerDecayTick() {
+        if (mIsIndoorMode && hasIndoorExternalSpeedSource()) return;
         mIsDecaying = true;
         mSpeed = mSpeed * DECAY_FACTOR;
         if (mSpeed <= SPEED_ZERO_THRESHOLD) {
@@ -396,6 +397,12 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         return isExternalSpeedSensorStationary(System.currentTimeMillis());
     }
 
+    /** Optional subclass hook excluding a fault-vetoed external speed sensor from standstill pinning (REQ-FIL-086.4). */
+    protected boolean shouldIgnoreExternalSpeedStationary(DeviceType deviceType, long nowMs) { return false; }
+
+    /** Optional subclass hook preserving active indoor external speed/pace while GPS remains pinned (REQ-FIL-086.2). */
+    protected boolean hasIndoorExternalSpeedSource() { return false; }
+
     /**
      * REQ-TRK-077.2: Overload for testing and timestamp-synchronized evaluation.
      */
@@ -411,6 +418,7 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
         };
         boolean hasFreshStationary = false;
         for (DeviceType deviceType : candidateDeviceTypes) {
+            if (shouldIgnoreExternalSpeedStationary(deviceType, nowMs)) continue;
             MySensor<?> sensor = mMySensorManager.getSensorForDeviceType(SensorType.SPEED_mps, deviceType);
             if (sensor != null && sensor.isActivated()) {
                 long lastUpdate = sensor.getLastUpdateTimestamp();
@@ -880,19 +888,23 @@ public abstract class SpeedAndLocationDevice extends MyDevice implements SensorE
                 mBearingSensor.newValue((bearing + 360.0) % 360.0);
 
                 // Speed smoothing & pace (REQ-STB-050.3: avoid halving EKF-fused speed on unpin from 0.0)
-                if (mIsStationaryPinned) {
-                    mSpeed = 0.0;
-                } else if (mIsDecaying || mPrevLocation == null || dt_ms >= 3000 || (wasPinned && trustsFusedLocationSpeed())) {
-                    mSpeed = speed;
+                if (mIsIndoorMode && hasIndoorExternalSpeedSource()) {
+                    mIsDecaying = false;
                 } else {
-                    mSpeed = (mSpeed + speed) / 2;
-                }
-                mIsDecaying = false;
-                mSpeedSensor.newValue(mSpeed);
-                if (mSpeed > SPEED_ZERO_THRESHOLD) {
-                    mPaceSensor.newValue(1.0 / mSpeed);
-                } else {
-                    mPaceSensor.newValue(null);
+                    if (mIsStationaryPinned) {
+                        mSpeed = 0.0;
+                    } else if (mIsDecaying || mPrevLocation == null || dt_ms >= 3000 || (wasPinned && trustsFusedLocationSpeed())) {
+                        mSpeed = speed;
+                    } else {
+                        mSpeed = (mSpeed + speed) / 2;
+                    }
+                    mIsDecaying = false;
+                    mSpeedSensor.newValue(mSpeed);
+                    if (mSpeed > SPEED_ZERO_THRESHOLD) {
+                        mPaceSensor.newValue(1.0 / mSpeed);
+                    } else {
+                        mPaceSensor.newValue(null);
+                    }
                 }
 
                 // REQ-TRK-048.2 & REQ-TRK-048.3: Coordinate stabilization & anchor emission

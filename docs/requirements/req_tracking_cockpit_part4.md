@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.9  
+**Version**: 1.0.11  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 4
+**Total Requirements**: 5
 
 ---
 
@@ -97,6 +97,30 @@
 
 ---
 
+### REQ-FIL-086: Auto-Calibrated Foot Pod (`RUN_SPEED`) Live ATT Fused EKF & Post-Workout ERTS Odometry Fusion (`ATT-10478`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-086`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010` — Integrates auto-calibrated `RUN_SPEED` (ANT+/BLE) foot-pod velocity and differential distance into live `ATT Fused` horizontal EKF (canopy weighting, steep-grade variance scaling, stop ZUPT, GNSS+IMU fault veto, indoor/treadmill mode) and post-workout ERTS odometry smoothing via dedicated foot-pod listener and ERTS helper pipelines isolated from cycling wheel/iTPMS paths (`REQ-SEN-044`, `REQ-FIL-070`, `REQ-FIL-085`, `REQ-TRK-077`; zero new Android permissions, HAL/RF profiles, UI/strings, or DB schema changes).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`, `MySensorManager.java`, `SpeedAndLocationDevice.java`, `AttFusedDevice.kt`, `AttFusedDeviceHardwareHelper.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `RawSidecarPdrRtsRefiner.kt`, `ErtsPostWorkoutRecomputer.kt`, `FootPodPostWorkoutCalibrator.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: On forest run `2026-12-12_135458` (Workout `8486`, Pixel 10, `Run Pod 1`), `ATT Fused` ranked above `RUN_SPEED` in `SPEED_PRIORITY` yet ignored foot-pod measurements, letting canopy-biased GNSS Doppler drag live speed (`8,479.5 m`) and ERTS `DISTANCE_m` (`8,475.2 m`) `−5.6%` below the `8,980 m` smoothed path while the calibrated foot pod tracked `~8,975 m` smoothly (`ATT-10478`, Epic `ATT-166`).
+- **Description**:
+  1. *Live Calibrated Foot Pod EKF Weighting, Grade Awareness & Stop Clamping (`REQ-FIL-086.1`)*: Whenever live `ATT Fused` horizontal fusion is enabled with a connected `RUN_SPEED` foot pod (emitting calibrated speed, calibrated cumulative distance, and cadence via a dedicated foot-pod listener isolated from cycling wheel/iTPMS listeners), horizontal fusion SHALL fuse calibrated foot-pod velocity into the unicycle EKF with low flat-terrain variance (`0.08 (m/s)^2`) so fused `SPEED_mps` and `DISTANCE_m` track calibrated pod speed within `<= 3%` under degraded canopy GNSS (`acc >= 12 m`, biased low Doppler), smoothly inflate foot-pod variance on steep grades (`|slope| > 4%`, up to `0.36 (m/s)^2` at `>= 15%` via lock-free vertical slope readout) so open-sky GNSS blends gracefully, suppress directed-baseline/open-sky reservoir fighting while pod speed is active, and clamp immediately to `0.0 m/s` (`0.0 m` displacement) when pod speed (`<= 0.05 m/s`) and cadence (`<= 0` or absent) confirm standstill—strictly yielding to any active moving bike wheel sensor and never injecting cycling carriage or sport cues.
+  2. *Indoor / Treadmill Mode & GNSS-Absent Calibrated Foot Pod Driving (`REQ-FIL-086.2`)*: When indoor mode is active or no valid GNSS anchor is available while `ATT Fused` position fusion is enabled and a fresh calibrated `RUN_SPEED` foot pod is active, `ATT Fused` SHALL publish calibrated foot-pod speed, derived pace, and pause-gated differential distance on its canonical speed, pace, and distance sensors (activating only those non-GPS sensors without registering GPS coordinate sensors or emitting `LOCATION_AVAILABLE_INTENT` when GNSS is absent) while keeping GPS coordinates strictly pinned with zero drift on stray indoor GNSS fixes (`REQ-TRK-077.1`).
+  3. *Post-Workout ERTS Foot Pod Discovery, Calibration Re-Scaling & Odometry Fusion (`REQ-FIL-086.3`)*: During post-workout ERTS recomputation of a `BSportType.RUN` workout without bike wheel columns, the recomputer SHALL discover paired `RUN_SPEED` columns (`SPEED_mps (<pod>)`, `DISTANCE_m (<pod>)`, optional `CADENCE (<pod>)`), reconstruct and re-scale recorded pod speed/distance to the latest converged or post-workout-refined calibration factor (`REQ-SEN-044`, running one bounded in-memory refinement pass if a newly converged factor shifts by `>= 0.005` while keeping `POST_WORKOUT_ERTS` writes strictly post-commit), fuse sanitized calibrated pod speed into `ExtendedRtsOdometrySmoother` (`0.08 (m/s)^2` variance) while preserving running 1-Hz yaw anti-aliasing and carriage gyro noise scaling, and emit canonical `SPEED_mps`, `PACE_spm`, `DISTANCE_m`, `DISTANCE_m_LAP`, and `STEP_LENGTH` agreeing within `<= 2.0%` of the smoothed 3D trajectory with raw device columns strictly immutable (`ALLOWED_CANONICAL_COLUMNS`).
+  4. *Dropout, Stale/Zero-Packet Fault Veto, Spike Guard & Cycling/iTPMS Isolation (`REQ-FIL-086.4`)*: Live EKF and post-workout ERTS foot-pod ingestion SHALL reject non-finite, negative, and implausible speeds (`> 12.0 m/s` or uncorroborated isolated single-tick spikes), expire silent disconnected pods (`> 5.0 s` or immediate disconnect callback), gate out flat-distance stalls (`> 3.5 s` during active tracking) and zero/stale pod packets whenever GNSS (`> 1.2 m/s`) and IMU running motion corroborate continued running—falling back cleanly to GNSS + IMU without speed drops or distance stalls—and preserve cycling wheel-sensor fusion, `MySensorManager.isWheelDevice()`, `WheelMeasurementListener`, `ItpmsLocationBridge`, `WheelCircumferenceCalibrator`, and `ATT-10463` stationary ZUPT `100%` unchanged.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-FIL-086`, complementing `REQ-FIL-070`, `REQ-FIL-085`, `REQ-SEN-044`, and `REQ-TRK-077.1`.
+  - **Historical Origin & Commit Trace**: `770c7987` (`ATT-10477`), `1d3da29b` (`ATT-10481`), `REQ-FIL-070` (`ATT-9955`), `REQ-FIL-064` (`ATT-9859`), `REQ-TRK-077` (`ATT-4850`).
+  - **Root Reason for Existing Formulation**: `isWheelDevice()` and `resolveKnownWheelDeviceNames()` excluded `RUN_SPEED` to protect cycling iTPMS, wheel circumference calibration, and bike carriage/sport classification; `SpeedAndLocationDevice` indoor mode zeroed GPS speed/distance because standalone GPS has no indoor odometer.
+  - **Preservation of Core Invariants**: Keeps `isWheelDevice()`, `WheelMeasurementListener`, `ItpmsLocationBridge`, `WheelCircumferenceCalibrator`, `UnicycleOdometryEkf.kt` (`30/30` funcs, `0` diff), `REQ-FIL-064.2` lock ordering, `ATT-10463` ZUPT, `REQ-TRK-077.1` indoor GPS pinning, `ALLOWED_CANONICAL_COLUMNS` immutability, backward-compatible public ABIs, and `0` UI/string/DB edits.
+- **Acceptance Criteria (Given-When-Then)**: (1) Outdoor forest run with calibrated `RUN_SPEED` foot pod under degraded GNSS -> live `ATT Fused` speed & distance track pod within `<= 3%`, degrade smoothly on steep grades, clamp on stop; (2) Indoor/treadmill or GNSS-absent run with foot pod -> `ATT Fused` publishes calibrated speed, pace, and distance while keeping GPS coordinates pinned; (3) Completed run with `SPEED_mps (<pod>)`/`DISTANCE_m (<pod>)` -> ERTS discovers, calibrates, fuses, and emits canonical `SPEED_mps`/`PACE_spm`/`DISTANCE_m`/`STEP_LENGTH` consistent (`<= 2%`) with smoothed 3D track while keeping raw columns untouched; (4) Pod disconnect, flat-distance stall, spike, or zero-while-moving fault -> gated out with seamless GNSS+IMU fallback; cycling wheel fusion & iTPMS `100%` unchanged.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -111,3 +135,5 @@
 | `1.0.7` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Added `[Planned]` `REQ-FIL-085` (`.1`–`.4`, linked to `TST-FIL-085` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, refining `REQ-FIL-074.2` & `REQ-FIL-077.1`) for forest-canopy GNSS Doppler speed variance inflation and post-workout ERTS trajectory-to-distance reconciliation (`N/A - 0 string changes`). |
 | `1.0.8` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Gate 3 (`ATT-10531`) Rev 1 alignment on `[Planned]` `REQ-FIL-085`: switched canopy Doppler inflation to `C^0`-continuous ramp (`0.64` at `10 m` to `144.0` cap at `15.6–48.0 m` with exact `C^0` handoff at `48 m`) confined to live coupled EKF (preserving forward ERTS tight `(E, N)` covariance) and mandated unconditional `<= max(1.5 * v_rts, v_rts + 1.25 m/s)` reconciliation ceiling (`N/A - 0 string changes`). |
 | `1.0.9` | 2026-12-14 | Lane 3 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Promoted `REQ-FIL-085` to `[Verified]` after Stage 4–5 empirical corpus calibration (`sigma = 0.80 + (acc - 10) * 1.5`, `64.0` cap across `14.8–32.0 m` with exact `C^0` handoff at `32.0 m`, and strictly tighter unconditional `1.5 * v_rts` ceiling preserving `#47`, `173436`, `180637`, `#31`, and `2026-12-11_164256` corpus bounds), targeted unit/contract/corpus verification, `:app:detekt` (`0`), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10481_walkthrough.md`). |
+| `1.0.10` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Added `[Planned]` `REQ-FIL-086` (`.1`–`.4`, linked to `TST-FIL-086` and `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`) for auto-calibrated `RUN_SPEED` foot-pod fusion into live `ATT Fused` EKF and post-workout ERTS odometry smoothing (`Rule 8.7`: net-new helper `.kt` filenames deferred to Stage 4 grounding; `N/A - 0 string changes`). |
+| `1.0.11` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Promoted `REQ-FIL-086` (`.1`–`.4`) to `[Verified]` with grounded `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, and `ErtsFootPodOdometryHelper.kt` after `125/125` targeted PASS across 11 unit/contract suites (`10` `@Tst("TST-FIL-086.*")` methods), `:app:detekt` (`0` issues), SWE.2/SWE.3 parity sync, and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10478_walkthrough.md`; `N/A - 0 string changes`). |

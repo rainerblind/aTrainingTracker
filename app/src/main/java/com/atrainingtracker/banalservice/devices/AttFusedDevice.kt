@@ -65,7 +65,8 @@ open class AttFusedDevice @JvmOverloads constructor(
 ) : SpeedAndLocationDevice(context, mySensorManager, deviceType),
     LocationListener,
     SensorEventListener,
-    MySensorManager.WheelMeasurementListener {
+    MySensorManager.WheelMeasurementListener,
+    MySensorManager.FootPodMeasurementListener {
 
     companion object {
         private const val TAG = "AttFusedDevice"
@@ -84,6 +85,7 @@ open class AttFusedDevice @JvmOverloads constructor(
     @Volatile private var mIsShuttingDown = false
     @Volatile private var mAllowColdStartPinRelease = false
     @Volatile private var mHasFreshMovingWheel = false
+    @Volatile private var mIndoorFootPodSensorsRegistered = false
     @Volatile var isPositionFusionEnabled: Boolean = true; private set
     @Volatile var isAltitudeFusionEnabled: Boolean = true; private set
 
@@ -218,6 +220,11 @@ open class AttFusedDevice @JvmOverloads constructor(
     override fun getName(): String = TECHNICAL_DEVICE_NAME
     override fun shouldReleaseColdStartStationaryPin(location: Location?): Boolean = mAllowColdStartPinRelease
     override fun hasFreshMovingExternalWheel(): Boolean = mHasFreshMovingWheel
+    override fun shouldIgnoreExternalSpeedStationary(deviceType: DeviceType?, nowMs: Long): Boolean =
+        deviceType == DeviceType.RUN_SPEED && isPositionFusionEnabled &&
+            horizontalController.footPodCoordinator.isZeroVetoedAt(nowMs)
+    override fun hasIndoorExternalSpeedSource(): Boolean =
+        isPositionFusionEnabled && !mIsShuttingDown && horizontalController.footPodCoordinator.hasFreshIndoorSpeed()
     override fun trustsFusedLocationSpeed(): Boolean = true
     override fun recordsRawLocationDirectly(): Boolean = true
     override fun resolveFusedDistanceIncrementMeters(location: Location?, dtMs: Long, rawChordMeters: Double): Double =
@@ -266,6 +273,7 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     @Synchronized
     override fun unregisterSensors() {
+        unregisterIndoorFootPodSensorsIfNeeded()
         stepLengthController.onStationaryOrSuppressed()
         runningDynamicsController.onTravelHeadingInvalidated()
         if (mIsShuttingDown) {
@@ -312,25 +320,22 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
     }
 
-    override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) {
+    override fun onWheelMeasurement(speedMps: Double, variance: Double, timestampMs: Long) =
         onWheelMeasurement(0L, speedMps, variance, timestampMs)
-    }
     override fun onWheelMeasurement(sensorId: Long, speedMps: Double, variance: Double, timestampMs: Long) {
         if (isPositionFusionEnabled && !mIsShuttingDown) {
             horizontalController.onWheelMeasurement(speedMps, variance, timestampMs, sensorId)
         }
     }
-    override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) {
+    override fun onWheelDistance(accumulatedDistanceMeters: Double, timestampMs: Long) =
         onWheelDistance(0L, accumulatedDistanceMeters, timestampMs)
-    }
     override fun onWheelDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
         if (isPositionFusionEnabled && !mIsShuttingDown) {
             horizontalController.onWheelDistance(accumulatedDistanceMeters, timestampMs, sensorId)
         }
     }
-    override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) {
+    override fun onWheelRevolutions(deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long) =
         onWheelRevolutions(0L, deltaRevolutions, totalRevolutions, timestampMs)
-    }
     override fun onWheelRevolutions(
         sensorId: Long, deltaRevolutions: Double, totalRevolutions: Double, timestampMs: Long
     ) {
@@ -340,6 +345,25 @@ open class AttFusedDevice @JvmOverloads constructor(
     }
     override fun onWheelSensorRemoved(sensorId: Long) {
         if (!mIsShuttingDown) horizontalController.onWheelSensorRemoved(sensorId)
+    }
+
+    override fun onFootPodMeasurement(sensorId: Long, speedMps: Double, timestampMs: Long) {
+        if (isPositionFusionEnabled && !mIsShuttingDown) {
+            horizontalController.footPodCoordinator.onMeasurement(sensorId, speedMps, timestampMs)
+        }
+    }
+    override fun onFootPodDistance(sensorId: Long, accumulatedDistanceMeters: Double, timestampMs: Long) {
+        if (isPositionFusionEnabled && !mIsShuttingDown) {
+            horizontalController.footPodCoordinator.onDistance(sensorId, accumulatedDistanceMeters, timestampMs)
+        }
+    }
+    override fun onFootPodCadence(sensorId: Long, cadenceSpm: Double, timestampMs: Long) {
+        if (isPositionFusionEnabled && !mIsShuttingDown) {
+            horizontalController.footPodCoordinator.onCadence(sensorId, cadenceSpm, timestampMs)
+        }
+    }
+    override fun onFootPodSensorRemoved(sensorId: Long) {
+        if (!mIsShuttingDown) horizontalController.footPodCoordinator.onSensorRemoved(sensorId)
     }
 
     @VisibleForTesting
@@ -420,6 +444,8 @@ open class AttFusedDevice @JvmOverloads constructor(
             mSportChangedReceiverRegistered = false
         }
         hardwareBinder.syncWheelListener(this, false)
+        hardwareBinder.syncFootPodListener(this, false)
+        unregisterIndoorFootPodSensorsIfNeeded()
         hardwareBinder.unregisterLocationUpdates(this)
         hardwareBinder.unregisterImuAndPressure(this, horizontalController.carriageClassifier) {
             mAccelRegistered = false
@@ -440,6 +466,7 @@ open class AttFusedDevice @JvmOverloads constructor(
 
     @Synchronized
     override fun triggerDecayTick() {
+        if (mIsIndoorMode && hasIndoorExternalSpeedSource()) return
         super.triggerDecayTick()
         if (isPositionFusionEnabled) {
             stepLengthController.onStationaryOrSuppressed()
@@ -459,9 +486,11 @@ open class AttFusedDevice @JvmOverloads constructor(
             ensureHorizontalSensorsAdded()
             registerImuSensors()
             hardwareBinder.syncWheelListener(this, true)
+            hardwareBinder.syncFootPodListener(this, true)
         } else {
             removeAndUnregisterHorizontalSensors()
             hardwareBinder.syncWheelListener(this, false)
+            hardwareBinder.syncFootPodListener(this, false)
             hardwareBinder.unregisterImuAndPressure(this, horizontalController.carriageClassifier) {
                 mAccelRegistered = false
             }
@@ -478,11 +507,9 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
     }
 
-    private fun registerImuSensors() {
-        hardwareBinder.registerImuSensors(
-            this, hasActivityRecognitionPermission(), horizontalController.carriageClassifier
-        ) { accel -> mAccelerometerSensor = accel; mAccelRegistered = true }
-    }
+    private fun registerImuSensors() = hardwareBinder.registerImuSensors(
+        this, hasActivityRecognitionPermission(), horizontalController.carriageClassifier
+    ) { accel -> mAccelerometerSensor = accel; mAccelRegistered = true }
 
     private fun handlePressureEvent(values: FloatArray?, nowMs: Long) {
         if (values == null || values.isEmpty()) return
@@ -580,15 +607,43 @@ open class AttFusedDevice @JvmOverloads constructor(
         val carriage = MySensor<Int>(this, SensorType.ACTIVITY_AND_CARRIAGE_MODE).apply {
             newValue(PhoneCarriageMode.UNKNOWN.code)
         }
-        mWorldYawRateSensor = yawRate
-        mActivityAndCarriageModeSensor = carriage
-        addSensor(yawRate)
-        addSensor(carriage)
-        mHorizontalSensorsAdded = true
+        mWorldYawRateSensor = yawRate; mActivityAndCarriageModeSensor = carriage
+        addSensor(yawRate); addSensor(carriage); mHorizontalSensorsAdded = true
+    }
+
+    @Synchronized
+    private fun publishIndoorFootPodTelemetry(speedMps: Double, deltaDistanceMeters: Double, isStopped: Boolean) {
+        if (mIsShuttingDown || !isPositionFusionEnabled) return
+        ensureHorizontalSensorsAdded()
+        if (!LocationAvailable && !mIndoorFootPodSensorsRegistered) {
+            listOfNotNull(mSpeedSensor, mPaceSensor, mDistanceSensor, mLapDistanceSensor).takeIf { it.isNotEmpty() }
+                ?.let { addAndRegisterSensors(it); mIndoorFootPodSensorsRegistered = true }
+        }
+        if (speedMps.isFinite()) {
+            cancelWatchdog(); mIsDecaying = false
+            val pub = if (isStopped || speedMps <= SPEED_ZERO_THRESHOLD) 0.0 else speedMps
+            mSpeed = pub; mSpeedSensor?.newValue(pub)
+            mPaceSensor?.newValue(if (pub > SPEED_ZERO_THRESHOLD) 1.0 / pub else null)
+            if (pub > SPEED_ZERO_THRESHOLD) resetWatchdog()
+        }
+        if (deltaDistanceMeters.isFinite() && deltaDistanceMeters > 0.0) {
+            mDistanceSensor?.increment(deltaDistanceMeters); mLapDistanceSensor?.increment(deltaDistanceMeters)
+        }
+    }
+
+    private fun unregisterIndoorFootPodSensorsIfNeeded() {
+        if (!mIndoorFootPodSensorsRegistered) return
+        mIndoorFootPodSensorsRegistered = false
+        if (!LocationAvailable) {
+            val indoor = listOfNotNull(mSpeedSensor, mPaceSensor, mDistanceSensor, mLapDistanceSensor)
+            indoor.forEach { it.deactivateSensor(); mMySensorManager?.unregisterSensor(it) }
+            if (indoor.isNotEmpty()) notifySensorsChanged()
+        }
     }
 
     private fun removeAndUnregisterHorizontalSensors() {
         if (!mHorizontalSensorsAdded) return
+        unregisterIndoorFootPodSensorsIfNeeded()
         unregisterSensors()
         cadenceController.unregisterAllSensors()
         runningDynamicsController.reset(clearSensors = true)
@@ -596,14 +651,9 @@ open class AttFusedDevice @JvmOverloads constructor(
         AttFusedDeviceHardwareHelper.deactivateAndUnregister(
             AttFusedDeviceHardwareHelper.HORIZONTAL_SENSOR_TYPES.mapNotNull { getSensor(it) }, mMySensorManager
         ) { removeSensor(it) }
-        mWorldYawRateSensor = null
-        mActivityAndCarriageModeSensor = null
-        mSpeedSensor = null
-        mPaceSensor = null
-        mLapDistanceSensor = null
-        LocationAvailable = false
-        mHorizontalSensorsAdded = false
-        notifySensorsChanged()
+        mWorldYawRateSensor = null; mActivityAndCarriageModeSensor = null
+        mSpeedSensor = null; mPaceSensor = null; mLapDistanceSensor = null
+        LocationAvailable = false; mHorizontalSensorsAdded = false; notifySensorsChanged()
     }
 
     private fun registerVerticalSensors() {
@@ -620,7 +670,8 @@ open class AttFusedDevice @JvmOverloads constructor(
         notifySensorsChanged()
     }
 
-    private fun createHorizontalHost() = object : AttFusedHorizontalController.HorizontalHost {
+    private fun createHorizontalHost(): AttFusedHorizontalController.HorizontalHost =
+        object : AttFusedHorizontalController.HorizontalHost {
         override val isShuttingDown: Boolean get() = mIsShuttingDown
         override fun onEmitYawRate(yawRateRadPerSec: Double) {
             if (isPositionFusionEnabled) mWorldYawRateSensor?.newValue(yawRateRadPerSec)
@@ -666,6 +717,16 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
         override fun currentImuCadenceStridesPerMin(): Double =
             cadenceController.cadenceEstimator.latestCadence ?: Double.NaN
+        override fun currentVerticalSlopeFraction(): Double =
+            if (isAltitudeFusionEnabled && verticalController.ekf.isInitialized) {
+                verticalController.ekf.slope
+            } else Double.NaN
+        override fun onPublishIndoorFootPodTelemetry(
+            speedMps: Double, deltaDistanceMeters: Double, isStopped: Boolean
+        ) = publishIndoorFootPodTelemetry(speedMps, deltaDistanceMeters, isStopped)
+        override fun onIndoorFootPodDisconnected() {
+            synchronized(this@AttFusedDevice) { if (!LocationAvailable) unregisterIndoorFootPodSensorsIfNeeded() }
+        }
         override fun onPublishOutageDeadReckonedLocation(result: AttFusedHorizontalController.LocationFusionResult) {
             synchronized(locationPublishLock) {
                 val active = isPositionFusionEnabled && !mIsShuttingDown
@@ -676,7 +737,8 @@ open class AttFusedDevice @JvmOverloads constructor(
         }
     }
 
-    private fun createVerticalHost() = object : AttFusedVerticalController.VerticalHost {
+    private fun createVerticalHost(): AttFusedVerticalController.VerticalHost =
+        object : AttFusedVerticalController.VerticalHost {
         override fun resolveCarriageMode(): PhoneCarriageMode = horizontalController.currentCarriageMode
         override fun resolveSpeedMps(): Double = resolveVerticalSpeedMps()
         override fun readLegacyDemSensor(): Pair<Double, Long>? = null

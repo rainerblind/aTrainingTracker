@@ -71,6 +71,71 @@ object FootPodPostWorkoutCalibrator {
         val factor: Double
     )
 
+    internal data class InMemoryRefinedFactor(
+        val deviceId: Long, val refinedFactor: Double, val qualifiedDistanceMeters: Double, val isStale: Boolean
+    )
+
+    /** Pure in-memory post-workout foot-pod factor estimation for ERTS Pass-2 (`REQ-FIL-086.3`). Zero DB writes. */
+    @Suppress("LongParameterList", "ReturnCount")
+    internal fun estimateRefinedFactorInMemory(
+        context: Context, workoutId: Long, deviceId: Long, series: DeviceSampleSeries,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>, smoothedOdometry: List<SmoothedOdometryPoint>,
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?, pauseMask: BooleanArray
+    ): InMemoryRefinedFactor? {
+        val invalidIds = workoutId <= 0L || deviceId <= 0L
+        if (invalidIds || rawRows.size < 2 || smoothedOdometry.size != rawRows.size) return null
+        val appContext = context.applicationContext
+        val devicesDb = DevicesDatabaseManager.getInstance(appContext)
+        if (!devicesDb.isFootPodAutoCalibrateEnabled(deviceId)) return null
+        val equipmentRepo = EquipmentRepository.getInstance(appContext)
+        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext)
+        val verifiedShoeId = summariesDb.getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
+            ?.takeIf { it > 0L && equipmentRepo.isRunShoeEquipment(it) }
+        val liveScopeId = equipmentRepo.resolveUniqueActiveRunShoeForDevice(deviceId)?.id
+        val targetShoeId = verifiedShoeId ?: liveScopeId
+        val startMs = rawRows.first().timestampMs; val endMs = rawRows.last().timestampMs
+        val allHist = equipmentRepo.getFootPodCalibrationHistoryForDevice(deviceId)
+        val devFallback = sanitizeFactor(devicesDb.getCalibrationFactor(deviceId))
+        val preFallback = resolveLivePreWorkoutFallbackFactor(
+            equipmentRepo, deviceId, workoutId, liveScopeId, startMs, devFallback
+        )
+        val timeline = buildFactorTimeline(
+            allHist.filter { it.equipmentId == liveScopeId }, startMs, endMs, preFallback
+        )
+        val initFactor = resolveFactorAt(timeline, startMs, preFallback)
+        val rawCum = reconstructRawCumulativeDistance(rawRows, series, pauseMask, timeline, initFactor) ?: return null
+        val cal = runCalibratorOnTrajectory(
+            initFactor, rawRows, smoothedOdometry, smoothedAltitude, pauseMask, series, rawCum
+        )
+        if (!cal.isConverged) return null
+        val targetHist = allHist.filter { it.equipmentId == targetShoeId }
+        val stale = isNewerCalibrationPresent(equipmentRepo, deviceId, targetShoeId, workoutId, endMs, targetHist)
+        return InMemoryRefinedFactor(
+            deviceId, sanitizeFactor(cal.calibrationFactor), cal.totalQualifiedDistanceMeters, stale
+        )
+    }
+
+    @Suppress("LongParameterList")
+    private fun runCalibratorOnTrajectory(
+        initialFactor: Double, rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>, smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        pauseMask: BooleanArray, series: DeviceSampleSeries, rawCumulative: DoubleArray
+    ): FootPodCalibrator {
+        val cal = FootPodCalibrator(initialFactor)
+        for (i in rawRows.indices) {
+            if (i > 0 && i < pauseMask.size && pauseMask[i]) cal.breakSegment()
+            val odom = smoothedOdometry[i]; val alt = smoothedAltitude?.getOrNull(i); val row = rawRows[i]
+            val acc = row.accuracyM?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M) } ?: MIN_ACCURACY_M
+            cal.processTelemetry(
+                odom.latitude, odom.longitude, alt?.altitudeM, rawCumulative[i], acc, odom.speedMps,
+                series.cadencesSpm.getOrNull(i), row.yawRateRadPerSec, odom.bearingDeg,
+                alt?.slopePercent?.takeIf { it.isFinite() }?.let { it / PERCENT_TO_RATIO }, odom.timestampMs
+            )
+        }
+        return cal
+    }
+
     /** Fault-isolated entrypoint called by [ErtsPostWorkoutRecomputer]. */
     @Suppress("LongParameterList")
     internal fun calibratePostWorkoutSafely(
@@ -217,36 +282,9 @@ object FootPodPostWorkoutCalibrator {
         val rawCumulative = reconstructRawCumulativeDistance(rawRows, series, pauseMask, timeline, initialFactor)
             ?: return false
 
-        val calibrator = FootPodCalibrator(initialFactor)
-        for (i in rawRows.indices) {
-            if (i > 0 && i < pauseMask.size && pauseMask[i]) {
-                calibrator.breakSegment()
-            }
-            val odom = smoothedOdometry[i]
-            val altPoint = smoothedAltitude?.getOrNull(i)
-            val rawRow = rawRows[i]
-            val effectiveAccuracyM = rawRow.accuracyM
-                ?.takeIf { it.isFinite() && it > 0.0 }
-                ?.let { (it * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M) }
-                ?: MIN_ACCURACY_M
-            val slopeRatio = altPoint?.slopePercent
-                ?.takeIf { it.isFinite() }
-                ?.let { it / PERCENT_TO_RATIO }
-
-            calibrator.processTelemetry(
-                lat = odom.latitude,
-                lon = odom.longitude,
-                elevationMeters = altPoint?.altitudeM,
-                rawPodCumulativeDistanceMeters = rawCumulative[i],
-                gnssAccuracyMeters = effectiveAccuracyM,
-                speedMps = odom.speedMps,
-                cadenceSpm = series.cadencesSpm.getOrNull(i),
-                yawRateRadPerSec = rawRow.yawRateRadPerSec,
-                bearingDeg = odom.bearingDeg,
-                explicitSlopeFraction = slopeRatio,
-                timestampMs = odom.timestampMs
-            )
-        }
+        val calibrator = runCalibratorOnTrajectory(
+            initialFactor, rawRows, smoothedOdometry, smoothedAltitude, pauseMask, series, rawCumulative
+        )
 
         if (!calibrator.isConverged) {
             return false
@@ -380,8 +418,9 @@ object FootPodPostWorkoutCalibrator {
         val speedColName = "${SensorType.SPEED_mps.name} ($deviceName)"
         val cadenceColName = "${SensorType.CADENCE.name} ($deviceName)"
 
+        val quotedTable = quoteTableName(tableName)
         val availableCols = LinkedHashSet<String>()
-        samplesDb.rawQuery("PRAGMA table_info(${quoteIdentifier(tableName)})", null).use { c ->
+        samplesDb.rawQuery("PRAGMA table_info($quotedTable)", null).use { c ->
             val nameIdx = c.getColumnIndex("name")
             if (nameIdx >= 0) {
                 while (c.moveToNext()) {
@@ -408,7 +447,7 @@ object FootPodPostWorkoutCalibrator {
         val cadenceList = ArrayList<Double?>(expectedRows)
 
         samplesDb.query(
-            quoteIdentifier(tableName),
+            quotedTable,
             projection.toTypedArray(),
             null,
             null,
@@ -541,6 +580,8 @@ object FootPodPostWorkoutCalibrator {
     }
 
     private fun quoteIdentifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
+    private fun quoteTableName(name: String): String =
+        if (name.length >= 2 && name.startsWith("\"") && name.endsWith("\"")) name else quoteIdentifier(name)
 
     private fun sanitizeFactor(raw: Double): Double =
         if (raw.isFinite() && raw > 0.0) {
