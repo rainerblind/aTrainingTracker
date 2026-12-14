@@ -1175,6 +1175,53 @@ def determine_tier2_gate_mode(
     }
 
 
+def check_tier2_mode(
+    schicht_or_baseline: str,
+    target_ref: str = "HEAD",
+    develop_ref: str = "develop",
+    repo_root: str = ".",
+    now_utc: Optional[datetime.datetime] = None,
+    max_age_hours: float = DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
+    force_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    ATT-10562 / REQ-PRO-162: Programmatic entrypoint matching CLI `check-tier2-mode`.
+    Delegates to `determine_tier2_gate_mode(...)`.
+    """
+    return determine_tier2_gate_mode(
+        schicht_or_baseline=schicht_or_baseline,
+        target_ref=target_ref,
+        develop_ref=develop_ref,
+        repo_root=repo_root,
+        now_utc=now_utc,
+        max_age_hours=max_age_hours,
+        force_mode=force_mode,
+    )
+
+
+def format_merge_safety_fast_exit_message(
+    schicht_or_baseline: str,
+    report: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Formats the explicit Merge-Safety Gate fast-exit notice for export-test-evidence (ATT-10562)."""
+    cleaned = (schicht_or_baseline or "").strip()
+    if cleaned.startswith("sprint_"):
+        cleaned = cleaned[len("sprint_"):]
+    baseline_tag = cleaned if cleaned.startswith("sprint/") else f"sprint/{cleaned}"
+    rep = report or {}
+    mode_val = rep.get("mode") or TIER2_MODE_MERGE_SAFETY
+    mode_label = rep.get("mode_label") or TIER2_MODE_LABEL_MERGE_SAFETY
+    reason = rep.get("reason") or "within_24h_of_daily_tier2"
+    return (
+        f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{cleaned}' resolved to "
+        f"'{mode_val}' ({mode_label}, reason={reason}).\n"
+        "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+        f"Proceed directly to baseline_manager.py --tier2-mode auto "
+        f"(python3 tools/baseline_manager.py manifest {baseline_tag} --tier2-mode auto).\n"
+        "(Pass --force only if an explicit override is intended.)"
+    )
+
+
 def _extract_schicht_ticket_keys(
     repo_root: str,
     target_ref: str,

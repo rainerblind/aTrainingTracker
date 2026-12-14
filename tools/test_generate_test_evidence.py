@@ -572,6 +572,7 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 "--out-dir", out_dir,
                 "--commit", "deadbeef",
                 "--no-kover",
+                "--force",
             ])
             self.assertEqual(rc, 1)
 
@@ -605,6 +606,7 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 "--test-results-dir", results_dir,
                 "--commit", "abc12345",
                 "--archive-batch",
+                "--force",
             ])
             self.assertEqual(rc_arch, 0)
 
@@ -629,6 +631,7 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 "--commit", "abc12345",
                 "--min-tests", "6",
                 "--no-kover",
+                "--force",
             ])
             self.assertEqual(rc_gen, 0)
             with open(os.path.join(out_dir, "sprint_2026-11-30_01_Früh.json"), "r", encoding="utf-8") as f:
@@ -647,6 +650,7 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 "--fresh-batches",
                 "--min-tests", "3",
                 "--no-kover",
+                "--force",
             ])
             self.assertEqual(rc_fresh, 0)
             with open(os.path.join(out_dir, "sprint_2026-11-30_01_Früh.json"), "r", encoding="utf-8") as f:
@@ -1476,6 +1480,66 @@ class TestGenerateTestEvidence(unittest.TestCase):
             self.assertIn("app/src/test/java/com/example/AlphaTest.kt", drift["app_src_test_changed"])
             self.assertIn("Drift Since Baseline", kw51_md)
             self.assertIn("`2` `app/src/main` file(s), `1` `app/src/test` file(s) changed", kw51_md)
+
+    def test_att_10562_cli_merge_safety_fast_exit_and_force_override(self):
+        """ATT-10562 / TST-PRO-162.5: generate_test_evidence CLI fast-exits 0 on merge-safety unless --force is passed."""
+        import contextlib
+        import io
+        from unittest.mock import patch
+        try:
+            from tools.generate_test_evidence import main as gte_main
+        except ImportError:
+            from generate_test_evidence import main as gte_main
+
+        with tempfile.TemporaryDirectory() as tmp_root:
+            results_dir = os.path.join(tmp_root, "app", "build", "test-results")
+            out_dir = os.path.join(tmp_root, "out")
+            os.makedirs(results_dir, exist_ok=True)
+            with open(os.path.join(results_dir, "TEST-One.xml"), "w", encoding="utf-8") as f:
+                f.write('<testsuite name="One" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                        '<testcase name="t1" classname="One" time="0.1"/></testsuite>')
+
+            mock_bm = unittest.mock.MagicMock()
+            mock_bm.check_tier2_mode.return_value = {
+                "mode": "merge-safety",
+                "mode_label": "Merge-Safety Gate (Daily Tier-2 scheduled at 02_Spät)",
+                "reason": "within_24h_of_daily_tier2",
+            }
+            mock_bm.format_merge_safety_fast_exit_message.side_effect = (
+                lambda s, r: f"FAST-EXIT {s}: Proceed directly to baseline_manager.py --tier2-mode auto"
+            )
+
+            buf = io.StringIO()
+            with patch("tools.generate_test_evidence._load_sibling_baseline_manager", return_value=mock_bm), \
+                 contextlib.redirect_stdout(buf):
+                rc_skip = gte_main([
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--commit", "deadbeef",
+                    "--no-kover",
+                    "--min-tests", "1",
+                ])
+            self.assertEqual(rc_skip, 0)
+            self.assertIn("baseline_manager.py --tier2-mode auto", buf.getvalue())
+            self.assertFalse(os.path.exists(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.json")))
+            mock_bm.check_tier2_mode.assert_called_once()
+
+            # --force bypasses merge-safety guard and generates files
+            with patch("tools.generate_test_evidence._load_sibling_baseline_manager", return_value=mock_bm):
+                rc_force = gte_main([
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--repo-root", tmp_root,
+                    "--test-results-dir", results_dir,
+                    "--out-dir", out_dir,
+                    "--commit", "deadbeef",
+                    "--no-kover",
+                    "--min-tests", "1",
+                    "--force",
+                ])
+            self.assertEqual(rc_force, 0)
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.json")))
 
 
 if __name__ == "__main__":

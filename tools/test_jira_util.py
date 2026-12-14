@@ -305,6 +305,7 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
                 commit_sha="deadbeef01",
                 archive_batch=True,
                 repo_root=tmp_root,
+                force=True,
             )
             self.assertEqual(arch_info["archived"], 1)
             self.assertTrue(os.path.isdir(arch_dir))
@@ -335,6 +336,7 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
                 skip_kover=True,
                 min_tests=5,
                 repo_root=tmp_root,
+                force=True,
             )
             self.assertTrue(os.path.isfile(md_path))
             self.assertTrue(os.path.isfile(json_path))
@@ -3858,6 +3860,188 @@ class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
         self.assertEqual(parsed[0]["probe_ts"], "2026-12-14T22:00:00Z")
         self.assertEqual(parsed[0]["circuit_breaker"], "true")
         self.assertEqual(parsed[0]["comment_created"], "2026-12-14T22:30:00.000+0000")
+
+
+class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
+    """ATT-10562 / TST-PRO-162.5: Guard export-test-evidence against executing full suites in Fast Merge-Safety Gate mode."""
+
+    @staticmethod
+    def _init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2):
+        import datetime as dt
+        env = dict(os.environ)
+        env["GIT_AUTHOR_NAME"] = "Test"
+        env["GIT_AUTHOR_EMAIL"] = "test@example.com"
+        env["GIT_COMMITTER_NAME"] = "Test"
+        env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        gen_dt = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        gen_iso = gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        base_tag = "sprint/2026-12-13_02_Spät"
+        manifest_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-13_02_Spät")
+        os.makedirs(manifest_dir, exist_ok=True)
+        with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Repo\n")
+        subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "initial"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        with open(os.path.join(manifest_dir, "manifest.md"), "w", encoding="utf-8") as f:
+            f.write(
+                f"# Baseline Content Manifest: {base_tag}\n\n"
+                f"- **Baseline Tag**: `{base_tag}`\n"
+                f"- **Baseline Commit**: `{base_sha}`\n"
+                f"- **Generated (UTC)**: `{gen_iso}`\n"
+                f"- **Tier-2 Mode**: `Daily Tier-2 Gate`\n"
+                f"- **Test Evidence Artifact**: `docs/engineering/test_evidence/sprint_2026-12-13_02_Spät.md`\n"
+                f"- **Test Evidence Summary**: PASS (768 passed, 0 failed)\n"
+            )
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "chore(baseline): daily manifest"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        daily_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        subprocess.check_call(["git", "tag", "-a", base_tag, daily_sha, "-m", "Daily"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        return env
+
+    @staticmethod
+    def _write_junit_fixture(results_dir):
+        os.makedirs(results_dir, exist_ok=True)
+        with open(os.path.join(results_dir, "TEST-Sample.xml"), "w", encoding="utf-8") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<testsuite name="Sample" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                '<testcase name="testA" classname="Sample" time="0.1"/>'
+                '</testsuite>'
+            )
+
+    @tst("TST-PRO-162.5")
+    def test_merge_safety_fast_exit_python_and_cli_no_synthetic_files(self):
+        """ATT-10562 AC1/AC2/AC4: --sprint on 01_Früh within 24h of Daily Tier-2 fast-exits 0 with baseline_manager.py --tier2-mode auto and writes 0 files."""
+        import contextlib
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-14_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app", "src", "main"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "src", "main", "A.kt"), "w", encoding="utf-8") as f:
+                f.write("class A\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10562: sample app edit"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            out_dir = os.path.join(tmpdir, "evidence_out")
+            results_dir = os.path.join(tmpdir, "results")
+            self._write_junit_fixture(results_dir)
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                md_path, json_path, payload = jira_util.export_test_evidence(
+                    sprint_arg="2026-12-14_01_Früh",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    repo_root=tmpdir,
+                )
+            self.assertIsNone(md_path)
+            self.assertIsNone(json_path)
+            self.assertTrue(payload["skipped"])
+            self.assertEqual(payload["reason"], "merge_safety")
+            self.assertEqual(payload["tier2_mode"], "merge-safety")
+            self.assertIn("baseline_manager.py --tier2-mode auto", buf.getvalue())
+            self.assertFalse(os.path.exists(out_dir), "Must not create synthetic sprint evidence directory on merge-safety fast-exit")
+
+            # CLI subprocess check
+            jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+            res = subprocess.run(
+                [
+                    sys.executable, jira_script, "export-test-evidence",
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--out-dir", out_dir,
+                    "--test-results-dir", results_dir,
+                    "--repo-root", tmpdir,
+                    "--no-kover", "--min-tests", "1",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("baseline_manager.py --tier2-mode auto", res.stdout)
+            self.assertIn("merge-safety", res.stdout)
+            self.assertFalse(os.path.exists(out_dir))
+
+    @tst("TST-PRO-162.5")
+    def test_daily_tier2_and_force_override_execute_normally(self):
+        """ATT-10562 AC3/AC4: daily_tier2 (02_Spät) and --force override preserve full export-test-evidence file generation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-14_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            out_dir = os.path.join(tmpdir, "evidence_out")
+            results_dir = os.path.join(tmpdir, "results")
+            self._write_junit_fixture(results_dir)
+
+            # 1. Explicit --force override via CLI on 01_Früh (which would otherwise fast-exit)
+            jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+            res_force = subprocess.run(
+                [
+                    sys.executable, jira_script, "export-test-evidence",
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--out-dir", out_dir,
+                    "--test-results-dir", results_dir,
+                    "--repo-root", tmpdir,
+                    "--no-kover", "--min-tests", "1", "--force",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_force.returncode, 0, res_force.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.md")))
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.json")))
+
+            # 2. Daily Tier-2 (02_Spät) executes normally without --force
+            md_path, json_path, payload = jira_util.export_test_evidence(
+                sprint_arg="2026-12-14_02_Spät",
+                out_dir=out_dir,
+                test_results_dir=results_dir,
+                skip_kover=True,
+                min_tests=1,
+                repo_root=tmpdir,
+            )
+            self.assertTrue(os.path.isfile(md_path))
+            self.assertTrue(os.path.isfile(json_path))
+            self.assertEqual(payload["target"], "sprint_2026-12-14_02_Spät")
+            self.assertEqual(payload["unit_tests"]["total"], 1)
+
+    @tst("TST-PRO-162.5")
+    def test_release_and_weekly_target_bypass_tier2_mode_check(self):
+        """ATT-10562 AC3/AC4: --release and --target weekly_* bypass check_tier2_mode completely."""
+        import baseline_manager
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as io_dir:
+            self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            out_dir = os.path.join(io_dir, "evidence_out")
+            results_dir = os.path.join(io_dir, "results")
+            self._write_junit_fixture(results_dir)
+
+            with patch.object(baseline_manager, "check_tier2_mode", side_effect=AssertionError("Must not be called for release/weekly")) as mock_check:
+                md_rel, json_rel, payload_rel = jira_util.export_test_evidence(
+                    release_arg="V5.0.0",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    preserve_batches=False,
+                    repo_root=tmpdir,
+                )
+                self.assertTrue(os.path.isfile(md_rel))
+                self.assertTrue(os.path.isfile(json_rel))
+                self.assertEqual(payload_rel["type"], "release")
+
+                md_wk, json_wk, payload_wk = jira_util.export_test_evidence(
+                    target_arg="weekly_2026_KW50",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    preserve_batches=False,
+                    repo_root=tmpdir,
+                )
+                self.assertTrue(os.path.isfile(md_wk))
+                self.assertTrue(os.path.isfile(json_wk))
+                self.assertEqual(payload_wk["target"], "weekly_2026_KW50")
+                mock_check.assert_not_called()
 
 
 if __name__ == "__main__":

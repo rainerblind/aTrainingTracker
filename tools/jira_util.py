@@ -9678,6 +9678,31 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     return out_path, records
 
 
+def _load_sibling_baseline_manager():
+    """Loads sibling tools/baseline_manager.py while isolating unrelated sys.modules caches (ATT-10562)."""
+    sibling_path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline_manager.py")
+    )
+    for mod_name in ("baseline_manager", "tools.baseline_manager"):
+        cached_mod = sys.modules.get(mod_name)
+        if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
+            return cached_mod
+    try:
+        from tools import baseline_manager as _pkg_bm
+        if os.path.abspath(getattr(_pkg_bm, "__file__", "") or "") == sibling_path:
+            return _pkg_bm
+    except ImportError:
+        pass
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_att_sibling_baseline_manager",
+        sibling_path,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _load_sibling_generate_test_evidence():
     """Loads sibling tools/generate_test_evidence.py while isolating unrelated sys.modules caches (ATT-8875)."""
     sibling_path = os.path.abspath(
@@ -9707,12 +9732,16 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
                          skip_kover=False, role="coordinator", as_role=None,
                          merge_results_dirs=None, min_tests=None, allow_failure=False,
                          snapshot_to=None, archive_batch=False, preserve_batches=True,
-                         fresh_batches=False, commit_sha=None, repo_root=None):
+                         fresh_batches=False, commit_sha=None, repo_root=None,
+                         force=False):
     """
-    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900:
+    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900 / ATT-10562:
     Exports persistent, version-controlled test and coverage evidence to
     docs/engineering/test_evidence/<target>.md and .json, with multi-batch JUnit XML
     preservation (--snapshot-to, --archive-batch, --merge-results-dir, and automatic per-target batch archive).
+    When invoked for a sprint target without force=True, checks baseline_manager.check_tier2_mode(...)
+    and fast-exits cleanly under Merge-Safety Gate so Coordinators proceed directly to
+    baseline_manager.py --tier2-mode auto.
     """
     if as_role:
         role = as_role
@@ -9722,9 +9751,8 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
             repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
-    gte_mod = _load_sibling_generate_test_evidence()
-
     if snapshot_to:
+        gte_mod = _load_sibling_generate_test_evidence()
         src_dir = test_results_dir or os.path.join(repo_root, "app", "build", "test-results")
         count = gte_mod.snapshot_junit_results(src_dir, snapshot_to)
         print(f"Snapshotted {count} JUnit XML suite file(s) from {src_dir} to {snapshot_to}.")
@@ -9768,6 +9796,38 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
 
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
+
+    if target_type == "sprint" and not force:
+        bm_mod = _load_sibling_baseline_manager()
+        schicht_name = target_id[len("sprint_"):] if target_id.startswith("sprint_") else target_id
+        tier2_report = bm_mod.check_tier2_mode(
+            schicht_name,
+            target_ref="HEAD",
+            develop_ref="develop",
+            repo_root=repo_root,
+        )
+        resolved_mode = str((tier2_report or {}).get("mode") or "").strip().lower()
+        if resolved_mode in ("merge-safety", "merge_safety"):
+            formatter = getattr(bm_mod, "format_merge_safety_fast_exit_message", None)
+            if callable(formatter):
+                msg = formatter(schicht_name, tier2_report)
+            else:
+                msg = (
+                    f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{schicht_name}' resolved to '{resolved_mode}'.\n"
+                    "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+                    f"Proceed directly to baseline_manager.py --tier2-mode auto "
+                    f"(python3 tools/baseline_manager.py manifest sprint/{schicht_name} --tier2-mode auto)."
+                )
+            print(msg)
+            return None, None, {
+                "skipped": True,
+                "reason": "merge_safety",
+                "tier2_mode": (tier2_report or {}).get("mode") or resolved_mode,
+                "tier2_report": tier2_report,
+                "target": target_id,
+            }
+
+    gte_mod = _load_sibling_generate_test_evidence()
 
     if archive_batch:
         arch_dir, count = gte_mod.archive_batch_results(
@@ -11381,7 +11441,7 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover]\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
     "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
@@ -12135,6 +12195,7 @@ if __name__ == "__main__":
         target_arg = None
         out_arg = None
         results_dir_arg = None
+        repo_root_arg = None
         snapshot_to_arg = None
         commit_arg = None
         no_kover_arg = False
@@ -12144,6 +12205,7 @@ if __name__ == "__main__":
         merge_dirs_arg = []
         min_tests_arg = None
         allow_failure_arg = False
+        force_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -12171,6 +12233,11 @@ if __name__ == "__main__":
                 results_dir_arg = a.split("=", 1)[1]
             elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
                 results_dir_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
                 idx += 1
             elif a.startswith("--snapshot-to="):
                 snapshot_to_arg = a.split("=", 1)[1]
@@ -12202,6 +12269,8 @@ if __name__ == "__main__":
                 allow_failure_arg = True
             elif a == "--no-kover":
                 no_kover_arg = True
+            elif a == "--force":
+                force_arg = True
             elif a.startswith("--"):
                 print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
                 sys.exit(1)
@@ -12226,6 +12295,8 @@ if __name__ == "__main__":
                 preserve_batches=preserve_batches_arg,
                 fresh_batches=fresh_batches_arg,
                 commit_sha=commit_arg,
+                repo_root=repo_root_arg,
+                force=force_arg,
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)

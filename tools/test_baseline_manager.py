@@ -1637,6 +1637,13 @@ class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
             rc_cli = baseline_main(["--repo-root", tmpdir, "check-tier2-mode", "2026-12-11_02_Spät", "--json"])
             self.assertEqual(rc_cli, 0)
 
+            # Programmatic check_tier2_mode & fast-exit notice parity (ATT-10562)
+            from tools.baseline_manager import check_tier2_mode, format_merge_safety_fast_exit_message
+            rep_alias = check_tier2_mode("2026-12-11_01_Früh", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_frueh)
+            self.assertEqual(rep_alias["mode"], "merge-safety")
+            msg_fast = format_merge_safety_fast_exit_message("2026-12-11_01_Früh", rep_alias)
+            self.assertIn("baseline_manager.py --tier2-mode auto", msg_fast)
+
     @tst("TST-PRO-162.2")
     def test_tst_pro_162_2_merge_safety_manifest_links_bundles_and_daily_baseline_and_fails_closed(self):
         """TST-PRO-162.2 / ATT-10424: Merge-Safety manifest records Tier-2 Mode, per-ticket SHA-256 bundles, and latest Daily baseline without synthetic sprint XMLs."""

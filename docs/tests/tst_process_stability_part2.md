@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.208  
+**Version**: 1.0.209  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2752,18 +2752,20 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-162` (`REQ-PRO-162.1`–`REQ-PRO-162.4`)
-- **Component**: `tools/baseline_manager.py`, `tools/verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
-- **Jira**: `ATT-10424`
+- **Requirement(s)**: `REQ-PRO-162` (`REQ-PRO-162.1`–`REQ-PRO-162.5`)
+- **Component**: `tools/baseline_manager.py`, `tools/jira_util.py`, `tools/generate_test_evidence.py`, `tools/verify_requirement_governance.py`, `tools/test_baseline_manager.py`, `tools/test_jira_util.py`, `tools/test_generate_test_evidence.py`, `tools/test_verify_requirement_governance.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/skills/stage5-verification/SKILL.md`
+- **Jira**: `ATT-10424`, `ATT-10562`
 - **Test Description**:
   1. *Two-Mode Gate Selection, Cumulative Diff & Skipped-`02_Spät` Rollover (`TST-PRO-162.1`, `tools/test_baseline_manager.py`)*:
-     • Test `determine_tier2_gate_mode()` and `check-tier2-mode` CLI across temp git repos: (a) `01_Früh`/`03_Nacht` within `24h` of a completed Daily Tier-2 baseline selects `merge-safety`, reporting conditional `run_translation_parity` (`values*/strings*.xml`) and `run_python_tests` (`tools/`/`.agents/`) flags; (b) `02_Spät` selects `daily` even when `02_Spät` itself is docs-only if `app/` files changed in earlier `Schichten` since the latest Daily Tier-2 baseline (while skipping Android Daily tasks when cumulative `app/` diff is empty); (c) skipped `02_Spät` (`> 24h` elapsed with `app/` commits since latest Daily baseline) rolls `daily` over onto the next closing `01_Früh`/`03_Nacht` `Schicht`. Tag `@tst("TST-PRO-162.1")`.
+     • Test `determine_tier2_gate_mode()`, `check_tier2_mode()`, and `check-tier2-mode` CLI across temp git repos: (a) `01_Früh`/`03_Nacht` within `24h` of a completed Daily Tier-2 baseline selects `merge-safety`, reporting conditional `run_translation_parity` (`values*/strings*.xml`) and `run_python_tests` (`tools/`/`.agents/`) flags; (b) `02_Spät` selects `daily` even when `02_Spät` itself is docs-only if `app/` files changed in earlier `Schichten` since the latest Daily Tier-2 baseline (while skipping Android Daily tasks when cumulative `app/` diff is empty); (c) skipped `02_Spät` (`> 24h` elapsed with `app/` commits since latest Daily baseline) rolls `daily` over onto the next closing `01_Früh`/`03_Nacht` `Schicht`. Tag `@tst("TST-PRO-162.1")`.
   2. *SUP.8 Manifest Generation for Merge-Safety Gate & Fail-Closed Guards (`TST-PRO-162.2`, `tools/test_baseline_manager.py`)*:
      • Test `generate_baseline_manifest()` and `manifest` CLI under Merge-Safety Gate (`01_Früh`/`03_Nacht` without `sprint_<name>.json`/.md): verify `manifest.md` records `Tier-2 Mode: Merge-Safety Gate`, `Cumulative Diff Base`, `Latest Daily Tier-2 Baseline`, and verified per-ticket SHA-256 bundles (`docs/engineering/test_evidence/tickets/<KEY>/`), while continuing to refuse manifest emission on failed governance or when neither sprint evidence nor Merge-Safety Gate evidence exists. Verify Daily Tier-2 manifests record `Tier-2 Mode: Daily Tier-2 Gate` (or rollover reason) and sprint test evidence. Tag `@tst("TST-PRO-162.2")`.
   3. *Verifier `--check-test-evidence` Merge-Safety Gate Recognition & Rejection (`TST-PRO-162.3`, `tools/test_verify_requirement_governance.py`)*:
      • Test `verify_test_evidence(target_id=...)` against a `Merge-Safety Gate` `docs/releases/<baseline>/manifest.md` referencing passing per-ticket SHA-256 bundles and/or a passing Daily Tier-2 baseline: verify `PASS` without synthetic sprint XMLs, failure when a referenced ticket bundle has failing tests or invalid manifest, and failure when a target has neither sprint evidence nor a Merge-Safety Gate manifest. Tag `@tst("TST-PRO-162.3")`.
   4. *Governance Rules, Skill Parity & Full Tooling Contract Verification (`TST-PRO-162.4`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
      • Verify `.agents/rules/aspice_governance.md` (`Rule 2.2`, `Rule 7.5`), `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/skills/stage5-verification/SKILL.md` codify Two-Mode Ceremony 2 Gate Cadence, cumulative diff on `02_Spät`/skipped-`02_Spät` rollover, and pre-existing `file-process-escape` vs. blocking `02_Spät` failure policies while preserving all existing contract tests (`test_flock_serialization.py`, `test_auto_gate.py`, `test_doc_and_system_contracts.py`, `verify_skills.py`, `verify_requirement_governance.py`). Tag `@tst("TST-PRO-162.4")`.
+  5. *`export-test-evidence` & `generate_test_evidence.py` Merge-Safety Fast-Exit Guard (`TST-PRO-162.5`, `tools/test_jira_util.py`, `tools/test_generate_test_evidence.py`, `tools/test_baseline_manager.py`)*:
+     • Verify `jira_util.export_test_evidence()` / `export-test-evidence` CLI and `generate_test_evidence.py` CLI invoke `baseline_manager.check_tier2_mode(...)` for `--sprint <SPRINT>` without `--force`, fast-exiting cleanly (`exit 0`, zero files written, stdout instructing `baseline_manager.py --tier2-mode auto`) under `merge-safety` while preserving full evidence export for `daily` (`02_Spät`), `--release`, `--target weekly_*`, and explicit `--force` overrides. Tag `@tst("TST-PRO-162.5")`.
 
 ---
 
@@ -3103,3 +3105,4 @@
 | `1.0.147` | 2026-12-11 | Lane 3 Author (`ATT-10427`, `--as agent1`) | `ATT-10427` | Updated `[Verified]` `TST-SIM-002` (`TST-SIM-002.7`–`.9`, `@tst`-linked in `tools/test_ble_radar_simulator.py`) covering CLI pairable/encryption flag selection (`['encrypt-notify']` / `['secure-notify']` on V2, `['notify']` on V1), `Adapter1.Pairable`/`PairableTimeout` restore + `JustWorksAgent` (`NoInputNoOutput`) registration/unregistration, and `--reset-bond` MAC normalization + `DoesNotExist` handling (`12/12` PASS). |
 | `1.0.195` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-129`, `TST-PRO-130`, `TST-PRO-132` (`5/5` PASS), and `TST-PRO-147` (`60/60` `test_auto_gate.py` PASS) to `[Verified]` (`C50-05`/`G50-05`). |
 | `1.0.196` | 2026-12-13 | Lane 2 Author (`ATT-10512`, `--as agent1`) | `ATT-10512` | Updated and promoted `TST-PRO-125.1` and `TST-PRO-153` (`.1`, `.3`) to `[Verified]` (`@tst`-linked across `test_generate_test_evidence.py`, `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`, and `test_method_scorecard.py`). |
+| `1.0.209` | 2026-12-15 | Lane 1 Author (`ATT-10562`, `--as agent1`) | `ATT-10562` | Updated `[Verified]` `TST-PRO-162` adding `TST-PRO-162.5` (`@tst`-linked in `tools/test_jira_util.py`, plus `tools/test_generate_test_evidence.py` and `tools/test_baseline_manager.py`) covering `merge-safety` fast-exit (`exit 0`, zero synthetic files), `daily` execution, `--release` / `--target weekly_*` bypass, and `--force` override. |

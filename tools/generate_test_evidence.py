@@ -74,6 +74,28 @@ def derive_overall_test_result(
     return OVERALL_RESULT_PASS
 
 
+def _load_sibling_baseline_manager():
+    """Loads sibling tools/baseline_manager.py without colliding with unrelated cached sys.modules entries (ATT-10562)."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline_manager.py"))
+    for mod_name in ("baseline_manager", "tools.baseline_manager"):
+        cached = sys.modules.get(mod_name)
+        if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+            return cached
+    try:
+        from tools import baseline_manager as _pkg_bm
+        if os.path.abspath(getattr(_pkg_bm, "__file__", "") or "") == sibling_path:
+            return _pkg_bm
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_baseline_manager", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _load_sibling_auto_gate():
     """Loads sibling tools/auto_gate.py without colliding with unrelated cached sys.modules entries."""
     import importlib.util
@@ -1963,6 +1985,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Certify a single full green run on the integrated SHA, overriding PASS (reconciled) to PASS (ATT-10512).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force sprint evidence export even when baseline_manager.check_tier2_mode resolves merge-safety (ATT-10562).",
+    )
     return parser.parse_args(argv)
 
 
@@ -1988,6 +2015,31 @@ def main(argv: Optional[List[str]] = None) -> int:
     target_type = "sprint" if args.sprint else ("release" if args.release else "generic")
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
+
+    if target_type == "sprint" and not args.force:
+        bm_mod = _load_sibling_baseline_manager()
+        if bm_mod is not None and hasattr(bm_mod, "check_tier2_mode"):
+            eff_root = args.repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            schicht_name = target_id[len("sprint_"):] if target_id.startswith("sprint_") else target_id
+            tier2_report = bm_mod.check_tier2_mode(
+                schicht_name,
+                target_ref="HEAD",
+                develop_ref="develop",
+                repo_root=eff_root,
+            )
+            resolved_mode = str((tier2_report or {}).get("mode") or "").strip().lower()
+            if resolved_mode in ("merge-safety", "merge_safety"):
+                formatter = getattr(bm_mod, "format_merge_safety_fast_exit_message", None)
+                if callable(formatter):
+                    print(formatter(schicht_name, tier2_report))
+                else:
+                    print(
+                        f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{schicht_name}' resolved to '{resolved_mode}'.\n"
+                        "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+                        f"Proceed directly to baseline_manager.py --tier2-mode auto "
+                        f"(python3 tools/baseline_manager.py manifest sprint/{schicht_name} --tier2-mode auto)."
+                    )
+                return 0
 
     if args.archive_batch:
         try:

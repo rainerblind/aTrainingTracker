@@ -719,6 +719,7 @@ class TestJiraCliTooling(unittest.TestCase):
                 sprint_arg="2026-46.3",
                 out_dir=out_dir,
                 test_results_dir=results_dir,
+                force=True,
             )
             self.assertTrue(os.path.isfile(md_path))
             self.assertTrue(os.path.isfile(json_path))
@@ -765,6 +766,7 @@ class TestJiraCliTooling(unittest.TestCase):
                     out_dir=out_dir,
                     test_results_dir=results_dir,
                     skip_kover=True,
+                    force=True,
                 )
                 self.assertTrue(os.path.isfile(md_path))
                 self.assertTrue(os.path.isfile(json_path))
