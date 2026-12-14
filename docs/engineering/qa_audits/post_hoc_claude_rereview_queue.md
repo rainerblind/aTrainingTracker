@@ -147,6 +147,7 @@
 | P0 | `ATT-10212` | `4ea59f0b` | 2026-12-12 | `severity-critical` · `SensorQuotaReconciliationManager` cold-start Pro/Pioneer hydration & off-Main I/O + `ProFeatureManager`/`GarageLeagueDetector`/`SupporterBillingClient` concurrency | `anthropic_upstream_outage` (fresh Sonnet `cd33a75f` + Opus `3c9ec8e0`, both 0 steps / 10m) | `PENDING` |
 | P1 | `ATT-10463` | `6962daba` | 2026-12-12 | `severity-major` · ATT Fused stationary GNSS-outage ZUPT & throttled footstrike corroboration (`10.6×` replay fix) | `anthropic_upstream_outage` (Pass 1 fresh Sonnet `a4054600` + Opus `e93edd95`, Pass 2 fresh Sonnet `59c094fa` + Opus `952643c7`, all 0 steps / 10m; Claude recovered mid-Schicht at `13:37 CET` for `ATT-10462`/`ATT-10200`) | `PENDING` |
 | P2 | `ATT-10384` | `00c9614c` | 2026-12-14 | `tier-a` · Open Source product flavor (`com.atrainingtracker.opensource`), Smaragd badge & Play Billing bypass *(unmerged Bounce 1 fallback; Pass 2 scheduled for `01_Früh`)* | `anthropic_upstream_outage` (Bounce 1 fresh Sonnet `24c243ee` 20m + Opus `6426c303` 10m @ 0 steps; Neon fallback `e528a644` caught 2 test-authenticity defects; Pass 2 pending Claude re-probe) | `PENDING` |
+| P1 | `ATT-10481` | `Pending merge` | 2026-12-14 | `severity-major` · Fix forest-canopy GNSS Doppler speed under-reading and ERTS position-vs-distance (-5.6%) shortfall on sensor-free runs | `anthropic_upstream_outage` (probe `8b86a43d-70fe-48ef-b9ed-bfdfddf2e57f`, rev `c41ec4e5-1b69-4414-929d-39a3e913e3bc`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
