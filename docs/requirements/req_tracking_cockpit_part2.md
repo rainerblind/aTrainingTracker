@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.133  
+**Version**: 1.0.135  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, rearview radar acquisition/alerts/tail-light control, Bluetooth/ANT+ connectivity, kinematic sensor fusion, HRV signal quality, and tracking cockpit resilience (Feature-Structured Pilot Domain — `ATT-9522` / Finding `C-08`).  
-**Total Requirements**: 54
+**Total Requirements**: 55
 
 ---
 
@@ -1983,6 +1983,34 @@
 • *Given* an `ANTRunSpeedDevice` connected to an SDM pod emitting valid `cumulativeCalories > 0`, *When* the first positive reading arrives, *Then* `mCaloriesSensor` is dynamically registered and accumulates accurate pause-gated deltas (including `0 -> N` zero-baseline capture, `B -> B + d` non-zero counter anchoring, and resumed `MySensorManager` initial values).
 • *Given* a dynamically registered `mCaloriesSensor`, *When* the foot pod disconnects (`unregisterSensors()`) or shuts down (`shutDown()`), *Then* `mCaloriesSensor` is cleanly deactivated, unregistered from `MySensorManager`, and removed from `ANTRunSpeedDevice`, reconnect does not resurrect it until new positive data arrives, and post-shutdown callbacks are ignored.
 
+### REQ-SEN-046: ANT+ HRM Page 4 (`previousHeartBeatEventTime`) Lossless RR Recovery for Single-Packet RF Drops (`ATT-10479`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-046`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-012`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ANTHeartRateDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Real-world Polar H10 ANT+ vs BLE comparison (`2026-12-12_135458`, Workout `8486`) showed every single dropped ANT+ RF packet (`deltaC == 2`) emits `gapBeats = 1`, which `RrArtifactFilter` expands into `2` `ARTIFACT_GAP` beats—amplifying a normal ~5% RF drop rate into ~10% `HRV_ARTIFACT_RATE` and blanking out `HRV_DFA_A1` and `HRV_SDNN` for 96.2% of the workout. Subscribing to ANT+ HRM Page 4 `previousHeartBeatEventTime` enables lossless recovery of beat `N - 1` and beat `N` (`ATT-10479`, refining `REQ-CON-027.4`).
+- **Description**:
+  - **REQ-SEN-046.1** (*ANT+ Page 4 Subscription & Bidirectional Callback Correlation*): When connecting to an ANT+ heart rate monitor, the ANT+ heart rate driver SHALL subscribe to Page 4 additional data (`previousHeartBeatEventTime`) alongside main heart rate data and correlate both callbacks by exact packet event timestamp (`estTimestamp`) regardless of whether Page 4 arrives immediately before or after the corresponding heart rate data callback, without blocking legacy non-Page-4 monitors.
+  - **REQ-SEN-046.2** (*Lossless `deltaC == 2` Two-Beat RR Recovery, Rollover Math & Physiological Bounds*): When a single ANT+ packet is dropped (`deltaC == 2`) and a correlated non-null Page 4 `previousHeartBeatEventTime` yields positive 64.0-second circular interval deltas (`rrPrevMs > 0`, `rrCurrMs > 0`) passing `|(rrPrevMs + rrCurrMs) - totalDeltaMs| <= 2.0 ms`, the ANT+ heart rate driver SHALL emit both recovered beats in chronological order (`(heartBeatCount - 1) & 0xFF` then `heartBeatCount & 0xFF`) with monotonic non-decreasing timestamps, per-beat `[250, 2500] ms` physiological validation, and `RR_INTERVAL` sensor updates from physiologically valid recovered intervals so a 5% single-packet Page 4 RF drop rate keeps rolling `HRV_ARTIFACT_RATE <= 5.0%` with `HRV_DFA_A1` and `HRV_SDNN` populated.
+  - **REQ-SEN-046.3** (*Strict Gap Fallback for Absent/Inconsistent Page 4 & Multi-Packet Loss*): Whenever `deltaC == 2` lacks a correlated valid Page 4 timestamp (background Page 1/2/3, legacy monitor, null/stale/mismatched `estTimestamp`, or failed `<= 2.0 ms` sum reconciliation) or whenever `deltaC >= 3`, the ANT+ heart rate driver SHALL preserve `ARTIFACT_GAP` emission (`gapBeats = deltaC - 1`) without emitting fabricated RR intervals and without overwriting `RR_INTERVAL` with multi-beat summed durations.
+  - **REQ-SEN-046.4** (*Lifecycle & Reset Hygiene for Cached Page 4 State*): Upon `ZERO_DETECTED`, `> 64 s` dropout re-anchoring, session accumulator reset, sensor unregistration, or device shutdown, the ANT+ heart rate driver SHALL clear all cached Page 4 timestamps and pending `deltaC == 2` state so stale pre-disconnect or pre-reset timestamps cannot trigger false recovery after reconnection or session restart.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-CON-027.4` (*ANT+ Beat Count Continuity & Gap Emission*, `docs/requirements/req_tracking_cockpit_part1.md`) targeting `ANTHeartRateDevice.java`.
+2. *Historical Origin & Commit Trace*: `ATT-3540` (`98df60c9`, initial beat-count continuity guard), `ATT-7530` (`c54768d2`, disconnect teardown), `ATT-8706` (`7dcca5e7`, monotonic drift guard & physiological `[250, 2500] ms` bounds).
+3. *Root Reason for Existing Formulation*: Without Page 4 `previousHeartBeatEventTime`, any `deltaC >= 2` only exposed the summed duration across multiple beats; emitting that sum would inject false bradycardia spikes into `RR_INTERVAL` and corrupt HRV metrics.
+4. *Preservation of Core Invariants*: Preserves `deltaC == 0` duplicate rejection, `deltaC == 1` continuity, `> 64 s` dropout reset, `ARTIFACT_GAP` fallback on `deltaC >= 3` or unvalidated `deltaC == 2`, zero summed-delta emission to `RR_INTERVAL`, and zero changes to `BTLEHeartRateDevice`, `DeviceManager` RR arbitration, or `RrArtifactFilter`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an ANT+ HRM stream where 1 packet is dropped (`deltaC == 2`) and the next received packet is a Page 4 packet with valid `previousHeartBeatEventTime` (arriving either before or after `onNewHeartRateData` with matching `estTimestamp`, including across 64.0 s event-time and 8-bit `255 -> 0 -> 1` beat-counter rollovers), *When* `ANTHeartRateDevice` processes the packet, *Then* both `RR_{N-1}` and `RR_N` are emitted in chronological order as `ARTIFACT_NORMAL` beats with `gapBeats == 0`, monotonic timestamps, and `RR_INTERVAL` updated to `round(rrCurrMs)`.
+• *Given* an ANT+ HRM stream with 5% single-packet RF drops on Page 4 packets feeding `PerDeviceHrvController` / `HrvRollingEngine`, *When* rolling HRV metrics evaluate, *Then* `HRV_ARTIFACT_RATE` remains `<= 5.0%` and `HRV_DFA_A1` and `HRV_SDNN` remain populated.
+• *Given* `deltaC == 2` without Page 4 (legacy HRM or background Page 1/2/3), with null/stale/mismatched Page 4 timestamp, or `deltaC >= 3`, *When* `ANTHeartRateDevice` processes the packet, *Then* it emits `ARTIFACT_GAP` (`gapBeats = deltaC - 1`) and leaves `RR_INTERVAL` unchanged.
+• *Given* cached Page 4 or pending `deltaC == 2` state followed by `ZERO_DETECTED`, `> 64 s` dropout, `onAccumulatorsReset()`, `unregisterSensors()`, or `shutDown()`, *When* subsequent packets arrive, *Then* no stale Page 4 state is reused.
+
 ---
 
 ## 8. Retired & Superseded Requirements (Traceability Archive)
@@ -2155,6 +2183,8 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.135` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Promoted `REQ-SEN-046` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10542`) PASS, Stage 4 implementation (`ANTHeartRateDevice.java` `584/620` LoC with all 3 Gate 3 guardrails, SWE.3 `banal_service.md` `v1.0.41`), `45/45` Tier-1 targeted PASS across `5` suites (`ANTHeartRateDeviceTest 15/15`, `ANTHeartRateDeviceHrvIntegrationTest 2/2`, `DeviceManagerRrSourceTest 4/4`, `BTLEHeartRateDeviceTest 21/21`, `DetailedDesignParityContractTest 3/3`), `:app:pmdMain` (`0` on `ANTHeartRateDevice.java`), `:app:detekt` PASS, `0` compiler warnings, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10479/`. |
+| `1.0.134` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Added `[Planned]` `REQ-SEN-046` (`.1`–`.4`, linked to `TST-SEN-046` and `SYSREQ-TRK-001`, `SYSREQ-TRK-012`, refining `REQ-CON-027.4` with Chesterton's Fence audit, compliant with `REQ-PRO-161` `Q1`–`Q5`) for ANT+ HRM Page 4 (`previousHeartBeatEventTime`) lossless single-packet RF drop (`deltaC == 2`) RR recovery, bidirectional callback correlation, 64.0 s / 8-bit rollover math, physiological bounds, strict gap fallback, and lifecycle/reset state hygiene (`N/A - 0 string changes`). |
 | `1.0.133` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `REQ-SEN-045` (`.1`–`.3`) to `[Verified]` following `52/52` Tier-1 targeted unit/contract PASS (`ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `BanalServiceOffMainDbTest` `ANTRunSpeedDevice` test `1/1`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` `0` findings, SWE.3 `banal_service.md` `v1.0.41` parity, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10482/`. |
 | `1.0.132` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Gate 3 `ATT-10540` Rev 1 refinement of `[Planned]` `REQ-SEN-045.3`: explicitly specified rejecting late/buffered calorie callbacks while disconnected (`unregisterSensors()`) until reconnection (`registerSensors()`). |
 | `1.0.131` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Added `[Planned]` `REQ-SEN-045` (`.1`–`.3`, linked to `TST-SEN-045` and `SYSREQ-TRK-001`/`003`) for Rule 52 lazy `SensorType.CALORIES` registration, baseline-accurate pause/resume accumulation, and disconnect/reset/shutdown teardown on `ANTRunSpeedDevice` (`N/A - 0 string changes`). |

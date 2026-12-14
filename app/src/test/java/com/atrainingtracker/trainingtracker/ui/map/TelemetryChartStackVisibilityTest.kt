@@ -262,7 +262,14 @@ class TelemetryChartStackVisibilityTest {
                     TelemetryChartStack(
                         path = fullPath,
                         bSportType = BSportType.BIKE,
-                        tuningConfig = TuningConfig(enableCriticalPowerModel = true),
+                        tuningConfig = TuningConfig(
+                            enableCriticalPowerModel = true,
+                            showStepLength = true,
+                            showVerticalOscillation = true,
+                            showGroundContactTime = true,
+                            showVerticalRatio = true,
+                            showGroundContactBalance = true
+                        ),
                         selectedDistance = 500.0,
                         onDistanceSelected = {},
                         activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
@@ -488,7 +495,14 @@ class TelemetryChartStackVisibilityTest {
                             TelemetryChartStack(
                                 path = stackPath,
                                 bSportType = BSportType.BIKE,
-                                tuningConfig = TuningConfig(enableCriticalPowerModel = true),
+                                tuningConfig = TuningConfig(
+                            enableCriticalPowerModel = true,
+                            showStepLength = true,
+                            showVerticalOscillation = true,
+                            showGroundContactTime = true,
+                            showVerticalRatio = true,
+                            showGroundContactBalance = true
+                        ),
                                 selectedDistance = 100.0,
                                 onDistanceSelected = {},
                                 activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,

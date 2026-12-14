@@ -129,6 +129,28 @@ class RunningDynamicsFormattersAndMathTest {
         assertEquals("--", formatter.format(Double.NaN, Locale.US, "L", "R"))
         assertEquals("--", formatter.format(null, Locale.US, "L", "R"))
         assertEquals("--", formatter.formatDominant(105.0, Locale.US, "L", "R"))
+
+        // Compact single-value left-share formatting + localized unit helper for Extrema table (ATT-10485)
+        assertEquals("46.8", formatter.formatLeftShareNumeric(46.8, Locale.US))
+        assertEquals("50.9", formatter.formatLeftShareNumeric(50.9, Locale.US))
+        assertEquals("53.5", formatter.formatLeftShareNumeric(53.5, Locale.US))
+        assertEquals("46,8", formatter.formatLeftShareNumeric(46.8, Locale.GERMANY))
+        assertEquals("50,9", formatter.formatLeftShareNumeric(50.9, Locale.GERMANY))
+        assertEquals("53,5", formatter.formatLeftShareNumeric(53.5, Locale.GERMANY))
+        assertEquals("0.0", formatter.formatLeftShareNumeric(0.0, Locale.US))
+        assertEquals("100.0", formatter.formatLeftShareNumeric(100.0, Locale.US))
+        assertEquals("--", formatter.formatLeftShareNumeric(-0.1, Locale.US))
+        assertEquals("--", formatter.formatLeftShareNumeric(100.1, Locale.US))
+        assertEquals("--", formatter.formatLeftShareNumeric(Double.NaN, Locale.US))
+        assertEquals("--", formatter.formatLeftShareNumeric(null, Locale.US))
+
+        assertEquals("% L", GroundContactBalanceFormatter.formatLeftShareUnit("L"))
+        assertEquals("% G", GroundContactBalanceFormatter.formatLeftShareUnit("G"))
+        assertEquals("% I", GroundContactBalanceFormatter.formatLeftShareUnit("I"))
+        assertEquals("% S", GroundContactBalanceFormatter.formatLeftShareUnit("S"))
+        assertEquals("% E", GroundContactBalanceFormatter.formatLeftShareUnit("E"))
+        assertEquals("% 左", GroundContactBalanceFormatter.formatLeftShareUnit("左"))
+        assertEquals("% L", GroundContactBalanceFormatter.formatLeftShareUnit("  "))
     }
 
     @Test

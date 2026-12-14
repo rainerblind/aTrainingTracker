@@ -69,6 +69,7 @@ import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationForm
 import com.atrainingtracker.banalservice.sensor.formater.VerticalRatioFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.RunningDynamicsMetricRange
 import com.atrainingtracker.trainingtracker.ui.aftermath.RunningDynamicsSummary
 import com.atrainingtracker.trainingtracker.ui.map.RunningDynamicsChartMath
@@ -106,9 +107,19 @@ fun RunningDynamicsSummaryCard(
     modifier: Modifier = Modifier,
     workoutId: Long = 0L,
     unitOverride: MyUnits? = null,
-    initiallyExpanded: Boolean = true
+    initiallyExpanded: Boolean = true,
+    tuningConfig: TuningConfig? = null
 ) {
-    if (summary == null || !summary.hasAnyMetric) return
+    val effectiveSummary = remember(summary, tuningConfig) {
+        if (summary == null) {
+            null
+        } else if (tuningConfig != null) {
+            summary.filterVisible(tuningConfig)
+        } else {
+            summary
+        }
+    }
+    if (effectiveSummary == null || !effectiveSummary.hasAnyMetric) return
 
     var isExpanded by rememberSaveable(workoutId) { mutableStateOf(initiallyExpanded) }
     val configuration = LocalConfiguration.current
@@ -119,7 +130,7 @@ fun RunningDynamicsSummaryCard(
         runCatching { TrainingApplication.getUnit() }.getOrDefault(MyUnits.METRIC)
     }
     val isDark = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
-    val scalarTiles = buildRunningDynamicsScalarTiles(summary, unit, locale)
+    val scalarTiles = buildRunningDynamicsScalarTiles(effectiveSummary, unit, locale)
 
     ElevatedCard(
         shape = RoundedCornerShape(12.dp),
@@ -139,7 +150,7 @@ fun RunningDynamicsSummaryCard(
             AnimatedVisibility(visible = isExpanded) {
                 RunningDynamicsSummaryBody(
                     scalarTiles = scalarTiles,
-                    balanceRange = summary.groundContactBalancePct?.takeIf { it.hasValue },
+                    balanceRange = effectiveSummary.groundContactBalancePct?.takeIf { it.hasValue },
                     isDark = isDark,
                     locale = locale
                 )

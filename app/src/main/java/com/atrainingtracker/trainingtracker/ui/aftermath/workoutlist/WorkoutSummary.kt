@@ -100,6 +100,7 @@ import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapsho
 import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardStateStore
 import com.atrainingtracker.trainingtracker.ui.aftermath.LiveExtremaLabels
 import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
+import com.atrainingtracker.trainingtracker.ui.aftermath.filterVisibleRunningDynamics
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
 import kotlinx.coroutines.flow.StateFlow
 
@@ -353,9 +354,12 @@ fun WorkoutSummary(
                     }
                 }
                 WorkoutSectionType.EXTREMA -> {
-                    if (preferences.showExtrema && displayWorkoutData.extremaData.dataRows.isNotEmpty()) {
+                    val visibleExtrema = remember(displayWorkoutData.extremaData, effectiveTuningConfig) {
+                        displayWorkoutData.extremaData.filterVisibleRunningDynamics(effectiveTuningConfig)
+                    }
+                    if (preferences.showExtrema && visibleExtrema.dataRows.isNotEmpty()) {
                         WorkoutExtrema(
-                            data = displayWorkoutData.extremaData,
+                            data = visibleExtrema,
                             modifier = sectionClickModifier(WorkoutSectionType.EXTREMA)
                         )
                         renderedAnySection = true

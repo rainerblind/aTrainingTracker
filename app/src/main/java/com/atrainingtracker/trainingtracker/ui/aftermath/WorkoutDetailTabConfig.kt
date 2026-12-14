@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.ui.aftermath
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import java.net.URLDecoder
 import java.net.URLEncoder
 import java.nio.charset.StandardCharsets
@@ -212,20 +213,30 @@ data class WorkoutDetailSectionAvailability(
             hasHrvData: Boolean = false,
             hasActivityCarriageBar: Boolean = false,
             hasPauses: Boolean = false,
+            tuningConfig: TuningConfig? = null,
             hasRunningDynamics: Boolean = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
-                workoutData.runningDynamicsSummary?.hasAnyMetric == true
+                (if (tuningConfig != null) {
+                    workoutData.runningDynamicsSummary?.filterVisible(tuningConfig)
+                } else {
+                    workoutData.runningDynamicsSummary
+                })?.hasAnyMetric == true
         ): WorkoutDetailSectionAvailability {
             val desc = workoutData.descriptionData
             val hasDescriptionContent = !desc.description.isNullOrBlank() ||
                 !desc.goal.isNullOrBlank() ||
                 !desc.method.isNullOrBlank()
+            val visibleExtrema = if (tuningConfig != null) {
+                workoutData.extremaData.filterVisibleRunningDynamics(tuningConfig)
+            } else {
+                workoutData.extremaData
+            }
             return WorkoutDetailSectionAvailability(
                 hasRpeAndFeel = workoutData.rpe != null || workoutData.feel != null,
                 hasDetails = true,
                 hasRunningDynamics = workoutData.bSportType != com.atrainingtracker.banalservice.BSportType.BIKE &&
                     hasRunningDynamics,
                 hasDescription = hasDescriptionContent,
-                hasExtrema = workoutData.extremaData.dataRows.isNotEmpty(),
+                hasExtrema = visibleExtrema.dataRows.isNotEmpty(),
                 hasMap = showMap && hasGpsTrack,
                 hasActivityCarriageBar = hasActivityCarriageBar,
                 hasElevation = (hasGpsTrack || hasTracklessAltitude) && hasAltitudeData,

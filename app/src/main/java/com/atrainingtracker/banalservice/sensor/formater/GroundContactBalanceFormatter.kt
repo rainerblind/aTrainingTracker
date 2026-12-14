@@ -80,6 +80,24 @@ class GroundContactBalanceFormatter : MyFormatter<Number> {
         }
     }
 
+    /**
+     * Formats the left-foot ground contact share as a single locale-aware 1-decimal number
+     * without inline `%` or directional suffix (e.g. `"50.9"` in English, `"50,9"` in German)
+     * for compact tabular extrema columns whose unit badge displays `[% L]` (`ATT-10485`).
+     *
+     * Values outside `[0.0, 100.0]`, `null`, or non-finite render as `"--"`.
+     */
+    fun formatLeftShareNumeric(
+        value: Number?,
+        locale: Locale = Locale.getDefault()
+    ): String {
+        val leftPct = value?.toDouble()
+        if (!RunningDynamicsMath.isValidGroundContactBalancePct(leftPct)) {
+            return PLACEHOLDER
+        }
+        return String.format(locale, "%.1f", leftPct)
+    }
+
     private fun resolveDirectionalLabels(): Pair<String, String> {
         val context = TrainingApplication.getAppContext() ?: return DEFAULT_LEFT to DEFAULT_RIGHT
         return runCatching {
@@ -95,5 +113,15 @@ class GroundContactBalanceFormatter : MyFormatter<Number> {
         private const val DEFAULT_RIGHT = "R"
         private const val HALF_PERCENT = 50.0
         private const val FULL_PERCENT = 100.0
+
+        /**
+         * Formats the compact tabular unit label for single-value left-share columns
+         * (e.g. `"% L"`, `"% G"`, `"% I"`, `"% S"`, `"% E"`, `"% 左"`), reusing localized
+         * [R.string.gct_balance_left_short] (`ATT-10485`).
+         */
+        fun formatLeftShareUnit(leftLabel: String = DEFAULT_LEFT): String {
+            val resolved = leftLabel.ifBlank { DEFAULT_LEFT }
+            return "% $resolved"
+        }
     }
 }

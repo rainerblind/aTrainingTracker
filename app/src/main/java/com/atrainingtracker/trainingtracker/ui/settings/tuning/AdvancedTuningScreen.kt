@@ -27,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.ShowChart
 import androidx.compose.material.icons.automirrored.filled.ViewList
@@ -91,6 +92,7 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.Mornin
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.NavigationSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PhysiologyModelsSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.PoolLengthPreset
+import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.RunningDynamicsSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SensorsGpsFilterSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SensorSearchPreferences
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.categories.SensorSearchTuningSection
@@ -165,6 +167,21 @@ fun AdvancedTuningScreen(
     var defaultPoolLengthMeters by remember { mutableFloatStateOf(TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS) }
     var defaultPoolLengthUnit by remember { mutableStateOf(TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_UNIT) }
     var selectedPoolLengthPreset by remember { mutableStateOf(PoolLengthPreset.M_25) }
+    var showStepLength by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_STEP_LENGTH)
+    }
+    var showVerticalOscillation by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_OSCILLATION)
+    }
+    var showGroundContactTime by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_TIME)
+    }
+    var showVerticalRatio by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_RATIO)
+    }
+    var showGroundContactBalance by remember {
+        mutableStateOf(TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_BALANCE)
+    }
     var sensorSearchPrefs by remember { mutableStateOf(SensorSearchPreferences.load(context)) }
 
     var workoutCardPrefs by remember { mutableStateOf(WorkoutCardSectionPreferences()) }; var isAftermathPrefsInitialized by remember { mutableStateOf(false) }
@@ -239,6 +256,11 @@ fun AdvancedTuningScreen(
         defaultPoolLengthMeters = config.defaultPoolLengthMeters
         defaultPoolLengthUnit = config.defaultPoolLengthUnit
         selectedPoolLengthPreset = resolvePoolLengthPreset(config.defaultPoolLengthMeters, config.defaultPoolLengthUnit)
+        showStepLength = config.showStepLength
+        showVerticalOscillation = config.showVerticalOscillation
+        showGroundContactTime = config.showGroundContactTime
+        showVerticalRatio = config.showVerticalRatio
+        showGroundContactBalance = config.showGroundContactBalance
     }
     var isInitialized by remember { mutableStateOf(false) }
     LaunchedEffect(persistedConfig) {
@@ -300,7 +322,12 @@ fun AdvancedTuningScreen(
             defaultPoolLengthMeters = defaultPoolLengthMeters,
             defaultPoolLengthUnit = defaultPoolLengthUnit,
             carDrivingReminderEnabled = carDrivingReminderEnabled,
-            carDrivingReminderAudioEnabled = carDrivingReminderAudioEnabled
+            carDrivingReminderAudioEnabled = carDrivingReminderAudioEnabled,
+            showStepLength = showStepLength,
+            showVerticalOscillation = showVerticalOscillation,
+            showGroundContactTime = showGroundContactTime,
+            showVerticalRatio = showVerticalRatio,
+            showGroundContactBalance = showGroundContactBalance
         )
         scope.launch {
             tuningDataStore.saveTuningConfig(newConfig)
@@ -577,6 +604,36 @@ fun AdvancedTuningScreen(
                     showCardioPowerInWorkoutSummary = showCardioPowerInWorkoutSummary, onShowCardioPowerInWorkoutSummaryChange = { showCardioPowerInWorkoutSummary = it },
                     showRpeAndFeel = workoutCardPrefs.showRpeAndFeel,
                     onShowRpeAndFeelChange = { workoutCardPrefs = workoutCardPrefs.copy(showRpeAndFeel = it) }
+                )
+            }
+
+            // Section 9a: Laufdynamik / Running Dynamics (REQ-SET-152, ATT-10486)
+            TuningAccordionSection(
+                icon = Icons.AutoMirrored.Filled.DirectionsRun,
+                title = stringResource(R.string.tuning_cat_running_dynamics),
+                subtitle = TuningSubtitleFormatter.formatRunningDynamicsSubtitle(
+                    showStepLength = showStepLength,
+                    showVerticalOscillation = showVerticalOscillation,
+                    showGroundContactTime = showGroundContactTime,
+                    showVerticalRatio = showVerticalRatio,
+                    showGroundContactBalance = showGroundContactBalance,
+                    context = context
+                ),
+                isExpanded = isSectionExpanded(TuningSection.RUNNING_DYNAMICS),
+                onToggle = { toggleSection(TuningSection.RUNNING_DYNAMICS) },
+                modifier = Modifier.testTag("tuning_section_running_dynamics")
+            ) {
+                RunningDynamicsSection(
+                    showStepLength = showStepLength,
+                    onShowStepLengthChange = { showStepLength = it },
+                    showVerticalOscillation = showVerticalOscillation,
+                    onShowVerticalOscillationChange = { showVerticalOscillation = it },
+                    showGroundContactTime = showGroundContactTime,
+                    onShowGroundContactTimeChange = { showGroundContactTime = it },
+                    showVerticalRatio = showVerticalRatio,
+                    onShowVerticalRatioChange = { showVerticalRatio = it },
+                    showGroundContactBalance = showGroundContactBalance,
+                    onShowGroundContactBalanceChange = { showGroundContactBalance = it }
                 )
             }
 

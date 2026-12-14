@@ -33,7 +33,9 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.LiveExtremaLabels
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.applyLiveSnapshot
+import com.atrainingtracker.trainingtracker.ui.aftermath.formatExtremaSensorValue
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -548,5 +550,51 @@ class LiveWorkoutCardStateStoreTest {
         assertNotNull(byType[SensorType.PACE_spm]?.avgValue)
         assertEquals("178", byType[SensorType.CADENCE]?.avgValue)
         assertEquals("Schrittfreq.", byType[SensorType.CADENCE]?.sensorLabel)
+    }
+
+    @Test
+    fun applyLiveSnapshot_preservesSingleLineGctBalanceAndBackfillsLocalizedUnit_ATT_10485() {
+        val gctBalanceRowBlankUnit = ExtremaDataRow(
+            sensorLabel = "BKZ-Bal.",
+            unitLabel = "",
+            minValue = formatExtremaSensorValue(SensorType.GROUND_CONTACT_BALANCE, 46.8, Locale.GERMANY),
+            avgValue = formatExtremaSensorValue(SensorType.GROUND_CONTACT_BALANCE, 50.9, Locale.GERMANY),
+            maxValue = formatExtremaSensorValue(SensorType.GROUND_CONTACT_BALANCE, 53.5, Locale.GERMANY),
+            iconResId = R.drawable.ic_cadence,
+            boldAvg = true,
+            sensorType = SensorType.GROUND_CONTACT_BALANCE
+        )
+        val activeRun = createWorkoutData(
+            id = 77L,
+            finished = false,
+            bSportType = BSportType.RUN,
+            extremaRows = listOf(gctBalanceRowBlankUnit)
+        )
+        val germanLabels = LiveExtremaLabels(
+            hrLabel = "HF",
+            hrUnit = "bpm",
+            gctBalanceLabel = "BKZ-Bal.",
+            gctBalanceUnit = "% L"
+        )
+        val snapshot = LiveWorkoutCardSnapshot(
+            workoutId = 77L,
+            avgHeartRateBpm = 152.0
+        )
+
+        val overlaid = applyLiveSnapshot(activeRun, snapshot, extremaLabels = germanLabels)
+        val byType = overlaid.extremaRows.associateBy { it.sensorType }
+        val gctRow = byType[SensorType.GROUND_CONTACT_BALANCE]
+        assertNotNull(gctRow)
+        assertEquals("BKZ-Bal.", gctRow!!.sensorLabel)
+        assertEquals("% L", gctRow.unitLabel)
+        assertEquals("46,8", gctRow.minValue)
+        assertEquals("50,9", gctRow.avgValue)
+        assertEquals("53,5", gctRow.maxValue)
+        assertEquals("152", byType[SensorType.HR]?.avgValue)
+
+        // Full dual-side formatting on SensorType.GROUND_CONTACT_BALANCE.myFormatter remains untouched
+        val fullDual = (SensorType.GROUND_CONTACT_BALANCE.myFormatter as com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter)
+            .format(50.9, Locale.GERMANY, "L", "R")
+        assertEquals("50,9% L / 49,1% R", fullDual)
     }
 }

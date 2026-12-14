@@ -23,7 +23,28 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.RunningDynamicsMath
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.ExtremaType
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaData
+import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+
+/**
+ * Filters Extrema table rows to omit Running Dynamics metrics disabled in [tuningConfig]
+ * (`REQ-SET-152.3`, `ATT-10486`). Non-RD rows and rows without a [SensorType] are preserved.
+ */
+fun List<ExtremaDataRow>.filterVisibleRunningDynamics(
+    tuningConfig: TuningConfig
+): List<ExtremaDataRow> = filter { row ->
+    val sensor = row.sensorType
+    sensor == null || tuningConfig.isRunningDynamicsSensorVisible(sensor)
+}
+
+/**
+ * Filters an [ExtremaData] table payload against [tuningConfig] Running Dynamics display visibility
+ * (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun ExtremaData.filterVisibleRunningDynamics(tuningConfig: TuningConfig): ExtremaData =
+    copy(dataRows = dataRows.filterVisibleRunningDynamics(tuningConfig))
 
 /**
  * Validated workout-level average and min/max range for a single Running Dynamics metric
@@ -68,6 +89,18 @@ data class RunningDynamicsSummary(
             verticalRatioPct?.hasValue == true ||
             groundContactTimeMs?.hasValue == true ||
             groundContactBalancePct?.hasValue == true
+
+    /**
+     * Filters this summary to retain only Running Dynamics metrics enabled for display in [tuningConfig]
+     * (`REQ-SET-152.3`, `ATT-10486`). Returns `null` when zero enabled metrics have recorded data.
+     */
+    fun filterVisible(tuningConfig: TuningConfig): RunningDynamicsSummary? = RunningDynamicsSummary(
+        stepLengthM = stepLengthM.takeIf { tuningConfig.showStepLength },
+        verticalOscillationCm = verticalOscillationCm.takeIf { tuningConfig.showVerticalOscillation },
+        verticalRatioPct = verticalRatioPct.takeIf { tuningConfig.showVerticalRatio },
+        groundContactTimeMs = groundContactTimeMs.takeIf { tuningConfig.showGroundContactTime },
+        groundContactBalancePct = groundContactBalancePct.takeIf { tuningConfig.showGroundContactBalance }
+    ).takeIf { it.hasAnyMetric }
 
     companion object {
 

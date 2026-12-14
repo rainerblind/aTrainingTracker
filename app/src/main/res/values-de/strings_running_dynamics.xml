@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Laufdynamik</string>
+    <string name="tuning_rd_none_enabled">Keine aktiviert</string>
+    <string name="tuning_rd_section_hint">Nur Anzeige — Sensoren zeichnen alle Laufdynamik-Daten weiterhin auf und FIT-Exporte bleiben vollständig.</string>
+    <string name="tuning_rd_info_cd">Informationen zu %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Zurückgelegte Strecke pro Laufschritt (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Wie stark sich dein Oberkörper pro Schritt auf und ab bewegt (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Zeit, die dein Fuß pro Schritt den Boden berührt (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Vertikale Bewegung geteilt durch Schrittlänge — niedriger bedeutet höhere Vorwärtseffizienz (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Symmetrie der Bodenkontaktzeit zwischen links und rechts (% L / R).</string>
+
+    <string name="tuning_rd_info_section_measurement">Messprinzip</string>
+    <string name="tuning_rd_info_section_ranges">Typische Wertebereiche</string>
+    <string name="tuning_rd_info_section_trends">Einordnung für Training &amp; Laufstil</string>
+    <string name="tuning_rd_info_section_display_only_title">Nur Anzeige — kein Datenverlust</string>
+    <string name="tuning_rd_info_section_display_only_body">Das Deaktivieren blendet diese Metrik nur in der Auswertung, in Diagrammen und in der Cockpit-Auswahl aus. Sensoren zeichnen im Hintergrund weiter auf und FIT-Exporte bleiben vollständig — beim späteren Aktivieren erscheinen alle historischen Daten sofort.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Gemessen von einem Fußaufsatz bis zum nächsten über einen ANT+ Laufdynamik-Brustgurt oder Pod, einen kalibrierten BLE-Laufsensor oder ein am Hüftgurt getragenes Smartphone.</string>
+    <string name="tuning_rd_info_step_length_ranges">Typischerweise 0,80–1,50 m (2,6–4,9 ft), abhängig von Körpergröße, Tempo und Gelände. Höheres Tempo verlängert den Schritt naturgemäß.</string>
+    <string name="tuning_rd_info_step_length_trends">Geschwindigkeit ergibt sich aus Schrittfrequenz mal Schrittlänge. Ein längerer Schritt entsteht idealerweise durch kräftigen Abdruck nach hinten statt durch Überstrecken nach vorn (Bremswirkung).</string>
+
+    <string name="tuning_rd_info_vo_measurement">Erfasst die vertikale Auf- und Abbewegung des Körperschwerpunkts pro Schritt per Beschleunigungssensor im Brustgurt (z. B. Garmin HRM-Pro, Polar H10), Lauf-Pod oder Hüftgurt-Smartphone.</string>
+    <string name="tuning_rd_info_vo_ranges">Typischerweise 6,0–13,0 cm (2,4–5,1 in). Geübte Ausdauerläufer liegen meist zwischen 6,5 und 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Weniger vertikale Bewegung spart Hubarbeit, wobei höheres Tempo die Amplitude leicht erhöhen kann. Ein Anstieg gegen Ende langer Läufe deutet oft auf nachlassende Rumpfstabilität hin.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Misst in Millisekunden, wie lange jeder Fuß pro Schritt auf dem Boden bleibt — über einen Laufdynamik-Brustgurt, Pod oder 200-Hz-Brust-Beschleunigungssensor.</string>
+    <string name="tuning_rd_info_gct_ranges">Typischerweise 190–300 ms. Schnelle, ökonomische Läufer erreichen häufig unter 240 ms; lockere Dauerläufe liegen meist bei 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Kürzere Bodenkontaktzeiten gehen meist mit reaktiver Beinspannung und höherer Kadenz einher. Ein deutlicher Anstieg bei konstantem Tempo weist auf muskuläre Ermüdung hin.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Berechnet als Verhältnis von vertikaler Oszillation zu Schrittlänge in Prozent. Wird direkt vom Laufdynamik-Brustgurt geliefert oder aus beiden Einzelwerten abgeleitet.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Typischerweise 6,0 %–10,5 %. Werte unter 7,5 % zeigen eine sehr hohe Laufökonomie; Werte über 9,5 % deuten auf vergleichsweise viel Hubarbeit hin.</string>
+    <string name="tuning_rd_info_vr_trends">Niedrigere Werte sind ökonomischer, da mehr Energie in Vortrieb statt in Höhe fließt. Vergleiche Trends am besten bei ähnlichem Tempo statt zwischen Regenerationslauf und Intervallen.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Misst die Links-Rechts-Symmetrie der Bodenkontaktzeit pro Schritt mittels 3D-Oberkörpersensor im Laufdynamik-Brustgurt (z. B. Garmin HRM-Pro oder Polar H10) oder Hüft-Pod.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Ausgeglichene Symmetrie liegt nahe 50,0 % L / 50,0 % R (meist 49,5 %–50,5 %). Kleine Abweichungen von 0,5 %–1,0 % sind auf schrägen Straßen oder Hügeln normal.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Anhaltende Asymmetrien über 1–2 % — besonders wenn sie bei Ermüdung zunehmen — können auf muskuläre Dysbalancen oder Schonhaltungen hinweisen und verdienen gezieltes Kraft- und Stabilitätstraining.</string>
+</resources>

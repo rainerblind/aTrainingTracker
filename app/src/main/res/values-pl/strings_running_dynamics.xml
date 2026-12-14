@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Dynamika biegu</string>
+    <string name="tuning_rd_none_enabled">Brak aktywnych</string>
+    <string name="tuning_rd_section_hint">Tylko wyświetlanie — czujniki nadal rejestrują wszystkie dane dynamiki biegu, a eksporty FIT pozostają kompletne.</string>
+    <string name="tuning_rd_info_cd">Informacje o: %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Dystans pokonywany w każdym kroku biegowym (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Zakres pionowego unoszenia tułowia przy każdym kroku (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Czas kontaktu stopy z podłożem podczas każdego kroku (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Odchylenie pionowe podzielone przez długość kroku — niższa wartość oznacza wyższą ekonomię (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Symetria czasu kontaktu z podłożem między lewą a prawą stopą (% L / P).</string>
+
+    <string name="tuning_rd_info_section_measurement">Sposób pomiaru</string>
+    <string name="tuning_rd_info_section_ranges">Typowe zakresy</string>
+    <string name="tuning_rd_info_section_trends">Wskazówki treningowe i techniczne</string>
+    <string name="tuning_rd_info_section_display_only_title">Tylko wyświetlanie — bez utraty danych</string>
+    <string name="tuning_rd_info_section_display_only_body">Wyłączenie metryki ukrywa ją wyłącznie w podsumowaniach, na wykresach i w wyborze pól Kokpitu. Czujniki nadal rejestrują ją w tle, a eksporty FIT pozostają pełne — późniejsze włączenie natychmiast pokaże dane historyczne.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Mierzona od jednego kontaktu stopy do kolejnego przez pas piersiowy lub pod ANT+ dynamiki biegu, skalibrowany czujnik biegowy BLE albo telefon w pasie biodrowym.</string>
+    <string name="tuning_rd_info_step_length_ranges">Zwykle 0,80–1,50 m (2,6–4,9 ft) w zależności od wzrostu, tempa i terenu. Szybsze tempo naturalnie wydłuża krok.</string>
+    <string name="tuning_rd_info_step_length_trends">Prędkość to iloczyn kadencji i długości kroku. Wydłużaj krok mocnym wybiciem z tyłu zamiast nadmiernego wykroku przed środek ciężkości, który powoduje hamowanie.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Mierzy pionowy ruch tułowia przy każdym kroku za pomocą akcelerometru w pasie piersiowym (np. Garmin HRM-Pro, Polar H10), podzie biegowym lub telefonie na pasie.</string>
+    <string name="tuning_rd_info_vo_ranges">Zwykle 6,0–13,0 cm (2,4–5,1 in). Doświadczeni biegacze długodystansowi często mieszczą się w przedziale 6,5–9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Mniejsze odchylenie pionowe ogranicza stratę energii w górę. Wzrost w końcówce długich wybiegań często sygnalizuje zmęczenie mięśni stabilizujących.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Mierzy w milisekundach czas kontaktu każdej stopy z podłożem w jednym kroku za pomocą pasa dynamiki biegu, poda lub akcelerometru piersiowego 200 Hz.</string>
+    <string name="tuning_rd_info_gct_ranges">Zwykle 190–300 ms. Szybcy, ekonomiczni biegacze często schodzą poniżej 240 ms, a spokojny trucht mieści się zwykle w 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Krótszy czas kontaktu wiąże się ze sprężystością i wyższą kadencją. Wyraźny wzrost przy stałym tempie oznacza zmęczenie nerwowo-mięśniowe.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Obliczany jako stosunek odchylenia pionowego do długości kroku w procentach. Przekazywany bezpośrednio przez pas lub wyliczany z obu pomiarów.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Zwykle 6,0%–10,5%. Wartości poniżej 7,5% świadczą o wysokiej ekonomii biegu; powyżej 9,5% o dużym ruchu pionowym względem długości kroku.</string>
+    <string name="tuning_rd_info_vr_trends">Niższa wartość oznacza skuteczniejsze wykorzystanie energii do ruchu naprzód. Porównuj trendy przy podobnym tempie zamiast zestawiać trucht z interwałami.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Mierzy symetrię lewa-prawa czasu kontaktu z podłożem za pomocą akcelerometru 3D w pasie piersiowym (np. Garmin HRM-Pro, Polar H10) lub podzie biodrowym.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Równa symetria to okolice 50,0% L / 50,0% P (zwykle 49,5%–50,5%). Niewielkie odchylenia 0,5%–1,0% są naturalne na pochylonych drogach i podbiegach.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Utrzymująca się asymetria powyżej 1–2%, szczególnie rosnąca wraz ze zmęczeniem, może wskazywać na dysbalans mięśniowy lub wczesną kompensację przeciążenia.</string>
+</resources>

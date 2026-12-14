@@ -238,7 +238,7 @@ private fun rememberTrackOnMapScreenBundle(
         workoutData = workoutData, tracks = tracks, enabledTrackTypes = enabledTrackTypes,
         telemetryPath = telemetryPath, hrvTelemetryPath = hrvTelemetryPath, showMap = showMap,
         activeDetailPrefs = prefs.activeDetailPrefs,
-        activeTabsConfig = prefs.activeTabsConfig, enableCpModel = prefs.tuningConfig.enableCriticalPowerModel,
+        activeTabsConfig = prefs.activeTabsConfig, tuningConfig = prefs.tuningConfig,
         hrZoneDistribution = hrZoneDistribution, powerZoneDistribution = powerZoneDistribution,
         gradeZoneDistribution = gradeZoneDistribution, workoutMmpSnapshot = workoutMmpSnapshot,
         activityCarriageTimeline = activityCarriageTimeline,
@@ -552,7 +552,7 @@ private fun rememberTrackOnMapUiState(
     showMap: Boolean,
     activeDetailPrefs: WorkoutDetailPreferences,
     activeTabsConfig: List<WorkoutDetailTabConfig>,
-    enableCpModel: Boolean,
+    tuningConfig: TuningConfig,
     hrZoneDistribution: ZoneDistributionData?,
     powerZoneDistribution: ZoneDistributionData?,
     gradeZoneDistribution: ZoneDistributionData?,
@@ -583,7 +583,7 @@ private fun rememberTrackOnMapUiState(
         workoutData, tracks, enabledTrackTypes, telemetryPath, dialogStates.selectedLapNrState.value
     )
     val sectionAvailability = rememberWorkoutSectionAvailability(
-        workoutData, showMap, mapGeometry.hasGpsTrack, mapGeometry.activeScrubPath, hrvTelemetryPath, enableCpModel,
+        workoutData, showMap, mapGeometry.hasGpsTrack, mapGeometry.activeScrubPath, hrvTelemetryPath, tuningConfig,
         hrZoneDistribution, powerZoneDistribution, gradeZoneDistribution,
         workoutMmpSnapshot, activityCarriageTimeline, hasPauses
     )
@@ -685,7 +685,7 @@ private fun rememberWorkoutSectionAvailability(
     hasGpsTrack: Boolean,
     activeScrubPath: List<PathPoint>?,
     hrvTelemetryPath: List<PathPoint>,
-    enableCpModel: Boolean,
+    tuningConfig: TuningConfig,
     hrZoneDistribution: ZoneDistributionData?,
     powerZoneDistribution: ZoneDistributionData?,
     gradeZoneDistribution: ZoneDistributionData?,
@@ -695,8 +695,8 @@ private fun rememberWorkoutSectionAvailability(
 ): WorkoutDetailSectionAvailability {
     val hasTracklessAltitude = !hasGpsTrack && (activeScrubPath?.any { it.altitude != null } == true)
     val hasAltitudeData = workoutData.minAltitude != null || (activeScrubPath?.any { it.altitude != null } == true)
-    val hasTelemetrySeries = remember(activeScrubPath, enableCpModel) {
-        hasAnyTelemetryChartSeries(activeScrubPath, enableCpModel)
+    val hasTelemetrySeries = remember(activeScrubPath, tuningConfig) {
+        hasAnyTelemetryChartSeries(activeScrubPath, tuningConfig)
     }
     val hasZonesData = hrZoneDistribution != null || powerZoneDistribution != null
     val hasGradeDistribution = gradeZoneDistribution != null
@@ -706,13 +706,14 @@ private fun rememberWorkoutSectionAvailability(
     }
     val hasLapsData = workoutData.laps.isNotEmpty()
     val hasActivityCarriageBar = activityCarriageTimeline != null && activityCarriageTimeline.segments.isNotEmpty()
-    val hasRunningDynamics = remember(workoutData, activeScrubPath) {
-        RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath) != null
+    val hasRunningDynamics = remember(workoutData, activeScrubPath, tuningConfig) {
+        RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath)
+            ?.filterVisible(tuningConfig) != null
     }
     return remember(
         workoutData, showMap, hasGpsTrack, hasTracklessAltitude, hasAltitudeData,
         hasTelemetrySeries, hasZonesData, hasGradeDistribution, hasPowerCurve,
-        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses, hasRunningDynamics
+        hasHrvData, hasLapsData, hasActivityCarriageBar, hasPauses, tuningConfig, hasRunningDynamics
     ) {
         WorkoutDetailSectionAvailability.fromWorkoutState(
             workoutData = workoutData,
@@ -728,6 +729,7 @@ private fun rememberWorkoutSectionAvailability(
             hasHrvData = hasHrvData,
             hasActivityCarriageBar = hasActivityCarriageBar,
             hasPauses = hasPauses,
+            tuningConfig = tuningConfig,
             hasRunningDynamics = hasRunningDynamics
         )
     }

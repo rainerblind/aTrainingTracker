@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">ランニングダイナミクス</string>
+    <string name="tuning_rd_none_enabled">有効なし</string>
+    <string name="tuning_rd_section_hint">表示のみの設定です — センサー記録とFITエクスポートは引き続きすべてのランニングダイナミクスを保存します。</string>
+    <string name="tuning_rd_info_cd">%1$s の詳細情報</string>
+
+    <string name="tuning_rd_step_length_summary">1歩あたりに進む距離（m / ft）。</string>
+    <string name="tuning_rd_vertical_oscillation_summary">1歩ごとの体幹の上下動の幅（cm / in）。</string>
+    <string name="tuning_rd_ground_contact_time_summary">1歩ごとに足が地面に接している時間（ms）。</string>
+    <string name="tuning_rd_vertical_ratio_summary">上下動を歩幅で割った比率 — 低いほど前進効率が高いことを示します（%）。</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">左右の接地時間のバランス（% 左 / 右）。</string>
+
+    <string name="tuning_rd_info_section_measurement">計測方法</string>
+    <string name="tuning_rd_info_section_ranges">一般的な目安範囲</string>
+    <string name="tuning_rd_info_section_trends">トレーニングとフォームの指標</string>
+    <string name="tuning_rd_info_section_display_only_title">表示のみ — データは失われません</string>
+    <string name="tuning_rd_info_section_display_only_body">この指標をオフにしても、分析サマリー・グラフ・コックピット選択画面から非表示になるだけです。センサー記録、ワークアウト履歴、FITエクスポートはそのまま継続され、後からオンにすれば過去データがすぐ表示されます。</string>
+
+    <string name="tuning_rd_info_step_length_measurement">ANT+ランニングダイナミクス対応チェストストラップやポッド、校正済みBLEフットポッド、またはウエストベルト装着スマートフォンの加速度センサーで1歩ごとの距離を計測します。</string>
+    <string name="tuning_rd_info_step_length_ranges">身長・ペース・地形により通常 0.80–1.50 m（2.6–4.9 ft）。ペースが上がると歩幅も自然に伸びます。</string>
+    <string name="tuning_rd_info_step_length_trends">走速度はピッチ×歩幅で決まります。前に脚を伸ばしすぎるオーバーストライドではなく、重心より後ろへの蹴り出しで歩幅を伸ばすのが理想的です。</string>
+
+    <string name="tuning_rd_info_vo_measurement">チェストストラップ（Garmin HRM-Pro、Polar H10など）、ランニングダイナミクスポッド、または腰装着スマートフォンの加速度センサーで体幹の上下動を計測します。</string>
+    <string name="tuning_rd_info_vo_ranges">通常 6.0–13.0 cm（2.4–5.1 in）。経験豊富な長距離ランナーは 6.5–9.5 cm 程度に収まることが多いです。</string>
+    <string name="tuning_rd_info_vo_trends">上下動が小さいほど無駄な上下エネルギー消費を抑えられます。ロング走後半で上下動が増えてくる場合は姿勢維持筋の疲労サインです。</string>
+
+    <string name="tuning_rd_info_gct_measurement">ランニングダイナミクス対応チェストストラップ、ポッド、または200 Hz胸部加速度センサーにより、1歩ごとに足が接地している時間をミリ秒で計測します。</string>
+    <string name="tuning_rd_info_gct_ranges">通常 190–300 ms。速く効率的なランナーは 240 ms 未満、ジョグでは 240–280 ms 程度が一般的です。</string>
+    <string name="tuning_rd_info_gct_trends">接地時間が短いほどバネのある脚剛性と高いピッチに関連します。一定ペース中に接地時間が長くなる場合は筋神経の疲労を示します。</string>
+
+    <string name="tuning_rd_info_vr_measurement">上下動を歩幅で割って百分率で表した指標です。チェストストラップから直接取得するか、両データから算出されます。</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">通常 6.0%–10.5%。7.5% 未満は高いランニングエコノミーを示し、9.5% 超は歩幅に対して上下動がやや大きい傾向です。</string>
+    <string name="tuning_rd_info_vr_trends">値が低いほどエネルギーを前方推進に効率よく使えています。ジョグとインターバルを比べるのではなく、同じペース帯の推移を確認しましょう。</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">チェストストラップ（Garmin HRM-Pro、Polar H10など）や腰ポッドの3軸加速度センサーにより、左右の接地時間の対称性を計測します。</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">理想的なバランスは 50.0% 左 / 50.0% 右付近（通常 49.5%–50.5%）です。傾いた路面や坂道では 0.5%–1.0% 程度の偏りが生じることがあります。</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">1–2% を超える偏りが続く場合、特に疲労時に広がる場合は筋力バランスや故障の代償動作のサインとなるため、補強やケアを検討してください。</string>
+</resources>

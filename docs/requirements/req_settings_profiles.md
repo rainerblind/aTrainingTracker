@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.130  
+**Version**: 1.0.132  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 150
+**Total Requirements**: 151
 
 ---
 
@@ -3754,6 +3754,31 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 **Invariants**: `play` remains the default Gradle flavor (`isDefault = true`); `REQ-SET-083`, `REQ-SET-085`, `REQ-SET-086`, `REQ-SET-150`, `ManifestAndBuildConfigContractTest`, and `ReleaseCiAndLintConfigContractTest` remain 100% preserved; zero edits to `tools/` or `.github/workflows/` in `ATT-10384`.
 
+### REQ-SET-152: Expert Settings Running Dynamics Section — Per-Metric Display Toggles, Inline Summaries, Info Dialogs & Cross-Surface Reactive Display Gating (`ATT-10486`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-152`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `AdvancedTuningAccordion.kt`, `AdvancedTuningScreen.kt`, `RunningDynamicsSection.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutSummary.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutDetailTabConfig.kt`, `RunningDynamicsSummary.kt`, `RunningDynamicsSummaryCard.kt`, `TelemetryChartStack.kt`, `TelemetryChartsConfigSheet.kt`, `FullScreenWorkoutScrubberModels.kt`, `FullScreenWorkoutMapOverlay.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `MapDetailLayout.kt`, `TrackOnMapScreen.kt`, `EditSensorFieldViewModel.kt`, `strings_running_dynamics.xml`
+- **Localization Parity**: `Verified (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — strings_running_dynamics.xml, TranslationParityTest 12/12 PASS)`
+- **Rationale**: Novice and casual runners are overwhelmed when all 5 advanced Running Dynamics metrics appear unconditionally across the Aftermath Extrema table (doubling row height from 5 to 10 rows), Running Dynamics summary card, telemetry charts, and Cockpit sensor picker. Progressive disclosure via per-metric display toggles keeps `Step Length` and `Vertical Oscillation` visible by default while letting power users enable any or all metrics anytime without losing historical recorded data.
+- **Description**:
+  1. *DataStore Persistence, Novice-Friendly Defaults & Display-Only Invariant (`REQ-SET-152.1`)*: `TuningConfig` and `TuningPreferencesDataStore` SHALL persist 5 independent boolean display-visibility flags (`showStepLength` default `true`, `showVerticalOscillation` default `true`, `showGroundContactTime` default `false`, `showVerticalRatio` default `false`, `showGroundContactBalance` default `false`), register all 5 keys in `ALL_KEYS` so global "Reset to Defaults" restores factory defaults cleanly, and govern UI display & selection strictly without disabling underlying sensor acquisition, `WorkoutSamples.db` / `WorkoutSummaries.db` / `Laps.db` storage, `ErtsRunningDynamicsRecomputer`, or FIT export.
+  2. *Expert Settings Accordion Section, Inline Summaries & Educational `(i)` Info Sheet (`REQ-SET-152.2`)*: `AdvancedTuningScreen` SHALL include a collapsible `Running Dynamics` (`TuningSection.RUNNING_DYNAMICS`) `TuningAccordionSection` with dynamic active-metrics subtitle (`TuningSubtitleFormatter.formatRunningDynamicsSubtitle`), listing all 5 metrics using standardized `TuningToggleItem` controls (zero raw `Switch(`, zero `FilterChip(`, zero nested `ElevatedCard(` per `docs/design_guidelines.md`), a 1-sentence novice-friendly inline summary under each toggle, and a `>= 48.dp` `(i)` info `IconButton` opening an `AppModalBottomSheet` (`RunningDynamicsMetricInfoSheet`) detailing measurement methods, typical physiological ranges, training/economy interpretation, and the display-only data-retention guarantee.
+  3. *Consistent Reactive Display Gating Across All 4 UI Surfaces (`REQ-SET-152.3`)*: All 4 UI surfaces SHALL reactively observe `TuningConfig`: (a) Aftermath Extrema tables (`WorkoutSummary`, `WorkoutDetailTabbedContent`, `WorkoutDetailTabConfig`, `WorkoutDataMapper`, `LiveWorkoutCardOverlay`) omit rows for disabled Running Dynamics metrics while retaining full historical data in domain cache so toggling a metric ON immediately reveals historical rows; (b) `RunningDynamicsSummaryCard` and `WorkoutDetailSectionAvailability` show only enabled metrics with data and auto-hide the entire summary card/section when zero enabled Running Dynamics metrics have data; (c) `TelemetryChartStack`, `TelemetryChartsConfigSheet`, `MapDetailLayout`, `TrackOnMapScreen`, `FullScreenWorkoutMapOverlay`, and `FullScreenWorkoutMapScrubberPanel` exclude disabled Running Dynamics chart kinds and scrubber metrics; (d) `EditSensorFieldViewModel` (`shouldIncludeSensorType`) excludes disabled Running Dynamics `SensorType`s from the Cockpit sensor picker while preserving pre-existing saved tiles (`type == initialSensorType`) without crashing or corrupting Cockpit layouts.
+  4. *9-Language Localization Parity & Visual Layout Resilience (`REQ-SET-152.4`)*: All section headers, subtitles, short inline summaries, and `(i)` info dialog content SHALL be naturally localized across all 9 locales (`en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) in `strings_running_dynamics.xml` with zero emojis, verified via `TranslationParityTest` and `Rule 8.5` visual inspection in `en` and stress locale `de` (`360.dp`, `1.3x` font scale).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a fresh install (default `TuningConfig`), *When* the user opens Expert Settings -> Running Dynamics, *Then* `Step Length` and `Vertical Oscillation` are toggled ON, while `Ground Contact Time`, `Vertical Ratio`, and `Ground Contact Balance` are toggled OFF, and tapping global "Reset to Defaults" restores this exact state.
+• *Given* a recorded run containing all 5 Running Dynamics metrics and default Expert Settings, *When* the user opens the workout in Aftermath, *Then* only `Step Length` and `Vertical Oscillation` appear in the Extrema table, `RunningDynamicsSummaryCard`, Aftermath telemetry charts, "Visible Charts" config sheet, and full-screen map scrubber; `GCT`, `Vertical Ratio`, and `GCT Balance` are hidden.
+• *Given* the same historical run, *When* the user turns ON `Ground Contact Time` and `Ground Contact Balance` in Expert Settings and returns to the workout, *Then* both metrics immediately appear with their recorded historical data intact.
+• *Given* `Ground Contact Balance` and `Vertical Ratio` are toggled OFF, *When* the user opens the Cockpit sensor picker to add or change a sensor field, *Then* those disabled sensors are not listed; when editing a pre-existing saved tile configured with a disabled sensor, the dialog opens cleanly without crashing or corrupting the layout.
+• *Given* the user taps the `(i)` info button next to any Running Dynamics toggle in Expert Settings, *When* the info sheet opens, *Then* localized biomechanical details, typical reference ranges, and the display-only recording notice are displayed cleanly across all 9 locales.
+• *Given* all 5 Running Dynamics metrics are toggled OFF, *When* the user views a run workout in Aftermath, *Then* the Extrema table shows no Running Dynamics rows, `RunningDynamicsSummaryCard` is completely hidden, and no Running Dynamics charts or scrubber metrics appear.
+
+**Invariants**: Zero sensor recording, SQLite storage, or FIT export suppression; `TuningDesignGuidelinesContractTest` (`0` raw `Switch(`, `FilterChip(`, nested `ElevatedCard(`) and `TranslationParityTest` (`9/9` locales) pass; `Rule 82` async hydration (`initial = null`) preserved in `AdvancedTuningScreen`.
+
 ---
 
 ## Change History
@@ -3887,3 +3912,5 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.128` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `REQ-SET-151` (`[Planned]`, `.1`–`.4`) for Gradle `distribution` flavors (`play` default vs `opensource` `.opensource`), AGP 9 legacy task/path compatibility, `Opensource` GoogleServices/Crashlytics disable, side-by-side manifest authorities, `SupporterTier.OPEN_SOURCE` entitlement + `FORCE_OPEN_SOURCE` debug override, and `SupporterBillingClient` no-op (`Rule 8.7`: new flavor manifest filename deferred until Stage 4). |
 | `1.0.129` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Gate 3 (`ATT-10527`) Rev 2 alignment on `REQ-SET-151`: added `SupporterPurchaseProcessor.kt` (`isPaidPersisted` `OPEN_SOURCE` exclusion) to `- **Implementation**:`. |
 | `1.0.130` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-SET-151` (`.1`–`.4`) to `[Verified]` and grounded `app/src/opensource/AndroidManifest.xml` following Stage 4/5 verification (`343/343 PASS` on `:app:testDebugUnitTest`, `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, side-by-side `com.atrainingtracker.debug` + `com.atrainingtracker.opensource.debug` live install on `emulator-5554` with `0` `INSTALL_FAILED_CONFLICTING_PROVIDER` & `CRASH_LOGCAT_COUNT=0`, 9/9 locales verified). |
+| `1.0.131` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Added `REQ-SET-152` (`[Planned]`, `.1`–`.4`) for Expert Settings Running Dynamics section (`Step Length` & `Vertical Oscillation` ON by default, 3 advanced metrics OFF), inline summaries, `(i)` educational bottom sheet, reactive 4-surface display-only gating, and 9-locale `strings_running_dynamics.xml` parity. |
+| `1.0.132` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Promoted `REQ-SET-152` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction, clean rebase onto `sprint/2026-12-14_02_Spät` (`8b2ff536`), `127/127 PASS` across 15 targeted unit/Compose/contract/localization suites (incl. `RunningDynamicsSettingsAndGatingTest` `8/8`, `TuningDesignGuidelinesContractTest` `5/5`, `TranslationParityTest` `12/12`), `Rule 8.5` EN/DE `360.dp`/`1.3x` Light/Dark + live `emulator-5554` verification (`CRASHES_COUNT=0`, `FATAL_COUNT=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10486/`. |

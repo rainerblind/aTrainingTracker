@@ -671,9 +671,10 @@ class AdvancedTuningAccordionTest {
             TuningSection.MORNING_CHECK,
             TuningSection.ROUTE_CLUSTERING,
             TuningSection.AFTERMATH_ANALYSIS,
-            TuningSection.SWIMMING
+            TuningSection.SWIMMING,
+            TuningSection.RUNNING_DYNAMICS
         )
-        assertEquals(12, expected.size)
+        assertEquals(13, expected.size)
         assertEquals(expected, TuningSection.values().toList())
     }
 

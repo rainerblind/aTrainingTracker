@@ -23,13 +23,51 @@ import androidx.compose.runtime.Immutable
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
 import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
 import com.atrainingtracker.trainingtracker.ui.util.MetricFormatterContext
+import java.util.Locale
 
 private const val MIN_VALID_AVG_SPEED_MPS = 0.001
+
+/**
+ * Formats a numeric extrema cell value for compact tabular rows ([ExtremaDataRow]).
+ *
+ * [SensorType.GROUND_CONTACT_BALANCE] uses single-value 1-decimal left-foot percentage formatting
+ * (`"50,9"` / `"50.9"`) paired with its localized `[% L]` unit badge (`ATT-10485`), while full
+ * dual-side `"50,9% L / 49,1% R"` formatting stays on Cockpit tiles, summary cards, and charts.
+ */
+internal fun formatExtremaSensorValue(
+    sensorType: SensorType,
+    value: Double,
+    locale: Locale = Locale.getDefault()
+): String = when (sensorType) {
+    SensorType.GROUND_CONTACT_BALANCE ->
+        (sensorType.myFormatter as? GroundContactBalanceFormatter ?: GroundContactBalanceFormatter())
+            .formatLeftShareNumeric(value, locale)
+    else -> sensorType.myFormatter.format(value)
+}
+
+/**
+ * Resolves the bracketed unit text for an extrema table row ([ExtremaDataRow.unitLabel]).
+ *
+ * [SensorType.GROUND_CONTACT_BALANCE] reuses the 9-locale [R.string.gct_balance_left_short]
+ * marker to emit `"% L"` / `"% G"` / `"% I"` / `"% S"` / `"% E"` / `"% 左"` (`ATT-10485`).
+ */
+internal fun resolveExtremaUnitLabel(
+    context: Context,
+    sensorType: SensorType
+): String = when (sensorType) {
+    SensorType.GROUND_CONTACT_BALANCE ->
+        GroundContactBalanceFormatter.formatLeftShareUnit(
+            context.getString(R.string.gct_balance_left_short)
+        )
+    else -> context.getString(MyHelper.getUnitsId(sensorType))
+}
 
 /**
  * Localized labels and unit strings used when overlaying live averages onto [ExtremaDataRow]s
@@ -46,7 +84,9 @@ data class LiveExtremaLabels(
     val powerLabel: String = "Power",
     val powerUnit: String = "W",
     val cadenceLabel: String = "Cadence",
-    val cadenceUnit: String = "rpm"
+    val cadenceUnit: String = "rpm",
+    val gctBalanceLabel: String = "GCT Bal.",
+    val gctBalanceUnit: String = GroundContactBalanceFormatter.formatLeftShareUnit()
 ) {
     companion object {
         val Default: LiveExtremaLabels = LiveExtremaLabels()
@@ -54,15 +94,17 @@ data class LiveExtremaLabels(
         fun from(context: Context): LiveExtremaLabels {
             return LiveExtremaLabels(
                 hrLabel = SensorType.HR.getShortName(context),
-                hrUnit = context.getString(MyHelper.getUnitsId(SensorType.HR)),
+                hrUnit = resolveExtremaUnitLabel(context, SensorType.HR),
                 speedLabel = SensorType.SPEED_mps.getShortName(context),
-                speedUnit = context.getString(MyHelper.getUnitsId(SensorType.SPEED_mps)),
+                speedUnit = resolveExtremaUnitLabel(context, SensorType.SPEED_mps),
                 paceLabel = SensorType.PACE_spm.getShortName(context),
-                paceUnit = context.getString(MyHelper.getUnitsId(SensorType.PACE_spm)),
+                paceUnit = resolveExtremaUnitLabel(context, SensorType.PACE_spm),
                 powerLabel = SensorType.POWER.getShortName(context),
-                powerUnit = context.getString(MyHelper.getUnitsId(SensorType.POWER)),
+                powerUnit = resolveExtremaUnitLabel(context, SensorType.POWER),
                 cadenceLabel = SensorType.CADENCE.getShortName(context),
-                cadenceUnit = context.getString(MyHelper.getUnitsId(SensorType.CADENCE))
+                cadenceUnit = resolveExtremaUnitLabel(context, SensorType.CADENCE),
+                gctBalanceLabel = SensorType.GROUND_CONTACT_BALANCE.getShortName(context),
+                gctBalanceUnit = resolveExtremaUnitLabel(context, SensorType.GROUND_CONTACT_BALANCE)
             )
         }
     }
@@ -94,12 +136,14 @@ fun applyLiveSnapshot(
     workoutData: WorkoutData,
     snapshot: LiveWorkoutCardSnapshot?,
     extremaLabels: LiveExtremaLabels = LiveExtremaLabels.Default,
-    formatters: MetricFormatterContext = MetricFormatterContext()
+    formatters: MetricFormatterContext = MetricFormatterContext(),
+    tuningConfig: TuningConfig? = null
 ): WorkoutData {
     if (snapshot == null || workoutData.finished || snapshot.workoutId != workoutData.id) {
         return workoutData
     }
 
+    val mergedRows = mergeLiveExtremaRows(workoutData, snapshot, extremaLabels, formatters)
     return workoutData.copy(
         activeTimeSec = snapshot.activeTimeSec ?: workoutData.activeTimeSec,
         totalTimeSec = snapshot.totalTimeSec ?: workoutData.totalTimeSec,
@@ -107,7 +151,7 @@ fun applyLiveSnapshot(
         avgSpeedMps = snapshot.avgSpeedMps ?: workoutData.avgSpeedMps,
         ascentMeters = snapshot.ascentM ?: workoutData.ascentMeters,
         descentMeters = snapshot.descentM ?: workoutData.descentMeters,
-        extremaRows = mergeLiveExtremaRows(workoutData, snapshot, extremaLabels, formatters),
+        extremaRows = if (tuningConfig != null) mergedRows.filterVisibleRunningDynamics(tuningConfig) else mergedRows,
         laps = mergeLiveLaps(workoutData.laps, snapshot.laps)
     )
 }
@@ -124,62 +168,69 @@ private fun mergeLiveLaps(existingLaps: List<LapData>, liveLaps: List<LiveLapSna
     return byLapNr.values.sortedBy { it.lapNr }
 }
 
+private fun Double?.takeValidFinite(minExclusive: Double? = null, minInclusive: Double? = null): Double? =
+    this?.takeIf { value ->
+        value.isFinite() &&
+            (minExclusive == null || value > minExclusive) &&
+            (minInclusive == null || value >= minInclusive)
+    }
+
 private fun mergeLiveExtremaRows(
     workoutData: WorkoutData,
     snapshot: LiveWorkoutCardSnapshot,
     extremaLabels: LiveExtremaLabels,
     formatters: MetricFormatterContext
 ): List<ExtremaDataRow> {
-    val validAvgSpeed = snapshot.avgSpeedMps?.takeIf { it.isFinite() && it > MIN_VALID_AVG_SPEED_MPS }
-    val validAvgHr = snapshot.avgHeartRateBpm?.takeIf { it.isFinite() && it > 0.0 }
-    val validAvgPower = snapshot.avgPowerWatts?.takeIf { it.isFinite() && it >= 0.0 }
-    val validAvgCadence = snapshot.avgCadenceRpm?.takeIf { it.isFinite() && it >= 0.0 }
+    val validAvgSpeed = snapshot.avgSpeedMps.takeValidFinite(minExclusive = MIN_VALID_AVG_SPEED_MPS)
+    val validAvgHr = snapshot.avgHeartRateBpm.takeValidFinite(minExclusive = 0.0)
+    val validAvgPower = snapshot.avgPowerWatts.takeValidFinite(minInclusive = 0.0)
+    val validAvgCadence = snapshot.avgCadenceRpm.takeValidFinite(minInclusive = 0.0)
 
-    val hasAnyValidAvg = listOf(validAvgHr, validAvgSpeed, validAvgPower, validAvgCadence).any { it != null }
-    if (!hasAnyValidAvg) {
-        return workoutData.extremaRows
+    val normalizedRows = normalizeGctBalanceExtremaRows(workoutData.extremaRows, extremaLabels.gctBalanceUnit)
+    if (listOfNotNull(validAvgHr, validAvgSpeed, validAvgPower, validAvgCadence).isEmpty()) {
+        return normalizedRows
     }
 
-    val rows = workoutData.extremaRows.toMutableList()
-    if (validAvgHr != null) {
+    val rows = normalizedRows.toMutableList()
+    validAvgHr?.let { avgHr ->
         upsertLiveExtremaAvgRow(
             rows = rows,
             spec = LiveExtremaUpsertSpec(
                 sensorType = SensorType.HR,
                 sensorLabel = extremaLabels.hrLabel,
                 unitLabel = extremaLabels.hrUnit,
-                formattedAvg = SensorType.HR.myFormatter.format(validAvgHr),
+                formattedAvg = formatExtremaSensorValue(SensorType.HR, avgHr),
                 iconResId = R.drawable.ic_heart_rate,
                 boldMax = true
             ),
             fallbackMatches = { it.sensorLabel == extremaLabels.hrLabel || it.iconResId == R.drawable.ic_heart_rate }
         )
     }
-    if (validAvgSpeed != null) {
-        upsertSpeedAndPaceRows(rows, workoutData.bSportType, validAvgSpeed, extremaLabels, formatters)
+    validAvgSpeed?.let { avgSpeed ->
+        upsertSpeedAndPaceRows(rows, workoutData.bSportType, avgSpeed, extremaLabels, formatters)
     }
-    if (validAvgPower != null) {
+    validAvgPower?.let { avgPower ->
         upsertLiveExtremaAvgRow(
             rows = rows,
             spec = LiveExtremaUpsertSpec(
                 sensorType = SensorType.POWER,
                 sensorLabel = extremaLabels.powerLabel,
                 unitLabel = extremaLabels.powerUnit,
-                formattedAvg = SensorType.POWER.myFormatter.format(validAvgPower),
+                formattedAvg = formatExtremaSensorValue(SensorType.POWER, avgPower),
                 iconResId = R.drawable.ic_power,
                 boldMax = true
             ),
             fallbackMatches = { it.sensorLabel == extremaLabels.powerLabel || it.iconResId == R.drawable.ic_power }
         )
     }
-    if (validAvgCadence != null) {
+    validAvgCadence?.let { avgCadence ->
         upsertLiveExtremaAvgRow(
             rows = rows,
             spec = LiveExtremaUpsertSpec(
                 sensorType = SensorType.CADENCE,
                 sensorLabel = extremaLabels.cadenceLabel,
                 unitLabel = extremaLabels.cadenceUnit,
-                formattedAvg = SensorType.CADENCE.myFormatter.format(validAvgCadence),
+                formattedAvg = formatExtremaSensorValue(SensorType.CADENCE, avgCadence),
                 iconResId = R.drawable.ic_cadence,
                 boldMax = false
             ),
@@ -187,6 +238,22 @@ private fun mergeLiveExtremaRows(
         )
     }
     return rows.toList()
+}
+
+private fun normalizeGctBalanceExtremaRows(
+    rows: List<ExtremaDataRow>,
+    gctBalanceUnit: String
+): List<ExtremaDataRow> {
+    if (rows.none { it.sensorType == SensorType.GROUND_CONTACT_BALANCE && it.unitLabel.isBlank() }) {
+        return rows
+    }
+    return rows.map { row ->
+        if (row.sensorType == SensorType.GROUND_CONTACT_BALANCE && row.unitLabel.isBlank()) {
+            row.copy(unitLabel = gctBalanceUnit)
+        } else {
+            row
+        }
+    }
 }
 
 private fun upsertSpeedAndPaceRows(

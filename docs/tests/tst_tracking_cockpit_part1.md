@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.143  
+**Version**: 1.0.145  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 91
+**Total Tests**: 92
 
 ---
 
@@ -2065,12 +2065,30 @@
   3. *Disconnect Teardown, Late Disconnected Packet Rejection, Session Reset, Post-Shutdown Isolation & Contract Parity (`TST-SEN-045.3`, `ANTRunSpeedDeviceTest.kt`, `FootPodCalibratorTest.kt`, `DeviceTypeSensorMappingTest.kt`, `ActivityTypeTest.kt`, Contract Suites)*:
   • After positive calorie registration, call `unregisterSensors()` and assert `mCaloriesSensor` is deactivated (`!isActivated()`), unregistered from `MySensorManager` (`ProxySensor.sourceSensor == null`), removed from `ANTRunSpeedDevice`, and not resurrected by a subsequent `registerSensors()` until new positive calorie data arrives; verify a late/buffered `cal > 0` packet arriving after `unregisterSensors()` (before reconnect `registerSensors()`) is dropped without registering a zombie `CALORIES` sensor; verify `onAccumulatorsReset()` clears cached zero-baseline and resets active `CALORIES` to `0`; verify `shutDown()` followed by late `cal > 0` never re-registers `CALORIES`; exercise concurrent callback vs teardown stress without NPE/zombie state; verify regression + LoC/SWE.3 (`banal_service.md`)/ABI contract suites pass.
 
+### TST-SEN-046: ANT+ HRM Page 4 Lossless `deltaC == 2` RR Recovery, Rollover & Fallback Verification (`ATT-10479`) [Verified]
+- **Requirement(s)**: `REQ-SEN-046` (`REQ-SEN-046.1`–`REQ-SEN-046.4`)
+- **Verification Method**: Unit, Integration
+- **Component**: `app/src/test/java/com/atrainingtracker/banalservice/devices/ant_plus/ANTHeartRateDeviceTest.kt`, `app/src/test/java/com/atrainingtracker/banalservice/devices/ant_plus/ANTHeartRateDeviceHrvIntegrationTest.kt`
+- **Target Suites**: `ANTHeartRateDeviceTest.kt`, `ANTHeartRateDeviceHrvIntegrationTest.kt`, `DeviceManagerRrSourceTest.kt`, `BTLEHeartRateDeviceTest.kt`, `DetailedDesignParityContractTest.kt`
+- **Procedure & Expected Results**:
+  1. *Page 4 Subscription Wiring & Bidirectional Callback Correlation (`TST-SEN-046.1`, `ANTHeartRateDeviceTest.kt`)*:
+  • Inject a mocked `AntPlusHeartRatePcc` via `onNewPluginPccFound()` and verify `subscribeSpecificEvents()` registers both `subscribeHeartRateDataEvent(...)` and `subscribePage4AddtDataEvent(...)`; invoke captured callbacks in both `Page4 -> HR` and `HR -> Page4` orderings with matching `estTimestamp` and assert identical lossless 2-beat recovery (`RR_{N-1}` then `RR_N`), while verifying legacy non-Page-4 streams emit immediate `ARTIFACT_GAP`.
+  2. *Lossless `deltaC == 2` Recovery, 64.0 s / 8-Bit Rollover, Drift & 5% RF Drop E2E HRV Continuity (`TST-SEN-046.2`, `ANTHeartRateDeviceTest.kt`, `ANTHeartRateDeviceHrvIntegrationTest.kt`)*:
+  • Exercise `deltaC == 2` with matching Page 4 across (a) normal timestamps, (b) 16-bit 64.0 s rollover between `mPrev -> prev` (`63.500 -> 0.100 -> 0.850`) and `prev -> curr` (`62.900 -> 63.600 -> 0.300`) plus unrolled Plugin Service timestamps, (c) 8-bit counter rollover (`255 -> 0 -> 1` emitting `rawCounter = 0` then `1`), (d) wall-clock drift `> 2000 ms` back-projection maintaining monotonic `prevTs <= tsPrev <= tsCurr`, and (e) out-of-physiological-range (`< 250 ms` / `> 2500 ms`) recovered sub-intervals; assert exact `rrPrevMs`/`rrCurrMs`, chronological dispatch order, `gapBeats == 0`, `ARTIFACT_NORMAL` for valid beats, and `mRrIntervalSensor` updated strictly to valid `round(rrCurrMs)`.
+  • Stream 120+ seconds of ANT+ beats with 5% single-packet Page 4 RF drops (`deltaC == 2`) through `ANTHeartRateDevice` into `PerDeviceHrvController` / `HrvRollingEngine` and `HRVMetricsDevice` and assert `HRV_ARTIFACT_RATE <= 5.0%` (`0.0%` on clean Page 4 drops) with non-null `HRV_DFA_A1` and `HRV_SDNN`.
+  3. *Absent/Stale/Corrupted Page 4 Rejection & `deltaC >= 3` Gap Preservation (`TST-SEN-046.3`, `ANTHeartRateDeviceTest.kt`)*:
+  • Exercise `deltaC == 2` with (a) background Page 1/2/3 (no Page 4 at `T`, both in `Page4 -> HR` and `HR -> Page4` pending-flush mode on next packet `T_next` including `deltaC == 0`), (b) `previousHeartBeatEventTime == null`, (c) mismatched/stale `estTimestamp`, (d) `prev == curr`, `prev == mPrev`, or out-of-arc `prev` violating `|(rrPrevMs + rrCurrMs) - totalDeltaMs| <= 2.0 ms`, (e) duplicate 4-Hz Page 4 retransmission (`deltaC == 0`), and (f) `deltaC == 3` / `deltaC == 4`; assert exact `ARTIFACT_GAP` (`gapBeats = deltaC - 1`) fallback, zero double emission, and `mRrIntervalSensor` left unchanged.
+  4. *Lifecycle & Reset Hygiene + SWE.3 Parity (`TST-SEN-046.4`, `ANTHeartRateDeviceTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+  • Seed cached Page 4 and parked `PendingDelta2` state, invoke `DataState.ZERO_DETECTED`, `> 64 s` dropout, `onAccumulatorsReset()`, `unregisterSensors()`, and `shutDown()`, and assert zero stale Page 4 reuse or phantom emissions on subsequent packets; verify `BTLEHeartRateDeviceTest`, `DeviceManagerRrSourceTest`, and `DetailedDesignParityContractTest` (`banal_service.md` parity; `N/A - 0 string changes`).
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.145` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Promoted `TST-SEN-046` (`.1`–`.4`) to `[Verified]` (`45/45` Tier-1 targeted PASS across `5` suites: `ANTHeartRateDeviceTest 15/15` with `@Tst("TST-SEN-046.1")`–`(".4")`, `ANTHeartRateDeviceHrvIntegrationTest 2/2` with `@Tst("TST-SEN-046.2")`, `DeviceManagerRrSourceTest 4/4`, `BTLEHeartRateDeviceTest 21/21`, `DetailedDesignParityContractTest 3/3`; `:app:pmdMain` & `:app:detekt` PASS; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10479/`). |
+| `1.0.144` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Added `[Planned]` `TST-SEN-046` (`.1`–`.4`, linked to `REQ-SEN-046`) covering `AntPlusHeartRatePcc` Page 4 subscription wiring & bidirectional callback ordering (`Page4 -> HR` and `HR -> Page4`), lossless `deltaC == 2` recovery across 64.0 s / 8-bit rollovers & 5% RF drop E2E `HRV_ARTIFACT_RATE <= 5.0%` (`HRV_DFA_A1` / `HRV_SDNN` populated), absent/stale/corrupted Page 4 & `deltaC >= 3` `ARTIFACT_GAP` fallback, and lifecycle/reset state clearing (`N/A - 0 string changes`). |
 | `1.0.143` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `TST-SEN-045` (`.1`–`.3`) to `[Verified]` (`52/52` Tier-1 targeted unit/contract PASS across 9 suites incl. `ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10482/`). |
 | `1.0.142` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Gate 3 `ATT-10540` Rev 1 refinement of `[Planned]` `TST-SEN-045.2`/`.3`: added explicit disconnected late `cal > 0` drop check (before reconnect `registerSensors()`) and pre-seeded first-sample non-transient-`0` assertion. |
 | `1.0.141` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Added `[Planned]` `TST-SEN-045` (`.1`–`.3`, linked to `REQ-SEN-045`) covering `ANTRunSpeedDevice` zero-calorie suppression & coexistence, lazy positive-calorie registration with baseline/pause/resume accuracy, and disconnect/reset/shutdown teardown + concurrency/contract parity (`N/A - 0 string changes`). |
