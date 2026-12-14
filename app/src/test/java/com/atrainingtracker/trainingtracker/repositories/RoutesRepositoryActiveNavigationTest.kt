@@ -47,6 +47,7 @@ class RoutesRepositoryActiveNavigationTest {
     private lateinit var mockContext: Context
     private lateinit var mockRoutesDb: RoutesDatabaseManager
     private lateinit var mockClimbsDb: ClimbsDatabaseManager
+    private lateinit var mockKnownLocationsRepo: KnownLocationsRepository
     private lateinit var repository: RoutesRepository
 
     @Before
@@ -65,11 +66,17 @@ class RoutesRepositoryActiveNavigationTest {
 
         mockRoutesDb = mockk(relaxed = true)
         every { mockRoutesDb.getAllRoutes() } returns emptyList()
+        every { mockRoutesDb.deleteRoute(any()) } returns 1
         mockClimbsDb = mockk(relaxed = true)
         coEvery { mockClimbsDb.deleteClimbsForRoute(any()) } returns 1
+        mockKnownLocationsRepo = mockk(relaxed = true)
+        coEvery { mockKnownLocationsRepo.reconcileHitCounts() } returns 0
+        KnownLocationsRepository.resetForTesting(mockKnownLocationsRepo)
         TuningPreferencesDataStore.setInstanceForTesting(mockk(relaxed = true))
 
-        repository = RoutesRepository(mockContext, mockRoutesDb, mockClimbsDb, Dispatchers.Unconfined)
+        repository = RoutesRepository(mockContext, mockRoutesDb, mockClimbsDb, Dispatchers.Unconfined) {
+            mockKnownLocationsRepo
+        }
     }
 
     @Test
@@ -128,10 +135,12 @@ class RoutesRepositoryActiveNavigationTest {
         assertNull(repository.activeNavigatedRouteId.value)
         assertEquals(false, repository.isRouteAutoSelected.value)
         coVerify(exactly = 1) { mockClimbsDb.deleteClimbsForRoute(42L) }
+        coVerify(exactly = 2) { mockKnownLocationsRepo.reconcileHitCounts() }
     }
 
     @After
     fun tearDown() {
+        KnownLocationsRepository.resetForTesting(null)
         repository.cancelScope()
         TuningPreferencesDataStore.setInstanceForTesting(null)
         unmockkAll()

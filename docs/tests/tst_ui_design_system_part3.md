@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.70  
+**Version**: 1.0.72  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Working-Tip-State**: Clean  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
@@ -478,23 +478,24 @@
 
 ### TST-UI-466: **KnownLocationsScreen Multi-Dimensional Filter & Main Map Threshold Visibility Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-466`
-- **Component**: `KnownLocationsViewModel.kt`, `KnownLocationsFilterCriteria.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsFilterCriteriaTest.kt`, `KnownLocationsViewModelTest.kt`, `KnownLocationsFilterUiTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
-- **Jira**: `ATT-5823`, `ATT-10326`, `ATT-10333`
+- **Component**: `KnownLocationsViewModel.kt`, `KnownLocationsFilterCriteria.kt`, `KnownLocationsScreen.kt`, `KnownLocationsFilterBottomSheet.kt`, `ActiveKnownLocationsFilterChipsRow.kt`, `KnownLocationVisibilityPolicy.kt`, `EditKnownLocationDialog.kt`, `MapFragmentWithTrackViewModel.kt`, `MapScreenWithTrack.kt`, `KnownLocationsFilterCriteriaTest.kt`, `KnownLocationsViewModelTest.kt`, `KnownLocationsFilterUiTest.kt`, `EditKnownLocationDialogTest.kt`, `EditKnownLocationSheetComposeTest.kt`, `MapFragmentWithTrackViewModelTest.kt`
+- **Jira**: `ATT-5823`, `ATT-10326`, `ATT-10333`, `ATT-10487`
 - **Test Description**:
   1. *Default Starts Threshold, Query & Manual-Location Toggle Unit Tests (`TST-UI-466.1`, `KnownLocationsFilterCriteriaTest.kt`, `KnownLocationsViewModelTest.kt`)*:
   • Verify `KnownLocationsViewModel` initializes with `minStarts = configuredMinStarts` (default `5`) and `alwaysShowManualLocations = false` (strict `starts >= N` default).
   • Verify locations with $< N$ starts (including `MANUAL_USER` / `0`-start locations when `alwaysShowManualLocations = false`) are filtered out by default, while locations with $\ge N$ starts are retained.
-  • Verify enabling `alwaysShowManualLocations = true` includes `MANUAL_USER` and `0`-start locations even when `< minStarts` while still hiding `< minStarts` auto-learned locations and still applying text `query`.
+  • Verify enabling `alwaysShowManualLocations = true` includes strictly `ElevationSource.MANUAL_USER` locations (including `hitCount == 0`) while hiding both `< minStarts` auto-learned locations and non-manual `0`-start locations (`INTERNET_DEM`, `AUTO_LEARNED`, `LEGACY_RAW`, `GPS_FALLBACK`), and still applies text `query`.
   • Verify `activeFilterCount` counts `query`, `minStarts`, and `alwaysShowManualLocations`, and `clearFilters()` resets all three (`query = ""`, `minStarts = null`, `alwaysShowManualLocations = false`).
   2. *Filter Action Button & Badge Contract Tests (`TST-UI-466.2`, `KnownLocationsScreenTest.kt`)*:
   • Verify `FilterActionButton` is present in `KnownLocationsScreen` top app bar with `known_locations_filter_button` test tag.
   • Verify active filter badge renders and reflects `activeFilterCount` (including `alwaysShowManualLocations`).
-  3. *Behavioral Compose UI Tests — Filter Bottom Sheet & Active Chips Row (`TST-UI-466.3`, `KnownLocationsFilterUiTest.kt`, `KnownLocationsScreenTest.kt`, `ActiveFilterChipsRowClearAllContractTest.kt`)*:
+  3. *Behavioral Compose UI Tests — Filter Bottom Sheet, Active Chips Row & Non-Manual Edit Preservation (`TST-UI-466.3`, `KnownLocationsFilterUiTest.kt`, `KnownLocationsScreenTest.kt`, `EditKnownLocationDialogTest.kt`, `EditKnownLocationSheetComposeTest.kt`, `ActiveFilterChipsRowClearAllContractTest.kt`)*:
   • Render `KnownLocationsFilterBottomSheet` and `ActiveKnownLocationsFilterChipsRow` via Robolectric `createComposeRule()` in `en` and `de` (`Rule 8.5` PNG capture): verify `configuredMinStarts` preset remains present even when `criteria.minStarts == null`, verify toggling the *"Always show manually added locations"* M3 `Switch` applies `alwaysShowManualLocations = true`, verify the `"Always show manual"` removable chip renders and dismisses via `onRemoveAlwaysShowManual`, and verify *"Reset all"* clears all dimensions.
+  • Verify `EditKnownLocationDialog` (`EditKnownLocationDialogTest.kt` + `EditKnownLocationSheetComposeTest.kt` `v2.createComposeRule()`) preserves non-`MANUAL_USER` source (`INTERNET_DEM` / `AUTO_LEARNED`) when editing name or radius without editing altitude.
   4. *9-Language Localization Audit (`TST-UI-466.4`, `TranslationParityTest.kt`)*:
   • Verify `filter_known_locations_title`, `filter_min_starts_label`, `filter_min_starts_chip_format`, `filter_no_matching_locations`, `filter_always_show_manual_locations`, `filter_always_show_manual_locations_desc`, and `filter_always_show_manual_chip` exist across all 9 locales with zero format specifier mismatches and zero inline emojis.
-  5. *Main Map Visibility Filter & Reliable Expert Settings Reactivity (`TST-UI-466.5`, `MapFragmentWithTrackViewModelTest.kt`, `KnownLocationsViewModelTest.kt`, `ATT-10326`, `ATT-10333`)*:
-  • Verify `MapFragmentWithTrackViewModel` filters `uiState.knownLocations` reactively against `knownLocationsMinStarts` via `KnownLocationVisibilityPolicy.isVisibleOnMainMap`: excludes auto-learned `hitCount = 1..4` locations at default `5`, retains `hitCount >= N`, `isHome == true`, `hitCount == 0`, `ElevationSource.MANUAL_USER`, and any explicitly focused `locationId` (*"Show on Map"* / `setFocusedLocationId`).
+  5. *Main Map Visibility Filter & Reliable Expert Settings Reactivity (`TST-UI-466.5`, `MapFragmentWithTrackViewModelTest.kt`, `KnownLocationsViewModelTest.kt`, `ATT-10326`, `ATT-10333`, `ATT-10487`)*:
+  • Verify `MapFragmentWithTrackViewModel` filters `uiState.knownLocations` reactively against `knownLocationsMinStarts` (`1..20`) via `KnownLocationVisibilityPolicy.isVisibleOnMainMap`: excludes non-manual (`source != MANUAL_USER`, `isHome == false`) `0`-start and `1..N-1` locations, retains `hitCount >= N`, `isHome == true`, `ElevationSource.MANUAL_USER` (including `hitCount == 0`), and any explicitly focused `locationId` (*"Show on Map"* / `setFocusedLocationId`).
   • Verify `KnownLocationsViewModel` initializes `minStarts` from `knownLocationsMinStartsFlow` (`8`, `1`, `5`), updates reactively on initial load AND re-syncs whenever `knownLocationsMinStarts` explicitly changes in Expert Settings even after a prior `clearFilters()` or manual preset override (preserving `query` and `alwaysShowManualLocations`), while duplicate emissions (`distinctUntilChanged()`) never overwrite an active temporary override.
   6. *Targeted Regression Execution (`TST-UI-466.6`)*:
   • Execute targeted unit & Robolectric Compose UI test suites (`com.atrainingtracker.trainingtracker.ui.knownlocations.*`, `com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrackViewModelTest`, `com.atrainingtracker.trainingtracker.ui.common.filters.ActiveFilterChipsRowClearAllContractTest`, `com.atrainingtracker.trainingtracker.localization.TranslationParityTest`, `com.atrainingtracker.trainingtracker.build.AndroidViewModelReflectionContractTest`) asserting 100% pass rate.
@@ -2168,3 +2169,5 @@
 | `1.0.68` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `TST-UI-2811` (`[Planned]`, `.1`–`.3`, strictly symmetric `REQ-UI-2811`) covering `S1` Smaragd emblem/launcher icon safe-zone & brand-color contracts, `LauncherIconVariant`/`LauncherIconManager`, Sporting Journey / Jubilee / Cockpit / Drawer wiring, behavioral Compose UI tests for Open Source vs Play `SupporterScreen`, 9-locale parity, `TTColor` centralization, and `Rule 8.5` PNG + live emulator inspection. |
 | `1.0.69` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Gate 3 (`ATT-10527`) Rev 2 alignment on `TST-UI-2811.1`–`.3`: added full `LauncherIconVariant.isUnlocked` `OPEN_SOURCE` matrix, `FirstJubileeCelebrationDialog` `.debug`/`.opensource` suffix + `emailIdx < reviewIdx < supportIdx` contract, and exclusive `SupporterScreenBody` Open Source branch assertions (omitting Pioneer/Active banners, Core Promise card, and Play header/cards). |
 | `1.0.70` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `TST-UI-2811` (`.1`–`.3`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`333/333 PASS` on `:app:testDebugUnitTest` + `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, `:app:detekt` `0` findings, 10 `Rule 8.5` PNGs incl. `en`/`de`/`pl` `360dp` `130%` inspected via `read_file`, live `emulator-5554` `CRASH_LOGCAT_COUNT=0`). |
+| `1.0.71` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Updated `TST-UI-466` (`[Planned]`, `.1`, `.3`, `.5`) for `ATT-10487`: verify non-manual 0-start locations stay hidden on Main Map (unless focused) and under `alwaysShowManualLocations`, `MANUAL_USER` 0-start locations stay visible, and name/radius-only edits preserve non-`MANUAL_USER` source. |
+| `1.0.72` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `TST-UI-466` to `[Verified]` (`139/139` PASS across 15 targeted unit & Compose UI suites incl. `KnownLocationsFilterCriteriaTest` `8/8`, `KnownLocationsViewModelTest` `22/22`, `KnownLocationsFilterUiTest` `5/5`, `EditKnownLocationDialogTest` `9/9`, `EditKnownLocationSheetComposeTest` `4/4`, `MapFragmentWithTrackViewModelTest` `9/9`; `0` fail/err/skip; `:app:detekt` `0` findings; `0` compiler warnings on modified files; `Rule 8.5` PNGs inspected via `read_file`; `docs/engineering/test_evidence/tickets/ATT-10487/`). |

@@ -78,7 +78,10 @@ class RoutesRepository internal constructor(
     private val climbsDb: ClimbsDatabaseManager,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val httpClient: OkHttpClient = AppHttpClient.shared,
-    private val stravaApiBaseUrl: String = STRAVA_API_BASE_URL
+    private val stravaApiBaseUrl: String = STRAVA_API_BASE_URL,
+    private val knownLocationsRepoProvider: () -> KnownLocationsRepository? = {
+        KnownLocationsRepository.getInstance(context)
+    }
 ) {
     internal constructor(
         context: Context,
@@ -131,7 +134,10 @@ class RoutesRepository internal constructor(
         // Sequence startup TTL pruning, initial load, and Strava auto-sync strictly off caller/Main thread
         repositoryScope.launch {
             try {
-                routesDb.pruneExpiredStravaRoutes()
+                val prunedOnInit = routesDb.pruneExpiredStravaRoutes()
+                if (prunedOnInit > 0) {
+                    reconcileKnownLocationsSafely()
+                }
             } catch (e: Exception) {
                 e.rethrowIfCancellation()
                 Log.w(TAG, "Failed to prune expired Strava routes during init", e)
@@ -268,6 +274,7 @@ class RoutesRepository internal constructor(
     suspend fun pruneExpiredRoutes(maxAgeMs: Long = DEFAULT_STRAVA_TTL_MS): Int = withContext(ioDispatcher) {
         val pruned = routesDb.pruneExpiredStravaRoutes(maxAgeMs)
         if (pruned > 0) {
+            reconcileKnownLocationsSafely()
             refreshRoutesInternal()
         }
         pruned
@@ -422,10 +429,11 @@ class RoutesRepository internal constructor(
     }
 
     /**
-     * Deletes a route, cleans up associated climbs, clears active navigation if matching, and refreshes flows.
+     * Deletes a route, cleans up associated climbs, clears active navigation if matching,
+     * reconciles orphaned known start locations (`REQ-DAT-016.3`), and refreshes flows.
      */
     suspend fun deleteRoute(routeId: Long) = withContext(ioDispatcher) {
-        routesDb.deleteRoute(routeId)
+        val deleted = routesDb.deleteRoute(routeId)
         try {
             climbsDb.deleteClimbsForRoute(routeId)
         } catch (e: Exception) {
@@ -435,7 +443,20 @@ class RoutesRepository internal constructor(
         if (_activeNavigatedRouteId.compareAndSet(routeId, null)) {
             _isRouteAutoSelected.value = false
         }
+        if (deleted > 0) {
+            reconcileKnownLocationsSafely()
+        }
         refreshRoutesInternal()
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun reconcileKnownLocationsSafely() {
+        try {
+            knownLocationsRepoProvider()?.reconcileHitCounts()
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            runCatching { Log.w(TAG, "Failed to reconcile known locations after route deletion", e) }
+        }
     }
 
     private val json = Json {
@@ -506,7 +527,10 @@ class RoutesRepository internal constructor(
 
                 // 4b. Prune orphan Strava routes strictly when pagination completed cleanly
                 if (paginationComplete) {
-                    routesDb.pruneOrphanStravaRoutes(activeExtIds)
+                    val prunedOrphans = routesDb.pruneOrphanStravaRoutes(activeExtIds)
+                    if (prunedOrphans > 0) {
+                        reconcileKnownLocationsSafely()
+                    }
                 } else {
                     Log.w(TAG, "Strava route pagination hit safety cap ($MAX_STRAVA_ROUTE_PAGES pages); skipping prune")
                 }

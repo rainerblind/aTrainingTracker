@@ -981,12 +981,16 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
      */
     @NonNull
     public List<LatLng> getAllWorkoutStartLocations() {
+        SQLiteDatabase db = getDatabase();
+        if (db == null) {
+            throw new IllegalStateException("WorkoutSummaries database is unavailable");
+        }
         List<LatLng> locations = new LinkedList<>();
         String selection = WorkoutSummaries.SENSOR_TYPE + "=? AND " + WorkoutSummaries.EXTREMA_TYPE + "=? AND "
                 + WorkoutSummaries.LATITUDE + " IS NOT NULL AND " + WorkoutSummaries.LONGITUDE + " IS NOT NULL";
         String[] selectionArgs = new String[]{SensorType.LATITUDE.name(), ExtremaType.START.name()};
 
-        try (Cursor cursor = getDatabase().query(WorkoutSummaries.TABLE_EXTREMA_VALUES,
+        try (Cursor cursor = db.query(WorkoutSummaries.TABLE_EXTREMA_VALUES,
                 new String[]{WorkoutSummaries.LATITUDE, WorkoutSummaries.LONGITUDE},
                 selection, selectionArgs, null, null, null)) {
 
@@ -994,13 +998,11 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 int latIdx = cursor.getColumnIndex(WorkoutSummaries.LATITUDE);
                 int lonIdx = cursor.getColumnIndex(WorkoutSummaries.LONGITUDE);
                 while (cursor.moveToNext()) {
-                    if (!cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
+                    if (latIdx != -1 && lonIdx != -1 && !cursor.isNull(latIdx) && !cursor.isNull(lonIdx)) {
                         locations.add(new LatLng(cursor.getDouble(latIdx), cursor.getDouble(lonIdx)));
                     }
                 }
             }
-        } catch (Exception e) {
-            Log.e(TAG, "Error querying workout start locations: " + e.getMessage(), e);
         }
         return locations;
     }

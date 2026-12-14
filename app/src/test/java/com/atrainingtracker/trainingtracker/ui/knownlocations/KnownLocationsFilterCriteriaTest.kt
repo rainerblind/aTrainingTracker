@@ -128,7 +128,7 @@ class KnownLocationsFilterCriteriaTest {
     }
 
     @Test
-    fun testAlwaysShowManualLocations_strictDefaultOffAndExemptsManualWhenOn() {
+    fun testAlwaysShowManualLocations_strictDefaultOffAndExemptsStrictlyManualUserWhenOn() {
         val manualEdited = KnownLocationItem(
             id = 10L,
             name = "Manual Trailhead",
@@ -139,15 +139,30 @@ class KnownLocationsFilterCriteriaTest {
             isLocked = true,
             source = ElevationSource.MANUAL_USER
         )
-        val manualZeroStartsDem = KnownLocationItem(
+        val manualZeroStarts = KnownLocationItem(
+            id = 13L,
+            name = "Manual Pin Zero",
+            altitude = 615.0,
+            radius = 200,
+            latLng = LatLng(48.13, 11.53),
+            hitCount = 0,
+            isLocked = true,
+            source = ElevationSource.MANUAL_USER
+        )
+        val nonManualZeroStartsDem = KnownLocationItem(
             id = 11L,
-            name = "Planned Camp",
-            altitude = 610.0,
+            name = "L1185, Boeblingen",
+            altitude = 451.0,
             radius = 200,
             latLng = LatLng(48.11, 11.51),
             hitCount = 0,
             isLocked = false,
             source = ElevationSource.INTERNET_DEM
+        )
+        val nonManualZeroStartsAuto = nonManualZeroStartsDem.copy(
+            id = 14L,
+            name = "Auto Zero",
+            source = ElevationSource.AUTO_LEARNED
         )
         val autoInfrequent = KnownLocationItem(
             id = 12L,
@@ -165,10 +180,12 @@ class KnownLocationsFilterCriteriaTest {
         assertFalse(strictCriteria.alwaysShowManualLocations)
         assertEquals(1, strictCriteria.activeFilterCount)
         assertFalse(strictCriteria.matches(manualEdited, effectiveStarts = 2))
-        assertFalse(strictCriteria.matches(manualZeroStartsDem, effectiveStarts = 0))
+        assertFalse(strictCriteria.matches(manualZeroStarts, effectiveStarts = 0))
+        assertFalse(strictCriteria.matches(nonManualZeroStartsDem, effectiveStarts = 0))
+        assertFalse(strictCriteria.matches(nonManualZeroStartsAuto, effectiveStarts = 0))
         assertFalse(strictCriteria.matches(autoInfrequent, effectiveStarts = 2))
 
-        // Enabling toggle exempts MANUAL_USER and 0-start locations while hiding auto-learned < N
+        // Enabling toggle exempts strictly MANUAL_USER (including 0-start) while hiding non-manual 0-start & < N
         val withManualCriteria = KnownLocationsFilterCriteria(
             minStarts = 5,
             alwaysShowManualLocations = true
@@ -176,7 +193,9 @@ class KnownLocationsFilterCriteriaTest {
         assertEquals(2, withManualCriteria.activeFilterCount)
         assertTrue(withManualCriteria.isNotEmpty)
         assertTrue(withManualCriteria.matches(manualEdited, effectiveStarts = 2))
-        assertTrue(withManualCriteria.matches(manualZeroStartsDem, effectiveStarts = 0))
+        assertTrue(withManualCriteria.matches(manualZeroStarts, effectiveStarts = 0))
+        assertFalse(withManualCriteria.matches(nonManualZeroStartsDem, effectiveStarts = 0))
+        assertFalse(withManualCriteria.matches(nonManualZeroStartsAuto, effectiveStarts = 0))
         assertFalse(withManualCriteria.matches(autoInfrequent, effectiveStarts = 2))
 
         // Query search still applies when alwaysShowManualLocations is enabled
@@ -187,7 +206,8 @@ class KnownLocationsFilterCriteriaTest {
         )
         assertEquals(3, withManualAndQuery.activeFilterCount)
         assertTrue(withManualAndQuery.matches(manualEdited, effectiveStarts = 2))
-        assertFalse(withManualAndQuery.matches(manualZeroStartsDem, effectiveStarts = 0))
+        assertFalse(withManualAndQuery.matches(manualZeroStarts, effectiveStarts = 0))
+        assertFalse(withManualAndQuery.matches(nonManualZeroStartsDem, effectiveStarts = 0))
 
         // Only alwaysShowManualLocations active still counts as 1 non-empty filter dimension
         val manualOnlyCriteria = KnownLocationsFilterCriteria(

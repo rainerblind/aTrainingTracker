@@ -27,6 +27,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.just
 import io.mockk.mockk
@@ -54,6 +56,7 @@ class WorkoutDeletionCoordinatorTest {
     private lateinit var samplesManager: WorkoutSamplesDatabaseManager
     private lateinit var lapsManager: LapsDatabaseManager
     private lateinit var stravaDb: StravaUploadDbHelper
+    private lateinit var mockKnownLocationsRepo: KnownLocationsRepository
     private val evictedIds = mutableListOf<Long>()
     private val removedBatches = mutableListOf<Set<Long>>()
     private val emittedEvents = mutableListOf<WorkoutMutationEvent>()
@@ -70,6 +73,8 @@ class WorkoutDeletionCoordinatorTest {
         samplesManager = mockk(relaxed = true)
         lapsManager = mockk(relaxed = true)
         stravaDb = mockk(relaxed = true)
+        mockKnownLocationsRepo = mockk(relaxed = true)
+        coEvery { mockKnownLocationsRepo.reconcileHitCounts() } returns 0
         evictedIds.clear()
         removedBatches.clear()
         emittedEvents.clear()
@@ -89,7 +94,8 @@ class WorkoutDeletionCoordinatorTest {
         resolvePreDeleteWorkout = { null },
         onEvictCaches = { evictedIds.add(it) },
         onRemoveFromAllWorkouts = { removedBatches.add(it) },
-        onEmitMutationEvent = { emittedEvents.add(it) }
+        onEmitMutationEvent = { emittedEvents.add(it) },
+        knownLocationsRepoProvider = { mockKnownLocationsRepo }
     )
 
     @Test
@@ -188,5 +194,25 @@ class WorkoutDeletionCoordinatorTest {
             errorPropagated = true
         }
         assertTrue("JVM Error must never be swallowed", errorPropagated)
+    }
+
+    @Test
+    fun deleteWorkoutAndOldWorkouts_triggerKnownLocationsReconciliationOnlyOnSuccess() {
+        val coord = buildCoordinator()
+        every { summariesManager.deleteWorkout(50L) } returns false
+        assertFalse(coord.deleteWorkoutCascade(50L))
+        coVerify(exactly = 0) { mockKnownLocationsRepo.reconcileHitCounts() }
+
+        every { summariesManager.deleteWorkout(51L) } returns true
+        assertTrue(coord.deleteWorkoutCascade(51L))
+        coVerify(exactly = 1) { mockKnownLocationsRepo.reconcileHitCounts() }
+
+        every { summariesManager.getOldWorkouts(30) } returns listOf(52L)
+        every { summariesManager.deleteWorkout(52L) } returns true
+        assertTrue(coord.deleteOldWorkoutsCascade(30))
+        coVerify(exactly = 2) { mockKnownLocationsRepo.reconcileHitCounts() }
+
+        coord.reconcileExternalDelete(53L, null)
+        coVerify(exactly = 3) { mockKnownLocationsRepo.reconcileHitCounts() }
     }
 }

@@ -674,12 +674,13 @@ class KnownLocationsViewModelTest {
 
     @Tst("TST-UI-466")
     @Test
-    fun testAlwaysShowManualLocationsToggle_exemptsManualAndZeroStartLocationsWhileRespectingQuery() = runTest {
+    fun testAlwaysShowManualLocationsToggle_exemptsStrictlyManualUserWhileHidingNonManualZeroStarts() = runTest {
         val frequentAuto = KnownLocationItem(1L, "City Park", 510.0, 200, LatLng(48.10, 11.50), 8, false, ElevationSource.INTERNET_DEM)
         val infrequentAuto = KnownLocationItem(2L, "One-Off Cafe", 505.0, 200, LatLng(48.11, 11.51), 2, false, ElevationSource.AUTO_LEARNED)
         val manualUser = KnownLocationItem(3L, "Manual Summit", 920.0, 200, LatLng(48.12, 11.52), 2, true, ElevationSource.MANUAL_USER)
-        val manualZeroDem = KnownLocationItem(4L, "Manual Camp", 600.0, 200, LatLng(48.13, 11.53), 0, false, ElevationSource.INTERNET_DEM)
-        fakeLocationsFlow.value = listOf(frequentAuto, infrequentAuto, manualUser, manualZeroDem)
+        val manualZeroUser = KnownLocationItem(4L, "Manual Camp", 600.0, 200, LatLng(48.13, 11.53), 0, true, ElevationSource.MANUAL_USER)
+        val nonManualZeroDem = KnownLocationItem(5L, "L1185, Boeblingen", 451.0, 200, LatLng(48.14, 11.54), 0, false, ElevationSource.INTERNET_DEM)
+        fakeLocationsFlow.value = listOf(frequentAuto, infrequentAuto, manualUser, manualZeroUser, nonManualZeroDem)
 
         val vm = KnownLocationsViewModel(
             application = mockApplication,
@@ -692,11 +693,11 @@ class KnownLocationsViewModelTest {
         )
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // Strict starts >= 5 default hides both manual locations and infrequentAuto
+        // Strict starts >= 5 default hides manual locations, infrequentAuto, and nonManualZeroDem
         assertEquals(listOf(1L), vm.uiState.value.filteredLocations.map { it.id })
         assertEquals(1, vm.uiState.value.activeFilterCount)
 
-        // Enable toggle -> includes manualUser and manualZeroDem, keeps infrequentAuto hidden
+        // Enable toggle -> includes MANUAL_USER (2-start and 0-start), keeps infrequentAuto & nonManualZeroDem hidden
         vm.setAlwaysShowManualLocations(true)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(setOf(1L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
@@ -722,6 +723,6 @@ class KnownLocationsViewModelTest {
         assertNull(vm.uiState.value.filterCriteria.minStarts)
         assertEquals("", vm.uiState.value.filterCriteria.query)
         assertEquals(0, vm.uiState.value.activeFilterCount)
-        assertEquals(setOf(1L, 2L, 3L, 4L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
+        assertEquals(setOf(1L, 2L, 3L, 4L, 5L), vm.uiState.value.filteredLocations.map { it.id }.toSet())
     }
 }

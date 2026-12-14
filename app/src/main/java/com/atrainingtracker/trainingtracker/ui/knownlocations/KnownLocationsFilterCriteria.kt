@@ -70,7 +70,7 @@ data class KnownLocationsFilterCriteria(
     fun matches(item: KnownLocationItem, effectiveStarts: Int): Boolean {
         if (minStarts != null && effectiveStarts < minStarts) {
             val exemptManual = alwaysShowManualLocations &&
-                KnownLocationVisibilityPolicy.isManualLocation(item, effectiveStarts)
+                KnownLocationVisibilityPolicy.isManualLocation(item)
             if (!exemptManual) {
                 return false
             }
