@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-STD-CODING`  
 **Version**: 1.0.4  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 This document serves as the authoritative living source of truth for software engineering (SWE.1 / SWE.2) construction invariants, technical architecture patterns, and testing standards across **aTrainingTracker**.
 

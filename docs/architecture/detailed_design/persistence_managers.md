@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-PERSIST`  
 **Version**: 1.0.16  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 **Units**: `BaseDatabaseManager` (`app/src/main/java/com/atrainingtracker/database/BaseDatabaseManager.kt`, 131 LOC), `WorkoutSummariesDatabaseManager` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesDatabaseManager.java`, 3,076 LOC), `WorkoutSummariesSchemaAndAltitudeHelper` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSummariesSchemaAndAltitudeHelper.kt`, 148 LOC), `WorkoutSamplesDatabaseManager` (`WorkoutSamplesDatabaseManager.java`, 1,467 LOC), `WorkoutSamplesHrRrBackfillHelper` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/WorkoutSamplesHrRrBackfillHelper.kt`, 335 LOC), `ErtsRunningDynamicsRecomputer` (`app/src/main/java/com/atrainingtracker/trainingtracker/database/ErtsRunningDynamicsRecomputer.kt`, 295 LOC), `LapsDatabaseManager` (`LapsDatabaseManager.java`, 726 LOC), `WorkoutClusterDatabaseManager` (`WorkoutClusterDatabaseManager.kt`, 893 LOC), `DevicesDatabaseManager` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseManager.java`, 1,666 LOC), `DevicesDatabaseMigrationV3Helper` (`DevicesDatabaseMigrationV3Helper.kt`), `DevicesDatabaseMigrationV17Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV17Helper.kt`, 293 LOC), `DevicesDatabaseMigrationV18Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV18Helper.kt`, 227 LOC), `DevicesDatabaseMigrationV19Helper` (`app/src/main/java/com/atrainingtracker/banalservice/database/DevicesDatabaseMigrationV19Helper.kt`, 74 LOC)  
 **Collaborators**: `DatabaseConnectionManager`, `OpenDatabaseTracker`, `SqliteSchemaUtils`, `DatabaseSchemaRegistry`, `DatabaseExtensions.kt`, `LapRunningDynamics`, `ErtsPostWorkoutRecomputer`, `FootPodPostWorkoutCalibrator`, `FootPodCalibrationStore`, `FootPodCalibrationRecord`, `AttFusedStepLengthEstimator`, `RaceResultsSchema`, `RaceResultsStore`, `WorkoutPauseSchema`, `WorkoutPauseStore`, `WorkoutPauseRepository`, `WorkoutMmpBenchmarkQueries`, `AthleteMmpBenchmarkQueries`, `WorkoutRrDatabaseManager`, `WorkoutRrRepository`, `WorkoutRepository`, `WorkoutClusterRepository`, `WorkoutClusterEngine`, `KnownLocationsDatabaseManager`, `EquipmentDbHelper`, `EquipmentReconciliationHelper`, `DatabaseBackfillManager`, `DeviceDataRepository`, `ItpmsSessionCoordinator`  

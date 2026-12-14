@@ -4,8 +4,8 @@
 **Version**: 1.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 This document establishes the authoritative **Software Integration and Verification Strategy** for **aTrainingTracker** in accordance with **Automotive SPICE (ASPICE v3.1 / v4.0) SWE.5 Base Practice 1 (Develop software integration strategy and software verification strategy)**.
 

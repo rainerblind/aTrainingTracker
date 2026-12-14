@@ -4,10 +4,10 @@
 **Document Identifier**: `SCHICHT-OPS-ATT`  
 **Standard**: ASPICE 4.0 `MAN.3` / `SUP.1` / `SUP.8` (Continuous Multi-Agent Shift Operations)  
 **Target Release**: `V5.0.0` | **Version**: 1.1.0  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 **Governing Rules & Skills**: [`.agents/rules/aspice_governance.md`](../.agents/rules/aspice_governance.md) (`Rule 2`, `Rule 7`, `Rule 9`), [`.agents/skills/schicht-orchestrator/SKILL.md`](../.agents/skills/schicht-orchestrator/SKILL.md), [`.agents/skills/sprint-planner/SKILL.md`](../.agents/skills/sprint-planner/SKILL.md), and [`docs/project_protocol.md`](../project_protocol.md)
 
 ---

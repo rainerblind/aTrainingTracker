@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-REQ-REVIEWS`  
 **Version**: 1.0.35  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 **Domain**: `aftermath_reviews`  
 **Prefixes**: `REV`  

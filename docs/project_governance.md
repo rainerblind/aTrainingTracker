@@ -4,7 +4,7 @@
 **Version**: 1.0.1  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Clean  
 
 This document establishes the project governance standards for requirement engineering, lifecycle management, and evidence-based status determination across **aTrainingTracker** in compliance with ASPICE 4.0 (SWE.1, SWE.6 BP3, GP 2.2, REQ-PRO-073).

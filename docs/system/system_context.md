@@ -6,9 +6,9 @@
 **Requirement Reference**: `REQ-PRO-053` (`REQ-PRO-053.1`, `REQ-PRO-053.2`)  
 **Test Reference**: `TST-PRO-053` (`TST-PRO-053.1`–`TST-PRO-053.4`)  
 **Author**: Antigravity Autonomous Engineering Pair  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Clean  
 
 ---

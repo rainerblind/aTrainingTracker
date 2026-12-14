@@ -1,8 +1,8 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.8  
-**Status**: Active  
+**Version**: 1.0.9  
+**Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
 
@@ -11,6 +11,9 @@
 
 > [!WARNING]
 > **2026-KW50 Pre-`ATT-10105` PO Deviation Notice (`ATT-10399` Findings `Q50-01` & `Q50-03` / `ATT-10501`)**: Between `2026-12-06` and `2026-12-10 22:43 CET` (prior to `ATT-10105` commit `4232230f`), `30` squashed `tier-a` tickets (`31` total including pre-`ATT-10105` bounces on `ATT-10383`; `45` fallback verdict rows) bypassed second-vendor Anthropic Claude review using uncontrolled free-text `fallback=` strings (`39` rows across `9` variants), Sonnet-only probing without Opus (`M402`), missing `quota_probe` (`13` rows), and `11` cross-ticket reused probe IDs (`2ee9c317` `7x`, `14963674` `4x`, `7a28ce53` `3x`, `7b948c13` `3x`, `9d965cab` `3x`, `ca47dc48` `3x`, `8fe9d6a6` `3x`, `1b9f3a97` `2x`, `3e975186` `2x`, `3f8abc48` `2x`, `779ab943` `2x` — plus `025bfdb5` reused across `ATT-10148`/`ATT-10153`). Additionally, `2` compliant post-`ATT-10105` fallbacks (`ATT-10383`, `ATT-10433`) were omitted before manual queuing started at `2026-12-11_01_Früh`. All `32` omitted KW50 tickets are backfilled below (`10` `P0`, `12` `P1`, `10` `P2`) alongside the `10` KW50 forward rows so `PO` out-of-band Claude prioritization and `P0`-first Coordinator drainage (`ATT-10516`) have `100%` coverage.
+
+> [!IMPORTANT]
+> **PO Weekly Decision (`2026-12-14`, `ATT-10246`, Option C — Retrospective Queue Waiver & Live-Budget Policy)**: Product Owner (`Rainer Blind`) formally **waived retrospective Claude re-review** of the historical KW49/KW50 backlog below (all tickets were individually PO-verified/accepted and M4 Pixel 10 field testing is active). Going forward, independent Anthropic Claude review remains the preferred control **strictly while Claude token budget and uptime allow**; once Claude quota is exhausted or unavailable, truthful same-vendor Gemini fallback is accepted without accumulating retrospective re-review debt (100% of available Claude budget is reserved for live `tier-a` Stage 6 reviews and weekly QA/ASPICE audits). Historical rows below are preserved verbatim for audit traceability (`test_method_scorecard.py` parity) pending post-`V5.0.0` tooling simplification (`ATT-10406`).
 
 ## Queue Summary (2026-KW49 + 2026-KW50 Cohorts)
 

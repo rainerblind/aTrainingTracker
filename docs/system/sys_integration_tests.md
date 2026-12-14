@@ -6,10 +6,10 @@
 **Parent Epic**: [ATT-8138](https://rainerblind.atlassian.net/browse/ATT-8138) / [ATT-9494](https://rainerblind.atlassian.net/browse/ATT-9494) (*ASPICE 4.0 Audit Remediation*)  
 **Requirement Reference**: `REQ-PRO-068` (`REQ-PRO-068.1`–`REQ-PRO-068.4`), `REQ-PRO-112`, `REQ-PRO-140` (`REQ-PRO-140.1`–`REQ-PRO-140.4`)  
 **Test Reference**: `TST-PRO-068` (`TST-PRO-068.1`–`TST-PRO-068.4`), `TST-PRO-112`, `TST-PRO-140` (`TST-PRO-140.1`–`TST-PRO-140.4`)  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 ---
 

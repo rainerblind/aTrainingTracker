@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-GOV-PROTOCOL`  
 **Version**: 1.0.7  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 Agile Agentic ASPICE (AAA) operationalizes Automotive SPICE for autonomous AI pair-programming agents across three core pillars *(adopted permanently in **Lean AAA v2 / `aaa-v2`** form per PO-approved evaluation [`docs/management/lean_aaa_v2_evaluation.md`](management/lean_aaa_v2_evaluation.md), `ATT-9548`, `2026-12-06`)*:
 1. **Intentional Engineering Tripwires (*Stolpersteine*)**: Risk-tiered quality controls (`tier-a` full deliverables + independent Gate 3 `[Impl-Plan]` + second-vendor Stage 6; `tier-b` single combined ticket doc + automated gate + Stage 6; `tier-c` tests + automated gate + Stage 6), automated SHA-256 machine evidence bundles (`tools/auto_gate.py`), bidirectional requirement/test traceability (`REQ-XXX` $\leftrightarrow$ `TST-XXX`), Chesterton's Fence archaeology (`REQ-PRO-022`), and independent Stage 6 Cold Final Review + weekly dual-vendor audits prevent autonomous agents from taking unverified shortcuts.

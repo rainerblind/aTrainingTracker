@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-TST-UI-P1`  
 **Version**: 1.0.6  
-**Status**: Approved  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `ui_design_system_part1`  
 **Prefixes**: `UI`, `UNT`  

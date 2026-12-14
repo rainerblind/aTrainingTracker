@@ -6,9 +6,9 @@
 **Parent Epic**: [ATT-6142](https://atrainingtracker.atlassian.net/browse/ATT-6142) / [ATT-8138](https://atrainingtracker.atlassian.net/browse/ATT-8138) / [ATT-9494](https://atrainingtracker.atlassian.net/browse/ATT-9494) (*ASPICE CL2 – System Level & Remediation*)  
 **Requirement Reference**: `REQ-PRO-056` (`REQ-PRO-056.1`, `REQ-PRO-056.2`), `REQ-PRO-152` (`REQ-PRO-152.4`)  
 **Test Reference**: `TST-PRO-056` (`TST-PRO-056.1`–`TST-PRO-056.4`), `TST-PRO-152` (`TST-PRO-152.4`)  
-**Status**: Reviewed  
+**Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Clean  
 
 ---

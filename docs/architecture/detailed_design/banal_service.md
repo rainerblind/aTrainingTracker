@@ -3,9 +3,9 @@
 **Document ID**: `DOC-ARC-DD-BANAL`  
 **Version**: 1.0.43  
 **Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Units**: `BANALService` (`app/src/main/java/com/atrainingtracker/banalservice/BANALService.java`, 1,438 LOC), `DeviceManager` (`app/src/main/java/com/atrainingtracker/banalservice/devices/DeviceManager.java`, 1,700 LOC), `PairedDeviceSearchQueuePlanner` (`PairedDeviceSearchQueuePlanner.kt`, 138 LOC), `DeviceRegistryGateway` / `DevicesDbRegistryAdapter`, `SensorOrdering`, `MySensorManager` (`MySensorManager.java`, 937 LOC), `ProxySensor` (`ProxySensor.java`, 196 LOC), `FilterManager` (`FilterManager.kt`, 389 LOC), `MyDevice` (`MyDevice.java`, 326 LOC), `MyRemoteDevice` (`MyRemoteDevice.java`, 204 LOC), `MyANTDevice` (`MyANTDevice.java`, 494 LOC), `ClockDevice` (`ClockDevice.java`), `DeviceSearchPeriodicRetryCoordinator` (`DeviceSearchPeriodicRetryCoordinator.kt`, 316 LOC), `BTSearchForNewDevicesEngine` (`BTSearchForNewDevicesEngine.java`, 919 LOC)  
 **Collaborators**: `SportTypesRepository`, `BANALServiceComm`, `PrimaryHrSensorArbitrator`, `ClockTickSnapshot`, `ClockTickListener`, `SensorReconnectBackoffPolicy`, `BleScanCoordinator`, `BleAddressTypeStore`, `BluetoothAdapterStateMonitor`, `KinematicSportTypeDiscriminator`, `MovingSpeedSummary`, `MultisportTransitionDetector`, `MultisportTransitionBridge`, `VehicleDrivingDetector`, `VehicleDrivingBridge`, `ItpmsLocationBridge`, `WheelDistanceSynchronizer`, `ItpmsCalibrationCarryOverStore`, `FootPodCalibrator`, `RawFootPodDistanceProvider`, `FootPodCalibrationSessionCoordinator`, `AttFusedDevice`, `AttFusedRunningDynamicsController`, `AttFusedStepLengthController`  

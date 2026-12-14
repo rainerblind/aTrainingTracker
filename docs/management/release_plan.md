@@ -1,16 +1,16 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.1.0  
+**Version**: 2.2.0  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 **Project**: aTrainingTracker (ATT)  
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
 **Parent Epic**: `ATT-8138` (*ASPICE 4.0 Audit Remediation 2026-11*), `ATT-9494` (*ASPICE 4.0 Audit Remediation 2026-11-21*)  
-**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`  
+**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`, `ATT-10246`, `ATT-10514`  
 **Baseline Date**: 2026-11-30  
 
 ---
@@ -51,7 +51,7 @@ Per Product Owner decision (`2026-11-29`, documented on `ATT-9524`), **`V5.0.0` 
 | :--- | :--- | :---: | :--- |
 | **M1 — Big Feature Freeze** | **`2026-11-29`** *(Active / Done)* | KW48 | All untouched large feature Epics deferred below `-- Release V5.0.0 --` (`ATT-5314`). Only `V5.0.0` scope, CL2 audit fixes, `Critical`/`Major` bugs, and PO follow-ups enter execution. |
 | **M2 — Stabilization, Audit Remediation & App Polish** | **`2026-11-30` – `2026-12-13`** *(2 weeks)* | KW49–KW50 | Drain remaining `72` engineering tickets (`495` + `447` + Backlog > `ATT-5314`), complete `ATT-9494` audit items, close `Critical`/`Major` defects, refresh 9-locale Play Store & User Guide assets, and keep weekly dual-vendor audits green. |
-| **M3 — Beta Cut (`5.0.0-beta.2026-12-13`)** | **`2026-12-13`** | End KW50 | Zero open `Critical`/`High` bugs; full `./gradlew testDebugUnitTest :app:lintDebug :app:detekt assembleDebug` green; `5.0.0-beta.2026-12-13` beta build, `beta/*` tag & SUP.8 baseline manifest cut and installed on `Pixel 10` (`66020DLCR002FL`). |
+| **M3 — Beta Cut (`5.0.0-beta.2026-12-13`)** | **`2026-12-13`** *(Met — Beta 1 Cut)* | End KW50 | Option A signed Play Store Open Testing beta cut on `2026-12-13` (`ATT-10244` `Erledigt`, tag `beta/2026-12-13_2026-12-13_01_Frueh`, `v5.0.0-beta.2026-12-13 / vc 274`). Per PO decision (`2026-12-14`, `ATT-10246` / `ATT-10514`), non-product test/tooling review items (`ATT-10278`–`10284`) are downgraded to `severity-major` and deferred below `-- Release V5.0.0 --` (`ATT-5314`), user-observable V5.0.0 must-haves are bounded by PO cut-line `ATT-10500`, theoretical unobserved code-review findings will not destabilize M4, and remaining unmerged scope is governed via `SPL.2` (`ATT-10381`). Full `docs/releases/V5.0.0/` SYS.4 & `verification_summary.md` refresh completes ahead of M5 GA. |
 | **M4 — Focused Physical Field Testing (`SYS.5`)** | **`2026-12-14` – `2026-12-27`** *(2 weeks)* | KW51–KW52 | Execute `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`) on `Pixel 10` via `tools/extract_pixel_field_evidence.py`, drain `Bereit für PO Systemtest` (`454`), rotate historical credentials (`ATT-9526`, due `2026-12-20`), and complete Play Console setup (`ATT-5374`). **Blocker/regression fixes only.** |
 | **M5 — Target `V5.0.0` Production Release** | **`2026-12-28`** | KW53 | Signed APK/AAB built via `release-manager`, `docs/releases/V5.0.0/sys_verification_record.md` signed by PO, all §6 exit criteria satisfied, GitFlow release tagged and published. |
 | **V5.1.0+ Horizon** | **`2026-12-29+`** | 2027-KW01+ | Unfreeze backlog below `-- Release V5.0.0 --` starting with `V5.1` (`ATT-5314..ATT-3932`: Swim IMU, Polar Cloud, Polar Loop/360). |
@@ -148,6 +148,7 @@ Release `V5.0.0` (and subsequent production releases) may branch from an explici
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `2.2.0` | 2026-12-14 | Rainer Blind (PO) (`ATT-10246`, `ATT-10514`) | `ATT-10246`, `ATT-10514` | Recorded PO 2026-KW50 decision: M3 Beta Cut met on `2026-12-13` (`ATT-10244` / `beta/2026-12-13_2026-12-13_01_Frueh`), M4 (`2026-12-14`–`2026-12-27`) and M5 Target GA (`2026-12-28`) unchanged, non-product tooling findings deferred below `ATT-5314`, and user-observable must-haves bounded by `ATT-10500` with `SPL.2` cut-off governance (`ATT-10381`). |
 | `2.1.0` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Partitioned §6 Exit Criteria into Strictly Non-Waivable Hard Invariants (§6.1) vs. ASPICE `SPL.2`/`SUP.9` Management-Waivable Residual Risks (§6.2) via `baseline_manager.py prepare-release-approval` / `record-release-approval`, candidate-SHA branching without freezing `develop`, `447` continuity, and `ATT-5314` cut-line advancement (`REQ-PRO-163`). |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-MGT-REL` work-product control header and Change History (`ATT-8162` baseline). |
 | `1.1.0` | 2026-11-21 | Independent ASPICE Auditor (Gemini) | `ATT-9494` | Reconciled §2 cadence and §5 exit criteria with live 3-`Schicht` cadence (`05:00`/`15:00`/`22:00`, `max_sp 8`, `YYYY-MM-DD_0x_Schichtname`, `schichtbetrieb.md`) and Stage 6 Cold Final Review + `REQ-PRO-135` emulator sweep (`Finding m1`). |

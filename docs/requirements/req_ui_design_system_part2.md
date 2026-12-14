@@ -4,7 +4,7 @@
 **Version**: 1.0.7  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Clean  
 
 **Domain**: `ui_design_system_part2`  

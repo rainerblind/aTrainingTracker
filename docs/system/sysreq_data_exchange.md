@@ -7,10 +7,10 @@
 **Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`), `TST-PRO-152` (`TST-PRO-152.2`)  
 **Stakeholder Baseline**: [`docs/system/stakeholder_requirements.md`](stakeholder_requirements.md) (`DOC-SYS-STK`, `STK-001`–`STK-012`)  
 **Author**: Antigravity Autonomous Engineering Pair  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 ---
 

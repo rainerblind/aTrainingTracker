@@ -213,12 +213,13 @@
         "burned_down": 2
       }
     },
+    "burn_down_cadence_policy": "boy_scout_non_regressing_ratchet (PO 2026-KW50 ATT-10246/ATT-10514 Option C — fixed calendar deadlines retired; strictly non-regressing actual <= baseline enforced)",
     "burn_down_milestones": [
       {
         "id": "B1",
         "name": "Tooling, Process & Architecture Contracts + Weekly Python Baseline",
-        "target_release": "5.0.0-beta.2026-12-13",
-        "target_date": "2026-12-13",
+        "target_release": "Organic (Boy-Scout reference slice)",
+        "target_date": "organic (no calendar deadline — PO 2026-KW50 Option C)",
         "domains": [
           "PRO",
           "TOOL",
@@ -228,13 +229,13 @@
         ],
         "candidate_slice_count": 119,
         "target_remaining_max": 951,
-        "notes": "Clear Python TST-PRO-* from pending baseline via generate_test_evidence.py + migrate 99 PRO + 20 TOOL/ARC/BLD/TST legacy entries."
+        "notes": "Reference Boy-Scout domain slice (no fixed calendar deadline per PO 2026-KW50 Option C): Python TST-PRO-* + PRO/TOOL/ARC/BLD/TST legacy entries."
       },
       {
         "id": "B2",
         "name": "Core Tracking, Sensors, Filters & Persistence Migration",
-        "target_release": "V5.0.0",
-        "target_date": "2026-12-28",
+        "target_release": "Organic (Boy-Scout reference slice)",
+        "target_date": "organic (no calendar deadline — PO 2026-KW50 Option C)",
         "domains": [
           "TRK",
           "FIL",
@@ -250,13 +251,13 @@
         ],
         "candidate_slice_count": 248,
         "target_remaining_max": 703,
-        "notes": "Migrate high-risk tracking, filter, SQLite/migration, and sensor/simulator domains (>=35% burned down from 1,093)."
+        "notes": "Reference Boy-Scout domain slice (no fixed calendar deadline per PO 2026-KW50 Option C): tracking, filter, SQLite/migration, and sensor/simulator domains."
       },
       {
         "id": "B3",
         "name": "Settings, Maps, Export, Sync & Remaining Non-UI Domains",
-        "target_release": "V5.1.0",
-        "target_date": "2027-01-31",
+        "target_release": "Organic (Boy-Scout reference slice)",
+        "target_date": "organic (no calendar deadline — PO 2026-KW50 Option C)",
         "domains": [
           "SET",
           "CON",
@@ -281,20 +282,20 @@
         ],
         "candidate_slice_count": 295,
         "target_remaining_max": 408,
-        "notes": "Migrate all non-UI domains leaving strictly UI legacy entries."
+        "notes": "Reference Boy-Scout domain slice (no fixed calendar deadline per PO 2026-KW50 Option C): remaining non-UI domains."
       },
       {
         "id": "B4",
         "name": "UI Suite @Tst Migration & Doc-Lint-Only Reconciliation",
-        "target_release": "V5.2.0",
-        "target_date": "2027-02-28",
+        "target_release": "Organic (Boy-Scout reference slice)",
+        "target_date": "organic (no calendar deadline — PO 2026-KW50 Option C)",
         "domains": [
           "UI",
           "STP (doc-lint)"
         ],
         "candidate_slice_count": 430,
         "target_remaining_max": 0,
-        "notes": "Migrate 408 UI legacy entries (~100/sprint) and reconcile 22 doc_lint_only_excluded entries to 0 legacy ratchet entries."
+        "notes": "Reference Boy-Scout domain slice (no fixed calendar deadline per PO 2026-KW50 Option C): UI legacy entries and doc_lint_only_excluded reconciliation."
       }
     ]
   },

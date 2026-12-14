@@ -2,10 +2,10 @@
 
 **Document ID**: `DOC-ARC-DD-BTLE`  
 **Version**: 1.0.35  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
+**Working-Tip-State**: Clean  
 
 **Unit**: `MyBTLEDevice` (`app/src/main/java/com/atrainingtracker/banalservice/devices/bluetooth_le/MyBTLEDevice.java`, 1,432 LOC)  
 **Superclass / Subclasses**: Extends `MyRemoteDevice`; specialized by BLE profiles (`BTLEHeartRateDevice`, `BTLERadarDevice` `1,495` LOC, cycling speed/cadence/power devices); collaborates with `BleGattTeardownCoordinator` (`135` LOC), `BleGattServiceValidator` (`83` LOC), `BleScanCoordinator` (`599` LOC), `BleAddressTypeStore` (`177` LOC), and `BluetoothAdapterStateMonitor` (`131` LOC)  

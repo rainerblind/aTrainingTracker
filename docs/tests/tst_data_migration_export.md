@@ -2,9 +2,9 @@
 
 **Document ID**: `DOC-TST-MIG`  
 **Version**: 1.0.100  
-**Status**: Reviewed  
-**Approver**: Pending PO Sign-Off  
-**Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
+**Status**: Approved  
+**Approver**: Rainer Blind (PO)  
+**Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Clean  
 
 **Domain**: `data_migration_export`  
