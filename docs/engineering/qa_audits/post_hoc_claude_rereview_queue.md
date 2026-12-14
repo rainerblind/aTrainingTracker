@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.7  
+**Version**: 1.0.8  
 **Status**: Active  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -151,6 +151,7 @@
 | P2 | `ATT-10478` | `Pending merge` | 2026-12-14 | `tier-a` · Fuse Auto-Calibrated Foot Pod (RUN_SPEED) into ATT Fused Live EKF and ERTS Post-Workout Smoother | `anthropic_upstream_outage` (probe `ec139ae9-dca9-4b8d-88f0-05e6bf70446f`, rev `a645c8c5-dea5-4708-a9f4-db41dcae243c`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10482` | `Pending merge` | 2026-12-14 | `tier-a` · Prevent ANTRunSpeedDevice from unconditionally registering and recording dead CALORIES = 0 stream | `anthropic_upstream_outage` (probe `5dc01594-0aef-4236-8e89-21fed2f5c410`, rev `f98062e1-50cd-4b7c-8dde-cd6ef84b2b9b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10479` | `23df6653` | 2026-12-14 | `tier-a` · ANT+ HRM Page 4 (previousHeartBeatEventTime) lossless RR recovery for single-packet RF drops (deltaC == 2) | `anthropic_upstream_outage` (probe `716cad85-a131-4714-ae09-e1076e78cbbf`, rev `843f22c9-f770-4def-8151-601cd5d6d540`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10480` | `Pending merge` | 2026-12-14 | `severity-major` · Fix Smartphone waist-belt GROUND_CONTACT_TIME uphill/low-amplitude collapse and inverted speed/slope correlation *(unmerged Bounce 1 fallback; Pass 2 scheduled for `03_Nacht`)* | `anthropic_upstream_outage` (Bounce 1 fresh Sonnet `339ad980-87d7-4635-9759-6a3997dfc463` + Opus `fc7bacbf-24cd-445c-9fa1-ecd7b779df9e`, both 0 steps / 10m; Neon fallback `cef2d6e6-8851-4ecd-9df7-3ac150b81ba8` caught real `2026-12-12_135458` uphill clamping defect; Pass 2 pending Claude re-probe) | `PENDING` |
 
 ---
 
@@ -166,3 +167,4 @@
 | `1.0.4` | 2026-12-12 | Schicht Coordinator (`ATT-10466`) | `ATT-10466` | Appended 2026-KW50 Schicht `2026-12-12_01_Früh` (`531`) controlled `anthropic_upstream_outage` fallback (`1` `tier-a` `severity-major` ticket: `ATT-10463` @ `6962daba`, with fresh per-verdict Sonnet+Opus 10-min probe provenance; `ATT-10200` @ `cb82ba60` subsequently passed authentic Anthropic Claude Sonnet 5.5 High `89465273` on 1st pass and requires no post-hoc queue entry). |
 | `1.0.5` | 2026-12-13 | Lane 2 Author (`ATT-10516`, `--as agent1`) | `ATT-10516` | Established Coordinator-owned `P0`-first queue drainage workflow (`C50-07`), `COMPLETED` (`conv_id=...`, `planModel=...`, `defects=...`) row contract, and `method_scorecard.py` Claude defect-catch rate surfacing. |
 | `1.0.7` | 2026-12-14 | Schicht Coordinator (`ATT-10529`) | `ATT-10529` | Queued `ATT-10384` (unmerged Bounce 1 `anthropic_upstream_outage` fallback `e528a644` with fresh Sonnet `24c243ee` + Opus `6426c303` probes) pending `01_Früh` Pass 2 Claude review and filed process-escape bug for `verify_post_hoc_rereview_queue_completeness()` flagging unmerged `BOUNCE` records. |
+| `1.0.8` | 2026-12-14 | Schicht Coordinator (`ATT-10544`) | `ATT-10544` | Queued `ATT-10480` (unmerged Bounce 1 `anthropic_upstream_outage` fallback `cef2d6e6` with fresh Sonnet `339ad980` + Opus `fc7bacbf` probes) pending `03_Nacht` Pass 2 Claude re-probe alongside merged `ATT-10479` @ `23df6653`. |
