@@ -3,43 +3,36 @@
 **App Title**: aTrainingTracker: Fiets & Run (29/30)
 
 **Short Description**:
-Slimme fietscomputer & sport-tracker met ANT+, BLE, .FIT, Strava & privacy. (75/80)
+Slimme fietscomputer & tracker met ANT+, BLE, Radar, HRV, .FIT & privacy. (73/80)
 
 **Full Description**:
 <b>aTrainingTracker – De intelligente sport-tracker voor je smartphone</b>
 
 Concentreer je op je training. Wij regelen de techniek.
 
-aTrainingTracker verandert je Android-smartphone in een professionele fietscomputer en multisport-tracker met maximale privacy en precisie. Ontworpen voor fietsers, hardlopers en duursporters die betrouwbare telemetrie, slimme automatisering en volledige controle over hun gegevens willen. Geen verplicht account, geen verplichte cloud en 100% advertentievrij.
+aTrainingTracker verandert je Android-smartphone in een fietscomputer en multisport-tracker met maximale privacy en precisie. Ontworpen voor fietsers, hardlopers en duursporters die betrouwbare telemetrie, zinvolle automatisering en volledige controle over hun gegevens willen. Geen verplicht account, geen verplichte cloud en 100% advertentievrij.
 
-<b>SLIM SENSORBEHEER & HARDWARE-ARBITRAGE</b>
-Verbind gelijktijdig meerdere Bluetooth® LE- en ANT+®-sensoren: hartslag, cadans, snelheid, vermogensmeters en temperatuur.
-• <b>Hardware-prioriteit</b>: Snelheidssensoren op het wiel krijgen automatisch voorrang boven GPS voor maximale precisie.
-• <b>Vlekkeloze overdracht</b>: Valt een wielsensor weg, dan neemt GPS het direct over zonder meetverschil.
-• <b>Betrouwbaar dubbel protocol</b>: Gebruik moderne BLE-sensoren en ANT+-accessoires naadloos naast elkaar.
+<b>SENSORBEHEER, RADAR & POLAR-ECOSYSTEEM</b>
+Verbind Bluetooth® LE- en ANT+®-sensoren voor hartslag, cadans, snelheid, vermogen, temperatuur en BLE iTPMS-bandenspanning.
+• <b>Hardware-prioriteit & failover</b>: Snelheidssensoren op het wiel krijgen automatisch voorrang boven GPS; valt een sensor weg, dan neemt GPS direct over.
+• <b>ATT-Fused odometrie & barometrische EKF</b>: Sensorfusie met barometrische EKF, ERTS-afvlakking en hoogtekalibratie met bekende referentiepunten.
+• <b>Fietsradar & Smart Tail Light</b>: BLE- & ANT+-radarondersteuning (Garmin Varia, Magene, Bryton, Wahoo) met live naderende-voertuigenoverlay, audio-/haptische waarschuwingen en slimme achter-/remlichtregeling.
+• <b>Polar H10 & Verity Sense</b>: Offline flash-back-up met automatische aanvulling na afloop, 200 Hz live IMU-loopdynamiek en pasfrequentie, plus zwemmodus (zwembad en open water).
 
-<b>GEAVANCEERDE SPORTWETENSCHAP & FYSIOLOGIE</b>
-Professionele prestatie-analyses direct op je smartphone zonder dure abonnementen:
+<b>SPORTWETENSCHAP, HRV & LIVE DFA ALPHA 1</b>
+Diepgaande prestatie-analyses direct op je smartphone:
+• <b>HRV & live DFA-a1 drempeltracking</b>: Slag-voor-slag RR-intervallen, live DFA-a1 & rMSSD met 3-zoneweergave, begeleide DFA-a1-stappentest, Morning HRV Readiness en Health Connect-sync.
 • <b>Coggan Power Suite</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) en Variability Index (VI).
-• <b>Skiba W' Balans</b>: Realtime weergave van je anaerobe batterij met 2-punts Critical Power (CP/W') modellering.
-• <b>Longitudinale PMC</b>: Volg je chronische trainingsbelasting (CTL), acute belasting (ATL), vorm (TSB) en ACWR.
-• <b>Aerobe efficiëntie</b>: Live weergave van Efficiency Factor (EF) en aerobe ontkoppeling (Pw:Hr %).
+• <b>Skiba W' Balans & PMC</b>: Realtime weergave van je anaerobe batterij (2-punts CP/W'), longitudinale PMC (CTL, ATL, TSB, ACWR), Efficiency Factor (EF) en aerobe ontkoppeling (Pw:Hr %).
 
-<b>NAVIGATIE, VASTE ROUTES & LIVE SEGMENTEN</b>
-• <b>Routeclusters (Lieblingsstrecken)</b>: Veelgereden rondjes worden automatisch herkend, benoemd en vergeleken met je records.
-• <b>Strava Live Segmenten & beklimmingen</b>: Realtime vergelijking met je PR en de KOM inclusief hoogteprofiel.
-• <b>Routenavigatie</b>: Importeer GPX- of Strava-routes en volg ze op duidelijke vectorkaarten.
-• <b>Barometrische precisie</b>: Barometerkalibratie op basis van bekende opgeslagen referentiepunten.
-• <b>Elektronische fietsbel</b>: Geïntegreerde stuurklingel die duidelijk hoorbaar is over audio en muziek.
+<b>NAVIGATIE, VASTE ROUTES & PERIODS 2.0</b>
+• <b>Routeclusters (Lieblingsstrecken)</b>: Veelgereden rondjes worden automatisch herkend, benoemd en vergeleken met je beste tijden.
+• <b>Strava Live Segmenten & beklimmingen</b>: Realtime vergelijking met je PR en KOM met hoogteprofiel, GPX-/Strava-routenavigatie en elektronische fietsbel.
+• <b>Periods 2.0 & Compose UI</b>: Jaarlijkse activiteitsroosters per sport in modern Jetpack Compose Material 3-design met AMOLED-donkermodus.
 
-<b>PERIODS 2.0 & MEERJAREN-ANALYTIEK</b>
-• <b>Activiteitsroosters</b>: Visualiseer je trainingsritme per sport met een jaarlijks GitHub-achtig bijdrageraster.
-• <b>Jetpack Compose UI</b>: Modern Material 3-design met batterijbesparende AMOLED-donkermodus.
-
-<b>GEGEVENSSOEVEREINITEIT & CLOUD-TRIADE</b>
-Jouw gegevens blijven van jou. Alle trainingen worden lokaal opgeslagen in een SQLite-database op je telefoon.
-• <b>Standaard .FIT-ondersteuning</b>: Exporteer en importeer in FIT-formaat en werk naadloos met TCX, GPX en CSV.
-• <b>Cloud-back-uptriade</b>: Automatische synchronisatie naar Google Drive, Dropbox en Strava naar eigen wens.
-• <b>100% privé & zonder reclame</b>: Geen account nodig, geen externe tracking en een sympathiek ondersteunersmodel.
+<b>GEGEVENSSOEVEREINITEIT, FREE CORE & SUPPORTER</b>
+Jouw gegevens blijven van jou. Alle trainingen worden lokaal opgeslagen in een SQLite-database op je toestel.
+• <b>Natief .FIT-support & cloud-triade</b>: Offline export en import in .FIT, TCX, GPX en CSV plus automatische sync naar Google Drive, Dropbox en Strava wanneer jij dat wilt.
+• <b>Transparant Free Core- & Supporter-model</b>: Trainingsregistratie, kaartweergave, alle interne smartphonesensoren (GPS, Google Fused, ATT-Fused, barometer/hoogte), 1 externe BLE-/ANT+-sensor (bijv. hartslagband) en offline GPX/TCX/FIT-export blijven voor altijd 100% gratis en reclamevrij. Elk Pay-What-You-Want Supporter-niveau ontgrendelt een onbeperkt aantal externe sensoren en financiert direct de verdere ontwikkeling.
 
 Al meer dan 15 jaar continu ontwikkeld door en voor duursporters.

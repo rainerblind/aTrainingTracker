@@ -3,43 +3,36 @@
 **App Title**: aTrainingTracker: Rower i Bieg (30/30)
 
 **Short Description**:
-Inteligentny licznik rowerowy z ANT+, BLE, .FIT, Strava i 100% prywatności. (75/80)
+Licznik rowerowy i sportowy z ANT+, BLE, Radarem, HRV, .FIT i prywatnością. (75/80)
 
 **Full Description**:
 <b>aTrainingTracker – Inteligentny tracker sportowy na Twój smartfon</b>
 
 Skup się na treningu. My zajmiemy się technologią.
 
-aTrainingTracker przekształca Twój smartfon z systemem Android w profesjonalny licznik rowerowy i wielosportowy tracker stawiający na prywatność i precyzję. Stworzony dla kolarzy, biegaczy i sportowców wytrzymałościowych oczekujących dokładnej telemetrii, automatyzacji i pełnej kontroli nad danymi. Bez konieczności logowania, bez przymusu chmury i w 100% bez reklam.
+aTrainingTracker zamienia smartfon z Androidem w licznik rowerowy i tracker wielosportowy stawiający na prywatność i precyzję. Stworzony dla kolarzy, biegaczy i sportowców wytrzymałościowych ceniących rzetelną telemetrię, praktyczną automatyzację i pełną kontrolę nad danymi. Bez przymusu konta, bez chmury i w 100% bez reklam.
 
-<b>INTELIGENTNE ZARZĄDZANIE CZUJNIKAMI I ARBITRAŻ SPRZĘTU</b>
-Podłączaj jednocześnie czujniki Bluetooth® LE oraz ANT+®: tętno, kadencję, prędkość, pomiar mocy i temperaturę.
-• <b>Priorytet czujników</b>: Dedykowane czujniki prędkości na koło mają automatyczny priorytet nad GPS dla maksymalnej precyzji.
-• <b>Płynny failover</b>: W przypadku utraty sygnału z czujnika koła GPS przejmuje pomiar bez utraty dystansu.
-• <b>Podwójny protokół</b>: Bezproblemowa współpraca nowoczesnych czujników BLE z urządzeniami ANT+.
+<b>CZUJNIKI, RADAR ROWEROWY I EKOSYSTEM POLAR</b>
+Łącz czujniki Bluetooth® LE oraz ANT+®: tętno, kadencję, prędkość, moc, temperaturę oraz ciśnienie w oponach BLE iTPMS.
+• <b>Priorytet czujników i failover</b>: Czujniki prędkości na kole mają automatyczny priorytet nad GPS; w razie utraty sygnału GPS przejmuje pomiar bez luk.
+• <b>Odometria ATT-Fused i EKF barometryczny</b>: Fuzja czujników z barometrycznym EKF, wygładzaniem ERTS i kalibracją wysokości w znanych punktach.
+• <b>Radar wsteczny i inteligentne światło</b>: Obsługa radarów BLE i ANT+ (Garmin Varia, Magene, Bryton, Wahoo) z podglądem nadjeżdżających pojazdów na żywo, alertami dźwiękowymi/haptycznymi i sterowaniem światłem tylnym/stop.
+• <b>Polar H10 i Verity Sense</b>: Zapis offline w pamięci flash z automatycznym uzupełnieniem po zakończeniu treningu, dynamika biegu i kadencja IMU 200 Hz na żywo oraz tryb pływania (basen i wody otwarte).
 
-<b>ZAAWANSOWANA FIZJOLOGIA I METRYKI SPORTOWE</b>
-Profesjonalne analizy dostępne w smartfonie bez drogich subskrypcji:
+<b>FIZJOLOGIA, HRV I PROGI DFA ALPHA 1 NA ŻYWO</b>
+Zaawansowana analityka bezpośrednio na smartfonie:
+• <b>HRV i próg DFA-a1 w czasie rzeczywistym</b>: Interwały RR uderzenie po uderzeniu, live DFA-a1 i rMSSD w 3 strefach, test stopniowany DFA-a1 z prowadzeniem, Morning HRV Readiness i synchronizacja Health Connect.
 • <b>Pakiet Coggana</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) oraz Variability Index (VI).
-• <b>Bateria beztlenowa Skiba W'</b>: Śledzenie rezerwy beztlenowej w czasie rzeczywistym z modelem 2-punktowym (CP/W').
-• <b>Długofalowy wykres PMC</b>: Kontroluj obciążenie przewlekłe (CTL), ostre (ATL), formę (TSB) oraz wskaźnik ACWR.
-• <b>Wydajność tlenowa</b>: Bieżący wskaźnik wydajności (EF) oraz rozprzężenie tlenowe (Pw:Hr %).
+• <b>Bateria Skiba W' i wykres PMC</b>: Rezerwa beztlenowa na żywo (2-punktowy model CP/W'), długofalowy wykres PMC (CTL, ATL, TSB, ACWR), współczynnik wydajności (EF) i rozprzężenie tlenowe (Pw:Hr %).
 
-<b>NAWIGACJA, ULUBIONE TRASY I SEGMENTY NA ŻYWO</b>
-• <b>Klastry tras (Lieblingsstrecken)</b>: Automatyczne wykrywanie powtarzających się pętli, auto-nazwy i porównanie rekordów.
-• <b>Strava Live Segments i podjazdy</b>: Rywalizacja w czasie rzeczywistym z własnym PR i KOM wraz z profilem wysokości.
-• <b>Prowadzenie po śladzie</b>: Importuj trasy GPX lub ze Strava i podążaj za nimi na czytelnych mapach wektorowych.
-• <b>Kalibracja barometryczna</b>: Dokładne wskazania wysokości barometrycznej kalibrowane według znanych punktów.
-• <b>Elektroniczny dzwonek rowerowy</b>: Zintegrowany dzwonek kierownicy słyszalny ponad komunikatami i muzyką.
+<b>NAWIGACJA, ULUBIONE TRASY I PERIODS 2.0</b>
+• <b>Klastry tras (Lieblingsstrecken)</b>: Automatyczne rozpoznawanie i nazywanie stałych pętli z porównaniem rekordów.
+• <b>Strava Live Segments i podjazdy</b>: Podgląd postępu względem PR i KOM z profilem wysokości, nawigacja po śladach GPX/Strava i elektroniczny dzwonek rowerowy.
+• <b>Periods 2.0 i interfejs Compose</b>: Roczne siatki aktywności dla każdej dyscypliny w Material 3 (Jetpack Compose) z trybem czerni AMOLED.
 
-<b>PERIODS 2.0 I WIELOLETNIA ANALITYKA</b>
-• <b>Siatki aktywności</b>: Roczne mapy treningowe w stylu GitHub obrazujące regularność w poszczególnych dyscyplinach.
-• <b>Interfejs Jetpack Compose</b>: Nowoczesny Material 3 i energooszczędny tryb czerni AMOLED.
+<b>SUWERENNOŚĆ DANYCH, FREE CORE I SUPPORTER</b>
+Twoje dane należą do Ciebie. Wszystkie treningi zapisywane są lokalnie w bazie SQLite na urządzeniu.
+• <b>Natywna obsługa .FIT i triada w chmurze</b>: Eksport i import offline w .FIT, TCX, GPX i CSV oraz automatyczna kopia na Google Drive, Dropbox i Strava według Twojego wyboru.
+• <b>Przejrzysty model Free Core i Supporter</b>: Rejestrowanie treningów, mapy, wszystkie wewnętrzne czujniki smartfona (GPS, Google Fused, ATT-Fused, barometr/wysokość), 1 czujnik zewnętrzny BLE/ANT+ (np. pas tętna) i eksport offline GPX/TCX/FIT pozostają w 100% darmowe i bez reklam na zawsze. Każdy próg wsparcia Supporter (płać, ile chcesz) odblokowuje nielimitowaną liczbę czujników zewnętrznych i bezpośrednio finansuje dalszy rozwój.
 
-<b>SUWERENNOŚĆ DANYCH I TRIADA W CHMURZE</b>
-Twoje dane należą wyłącznie do Ciebie. Wszystkie treningi są zapisywane w lokalnej bazie SQLite na urządzeniu.
-• <b>Natywna obsługa .FIT</b>: Eksport i import w standardzie FIT oraz obsługa formatów TCX, GPX i CSV.
-• <b>Wybór synchronizacji w chmurze</b>: Automatyczna kopia zapasowa na Dysk Google (Google Drive), Dropbox i Strava.
-• <b>100% prywatności i zero reklam</b>: Brak przymusu zakładania konta, brak trackerów reklamowych i model wsparcia dobrowolnego.
-
-Rozwijany z pasją od ponad 15 lat przez i dla sportowców wytrzymałościowych.
+Rozwijany nieprzerwanie od ponad 15 lat przez i dla sportowców wytrzymałościowych.

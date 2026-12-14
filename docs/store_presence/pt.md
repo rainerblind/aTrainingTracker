@@ -3,43 +3,36 @@
 **App Title**: aTrainingTracker: Bici & Sport (30/30)
 
 **Short Description**:
-Ciclocomputador inteligente com ANT+, BLE, .FIT, Strava e privacidade total. (76/80)
+Ciclocomputador com ANT+, BLE, Radar, HRV, .FIT, Strava e privacidade. (70/80)
 
 **Full Description**:
 <b>aTrainingTracker – O tracker desportivo inteligente para o seu smartphone</b>
 
 Concentre-se no seu treino. Nós tratamos da tecnologia.
 
-aTrainingTracker transforma o seu smartphone Android num ciclocomputador profissional e rastreador multidesportivo focado na privacidade e na precisão. Desenvolvido para ciclistas, corredores e atletas de resistência que exigem telemetria fiável, automação inteligente e soberania total dos seus dados. Sem conta obrigatória, sem nuvem forçada e 100% sem anúncios.
+aTrainingTracker transforma o seu smartphone Android num ciclocomputador e rastreador multidesportivo focado na privacidade e precisão. Feito para ciclistas, corredores e atletas de resistência que valorizam telemetria fiável, automação útil e soberania total dos dados. Sem conta obrigatória, sem nuvem forçada e 100% sem anúncios.
 
-<b>GESTÃO INTELIGENTE DE SENSORES E PRIORIDADE DE HARDWARE</b>
-Ligue múltiplos sensores Bluetooth® LE e ANT+® em simultâneo: frequência cardíaca, cadência, velocidade, potenciómetros e temperatura.
-• <b>Prioridade de hardware</b>: Sensores dedicados na roda são automaticamente preferidos ao GPS para máxima precisão.
-• <b>Transição contínua</b>: Se um sensor de roda falhar, o GPS assume o registo instantaneamente sem perda de distância.
-• <b>Protocolo duplo estável</b>: Ligue dispositivos BLE modernos e equipamentos ANT+ sem conflitos.
+<b>GESTÃO DE SENSORES, RADAR E ECOSSISTEMA POLAR</b>
+Ligue sensores Bluetooth® LE e ANT+®: frequência cardíaca, cadência, velocidade, potência, temperatura e pressão de pneus BLE iTPMS.
+• <b>Prioridade de hardware e failover</b>: Sensores de velocidade na roda têm prioridade automática sobre o GPS; em caso de falha, o GPS assume de imediato.
+• <b>Odometria ATT-Fused e EKF barométrico</b>: Fusão de sensores com EKF barométrico, suavização ERTS e calibração de altitude por locais conhecidos.
+• <b>Radar traseiro de bicicleta e luz inteligente</b>: Suporte BLE e ANT+ (Garmin Varia, Magene, Bryton, Wahoo) com sobreposição de veículos em aproximação ao vivo, alertas sonoros/táteis e controlo de luz traseira e de travagem.
+• <b>Polar H10 e Verity Sense</b>: Gravação offline em memória flash com preenchimento automático ao parar, dinâmica de corrida e cadência IMU a 200 Hz em tempo real e modo de natação (piscina e águas abertas).
 
-<b>CIÊNCIA DESPORTIVA E FISIOLOGIA AVANZADA</b>
-Análise de nível profissional diretamente no telemóvel, sem assinaturas pagas:
-• <b>Conjunto de métricas Coggan</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) e Variability Index (VI).
-• <b>Bateria anaeróbica Skiba W'</b>: Cálculo em tempo real da reserva W' com modelo de 2 pontos Critical Power (CP/W').
-• <b>Gráfico PMC longitudinal</b>: Monitorize a carga crónica (CTL), aguda (ATL), balanço (TSB) e rácio ACWR.
-• <b>Eficiência aeróbica</b>: Fator de eficiência (EF) e desacoplamento aeróbico (Pw:Hr %) em tempo real.
+<b>CIÊNCIA DESPORTIVA, HRV E DFA ALPHA 1 EM DIRETO</b>
+Análises fisiológicas avançadas diretamente no telemóvel:
+• <b>HRV e limiar DFA-a1 em tempo real</b>: Intervalos RR batimento a batimento, DFA-a1 e rMSSD ao vivo com 3 zonas, teste em patamares guiado DFA-a1, Morning HRV Readiness e sincronização Health Connect.
+• <b>Métricas Coggan</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) e Variability Index (VI).
+• <b>Bateria Skiba W' e gráfico PMC</b>: Reserva anaeróbica em tempo real (CP/W' de 2 pontos), gráfico PMC longitudinal (CTL, ATL, TSB, ACWR), fator de eficiência (EF) e desacoplamento aeróbico (Pw:Hr %).
 
-<b>NAVEGAÇÃO, ROTAS HABITUAIS E SEGMENTOS LIVE</b>
-• <b>Rotas frequentes (Lieblingsstrecken)</b>: Reconhecimento automático de percursos habituais, nomes automáticos e histórico de recordes.
-• <b>Strava Live Segments e subidas</b>: Acompanhe o seu progresso contra o seu recorde pessoal ou KOM com perfil altimétrico em direto.
-• <b>Navegação de percursos</b>: Importe ficheiros GPX ou rotas do Strava e siga-os em mapas vetoriais nítidos.
-• <b>Calibração barométrica</b>: Altitude barométrica calibrada através de locais de referência conhecidos.
-• <b>Campainha eletrónica</b>: Campainha de guiador integrada e audível por cima das instruções sonoras e da música.
+<b>NAVEGAÇÃO, ROTAS HABITUAIS E PERIODS 2.0</b>
+• <b>Rotas frequentes (Lieblingsstrecken)</b>: Reconhecimento e nomeação automáticos de percursos habituais com comparação de recordes pessoais.
+• <b>Strava Live Segments e subidas</b>: Acompanhe o progresso face ao PR e KOM com perfil altimétrico, navegação de rotas GPX/Strava e campainha eletrónica integrada.
+• <b>Periods 2.0 e UI Compose</b>: Grelhas anuais de atividade por modalidade em Jetpack Compose Material 3 com modo escuro AMOLED.
 
-<b>PERIODS 2.0 E ANÁLISE MULTIANUAL</b>
-• <b>Grelhas de atividade</b>: Mapas anuais de contribuição estilo GitHub que mostram a consistência por modalidade.
-• <b>Interface Jetpack Compose</b>: Design moderno Material 3 com modo escuro AMOLED para poupar bateria.
+<b>SOBERANIA DOS DADOS, FREE CORE E APOIADORES</b>
+Os seus dados pertencem-lhe. Todos os treinos ficam guardados localmente numa base de dados SQLite no seu equipamento.
+• <b>Suporte nativo .FIT e tríade na nuvem</b>: Exportação e importação offline em .FIT, TCX, GPX e CSV, com sincronização automática para o Google Drive, Dropbox e Strava à sua escolha.
+• <b>Modelo transparente Free Core vs. Supporter</b>: A gravação de treinos, os mapas, todos os sensores internos do smartphone (GPS, Google Fused, ATT-Fused, barómetro/altitude), 1 sensor externo BLE/ANT+ (ex. banda cardíaca) e a exportação offline GPX/TCX/FIT permanecem 100% gratuitos e sem anúncios para sempre. Qualquer plano Supporter «pague o que quiser» desbloqueia sensores externos ilimitados e financia diretamente o desenvolvimento contínuo.
 
-<b>SOBERANIA DOS DADOS E TRÍADE NA NUVEM</b>
-Os seus dados pertencem-lhe a si. Todos os treinos ficam guardados numa base de dados SQLite local no seu equipamento.
-• <b>Suporte nativo .FIT</b>: Exportação e importação no formato FIT, além de compatibilidade com TCX, GPX e CSV.
-• <b>Cópia de segurança na nuvem</b>: Sincronização automática com o Google Drive, Dropbox e Strava.
-• <b>100% privado e sem anúncios</b>: Sem registo obrigatório, sem rastreadores comerciais e modelo Supporter acessível.
-
-Criado e aperfeiçoado continuamente há mais de 15 anos por e para atletas de resistência.
+Desenvolvido continuamente há mais de 15 anos por e para atletas de resistência.
