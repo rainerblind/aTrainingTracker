@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.140  
+**Version**: 1.0.143  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 90
+**Total Tests**: 91
 
 ---
 
@@ -2050,12 +2050,30 @@
   5. *`FootPodCalibrationHistoryChart` Dual-Surface Mounting, Visual `Rule 8.5` Evidence & 9-Locale/Governance Parity (`TST-SEN-044.5`, `FootPodCalibrationUiAndChartTest.kt`, `TranslationParityTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`)*:
   • Verify chart Y-axis `%.3f` scaling + `1.000` baseline inclusion, localized X-axis date collision guard, empty/multi-source rendering across Light/Dark/AMOLED and `de` `360 dp` `1.3x` PNG captures (`Rule 8.5` inspected via `read_file`), and live Compose rendering in `EditEquipmentDialog` (running shoe with history); verify `TranslationParityTest`, `ArchitectureConformanceContractTest` (all LoC ceilings), and `DetailedDesignParityContractTest`.
 
+### TST-SEN-045: ANT+ Foot Pod Lazy `CALORIES` Registration, Accumulation & Lifecycle Teardown Verification (`ATT-10482`) [Verified]
+- **Requirement(s)**: `REQ-SEN-045` (`REQ-SEN-045.1`–`REQ-SEN-045.3`)
+- **Verification Method**: Unit, Integration
+- **Component**: `app/src/test/java/com/atrainingtracker/banalservice/devices/ant_plus/ANTRunSpeedDeviceTest.kt`
+- **Target Suites**: `ANTRunSpeedDeviceTest.kt`, `FootPodCalibratorTest.kt`, `DeviceTypeSensorMappingTest.kt`, `ActivityTypeTest.kt`, `BanalServiceOffMainDbTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`
+- **Procedure & Expected Results**:
+  1. *Zero-Emission Suppression & Unmasked Coexistence (`TST-SEN-045.1`, `ANTRunSpeedDeviceTest.kt`)*:
+  • Instantiate `ANTRunSpeedDevice` with a real Robolectric `MySensorManager`, invoke `registerSensors()`, and deliver `0` (repeatedly), negative (`-5`), and out-of-range (`Long.MAX_VALUE`) calorie callbacks; assert `getSensor(CALORIES) == null`, `MySensorManager.getSensor(CALORIES) == null`, `CALORIES !in getAccumulatedSensorTypeSet()`, and all 6 core SDM sensors remain registered.
+  • Co-register an active `CALORIES` sensor from another device and verify `ANTRunSpeedDevice` emitting `0` never replaces or masks the active `ProxySensor` source.
+  2. *Dynamic Registration, Baseline Delta Accuracy, Pause Gating & Resume Rehydration (`TST-SEN-045.2`, `ANTRunSpeedDeviceTest.kt`)*:
+  • Feed `0 -> 5 -> 12` during active tracking and assert lazy registration on `5` delivers `5` immediately without a transient `0` push, then `12` kcal in both `ANTRunSpeedDevice` and `MySensorManager` (`CALORIES in getAccumulatedSensorTypeSet()`).
+  • Feed `100 -> 115` without prior `0` and assert clean anchoring (`0` then `15` kcal, zero phantom `+100` jump); verify paused/non-tracking state suppresses increment (`respectPause = true`), pre-seeded `MySensorManager.setInitialValue(CALORIES, 250)` rehydrates `250 + delta`, and subsequent `0 -> 3` hardware counter reset re-anchors safely.
+  3. *Disconnect Teardown, Late Disconnected Packet Rejection, Session Reset, Post-Shutdown Isolation & Contract Parity (`TST-SEN-045.3`, `ANTRunSpeedDeviceTest.kt`, `FootPodCalibratorTest.kt`, `DeviceTypeSensorMappingTest.kt`, `ActivityTypeTest.kt`, Contract Suites)*:
+  • After positive calorie registration, call `unregisterSensors()` and assert `mCaloriesSensor` is deactivated (`!isActivated()`), unregistered from `MySensorManager` (`ProxySensor.sourceSensor == null`), removed from `ANTRunSpeedDevice`, and not resurrected by a subsequent `registerSensors()` until new positive calorie data arrives; verify a late/buffered `cal > 0` packet arriving after `unregisterSensors()` (before reconnect `registerSensors()`) is dropped without registering a zombie `CALORIES` sensor; verify `onAccumulatorsReset()` clears cached zero-baseline and resets active `CALORIES` to `0`; verify `shutDown()` followed by late `cal > 0` never re-registers `CALORIES`; exercise concurrent callback vs teardown stress without NPE/zombie state; verify regression + LoC/SWE.3 (`banal_service.md`)/ABI contract suites pass.
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.143` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `TST-SEN-045` (`.1`–`.3`) to `[Verified]` (`52/52` Tier-1 targeted unit/contract PASS across 9 suites incl. `ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10482/`). |
+| `1.0.142` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Gate 3 `ATT-10540` Rev 1 refinement of `[Planned]` `TST-SEN-045.2`/`.3`: added explicit disconnected late `cal > 0` drop check (before reconnect `registerSensors()`) and pre-seeded first-sample non-transient-`0` assertion. |
+| `1.0.141` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Added `[Planned]` `TST-SEN-045` (`.1`–`.3`, linked to `REQ-SEN-045`) covering `ANTRunSpeedDevice` zero-calorie suppression & coexistence, lazy positive-calorie registration with baseline/pause/resume accuracy, and disconnect/reset/shutdown teardown + concurrency/contract parity (`N/A - 0 string changes`). |
 | `1.0.140` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Stage 6 Bounce 1/5 heal on `TST-SEN-044.2`: added `FootPodCalibrationSessionCoordinatorTest.kt` (`onRawGnssSample` hydration/Auto-Calibrate OFF/shoe vs fallback persistence + broadcast, `onNonTrackingMode(PAUSED/READY)`, `flushConvergedOnWorkoutEnd` -> ERTS interplay, `ItpmsLocationBridge` pre-wheel `RUN_SPEED` routing) and extended `FootPodPostWorkoutCalibratorTest.kt` with own-workout `ONLINE_GNSS` flush non-staleness + broadcast and live-scope vs differing workout-shoe raw-distance reconstruction regression tests. |
 | `1.0.139` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Promoted `TST-SEN-044` (`.1`–`.5`) to `[Verified]` (`100%` PASS across `20` targeted unit/migration/UI/contract suites including `FootPodCalibratorTest`, `FootPodPostWorkoutCalibratorTest`, `FootPodCalibrationDbAndMigrationTest`, `FootPodCalibrationUiAndChartTest`, `BTLERunSpeedDeviceTest`, `DevicesDatabaseManagerMigrationV14..V18Test`, `EquipmentDeduplicationMigrationTest`, `ItpmsCalibrationCarryOverStoreTest`, `ItpmsLocationBridgeAndSyncTest`, `TranslationParityTest`, `DatabaseSchemaRegistryParityContractTest`, `SqliteSchemaParityContractTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest`; Light/Dark/AMOLED & `de` `360 dp` `1.3x` `Rule 8.5` PNGs inspected via `read_file`; bundle `docs/engineering/test_evidence/tickets/ATT-10477/`). |
 | `1.0.138` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Added `[Planned]` `TST-SEN-044` (`.1`–`.5`, linked to `REQ-SEN-044`) covering `FootPodCalibrator` math/gating & raw incremental pod distance, online & post-workout ERTS calibration passes with `Auto-Calibrate OFF` guard, `Devices.db` v19 & `Equipment.db` v7 `onCreate`/`onUpgrade` parity + per-shoe precedence & reconciliation merge, `FootPodCalibrationSection` draft controls, and `FootPodCalibrationHistoryChart` dual-surface Compose UI + `Rule 8.5` PNG & 9-locale parity. |

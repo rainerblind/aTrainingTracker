@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.130  
+**Version**: 1.0.133  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, rearview radar acquisition/alerts/tail-light control, Bluetooth/ANT+ connectivity, kinematic sensor fusion, HRV signal quality, and tracking cockpit resilience (Feature-Structured Pilot Domain — `ATT-9522` / Finding `C-08`).  
-**Total Requirements**: 53
+**Total Requirements**: 54
 
 ---
 
@@ -1957,6 +1957,32 @@
 • *Given* a running shoe or Foot Pod with recorded history, *When* opening `EditEquipmentDialog` or `EditDeviceDialog`, *Then* `FootPodCalibrationHistoryChart` renders chronological progression with `%.3f` Y-axis, localized date X-axis, `1.000` baseline reference, and current value.
 • *Given* steep uphill/downhill (`|slope| > 3.5%`), walking (`cadence < 65` or `speed < 1.5 m/s`), or sharp turns (`|yawRate| >= 4.0 deg/s`), *When* online or post-workout calibration runs, *Then* those intervals are gated out and do not corrupt `k`.
 
+### REQ-SEN-045: Lazy Sensor-Presence Registration & Teardown for ANT+ Foot Pod Calories (`ATT-10482`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-045`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ANTRunSpeedDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: ANT+ Stride Speed & Distance foot pods that do not emit calorie telemetry (such as the Garmin SDM Foot Pod observed in Workout `8486`) previously triggered unconditional registration of a `0 kcal` `MyIntegerAccumulatorSensor`, polluting `AccumulatedSensors`, 1-Hz sample tables, summaries, and exports with dead zeros and risking masking active calorie sources. Applying Rule 52 lazy sensor-presence registration and symmetric disconnect/shutdown teardown eliminates phantom `CALORIES = 0` streams while preserving full calorie tracking for SDM pods that emit positive calorie counts (`ATT-10482`).
+- **Description**:
+  - **REQ-SEN-045.1** (*Zero-Emission Suppression & Lazy Registration on Positive Calorie Data*): An ANT+ Stride Speed & Distance foot pod (`DeviceType.RUN_SPEED`) SHALL register `SensorType.CALORIES` into `MySensorManager` strictly upon receiving a valid positive cumulative calorie reading (`0 < cumulativeCalories <= Integer.MAX_VALUE`) rather than during initial sensor registration, ensuring foot pods emitting only zero or absent calorie pages never populate `CALORIES` in `MySensorManager`, `mAccumulatedSensorTypeSet`, workout samples, or summaries and never mask any other active calorie source.
+  - **REQ-SEN-045.2** (*Baseline-Accurate Accumulation, Pause Gating & Resume Rehydration*): Upon dynamic registration of `SensorType.CALORIES`, the ANT+ foot pod SHALL accumulate strictly non-negative calorie deltas while respecting active tracking/pause state and preserving resumed `MySensorManager` initial calorie values—accounting for any prior observed zero baseline (`0 -> N` yields `+N` kcal when actively tracking) while anchoring directly on pre-populated non-zero hardware counters (`B -> B + d` yields `+d` kcal without a phantom `+B` jump) and rejecting negative or out-of-range (`> Integer.MAX_VALUE`) calorie payloads.
+  - **REQ-SEN-045.3** (*Disconnect Teardown, Session Reset & Post-Shutdown Isolation*): The ANT+ foot pod SHALL enforce symmetric lifecycle teardown for `SensorType.CALORIES`: deactivating, unregistering from `MySensorManager`, removing any dynamically registered calorie sensor, clearing cached zero-baseline state, and rejecting late/buffered calorie callbacks while disconnected (`unregisterSensors()`) until reconnection (`registerSensors()`) so neither late disconnected packets nor reconnect can resurrect `CALORIES` without fresh positive data; clearing cached zero-baseline state on session accumulator reset (`onAccumulatorsReset()`); and ignoring subsequent late calorie callbacks after permanent teardown (`shutDown()`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-SEN-045` targeting `ANTRunSpeedDevice.java`, extending Rule 52 sensor-presence gating (`ATT-4368`), `ANTHeartRateDevice` lazy `RR_INTERVAL` registration (`REQ-CON-027`), and `REQ-SEN-043.4` (`ATT-10471` observed-only `AccumulatedSensors`).
+2. *Historical Origin & Commit Trace*: Legacy `ANTRunSpeedDevice.addSensors()` pre-dates Rule 52; `ATT-10477` (`REQ-SEN-044`) updated `ANTRunSpeedDevice` distance calibration without changing `mCaloriesSensor`.
+3. *Root Reason for Existing Formulation*: Early ANT+ SDM implementation eagerly registered all 7 `AntPlusStrideSdmPcc` sensors assuming every foot pod populated calorie pages.
+4. *Preservation of Core Invariants*: Preserves all 6 core SDM sensors (`CADENCE`, `SPEED_mps`, `PACE_spm`, `DISTANCE_m`, `DISTANCE_m_LAP`, `STRIDES`), `ATT-10477` `RawFootPodDistanceProvider` incremental distance & `mDistanceLock`, `DeviceType.CALORIES -> {RUN_SPEED}`, `ActivityType` `CALORIES` visibility, `BTLERunSpeedDevice` parity, `TrackerService` resume `setInitialSensorValue(CALORIES, ...)`, and `0` DB/UI/string changes.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an `ANTRunSpeedDevice` connected to a Garmin Foot Pod emitting `cumulativeCalories == 0` or no calorie pages, *When* a workout is tracked, *Then* `SensorType.CALORIES` is never registered in `ANTRunSpeedDevice` or `MySensorManager`, `CALORIES` is absent from `getAccumulatedSensorTypeSet()`, and any other active calorie source remains unmasked.
+• *Given* an `ANTRunSpeedDevice` connected to an SDM pod emitting valid `cumulativeCalories > 0`, *When* the first positive reading arrives, *Then* `mCaloriesSensor` is dynamically registered and accumulates accurate pause-gated deltas (including `0 -> N` zero-baseline capture, `B -> B + d` non-zero counter anchoring, and resumed `MySensorManager` initial values).
+• *Given* a dynamically registered `mCaloriesSensor`, *When* the foot pod disconnects (`unregisterSensors()`) or shuts down (`shutDown()`), *Then* `mCaloriesSensor` is cleanly deactivated, unregistered from `MySensorManager`, and removed from `ANTRunSpeedDevice`, reconnect does not resurrect it until new positive data arrives, and post-shutdown callbacks are ignored.
+
 ---
 
 ## 8. Retired & Superseded Requirements (Traceability Archive)
@@ -2129,6 +2155,9 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.133` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `REQ-SEN-045` (`.1`–`.3`) to `[Verified]` following `52/52` Tier-1 targeted unit/contract PASS (`ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `BanalServiceOffMainDbTest` `ANTRunSpeedDevice` test `1/1`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` `0` findings, SWE.3 `banal_service.md` `v1.0.41` parity, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10482/`. |
+| `1.0.132` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Gate 3 `ATT-10540` Rev 1 refinement of `[Planned]` `REQ-SEN-045.3`: explicitly specified rejecting late/buffered calorie callbacks while disconnected (`unregisterSensors()`) until reconnection (`registerSensors()`). |
+| `1.0.131` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Added `[Planned]` `REQ-SEN-045` (`.1`–`.3`, linked to `TST-SEN-045` and `SYSREQ-TRK-001`/`003`) for Rule 52 lazy `SensorType.CALORIES` registration, baseline-accurate pause/resume accumulation, and disconnect/reset/shutdown teardown on `ANTRunSpeedDevice` (`N/A - 0 string changes`). |
 | `1.0.130` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Promoted `REQ-SEN-044` (`.1`–`.5`) to `[Verified]` following `100%` targeted unit/migration/UI/contract PASS (`FootPodCalibratorTest`, `FootPodPostWorkoutCalibratorTest`, `FootPodCalibrationDbAndMigrationTest`, `FootPodCalibrationUiAndChartTest`, `BTLERunSpeedDeviceTest`, `DevicesDatabaseManagerMigrationV14..V18Test`, `EquipmentDeduplicationMigrationTest`, `ItpmsCalibrationCarryOverStoreTest`, `ItpmsLocationBridgeAndSyncTest`, `EditDeviceDialogDraftLocaleRotationTest`, `EditDeviceWheelCircumferenceTest`, `TranslationParityTest`, `DatabaseSchemaRegistryParityContractTest`, `SqliteSchemaParityContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), `Rule 8.5` Light/Dark/AMOLED & `de` `360 dp` `1.3x` PNG inspection, SWE.2/3 doc parity, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10477/`. |
 | `1.0.129` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Added `[Planned]` `REQ-SEN-044` (`.1`–`.5`, linked to `TST-SEN-044` and `SYSREQ-TRK-001`/`004`/`010`) for dual-stage Foot Pod auto-calibration (online Kalman + post-workout ERTS), glitch-free incremental raw distance on `ANTRunSpeedDevice`/`BTLERunSpeedDevice`, `Devices.db` v19 `footPodAutoCalibrate` + `Equipment.db` v7 per-shoe factor/history & reconciliation migration, `FootPodCalibrationSection` draft controls, and `FootPodCalibrationHistoryChart` in both `EditEquipmentDialog` and `EditDeviceDialog` with 9-locale `strings_footpod.xml` parity. |
 | `1.0.128` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Promoted `REQ-CON-076` (`.1`–`.4`) to `[Verified]` following targeted unit/contract verification (`PairedDeviceSearchQueuePlannerTest`, `DeviceManagerSearchQueueTest`, `DeviceManagerQuotaClampingTest`, `BANALServiceLifecycleTest`, `BANALServiceSportInferenceTest`, `BanalServiceOffMainDbTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`, `ControlTrackingViewModelQuotaTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), SWE.3 `banal_service.md` (`v1.0.38`) parity, and `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10470/`. |

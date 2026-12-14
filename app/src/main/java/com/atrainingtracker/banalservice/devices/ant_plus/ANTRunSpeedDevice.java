@@ -29,12 +29,6 @@ import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc;
-import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc.ICalorieDataReceiver;
-import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc.IDistanceReceiver;
-import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc.IInstantaneousCadenceReceiver;
-import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc.IInstantaneousSpeedReceiver;
-import com.dsi.ant.plugins.antplus.pcc.AntPlusStrideSdmPcc.IStrideCountReceiver;
-import com.dsi.ant.plugins.antplus.pcc.defines.EventFlag;
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc;
 import com.dsi.ant.plugins.antplus.pccbase.PccReleaseHandle;
 
@@ -47,9 +41,14 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
     private static final String TAG = "ANTRunSpeedDevice";
     private static final boolean DEBUG = BANALService.getDebug(false);
     private final Object mDistanceLock = new Object();
+    private final Object mCaloriesLock = new Object();
     private double mLastRawHardwareDistance = Double.NaN;
     private double mRawCumulativeDistanceMeters = 0.0;
     private double mCalibratedCumulativeDistanceMeters = 0.0;
+    private boolean mHasZeroCalorieBaseline = false;
+    private boolean mCaloriesRegistrationAllowed = false;
+    private boolean mIsCaloriesShutDown = false;
+    private long mCaloriesLifecycleGen = 0L;
     protected MySensor<Double> mCadenceSensor;
     protected MySensor<Double> mSpeedSensor;
     protected MySensor<Double> mPaceSensor;
@@ -75,7 +74,6 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
         mDistanceSensor = new MyDoubleAccumulatorSensor(this, SensorType.DISTANCE_m, true);
         mLapDistanceSensor = new MyDoubleAccumulatorSensor(this, SensorType.DISTANCE_m_LAP, true);
         mStridesSensor = new MyIntegerAccumulatorSensor(this, SensorType.STRIDES, true);
-        mCaloriesSensor = new MyIntegerAccumulatorSensor(this, SensorType.CALORIES, true);
 
         addSensor(mCadenceSensor);
         addSensor(mSpeedSensor);
@@ -83,7 +81,6 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
         addSensor(mDistanceSensor);
         addSensor(mLapDistanceSensor);
         addSensor(mStridesSensor);
-        addSensor(mCaloriesSensor);
     }
 
     @Override
@@ -108,6 +105,7 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
     @Override
     protected void registerSensors() {
         super.registerSensors();
+        synchronized (mCaloriesLock) { if (!mIsCaloriesShutDown) mCaloriesRegistrationAllowed = true; }
         if (mContext != null && mDeviceId > 0L) {
             try {
                 com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
@@ -120,7 +118,7 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
     protected void subscribeSpecificEvents() {
         synchronized (mDistanceLock) { mLastRawHardwareDistance = Double.NaN; }
         if (mStrideSdmPcc == null) return;
-        mStrideSdmPcc.subscribeCalorieDataEvent((ts, flags, cal) -> mCaloriesSensor.accumulate((int) cal));
+        mStrideSdmPcc.subscribeCalorieDataEvent((ts, flags, cal) -> processCalorieMeasurement(cal));
         mStrideSdmPcc.subscribeDistanceEvent((ts, flags, dist) -> processRawDistanceMeasurement(dist));
         mStrideSdmPcc.subscribeInstantaneousCadenceEvent((ts, flags, cad) -> {
             if (cad != null) mCadenceSensor.newValue(cad.doubleValue());
@@ -139,12 +137,71 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
     }
 
     @Override protected void onNewCalibrationFactor() { /* volatile mCalibrationFactor applied incrementally */ }
-    @Override protected void unregisterSensors() {
-        super.unregisterSensors();
-        synchronized (mDistanceLock) { mLastRawHardwareDistance = Double.NaN; }
-    }
+    @Override protected void onAccumulatorsReset() { super.onAccumulatorsReset(); synchronized (mCaloriesLock) { mHasZeroCalorieBaseline = false; } }
+    @Override protected void unregisterSensors() { clearCaloriesSensor(false); super.unregisterSensors(); synchronized (mDistanceLock) { mLastRawHardwareDistance = Double.NaN; } }
+    @Override public void shutDown() { clearCaloriesSensor(true); super.shutDown(); }
     @Override public double getRawCumulativeDistanceMeters() { synchronized (mDistanceLock) { return mRawCumulativeDistanceMeters; } }
     @Override public double getActiveCalibrationFactor() { return mCalibrationFactor; }
+
+    /** Lazily creates, pre-seeds, and registers CALORIES on first positive reading (REQ-SEN-045). */
+    private void processCalorieMeasurement(long cumulativeCalories) {
+        if (cumulativeCalories < 0L || cumulativeCalories > Integer.MAX_VALUE) return;
+        final MyIntegerAccumulatorSensor existing;
+        final MyIntegerAccumulatorSensor created;
+        final long gen;
+        synchronized (mCaloriesLock) {
+            if (mIsCaloriesShutDown || !mCaloriesRegistrationAllowed) return;
+            if (mCaloriesSensor != null) {
+                existing = mCaloriesSensor; created = null; gen = 0L;
+            } else {
+                if (cumulativeCalories == 0L) { mHasZeroCalorieBaseline = true; return; }
+                boolean seedZeroBaseline = mHasZeroCalorieBaseline;
+                mHasZeroCalorieBaseline = false;
+                gen = mCaloriesLifecycleGen;
+                created = new MyIntegerAccumulatorSensor(this, SensorType.CALORIES, true);
+                if (seedZeroBaseline) created.accumulate(0);
+                created.accumulate((int) cumulativeCalories);
+                mCaloriesSensor = created;
+                existing = null;
+            }
+        }
+        if (existing != null) { existing.accumulate((int) cumulativeCalories); return; }
+        if (mMySensorManager != null) {
+            addAndRegisterSensor(created);
+        } else {
+            addSensor(created);
+            created.activateSensor();
+            if (mContext != null) notifySensorsChanged();
+        }
+        final boolean stale;
+        synchronized (mCaloriesLock) {
+            stale = mIsCaloriesShutDown || !mCaloriesRegistrationAllowed || mCaloriesLifecycleGen != gen || mCaloriesSensor != created;
+        }
+        if (stale) deactivateUnregisterAndRemoveCaloriesSensor(created);
+    }
+
+    private void clearCaloriesSensor(boolean markShutDown) {
+        final MyIntegerAccumulatorSensor toRemove;
+        synchronized (mCaloriesLock) {
+            if (markShutDown) mIsCaloriesShutDown = true;
+            mCaloriesRegistrationAllowed = false;
+            mCaloriesLifecycleGen++;
+            mHasZeroCalorieBaseline = false;
+            toRemove = mCaloriesSensor;
+            mCaloriesSensor = null;
+        }
+        if (toRemove != null) deactivateUnregisterAndRemoveCaloriesSensor(toRemove);
+    }
+
+    private void deactivateUnregisterAndRemoveCaloriesSensor(MyIntegerAccumulatorSensor target) {
+        target.deactivateSensor();
+        if (mMySensorManager != null) mMySensorManager.unregisterSensor(target);
+        removeCaloriesSensorIfSame(target);
+    }
+
+    private synchronized void removeCaloriesSensorIfSame(MyIntegerAccumulatorSensor expected) {
+        if (getSensor(SensorType.CALORIES) == expected) removeSensor(SensorType.CALORIES);
+    }
 
     private void processRawDistanceMeasurement(@androidx.annotation.Nullable BigDecimal cumulativeDistance) {
         if (cumulativeDistance == null) return;
@@ -167,6 +224,7 @@ public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistance
         if (mLapDistanceSensor != null) mLapDistanceSensor.accumulate(calibratedTotal);
     }
 
+    @androidx.annotation.VisibleForTesting public void onCalorieDataForTesting(long cumulativeCalories) { processCalorieMeasurement(cumulativeCalories); }
     @androidx.annotation.VisibleForTesting public void onDistanceMeasurementForTesting(@androidx.annotation.Nullable BigDecimal d) { processRawDistanceMeasurement(d); }
     @androidx.annotation.VisibleForTesting public void setCalibrationFactorForTesting(double f) { synchronized (mDistanceLock) { mCalibrationFactor = f; } }
     @androidx.annotation.VisibleForTesting public double getCalibratedCumulativeDistanceForTesting() { synchronized (mDistanceLock) { return mCalibratedCumulativeDistanceMeters; } }
