@@ -150,6 +150,7 @@
 | P1 | `ATT-10481` | `Pending merge` | 2026-12-14 | `severity-major` · Fix forest-canopy GNSS Doppler speed under-reading and ERTS position-vs-distance (-5.6%) shortfall on sensor-free runs | `anthropic_upstream_outage` (probe `8b86a43d-70fe-48ef-b9ed-bfdfddf2e57f`, rev `c41ec4e5-1b69-4414-929d-39a3e913e3bc`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10478` | `Pending merge` | 2026-12-14 | `tier-a` · Fuse Auto-Calibrated Foot Pod (RUN_SPEED) into ATT Fused Live EKF and ERTS Post-Workout Smoother | `anthropic_upstream_outage` (probe `ec139ae9-dca9-4b8d-88f0-05e6bf70446f`, rev `a645c8c5-dea5-4708-a9f4-db41dcae243c`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10482` | `Pending merge` | 2026-12-14 | `tier-a` · Prevent ANTRunSpeedDevice from unconditionally registering and recording dead CALORIES = 0 stream | `anthropic_upstream_outage` (probe `5dc01594-0aef-4236-8e89-21fed2f5c410`, rev `f98062e1-50cd-4b7c-8dde-cd6ef84b2b9b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10479` | `23df6653` | 2026-12-14 | `tier-a` · ANT+ HRM Page 4 (previousHeartBeatEventTime) lossless RR recovery for single-packet RF drops (deltaC == 2) | `anthropic_upstream_outage` (probe `716cad85-a131-4714-ae09-e1076e78cbbf`, rev `843f22c9-f770-4def-8151-601cd5d6d540`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
