@@ -828,9 +828,9 @@ class WorkoutDataMapper(
         rawMaxVal: Double?, maxPos: com.google.android.gms.maps.model.LatLng?,
         forceSpeedLabel: Boolean = false
     ): ExtremaDataRow? {
-        val min = rawMinVal?.let { sensorType.myFormatter.format(it) }
-        val avg = avgVal?.let { sensorType.myFormatter.format(it) }
-        val max = rawMaxVal?.let { sensorType.myFormatter.format(it) }
+        val min = rawMinVal?.let { formatExtremaSensorValue(sensorType, it) }
+        val avg = avgVal?.let { formatExtremaSensorValue(sensorType, it) }
+        val max = rawMaxVal?.let { formatExtremaSensorValue(sensorType, it) }
 
         val isRunningDynamics = sensorType.subCategory == SensorSubCategory.RUNNING_DYNAMICS
         val iconResId = when {
@@ -852,7 +852,7 @@ class WorkoutDataMapper(
 
         val data = ExtremaDataRow(
             sensorLabel = context.getString(sensorType.shortNameId),
-            unitLabel = context.getString(com.atrainingtracker.trainingtracker.MyHelper.getUnitsId(sensorType)),
+            unitLabel = resolveExtremaUnitLabel(context, sensorType),
             minValue = min,
             minLatLng = minPos,
             avgValue = avg,

@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 1 of 3)
 
 **Document ID**: `DOC-TST-UI-P1`  
-**Version**: 1.0.5  
+**Version**: 1.0.6  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part1`  
 **Prefixes**: `UI`, `UNT`  
@@ -118,8 +118,8 @@
 ### TST-UI-011: **Formatting** [Verified]
 - **Requirement(s)**: `REQ-UI-011`
 - **Component**: **Formatting**
-- **Test Description**: Verify that units in data rows are surrounded by square brackets (e.g., `[km/h]`).
-- **Verification Evidence**: Verified (`ATT-8330`, SHA `3e20473b`, Gate 4 `129/129` PASS across 30 suites): `WorkoutExtremaUiTest.kt` (`WorkoutExtremaUiTest.workoutExtrema_verifiesBracketsNotationTypographyHierarchyAlignmentAndAlphas_TST_UI_011_015_019_020_059`)
+- **Test Description**: Verify that units in data rows are surrounded by square brackets (e.g., `[km/h]`), and that `GROUND_CONTACT_BALANCE` extrema rows emit the localized left-share unit badge `[% <L>]` across all 9 locales (`en`/`de`/`nl`/`pl` `[% L]`, `es` `[% I]`, `fr` `[% G]`, `it` `[% S]`, `pt` `[% E]`, `ja` `[% 左]`) with single-line 1-decimal `min`/`Ø`/`max` values and zero wrapping or overlap at `360.dp` / `130%` font scale (`ATT-10485`).
+- **Verification Evidence**: Verified (`ATT-8330`, SHA `3e20473b`, Gate 4 `129/129` PASS across 30 suites; refined `ATT-10485`, `32/32` PASS across 6 suites + `:app:detekt` `0` findings): `WorkoutExtremaUiTest.kt` (`workoutExtrema_verifiesBracketsNotationTypographyHierarchyAlignmentAndAlphas_TST_UI_011_015_019_020_059`, `resolveExtremaUnitLabel_andFormatExtremaSensorValue_groundContactBalanceAcrossAll9Locales_ATT_10485`, `workoutExtrema_groundContactBalance_rendersSingleLineWithoutOverlapAt360dpAnd130PctDe_ATT_10485`, `workoutExtrema_groundContactBalance_rendersCleanlyInEnglishAt360dp_ATT_10485`), `WorkoutDataMapperExtremaTest.kt`, `LiveWorkoutCardStateStoreTest.kt`, `RunningDynamicsFormattersAndMathTest.kt` (`docs/engineering/test_evidence/tickets/ATT-10485/`).
 
 ### TST-UI-012: **Hierarchy** [Verified]
 - **Requirement(s)**: `REQ-UI-011`
@@ -3945,3 +3945,4 @@
 | `1.0.2` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted 47 verified UI Design System TSTs (`TST-UNT-003..014`, `TST-UI-011..108`) to `[Verified]` using Gate 4 `129/129` PASS evidence (SHA `3e20473b`, `Rule 7.5`); preserved `TST-UI-055` (`[Verified]`) and retained 18 Bucket C TSTs at `[Implemented]`; rebalanced `TST-UI-250..254` to `part3` to comply with `<= 4,000` line shard limit (`REQ-PRO-093.3`). |
 | `1.0.3` | 2026-11-22 | Lane 2 Author (`ATT-9355`, `--as agent1`) | `ATT-9355` | Updated `TST-UI-168` (`[Verified]`) for swapped `CADENCE`/`HEART_RATE` canonical order in `TelemetryChartStackVisibilityTest.kt` and `MapDetailLayoutTest.kt` (`SPEED_PACE → SLOPE → CADENCE → POWER → HEART_RATE → W_PRIME_BAL → HRV_DFA_A1 → HRV_RMSSD`). |
 | `1.0.5` | 2026-11-28 | Lane 3 Author (`ATT-9816`, `--as agent1`) | `ATT-9816` | Updated `TST-UI-232` (`[Verified]`) with `ElevationProfilePathSanitizerTest.resolveReadableDistanceStep_preservesFullWidthStepAndScalesNarrowPlotsEvenly` and `LiveElevationProfileRegressionUiTest` (`411.dp` Light/Dark `2 4 6 8 9.65 km` even spacing & `10.dp` boundary clearance, `docs/engineering/test_evidence/tickets/ATT-9816/`). |
+| `1.0.6` | 2026-12-14 | Lane 3 Author (`ATT-10485`, `--as agent1`) | `ATT-10485` | Extended `TST-UI-011` (`[Verified]`) covering 9-locale `GROUND_CONTACT_BALANCE` `[% <L>]` unit badges, single-line 1-decimal numeric extrema values, and zero-wrap/zero-overlap rendering at `360.dp` / `130%` font scale (`32/32` PASS across 6 suites, `:app:detekt` `0` findings, `docs/engineering/test_evidence/tickets/ATT-10485/`). |

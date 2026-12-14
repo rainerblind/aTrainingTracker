@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.aftermath
 
 import android.content.Context
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.MyUnits
@@ -171,5 +172,78 @@ class WorkoutDataMapperExtremaTest {
         assertNotNull(noMaxSpeedPaceRow)
         assertEquals(SensorType.PACE_spm, noMaxSpeedPaceRow!!.sensorType)
         assertFalse("speedMax <= 0.001 must mark derived pace min irrelevant", noMaxSpeedPaceRow.isMinRelevant)
+    }
+
+    @Test
+    fun createExtremaRow_groundContactBalance_emitsLocalizedLeftUnitAndSingleLineNumericValues_ATT_10485() {
+        every { mockContext.getString(R.string.ground_contact_balance_short) } returns "BKZ-Bal."
+        every { mockContext.getString(R.string.gct_balance_left_short) } returns "L"
+        Locale.setDefault(Locale.GERMANY)
+
+        val germanRow = invokeCreateExtremaRow(
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            rawMinVal = 46.8,
+            avgVal = 50.9,
+            rawMaxVal = 53.5
+        )
+        assertNotNull(germanRow)
+        assertEquals("BKZ-Bal.", germanRow!!.sensorLabel)
+        assertEquals("% L", germanRow.unitLabel)
+        assertEquals("46,8", germanRow.minValue)
+        assertEquals("50,9", germanRow.avgValue)
+        assertEquals("53,5", germanRow.maxValue)
+        assertTrue(germanRow.isMinRelevant)
+        assertTrue(germanRow.boldAvg)
+        assertEquals(SensorType.GROUND_CONTACT_BALANCE, germanRow.sensorType)
+
+        // English decimal separator
+        every { mockContext.getString(R.string.ground_contact_balance_short) } returns "GCT Bal."
+        every { mockContext.getString(R.string.gct_balance_left_short) } returns "L"
+        Locale.setDefault(Locale.US)
+        val englishRow = invokeCreateExtremaRow(
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            rawMinVal = 46.8,
+            avgVal = 50.9,
+            rawMaxVal = 53.5
+        )
+        assertNotNull(englishRow)
+        assertEquals("% L", englishRow!!.unitLabel)
+        assertEquals("46.8", englishRow.minValue)
+        assertEquals("50.9", englishRow.avgValue)
+        assertEquals("53.5", englishRow.maxValue)
+
+        // French / Japanese localized directional markers
+        every { mockContext.getString(R.string.gct_balance_left_short) } returns "G"
+        Locale.setDefault(Locale.FRANCE)
+        val frenchRow = invokeCreateExtremaRow(
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            rawMinVal = 46.8,
+            avgVal = 50.9,
+            rawMaxVal = 53.5
+        )
+        assertEquals("% G", frenchRow!!.unitLabel)
+        assertEquals("50,9", frenchRow.avgValue)
+
+        every { mockContext.getString(R.string.gct_balance_left_short) } returns "左"
+        Locale.setDefault(Locale.JAPAN)
+        val japaneseRow = invokeCreateExtremaRow(
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            rawMinVal = 46.8,
+            avgVal = 50.9,
+            rawMaxVal = 53.5
+        )
+        assertEquals("% 左", japaneseRow!!.unitLabel)
+        assertEquals("50.9", japaneseRow.avgValue)
+
+        // Out-of-bounds min renders "--" and marks min irrelevant
+        val outOfBoundsMinRow = invokeCreateExtremaRow(
+            sensorType = SensorType.GROUND_CONTACT_BALANCE,
+            rawMinVal = 105.0,
+            avgVal = 50.9,
+            rawMaxVal = 53.5
+        )
+        assertNotNull(outOfBoundsMinRow)
+        assertEquals("--", outOfBoundsMinRow!!.minValue)
+        assertFalse(outOfBoundsMinRow.isMinRelevant)
     }
 }

@@ -4052,7 +4052,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         value: Double,
         position: LatLng? = null
     ) {
-        val formattedValue = sensorType.myFormatter.format(value)
+        val formattedValue = formatExtremaSensorValue(sensorType, value)
         updateWorkoutInMemory(workoutId) { workout ->
             var updated = workout
 

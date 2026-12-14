@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -37,6 +38,9 @@ import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.core.BadgeBox
 import com.atrainingtracker.trainingtracker.ui.components.core.withBottomBaselineAlignment
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
+
+private const val EXTREMA_LABEL_COLUMN_WEIGHT = 4.3f
+private const val EXTREMA_VALUE_COLUMN_WEIGHT = 1.9f
 
 /**
  * Pure UI state-driven composable rendering the workout extrema values section (REQ-UI-506.3).
@@ -167,16 +171,19 @@ private fun ExtremaRow(
             }
         }
 
-        // Column 1: Sensor Label + Unit (Weight 4)
+        // Column 1: Sensor Label + Unit
         Row(
-            modifier = Modifier.weight(4f),
+            modifier = Modifier.weight(EXTREMA_LABEL_COLUMN_WEIGHT),
             verticalAlignment = Alignment.Bottom
         ) {
             Text(
                 text = label,
+                modifier = Modifier.weight(1f, fill = false),
                 style = if (isHeader) baseStyle else baseStyle.copy(fontSize = 16.sp),
                 color = if (isHeader) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
-                maxLines = 1
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
             if (unit.isNotEmpty() && !isHeader) {
                 Spacer(modifier = Modifier.width(4.dp))
@@ -184,39 +191,49 @@ private fun ExtremaRow(
                     text = "[$unit]",
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Medium),
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
 
-        // Column 2: Min (Weight 2.0)
+        // Column 2: Min
         val isMinDash = min == "-"
         Text(
             text = min,
-            modifier = Modifier.weight(2.0f),
+            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
             style = if (boldMin && !isHeader && !isMinDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
             color = if (isMinDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
 
-        // Column 3: Average (Weight 2.0)
+        // Column 3: Average
         val isAvgDash = avg == "-"
         Text(
             text = avg,
-            modifier = Modifier.weight(2.0f),
+            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
             style = if (((boldAvg && !isHeader) || (isHeader && avg == "Ø")) && !isAvgDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
             color = if (isAvgDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
 
-        // Column 4: Max (Weight 2.0)
+        // Column 4: Max
         val isMaxDash = max == "-"
         Text(
             text = max,
-            modifier = Modifier.weight(2.0f),
+            modifier = Modifier.weight(EXTREMA_VALUE_COLUMN_WEIGHT),
             style = if (boldMax && !isHeader && !isMaxDash) baseStyle.copy(fontWeight = FontWeight.Bold) else baseStyle,
             color = if (isMaxDash) MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Disabled) else color,
-            textAlign = TextAlign.End
+            textAlign = TextAlign.End,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -236,6 +253,15 @@ private fun PreviewAllCoreSensorsUiState() {
                     ExtremaRowUiState(label = "Speed", unit = "km/h", min = "-", avg = "24.5", max = "52.1", iconResId = R.drawable.ic_speed, boldAvg = true),
                     ExtremaRowUiState(label = "Pace", unit = "min/km", min = "4:30", avg = "5:12", max = "6:45", iconResId = R.drawable.ic_speed, boldAvg = true),
                     ExtremaRowUiState(label = "Cadence", unit = "rpm", min = "-", avg = "85", max = "112", iconResId = R.drawable.ic_cadence, boldAvg = true),
+                    ExtremaRowUiState(
+                        label = "GCT Bal.",
+                        unit = "% L",
+                        min = "46.8",
+                        avg = "50.9",
+                        max = "53.5",
+                        iconResId = R.drawable.ic_cadence,
+                        boldAvg = true
+                    ),
                     ExtremaRowUiState(label = "Altitude", unit = "m", min = "150", avg = "210", max = "410", iconResId = R.drawable.ic_altitude, boldMin = true, boldMax = true),
                     ExtremaRowUiState(label = "Temp", unit = "°C", min = "18", avg = "22", max = "25", iconResId = R.drawable.ic_temp_max, boldMin = true, boldMax = true)
                 )

@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 1 of 5)
 
 **Document ID**: `DOC-REQ-UI-P1`  
-**Version**: 1.0.3  
+**Version**: 1.0.4  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `ui_design_system_part1`  
 **Prefixes**: `UI`, `UNT`  
@@ -63,8 +63,9 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `WorkoutExtrema.kt`, `WorkoutDataMapper.kt`
-- **Rationale**: The workout summary SHALL feature a world-class aesthetic for the min/mean/max table, including optimized core metrics, dual Speed/Pace display for runs, bracketed micro-units, bottom-baseline alignment, mathematical average notation (Ø), context-aware bolding, and strict mathematical ordering.
+- **Implementation**: `WorkoutExtrema.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutRepository.kt`, `GroundContactBalanceFormatter.kt`
+- **Rationale**: Ensure high-density min/mean/max telemetry tables remain legible, aligned, and free of line-wrapping or column overlap on compact phone viewports (`360.dp`, up to `130%` font scale) across all 9 locales.
+- **Description**: The workout summary extrema table (`WorkoutExtrema.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutRepository.kt`) SHALL render core metrics and recorded Running Dynamics rows with bracketed micro-units, bottom-baseline alignment, mathematical average notation (`Ø`), context-aware bolding, dual Speed/Pace display for runs, strict mathematical ordering, and single-line `SensorType.GROUND_CONTACT_BALANCE` formatting (`ATT-10485`: localized `[% <L>]` unit badge reusing `R.string.gct_balance_left_short` across all 9 locales and single-line locale-aware 1-decimal `min`/`Ø`/`max` values with zero wrapping or column overlap at `360.dp` / `130%` font scale, while preserving full dual-side `"50,9% L / 49,1% R"` formatting on Cockpit tiles, `RunningDynamicsSummaryCard`, and chart tooltips).
 
 ### REQ-UI-012: Ascent/Descent Priority [Verified]
 - **Tests**: `TST-UI-021`
@@ -3966,3 +3967,4 @@ Specifically:
 | `1.0.1` | 2026-11-19 | Lane A Flash (`ATT-8324`, `--as agent1`) | `ATT-8324` | Promoted `REQ-UI-120` (`TST-PER-010`) and `REQ-UI-125` (`TST-PER-017`) to `[Verified]` in Stage 5 following Robolectric Compose UI, `PeriodsViewModel`, and 9-locale `TranslationParityTest` verification (`Rule 7.5`). |
 | `1.0.2` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted 32 unblocked UI Design System requirements to `[Verified]` following Gate 4 (`3e20473b`, `129/129` PASS, `Rule 7.5`); retained multi-TST blocked `REQ-UI-011` and Bucket C requirements at `[Implemented]`. |
 | `1.0.3` | 2026-12-01 | Lane 1 Author (`ATT-9931`, `--as agent1`) | `ATT-9931` | Updated `REQ-UI-149` citation from retired `KeepTwoSensorsBottomSheet.kt` to `KeepExternalSensorBottomSheet.kt` (`actions = null`, single-select `RadioButton`, Rule 73 stacked CTAs, 1 active external sensor). |
+| `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10485`, `--as agent1`) | `ATT-10485` | Refined `REQ-UI-011` (`WorkoutExtrema.kt`, `WorkoutDataMapper.kt`, `LiveWorkoutCardOverlay.kt`, `WorkoutRepository.kt`, `GroundContactBalanceFormatter.kt`) so `GROUND_CONTACT_BALANCE` extrema rows emit localized `[% <L>]` unit badges across all 9 locales and single-line 1-decimal numeric values without wrapping or column collision at `360.dp` / `130%` font scale, while preserving dual-side formatting elsewhere. |
