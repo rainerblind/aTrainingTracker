@@ -1017,4 +1017,226 @@ class PostWorkoutFinalizerTest {
         verify(exactly = 0) { mockRepo.applyInferredIdentity(85L, any()) }
         verify(exactly = 0) { mockClusterEngine.unassignClusterFromWorkout(any(), eq(85L)) }
     }
+
+    @Test
+    @Tst("TST-TRK-104.3")
+    fun finalizeLiveSession_explicitDetailedSportOverridesSensorSpeedAndCluster_tstTrk104_3() {
+        val gravelSportId = 6L
+        val gravelIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = gravelSportId,
+            bSportType = BSportType.BIKE,
+            equipmentId = 60L,
+            stravaSportName = "GravelRide",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        val expectedLockedGravel = gravelIdentity.copy(isHighConfidence = true)
+        every { mockDiscoveryManager.inferIdentityFromSport(gravelSportId) } returns gravelIdentity
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns LatLng(48.105, 11.505)
+        every { mockRepo.getWorkoutMethod(42L) } returns null
+        every {
+            mockContext.getString(com.atrainingtracker.R.string.cluster_autoname_format, *anyVararg())
+        } answers {
+            val a = args[1] as Array<*>
+            "${a[0]} #${a[1]}"
+        }
+        val cluster = WorkoutCluster(
+            id = 77L,
+            name = "Forest Loop",
+            probableSportId = 3L,
+            startLat = 48.100,
+            startLng = 11.500,
+            endLat = 48.105,
+            endLng = 11.505,
+            maxDispLat = 48.105,
+            maxDispLng = 11.505,
+            refDistance = 1000.0,
+            hitCount = 2,
+            hasCounter = true,
+            bSportType = BSportType.BIKE
+        )
+        every {
+            mockClusterEngine.suggestCluster(
+                any(), any(), any(), any(), any(), eq(setOf(BSportType.BIKE)),
+                any(), any(), any(), any(), any(), any(), any()
+            )
+        } returns cluster
+
+        val snapshotWithExplicitGravel = TrackerService.BanalFinalizationSnapshot(
+            1, 133, 1000.0,
+            setOf(10L), emptySet(), null,
+            BSportType.BIKE, BSportType.BIKE, gravelSportId,
+            7.5, true, 1000.0, 133, null, BSportType.BIKE, gravelSportId
+        )
+
+        PostWorkoutFinalizer.finalizeLiveSession(createInput(snapshot = snapshotWithExplicitGravel))
+
+        verify(exactly = 1) { mockDiscoveryManager.inferIdentityFromSport(gravelSportId) }
+        verify(exactly = 0) { mockDiscoveryManager.resolveIdentityForLockedBaseSport(any<Set<Long>>(), any(), any()) }
+        verify(exactly = 0) { mockDiscoveryManager.resolveIdentity(any<Set<Long>>(), any(), any<Double>()) }
+        verify(exactly = 0) { mockClusterEngine.assignClusterToWorkout(any(), eq(42L), any()) }
+        verify(exactly = 1) { mockRepo.updateWorkoutClusterId(42L, 77L) }
+        verify(exactly = 1) { mockRepo.applyInferredIdentity(42L, expectedLockedGravel) }
+        verify(exactly = 1) {
+            MilestoneAutoNamingManager.evaluateAndApplyMilestone(mockContext, 42L, gravelSportId, BSportType.BIKE)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-104.5")
+    fun finalizeLiveSession_indoorExplicitSportAndBaseLockedRunScopeSensors_tstTrk104_5() {
+        val indoorSportId = 12L
+        val indoorIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = indoorSportId,
+            bSportType = BSportType.BIKE,
+            equipmentId = -1L,
+            stravaSportName = "VirtualRide",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every { mockDiscoveryManager.inferIdentityFromSport(indoorSportId) } returns indoorIdentity
+        every { mockRepo.getExtremaPosition(42L, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns null
+
+        // (A) Indoor workout without GPS preserves explicit detailed Indoor Cycling (12L)
+        val noGpsSession = LiveWorkoutSession(42L, TrackerService.IMPORTANT_SENSOR_TYPES)
+        val indoorSnapshot = TrackerService.BanalFinalizationSnapshot(
+            1, 600, 0.0,
+            emptySet(), emptySet(), null,
+            BSportType.BIKE, BSportType.BIKE, indoorSportId,
+            0.0, false, 0.0, 600, null, BSportType.BIKE, indoorSportId
+        )
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = noGpsSession, snapshot = indoorSnapshot)
+        )
+        verify(exactly = 1) {
+            mockRepo.applyInferredIdentity(42L, indoorIdentity.copy(isHighConfidence = true))
+        }
+
+        // (B) Base-only RUN lock (explicit == -1L) enforces requireMatchingBSportType = true
+        val runIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 2L,
+            bSportType = BSportType.RUN,
+            equipmentId = -1L,
+            stravaSportName = "Run",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every {
+            mockDiscoveryManager.resolveIdentityForLockedBaseSport(setOf(10L), BSportType.RUN, any<Double>())
+        } returns runIdentity
+        val baseRunSnapshot = TrackerService.BanalFinalizationSnapshot(
+            1, 600, 3000.0,
+            setOf(10L), emptySet(), null,
+            BSportType.RUN, BSportType.RUN, 2L,
+            3.0, true, 3000.0, 600, null, BSportType.RUN, -1L
+        )
+        PostWorkoutFinalizer.finalizeLiveSession(
+            createInput(liveSession = noGpsSession, snapshot = baseRunSnapshot)
+        )
+        verify(exactly = 1) {
+            mockDiscoveryManager.resolveIdentityForLockedBaseSport(setOf(10L), BSportType.RUN, any<Double>())
+        }
+        verify(exactly = 1) { mockRepo.applyInferredIdentity(42L, runIdentity) }
+    }
+
+    @Test
+    @Tst("TST-TRK-104.3")
+    fun recomputeMetadataAfterTailTrim_explicitDetailedSportWinsOverHighConfidenceSensor_tstTrk104_3() {
+        val gravelSportId = 6L
+        val workoutId = 901L
+        val start = LatLng(48.6900, 9.0100)
+        val end = LatLng(48.6901, 9.0101)
+        val apex = LatLng(48.6980, 9.0100)
+        val mtbHighConf = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 5L,
+            bSportType = BSportType.BIKE,
+            equipmentId = 100L,
+            stravaSportName = "MountainBikeRide",
+            uploadToStrava = 1,
+            isHighConfidence = true
+        )
+        val gravelIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = gravelSportId,
+            bSportType = BSportType.BIKE,
+            equipmentId = 60L,
+            stravaSportName = "GravelRide",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every { mockDiscoveryManager.resolveIdentity(workoutId, any(), any<Double>()) } returns mtbHighConf
+        every { mockDiscoveryManager.inferIdentityFromSport(gravelSportId) } returns gravelIdentity
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.START) } returns start
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LATITUDE, ExtremaType.END) } returns end
+        every { mockRepo.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX) } returns apex
+        every { mockRepo.getWorkoutDistance(workoutId) } returns 5000.0
+        every { mockRepo.getWorkoutAvgSpeed(workoutId) } returns 6.5
+        every { mockRepo.getWorkoutFileBaseName(workoutId) } returns "2026-12-14_gravel"
+        every { mockRepo.getWorkoutName(workoutId) } returns "2026-12-14_gravel"
+        every { mockRepo.getWorkoutClusterId(workoutId) } returns -1L
+        every { mockRepo.getWorkoutPolyline(workoutId) } returns null
+        every { mockRepo.getPowerSpeedHrSamples("2026-12-14_gravel") } returns
+            PowerSpeedHrSamples(emptyList(), emptyList(), emptyList())
+        val mockClusterRepo = mockk<WorkoutClusterRepository>(relaxed = true)
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = workoutId,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.BIKE,
+                userSelectedSportType = BSportType.BIKE,
+                userSelectedSportTypeId = gravelSportId,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+
+        verify(exactly = 1) { mockDiscoveryManager.inferIdentityFromSport(gravelSportId) }
+        verify(exactly = 1) {
+            mockRepo.applyInferredIdentity(workoutId, gravelIdentity.copy(isHighConfidence = true))
+        }
+
+        // Base-only RUN lock in post-trim recomputation constrains sensor lookup to RUN
+        val baseRunWorkoutId = 902L
+        val runIdentity = EquipmentAndSportTypeDiscoveryManager.InferredIdentity(
+            sportId = 2L,
+            bSportType = BSportType.RUN,
+            equipmentId = -1L,
+            stravaSportName = "Run",
+            uploadToStrava = 1,
+            isHighConfidence = false
+        )
+        every { mockRepo.getExtremaPosition(baseRunWorkoutId, SensorType.LATITUDE, ExtremaType.START) } returns null
+        every { mockRepo.getExtremaPosition(baseRunWorkoutId, SensorType.LATITUDE, ExtremaType.END) } returns null
+        every { mockRepo.getWorkoutDistance(baseRunWorkoutId) } returns 4000.0
+        every { mockRepo.getWorkoutAvgSpeed(baseRunWorkoutId) } returns 3.0
+        every { mockRepo.getWorkoutClusterId(baseRunWorkoutId) } returns -1L
+        every {
+            mockDiscoveryManager.resolveIdentityForLockedBaseSport(baseRunWorkoutId, BSportType.RUN, any<Double>())
+        } returns runIdentity
+
+        PostWorkoutFinalizer.recomputeMetadataAfterTailTrim(
+            context = mockContext,
+            workoutId = baseRunWorkoutId,
+            hints = PostWorkoutFinalizer.PostTrimMetadataHints(
+                banalSportType = BSportType.RUN,
+                userSelectedSportType = BSportType.RUN,
+                userSelectedSportTypeId = -1L,
+                deferredFromEndWorkout = true
+            ),
+            repository = mockRepo,
+            knownLocationsRepositoryProvider = { mockKnownLocationsRepo },
+            discoveryManagerProvider = { mockDiscoveryManager },
+            clusterEngineProvider = { mockClusterEngine },
+            clusterRepositoryProvider = { mockClusterRepo }
+        )
+
+        verify(exactly = 1) {
+            mockDiscoveryManager.resolveIdentityForLockedBaseSport(baseRunWorkoutId, BSportType.RUN, any<Double>())
+        }
+        verify(exactly = 1) { mockRepo.applyInferredIdentity(baseRunWorkoutId, runIdentity) }
+    }
 }

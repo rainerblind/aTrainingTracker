@@ -42,6 +42,7 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.testing.GoldenScreenshotOutput
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.Assert.assertEquals
@@ -158,6 +159,148 @@ class SportTypeSelectorUiTest {
         GoldenScreenshotOutput.saveBitmapPng(
             bitmap = bitmap,
             trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10471_sport_lock_selector_de_dark.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-104.1")
+    fun subSportSelector_visibilityStatesSelectionClearAndVisualCapture_tstTrk104_1() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val bikeSubSports = listOf(
+            SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE),
+            SimpleSportTypeInfo(6L, "Gravel", BSportType.BIKE),
+            SimpleSportTypeInfo(5L, "MTB", BSportType.BIKE)
+        )
+        val singleOtherSport = listOf(SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN))
+        val detailedTaps = mutableListOf<Long>()
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // 1. Explicit detailed selection (Gravel locked)
+                        SportTypeSelector(
+                            currentSport = BSportType.BIKE,
+                            isUserSportLocked = true,
+                            subSports = bikeSubSports,
+                            activeSportTypeId = 6L,
+                            explicitUserSportTypeId = 6L,
+                            onSportSelected = {},
+                            onDetailedSportSelected = { detailedTaps.add(it) }
+                        )
+                        HorizontalDivider()
+                        // 2. Auto-detected detailed selection via sensor (MTB auto)
+                        SportTypeSelector(
+                            currentSport = BSportType.BIKE,
+                            isUserSportLocked = false,
+                            subSports = bikeSubSports,
+                            activeSportTypeId = 5L,
+                            explicitUserSportTypeId = null,
+                            onSportSelected = {},
+                            onDetailedSportSelected = { detailedTaps.add(it) }
+                        )
+                        HorizontalDivider()
+                        // 3. Single active sport (<= 1) -> extra sub-sport row omitted
+                        SportTypeSelector(
+                            currentSport = BSportType.UNKNOWN,
+                            isUserSportLocked = false,
+                            subSports = singleOtherSport,
+                            activeSportTypeId = null,
+                            explicitUserSportTypeId = null,
+                            onSportSelected = {},
+                            onDetailedSportSelected = { detailedTaps.add(it) }
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        // Strictly 2 sub-sport rows rendered (3rd selector with <= 1 sport omits strip)
+        assertEquals(2, composeTestRule.onAllNodesWithTag("sub_sport_selector_row").fetchSemanticsNodes().size)
+        assertEquals(1, composeTestRule.onAllNodesWithTag("sub_sport_lock_indicator", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, composeTestRule.onAllNodesWithTag("sub_sport_auto_indicator", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        val lockedCd = context.getString(R.string.sport_type_sub_locked_tap_to_clear_cd)
+        val autoCd = context.getString(R.string.sport_type_sub_auto_detected_cd)
+
+        composeTestRule.onNode(hasText("Gravel") and hasStateDescription(lockedCd) and hasClickAction())
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.onNode(hasText("MTB") and hasStateDescription(autoCd) and hasClickAction())
+            .assertIsDisplayed()
+            .performClick()
+        assertEquals(listOf(6L, 5L), detailedTaps)
+
+        val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+        GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10490_sub_sport_selector_en_light.png"
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-104.2")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h640dp-night-xxhdpi")
+    fun subSportSelector_germanStressLocaleDarkAndScrollableChips_tstTrk104_2() {
+        val bikeSubSportsDe = listOf(
+            SimpleSportTypeInfo(3L, "Fahrrad", BSportType.BIKE),
+            SimpleSportTypeInfo(6L, "Gravel", BSportType.BIKE),
+            SimpleSportTypeInfo(5L, "MTB", BSportType.BIKE),
+            SimpleSportTypeInfo(20L, "Indoor-Radfahren", BSportType.BIKE),
+            SimpleSportTypeInfo(21L, "Rennrad", BSportType.BIKE)
+        )
+        val runSubSportsDe = listOf(
+            SimpleSportTypeInfo(4L, "Gehen", BSportType.RUN),
+            SimpleSportTypeInfo(2L, "Laufen", BSportType.RUN),
+            SimpleSportTypeInfo(7L, "Wandern", BSportType.RUN)
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        // 5 German bike sub-sports in scrollable LazyRow with explicit lock
+                        SportTypeSelector(
+                            currentSport = BSportType.BIKE,
+                            isUserSportLocked = true,
+                            subSports = bikeSubSportsDe,
+                            activeSportTypeId = 6L,
+                            explicitUserSportTypeId = 6L,
+                            onSportSelected = {},
+                            onDetailedSportSelected = {}
+                        )
+                        HorizontalDivider()
+                        // 3 German run sub-sports centered with auto-detected Wandern
+                        SportTypeSelector(
+                            currentSport = BSportType.RUN,
+                            isUserSportLocked = false,
+                            subSports = runSubSportsDe,
+                            activeSportTypeId = 7L,
+                            explicitUserSportTypeId = null,
+                            onSportSelected = {},
+                            onDetailedSportSelected = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        assertEquals(2, composeTestRule.onAllNodesWithTag("sub_sport_selector_row").fetchSemanticsNodes().size)
+        assertEquals(1, composeTestRule.onAllNodesWithTag("sub_sport_lock_indicator", useUnmergedTree = true).fetchSemanticsNodes().size)
+        assertEquals(1, composeTestRule.onAllNodesWithTag("sub_sport_auto_indicator", useUnmergedTree = true).fetchSemanticsNodes().size)
+
+        val bitmap = composeTestRule.onRoot().captureToImage().asAndroidBitmap()
+        GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bitmap,
+            trackedRelativePath = "docs/engineering/walkthroughs/img/ATT-10490_sub_sport_selector_de_dark.png"
         )
     }
 }

@@ -100,11 +100,12 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
 
         /**
          * Resolves the `sportTypeId` captured in `TrackerService.BanalFinalizationSnapshot`
-         * (`REQ-FIL-030.4`, `ATT-8891`).
+         * (`REQ-FIL-030.4`, `ATT-8891`, `REQ-TRK-104.3`, `REQ-TRK-104.4`).
          *
-         * Explicitly honors manual user pre-selection (including `WALK`/`OTHER` whose `BSportType`
-         * is `UNKNOWN`) whenever `banalService.sportTypeId > 0L`, and otherwise resolves via
-         * stop-filtered moving speed.
+         * Preserves explicit detailed user selection (`banalService.explicitUserSelectedSportTypeId > 0L`)
+         * verbatim, preserves explicit `OTHER` (`userSelectedSport == BSportType.UNKNOWN`) Tier-1
+         * sovereignty (with optional `UNKNOWN`-consistent sensor refinement), and lets base-only
+         * `BIKE`/`RUN` selection refine via sensors/moving-speed discovery within that `BSportType`.
          */
         @JvmStatic
         fun resolveSnapshotSportTypeId(
@@ -117,29 +118,57 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             avgSpeedCalculable: Boolean,
             movingSummary: MovingSpeedSummary?
         ): Long {
-            if (userSelectedSport != null) {
-                val userSportId = try {
-                    banalService.sportTypeId
-                } catch (_: Throwable) {
-                    0L
-                }
-                if (userSportId > 0L) {
-                    return userSportId
-                }
+            val explicitUserSportId = runCatching { banalService.explicitUserSelectedSportTypeId }.getOrDefault(-1L)
+            val resolvedExplicitOrOther = when {
+                explicitUserSportId > 0L -> explicitUserSportId
+                userSelectedSport == BSportType.UNKNOWN -> resolveBaseOtherSnapshotSportId(
+                    context = context,
+                    banalService = banalService,
+                    deviceIds = deviceIds
+                )
+                else -> -1L
             }
+            if (resolvedExplicitOrOther > 0L) return resolvedExplicitOrOther
             return try {
                 val discoveryManager = getInstance(context)
+                val effectiveBSport = userSelectedSport ?: bSport
+                val requireBaseMatch = userSelectedSport != null &&
+                    (deviceIds.isNotEmpty() || effectiveBSport == BSportType.UNKNOWN)
                 val hasMovingFloor = movingSummary != null &&
                     movingSummary.movingSampleCount >= MIN_MOVING_SAMPLES_FOR_IDENTITY
                 if (avgSpeedCalculable || hasMovingFloor) {
-                    val identitySpeed = resolveEffectiveSpeedForIdentity(bSport, avgSpeed, movingSummary)
-                    discoveryManager.resolveSportType(deviceIds, bSport, identitySpeed)
+                    val identitySpeed = resolveEffectiveSpeedForIdentity(effectiveBSport, avgSpeed, movingSummary)
+                    if (requireBaseMatch) {
+                        discoveryManager.resolveSportTypeForLockedBaseSport(deviceIds, effectiveBSport, identitySpeed)
+                    } else {
+                        discoveryManager.resolveSportType(deviceIds, effectiveBSport, identitySpeed)
+                    }
                 } else {
-                    discoveryManager.resolveSportType(deviceIds, bSport)
+                    if (requireBaseMatch) {
+                        discoveryManager.resolveSportTypeForLockedBaseSport(deviceIds, effectiveBSport)
+                    } else {
+                        discoveryManager.resolveSportType(deviceIds, effectiveBSport)
+                    }
                 }
             } catch (_: Throwable) {
                 BANALService.getDefaultSportTypeId()
             }
+        }
+
+        private fun resolveBaseOtherSnapshotSportId(
+            context: Context,
+            banalService: BANALService.BANALServiceComm,
+            deviceIds: Set<Long>
+        ): Long {
+            val linkedOther = if (deviceIds.isNotEmpty()) {
+                runCatching {
+                    getInstance(context).resolveLiveLinkedSportTypeId(deviceIds, BSportType.UNKNOWN, true)
+                }.getOrNull()
+            } else {
+                null
+            }
+            val fallbackId = runCatching { banalService.sportTypeId }.getOrDefault(0L)
+            return linkedOther?.takeIf { it > 0L } ?: fallbackId.takeIf { it > 0L } ?: -1L
         }
 
         @androidx.annotation.VisibleForTesting
@@ -347,8 +376,32 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         activeDeviceIds: Set<Long>,
         bSportType: BSportType,
         averageSpeed: Double
+    ): Long = resolveSportTypeInternal(activeDeviceIds, bSportType, averageSpeed, requireMatchingBSportType = false)
+
+    /**
+     * Resolves the "Best" SportType ID strictly constrained to a base-locked [bSportType] so
+     * cross-sport hardware sensors and speed matches cannot overwrite the locked base sport
+     * (`REQ-TRK-104.4`).
+     */
+    fun resolveSportTypeForLockedBaseSport(
+        activeDeviceIds: Set<Long>,
+        bSportType: BSportType,
+        averageSpeed: Double
+    ): Long = resolveSportTypeInternal(activeDeviceIds, bSportType, averageSpeed, requireMatchingBSportType = true)
+
+    private fun resolveSportTypeInternal(
+        activeDeviceIds: Set<Long>,
+        bSportType: BSportType,
+        averageSpeed: Double,
+        requireMatchingBSportType: Boolean
     ): Long {
+        val enforceBaseMatch = requireMatchingBSportType && bSportType != BSportType.CONFLICT
+        val matchesBase: (Long) -> Boolean = { sportId ->
+            !enforceBaseMatch || sportTypeManager.getBSportType(sportId) == bSportType
+        }
         val candidatesFromDevices = getLinkedSportTypeIds(activeDeviceIds)
+            .filter { it > 0L && matchesBase(it) }
+            .toSet()
 
         // first, the most simple case:  Everything is fine and the sport type is unique
         if (candidatesFromDevices.size == 1) {
@@ -356,6 +409,8 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         }
 
         val candidatesFromAverageSpeed = getSpeedBasedSportTypeIds(bSportType, averageSpeed)
+            .filter { it > 0L && matchesBase(it) }
+            .toSet()
 
         // 1. Get the intersection of devices and speed
         val candidates = candidatesFromDevices intersect candidatesFromAverageSpeed
@@ -394,8 +449,20 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
     /**
      * Return the first SportType ID that is linked to a set of active device or the first of the given BSportType.
      */
-    fun resolveSportType(activeDeviceIds: Set<Long>, bSportType: BSportType): Long {
-        val linkedSportTypeIds = getLinkedSportTypeIds(activeDeviceIds)
+    fun resolveSportType(activeDeviceIds: Set<Long>, bSportType: BSportType): Long =
+        getLinkedSportTypeIds(activeDeviceIds).firstOrNull()
+            ?: sportTypeManager.getSportTypesIdList(bSportType).firstOrNull()
+            ?: BANALService.getDefaultSportTypeId()
+
+    /**
+     * Base-locked variant of [resolveSportType] (no speed) that filters linked sensors strictly to
+     * [bSportType] (`REQ-TRK-104.4`).
+     */
+    fun resolveSportTypeForLockedBaseSport(activeDeviceIds: Set<Long>, bSportType: BSportType): Long {
+        val enforceBaseMatch = bSportType != BSportType.CONFLICT
+        val linkedSportTypeIds = getLinkedSportTypeIds(activeDeviceIds).filter { sportId ->
+            sportId > 0L && (!enforceBaseMatch || sportTypeManager.getBSportType(sportId) == bSportType)
+        }
         return linkedSportTypeIds.firstOrNull()
             ?: sportTypeManager.getSportTypesIdList(bSportType).firstOrNull()
             ?: BANALService.getDefaultSportTypeId()
@@ -404,8 +471,34 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
     /**
      * Resolves identity using in-memory active devices for immediate accuracy in TrackerService.
      */
-    fun resolveIdentity(deviceIds: Set<Long>, bSportType: BSportType, averageSpeed: Double): InferredIdentity {
-        val uniqueEquipmentId = resolveUniqueEquipmentFromDevices(deviceIds, bSportType)
+    fun resolveIdentity(deviceIds: Set<Long>, bSportType: BSportType, averageSpeed: Double): InferredIdentity =
+        resolveIdentityInternal(deviceIds, bSportType, averageSpeed, requireMatchingBSportType = false)
+
+    /**
+     * Resolves identity strictly constrained to a base-locked [bSportType] so cross-sport hardware
+     * sensors and equipment cannot override the locked base sport (`REQ-TRK-104.4`).
+     */
+    fun resolveIdentityForLockedBaseSport(
+        deviceIds: Set<Long>,
+        bSportType: BSportType,
+        averageSpeed: Double
+    ): InferredIdentity =
+        resolveIdentityInternal(deviceIds, bSportType, averageSpeed, requireMatchingBSportType = true)
+
+    private fun resolveIdentityInternal(
+        deviceIds: Set<Long>,
+        bSportType: BSportType,
+        averageSpeed: Double,
+        requireMatchingBSportType: Boolean
+    ): InferredIdentity {
+        val enforceBaseMatch = requireMatchingBSportType && bSportType != BSportType.CONFLICT
+        val matchesBase: (Long) -> Boolean = { sportId ->
+            !enforceBaseMatch || sportTypeManager.getBSportType(sportId) == bSportType
+        }
+        val uniqueEquipmentId = resolveUniqueEquipmentFromDevices(deviceIds, bSportType)?.takeIf { eqId ->
+            !enforceBaseMatch || sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(eqId)
+                .any { it > 0L && matchesBase(it) }
+        }
 
         var sportId: Long = -1
         var equipmentId: Long = -1
@@ -415,17 +508,21 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
             equipmentId = uniqueEquipmentId
             isHighConfidence = true
             val linkedSportIds = sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(equipmentId)
+                .filter { it > 0L && matchesBase(it) }
             sportId = when {
-                linkedSportIds.isEmpty() -> resolveSportType(deviceIds, bSportType, averageSpeed)
+                linkedSportIds.isEmpty() ->
+                    resolveSportTypeInternal(deviceIds, bSportType, averageSpeed, requireMatchingBSportType)
                 linkedSportIds.size == 1 -> linkedSportIds.first()
                 else -> {
                     val candidatesFromSpeed = getSpeedBasedSportTypeIds(bSportType, averageSpeed)
+                        .filter { it > 0L && matchesBase(it) }
+                        .toSet()
                     val intersect = linkedSportIds intersect candidatesFromSpeed
                     if (intersect.isNotEmpty()) intersect.first() else linkedSportIds.first()
                 }
             }
         } else {
-            sportId = resolveSportType(deviceIds, bSportType, averageSpeed)
+            sportId = resolveSportTypeInternal(deviceIds, bSportType, averageSpeed, requireMatchingBSportType)
             val gearCandidates = sportTypeEquipmentLinkHelper.getEquipmentIdsForSport(sportId)
                 .filter { !equipmentDbHelper.isEquipmentRetired(it) }
             if (gearCandidates.size == 1) {
@@ -457,12 +554,17 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
      */
     internal fun resolveLiveLinkedSportTypeId(
         activeDeviceIds: Set<Long>,
-        bSportType: BSportType
+        bSportType: BSportType,
+        requireMatchingBSportType: Boolean = false
     ): Long? {
+        val enforceBaseMatch = requireMatchingBSportType && bSportType != BSportType.CONFLICT
+        val matchesBase: (Long) -> Boolean = { sportId ->
+            !enforceBaseMatch || sportTypeManager.getBSportType(sportId) == bSportType
+        }
         val resolvedFromUniqueEq = if (activeDeviceIds.isNotEmpty()) {
             resolveUniqueEquipmentFromDevices(activeDeviceIds, bSportType)?.let { eqId ->
                 sportTypeEquipmentLinkHelper.getSportTypeIdsForEquipment(eqId)
-                    .filter { it > 0L }
+                    .filter { it > 0L && matchesBase(it) }
                     .toSet()
                     .singleOrNull()
             }
@@ -472,7 +574,10 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
         return when {
             activeDeviceIds.isEmpty() -> null
             resolvedFromUniqueEq != null -> resolvedFromUniqueEq
-            else -> getLinkedSportTypeIds(activeDeviceIds).filter { it > 0L }.toSet().singleOrNull()
+            else -> getLinkedSportTypeIds(activeDeviceIds)
+                .filter { it > 0L && matchesBase(it) }
+                .toSet()
+                .singleOrNull()
         }
     }
 
@@ -523,6 +628,18 @@ class EquipmentAndSportTypeDiscoveryManager @androidx.annotation.VisibleForTesti
     fun resolveIdentity(workoutId: Long, bSportType: BSportType, averageSpeed: Double): InferredIdentity {
         val activeDeviceIds = activeDevicesHelper.getDatabaseIdsOfActiveDevices(workoutId).toSet()
         return resolveIdentity(activeDeviceIds, bSportType, averageSpeed)
+    }
+
+    /**
+     * Workout-ID overload of [resolveIdentityForLockedBaseSport] (`REQ-TRK-104.4`).
+     */
+    fun resolveIdentityForLockedBaseSport(
+        workoutId: Long,
+        bSportType: BSportType,
+        averageSpeed: Double
+    ): InferredIdentity {
+        val activeDeviceIds = activeDevicesHelper.getDatabaseIdsOfActiveDevices(workoutId).toSet()
+        return resolveIdentityForLockedBaseSport(activeDeviceIds, bSportType, averageSpeed)
     }
 
     /**

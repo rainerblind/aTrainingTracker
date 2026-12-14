@@ -36,6 +36,8 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
@@ -121,6 +123,8 @@ class ControlTrackingViewModelTest {
         every { mockBanalRepo.trackingMode } returns MutableLiveData(TrackingMode.IDLE)
         every { mockBanalRepo.activeSensors } returns MutableStateFlow(emptySet())
         every { mockBanalRepo.bSportType } returns MutableStateFlow(BSportType.RUN)
+        every { mockBanalRepo.activeSportTypeId } returns MutableStateFlow(null)
+        every { mockBanalRepo.explicitUserSportTypeId } returns MutableStateFlow(null)
 
         mockDevicesDb = mockk(relaxed = true)
         mockkStatic(DevicesDatabaseManager::class)
@@ -1377,6 +1381,87 @@ class ControlTrackingViewModelTest {
         viewModel.setSport(BSportType.UNKNOWN)
         verify(exactly = 3) { mockBanalRepo.clearUserSelectedSportType() }
         assertFalse(viewModel.isUserSportLocked.value)
+    }
+
+    @Test
+    @Tst("TST-TRK-104.1")
+    fun subSportSelection_reactiveRefreshSelectClearAndPlaceholderFiltering_tstTrk104_1() = runTest {
+        val sportFlow = MutableStateFlow(BSportType.BIKE)
+        val activeSportIdFlow = MutableStateFlow<Long?>(null)
+        val explicitSportIdFlow = MutableStateFlow<Long?>(null)
+        every { mockBanalRepo.bSportType } returns sportFlow
+        every { mockBanalRepo.activeSportTypeId } returns activeSportIdFlow
+        every { mockBanalRepo.explicitUserSportTypeId } returns explicitSportIdFlow
+        every { mockBanalRepo.setUserSelectedSportTypeId(any()) } answers {
+            val id = firstArg<Long>()
+            explicitSportIdFlow.value = id
+            activeSportIdFlow.value = id
+        }
+        every { mockBanalRepo.setUserSelectedSportType(any()) } answers {
+            sportFlow.value = firstArg()
+            explicitSportIdFlow.value = null
+            activeSportIdFlow.value = null
+        }
+
+        val bikeSports = mutableListOf(
+            SimpleSportTypeInfo(3L, "Bike", BSportType.BIKE),
+            SimpleSportTypeInfo(6L, "Gravel", BSportType.BIKE),
+            SimpleSportTypeInfo(5L, "MTB", BSportType.BIKE)
+        )
+        val otherSports = listOf(SimpleSportTypeInfo(1L, "Other", BSportType.UNKNOWN))
+        val mockSportRepo = mockk<SportTypesRepository>(relaxed = true)
+        every { mockSportRepo.getSportTypesForBaseSport(BSportType.BIKE) } answers { bikeSports.toList() }
+        every { mockSportRepo.getSportTypesForBaseSport(BSportType.UNKNOWN) } returns otherSports
+        every { mockSportRepo.getSportTypesForBaseSport(BSportType.CONFLICT) } returns emptyList()
+        SportTypesRepository.resetForTesting(mockSportRepo)
+
+        try {
+            val ioTestDispatcher = StandardTestDispatcher(testScheduler)
+            val viewModel = trackVm(ControlTrackingViewModel(application, ioDispatcher = ioTestDispatcher))
+            val collected = mutableListOf<List<SimpleSportTypeInfo>>()
+            val job = backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+                viewModel.availableSubSports.collect { collected.add(it) }
+            }
+
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf(3L, 6L, 5L), viewModel.availableSubSports.value.map { it.id })
+
+            // Reactive refresh when user adds a custom bike sport in Settings
+            bikeSports.add(SimpleSportTypeInfo(99L, "Indoor Bike", BSportType.BIKE))
+            SportTypesRepository.notifySportTypesChanged()
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf(3L, 6L, 5L, 99L), viewModel.availableSubSports.value.map { it.id })
+
+            // Switching to UNKNOWN shows strictly UNKNOWN sports (size == 1 -> UI omits strip)
+            sportFlow.value = BSportType.UNKNOWN
+            testScheduler.advanceUntilIdle()
+            assertEquals(listOf(1L), viewModel.availableSubSports.value.map { it.id })
+
+            // CONFLICT yields empty list
+            sportFlow.value = BSportType.CONFLICT
+            testScheduler.advanceUntilIdle()
+            assertTrue(viewModel.availableSubSports.value.isEmpty())
+
+            // Back to BIKE: selecting Gravel (6L) locks it; re-tapping Gravel clears back to base-only BIKE
+            sportFlow.value = BSportType.BIKE
+            testScheduler.advanceUntilIdle()
+            viewModel.selectDetailedSport(6L)
+            verify(exactly = 1) { mockBanalRepo.setUserSelectedSportTypeId(6L) }
+            assertEquals(6L, viewModel.explicitUserSportTypeId.value)
+
+            viewModel.selectDetailedSport(6L)
+            verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.BIKE) }
+            assertEquals(null, viewModel.explicitUserSportTypeId.value)
+
+            // Tapping MTB (5L) locks MTB
+            viewModel.selectDetailedSport(5L)
+            verify(exactly = 1) { mockBanalRepo.setUserSelectedSportTypeId(5L) }
+            assertEquals(5L, viewModel.explicitUserSportTypeId.value)
+
+            job.cancel()
+        } finally {
+            SportTypesRepository.resetForTesting(null)
+        }
     }
 
     private fun createDeviceUiData(id: Long, deviceType: DeviceType, name: String): DeviceUiData {

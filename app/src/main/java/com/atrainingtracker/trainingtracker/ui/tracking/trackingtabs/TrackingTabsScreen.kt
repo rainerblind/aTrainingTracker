@@ -305,6 +305,9 @@ fun TrackingTabsScreen(
     val activeSensors by controlViewModel.activeSensors.collectAsState()
     val bSportType by controlViewModel.bSportType.collectAsState()
     val isUserSportLocked by controlViewModel.isUserSportLocked.collectAsState()
+    val availableSubSports by controlViewModel.availableSubSports.collectAsState()
+    val activeSportTypeId by controlViewModel.activeSportTypeId.collectAsState()
+    val explicitUserSportTypeId by controlViewModel.explicitUserSportTypeId.collectAsState()
     val hasPairedRemoteDevices by controlViewModel.hasPairedRemoteDevices.collectAsState()
     val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
     val hasPairedLocationSensors by controlViewModel.hasPairedLocationSensors.collectAsState()
@@ -882,9 +885,13 @@ fun TrackingTabsScreen(
                                 devices = devices,
                                 currentSport = bSportType,
                                 isUserSportLocked = isUserSportLocked,
+                                subSports = availableSubSports,
+                                activeSportTypeId = activeSportTypeId,
+                                explicitUserSportTypeId = explicitUserSportTypeId,
                                 onSearch = { controlViewModel.onSearchClicked() },
                                 onDeviceClick = { controlViewModel.onDeviceClicked(it) },
                                 onSportSelected = { controlViewModel.setSport(it) },
+                                onDetailedSportSelected = { controlViewModel.selectDetailedSport(it) },
                                 onStart = { controlViewModel.onStartTracking() },
                                 onPause = { controlViewModel.onPauseTracking() },
                                 onResume = { controlViewModel.onResumeTracking() },

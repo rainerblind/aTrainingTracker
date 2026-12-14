@@ -162,7 +162,12 @@ class RouteSelectorViewModel(
         val selectedRoute = routesRepository.allRoutes.value.firstOrNull { it.summary.id == routeId }
         val routeSport = selectedRoute?.summary?.bSportType
         if (routeSport == BSportType.BIKE || routeSport == BSportType.RUN) {
-            banalServiceRepository?.setUserSelectedSportType(routeSport)
+            val explicitId = runCatching { banalServiceRepository?.explicitUserSportTypeId?.value }.getOrNull()
+            val activeBase = runCatching { banalServiceRepository?.bSportType?.value }.getOrNull()
+            val hasSameBaseExplicitSport = explicitId != null && explicitId > 0L && activeBase == routeSport
+            if (!hasSameBaseExplicitSport) {
+                banalServiceRepository?.setUserSelectedSportType(routeSport)
+            }
         }
         if (_autoDetectedCandidate.value?.summary?.id == routeId) {
             _autoDetectedCandidate.value = null

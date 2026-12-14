@@ -87,6 +87,7 @@ class TrackerServiceFinalizationTest {
     private open class TestableTrackerService : TrackerService() {
         var endWorkoutCalled = false
         var delegateToRealEndWorkout = true
+        var delegateToRealGetSportTypeId = false
         var throwInGetSportTypeId = false
         var throwInGuessCommuteAndTrainer = false
 
@@ -207,11 +208,11 @@ class TrackerServiceFinalizationTest {
             action.run()
         }
 
-        override fun getSportTypeId(): Long {
+        public override fun getSportTypeId(): Long {
             if (throwInGetSportTypeId) {
                 throw IllegalStateException("Simulated getSportTypeId failure")
             }
-            return 1L
+            return if (delegateToRealGetSportTypeId) super.getSportTypeId() else 1L
         }
 
         override fun guessCommuteAndTrainer() {
@@ -2901,6 +2902,80 @@ class TrackerServiceFinalizationTest {
 
         verify(exactly = 1) {
             repositoryMock.updateWorkoutAuxiliaryMetadata(fallbackWorkoutId, "TDS-H--AG--", 2L, BSportType.RUN)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-104.5")
+    fun testEndWorkout_forwardsOnlyExplicitDetailedSportIdToPostProcessing_andScopesBaseLock_tstTrk104_5() {
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        val capturedRequests = mutableListOf<WorkoutPostProcessingCoordinator.PostProcessingRequest>()
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, req ->
+            capturedRequests.add(req)
+            true
+        }
+
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController::class)
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController::class)
+        mockkStatic(com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper::class)
+        every { com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController.isRecordingArmed() } returns false
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+
+        try {
+            val mockApp = mockk<Application>(relaxed = true)
+            every { mockApp.applicationContext } returns mockApp
+            every { mockApp.packageName } returns "com.atrainingtracker"
+            val spyingService = object : TestableTrackerService() {
+                override fun getApplicationContext(): Context = mockApp
+                override fun sendBroadcast(intent: Intent?) { /* no-op */ }
+            }
+            spyingService.delegateToRealEndWorkout = true
+
+            // 1. BanalFinalizationSnapshot.capture preserves explicitUserSelectedSportTypeId
+            val banalExplicit = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+            every { banalExplicit.bSportType } returns BSportType.BIKE
+            every { banalExplicit.userSelectedBSportType } returns BSportType.BIKE
+            every { banalExplicit.explicitUserSelectedSportTypeId } returns 6L
+            every { banalExplicit.sportTypeId } returns 6L
+            val explicitSnap = TrackerService.BanalFinalizationSnapshot.capture(
+                banalExplicit, mockk(relaxed = true), 6.0, true, 10000.0, 1600
+            )
+            assertEquals(6L, explicitSnap.explicitUserSelectedSportTypeId)
+            assertEquals(6L, explicitSnap.sportTypeId)
+
+            // 2. endWorkout forwards explicit 6L for explicit lock, and -1L for base-only lock
+            val baseOnlySnap = TrackerService.BanalFinalizationSnapshot(
+                1, 1600, 10000.0,
+                emptySet(), emptySet(), null,
+                BSportType.BIKE, BSportType.BIKE, 3L,
+                6.0, true, 10000.0, 1600, null, BSportType.BIKE, -1L
+            )
+            spyingService.endWorkout(explicitSnap, 104901L, "2026-12-14_explicit", null)
+            spyingService.endWorkout(baseOnlySnap, 104902L, "2026-12-14_baseonly", null)
+
+            assertEquals(2, capturedRequests.size)
+            assertEquals(6L, capturedRequests[0].userSelectedSportTypeId)
+            assertEquals(-1L, capturedRequests[1].userSelectedSportTypeId)
+            assertEquals(BSportType.BIKE, capturedRequests[1].userSelectedSportType)
+
+            // 3. TrackerService.getSportTypeId() scopes base-only RUN lock via resolveSportTypeForLockedBaseSport
+            val discoveryMock = mockk<com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+            com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager.resetForTesting(discoveryMock)
+            every { discoveryMock.resolveSportTypeForLockedBaseSport(setOf(10L), BSportType.RUN) } returns 2L
+            val banalRunLock = mockk<com.atrainingtracker.banalservice.BANALService.BANALServiceComm>(relaxed = true)
+            every { banalRunLock.explicitUserSelectedSportTypeId } returns -1L
+            every { banalRunLock.userSelectedBSportType } returns BSportType.RUN
+            every { banalRunLock.bSportType } returns BSportType.RUN
+            every { banalRunLock.databaseIdsOfActiveRemoteDevices } returns listOf(10L)
+            TrackerService::class.java.getDeclaredField("mBanalService").apply { isAccessible = true }
+                .set(spyingService, banalRunLock)
+            spyingService.delegateToRealGetSportTypeId = true
+            assertEquals(2L, spyingService.getSportTypeId())
+            verify(exactly = 1) { discoveryMock.resolveSportTypeForLockedBaseSport(setOf(10L), BSportType.RUN) }
+        } finally {
+            com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager.resetForTesting(null)
+            WorkoutPostProcessingCoordinator.resetForTesting()
         }
     }
 }

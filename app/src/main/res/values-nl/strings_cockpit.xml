@@ -115,4 +115,6 @@
     <string name="gct_balance_status_moderate">Matig</string>
     <string name="gct_balance_status_severe">Asymmetrisch</string>
     <string name="sport_type_lock_tap_to_auto_cd">Handmatige sportvergrendeling actief. Tik opnieuw voor automatische detectie.</string>
+    <string name="sport_type_sub_locked_tap_to_clear_cd">Gedetailleerde sport geselecteerd en vergrendeld. Tik opnieuw om terug te keren naar automatisch.</string>
+    <string name="sport_type_sub_auto_detected_cd">Automatisch gedetecteerd via verbonden sensor.</string>
 </resources>

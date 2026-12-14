@@ -115,4 +115,6 @@
     <string name="gct_balance_status_moderate">Umiark.</string>
     <string name="gct_balance_status_severe">Asymetria</string>
     <string name="sport_type_lock_tap_to_auto_cd">Ręczna blokada sportu aktywna. Dotknij ponownie, aby włączyć automatyczne wykrywanie.</string>
+    <string name="sport_type_sub_locked_tap_to_clear_cd">Szczegółowy sport wybrany i zablokowany. Dotknij ponownie, aby wrócić do trybu automatycznego.</string>
+    <string name="sport_type_sub_auto_detected_cd">Wykryto automatycznie przez podłączony czujnik.</string>
 </resources>

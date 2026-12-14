@@ -28,29 +28,31 @@ internal data class LiveSportTypeDetectionInput(
     val isUserSportLocked: Boolean,
     val userSportTypeId: Long,
     val activeRemoteDeviceIds: Set<Long>,
-    val bSportType: BSportType
+    val bSportType: BSportType,
+    val isExplicitDetailedSelection: Boolean = isUserSportLocked
 )
 
 /**
- * Pure-JVM resolver separating specific `SportType` detection (Tier 1: explicit user lock or
- * unique sensor/equipment linkage) from base-sport inference (Tier 2: movement-pattern
- * `KinematicSportTypeDiscriminator` or unlinked hardware sensors) (`REQ-MAP-082.3`).
+ * Pure-JVM resolver separating explicit detailed `SportType` selection and unique sensor/equipment
+ * linkage (Tier 1) from base-only `BSportType` selection, movement-pattern
+ * `KinematicSportTypeDiscriminator`, or unlinked hardware sensors (Tier 2) (`REQ-MAP-082.3`,
+ * `REQ-TRK-104.3`, `REQ-TRK-104.4`).
  *
- * Returning `null` when no specific `SportType` is detected prevents movement-inferred
- * `BSportType.BIKE` from falsely mapping to `Bike` (`MAPSFORGE_BIKER`) instead of Tier-2
- * `BSportType.BIKE` (`CYCLING_GRAVEL`).
+ * Returning `null` when no explicit detailed sport or unique sensor-linked sport applies prevents
+ * base-only or movement-inferred `BSportType.BIKE` from falsely mapping to `Bike`
+ * (`MAPSFORGE_BIKER`) instead of Tier-2 `BSportType.BIKE` (`CYCLING_GRAVEL`).
  */
 internal object LiveSportTypeDetector {
 
     /**
      * Resolves the active specific `sportTypeId` or `null` when only `BSportType` / Global
-     * fallback should apply (`REQ-MAP-082.3`).
+     * fallback should apply (`REQ-MAP-082.3`, `REQ-TRK-104.3`, `REQ-TRK-104.4`).
      */
     fun resolveLiveSportTypeId(
         input: LiveSportTypeDetectionInput,
         linkedSportResolver: (activeDeviceIds: Set<Long>, bSportType: BSportType) -> Long?
     ): Long? = when {
-        input.isUserSportLocked -> input.userSportTypeId.takeIf { it > 0L }
+        input.isExplicitDetailedSelection -> input.userSportTypeId.takeIf { it > 0L }
         input.activeRemoteDeviceIds.isEmpty() -> null
         else -> linkedSportResolver(input.activeRemoteDeviceIds, input.bSportType)?.takeIf { it > 0L }
     }

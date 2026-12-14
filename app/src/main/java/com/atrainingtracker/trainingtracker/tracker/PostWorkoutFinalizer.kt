@@ -428,21 +428,29 @@ object PostWorkoutFinalizer {
 
         val discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(context)
         val activeRemoteDeviceIds = resolveLiveActiveDeviceIds(input)
+        val userSelectedSport = snapshot?.userSelectedSportType ?: banalService?.userSelectedBSportType
+        val explicitUserSportId = resolveExplicitUserSportId(snapshot, banalService)
         val banalSportType = resolveLiveBanalSportType(snapshot, banalService)
         val effectiveMovingSummary = snapshot?.movingSpeedSummary ?: liveSession.movingSpeedSummary
         val identitySpeed = EquipmentAndSportTypeDiscoveryManager.resolveEffectiveSpeedForIdentity(
-            banalSportType,
+            userSelectedSport ?: banalSportType,
             input.effectiveAvgSpeed,
             effectiveMovingSummary
         )
-        val resolvedIdentity = discoveryManager.resolveIdentity(activeRemoteDeviceIds, banalSportType, identitySpeed)
+        val resolvedIdentity = resolveLiveWorkoutIdentity(
+            discoveryManager = discoveryManager,
+            activeRemoteDeviceIds = activeRemoteDeviceIds,
+            banalSportType = banalSportType,
+            userSelectedSport = userSelectedSport,
+            explicitUserSportId = explicitUserSportId,
+            identitySpeed = identitySpeed
+        )
         val startPosRaw = liveSession.startLatLng
         val endPosRaw = liveSession.lastLatLng
         val maxDispPos = repository.getExtremaPosition(workoutId, SensorType.LINE_DISTANCE_m, ExtremaType.MAX)
 
         if (startPosRaw != null && endPosRaw != null && maxDispPos != null) {
             val engine = WorkoutClusterEngine.getInstance(context)
-            val userSelectedSport = snapshot?.userSelectedSportType ?: banalService?.userSelectedBSportType
             val candidateSports = resolveCandidateSportsForCluster(
                 discoveryManager, userSelectedSport, resolvedIdentity, banalSportType, identitySpeed
             )
@@ -458,6 +466,31 @@ object PostWorkoutFinalizer {
             repository.applyInferredIdentity(workoutId, resolvedIdentity)
         }
         return resolvedIdentity
+    }
+
+    private fun resolveExplicitUserSportId(
+        snapshot: TrackerService.BanalFinalizationSnapshot?,
+        banalService: BANALServiceComm?
+    ): Long = snapshot?.explicitUserSelectedSportTypeId?.takeIf { it > 0L }
+        ?: runCatching { banalService?.explicitUserSelectedSportTypeId ?: -1L }.getOrDefault(-1L)
+
+    @Suppress("LongParameterList")
+    private fun resolveLiveWorkoutIdentity(
+        discoveryManager: EquipmentAndSportTypeDiscoveryManager,
+        activeRemoteDeviceIds: Set<Long>,
+        banalSportType: BSportType,
+        userSelectedSport: BSportType?,
+        explicitUserSportId: Long,
+        identitySpeed: Double
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity = when {
+        explicitUserSportId > 0L ->
+            discoveryManager.inferIdentityFromSport(explicitUserSportId).copy(isHighConfidence = true)
+        userSelectedSport != null ->
+            discoveryManager.resolveIdentityForLockedBaseSport(
+                activeRemoteDeviceIds, userSelectedSport, identitySpeed
+            )
+        else ->
+            discoveryManager.resolveIdentity(activeRemoteDeviceIds, banalSportType, identitySpeed)
     }
 
     private fun resolveLiveActiveDeviceIds(input: FinalizationInput): Set<Long> {
@@ -538,8 +571,8 @@ object PostWorkoutFinalizer {
         resolvedIdentity: EquipmentAndSportTypeDiscoveryManager.InferredIdentity,
         banalSportType: BSportType,
         identitySpeed: Double
-    ): Set<BSportType> = if (userSelectedSport != null && userSelectedSport != BSportType.UNKNOWN) {
-        // Tier 1: User Pre-Selection Sovereignty (Option A)
+    ): Set<BSportType> = if (userSelectedSport != null) {
+        // Tier 1: User Pre-Selection Sovereignty (Option A — including explicit OTHER/UNKNOWN)
         setOf(userSelectedSport)
     } else if (resolvedIdentity.isHighConfidence) {
         // Tier 2: Dedicated Hardware Sensor Sovereignty (REQ-SET-030)

@@ -240,10 +240,15 @@ public class BANALService
         }
     };
     private static final class UserSportSelection {
-        static final UserSportSelection NONE = new UserSportSelection(-1L, BSportType.UNKNOWN);
+        static final UserSportSelection NONE = new UserSportSelection(-1L, BSportType.UNKNOWN, false);
         final long sportTypeId;
         @NonNull final BSportType bSportType;
-        UserSportSelection(long sportTypeId, @NonNull BSportType bSportType) { this.sportTypeId = sportTypeId; this.bSportType = bSportType; }
+        final boolean isDetailed;
+        UserSportSelection(long sportTypeId, @NonNull BSportType bSportType, boolean isDetailed) {
+            this.sportTypeId = sportTypeId;
+            this.bSportType = bSportType;
+            this.isDetailed = isDetailed;
+        }
     }
     // Kept synchronized alongside mUserSportSelection for DetailedDesignParityContractTest reflection parity.
     @SuppressWarnings("PMD.UnusedPrivateField")
@@ -713,7 +718,7 @@ public class BANALService
             synchronized (mUserSportLock) {
                 if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
                 // Publish immutable pair atomically before setting mHaveUserSelectedSportType (no torn pair).
-                mUserSportSelection = new UserSportSelection(sportTypeId, resolvedSportType);
+                mUserSportSelection = new UserSportSelection(sportTypeId, resolvedSportType, true);
                 mUserSelectedSportTypeId = sportTypeId;
                 mUserSelectedBSportType = resolvedSportType;
                 mHaveUserSelectedSportType = true;
@@ -740,12 +745,42 @@ public class BANALService
         return mHaveUserSelectedSportType ? mUserSportSelection.bSportType : null;
     }
 
+    /** Returns explicit user-selected detailed sportTypeId (> 0), or -1L for Auto / base-only selection (REQ-TRK-104.3). */
+    public long getExplicitUserSelectedSportTypeId() {
+        UserSportSelection sel = mUserSportSelection;
+        return (mHaveUserSelectedSportType && sel.isDetailed) ? sel.sportTypeId : -1L;
+    }
+
     private void setUserSelectedBSportType(@Nullable BSportType bSportType) {
         if (bSportType == null) {
             clearUserSelectedSportType(true);
             return;
         }
-        setUserSelectedSportTypeId(SportTypesRepository.getSportTypeId(bSportType));
+        final long defaultSportTypeId = SportTypesRepository.getSportTypeId(bSportType);
+        final long gen = mSportSelectionGeneration.incrementAndGet();
+        submitDbTask(() -> {
+            if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+            boolean isIndoor = false;
+            try {
+                isIndoor = getSportTypesRepository().isIndoorSportType(defaultSportTypeId);
+            } catch (Throwable t) {
+                Log.w(TAG, "Error resolving indoor metadata for base sport " + bSportType, t);
+            }
+            synchronized (mUserSportLock) {
+                if (mIsDestroyed || gen != mSportSelectionGeneration.get()) return;
+                mUserSportSelection = new UserSportSelection(defaultSportTypeId, bSportType, false);
+                mUserSelectedSportTypeId = -1L;
+                mUserSelectedBSportType = bSportType;
+                mHaveUserSelectedSportType = true;
+            }
+            setIndoorMode(isIndoor);
+            sendBroadcast(new Intent(SPORT_TYPE_CHANGED_BY_USER_INTENT)
+                    .setPackage(this.getPackageName()));
+            if (TrainingApplication.startSearchWhenUserChangesSport()) {
+                sendBroadcast(new Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES)
+                        .setPackage(this.getPackageName()));
+            }
+        });
     }
 
     private void clearUserSelectedSportType(boolean triggerDeviceSearch) {
@@ -859,11 +894,13 @@ public class BANALService
     }
 
     public long getSportTypeId() {
-        return mHaveUserSelectedSportType ? mUserSportSelection.sportTypeId : SportTypesRepository.getSportTypeId(getBSportType());
+        UserSportSelection sel = mUserSportSelection;
+        return mHaveUserSelectedSportType ? sel.sportTypeId : SportTypesRepository.getSportTypeId(getBSportType());
     }
 
     public long getSportTypeId(double avgSpd) {
-        if (mHaveUserSelectedSportType) return mUserSportSelection.sportTypeId;
+        UserSportSelection sel = mUserSportSelection;
+        if (mHaveUserSelectedSportType && sel.isDetailed) return sel.sportTypeId;
         List<Long> ids = getSportTypesRepository().getSportTypesIdList(getBSportType(), avgSpd);
         return (ids != null && !ids.isEmpty()) ? ids.get(0) : SportTypesRepository.getDefaultSportTypeId();
     }
@@ -1281,6 +1318,10 @@ public class BANALService
 
         public long getSportTypeId(double avgSpd) {
             return BANALService.this.getSportTypeId(avgSpd);
+        }
+
+        public long getExplicitUserSelectedSportTypeId() {
+            return BANALService.this.getExplicitUserSelectedSportTypeId();
         }
 
         public void setUserSelectedSportTypeId(long sportTypeId) {

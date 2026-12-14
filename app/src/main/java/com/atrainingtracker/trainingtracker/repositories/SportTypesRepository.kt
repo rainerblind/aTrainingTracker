@@ -119,6 +119,18 @@ class SportTypesRepository private constructor(private val context: Context) :
         }
 
     /**
+     * Resolves active non-placeholder sport types strictly belonging to [bSportType]
+     * (`REQ-TRK-104.1`, `REQ-MIG-044`). Unlike [getSportTypes], [BSportType.UNKNOWN] returns only
+     * `UNKNOWN` ("Other") sports rather than all sports, and [BSportType.CONFLICT] returns empty.
+     */
+    fun getSportTypesForBaseSport(bSportType: BSportType): List<SimpleSportTypeInfo> =
+        if (bSportType == BSportType.CONFLICT) {
+            emptyList()
+        } else {
+            getSportTypes(bSportType).filter { it.bSportType == bSportType }
+        }
+
+    /**
      * Resolves sport type IDs matching sport type and average speed (REQ-TRK-066.2).
      */
     fun getSportTypesIdList(sportType: BSportType, avgSpd: Double): List<Long>? =

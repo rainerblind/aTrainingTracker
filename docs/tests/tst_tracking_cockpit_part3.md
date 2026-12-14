@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.3  
+**Version**: 1.0.6  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 2
+**Total Tests**: 3
 
 ---
 
@@ -49,6 +49,33 @@
 
 ---
 
+### TST-TRK-104: **Control Tracking Detailed `SportType` Selector & Live Precedence Arbitration Verification Suite (`ATT-10490`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10490` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-104` (`REQ-TRK-104.1`–`REQ-TRK-104.5`)
+- **Component**: `SportTypeSelector.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `BANALService.java`, `BANALServiceRepository.kt`, `LiveSportTypeDetector.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `SportTypesRepository.kt`, `TrackerService.java`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `RouteSelectorViewModel.kt`, `strings_cockpit.xml`
+- **Test Methods (`@Tst("TST-TRK-104.*")`)**:
+  - `SportTypeSelectorUiTest#subSportSelector_visibilityStatesSelectionClearAndVisualCapture_tstTrk104_1`
+  - `SportTypeSelectorUiTest#subSportSelector_germanStressLocaleDarkAndScrollableChips_tstTrk104_2`
+  - `ControlTrackingViewModelTest#subSportSelection_reactiveRefreshSelectClearAndPlaceholderFiltering_tstTrk104_1`
+  - `SportTypeDatabasePlaceholderAndNullTest#testGetSportTypesForBaseSport_filtersUnknownStrictlyAndExcludesPlaceholders_tstTrk104_1`
+  - `LiveSportTypeDetectorTest#precedence_explicitDetailedVsBaseOnlyRefinementAndTier2Fallback_tstTrk104_3`
+  - `BANALServiceRepositoryResilienceTest#setUserSelectedSportTypeId_andBaseOnlySensorRefinement_respectExplicitVsBasePrecedence_tstTrk104_3`
+  - `PostWorkoutFinalizerTest#finalizeLiveSession_explicitDetailedSportOverridesSensorSpeedAndCluster_tstTrk104_3`
+  - `PostWorkoutFinalizerTest#recomputeMetadataAfterTailTrim_explicitDetailedSportWinsOverHighConfidenceSensor_tstTrk104_3`
+  - `BANALServiceSportInferenceTest#explicitDetailedVsBaseOnlySelection_indoorModeAndPostStopReset_tstTrk104_4`
+  - `EquipmentSportTypePrecedenceTest#resolveSnapshotAndLiveLinkedSportType_explicitVsBaseOnly_tstTrk104_4`
+  - `RouteSelectorViewModelTest#selectRoute_preservesExplicitDetailedSportAndAllowsBaseRefinement_tstTrk104_4`
+  - `PostWorkoutFinalizerTest#finalizeLiveSession_indoorExplicitSportAndBaseLockedRunScopeSensors_tstTrk104_5`
+  - `TrackerServiceFinalizationTest#testEndWorkout_forwardsOnlyExplicitDetailedSportIdToPostProcessing_andScopesBaseLock_tstTrk104_5`
+- **Test Description**:
+  1. *Sub-Sport Selector Visibility, Reactive Refresh, Selection, Clear & Placeholder Filtering (`TST-TRK-104.1` — `SportTypeSelectorUiTest`, `ControlTrackingViewModelTest`)*: Verify sub-sport `LazyRow` renders when `availableSubSports.size > 1` (omitted when `<= 1`), excludes `is_placeholder == 1` rows and cross-base sports (including strict `BSportType.UNKNOWN` filtering), reacts to `SportTypesRepository.sportTypesChanged` without restart, visually distinguishes explicit lock (`sub_sport_lock_indicator`) vs. auto-detected check vs. unselected chips, dispatches `onDetailedSportSelected(id)`, and clears explicit detailed lock back to base on re-tap (while re-tapping locked base icon clears to full Auto).
+  2. *9-Locale Parity & EN/DE Visual Inspection (`TST-TRK-104.2` — `SportTypeSelectorUiTest`, `TranslationParityTest`, `ChipRowWrappingAuditContractTest`)*: Verify 9/9 localization parity in `values*/strings_cockpit.xml`, zero fixed non-wrapping multi-chip `Row` violations (`REQ-LOC-004.1`), and capture Light EN + Dark DE `360.dp` PNG screenshots (`docs/engineering/walkthroughs/img/ATT-10490_*.png`) verifying zero mid-word wrapping (`Rule 8.5`).
+  3. *Live & Post-Workout Explicit Detailed Precedence Over Sensors, Speed, Clusters & Post-Trim (`TST-TRK-104.3` — `LiveSportTypeDetectorTest`, `BANALServiceRepositoryResilienceTest`, `PostWorkoutFinalizerTest`)*: Verify explicit detailed selection locks `activeSportTypeId` over connected sensors (`MTB` sensor + explicit `Gravel` -> `Gravel`), is preserved verbatim over connected sensors, speed inference, and cluster history in `PostWorkoutFinalizer` and `PostTrimMetadataRecomputer` (regardless of `hwIdentity.isHighConfidence`), while base-only selection allows a consistent unique sensor -> non-retired equipment -> sport link (`BIKE` base + `MTB` power meter -> `MTB`) and leaves `activeSportTypeId == null` when sensor-less for Tier-2 `BSportType.BIKE` (`CYCLING_GRAVEL`).
+  4. *Service Indoor Mode, Snapshot & Route Selection, Cross-Sport Rejection & Post-Stop Reset (`TST-TRK-104.4` — `BANALServiceSportInferenceTest`, `EquipmentSportTypePrecedenceTest`, `RouteSelectorViewModelTest`)*: Verify `BANALService.setUserSelectedSportTypeId` sets `isDetailed = true`, updates indoor mode (`isIndoorSportType`), broadcasts `SPORT_TYPE_CHANGED_BY_USER_INTENT`, is preserved verbatim by `resolveSnapshotSportTypeId`, rejects cross-sport sensors under base-only `RUN`/`BIKE`/`OTHER` locks (`resolveSportTypeForLockedBaseSport`, `resolveIdentityForLockedBaseSport`), resets cleanly to Auto on `EXTRA_CLEAR_USER_SPORT_SELECTION` (Stop), and preserves explicit same-base sub-sport selection when activating a matching navigated route.
+  5. *Finalization Snapshot Propagation, Indoor Explicit Preservation & Base-Locked Sensor Scoping (`TST-TRK-104.5` — `PostWorkoutFinalizerTest`, `TrackerServiceFinalizationTest`)*: Verify `TrackerService.BanalFinalizationSnapshot.capture` captures `explicitUserSelectedSportTypeId`, `endWorkout` forwards strictly explicit IDs (`> 0L`) and `-1L` for base-only locks to `WorkoutPostProcessingCoordinator`, `PostWorkoutFinalizer` preserves explicit indoor sports without GPS, and `TrackerService.getSportTypeId()` / `PostWorkoutFinalizer` scope base-only `RUN` locks via `resolveSportTypeForLockedBaseSport` / `resolveIdentityForLockedBaseSport`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -57,3 +84,6 @@
 | `1.0.1` | 2026-12-13 | Lane 1 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Promoted `TST-FIL-083` to `[Verified]` with 6 passing `@Tst("TST-FIL-083.*")` methods (`83/83 PASS` across 10 unit/contract/corpus suites) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10461/`). |
 | `1.0.2` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Added `[Planned]` `TST-FIL-084` (`.1`–`.4`, symmetric with `REQ-FIL-084`, `4` planned `@Tst` methods) for post-workout raw-sidecar Pocket-PDR & Huber-IRLS RTS trajectory refinement. |
 | `1.0.3` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Promoted `TST-FIL-084` to `[Verified]` with 5 passing `@Tst("TST-FIL-084.*")` methods (`63/63 PASS` across 7 unit/contract/corpus suites, `:app:detekt` `0`, `:app:pmdMain` `0` new) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10460/`). |
+| `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Added `[Planned]` `TST-TRK-104` (`.1`–`.4`, symmetric with `REQ-TRK-104`, `7` planned `@Tst` methods + EN/DE `Rule 8.5` visual verification) for Control Tracking detailed `SportType` selection and live precedence arbitration. |
+| `1.0.5` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Promoted `TST-TRK-104` to `[Verified]` with 9 passing `@Tst("TST-TRK-104.*")` methods (`159/159 PASS` across 17 targeted suites, `:app:detekt` `0` unbaselined issues, Light EN + Dark DE `Rule 8.5` screenshots) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10490/`). |
+| `1.0.6` | 2026-12-14 | Lane 2 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Bounce 1/5 healing: added `TST-TRK-104.5` & 4 finalization/post-trim/base-lock `@Tst` methods (`PostWorkoutFinalizerTest`, `TrackerServiceFinalizationTest`), extracted `EquipmentSportTypePrecedenceTest` (13 `@Tst("TST-TRK-104.*")` methods total), re-verified `182/182 PASS` across 16 targeted suites covering all 11 diff-added/modified `*Test*.kt` classes, and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10490/`). |

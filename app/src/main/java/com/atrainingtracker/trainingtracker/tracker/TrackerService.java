@@ -514,6 +514,7 @@ public class TrackerService extends Service {
         @NonNull public final BSportType authoritativeBSportType;
         @Nullable public final BSportType userSelectedSportType;
         public final long sportTypeId;
+        public final long explicitUserSelectedSportTypeId;
         public final double avgSpeed;
         public final boolean avgSpeedCalculable;
         public final double totalDistance_m;
@@ -557,6 +558,19 @@ public class TrackerService extends Service {
                 double avgSpeed, boolean avgSpeedCalculable, double totalDistance_m, int timeActive_s,
                 @Nullable MovingSpeedSummary movingSpeedSummary,
                 @Nullable BSportType authoritativeBSportType) {
+            this(lapNr, lapTime_s, lapDistance_m, activeRemoteDeviceIds, accumulatedSensorTypes,
+                    accumulatedGCDataString, bSportType, userSelectedSportType, sportTypeId,
+                    avgSpeed, avgSpeedCalculable, totalDistance_m, timeActive_s, movingSpeedSummary,
+                    authoritativeBSportType, -1L);
+        }
+
+        public BanalFinalizationSnapshot(int lapNr, int lapTime_s, double lapDistance_m,
+                @Nullable Set<Long> activeRemoteDeviceIds, @Nullable Set<SensorType> accumulatedSensorTypes,
+                @Nullable String accumulatedGCDataString, @Nullable BSportType bSportType,
+                @Nullable BSportType userSelectedSportType, long sportTypeId,
+                double avgSpeed, boolean avgSpeedCalculable, double totalDistance_m, int timeActive_s,
+                @Nullable MovingSpeedSummary movingSpeedSummary,
+                @Nullable BSportType authoritativeBSportType, long explicitUserSelectedSportTypeId) {
             this.lapNr = lapNr;
             this.lapTime_s = lapTime_s;
             this.lapDistance_m = lapDistance_m;
@@ -571,6 +585,7 @@ public class TrackerService extends Service {
             this.authoritativeBSportType = authoritativeBSportType != null ? authoritativeBSportType : BSportType.UNKNOWN;
             this.userSelectedSportType = userSelectedSportType;
             this.sportTypeId = sportTypeId;
+            this.explicitUserSelectedSportTypeId = explicitUserSelectedSportTypeId;
             this.avgSpeed = avgSpeed;
             this.avgSpeedCalculable = avgSpeedCalculable;
             this.totalDistance_m = totalDistance_m;
@@ -663,6 +678,8 @@ public class TrackerService extends Service {
 
             BSportType userSelectedSport = null;
             try { userSelectedSport = banalService.getUserSelectedBSportType(); } catch (Throwable ignored) {}
+            long explicitUserSportId = -1L;
+            try { explicitUserSportId = banalService.getExplicitUserSelectedSportTypeId(); } catch (Throwable ignored) {}
             MovingSpeedSummary movingSummary = null;
             try { movingSummary = banalService.getMovingSpeedSummary(); } catch (Throwable ignored) {}
 
@@ -672,7 +689,7 @@ public class TrackerService extends Service {
             return new BanalFinalizationSnapshot(
                     lapNr, lapTime_s, lapDistance_m, deviceIds, accumulatedSensors, gcData,
                     bSport, userSelectedSport, sportTypeId, avgSpeed, avgSpeedCalculable,
-                    totalDistance_m, timeActive_s, movingSummary, authoritativeBSport);
+                    totalDistance_m, timeActive_s, movingSummary, authoritativeBSport, explicitUserSportId);
         }
     }
 
@@ -2246,18 +2263,22 @@ public class TrackerService extends Service {
     protected long getSportTypeId() {
         final BANALServiceComm banalService = mBanalService;
         if (banalService != null) {
+            long explicitUserSportId = banalService.getExplicitUserSelectedSportTypeId();
+            if (explicitUserSportId > 0L) {
+                return explicitUserSportId;
+            }
+            Set<Long> deviceIds = new HashSet<>(banalService.getDatabaseIdsOfActiveRemoteDevices());
+            BSportType userSelectedSport = banalService.getUserSelectedBSportType();
+            BSportType effectiveBSport = userSelectedSport != null ? userSelectedSport : banalService.getBSportType();
             EquipmentAndSportTypeDiscoveryManager discoveryManager = EquipmentAndSportTypeDiscoveryManager.getInstance(this);
-            if (averageSpeedCalculateable()) {
-                return discoveryManager.resolveSportType(
-                        new HashSet<>(banalService.getDatabaseIdsOfActiveRemoteDevices()),
-                        banalService.getBSportType(),
-                        getAverageSpeed());
+            if (userSelectedSport != null) {
+                return averageSpeedCalculateable()
+                        ? discoveryManager.resolveSportTypeForLockedBaseSport(deviceIds, effectiveBSport, getAverageSpeed())
+                        : discoveryManager.resolveSportTypeForLockedBaseSport(deviceIds, effectiveBSport);
             }
-            else {
-                return discoveryManager.resolveSportType(
-                        new HashSet<>(banalService.getDatabaseIdsOfActiveRemoteDevices()),
-                        banalService.getBSportType());
-            }
+            return averageSpeedCalculateable()
+                    ? discoveryManager.resolveSportType(deviceIds, effectiveBSport, getAverageSpeed())
+                    : discoveryManager.resolveSportType(deviceIds, effectiveBSport);
         }
 
         return SportTypesRepository.getDefaultSportTypeId();
@@ -2536,10 +2557,9 @@ public class TrackerService extends Service {
             BSportType userSelectedSport = (snapshot != null)
                     ? snapshot.userSelectedSportType
                     : (banalService != null ? banalService.getUserSelectedBSportType() : null);
-            long userSelectedSportId = (userSelectedSport != null && snapshot != null && snapshot.sportTypeId > 0L)
-                    ? snapshot.sportTypeId
-                    : (userSelectedSport != null && banalService != null && banalService.getSportTypeId() > 0L
-                            ? banalService.getSportTypeId() : -1L);
+            long userSelectedSportId = (snapshot != null)
+                    ? snapshot.explicitUserSelectedSportTypeId
+                    : (banalService != null ? banalService.getExplicitUserSelectedSportTypeId() : -1L);
             WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
                     getSafeContext(), workoutId, baseFileName, h10Armed, trimAnchor,
                     banalSport, userSelectedSport, userSelectedSportId, deferMetadataToPostTrim);

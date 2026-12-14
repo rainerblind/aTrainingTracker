@@ -108,4 +108,40 @@ class SportTypeDatabasePlaceholderAndNullTest {
 
         db.close()
     }
+
+    @Test
+    @Tst("TST-TRK-104.1")
+    fun testGetSportTypesForBaseSport_filtersUnknownStrictlyAndExcludesPlaceholders_tstTrk104_1() {
+        val db = SQLiteDatabase.create(null)
+        val helper = SportTypeDatabaseManager.SportTypeDbHelper(context)
+        helper.onCreate(db)
+        db.insert(SportTypeDatabaseManager.SportType.TABLE, null, ContentValues().apply {
+            put(SportTypeDatabaseManager.SportType.UI_NAME, "PlaceholderBike")
+            put(SportTypeDatabaseManager.SportType.BASE_SPORT_TYPE, BSportType.BIKE.name)
+            put(SportTypeDatabaseManager.SportType.IS_PLACEHOLDER, 1)
+        })
+        val mgr = SportTypeDatabaseManager.getInstance(context)
+        mgr.setDatabaseForTesting(db)
+        com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+        val repo = com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.getInstance(context)
+        try {
+            val bikeSports = repo.getSportTypesForBaseSport(BSportType.BIKE)
+            assertTrue("BIKE must have >= 3 seeded non-placeholder sports", bikeSports.size >= 3)
+            assertTrue("All BIKE sub-sports must belong to BIKE", bikeSports.all { it.bSportType == BSportType.BIKE })
+            assertFalse("Placeholder row must be excluded", bikeSports.any { it.name == "PlaceholderBike" })
+
+            val runSports = repo.getSportTypesForBaseSport(BSportType.RUN)
+            assertTrue("RUN must have >= 3 seeded non-placeholder sports", runSports.size >= 3)
+            assertTrue("All RUN sub-sports must belong to RUN", runSports.all { it.bSportType == BSportType.RUN })
+
+            val otherSports = repo.getSportTypesForBaseSport(BSportType.UNKNOWN)
+            assertTrue("UNKNOWN must return strictly UNKNOWN sports (never BIKE/RUN)", otherSports.size == 1)
+            assertTrue(otherSports.all { it.bSportType == BSportType.UNKNOWN })
+
+            assertTrue("CONFLICT must return empty list", repo.getSportTypesForBaseSport(BSportType.CONFLICT).isEmpty())
+        } finally {
+            com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.resetForTesting(null)
+            db.close()
+        }
+    }
 }

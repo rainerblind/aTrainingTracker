@@ -322,6 +322,72 @@ class BANALServiceSportInferenceTest {
         }
     }
 
+    @Test
+    @Tst("TST-TRK-104.4")
+    fun explicitDetailedVsBaseOnlySelection_indoorModeAndPostStopReset_tstTrk104_4() {
+        val controller = Robolectric.buildService(BANALService::class.java).create()
+        val service = controller.get()
+        val binder = service.onBind(Intent()) as BANALService.BANALServiceComm
+        val sportRepo = com.atrainingtracker.trainingtracker.repositories.SportTypesRepository.getInstance(service)
+        val indoorSportId = sportRepo.saveSportType(
+            com.atrainingtracker.trainingtracker.repositories.SportTypeSaveRequest(
+                id = -1L,
+                name = "Indoor Cycling",
+                bSportType = BSportType.BIKE,
+                minSpeed = 0.0,
+                maxSpeed = 20.0,
+                stravaName = "VirtualRide",
+                tcxName = "Biking",
+                gcName = "Ride",
+                gcSubSport = "",
+                linkedEquipmentIds = emptyList()
+            )
+        )
+
+        try {
+            // 1. Base-only BIKE selection locks BSportType but leaves explicitUserSelectedSportTypeId == -1L
+            binder.setUserSelectedSportType(BSportType.BIKE)
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.BIKE, binder.userSelectedBSportType)
+            assertEquals(BSportType.BIKE, service.bSportType)
+            assertEquals(-1L, binder.explicitUserSelectedSportTypeId)
+            assertFalse(service.isIndoorMode)
+
+            // 2. Explicit detailed indoor cycling sport locks explicit ID verbatim & enables indoor mode
+            assertTrue("Custom indoor sport must be inserted", indoorSportId > 0L)
+            binder.setUserSelectedSportTypeId(indoorSportId)
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.BIKE, binder.userSelectedBSportType)
+            assertEquals(indoorSportId, binder.explicitUserSelectedSportTypeId)
+            assertEquals(indoorSportId, binder.sportTypeId)
+            assertEquals(indoorSportId, binder.getSportTypeId(9.5))
+            assertTrue("Indoor detailed sport must enable indoor mode", service.isIndoorMode)
+
+            // 3. Clearing back to base-only BIKE releases explicit detailed lock & turns off indoor mode
+            binder.setUserSelectedSportType(BSportType.BIKE)
+            assertTrue(binder.isUserSportLocked)
+            assertEquals(BSportType.BIKE, binder.userSelectedBSportType)
+            assertEquals(-1L, binder.explicitUserSelectedSportTypeId)
+            assertFalse("Returning to outdoor base BIKE must disable indoor mode", service.isIndoorMode)
+
+            // 4. Re-select indoor sport then Stop workout -> resets back to Auto and clears indoor mode
+            binder.setUserSelectedSportTypeId(indoorSportId)
+            assertEquals(indoorSportId, binder.explicitUserSelectedSportTypeId)
+            assertTrue(service.isIndoorMode)
+
+            val stopIntent = Intent(BANALService.RESET_ACCUMULATORS_INTENT)
+                .putExtra(BANALService.EXTRA_CLEAR_USER_SPORT_SELECTION, true)
+            service.mResetAccumulatorsReceiver.onReceive(service, stopIntent)
+            assertFalse(binder.isUserSportLocked)
+            assertEquals(-1L, binder.explicitUserSelectedSportTypeId)
+            assertNull(binder.userSelectedBSportType)
+            assertFalse(service.isIndoorMode)
+        } finally {
+            if (indoorSportId > 0L) sportRepo.deleteSportTypeIfAllowed(indoorSportId)
+            controller.destroy()
+        }
+    }
+
     private fun setStaticDeviceManager(dm: DeviceManager?) {
         val field = BANALService::class.java.getDeclaredField("cDeviceManager")
         field.isAccessible = true

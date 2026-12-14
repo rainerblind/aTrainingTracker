@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.3  
+**Version**: 1.0.6  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 2
+**Total Requirements**: 3
 
 ---
 
@@ -52,6 +52,27 @@
 
 ---
 
+### REQ-TRK-104: Control Tracking Detailed `SportType` Selector & Live Precedence Arbitration (`ATT-10490`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-TRK-104`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-009` — Exposes detailed sub-sport selection in Control Tracking and separates explicit detailed sport locking from base-only sport/route locking for live Offline OSM styling, indoor mode, and workout finalization with zero schema changes or new external HAL/RF interfaces (`REQ-UI-375`, `REQ-MIG-044`, `REQ-MAP-082`, `REQ-SEN-043`, `REQ-TRK-077`).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `SportTypeSelector.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `BANALService.java`, `BANALServiceRepository.kt`, `LiveSportTypeDetector.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `SportTypesRepository.kt`, `TrackerService.java`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `RouteSelectorViewModel.kt`, `strings_cockpit.xml`
+- **Localization Parity**: All 9 locales (`values*/strings_cockpit.xml`: `en`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`)
+- **Rationale**: Sport-specific Offline OSM render themes (`REQ-MAP-082`), indoor mode (`REQ-TRK-077`), and workout finalization depend on detailed `SportType`s (`Bike`, `MTB`, `Gravel`, `Run`, `Walk`, `Hike`, custom sports), yet Control Tracking previously exposed only base `BSportType` icons and base/route selection conflated base lock with default `Bike (3L)` locking (`ATT-10490`, Epic `ATT-5908`).
+- **Description**:
+  1. *Reactive Sub-Sport Selector Visibility & Placeholder Filtering (`REQ-TRK-104.1`)*: On the tracking control screen directly beneath the three base sport icons (`Run`, `Bike`, `Other`), whenever the active base sport type has more than one active non-placeholder detailed sport type, the system SHALL render a single-line horizontally scrollable sub-sport chip strip containing strictly the active non-placeholder detailed sport types belonging to that base sport type (reactively reflecting sport-type additions, edits, and deletions without restarting the application), and omit the extra strip when one or fewer active sports exist for that base sport type.
+  2. *Explicit Detailed Selection, Auto-Detection Reflection & Clear-to-Base/Auto Reset (`REQ-TRK-104.2`)*: The tracking control sub-sport selector SHALL visually reflect the active detailed sport type—distinguishing an explicitly user-locked detailed sport from an automatically sensor-detected detailed sport—and allow selecting any listed detailed sport to lock it immediately, re-tapping an explicitly locked detailed sport chip to release the detailed lock back to base-sport selection, or re-tapping a locked base sport icon to restore full automatic detection.
+  3. *Explicit Detailed Sport Precedence Over Sensors, Live Map Theme, Indoor Mode & Finalization (`REQ-TRK-104.3`)*: When an athlete explicitly selects a detailed sport type during pre-tracking or live tracking, the system SHALL lock that detailed sport type strictly ahead of connected sensor-to-equipment links, update live Offline OpenStreetMap Tier-1 render theme resolution and indoor tracking mode immediately, and preserve that exact detailed sport type identifier verbatim upon workout finalization.
+  4. *Base-Only Sport & Navigated Route Refinement Without False Default Locking (`REQ-TRK-104.4`)*: When an athlete selects only a base sport icon or activates a navigated route for a base sport without an explicit detailed sport lock for that base sport, the system SHALL lock the base sport type while permitting a unique connected sensor-to-non-retired-equipment link consistent with that base sport type to refine the live detailed sport type (leaving the live detailed sport unset when no consistent unique link exists so Tier-2 base-sport Offline OpenStreetMap styling applies and workout finalization resolves the detailed sport from sensors or speed within that base sport).
+  5. *Post-Stop Automatic Reset & 9-Language Accessibility Parity (`REQ-TRK-104.5`)*: Upon stopping a workout, the tracking service SHALL reset both base-only and explicit detailed manual sport locks back to automatic detection for the next session, while all new tracking control accessibility strings maintain complete 9-language localization parity without mid-word wrapping across compact phone viewports.
+- **Chesterton's Fence (`REQ-PRO-022`)**: Complements `REQ-UI-375` (`bsport_*` multi-color vector icons), `REQ-MIG-044` (`is_placeholder == 0` filtering), `REQ-MAP-082` (3-tier Offline OSM theme resolution), `REQ-SEN-043` (post-stop reset, re-tap base Auto unlock, inline lock badge), and `REQ-FIL-030` (explicit `OTHER` Tier-1 sovereignty) without modifying `SportType.db` schema, `TrackingViews` keying, or in-map session override behavior.
+- **Acceptance Criteria (Given-When-Then)**: (1) Sensor-less Offline OSM live tracking -> selecting `Bike` then `MTB`/`Gravel` updates live detailed sport and Tier-1 map theme (`HIKING_TRAIL`/`CYCLING_GRAVEL`) immediately; (2) Active `BSportType` with `> 1` non-placeholder sports displays all active non-placeholder sub-sports for that base sport (reactively on mutations) and omits the strip when `<= 1`; (3) Connected `MTB` sensor + explicit `Gravel` -> `Gravel` overrides `MTB` for live map, indoor mode, and finalized workout; (4) Base-only `Bike` or `BIKE` route -> `MTB` sensor refines live detailed sport to `MTB`, whereas zero sensors leaves live detailed sport unset for Tier-2 `BSportType.BIKE`; (5) Mid-workout indoor/detailed switch -> indoor mode honored, finalized workout preserves exact `sportTypeId`, Stop resets to Auto; (6) 9/9 localization parity & zero regression on `REQ-UI-375`/`REQ-MIG-044`/`REQ-MAP-082`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -60,3 +81,6 @@
 | `1.0.1` | 2026-12-13 | Lane 1 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Promoted `REQ-FIL-083` to `[Verified]` after Stage 4–5 implementation, targeted unit/contract/corpus verification (`83/83 PASS`), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10461_walkthrough.md`). |
 | `1.0.2` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Added `[Planned]` `REQ-FIL-084` (`.1`–`.4`, linked to `TST-FIL-084` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`) for post-workout raw-sidecar `.phone_raw.csv.gz` Pocket-PDR & Huber-IRLS RTS trajectory refinement. |
 | `1.0.3` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Promoted `REQ-FIL-084` to `[Verified]` with grounded `RawSidecarPdrRtsRefiner.kt` & `TridiagonalHuberRtsSolver.kt` after Stage 4–5 implementation, targeted unit/contract/corpus verification (`63/63 PASS`, `:app:detekt` `0`, `:app:pmdMain` `0` new), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10460_walkthrough.md`). |
+| `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Added `[Planned]` `REQ-TRK-104` (`.1`–`.5`, linked to `TST-TRK-104` and `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-009`) for Control Tracking detailed `SportType` selection and explicit-vs-base precedence arbitration. |
+| `1.0.5` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Promoted `REQ-TRK-104` (`.1`–`.5`) to `[Verified]` following `159/159` targeted PASS across 17 suites (incl. `SportTypeSelectorUiTest`, `ControlTrackingViewModelTest`, `LiveSportTypeDetectorTest`, `BANALServiceSportInferenceTest`, `BANALServiceRepositoryResilienceTest`, `EquipmentAndSportTypeDiscoveryManagerMovingSpeedTest`, `SportTypeDatabasePlaceholderAndNullTest`, `RouteSelectorViewModelTest`, `TranslationParityTest`, `ChipRowWrappingAuditContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), `:app:detekt` (`0` issues), Light EN + Dark DE `Rule 8.5` PNG inspection, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10490/`. |
+| `1.0.6` | 2026-12-14 | Lane 2 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Bounce 1/5 healing: added `PostWorkoutFinalizer.kt` & `PostTrimMetadataRecomputer.kt` to `REQ-TRK-104` implementation list (preserving explicit detailed sport over sensors/speed/clusters and scoping base-only `RUN`/`BIKE`/`OTHER` locks against cross-sport sensors), extracted `EquipmentSportTypePrecedenceTest.kt`, re-verified `182/182` targeted PASS across 16 suites including all 11 diff-added/modified `*Test*.kt` classes, and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10490/`. |

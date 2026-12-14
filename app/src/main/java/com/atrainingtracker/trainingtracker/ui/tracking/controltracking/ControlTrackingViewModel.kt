@@ -37,6 +37,8 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.helpers.ProcessExitReasonHelper
 import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliationManager
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
+import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -47,6 +49,7 @@ import com.atrainingtracker.trainingtracker.util.runCatchingCancellable
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.currentCoroutineContext
@@ -58,7 +61,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.merge
+import kotlinx.coroutines.flow.onStart
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -132,6 +137,7 @@ class ControlTrackingViewModel @JvmOverloads constructor(
 
     val banalServiceRepository = BANALServiceRepository.getInstance(application)
     private val devicesRepository = DeviceDataRepository.getInstance(application)
+    private val sportTypesRepository get() = SportTypesRepository.getInstance(application)
     private val workoutRepository by lazy { WorkoutRepository.getInstance(application) }
 
     // A channel for one-time events (like clicking a button to navigate)
@@ -146,6 +152,34 @@ class ControlTrackingViewModel @JvmOverloads constructor(
      */
     val bSportType = banalServiceRepository.bSportType
     val isUserSportLocked = banalServiceRepository.isUserSportLocked
+    val activeSportTypeId: StateFlow<Long?> = banalServiceRepository.activeSportTypeId
+    val explicitUserSportTypeId: StateFlow<Long?> = banalServiceRepository.explicitUserSportTypeId
+
+    /**
+     * Reactive active non-placeholder sub-sports belonging to the current [bSportType], refreshed
+     * off-Main on [bSportType] changes and [SportTypesRepository.sportTypesChanged] (`REQ-TRK-104.1`).
+     */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val availableSubSports: StateFlow<List<SimpleSportTypeInfo>> = combine(
+        bSportType,
+        SportTypesRepository.sportTypesChanged.onStart { emit(Unit) }
+    ) { sport, _ -> sport }
+        .mapLatest { sport ->
+            if (sport == BSportType.CONFLICT) {
+                emptyList()
+            } else {
+                runCatchingCancellable {
+                    withContext(ioDispatcher) {
+                        sportTypesRepository.getSportTypesForBaseSport(sport)
+                    }
+                }.getOrDefault(emptyList())
+            }
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     fun setSport(bSportType: BSportType) {
         val currentLocked = banalServiceRepository.isUserSportLocked.value
@@ -154,6 +188,18 @@ class ControlTrackingViewModel @JvmOverloads constructor(
             banalServiceRepository.clearUserSelectedSportType()
         } else {
             banalServiceRepository.setUserSelectedSportType(bSportType)
+        }
+    }
+
+    /**
+     * Locks an explicit detailed [sportTypeId], or re-tapping the currently locked detailed sport
+     * clears back to base-only selection for the active [bSportType] (`REQ-TRK-104.2`).
+     */
+    fun selectDetailedSport(sportTypeId: Long) {
+        if (banalServiceRepository.explicitUserSportTypeId.value == sportTypeId) {
+            banalServiceRepository.setUserSelectedSportType(bSportType.value)
+        } else {
+            banalServiceRepository.setUserSelectedSportTypeId(sportTypeId)
         }
     }
 
