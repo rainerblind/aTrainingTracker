@@ -19,7 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.sportingjourney
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,7 +48,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -64,18 +62,9 @@ private const val TURF_CARD_RADIUS_DP = 12
 private const val TURF_TILE_RADIUS_DP = 8
 private const val TURF_BAR_HEIGHT_DP = 10
 private const val TURF_BAR_RADIUS_DP = 5
-private const val FOOTPRINT_CANVAS_HEIGHT_DP = 96
-private const val FOOTPRINT_PADDING_DP = 12
-private const val FOOTPRINT_HALO_ALPHA = 0.22f
-private const val FOOTPRINT_GRID_ALPHA = 0.25f
-private const val FOOTPRINT_HALO_RADIUS_DP = 8
-private const val FOOTPRINT_DOT_RADIUS_DP = 3
-private const val FOOTPRINT_MIN_SPAN_DEG = 0.001
-private const val FOOTPRINT_CENTER_FRAC = 0.5
-private const val FOOTPRINT_GRID_DIVISIONS = 4
 private const val TURF_PERCENT_MAX = 100
 private const val TURF_PILL_BG_ALPHA = 0.14f
-private const val MIN_DISPLAY_SPAN_KM = 0.1
+private const val MIN_DISPLAY_RADIUS_KM = 0.1
 
 /**
  * Visual proportional Explorer vs. Ritual bar replacing the text-only readout
@@ -146,21 +135,22 @@ fun ExplorerRitualProportionalBar(
 }
 
 /**
- * Geographic Footprint & Home Turf spotlight displaying a lightweight Compose `Canvas`
- * coordinate scatter footprint, Top *Lieblingsorte*, and Most-Ridden *Lieblingsstrecke*
- * (`REQ-SPT-007.5`, `ATT-9840`). Omitted when no spatial data exists.
+ * Geographic Footprint & Home Turf spotlight displaying the interactive Logarithmic Home-Turf
+ * Polar Radar, *Heimrevier-Spektrum* zone explorer, Top *Lieblingsorte*, and Most-Ridden
+ * *Lieblingsstrecke* (`REQ-SPT-007.5`, `ATT-9840`, `ATT-10473`). Omitted when no spatial data exists.
  */
 @Composable
 fun GeographicFootprintCard(
     footprint: SportingGeographicFootprint,
     isImperial: Boolean,
     onWorkoutClick: (Long) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onClusterClick: (Long) -> Unit = {}
 ) {
     if (!footprint.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
     val locale = LocalConfiguration.current.locales[0]
-    val spanPill = resolveSpanPillLabel(footprint.geographicSpanKm, isImperial, locale)
+    val radiusPill = resolveRadiusPillLabel(footprint.maxRadiusKm, isImperial, locale)
 
     Card(
         modifier = modifier
@@ -180,11 +170,17 @@ fun GeographicFootprintCard(
                 icon = Icons.Default.Map,
                 iconTint = palette.explorerAccent,
                 title = stringResource(R.string.sporting_journey_hometurf_title),
-                pillLabel = spanPill,
+                pillLabel = radiusPill,
                 pillColor = palette.explorerAccent
             )
-            if (footprint.footprintPoints.size >= 2) {
-                FootprintScatterCanvas(points = footprint.footprintPoints, palette = palette)
+            if (footprint.hasRadarData) {
+                FootprintPolarRadarSection(
+                    footprint = footprint,
+                    isImperial = isImperial,
+                    locale = locale,
+                    palette = palette,
+                    onWorkoutClick = onWorkoutClick
+                )
             }
             if (footprint.topLocations.isNotEmpty()) {
                 TopLocationsBlock(locations = footprint.topLocations, palette = palette)
@@ -195,7 +191,7 @@ fun GeographicFootprintCard(
                     isImperial = isImperial,
                     locale = locale,
                     palette = palette,
-                    onWorkoutClick = onWorkoutClick
+                    onClusterClick = onClusterClick
                 )
             }
         }
@@ -203,91 +199,15 @@ fun GeographicFootprintCard(
 }
 
 @Composable
-private fun resolveSpanPillLabel(spanKm: Double, isImperial: Boolean, locale: Locale): String? {
-    if (spanKm <= MIN_DISPLAY_SPAN_KM) return null
-    val formattedSpan = formatJourneyDistance(
-        distanceKm = spanKm,
+private fun resolveRadiusPillLabel(radiusKm: Double, isImperial: Boolean, locale: Locale): String? {
+    if (radiusKm <= MIN_DISPLAY_RADIUS_KM) return null
+    val formattedRadius = formatJourneyDistance(
+        distanceKm = radiusKm,
         decimals = 0,
         isImperial = isImperial,
         locale = locale
     )
-    return stringResource(R.string.sporting_journey_hometurf_span_pill, formattedSpan)
-}
-
-@Composable
-private fun FootprintScatterCanvas(
-    points: List<SportingFootprintPoint>,
-    palette: TTColor.SportingJourneyPalette
-) {
-    val gridColor = palette.cardBorder.copy(alpha = FOOTPRINT_GRID_ALPHA)
-    val haloColor = palette.explorerAccent.copy(alpha = FOOTPRINT_HALO_ALPHA)
-    val dotColor = palette.explorerAccent
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .testTag("sporting_journey_footprint_canvas"),
-        shape = RoundedCornerShape(TURF_TILE_RADIUS_DP.dp),
-        color = palette.statSurface,
-        border = BorderStroke(1.dp, palette.cardBorder)
-    ) {
-        Canvas(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(FOOTPRINT_CANVAS_HEIGHT_DP.dp)
-        ) {
-            val pad = FOOTPRINT_PADDING_DP.dp.toPx()
-            val plotWidth = (size.width - pad * 2f).coerceAtLeast(1f)
-            val plotHeight = (size.height - pad * 2f).coerceAtLeast(1f)
-
-            for (step in 1 until FOOTPRINT_GRID_DIVISIONS) {
-                val frac = step.toFloat() / FOOTPRINT_GRID_DIVISIONS.toFloat()
-                val x = pad + plotWidth * frac
-                val y = pad + plotHeight * frac
-                drawLine(gridColor, Offset(x, pad), Offset(x, size.height - pad), strokeWidth = 1f)
-                drawLine(gridColor, Offset(pad, y), Offset(size.width - pad, y), strokeWidth = 1f)
-            }
-
-            val normalizedPoints = normalizeFootprintPoints(points)
-            val haloPx = FOOTPRINT_HALO_RADIUS_DP.dp.toPx()
-            val dotPx = FOOTPRINT_DOT_RADIUS_DP.dp.toPx()
-
-            for ((normX, normY) in normalizedPoints) {
-                val center = Offset(pad + normX * plotWidth, pad + normY * plotHeight)
-                drawCircle(color = haloColor, radius = haloPx, center = center)
-                drawCircle(color = dotColor, radius = dotPx, center = center)
-            }
-        }
-    }
-}
-
-/**
- * Normalizes WGS-84 footprint points into `[0f..1f] × [0f..1f]` canvas fractions centered around
- * `(min + max) / 2` so narrow or co-located clusters render cleanly in the plot center rather
- * than jamming into the bottom-left `(0f, 1f)` corner (`REQ-SPT-007.5`, `ATT-9840`).
- */
-internal fun normalizeFootprintPoints(
-    points: List<SportingFootprintPoint>
-): List<Pair<Float, Float>> {
-    if (points.isEmpty()) return emptyList()
-    val minLat = points.minOf { it.latitude }
-    val maxLat = points.maxOf { it.latitude }
-    val minLng = points.minOf { it.longitude }
-    val maxLng = points.maxOf { it.longitude }
-    val latCenter = (minLat + maxLat) / 2.0
-    val lngCenter = (minLng + maxLng) / 2.0
-    val latSpan = (maxLat - minLat).coerceAtLeast(FOOTPRINT_MIN_SPAN_DEG)
-    val lngSpan = (maxLng - minLng).coerceAtLeast(FOOTPRINT_MIN_SPAN_DEG)
-
-    return points.map { point ->
-        val normX = (FOOTPRINT_CENTER_FRAC + (point.longitude - lngCenter) / lngSpan)
-            .toFloat()
-            .coerceIn(0f, 1f)
-        val normY = (FOOTPRINT_CENTER_FRAC - (point.latitude - latCenter) / latSpan)
-            .toFloat()
-            .coerceIn(0f, 1f)
-        normX to normY
-    }
+    return stringResource(R.string.sporting_journey_hometurf_radius_pill, formattedRadius)
 }
 
 @Composable
@@ -378,9 +298,10 @@ private fun FavoriteRouteRow(
     isImperial: Boolean,
     locale: Locale,
     palette: TTColor.SportingJourneyPalette,
-    onWorkoutClick: (Long) -> Unit
+    onClusterClick: (Long) -> Unit
 ) {
     val distText = formatJourneyDistance(route.distanceKm, decimals = 1, isImperial = isImperial, locale = locale)
+    val isClickable = route.clusterId > 0L
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Text(
             text = stringResource(R.string.sporting_journey_hometurf_route_label),
@@ -392,15 +313,18 @@ private fun FavoriteRouteRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(TURF_TILE_RADIUS_DP.dp))
-                .clickable(enabled = route.latestWorkoutId != null) {
-                    route.latestWorkoutId?.let(onWorkoutClick)
-                }
+                .clickable(enabled = isClickable) { onClusterClick(route.clusterId) }
                 .testTag("sporting_journey_favorite_route_row"),
             shape = RoundedCornerShape(TURF_TILE_RADIUS_DP.dp),
             color = palette.statSurface,
             border = BorderStroke(1.dp, palette.cardBorder)
         ) {
-            FavoriteRouteRowContent(route = route, distText = distText, palette = palette)
+            FavoriteRouteRowContent(
+                route = route,
+                distText = distText,
+                showChevron = isClickable,
+                palette = palette
+            )
         }
     }
 }
@@ -409,6 +333,7 @@ private fun FavoriteRouteRow(
 private fun FavoriteRouteRowContent(
     route: SportingRouteSpotlight,
     distText: String,
+    showChevron: Boolean,
     palette: TTColor.SportingJourneyPalette
 ) {
     Row(
@@ -447,7 +372,7 @@ private fun FavoriteRouteRowContent(
             maxLines = 1,
             softWrap = false
         )
-        if (route.latestWorkoutId != null) {
+        if (showChevron) {
             Icon(
                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,

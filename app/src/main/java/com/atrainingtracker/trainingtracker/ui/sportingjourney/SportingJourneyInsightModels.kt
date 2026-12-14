@@ -203,16 +203,61 @@ data class SportingRouteSpotlight(
 )
 
 /**
- * Geographic footprint & Home Turf spotlight (`REQ-SPT-007.5`, `ATT-9840`).
+ * Logarithmic distance zone relative to the athlete's Home / origin anchor (`REQ-SPT-007.5`, `ATT-10473`).
+ */
+enum class FootprintDistanceZone {
+    HOME_TURF,
+    REGION,
+    TRAVEL,
+    WORLDWIDE
+}
+
+/**
+ * 8-sector compass direction for flat-map bearing readouts (`REQ-SPT-007.5`, `ATT-10473`).
+ */
+enum class CompassSector {
+    N,
+    NE,
+    E,
+    SE,
+    S,
+    SW,
+    W,
+    NW
+}
+
+/**
+ * Adaptively clustered group of valid GPS workouts plotted on the Home-Turf Polar Radar
+ * (`REQ-SPT-007.5`, `ATT-10473`).
+ */
+data class SportingFootprintCluster(
+    val id: Int,
+    val workoutCount: Int,
+    val distanceKm: Double,
+    val bearingDeg: Double,
+    val zone: FootprintDistanceZone,
+    val label: String,
+    val latestWorkoutId: Long
+)
+
+/**
+ * Geographic footprint & Home-Turf Polar Radar spotlight (`REQ-SPT-007.5`, `ATT-9840`, `ATT-10473`).
  */
 data class SportingGeographicFootprint(
     val topLocations: List<SportingLocationSpotlight> = emptyList(),
     val favoriteRoute: SportingRouteSpotlight? = null,
+    val clusters: List<SportingFootprintCluster> = emptyList(),
+    val maxRadiusKm: Double = 0.0,
+    val isHomeAnchor: Boolean = false,
+    val anchorLabel: String? = null,
     val footprintPoints: List<SportingFootprintPoint> = emptyList(),
     val geographicSpanKm: Double = 0.0
 ) {
+    val hasRadarData: Boolean
+        get() = clusters.isNotEmpty()
+
     val hasContent: Boolean
-        get() = topLocations.isNotEmpty() || favoriteRoute != null || footprintPoints.size >= 2
+        get() = topLocations.isNotEmpty() || favoriteRoute != null || hasRadarData
 }
 
 /**

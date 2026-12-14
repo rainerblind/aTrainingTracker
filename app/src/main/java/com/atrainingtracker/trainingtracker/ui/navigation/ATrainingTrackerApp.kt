@@ -902,6 +902,9 @@ fun ATrainingTrackerApp(
                         },
                         onNavigateToRacesAndEpics = {
                             navController.navigate(NavRoutes.RACES_EPICS)
+                        },
+                        onNavigateToCluster = { clusterId ->
+                            navController.navigate(NavRoutes.locations(clusterId))
                         }
                     )
                 }

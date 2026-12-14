@@ -140,6 +140,7 @@ fun SportingJourneyScreen(
     onNavigateToWorkout: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToRacesAndEpics: () -> Unit = {},
+    onNavigateToCluster: (Long) -> Unit = {},
     viewModel: SportingJourneyViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -157,6 +158,7 @@ fun SportingJourneyScreen(
         onSelectSport = viewModel::setSportFilter,
         onWorkoutClick = onNavigateToWorkout,
         onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
+        onClusterClick = onNavigateToCluster,
         modifier = modifier
     )
 
@@ -184,6 +186,7 @@ fun SportingJourneyScreenContent(
     onWorkoutClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
     onNavigateToRacesAndEpics: () -> Unit = {},
+    onClusterClick: (Long) -> Unit = {},
     isImperial: Boolean = resolveIsImperial()
 ) {
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
@@ -213,6 +216,7 @@ fun SportingJourneyScreenContent(
             onSelectSport = onSelectSport,
             onWorkoutClick = onWorkoutClick,
             onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
+            onClusterClick = onClusterClick,
             onShareClick = onShareClick,
             modifier = Modifier
                 .fillMaxSize()
@@ -308,6 +312,7 @@ private fun SportingJourneyBodyList(
     onSelectSport: (SportingSportFilter) -> Unit,
     onWorkoutClick: (Long) -> Unit,
     onNavigateToRacesAndEpics: () -> Unit,
+    onClusterClick: (Long) -> Unit,
     onShareClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -346,6 +351,7 @@ private fun SportingJourneyBodyList(
                 isImperial = isImperial,
                 onWorkoutClick = onWorkoutClick,
                 onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
+                onClusterClick = onClusterClick,
                 onShareClick = onShareClick
             )
         }
@@ -358,6 +364,7 @@ private fun LazyListScope.sportingJourneyContentItems(
     isImperial: Boolean,
     onWorkoutClick: (Long) -> Unit,
     onNavigateToRacesAndEpics: () -> Unit,
+    onClusterClick: (Long) -> Unit,
     onShareClick: () -> Unit
 ) {
     item(key = "hero") { HeroTotalsCard(totals = uiState.heroTotals, isImperial = isImperial) }
@@ -380,7 +387,8 @@ private fun LazyListScope.sportingJourneyContentItems(
         insights = uiState.personalInsights,
         isImperial = isImperial,
         onWorkoutClick = onWorkoutClick,
-        onNavigateToRacesAndEpics = onNavigateToRacesAndEpics
+        onNavigateToRacesAndEpics = onNavigateToRacesAndEpics,
+        onClusterClick = onClusterClick
     )
     item(key = "gems") {
         HiddenGemsSection(
@@ -463,7 +471,8 @@ private fun LazyListScope.personalInsightItems(
     insights: SportingPersonalInsights,
     isImperial: Boolean,
     onWorkoutClick: (Long) -> Unit,
-    onNavigateToRacesAndEpics: () -> Unit
+    onNavigateToRacesAndEpics: () -> Unit,
+    onClusterClick: (Long) -> Unit
 ) {
     insights.racesAndEpics?.takeIf { it.hasContent }?.let { spotlight ->
         item(key = "races_epics") {
@@ -507,7 +516,8 @@ private fun LazyListScope.personalInsightItems(
             GeographicFootprintCard(
                 footprint = footprint,
                 isImperial = isImperial,
-                onWorkoutClick = onWorkoutClick
+                onWorkoutClick = onWorkoutClick,
+                onClusterClick = onClusterClick
             )
         }
     }

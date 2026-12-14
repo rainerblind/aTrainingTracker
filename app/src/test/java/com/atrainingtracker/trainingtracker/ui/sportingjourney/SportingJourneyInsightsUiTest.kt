@@ -202,14 +202,38 @@ class SportingJourneyInsightsUiTest {
                     distanceKm = 54.2,
                     latestWorkoutId = 401L
                 ),
-                footprintPoints = listOf(
-                    SportingFootprintPoint(48.135, 11.582),
-                    SportingFootprintPoint(47.709, 11.756),
-                    SportingFootprintPoint(46.528, 10.453),
-                    SportingFootprintPoint(47.992, 11.341),
-                    SportingFootprintPoint(48.240, 11.651)
+                clusters = listOf(
+                    SportingFootprintCluster(
+                        id = 1,
+                        workoutCount = 4,
+                        distanceKm = 214.0,
+                        bearingDeg = 205.0,
+                        zone = FootprintDistanceZone.TRAVEL,
+                        label = "Stelvio Pass",
+                        latestWorkoutId = 201L
+                    ),
+                    SportingFootprintCluster(
+                        id = 2,
+                        workoutCount = 27,
+                        distanceKm = 49.0,
+                        bearingDeg = 165.0,
+                        zone = FootprintDistanceZone.REGION,
+                        label = "Tegernsee Pier",
+                        latestWorkoutId = 402L
+                    ),
+                    SportingFootprintCluster(
+                        id = 3,
+                        workoutCount = 184,
+                        distanceKm = 2.5,
+                        bearingDeg = 35.0,
+                        zone = FootprintDistanceZone.HOME_TURF,
+                        label = "Isar Valley Classic",
+                        latestWorkoutId = 401L
+                    )
                 ),
-                geographicSpanKm = 214.0
+                maxRadiusKm = 214.0,
+                isHomeAnchor = true,
+                anchorLabel = "Home Munich"
             ),
             photoMemories = listOf(
                 SportingPhotoMemory(1L, 201L, samplePhoto1.absolutePath, "Stelvio Summit", "19 Jul 2025"),
@@ -225,6 +249,7 @@ class SportingJourneyInsightsUiTest {
     @Test
     fun testAllSixInsightPillars_renderInteractiveDrillDownAndCaptureLightScreenshots() {
         val clickedWorkouts = mutableListOf<Long>()
+        val clickedClusters = mutableListOf<Long>()
         var racesNavClicks = 0
 
         composeRule.setContent {
@@ -238,6 +263,7 @@ class SportingJourneyInsightsUiTest {
                     onSelectSport = {},
                     onWorkoutClick = { clickedWorkouts.add(it) },
                     onNavigateToRacesAndEpics = { racesNavClicks++ },
+                    onClusterClick = { clickedClusters.add(it) },
                     isImperial = false
                 )
             }
@@ -305,7 +331,8 @@ class SportingJourneyInsightsUiTest {
         composeRule.onNodeWithTag("sporting_journey_list").performScrollToKey("gems")
         composeRule.onNodeWithTag("sporting_journey_explorer_ritual_bar").assertIsDisplayed()
 
-        assertEquals(listOf(101L, 201L, 201L, 301L, 302L, 401L, 201L), clickedWorkouts)
+        assertEquals(listOf(101L, 201L, 201L, 301L, 302L, 201L), clickedWorkouts)
+        assertEquals(listOf(9L), clickedClusters)
     }
 
     @Tst("TST-SPT-009")
@@ -401,11 +428,20 @@ class SportingJourneyInsightsUiTest {
             personalInsights = SportingPersonalInsights(
                 geographicFootprint = SportingGeographicFootprint(
                     topLocations = listOf(SportingLocationSpotlight("Home Munich", 12, isHome = true)),
-                    footprintPoints = listOf(
-                        SportingFootprintPoint(48.1351, 11.5820),
-                        SportingFootprintPoint(48.1351, 11.5820)
+                    clusters = listOf(
+                        SportingFootprintCluster(
+                            id = 1,
+                            workoutCount = 12,
+                            distanceKm = 0.0,
+                            bearingDeg = 0.0,
+                            zone = FootprintDistanceZone.HOME_TURF,
+                            label = "Home Munich",
+                            latestWorkoutId = 501L
+                        )
                     ),
-                    geographicSpanKm = 0.0
+                    maxRadiusKm = 0.0,
+                    isHomeAnchor = true,
+                    anchorLabel = "Home Munich"
                 )
             )
         )
