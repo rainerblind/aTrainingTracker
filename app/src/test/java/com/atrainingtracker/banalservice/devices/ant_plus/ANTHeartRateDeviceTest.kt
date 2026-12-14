@@ -27,11 +27,18 @@ import com.atrainingtracker.banalservice.devices.ProtocolType
 import com.atrainingtracker.banalservice.devices.RrBeatEvent
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.dsi.ant.plugins.antplus.pcc.AntPlusHeartRatePcc
 import com.dsi.ant.plugins.antplus.pcc.AntPlusHeartRatePcc.DataState
+import com.dsi.ant.plugins.antplus.pcc.AntPlusHeartRatePcc.IHeartRateDataReceiver
+import com.dsi.ant.plugins.antplus.pcc.AntPlusHeartRatePcc.IPage4AddtDataReceiver
+import com.dsi.ant.plugins.antplus.pcc.defines.EventFlag
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
+import io.mockk.slot
 import io.mockk.unmockkAll
+import io.mockk.verify
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -41,6 +48,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.math.BigDecimal
+import java.util.EnumSet
 
 /**
  * Unit test suite verifying ANT+ Heart Rate parsing, strict beat-count continuity guard (deltaC == 1),
@@ -91,6 +99,14 @@ class ANTHeartRateDeviceTest {
 
         public override fun unregisterSensors() {
             super.unregisterSensors()
+        }
+
+        public override fun onAccumulatorsReset() {
+            super.onAccumulatorsReset()
+        }
+
+        fun attachPcc(pcc: AntPlusHeartRatePcc) {
+            onNewPluginPccFound(pcc)
         }
     }
 
@@ -442,5 +458,270 @@ class ANTHeartRateDeviceTest {
         device.shutDown()
         assertFalse("mRrIntervalSensor must be deactivated on shutDown()", rrSensor2.isActivated)
         assertNull("Listener must receive null immediately on ANT+ shutDown()", observed2.last())
+    }
+
+    @Test
+    @Tst("TST-SEN-046.1")
+    fun testPage4SubscriptionAndBidirectionalCorrelation_TST_SEN_046_1() {
+        val page4Slot = slot<IPage4AddtDataReceiver>()
+        val hrSlot = slot<IHeartRateDataReceiver>()
+        val mockPcc = mockk<AntPlusHeartRatePcc>(relaxed = true)
+        every { mockPcc.subscribePage4AddtDataEvent(capture(page4Slot)) } returns Unit
+        every { mockPcc.subscribeHeartRateDataEvent(capture(hrSlot)) } returns Unit
+
+        // Order 1 (Page4 -> HR) via authentic AntPlusHeartRatePcc subscription wiring
+        val deviceOrder1 = createDevice() as TestANTHeartRateDevice
+        val events1 = mutableListOf<RrBeatEvent>()
+        deviceOrder1.addRrBeatListener { events1.add(it) }
+        deviceOrder1.attachPcc(mockPcc)
+        verify(exactly = 1) { mockPcc.subscribePage4AddtDataEvent(any()) }
+        verify(exactly = 1) { mockPcc.subscribeHeartRateDataEvent(any()) }
+
+        val flags = EnumSet.noneOf(EventFlag::class.java)
+        page4Slot.captured.onNewPage4AddtData(100_000L, flags, 0, BigDecimal("0.200"))
+        hrSlot.captured.onNewHeartRateData(100_000L, flags, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        // Beat 11 (1.800s) dropped -> Beat 12 (2.550s) arrives as Page 4 (prev = 1.800s)
+        page4Slot.captured.onNewPage4AddtData(101_550L, flags, 0, BigDecimal("1.800"))
+        hrSlot.captured.onNewHeartRateData(101_550L, flags, 76, 12L, BigDecimal("2.550"), DataState.LIVE_DATA)
+
+        assertEquals(2, events1.size)
+        assertEquals(800.0, events1[0].rrMs, 0.01)
+        assertEquals(11, events1[0].rawCounter)
+        assertEquals(0, events1[0].gapBeats)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events1[0].artifactFlag)
+        assertEquals(750.0, events1[1].rrMs, 0.01)
+        assertEquals(12, events1[1].rawCounter)
+        assertEquals(0, events1[1].gapBeats)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events1[1].artifactFlag)
+        assertTrue(events1[1].beatTimestampMs > events1[0].beatTimestampMs)
+        assertEquals(750, deviceOrder1.rrIntervalSensor?.value)
+
+        // Order 2 (HR -> Page4): plugin service delivers HR before Page 4 with matching estTimestamp
+        val deviceOrder2 = createDevice()
+        val events2 = mutableListOf<RrBeatEvent>()
+        deviceOrder2.addRrBeatListener { events2.add(it) }
+        deviceOrder2.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        deviceOrder2.parsePage4AddtData(100_000L, BigDecimal("0.200"))
+        // Dropped beat 11: HR arrives first (parked), then Page 4 arrives for same estTimestamp
+        deviceOrder2.parseHeartRateData(101_550L, 76, 12L, BigDecimal("2.550"), DataState.LIVE_DATA)
+        assertEquals(0, events2.size)
+        deviceOrder2.parsePage4AddtData(101_550L, BigDecimal("1.800"))
+
+        assertEquals(2, events2.size)
+        assertEquals(800.0, events2[0].rrMs, 0.01)
+        assertEquals(750.0, events2[1].rrMs, 0.01)
+        assertEquals(11, events2[0].rawCounter)
+        assertEquals(12, events2[1].rawCounter)
+        assertEquals(750, deviceOrder2.rrIntervalSensor?.value)
+
+        // Legacy non-Page-4 HRM emits ARTIFACT_GAP immediately without parking
+        val legacyDevice = createDevice()
+        val legacyEvents = mutableListOf<RrBeatEvent>()
+        legacyDevice.addRrBeatListener { legacyEvents.add(it) }
+        legacyDevice.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        legacyDevice.parseHeartRateData(101_550L, 76, 12L, BigDecimal("2.550"), DataState.LIVE_DATA)
+        assertEquals(1, legacyEvents.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, legacyEvents[0].artifactFlag)
+        assertEquals(1, legacyEvents[0].gapBeats)
+    }
+
+    @Test
+    @Tst("TST-SEN-046.2")
+    fun testPage4Delta2RolloverDriftAndPhysiologicalBounds_TST_SEN_046_2() {
+        val device = createDevice()
+        val events = mutableListOf<RrBeatEvent>()
+        device.addRrBeatListener { events.add(it) }
+
+        // 1. 64.0s rollover between mPrev -> prev (63.500 -> 0.100 -> 0.850) AND 8-bit wrap (255 -> 0 -> 1)
+        device.parsePage4AddtData(100_000L, BigDecimal("62.700"))
+        device.parseHeartRateData(100_000L, 80, 255L, BigDecimal("63.500"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(101_350L, BigDecimal("0.100"))
+        device.parseHeartRateData(101_350L, 80, 1L, BigDecimal("0.850"), DataState.LIVE_DATA)
+
+        assertEquals(2, events.size)
+        assertEquals(600.0, events[0].rrMs, 0.01)
+        assertEquals(0, events[0].rawCounter)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events[0].artifactFlag)
+        assertEquals(750.0, events[1].rrMs, 0.01)
+        assertEquals(1, events[1].rawCounter)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events[1].artifactFlag)
+        assertEquals(750, device.rrIntervalSensor?.value)
+
+        // 2. 64.0s rollover between prev -> curr (62.900 -> 63.600 -> 0.300)
+        val device2 = createDevice()
+        val events2 = mutableListOf<RrBeatEvent>()
+        device2.addRrBeatListener { events2.add(it) }
+        device2.parseHeartRateData(100_000L, 85, 20L, BigDecimal("62.900"), DataState.LIVE_DATA)
+        device2.parsePage4AddtData(101_400L, BigDecimal("63.600"))
+        device2.parseHeartRateData(101_400L, 85, 22L, BigDecimal("0.300"), DataState.LIVE_DATA)
+        assertEquals(2, events2.size)
+        assertEquals(700.0, events2[0].rrMs, 0.01)
+        assertEquals(700.0, events2[1].rrMs, 0.01)
+
+        // 3. Unrolled SDK BigDecimal event times (128.500 / 1.100 / 129.850) + >2000ms drift back-projection
+        val device3 = createDevice()
+        val events3 = mutableListOf<RrBeatEvent>()
+        device3.addRrBeatListener { events3.add(it) }
+        device3.parseHeartRateData(100_000L, 80, 50L, BigDecimal("128.500"), DataState.LIVE_DATA)
+        device3.parsePage4AddtData(105_000L, BigDecimal("1.100"))
+        device3.parseHeartRateData(105_000L, 80, 52L, BigDecimal("129.850"), DataState.LIVE_DATA)
+        assertEquals(2, events3.size)
+        assertEquals(600.0, events3[0].rrMs, 0.01)
+        assertEquals(750.0, events3[1].rrMs, 0.01)
+        assertEquals(750L, events3[1].beatTimestampMs - events3[0].beatTimestampMs)
+
+        // 4. Physiological out-of-range gating on mRrIntervalSensor
+        val device4 = createDevice()
+        val events4 = mutableListOf<RrBeatEvent>()
+        device4.addRrBeatListener { events4.add(it) }
+        device4.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        // Beat 11 = 150ms (<250ms ARTIFACT_GAP), Beat 12 = 800ms (ARTIFACT_NORMAL -> updates mRrIntervalSensor)
+        device4.parsePage4AddtData(100_950L, BigDecimal("1.150"))
+        device4.parseHeartRateData(100_950L, 75, 12L, BigDecimal("1.950"), DataState.LIVE_DATA)
+        assertEquals(2, events4.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events4[0].artifactFlag)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events4[1].artifactFlag)
+        assertEquals(800, device4.rrIntervalSensor?.value)
+
+        // Beat 13 = 800ms (NORMAL), Beat 14 = 3000ms (>2500ms ARTIFACT_GAP -> must NOT overwrite mRrIntervalSensor)
+        events4.clear()
+        device4.parsePage4AddtData(104_750L, BigDecimal("2.750"))
+        device4.parseHeartRateData(104_750L, 60, 14L, BigDecimal("5.750"), DataState.LIVE_DATA)
+        assertEquals(2, events4.size)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, events4[0].artifactFlag)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events4[1].artifactFlag)
+        assertTrue(events4[1].gapBeats > 0)
+        assertEquals(800, device4.rrIntervalSensor?.value)
+    }
+
+    @Test
+    @Tst("TST-SEN-046.3")
+    fun testPage4FallbackOnMissingStaleCorruptedAndMultiDrop_TST_SEN_046_3() {
+        // Order 1 background Page 1/2/3, null, equal, out-of-arc, duplicate 4-Hz, and deltaC >= 3
+        val device = createDevice()
+        val events = mutableListOf<RrBeatEvent>()
+        device.addRrBeatListener { events.add(it) }
+
+        device.parsePage4AddtData(100_000L, BigDecimal("0.200"))
+        device.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(100_800L, BigDecimal("1.000"))
+        device.parseHeartRateData(100_800L, 75, 11L, BigDecimal("1.800"), DataState.LIVE_DATA)
+        assertEquals(800, device.rrIntervalSensor?.value)
+        events.clear()
+
+        // (a) Background Page 2 at 102_400 (stale Page 4 at 100_800) -> ARTIFACT_GAP, sensor unchanged
+        device.parseHeartRateData(102_400L, 75, 13L, BigDecimal("3.400"), DataState.LIVE_DATA)
+        assertEquals(1, events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events[0].artifactFlag)
+        assertEquals(1, events[0].gapBeats)
+        assertEquals(800, device.rrIntervalSensor?.value)
+
+        // (b) Corrupted Page 4 (prev == curr) and out-of-arc (prev < mPrev) -> ARTIFACT_GAP
+        events.clear()
+        device.parsePage4AddtData(104_000L, BigDecimal("5.000"))
+        device.parseHeartRateData(104_000L, 75, 15L, BigDecimal("5.000"), DataState.LIVE_DATA)
+        assertEquals(1, events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events[0].artifactFlag)
+
+        events.clear()
+        device.parsePage4AddtData(105_600L, BigDecimal("4.200")) // Before mPrev (5.000) -> sum error ~64s
+        device.parseHeartRateData(105_600L, 75, 17L, BigDecimal("6.600"), DataState.LIVE_DATA)
+        assertEquals(1, events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events[0].artifactFlag)
+        assertEquals(800, device.rrIntervalSensor?.value)
+
+        // (c) Valid recovery followed by duplicate 4-Hz Page 4 retransmission (deltaC == 0) -> zero double emit
+        events.clear()
+        device.parsePage4AddtData(107_200L, BigDecimal("7.400"))
+        device.parseHeartRateData(107_200L, 75, 19L, BigDecimal("8.200"), DataState.LIVE_DATA)
+        assertEquals(2, events.size)
+        device.parsePage4AddtData(107_450L, BigDecimal("7.400"))
+        device.parseHeartRateData(107_450L, 75, 19L, BigDecimal("8.200"), DataState.LIVE_DATA)
+        assertEquals(2, events.size)
+
+        // (d) deltaC == 3 -> ARTIFACT_GAP (gapBeats = 2), sensor stays 800
+        events.clear()
+        device.parsePage4AddtData(109_600L, BigDecimal("9.800"))
+        device.parseHeartRateData(109_600L, 75, 22L, BigDecimal("10.600"), DataState.LIVE_DATA)
+        assertEquals(1, events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events[0].artifactFlag)
+        assertEquals(2, events[0].gapBeats)
+        assertEquals(800, device.rrIntervalSensor?.value)
+
+        // (e) Order 2 pending flush on deltaC == 0 duplicate, null Page 4, stale Page 4 ignored, same-ms HR flush
+        val order2 = createDevice()
+        val o2Events = mutableListOf<RrBeatEvent>()
+        order2.addRrBeatListener { o2Events.add(it) }
+        order2.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        order2.parsePage4AddtData(100_000L, BigDecimal("0.200")) // learns Order 2
+        // Park deltaC == 2 at 101_600; stale older Page 4 (100_500) must be ignored without flushing
+        order2.parseHeartRateData(101_600L, 75, 12L, BigDecimal("2.600"), DataState.LIVE_DATA)
+        order2.parsePage4AddtData(100_500L, BigDecimal("1.800"))
+        assertEquals(0, o2Events.size)
+        // Duplicate 4-Hz HR (deltaC == 0) at 101_850 flushes parked packet as ARTIFACT_GAP
+        order2.parseHeartRateData(101_850L, 75, 12L, BigDecimal("2.600"), DataState.LIVE_DATA)
+        assertEquals(1, o2Events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, o2Events[0].artifactFlag)
+        // Null Page 4 for parked packet flushes ARTIFACT_GAP immediately
+        o2Events.clear()
+        order2.parseHeartRateData(103_450L, 75, 14L, BigDecimal("4.200"), DataState.LIVE_DATA)
+        order2.parsePage4AddtData(103_450L, null)
+        assertEquals(1, o2Events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, o2Events[0].artifactFlag)
+        // Same-ms subsequent HR callback flushes parked packet unconditionally in chronological order
+        o2Events.clear()
+        order2.parseHeartRateData(105_050L, 75, 16L, BigDecimal("5.800"), DataState.LIVE_DATA)
+        order2.parseHeartRateData(105_050L, 75, 17L, BigDecimal("6.600"), DataState.LIVE_DATA)
+        assertEquals(2, o2Events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, o2Events[0].artifactFlag)
+        assertEquals(16, o2Events[0].rawCounter)
+        assertEquals(RrBeatEvent.ARTIFACT_NORMAL, o2Events[1].artifactFlag)
+        assertEquals(17, o2Events[1].rawCounter)
+    }
+
+    @Test
+    @Tst("TST-SEN-046.4")
+    fun testPage4LifecycleAndResetClearsCachedAndPendingState_TST_SEN_046_4() {
+        // 1. ZERO_DETECTED discards parked pending packet without emitting stale gap
+        val device = createDevice() as TestANTHeartRateDevice
+        val events = mutableListOf<RrBeatEvent>()
+        device.addRrBeatListener { events.add(it) }
+        device.parseHeartRateData(100_000L, 75, 10L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(100_000L, BigDecimal("0.200"))
+        device.parseHeartRateData(101_600L, 75, 12L, BigDecimal("2.600"), DataState.LIVE_DATA) // parked
+        device.parseHeartRateData(101_700L, 0, 12L, BigDecimal("2.600"), DataState.ZERO_DETECTED)
+        device.parsePage4AddtData(101_600L, BigDecimal("1.800"))
+        assertEquals(0, events.size)
+
+        // 2. >64s dropout discards parked pending packet BEFORE flushing
+        device.parseHeartRateData(200_000L, 75, 30L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(200_000L, BigDecimal("0.200"))
+        device.parseHeartRateData(201_600L, 75, 32L, BigDecimal("2.600"), DataState.LIVE_DATA) // parked
+        device.parseHeartRateData(270_000L, 75, 34L, BigDecimal("5.000"), DataState.LIVE_DATA) // >64s dropout reset
+        assertEquals(0, events.size)
+
+        // 3. onAccumulatorsReset clears cached Page 4 (prevents reuse at same estTimestamp)
+        device.parsePage4AddtData(271_600L, BigDecimal("5.800"))
+        device.onAccumulatorsReset()
+        device.parseHeartRateData(271_600L, 75, 36L, BigDecimal("6.600"), DataState.LIVE_DATA)
+        assertEquals(1, events.size)
+        assertEquals(RrBeatEvent.ARTIFACT_GAP, events[0].artifactFlag)
+
+        // 4. unregisterSensors and shutDown clear cached/pending Page 4 state cleanly
+        events.clear()
+        device.parseHeartRateData(272_400L, 75, 37L, BigDecimal("7.400"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(272_400L, BigDecimal("6.600"))
+        device.parseHeartRateData(274_000L, 75, 39L, BigDecimal("9.000"), DataState.LIVE_DATA) // parked
+        device.unregisterSensors()
+        device.parsePage4AddtData(274_000L, BigDecimal("8.200"))
+        assertEquals(1, events.size) // only the deltaC == 1 beat at 272_400 before unregisterSensors
+
+        events.clear()
+        device.parseHeartRateData(280_000L, 75, 40L, BigDecimal("1.000"), DataState.LIVE_DATA)
+        device.parsePage4AddtData(280_000L, BigDecimal("0.200"))
+        device.parseHeartRateData(281_600L, 75, 42L, BigDecimal("2.600"), DataState.LIVE_DATA) // parked
+        device.shutDown()
+        device.parsePage4AddtData(281_600L, BigDecimal("1.800"))
+        assertEquals(0, events.size)
     }
 }

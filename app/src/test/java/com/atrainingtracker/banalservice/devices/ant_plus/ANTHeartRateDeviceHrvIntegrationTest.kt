@@ -25,7 +25,10 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.hrv.HRVMetricsDevice
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityStatus
+import com.atrainingtracker.banalservice.devices.hrv.PerDeviceHrvController
 import com.atrainingtracker.banalservice.sensor.MySensorManager
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dsi.ant.plugins.antplus.pcc.AntPlusHeartRatePcc.DataState
 import io.mockk.every
 import io.mockk.mockk
@@ -34,10 +37,12 @@ import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import java.math.BigDecimal
+import java.util.Locale
 
 /**
  * End-to-end integration test validating that [ANTHeartRateDevice] delivers UTC Unix epoch timestamps
@@ -160,5 +165,83 @@ class ANTHeartRateDeviceHrvIntegrationTest {
         val quality = hrvDevice.signalQualityResult
         assertNotNull("Signal quality result must be non-null", quality)
         assertEquals(HrvSignalQualityStatus.VALID, quality.status)
+    }
+
+    @Test
+    @Tst("TST-SEN-046.2")
+    fun testAntHeartRateDevice_page4RecoveryWith5PercentDropsKeepsHrvValid_TST_SEN_046_2() {
+        val baseWallClockMs = 1_700_000_000_000L
+        var wallMs = baseWallClockMs
+        var elapsedMs = 100_000L
+
+        mockkStatic(SystemClock::class)
+        every { SystemClock.elapsedRealtime() } answers { elapsedMs }
+
+        val timeProvider = HRVMetricsDevice.TimeProvider { wallMs }
+        val deviceWithPage4 = object : ANTHeartRateDevice(mockContext, mockSensorManager, 302L, 54322) {
+            override fun notifySensorsChanged() {}
+            override fun createPerDeviceHrvController() = PerDeviceHrvController(
+                mContext, this, createHrvHostCallbacks(), timeProvider,
+                startScheduler = false, artifactGateThresholdPercent = 5.0
+            )
+        }
+        val deviceWithoutPage4 = object : ANTHeartRateDevice(mockContext, mockSensorManager, 303L, 54323) {
+            override fun notifySensorsChanged() {}
+            override fun createPerDeviceHrvController() = PerDeviceHrvController(
+                mContext, this, createHrvHostCallbacks(), timeProvider,
+                startScheduler = false, artifactGateThresholdPercent = 5.0
+            )
+        }
+        val hrvWithPage4 = TestableHRVMetricsDevice(mockContext, mockSensorManager, timeProvider)
+        deviceWithPage4.addRrBeatListener(hrvWithPage4)
+
+        var prevEventSec = 58.0
+        var currEventSec = 58.8
+        var beatCount = 240L
+        val fmt = { sec: Double -> BigDecimal(String.format(Locale.US, "%.4f", sec % 64.0)) }
+
+        // Baseline packet 0 (HR -> Page 4 order matching DSI ANT+ Plugin Service)
+        deviceWithPage4.parseHeartRateData(elapsedMs, 75, beatCount, fmt(currEventSec), DataState.LIVE_DATA)
+        deviceWithPage4.parsePage4AddtData(elapsedMs, fmt(prevEventSec))
+        deviceWithoutPage4.parseHeartRateData(elapsedMs, 75, beatCount, fmt(currEventSec), DataState.LIVE_DATA)
+
+        // Stream 160 beats (~128s across 2x 64s rollovers & 8-bit counter wrap) with 5% single-packet RF drops
+        for (i in 1..160) {
+            val intervalMs = 800.0 + (if (i % 2 == 0) 20.0 else -20.0)
+            prevEventSec = currEventSec
+            currEventSec += intervalMs / 1000.0
+            beatCount++
+            elapsedMs += Math.round(intervalMs)
+            wallMs += Math.round(intervalMs)
+
+            // Drop 1 out of every 20 packets (5% single-packet RF drop -> next packet arrives with deltaC == 2)
+            if (i % 20 == 10) {
+                continue
+            }
+            deviceWithPage4.parseHeartRateData(elapsedMs, 75, beatCount, fmt(currEventSec), DataState.LIVE_DATA)
+            deviceWithPage4.parsePage4AddtData(elapsedMs, fmt(prevEventSec))
+            deviceWithoutPage4.parseHeartRateData(elapsedMs, 75, beatCount, fmt(currEventSec), DataState.LIVE_DATA)
+        }
+
+        deviceWithPage4.perDeviceHrvController.calculateMetrics()
+        deviceWithoutPage4.perDeviceHrvController.calculateMetrics()
+        hrvWithPage4.calculateMetrics()
+
+        // With Page 4 recovery: 0% artifact rate, DFA a1 & SDNN populated on PerDeviceHrvController and HRVMetricsDevice
+        val recoveredArtifactRate = (deviceWithPage4.getSensor(SensorType.HRV_ARTIFACT_RATE)?.value as Number).toDouble()
+        assertEquals("Page 4 recovery must keep HRV_ARTIFACT_RATE at 0% under 5% single-packet drops", 0.0, recoveredArtifactRate, 0.01)
+        assertNotNull("Per-device HRV_DFA_A1 must remain populated", deviceWithPage4.getSensor(SensorType.HRV_DFA_A1)?.value)
+        assertNotNull("Per-device HRV_SDNN must remain populated", deviceWithPage4.getSensor(SensorType.HRV_SDNN)?.value)
+        assertNotNull("Global HRV_DFA_A1 must remain populated", hrvWithPage4.getHrvDfaA1Sensor().sensorData.value)
+        assertEquals(HrvSignalQualityStatus.VALID, hrvWithPage4.signalQualityResult.status)
+
+        // Without Page 4: identical 5% RF drop stream doubles into >5% artifact rate and blanks DFA a1 & SDNN
+        val unrecoveredArtifactRate = (deviceWithoutPage4.getSensor(SensorType.HRV_ARTIFACT_RATE)?.value as Number).toDouble()
+        assertTrue("Without Page 4, 5% RF drops amplify above 5% gate (was $unrecoveredArtifactRate%)", unrecoveredArtifactRate > 5.0)
+        assertNull("Without Page 4, HRV_DFA_A1 is blanked by >5% artifact gate", deviceWithoutPage4.getSensor(SensorType.HRV_DFA_A1)?.value)
+        assertNull("Without Page 4, HRV_SDNN is blanked by >5% artifact gate", deviceWithoutPage4.getSensor(SensorType.HRV_SDNN)?.value)
+
+        deviceWithPage4.shutDown()
+        deviceWithoutPage4.shutDown()
     }
 }
