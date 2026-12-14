@@ -3579,6 +3579,59 @@ class TestAtt10516ClaudeCompletionAndPostHocQueue(unittest.TestCase):
             else:
                 self.assertFalse(seen_non_p0, "P0 items must strictly precede P1/P2 items")
 
+    @tst("TST-PRO-160.5")
+    def test_parse_stage6_provenance_preserves_literal_space_quota_probe_and_extracts_bare_hex(self):
+        """ATT-10502 (Q50-02): Parse quota_probe across spaces/embedded '=' up to next key= and normalize bare-hex probe IDs."""
+        adf_comment = {
+            "body": {
+                "type": "doc",
+                "version": 1,
+                "content": [
+                    {
+                        "type": "paragraph",
+                        "content": [
+                            {
+                                "type": "text",
+                                "text": (
+                                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high "
+                                    "author_vendor=google independent=false fallback=anthropic_upstream_outage "
+                                    "quota_probe=Fresh_per-verdict_probes_stalled_at_step_index=0_after_>10m_each: "
+                                    "claude-sonnet-5-5-high (M405) conv=a4054600-02e8-4655-b75f-ac6902f9b3b3 "
+                                    "(>20m,_0_planner_steps probe_conv_id=e93edd95-4fa3-4633-8282-d892157d033a "
+                                    "conv_id=b29ea435-a45b-4fab-b701-42fa8fb86af7 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                    "[FINAL REVIEW (AGENT) — PASS]"
+                                ),
+                            }
+                        ],
+                    }
+                ],
+            }
+        }
+        parsed = jira_util.parse_stage6_provenance_from_comments([adf_comment])
+        self.assertEqual(len(parsed), 1)
+        row = parsed[0]
+        self.assertEqual(row["probe_conv_id"], "e93edd95-4fa3-4633-8282-d892157d033a")
+        self.assertEqual(row["conv_id"], "b29ea435-a45b-4fab-b701-42fa8fb86af7")
+        self.assertEqual(row["plan_model"], "MODEL_PLACEHOLDER_M532")
+        self.assertIn("conv=a4054600-02e8-4655-b75f-ac6902f9b3b3", row["quota_probe"])
+        self.assertEqual(jira_util.extract_stage6_probe_ids(row), {"a4054600", "e93edd95"})
+
+        # Bare 8-hex *_probe_<hex>, KW50 probe tokens, truncated UUIDs, and unrelated git SHA rejection
+        ids = jira_util.extract_stage6_probe_ids(
+            {
+                "fallback": "anthropic_upstream_outage_probe_2ee9c317",
+                "quota_probe": (
+                    "claude-sonnet-5-5-high=100%(M405_7b948c13_stalled_258m@step0);"
+                    "_claude-opus-5-5-high=100%(M402_9d965cab_stalled_246m@step0,_025bfdb5_stalled_56m@step0);"
+                    "_step0_1b9f3a97_37m;_9df38fd0-72b6-4270-b013; git_commit_deadbeef sha=12345678 cafebabe"
+                ),
+            }
+        )
+        self.assertEqual(ids, {"2ee9c317", "7b948c13", "9d965cab", "025bfdb5", "1b9f3a97", "9df38fd0"})
+        self.assertNotIn("deadbeef", ids)
+        self.assertNotIn("12345678", ids)
+        self.assertNotIn("cafebabe", ids)
+
 
 if __name__ == "__main__":
     unittest.main()

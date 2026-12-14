@@ -3730,4 +3730,87 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("ATT-10461 #31 max 1s jump must stay <= 8.5 m (was $maxJ)", maxJ <= 8.5)
         }
     }
+
+    // REQ-FIL-059.6 / REQ-FIL-059.7 / TST-FIL-059.7 (ATT-10469): Always-on synthetic 2026-12-12_083338
+    // sensor-free cycling (WHEEL=0, STEP=0, BIKE_JERSEY_BACK, transient accel-only footstrike at 3.8 m/s,
+    // followed by 30 s @ 28.8 km/h -2.4% downhill) emits 0 vehicle events; conditional real Pixel 10
+    // 2026-12-12_083338 (raw & STATE-stripped) emits 0 events while 2026-12-11_164256 walk-to-car emits 1.
+    @Tst("TST-FIL-059.7")
+    @Test
+    fun replay_sensorFreeCycling20261212AndWalkToCar20261211_zeroCyclingFalsePositiveAndCarPreserved_tstFil059_7() {
+        // 1. Always-on synthetic 2026-12-12_083338 sensor-free cycling scenario (WHEEL=0, STEP=0)
+        val baseEpochMs = 1_797_060_818_722L
+        val lat0 = 48.6567
+        val lon0 = 9.0545
+        val metersPerDegLat = 111_132.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(16_000)
+        var distM = 0.0
+        var altM = 500.0
+        // 0..34 s: establish BIKE_JERSEY_BACK + inferredSport = BIKE at 5.2 m/s (jersey torso tilt ~50 deg, swingSD ~3 deg)
+        // 35..38 s: stop-exit acceleration at 3.8 m/s with 2.8 Hz vertical accel chatter (triggers accel-only footstrike!)
+        // 39..68 s: 30 s mild downhill (-2.4%) cycling at 8.0 m/s (28.8 km/h) in BIKE_JERSEY_BACK
+        for (sec in 0..68) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val spd = when {
+                sec <= 34 -> 5.2
+                sec <= 38 -> 3.8
+                else -> 8.0
+            }
+            if (sec > 0) {
+                distM += spd
+                if (sec >= 39) altM -= spd * 0.024
+            }
+            val lat = lat0 + distM / metersPerDegLat
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, altM, spd, 0.0, 8.0))
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 955.0, altM))
+            for (k in 0 until 50) {
+                val sampleNs = tNs + k * 20_000_000L
+                val sampleMs = epochMs + k * 20L
+                val tSec = sec + k * 0.02
+                // Jersey back pocket orientation (~50 deg inclination, ~3 deg torso sway)
+                val halfTilt = Math.toRadians(50.0 + 3.0 * sin(2.0 * PI * 1.15 * tSec)) * 0.5
+                synRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.ROTVEC, sin(halfTilt), 0.0, 0.0, cos(halfTilt)))
+                synRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.GYRO, 0.22 * sin(2.0 * PI * 1.15 * tSec), 0.08, 0.05))
+                // Inject periodic 2.8 Hz accel chatter during 35..38 s (3.8 m/s < 4.5 m/s accel-only guard)
+                val az = if (sec in 35..38) 9.81 + 3.0 * sin(2.0 * PI * 2.8 * tSec) else 9.81 + 0.35 * sin(2.0 * PI * 1.15 * tSec)
+                synRows.add(PhoneRawTelemetryRow(sampleNs, sampleMs, PhoneRawChannel.ACC, 0.1, 0.1, az))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(
+            synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false)
+        )
+        assertEquals("Synthetic 2026-12-12_083338 cycling must infer BIKE", BSportType.BIKE, synRes.scorecard.inferredSport)
+        assertEquals(
+            "Synthetic 2026-12-12_083338 cycling with transient accel footstrike must emit 0 vehicle driving events",
+            0,
+            synRes.scorecard.vehicleDrivingDetectedCount
+        )
+
+        // 2. Conditional real Pixel 10 field recordings (when developer raw telemetry archive is present)
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-12_083338.phone_raw.csv.gz").takeIf { it.isFile }?.let { cyclingFile ->
+            val strippedRows = PhoneRawTelemetryReader.readAll(cyclingFile).rows
+                .filter { it.channel != PhoneRawChannel.STATE }
+            val strippedRes = OfflineTelemetryReplayHarness.replayParsed(
+                strippedRows, emptyList(), ReplayConfig(enableErtsSmoothing = false)
+            )
+            assertEquals(BSportType.BIKE, strippedRes.scorecard.inferredSport)
+            assertEquals(
+                "Real 2026-12-12_083338 (STATE-stripped) must emit 0 vehicle driving events (got ${strippedRes.scorecard.vehicleDrivingEvents})",
+                0,
+                strippedRes.scorecard.vehicleDrivingDetectedCount
+            )
+        }
+        File(corpusDir, "2026-12-11_164256.phone_raw.csv.gz").takeIf { it.isFile }?.let { walkToCarFile ->
+            val carRes = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = walkToCarFile, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            assertEquals(
+                "Real 2026-12-11_164256 walk-to-car drive must still emit 1 vehicle driving event",
+                1,
+                carRes.scorecard.vehicleDrivingDetectedCount
+            )
+        }
+    }
 }

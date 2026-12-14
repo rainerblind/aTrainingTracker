@@ -1062,4 +1062,139 @@ class VehicleDrivingDetectorTest {
             detWalk.isVehicleDrivingCurrentlyActive
         )
     }
+
+    // REQ-FIL-059.6 / TST-FIL-059.7 (ATT-10469): Cycling-conflicted & single-tick-after-5_000L-ms-gap footstrike,
+    // footstrike-free RUN_* under sport=BIKE, and user-locked sport must NOT overwrite BIKE; sustained post-arm latches RUN.
+    @Tst("TST-FIL-059.7")
+    @Test
+    fun transientFootstrikeDuringCycling_doesNotOverwriteBikeLatchAndAllowsSustainedT2Run_tstFil059_7() {
+        // 1. Sensor-free cycling (BIKE_JERSEY_BACK + sport=BIKE) + footstrike blips + RUN_WAIST_HIP flicker -> 0 events
+        val bikeDet = VehicleDrivingDetector()
+        var dist = 0.0; var alt = 500.0
+        for (sec in 0..19) {
+            assertNull(tick(bikeDet, sec, dist, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt))
+            dist += 5.0
+        }
+        assertEquals(BSportType.BIKE, bikeDet.currentEstablishedPreDriveSport)
+        for (sec in 20..22) { // Single & multi-tick footstrike in BIKE_JERSEY_BACK at 3.81 m/s
+            assertNull(tick(bikeDet, sec, dist, 3.81, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, footstrike = true, altM = alt))
+            dist += 3.81
+        }
+        assertNull(tick(bikeDet, 23, dist, 2.2, BSportType.BIKE, PhoneCarriageMode.WALKING_TRANSITION, footstrike = true, altM = alt))
+        dist += 2.2
+        for (sec in 24..28) { // Footstrike-free RUN_WAIST_HIP flicker while sportContext == BIKE
+            assertNull(tick(bikeDet, sec, dist, 4.2, BSportType.BIKE, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = false, altM = alt))
+            dist += 4.2
+        }
+        assertEquals(BSportType.BIKE, bikeDet.currentEstablishedPreDriveSport)
+        for (sec in 29..58) { // 30 s @ 8.0 m/s (28.8 km/h) on -2.4% downhill -> 0 driving events
+            assertNull("Downhill 28.8 km/h cycling must not false-trigger (t=$sec)",
+                tick(bikeDet, sec, dist, 8.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt, slopePct = -2.4))
+            dist += 8.0; alt -= 8.0 * 0.024
+        }
+
+        // 2. Single qualifying footstrike tick after 5_000L ms gap arms to 0L (credits 0 gap dt); >= 3 s post-arm latches RUN
+        val gapDet = VehicleDrivingDetector()
+        assertNull(tick(gapDet, 0, 0.0, 0.0, BSportType.UNKNOWN, PhoneCarriageMode.STATIONARY, monoMs = 0L))
+        assertNull(tick(gapDet, 5, 3.0, 3.0, BSportType.UNKNOWN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, monoMs = 5_000L))
+        assertEquals("Single tick after 5_000L ms gap must arm only", BSportType.UNKNOWN, gapDet.currentEstablishedPreDriveSport)
+        assertNull(tick(gapDet, 6, 6.0, 3.0, BSportType.UNKNOWN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, monoMs = 6_000L))
+        assertNull(tick(gapDet, 7, 9.0, 3.0, BSportType.UNKNOWN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, monoMs = 7_000L))
+        assertEquals(BSportType.UNKNOWN, gapDet.currentEstablishedPreDriveSport)
+        assertNull(tick(gapDet, 8, 12.0, 3.0, BSportType.UNKNOWN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, monoMs = 8_000L))
+        assertEquals(BSportType.RUN, gapDet.currentEstablishedPreDriveSport)
+
+        // 3. Triathlon T2 (BIKE -> RUN): 5_000L ms gap + 1 tick must not latch; pause resets dwell; >= 5 s post-arm latches RUN
+        val t2Det = VehicleDrivingDetector()
+        for (sec in 0..9) tick(t2Det, sec, sec * 5.0, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK)
+        tick(t2Det, 14, 50.0, 3.2, BSportType.BIKE, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, monoMs = 14_000L)
+        assertEquals("T2 single tick after 5_000L ms gap must not latch RUN", BSportType.BIKE, t2Det.currentEstablishedPreDriveSport)
+        for (sec in 15..17) tick(t2Det, sec, 50.0 + (sec - 14) * 3.2, 3.2, BSportType.BIKE, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true)
+        assertEquals(BSportType.BIKE, t2Det.currentEstablishedPreDriveSport)
+        tick(t2Det, 18, 60.0, 0.0, BSportType.BIKE, PhoneCarriageMode.STATIONARY, isPaused = true)
+        for (sec in 19..23) tick(t2Det, sec, 60.0 + (sec - 18) * 3.2, 3.2, BSportType.BIKE, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true)
+        assertEquals("Pause must reset T2 footstrike dwell", BSportType.BIKE, t2Det.currentEstablishedPreDriveSport)
+        tick(t2Det, 24, 80.0, 3.2, BSportType.BIKE, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true)
+        assertEquals(BSportType.RUN, t2Det.currentEstablishedPreDriveSport)
+
+        // 4. isUserSportLocked == true skips footstrike establishedPreDriveSport mutation while still vetoing driving
+        val lockDet = VehicleDrivingDetector()
+        for (sec in 0..4) tick(lockDet, sec, sec * 5.0, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, isLocked = true)
+        for (sec in 5..30) {
+            assertNull(tick(lockDet, sec, 25.0 + (sec - 4) * 14.0, 14.0, BSportType.BIKE, PhoneCarriageMode.UNKNOWN, footstrike = true, isLocked = true))
+        }
+        assertEquals(BSportType.BIKE, lockDet.currentEstablishedPreDriveSport)
+    }
+
+    // REQ-FIL-059.7 / TST-FIL-059.7 (ATT-10469): >= 30 s post-arm sub-ceiling corroborated cycling recovers RUN -> BIKE
+    // (after 5_000L ms gap & across cycling-conflicted blip) while < 30 s pull-out, pause, lock, & >= 7.5 m/s coasting stay RUN.
+    @Tst("TST-FIL-059.7")
+    @Test
+    fun corroboratedSubCeilingCycling_recoversFromRunLatchWhilePreservingRunToCarCoasting_tstFil059_7() {
+        // 1. Prior RUN -> 5_000L ms gap -> 30 s post-arm cycling (with 1 cycling-conflicted blip held) -> BIKE & 0 events
+        val recDet = VehicleDrivingDetector()
+        var dist = 0.0; var alt = 500.0
+        for (sec in 0..14) {
+            tick(recDet, sec, dist, 3.1, BSportType.RUN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, altM = alt)
+            dist += 3.1
+        }
+        for (sec in 15..19) tick(recDet, sec, dist, 0.0, BSportType.RUN, PhoneCarriageMode.STATIONARY, altM = alt)
+        assertNotNull(recDet.pendingPreDriveExitAnchor)
+        tick(recDet, 24, dist, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt, monoMs = 24_000L)
+        dist += 5.0
+        assertEquals(BSportType.RUN, recDet.currentEstablishedPreDriveSport)
+        for (sec in 25..39) {
+            tick(recDet, sec, dist, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt); dist += 5.0
+        }
+        // Single-tick cycling-conflicted footstrike blip at 3.8 m/s (held without resetting or advancing recovery)
+        tick(recDet, 40, dist, 3.8, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, footstrike = true, altM = alt); dist += 3.8
+        for (sec in 41..54) {
+            tick(recDet, sec, dist, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt); dist += 5.0
+        }
+        assertEquals("At 29 s post-arm (5 s gap not credited), must still be RUN", BSportType.RUN, recDet.currentEstablishedPreDriveSport)
+        tick(recDet, 55, dist, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt); dist += 5.0
+        assertEquals(BSportType.BIKE, recDet.currentEstablishedPreDriveSport)
+        assertNull("Recovery to BIKE must clear stale preDriveExitAnchor", recDet.pendingPreDriveExitAnchor)
+        for (sec in 56..85) {
+            assertNull("Post-recovery 29.5 km/h downhill cycling must emit 0 events (t=$sec)",
+                tick(recDet, sec, dist, 8.2, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK, altM = alt, slopePct = -2.4))
+            dist += 8.2; alt -= 8.2 * 0.024
+        }
+
+        // 2. < 30 s (20 s) urban car pull-out before 11.1 m/s car drive -> preserves RUN & emits RUN_EXCEEDED_SPEED_CEILING
+        val carDet = VehicleDrivingDetector()
+        dist = 0.0
+        for (sec in 0..19) {
+            tick(carDet, sec, dist, 3.2, BSportType.RUN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true, gyroRms = 1.4, impactRms = 3.0)
+            dist += 3.2
+        }
+        for (sec in 20..29) tick(carDet, sec, dist, 0.0, BSportType.RUN, PhoneCarriageMode.STATIONARY)
+        for (sec in 30..49) {
+            assertNull(tick(carDet, sec, dist, 5.5, BSportType.BIKE, PhoneCarriageMode.BIKE_HANDLEBAR, gyroRms = 0.15, impactRms = 0.35))
+            dist += 5.5
+        }
+        assertEquals(BSportType.RUN, carDet.currentEstablishedPreDriveSport)
+        var emitted: VehicleDrivingEvent? = null
+        for (sec in 50..72) {
+            val ev = tick(carDet, sec, dist, 11.1, BSportType.BIKE, PhoneCarriageMode.BIKE_HANDLEBAR, gyroRms = 0.15, impactRms = 0.35)
+            if (ev != null) emitted = ev
+            dist += 11.1
+        }
+        assertNotNull("Expected RUN_EXCEEDED_SPEED_CEILING after < 30 s pull-out", emitted)
+        assertEquals(VehicleDrivingTriggerReason.RUN_EXCEEDED_SPEED_CEILING, emitted!!.triggerReason)
+        assertEquals(19, emitted.preDriveExitAnchor.activeTimeS)
+
+        // 3. Pause resets recovery dwell (20 s + pause + 20 s stays RUN) & user-locked RUN blocks recovery
+        val pauseDet = VehicleDrivingDetector()
+        for (sec in 0..9) tick(pauseDet, sec, sec * 3.0, 3.0, BSportType.RUN, PhoneCarriageMode.RUN_WAIST_HIP, footstrike = true)
+        for (sec in 10..29) tick(pauseDet, sec, 30.0 + (sec - 9) * 5.0, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK)
+        tick(pauseDet, 30, 130.0, 0.0, BSportType.BIKE, PhoneCarriageMode.STATIONARY, isPaused = true)
+        for (sec in 31..50) tick(pauseDet, sec, 130.0 + (sec - 30) * 5.0, 5.0, BSportType.BIKE, PhoneCarriageMode.BIKE_JERSEY_BACK)
+        assertEquals("Pause must reset bikeRecoveryFromRunMs", BSportType.RUN, pauseDet.currentEstablishedPreDriveSport)
+
+        val lockedDet = VehicleDrivingDetector()
+        for (sec in 0..5) tick(lockedDet, sec, sec * 3.0, 3.0, BSportType.RUN, PhoneCarriageMode.RUN_WAIST_HIP, isLocked = true)
+        for (sec in 6..45) tick(lockedDet, sec, 18.0 + (sec - 5) * 5.0, 5.0, BSportType.RUN, PhoneCarriageMode.BIKE_JERSEY_BACK, isLocked = true)
+        assertEquals("User-locked RUN must stay RUN", BSportType.RUN, lockedDet.currentEstablishedPreDriveSport)
+    }
 }

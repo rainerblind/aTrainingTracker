@@ -1002,5 +1002,226 @@ class TestSecondVendorStage6(unittest.TestCase):
         mock_comment.assert_not_called()
 
 
+class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
+    """ATT-10501 (REQ-PRO-166.4): Atomic queue appending & git staging tests for final_review_verdict."""
+
+    @tst("TST-PRO-166.4")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_final_review_verdict_atomically_appends_and_stages_tier_a_fallback_row(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-10501 (REQ-PRO-166.4): final_review_verdict appends/stages P0/P1/P2 queue row idempotently on tier-a fallbacks."""
+        import subprocess
+
+        valid_report = (
+            "* *Pros (Was ist gut/gelungen?)*:\n  - Clean fix.\n"
+            "* *Cons / Auffälligkeiten / Defects Identified (Was ist kritisch/unvollständig?)*:\n  - None.\n"
+            "* *Würdest du das freigeben? (Freigabe-Empfehlung)*:\n  - JA — Freigabe empfohlen."
+        )
+        with tempfile.TemporaryDirectory() as tmpdir:
+            subprocess.run(["git", "init", "-b", "feature/ATT-10901"], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.name", "Test"], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "test@example.com"], cwd=tmpdir, check=True, capture_output=True)
+            qa_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            os.makedirs(qa_dir, exist_ok=True)
+            q_path = os.path.join(qa_dir, "post_hoc_claude_rereview_queue.md")
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Queue\n\n"
+                    "| Priority | Ticket | Squash SHA | Resolved (UTC/CET) | Severity / Risk Area | Recorded Fallback Reason & Fresh Probes | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P1 | `ATT-10425` | `216a71e6` | 2026-12-11 | `severity-major` · GATT | `anthropic_upstream_outage` | `PENDING` |\n\n"
+                    "---\n\n## Change History\n"
+                )
+            subprocess.run(["git", "add", "."], cwd=tmpdir, check=True, capture_output=True)
+            subprocess.run(["git", "commit", "-m", "init"], cwd=tmpdir, check=True, capture_output=True)
+
+            # 1. Tier-A same-vendor fallback PASS appends P0 row and stages in git
+            mock_req.return_value = {
+                "fields": {
+                    "summary": "Fix critical BLE crash | pipe sanitized",
+                    "issuetype": {"subtask": False},
+                    "status": {"name": "Final Review (Agent)"},
+                    "labels": ["tier-a", "severity-critical"],
+                    "comment": {"comments": []},
+                    "subtasks": [],
+                }
+            }
+            res = jira_util.final_review_verdict(
+                "ATT-10901",
+                "PASS",
+                valid_report,
+                config={"JIRA_URL": "https://example.atlassian.net"},
+                vendor="google",
+                model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True,
+                fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                reviewer_conv_id="conv-neon-10901",
+                probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+                repo_root=tmpdir,
+            )
+            self.assertEqual(res, "PASS")
+            rows = jira_util.parse_post_hoc_rereview_queue_rows(queue_path=q_path)
+            self.assertEqual([r["ticket"] for r in rows], ["ATT-10425", "ATT-10901"])
+            self.assertEqual(rows[1]["priority"], "P0")
+            self.assertEqual(rows[1]["status"], "PENDING")
+            self.assertNotIn("| pipe", rows[1]["summary"])
+            staged_out = subprocess.check_output(["git", "diff", "--cached", "--name-only"], cwd=tmpdir, text=True).strip()
+            self.assertEqual(staged_out, "docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md")
+
+            # 2. Re-running on same ticket is idempotent (no duplicate row)
+            jira_util.final_review_verdict(
+                "ATT-10901",
+                "PASS",
+                valid_report,
+                config={"JIRA_URL": "https://example.atlassian.net"},
+                vendor="google",
+                model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True,
+                fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                reviewer_conv_id="conv-neon-10901",
+                probe_conv_id="bb112233-0000-0000-0000-000000000002",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                metadata_resolver=lambda _cid: {},
+                repo_root=tmpdir,
+            )
+            rows_after = jira_util.parse_post_hoc_rereview_queue_rows(queue_path=q_path)
+            self.assertEqual(len(rows_after), 2)
+
+            # 3. Tier-A independent Claude PASS does NOT append queue row
+            mock_req.return_value = {
+                "fields": {
+                    "summary": "Independent Claude review",
+                    "issuetype": {"subtask": False},
+                    "status": {"name": "Final Review (Agent)"},
+                    "labels": ["tier-a", "severity-major"],
+                    "comment": {"comments": []},
+                    "subtasks": [],
+                }
+            }
+            jira_util.final_review_verdict(
+                "ATT-10902",
+                "PASS",
+                valid_report,
+                config={"JIRA_URL": "https://example.atlassian.net"},
+                vendor="anthropic",
+                model="claude-sonnet-5-5-high",
+                reviewer_conv_id="conv-claude-10902",
+                plan_model="MODEL_PLACEHOLDER_M405",
+                metadata_resolver=lambda _cid: {},
+                repo_root=tmpdir,
+            )
+            self.assertEqual(len(jira_util.parse_post_hoc_rereview_queue_rows(queue_path=q_path)), 2)
+
+    @tst("TST-PRO-166.4")
+    def test_append_targets_forward_cohort_not_backfill_table(self):
+        backfill_row = "| P0 | `ATT-9813` | `abc1234` | 2026-12-08 | `severity-critical` | `Fallback` | `KW50 stale probe` | `PENDING` |"
+        forward_row = "| P1 | `ATT-10425` | `def5678` | 2026-12-10 | `severity-major` | `Reason` | `PENDING` |"
+        for backfill_first in (True, False):
+            sections = [
+                (
+                    "## 2026-KW50 Backfill Cohort\n\n"
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Stale Probe Note (S-01) | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    f"{backfill_row}\n"
+                ),
+                (
+                    "## 2026-KW50 Forward Cohort\n\n"
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    f"{forward_row}\n"
+                ),
+            ]
+            ordered = sections if backfill_first else [sections[1], sections[0]]
+            with tempfile.TemporaryDirectory() as tmpdir:
+                q_path = os.path.join(tmpdir, "post_hoc_claude_rereview_queue.md")
+                with open(q_path, "w", encoding="utf-8") as fh:
+                    fh.write(
+                        "# Post-Hoc Queue\n\n"
+                        + "\n".join(ordered)
+                        + "\n## Change History\n\n- 2026-12-13: init\n"
+                    )
+                jira_util.append_post_hoc_rereview_queue_row(
+                    "ATT-10910",
+                    summary="Forward fallback",
+                    labels=["tier-a", "severity-major"],
+                    squash_sha="Pending merge",
+                    resolved_date="2026-12-13",
+                    fallback_reason="probe fallback",
+                    queue_path=q_path,
+                    stage_in_git=False,
+                )
+                with open(q_path, "r", encoding="utf-8") as fh:
+                    content = fh.read()
+                backfill_section = content.split("## 2026-KW50 Backfill Cohort", 1)[1].split("## ", 1)[0]
+                forward_section = content.split("## 2026-KW50 Forward Cohort", 1)[1].split("## ", 1)[0]
+                self.assertNotIn("ATT-10910", backfill_section)
+                self.assertIn("ATT-10910", forward_section)
+                inserted = [ln for ln in forward_section.splitlines() if "ATT-10910" in ln]
+                self.assertEqual(len(inserted), 1)
+                cols = [c.strip() for c in inserted[0].strip("|").split("|")]
+                self.assertEqual(len(cols), 7)
+                self.assertEqual(cols[1], "`ATT-10910`")
+                self.assertEqual(cols[6], "`PENDING`")
+
+    @tst("TST-PRO-160.3")
+    def test_fresh_probe_guard_blocks_full_uuid_reusing_prior_bare_hex_probe(self):
+        """ATT-10502 (Q50-02): final_review_verdict normalizes prior bare 8-hex *_probe_<hex> vs new full UUID."""
+        valid_report = (
+            "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+            "*Cons / Auffälligkeiten / Defects Identified*\nNone.\n\n"
+            "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+        )
+        issue_payload = {
+            "fields": {
+                "summary": "Tier-A fallback fresh-probe normalization",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {
+                    "comments": [
+                        {
+                            "body": (
+                                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                "independent=false fallback=anthropic_upstream_outage_probe_2ee9c317 "
+                                "quota_probe=claude-sonnet-5-5-high:100%_outage_probe_2ee9c317_step0_10m]\n\n"
+                                "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                            )
+                        }
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.jira_request", return_value=issue_payload), \
+             patch("jira_util.assign_issue"), \
+             patch("jira_util.add_comment"):
+            with self.assertRaises(SystemExit) as ctx:
+                jira_util.final_review_verdict(
+                    "ATT-10960",
+                    "PASS",
+                    valid_report,
+                    config={"JIRA_URL": "https://example.atlassian.net"},
+                    vendor="google",
+                    model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True,
+                    fallback_reason="anthropic_upstream_outage",
+                    quota_probe="sonnet:0steps_10m;opus:0steps_10m",
+                    reviewer_conv_id="conv-neon-10960",
+                    probe_conv_id="2ee9c317-1111-2222-3333-444444444444",
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                    metadata_resolver=lambda _cid: {},
+                )
+            self.assertEqual(ctx.exception.code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

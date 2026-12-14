@@ -48,6 +48,7 @@ from tools.verify_requirement_governance import (
     verify_gate_records,
     verify_governance,
     verify_master_table_parity,
+    verify_post_hoc_rereview_queue_completeness,
     verify_qa_audits,
     verify_repository_encapsulation,
     verify_retro_write_allowlist,
@@ -8659,6 +8660,554 @@ class TestPoSessionAuthenticityAndAppendOnlyLedger(unittest.TestCase):
                 ok_g, msgs_g = verify_independent_reviews(repo_root=tmpdir, require_signed=True)
                 self.assertTrue(ok_g, msgs_g)
                 self.assertFalse(any("Unsigned PO Commit Advisory" in m for m in msgs_g), msgs_g)
+
+
+class TestPostHocRereviewQueueCompleteness(unittest.TestCase):
+    """ATT-10501 (Q50-01): Offline gate-to-queue completeness verification tests."""
+
+    @tst("TST-PRO-166.2")
+    def test_verify_post_hoc_rereview_queue_completeness(self):
+        """ATT-10501 (Q50-01): Offline gate-to-queue cross-check rejects omitted tier-a independent=false tickets and duplicates."""
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        ok_live, diag_live = verify_post_hoc_rereview_queue_completeness(repo_root=live_root)
+        self.assertTrue(ok_live, diag_live)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            gates_dir = os.path.join(tmpdir, "docs", "engineering", "gates")
+            audits_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence", "tickets")
+            os.makedirs(gates_dir, exist_ok=True)
+            os.makedirs(audits_dir, exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10141"), exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10149"), exist_ok=True)
+            os.makedirs(os.path.join(ev_dir, "ATT-10325"), exist_ok=True)
+            with open(os.path.join(ev_dir, "ATT-10141", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-a"}, fh)
+            with open(os.path.join(ev_dir, "ATT-10149", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-a"}, fh)
+            with open(os.path.join(ev_dir, "ATT-10325", "evidence_summary.json"), "w", encoding="utf-8") as fh:
+                json.dump({"risk_tier": "tier-b"}, fh)
+
+            # Pre-cutoff KW48 gate file with unqueued fallback must be ignored cleanly
+            with open(os.path.join(gates_dir, "sprint_2026-11-28_01_früh.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-9789 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-11-28T02:07:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=claude_quota_exhausted] |\n"
+                )
+            # Post-cutoff KW50 gate file: tier-a ATT-10141 & ATT-10149 fallbacks + tier-b ATT-10325 fallback=none
+            with open(os.path.join(gates_dir, "sprint_2026-12-08_01_früh.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-10141 | ATT-10316 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-08T04:53:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-10141 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-08T09:04:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=claude_upstream_outage] |\n"
+                    "| ATT-10149 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-07T10:31:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=anthropic_upstream_outage] |\n"
+                    "| ATT-10325 | - | Gate 6 | Final Review (Agent) | PASS | agent2 | Agent 2 | 2026-12-08T12:25:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high independent=false fallback=none] |\n"
+                )
+
+            q_path = os.path.join(audits_dir, "post_hoc_claude_rereview_queue.md")
+            # 1. Missing ATT-10149 fails deterministically
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                )
+            ok_miss, diag_miss = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_miss)
+            self.assertTrue(any("ATT-10149" in d for d in diag_miss), diag_miss)
+
+            # 2. Duplicate ATT-10141 rejected
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P1 | `ATT-10149` | `016d1cbe` | 2026-12-07 | Tracking | `anthropic_upstream_outage` | `3f8abc48` | `PENDING` |\n"
+                )
+            ok_dup, diag_dup = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_dup)
+            self.assertTrue(any("Duplicate ticket key" in d and "ATT-10141" in d for d in diag_dup), diag_dup)
+
+            # 3. Complete unique queue passes (even though tier-b ATT-10325 and pre-cutoff ATT-9789 are absent)
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Probe | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P0 | `ATT-10141` | `9c364163` | 2026-12-08 | BANAL | `claude_upstream_outage` | `0b9f53db` | `PENDING` |\n"
+                    "| P1 | `ATT-10149` | `016d1cbe` | 2026-12-07 | Tracking | `anthropic_upstream_outage` | `3f8abc48` | `PENDING` |\n"
+                )
+            ok_full, diag_full = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertTrue(ok_full, diag_full)
+
+
+class TestDiffTestCompletenessGovernance(unittest.TestCase):
+    @tst("TST-PRO-167.3")
+    def test_verify_ticket_evidence_bundle_enforces_diff_test_completeness_and_per_ticket_isolation(self):
+        """ATT-10504 / Q50-05: verify_ticket_evidence_bundle & verify_post_cutoff_ticket_evidence_bundles catch omitted/0-executed diff *Test*.kt suites while isolating sprint commits and grandfathering pre-cutoff bundles."""
+        from tools import auto_gate
+        from tools.verify_requirement_governance import (
+            discover_required_diff_test_classes,
+            verify_post_cutoff_ticket_evidence_bundles,
+            verify_ticket_evidence_bundle,
+        )
+
+        def _write_bundle(tmp, ticket, commit_sha, run_utc, xml_suites):
+            xml_paths = []
+            tmp_xml_dir = os.path.join(tmp, "_tmp_xmls", ticket)
+            os.makedirs(tmp_xml_dir, exist_ok=True)
+            total_tests = 0
+            for s in xml_suites:
+                sname = s["name"]
+                tests = int(s.get("tests", 1))
+                skipped = int(s.get("skipped", 0))
+                total_tests += tests
+                xp = os.path.join(tmp_xml_dir, f"TEST-{sname}.xml")
+                cases = []
+                for idx in range(tests):
+                    if idx < skipped:
+                        cases.append(f'  <testcase classname="{sname}" name="t{idx}" time="0.0"><skipped/></testcase>')
+                    else:
+                        cases.append(f'  <testcase classname="{sname}" name="t{idx}" time="0.02"/>')
+                with open(xp, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{sname}" tests="{tests}" skipped="{skipped}" failures="0" errors="0" time="0.02">\n'
+                        + "\n".join(cases)
+                        + "\n</testsuite>\n"
+                    )
+                xml_paths.append(xp)
+
+            res = {
+                "ticket_key": ticket,
+                "risk_tier": "tier-b",
+                "commit_sha": commit_sha,
+                "run_started_utc": run_utc,
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": xml_paths,
+                "android_test_summary": {"passed": True, "ran": total_tests},
+                "python_test_summary": {"passed": True, "ran": 0},
+                "checks": [],
+            }
+            ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(ok, msgs)
+
+        # 1. Exclusion & extraction checks for discover_required_diff_test_classes
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+
+            t_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            at_dir = os.path.join(tmp, "app", "src", "androidTest", "java", "com", "example")
+            os.makedirs(t_dir, exist_ok=True)
+            os.makedirs(at_dir, exist_ok=True)
+            with open(os.path.join(t_dir, "HelperOnlyTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nclass HelperOnlyTest { fun help() = 1 }\n")
+            with open(os.path.join(t_dir, "AbstractBaseTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nabstract class AbstractBaseTest { @Test fun base() {} }\n")
+            with open(os.path.join(at_dir, "DeviceUiTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass DeviceUiTest { @Test fun tap() {} }\n")
+            with open(os.path.join(t_dir, "UnrelatedHelperTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write("package com.example\nimport org.junit.Test\nclass UnrelatedHelperTest { @Test fun ok() {} }\n")
+            with open(os.path.join(t_dir, "AlphaFeatureTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package com.example\n"
+                    "import org.junit.Test\n"
+                    "class AlphaFeatureTest { @Test fun works() {} }\n"
+                )
+            req = discover_required_diff_test_classes(
+                [
+                    "app/src/test/java/com/example/HelperOnlyTest.kt",
+                    "app/src/test/java/com/example/AbstractBaseTest.kt",
+                    "app/src/androidTest/java/com/example/DeviceUiTest.kt",
+                    "app/src/test/java/com/example/AlphaFeatureTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertEqual(req, ["com.example.AlphaFeatureTest"])
+
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
+                fh.write("base\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "init"], cwd=tmp, check=True)
+            base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            # Pre-cutoff bundle missing AlphaFeatureTest (only UnrelatedHelperTest ran):
+            # grandfathered by default, rejected when require_diff_tests=True
+            subprocess.run(["git", "add", "app/src/test/java/com/example/AlphaFeatureTest.kt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10141: Add alpha feature test"], cwd=tmp, check=True)
+            c_old = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+            _write_bundle(tmp, "ATT-10141", c_old, "2026-12-13T18:00:00+00:00", [{"name": "com.example.UnrelatedHelperTest", "tests": 1}])
+
+            ok_old_default, msgs_old_default = verify_ticket_evidence_bundle(
+                "ATT-10141", repo_root=tmp, base_ref=base_sha
+            )
+            self.assertTrue(ok_old_default, msgs_old_default)
+            ok_old_strict, msgs_old_strict = verify_ticket_evidence_bundle(
+                "ATT-10141", repo_root=tmp, base_ref=base_sha, require_diff_tests=True
+            )
+            self.assertFalse(ok_old_strict)
+            self.assertTrue(
+                any("Missing diff-added/modified runnable test class(es) in junit_summary.json" in m for m in msgs_old_strict),
+                msgs_old_strict,
+            )
+
+            # Post-cutoff multi-ticket sprint branch isolation:
+            # ATT-10511 modifies AlphaFeatureTest; ATT-10512 modifies BetaFeatureTest.
+            # ATT-10511's bundle only contains AlphaFeatureTest (must NOT fail on ATT-10512's BetaFeatureTest),
+            # while ATT-10512's bundle omits BetaFeatureTest and MUST fail!
+            with open(os.path.join(t_dir, "BetaFeatureTest.kt"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "package com.example\n"
+                    "import org.junit.Test\n"
+                    "class BetaFeatureTest {\n"
+                    "    @Test fun beta() {}\n"
+                    "}\n"
+                )
+            with open(os.path.join(t_dir, "AlphaFeatureTest.kt"), "a", encoding="utf-8") as fh:
+                fh.write("// sprint touch\n")
+
+            subprocess.run(["git", "add", "app/src/test/java/com/example/AlphaFeatureTest.kt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10511: Touch AlphaFeatureTest"], cwd=tmp, check=True)
+            c_10511 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+            _write_bundle(
+                tmp,
+                "ATT-10511",
+                c_10511,
+                "2026-12-14T00:30:00+00:00",
+                [{"name": "com.example.AlphaFeatureTest", "tests": 1}],
+            )
+
+            subprocess.run(["git", "add", "app/src/test/java/com/example/BetaFeatureTest.kt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10512: Add BetaFeatureTest"], cwd=tmp, check=True)
+            c_10512 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+            _write_bundle(
+                tmp,
+                "ATT-10512",
+                c_10512,
+                "2026-12-14T00:35:00+00:00",
+                [{"name": "com.example.UnrelatedHelperTest", "tests": 1}],
+            )
+
+            subprocess.run(["git", "add", "docs/engineering/test_evidence/tickets"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10511 ATT-10512: Commit evidence bundles"], cwd=tmp, check=True)
+
+            # Individual check with explicit changed_files confirms 0-executed fails too
+            _write_bundle(
+                tmp,
+                "ATT-10513",
+                c_10512,
+                "2026-12-14T00:40:00+00:00",
+                [{"name": "com.example.BetaFeatureTest", "tests": 1, "skipped": 1}],
+            )
+            ok_10513, msgs_10513 = verify_ticket_evidence_bundle(
+                "ATT-10513",
+                repo_root=tmp,
+                changed_files=["app/src/test/java/com/example/BetaFeatureTest.kt"],
+            )
+            self.assertFalse(ok_10513)
+            self.assertTrue(
+                any("recorded 0 executed tests in junit_summary.json" in m for m in msgs_10513),
+                msgs_10513,
+            )
+
+            ok_10511, msgs_10511 = verify_ticket_evidence_bundle(
+                "ATT-10511",
+                repo_root=tmp,
+                changed_files=["app/src/test/java/com/example/AlphaFeatureTest.kt"],
+            )
+            self.assertTrue(ok_10511, msgs_10511)
+
+            # Sprint-level verification isolates ATT-10511 (PASS) and catches ATT-10512 (missing BetaFeatureTest)
+            ok_sprint, errs_sprint = verify_post_cutoff_ticket_evidence_bundles(
+                repo_root=tmp, base_ref=c_old
+            )
+            self.assertFalse(ok_sprint)
+            self.assertTrue(any("ATT-10512" in e and "BetaFeatureTest" in e for e in errs_sprint), errs_sprint)
+            self.assertFalse(any("ATT-10511" in e for e in errs_sprint), errs_sprint)
+
+    @tst("TST-PRO-167.1")
+    def test_extract_runnable_test_classes_handles_multiclass_nested_annotations_and_comments(self):
+        """ATT-10504: Verify deterministic Kotlin/Java runnable test class extraction and JUnit coverage checks."""
+        from tools.verify_requirement_governance import (
+            extract_runnable_test_classes_from_jvm_source,
+            verify_junit_summary_covers_diff_tests,
+        )
+
+        kt_src = '''
+package com.example.nested
+
+import org.junit.jupiter.api.Nested
+import org.junit.jupiter.params.ParameterizedTest
+
+// @Test comment should not turn HelperClass into a test
+/* @Test block comment should not turn HelperClass into a test */
+class HelperClass {
+    val label = "@Test inside string literal"
+}
+
+abstract class BaseContractTest {
+    @Test fun baseCase() {}
+}
+
+class ParamSuiteTest {
+    @ParameterizedTest
+    fun checksInput(v: Int) {}
+}
+
+class OuterSuiteTest {
+    @Nested
+    inner class InnerOne {
+        @RepeatedTest(2)
+        fun repeated() {}
+    }
+
+    @Nested
+    class InnerTwo {
+        @TestFactory
+        fun dynamicCases() = emptyList<Any>()
+    }
+}
+'''
+        suites, filters = extract_runnable_test_classes_from_jvm_source(kt_src)
+        self.assertEqual(
+            sorted(suites),
+            [
+                "com.example.nested.OuterSuiteTest$InnerOne",
+                "com.example.nested.OuterSuiteTest$InnerTwo",
+                "com.example.nested.ParamSuiteTest",
+            ],
+        )
+        self.assertEqual(
+            sorted(filters),
+            [
+                "com.example.nested.OuterSuiteTest",
+                "com.example.nested.ParamSuiteTest",
+            ],
+        )
+
+        ok_cov, errs_cov = verify_junit_summary_covers_diff_tests(
+            {
+                "suites": [
+                    {"name": "com.example.nested.ParamSuiteTest", "tests": 2, "skipped": 0},
+                    {"name": "com.example.nested.OuterSuiteTest$InnerOne", "tests": 2, "skipped": 0},
+                    {"name": "com.example.nested.OuterSuiteTest$InnerTwo", "tests": 1, "skipped": 0},
+                ]
+            },
+            suites,
+        )
+        self.assertTrue(ok_cov, errs_cov)
+
+    @tst("TST-PRO-167.1")
+    def test_robolectric_annotation_import_raw_quotes_template_backtick_package_and_subclass(self):
+        """ATT-10504 Stage 6 Bounce 1/5: Handle import ...annotation.Config, \"\"\"...\"\"\"\" raw strings, ${'\"'} templates, `package` backticks, and concrete subclasses."""
+        from tools.verify_requirement_governance import extract_runnable_test_classes_from_jvm_source
+
+        robo_src = '''
+package com.example.robo
+
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
+class ReceiverCleanupRobolectricTest {
+    @Test
+    fun cleansReceivers() {}
+}
+'''
+        suites_r, filters_r = extract_runnable_test_classes_from_jvm_source(robo_src)
+        self.assertEqual(suites_r, ["com.example.robo.ReceiverCleanupRobolectricTest"])
+        self.assertEqual(filters_r, ["com.example.robo.ReceiverCleanupRobolectricTest"])
+
+        tricky_kt = r'''
+package com.example.tricky
+
+import org.junit.Test
+
+private val RAW_QUOTES = Regex(""""([^"\n]*)"""")
+private val TPL = "quote=${'"'} inner=${listOf("x").first()}"
+
+abstract class AbstractContractBase {
+    @Test fun inheritedCase() {}
+}
+
+class ConcreteBodylessSubTest : AbstractContractBase()
+
+class QuotaBacktickTest {
+    fun setupMock() {
+        every { anyConstructed<Intent>().`package` } returns "com.example"
+    }
+
+    @Test
+    fun quotaWorks() {}
+}
+'''
+        suites_t, filters_t = extract_runnable_test_classes_from_jvm_source(tricky_kt)
+        self.assertEqual(
+            sorted(suites_t),
+            [
+                "com.example.tricky.ConcreteBodylessSubTest",
+                "com.example.tricky.QuotaBacktickTest",
+            ],
+        )
+        self.assertEqual(
+            sorted(filters_t),
+            [
+                "com.example.tricky.ConcreteBodylessSubTest",
+                "com.example.tricky.QuotaBacktickTest",
+            ],
+        )
+
+    @tst("TST-PRO-167.1")
+    def test_backtick_method_names_with_quotes_comments_and_soft_keyword_vals(self):
+        """ATT-10504 Stage 6 Bounce 2/5: Backticked identifiers with '/'/'//', and top-level val annotation = 'foo'."""
+        from tools.verify_requirement_governance import extract_runnable_test_classes_from_jvm_source
+
+        src = r'''
+package com.example.edge
+
+import org.junit.Test
+
+val annotation = "foo"
+
+@Target(AnnotationTarget.FUNCTION)
+annotation class HelperAnnotation
+
+class SoftKeywordAndBacktickTest {
+    fun `helper's setup`() {
+        val x = 1
+    }
+
+    fun `parses http://example.com /* block */`() {
+        val y = 2
+    }
+
+    @Test
+    fun realTestAfterBacktickHelpers() {}
+}
+'''
+        suites, filters = extract_runnable_test_classes_from_jvm_source(src)
+        self.assertEqual(suites, ["com.example.edge.SoftKeywordAndBacktickTest"])
+        self.assertEqual(filters, ["com.example.edge.SoftKeywordAndBacktickTest"])
+
+    @tst("TST-PRO-167.3")
+    def test_post_merge_ancestral_integrated_commit_and_detached_head_isolation(self):
+        """ATT-10504 Stage 6 Bounce 2/5: --merge-ticket ancestral integrated_commit and detached HEAD / other feature branch never bleed diffs."""
+        from tools import auto_gate
+        from tools.verify_requirement_governance import verify_ticket_evidence_bundle
+
+        def _commit_bundle(tmp, ticket, commit_sha, integrated_commit, xml_suites):
+            xml_paths = []
+            tmp_xml_dir = os.path.join(tmp, "_tmp_xmls", ticket)
+            os.makedirs(tmp_xml_dir, exist_ok=True)
+            total_tests = 0
+            for s in xml_suites:
+                sname = s["name"]
+                tests = int(s.get("tests", 1))
+                total_tests += tests
+                xp = os.path.join(tmp_xml_dir, f"TEST-{sname}.xml")
+                with open(xp, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{sname}" tests="{tests}" skipped="0" failures="0" errors="0" time="0.01">\n'
+                        f'  <testcase classname="{sname}" name="t0" time="0.01"/>\n'
+                        f'</testsuite>\n'
+                    )
+                xml_paths.append(xp)
+            res = {
+                "ticket_key": ticket,
+                "risk_tier": "tier-b",
+                "commit_sha": commit_sha,
+                "integrated_commit": integrated_commit,
+                "run_started_utc": "2026-12-14T02:00:00+00:00",
+                "ui_touching": False,
+                "verdict": "PASS",
+                "android_xml_files": xml_paths,
+                "android_test_summary": {"passed": True, "ran": total_tests},
+                "python_test_summary": {"passed": True, "ran": 1},
+                "checks": [],
+            }
+            ok, _, msgs = auto_gate.build_evidence_bundle(res, repo_root=tmp)
+            self.assertTrue(ok, msgs)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, capture_output=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+
+            t_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            tools_dir = os.path.join(tmp, "tools")
+            os.makedirs(t_dir, exist_ok=True)
+            os.makedirs(tools_dir, exist_ok=True)
+            with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as f:
+                f.write("init\n")
+            subprocess.run(["git", "add", "README.md"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "chore: base"], cwd=tmp, check=True)
+
+            # Create sprint branch off develop
+            subprocess.run(["git", "checkout", "-b", "sprint/2026-12-13_03_Nacht"], cwd=tmp, check=True, capture_output=True)
+
+            # 1. ATT-10901 (Android test) merged onto sprint -> sha_a
+            with open(os.path.join(t_dir, "AndroidATest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass AndroidATest { @Test fun a() {} }\n")
+            with open(os.path.join(t_dir, "HelperTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass HelperTest { @Test fun h() {} }\n")
+            _commit_bundle(tmp, "ATT-10901", "111111111111", None, [{"name": "com.example.AndroidATest"}, {"name": "com.example.HelperTest"}])
+            subprocess.run(["git", "add", "app/src/test", "docs/engineering/test_evidence/tickets/ATT-10901"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10901: Android ticket A"], cwd=tmp, check=True)
+            sha_a = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            # 2. ATT-10902 (Python-only) squashed onto sprint with integrated_commit = sha_a (ancestral parent!)
+            with open(os.path.join(tools_dir, "py_b.py"), "w", encoding="utf-8") as f:
+                f.write("VAL = 1\n")
+            _commit_bundle(tmp, "ATT-10902", "222222222222", sha_a, [])
+            subprocess.run(["git", "add", "tools/py_b.py", "docs/engineering/test_evidence/tickets/ATT-10902"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10902: Python-only ticket B"], cwd=tmp, check=True)
+            sha_b = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmp, text=True).strip()
+
+            # Must PASS (must NOT inspect ancestral integrated_commit sha_a's AndroidATest.kt)
+            ok_b, msgs_b = verify_ticket_evidence_bundle(
+                "ATT-10902", repo_root=tmp, base_ref="develop", require_diff_tests=True
+            )
+            self.assertTrue(ok_b, msgs_b)
+
+            # 3. ATT-10903 (Android commit missing AndroidMissingTest.kt in junit_summary) squashed with
+            # integrated_commit = sha_b (Python-only ancestral parent!) -> MUST FAIL catching AndroidMissingTest!
+            with open(os.path.join(t_dir, "AndroidMissingTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass AndroidMissingTest { @Test fun miss() {} }\n")
+            _commit_bundle(tmp, "ATT-10903", "333333333333", sha_b, [{"name": "com.example.HelperTest"}])
+            subprocess.run(["git", "add", "app/src/test/java/com/example/AndroidMissingTest.kt", "docs/engineering/test_evidence/tickets/ATT-10903"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10903: Android ticket missing test in bundle"], cwd=tmp, check=True)
+
+            ok_c, msgs_c = verify_ticket_evidence_bundle(
+                "ATT-10903", repo_root=tmp, base_ref="develop", require_diff_tests=True
+            )
+            self.assertFalse(ok_c)
+            self.assertTrue(any("AndroidMissingTest" in m for m in msgs_c), msgs_c)
+
+            # 4. Detached HEAD and unrelated feature branch with an unmerged Android test commit must NOT
+            # bleed ActiveBranchOnlyTest onto ATT-10902
+            subprocess.run(["git", "checkout", "-b", "feature/ATT-10904"], cwd=tmp, check=True, capture_output=True)
+            with open(os.path.join(t_dir, "ActiveBranchOnlyTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass ActiveBranchOnlyTest { @Test fun active() {} }\n")
+            subprocess.run(["git", "add", "app/src/test/java/com/example/ActiveBranchOnlyTest.kt"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "ATT-10904: Active branch test"], cwd=tmp, check=True)
+
+            ok_b_feat, msgs_b_feat = verify_ticket_evidence_bundle(
+                "ATT-10902", repo_root=tmp, base_ref="sprint/2026-12-13_03_Nacht", require_diff_tests=True
+            )
+            self.assertTrue(ok_b_feat, msgs_b_feat)
+
+            subprocess.run(["git", "checkout", "--detach", "HEAD"], cwd=tmp, check=True, capture_output=True)
+            ok_b_det, msgs_b_det = verify_ticket_evidence_bundle(
+                "ATT-10902", repo_root=tmp, base_ref="sprint/2026-12-13_03_Nacht", require_diff_tests=True
+            )
+            self.assertTrue(ok_b_det, msgs_b_det)
 
 
 if __name__ == "__main__":

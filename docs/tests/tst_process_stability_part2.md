@@ -1,16 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.200  
+**Version**: 1.0.205  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 156
+**Total Tests**: 158
 
 ---
 
@@ -2702,24 +2702,26 @@
 
 ---
 
-### TST-PRO-160: **Stage 6 Second-Vendor Resilience — Opus (`M402`) Mapping, Controlled Enum, Mandatory Fallback Provenance & KW49 Retro-Review Queue Suite** [Verified]
+### TST-PRO-160: **Stage 6 Second-Vendor Resilience — Opus (`M402`) Mapping, Controlled Enum, Mandatory Provenance, ADF-Safe Parsing & KW49/KW50 Probe Reuse Suite** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-160` (`REQ-PRO-160.1`–`REQ-PRO-160.4`)
-- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`
-- **Jira**: `ATT-10105`
+- **Requirement(s)**: `REQ-PRO-160` (`REQ-PRO-160.1`–`REQ-PRO-160.5`)
+- **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`
+- **Jira**: `ATT-10105`, `ATT-10502`
 - **Test Description**:
   1. *Symmetric `MODEL_PLACEHOLDER_M402` Mapping & Mismatch Blocking (`TST-PRO-160.1`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`)*:
      • Assert `KNOWN_STAGE6_PLAN_MODEL_VENDORS` in `jira_util.py` and `method_scorecard.py` are identical and include `"MODEL_PLACEHOLDER_M402": "anthropic"`.
      • Verify `final_review_verdict()` accepts `vendor=anthropic, model=claude-opus-5-5-high, plan_model=MODEL_PLACEHOLDER_M402` (both explicit and `agentapi`-resolved), rejects `vendor=google` claiming `MODEL_PLACEHOLDER_M402`, and `compute_independent_stage6_metrics()` counts `M402` + `anthropic` as verified independent second-vendor review while rejecting `M402` + `google`. Tag `@tst("TST-PRO-160.1")`.
   2. *Rule 3.3 & Stage 6 Skill Governance Contract (`TST-PRO-160.2`, `tools/test_jira_story_points.py`, `tools/verify_skills.py`)*:
      • Verify `.agents/rules/aspice_governance.md` (Version `>= 1.0.48`, `Rule 3.3`) and `.agents/skills/stage6-final-review/SKILL.md` document probing `claude-opus-5-5-high` (`M402`) before Gemini fallback, forward-looking-only `anthropic_upstream_outage` (non-retroactive), fresh per-verdict probe requirement, PO deviation visibility, and `post_hoc_claude_rereview_queue.md`. Tag `@tst("TST-PRO-160.2")`.
-  3. *Controlled Fallback-Reason Enum, Mandatory Provenance & Fresh-Probe Enforcement (`TST-PRO-160.3`, `tools/test_jira_story_points.py`)*:
-     • Verify `final_review_verdict()` on `tier-a` same-vendor fallbacks rejects arbitrary free-text `--fallback-reason` (e.g., `anthropic_upstream_unresponsive`) and missing `--fallback-reason`, accepts `claude_quota_exhausted` and `anthropic_upstream_outage`, exits `1` whenever `--quota-probe`, `--reviewer-conv-id`, or explicit/resolved `--plan-model` is missing, records `--probe-conv-id`, rejects `--probe-conv-id == --reviewer-conv-id`, and rejects reusing a prior verdict's probe ID on the same ticket. Tag `@tst("TST-PRO-160.3")`.
-  4. *KW49 Post-Hoc Claude Re-Review Queue & Scorecard Visibility (`TST-PRO-160.4`, `tools/test_method_scorecard.py`)*:
-     • Verify `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` parses cleanly via `read_post_hoc_rereview_queue()`, contains all `36` KW49 `tier-a` same-vendor fallback tickets with `P0` priority items (`ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`), and verify `compute_independent_stage6_metrics()` / `compute_scorecard()` / `render_scorecard_markdown()` expose `tier_a_fallback_by_reason`, cross-ticket `stale_probe_reuse_count`/`reused_probe_ids`, and `post_hoc_rereview_queue` pending counts. Tag `@tst("TST-PRO-160.4")`.
+  3. *Controlled Fallback-Reason Enum, Mandatory Provenance & Fresh-Probe Enforcement (`TST-PRO-160.3`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`)*:
+     • Verify `final_review_verdict()` on `tier-a` same-vendor fallbacks rejects arbitrary free-text `--fallback-reason` (e.g., `anthropic_upstream_unresponsive`) and missing `--fallback-reason`, accepts `claude_quota_exhausted` and `anthropic_upstream_outage`, exits `1` whenever `--quota-probe`, `--reviewer-conv-id`, or explicit/resolved `--plan-model` is missing, records `--probe-conv-id`, rejects `--probe-conv-id == --reviewer-conv-id`, and rejects reusing a prior verdict's probe ID (whether full UUID or bare 8-hex `*_probe_<hex>`) on the same ticket. Tag `@tst("TST-PRO-160.3")`.
+  4. *KW49 Post-Hoc Claude Re-Review Queue & Multi-Row Scorecard Visibility (`TST-PRO-160.4`, `tools/test_method_scorecard.py`)*:
+     • Verify `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` parses cleanly via `read_post_hoc_rereview_queue()`, contains all `36` KW49 `tier-a` same-vendor fallback tickets with `P0` priority items (`ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`), and verify `compute_independent_stage6_metrics()` / `compute_scorecard()` / `render_scorecard_markdown()` expose `tier_a_fallback_by_reason`, cross-ticket `stale_probe_reuse_count`/`reused_probe_ids` across **all** Stage 6 provenance rows per ticket (excluding intra-ticket bounce double-counting), and `post_hoc_rereview_queue` pending counts. Tag `@tst("TST-PRO-160.4")`.
+  5. *ADF-Safe `quota_probe` Key-Boundary Parsing & Bare-Hex KW50 Probe Extraction (`TST-PRO-160.5`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`)*:
+     • Verify `parse_stage6_provenance_from_comments()` and `extract_stage6_probe_ids()` preserve `quota_probe=...` containing literal spaces and embedded `=` up to the next canonical provenance `key=` boundary or closing `]`, match bare 8-hex `*_probe_<hex>` / `step0_<hex>` / `M405_<hex>` / `M402_<hex>` / `<hex>_stalled` / truncated-UUID tokens normalized identically to full UUID prefixes, ignore unrelated 8-hex git SHAs, and detect real KW50 ADF probe reuse across multi-tag tickets (`Q50-02`). Tag `@tst("TST-PRO-160.5")`.
 
 ---
 
@@ -2825,10 +2827,53 @@
 
 ---
 
+### TST-PRO-166: **Post-Hoc Claude Re-Review Queue Backfill, Governance/Scorecard Cross-Check & Atomic `final-review-verdict` Enqueueing Suite (`ATT-10501`, `Q50-01`/`Q50-03`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-166` (`REQ-PRO-166.1`–`REQ-PRO-166.4`)
+- **Component**: `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, `tools/verify_requirement_governance.py`, `tools/method_scorecard.py`, `tools/jira_util.py`, `tools/parallel_sprint_lock.py`, `tools/test_verify_requirement_governance.py`, `tools/test_method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_parallel_sprint_lock.py`
+- **Jira**: `ATT-10501`
+- **Test Description**:
+  1. *KW50 32-Ticket Queue Backfill & `Q50-03` Deviation Integrity (`TST-PRO-166.1`, `tools/test_method_scorecard.py`)*:
+     • Verify `read_post_hoc_rereview_queue()` and `parse_post_hoc_rereview_queue_rows()` parse all `78` unique rows (`36` KW49 + `32` KW50 backfill + `10` KW50 forward) in `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`, including all `32` newly backfilled KW50 keys (`ATT-9813`..`ATT-10433`) with accurate `P0` (`10` `severity-critical` + `5` KW49 + `4` KW50 forward = `19` total) / `P1` / `P2` counts and `Q50-03` deviation note. Tag `@tst("TST-PRO-166.1")`.
+  2. *Offline Governance Queue Completeness Cross-Check (`TST-PRO-166.2`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_post_hoc_rereview_queue_completeness()` (and `verify_governance()`) passes on the live repo and on temp fixtures where every post-`2026-11-29` `tier-a` `Gate 6` `independent=false` ticket exists uniquely in `post_hoc_claude_rereview_queue.md`, while failing deterministically when any `tier-a` `independent=false` ticket is missing or duplicated (and ignoring `tier-b`/`tier-c` `independent=false` `fallback=none` rows and pre-`2026-11-29` historical files). Tag `@tst("TST-PRO-166.2")`.
+  3. *Live Jira Scorecard Cross-Check & Markdown Alert (`TST-PRO-166.3`, `tools/test_method_scorecard.py`)*:
+     • Verify `compute_independent_stage6_metrics(..., queue_path=...)` and `compute_scorecard()` report `missing_from_rereview_queue_count` and `missing_from_rereview_queue_keys` when any `tier-a` `[STAGE6-PROVENANCE] independent=false` ticket is absent from the queue, and verify `render_scorecard_markdown()` emits the `Stage 6 Re-Review Queue Cross-Check Violation` alert when non-zero. Tag `@tst("TST-PRO-166.3")`.
+  4. *Atomic `final-review-verdict` Queue Append/Stage & Merge-Ticket Compatibility (`TST-PRO-166.4`, `tools/test_jira_story_points.py`, `tools/test_parallel_sprint_lock.py`)*:
+     • Verify `final_review_verdict()` on `tier-a` same-vendor fallback `PASS` (and 5-bounce `ESCALATED`) atomically appends a `P0`/`P1`/`P2` row to `post_hoc_claude_rereview_queue.md` (idempotent on repeated calls, skipping `tier-a` `independent=true` and `tier-b`/`tier-c`, staging via `git add` in a git repo, and never mutating the live repo queue during mocked unit tests without explicit `queue_path`/`repo_root`), and verify `--merge-ticket` cleanly merges cross-worktree when `post_hoc_claude_rereview_queue.md` is staged. Tag `@tst("TST-PRO-166.4")`.
+
+---
+
+### TST-PRO-167: **Diff-Added/Modified `*Test*.kt` Coverage Enforcement in `auto_gate.py` & `verify_ticket_evidence_bundle()` Suite (`ATT-10504`, `Q50-05`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-167` (`REQ-PRO-167.1`–`REQ-PRO-167.3`)
+- **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10504`
+- **Test Description**:
+  1. *Runnable Diff Test-Class Extraction & Exclusion Suite (`TST-PRO-167.1`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `extract_runnable_test_classes_from_jvm_file()` and `discover_required_diff_test_classes()` extract single-class, multi-class, and nested `$` inner test suites with `@Test` under `app/src/test/`, while excluding `app/src/androidTest/`, `abstract`/`private` classes, non-`@Test` helper classes, and explicitly deferred wall-clock `MeasuredNfrBenchmarkTest`. Tag `@tst("TST-PRO-167.1")`.
+  2. *`auto_gate.py` `junit_summary.json` Completeness & Multi-XML Suite (`TST-PRO-167.2`, `tools/test_auto_gate.py`)*:
+     • Verify positive pass when diff-added/modified `*Test*.kt` suites execute (`>= 1` executed test), deterministic failure in `run_automated_gates()` and `build_evidence_bundle()` when a diff-added `*Test*.kt` suite is omitted or all-skipped (`0` executed), clean pass when only `androidTest/` or abstract/helper classes changed, and multi-class/`@Nested` sibling XML collection without overwrite. Tag `@tst("TST-PRO-167.2")`.
+  3. *`verify_ticket_evidence_bundle()` Diff-Test Verification Suite (`TST-PRO-167.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_ticket_evidence_bundle()` and `verify_post_cutoff_ticket_evidence_bundles()` pass when every diff-added/modified runnable `*Test*.kt` class is present in `junit_summary.json` with `>= 1` executed test, fail deterministically when missing or `0`-executed (including multi-class and nested-class cases), exclude `androidTest/` and abstract/helper files, isolate per-ticket diffs across multi-ticket sprint branches, and grandfather historical pre-`ATT-10504` bundles by default. Tag `@tst("TST-PRO-167.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.205` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `TST-PRO-167` (`TST-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |
+| `1.0.204` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Added `[Planned]` `TST-PRO-167` (`TST-PRO-167.1`–`.3`) covering runnable test class extraction (`androidTest/` & abstract/helper exclusions, multi-class/nested handling), `auto_gate.py` gate/bundle completeness, and `verify_ticket_evidence_bundle()` per-ticket diff verification. |
+| `1.0.203` | 2026-12-14 | Lane 2 Author (`ATT-10502`, `--as agent1`) | `ATT-10502` | Amended and promoted `TST-PRO-160` (`[Verified]`, `TST-PRO-160.3`–`.5`) covering bare 8-hex `*_probe_<hex>` / KW50 probe token normalization, unrelated git SHA exclusion, ADF-safe `quota_probe=...` key-boundary parsing, multi-row scorecard reuse detection, and intra-ticket bounce deduplication (`Q50-02`). |
+| `1.0.202` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Promoted `TST-PRO-166` (`TST-PRO-166.1`–`.4`, `@tst`-linked across `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_story_points.py`, and `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `237/237` Python tests PASS and `verify_requirement_governance.py` PASS. |
+| `1.0.201` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Added `[Planned]` `TST-PRO-166` (`TST-PRO-166.1`–`.4`) covering the 32-ticket KW50 queue backfill (`78` total), offline `verify_requirement_governance.py` queue completeness cross-check, live Jira `method_scorecard.py` missing-queue alert, and atomic `final_review_verdict()` append/stage + cross-worktree `--merge-ticket` compatibility. |
 | `1.0.200` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Promoted `TST-PRO-165` (`TST-PRO-165.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`, `tools/test_po_weekly_session.py`, and `tools/test_method_scorecard.py`) to `[Verified]` after full `tools/test_*.py` (`996/996` PASS) and governance verification PASS. |
 | `1.0.199` | 2026-12-13 | Lane 2 Author (`ATT-10506`, `--as agent1`) | `ATT-10506` | Added `[Planned]` `TST-PRO-165` (`TST-PRO-165.1`–`.4`) covering synthetic-SHA/ancestry/trailer/agent-contamination rejection, append-only `po_sessions.jsonl` persistence & diff guard, latest-row-per-week reader parity (`read_po_minutes` non-doubling), and opt-in signed-commit verification + unsigned advisory. |
 | `1.0.198` | 2026-12-13 | Lane 2 Author (`ATT-10513`, `--as agent1`) | `ATT-10513` | Promoted `TST-PRO-164` (`TST-PRO-164.1`–`.4`, `@tst`-linked in `tools/test_verify_requirement_governance.py`) to `[Verified]` after full Python verification and `--weekly` / `--base-ref` governance checks PASS. |
