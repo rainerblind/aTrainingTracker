@@ -32,4 +32,11 @@
     <string name="supporter_billing_purchase_pending">Pagamento pendente no Google Play. O teu estado de apoiante será ativado automaticamente após confirmação.</string>
     <string name="supporter_billing_unavailable">O Google Play Billing está indisponível de momento. Tenta novamente mais tarde.</string>
     <string name="supporter_billing_purchase_error">Não foi possível concluir a compra. Tenta novamente no Google Play.</string>
+    <string name="supporter_tier_open_source">Open Source</string>
+    <string name="launcher_icon_open_source">Open Source</string>
+    <string name="sporting_journey_tier_open_source">Open Source</string>
+    <string name="supporter_open_source_title">Edição Open Source (GPLv3)</string>
+    <string name="supporter_open_source_body">Estás a usar a edição Open Source do aTrainingTracker. Sensores ilimitados e todas as funcionalidades Pro estão desbloqueados sem o Google Play Billing.</string>
+    <string name="supporter_open_source_sponsors_body">Se o aTrainingTracker ajuda nos teus treinos, podes apoiar voluntariamente o desenvolvimento através do GitHub Sponsors.</string>
+    <string name="supporter_open_source_sponsors_cta">Apoiar no GitHub</string>
 </resources>

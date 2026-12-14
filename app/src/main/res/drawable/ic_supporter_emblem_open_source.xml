@@ -1,0 +1,54 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- 7. Open Source S1 Smaragd (Emerald Step-Cut, Clean, No +) 24dp Emblem (REQ-UI-2811) -->
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M 8.00,2.00 L 16.00,2.00 L 19.20,5.20 L 19.20,18.80 L 16.00,22.00 L 8.00,22.00 L 4.80,18.80 L 4.80,5.20 Z" />
+    <path
+        android:fillColor="#ECFDF5"
+        android:pathData="M 4.80,5.20 L 8.00,2.00 L 9.40,4.80 L 7.40,6.80 Z" />
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M 8.00,2.00 L 16.00,2.00 L 14.60,4.80 L 9.40,4.80 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M 16.00,2.00 L 19.20,5.20 L 16.60,6.80 L 14.60,4.80 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M 4.80,5.20 L 7.40,6.80 L 7.40,17.20 L 4.80,18.80 Z" />
+    <path
+        android:fillColor="#059669"
+        android:pathData="M 19.20,5.20 L 19.20,18.80 L 16.60,17.20 L 16.60,6.80 Z" />
+    <path
+        android:fillColor="#059669"
+        android:pathData="M 4.80,18.80 L 7.40,17.20 L 9.40,19.20 L 8.00,22.00 Z" />
+    <path
+        android:fillColor="#047857"
+        android:pathData="M 8.00,22.00 L 9.40,19.20 L 14.60,19.20 L 16.00,22.00 Z" />
+    <path
+        android:fillColor="#047857"
+        android:pathData="M 16.00,22.00 L 14.60,19.20 L 16.60,17.20 L 19.20,18.80 Z" />
+    <path
+        android:fillColor="#10B981"
+        android:pathData="M 9.40,4.80 L 14.60,4.80 L 16.60,6.80 L 16.60,17.20 L 14.60,19.20 L 9.40,19.20 L 7.40,17.20 L 7.40,6.80 Z" />
+    <path
+        android:fillColor="#34D399"
+        android:pathData="M 9.40,4.80 L 14.30,4.80 L 7.40,13.80 L 7.40,6.80 Z" />
+    <path
+        android:fillColor="#A7F3D0"
+        android:pathData="M 9.40,4.80 L 12.20,4.80 L 7.40,10.60 L 7.40,6.80 Z" />
+    <path
+        android:strokeColor="#ECFDF5"
+        android:strokeWidth="0.65"
+        android:strokeLineJoin="round"
+        android:pathData="M 9.40,4.80 L 14.60,4.80 L 16.60,6.80 L 16.60,17.20 L 14.60,19.20 L 9.40,19.20 L 7.40,17.20 L 7.40,6.80 Z" />
+    <path
+        android:strokeColor="#047857"
+        android:strokeWidth="1.10"
+        android:strokeLineJoin="round"
+        android:pathData="M 8.00,2.00 L 16.00,2.00 L 19.20,5.20 L 19.20,18.80 L 16.00,22.00 L 8.00,22.00 L 4.80,18.80 L 4.80,5.20 Z" />
+</vector>

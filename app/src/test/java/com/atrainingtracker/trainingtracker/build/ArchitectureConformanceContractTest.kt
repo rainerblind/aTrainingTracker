@@ -579,7 +579,7 @@ class ArchitectureConformanceContractTest {
         val services = doc.getElementsByTagName("service")
 
         assertEquals("AndroidManifest.xml must declare exactly 4 <activity> entries", 4, activities.length)
-        assertEquals("AndroidManifest.xml must declare exactly 8 <activity-alias> entries", 8, activityAliases.length)
+        assertEquals("AndroidManifest.xml must declare exactly 9 <activity-alias> entries", 9, activityAliases.length)
         assertEquals("AndroidManifest.xml must declare exactly 3 <service> entries", 3, services.length)
 
         val expectedActivityNames = setOf(

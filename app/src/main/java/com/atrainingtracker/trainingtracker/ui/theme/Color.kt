@@ -1091,6 +1091,14 @@ object TTColor {
      * [Zone3] / DFA alpha1) so the 10%-alpha band fill reads as warm golden amber-orange rather
      * than pinkish-red next to Band 5 (*High*).
      */
+    // Open Source Edition Smaragd Hero Card Palette (REQ-UI-2811.3, ATT-10384)
+    val OpenSourceEmeraldContainerLight = Color(0xFFECFDF5)
+    val OpenSourceEmeraldContainerDark = Color(0xFF062E22)
+    val OpenSourceEmeraldBorderLight = Color(0xFF059669)
+    val OpenSourceEmeraldBorderDark = Color(0xFF34D399)
+    val OpenSourceEmeraldOnContainerLight = Color(0xFF064E3B)
+    val OpenSourceEmeraldOnContainerDark = Color(0xFFECFDF5)
+
     fun runningFormBandFillColor(bandIndex: Int, isDarkTheme: Boolean): Color =
         if (!isDarkTheme && bandIndex == RUNNING_FORM_BAND_FAIR) {
             RunningFormFairBandTintLight

@@ -61,6 +61,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.monetization.GarageLeague
 import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
@@ -88,61 +89,71 @@ fun SupporterScreen(
     val settingsDataStore = remember { SettingsDataStore.getInstance(context) }
     val proFeatureManager = remember { ProFeatureManager.getInstance(context) }
     val billingOfferProvider = remember(context) { SupporterBillingClient.getInstance(context) }
-
     val snackbarHostState = remember { SnackbarHostState() }
-    SupporterBillingLifecycleEffects(billingOfferProvider, snackbarHostState)
-
     val effectiveTier by proFeatureManager.effectiveTier.collectAsState()
+    val showOpenSourceEdition = (BuildConfig.IS_OPEN_SOURCE_BUILD || BuildConfig.DEBUG) &&
+        effectiveTier == SupporterTier.OPEN_SOURCE
+    if (!showOpenSourceEdition && !BuildConfig.IS_OPEN_SOURCE_BUILD) {
+        SupporterBillingLifecycleEffects(billingOfferProvider, snackbarHostState)
+    }
+
     // Fail-closed Frame-0 Pioneer hydration (Rule 82 / docs/coding_standards.md §5.10)
     val isPioneerState by settingsDataStore.isPioneerEarlyAdopter.collectAsState(initial = null)
-    val isPioneerBanner = isPioneerState == true
     val isPioneerForTrial = isPioneerState ?: true
     val pioneerSinceYear by proFeatureManager.pioneerSinceYear.collectAsState()
     val subscriptionOffers by billingOfferProvider.subscriptionOffers.collectAsState()
     val activeBasePlanId by billingOfferProvider.activeBasePlanId.collectAsState()
     val resolvedOffers = remember(subscriptionOffers, effectiveTier, isPioneerForTrial) {
         SupporterOfferSelector.resolveAllPlanOffers(
-            plans = SupporterBasePlan.PLANS,
-            offers = subscriptionOffers,
-            effectiveTier = effectiveTier,
-            isPioneer = isPioneerForTrial
+            SupporterBasePlan.PLANS, subscriptionOffers, effectiveTier, isPioneerForTrial
         )
     }
-    val qualifiedLeague by produceState(initialValue = GarageLeague.NONE, context) {
-        value = GarageLeagueDetector(context).evaluateQualifiedLeague()
-    }
+    val qualifiedLeague = rememberQualifiedGarageLeague(context, showOpenSourceEdition)
 
     Scaffold(
-        topBar = {
-            SupporterTopBar(
-                onNavigateBack = onNavigateBack,
-                onOpenDrawer = onOpenDrawer
-            )
-        },
+        topBar = { SupporterTopBar(onNavigateBack = onNavigateBack, onOpenDrawer = onOpenDrawer) },
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         SupporterScreenBody(
             modifier = Modifier.padding(innerPadding),
             effectiveTier = effectiveTier,
-            isPioneerBanner = isPioneerBanner,
+            isPioneerBanner = isPioneerState == true,
             isPioneerForTrial = isPioneerForTrial,
             pioneerSinceYear = pioneerSinceYear,
             qualifiedLeague = qualifiedLeague,
             resolvedOffers = resolvedOffers,
             activeBasePlanId = activeBasePlanId,
             preSelectedPlanId = preSelectedPlanId,
+            showOpenSourceEdition = showOpenSourceEdition,
+            onOpenGitHubSponsors = {
+                if (BuildConfig.IS_OPEN_SOURCE_BUILD || BuildConfig.DEBUG) openGitHubSponsorsPage(context)
+            },
             onSelectPlan = { plan ->
                 handlePlanSelection(
-                    context = context,
-                    plan = plan,
-                    settingsDataStore = settingsDataStore,
-                    effectiveTier = effectiveTier,
-                    isPioneer = isPioneerForTrial,
-                    billingOfferProvider = billingOfferProvider
+                    context, plan, settingsDataStore, effectiveTier, isPioneerForTrial, billingOfferProvider
                 )
             }
         )
     }
+}
+
+@Composable
+private fun rememberQualifiedGarageLeague(
+    context: android.content.Context,
+    showOpenSourceEdition: Boolean
+): GarageLeague {
+    val league by produceState(
+        initialValue = GarageLeague.NONE,
+        context,
+        showOpenSourceEdition
+    ) {
+        value = if (showOpenSourceEdition || BuildConfig.IS_OPEN_SOURCE_BUILD) {
+            GarageLeague.NONE
+        } else {
+            GarageLeagueDetector(context).evaluateQualifiedLeague()
+        }
+    }
+    return league
 }
 
 @Composable
@@ -224,6 +235,8 @@ internal fun SupporterScreenBody(
     resolvedOffers: Map<String, ResolvedPlanOffer>,
     activeBasePlanId: String? = null,
     preSelectedPlanId: String?,
+    showOpenSourceEdition: Boolean = false,
+    onOpenGitHubSponsors: () -> Unit = {},
     onSelectPlan: (SupporterBasePlan) -> Unit
 ) {
     Column(
@@ -234,51 +247,56 @@ internal fun SupporterScreenBody(
             .padding(horizontal = 16.dp, vertical = 12.dp)
             .testTag("supporter_screen_body")
     ) {
-        Text(
-            text = stringResource(R.string.supporter_screen_subtitle),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Spacer(modifier = Modifier.height(16.dp))
-
-        if (isPioneerBanner || effectiveTier == SupporterTier.PIONEER) {
-            PioneerStatusBanner(sinceYear = pioneerSinceYear)
-            Spacer(modifier = Modifier.height(16.dp))
-        } else if (effectiveTier.isPro) {
-            ActiveTierBanner(tier = effectiveTier)
-            Spacer(modifier = Modifier.height(16.dp))
-        }
-
-        SupporterCorePromiseCard()
-        Spacer(modifier = Modifier.height(16.dp))
-
-        Text(
-            text = stringResource(R.string.supporter_screen_title),
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.SemiBold,
-            modifier = Modifier.testTag("supporter_plans_section_header")
-        )
-        Spacer(modifier = Modifier.height(8.dp))
-
-        val hasGarageRecommendation = hasActiveGarageMatch(qualifiedLeague, effectiveTier)
-        SupporterBasePlan.PLANS.forEach { plan ->
-            SupporterPlanCard(
-                plan = plan,
-                isCurrentTier = effectiveTier == plan.tier,
-                effectiveTier = effectiveTier,
-                isPioneer = isPioneerForTrial,
-                activeBasePlanId = activeBasePlanId,
-                isPreSelected = plan.basePlanId == preSelectedPlanId,
-                isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
-                suppressDefaultRecommendation = hasGarageRecommendation,
-                resolvedOffer = resolvedOffers[plan.basePlanId],
-                modifier = Modifier.testTag("supporter_plan_card_${plan.basePlanId}"),
-                onSelectPlan = { onSelectPlan(plan) }
+        if (showOpenSourceEdition) {
+            OpenSourceSupporterHeroCard(onOpenGitHubSponsors = onOpenGitHubSponsors)
+            Spacer(modifier = Modifier.height(24.dp))
+        } else {
+            Text(
+                text = stringResource(R.string.supporter_screen_subtitle),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(10.dp))
-        }
+            Spacer(modifier = Modifier.height(16.dp))
 
-        Spacer(modifier = Modifier.height(24.dp))
+            if (isPioneerBanner || effectiveTier == SupporterTier.PIONEER) {
+                PioneerStatusBanner(sinceYear = pioneerSinceYear)
+                Spacer(modifier = Modifier.height(16.dp))
+            } else if (effectiveTier.isPro) {
+                ActiveTierBanner(tier = effectiveTier)
+                Spacer(modifier = Modifier.height(16.dp))
+            }
+
+            SupporterCorePromiseCard()
+            Spacer(modifier = Modifier.height(16.dp))
+
+            Text(
+                text = stringResource(R.string.supporter_screen_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.testTag("supporter_plans_section_header")
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+
+            val hasGarageRecommendation = hasActiveGarageMatch(qualifiedLeague, effectiveTier)
+            SupporterBasePlan.PLANS.forEach { plan ->
+                SupporterPlanCard(
+                    plan = plan,
+                    isCurrentTier = effectiveTier == plan.tier,
+                    effectiveTier = effectiveTier,
+                    isPioneer = isPioneerForTrial,
+                    activeBasePlanId = activeBasePlanId,
+                    isPreSelected = plan.basePlanId == preSelectedPlanId,
+                    isGarageMatch = isGarageMatchForPlan(plan, qualifiedLeague, effectiveTier),
+                    suppressDefaultRecommendation = hasGarageRecommendation,
+                    resolvedOffer = resolvedOffers[plan.basePlanId],
+                    modifier = Modifier.testTag("supporter_plan_card_${plan.basePlanId}"),
+                    onSelectPlan = { onSelectPlan(plan) }
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+            }
+
+            Spacer(modifier = Modifier.height(24.dp))
+        }
     }
 }
 

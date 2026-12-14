@@ -359,4 +359,75 @@ class ManifestAndBuildConfigContractTest {
                 content.contains("versionName = betaVersionNameProp")
         )
     }
+
+    @Tst("TST-SET-151.1")
+    @Test
+    fun testBuildGradle_openSourceDistributionFlavorAndCompatibilityAliasesContract_tstSet151_1() {
+        val content = findAppBuildGradleFile().readText()
+
+        assertTrue("app/build.gradle must declare distribution flavor dimension", content.contains("flavorDimensions += \"distribution\""))
+        assertTrue("app/build.gradle must declare play default flavor", content.contains("isDefault = true") && content.contains("IS_OPEN_SOURCE_BUILD\", \"false\""))
+        assertTrue("app/build.gradle must declare opensource flavor with .opensource suffix", content.contains("applicationIdSuffix \".opensource\"") && content.contains("IS_OPEN_SOURCE_BUILD\", \"true\""))
+        assertTrue("app/build.gradle must disable Opensource GoogleServices/Crashlytics tasks", content.contains(".name.contains(\"Opensource\")") && content.contains("GoogleServices") && content.contains("Crashlytics"))
+        assertTrue("app/build.gradle must define Robolectric-safe testDebugUnitTest compatibility task", content.contains("tasks.register(\"testDebugUnitTest\", Test)") && content.contains("generatePlayDebugUnitTestConfig") && content.contains("playUnitTest.inputs.files"))
+        for (alias in listOf(
+            "compileDebugUnitTestKotlin",
+            "compileDebugAndroidTestKotlin",
+            "installDebug",
+            "checkDebugDuplicateClasses",
+            "lintDebug",
+            "koverXmlReportDebug"
+        )) {
+            assertTrue("app/build.gradle must preserve compatibility task alias '$alias'", content.contains("tasks.register(\"$alias\")"))
+        }
+        for (mirror in listOf("mirrorPlayDebugApk", "mirrorPlayReleaseBundleAndMapping", "mirrorPlayReleaseApkAndMapping", "mirrorLintPlayDebugReports", "mirrorKoverReportPlayDebug")) {
+            assertTrue("app/build.gradle must wire finalizedBy mirror '$mirror'", content.contains(mirror))
+        }
+    }
+
+    @Tst("TST-SET-151.2")
+    @Test
+    fun testManifest_openSourceFlavorOverlayAndApplicationIdScopedAuthorities_tstSet151_2() {
+        val mainDoc = parseManifestDocument()
+        val providers = mainDoc.getElementsByTagName("provider")
+        assertTrue("Main manifest must declare at least one <provider>", providers.length > 0)
+        for (i in 0 until providers.length) {
+            val provider = providers.item(i) as Element
+            val authorities = provider.getAttribute("android:authorities")
+            assertTrue(
+                "Every <provider> android:authorities must use \${applicationId} for side-by-side co-installation, found '$authorities'",
+                authorities.contains("\${applicationId}")
+            )
+        }
+
+        val opensourceManifest = findRepoRootFile("app/src/opensource/AndroidManifest.xml", "src/opensource/AndroidManifest.xml")
+        assertTrue("app/src/opensource/AndroidManifest.xml must exist", opensourceManifest.exists())
+        val factory = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }
+        val osDoc = factory.newDocumentBuilder().parse(opensourceManifest)
+
+        val appEl = osDoc.getElementsByTagName("application").item(0) as Element
+        assertEquals("@mipmap/ic_launcher_open_source", appEl.getAttribute("android:icon"))
+        assertEquals("@mipmap/ic_launcher_open_source_round", appEl.getAttribute("android:roundIcon"))
+
+        val metaNodes = osDoc.getElementsByTagName("meta-data")
+        var hasCrashlyticsOptOut = false
+        for (i in 0 until metaNodes.length) {
+            val meta = metaNodes.item(i) as Element
+            if (meta.getAttribute("android:name") == "firebase_crashlytics_collection_enabled" &&
+                meta.getAttribute("android:value") == "false"
+            ) {
+                hasCrashlyticsOptOut = true
+            }
+        }
+        assertTrue("Opensource manifest must disable Crashlytics collection", hasCrashlyticsOptOut)
+
+        val aliases = osDoc.getElementsByTagName("activity-alias")
+        val aliasEnabled = mutableMapOf<String, String>()
+        for (i in 0 until aliases.length) {
+            val el = aliases.item(i) as Element
+            aliasEnabled[el.getAttribute("android:name")] = el.getAttribute("android:enabled")
+        }
+        assertEquals("false", aliasEnabled[".trainingtracker.activities.MainActivityStandard"])
+        assertEquals("true", aliasEnabled[".trainingtracker.activities.MainActivityOpenSource"])
+    }
 }

@@ -71,6 +71,12 @@ import com.google.android.play.core.review.ReviewManagerFactory
  * 4. Section 3 (Bottom): Appreciative supporter appeal note for Free-tier and Pioneer athletes
  *    (cleanly omitted when an active paid supporter tier is active).
  */
+internal fun shouldShowPlayStoreReviewForTier(supporterTier: SupporterTier): Boolean =
+    supporterTier != SupporterTier.OPEN_SOURCE
+
+internal fun shouldShowFinancialSupportForTier(supporterTier: SupporterTier): Boolean =
+    supporterTier == SupporterTier.FREE || supporterTier == SupporterTier.PIONEER
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun FirstJubileeCelebrationDialog(
@@ -82,7 +88,8 @@ fun FirstJubileeCelebrationDialog(
     onNavigateToSupporter: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val showFinancialSupport = supporterTier == SupporterTier.FREE || supporterTier == SupporterTier.PIONEER
+    val showPlayStoreReview = shouldShowPlayStoreReviewForTier(supporterTier)
+    val showFinancialSupport = shouldShowFinancialSupportForTier(supporterTier)
 
     AppModalBottomSheet(
         title = stringResource(R.string.jubilee_dialog_title, count, sportName),
@@ -129,26 +136,28 @@ fun FirstJubileeCelebrationDialog(
             Text(text = stringResource(R.string.jubilee_action_email_feedback))
         }
 
-        // Section 2 (Middle): Google Play Store Review
-        Text(
-            text = stringResource(R.string.jubilee_review_prompt),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth()
-        )
-
-        Button(
-            onClick = onRequestInAppReview,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = null,
-                modifier = Modifier.size(18.dp)
+        // Section 2 (Middle): Google Play Store Review (suppressed in Open Source Edition, REQ-UI-2811.2)
+        if (showPlayStoreReview) {
+            Text(
+                text = stringResource(R.string.jubilee_review_prompt),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth()
             )
-            Spacer(modifier = Modifier.size(8.dp))
-            Text(text = stringResource(R.string.jubilee_action_review))
+
+            Button(
+                onClick = onRequestInAppReview,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Star,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(modifier = Modifier.size(8.dp))
+                Text(text = stringResource(R.string.jubilee_action_review))
+            }
         }
 
         // Section 3 (Bottom): Financial Support Card (Free & Pioneer Tiers)
@@ -279,7 +288,9 @@ object FirstJubileeActionHelper {
      */
     @JvmStatic
     fun openPlayStorePage(context: Context) {
-        val packageName = context.packageName.removeSuffix(".debug")
+        val packageName = context.packageName
+            .removeSuffix(".debug")
+            .removeSuffix(".opensource")
         val marketUri = Uri.parse("market://details?id=$packageName")
         val intent = Intent(Intent.ACTION_VIEW, marketUri).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)

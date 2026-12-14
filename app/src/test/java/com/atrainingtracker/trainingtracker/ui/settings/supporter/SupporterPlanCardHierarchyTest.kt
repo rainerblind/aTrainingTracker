@@ -249,18 +249,21 @@ class SupporterPlanCardHierarchyTest {
             (GarageLeague.NONE to SupporterTier.SILVER) to null,
             (GarageLeague.NONE to SupporterTier.GOLD) to null,
             (GarageLeague.NONE to SupporterTier.DIAMOND) to null,
+            (GarageLeague.NONE to SupporterTier.OPEN_SOURCE) to null,
             (GarageLeague.GOLD to SupporterTier.FREE) to "gold-yearly",
             (GarageLeague.GOLD to SupporterTier.PIONEER) to "gold-yearly",
             (GarageLeague.GOLD to SupporterTier.BRONZE) to "gold-yearly",
             (GarageLeague.GOLD to SupporterTier.SILVER) to "gold-yearly",
             (GarageLeague.GOLD to SupporterTier.GOLD) to null,
             (GarageLeague.GOLD to SupporterTier.DIAMOND) to null,
+            (GarageLeague.GOLD to SupporterTier.OPEN_SOURCE) to null,
             (GarageLeague.DIAMOND to SupporterTier.FREE) to "diamond-yearly",
             (GarageLeague.DIAMOND to SupporterTier.PIONEER) to "diamond-yearly",
             (GarageLeague.DIAMOND to SupporterTier.BRONZE) to "diamond-yearly",
             (GarageLeague.DIAMOND to SupporterTier.SILVER) to "diamond-yearly",
             (GarageLeague.DIAMOND to SupporterTier.GOLD) to "diamond-yearly",
-            (GarageLeague.DIAMOND to SupporterTier.DIAMOND) to null
+            (GarageLeague.DIAMOND to SupporterTier.DIAMOND) to null,
+            (GarageLeague.DIAMOND to SupporterTier.OPEN_SOURCE) to null
         )
 
         GarageLeague.values().forEach { league ->

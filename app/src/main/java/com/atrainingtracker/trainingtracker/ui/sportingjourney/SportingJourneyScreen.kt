@@ -568,6 +568,7 @@ internal fun resolveSupporterEmblemRes(tier: SupporterTier): Int? = when (tier) 
     SupporterTier.SILVER -> R.drawable.ic_supporter_emblem_silver
     SupporterTier.GOLD -> R.drawable.ic_supporter_emblem_gold
     SupporterTier.DIAMOND -> R.drawable.ic_supporter_emblem_diamond
+    SupporterTier.OPEN_SOURCE -> R.drawable.ic_supporter_emblem_open_source
     SupporterTier.FREE -> null
 }
 

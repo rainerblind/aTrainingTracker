@@ -146,7 +146,7 @@ object GarageNudgeEvaluator {
         goldState: GarageNudgeCooldownState,
         diamondState: GarageNudgeCooldownState
     ): GarageNudgeEvent? {
-        val league = evaluateLeague(stats)
+        val league = if (currentTier == SupporterTier.OPEN_SOURCE) GarageLeague.NONE else evaluateLeague(stats)
         val (targetTier, recommendedPlanId, leagueState) = when (league) {
             GarageLeague.DIAMOND -> Triple(SupporterTier.DIAMOND, PLAN_DIAMOND, diamondState)
             GarageLeague.GOLD -> Triple(SupporterTier.GOLD, PLAN_GOLD, goldState)
