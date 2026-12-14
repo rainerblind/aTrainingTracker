@@ -56,6 +56,31 @@ _RELEASE_MARKER_SUMMARY_RE = re.compile(r"^--\s*Release\s+.+--$", re.IGNORECASE)
 _SEPARATOR_SUMMARY_RE = re.compile(r"^[-=]{2,}.*[-=]{2,}$")
 _SEVERITY_LABEL_MAP = {"severity-critical": "critical", "severity-major": "major", "severity-minor": "minor"}
 _TIER_VALUES = frozenset({"tier-a", "tier-b", "tier-c"})
+DEFAULT_PLAY_DEBUG_APK_REL = "app/build/outputs/apk/play/debug/app-play-debug.apk"
+LEGACY_DEBUG_APK_REL = "app/build/outputs/apk/debug/app-debug.apk"
+DEFAULT_PLAY_RELEASE_AAB_REL = "app/build/outputs/bundle/playRelease/app-play-release.aab"
+LEGACY_RELEASE_AAB_REL = "app/build/outputs/bundle/release/app-release.aab"
+DEFAULT_PLAY_RELEASE_MAPPING_REL = "app/build/outputs/mapping/playRelease/mapping.txt"
+LEGACY_RELEASE_MAPPING_REL = "app/build/outputs/mapping/release/mapping.txt"
+DEFAULT_OPENSOURCE_RELEASE_APK_REL = "app/build/outputs/apk/opensource/release/app-opensource-release.apk"
+DEFAULT_OPENSOURCE_BUILDCONFIG_REL = "app/build/generated/source/buildConfig/opensource/release/com/atrainingtracker/BuildConfig.java"
+OPENSOURCE_APPLICATION_ID = "com.atrainingtracker.opensource"
+_SEMVER_RELEASE_RE = re.compile(r"^[0-9]+(\.[0-9]+){1,3}(?:-[A-Za-z0-9._-]+)?$")
+
+
+def _resolve_artifact_path(
+    rel_or_abs: str,
+    default_rel: str,
+    legacy_rel: Optional[str],
+    repo_root: str,
+) -> str:
+    """Resolves flavor-qualified artifact path, falling back to mirrored legacy path only for defaults."""
+    primary = rel_or_abs if os.path.isabs(rel_or_abs) else os.path.join(repo_root, rel_or_abs)
+    if not os.path.isfile(primary) and legacy_rel and rel_or_abs == default_rel:
+        legacy = os.path.join(repo_root, legacy_rel)
+        if os.path.isfile(legacy):
+            return legacy
+    return primary
 
 
 def _run_git(args: List[str], repo_root: str, check: bool = True) -> subprocess.CompletedProcess:
@@ -240,8 +265,8 @@ def _prune_apk_archives(
 
 
 def archive_schicht_apk(
-    apk_path: str,
-    schicht: str,
+    apk_path: str = DEFAULT_PLAY_DEBUG_APK_REL,
+    schicht: str = "",
     commit_sha: Optional[str] = None,
     version_name: Optional[str] = None,
     cache_dir: Optional[str] = None,
@@ -252,11 +277,11 @@ def archive_schicht_apk(
     adb_bin: str = "adb",
 ) -> Tuple[bool, Dict[str, Any], str]:
     """
-    ATT-9960: Copies a Schicht-stamped debug APK to ~/.cache/att_schicht_apks/,
+    ATT-9960 / ATT-10385: Copies a Schicht-stamped playDebug APK to ~/.cache/att_schicht_apks/,
     atomically updates latest.apk symlink and latest.json sidecar, prunes old archives
     beyond max_keep (default 10), and optionally installs onto an attached physical phone.
     """
-    src_apk = apk_path if os.path.isabs(apk_path) else os.path.join(repo_root, apk_path)
+    src_apk = _resolve_artifact_path(apk_path, DEFAULT_PLAY_DEBUG_APK_REL, LEGACY_DEBUG_APK_REL, repo_root)
     if not os.path.isfile(src_apk):
         return False, {}, f"ERROR: Source APK not found at '{src_apk}'."
 
@@ -1286,6 +1311,7 @@ def generate_baseline_manifest(
     tier2_mode: str = "auto",
     ticket_keys: Optional[List[str]] = None,
     base_ref: str = "develop",
+    release_artifacts_path: Optional[str] = None,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -1464,6 +1490,25 @@ def generate_baseline_manifest(
     lines.append(f"- **Open Release Deviations**: {len(risks_devs['deviations'])}")
     for d in risks_devs["deviations"]:
         lines.append(f"  - {d}")
+
+    rel_art_data = _load_release_artifacts_metadata(repo_root, norm_dir, explicit_path=release_artifacts_path)
+    if baseline_type == "release" and rel_art_data:
+        play_aab = rel_art_data.get("play_aab") or {}
+        play_map = rel_art_data.get("play_mapping") or {}
+        os_apk = rel_art_data.get("opensource_apk") or {}
+        lines.extend([
+            "",
+            "## 4. Dual-Flavor Release Artifacts (Play AAB & GitHub Open Source APK)",
+            f"- **Google Play Bundle (`playRelease`)**: `{play_aab.get('filename') or 'app-play-release.aab'}` "
+            f"(SHA-256: `{play_aab.get('sha256') or 'NONE'}`, Signature Verified: `{bool(play_aab.get('signature_verified'))}`)",
+            f"- **Play R8 Mapping**: `{play_map.get('filename') or 'mapping.txt'}` "
+            f"(SHA-256: `{play_map.get('sha256') or 'NONE'}`)",
+            f"- **GitHub Open Source APK (`opensourceRelease`)**: `{os_apk.get('filename') or 'NONE'}` "
+            f"(SHA-256: `{os_apk.get('sha256') or 'NONE'}`, Checksum File: `{os_apk.get('sha256_filename') or 'NONE'}`, "
+            f"`apksigner` Verified: `{bool(os_apk.get('signature_verified'))}`, "
+            f"`applicationId`: `{os_apk.get('application_id') or 'UNKNOWN'}`, "
+            f"`IS_OPEN_SOURCE_BUILD`: `{os_apk.get('is_open_source_build')}`)",
+        ])
     lines.append("")
 
     with open(target_file, "w", encoding="utf-8") as f:
@@ -2076,8 +2121,8 @@ def stage_beta_bundle(
     allow_non_develop: bool = False,
     cache_dir: Optional[str] = None,
     max_keep: int = DEFAULT_MAX_ARCHIVED_BETA_BUNDLES,
-    aab_rel_path: str = "app/build/outputs/bundle/release/app-release.aab",
-    mapping_rel_path: str = "app/build/outputs/mapping/release/mapping.txt",
+    aab_rel_path: str = DEFAULT_PLAY_RELEASE_AAB_REL,
+    mapping_rel_path: str = DEFAULT_PLAY_RELEASE_MAPPING_REL,
     repo_root: str = ".",
     build_runner: Optional[Callable[[List[str], str], subprocess.CompletedProcess]] = None,
     secrets_checker: Optional[Callable[[str], Tuple[bool, str]]] = None,
@@ -2200,7 +2245,7 @@ def stage_beta_bundle(
                 _restore_gradle()
                 return False, plan, bump_msg
 
-            gradle_cmd = ["./gradlew", ":app:bundleRelease", f"-PbetaVersionName={beta_version_name}"]
+            gradle_cmd = ["./gradlew", ":app:bundlePlayRelease", f"-PbetaVersionName={beta_version_name}"]
             try:
                 if build_runner is not None:
                     build_res = build_runner(gradle_cmd, repo_root)
@@ -2208,20 +2253,20 @@ def stage_beta_bundle(
                     build_res = subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
             except Exception as exc:
                 _restore_gradle()
-                return False, plan, f"ERROR: Gradle bundleRelease raised exception: {exc}"
+                return False, plan, f"ERROR: Gradle bundlePlayRelease raised exception: {exc}"
 
             if build_res.returncode != 0:
                 _restore_gradle()
                 detail = (build_res.stderr or build_res.stdout or "").strip()[-800:]
-                return False, plan, f"ERROR: Gradle bundleRelease failed (exit {build_res.returncode}): {detail}"
+                return False, plan, f"ERROR: Gradle bundlePlayRelease failed (exit {build_res.returncode}): {detail}"
 
-            src_aab = aab_rel_path if os.path.isabs(aab_rel_path) else os.path.join(repo_root, aab_rel_path)
+            src_aab = _resolve_artifact_path(aab_rel_path, DEFAULT_PLAY_RELEASE_AAB_REL, LEGACY_RELEASE_AAB_REL, repo_root)
             sig_ok, sig_entries, sig_msg = verify_bundle_signature(src_aab)
             if not sig_ok:
                 _restore_gradle()
                 return False, plan, sig_msg
 
-            src_mapping = mapping_rel_path if os.path.isabs(mapping_rel_path) else os.path.join(repo_root, mapping_rel_path)
+            src_mapping = _resolve_artifact_path(mapping_rel_path, DEFAULT_PLAY_RELEASE_MAPPING_REL, LEGACY_RELEASE_MAPPING_REL, repo_root)
             if not os.path.isfile(src_mapping):
                 _restore_gradle()
                 return False, plan, f"ERROR: R8 mapping.txt not found at '{src_mapping}'."
@@ -2854,6 +2899,337 @@ def record_release_approval(
     return True, payload, f"RECORDED {eff_decision} release approval for {payload['release_tag']} ({payload['target_short_sha']}) -> {md_path} (cutline_advanced={cutline_advanced}, commented={commented})"
 
 
+def _load_release_artifacts_metadata(
+    repo_root: str,
+    norm_dir: str,
+    explicit_path: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    """Loads staged dual-flavor release_artifacts.json metadata if available."""
+    candidates: List[str] = []
+    if explicit_path and explicit_path.strip():
+        p = explicit_path.strip()
+        candidates.append(p if os.path.isabs(p) else os.path.join(repo_root, p))
+    else:
+        candidates.extend([
+            os.path.join(repo_root, "docs", "releases", norm_dir, "release_artifacts.json"),
+            os.path.join(repo_root, "build-evidence", "releases", norm_dir, "release_artifacts.json"),
+        ])
+    for cand in candidates:
+        if os.path.isfile(cand):
+            try:
+                with open(cand, "r", encoding="utf-8") as f:
+                    data = json.load(f)
+                if isinstance(data, dict):
+                    return data
+            except (OSError, ValueError):
+                return None
+    return None
+
+
+def _find_android_build_tool(tool_name: str, explicit_bin: Optional[str] = None) -> Optional[str]:
+    """Locates an Android SDK build-tools binary (e.g. apksigner, aapt2) deterministically."""
+    if explicit_bin and explicit_bin.strip():
+        cand = os.path.expanduser(explicit_bin.strip())
+        return cand if os.path.isfile(cand) else None
+    sdk_roots = [
+        os.environ.get("ANDROID_HOME"),
+        os.environ.get("ANDROID_SDK_ROOT"),
+        os.path.expanduser("~/Android/Sdk"),
+    ]
+    for sdk_root in sdk_roots:
+        if not sdk_root:
+            continue
+        bt_dir = os.path.join(os.path.expanduser(sdk_root), "build-tools")
+        if not os.path.isdir(bt_dir):
+            continue
+        for ver in sorted(os.listdir(bt_dir), reverse=True):
+            cand = os.path.join(bt_dir, ver, tool_name)
+            if os.path.isfile(cand):
+                return cand
+    return shutil.which(tool_name)
+
+
+def _verify_apk_apksigner(
+    apk_path: str,
+    apksigner_bin: Optional[str] = None,
+    apksigner_runner: Optional[Callable[[List[str]], subprocess.CompletedProcess]] = None,
+) -> Tuple[bool, str, str]:
+    """Verifies APK signature via Android SDK apksigner verify --verbose (v2+ scheme)."""
+    if not os.path.isfile(apk_path) or os.path.getsize(apk_path) <= 0:
+        return False, "", f"ERROR: Signed APK not found or empty at '{apk_path}'."
+    tool_path = "apksigner" if apksigner_runner is not None and not apksigner_bin else _find_android_build_tool("apksigner", apksigner_bin)
+    if not tool_path:
+        return False, "", "ERROR: Android SDK 'apksigner' binary not found (set ANDROID_HOME or pass --apksigner)."
+    cmd = [tool_path, "verify", "--verbose", apk_path]
+    try:
+        res = apksigner_runner(cmd) if apksigner_runner is not None else subprocess.run(cmd, capture_output=True, text=True, check=False, timeout=60)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, "", f"ERROR: apksigner invocation failed: {exc}"
+    combined = ((res.stdout or "") + "\n" + (res.stderr or "")).strip()
+    if res.returncode != 0:
+        return False, combined, f"ERROR: apksigner verification failed for '{apk_path}' (rc={res.returncode}): {combined[-400:]}"
+    m_v2 = re.search(r"Verified using v2 scheme.*?:\s*(true|false)", combined, re.IGNORECASE)
+    if m_v2 and m_v2.group(1).lower() != "true":
+        return False, combined, f"ERROR: APK '{apk_path}' is missing v2 signature scheme."
+    m_signers = re.search(r"Number of signers:\s*(\d+)", combined, re.IGNORECASE)
+    if m_signers and int(m_signers.group(1)) < 1:
+        return False, combined, f"ERROR: APK '{apk_path}' reported 0 signers."
+    return True, combined, "APKSIGNER_VERIFIED (v2 scheme)"
+
+
+def _inspect_opensource_apk_metadata(
+    apk_path: str,
+    repo_root: str = ".",
+    aapt2_bin: Optional[str] = None,
+    inspector: Optional[Callable[[str, str], Dict[str, Any]]] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    Verifies opensourceRelease APK identity (applicationId == com.atrainingtracker.opensource)
+    and IS_OPEN_SOURCE_BUILD == true flag via injected inspector, aapt2/BuildConfig, or APK binary inspection.
+    """
+    if inspector is not None:
+        info = dict(inspector(apk_path, repo_root) or {})
+        app_id = str(info.get("application_id") or "").strip()
+        is_os = info.get("is_open_source_build") is True
+        if app_id != OPENSOURCE_APPLICATION_ID:
+            return False, info, f"ERROR: Open Source APK applicationId mismatch: got '{app_id}', expected '{OPENSOURCE_APPLICATION_ID}'."
+        if not is_os:
+            return False, info, "ERROR: Open Source APK failed IS_OPEN_SOURCE_BUILD == true verification."
+        return True, info, "OK"
+
+    app_id = ""
+    aapt2_path = _find_android_build_tool("aapt2", aapt2_bin)
+    if aapt2_path:
+        res = subprocess.run([aapt2_path, "dump", "badging", apk_path], capture_output=True, text=True, check=False, timeout=30)
+        if res.returncode == 0:
+            m_pkg = re.search(r"package:\s*name='([^']+)'", res.stdout or "")
+            if m_pkg:
+                app_id = m_pkg.group(1).strip()
+
+    if not app_id:
+        try:
+            with zipfile.ZipFile(apk_path, "r") as zf:
+                if "AndroidManifest.xml" in zf.namelist():
+                    manifest_raw = zf.read("AndroidManifest.xml")
+                    utf16_target = OPENSOURCE_APPLICATION_ID.encode("utf-16-le")
+                    utf8_target = OPENSOURCE_APPLICATION_ID.encode("utf-8")
+                    if utf16_target in manifest_raw or utf8_target in manifest_raw:
+                        app_id = OPENSOURCE_APPLICATION_ID
+        except (OSError, zipfile.BadZipFile) as exc:
+            return False, {}, f"ERROR: Failed to inspect APK '{apk_path}': {exc}"
+
+    if app_id != OPENSOURCE_APPLICATION_ID:
+        return False, {"application_id": app_id}, (
+            f"ERROR: Open Source APK applicationId mismatch: got '{app_id or 'UNKNOWN'}', expected '{OPENSOURCE_APPLICATION_ID}'."
+        )
+
+    is_open_source_build: Optional[bool] = None
+    bc_path = os.path.join(repo_root, DEFAULT_OPENSOURCE_BUILDCONFIG_REL)
+    if os.path.isfile(bc_path):
+        with open(bc_path, "r", encoding="utf-8", errors="replace") as bf:
+            bc_text = bf.read()
+        m_bc = re.search(r"IS_OPEN_SOURCE_BUILD\s*=\s*(?:Boolean\.parseBoolean\(\"?)?(true|false)", bc_text)
+        if m_bc:
+            is_open_source_build = m_bc.group(1).lower() == "true"
+
+    if is_open_source_build is None:
+        gradle_path = os.path.join(repo_root, "app", "build.gradle")
+        if os.path.isfile(gradle_path):
+            with open(gradle_path, "r", encoding="utf-8", errors="replace") as gf:
+                g_text = gf.read()
+            m_os_block = re.search(r"opensource\s*\{([\s\S]*?)\}", g_text)
+            if m_os_block:
+                m_field = re.search(r'buildConfigField\s+["\']boolean["\']\s*,\s*["\']IS_OPEN_SOURCE_BUILD["\']\s*,\s*["\'](true|false)["\']', m_os_block.group(1))
+                if m_field:
+                    is_open_source_build = m_field.group(1).lower() == "true"
+
+    if is_open_source_build is not True:
+        return False, {"application_id": app_id, "is_open_source_build": is_open_source_build}, (
+            f"ERROR: Open Source APK failed IS_OPEN_SOURCE_BUILD == true verification (observed={is_open_source_build})."
+        )
+    return True, {"application_id": app_id, "is_open_source_build": True}, "OK"
+
+
+def format_release_artifacts_jira_comment(report: Dict[str, Any]) -> str:
+    """Formats a Jira audit comment summarizing dual Play AAB & GitHub Open Source APK artifacts."""
+    play_aab = report.get("play_aab") or {}
+    play_map = report.get("play_mapping") or {}
+    os_apk = report.get("opensource_apk") or {}
+    return (
+        f"h4. Dual-Flavor Signed Release Artifacts Generated (ATT-10385)\n"
+        f"* Version: {report.get('version', '')} (Tag: {report.get('release_tag', '')}, Commit: {report.get('short_sha', '')})\n"
+        f"* Google Play Bundle (`playRelease`): `{play_aab.get('path', '')}` (SHA-256: `{play_aab.get('sha256', '')}`, `ATRAININ.(RSA|SF)` verified)\n"
+        f"* Play R8 Mapping: `{play_map.get('path', '')}` (SHA-256: `{play_map.get('sha256', '')}`)\n"
+        f"* GitHub Open Source APK (`opensourceRelease`): `{os_apk.get('path', '')}` "
+        f"(SHA-256: `{os_apk.get('sha256', '')}`, checksum: `{os_apk.get('sha256_path', '')}`, "
+        f"`apksigner` v2 verified, `applicationId={os_apk.get('application_id', '')}`, `IS_OPEN_SOURCE_BUILD={os_apk.get('is_open_source_build')}`)"
+    )
+
+
+def stage_release_artifacts(
+    version: str,
+    tag: Optional[str] = None,
+    out_dir: Optional[str] = None,
+    aab_rel_path: str = DEFAULT_PLAY_RELEASE_AAB_REL,
+    mapping_rel_path: str = DEFAULT_PLAY_RELEASE_MAPPING_REL,
+    opensource_apk_rel_path: str = DEFAULT_OPENSOURCE_RELEASE_APK_REL,
+    skip_build: bool = False,
+    dry_run: bool = False,
+    repo_root: str = ".",
+    build_runner: Optional[Callable[[List[str], str], subprocess.CompletedProcess]] = None,
+    apksigner_bin: Optional[str] = None,
+    apksigner_runner: Optional[Callable[[List[str]], subprocess.CompletedProcess]] = None,
+    aapt2_bin: Optional[str] = None,
+    apk_metadata_inspector: Optional[Callable[[str, str], Dict[str, Any]]] = None,
+) -> Tuple[bool, Dict[str, Any], str]:
+    """
+    ATT-10385 / REQ-PRO-168.2: Builds, signature-verifies, and archives both formal release artifacts:
+      1. Google Play Bundle (:app:bundlePlayRelease -> app-play-release.aab + mapping.txt, ATRAININ.(RSA|SF) verified)
+      2. GitHub Open Source APK (:app:assembleOpensourceRelease -> aTrainingTracker-v<VERSION>-opensource.apk + .sha256,
+         apksigner verified + applicationId == com.atrainingtracker.opensource + IS_OPEN_SOURCE_BUILD == true)
+    """
+    clean_ver = (version or "").strip().lstrip("vV")
+    if not clean_ver or "-dev" in clean_ver or not _SEMVER_RELEASE_RE.match(clean_ver):
+        return False, {}, f"ERROR: Invalid production --version '{version}'. Expected clean semver without '-dev' (e.g. 5.0.0)."
+
+    release_tag = (tag or f"V{clean_ver}").strip()
+    if not release_tag or "/" in release_tag or "\\" in release_tag or ".." in release_tag:
+        return False, {}, f"ERROR: Invalid --tag '{release_tag}': expected a single safe tag segment."
+
+    norm_dir = sanitize_baseline_dirname(release_tag)
+    eff_out_dir = (
+        (out_dir if os.path.isabs(out_dir) else os.path.join(repo_root, out_dir))
+        if (out_dir and out_dir.strip())
+        else os.path.join(repo_root, "build-evidence", "releases", norm_dir)
+    )
+    os_apk_filename = f"aTrainingTracker-v{clean_ver}-opensource.apk"
+    os_apk_sha_filename = f"{os_apk_filename}.sha256"
+    gradle_cmd = ["./gradlew", ":app:bundlePlayRelease", ":app:assembleOpensourceRelease"]
+    commit_sha, short_sha = _resolve_git_sha_pair("HEAD", repo_root)
+
+    if dry_run:
+        dry_report = {
+            "dry_run": True,
+            "version": clean_ver,
+            "release_tag": release_tag,
+            "commit_sha": commit_sha,
+            "short_sha": short_sha,
+            "gradle_cmd": gradle_cmd,
+            "out_dir": eff_out_dir,
+            "play_aab": {"filename": "app-play-release.aab", "path": os.path.join(eff_out_dir, "app-play-release.aab")},
+            "play_mapping": {"filename": "mapping.txt", "path": os.path.join(eff_out_dir, "mapping.txt")},
+            "opensource_apk": {
+                "filename": os_apk_filename,
+                "sha256_filename": os_apk_sha_filename,
+                "path": os.path.join(eff_out_dir, os_apk_filename),
+                "sha256_path": os.path.join(eff_out_dir, os_apk_sha_filename),
+                "application_id": OPENSOURCE_APPLICATION_ID,
+                "is_open_source_build": True,
+            },
+            "metadata_path": os.path.join(eff_out_dir, "release_artifacts.json"),
+        }
+        return True, dry_report, f"RELEASE_ARTIFACTS (dry-run): READY {release_tag} (v{clean_ver}) -> {eff_out_dir}"
+
+    if not skip_build:
+        try:
+            build_res = (
+                build_runner(gradle_cmd, repo_root)
+                if build_runner is not None
+                else subprocess.run(gradle_cmd, cwd=repo_root, capture_output=True, text=True, check=False)
+            )
+        except Exception as exc:
+            return False, {}, f"ERROR: Dual release Gradle build raised exception: {exc}"
+        if build_res.returncode != 0:
+            detail = (build_res.stderr or build_res.stdout or "").strip()[-800:]
+            return False, {}, f"ERROR: Dual release Gradle build failed (exit {build_res.returncode}): {detail}"
+
+    src_aab = _resolve_artifact_path(aab_rel_path, DEFAULT_PLAY_RELEASE_AAB_REL, LEGACY_RELEASE_AAB_REL, repo_root)
+    sig_ok, sig_entries, sig_msg = verify_bundle_signature(src_aab)
+    if not sig_ok:
+        return False, {}, sig_msg
+
+    src_mapping = _resolve_artifact_path(mapping_rel_path, DEFAULT_PLAY_RELEASE_MAPPING_REL, LEGACY_RELEASE_MAPPING_REL, repo_root)
+    if not os.path.isfile(src_mapping) or os.path.getsize(src_mapping) <= 0:
+        return False, {}, f"ERROR: Play R8 mapping.txt missing or empty at '{src_mapping}'."
+
+    src_os_apk = _resolve_artifact_path(opensource_apk_rel_path, DEFAULT_OPENSOURCE_RELEASE_APK_REL, None, repo_root)
+    apk_sig_ok, apk_sig_out, apk_sig_msg = _verify_apk_apksigner(
+        src_os_apk, apksigner_bin=apksigner_bin, apksigner_runner=apksigner_runner
+    )
+    if not apk_sig_ok:
+        return False, {}, apk_sig_msg
+
+    meta_ok, apk_meta, meta_msg = _inspect_opensource_apk_metadata(
+        src_os_apk, repo_root=repo_root, aapt2_bin=aapt2_bin, inspector=apk_metadata_inspector
+    )
+    if not meta_ok:
+        return False, apk_meta, meta_msg
+
+    os.makedirs(eff_out_dir, exist_ok=True)
+    dest_aab = os.path.join(eff_out_dir, "app-play-release.aab")
+    dest_aab_sha = os.path.join(eff_out_dir, "app-play-release.aab.sha256")
+    dest_mapping = os.path.join(eff_out_dir, "mapping.txt")
+    dest_mapping_sha = os.path.join(eff_out_dir, "mapping.txt.sha256")
+    dest_os_apk = os.path.join(eff_out_dir, os_apk_filename)
+    dest_os_apk_sha = os.path.join(eff_out_dir, os_apk_sha_filename)
+    dest_metadata = os.path.join(eff_out_dir, "release_artifacts.json")
+
+    _atomic_copy_file(src_aab, dest_aab)
+    _atomic_copy_file(src_mapping, dest_mapping)
+    _atomic_copy_file(src_os_apk, dest_os_apk)
+
+    aab_sha = _sha256_file(dest_aab)
+    mapping_sha = _sha256_file(dest_mapping)
+    os_apk_sha = _sha256_file(dest_os_apk)
+
+    _atomic_write_text(dest_aab_sha, f"{aab_sha}  app-play-release.aab\n")
+    _atomic_write_text(dest_mapping_sha, f"{mapping_sha}  mapping.txt\n")
+    _atomic_write_text(dest_os_apk_sha, f"{os_apk_sha}  {os_apk_filename}\n")
+
+    report: Dict[str, Any] = {
+        "dry_run": False,
+        "version": clean_ver,
+        "release_tag": release_tag,
+        "commit_sha": commit_sha,
+        "short_sha": short_sha,
+        "gradle_cmd": gradle_cmd,
+        "out_dir": eff_out_dir,
+        "staged_at_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "play_aab": {
+            "filename": "app-play-release.aab",
+            "path": dest_aab,
+            "sha256_path": dest_aab_sha,
+            "sha256": aab_sha,
+            "size_bytes": os.path.getsize(dest_aab),
+            "signature_verified": True,
+            "signature_entries": sig_entries,
+        },
+        "play_mapping": {
+            "filename": "mapping.txt",
+            "path": dest_mapping,
+            "sha256_path": dest_mapping_sha,
+            "sha256": mapping_sha,
+            "size_bytes": os.path.getsize(dest_mapping),
+        },
+        "opensource_apk": {
+            "filename": os_apk_filename,
+            "sha256_filename": os_apk_sha_filename,
+            "path": dest_os_apk,
+            "sha256_path": dest_os_apk_sha,
+            "sha256": os_apk_sha,
+            "size_bytes": os.path.getsize(dest_os_apk),
+            "signature_verified": True,
+            "apksigner_detail": apk_sig_out[:400],
+            "application_id": apk_meta["application_id"],
+            "is_open_source_build": True,
+        },
+        "metadata_path": dest_metadata,
+    }
+    report["jira_summary_comment"] = format_release_artifacts_jira_comment(report)
+    _atomic_write_json(dest_metadata, report)
+    return True, report, f"RELEASE_ARTIFACTS: STAGED {release_tag} (Play AAB + {os_apk_filename}) -> {eff_out_dir}"
+
+
 def main(argv: Optional[List[str]] = None) -> int:
     parser = argparse.ArgumentParser(description="ASPICE SUP.8 Baseline Manager (REQ-PRO-119).")
     parser.add_argument("--repo-root", default=".", help="Repository root path (default: .)")
@@ -2893,6 +3269,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Optional explicit ticket keys (ATT-*) whose SHA-256 evidence bundles should be linked in manifest.md",
     )
     p_man.add_argument("--base-ref", default="develop", help="Base integration branch for Schicht diff & ticket extraction (default: develop)")
+    p_man.add_argument("--release-artifacts", default=None, help="Optional path to staged release_artifacts.json for release manifests")
     p_man.add_argument("--out", default=None, help="Explicit output path")
 
     p_t2 = sub.add_parser(
@@ -2938,7 +3315,7 @@ def main(argv: Optional[List[str]] = None) -> int:
         help="Archive a Schicht-stamped debug APK to ~/.cache/att_schicht_apks/, update latest.apk/latest.json, and prune old archives (ATT-9960).",
     )
     p_arch.add_argument("--schicht", required=True, help="Schicht name (e.g. 2026-12-01_01_Früh)")
-    p_arch.add_argument("--apk", default="app/build/outputs/apk/debug/app-debug.apk", help="Path to built debug APK")
+    p_arch.add_argument("--apk", default=DEFAULT_PLAY_DEBUG_APK_REL, help="Path to built playDebug APK")
     p_arch.add_argument("--sha", default=None, help="Commit SHA or ref (defaults to HEAD)")
     p_arch.add_argument("--version-name", default=None, help="Override stamped versionName")
     p_arch.add_argument("--cache-dir", default=None, help="Override APK cache directory (default: ~/.cache/att_schicht_apks)")
@@ -2988,9 +3365,22 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sb.add_argument("--allow-non-develop", action="store_true", help="Bypass 'develop' branch check (testing/override)")
     p_sb.add_argument("--cache-dir", default=None, help="Override archive directory (default: ~/.cache/att_beta_bundles)")
     p_sb.add_argument("--max-keep", type=int, default=DEFAULT_MAX_ARCHIVED_BETA_BUNDLES, help="Max archived beta bundles to retain (default: 10)")
-    p_sb.add_argument("--aab", default="app/build/outputs/bundle/release/app-release.aab", help="Path to built release AAB")
-    p_sb.add_argument("--mapping", default="app/build/outputs/mapping/release/mapping.txt", help="Path to R8 mapping.txt")
+    p_sb.add_argument("--aab", default=DEFAULT_PLAY_RELEASE_AAB_REL, help="Path to built playRelease AAB")
+    p_sb.add_argument("--mapping", default=DEFAULT_PLAY_RELEASE_MAPPING_REL, help="Path to playRelease R8 mapping.txt")
     p_sb.add_argument("--json", action="store_true", help="Print JSON report")
+
+    p_sra = sub.add_parser("stage-release-artifacts", help="Build, verify, and stage dual Play AAB and GitHub Open Source APK release artifacts (ATT-10385).")
+    p_sra.add_argument("--version", required=True, help="Clean production versionName without -dev (e.g. 5.0.0)")
+    p_sra.add_argument("--tag", default=None, help="Release tag name (defaults to V<version>)")
+    p_sra.add_argument("--out-dir", default=None, help="Output directory (defaults to build-evidence/releases/<tag>/)")
+    p_sra.add_argument("--aab", default=DEFAULT_PLAY_RELEASE_AAB_REL, help="Path to built playRelease AAB")
+    p_sra.add_argument("--mapping", default=DEFAULT_PLAY_RELEASE_MAPPING_REL, help="Path to playRelease R8 mapping.txt")
+    p_sra.add_argument("--opensource-apk", default=DEFAULT_OPENSOURCE_RELEASE_APK_REL, help="Path to built opensourceRelease APK")
+    p_sra.add_argument("--apksigner", default=None, help="Optional explicit apksigner binary path")
+    p_sra.add_argument("--aapt2", default=None, help="Optional explicit aapt2 binary path")
+    p_sra.add_argument("--skip-build", action="store_true", help="Verify and stage pre-built artifacts without invoking Gradle")
+    p_sra.add_argument("--dry-run", action="store_true", help="Preview dual release staging plan without building or copying files")
+    p_sra.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_pra = sub.add_parser("prepare-release-approval", help="Preview SPL.2 Management Release Approval gates, Deferred Known Issues & waivers (ATT-10381).")
     for flg, kw in (("--release", {"required": True}), ("--target-ref", {"required": True}), ("--from-ref", {"default": None}), ("--cutline-key", {"default": DEFAULT_CUTLINE_KEY}), ("--out", {"default": None}), ("--as", {"dest": "role", "default": "coordinator"}), ("--json", {"action": "store_true"})):
@@ -3033,6 +3423,7 @@ def main(argv: Optional[List[str]] = None) -> int:
             tier2_mode=args.tier2_mode,
             ticket_keys=args.tickets,
             base_ref=args.base_ref,
+            release_artifacts_path=args.release_artifacts,
         )
         print(msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1
@@ -3171,6 +3562,23 @@ def main(argv: Optional[List[str]] = None) -> int:
             aab_rel_path=args.aab,
             mapping_rel_path=args.mapping,
             repo_root=args.repo_root,
+        )
+        print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
+        return 0 if ok else 1
+
+    if args.command == "stage-release-artifacts":
+        ok, report, msg = stage_release_artifacts(
+            version=args.version,
+            tag=args.tag,
+            out_dir=args.out_dir,
+            aab_rel_path=args.aab,
+            mapping_rel_path=args.mapping,
+            opensource_apk_rel_path=args.opensource_apk,
+            skip_build=args.skip_build,
+            dry_run=args.dry_run,
+            repo_root=args.repo_root,
+            apksigner_bin=args.apksigner,
+            aapt2_bin=args.aapt2,
         )
         print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

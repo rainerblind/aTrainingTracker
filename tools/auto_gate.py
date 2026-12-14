@@ -40,11 +40,16 @@ SCREENSHOT_FALLBACK_WIDTHS = (540, 480, 360)
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
-DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/test/", "app/src/androidTest/")
+DETEKT_SOURCE_PREFIXES = ("app/src/main/", "app/src/play/", "app/src/opensource/", "app/src/test/", "app/src/androidTest/")
 DETEKT_XML_REL_PATH = os.path.join("app", "build", "reports", "detekt", "detekt.xml")
-LINT_SOURCE_PREFIXES = ("app/src/main/",)
+LINT_SOURCE_PREFIXES = ("app/src/main/", "app/src/play/", "app/src/opensource/")
 LINT_CONFIG_FILES = ("app/build.gradle", "app/lint-baseline.xml")
 LINT_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-debug.xml")
+LINT_PLAY_XML_REL_PATH = os.path.join("app", "build", "reports", "lint-results-playDebug.xml")
+ANDROID_JUNIT_RESULTS_REL_DIRS = (
+    os.path.join("app", "build", "test-results", "testDebugUnitTest"),
+    os.path.join("app", "build", "test-results", "testPlayDebugUnitTest"),
+)
 CONNECTED_ANDROID_TEST_RESULTS_REL_DIR = os.path.join("app", "build", "outputs", "androidTest-results", "connected")
 FLAKE_REGISTER_REL_PATH = os.path.join("docs", "engineering", "metrics", "flake_register.jsonl")
 GATE_RUN_HISTORY_REL_PATH = os.path.join("app", "build", "auto_gate_runs.jsonl")
@@ -88,10 +93,10 @@ def has_python_changes(changed_files, repo_root=REPO_ROOT):
 
 
 def has_android_prod_or_test_changes(changed_files, repo_root=REPO_ROOT):
-    """Return True if any changed file modifies Android production or test files under app/src/."""
+    """Return True if any changed file modifies Android production, flavor, or test files under app/src/."""
     for path in (changed_files or []):
         norm = _normalize_repo_rel_path(path, repo_root=repo_root)
-        if norm and norm.startswith(("app/src/main/", "app/src/test/", "app/src/androidTest/")):
+        if norm and norm.startswith(("app/src/main/", "app/src/play/", "app/src/opensource/", "app/src/test/", "app/src/androidTest/")):
             return True
     return False
 
@@ -157,7 +162,7 @@ def discover_changed_files(repo_root=REPO_ROOT, base_ref="develop"):
 
 
 def is_ui_touching(changed_files):
-    return any(any(h in f for h in UI_PATH_HINTS) for f in changed_files if f.startswith("app/src/main/"))
+    return any(any(h in f for h in UI_PATH_HINTS) for f in changed_files if f.startswith(("app/src/main/", "app/src/play/", "app/src/opensource/")))
 
 
 def _path_to_fqcn(rel_path):
@@ -212,6 +217,8 @@ BUILD_CONFIG_FILES = frozenset({
     "app/lint-baseline.xml",
     "app/pmd-baseline.xml",
     "app/src/main/AndroidManifest.xml",
+    "app/src/play/AndroidManifest.xml",
+    "app/src/opensource/AndroidManifest.xml",
 })
 _JVM_PKG_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;?", re.MULTILINE)
 _JVM_IMPORT_RE = re.compile(r"^\s*import\s+(?:static\s+)?([A-Za-z_][A-Za-z0-9_.*]*)\s*;?", re.MULTILINE)
@@ -541,7 +548,7 @@ def select_dependent_tests(
             if "baseline" in f or f.startswith(("config/detekt/", "config/pmd/")):
                 baseline_config_touched = True
 
-        if re.match(r"^app/src/main/res/values[^/]*/strings[^/]*\.xml$", f):
+        if re.match(r"^app/src/(?:main|play|opensource)/res/values[^/]*/strings[^/]*\.xml$", f):
             strings_touched = True
 
         if f.startswith(("app/src/test/java/", "app/src/test/kotlin/")) and f.endswith((".kt", ".java")):
@@ -571,7 +578,7 @@ def select_dependent_tests(
                         if fqcn:
                             directly_modified_tests.add(fqcn)
                             tier0_tests.add(fqcn)
-        elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
+        elif f.startswith(("app/src/main/java/", "app/src/play/java/", "app/src/opensource/java/", "app/src/main/kotlin/", "app/src/play/kotlin/", "app/src/opensource/kotlin/")) and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
             stem = os.path.splitext(os.path.basename(f))[0]
             if len(stem) >= 3:
@@ -599,7 +606,7 @@ def select_dependent_tests(
                     pass
             else:
                 # Fallback when a changed path doesn't exist on disk (e.g. deleted file or synthetic test)
-                pkg_match = re.match(r"app/src/main/java/(.+)/[^/]+\.(?:kt|java)$", f)
+                pkg_match = re.match(r"app/src/(?:main|play|opensource)/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", f)
                 pkg = pkg_match.group(1).replace("/", ".") if pkg_match else ""
                 if len(stem) >= 3:
                     direct_prod_pkg_stems.add((pkg, stem))
@@ -2270,39 +2277,51 @@ def _find_reusable_junit_xmls(
                 _touch_cache_entry_recency(cache_entry_dir)
 
     missing_or_stale = []
+    local_xml_dirs = [os.path.join(repo_root, rel_d) for rel_d in ANDROID_JUNIT_RESULTS_REL_DIRS]
     for tc in test_classes:
         if tc in reusable:
             continue
         cache_reject_reason = cache_reject_by_tc.get(tc)
-        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
         stamp = stamps.get(tc) if (has_git_head and isinstance(stamps.get(tc), dict)) else {}
         req_methods = _required_wall_clock_methods(
             tc, deferred_benchmark_methods=deferred_benchmark_methods
         )
-        status, parsed, reason = _validate_junit_xml_candidate(
-            cand,
-            min_mtime=min_mtime,
-            commit_ts=commit_ts,
-            allow_failing=allow_failing,
-            stamped_sha=stamp.get("commit_sha"),
-            stamped_mtime=stamp.get("xml_mtime"),
-            head_sha=head_sha if has_git_head else None,
-            required_methods=req_methods,
-        )
-        if status == "pass":
-            reusable[tc] = cand
+        matched_cand = None
+        matched_status = None
+        matched_parsed = None
+        last_reason = "missing JUnit XML"
+        for cand_dir in local_xml_dirs:
+            cand = os.path.join(cand_dir, f"TEST-{tc}.xml")
+            status, parsed, reason = _validate_junit_xml_candidate(
+                cand,
+                min_mtime=min_mtime,
+                commit_ts=commit_ts,
+                allow_failing=allow_failing,
+                stamped_sha=stamp.get("commit_sha"),
+                stamped_mtime=stamp.get("xml_mtime"),
+                head_sha=head_sha if has_git_head else None,
+                required_methods=req_methods,
+            )
+            if status in ("pass", "failing_allowed"):
+                matched_cand, matched_status, matched_parsed = cand, status, parsed
+                break
+            if last_reason == "missing JUnit XML" or reason != "missing JUnit XML":
+                last_reason = reason
+
+        if matched_status == "pass":
+            reusable[tc] = matched_cand
             continue
-        if status == "failing_allowed":
-            reusable[tc] = cand
-            failing_xmls.extend(parsed["failing_tests"])
+        if matched_status == "failing_allowed":
+            reusable[tc] = matched_cand
+            failing_xmls.extend(matched_parsed["failing_tests"])
             continue
 
         missing_or_stale.append(tc)
         if stale_reasons is not None:
-            if reason == "missing JUnit XML" and cache_reject_reason:
+            if last_reason == "missing JUnit XML" and cache_reject_reason:
                 stale_reasons[tc] = cache_reject_reason
             else:
-                stale_reasons[tc] = reason
+                stale_reasons[tc] = last_reason
 
     return reusable, missing_or_stale, failing_xmls
 
@@ -2457,14 +2476,17 @@ def _collect_batch_junit_xmls(xml_dir, batch, batch_stage_dir, staged_xml_by_tc,
 
 def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files=None):
     """
-    Detect prior-run failing JUnit XMLs in app/build/test-results/testDebugUnitTest/
+    Detect prior-run failing JUnit XMLs in testDebugUnitTest/ or testPlayDebugUnitTest/
     before batch clearing overwrites them, bounded by source/commit mtime to avoid stale
     false positives from older commits.
     """
     if not test_classes:
         return []
-    xml_dir = os.path.join(repo_root, "app", "build", "test-results", "testDebugUnitTest")
-    if not os.path.isdir(xml_dir):
+    xml_dirs = [
+        d for d in (os.path.join(repo_root, rel_d) for rel_d in ANDROID_JUNIT_RESULTS_REL_DIRS)
+        if os.path.isdir(d)
+    ]
+    if not xml_dirs:
         return []
     min_mtime = _max_changed_source_mtime(changed_files, repo_root=repo_root)
     commit_ts = _get_head_commit_timestamp(repo_root=repo_root)
@@ -2474,11 +2496,12 @@ def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files
     exact_names = {f"TEST-{tc}.xml" for tc in test_classes}
     inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes)
     cand_paths = []
-    for fname in sorted(os.listdir(xml_dir)):
-        if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
-            full = os.path.join(xml_dir, fname)
-            if os.path.isfile(full):
-                cand_paths.append(full)
+    for xml_dir in xml_dirs:
+        for fname in sorted(os.listdir(xml_dir)):
+            if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
+                full = os.path.join(xml_dir, fname)
+                if os.path.isfile(full):
+                    cand_paths.append(full)
 
     found = []
     for cand in cand_paths:
@@ -3299,9 +3322,11 @@ def run_lint_check(changed_files, repo_root=REPO_ROOT, timeout=900):
             "details": "Android Lint skipped (0 modified Android source/resource/config files).",
         }
 
-    xml_path = os.path.join(repo_root, LINT_XML_REL_PATH)
-    if os.path.isfile(xml_path):
-        os.remove(xml_path)
+    debug_xml_path = os.path.join(repo_root, LINT_XML_REL_PATH)
+    play_xml_path = os.path.join(repo_root, LINT_PLAY_XML_REL_PATH)
+    for stale_xml in (debug_xml_path, play_xml_path):
+        if os.path.isfile(stale_xml):
+            os.remove(stale_xml)
 
     try:
         rc, out, err = _run_cmd(["./gradlew", ":app:lintDebug"], cwd=repo_root, timeout=timeout)
@@ -3314,6 +3339,7 @@ def run_lint_check(changed_files, repo_root=REPO_ROOT, timeout=900):
             "details": f"Android Lint failed to invoke ./gradlew: {exc}",
         }
 
+    xml_path = play_xml_path if os.path.isfile(play_xml_path) else debug_xml_path
     if not os.path.isfile(xml_path):
         if rc == 0:
             return {
@@ -3735,8 +3761,8 @@ def run_automated_gates(
     if baseline_chk is not None:
         checks.append(baseline_chk)
 
-    # 3. Safety Linters (when app/src/main/ touched)
-    if any(f.startswith("app/src/main/") for f in files):
+    # 3. Safety Linters (when app/src/{main,play,opensource}/ touched)
+    if any(f.startswith(("app/src/main/", "app/src/play/", "app/src/opensource/")) for f in files):
         linter_errors = []
         for linter in ("tools/lint_cursor_safety.py", "tools/lint_lifecycle_safety.py", "tools/lint_safe_enum.py"):
             lp = os.path.join(repo_root, linter)

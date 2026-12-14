@@ -1150,7 +1150,7 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
                     f.write(b"old")
 
             def _fake_gradle_build(cmd, cwd):
-                self.assertIn(":app:bundleRelease", cmd)
+                self.assertIn(":app:bundlePlayRelease", cmd)
                 self.assertTrue(any(a.startswith("-PbetaVersionName=5.0.0-beta.") for a in cmd))
                 aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "release", "app-release.aab")
                 map_out = os.path.join(cwd, "app", "build", "outputs", "mapping", "release", "mapping.txt")
@@ -2094,6 +2094,238 @@ class TestSpl2ManagementReleaseApproval(unittest.TestCase):
                 txt = f.read()
             for tok in tokens:
                 self.assertIn(tok, txt, f"{rel} missing expected SPL.2 token '{tok}'")
+
+
+class TestDualFlavorReleaseAndDailyTooling(unittest.TestCase):
+    """TST-PRO-168 / REQ-PRO-168 / ATT-10385: Flavor-qualified play defaults & dual Play AAB + Open Source APK release staging."""
+
+    @tst("TST-PRO-168.1")
+    def test_tst_pro_168_1_archive_apk_and_beta_bundle_play_flavor_defaults_and_fallbacks(self):
+        """TST-PRO-168.1 / ATT-10385: archive_schicht_apk & stage_beta_bundle default to playDebug/playRelease with legacy mirror fallback."""
+        import zipfile
+        from baseline_manager import archive_schicht_apk, stage_beta_bundle
+
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as cache_dir:
+            repo_dir = os.path.join(tmpdir, "repo")
+            os.makedirs(os.path.join(repo_dir, "app"), exist_ok=True)
+            _init_temp_git_repo(repo_dir)
+            with open(os.path.join(repo_dir, "app", "build.gradle"), "w", encoding="utf-8") as f:
+                f.write('defaultConfig {\n    versionName = "5.0.0-dev"\n    versionCode = 274\n}\n')
+
+            # 1. archive_schicht_apk defaults to app/build/outputs/apk/play/debug/app-play-debug.apk
+            play_apk = os.path.join(repo_dir, "app", "build", "outputs", "apk", "play", "debug", "app-play-debug.apk")
+            os.makedirs(os.path.dirname(play_apk), exist_ok=True)
+            with open(play_apk, "wb") as f:
+                f.write(b"PK\x03\x04play-debug-apk")
+
+            ok_play, rep_play, msg_play = archive_schicht_apk(
+                schicht="2026-12-14_01_Früh",
+                commit_sha="develop",
+                cache_dir=cache_dir,
+                repo_root=repo_dir,
+            )
+            self.assertTrue(ok_play, msg_play)
+            self.assertTrue(os.path.isfile(rep_play["apk_path"]))
+
+            # 2. Fallback to legacy mirrored path when play-qualified APK is absent
+            os.unlink(play_apk)
+            legacy_apk = os.path.join(repo_dir, "app", "build", "outputs", "apk", "debug", "app-debug.apk")
+            os.makedirs(os.path.dirname(legacy_apk), exist_ok=True)
+            with open(legacy_apk, "wb") as f:
+                f.write(b"PK\x03\x04legacy-mirror-apk")
+            ok_leg, _, msg_leg = archive_schicht_apk(
+                schicht="2026-12-14_01_Früh",
+                commit_sha="develop",
+                cache_dir=cache_dir,
+                repo_root=repo_dir,
+            )
+            self.assertTrue(ok_leg, msg_leg)
+
+            # 3. Explicit missing APK path fails closed even if legacy exists
+            ok_miss, _, _ = archive_schicht_apk(
+                apk_path="app/build/outputs/apk/custom/missing.apk",
+                schicht="2026-12-14_01_Früh",
+                commit_sha="develop",
+                cache_dir=cache_dir,
+                repo_root=repo_dir,
+            )
+            self.assertFalse(ok_miss)
+
+            # 4. stage_beta_bundle invokes :app:bundlePlayRelease and reads playRelease outputs natively
+            beta_repo = os.path.join(tmpdir, "beta_repo")
+            beta_cache = os.path.join(tmpdir, "beta_cache")
+            os.makedirs(beta_repo, exist_ok=True)
+            TestWeeklyBetaReleaseHelpers._init_beta_repo(self, beta_repo, version_code=275)
+            TestWeeklyBetaReleaseHelpers._seed_beta_local_configs(self, beta_repo, commit_tracked=True)
+            subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=beta_repo, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.name", "Test Bot"], cwd=beta_repo)
+            subprocess.check_call(["git", "config", "user.email", "bot@example.com"], cwd=beta_repo)
+
+            seen_cmds = []
+
+            def _play_beta_build(cmd, cwd):
+                seen_cmds.append(list(cmd))
+                aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "playRelease", "app-play-release.aab")
+                map_out = os.path.join(cwd, "app", "build", "outputs", "mapping", "playRelease", "mapping.txt")
+                os.makedirs(os.path.dirname(aab_out), exist_ok=True)
+                os.makedirs(os.path.dirname(map_out), exist_ok=True)
+                with zipfile.ZipFile(aab_out, "w") as zf:
+                    zf.writestr("BundleConfig.pb", b"play-bundle")
+                    zf.writestr("META-INF/ATRAININ.SF", b"sf")
+                    zf.writestr("META-INF/ATRAININ.RSA", b"rsa")
+                with open(map_out, "w", encoding="utf-8") as mf:
+                    mf.write("com.atrainingtracker.Main -> a.b.c:\n")
+                return subprocess.CompletedProcess(cmd, 0, stdout="BUILD SUCCESSFUL", stderr="")
+
+            ok_beta, rep_beta, msg_beta = stage_beta_bundle(
+                schicht_name="2026-12-14_01_Früh",
+                ticket_key="ATT-10385",
+                release_date="2026-12-14",
+                cache_dir=beta_cache,
+                repo_root=beta_repo,
+                build_runner=_play_beta_build,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertTrue(ok_beta, msg_beta)
+            self.assertIn(":app:bundlePlayRelease", seen_cmds[0])
+            self.assertTrue(rep_beta["signature_verified"])
+            self.assertTrue(os.path.isfile(rep_beta["aab_path"]))
+
+    @tst("TST-PRO-168.2")
+    def test_tst_pro_168_2_stage_release_artifacts_dual_play_aab_and_opensource_apk_and_guards(self):
+        """TST-PRO-168.2 / ATT-10385: stage_release_artifacts builds/verifies dual Play AAB + Open Source APK, writes .sha256 & manifest section, and fails closed on bad inputs."""
+        import zipfile
+        from baseline_manager import stage_release_artifacts
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            _init_temp_git_repo(tmpdir)
+            os.makedirs(os.path.join(tmpdir, "docs", "management"), exist_ok=True)
+            os.makedirs(os.path.join(tmpdir, "docs", "engineering", "test_evidence"), exist_ok=True)
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write("| [Core](requirements/req.md) | Scope | `PRO` | 1 | 1 | 0 | 0 |\n**Total Living Requirements**: 1 across 1 shards.\n")
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write("| [Core](tests/tst.md) | Scope | `PRO` | 1 | 1 | 0 | 0 |\n**Total Living Tests**: 1 across 1 shards.\n")
+            with open(os.path.join(tmpdir, "docs", "engineering", "test_evidence", "V5.0.0.md"), "w", encoding="utf-8") as f:
+                f.write("# Release Evidence\n**Overall Test Result**: **PASS**\n")
+
+            # Reject -dev version
+            ok_dev, _, msg_dev = stage_release_artifacts(version="5.0.0-dev", dry_run=True, repo_root=tmpdir)
+            self.assertFalse(ok_dev)
+            self.assertIn("-dev", msg_dev)
+
+            # Dry-run succeeds with dual artifact plan
+            ok_dry, dry_rep, _ = stage_release_artifacts(version="5.0.0", tag="V5.0.0", dry_run=True, repo_root=tmpdir)
+            self.assertTrue(ok_dry)
+            self.assertEqual(dry_rep["gradle_cmd"], ["./gradlew", ":app:bundlePlayRelease", ":app:assembleOpensourceRelease"])
+            self.assertEqual(dry_rep["opensource_apk"]["filename"], "aTrainingTracker-v5.0.0-opensource.apk")
+
+            seen_cmds = []
+
+            def _dual_build(cmd, cwd):
+                seen_cmds.append(list(cmd))
+                aab_p = os.path.join(cwd, "app", "build", "outputs", "bundle", "playRelease", "app-play-release.aab")
+                map_p = os.path.join(cwd, "app", "build", "outputs", "mapping", "playRelease", "mapping.txt")
+                apk_p = os.path.join(cwd, "app", "build", "outputs", "apk", "opensource", "release", "app-opensource-release.apk")
+                bc_p = os.path.join(cwd, "app", "build", "generated", "source", "buildConfig", "opensource", "release", "com", "atrainingtracker", "BuildConfig.java")
+                for p in (aab_p, map_p, apk_p, bc_p):
+                    os.makedirs(os.path.dirname(p), exist_ok=True)
+                with zipfile.ZipFile(aab_p, "w") as zf:
+                    zf.writestr("BundleConfig.pb", b"play-aab")
+                    zf.writestr("META-INF/ATRAININ.SF", b"sf")
+                    zf.writestr("META-INF/ATRAININ.RSA", b"rsa")
+                with open(map_p, "w", encoding="utf-8") as f:
+                    f.write("com.atrainingtracker.Main -> a.b.c:\n")
+                with zipfile.ZipFile(apk_p, "w") as zf:
+                    zf.writestr("AndroidManifest.xml", "com.atrainingtracker.opensource".encode("utf-16-le"))
+                with open(bc_p, "w", encoding="utf-8") as f:
+                    f.write('public final class BuildConfig { public static final boolean IS_OPEN_SOURCE_BUILD = true; }\n')
+                return subprocess.CompletedProcess(cmd, 0, stdout="BUILD SUCCESSFUL", stderr="")
+
+            def _apksigner_ok(cmd):
+                return subprocess.CompletedProcess(cmd, 0, stdout="Verifies\nVerified using v2 scheme (APK Signature Scheme v2): true\nNumber of signers: 1\n", stderr="")
+
+            ok_pass, rep, msg_pass = stage_release_artifacts(
+                version="5.0.0",
+                tag="V5.0.0",
+                repo_root=tmpdir,
+                build_runner=_dual_build,
+                apksigner_runner=_apksigner_ok,
+                apk_metadata_inspector=lambda _apk, _r: {"application_id": "com.atrainingtracker.opensource", "is_open_source_build": True},
+            )
+            self.assertTrue(ok_pass, msg_pass)
+            self.assertEqual(seen_cmds[0], ["./gradlew", ":app:bundlePlayRelease", ":app:assembleOpensourceRelease"])
+            self.assertTrue(os.path.isfile(rep["play_aab"]["path"]))
+            self.assertTrue(os.path.isfile(rep["play_mapping"]["path"]))
+            self.assertTrue(os.path.isfile(rep["opensource_apk"]["path"]))
+            self.assertTrue(os.path.isfile(rep["opensource_apk"]["sha256_path"]))
+            with open(rep["opensource_apk"]["sha256_path"], "r", encoding="utf-8") as sf:
+                sha_line = sf.read().strip()
+            self.assertEqual(sha_line, f"{rep['opensource_apk']['sha256']}  aTrainingTracker-v5.0.0-opensource.apk")
+            self.assertIn("com.atrainingtracker.opensource", rep["jira_summary_comment"])
+            self.assertIn("app-play-release.aab", rep["jira_summary_comment"])
+
+            # Verify generate_baseline_manifest surfaces Dual-Flavor Release Artifacts automatically
+            ok_man, man_path, msg_man = generate_baseline_manifest(
+                "V5.0.0", target_ref="HEAD", governance_status="PASS (exit 0)", repo_root=tmpdir
+            )
+            self.assertTrue(ok_man, msg_man)
+            with open(man_path, "r", encoding="utf-8") as mf:
+                man_txt = mf.read()
+            self.assertIn("Dual-Flavor Release Artifacts", man_txt)
+            self.assertIn("aTrainingTracker-v5.0.0-opensource.apk", man_txt)
+            self.assertIn(rep["opensource_apk"]["sha256"], man_txt)
+
+            # Fail closed on apksigner failure
+            ok_bad_sig, _, msg_bad_sig = stage_release_artifacts(
+                version="5.0.0", tag="V5.0.0", skip_build=True, repo_root=tmpdir,
+                apksigner_runner=lambda cmd: subprocess.CompletedProcess(cmd, 1, stdout="", stderr="DOES NOT VERIFY"),
+                apk_metadata_inspector=lambda _apk, _r: {"application_id": "com.atrainingtracker.opensource", "is_open_source_build": True},
+            )
+            self.assertFalse(ok_bad_sig)
+            self.assertIn("apksigner", msg_bad_sig)
+
+            # Fail closed on wrong applicationId
+            ok_bad_id, _, msg_bad_id = stage_release_artifacts(
+                version="5.0.0", tag="V5.0.0", skip_build=True, repo_root=tmpdir,
+                apksigner_runner=_apksigner_ok,
+                apk_metadata_inspector=lambda _apk, _r: {"application_id": "com.atrainingtracker", "is_open_source_build": True},
+            )
+            self.assertFalse(ok_bad_id)
+            self.assertIn("applicationId", msg_bad_id)
+
+            # Fail closed on IS_OPEN_SOURCE_BUILD != true
+            ok_bad_flag, _, msg_bad_flag = stage_release_artifacts(
+                version="5.0.0", tag="V5.0.0", skip_build=True, repo_root=tmpdir,
+                apksigner_runner=_apksigner_ok,
+                apk_metadata_inspector=lambda _apk, _r: {"application_id": "com.atrainingtracker.opensource", "is_open_source_build": False},
+            )
+            self.assertFalse(ok_bad_flag)
+            self.assertIn("IS_OPEN_SOURCE_BUILD", msg_bad_flag)
+
+    @tst("TST-PRO-168.4")
+    def test_tst_pro_168_4_release_and_schicht_governance_flavor_contracts(self):
+        """TST-PRO-168.4 / ATT-10385: Governance rules and release/sprint/orchestrator skills align on playDebug daily and dual Play AAB + Open Source APK releases."""
+        repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        expected = {
+            os.path.join(".agents", "skills", "release-manager", "SKILL.md"): (
+                "stage-release-artifacts", ":app:bundlePlayRelease", ":app:assembleOpensourceRelease",
+                "app-play-release.aab", "aTrainingTracker-v", "-opensource.apk", "com.atrainingtracker.opensource",
+            ),
+            os.path.join(".agents", "skills", "sprint-planner", "SKILL.md"): (
+                ":app:assemblePlayDebug", "app/build/outputs/apk/play/debug/app-play-debug.apk",
+            ),
+            os.path.join(".agents", "skills", "schicht-orchestrator", "SKILL.md"): (
+                ":app:assemblePlayDebug", "app/build/outputs/apk/play/debug/app-play-debug.apk",
+            ),
+            os.path.join(".agents", "rules", "aspice_governance.md"): (
+                ":app:assemblePlayDebug", ":app:bundlePlayRelease", "stage-release-artifacts", "ATT-10385",
+            ),
+        }
+        for rel, tokens in expected.items():
+            with open(os.path.join(repo_root, rel), "r", encoding="utf-8") as f:
+                txt = f.read()
+            for tok in tokens:
+                self.assertIn(tok, txt, f"{rel} missing expected flavor token '{tok}'")
 
 
 if __name__ == "__main__":

@@ -4586,6 +4586,72 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
             self.assertNotIn("com.example.DeletedLegacyTest", sel["android_tests"])
             self.assertNotIn("com.example.DeletedLegacyTest", sel["required_diff_test_classes"])
 
+    @tst("TST-PRO-168.3")
+    def test_tst_pro_168_3_flavor_sources_lint_report_and_play_junit_reuse(self):
+        """TST-PRO-168.3 / ATT-10385: auto_gate detects app/src/{play,opensource}/ changes, resolves lint-results-playDebug.xml, and reuses testPlayDebugUnitTest JUnit XMLs."""
+        with tempfile.TemporaryDirectory() as tmp:
+            os_manifest = os.path.join(tmp, "app", "src", "opensource", "AndroidManifest.xml")
+            play_kt = os.path.join(tmp, "app", "src", "play", "java", "com", "example", "PlayHelper.kt")
+            play_ui = os.path.join(tmp, "app", "src", "opensource", "java", "com", "example", "ui", "OpenSourceScreen.kt")
+            for p in (os_manifest, play_kt, play_ui):
+                os.makedirs(os.path.dirname(p), exist_ok=True)
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write("class Stub\n")
+
+            self.assertTrue(auto_gate.has_android_prod_or_test_changes(["app/src/opensource/AndroidManifest.xml"], repo_root=tmp))
+            self.assertTrue(auto_gate.has_android_prod_or_test_changes(["app/src/play/java/com/example/PlayHelper.kt"], repo_root=tmp))
+            self.assertTrue(auto_gate.is_ui_touching(["app/src/opensource/java/com/example/ui/OpenSourceScreen.kt"]))
+            self.assertEqual(
+                auto_gate.discover_modified_kotlin_files(["app/src/play/java/com/example/PlayHelper.kt"], repo_root=tmp),
+                ["app/src/play/java/com/example/PlayHelper.kt"],
+            )
+            self.assertEqual(
+                auto_gate.discover_modified_lint_files(["app/src/opensource/AndroidManifest.xml"], repo_root=tmp),
+                ["app/src/opensource/AndroidManifest.xml"],
+            )
+
+            # run_lint_check resolves lint-results-playDebug.xml cleanly
+            rep_dir = os.path.join(tmp, "app", "build", "reports")
+            os.makedirs(rep_dir, exist_ok=True)
+            play_lint_xml = os.path.join(rep_dir, "lint-results-playDebug.xml")
+
+            def _fake_play_lint(cmd, cwd, timeout=900):
+                with open(play_lint_xml, "w", encoding="utf-8") as xf:
+                    xf.write(
+                        '<?xml version="1.0" encoding="UTF-8"?>\n'
+                        '<issues format="6">\n'
+                        '  <issue id="NewApi" severity="Error" message="Play flavor lint error">\n'
+                        '    <location file="src/play/java/com/example/PlayHelper.kt" line="1"/>\n'
+                        '  </issue>\n'
+                        '</issues>\n'
+                    )
+                return 1, "", "Lint failed"
+
+            with patch("auto_gate._run_cmd", side_effect=_fake_play_lint):
+                lint_res = auto_gate.run_lint_check(["app/src/play/java/com/example/PlayHelper.kt"], repo_root=tmp)
+            self.assertFalse(lint_res["passed"])
+            self.assertIn("NewApi/Error", lint_res["findings"][0])
+
+            # _find_reusable_junit_xmls & _inspect_prior_failing_xmls support testPlayDebugUnitTest/
+            play_junit_dir = os.path.join(tmp, "app", "build", "test-results", "testPlayDebugUnitTest")
+            os.makedirs(play_junit_dir, exist_ok=True)
+            play_xml = os.path.join(play_junit_dir, "TEST-com.example.PlaySuiteTest.xml")
+            with open(play_xml, "w", encoding="utf-8") as xf:
+                xf.write('<testsuite name="com.example.PlaySuiteTest" tests="2" failures="0" errors="0" skipped="0"><testcase name="a"/><testcase name="b"/></testsuite>\n')
+
+            with patch("auto_gate.get_head_sha", return_value="UNKNOWN"):
+                reusable, missing, _ = auto_gate._find_reusable_junit_xmls(
+                    ["com.example.PlaySuiteTest"], repo_root=tmp, changed_files=[]
+                )
+            self.assertEqual(missing, [])
+            self.assertEqual(reusable["com.example.PlaySuiteTest"], play_xml)
+
+            with open(play_xml, "w", encoding="utf-8") as xf:
+                xf.write('<testsuite name="com.example.PlaySuiteTest" tests="1" failures="1" errors="0" skipped="0"><testcase classname="com.example.PlaySuiteTest" name="a"><failure message="boom"/></testcase></testsuite>\n')
+            with patch("auto_gate.get_head_sha", return_value="UNKNOWN"):
+                prior_fails = auto_gate._inspect_prior_failing_xmls(["com.example.PlaySuiteTest"], repo_root=tmp, changed_files=[])
+            self.assertTrue(any("PlaySuiteTest" in item["test_id"] for item in prior_fails))
+
 
 if __name__ == "__main__":
     unittest.main()

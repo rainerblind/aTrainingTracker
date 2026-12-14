@@ -1312,7 +1312,7 @@ class ReleaseCiAndLintConfigContractTest {
             "def verify_bundle_signature(",
             "ATRAININ",
             "check_secrets_hygiene.py",
-            ":app:bundleRelease",
+            ":app:bundlePlayRelease",
             "-PbetaVersionName=",
             "att_beta_bundles",
             "beta_release_evidence.json",

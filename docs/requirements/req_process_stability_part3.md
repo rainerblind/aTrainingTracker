@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.87  
+**Version**: 1.0.89  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 41
+**Total Requirements**: 42
 
 ---
 
@@ -1023,10 +1023,39 @@
 
 ---
 
+### REQ-PRO-168: Dual-Flavor (`play` & `opensource`) Build, Release Staging & Daily Schicht Tooling Integration (`ATT-10385`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-168`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/baseline_manager.py`, `tools/auto_gate.py`, `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Following `ATT-10384`'s introduction of the `play` (default) and `opensource` Gradle product flavors (`app/build.gradle`), build, gate, and release tooling must target `play` flavor paths natively for daily `Schicht` / Open Testing (`beta`) operations and stage both signed Google Play `.aab` and signed GitHub Open Source `.apk` + `.sha256` release artifacts on every formal release without adding new `tools/*.py` scripts (`Rule 8.10`).
+- **Description**: Flavor-aware daily `play` build/gate defaults and dual-artifact (`playRelease` AAB + `opensourceRelease` APK) formal release staging and governance integration.
+  1. *Flavor-Qualified Daily `play` Defaults (`REQ-PRO-168.1`, `tools/baseline_manager.py`)*: `archive_schicht_apk()` (`--apk` default `app/build/outputs/apk/play/debug/app-play-debug.apk`) and `stage_beta_bundle()` (`--aab` default `app/build/outputs/bundle/playRelease/app-play-release.aab`, `--mapping` default `app/build/outputs/mapping/playRelease/mapping.txt`, invoking `:app:bundlePlayRelease`) SHALL resolve `play`-flavor paths natively while falling back cleanly to `app/build.gradle`'s mirrored legacy paths (`outputs/apk/debug/app-debug.apk`, `outputs/bundle/release/app-release.aab`, `outputs/mapping/release/mapping.txt`) when only legacy paths exist.
+  2. *Dual-Artifact Formal Release Staging & Verification (`REQ-PRO-168.2`, `tools/baseline_manager.py`)*: `tools/baseline_manager.py` (`stage_release_artifacts()`, `stage-release-artifacts` CLI, and `generate_baseline_manifest()`) SHALL build and verify both the signed Google Play bundle (`:app:bundlePlayRelease` -> `app-play-release.aab` with `ATRAININ.(RSA|SF)` verified + `mapping.txt`) and the signed GitHub Open Source APK (`:app:assembleOpensourceRelease` -> `aTrainingTracker-v<VERSION>-opensource.apk` + `.sha256`, verified via `apksigner verify`, `applicationId == com.atrainingtracker.opensource`, and `IS_OPEN_SOURCE_BUILD == true`), recording structured artifact metadata and SHA-256 digests in `release_artifacts.json` and release `manifest.md`.
+  3. *Flavor-Aware Automated Gate Source & Report Resolution (`REQ-PRO-168.3`, `tools/auto_gate.py`)*: `tools/auto_gate.py` SHALL recognize `app/src/play/` and `app/src/opensource/` alongside `app/src/main/` for source, Detekt, and Lint change detection, resolve both `lint-results-playDebug.xml` and `lint-results-debug.xml` reports, and reuse fresh JUnit XMLs across both `app/build/test-results/testPlayDebugUnitTest/` and `app/build/test-results/testDebugUnitTest/`.
+  4. *Release, Schicht & Governance Documentation Synchronization (`REQ-PRO-168.4`, `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`)*: Release, sprint, orchestrator skills and governance rules SHALL document `playDebug` / `playRelease` daily/beta defaults and dual `playRelease` AAB + `opensourceRelease` APK formal release procedures while preserving all existing contract invariants (`ReleaseCiAndLintConfigContractTest`, `test_auto_gate.py`, `test_baseline_manager.py`, `test_flock_serialization.py`, `verify_skills.py`, `verify_requirement_governance.py`).
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-168` (`.1`–`.4`), extending `REQ-PRO-072`, `REQ-PRO-119`, `REQ-PRO-144`, `REQ-PRO-162`, and `REQ-PRO-163` after `ATT-10384`.
+  2. *Historical Origin & Commit Trace*: `ATT-10384` (`699c4c2e`, `2026-12-14`) introduced `play` / `opensource` flavors with temporary compatibility aliases and `mirrorPlay*` tasks while explicitly deferring native flavor-qualified tooling updates to `ATT-10385`.
+  3. *Root Reason for Existing Formulation*: Preserve single-artifact CI (`android-branch-build.yml`, `android-release.yml`) and `auto_gate.py` `:app:testDebugUnitTest` / `:app:lintDebug` invocations until downstream tooling adopts flavor-qualified targets.
+  4. *Preservation of Core Invariants*: Preserves `app/build.gradle` compatibility aliases and mirrors, `Rule 2.7` retro write-allowlist, `Rule 3.1` Human Decision Gate, `REQ-PRO-163` candidate-SHA release approval gates, `Rule 8.10` zero new `tools/*.py` scripts, and zero `app/src/main/` runtime edits.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `play` and `opensource` product flavors in `app/build.gradle`, *When* `tools/auto_gate.py`, `tools/baseline_manager.py archive-apk`, and `stage-beta-bundle` run, *Then* all commands resolve `playDebug` / `playRelease` paths cleanly (and fall back cleanly to mirrored legacy paths when needed) with exit code `0`.
+  • *Given* a formal release execution via `tools/baseline_manager.py stage-release-artifacts`, *When* release artifacts are staged, *Then* both the signed `playRelease` `.aab` + `mapping.txt` and the signed `aTrainingTracker-v<VERSION>-opensource.apk` + `.sha256` (`applicationId == com.atrainingtracker.opensource`, `IS_OPEN_SOURCE_BUILD == true`) are verified, archived, and recorded in `release_artifacts.json` / `manifest.md`.
+  • *Given* updated tooling, skills, and unit tests, *When* `tools/test_baseline_manager.py`, `tools/test_auto_gate.py`, `verify_skills.py`, `verify_requirement_governance.py`, and `ReleaseCiAndLintConfigContractTest` execute, *Then* all pass with `0` failures.
+- **Invariants**: Zero new `tools/*.py` scripts (`Rule 8.10`); zero `app/src/main/` or `app/build.gradle` edits; zero weakening of `ATRAININ.(RSA|SF)`, `apksigner`, or `REQ-PRO-163` release gates; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.89` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Promoted `REQ-PRO-168` (`REQ-PRO-168.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_auto_gate.py`) to `[Verified]` after `318/318` Python unit/contract tests PASS, `50/50` Android build contract tests (`ReleaseCiAndLintConfigContractTest` `38/38`, `ManifestAndBuildConfigContractTest` `12/12`) PASS, `verify_skills.py` (`12/12`) PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.88` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Added `[Planned]` `REQ-PRO-168` (`REQ-PRO-168.1`–`.4`) for flavor-qualified `play` daily/beta defaults (`archive-apk`, `stage-beta-bundle`), dual `playRelease` AAB + `opensourceRelease` APK formal release staging (`stage-release-artifacts`), `auto_gate.py` flavor source/report/JUnit support, and governance/skill alignment. |
 | `1.0.87` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `REQ-PRO-167` (`REQ-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |
 | `1.0.86` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Added `[Planned]` `REQ-PRO-167` (`REQ-PRO-167.1`–`.3`, `Q50-05`) for diff-added/modified `*Test*.kt` runnable class extraction, `auto_gate.py` `junit_summary.json` completeness enforcement, and `verify_ticket_evidence_bundle()` verification with historical pre-cutoff grandfathering. |
 | `1.0.85` | 2026-12-14 | Lane 2 Author (`ATT-10502`, `--as agent1`) | `ATT-10502` | Amended `REQ-PRO-160` (`[Verified]`, `REQ-PRO-160.2`–`.5` aligned with `REQ-PRO-161` Q1–Q5 single-`SHALL` atomicity) to mandate ADF-safe key-boundary `quota_probe=...` parsing, bare 8-hex `*_probe_<hex>` / KW50 probe token normalization (excluding unrelated git SHAs), and multi-row cross-ticket stale-probe evaluation without intra-ticket bounce double-counting (`Q50-02`). |
