@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079, TST-FIL-085
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -3811,6 +3811,82 @@ class OfflineTelemetryReplayHarnessTest {
                 1,
                 carRes.scorecard.vehicleDrivingDetectedCount
             )
+        }
+    }
+
+    // REQ-FIL-085.4 / TST-FIL-085.4 (ATT-10481): Synthetic forest canopy run (acc=12..16 m, -12..-14% biased Doppler)
+    // + conditional 2026-12-12_135458 + archived 2026-12-07_173436, #47, #31, and 2026-12-11_164256 corpus bounds.
+    @Tst("TST-FIL-085.4")
+    @Test
+    fun replay_forestCanopyDopplerShortfallAndCorpusBounds_tstFil085_4() {
+        // 1. Always-on synthetic 180 s forest canopy run (acc=12..16 m, -12..-14% biased Doppler, trueSpeed=2.4 m/s)
+        val baseEpochMs = 1_797_100_000_000L
+        val lat0 = 48.5500
+        val lon0 = 9.0500
+        val degPerMeterLat = 1.0 / 111_132.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(12_000)
+        val trueSpeed = 2.40
+        synRows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 4.0, BSportType.RUN.ordinal.toDouble(), PhoneCarriageMode.RUN_WAIST_HIP.code.toDouble())
+        )
+        for (sec in 0 until 180) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val acc = if (sec < 10) 5.0 else if (sec % 2 == 0) 12.5 else 15.5
+            val bias = if (sec < 10) 1.0 else if (sec % 2 == 0) 0.88 else 0.86
+            val lat = lat0 + (sec * trueSpeed) * degPerMeterLat
+            synRows.add(
+                PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, 450.0, trueSpeed * bias, 0.0, acc)
+            )
+            for (k in 0 until 50) {
+                val sNs = tNs + k * 20_000_000L
+                val sMs = epochMs + k * 20L
+                val tSec = sec + k * 0.02
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.GYRO, 0.15 * sin(2.0 * PI * 1.4 * tSec), 0.05, 0.0))
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ACC, 0.2, 0.2, 9.81 + 5.0 * sin(2.0 * PI * 2.8 * tSec)))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList())
+        val trueDist = 179 * trueSpeed
+        val synErts = synRes.scorecard.ertsTotalDistanceM ?: 0.0
+        val synLiveSpdSum = synRes.series.sumOf { it.ekfSpeedMps }
+        assertTrue(
+            "Synthetic canopy ERTS distance ($synErts m) must track truth ($trueDist m) within <= 3%",
+            kotlin.math.abs(synErts - trueDist) / trueDist <= 0.03
+        )
+        assertTrue(
+            "Synthetic canopy live speed sum ($synLiveSpdSum m) must track truth ($trueDist m) within <= 4%",
+            kotlin.math.abs(synLiveSpdSum - trueDist) / trueDist <= 0.04
+        )
+
+        // 2. Conditional archived Pixel 10 forest & regression corpus
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-12_135458.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            assertTrue("2026-12-12_135458 ERTS distance must land in 8800..9150 m (was $ertsDist m)", ertsDist in 8_800.0..9_150.0)
+        }
+        File(corpusDir, "2026-12-07_173436.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            val maxLiveSpd = res.series.maxOf { it.ekfSpeedMps }
+            println("ATT-10481_173436: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)} maxLiveV=${"%.2f".format(Locale.US, maxLiveSpd)}")
+            assertTrue("2026-12-07_173436 ERTS distance must stay in 7156..7656 m (was $ertsDist m)", ertsDist in 7_156.0..7_656.0)
+            assertTrue("2026-12-07_173436 live max speed must stay bounded <= 3.6 m/s (was $maxLiveSpd m/s)", maxLiveSpd <= 3.6)
+        }
+        File(corpusDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10481_47: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
+            assertTrue("#47 ERTS distance must land in 5060..5560 m (was $ertsDist m)", ertsDist in 5_060.0..5_560.0)
+            assertTrue("#47 live distance must stay in 5203..5416 m (was ${res.scorecard.ekfTotalDistanceM} m)", res.scorecard.ekfTotalDistanceM in 5_203.0..5_416.0)
+        }
+        File(corpusDir, "2026-12-02_060348.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10481_31: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
+            assertTrue("#31 wheel-sensor ERTS distance must stay in 1767..2067 m (was $ertsDist m)", ertsDist in 1_767.0..2_067.0)
         }
     }
 }

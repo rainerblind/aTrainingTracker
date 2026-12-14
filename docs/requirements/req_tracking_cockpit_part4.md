@@ -1,14 +1,14 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.6  
+**Version**: 1.0.9  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 3
+**Total Requirements**: 4
 
 ---
 
@@ -52,6 +52,30 @@
 
 ---
 
+### REQ-FIL-085: Forest-Canopy GNSS Doppler Speed Variance Inflation & ERTS Trajectory-to-Distance Reconciliation (`ATT-10481`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-085`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-010` — Substantially inflates GNSS Doppler speed measurement variance under degraded forest-canopy horizontal accuracy (`acc > 10.0 m`) when no authoritative external speed sensor is active, and reconciles post-workout non-wheel smoothed speed and distance increments with the smoothed horizontal trajectory while preserving stationary ZUPT clamping, canopy-outage turn immunity, and external odometry authority (`REQ-FIL-074.2`, `REQ-FIL-076.2`, `REQ-FIL-077.1`, `REQ-FIL-081`; zero new external HAL/RF/API interfaces).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `DirectedGnssBaselineEstimator.kt`, `ExtendedRtsOdometrySmoother.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: During sensor-free forest trail run `2026-12-12_135458` (Pixel 10, 68 min, *"Prinzessin Runde"* historical truth `8,845–9,084 m`), chipset GNSS Doppler speed exhibited monotonic negative bias under tree canopy (`−11.8%` at `10 < acc <= 14 m`, `−14.4%` at `acc > 14 m`), causing live fused speed (`∫ v dt = 8,479.5 m`) and post-workout ERTS `DISTANCE_m` (`8,475.2 m`) to fall `−505 m` (`−5.6%`) short of ERTS's own `8,980 m` (`8,966 m` 5-s Haversine) smoothed trajectory (`ATT-10481`, Epic `ATT-166`).
+- **Description**:
+  1. *Live Canopy GNSS Doppler Speed Noise Inflation (`REQ-FIL-085.1`)*: Whenever live coupled horizontal odometry encounters horizontal GNSS accuracy degrading beyond `10.0 m` without an active or stale-held authoritative external speed sensor, live Doppler speed variance SHALL follow a `C^0`-continuous canopy inflation ramp anchored at `0.64 (m/s)^2` at `10.0 m` (`sigma(acc) = 0.80 + (acc - 10.0) * 1.5`, reaching `14.44` at `12.0 m`, `46.24` at `14.0 m`, and capped at `64.0 (m/s)^2` across `14.8–32.0 m` with exact `C^0` handoff to `(acc * 0.25)^2` at `32.0 m`) so biased low canopy Doppler readings cannot drag live fused speed below steadily advancing GNSS position kinematics while leaving open-sky (`<= 10.0 m`), external-speed-governed estimates, and decoupled forward post-workout smoothing unchanged.
+  2. *Post-Workout Non-Wheel Trajectory-to-Distance Reconciliation (`REQ-FIL-085.2`)*: During post-workout odometry smoothing on contiguous segments lacking an authoritative external speed sensor where eligible chord distance diverges from integrated speed by more than `1.0%`, the smoother SHALL reconcile per-epoch smoothed speed and distance increments with the smoothed horizontal trajectory chord across consecutive GNSS-anchored (`<= 20.0 m`), non-stationary, non-pause, non-discontinuity moving steps—unconditionally bounded by the local transition speed envelope and physical velocity ratio ceiling (`<= 1.5 * v_rts` for every non-negative finite `v_rts`, including near-zero speeds with zero `+Infinity` bypass)—so cumulative smoothed distance agrees with the smoothed trajectory's 5-second Haversine arc length within `<= 2.0%` while preserving sharp 1-s Doppler transitions on already-consistent open-sky segments.
+  3. *Stationary ZUPT, Canopy-Outage Turn, Pause & External-Odometry Preservation (`REQ-FIL-085.3`)*: Live canopy Doppler inflation and post-workout trajectory reconciliation SHALL preserve `0.0 m/s` speed and `0.0 m` displacement across all stationary and pause-boundary epochs, maintain tight position smoothing and continuous spike-free speed across unanchored (`> 20.0 m`) canopy-outage turns and post-standstill transitions, and keep external speed-sensor governed segments anchored strictly to authoritative external odometry (`<= 0.8%` calibrated arc length).
+  4. *Empirical Forest-Canopy & Multi-Session Corpus Fidelity (`REQ-FIL-085.4`)*: Replaying sensor-free forest runs with `10–18 m` GNSS accuracy and `10–14%` negative Doppler bias SHALL reconcile post-workout smoothed distance within `<= 2.0%` of the smoothed 5-second Haversine trajectory and within route ground-truth tolerances while preserving stationary-outage walk bounds and wheel-equipped cycling accuracy without regression.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-FIL-085`, refining `REQ-FIL-074.2` (live canopy Doppler variance ramp above `10.0 m` without wheel) and `REQ-FIL-077.1` (post-RTS non-wheel trajectory-speed reconciliation).
+  - **Historical Origin & Commit Trace**: `74fd64c7` (`ATT-10010`), `82caaa95` (`ATT-10293`), `8385c64d` (`ATT-10321`), `6962daba` (`ATT-10463`).
+  - **Root Reason for Existing Formulation**: `ATT-10010` applied mild `((acc - 8.0) * 0.30)^2` Doppler inflation (`1.44` at `12 m`), leaving biased Doppler dominant under `10–14 m` canopy; `ATT-10293` decoupled velocity in forward/backward RTS so 150° canopy-outage position snaps could not project into `0.0 m/s` speed plateaus (requiring forward ERTS to retain tight Doppler variance so `(E, N)` covariance does not inflate).
+  - **Preservation of Core Invariants**: Keeps `acc <= 10.0 m` and `suppressForWheel = true` Doppler variance bit-exact (`REQ-FIL-070.2`, `REQ-FIL-074.2`) with `C^0` continuity at `10.0 m` and `32.0 m`, keeps decoupled forward/backward ERTS intact (`REQ-FIL-077.1`), enforces an unconditional `1.5 * v_rts` cap with zero `+Infinity` bypass, preserves `ATT-10463` `0.0 m` stationary clamping, stationary-exit jump and discontinuity immunity, `<= 0.8%` wheel arc fidelity, and zero UI/string/DB changes.
+- **Acceptance Criteria (Given-When-Then)**: (1) Sensor-free forest run (`acc = 10–18 m`, `−10..−14%` Doppler bias) smoothed by ERTS -> cumulative `deltaDistanceMeters` agrees with smoothed 5-s Haversine arc length within `<= 2%`; (2) Live `ATT Fused` under `acc > 10 m` without external speed sensor -> biased low Doppler is down-weighted so live speed tracks true ground speed rather than lagging `~10%` low; (3) Stationary athlete during GNSS outage or poor canopy fix -> `0.0 m` displacement and zero phantom creep; (4) Workout with authoritative calibrated wheel or foot-pod sensor -> external odometry continues to govern speed and distance cleanly.
+
+---
+
 ### REQ-TRK-104: Control Tracking Detailed `SportType` Selector & Live Precedence Arbitration (`ATT-10490`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-TRK-104`
@@ -84,3 +108,6 @@
 | `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Added `[Planned]` `REQ-TRK-104` (`.1`–`.5`, linked to `TST-TRK-104` and `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-009`) for Control Tracking detailed `SportType` selection and explicit-vs-base precedence arbitration. |
 | `1.0.5` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Promoted `REQ-TRK-104` (`.1`–`.5`) to `[Verified]` following `159/159` targeted PASS across 17 suites (incl. `SportTypeSelectorUiTest`, `ControlTrackingViewModelTest`, `LiveSportTypeDetectorTest`, `BANALServiceSportInferenceTest`, `BANALServiceRepositoryResilienceTest`, `EquipmentAndSportTypeDiscoveryManagerMovingSpeedTest`, `SportTypeDatabasePlaceholderAndNullTest`, `RouteSelectorViewModelTest`, `TranslationParityTest`, `ChipRowWrappingAuditContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), `:app:detekt` (`0` issues), Light EN + Dark DE `Rule 8.5` PNG inspection, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10490/`. |
 | `1.0.6` | 2026-12-14 | Lane 2 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Bounce 1/5 healing: added `PostWorkoutFinalizer.kt` & `PostTrimMetadataRecomputer.kt` to `REQ-TRK-104` implementation list (preserving explicit detailed sport over sensors/speed/clusters and scoping base-only `RUN`/`BIKE`/`OTHER` locks against cross-sport sensors), extracted `EquipmentSportTypePrecedenceTest.kt`, re-verified `182/182` targeted PASS across 16 suites including all 11 diff-added/modified `*Test*.kt` classes, and refreshed SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10490/`. |
+| `1.0.7` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Added `[Planned]` `REQ-FIL-085` (`.1`–`.4`, linked to `TST-FIL-085` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, refining `REQ-FIL-074.2` & `REQ-FIL-077.1`) for forest-canopy GNSS Doppler speed variance inflation and post-workout ERTS trajectory-to-distance reconciliation (`N/A - 0 string changes`). |
+| `1.0.8` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Gate 3 (`ATT-10531`) Rev 1 alignment on `[Planned]` `REQ-FIL-085`: switched canopy Doppler inflation to `C^0`-continuous ramp (`0.64` at `10 m` to `144.0` cap at `15.6–48.0 m` with exact `C^0` handoff at `48 m`) confined to live coupled EKF (preserving forward ERTS tight `(E, N)` covariance) and mandated unconditional `<= max(1.5 * v_rts, v_rts + 1.25 m/s)` reconciliation ceiling (`N/A - 0 string changes`). |
+| `1.0.9` | 2026-12-14 | Lane 3 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Promoted `REQ-FIL-085` to `[Verified]` after Stage 4–5 empirical corpus calibration (`sigma = 0.80 + (acc - 10) * 1.5`, `64.0` cap across `14.8–32.0 m` with exact `C^0` handoff at `32.0 m`, and strictly tighter unconditional `1.5 * v_rts` ceiling preserving `#47`, `173436`, `180637`, `#31`, and `2026-12-11_164256` corpus bounds), targeted unit/contract/corpus verification, `:app:detekt` (`0`), and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10481_walkthrough.md`). |

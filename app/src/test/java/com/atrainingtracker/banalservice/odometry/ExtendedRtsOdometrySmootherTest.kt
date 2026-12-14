@@ -26,6 +26,7 @@ import java.io.BufferedReader
 import java.io.File
 import java.io.FileInputStream
 import java.io.InputStreamReader
+import java.util.Locale
 import java.util.zip.GZIPInputStream
 import kotlin.math.PI
 import kotlin.math.abs
@@ -2017,5 +2018,198 @@ class ExtendedRtsOdometrySmootherTest {
         }
         val nonPosSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(nonPosAccSamples)
         assertTrue("Non-positive accuracy samples must produce finite smoothed speeds", nonPosSmoothed.all { it.speedMps.isFinite() })
+    }
+
+    // REQ-FIL-085.2 / TST-FIL-085.2: 68-min 2026-12-12_135458-calibrated winding forest run (acc=6..18 m,
+    // monotonic -3.6%..-14.4% Doppler bias, ~8.98 km) reconciles ERTS distance within <= 2% of 5 s Haversine.
+    @Test
+    @Tst("TST-FIL-085.2")
+    fun testForestCanopyBiasedDopplerRun_reconcilesErtsDistanceWithin2PctOfTrajectory_tstFil085_2() {
+        val baseLat = 48.55
+        val baseLon = 9.05
+        val baseTs = 300_000_000L
+        val totalSec = 4_080 // 68 minutes matching 2026-12-12_135458
+        val trueSpeed = 2.20 // ~8,976 m total
+        val samples = ArrayList<RawOdometrySample>(totalSec)
+        var east = 0.0
+        var north = 0.0
+        var heading = PI / 4.0
+        var trueArcM = 0.0
+        val trueEast = DoubleArray(totalSec)
+        val trueNorth = DoubleArray(totalSec)
+        for (t in 0 until totalSec) {
+            // Winding forest trail loop (gentle continuous curves + straight stretches)
+            val omega = 0.015 * kotlin.math.sin(2.0 * PI * t / 300.0)
+            if (t > 0) {
+                val hMid = heading + 0.5 * omega
+                east += trueSpeed * cos(hMid)
+                north += trueSpeed * kotlin.math.sin(hMid)
+                heading = UnicycleOdometryEkf.normalizeAngle(heading + omega)
+                trueArcM += trueSpeed
+            }
+            trueEast[t] = east
+            trueNorth[t] = north
+            // Mirror empirical accuracy bins & monotonic canopy Doppler under-reading from 2026-12-12_135458
+            val acc: Double
+            val dopplerFactor: Double
+            when (t % 20) {
+                in 0..2 -> { acc = 5.5; dopplerFactor = 0.964 }
+                in 3..7 -> { acc = 8.5; dopplerFactor = 0.942 }
+                in 8..16 -> { acc = 12.5; dopplerFactor = 0.882 }
+                else -> { acc = 16.5; dopplerFactor = 0.856 }
+            }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(east, north, baseLat, baseLon)
+            samples += RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = trueSpeed * dopplerFactor,
+                bearingDeg = ExtendedRtsOdometrySmoother.headingToBearingDeg(heading),
+                accuracyMeters = acc,
+                worldYawRateRadPerSec = omega,
+                wheelSpeedMps = null,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(totalSec, smoothed.size)
+        val ertsDist = smoothed.sumOf { it.deltaDistanceMeters }
+        var smoothedHav5 = 0.0
+        var idx = 5
+        while (idx < smoothed.size) {
+            smoothedHav5 += haversineMeters(
+                smoothed[idx - 5].latitude, smoothed[idx - 5].longitude,
+                smoothed[idx].latitude, smoothed[idx].longitude
+            )
+            idx += 5
+        }
+        val relDiffVsHav5 = abs(ertsDist - smoothedHav5) / smoothedHav5
+        val relDiffVsTruth = abs(ertsDist - trueArcM) / trueArcM
+        var sqPosErr = 0.0
+        for (t in 20 until totalSec - 20) {
+            val dE = smoothed[t].eastMeters - trueEast[t]
+            val dN = smoothed[t].northMeters - trueNorth[t]
+            sqPosErr += dE * dE + dN * dN
+        }
+        val posRmse = kotlin.math.sqrt(sqPosErr / (totalSec - 40))
+        val meanMidSpeed = (100 until totalSec - 100).map { smoothed[it].speedMps }.average()
+
+        println(
+            "ATT-10481_syn68m: erts=${"%.1f".format(Locale.US, ertsDist)} " +
+                "hav5=${"%.1f".format(Locale.US, smoothedHav5)} " +
+                "true=${"%.1f".format(Locale.US, trueArcM)} " +
+                "relHav5=${"%.2f".format(Locale.US, relDiffVsHav5 * 100)}% " +
+                "posRmse=${"%.2f".format(Locale.US, posRmse)} meanV=${"%.3f".format(Locale.US, meanMidSpeed)}"
+        )
+        assertTrue(
+            "ERTS distance ($ertsDist m) must agree with smoothed 5-s Haversine ($smoothedHav5 m) within <= 2% " +
+                "(was ${"%.2f".format(relDiffVsHav5 * 100)}%)",
+            relDiffVsHav5 <= 0.02
+        )
+        assertTrue(
+            "ERTS distance ($ertsDist m) must match true 8.98 km arc ($trueArcM m) within <= 2% " +
+                "(was ${"%.2f".format(relDiffVsTruth * 100)}%)",
+            relDiffVsTruth <= 0.02
+        )
+        assertTrue(
+            "Forward ERTS (E, N) RMSE must remain tight (< 5.0 m, was $posRmse m)",
+            posRmse < 5.0
+        )
+        assertTrue(
+            "Reconciled smoothed speed must track true 2.20 m/s (was $meanMidSpeed m/s)",
+            meanMidSpeed in 2.10..2.30
+        )
+    }
+
+    // REQ-FIL-085.3 / TST-FIL-085.3: Stationary ZUPT 0.0 m, unconditional 1.5*v_rts near-zero cap (no +Infinity bypass),
+    // external wheel/foot-pod authority preserved, and direct smoothSnapshots() callers bit-exact unchanged.
+    @Test
+    @Tst("TST-FIL-085.3")
+    fun testTrajectoryReconciliationInvariants_stationaryOutageTurnAndWheelAuthority_tstFil085_3() {
+        val baseLat = 48.55
+        val baseLon = 9.05
+        val baseTs = 310_000_000L
+
+        // 1. Stationary poor canopy fixes -> strictly 0.0 m/s & 0.0 m displacement
+        val statSamples = (0 until 30).map { t ->
+            val jitter = if (t % 2 == 0) 4.0 else -4.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(jitter, jitter, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 0.0,
+                accuracyMeters = 16.0,
+                carriageMode = PhoneCarriageMode.STATIONARY
+            )
+        }
+        val statSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(statSamples)
+        assertEquals("Stationary canopy total distance must be 0.0 m", 0.0, statSmoothed.sumOf { it.deltaDistanceMeters }, 1e-9)
+        assertTrue("Stationary canopy speeds must all be 0.0 m/s", statSmoothed.all { it.speedMps == 0.0 })
+
+        // 2. Near-zero non-stationary speed (v_rts ~ 0.06 m/s) with GNSS position jump must stay capped at <= 1.5 * v_rts
+        val nearZeroSamples = (0 until 25).map { t ->
+            val eastJump = if (t >= 10) (t - 9) * 3.0 else 0.0
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastJump, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 100_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 0.06, // Just above 0.05 stationary threshold -> non-stationary near-zero speed
+                accuracyMeters = 5.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val nearZeroSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(nearZeroSamples)
+        val maxNearZeroSpd = nearZeroSmoothed.maxOf { it.speedMps }
+        assertTrue(
+            "Near-zero non-stationary speed must stay unconditionally bounded at <= 1.5*v_rts (<= 0.15 m/s; was $maxNearZeroSpd)",
+            maxNearZeroSpd <= 0.15
+        )
+
+        // 3. Authoritative external speed sensor (wheelSpeedMps, covering wheel sensors & companion ATT-10478 foot pods)
+        //    governs speed/distance cleanly even if GNSS coordinates slightly under/over-read
+        val extSamples = (0 until 40).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 2.8, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 12.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = 2.5,
+                wheelDistanceM = t * 2.5,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val extSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(extSamples)
+        val extDist = extSmoothed.sumOf { it.deltaDistanceMeters }
+        val expectedExtDist = 39 * 2.5
+        assertTrue(
+            "Authoritative external speed sensor must govern ERTS distance ($extDist m vs $expectedExtDist m, NOT GPS 2.8 m/s)",
+            abs(extDist - expectedExtDist) / expectedExtDist <= 0.02
+        )
+
+        // 4. Direct smoothSnapshots(..., velocityDecoupled = true) passes gnssAnchored = null and skips reconciliation
+        val directEkf = UnicycleOdometryEkf(initialSpeed = 1.8, initialHeadingRad = 0.0, recordSnapshots = true)
+        for (t in 1..10) {
+            directEkf.predict(1.0, 0.0, baseTs + 300_000L + t * 1_000L)
+            directEkf.updateSpeed(1.8, 0.25, baseTs + 300_000L + t * 1_000L)
+            directEkf.updateGnssPosition(t * 2.5, 0.0, 5.0, baseTs + 300_000L + t * 1_000L, decoupleVelocity = true)
+        }
+        val directSmoothed = ExtendedRtsOdometrySmoother.smoothSnapshots(
+            snapshots = directEkf.getSnapshots(),
+            refLat = baseLat,
+            refLon = baseLon,
+            velocityDecoupled = true
+        )
+        assertEquals(
+            "Direct smoothSnapshots() must preserve decoupled speed 1.8 m/s without trajectory reconciliation",
+            1.8,
+            directSmoothed.last().speedMps,
+            0.05
+        )
     }
 }

@@ -1978,6 +1978,73 @@ class AttFusedDeviceTest {
         }
     }
 
+    @Tst("TST-FIL-085.1")
+    @Test
+    fun testLiveDegradedCanopyBiasedDoppler_tracksGroundSpeedAndPreservesStationaryZupt_tstFil085_1() {
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.80665f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            val trueSpeed = 2.50
+            var tMs = 1_000L
+            // Phase 1 (0..14 s): Open-sky running launch so heading & carriage mode anchor cleanly
+            for (sec in 0..14) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 5.5 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.2f, g + stepOsc.toFloat(), 0.2f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.2f, 0.1f, 0.0f), tMs * 1_000_000L, tMs)
+                }
+                val loc = createMutableMockLocation(lat0 + (sec * trueSpeed) * degLat, lon0, trueSpeed.toFloat(), 5.0f, tMs)
+                device.onLocationChanged(loc)
+            }
+            // Phase 2 (15..64 s): Forest canopy acc=14 m with -14% biased Doppler (2.15 m/s) while moving at 2.50 m/s
+            val canopySpeeds = mutableListOf<Double>()
+            for (sec in 15..64) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    val tSec = tMs / 1_000.0
+                    val stepOsc = 5.5 * kotlin.math.sin(2.0 * kotlin.math.PI * 2.8 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.2f, g + stepOsc.toFloat(), 0.2f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.2f, 0.1f, 0.0f), tMs * 1_000_000L, tMs)
+                }
+                val biasedDoppler = (trueSpeed * 0.86).toFloat()
+                val loc = createMutableMockLocation(lat0 + (sec * trueSpeed) * degLat, lon0, biasedDoppler, 14.0f, tMs)
+                device.onLocationChanged(loc)
+                if (sec >= 35) canopySpeeds.add(ctrl.currentFusedSpeedMps)
+            }
+            val meanCanopySpeed = canopySpeeds.average()
+            assertTrue(
+                "Live ATT Fused canopy speed must track 2.50 m/s within <= 4% (not lag -10% low; was $meanCanopySpeed m/s)",
+                meanCanopySpeed in 2.40..2.60
+            )
+            // Phase 3: Stationary stop under degraded acc=16 m canopy fix -> ZUPT clamps speed to 0.0 m/s
+            val stopLat = lat0 + (64 * trueSpeed) * degLat
+            for (sec in 1..8) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.01f, g, 0.01f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.005f, 0.005f, 0.005f), tMs * 1_000_000L, tMs)
+                }
+                val loc = createMutableMockLocation(stopLat, lon0, 0.0f, 16.0f, tMs)
+                device.onLocationChanged(loc)
+            }
+            assertEquals(
+                "Stationary canopy stop must clamp live EKF speed to 0.0 m/s",
+                0.0, ctrl.currentFusedSpeedMps, 1e-6
+            )
+        } finally {
+            device.shutDown()
+        }
+    }
+
     private fun pearsonCorrelation(a: List<Double>, b: List<Double>): Double {
         val n = minOf(a.size, b.size)
         if (n < 3) return 0.0

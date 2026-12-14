@@ -109,6 +109,8 @@ object ExtendedRtsOdometrySmoother {
     private const val SPEED_ENVELOPE_HALF_WIDTH = 4
     private const val SPEED_ENVELOPE_MAX_GAP_MS = 5_000L
     private const val MAX_DOPPLER_GNSS_ACCURACY_METERS = 50.0 // Live ReplayConfig.gnssMaxAccuracyM (REQ-FIL-077.1)
+    private const val MAX_TRAJECTORY_SPEED_RATIO = 1.5
+    private const val RECONCILIATION_DEADBAND_RATIO = 0.01
 
     private fun validAccuracy(s: RawOdometrySample): Double? = s.accuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
 
@@ -217,38 +219,39 @@ object ExtendedRtsOdometrySmoother {
      */
     @JvmOverloads
     fun smoothSnapshots(
-        snapshots: List<OdometrySnapshot>,
-        refLat: Double,
-        refLon: Double,
-        stationaryMask: BooleanArray? = null,
-        discontinuityMask: BooleanArray? = null,
-        maxSpeedEnvelope: DoubleArray? = null,
-        pauseGapMask: BooleanArray? = null,
-        wheelSpeedActiveMask: BooleanArray? = null,
-        velocityDecoupled: Boolean = false
-    ): List<SmoothedOdometryPoint> {
-        val n = snapshots.size
-        val result = when (n) {
-            0 -> emptyList()
-            1 -> listOf(buildSingleSnapshotPoint(snapshots[0], refLat, refLon, stationaryMask, maxSpeedEnvelope))
-            else -> {
-                val masks = RtsBackwardMasks(
-                    stationaryMask, discontinuityMask, maxSpeedEnvelope,
-                    pauseGapMask, wheelSpeedActiveMask, velocityDecoupled
-                )
-                val smoothedStates = Array(n) { DoubleArray(STATE_DIM) }
-                val smoothedCovs = Array(n) { Array(STATE_DIM) { DoubleArray(STATE_DIM) } }
-                runBackwardRtsPass(snapshots, masks, smoothedStates, smoothedCovs)
-                buildSmoothedPoints(snapshots, smoothedStates, refLat, refLon, pauseGapMask)
+        snapshots: List<OdometrySnapshot>, refLat: Double, refLon: Double,
+        stationaryMask: BooleanArray? = null, discontinuityMask: BooleanArray? = null,
+        maxSpeedEnvelope: DoubleArray? = null, pauseGapMask: BooleanArray? = null,
+        wheelSpeedActiveMask: BooleanArray? = null, velocityDecoupled: Boolean = false
+    ): List<SmoothedOdometryPoint> = smoothSnapshotsInternal(
+        snapshots, refLat, refLon,
+        RtsBackwardMasks(
+            stationaryMask, discontinuityMask, maxSpeedEnvelope,
+            pauseGapMask, wheelSpeedActiveMask, velocityDecoupled, gnssAnchored = null
+        )
+    )
+
+    private fun smoothSnapshotsInternal(
+        snapshots: List<OdometrySnapshot>, refLat: Double, refLon: Double, masks: RtsBackwardMasks
+    ): List<SmoothedOdometryPoint> = when (val n = snapshots.size) {
+        0 -> emptyList()
+        1 -> listOf(buildSingleSnapshotPoint(snapshots[0], refLat, refLon, masks.stationary, masks.maxSpeedEnvelope))
+        else -> {
+            val smoothedStates = Array(n) { DoubleArray(STATE_DIM) }
+            val smoothedCovs = Array(n) { Array(STATE_DIM) { DoubleArray(STATE_DIM) } }
+            runBackwardRtsPass(snapshots, masks, smoothedStates, smoothedCovs)
+            if (masks.velocityDecoupled && masks.gnssAnchored != null) {
+                reconcileTrajectorySpeeds(snapshots, masks, smoothedStates)
             }
+            buildSmoothedPoints(snapshots, smoothedStates, refLat, refLon, masks.pauseGap)
         }
-        return result
     }
 
     private class RtsBackwardMasks(
         val stationary: BooleanArray?, val discontinuity: BooleanArray?,
         val maxSpeedEnvelope: DoubleArray?, val pauseGap: BooleanArray?,
-        val wheelActive: BooleanArray?, val velocityDecoupled: Boolean = false
+        val wheelActive: BooleanArray?, val velocityDecoupled: Boolean = false,
+        val gnssAnchored: BooleanArray? = null
     )
 
     private class RtsBackwardScratch {
@@ -404,6 +407,49 @@ object ExtendedRtsOdometrySmoother {
         symmetrize5x5(ctx.smoothedCovs[k])
     }
 
+    private fun isStepPairFlagged(mask: BooleanArray?, k: Int): Boolean = maskFlag(mask, k) || maskFlag(mask, k - 1)
+
+    private fun isEligibleForTrajectoryReconciliation(
+        snapshots: List<OdometrySnapshot>, masks: RtsBackwardMasks, k: Int
+    ): Boolean {
+        val anchored = maskFlag(masks.gnssAnchored, k) && maskFlag(masks.gnssAnchored, k - 1)
+        val blocked = isSnapshotPauseBoundary(snapshots, masks.pauseGap, k) || isStepPairFlagged(masks.stationary, k)
+        val discOrWheel = isStepPairFlagged(masks.discontinuity, k) || isStepPairFlagged(masks.wheelActive, k)
+        return anchored && !blocked && !discOrWheel
+    }
+
+    private fun stepChordMeters(states: Array<DoubleArray>, k: Int): Double =
+        hypot(states[k][0] - states[k - 1][0], states[k][1] - states[k - 1][1])
+
+    private fun hasTrajectorySpeedDivergence(
+        snapshots: List<OdometrySnapshot>, masks: RtsBackwardMasks, smoothedStates: Array<DoubleArray>
+    ): Boolean {
+        var chordSum = 0.0; var baseSum = 0.0
+        for (k in 1 until snapshots.size) {
+            val dt = (snapshots[k].timestampMs - snapshots[k - 1].timestampMs) / 1000.0
+            if (dt > 0.0 && isEligibleForTrajectoryReconciliation(snapshots, masks, k)) {
+                chordSum += stepChordMeters(smoothedStates, k)
+                baseSum += sanitizeNonNegativeFinite(smoothedStates[k][2]) * dt
+            }
+        }
+        return baseSum > 0.0 && abs(chordSum - baseSum) / baseSum > RECONCILIATION_DEADBAND_RATIO
+    }
+
+    /** Reconciles post-RTS non-wheel smoothed speed with `(E, N)` trajectory chord (`REQ-FIL-085.2`–`.3`). */
+    private fun reconcileTrajectorySpeeds(
+        snapshots: List<OdometrySnapshot>, masks: RtsBackwardMasks, smoothedStates: Array<DoubleArray>
+    ) {
+        if (!hasTrajectorySpeedDivergence(snapshots, masks, smoothedStates)) return
+        for (k in 1 until snapshots.size) {
+            val dt = (snapshots[k].timestampMs - snapshots[k - 1].timestampMs) / 1000.0
+            if (dt > 0.0 && isEligibleForTrajectoryReconciliation(snapshots, masks, k)) {
+                val chordSpeed = stepChordMeters(smoothedStates, k) / dt
+                val upperBound = sanitizeNonNegativeFinite(smoothedStates[k][2]) * MAX_TRAJECTORY_SPEED_RATIO
+                smoothedStates[k][2] = clampSmoothedSpeed(min(chordSpeed, upperBound), false, masks.maxSpeedEnvelope, k)
+            }
+        }
+    }
+
     private fun buildSmoothedPoints(
         snapshots: List<OdometrySnapshot>,
         smoothedStates: Array<DoubleArray>,
@@ -545,6 +591,7 @@ object ExtendedRtsOdometrySmoother {
         }
         val discontinuityMask = BooleanArray(samples.size)
         val wheelSpeedActiveMask = BooleanArray(samples.size)
+        val gnssAnchoredMask = BooleanArray(samples.size)
 
         val segFirstValidIdx = samples.indexOfFirst { it.hasValidGnssFix() }
         val initSeedIdx = resolveCleanStartSeedIdx(effectiveSamples, stationaryMask, segFirstValidIdx)
@@ -724,7 +771,7 @@ object ExtendedRtsOdometrySmoother {
             }
             val skipPoorPrefix = i < initSeedIdx && initSeedIdx > segFirstValidIdx &&
                 isStationary && acc > UnicycleOdometryEkf.COLD_START_POOR_ACCURACY_METERS
-            if (enuCoords != null && !skipPoorPrefix) {
+            val gnssAccepted = if (enuCoords != null && !skipPoorPrefix) {
                 ekf.updateGnssPosition(
                     eastMeters = enuCoords.first,
                     northMeters = enuCoords.second,
@@ -733,7 +780,10 @@ object ExtendedRtsOdometrySmoother {
                     isStationary = isStationary,
                     decoupleVelocity = isDiscontinuity || wheelActive || hasDirectSpeed
                 )
+            } else {
+                false
             }
+            gnssAnchoredMask[i] = gnssAccepted && hasTrustedGnss
             if (!isStationary && !isDiscontinuity) {
                 // 4. Doppler / running-pace GNSS bearing heading update
                 if (trustedDopplerSpeed != null && sample.bearingDeg != null && sample.bearingDeg.isFinite()) {
@@ -776,10 +826,13 @@ object ExtendedRtsOdometrySmoother {
         val maxSpeedEnvelope = computeTransitionSpeedEnvelope(
             effectiveSamples, stationaryMask, discontinuityMask, gatedSpeeds
         )
-        return smoothSnapshots(
-            snapshots, refLat, refLon, stationaryMask, discontinuityMask, maxSpeedEnvelope,
-            wheelSpeedActiveMask = wheelSpeedActiveMask,
-            velocityDecoupled = hasDirectSpeed
+        return smoothSnapshotsInternal(
+            snapshots, refLat, refLon,
+            RtsBackwardMasks(
+                stationaryMask, discontinuityMask, maxSpeedEnvelope,
+                pauseGap = null, wheelActive = wheelSpeedActiveMask,
+                velocityDecoupled = hasDirectSpeed, gnssAnchored = gnssAnchoredMask
+            )
         )
     }
 
