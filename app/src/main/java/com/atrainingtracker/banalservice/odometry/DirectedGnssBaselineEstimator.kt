@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.odometry
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
+import kotlin.math.min
 
 /** Directed multi-second GNSS baseline speed estimate produced by [DirectedGnssBaselineEstimator]. */
 data class BaselineSpeedEstimate(
@@ -57,6 +58,9 @@ class DirectedGnssBaselineEstimator {
         const val BASELINE_VARIANCE_SCALE = 0.45
         const val DOPPLER_INFLATION_OFFSET_M = 8.0
         const val DOPPLER_INFLATION_SCALE = 0.30
+        const val DOPPLER_CANOPY_BASE_SIGMA = 0.80
+        const val DOPPLER_CANOPY_SLOPE = 1.5
+        const val MAX_CANOPY_DOPPLER_VARIANCE = 64.0
 
         private const val RING_CAPACITY = 32
         private const val MIN_PATH_SUM_METERS = 0.01
@@ -70,9 +74,10 @@ class DirectedGnssBaselineEstimator {
         private const val MIN_DISP_DT_SEC = 0.5
 
         /**
-         * Returns effective GNSS Doppler speed variance (`(m/s)^2`). Leaves open-sky (`acc <= 10 m`)
-         * and wheel-governed (`isAnyWheelFreshlyMoving || hasStaleHeldWheel`) updates untouched,
-         * inflating shadowed single-fix Doppler variance smoothly when `acc > 10 m`.
+         * Returns effective GNSS Doppler speed variance (`(m/s)^2`) (`REQ-FIL-074.2`, `REQ-FIL-085.1`).
+         * Leaves open-sky (`acc <= 10 m`) and wheel-governed (`isAnyWheelFreshlyMoving || hasStaleHeldWheel`)
+         * updates untouched, applying a `C^0`-continuous canopy inflation ramp (`0.64` at `10 m` to `64.0`
+         * across `14.8–32.0 m` with exact `C^0` handoff to `(acc * 0.25)^2` at `32 m`) when `acc > 10 m`.
          */
         @JvmStatic
         fun calibratedDopplerVariance(accuracyMeters: Double, suppressForWheel: Boolean): Double {
@@ -80,8 +85,9 @@ class DirectedGnssBaselineEstimator {
             if (suppressForWheel || !accuracyMeters.isFinite() || accuracyMeters <= DEGRADED_ACCURACY_THRESHOLD_M) {
                 return baseVar
             }
-            val inflatedSigma = (accuracyMeters - DOPPLER_INFLATION_OFFSET_M) * DOPPLER_INFLATION_SCALE
-            return max(baseVar, inflatedSigma * inflatedSigma)
+            val canopySigma = DOPPLER_CANOPY_BASE_SIGMA +
+                (accuracyMeters - DEGRADED_ACCURACY_THRESHOLD_M) * DOPPLER_CANOPY_SLOPE
+            return max(baseVar, min(MAX_CANOPY_DOPPLER_VARIANCE, canopySigma * canopySigma))
         }
 
         /** Equirectangular local geodesic distance in meters (exact match to EKF tangent plane). */

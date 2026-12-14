@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.53  
+**Version**: 1.0.55  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 54
+**Total Requirements**: 55
 
 ---
 
@@ -1942,6 +1942,28 @@
   1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2807`, `REQ-UI-183`, `REQ-PRI-003`, `REQ-PRI-005`, `REQ-UI-411`, `REQ-TRK-062`, `REQ-TRK-064`, `REQ-TRK-098`, `REQ-UI-421`, and `REQ-CON-043`.
   2. *Preservation of Core Invariants*: `EditSensorFieldViewModel` canonical unit keys (`"sec"`, `"min"`, `"samples"`), `RadarTopDownVehicleMarker` compact distance labels, `GlobalDeleteContextMenuAuditTest` canonical destructive `AlertDialog` contract, `ThemeColorCentralizationAuditTest` 0-hex invariant, and file LoC ceilings remain strictly preserved.
 
+### REQ-UI-2811: Open Source `S1` Smaragd Emblem, Adaptive Launcher Icon, Cross-Surface Recognition, Open Source `SupporterScreen` UX & Google Play Payments Policy Guardrail (`ATT-10384`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2811`
+- **Tickets**: `ATT-10384`
+- **System Requirement(s)**: Derived (SW UI branding, SupporterScreen UX, localization & Play Payments Policy compliance extending `REQ-UI-445` and `REQ-SET-086`)
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `ic_supporter_emblem_open_source.xml`, `ic_launcher_foreground_open_source.xml`, `ic_launcher_open_source.xml`, `ic_launcher_open_source_round.xml`, `LauncherIconVariant.kt`, `SensorStatus.kt`, `AppNavigationDrawer.kt`, `ShareUtils.kt`, `SportingJourneyScreen.kt`, `SportingJourneyCardRenderer.kt`, `SportingJourneyShareHelper.kt`, `FirstJubileeCelebrationDialog.kt`, `SupporterScreen.kt`, `SupporterComponents.kt`, `Color.kt`, `strings_monetization.xml`
+- **Localization Parity**: `Verified (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — supporter_tier_open_source, launcher_icon_open_source, sporting_journey_tier_open_source, supporter_open_source_title, supporter_open_source_body, supporter_open_source_sponsors_body, supporter_open_source_sponsors_cta)`
+- **Rationale**: Community and privacy-focused users installing the official GPLv3 GitHub Releases APK deserve a celebratory, unmistakable emerald (`S1` Smaragd) visual identity and a clean zero-billing Open Source `SupporterScreen` with voluntary GitHub Sponsors support, while Google Play builds MUST strictly obey Google Play's Payments Policy with zero mentions or links to external free APKs or external payment channels.
+- **Description**:
+  1. *PO-Approved `S1` Smaragd 24dp Emblem & Adaptive Launcher Icon (`REQ-UI-2811.1`)*: The system SHALL provide a 24dp centered octagonal emerald step-cut emblem (`#047857`, `#10B981`, `#34D399`, `#A7F3D0`, `#ECFDF5`, diagonal top-left sheen, zero `+` sparkle), a 108dp adaptive launcher icon combining authentic Cervélo P3C/stopwatch/runner artwork with an emerald `OPEN SOURCE` bottom capsule (`#047857` fill, `#6EE7B7` stroke, `#ECFDF5` text) flanked by matching Smaragd emblems within the `33.0..34.5dp` circular safe zone, and `LauncherIconVariant.OPEN_SOURCE` mapped strictly to `SupporterTier.OPEN_SOURCE` (locked for all `play` tiers).
+  2. *Cross-Surface `OPEN_SOURCE` Tier Recognition (`REQ-UI-2811.2`)*: Across the Tracking Cockpit status bar, Navigation Drawer header, workout share watermark, Sporting Journey header, Athlete Passport card/share text (`"OPEN SOURCE"`), and First Jubilee Celebration dialog, the system SHALL render the `S1` Smaragd emblem/icon and localized `Open Source` label when `SupporterTier.OPEN_SOURCE` is active while suppressing the financial support appeal card and Google Play review prompt.
+  3. *Open Source `SupporterScreen` UX, `TTColor` Centralization & Google Play Payments Policy Guardrail (`REQ-UI-2811.3`)*: In `opensource` builds (or debug `FORCE_OPEN_SOURCE` preview), `SupporterScreen` SHALL replace Google Play subscription cards with a `TTColor`/M3-styled Smaragd Open Source hero card (Light/Dark/AMOLED) and one optional single-line *"Support via GitHub Sponsors"* button (`https://github.com/sponsors/rainerblind`, safe fallback) localized across all 9 locales with zero emojis or buzzwords, whereas `play` builds retain all 5 Play Billing plans unchanged with `0` mentions or links to the free GitHub Open Source APK or GitHub Sponsors.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the `opensource` build (or `FORCE_OPEN_SOURCE` debug override in `playDebug`), *When* viewing the Launcher Icon, Cockpit status bar, Navigation Drawer, Sporting Journey, Athlete Passport PNG/text share, and `SupporterScreen` across Light, Dark, and AMOLED themes and stress locales (`de`/`pl` at `360.dp`, `130%` font scale), *Then* the clean centered `S1` Smaragd emblem (no `+` sparkle) and `OPEN SOURCE` capsule render crisply with zero clipping or mid-word wrapping, and `SupporterScreen` shows the Smaragd hero card + optional GitHub Sponsors button with zero Play subscription cards.
+  • *Given* the `play` flavor (`BuildConfig.IS_OPEN_SOURCE_BUILD == false`, non-overridden), *When* navigating `SupporterScreen`, Settings, and About, *Then* all 5 Play Billing plans (`silver-yearly`..`bronze-monthly`) render unchanged with zero GitHub APK references or GitHub Sponsors buttons.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Extends `REQ-UI-445` (6 Variant C adaptive launcher icons & badges) and `REQ-SET-086` (`SupporterScreen` Play Billing cards).
+  2. *Preservation of Core Invariants*: Authentic Cervélo P3C/stopwatch brand colors, `33.0..34.5dp` safe-zone bounds, `AppIconAdaptiveContractTest`, `SupporterBadgeContractTest`, `SupporterCopyContractTest`, `ThemeColorCentralizationAuditTest`, and Play Payments Policy isolation remain 100% preserved.
+
 ---
 
 ## Change History
@@ -1996,3 +2018,5 @@
 | `1.0.51` | 2026-12-06 | Lane 2 Author (`ATT-10151`, `--as agent1`) | `ATT-10151` | Stage 6 Bounce 1/5 heal on `REQ-UI-2810`: wrapped `TrackingViewsDatabaseManager.deleteTabView` lookup, last-tab guard, cascading deletes, and `layoutNr` shift inside an atomic SQLite transaction (`beginTransaction`/`setTransactionSuccessful`/`endTransaction`), extracted `ElevationProfileScopeConfigControls`, added authentic behavioral Compose UI tests for `ElevationProfileScope` (`de` `130%` `360dp`), `EditSensorFieldDialog` `>= 48.dp` swatches + `kg`/`lbs`/`FTP`, and `PermissionRationaleSheet` (`AppModalBottomSheet`), and refreshed `Rule 8.5` evidence bundle to 11 screenshots (`5` Robolectric + `6` live `emulator-5554` `en`/`de`, `0` crashes in `logcat -b crash`). |
 | `1.0.52` | 2026-12-08 | Lane 1 Author (`ATT-10326`, `--as agent1`) | `ATT-10326` | Refined and verified `REQ-UI-509` (`REQ-UI-509.1`, `[Verified]`): replaced hardcoded `5` in `StartLocationFilterSection.kt` with reactive `TuningPreferencesDataStore.knownLocationsMinStartsFlow` (with optional `minStartsThreshold` override) and parameterized `R.string.filter_locations_show_frequent` with `%1$d` across all 9 locales (`StartLocationFilterSectionTest` `4/4` `createComposeRule()`, `TranslationParityTest` `12/12`). |
 | `1.0.53` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Refined `REQ-UI-495.4` and `REQ-UI-513.4` (`[Verified]`): reordered Fitness & Physiology tabs (`resolveFitnessHubTabs`) to daily-workflow priority `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, Power Curve (MMP, if benchmarks), Cardio-Power (if enabled)]`, changed default `selectedPmcTimeRange` from `SIX_MONTHS` to `THREE_MONTHS` (90 days) while preserving all 5 range pills and `ALL` defaults for Body & Cardio-Power, and aligned touched clauses with `REQ-PRO-161` Q1–Q5 rules. |
+| `1.0.54` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `REQ-UI-2811` (`[Planned]`, `.1`–`.3`) for PO-approved `S1` Smaragd 24dp emblem & adaptive launcher icon, cross-surface `OPEN_SOURCE` recognition (`SensorStatus`, `AppNavigationDrawer`, `ShareUtils`, `SportingJourney*`, `FirstJubileeCelebrationDialog`), Open Source `SupporterScreen` hero card + GitHub Sponsors CTA, strict Google Play Payments Policy guardrail, and 9-locale parity (`Rule 8.7`: new drawable/mipmap filenames deferred until Stage 4). |
+| `1.0.55` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-UI-2811` (`.1`–`.3`) to `[Verified]` and grounded `ic_supporter_emblem_open_source.xml`, `ic_launcher_foreground_open_source.xml`, and `ic_launcher_open_source{,_round}.xml` (`343/343 PASS` on `:app:testDebugUnitTest`, `TranslationParityTest` 9/9 locales PASS, `ThemeColorCentralizationAuditTest` PASS, 9 Robolectric + live `emulator-5554` PNGs inspected via `read_file` with `CRASH_LOGCAT_COUNT=0`). |

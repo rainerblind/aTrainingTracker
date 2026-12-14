@@ -811,4 +811,27 @@ class GarageLeagueDetectorTest {
         try { detector.markNudgeShown(GarageLeague.GOLD) } catch (_: AssertionError) { caughtError = true }
         assertTrue("markNudgeShown must not swallow Error", caughtError)
     }
+
+    @Test
+    @Tst("TST-SET-151.4")
+    fun shouldTriggerNudge_suppressedForOpenSourceTier_tstSet151_4() {
+        val diamondStats = GarageStats(
+            bikeCount = 5,
+            shoeCount = 5,
+            sensorCount = 10,
+            powerMeterCount = 3,
+            isStravaSubscriber = true
+        )
+        assertNull(
+            "Open Source edition must never trigger Play subscription garage nudges",
+            GarageNudgeEvaluator.shouldTriggerNudge(
+                stats = diamondStats,
+                currentTier = SupporterTier.OPEN_SOURCE,
+                finishedWorkoutCount = 100,
+                nowMs = 1_700_000_000_000L,
+                goldState = GarageNudgeCooldownState(),
+                diamondState = GarageNudgeCooldownState()
+            )
+        )
+    }
 }

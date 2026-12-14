@@ -174,4 +174,37 @@ class RoutesDatabaseManagerOptimizationTest {
             }
         }
     }
+
+    @Test
+    fun testGetAllRouteStartLocations_returnsFirstPointPerStoredRouteAndDropsDeletedRoutes() {
+        assertTrue(manager.getAllRouteStartLocations().isEmpty())
+
+        val id1 = insertSampleRoute("Route One", BSportType.BIKE, 10, 0)
+        val path2 = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(47.25, 10.75), altitude = 600.0),
+            PathPoint(distance = 150.0, latLng = LatLng(47.26, 10.76), altitude = 610.0)
+        )
+        val summary2 = RouteSummary(
+            id = 0L, externalId = "ext_two", name = "Route Two", description = "",
+            isSelected = false, distance = 150.0, elevationGain = 10.0,
+            bSportType = BSportType.RUN, source = RouteSource.LOCAL_GPX
+        )
+        val id2 = manager.insertRoute(summary2, path2)
+
+        val starts = manager.getAllRouteStartLocations()
+        assertEquals(2, starts.size)
+        assertEquals(48.0, starts[0].latitude, 0.00001)
+        assertEquals(11.5, starts[0].longitude, 0.00001)
+        assertEquals(47.25, starts[1].latitude, 0.00001)
+        assertEquals(10.75, starts[1].longitude, 0.00001)
+
+        manager.deleteRoute(id1)
+        val remaining = manager.getAllRouteStartLocations()
+        assertEquals(1, remaining.size)
+        assertEquals(47.25, remaining[0].latitude, 0.00001)
+        assertEquals(10.75, remaining[0].longitude, 0.00001)
+
+        manager.deleteRoute(id2)
+        assertTrue(manager.getAllRouteStartLocations().isEmpty())
+    }
 }

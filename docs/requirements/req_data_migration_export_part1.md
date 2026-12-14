@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 1 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P1`  
-**Version**: 1.0.6  
+**Version**: 1.0.8  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -1114,32 +1114,44 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `WorkoutSummariesDatabaseManager.java`, `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`
-- **Rationale**: The system SHALL reconcile known location visit counts (`hitCount`) with authoritative recorded workout starts and provide synchronized reactive counts across data and presentation layers (ATT-1734):
-1. *Authoritative Workout Start Location Extraction (`WorkoutSummariesDatabaseManager.java`)*:
-• The system SHALL provide `getAllWorkoutStartLocations(): List<LatLng>` querying `TABLE_EXTREMA_VALUES` where `SENSOR_TYPE == LATITUDE`, `EXTREMA_TYPE == START`, and both `LATITUDE` and `LONGITUDE` columns are non-null.
-2. *Elimination of Elevation Healing Hit Count Corruption (`KnownLocationsDatabaseManager.java`)*:
-• In `upsertLocationByGeofence()`, the system SHALL NOT increment `hitCount` during DEM elevation updates or healing.
-3. *Database-Level Self-Healing Reconciliation (`KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`)*:
-• The system SHALL provide `reconcileHitCountsWithWorkoutSummaries(@NonNull List<LatLng> startLocations)`, which evaluates the exact count of coordinates in `startLocations` satisfying `WorkoutClusterEngine.distanceBetween(location.latLng, startPos) <= location.radius` and updates `my_locations.hitCount` in SQLite within an atomic transaction.
-• During repository initialization (`KnownLocationsRepository.init`), the system SHALL dispatch this reconciliation asynchronously on `KnownLocationsDB-Thread` (`dbDispatcher`).
-4. *Reactive UI Starts Counting (`KnownLocationsViewModel.kt`)*:
-• `KnownLocationsViewModel` SHALL observe `WorkoutRepository.allWorkouts` and maintain `startsByLocationId: Map<Long, Int>`.
-• For each location, the starts count SHALL equal the count of workouts matching `workout.startLatLng != null && WorkoutClusterEngine.distanceBetween(location.latLng, workout.startLatLng) <= location.radius`.
-• Sorting by `KnownLocationSortOrder.STARTS` SHALL sort using `startsByLocationId[it.id] ?: it.hitCount`.
-5. *Presentation & Navigation Parity (`KnownLocationsScreen.kt`)*:
-• `KnownLocationCard` SHALL display `startsCount = uiState.startsByLocationId[item.id] ?: item.hitCount`, ensuring 100% numerical parity with `WorkoutFilterCriteria`.
+- **Implementation**: `WorkoutSummariesDatabaseManager.java`, `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `RoutesDatabaseManager.kt`, `RoutesRepository.kt`, `WorkoutDeletionCoordinator.kt`, `KnownLocationsViewModel.kt`, `KnownLocationsScreen.kt`
+- **Rationale**: To prevent bloated pre-`ATT-1447` or orphaned non-manual 0-start records from polluting `StartLocation2Altitude.db` while preserving manually added pins, locked/home locations, and `REQ-UI-186` Route start anchors (`ATT-1734`, `ATT-10487`).
+- **Description**: Authoritative known-location start count reconciliation and safe orphan pruning obey the following atomic contracts:
+1. *Authoritative Workout Start Location Extraction (`REQ-DAT-016.1`)*:
+• `WorkoutSummariesDatabaseManager.getAllWorkoutStartLocations()` SHALL return recorded workout start coordinates from `TABLE_EXTREMA_VALUES` (`SENSOR_TYPE == LATITUDE`, `EXTREMA_TYPE == START`, non-null `LATITUDE`/`LONGITUDE`) and propagate database unavailability or query failures rather than returning an empty list.
+2. *Elimination of Elevation Healing Hit Count Corruption (`REQ-DAT-016.2`)*:
+• `KnownLocationsDatabaseManager.upsertLocationByGeofence()` SHALL NOT increment `hitCount` during DEM elevation updates or healing.
+3. *Database-Level Self-Healing Reconciliation, Fail-Safe Orphan Pruning & Route Exemption (`REQ-DAT-016.3`)*:
+• Using `RoutesDatabaseManager.getAllRouteStartLocations()` (first point `MIN(id)` per stored route in `route_points` joined with `routes`), `KnownLocationsRepository.reconcileHitCounts()` and `reconcileHitCountsWithWorkoutSummaries()` SHALL update each location's `hitCount` to its matching workout start count (`d <= loc.radius`), prune a row iff `count == 0 && !loc.isHome && loc.source != ElevationSource.MANUAL_USER && !loc.isLocked` and no stored Route starts within `d <= loc.radius` (preserving `REQ-UI-186`), skip pruning completely (`0` deletions) whenever `WorkoutSummariesDatabaseManager` or `RoutesDatabaseManager` is unavailable or throws, and run off the Main thread on repository init, `KnownLocationsViewModel` init, and after workout (`WorkoutDeletionCoordinator`) or route (`RoutesRepository`) deletion/pruning.
+4. *Reactive UI Starts Counting (`REQ-DAT-016.4`)*:
+• `KnownLocationsViewModel` SHALL observe `WorkoutRepository.allWorkouts` to maintain `startsByLocationId` (`d <= location.radius`) and sort `KnownLocationSortOrder.STARTS` by `startsByLocationId[it.id] ?: it.hitCount`.
+5. *Presentation & Navigation Parity (`REQ-DAT-016.5`)*:
+• `KnownLocationCard` SHALL display `startsCount = uiState.startsByLocationId[item.id] ?: item.hitCount`, matching `WorkoutFilterCriteria` 1:1.
+6. *Accurate Initial Start Count on Manual Creation (`REQ-DAT-016.6`)*:
+• Manual location creation (`KnownLocationsRepository.addLocation` via `+` FAB and Cockpit manual calibration via `upsertLocationByGeofence` with `ElevationSource.MANUAL_USER`) SHALL initialize `HIT_COUNT = 0` and immediately reconcile against existing workout starts so the persisted and displayed start count reflects real workouts (`0 Starts` when none exist).
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-DAT-015` (item 4: *Historical Data Preservation (Variante A)*), `REQ-DAT-007` (item 2: *Hit Count Frequency Tracking*), targeting `KnownLocationsDatabaseManager.java` and `KnownLocationsViewModel.kt`.
-2. *Historical Origin & Commit Trace*: Introduced in sprint `2026-39.3` (`ATT-1447`) via commit `bcfa9317`.
-3. *Root Reason for Existing Formulation*: `ATT-1447` preserved existing historical `hitCount` values without recalculation out of caution to avoid destructive database wipes, leaving pre-ATT-1447 cold-start bloat uncorrected.
-4. *Preservation of Core Invariants*: Decoupled sensor warmup (`REQ-DAT-015`), authoritative live workout start tracking (`TrackerService.recordWorkoutStart`), locked location immutability (`REQ-DAT-014`), and single-thread SQLite confinement (`KnownLocationsDB-Thread`) remain 100% strictly intact.
+1. *Original Requirement ID & Target*: `REQ-DAT-015` (item 4: *Historical Data Preservation (Variante A)*), `REQ-DAT-007` (item 2: *Hit Count Frequency Tracking*), `REQ-DAT-016` (`ATT-1734`), and `REQ-UI-186` (`ATT-1402`), targeting `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `RoutesDatabaseManager.kt`, `RoutesRepository.kt`, and `WorkoutDeletionCoordinator.kt`.
+2. *Historical Origin & Commit Trace*: Introduced in sprint `2026-39.3` (`ATT-1447`) via commit `bcfa9317` and `ATT-1734` (`REQ-DAT-016`).
+3. *Root Reason for Existing Formulation*: `ATT-1734` reconciled `hitCount` to `0` without deleting rows so `MANUAL_USER` pins and `REQ-UI-186` planned-route anchors would not be wiped; meanwhile `addNewLocation` hardcoded `HIT_COUNT = 1` from pre-`ATT-1734` start discovery.
+4. *Preservation of Core Invariants*: Decoupled sensor warmup (`REQ-DAT-015`), authoritative live workout start tracking (`TrackerService.recordWorkoutStart` creating `hitCount = 1`), locked location immutability (`REQ-DAT-014`), `MANUAL_USER`/`isHome`/`isLocked` retention, `REQ-UI-186` Route anchor retention, and single-thread SQLite confinement (`KnownLocationsDB-Thread`) remain 100% strictly intact.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a database containing a known location with bloated historical `hitCount = 625` and 45 workouts starting within its 200m radius,
 • *When* `reconcileHitCountsWithWorkoutSummaries()` executes,
 • *Then* `hitCount` in `my_locations` table SHALL be updated to 45.
+• *Given* a non-manual, unlocked, non-home location with `0` matching workout starts and *no* stored Route starting within `d <= loc.radius`,
+• *When* reconciliation runs (startup, *Lieblingsorte* load, or after workout/route deletion),
+• *Then* the row SHALL be deleted from `StartLocation2Altitude.db`.
+• *Given* a non-manual, unlocked, non-home location with `0` matching workout starts whose geofence (`d <= loc.radius`) contains the start point of a stored Route in `Routes.db`,
+• *When* reconciliation runs,
+• *Then* the row SHALL be preserved in `StartLocation2Altitude.db`.
+• *Given* either `WorkoutSummariesDatabaseManager` or `RoutesDatabaseManager` is unavailable or throws during reconciliation,
+• *When* reconciliation runs,
+• *Then* zero rows SHALL be pruned from `StartLocation2Altitude.db`.
+• *Given* no existing workouts started at coordinates `(lat, lng)`,
+• *When* the athlete manually creates a location there via `+` FAB or Cockpit manual calibration,
+• *Then* it SHALL be persisted and immediately displayed with `0 Starts` (never a transient `1 Start`).
 • *Given* an existing known location with `hitCount = 10`,
 • *When* `upsertLocationByGeofence()` executes following an asynchronous Open-Meteo DEM resolution,
 • *Then* `hitCount` SHALL remain strictly 10.
@@ -3298,3 +3310,5 @@
 | `1.0.3` | 2026-11-20 | Lane A Flash (`ATT-8330`, `--as agent1`) | `ATT-8330` | Promoted `REQ-DAT-008` to `[Verified]` (`TST-UNT-014`, Gate 4 `3e20473b`); preserved `REQ-EXP-006` (`[Verified]`). |
 | `1.0.5` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Aligned `REQ-MIG-045.1` worker `maxHeapSize` reference (`768m` -> `1536m`) with `REQ-PRO-025`. |
 | `1.0.6` | 2026-12-08 | Lane 3 Author (`ATT-10079`, `--as agent1`) | `ATT-10079` | Refined and verified `REQ-DAT-027`, `REQ-DAT-018`, and `REQ-DAT-019` (`[Verified]`) for canonical GoldenCheetah `Sport`/`SubSport` tags, FIT Gravel/MTB/Hike sport/subsport mapping, `Sport.HIKING` FIT import symmetry, 9-locale `GC_Sport_Types`/`TCX_Sport_Types`/UI aliases, and `VirtualRide`/`VirtualRun` indoor precedence (`ExportSportMapper.kt`, `48/48` targeted tests PASS across 5 suites, `:app:detekt` `0` findings, plus `auto_gate.py` dependent regression gate). |
+| `1.0.7` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Refined `REQ-DAT-016` (`[Planned]`): added lightweight `RoutesDatabaseManager.getAllRouteStartLocations()`, fail-safe 0-start orphan pruning with Route start-point exemption (`REQ-UI-186`), non-swallowing `WorkoutSummariesDatabaseManager.getAllWorkoutStartLocations()`, post-workout/route deletion reconciliation triggers (`WorkoutDeletionCoordinator`, `RoutesRepository`), and `HIT_COUNT = 0` + immediate start-count reconciliation on manual creation (`+` FAB / Cockpit calibration). |
+| `1.0.8` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `REQ-DAT-016` to `[Verified]` after Stage 4–5 implementation & verification (`139/139` PASS across 15 targeted unit suites incl. `KnownLocationsDatabaseManagerTest` `21/21`, `KnownLocationsRepositoryTest` `15/15`, `KnownLocationsManualCalibrationTest` `2/2`, `RoutesDatabaseManagerOptimizationTest` `4/4`, `WorkoutSummariesDatabaseManagerTest` `10/10`, `WorkoutDeletionCoordinatorTest` `6/6`, `RoutesRepositorySyncTest` `13/13`, `RoutesRepositoryActiveNavigationTest` `5/5`, `PersistenceSqliteIntegrationTest` `6/6`; `:app:detekt` `0` findings; `0` compiler warnings on modified files). |

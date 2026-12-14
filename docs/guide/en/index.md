@@ -11,9 +11,9 @@ Welcome to the official **aTrainingTracker** User Guide. This comprehensive refe
    - Starting, pausing, and saving a workout
    - Cockpit direct start & sensor-based sport selection
 2. [Chapter 2: Sensors, Devices & Dual-Protocol Hardware (BLE & ANT+)](02-sensors-dual-protocol.md)
-   - Pairing Bluetooth LE & ANT+ sensors (HR, Power, Cadence, Speed)
-   - Smartphone internal sensors & barometric altitude calibration (*Known Locations*)
-   - Priority arbitration, sensor failover, and battery telemetry
+   - Pairing Bluetooth LE & ANT+ sensors (HR, Power, Cadence, Speed, Radar)
+   - Smartphone internal sensors, barometric altitude calibration (*Known Locations*) & Open-Meteo DEM
+   - Cycling Rearview Radar & Smart Tail Light, Polar H10/Verity Sense & ATT-Fused 3D EKF
 3. [Chapter 3: Equipment & Sensor Matrix](03-equipment-sensor-matrix.md)
    - Managing multiple bicycles and running shoes
    - Linking sensors to specific gear & automatic equipment selection
@@ -26,20 +26,20 @@ Welcome to the official **aTrainingTracker** User Guide. This comprehensive refe
    - Interactive zoomable elevation profiles with gradient coloring
    - Real-time Strava Live Segments with PR / KOM / Goal comparisons
 6. [Chapter 6: Route Clustering & Automated Intelligence ("Lieblingsstrecken")](06-automatic-route-clustering.md)
-   - Automatic route clustering and workout naming (*#44*)
+   - Automatic route clustering, 175×120 dp map previews & sequential naming (*#46*)
    - Cluster map overlays & historical progression with outlier detection
 7. [Chapter 7: Physiology, Training Zones & Performance Analytics](07-physiology-training-zones.md)
    - Coggan 7-zone power model, Karvonen heart rate zones, FTP, CP & W'
    - Advanced metrics: WP, RI, Load, Skiba W'bal, EF & Aerobic Decoupling (Pw:Hr)
-   - Longitudinal training load and form tracking (Fitness, Fatigue, Form)
+   - Longitudinal training load and form tracking plus HRV, live DFA α1 & Morning Readiness
 8. [Chapter 8: Workout Aftermath, Periods 2.0 & Lifetime Statistics](08-workout-aftermath-periods.md)
-   - Post-workout telemetry analysis (charts, lap tables, zone histograms)
+   - Post-workout analysis with unified header actions, ERTS smoothing, radar traffic, DFA α1 & swimming
    - Periods 2.0: Weeks, Months, and Years views
    - Annual activity contribution grid with sport-specific 4-level color coding
 9. [Chapter 9: Data Sovereignty, Export & Cloud Sync](09-export-cloud-sync.md)
-   - 100% local SQLite storage without account requirements & activity import
-   - Exporting standard .fit, .tcx, .gpx, .csv, and Golden Cheetah files
-   - Automatic cloud backups (Dropbox / Google Drive) & Strava sync
+   - 100% local SQLite storage, Free Core / Supporter clarity & activity import
+   - Exporting .fit, .tcx, .gpx, .csv, Golden Cheetah & raw sensor sidecars (`.polar_raw.csv.gz`)
+   - Automatic cloud backups (Dropbox / Google Drive), Health Connect & Strava sync
 
 ---
 

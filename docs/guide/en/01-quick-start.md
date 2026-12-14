@@ -36,16 +36,16 @@ When you open **aTrainingTracker**, you begin on the primary **Start** tab:
 
 ## 1.2 Live Cockpit & Quick Start
 
-Swipe left (or tap **Standard**, **Map**, or **Laps** in the top tab row) to enter the live telemetry cockpit:
+Swipe left (or tap **Standard**, **Power**, **Map**, or **Laps** in the top tab row) to enter the live telemetry cockpit:
 
-- **Direct Start from Cockpit**: If you navigate to the cockpit before recording starts, a blue banner appears stating **Not started**. Tap **Start** inside the banner to launch recording directly without returning to the *Start* tab.
-- **Clean Telemetry Tiles**: Displays real-time metrics including active duration, current time, speed, distance, heart rate (with color-coded zone gauge bar), cadence, current elevation, and climbing gain (*Up*).
-- **Integrated Bicycle Bell**: The orange **Bell button** at the bottom allows you to alert pedestrians or other riders through your smartphone's speaker (short tap for single chime, press and hold for continuous ring).
+- **Clean Telemetry Tiles with Live Sparklines**: Displays active duration, distance, time of day, speed, cadence, heart rate, and power—enriched with 5-minute rolling sparklines and color-coded zone gauge bars.
+- **Direct Start from Cockpit**: If you swipe into the cockpit before recording starts, a compact **Not started** banner lets you start recording directly without switching back to the *Start* tab.
+- **Radar Overlay, Tail Light & Bike Bell**: An optional edge overlay tracks approaching vehicles, while the bottom quick actions keep the **Radar Tail Light switch** (when supported) and the prominent orange **Bell button** within thumb reach (short tap for a single chime, press and hold for continuous ringing).
 
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/01_cockpit_standard.png"><img src="../img/01_cockpit_standard.png" width="240" alt="Standard Live Cockpit" /></a>
-  <br/><sub><em>Live cockpit with direct start banner & bell</em></sub>
+  <br/><sub><em>Active live cockpit with zone gauges, sparklines, radar & bell</em></sub>
 </td>
 </tr>
 </table>

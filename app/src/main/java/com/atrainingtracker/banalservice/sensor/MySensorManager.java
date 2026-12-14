@@ -66,6 +66,14 @@ public class MySensorManager extends MyDevice {
             // Optional disconnect cleanup hook (REQ-FIL-070.2)
         }
     }
+
+    /** Dedicated calibrated running foot-pod ({@link DeviceType#RUN_SPEED}) listener (REQ-FIL-086). */
+    public interface FootPodMeasurementListener {
+        void onFootPodMeasurement(long sensorId, double speedMps, long timestampMs);
+        void onFootPodDistance(long sensorId, double accumulatedDistanceMeters, long timestampMs);
+        default void onFootPodCadence(long sensorId, double cadenceSpm, long timestampMs) {}
+        default void onFootPodSensorRemoved(long sensorId) {}
+    }
     /**
      * Priority hierarchy for speed and distance sensors ({@link SensorType#SPEED_mps},
      * {@link SensorType#PACE_spm}, {@link SensorType#DISTANCE_m}, {@link SensorType#DISTANCE_m_LAP}).
@@ -168,6 +176,8 @@ public class MySensorManager extends MyDevice {
 
     protected final List<WheelMeasurementListener> mWheelMeasurementListeners = new CopyOnWriteArrayList<>();
     protected final Map<MySensor<?>, MySensor.SensorListener<?>> mWheelSensorListeners = new ConcurrentHashMap<>();
+    protected final List<FootPodMeasurementListener> mFootPodMeasurementListeners = new CopyOnWriteArrayList<>();
+    protected final Map<MySensor<?>, MySensor.SensorListener<?>> mFootPodSensorListeners = new ConcurrentHashMap<>();
 
     protected MySensor<String> mSensorsSensor;
     protected MySensor<String> mAccumulatedSensorsSensor;
@@ -233,15 +243,10 @@ public class MySensorManager extends MyDevice {
                 ((ProxySensor<?>) sensor).setSourceSensor(null);
             }
         }
-        for (Map.Entry<MySensor<?>, MySensor.SensorListener<?>> entry : mWheelSensorListeners.entrySet()) {
-            @SuppressWarnings("unchecked")
-            MySensor<Object> s = (MySensor<Object>) entry.getKey();
-            @SuppressWarnings("unchecked")
-            MySensor.SensorListener<Object> l = (MySensor.SensorListener<Object>) entry.getValue();
-            s.removeSensorListener(l);
-        }
-        mWheelSensorListeners.clear();
+        detachSensorListeners(mWheelSensorListeners);
         mWheelMeasurementListeners.clear();
+        detachSensorListeners(mFootPodSensorListeners);
+        mFootPodMeasurementListeners.clear();
         mAllSensorsMapMap.clear();
         mAccumulatedSensorTypeSet.clear();
     }
@@ -331,6 +336,74 @@ public class MySensorManager extends MyDevice {
         return deviceType == DeviceType.BIKE_SPEED
                 || deviceType == DeviceType.BIKE_SPEED_AND_CADENCE
                 || deviceType == DeviceType.BIKE_POWER;
+    }
+
+    public static boolean isFootPodDevice(DeviceType deviceType) { return deviceType == DeviceType.RUN_SPEED; }
+
+    public void addFootPodMeasurementListener(FootPodMeasurementListener listener) {
+        if (listener != null && !mFootPodMeasurementListeners.contains(listener)) {
+            mFootPodMeasurementListeners.add(listener);
+            attachFootPodListenersToExistingSensorsLocked();
+        }
+    }
+
+    public void removeFootPodMeasurementListener(FootPodMeasurementListener listener) {
+        if (listener != null) mFootPodMeasurementListeners.remove(listener);
+    }
+
+    @androidx.annotation.VisibleForTesting
+    public boolean hasFootPodMeasurementListenerForTesting(FootPodMeasurementListener listener) {
+        return listener != null && mFootPodMeasurementListeners.contains(listener);
+    }
+
+    private void dispatchFootPod(java.util.function.Consumer<FootPodMeasurementListener> action, String label) {
+        for (FootPodMeasurementListener listener : mFootPodMeasurementListeners) {
+            try {
+                action.accept(listener);
+            } catch (Exception e) {
+                if (DEBUG) Log.w(TAG, "Error in " + label + ": " + e.getMessage());
+            }
+        }
+    }
+
+    public void notifyFootPodMeasurement(long id, double v, long ts) { dispatchFootPod(l -> l.onFootPodMeasurement(id, v, ts), "measurement"); }
+    public void notifyFootPodDistance(long id, double d, long ts) { dispatchFootPod(l -> l.onFootPodDistance(id, d, ts), "distance"); }
+    public void notifyFootPodCadence(long id, double c, long ts) { dispatchFootPod(l -> l.onFootPodCadence(id, c, ts), "cadence"); }
+    public void notifyFootPodSensorRemoved(long id) { dispatchFootPod(l -> l.onFootPodSensorRemoved(id), "sensorRemoved"); }
+
+    @SuppressWarnings("unchecked")
+    private void attachFootPodListenerToSensor(MySensor<?> mySensor, SensorType sensorType) {
+        if (mySensor == null || mFootPodSensorListeners.containsKey(mySensor)) return;
+        if (sensorType != SensorType.SPEED_mps && sensorType != SensorType.DISTANCE_m && sensorType != SensorType.CADENCE) return;
+        final long sensorId = resolveWheelSensorId(mySensor);
+        MySensor.SensorListener<Object> listener = val -> {
+            if (!(val instanceof Number)) return;
+            double v = ((Number) val).doubleValue();
+            long now = System.currentTimeMillis();
+            if (sensorType == SensorType.SPEED_mps) notifyFootPodMeasurement(sensorId, v, now);
+            else if (sensorType == SensorType.DISTANCE_m) notifyFootPodDistance(sensorId, v, now);
+            else notifyFootPodCadence(sensorId, v, now);
+        };
+        mFootPodSensorListeners.put(mySensor, listener);
+        ((MySensor<Object>) mySensor).addSensorListener(listener);
+    }
+
+    public synchronized void attachFootPodListenersToExistingSensorsLocked() {
+        for (SensorType st : new SensorType[]{SensorType.SPEED_mps, SensorType.DISTANCE_m, SensorType.CADENCE}) {
+            EnumMap<DeviceType, LinkedList<MySensor>> deviceMap = mAllSensorsMapMap.get(st);
+            LinkedList<MySensor> list = deviceMap != null ? deviceMap.get(DeviceType.RUN_SPEED) : null;
+            if (list != null) {
+                for (MySensor sensor : list) attachFootPodListenerToSensor(sensor, st);
+            }
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    private static void detachSensorListeners(Map<MySensor<?>, MySensor.SensorListener<?>> map) {
+        for (Map.Entry<MySensor<?>, MySensor.SensorListener<?>> e : map.entrySet()) {
+            ((MySensor<Object>) e.getKey()).removeSensorListener((MySensor.SensorListener<Object>) e.getValue());
+        }
+        map.clear();
     }
 
     @SuppressWarnings("unchecked")
@@ -472,6 +545,8 @@ public class MySensorManager extends MyDevice {
         DeviceType registeredDevType = mySensor.getDevice() != null ? mySensor.getDevice().getDeviceType() : null;
         if (isWheelDevice(registeredDevType)) {
             attachWheelListenerToSensor(mySensor, sensorType);
+        } else if (isFootPodDevice(registeredDevType)) {
+            attachFootPodListenerToSensor(mySensor, sensorType);
         }
 
         if (gcData != null) {
@@ -575,6 +650,16 @@ public class MySensorManager extends MyDevice {
             MySensor<Object> typedSensor = (MySensor<Object>) mySensor;
             typedSensor.removeSensorListener(wheelListener);
             notifyWheelSensorRemoved(resolveWheelSensorId(mySensor));
+        }
+        @SuppressWarnings("unchecked")
+        MySensor.SensorListener<Object> footPodListener = (MySensor.SensorListener<Object>) mFootPodSensorListeners.remove(mySensor);
+        if (footPodListener != null) {
+            @SuppressWarnings("unchecked")
+            MySensor<Object> typedSensor = (MySensor<Object>) mySensor;
+            typedSensor.removeSensorListener(footPodListener);
+            if (sensorType == SensorType.SPEED_mps || sensorType == SensorType.DISTANCE_m) {
+                notifyFootPodSensorRemoved(resolveWheelSensorId(mySensor));
+            }
         }
 
         if (gcData != null) {

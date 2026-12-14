@@ -236,5 +236,24 @@ class SupporterOfferSelectorTest {
         assertTrue(SupporterOfferSelector.hasAnyEligibleYearlyTrial(eligibleResolved, SupporterTier.FREE, isPioneer = false))
         assertFalse(SupporterOfferSelector.hasAnyEligibleYearlyTrial(eligibleResolved, SupporterTier.FREE, isPioneer = true))
         assertFalse(SupporterOfferSelector.hasAnyEligibleYearlyTrial(eligibleResolved, SupporterTier.GOLD, isPioneer = false))
+        assertFalse(SupporterOfferSelector.hasAnyEligibleYearlyTrial(eligibleResolved, SupporterTier.OPEN_SOURCE, isPioneer = false))
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-SET-151.4")
+    fun openSourceTier_suppressesFreeTrialEligibilityAndSelection_tstSet151_4() {
+        assertFalse(SupporterOfferSelector.isTrialEligibleUser(SupporterTier.OPEN_SOURCE, isPioneer = false))
+        val offers = listOf(
+            trialOffer("silver-yearly", token = "trial-token"),
+            baseOffer("silver-yearly", "24,99 €", token = "base-token")
+        )
+        val resolved = SupporterOfferSelector.selectPreferredOffer(
+            plan = silverYearly,
+            offers = offers,
+            effectiveTier = SupporterTier.OPEN_SOURCE,
+            isPioneer = false
+        )
+        assertFalse(resolved.hasEligibleFreeTrial)
+        assertEquals("base-token", resolved.offerToken)
     }
 }

@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.monetization
 import androidx.annotation.StringRes
 import com.atrainingtracker.R
 
+private const val RANK_OPEN_SOURCE = 6
+
 /**
  * Supporter tiers and rank definitions for the aTrainingTracker monetization model (REQ-SET-086).
  */
@@ -30,7 +32,8 @@ enum class SupporterTier(val rank: Int, @StringRes val titleRes: Int) {
     BRONZE(2, R.string.supporter_tier_bronze),
     SILVER(3, R.string.supporter_tier_silver),
     GOLD(4, R.string.supporter_tier_gold),
-    DIAMOND(5, R.string.supporter_tier_diamond);
+    DIAMOND(5, R.string.supporter_tier_diamond),
+    OPEN_SOURCE(RANK_OPEN_SOURCE, R.string.supporter_tier_open_source);
 
     val isPro: Boolean get() = this != FREE
 }
@@ -45,7 +48,8 @@ enum class SupporterTierOverride {
     FORCE_BRONZE,
     FORCE_SILVER,
     FORCE_GOLD,
-    FORCE_DIAMOND;
+    FORCE_DIAMOND,
+    FORCE_OPEN_SOURCE;
 
     fun toSupporterTier(): SupporterTier? = when (this) {
         AUTO -> null
@@ -55,6 +59,7 @@ enum class SupporterTierOverride {
         FORCE_SILVER -> SupporterTier.SILVER
         FORCE_GOLD -> SupporterTier.GOLD
         FORCE_DIAMOND -> SupporterTier.DIAMOND
+        FORCE_OPEN_SOURCE -> SupporterTier.OPEN_SOURCE
     }
 }
 

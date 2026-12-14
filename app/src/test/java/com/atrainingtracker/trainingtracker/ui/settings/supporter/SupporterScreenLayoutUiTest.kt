@@ -31,6 +31,7 @@ import androidx.compose.ui.test.getUnclippedBoundsInRoot
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -43,6 +44,7 @@ import com.atrainingtracker.trainingtracker.monetization.SupporterBasePlan
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -510,5 +512,251 @@ class SupporterScreenLayoutUiTest {
 
         composeTestRule.onNodeWithTag("supporter_recommended_badge").assertDoesNotExist()
         composeTestRule.onNodeWithTag("supporter_garage_match_badge").assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
+    fun supporterScreenBody_openSourceEditionDark_rendersExclusiveHeroAndOmitsPlayPlans_tstUi2811_3() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        var sponsorsClicked = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.OPEN_SOURCE,
+                        isPioneerBanner = true,
+                        isPioneerForTrial = true,
+                        pioneerSinceYear = 2020,
+                        qualifiedLeague = GarageLeague.DIAMOND,
+                        resolvedOffers = sampleTrialOffers(),
+                        preSelectedPlanId = null,
+                        showOpenSourceEdition = true,
+                        onOpenGitHubSponsors = { sponsorsClicked = true },
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+
+        // 1. Exclusive Open Source Smaragd Hero Card + GitHub Sponsors CTA displayed
+        composeTestRule.onNodeWithTag("open_source_supporter_hero_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("open_source_hero_icon").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_open_source_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_open_source_body)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_open_source_sponsors_body)).assertIsDisplayed()
+        val ctaBounds = composeTestRule.onNodeWithTag("open_source_sponsors_cta").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("GitHub Sponsors CTA must remain single-line (height=${ctaBounds.height})", ctaBounds.height <= 64.dp)
+
+        // 2. All Play-only UI elements MUST be completely absent
+        composeTestRule.onNodeWithTag("pioneer_status_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("active_tier_banner").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_core_promise_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_plans_section_header").assertDoesNotExist()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_screen_subtitle)).assertDoesNotExist()
+        SupporterBasePlan.PLANS.forEach { plan ->
+            composeTestRule.onNodeWithTag("supporter_plan_card_${plan.basePlanId}").assertDoesNotExist()
+        }
+
+        // 3. Voluntary GitHub Sponsors button invokes callback
+        composeTestRule.onNodeWithTag("open_source_sponsors_cta").performClick()
+        assertTrue("Clicking GitHub Sponsors CTA must invoke callback", sponsorsClicked)
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10384_supporter_open_source_en_dark_360dp.png", "app/build/outputs/att10384_screenshots")
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h780dp-xhdpi")
+    fun supporterScreenBody_openSourceEditionDeLight130Pct_singleLineCtaAndCleanWrap_tstUi2811_3() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        SupporterScreenBody(
+                            effectiveTier = SupporterTier.OPEN_SOURCE,
+                            isPioneerBanner = false,
+                            isPioneerForTrial = false,
+                            pioneerSinceYear = null,
+                            qualifiedLeague = GarageLeague.NONE,
+                            resolvedOffers = emptyMap(),
+                            preSelectedPlanId = null,
+                            showOpenSourceEdition = true,
+                            onOpenGitHubSponsors = {},
+                            onSelectPlan = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("open_source_supporter_hero_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_open_source_title)).assertIsDisplayed()
+        val ctaBounds = composeTestRule.onNodeWithTag("open_source_sponsors_cta").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("German 130% CTA must remain single-line (height=${ctaBounds.height})", ctaBounds.height <= 72.dp)
+        composeTestRule.onNodeWithTag("supporter_core_promise_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_plans_section_header").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10384_supporter_open_source_de_light_130pct_360dp.png", "app/build/outputs/att10384_screenshots")
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    @Config(sdk = [34], qualifiers = "pl-w360dp-h780dp-xhdpi")
+    fun supporterScreenBody_openSourceEditionPlLight130Pct_singleLineCtaAndCleanWrap_tstUi2811_3() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            CompositionLocalProvider(
+                LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+            ) {
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(color = MaterialTheme.colorScheme.background) {
+                        SupporterScreenBody(
+                            effectiveTier = SupporterTier.OPEN_SOURCE,
+                            isPioneerBanner = false,
+                            isPioneerForTrial = false,
+                            pioneerSinceYear = null,
+                            qualifiedLeague = GarageLeague.NONE,
+                            resolvedOffers = emptyMap(),
+                            preSelectedPlanId = null,
+                            showOpenSourceEdition = true,
+                            onOpenGitHubSponsors = {},
+                            onSelectPlan = {}
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("open_source_supporter_hero_card").assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.supporter_open_source_title)).assertIsDisplayed()
+        val ctaBounds = composeTestRule.onNodeWithTag("open_source_sponsors_cta").assertIsDisplayed().getUnclippedBoundsInRoot()
+        assertTrue("Polish 130% CTA must remain single-line (height=${ctaBounds.height})", ctaBounds.height <= 72.dp)
+        composeTestRule.onNodeWithTag("supporter_core_promise_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_plans_section_header").assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10384_supporter_open_source_pl_light_130pct_360dp.png", "app/build/outputs/att10384_screenshots")
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    @Config(sdk = [34], qualifiers = "w360dp-h780dp-xhdpi")
+    fun supporterScreenBody_openSourceEditionAmoled_andPlayModeGuardrail_tstUi2811_3() {
+        // 1. AMOLED Open Source edition visual capture
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.OPEN_SOURCE,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.NONE,
+                        resolvedOffers = emptyMap(),
+                        preSelectedPlanId = null,
+                        showOpenSourceEdition = true,
+                        onOpenGitHubSponsors = {},
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("open_source_supporter_hero_card").assertIsDisplayed()
+        val bmp = composeTestRule.onNodeWithTag("supporter_screen_body").captureToImage().asAndroidBitmap()
+        saveScreenshot(bmp, "ATT-10384_supporter_open_source_en_amoled_360dp.png", "app/build/outputs/att10384_screenshots")
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    fun supporterScreenBody_playModeGuardrail_neverRendersOpenSourceCardOrGitHubSponsors_tstUi2811_3() {
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(color = MaterialTheme.colorScheme.background) {
+                    SupporterScreenBody(
+                        effectiveTier = SupporterTier.FREE,
+                        isPioneerBanner = false,
+                        isPioneerForTrial = false,
+                        pioneerSinceYear = null,
+                        qualifiedLeague = GarageLeague.NONE,
+                        resolvedOffers = emptyMap(),
+                        preSelectedPlanId = null,
+                        showOpenSourceEdition = false,
+                        onOpenGitHubSponsors = {},
+                        onSelectPlan = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.onNodeWithTag("open_source_supporter_hero_card").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("open_source_sponsors_cta").assertDoesNotExist()
+        composeTestRule.onNodeWithText("GitHub", substring = true, ignoreCase = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("supporter_core_promise_card").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("supporter_plans_section_header").assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    fun openGitHubSponsorsPage_playGuardrailDisallowed_neverStartsActivity_tstUi2811_3() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val startedIntents = mutableListOf<android.content.Intent>()
+        val recordingContext = object : android.content.ContextWrapper(baseContext) {
+            override fun startActivity(intent: android.content.Intent) {
+                startedIntents.add(intent)
+            }
+        }
+
+        openGitHubSponsorsPage(recordingContext, allowExternalSponsorLink = false)
+
+        assertTrue(
+            "Play guardrail (allowExternalSponsorLink = false) must perform 0 startActivity calls",
+            startedIntents.isEmpty()
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    fun openGitHubSponsorsPage_allowed_launchesGitHubSponsorsViewIntent_tstUi2811_3() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val startedIntents = mutableListOf<android.content.Intent>()
+        val recordingContext = object : android.content.ContextWrapper(baseContext) {
+            override fun startActivity(intent: android.content.Intent) {
+                startedIntents.add(intent)
+            }
+        }
+
+        openGitHubSponsorsPage(recordingContext, allowExternalSponsorLink = true)
+
+        assertEquals("Must start exactly one browser intent", 1, startedIntents.size)
+        assertEquals(android.content.Intent.ACTION_VIEW, startedIntents.single().action)
+        assertEquals("https://github.com/sponsors/rainerblind", startedIntents.single().data?.toString())
+    }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    fun openGitHubSponsorsPage_activityNotFound_showsToastFallbackWithoutCrashing_tstUi2811_3() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+        val throwingContext = object : android.content.ContextWrapper(baseContext) {
+            override fun startActivity(intent: android.content.Intent) {
+                throw android.content.ActivityNotFoundException("No browser installed")
+            }
+        }
+
+        openGitHubSponsorsPage(throwingContext, allowExternalSponsorLink = true)
+
+        assertEquals(
+            baseContext.getString(R.string.supporter_open_source_sponsors_cta),
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast()
+        )
     }
 }

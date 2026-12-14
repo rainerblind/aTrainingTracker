@@ -1,0 +1,46 @@
+# Stage 1: Problem Domain & Root Cause Analysis — ATT-10481: Fix Forest-Canopy GNSS Doppler Speed Under-Reading & ERTS Position-vs-Distance Shortfall
+
+**Ticket**: `ATT-10481` (`3 SP`, `Bug`, `severity-major`, `tier-a`) | **Epic**: `ATT-166` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-13_03_Nacht` | **Branch**: `feature/ATT-10481` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-14
+
+---
+
+## 1. Forensic Telemetry Evidence & Empirical Verification
+Field run `2026-12-12_135458` (Workout `8486`, Pixel 10, 68-min forest trail *"Prinzessin Runde"* `clusterId = 3579`, historical truth `8,845–9,084 m`) exposed a **−505 m (−5.6%)** internal divergence between ERTS smoothed `(lat, lon)` (`8,980 m` 1-s / `8,966 m` 5-s Haversine) and ERTS `DISTANCE_m` (`8,475.2 m`), alongside live `∫ SPEED_mps_att_fused dt = 8,479.5 m` (vs `8,740.0 m` live `DISTANCE_m`). Independent analysis of two archived Pixel 10 forest runs on disk confirms the same monotonic GNSS Doppler under-reading under tree canopy:
+
+| Field Session (Truth) | `sum(vGPS * dt)` | `5-s Haversine` | Canopy `median(vGPS / vHav)` | Root Impact |
+| :--- | ---: | ---: | :--- | :--- |
+| `2026-12-12_135458` (`8,845–9,084 m`) | `8,184 m` | `9,020 m` | `acc <= 6`: `0.964`; `6–10`: `0.942`; `10–14`: `0.882` (`n=176`); `>14`: `0.856` (`n=40`) | ERTS `8,475.2 m` (`−5.6%`) vs smoothed track `8,980 m` |
+| `2026-12-07_173436` (`7,406 ± 250 m`) | `7,191.3 m` | `7,698.6 m` | `acc 10–14`: `0.943` (`n=91`); `>14`: `0.942` (`n=601`) | ERTS previously `7,234 m` (`−2.3%` below truth) |
+| `2026-12-02_190618` (`5,310 ± 250 m`) | `4,895.9 m` | `5,449.6 m` | `acc 10–14`: `0.978` (`n=54`); `>14`: `0.908` (`n=431`) | Raw Doppler `−7.8%` below truth |
+
+---
+
+## 2. Independent Peer Review & Verification (4-Augen-Prinzip — Rules 69 & 70)
+Audited `DirectedGnssBaselineEstimator.kt` (`253` LoC), `AttFusedHorizontalController.kt` (`971` LoC), `AttFusedDevice.kt` (`691` LoC), `UnicycleOdometryEkf.kt` (`998` LoC, `30/30` functions), `AttFusedColdStartHelper.kt` (`315` LoC), `ExtendedRtsOdometrySmoother.kt` (`1,175` LoC), `ErtsPostWorkoutRecomputer.kt` (`1,481` LoC), `KinematicDistanceIntegrator.kt` (`223` LoC), and `OfflineTelemetryReplayHarness.kt`:
+1. **Live Canopy Doppler Under-Inflation (`DirectedGnssBaselineEstimator.kt:78-85`, `AttFusedHorizontalController.kt:775-782`)**: `AttFusedDevice` delegates all horizontal EKF fusion to `AttFusedHorizontalController`, which already routes live GNSS speed variance through `DirectedGnssBaselineEstimator.calibratedDopplerVariance(rawAcc, wheelSuppresses6B)`. However, the existing `((acc - 8.0) * 0.30)^2` curve produces only `0.71–3.24 (m/s)^2` across `acc = 10.5–14.0 m` (`0.81` at `11 m`, `1.44` at `12 m`, `3.24` at `14 m`). Against `Q_ACC = 0.80` and `R_pos = acc^2`, biased Doppler retains ~95% weight over position kinematics (`v_ekf` lags `−11.0%` at `12 m`, `−11.8%` at `14 m`) and ~50–65% weight even when `baselineEst` (`R_base ~ 1.3`) fires. Raising non-wheel canopy variance for `acc > 10 m` via a `C^0`-continuous ramp `max(baseVar, min(144.0, (0.80 + (acc - 10.0) * 2.0)^2))` (`0.64` at `10 m`, `23.04` at `12 m`, `77.44` at `14 m`, `144.0` cap across `15.6–48.0 m` with exact `C^0` handoff to `(acc * 0.25)^2` at `48 m`) cuts steady-state live EKF lag to `−1.7%..−4.4%` even on curving trails without `baselineEst` (`< 0.6%` with `baselineEst`) without any step discontinuity at `10.0 m`, while keeping `acc <= 10 m` and `suppressForWheel = true` (`REQ-FIL-070.2`) bit-exact untouched.
+2. **ERTS Velocity-Position Decoupling (`ExtendedRtsOdometrySmoother.kt:378-382, 422, 720-735`)**: Because `hasDirectSpeed` (`:540-545`) is `true` for any sensor-free run with GNSS Doppler, forward `decoupleVelocity = true` (`:734`) and backward `velocityDecoupled = true` (`:378-382`) completely isolate `xk[2]` from the smoothed `(E, N)` trajectory, and `buildSmoothedPoints()` (`:422`) integrates `xk[2] * dt` — locking in biased Doppler even though RTS `(E, N)` tracks the true `8,980 m` path (`1 s / 5 s` ratio `1.0016`). Critically, forward ERTS (`:721`) MUST stay on `AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc)` because with `decoupleVelocity = true`, inflating `L721` yields `0%` bias reduction while inflating `P[2][2]`/`P[0][0]` and degrading `(E, N)` RMSE; reconciling `xk[2]` post-RTS fixes ERTS cleanly without perturbing `(E, N)` smoothness.
+3. **Chesterton's Fence & ABI Constraints**: Removing `velocityDecoupled` would regress `ATT-10293` (`TST-FIL-077.1` 150° canopy-outage `0.0 m/s` plateaus), and naive `hypot(dE, dN)` replacement would corrupt stationary exits (`+35.66 m` jump in `TST-FIL-032.3`), teleports (`TST-FIL-036.3`), unanchored `acc > 20 m` blackouts, pause boundaries (`TST-FIL-045.2`), direct `smoothSnapshots()` callers (`TST-FIL-045.2`), and wheel/foot-pod segments (`TST-FIL-076.2`). Reconciling `smoothedStates[k][2]` post-RTS strictly on GNSS-anchored (`acc <= 20 m`), non-wheel, non-stationary, non-pause, non-discontinuity moving steps (`k` & `k-1`), bounded by `max(vEkf * 1.5, vEkf + 1.25)` and `maxSpeedEnvelope`, reconciles BOTH `speedMps` and `deltaDistanceMeters` (`ErtsPostWorkoutRecomputer` untouched!) while preserving every invariant, `UnicycleOdometryEkf.kt`'s `30/30` Detekt function limit, and `smoothSnapshots()`'s 9-parameter ABI.
+4. **Archived Telemetry Note**: `2026-12-12_135458` is not yet in `/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry/` (latest `2026-12-12_113026`); Stage 4 verifies via deterministic 68-min `2026-12-12_135458`-calibrated synthetic replay + conditional `2026-12-12_135458` hook + archived `2026-12-07_173436`, `2026-12-02_190618` (`#47`), `2026-12-02_060348` (`#31`), and `2026-12-11_164256` (`ATT-10463`).
+
+---
+
+## 3. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-FIL-085` (to be reserved in Stage 2), refining `REQ-FIL-074.2` (`DirectedGnssBaselineEstimator.kt`) and `REQ-FIL-077.1` (`ExtendedRtsOdometrySmoother.kt`).
+2. **Historical Origin & Commit Trace**: `74fd64c7` (`ATT-10010`, `REQ-FIL-074`), `82caaa95` (`ATT-10293`, `REQ-FIL-077`), `8385c64d` (`ATT-10321`, `REQ-FIL-076`), `6962daba` (`ATT-10463`, `REQ-FIL-081`).
+3. **Root Reason for Existing Formulation**: `ATT-10010` introduced conservative `((acc - 8.0) * 0.30)^2` Doppler inflation assuming `baselineEst` handled straight canopy stretches; `ATT-10293` decoupled `[E, N] <-> v` in ERTS to stop 150° canopy-outage position snaps from projecting into negative speeds (`0.0 m/s` plateaus).
+4. **Preservation of Core Invariants**: Preserves open-sky `acc <= 10.0 m` and wheel-active/stale-held `suppressForWheel = true` Doppler variance bit-for-bit (`REQ-FIL-070.2`, `REQ-FIL-074.2`), `ATT-10463` stationary ZUPT clamping (`0.0 m` displacement), `ATT-10293` zero-plateau canopy-turn & indoor-multipath immunity, `ATT-10321` calibrated wheel arc length (`<= 0.8%`), `REQ-FIL-045.2` pause decoupling, `REQ-FIL-064.2` lock hierarchy, all public ABIs, and `0` UI/string/DB edits.
+
+---
+
+## 4. Scope Bounding & Complexity Assessment (`ATT-1250`, `REQ-PRO-029`)
+* **In Scope (`3 SP`, `tier-a`, no split)**: `C^0`-continuous live canopy Doppler variance inflation in `DirectedGnssBaselineEstimator.kt`; post-RTS non-wheel GNSS-anchored trajectory-speed reconciliation in `ExtendedRtsOdometrySmoother.kt` (preserving forward `L721` tight `(E, N)` covariance); unit + replay + corpus verification; SWE.3 `fusion_ekf.md` sync.
+* **Out of Scope**: Foot-pod sensor fusion (`ATT-10478`), `UnicycleOdometryEkf` core algebra, `AttFusedDevice`/`ErtsPostWorkoutRecomputer` refactors, UI/strings/DB schema.
+
+---
+
+## Change-Request Impact Analysis
+* **Affected Requirements**: Reserves `REQ-FIL-085` / `TST-FIL-085` in `docs/requirements/req_tracking_cockpit_part4.md` & `docs/tests/tst_tracking_cockpit_part3.md`, refining `REQ-FIL-074.2` & `REQ-FIL-077.1`. **SYS.2/SYS.3 Impact (`REQ-PRO-131.4`)**: Zero new Android permissions, hardware sensors, RF/BLE profiles, or external APIs; satisfied under `SYSREQ-TRK-003`, `SYSREQ-TRK-010`.
+* **Affected Architecture Elements**: `DirectedGnssBaselineEstimator.kt` (`253 -> <= 265 / 1,500` LoC), `ExtendedRtsOdometrySmoother.kt` (`1,175 -> <= 1,225 / 1,500` LoC), SWE.3 `docs/architecture/detailed_design/fusion_ekf.md` (`REQ-PRO-114`); `UnicycleOdometryEkf.kt` (`998`), `AttFusedHorizontalController.kt` (`971`), `AttFusedDevice.kt` (`691`), `ErtsPostWorkoutRecomputer.kt` (`1,481`) strictly untouched.
+* **Verification Impact & Test Surface**: `DirectedGnssBaselineEstimatorTest`, `UnicycleOdometryEkfTest`, `ExtendedRtsOdometrySmootherTest`, `AttFusedDeviceTest`, `OfflineTelemetryReplayHarnessTest` (synthetic 68-min `2026-12-12_135458`-calibrated forest run + conditional archive + `2026-12-07_173436`, `#47`, `#31`, `2026-12-11_164256`), plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`.
+* **Risk Assessment & Invariants**: **HIGH (`tier-a`)** — tunes live EKF Doppler noise weighting and post-workout ERTS speed/distance reconciliation. Mitigated by open-sky/wheel/stationary/pause/discontinuity/outage guards, bounded `maxSpeedEnvelope` + ratio caps, zero ABI/lock changes, and Gate 3 sign-off before any `app/src/` edits.

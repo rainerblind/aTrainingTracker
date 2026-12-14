@@ -529,7 +529,20 @@ class MapFragmentWithTrackViewModelTest {
             latLng = LatLng(48.14, 11.54), hitCount = 3, isLocked = true,
             source = ElevationSource.MANUAL_USER, isHome = false
         )
-        fakeLocationsFlow.value = listOf(frequentAuto, infrequentAuto, homeLowHits, manualZeroHits, manualLowHits)
+        val nonManualZeroDem = KnownLocationItem(
+            id = 6L, name = "L1185, Böblingen", altitude = 451.0, radius = 200,
+            latLng = LatLng(48.68, 9.01), hitCount = 0, isLocked = false,
+            source = ElevationSource.INTERNET_DEM, isHome = false
+        )
+        val nonManualZeroRouteAnchor = KnownLocationItem(
+            id = 7L, name = "Route Anchor", altitude = 460.0, radius = 200,
+            latLng = LatLng(48.69, 9.02), hitCount = 0, isLocked = false,
+            source = ElevationSource.LEGACY_RAW, isHome = false
+        )
+        fakeLocationsFlow.value = listOf(
+            frequentAuto, infrequentAuto, homeLowHits, manualZeroHits, manualLowHits,
+            nonManualZeroDem, nonManualZeroRouteAnchor
+        )
         fakeMinStartsFlow.value = 5
 
         val viewModel = createViewModel()
@@ -538,13 +551,21 @@ class MapFragmentWithTrackViewModelTest {
         }
         testDispatcher.scheduler.advanceUntilIdle()
 
-        // AC-1: hitCount=2 auto-learned is hidden; >=5, Home, hitCount==0, and MANUAL_USER are shown
+        // AC-1 & AC-2: non-manual hitCount=0 & hitCount=2 are hidden; >=5, Home, and MANUAL_USER (including 0-start) are shown
         assertEquals(
             setOf(1L, 3L, 4L, 5L),
             viewModel.uiState.value.knownLocations.map { it.id }.toSet()
         )
 
-        // AC-2: Focusing infrequentAuto via "Show on Map" temporarily includes it
+        // Focusing nonManualZeroDem via "Show on Map" temporarily includes it
+        viewModel.setFocusedLocationId(6L)
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(1L, 3L, 4L, 5L, 6L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
+
+        // Focusing infrequentAuto via "Show on Map" temporarily includes it and hides unfocused 6L
         viewModel.setFocusedLocationId(2L)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(
@@ -552,7 +573,7 @@ class MapFragmentWithTrackViewModelTest {
             viewModel.uiState.value.knownLocations.map { it.id }.toSet()
         )
 
-        // Clearing focus hides infrequentAuto again
+        // Clearing focus hides infrequentAuto and non-manual 0-start locations again
         viewModel.setFocusedLocationId(null)
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(
@@ -560,15 +581,21 @@ class MapFragmentWithTrackViewModelTest {
             viewModel.uiState.value.knownLocations.map { it.id }.toSet()
         )
 
-        // AC-3: Raising threshold to 8 hides hitCount=6 auto-learned while retaining Home & Manual
+        // Raising threshold to 8 and 20 hides frequentAuto while retaining Home & MANUAL_USER (and keeping non-manual 0-start hidden)
         fakeMinStartsFlow.value = 8
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(
             setOf(3L, 4L, 5L),
             viewModel.uiState.value.knownLocations.map { it.id }.toSet()
         )
+        fakeMinStartsFlow.value = 20
+        testDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(
+            setOf(3L, 4L, 5L),
+            viewModel.uiState.value.knownLocations.map { it.id }.toSet()
+        )
 
-        // Lowering threshold to 1 shows all locations
+        // Lowering threshold to 1 shows >=1 locations while non-manual 0-start locations remain hidden (AC-1)
         fakeMinStartsFlow.value = 1
         testDispatcher.scheduler.advanceUntilIdle()
         assertEquals(

@@ -944,6 +944,7 @@ object SportingJourneyCardRenderer {
         SupporterTier.GOLD -> str(context, R.string.sporting_journey_tier_gold, "Gold Sponsor")
         SupporterTier.SILVER -> str(context, R.string.sporting_journey_tier_silver, "Silver Supporter")
         SupporterTier.BRONZE -> str(context, R.string.sporting_journey_tier_bronze, "Bronze Supporter")
+        SupporterTier.OPEN_SOURCE -> str(context, R.string.sporting_journey_tier_open_source, "Open Source")
         SupporterTier.FREE -> str(context, R.string.sporting_journey_tier_athlete, "Athlete")
     }
 

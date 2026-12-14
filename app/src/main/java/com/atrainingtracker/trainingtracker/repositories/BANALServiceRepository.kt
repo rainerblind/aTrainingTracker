@@ -175,6 +175,8 @@ class BANALServiceRepository private constructor(context: Context) {
     val bSportType: StateFlow<BSportType> = _bSportType.asStateFlow()
     private val _isUserSportLocked = MutableStateFlow(false)
     val isUserSportLocked: StateFlow<Boolean> = _isUserSportLocked.asStateFlow()
+    private val _explicitUserSportTypeId = MutableStateFlow<Long?>(null)
+    val explicitUserSportTypeId: StateFlow<Long?> = _explicitUserSportTypeId.asStateFlow()
 
     /**
      * Live specific `SportType` ID when explicitly selected by the athlete or uniquely inferred via
@@ -398,6 +400,7 @@ class BANALServiceRepository private constructor(context: Context) {
             val binder = _serviceBinder.value ?: return
             _bSportType.value = binder.bSportType
             _isUserSportLocked.value = binder.isUserSportLocked
+            _explicitUserSportTypeId.value = binder.explicitUserSelectedSportTypeId.takeIf { it > 0L }
             refreshActiveSportTypeId(binder, force = true)
         }
     }
@@ -665,6 +668,7 @@ class BANALServiceRepository private constructor(context: Context) {
         _isSearchingForNewDevices.value = binder.isSearchingForNewRemoteDevices()
         _bSportType.value = binder.bSportType
         _isUserSportLocked.value = binder.isUserSportLocked
+        _explicitUserSportTypeId.value = binder.explicitUserSelectedSportTypeId.takeIf { it > 0L }
         val currentActiveIds = binder.databaseIdsOfActiveRemoteDevices ?: emptyList()
         if (_activeRemoteDevicesIds.value != currentActiveIds) {
             _activeRemoteDevicesIds.value = currentActiveIds
@@ -769,16 +773,19 @@ class BANALServiceRepository private constructor(context: Context) {
 
     private fun refreshActiveSportTypeId(binder: BANALService.BANALServiceComm, force: Boolean) {
         val userLocked = runCatchingCancellable { binder.userSelectedBSportType != null }.getOrDefault(false)
-        val userSportId = if (userLocked) runCatchingCancellable { binder.sportTypeId }.getOrDefault(-1L) else -1L
+        val explicitId = if (userLocked) {
+            runCatchingCancellable { binder.explicitUserSelectedSportTypeId }.getOrDefault(-1L)
+        } else -1L
+        val isExplicit = explicitId > 0L
         val activeIds = (runCatchingCancellable { binder.databaseIdsOfActiveRemoteDevices }
             .getOrNull() ?: emptyList()).toSet()
         val currentBSport = runCatchingCancellable { binder.bSportType }.getOrDefault(BSportType.UNKNOWN)
-        val input = LiveSportTypeDetectionInput(userLocked, userSportId, activeIds, currentBSport)
+        val input = LiveSportTypeDetectionInput(userLocked, explicitId, activeIds, currentBSport, isExplicit)
         if (!force && input == lastSportDetectionInput) return
         lastSportDetectionInput = input
         val generation = activeSportTypeRefreshGeneration.incrementAndGet()
 
-        if (userLocked || activeIds.isEmpty()) {
+        if (isExplicit || activeIds.isEmpty()) {
             _activeSportTypeId.value = LiveSportTypeDetector.resolveLiveSportTypeId(input) { _, _ -> null }
             return
         }
@@ -787,12 +794,11 @@ class BANALServiceRepository private constructor(context: Context) {
                 val discovery = com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
                     .getInstance(appContext)
                 LiveSportTypeDetector.resolveLiveSportTypeId(input) { ids, bSport ->
-                    discovery.resolveLiveLinkedSportTypeId(ids, bSport)
+                    if (userLocked) discovery.resolveLiveLinkedSportTypeId(ids, bSport, true)
+                    else discovery.resolveLiveLinkedSportTypeId(ids, bSport)
                 }
             }.getOrNull()
-            if (activeSportTypeRefreshGeneration.get() == generation) {
-                _activeSportTypeId.value = resolved
-            }
+            if (activeSportTypeRefreshGeneration.get() == generation) _activeSportTypeId.value = resolved
         }
         trackBackgroundIoJob(job)
     }
@@ -1293,9 +1299,17 @@ class BANALServiceRepository private constructor(context: Context) {
     }
 
     fun setUserSelectedSportType(bSportType: BSportType) {
-        _bSportType.value = bSportType
-        _isUserSportLocked.value = true
-        _serviceBinder.value?.setUserSelectedSportType(bSportType)
+        _bSportType.value = bSportType; _isUserSportLocked.value = true; _explicitUserSportTypeId.value = null
+        val binder = _serviceBinder.value
+        if (binder != null) binder.setUserSelectedSportType(bSportType) else _activeSportTypeId.value = null
+    }
+
+    /** Locks an explicit detailed `SportType` over sensors & base-sport defaults (`REQ-TRK-104.3`). */
+    fun setUserSelectedSportTypeId(sportTypeId: Long) {
+        if (sportTypeId <= 0L) { clearUserSelectedSportType(); return }
+        _isUserSportLocked.value = true; _explicitUserSportTypeId.value = sportTypeId
+        _activeSportTypeId.value = sportTypeId
+        _serviceBinder.value?.setUserSelectedSportTypeId(sportTypeId)
     }
 
     /** Active user-locked sport, falling back to optimistic lock during async DB resolution (`REQ-SEN-043.3`). */
@@ -1304,8 +1318,10 @@ class BANALServiceRepository private constructor(context: Context) {
 
     /** Releases manual sport lock back to automatic detection (`REQ-SEN-043.2`, `REQ-SEN-043.3`). */
     fun clearUserSelectedSportType() {
-        _isUserSportLocked.value = false
-        val binder = _serviceBinder.value ?: run { _bSportType.value = BSportType.UNKNOWN; return }
+        _isUserSportLocked.value = false; _explicitUserSportTypeId.value = null
+        val binder = _serviceBinder.value ?: run {
+            _bSportType.value = BSportType.UNKNOWN; _activeSportTypeId.value = null; return
+        }
         binder.clearUserSelectedSportType()
         _bSportType.value = binder.bSportType
         refreshActiveSportTypeId(binder, force = true)

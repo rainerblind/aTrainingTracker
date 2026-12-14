@@ -228,4 +228,20 @@ class SupporterPurchaseProcessorTest {
             SupporterPurchaseProcessor.selectReplacementMode("gold-yearly", bronzeMonthly)
         )
     }
+
+    @Test
+    @Tst("TST-SET-151.3")
+    fun resolveEntitlement_untaggedPurchaseWithPersistedOpenSource_fallsBackToBronzeNotOpenSource_tstSet151_3() {
+        val untagged = purchase(token = "tok-untagged", profileId = null)
+        val resolved = SupporterPurchaseProcessor.resolveEntitlement(
+            purchases = listOf(untagged),
+            previouslyPersistedTier = SupporterTier.OPEN_SOURCE
+        )
+        assertEquals(
+            "OPEN_SOURCE must never be treated as a persisted Play subscription tier",
+            SupporterTier.BRONZE,
+            resolved.tier
+        )
+        assertNull(resolved.activeBasePlanId)
+    }
 }

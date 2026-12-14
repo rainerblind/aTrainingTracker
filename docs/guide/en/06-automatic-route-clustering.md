@@ -11,15 +11,15 @@
 Athletes naturally develop regular training circuits, commuting corridors, and weekend loops. **aTrainingTracker** detects and groups these recurring courses completely autonomously:
 
 - **Autonomous Spatial Clustering**: After completing any workout, an onboard spatial matching engine compares the recorded trajectory against your historic GPS database.
-- **Favorite Route (*Lieblingsstrecken*) Grouping**: When identical courses are traversed repeatedly, they are automatically organized into cohesive route clusters.
+- **Favorite Route (*Lieblingsstrecken*) Grouping with 175×120 dp Maps**: When identical courses are traversed repeatedly, they are automatically organized into cohesive route clusters featuring enlarged **175×120 dp landscape map previews**, best times, distances, and repetition counts.
 - **Auto-Naming with Sequential Numbering**:
-  - Name a favorite route once (e.g. *"Zum Bäcker"*), and every subsequent session on that trajectory inherits that descriptive title.
-  - Sequential workout iteration counters (e.g. *"Zum Bäcker #44"*) and milestone celebration jubilee dialogs track your long-term athletic consistency.
+  - Name a favorite route once (e.g. *"bike2work Vaihingen"* or *"Schönbuch-Hausrunde"*), and every subsequent session on that trajectory inherits that descriptive title.
+  - Sequential workout iteration counters (e.g. *"bike2work Vaihingen #46"*) and milestone celebration jubilee dialogs track your long-term athletic consistency.
 
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/06_cluster_expanded.png"><img src="../img/06_cluster_expanded.png" width="240" alt="Favorite Routes Overview" /></a>
-  <br/><sub><em>Overview list of automatically clustered favorite routes</em></sub>
+  <br/><sub><em>Favorite routes list with 175×120 dp map previews & best times</em></sub>
 </td>
 </tr>
 </table>

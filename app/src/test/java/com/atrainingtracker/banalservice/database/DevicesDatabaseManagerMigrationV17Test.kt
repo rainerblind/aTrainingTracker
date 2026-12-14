@@ -134,7 +134,7 @@ class DevicesDatabaseManagerMigrationV17Test {
         insertLegacyRow(
             upgradedDb, DeviceType.ALTITUDE_AND_SLOPE_ATT_FUSED, paired = 1, name = "Fused (Altitude & Slope)"
         )
-        helper.onUpgrade(upgradedDb, 16, 17)
+        helper.onUpgrade(upgradedDb, 16, Db.DB_VERSION)
 
         assertEquals(readColumns(freshDb), readColumns(upgradedDb))
 

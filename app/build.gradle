@@ -78,6 +78,7 @@ android {
     }
 
     defaultConfig {
+        applicationId = "com.atrainingtracker"
         minSdkVersion 26 // Android 8
         targetSdkVersion 37
         multiDexEnabled = true
@@ -102,6 +103,20 @@ android {
         buildConfig = true
         compose = true
         viewBinding = true
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        play {
+            dimension "distribution"
+            isDefault = true
+            buildConfigField "boolean", "IS_OPEN_SOURCE_BUILD", "false"
+        }
+        opensource {
+            dimension "distribution"
+            applicationIdSuffix ".opensource"
+            buildConfigField "boolean", "IS_OPEN_SOURCE_BUILD", "true"
+        }
     }
 
     buildTypes {
@@ -595,9 +610,153 @@ if (storeFilePath && keyAliasStr && storePass && keyPass) {
     android.buildTypes.release.signingConfig = null
 }
 
+// ATT-10384: Disable Google Services & Crashlytics Gradle tasks for the privacy-focused opensource flavor
+// so opensource builds succeed without opensource entries in google-services.json and emit zero Crashlytics telemetry.
+tasks.matching { t ->
+    t.name.contains("Opensource") &&
+        (t.name.contains("GoogleServices") || t.name.contains("Crashlytics"))
+}.configureEach {
+    enabled = false
+}
+
+// ATT-10384: Strictly lazy compatibility aliases and failure-safe finalizedBy mirrors preserving all legacy
+// :app:*Debug / :app:*Release commands and output paths for auto_gate.py, parallel_sprint_lock.py,
+// baseline_manager.py, Ceremony 2, and CI (native flavor-qualified updates tracked in ATT-10385).
+// Note: Do NOT re-register assembleDebug/assembleRelease/bundleRelease (AGP 9.4.0 creates those aggregates).
+tasks.register("compileDebugUnitTestKotlin") { dependsOn("compilePlayDebugUnitTestKotlin") }
+tasks.register("compileDebugAndroidTestKotlin") { dependsOn("compilePlayDebugAndroidTestKotlin") }
+tasks.register("assembleDebugAndroidTest") { dependsOn("assemblePlayDebugAndroidTest") }
+tasks.register("connectedDebugAndroidTest") { dependsOn("connectedPlayDebugAndroidTest") }
+tasks.register("installDebug") { dependsOn("installPlayDebug") }
+tasks.register("checkDebugDuplicateClasses") {
+    dependsOn("checkPlayDebugDuplicateClasses", "checkOpensourceDebugDuplicateClasses")
+}
+tasks.register("lintDebug") { dependsOn("lintPlayDebug") }
+tasks.register("koverXmlReportDebug") { dependsOn("koverXmlReportPlayDebug") }
+tasks.register("koverHtmlReportDebug") { dependsOn("koverHtmlReportPlayDebug") }
+tasks.register("koverVerifyDebug") { dependsOn("koverVerifyPlayDebug") }
+
+def mirrorFileIfPresent = { File src, File dst ->
+    if (src.exists() && src.isFile()) {
+        dst.parentFile?.mkdirs()
+        java.nio.file.Files.copy(
+            src.toPath(),
+            dst.toPath(),
+            java.nio.file.StandardCopyOption.REPLACE_EXISTING
+        )
+    }
+}
+
+tasks.register("mirrorPlayDebugApk") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/apk/play/debug/app-play-debug.apk"),
+            new File(buildRoot, "outputs/apk/debug/app-debug.apk")
+        )
+    }
+}
+tasks.register("mirrorPlayReleaseBundleAndMapping") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/bundle/playRelease/app-play-release.aab"),
+            new File(buildRoot, "outputs/bundle/release/app-release.aab")
+        )
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/mapping/playRelease/mapping.txt"),
+            new File(buildRoot, "outputs/mapping/release/mapping.txt")
+        )
+    }
+}
+tasks.register("mirrorPlayReleaseApkAndMapping") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def buildRoot = layout.buildDirectory.get().asFile
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/apk/play/release/app-play-release.apk"),
+            new File(buildRoot, "outputs/apk/release/app-release.apk")
+        )
+        mirrorFileIfPresent(
+            new File(buildRoot, "outputs/mapping/playRelease/mapping.txt"),
+            new File(buildRoot, "outputs/mapping/release/mapping.txt")
+        )
+    }
+}
+tasks.register("mirrorLintPlayDebugReports") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def reportsDir = new File(layout.buildDirectory.get().asFile, "reports")
+        ["xml", "html", "txt"].each { ext ->
+            mirrorFileIfPresent(
+                new File(reportsDir, "lint-results-playDebug.${ext}"),
+                new File(reportsDir, "lint-results-debug.${ext}")
+            )
+        }
+    }
+}
+tasks.register("mirrorKoverReportPlayDebug") {
+    outputs.upToDateWhen { false }
+    doLast {
+        def koverDir = new File(layout.buildDirectory.get().asFile, "reports/kover")
+        mirrorFileIfPresent(
+            new File(koverDir, "reportPlayDebug.xml"),
+            new File(koverDir, "reportDebug.xml")
+        )
+    }
+}
+
+tasks.matching { it.name == "assemblePlayDebug" }.configureEach { finalizedBy("mirrorPlayDebugApk") }
+tasks.matching { it.name == "bundlePlayRelease" }.configureEach { finalizedBy("mirrorPlayReleaseBundleAndMapping") }
+tasks.matching { it.name == "assemblePlayRelease" }.configureEach { finalizedBy("mirrorPlayReleaseApkAndMapping") }
+tasks.matching { it.name == "lintPlayDebug" }.configureEach { finalizedBy("mirrorLintPlayDebugReports") }
+tasks.matching { it.name == "koverXmlReportPlayDebug" }.configureEach { finalizedBy("mirrorKoverReportPlayDebug") }
+
 afterEvaluate {
     tasks.findByName("assembleRelease")?.configure {
-        dependsOn("testDebugUnitTest")
+        dependsOn("testPlayDebugUnitTest")
+    }
+    tasks.findByName("assemblePlayRelease")?.configure {
+        dependsOn("testPlayDebugUnitTest")
+    }
+
+    // ATT-10384: Robolectric-safe Test-typed compatibility task accepting --rerun and --tests while writing
+    // JUnit XML to build/test-results/testDebugUnitTest/ (mirrors testPlayDebugUnitTest inputs & JVM config).
+    def playUnitTest = tasks.findByName("testPlayDebugUnitTest")
+    if (playUnitTest instanceof Test && tasks.findByName("testDebugUnitTest") == null) {
+        tasks.register("testDebugUnitTest", Test) {
+            group = "verification"
+            description = "Backwards-compatible Play debug unit test task mirroring testPlayDebugUnitTest."
+            dependsOn(playUnitTest.taskDependencies)
+            dependsOn("generatePlayDebugUnitTestConfig")
+            inputs.files(playUnitTest.inputs.files)
+            testClassesDirs = playUnitTest.testClassesDirs
+            classpath = playUnitTest.classpath
+            jvmArgumentProviders.addAll(playUnitTest.jvmArgumentProviders)
+            systemProperties(playUnitTest.systemProperties)
+            systemProperty("java.awt.headless", "true")
+            def mergedJvmArgs = new LinkedHashSet<String>(playUnitTest.jvmArgs ?: [])
+            mergedJvmArgs.add("--add-opens=java.base/java.io=ALL-UNNAMED")
+            jvmArgs(mergedJvmArgs as List<String>)
+            maxParallelForks = 2
+            forkEvery = 80
+            minHeapSize = "256m"
+            maxHeapSize = "1536m"
+            def updateGoldenProp = System.getProperty("updateGoldenScreenshots") ?:
+                (project.hasProperty("updateGoldenScreenshots") ? project.property("updateGoldenScreenshots").toString() : null)
+            if (updateGoldenProp != null) {
+                systemProperty("updateGoldenScreenshots", updateGoldenProp)
+            }
+            testLogging {
+                events "failed"
+                exceptionFormat "full"
+            }
+            reports.junitXml.outputLocation.set(layout.buildDirectory.dir("test-results/testDebugUnitTest"))
+            reports.html.outputLocation.set(layout.buildDirectory.dir("reports/tests/testDebugUnitTest"))
+            binaryResultsDirectory.set(layout.buildDirectory.dir("test-results/testDebugUnitTest/binary"))
+        }
     }
 
     // Pure-JVM offline simulation replay CLI (REQ-EXP-046.4, REQ-EXP-052.1, ATT-9349, ATT-9711; zero production APK impact)
@@ -605,20 +764,20 @@ afterEvaluate {
         group = "verification"
         description = "Replays recorded .phone_raw.csv.gz and/or .polar_raw.csv.gz sidecars deterministically on pure JVM."
         dependsOn(
-            "compileDebugKotlin",
-            "compileDebugJavaWithJavac",
-            "bundleDebugClassesToRuntimeJar",
-            "compileDebugUnitTestKotlin",
-            "compileDebugUnitTestJavaWithJavac",
-            "processDebugJavaRes",
-            "processDebugUnitTestJavaRes"
+            "compilePlayDebugKotlin",
+            "compilePlayDebugJavaWithJavac",
+            "bundlePlayDebugClassesToRuntimeJar",
+            "compilePlayDebugUnitTestKotlin",
+            "compilePlayDebugUnitTestJavaWithJavac",
+            "processPlayDebugJavaRes",
+            "processPlayDebugUnitTestJavaRes"
         )
         mainClass.set("com.atrainingtracker.banalservice.replay.OfflineReplayCliKt")
 
         doFirst {
-            // Resolve compiled debug + unit-test classpath strictly at execution time so
-            // configuration stays lazy and testDebugUnitTest is never executed.
-            classpath = files(tasks.named("testDebugUnitTest", Test).get().classpath.files)
+            // Resolve compiled playDebug + unit-test classpath strictly at execution time so
+            // configuration stays lazy and testPlayDebugUnitTest is never executed.
+            classpath = files(tasks.named("testPlayDebugUnitTest", Test).get().classpath.files)
             def cliArgs = []
             if (project.hasProperty("phoneRaw")) { cliArgs.addAll(["--phone", project.property("phoneRaw").toString()]) }
             if (project.hasProperty("polarRaw")) { cliArgs.addAll(["--polar", project.property("polarRaw").toString()]) }

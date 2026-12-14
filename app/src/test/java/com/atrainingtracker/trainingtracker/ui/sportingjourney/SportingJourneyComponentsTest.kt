@@ -142,31 +142,94 @@ class SportingJourneyComponentsTest {
 
     @Tst("TST-SPT-009")
     @Test
-    fun testNormalizeFootprintPoints_colocatedAndNarrowClustersCenterAtMidpoint() {
-        // Identical / co-located points must center at (0.5f, 0.5f), never jam into bottom-left (0f, 1f)
-        val colocated = normalizeFootprintPoints(
-            listOf(
-                SportingFootprintPoint(48.1351, 11.5820),
-                SportingFootprintPoint(48.1351, 11.5820),
-                SportingFootprintPoint(48.1351, 11.5820)
-            )
+    fun testPolarRadarMath_logRadiusFlatMapBearingZonesRingScalingAndMagneticSnap() {
+        // Logarithmic radius scaling is strictly monotonic across orders of magnitude
+        val (metricRings, metricMax) = SportingJourneyPolarRadarMath.computeRadarRingDistancesKm(
+            maxDistanceKm = 12_287.0,
+            isImperial = false
         )
-        assertEquals(3, colocated.size)
-        colocated.forEach { (x, y) ->
-            assertEquals(0.5f, x, 0.001f)
-            assertEquals(0.5f, y, 0.001f)
-        }
+        assertEquals(listOf(10.0, 100.0, 1_000.0, 10_000.0), metricRings)
+        assertTrue(metricMax > 12_287.0)
+        val r10 = SportingJourneyPolarRadarMath.calculateLogRadarFraction(10.0, metricMax)
+        val r100 = SportingJourneyPolarRadarMath.calculateLogRadarFraction(100.0, metricMax)
+        val r1k = SportingJourneyPolarRadarMath.calculateLogRadarFraction(1_000.0, metricMax)
+        val r10k = SportingJourneyPolarRadarMath.calculateLogRadarFraction(10_000.0, metricMax)
+        assertTrue("Log spacing must be strictly increasing: $r10 < $r100 < $r1k < $r10k", r10 < r100 && r100 < r1k && r1k < r10k)
+        assertEquals("10k km", formatRingScaleLabel(10_000.0, isImperial = false, includeUnit = true))
+        assertEquals("100", formatRingScaleLabel(100.0, isImperial = false, includeUnit = false))
 
-        // Wide geographic span maps symmetrically to full [0f..1f] bounds (north=0f, south=1f)
-        val wide = normalizeFootprintPoints(
-            listOf(
-                SportingFootprintPoint(48.0, 12.0), // NE -> (1f, 0f)
-                SportingFootprintPoint(47.0, 11.0)  // SW -> (0f, 1f)
+        // Imperial ring scaling uses miles converted cleanly to km
+        val (imperialRings, _) = SportingJourneyPolarRadarMath.computeRadarRingDistancesKm(
+            maxDistanceKm = 50.0,
+            isImperial = true
+        )
+        assertEquals(3, imperialRings.size) // 1, 10, 100 mi
+        assertEquals("100 mi", formatRingScaleLabel(imperialRings.last(), isImperial = true, includeUnit = true))
+
+        // Flat-map bearing matches world-map directions (Munich -> San Francisco = W/SW, Munich -> Tokyo = E/SE)
+        val sfBearing = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(48.135, 11.582, 37.775, -122.419)
+        assertEquals(CompassSector.W, SportingJourneyPolarRadarMath.bearingToCompassSector(sfBearing))
+        val tokyoBearing = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(48.135, 11.582, 35.676, 139.650)
+        assertEquals(CompassSector.E, SportingJourneyPolarRadarMath.bearingToCompassSector(tokyoBearing))
+        val canaryBearing = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(48.135, 11.582, 28.292, -16.629)
+        assertEquals(CompassSector.SW, SportingJourneyPolarRadarMath.bearingToCompassSector(canaryBearing))
+
+        // Non-finite coordinates return 0.0 immediately (never hang in longitude wrap loop)
+        assertEquals(0.0, SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(Double.NaN, 11.5, 48.0, 11.5), 0.0)
+        assertEquals(
+            0.0,
+            SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(48.0, Double.POSITIVE_INFINITY, 48.0, 11.5),
+            0.0
+        )
+        assertEquals(
+            0.0,
+            SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(48.0, 11.5, 48.0, Double.NEGATIVE_INFINITY),
+            0.0
+        )
+
+        // Zone classification & empty outer zone hiding
+        assertEquals(FootprintDistanceZone.HOME_TURF, SportingJourneyPolarRadarMath.classifyFootprintZone(9.99))
+        assertEquals(FootprintDistanceZone.REGION, SportingJourneyPolarRadarMath.classifyFootprintZone(10.0))
+        assertEquals(FootprintDistanceZone.TRAVEL, SportingJourneyPolarRadarMath.classifyFootprintZone(250.0))
+        assertEquals(FootprintDistanceZone.WORLDWIDE, SportingJourneyPolarRadarMath.classifyFootprintZone(1_000.0))
+        assertEquals(
+            listOf(FootprintDistanceZone.HOME_TURF, FootprintDistanceZone.REGION),
+            SportingJourneyPolarRadarMath.resolveVisibleZones(
+                mapOf(FootprintDistanceZone.HOME_TURF to 50, FootprintDistanceZone.REGION to 5)
             )
         )
-        assertEquals(1.0f, wide[0].first, 0.001f)
-        assertEquals(0.0f, wide[0].second, 0.001f)
-        assertEquals(0.0f, wide[1].first, 0.001f)
-        assertEquals(1.0f, wide[1].second, 0.001f)
+
+        // Exact Hamilton apportionment sums to 100 across occupied zones
+        val pcts = SportingJourneyPolarRadarMath.computeZonePercentages(
+            mapOf(
+                FootprintDistanceZone.HOME_TURF to 2_500,
+                FootprintDistanceZone.REGION to 150,
+                FootprintDistanceZone.TRAVEL to 25,
+                FootprintDistanceZone.WORLDWIDE to 1
+            )
+        )
+        assertEquals(100, pcts.values.sum())
+
+        // Magnetic snap & stepper cycling
+        val c1 = SportingFootprintCluster(1, 3, 500.0, 90.0, FootprintDistanceZone.TRAVEL, "East Trip", 11L)
+        val c2 = SportingFootprintCluster(2, 20, 4.0, 0.0, FootprintDistanceZone.HOME_TURF, "Local Loop", 12L)
+        val (c1x, c1y) = SportingJourneyPolarRadarMath.polarToCanvasPosition(500.0, 90.0, 1_080.0, 150f, 150f, 100f)
+        val snapped = SportingJourneyPolarRadarMath.findNearestSnappedCluster(
+            tapX = c1x + 10f,
+            tapY = c1y - 8f,
+            candidates = listOf(c1, c2),
+            geometry = PolarRadarGeometry(
+                centerX = 150f,
+                centerY = 150f,
+                outerRadiusPx = 100f,
+                maxScaleKm = 1_080.0
+            ),
+            hitTolerancePx = 36f
+        )
+        assertEquals(c1.id, snapped?.id)
+        assertEquals(1, computeSteppedClusterId(listOf(c1, c2), null, 1))
+        assertEquals(2, computeSteppedClusterId(listOf(c1, c2), 1, 1))
+        assertEquals(1, computeSteppedClusterId(listOf(c1, c2), 2, 1))
+        assertEquals(2, computeSteppedClusterId(listOf(c1, c2), 1, -1))
     }
 }

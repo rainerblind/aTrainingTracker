@@ -106,7 +106,8 @@ class RawDeviceDataProvider(
             polarLiveImuEnabled = getOptionalBool(cursor, DevicesDbHelper.POLAR_LIVE_IMU_ENABLED, false),
             linkedWheelPositions = wheelPos,
             wheelPositionConflicts = wheelConflicts,
-            btAddress = resolveBtAddress(cursor, id, deviceType, protocol, snapshot)
+            btAddress = resolveBtAddress(cursor, id, deviceType, protocol, snapshot),
+            footPodAutoCalibrate = getOptionalBool(cursor, DevicesDbHelper.FOOT_POD_AUTO_CALIBRATE, true)
         )
     }
 

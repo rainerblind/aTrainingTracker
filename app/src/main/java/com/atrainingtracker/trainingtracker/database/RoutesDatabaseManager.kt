@@ -366,6 +366,42 @@ class RoutesDatabaseManager private constructor(context: Context) {
     }
 
     /**
+     * Returns the initial start coordinate (`MIN(id)` in `route_points`) for every stored route
+     * in `Routes.db` without loading full path geometries (`REQ-DAT-016.3`, `ATT-10487`).
+     */
+    fun getAllRouteStartLocations(): List<LatLng> {
+        val db = getDatabase()
+        val sql = """
+            SELECT rp.${RouteContract.COLUMN_LAT}, rp.${RouteContract.COLUMN_LNG}
+            FROM ${RouteContract.TABLE_ROUTE_POINTS} rp
+            INNER JOIN (
+                SELECT rp2.${RouteContract.COLUMN_ROUTE_ID_FK}, MIN(rp2.${RouteContract.COLUMN_POINT_ID}) AS min_id
+                FROM ${RouteContract.TABLE_ROUTE_POINTS} rp2
+                INNER JOIN ${RouteContract.TABLE_ROUTES} r
+                    ON r.${RouteContract.COLUMN_ID} = rp2.${RouteContract.COLUMN_ROUTE_ID_FK}
+                GROUP BY rp2.${RouteContract.COLUMN_ROUTE_ID_FK}
+            ) first_pts
+                ON rp.${RouteContract.COLUMN_ROUTE_ID_FK} = first_pts.${RouteContract.COLUMN_ROUTE_ID_FK}
+                AND rp.${RouteContract.COLUMN_POINT_ID} = first_pts.min_id
+            WHERE rp.${RouteContract.COLUMN_LAT} IS NOT NULL
+                AND rp.${RouteContract.COLUMN_LNG} IS NOT NULL
+            ORDER BY rp.${RouteContract.COLUMN_ROUTE_ID_FK} ASC
+        """.trimIndent()
+        val starts = ArrayList<LatLng>()
+        db.rawQuery(sql, null).use { cursor ->
+            while (cursor.moveToNext()) {
+                if (cursor.isNull(0) || cursor.isNull(1)) continue
+                val lat = cursor.getDouble(0)
+                val lng = cursor.getDouble(1)
+                if (lat.isFinite() && lng.isFinite()) {
+                    starts.add(LatLng(lat, lng))
+                }
+            }
+        }
+        return starts
+    }
+
+    /**
      * Retrieves all routes with their full coordinate path and waypoints.
      * Uses batched queries for path points and waypoints to eliminate N+1 query amplification (REQ-DAT-034, ATT-4008).
      */

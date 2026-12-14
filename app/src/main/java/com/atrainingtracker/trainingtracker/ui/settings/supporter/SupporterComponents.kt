@@ -37,11 +37,13 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -73,11 +75,131 @@ import com.atrainingtracker.trainingtracker.monetization.findActivity
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.ui.branding.LauncherIconVariant
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import kotlinx.coroutines.launch
 
 /**
  * Modular subcomposables supporting [SupporterScreen] (REQ-SET-086, Rule 23).
  */
+@Composable
+internal fun OpenSourceSupporterHeroCard(
+    onOpenGitHubSponsors: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val isDark = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+    val containerColor =
+        if (isDark) TTColor.OpenSourceEmeraldContainerDark else TTColor.OpenSourceEmeraldContainerLight
+    val borderColor =
+        if (isDark) TTColor.OpenSourceEmeraldBorderDark else TTColor.OpenSourceEmeraldBorderLight
+    val onContainerColor =
+        if (isDark) TTColor.OpenSourceEmeraldOnContainerDark else TTColor.OpenSourceEmeraldOnContainerLight
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        shape = RoundedCornerShape(12.dp),
+        border = BorderStroke(1.dp, borderColor),
+        modifier = modifier.fillMaxWidth().testTag("open_source_supporter_hero_card")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+            OpenSourceHeroHeader(onContainerColor = onContainerColor)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = stringResource(R.string.supporter_open_source_body),
+                style = MaterialTheme.typography.bodyMedium,
+                color = onContainerColor.copy(alpha = 0.9f),
+                modifier = Modifier.testTag("open_source_hero_body")
+            )
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = borderColor.copy(alpha = 0.35f))
+            Spacer(modifier = Modifier.height(12.dp))
+            OpenSourceSponsorsSection(
+                borderColor = borderColor,
+                onContainerColor = onContainerColor,
+                onOpenGitHubSponsors = onOpenGitHubSponsors
+            )
+        }
+    }
+}
+
+@Composable
+private fun OpenSourceHeroHeader(onContainerColor: Color) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier.fillMaxWidth().testTag("open_source_hero_header")
+    ) {
+        Icon(
+            painter = painterResource(id = R.drawable.ic_supporter_emblem_open_source),
+            contentDescription = null,
+            tint = Color.Unspecified,
+            modifier = Modifier.size(28.dp).testTag("open_source_hero_icon")
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.supporter_open_source_title),
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = onContainerColor,
+            modifier = Modifier.weight(1f).testTag("open_source_hero_title")
+        )
+    }
+}
+
+@Composable
+private fun OpenSourceSponsorsSection(
+    borderColor: Color,
+    onContainerColor: Color,
+    onOpenGitHubSponsors: () -> Unit
+) {
+    Text(
+        text = stringResource(R.string.supporter_open_source_sponsors_body),
+        style = MaterialTheme.typography.bodySmall,
+        color = onContainerColor.copy(alpha = 0.85f),
+        modifier = Modifier.testTag("open_source_sponsors_body")
+    )
+    Spacer(modifier = Modifier.height(12.dp))
+    OutlinedButton(
+        onClick = onOpenGitHubSponsors,
+        shape = RoundedCornerShape(8.dp),
+        border = BorderStroke(1.dp, borderColor),
+        colors = ButtonDefaults.outlinedButtonColors(contentColor = onContainerColor),
+        modifier = Modifier.fillMaxWidth().testTag("open_source_sponsors_cta")
+    ) {
+        Icon(
+            imageVector = Icons.Default.Favorite,
+            contentDescription = null,
+            tint = borderColor,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = stringResource(R.string.supporter_open_source_sponsors_cta),
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
+
+internal fun openGitHubSponsorsPage(
+    context: Context,
+    allowExternalSponsorLink: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD || BuildConfig.DEBUG
+) {
+    if (!allowExternalSponsorLink) return
+    try {
+        context.startActivity(
+            Intent(Intent.ACTION_VIEW, Uri.parse("https://github.com/sponsors/rainerblind"))
+        )
+    } catch (_: Exception) {
+        Toast.makeText(
+            context,
+            context.getString(R.string.supporter_open_source_sponsors_cta),
+            Toast.LENGTH_SHORT
+        ).show()
+    }
+}
+
 @Composable
 internal fun PioneerStatusBanner(sinceYear: Int? = null) {
     Card(
@@ -641,9 +763,22 @@ private fun PioneerStatusBannerPreview() {
 
 @Preview(name = "ActiveTierBanner - Inline Top-Header Dark")
 @Composable
-private fun ActiveTierBannerPreview() {
-    ATrainingTrackerTheme(darkTheme = true) {
-        ActiveTierBanner(tier = SupporterTier.SILVER)
-    }
+private fun ActiveTierBannerPreview() = ATrainingTrackerTheme(darkTheme = true) {
+    ActiveTierBanner(SupporterTier.SILVER)
 }
+
+@Preview(name = "OpenSourceSupporterHeroCard - Light")
+@Composable
+private fun OpenSourceSupporterHeroCardLightPreview() =
+    ATrainingTrackerTheme(darkTheme = false) { OpenSourceSupporterHeroCard(onOpenGitHubSponsors = {}) }
+
+@Preview(name = "OpenSourceSupporterHeroCard - Dark")
+@Composable
+private fun OpenSourceSupporterHeroCardDarkPreview() =
+    ATrainingTrackerTheme(darkTheme = true) { OpenSourceSupporterHeroCard(onOpenGitHubSponsors = {}) }
+
+@Preview(name = "OpenSourceSupporterHeroCard - AMOLED")
+@Composable
+private fun OpenSourceSupporterHeroCardAmoledPreview() =
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) { OpenSourceSupporterHeroCard(onOpenGitHubSponsors = {}) }
 

@@ -24,10 +24,13 @@ import com.atrainingtracker.trainingtracker.routes.GeoUtils
 
 private const val SPATIAL_METERS_PER_KM = 1000.0
 private const val SPATIAL_MARGIN_DEG = 0.002 // ~220 m tolerance for bounding-box containment
-private const val MAX_FOOTPRINT_POINTS = 120
 private const val MAX_TOP_LOCATIONS = 3
 private const val METERS_PER_LAT_DEG = 111_000.0
 private const val MIN_LOCATION_RADIUS_M = 200
+private const val CLUSTER_MERGE_RATIO = 0.18
+private const val CLUSTER_MIN_MERGE_KM = 2.0
+private const val CLUSTER_MAX_MERGE_KM = 250.0
+private const val MAX_CLUSTERS_PER_ZONE = 40
 private const val RANK_HC = 0
 private const val RANK_CAT_1 = 1
 private const val RANK_CAT_2 = 2
@@ -236,14 +239,16 @@ internal object SportingJourneySpatialQueries {
         if (totalWorkouts <= 0) return null
         val topLocations = rankTopKnownLocations(knownLocations, envelopes, filter)
         val favoriteRoute = queryFavoriteRouteCluster(db, schema, filter, clusterLookup)
-        val footprintPoints = sampleFootprintPoints(envelopes)
-        val spanKm = SportingJourneyCalculator.calculateGeographicSpanKm(footprintPoints)
+        val radarResult = buildAdaptiveFootprintClusters(envelopes, knownLocations)
 
         val footprint = SportingGeographicFootprint(
             topLocations = topLocations,
             favoriteRoute = favoriteRoute,
-            footprintPoints = footprintPoints,
-            geographicSpanKm = spanKm
+            clusters = radarResult.clusters,
+            maxRadiusKm = radarResult.maxRadiusKm,
+            isHomeAnchor = radarResult.isHomeAnchor,
+            anchorLabel = radarResult.anchorLabel,
+            geographicSpanKm = radarResult.maxRadiusKm
         )
         return footprint.takeIf { it.hasContent }
     }
@@ -360,23 +365,144 @@ internal object SportingJourneySpatialQueries {
         }
     }
 
-    private fun sampleFootprintPoints(envelopes: List<WorkoutSpatialEnvelope>): List<SportingFootprintPoint> {
-        if (envelopes.isEmpty()) return emptyList()
-        val step = if (envelopes.size <= MAX_FOOTPRINT_POINTS) {
-            1
-        } else {
-            (envelopes.size + MAX_FOOTPRINT_POINTS - 1) / MAX_FOOTPRINT_POINTS
-        }
-        val points = mutableListOf<SportingFootprintPoint>()
-        var idx = 0
-        while (idx < envelopes.size && points.size < MAX_FOOTPRINT_POINTS) {
-            val env = envelopes[idx]
-            if (GeoUtils.isValidGpsCoordinate(env.centerLat, env.centerLng)) {
-                points.add(SportingFootprintPoint(env.centerLat, env.centerLng))
+    internal fun buildAdaptiveFootprintClusters(
+        envelopes: List<WorkoutSpatialEnvelope>,
+        knownLocations: List<KnownLocationMeta>
+    ): FootprintClusterResult {
+        val validEnvelopes = envelopes.filter { GeoUtils.isValidGpsCoordinate(it.centerLat, it.centerLng) }
+        if (validEnvelopes.isEmpty()) return FootprintClusterResult()
+
+        val origin = resolveOriginAnchor(knownLocations, validEnvelopes)
+        val bucketsByZone = FootprintDistanceZone.entries.associateWith { mutableListOf<MutableFootprintCluster>() }
+        var maxRadiusKm = 0.0
+
+        for (env in validEnvelopes) {
+            val distFromOriginKm = SportingJourneyCalculator.calculateHaversineKm(
+                origin.latitude,
+                origin.longitude,
+                env.centerLat,
+                env.centerLng
+            )
+            if (distFromOriginKm > maxRadiusKm) {
+                maxRadiusKm = distFromOriginKm
             }
-            idx += step
+            val zone = SportingJourneyPolarRadarMath.classifyFootprintZone(distFromOriginKm)
+            val zoneBuckets = bucketsByZone.getValue(zone)
+            val mergeRadiusKm = (distFromOriginKm * CLUSTER_MERGE_RATIO)
+                .coerceIn(CLUSTER_MIN_MERGE_KM, CLUSTER_MAX_MERGE_KM)
+            mergeEnvelopeIntoZone(env, zoneBuckets, mergeRadiusKm)
         }
-        return points
+
+        val clusters = finalizeFootprintClusters(bucketsByZone, origin)
+        return FootprintClusterResult(
+            clusters = clusters,
+            maxRadiusKm = maxRadiusKm,
+            isHomeAnchor = origin.isHome,
+            anchorLabel = origin.label
+        )
+    }
+
+    private fun resolveOriginAnchor(
+        knownLocations: List<KnownLocationMeta>,
+        validEnvelopes: List<WorkoutSpatialEnvelope>
+    ): FootprintOriginAnchor {
+        val homeLocation = knownLocations
+            .filter { it.isHome && GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+            .maxByOrNull { it.hitCount }
+        return if (homeLocation != null) {
+            FootprintOriginAnchor(
+                latitude = homeLocation.latitude,
+                longitude = homeLocation.longitude,
+                isHome = true,
+                label = homeLocation.name.trim().takeIf { it.isNotBlank() }
+            )
+        } else {
+            val sortedLats = validEnvelopes.map { it.centerLat }.sorted()
+            val sortedLngs = validEnvelopes.map { it.centerLng }.sorted()
+            FootprintOriginAnchor(
+                latitude = computeMedian(sortedLats),
+                longitude = computeMedian(sortedLngs),
+                isHome = false,
+                label = null
+            )
+        }
+    }
+
+    private fun computeMedian(sorted: List<Double>): Double {
+        val mid = sorted.size / 2
+        return if (sorted.size % 2 == 1) {
+            sorted[mid]
+        } else {
+            (sorted[mid - 1] + sorted[mid]) / 2.0
+        }
+    }
+
+    private fun mergeEnvelopeIntoZone(
+        env: WorkoutSpatialEnvelope,
+        zoneBuckets: MutableList<MutableFootprintCluster>,
+        mergeRadiusKm: Double
+    ) {
+        var bestBucket: MutableFootprintCluster? = null
+        var bestDistKm = Double.POSITIVE_INFINITY
+        for (bucket in zoneBuckets) {
+            val dKm = SportingJourneyCalculator.calculateHaversineKm(
+                bucket.centroidLat,
+                bucket.centroidLng,
+                env.centerLat,
+                env.centerLng
+            )
+            if (dKm < bestDistKm) {
+                bestDistKm = dKm
+                bestBucket = bucket
+            }
+        }
+        if (bestBucket != null && (bestDistKm <= mergeRadiusKm || zoneBuckets.size >= MAX_CLUSTERS_PER_ZONE)) {
+            bestBucket.addEnvelope(env)
+        } else {
+            zoneBuckets.add(MutableFootprintCluster(env))
+        }
+    }
+
+    private fun finalizeFootprintClusters(
+        bucketsByZone: Map<FootprintDistanceZone, MutableList<MutableFootprintCluster>>,
+        origin: FootprintOriginAnchor
+    ): List<SportingFootprintCluster> {
+        val finalized = mutableListOf<SportingFootprintCluster>()
+        var nextId = 1
+        for (zone in FootprintDistanceZone.entries) {
+            val buckets = bucketsByZone[zone].orEmpty()
+            for (bucket in buckets) {
+                val cLat = bucket.centroidLat
+                val cLng = bucket.centroidLng
+                val distKm = SportingJourneyCalculator.calculateHaversineKm(
+                    origin.latitude,
+                    origin.longitude,
+                    cLat,
+                    cLng
+                )
+                val bearingDeg = SportingJourneyPolarRadarMath.calculateFlatMapBearingDeg(
+                    origin.latitude,
+                    origin.longitude,
+                    cLat,
+                    cLng
+                )
+                finalized.add(
+                    SportingFootprintCluster(
+                        id = nextId++,
+                        workoutCount = bucket.workoutCount,
+                        distanceKm = distKm,
+                        bearingDeg = bearingDeg,
+                        zone = zone,
+                        label = bucket.resolveRepresentativeLabel(),
+                        latestWorkoutId = bucket.latestWorkoutId
+                    )
+                )
+            }
+        }
+        return finalized.sortedWith(
+            compareByDescending<SportingFootprintCluster> { it.distanceKm }
+                .thenByDescending { it.workoutCount }
+        )
     }
 
     private fun isValidEnvelope(minLat: Double, minLng: Double, maxLat: Double, maxLng: Double): Boolean =
@@ -389,5 +515,61 @@ internal object SportingJourneySpatialQueries {
         ClimbCategory.CAT_3 -> RANK_CAT_3
         ClimbCategory.CAT_4 -> RANK_CAT_4
         ClimbCategory.UNCATEGORIZED -> RANK_UNCATEGORIZED
+    }
+}
+
+internal data class FootprintClusterResult(
+    val clusters: List<SportingFootprintCluster> = emptyList(),
+    val maxRadiusKm: Double = 0.0,
+    val isHomeAnchor: Boolean = false,
+    val anchorLabel: String? = null
+)
+
+private data class FootprintOriginAnchor(
+    val latitude: Double,
+    val longitude: Double,
+    val isHome: Boolean,
+    val label: String?
+)
+
+private class MutableFootprintCluster(first: WorkoutSpatialEnvelope) {
+    var workoutCount: Int = 1
+        private set
+    private var sumLat: Double = first.centerLat
+    private var sumLng: Double = first.centerLng
+    val latestWorkoutId: Long = first.workoutId
+    private val nameCounts = LinkedHashMap<String, Int>()
+
+    val centroidLat: Double get() = sumLat / workoutCount.toDouble()
+    val centroidLng: Double get() = sumLng / workoutCount.toDouble()
+
+    init {
+        recordName(first.workoutName)
+    }
+
+    fun addEnvelope(env: WorkoutSpatialEnvelope) {
+        workoutCount++
+        sumLat += env.centerLat
+        sumLng += env.centerLng
+        recordName(env.workoutName)
+    }
+
+    fun resolveRepresentativeLabel(): String {
+        var bestName = ""
+        var bestCount = 0
+        for ((name, count) in nameCounts) {
+            if (count > bestCount) {
+                bestCount = count
+                bestName = name
+            }
+        }
+        return bestName
+    }
+
+    private fun recordName(rawName: String) {
+        val trimmed = rawName.trim()
+        if (trimmed.isNotEmpty()) {
+            nameCounts[trimmed] = (nameCounts[trimmed] ?: 0) + 1
+        }
     }
 }

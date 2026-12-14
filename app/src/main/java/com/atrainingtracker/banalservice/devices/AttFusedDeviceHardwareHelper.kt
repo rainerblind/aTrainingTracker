@@ -434,6 +434,8 @@ internal object AttFusedDeviceHardwareHelper {
             private set
         var wheelListenerRegistered: Boolean = false
             private set
+        var footPodListenerRegistered: Boolean = false
+            private set
         private var scheduler: ScheduledExecutorService? = null
         private var imuHandlerThread: HandlerThread? = null
         private var imuHandler: Handler? = null
@@ -526,6 +528,17 @@ internal object AttFusedDeviceHardwareHelper {
             } else if (!enable && wheelListenerRegistered) {
                 mySensorManager?.removeWheelMeasurementListener(listener)
                 wheelListenerRegistered = false
+            }
+        }
+
+        fun syncFootPodListener(listener: MySensorManager.FootPodMeasurementListener, enable: Boolean) {
+            if (enable && !footPodListenerRegistered) {
+                mySensorManager?.addFootPodMeasurementListener(listener)
+                footPodListenerRegistered = true
+                onMarkActive()
+            } else if (!enable && footPodListenerRegistered) {
+                mySensorManager?.removeFootPodMeasurementListener(listener)
+                footPodListenerRegistered = false
             }
         }
 

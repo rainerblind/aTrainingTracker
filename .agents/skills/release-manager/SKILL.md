@@ -55,8 +55,8 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
 
 1. `Gitflow: new Release` (Start `release/V<versionName>__<versionCode>`)
 2. `Gradle: Version: Remove -dev` (Set clean production `versionName`)
-3. `Build: Signed APK` (`app-release.apk`)
-4. `Build: Signed APP Bundle` (`app-release.aab`)
+3. `Build: Signed Open Source APK` (`:app:assembleOpensourceRelease` -> `aTrainingTracker-v<versionName>-opensource.apk` + `.sha256` for GitHub Releases)
+4. `Build: Signed Play APP Bundle` (`:app:bundlePlayRelease` -> `app-play-release.aab` + `mapping.txt` for Google Play)
 * **[MANDATORY SYSTEM & GOVERNANCE EVIDENCE GATES - ASPICE SYS.5 & SWE.2/SWE.3/SWE.5/SWE.6/SUP.1]**: `develop` is an **unreleased integration baseline** (holding Stage-6-verified `Final Review (Human)` commits for PO testing), whereas `release/*` and `V*` release tags may **only** contain human-accepted (`Erledigt`) product tickets (`REQ-PRO-142.1`). Release branch initiation (Step 1) and production release tag creation (Step 7) / Play Store distribution (Step 6) are **STRICTLY BLOCKED** if any product ticket in the release range is not `Erledigt` (`check-release-acceptance`), if mandatory weekly 4-pillar governance/verification gates are overdue (`is_weekly_review_overdue()`, `is_weekly_aspice_audit_overdue()`, `is_weekly_emulator_sweep_overdue()`, or `is_weekly_full_test_suite_overdue()`), or unless verified software and hardware-in-the-loop system evidence artifacts pass all criteria:
   - Automated Unit & Software Integration: `./gradlew :app:testDebugUnitTest` (including `INT-SWE-01..08`) + CI `AppSmokeAndroidTest.kt`
   - SYS.5: `docs/releases/<tag>/sys_verification_record.md` (per `docs/system/sys_verification_protocol.md`)
@@ -169,22 +169,25 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
      ```
    *Security Invariant*: Never store or commit passwords in the workspace working tree.
 
-2. **Compile Signed App Bundle & Universal APK**:
-   Run the release build tasks with bypass sandbox mode:
+2. **Compile & Verify Dual Release Artifacts (`playRelease` AAB + `opensourceRelease` APK)**:
+   Run the flavor-qualified dual release staging tool (or run `./gradlew :app:bundlePlayRelease :app:assembleOpensourceRelease` directly):
    ```bash
-   ./gradlew bundleRelease assembleRelease
+   python3 tools/baseline_manager.py stage-release-artifacts \
+     --version "${VERSION_NAME}" --tag "${RELEASE_TAG}" --json
    ```
+   *(Direct Gradle invocation: `./gradlew :app:bundlePlayRelease :app:assembleOpensourceRelease`.)*
 
 3. **Verify Generated Artifacts**:
-   * **App Bundle (`.aab`)**: `app/build/outputs/bundle/release/app-release.aab`
+   * **Google Play App Bundle (`playRelease` `.aab` + R8 `mapping.txt`)**: `app/build/outputs/bundle/playRelease/app-play-release.aab` (mirrored to `app/build/outputs/bundle/release/app-release.aab`) and `app/build/outputs/mapping/playRelease/mapping.txt`.
      Verify signing via jar signature:
      ```bash
-     unzip -l app/build/outputs/bundle/release/app-release.aab | grep -E "ATRAININ\.(RSA|SF)"
+     unzip -l app/build/outputs/bundle/playRelease/app-play-release.aab | grep -E "ATRAININ\.(RSA|SF)"
      ```
-   * **Universal APK (`.apk`)**: `app/build/outputs/apk/release/app-release.apk`
-     Verify signature with Android SDK `apksigner`:
+   * **GitHub Open Source APK (`opensourceRelease` `.apk` + `.sha256`)**: `app/build/outputs/apk/opensource/release/app-opensource-release.apk`, staged as `build-evidence/releases/${RELEASE_TAG}/aTrainingTracker-v${VERSION_NAME}-opensource.apk` + `.sha256`.
+     Verify signature, `applicationId == com.atrainingtracker.opensource`, and `IS_OPEN_SOURCE_BUILD == true`:
      ```bash
-     ~/Android/Sdk/build-tools/36.0.0/apksigner verify --verbose app/build/outputs/apk/release/app-release.apk
+     ~/Android/Sdk/build-tools/36.0.0/apksigner verify --verbose app/build/outputs/apk/opensource/release/app-opensource-release.apk
+     ~/Android/Sdk/build-tools/36.0.0/aapt2 dump badging app/build/outputs/apk/opensource/release/app-opensource-release.apk | grep "package: name='com.atrainingtracker.opensource'"
      ```
      Ensure `Verified using v2 scheme: true` and `Number of signers: 1`.
 
@@ -192,7 +195,7 @@ python3 tools/jira_util.py comment <RELEASE_TICKET_KEY> "h4. Release Progress: S
    * Mark steps 3 and 4 as completed `(/)` in description.
    * Post audit comment:
      ```bash
-     python3 tools/jira_util.py comment <KEY> "h4. Signed Release Artifacts Generated\n* AAB: app/build/outputs/bundle/release/app-release.aab\n* APK: app/build/outputs/apk/release/app-release.apk\n* Verification: apksigner verified v2 scheme=true, signer=aTrainingTracker"
+     python3 tools/jira_util.py comment <KEY> "h4. Dual-Flavor Signed Release Artifacts Generated\n* Play AAB (playRelease): app/build/outputs/bundle/playRelease/app-play-release.aab (ATRAININ.RSA/SF verified) + mapping.txt\n* GitHub Open Source APK (opensourceRelease): build-evidence/releases/${RELEASE_TAG}/aTrainingTracker-v${VERSION_NAME}-opensource.apk + .sha256 (apksigner v2 verified, applicationId=com.atrainingtracker.opensource, IS_OPEN_SOURCE_BUILD=true)"
      ```
 
 ---
@@ -269,13 +272,13 @@ python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evid
    * Mark step 5 as completed `(/)` in description.
 
 2. **Google Play Console Upload**:
-   * The human user (or CI) uploads `app/build/outputs/bundle/release/app-release.aab` to the **Google Play Console**.
+   * The human user (or CI) uploads `app/build/outputs/bundle/playRelease/app-play-release.aab` (staged at `build-evidence/releases/${RELEASE_TAG}/app-play-release.aab`) and `mapping.txt` to the **Google Play Console**.
    * Deploy to **Internal Testing** or **Closed Testing** track.
    * Human verifies the build on target physical test devices.
    * Mark step 6 as completed `(/)` in description.
    * Post audit comment:
      ```bash
-     python3 tools/jira_util.py comment <KEY> "h4. Play Store Upload Complete\n* Track: Internal / Closed Testing\n* Artifact: app-release.aab (V${VERSION_NAME})\n* Awaiting human verification on test devices."
+     python3 tools/jira_util.py comment <KEY> "h4. Play Store Upload Complete\n* Track: Internal / Closed Testing\n* Artifact: app-play-release.aab (V${VERSION_NAME})\n* Awaiting human verification on test devices."
      ```
 
 ---
@@ -337,7 +340,7 @@ python3 tools/jira_util.py comment <KEY> "h4. Mandatory System Verification Evid
    * Open GitHub repository release page (`https://github.com/rainerblind/aTrainingTracker/releases/new`).
    * Select tag `V${VERSION_NAME}__${VERSION_CODE}`.
    * Title: `Release V${VERSION_NAME}`.
-   * Attach `app/build/outputs/apk/release/app-release.apk` for direct download.
+   * Attach `build-evidence/releases/${RELEASE_TAG}/aTrainingTracker-v${VERSION_NAME}-opensource.apk` and `aTrainingTracker-v${VERSION_NAME}-opensource.apk.sha256` (`opensourceRelease` flavor) for direct download.
    * Add release notes summarizing completed sprint features and bug fixes.
    * Mark step 9 as completed `(/)` in description.
 
@@ -391,7 +394,7 @@ When an emergency production regression or fatal crash occurs in a deployed rele
 | :--- | :--- | :--- |
 | **Source Branch** | `develop` (unreleased integration baseline) | `release/V<ver>__<code>` → `master` |
 | **PO Approval Gate** | Weekly ticket `Play Store Open Testing Release (<YYYY>-KW<ww>)` explicitly moved by PO from Product Backlog into `Vom PO Freigegeben` (`447`; no premature `human-execution` label so `pack-sprint` pulls it) | Every product ticket in range in terminal `Erledigt` (`check-release-acceptance`, `REQ-PRO-142.1`) + 4-pillar weekly currency + `SYS.5` `sys_verification_record.md` + `verification_summary.md` (`REQ-PRO-072`) |
-| **Build & Handoff** | Local signed `:app:bundleRelease` staged to `~/.cache/att_beta_bundles/<BETA_TAG_DIR>/` (`latest` symlink) + `route-po-action` to `Bereit für PO Abnahme` (`453`) for PO Play Console `beta` upload (extensible to local Play Developer API Option B) | Production / Internal-to-Production per `ATT-170` |
+| **Build & Handoff** | Local signed `:app:bundlePlayRelease` (`playRelease` AAB + `mapping.txt`) staged to `~/.cache/att_beta_bundles/<BETA_TAG_DIR>/` (`latest` symlink) + `route-po-action` to `Bereit für PO Abnahme` (`453`) for PO Play Console `beta` upload (extensible to local Play Developer API Option B) | Production (`playRelease` AAB + `opensourceRelease` APK) / Internal-to-Production per `ATT-170` |
 | **Versioning & Tag** | Monotonic `versionCode` bump committed on local `develop`; `-PbetaVersionName=<base>-beta.<YYYY-MM-DD>` (keeps `-dev` on `develop`); immutable annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` via `baseline_manager.py tag` | Clean `versionName` on `release/*`; dual `V<ver>__<code>` & `V<ver>` tags on `master` |
 
 ### Executing Schicht Agent Runbook (Option A — No `gh` CLI or GitHub Secrets)
@@ -402,7 +405,7 @@ When an emergency production regression or fatal crash occurs in a deployed rele
      --ticket "<TICKET_KEY>" \
      --json
    ```
-   This verifies clean `develop` + `check_secrets_hygiene.py`, plans metadata (`beta-release-plan`), bumps `versionCode` in `app/build.gradle`, runs `./gradlew :app:bundleRelease -PbetaVersionName=<BETA_VERSION_NAME>`, verifies `ATRAININ.(RSA|SF)` bundle signature, generates `<= 500`-char `whatsnew-en-US`, commits `<TICKET_KEY>: bump versionCode to <VC> for <BETA_TAG>`, creates annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tag on local `develop`, and archives `app-release.aab`, `mapping.txt`, `whatsnew-en-US`, and `beta_release_evidence.json` under `~/.cache/att_beta_bundles/` with atomic `latest` symlink.
+   This verifies clean `develop` + `check_secrets_hygiene.py`, plans metadata (`beta-release-plan`), bumps `versionCode` in `app/build.gradle`, runs `./gradlew :app:bundlePlayRelease -PbetaVersionName=<BETA_VERSION_NAME>`, verifies `ATRAININ.(RSA|SF)` bundle signature on `app/build/outputs/bundle/playRelease/app-play-release.aab`, generates `<= 500`-char `whatsnew-en-US`, commits `<TICKET_KEY>: bump versionCode to <VC> for <BETA_TAG>`, creates annotated `beta/<YYYY-MM-DD>_<SCHICHT_SLUG>` tag on local `develop`, and archives `app-release.aab`, `mapping.txt`, `whatsnew-en-US`, and `beta_release_evidence.json` under `~/.cache/att_beta_bundles/` with atomic `latest` symlink.
 2. **Post Structured Jira Handoff Comment**:
    Read `beta_release_evidence.json` (using `jira_handoff_comment` or formatting exact local paths `app-release.aab`/`mapping.txt`, `versionName`/`versionCode`, `beta_tag`, Play Store release name, and copy-pasteable What's New text) and post onto `<TICKET_KEY>`:
    ```bash

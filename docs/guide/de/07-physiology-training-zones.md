@@ -33,9 +33,9 @@ Wissenschaftlich fundierte Trainingssteuerung erfordert präzise physiologische 
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 7.2 Wissenschaftliche Leistungsmetriken: WP, RI, Load, W'bal & EF
+## 7.2 Wissenschaftliche Leistungsmetriken & Zonen-Histogramme
 
-Während und nach deinen Einheiten berechnet **aTrainingTracker** modernste trainingswissenschaftliche Kennzahlen:
+Während und nach deinen Einheiten berechnet **aTrainingTracker** modernste trainingswissenschaftliche Kennzahlen und detaillierte Verteilungs-Histogramme:
 
 - **Gewichtete Leistung ($\text{WP}$)**: Gewichtete Wattleistung, die den physiologischen Stress ungleichmäßiger Belastungen (Antritte, Anstiege, Abfahrten) realistisch abbildet.
 - **Relative Intensität ($\text{RI}$)**: Verhältnis von WP zu deiner aktuellen FTP ($\text{RI} = \text{WP} / \text{FTP}$).
@@ -43,11 +43,12 @@ Während und nach deinen Einheiten berechnet **aTrainingTracker** modernste trai
   $$\text{Load} = \frac{t \times \text{WP} \times \text{RI}}{\text{FTP} \times 3600} \times 100$$
 - **Skiba Anaerober Akku ($W'_{\text{bal}}$)**: Zeigt in Echtzeit, wie viele Kilojoule deiner anaeroben Energiereserve aktuell noch verfügbar sind und wie schnell sich dein Akku bei Fahrten unterhalb von CP regeneriert.
 - **Effizienzfaktor ($\text{EF}$) & Aerobe Entkopplung ($\text{Pw:Hr}$)**: Verhältnis von Leistung zu Herzfrequenz. Ein Drift von $\text{Pw:Hr} > 5\%$ signalisiert kardiovaskuläre Ermüdung.
+- **Leistungs- & HF-Histogramme**: Im Reiter **Zonen** schaltest du jederzeit zwischen *Balken*, *Säulen* und hochaufgelöstem *Histogramm* um, um die genaue Zeitverteilung über deine Leistungs- und Pulsklassen abzulesen.
 
 </td>
 <td width="35%" valign="top" align="center">
-  <a href="../img/07_power_distribution.png"><img src="../img/07_power_distribution.png" width="240" alt="Leistungsverteilung & W'-Bilanz" /></a>
-  <br/><sub><em>Telemetrie-Zeitreihen mit W'-Bilanz (Anaerober Akku)</em></sub>
+  <a href="../img/07_power_distribution.png"><img src="../img/07_power_distribution.png" width="240" alt="Leistungs- und Herzfrequenzverteilung" /></a>
+  <br/><sub><em>Herzfrequenz- & Leistungszonen-Histogramme im Zonen-Tab</em></sub>
 </td>
 </tr>
 </table>
@@ -73,6 +74,38 @@ Die integrierte Belastungssteuerung visualisiert deinen langfristigen Formaufbau
 <td width="35%" valign="top" align="center">
   <a href="../img/07_telemetry_charts.png"><img src="../img/07_telemetry_charts.png" width="240" alt="Belastungssteuerung (Training Load & Form)" /></a>
   <br/><sub><em>Verlaufskurven der Belastungssteuerung (Fitness, Ermüdung, Form)</em></sub>
+</td>
+</tr>
+</table>
+
+---
+
+<a id="hrv-dfa-a1-readiness"></a>
+
+<table>
+<tr>
+<td width="65%" valign="top" markdown="1">
+
+## 7.4 HRV, Live-DFA-α1 & Morning Readiness
+
+Ab Version 5.0.0 bietet **aTrainingTracker** eine vollständige Herzfrequenzvariabilitäts-Suite für aerobe Schwellensteuerung und tägliche Erholungsdiagnostik:
+
+- **Beat-to-Beat RR-Intervall-Streaming**: Empfohlen wird ein ungeglätteter EKG-Brustgurt (z. B. *Polar H10*, *Polar H9*, *Garmin HRM-Dual / Pro / Pro Plus*). Sensoren mit interner Firmware-Glättung erkennt die App automatisch und warnt dich vor verzerrten RR-Daten.
+- **Live-Cockpit-Kacheln (`DFA α1`, `rMSSD`, `SDNN`, `Art. %`)**:
+  - **DFA α1** wird gleitend über ein 2-Minuten-Fenster (alle 5 Sekunden aktualisiert) berechnet, **rMSSD** über 60 Sekunden.
+  - Der **3-Zonen-Balken** zeigt dir auf einen Blick deine aktuelle vegetative Belastung: **Aerob > 0,75** (Grün, Zone 2), **Schwellenübergang 0,50–0,75** (Orange, Zone 3) und **Anaerob < 0,50** (Rot, Zone 4).
+  - Die Artefaktgrenze (Standard `5,0 %`, einstellbar `3,0 %–5,0 %`) unterdrückt verrauschte Fenster automatisch.
+- **HRV-Tab in `Profil & Zonen` & Geführter DFA-α1-Schwellentest**:
+  - Passe im Reiter **HRV (DFA α1)** deine persönlichen Schwellen `T1` (Standard `0,75`) und `T2` (Standard `0,50`) sowie die Kacheldarstellung an.
+  - Starte direkt über **Geführten Schwellentest starten** einen **Progressiven Stufentest** (3- oder 4-Minuten-Stufen) oder einen **Kontinuierlichen Rampentest** (MRT-korrigiert) für Radfahren (Watt) oder Laufen (Pace). Sobald DFA α1 für 60 s unter `0,45` fällt, meldet der Test die vollständige Erfassung von `HRVT1` und `HRVT2` – ohne Ausbelastung.
+- **Morgendlicher HRV-Check & Health Connect**:
+  - Miss direkt nach dem Aufwachen 60 s oder 120 s in Ruhe (EKG-Brustgurt oder *Polar Verity Sense* optisches PPI in einer separaten optischen Baseline, inkl. automatischer Verlängerung bei Bewegungsartefakten) und kombiniere die Messung optional mit **Morgenschlaf & Wohlbefinden** (Schlafdauer, Schlafqualität, Energie, Muskelgefühl, Kontext-Tags).
+  - Im **HRV-Bereitschaftstrend** vergleichst du deinen 7-Tage-Schnitt gegen den 60-Tage-SWC-Korridor. Optional importiert **aTrainingTracker** nächtliche Ruhe-HRV-, Ruhepuls- und Schlafdaten lokal aus **Android Health Connect**.
+
+</td>
+<td width="35%" valign="top" align="center">
+  <a href="../img/07_hrv_dfa_a1.png"><img src="../img/07_hrv_dfa_a1.png" width="240" alt="HRV (DFA α1) Zonen & Schwellentest" /></a>
+  <br/><sub><em>Reiter HRV (DFA α1) in Profil & Zonen mit 3-Zonen-Balken & Stufentest</em></sub>
 </td>
 </tr>
 </table>

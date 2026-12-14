@@ -233,4 +233,30 @@ class SportingJourneyCardRendererTest {
             minimalBitmap.sameAs(circadianBitmap)
         )
     }
+
+    @Tst("TST-UI-2811.2")
+    @Test
+    fun testRenderBitmap_openSourceSmaragdTierRendersDistinctCard_tstUi2811_2() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val data = richJourneyData()
+        val osBitmap = SportingJourneyCardRenderer.renderBitmapSync(
+            context = context,
+            data = data,
+            tier = SupporterTier.OPEN_SOURCE,
+            theme = PassportCardTheme.DARK_OBSIDIAN,
+            isImperial = false,
+            locale = Locale.US
+        )
+        val freeBitmap = SportingJourneyCardRenderer.renderBitmapSync(
+            context = context,
+            data = data,
+            tier = SupporterTier.FREE,
+            theme = PassportCardTheme.DARK_OBSIDIAN,
+            isImperial = false,
+            locale = Locale.US
+        )
+        assertEquals(1080, osBitmap.width)
+        assertEquals(1350, osBitmap.height)
+        assertFalse("OPEN_SOURCE Smaragd passport card must visually differ from FREE card", osBitmap.sameAs(freeBitmap))
+    }
 }

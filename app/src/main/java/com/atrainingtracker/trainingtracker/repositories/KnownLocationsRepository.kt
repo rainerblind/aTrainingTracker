@@ -24,6 +24,7 @@ import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.trainingtracker.database.ExtremaType
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.KnownLocationsGeometryMath
+import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
@@ -89,7 +90,8 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     private val elevationService: ElevationService = ElevationService.getInstance(),
     dbDispatcher: CoroutineDispatcher? = null,
     workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager? = null,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    routesDatabaseManager: RoutesDatabaseManager? = null
 ) {
     @VisibleForTesting
     internal val ownedDbDispatcher: ExecutorCoroutineDispatcher? = if (dbDispatcher == null) {
@@ -104,8 +106,16 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
 
     private val effectiveDbDispatcher: CoroutineDispatcher = dbDispatcher ?: ownedDbDispatcher!!
 
+    @Suppress("TooGenericExceptionCaught")
     private val summariesDbManager: WorkoutSummariesDatabaseManager? = workoutSummariesDatabaseManager ?: try {
         WorkoutSummariesDatabaseManager.getInstance(context)
+    } catch (_: Throwable) {
+        null
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private val routesDbManager: RoutesDatabaseManager? = routesDatabaseManager ?: try {
+        RoutesDatabaseManager.getInstance(context)
     } catch (_: Throwable) {
         null
     }
@@ -127,18 +137,45 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     }
 
     /**
-     * ATT-1734 / REQ-DAT-016: Reconciles hitCount for all known locations against authoritative
-     * workout start records in SQLite. Self-heals historical bloated start counts.
+     * ATT-1734 / ATT-10487 / REQ-DAT-016: Reconciles hitCount for all known locations against
+     * authoritative workout start records in SQLite and safely prunes non-manual, unlocked,
+     * non-home 0-start orphans that do not anchor any stored Route.
      */
     open suspend fun reconcileHitCounts(): Int = withContext(effectiveDbDispatcher) {
-        val startLocations = runCatchingCancellable {
-            summariesDbManager?.allWorkoutStartLocations ?: emptyList()
-        }.getOrDefault(emptyList())
-        val reconciled = databaseManager.reconcileHitCountsWithWorkoutSummaries(startLocations)
+        val reconciled = reconcileHitCountsInternal(pruneOrphans = true)
         if (reconciled > 0) {
             loadLocations()
         }
         reconciled
+    }
+
+    private fun reconcileHitCountsInternal(pruneOrphans: Boolean): Int {
+        val startLocations = summariesDbManager?.let { db ->
+            runCatchingCancellable { db.allWorkoutStartLocations }
+                .onFailure { e ->
+                    runCatching { Log.w(TAG, "WorkoutSummaries unavailable during reconciliation; skipping prune", e) }
+                }
+                .getOrNull()
+        }
+        if (startLocations == null) {
+            return 0
+        }
+        val routeStartLocations = if (pruneOrphans) {
+            routesDbManager?.let { db ->
+                runCatchingCancellable { db.getAllRouteStartLocations() }
+                    .onFailure { e ->
+                        runCatching { Log.w(TAG, "Routes DB unavailable during reconciliation; skipping prune", e) }
+                    }
+                    .getOrNull()
+            }
+        } else {
+            null
+        }
+        return if (routeStartLocations != null) {
+            databaseManager.reconcileHitCountsWithWorkoutSummaries(startLocations, routeStartLocations)
+        } else {
+            databaseManager.reconcileHitCountsWithWorkoutSummaries(startLocations)
+        }
     }
 
     /**
@@ -203,7 +240,8 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
     }
 
     /**
-     * Manually adds a new known location and refreshes reactive state (REQ-UI-470.3).
+     * Manually adds a new known location, reconciles against existing workout starts, and refreshes
+     * reactive state (`REQ-UI-470.3`, `REQ-DAT-016.6`, `ATT-10487`).
      */
     open suspend fun addLocation(
         name: String,
@@ -217,13 +255,14 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         val created = databaseManager.addNewLocation(
             name, altitude, radius, latLng.latitude, latLng.longitude,
             com.atrainingtracker.trainingtracker.database.ExtremaType.START,
-            isLocked, source
+            isLocked, source, 0
         ) ?: return@withContext null
         if (isHome) {
             databaseManager.setHomeLocation(created.id)
         }
-        loadLocations()
-        KnownLocationItem(
+        reconcileHitCountsInternal(pruneOrphans = false)
+        val items = loadLocations()
+        items.firstOrNull { it.id == created.id } ?: KnownLocationItem(
             id = created.id,
             name = created.name ?: name,
             altitude = created.altitude,
@@ -388,8 +427,11 @@ open class KnownLocationsRepository @VisibleForTesting constructor(
         isLocked: Boolean
     ): KnownLocationsDatabaseManager.MyLocation? = withContext(effectiveDbDispatcher) {
         val res = databaseManager.upsertLocationByGeofence(latLng, altitude, name, extremaType, source, isLocked)
+        if (res != null && source == ElevationSource.MANUAL_USER) {
+            reconcileHitCountsInternal(pruneOrphans = false)
+        }
         loadLocations()
-        res
+        if (res != null) databaseManager.getMyLocation(res.id) ?: res else null
     }
 
     open fun recordWorkoutStart(latLng: LatLng?, altitude: Double? = null) {

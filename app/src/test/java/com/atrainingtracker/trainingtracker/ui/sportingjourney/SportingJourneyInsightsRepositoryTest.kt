@@ -416,8 +416,9 @@ class SportingJourneyInsightsRepositoryTest {
         assertEquals("Isar Valley Loop", favRoute.name)
         assertEquals(2, favRoute.visitCount)
         assertEquals(w2, favRoute.latestWorkoutId)
-        assertEquals(2, footprint.footprintPoints.size)
-        assertTrue(footprint.geographicSpanKm > 10.0)
+        assertTrue(footprint.hasRadarData)
+        assertEquals(2, footprint.clusters.sumOf { it.workoutCount })
+        assertTrue(footprint.maxRadiusKm > 10.0)
 
         // Photo memories (existing file retained, missing file ignored)
         assertEquals(1, insights.photoMemories.size)
@@ -485,6 +486,86 @@ class SportingJourneyInsightsRepositoryTest {
         } finally {
             TimeZone.setDefault(originalTz)
         }
+    }
+
+    @Tst("TST-SPT-009")
+    @Test
+    fun testPolarRadarClustering_preservesIsolatedOutlierAmong2500LocalWorkoutsAndNoHomeMedianFallback() {
+        // AC1: 2,500 local workouts (<10 km from Munich) + 1 isolated 9,420 km workout in San Francisco
+        // plus Null-Island (0.0, 0.0) entries that must be rejected.
+        val envelopes = ArrayList<WorkoutSpatialEnvelope>(2_505)
+        envelopes.add(
+            WorkoutSpatialEnvelope(
+                workoutId = 99_999L,
+                workoutName = "Golden Gate Ride",
+                ascendingM = 620,
+                minLat = 37.76,
+                minLng = -122.44,
+                maxLat = 37.79,
+                maxLng = -122.40
+            )
+        )
+        for (i in 1..2_500) {
+            val jitterLat = (i % 10) * 0.0005
+            val jitterLng = ((i / 10) % 10) * 0.0005
+            envelopes.add(
+                WorkoutSpatialEnvelope(
+                    workoutId = i.toLong(),
+                    workoutName = if (i % 3 == 0) "Isar Loop" else "Morning Commute",
+                    ascendingM = 120,
+                    minLat = 48.130 + jitterLat,
+                    minLng = 11.578 + jitterLng,
+                    maxLat = 48.140 + jitterLat,
+                    maxLng = 11.586 + jitterLng
+                )
+            )
+        }
+        envelopes.add(WorkoutSpatialEnvelope(88_888L, "Null Island", 0, 0.0, 0.0, 0.0, 0.0))
+
+        val homeKnownLocations = listOf(
+            KnownLocationMeta(
+                name = "Home Munich",
+                latitude = 48.1351,
+                longitude = 11.5820,
+                radiusMeters = 300,
+                hitCount = 2_500,
+                isHome = true
+            )
+        )
+
+        val homeAnchored = SportingJourneySpatialQueries.buildAdaptiveFootprintClusters(
+            envelopes = envelopes,
+            knownLocations = homeKnownLocations
+        )
+        assertTrue(homeAnchored.isHomeAnchor)
+        assertEquals("Home Munich", homeAnchored.anchorLabel)
+        assertEquals(2_501, homeAnchored.clusters.sumOf { it.workoutCount })
+        assertTrue("True max radius must reflect San Francisco (>9,000 km)", homeAnchored.maxRadiusKm > 9_000.0)
+        val sfCluster = homeAnchored.clusters.first { it.zone == FootprintDistanceZone.WORLDWIDE }
+        assertEquals(1, sfCluster.workoutCount)
+        assertEquals("Golden Gate Ride", sfCluster.label)
+        assertEquals(99_999L, sfCluster.latestWorkoutId)
+        val homeCluster = homeAnchored.clusters.first { it.zone == FootprintDistanceZone.HOME_TURF }
+        assertEquals(2_500, homeCluster.workoutCount)
+        assertEquals("Morning Commute", homeCluster.label)
+
+        // AC2: Zero isHome locations -> falls back cleanly to outlier-resistant median workout centroid
+        val medianFallback = SportingJourneySpatialQueries.buildAdaptiveFootprintClusters(
+            envelopes = envelopes,
+            knownLocations = emptyList()
+        )
+        assertTrue(!medianFallback.isHomeAnchor)
+        assertNull(medianFallback.anchorLabel)
+        assertEquals(2_501, medianFallback.clusters.sumOf { it.workoutCount })
+        assertTrue("Median fallback must stay anchored near Munich so SF stays >9,000 km", medianFallback.maxRadiusKm > 9_000.0)
+        assertEquals(1, medianFallback.clusters.first { it.zone == FootprintDistanceZone.WORLDWIDE }.workoutCount)
+
+        // AC6: Only Null-Island coordinates -> empty clusters (radar omitted)
+        val nullOnly = SportingJourneySpatialQueries.buildAdaptiveFootprintClusters(
+            envelopes = listOf(WorkoutSpatialEnvelope(1L, "Indoor", 0, 0.0, 0.0, 0.0, 0.0)),
+            knownLocations = homeKnownLocations
+        )
+        assertTrue(nullOnly.clusters.isEmpty())
     }
 
     private fun insertWorkout(

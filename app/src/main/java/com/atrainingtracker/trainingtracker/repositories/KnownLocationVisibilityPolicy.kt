@@ -27,23 +27,18 @@ import com.atrainingtracker.trainingtracker.elevation.ElevationSource
  * A [KnownLocationItem] is visible on the Main Map iff at least one of the following holds:
  * 1. It is explicitly focused / deep-linked (e.g., opened via "Show on Map" / [focusedLocationId]).
  * 2. It is the athlete's designated Home base (`item.isHome`).
- * 3. It is a manually created or user-maintained location (`item.hitCount == 0` or
- *    `item.source == ElevationSource.MANUAL_USER`).
+ * 3. It is a manually created or user-maintained location (`item.source == ElevationSource.MANUAL_USER`).
  * 4. Its recorded visit frequency meets or exceeds the configured threshold (`item.hitCount >= minStarts`).
  */
 object KnownLocationVisibilityPolicy {
 
     /**
-     * Returns `true` if [item] is a manually created or user-maintained location
-     * (`item.hitCount == 0`, `effectiveStarts == 0`, or `item.source == ElevationSource.MANUAL_USER`)
-     * (`REQ-UI-466.1`, `ATT-10326`, `ATT-10333`).
+     * Returns `true` strictly if [item] is a manually created or user-maintained location
+     * (`item.source == ElevationSource.MANUAL_USER`) (`REQ-UI-466.1`, `ATT-10326`, `ATT-10333`, `ATT-10487`).
      */
     fun isManualLocation(
-        item: KnownLocationItem,
-        effectiveStarts: Int = item.hitCount
-    ): Boolean = item.hitCount == 0 ||
-        effectiveStarts == 0 ||
-        item.source == ElevationSource.MANUAL_USER
+        item: KnownLocationItem
+    ): Boolean = item.source == ElevationSource.MANUAL_USER
 
     /**
      * Evaluates whether [item] should be shown on the Main Map for threshold [minStarts]

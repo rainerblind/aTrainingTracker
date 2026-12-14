@@ -246,6 +246,7 @@ class TrackerServiceMainThreadSqlOffloadTest {
         }
         val mockBanal = mockk<BANALServiceComm>(relaxed = true)
         every { mockBanal.getBSportType() } returns BSportType.BIKE
+        every { mockBanal.getUserSelectedBSportType() } returns null
         every { mockBanal.getGCDataString() } returns "gc"
         every { mockBanal.getDatabaseIdsOfActiveRemoteDevices() } returns emptyList()
         service.setBanalComm(mockBanal)

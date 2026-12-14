@@ -277,9 +277,9 @@ class ItpmsCalibrationCarryOverStoreTest {
             Dispatchers.resetMain()
         }
 
-        // 7. AC-5: Schema versions remain directly tracked via DatabaseSchemaRegistry (EquipmentDbHelper bumped to v6 in ATT-10136)
-        assertEquals(18, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
-        assertEquals(6, EquipmentDbHelper.DB_VERSION)
+        // 7. AC-5: Schema versions remain directly tracked via DatabaseSchemaRegistry (Devices.db v19 / Equipment.db v7 in ATT-10477)
+        assertEquals(19, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
+        assertEquals(7, EquipmentDbHelper.DB_VERSION)
     }
 
     // REQ-SEN-041.4 / TST-SEN-041.4 (Bounce 1/5): EditDeviceViewModel Cancel preserves carry-over; Save wipes including consecutive -1.0 reset

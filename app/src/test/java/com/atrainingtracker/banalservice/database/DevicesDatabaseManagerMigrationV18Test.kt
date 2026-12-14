@@ -87,15 +87,15 @@ class DevicesDatabaseManagerMigrationV18Test {
         ).forEach { name -> context.deleteDatabase(name) }
     }
 
-    // TST-FIL-072.1: DB_VERSION == 18 & DatabaseSchemaRegistry parity
+    // TST-FIL-072.1: DB_VERSION >= 18 & DatabaseSchemaRegistry parity
     @Test
     fun dbVersion18_andSchemaRegistryParity_tstFil072_1() {
-        assertEquals(18, Db.DB_VERSION)
-        assertEquals(18, DatabaseSchemaRegistry.getMaxSupportedVersion(Db.DB_NAME))
+        assertTrue(Db.DB_VERSION >= 18)
+        assertEquals(Db.DB_VERSION, DatabaseSchemaRegistry.getMaxSupportedVersion(Db.DB_NAME))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 16))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 17))
         assertTrue(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 18))
-        assertFalse(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, 19))
+        assertFalse(DatabaseSchemaRegistry.isVersionSupported(Db.DB_NAME, Db.DB_VERSION + 1))
     }
 
     // TST-FIL-072.1: Fresh onCreate (case 18) seeds strictly 3 Smartphone rows (0 Baro/DEM) & matches onUpgrade schema
@@ -124,7 +124,7 @@ class DevicesDatabaseManagerMigrationV18Test {
         insertRow(upgradedDb, DeviceType.ATT_FUSED, paired = 0, name = "ATT Fused")
         insertRow(upgradedDb, DeviceType.ALTITUDE_FROM_PRESSURE, paired = 1, name = "Barometer")
         insertRow(upgradedDb, DeviceType.ALTITUDE_FROM_POSITION, paired = 0, name = "Topographic Elevation (DEM)")
-        helper.onUpgrade(upgradedDb, 17, 18)
+        helper.onUpgrade(upgradedDb, 17, Db.DB_VERSION)
 
         assertEquals(readColumns(freshDb), readColumns(upgradedDb))
 

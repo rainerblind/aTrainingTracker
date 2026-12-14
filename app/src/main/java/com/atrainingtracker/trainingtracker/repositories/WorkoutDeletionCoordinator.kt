@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutMutationEvent
 import com.atrainingtracker.trainingtracker.ui.aftermath.toClusterWorkoutSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusRepository
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import kotlinx.coroutines.runBlocking
 
 /**
  * Encapsulated cross-database workout deletion coordinator (`REQ-DAT-049.1`–`.3`, `ATT-9607`).
@@ -55,7 +56,10 @@ internal class WorkoutDeletionCoordinator(
     private val resolvePreDeleteWorkout: (Long) -> WorkoutData?,
     private val onEvictCaches: (Long) -> Unit,
     private val onRemoveFromAllWorkouts: (Set<Long>) -> Unit,
-    private val onEmitMutationEvent: (WorkoutMutationEvent) -> Unit
+    private val onEmitMutationEvent: (WorkoutMutationEvent) -> Unit,
+    private val knownLocationsRepoProvider: () -> KnownLocationsRepository? = {
+        KnownLocationsRepository.getInstance(application)
+    }
 ) {
 
     /**
@@ -94,6 +98,7 @@ internal class WorkoutDeletionCoordinator(
                 syncClusterRepositorySafely(clusterId)
             }
         }
+        reconcileKnownLocationsSafely()
 
         if (emitEvent) {
             onEmitMutationEvent(
@@ -160,6 +165,7 @@ internal class WorkoutDeletionCoordinator(
             syncClusterRepositorySafely(clusterId)
         }
         if (deletedIds.isNotEmpty()) {
+            reconcileKnownLocationsSafely()
             onEmitMutationEvent(WorkoutMutationEvent.BulkDeleted(deletedIds))
         }
         return allSucceeded
@@ -178,6 +184,7 @@ internal class WorkoutDeletionCoordinator(
             updateClusterEngineSafely(preDeleteWorkout)
             syncClusterRepositorySafely(clusterId)
         }
+        reconcileKnownLocationsSafely()
 
         onEmitMutationEvent(
             WorkoutMutationEvent.Deleted(
@@ -284,6 +291,15 @@ internal class WorkoutDeletionCoordinator(
         runIsolated("Could not sync cluster repository for clusterId=$clusterId") {
             WorkoutClusterRepository.getInstance(application)
                 .syncClusterAfterWorkoutDeletion(clusterId)
+        }
+    }
+
+    private fun reconcileKnownLocationsSafely() {
+        runIsolated("Could not reconcile known locations after workout deletion") {
+            val repo = knownLocationsRepoProvider() ?: return@runIsolated
+            runBlocking {
+                repo.reconcileHitCounts()
+            }
         }
     }
 

@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.130  
+**Version**: 1.0.133  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Tests**: 139
+**Total Tests**: 140
 
 ---
 
@@ -2194,6 +2194,25 @@
 
 ---
 
+### TST-SET-151: **Open Source Product Flavor, Side-by-Side Manifest, `SupporterTier.OPEN_SOURCE` Entitlement & Play Billing No-Op Verification (`ATT-10384`)** [Verified]
+- **Requirement(s)**: `REQ-SET-151`
+- **Component**: `app/build.gradle`, `AndroidManifest.xml`, `app/src/opensource/AndroidManifest.xml`, `SupporterTier.kt`, `ProFeatureManager.kt`, `SupporterPurchaseProcessor.kt`, `SupporterBillingClient.kt`, `SupporterOfferSelector.kt`, `GarageLeagueDetector.kt`
+- **Jira**: `ATT-10384`
+- **Test Procedure**:
+  1. *Gradle Product Flavors, Crashlytics/GoogleServices Isolation & Compatibility Aliases (`TST-SET-151.1`, `ManifestAndBuildConfigContractTest`, `ReleaseCiAndLintConfigContractTest`)*:
+     • Assert `app/build.gradle` declares `flavorDimensions += "distribution"`, `play` (`isDefault = true`, `IS_OPEN_SOURCE_BUILD = false`), `opensource` (`applicationIdSuffix = ".opensource"`, `IS_OPEN_SOURCE_BUILD = true`), disables `Opensource` `*GoogleServices*`/`*Crashlytics*` tasks, wires Robolectric-safe `testDebugUnitTest` (`inputs.files` + `generatePlayDebugUnitTestConfig`), lazy Kover/compile/lint aliases, and `finalizedBy` output/lint mirrors without re-registering AGP aggregate tasks.
+     • Execute `:app:testDebugUnitTest --rerun --tests ...`, `:app:testOpensourceDebugUnitTest --rerun --tests ...`, `:app:assembleDebug`, `:app:assembleOpensourceDebug`, `:app:compileDebugUnitTestKotlin`, `:app:lintDebug -PskipTestSourceLint=true`, and `:app:lintVitalOpensourceRelease`.
+  2. *Side-by-Side Manifest Authority Scoping & Flavor Overlay (`TST-SET-151.2`, `ManifestAndBuildConfigContractTest`, `SupporterBadgeContractTest`, Live Emulator)*:
+     • Verify all `<provider>` `android:authorities` in `AndroidManifest.xml` use `${applicationId}` placeholders (`FileProvider`, `InitializationProvider`), `MainActivityOpenSource` is declared with `enabled="false"` in `main`, and the `opensource` manifest overlay flips `MainActivityOpenSource` `enabled="true"`, `MainActivityStandard` `enabled="false"`, and `firebase_crashlytics_collection_enabled=false`.
+     • Install both `playDebug` (`com.atrainingtracker.debug`) and `opensourceDebug` (`com.atrainingtracker.opensource.debug`) simultaneously on `emulator-5554` confirming zero `INSTALL_FAILED_CONFLICTING_PROVIDER` errors and clean launch with zero crash logcat entries.
+  3. *`SupporterTier.OPEN_SOURCE` Entitlement, `SupporterPurchaseProcessor` & Garage Nudge Suppression (`TST-SET-151.3`, `ProFeatureManagerTest`, `SupporterPurchaseProcessorTest`, `GarageLeagueDetectorTest`)*:
+     • Verify `ProFeatureManager.resolveEffectiveTier` returns `OPEN_SOURCE` (`isPro == true`) when `isOpenSourceBuild == true` (and `AUTO` override), honors `FORCE_OPEN_SOURCE` / `FORCE_FREE` when `isDebug == true`, rejects persisted `OPEN_SOURCE` back to `FREE` when `isOpenSourceBuild == false`, allows unlimited external sensor pairing (`isDevicePairingAllowed(10) == true`), verifies `SupporterPurchaseProcessor` excludes `OPEN_SOURCE` from `isPaidPersisted` (falling back to `BRONZE` on untagged purchase), and verifies `GarageLeagueDetector.shouldTriggerNudge` returns `null` for `OPEN_SOURCE`.
+  4. *`SupporterBillingClient` No-Op & Trial Offer Suppression (`TST-SET-151.4`, `SupporterBillingClientTest`, `SupporterOfferSelectorTest`)*:
+     • Verify `SupporterBillingClient` configured with `isOpenSourceBuild = true` invokes `billingClientFactory` `0` times across `refreshOffers()`, `refreshPurchases()`, and `launchSubscriptionFlow(...)` (returning `false` with `0` `PurchaseError` emissions), and verify `SupporterOfferSelector.isTrialEligibleUser(OPEN_SOURCE, false) == false` and `selectPreferredOffer` / `hasAnyEligibleYearlyTrial` suppress all trial offers.
+- **Verification Evidence**: Verified (`ATT-10384`, `333/333 PASS` on `:app:testDebugUnitTest` across 37 targeted suites + `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, `:app:detekt` `0` findings, `:app:assemblePlayDebug` + `:app:mirrorPlayDebugApk` + `:app:assembleOpensourceDebug` PASS, live side-by-side install of `com.atrainingtracker.debug` + `com.atrainingtracker.opensource.debug` on `emulator-5554` with `0` provider collisions & `CRASH_LOGCAT_COUNT=0`): `ManifestAndBuildConfigContractTest#testBuildGradle_openSourceDistributionFlavorAndCompatibilityAliasesContract_tstSet151_1`, `ManifestAndBuildConfigContractTest#testManifest_openSourceFlavorOverlayAndApplicationIdScopedAuthorities_tstSet151_2` (`12/12`), `ProFeatureManagerTest#testOpenSourceBuildResolvesOpenSourceTierAndSanitizesPlayFlavor_tstSet151_3` (`12/12`), `SupporterPurchaseProcessorTest#resolveEntitlement_untaggedPurchaseWithPersistedOpenSource_fallsBackToBronzeNotOpenSource_tstSet151_3` (`8/8`), `SupporterBillingClientTest#openSourceBuild_isCleanNoOp_zeroBillingClientCreationOrErrors_tstSet151_4` (`17/17`), `SupporterOfferSelectorTest#openSourceTier_suppressesFreeTrialEligibilityAndSelection_tstSet151_4` (`7/7`), `GarageLeagueDetectorTest#shouldTriggerNudge_suppressedForOpenSourceTier_tstSet151_4` (`19/19`). Evidence bundle: `docs/engineering/test_evidence/tickets/ATT-10384/`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -2325,3 +2344,6 @@
 | `1.0.128` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Added `TST-SET-150` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-150`) covering cold-start Pro/Pioneer hydration gating, off-Main `SensorQuotaReconciliationManager` dispatch + safe `Context` + Pro-safe dismiss guard, `ProFeatureManager`/`GarageLeagueDetector` `ioDispatcher` + cancellation/hydration hygiene, and `SupporterBillingClient` `CoroutineExceptionHandler` + `runCatchingCancellable` + `PENDING` `pendingLaunchedBasePlanId` preservation (`N/A - 0 string changes`). |
 | `1.0.129` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Gate 3 (`ATT-10456`) Rev 1 alignment of `TST-SET-150.1`/`.2`: added atomic single-flow `hydratedEffectiveTier` (`_pioneerCheckState`), in-app Pro activation sheet clearing, `reconciliationMutex` concurrent serialization with in-lock dismiss read, and symmetric Pro-safe confirm/dismiss verification. |
 | `1.0.130` | 2026-12-11 | Lane 2 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Promoted `TST-SET-150` (`.1`–`.4`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`112/112 PASS` across 11 targeted JVM/Contract suites; live `emulator-5554` cold-start/resume/All Sensors verification + `read_file` PNG inspection; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10212/`). |
+| `1.0.131` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `TST-SET-151` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-151`) covering Gradle `distribution` flavors + AGP 9 compatibility aliases, side-by-side `playDebug` + `opensourceDebug` emulator co-installation, `ProFeatureManager`/`GarageLeagueDetector` `OPEN_SOURCE` entitlement, and `SupporterBillingClient`/`SupporterOfferSelector` no-op & trial suppression. |
+| `1.0.132` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Gate 3 (`ATT-10527`) Rev 2 alignment on `TST-SET-151.1`/`.3`: added Robolectric-safe `testDebugUnitTest`/`finalizedBy`/`lintVitalOpensourceRelease` verification and `SupporterPurchaseProcessorTest` `isPaidPersisted` `OPEN_SOURCE` exclusion. |
+| `1.0.133` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `TST-SET-151` (`.1`–`.4`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`333/333 PASS` on `:app:testDebugUnitTest`, `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, `:app:detekt` `0` findings, side-by-side live `emulator-5554` verification `CRASH_LOGCAT_COUNT=0`). |

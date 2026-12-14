@@ -22,7 +22,7 @@ Fahre oder laufe geplante Strecken mit verlässlicher visueller Orientierung auf
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/05_map_cockpit.png"><img src="../img/05_map_cockpit.png" width="240" alt="Karten-Cockpit & Navigation" /></a>
-  <br/><sub><em>Live-Kartenansicht mit Richtungspfeil & Datenkacheln</em></sub>
+  <br/><sub><em>Aktives Karten-Cockpit mit Track, Höhenprofil & Klingel</em></sub>
 </td>
 </tr>
 </table>

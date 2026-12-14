@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.3  
+**Version**: 1.0.12  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 2
+**Total Tests**: 5
 
 ---
 
@@ -49,6 +49,75 @@
 
 ---
 
+### TST-FIL-085: **Forest-Canopy GNSS Doppler Speed Variance Inflation & ERTS Trajectory-to-Distance Reconciliation Verification Suite (`ATT-10481`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10481` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-085` (`REQ-FIL-085.1`–`REQ-FIL-085.4`)
+- **Component**: `DirectedGnssBaselineEstimator.kt`, `ExtendedRtsOdometrySmoother.kt`, `UnicycleOdometryEkf.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-085.*")`)**:
+  - `DirectedGnssBaselineEstimatorTest#testCanopyDopplerVarianceInflationCurveAndWheelOpenSkyPreservation_tstFil085_1`
+  - `UnicycleOdometryEkfTest#testDegradedCanopyDopplerUnderReading_tracksPositionDerivedGroundSpeed_tstFil085_1`
+  - `AttFusedDeviceTest#testLiveDegradedCanopyBiasedDoppler_tracksGroundSpeedAndPreservesStationaryZupt_tstFil085_1`
+  - `ExtendedRtsOdometrySmootherTest#testForestCanopyBiasedDopplerRun_reconcilesErtsDistanceWithin2PctOfTrajectory_tstFil085_2`
+  - `ExtendedRtsOdometrySmootherTest#testTrajectoryReconciliationInvariants_stationaryOutageTurnAndWheelAuthority_tstFil085_3`
+  - `OfflineTelemetryReplayHarnessTest#replay_forestCanopyDopplerShortfallAndCorpusBounds_tstFil085_4`
+- **Test Description**:
+  1. *`C^0`-Continuous Live Canopy Doppler Variance Curve & Live EKF Ground-Speed Tracking (`TST-FIL-085.1` — `DirectedGnssBaselineEstimatorTest`, `UnicycleOdometryEkfTest`, `AttFusedDeviceTest`)*: Verify `calibratedDopplerVariance(acc, suppressForWheel)` keeps open-sky (`acc <= 10.0 m`) and external-speed (`suppressForWheel = true`) variance bit-exact unchanged while following the `C^0` canopy ramp (`10.0->0.64`, `10.5->2.4025`, `11.0->5.29`, `12.0->14.44`, `14.0->46.24`, `14.8..32.0->64.0`, `48.0->144.0`); verify `UnicycleOdometryEkf` and live `AttFusedDevice` under `acc = 12–18 m` with `-12..-14%` biased low `Location.getSpeed()` and steadily advancing GNSS positions track true ground speed (`<= 6.5%` at `12 m`, `<= 4%` at `14–18 m` without baseline, `<= 4%` live with directed baseline) rather than lagging `~10–12%` low, while stationary ZUPT emits `0.0 m`.
+  2. *ERTS Forest-Canopy Position-vs-Distance Reconciliation (`TST-FIL-085.2` — `ExtendedRtsOdometrySmootherTest`)*: Verify 68-minute `2026-12-12_135458`-calibrated winding forest running track (`acc = 6..18 m`, monotonic `-3.6%..-14.4%` Doppler bias, `~8.98 km`) smoothed via `ExtendedRtsOdometrySmoother.smoothSamples()` reconciles cumulative `deltaDistanceMeters` within `<= 2.0%` of the smoothed trajectory's 5-s Haversine arc length while preserving tight forward `(E, N)` RMSE (`< 5.0 m`), aligns smoothed `speedMps` with ground speed, and preserves `< 100 ms` `14,400`-sample throughput (covered in `ExtendedRtsOdometrySmootherTest`).
+  3. *Stationary ZUPT, Unconditional Near-Zero Cap, Post-Stop Exit, Canopy-Outage Turn, External-Speed & Direct-API Invariants (`TST-FIL-085.3` — `ExtendedRtsOdometrySmootherTest`)*: Verify stationary canopy/outage epochs emit strictly `0.0 m/s` and `0.0 m` (`ATT-10463` / `TST-FIL-032.3`), near-zero non-stationary multipath (`v_rts = 0.06 m/s`) stays unconditionally capped at `<= 1.5 * v_rts` (`<= 0.15 m/s`, zero `+Infinity` bypass), post-stationary `+35.66 m` jumps and discontinuities never inject phantom chord distance (`TST-FIL-032.3`/`TST-FIL-036.3`), `acc = 38–46 m` 150° canopy-outage turns retain zero `0.0 m/s` plateaus and `<= 4.0 m/s` cap (`TST-FIL-077.1`), external `wheelSpeedMps` curved workouts stay governed by external odometry (`<= 0.8%` / `<= 2%`, `TST-FIL-076.2`; `DeviceType.RUN_SPEED` ingestion via companion `ATT-10478`), and direct `smoothSnapshots()` callers remain bit-exact unchanged.
+  4. *End-to-End Forest Replay Corpus & Architecture/LoC/SWE.3 Contracts (`TST-FIL-085.4` — `OfflineTelemetryReplayHarnessTest` & Contract Suites)*: Verify always-on synthetic forest canopy replay + conditional `2026-12-12_135458` archive + archived `2026-12-07_173436` (`7,406 ± 250 m`, zero `acc > 10 m` live speed drops & bounded `maxV <= 3.6 m/s`), `2026-12-02_190618` (`#47`, `5,310 ± 250 m` ERTS & `5,203..5,416 m` live), `2026-12-02_060348` (`#31`, wheel `1,767..2,067 m`), and `2026-12-11_164256` (`ATT-10463` stationary `0.0 m` outage standstill in `TST-FIL-081.3`/`TST-FIL-083.3`); verify LoC ceilings (`DirectedGnssBaselineEstimator.kt <= 265 / 1,500`, `ExtendedRtsOdometrySmoother.kt <= 1,230 / 1,500`, `UnicycleOdometryEkf.kt`/`AttFusedHorizontalController.kt`/`AttFusedDevice.kt`/`ErtsPostWorkoutRecomputer.kt` untouched), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0`), and synced `fusion_ekf.md` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
+### TST-TRK-104: **Control Tracking Detailed `SportType` Selector & Live Precedence Arbitration Verification Suite (`ATT-10490`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10490` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-104` (`REQ-TRK-104.1`–`REQ-TRK-104.5`)
+- **Component**: `SportTypeSelector.kt`, `ControlTrackingScreen.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `BANALService.java`, `BANALServiceRepository.kt`, `LiveSportTypeDetector.kt`, `EquipmentAndSportTypeDiscoveryManager.kt`, `SportTypesRepository.kt`, `TrackerService.java`, `PostWorkoutFinalizer.kt`, `PostTrimMetadataRecomputer.kt`, `RouteSelectorViewModel.kt`, `strings_cockpit.xml`
+- **Test Methods (`@Tst("TST-TRK-104.*")`)**:
+  - `SportTypeSelectorUiTest#subSportSelector_visibilityStatesSelectionClearAndVisualCapture_tstTrk104_1`
+  - `SportTypeSelectorUiTest#subSportSelector_germanStressLocaleDarkAndScrollableChips_tstTrk104_2`
+  - `ControlTrackingViewModelTest#subSportSelection_reactiveRefreshSelectClearAndPlaceholderFiltering_tstTrk104_1`
+  - `SportTypeDatabasePlaceholderAndNullTest#testGetSportTypesForBaseSport_filtersUnknownStrictlyAndExcludesPlaceholders_tstTrk104_1`
+  - `LiveSportTypeDetectorTest#precedence_explicitDetailedVsBaseOnlyRefinementAndTier2Fallback_tstTrk104_3`
+  - `BANALServiceRepositoryResilienceTest#setUserSelectedSportTypeId_andBaseOnlySensorRefinement_respectExplicitVsBasePrecedence_tstTrk104_3`
+  - `PostWorkoutFinalizerTest#finalizeLiveSession_explicitDetailedSportOverridesSensorSpeedAndCluster_tstTrk104_3`
+  - `PostWorkoutFinalizerTest#recomputeMetadataAfterTailTrim_explicitDetailedSportWinsOverHighConfidenceSensor_tstTrk104_3`
+  - `BANALServiceSportInferenceTest#explicitDetailedVsBaseOnlySelection_indoorModeAndPostStopReset_tstTrk104_4`
+  - `EquipmentSportTypePrecedenceTest#resolveSnapshotAndLiveLinkedSportType_explicitVsBaseOnly_tstTrk104_4`
+  - `RouteSelectorViewModelTest#selectRoute_preservesExplicitDetailedSportAndAllowsBaseRefinement_tstTrk104_4`
+  - `PostWorkoutFinalizerTest#finalizeLiveSession_indoorExplicitSportAndBaseLockedRunScopeSensors_tstTrk104_5`
+  - `TrackerServiceFinalizationTest#testEndWorkout_forwardsOnlyExplicitDetailedSportIdToPostProcessing_andScopesBaseLock_tstTrk104_5`
+- **Test Description**:
+  1. *Sub-Sport Selector Visibility, Reactive Refresh, Selection, Clear & Placeholder Filtering (`TST-TRK-104.1` — `SportTypeSelectorUiTest`, `ControlTrackingViewModelTest`)*: Verify sub-sport `LazyRow` renders when `availableSubSports.size > 1` (omitted when `<= 1`), excludes `is_placeholder == 1` rows and cross-base sports (including strict `BSportType.UNKNOWN` filtering), reacts to `SportTypesRepository.sportTypesChanged` without restart, visually distinguishes explicit lock (`sub_sport_lock_indicator`) vs. auto-detected check vs. unselected chips, dispatches `onDetailedSportSelected(id)`, and clears explicit detailed lock back to base on re-tap (while re-tapping locked base icon clears to full Auto).
+  2. *9-Locale Parity & EN/DE Visual Inspection (`TST-TRK-104.2` — `SportTypeSelectorUiTest`, `TranslationParityTest`, `ChipRowWrappingAuditContractTest`)*: Verify 9/9 localization parity in `values*/strings_cockpit.xml`, zero fixed non-wrapping multi-chip `Row` violations (`REQ-LOC-004.1`), and capture Light EN + Dark DE `360.dp` PNG screenshots (`docs/engineering/walkthroughs/img/ATT-10490_*.png`) verifying zero mid-word wrapping (`Rule 8.5`).
+  3. *Live & Post-Workout Explicit Detailed Precedence Over Sensors, Speed, Clusters & Post-Trim (`TST-TRK-104.3` — `LiveSportTypeDetectorTest`, `BANALServiceRepositoryResilienceTest`, `PostWorkoutFinalizerTest`)*: Verify explicit detailed selection locks `activeSportTypeId` over connected sensors (`MTB` sensor + explicit `Gravel` -> `Gravel`), is preserved verbatim over connected sensors, speed inference, and cluster history in `PostWorkoutFinalizer` and `PostTrimMetadataRecomputer` (regardless of `hwIdentity.isHighConfidence`), while base-only selection allows a consistent unique sensor -> non-retired equipment -> sport link (`BIKE` base + `MTB` power meter -> `MTB`) and leaves `activeSportTypeId == null` when sensor-less for Tier-2 `BSportType.BIKE` (`CYCLING_GRAVEL`).
+  4. *Service Indoor Mode, Snapshot & Route Selection, Cross-Sport Rejection & Post-Stop Reset (`TST-TRK-104.4` — `BANALServiceSportInferenceTest`, `EquipmentSportTypePrecedenceTest`, `RouteSelectorViewModelTest`)*: Verify `BANALService.setUserSelectedSportTypeId` sets `isDetailed = true`, updates indoor mode (`isIndoorSportType`), broadcasts `SPORT_TYPE_CHANGED_BY_USER_INTENT`, is preserved verbatim by `resolveSnapshotSportTypeId`, rejects cross-sport sensors under base-only `RUN`/`BIKE`/`OTHER` locks (`resolveSportTypeForLockedBaseSport`, `resolveIdentityForLockedBaseSport`), resets cleanly to Auto on `EXTRA_CLEAR_USER_SPORT_SELECTION` (Stop), and preserves explicit same-base sub-sport selection when activating a matching navigated route.
+  5. *Finalization Snapshot Propagation, Indoor Explicit Preservation & Base-Locked Sensor Scoping (`TST-TRK-104.5` — `PostWorkoutFinalizerTest`, `TrackerServiceFinalizationTest`)*: Verify `TrackerService.BanalFinalizationSnapshot.capture` captures `explicitUserSelectedSportTypeId`, `endWorkout` forwards strictly explicit IDs (`> 0L`) and `-1L` for base-only locks to `WorkoutPostProcessingCoordinator`, `PostWorkoutFinalizer` preserves explicit indoor sports without GPS, and `TrackerService.getSportTypeId()` / `PostWorkoutFinalizer` scope base-only `RUN` locks via `resolveSportTypeForLockedBaseSport` / `resolveIdentityForLockedBaseSport`.
+
+---
+
+### TST-FIL-086: **Auto-Calibrated Foot Pod (`RUN_SPEED`) Live ATT Fused EKF & Post-Workout ERTS Odometry Fusion Verification Suite (`ATT-10478`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10478` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-086` (`REQ-FIL-086.1`–`REQ-FIL-086.4`)
+- **Component**: `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`, `MySensorManager.java`, `SpeedAndLocationDevice.java`, `AttFusedDevice.kt`, `AttFusedDeviceHardwareHelper.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `RawSidecarPdrRtsRefiner.kt`, `ErtsPostWorkoutRecomputer.kt`, `FootPodPostWorkoutCalibrator.kt`
+- **Test Methods (`@Tst("TST-FIL-086.*")`)**:
+  - `FootPodSpeedFreshnessTrackerTest#testGradeVarianceSpikeGuardAndStandstillConfirmation`
+  - `AttFusedDeviceTest#testLiveFootPodCanopyFusionGradeBlendingStopClampAndBikePrecedence`
+  - `AttFusedDeviceTest#testIndoorAndGnssAbsentFootPodDrivesSpeedPaceDistanceWithoutGpsDriftOrLeak`
+  - `ErtsFootPodOdometryHelperTest#testFootPodDiscoveryBikePrecedenceAndTimelineRescaling`
+  - `ExtendedRtsOdometrySmootherTest#testFootPodForestCanopy68MinRunAccuracyAndPreservedYawAntiAliasing`
+  - `ErtsPostWorkoutRecomputerTest#testErtsRecomputerFootPodPass2RefinementAltitudeResyncAndRawImmutability`
+  - `FootPodSpeedFreshnessTrackerTest#testDisconnectTimeoutDistanceArmedFlatStallAndGnssImuZeroVeto`
+  - `AttFusedDeviceTest#testFaultyFootPodZeroPacketVetoedInExternalStationaryAndFallbackToGnssImu`
+  - `ExtendedRtsOdometrySmootherTest#testFootPodFaultyZeroSpikeAndStationaryZuptInErts`
+  - `MySensorManagerFootPodListenerTest#testFootPodListenerIsolationAndDisconnectCleanup`
+- **Test Description**:
+  1. *Live Calibrated Foot Pod Variance, Canopy Resilience, Grade Blend & Stop Clamping (`TST-FIL-086.1` — `FootPodSpeedFreshnessTrackerTest`, `AttFusedDeviceTest`)*: Verify `FootPodSpeedFreshnessTracker` applies `0.08 (m/s)^2` flat variance and monotonic steep-grade scaling (`|slope| > 4%` up to `0.36 (m/s)^2` at `>= 15%`), rejects non-finite/negative/`> 12 m/s`/1-tick spikes, and confirms standstill when pod speed `<= 0.05 m/s` and cadence `<= 0`; verify live `AttFusedDevice` under degraded canopy (`acc = 12–16 m`, `−12%` Doppler bias) tracks calibrated foot-pod speed and distance within `<= 3%`, blends smoothly with open-sky GNSS on `12%` grade, clamps immediately on stop, yields to moving bike wheel sensors, and never triggers cycling carriage/sport classification.
+  2. *Indoor / Treadmill Mode & GNSS-Absent Foot Pod Driving (`TST-FIL-086.2` — `AttFusedDeviceTest`)*: Verify both `mIsIndoorMode == true` (with stray window GPS fixes) and GNSS-absent mode (`LocationAvailable == false`): calibrated foot pod drives `ATT Fused` `SPEED_mps`, `PACE_spm`, `DISTANCE_m`, and `DISTANCE_m_LAP` (pause-gated) while keeping GPS coordinates strictly pinned with zero drift and without registering GPS coordinate sensors or broadcasting `LOCATION_AVAILABLE_INTENT` when GNSS is absent.
+  3. *Post-Workout ERTS Foot Pod Discovery, Calibration Re-Scaling, Smoother Fusion & Raw-Column Immutability (`TST-FIL-086.3` — `ErtsFootPodOdometryHelperTest`, `ExtendedRtsOdometrySmootherTest`, `ErtsPostWorkoutRecomputerTest`)*: Verify `RUN_SPEED` column discovery strictly for `BSportType.RUN` (yielding to bike wheel columns), timeline un-scaling/re-scaling to converged or in-memory Pass-2 refined calibration factor (with `POST_WORKOUT_ERTS` persistence strictly post-commit), preserved running 1-Hz yaw anti-aliasing and carriage gyro noise scaling in `ExtendedRtsOdometrySmoother`, canonical `SPEED_mps`/`PACE_spm`/`DISTANCE_m`/`STEP_LENGTH` agreeing within `<= 2.0%` of smoothed 3D forest trajectory, and byte-for-byte immutability of raw `SPEED_mps (<pod>)`/`DISTANCE_m (<pod>)` columns (`ALLOWED_CANONICAL_COLUMNS`).
+  4. *Dropout, Flat-Distance Stall, Zero-While-Moving `extStationary` Veto, Cycling/iTPMS Isolation & Contracts (`TST-FIL-086.4` — `FootPodSpeedFreshnessTrackerTest`, `AttFusedDeviceTest`, `ExtendedRtsOdometrySmootherTest`, `MySensorManagerFootPodListenerTest` & Contract Suites)*: Verify mid-run disconnect (`onFootPodSensorRemoved` + `> 5 s` timeout), per-slot distance-armed active flat-distance stall (`> 3.5 s`), and zero-packet while GNSS (`> 1.2 m/s`) + IMU running exclude vetoed `RUN_SPEED == 0.0` from `SpeedAndLocationDevice.isExternalSpeedSensorStationary()` in `AttFusedDevice` (preventing false pinning) and gate out faulty pod data cleanly in live EKF and ERTS with seamless GNSS+IMU fallback and zero speed drops/distance stalls; verify `MySensorManager.isWheelDevice(RUN_SPEED) == false` and zero `WheelMeasurementListener`/`ItpmsLocationBridge` pollution; verify `ATT-10463` ZUPT, LoC ceilings, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, and `:app:detekt` (`0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -57,3 +126,12 @@
 | `1.0.1` | 2026-12-13 | Lane 1 Author (`ATT-10461`, `--as agent1`) | `ATT-10461` | Promoted `TST-FIL-083` to `[Verified]` with 6 passing `@Tst("TST-FIL-083.*")` methods (`83/83 PASS` across 10 unit/contract/corpus suites) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10461/`). |
 | `1.0.2` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Added `[Planned]` `TST-FIL-084` (`.1`–`.4`, symmetric with `REQ-FIL-084`, `4` planned `@Tst` methods) for post-workout raw-sidecar Pocket-PDR & Huber-IRLS RTS trajectory refinement. |
 | `1.0.3` | 2026-12-13 | Lane 3 Author (`ATT-10460`, `--as agent1`) | `ATT-10460` | Promoted `TST-FIL-084` to `[Verified]` with 5 passing `@Tst("TST-FIL-084.*")` methods (`63/63 PASS` across 7 unit/contract/corpus suites, `:app:detekt` `0`, `:app:pmdMain` `0` new) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10460/`). |
+| `1.0.4` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Added `[Planned]` `TST-TRK-104` (`.1`–`.4`, symmetric with `REQ-TRK-104`, `7` planned `@Tst` methods + EN/DE `Rule 8.5` visual verification) for Control Tracking detailed `SportType` selection and live precedence arbitration. |
+| `1.0.5` | 2026-12-14 | Lane 3 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Promoted `TST-TRK-104` to `[Verified]` with 9 passing `@Tst("TST-TRK-104.*")` methods (`159/159 PASS` across 17 targeted suites, `:app:detekt` `0` unbaselined issues, Light EN + Dark DE `Rule 8.5` screenshots) and evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10490/`). |
+| `1.0.6` | 2026-12-14 | Lane 2 Author (`ATT-10490`, `--as agent1`) | `ATT-10490` | Bounce 1/5 healing: added `TST-TRK-104.5` & 4 finalization/post-trim/base-lock `@Tst` methods (`PostWorkoutFinalizerTest`, `TrackerServiceFinalizationTest`), extracted `EquipmentSportTypePrecedenceTest` (13 `@Tst("TST-TRK-104.*")` methods total), re-verified `182/182 PASS` across 16 targeted suites covering all 11 diff-added/modified `*Test*.kt` classes, and refreshed SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10490/`). |
+| `1.0.7` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Added `[Planned]` `TST-FIL-085` (`.1`–`.4`, symmetric with `REQ-FIL-085`, `6` planned `@Tst` methods) for forest-canopy GNSS Doppler variance inflation and ERTS trajectory-to-distance reconciliation (`N/A - 0 string changes`). |
+| `1.0.8` | 2026-12-14 | Lane 2 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Gate 3 (`ATT-10531`) Rev 1 alignment on `[Planned]` `TST-FIL-085`: aligned `C^0` canopy Doppler variance expectations (`0.64..144.0`, `48 m` handoff), forward ERTS `(E, N)` RMSE & near-zero `<= 1.25 m/s` cap assertions, live `2026-12-07_173436` zero-drop guard, and `ATT-10478` companion scope note (`N/A - 0 string changes`). |
+| `1.0.9` | 2026-12-14 | Lane 3 Author (`ATT-10481`, `--as agent1`) | `ATT-10481` | Promoted `TST-FIL-085` to `[Verified]` with 6 passing `@Tst("TST-FIL-085.*")` methods aligned to empirically calibrated canopy ramp (`0.64..64.0`, `32 m` handoff) and strictly tighter unconditional `<= 1.5 * v_rts` near-zero cap (`<= 0.15 m/s`), `:app:detekt` (`0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10481/`). |
+| `1.0.10` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Added `[Planned]` `TST-FIL-086` (`.1`–`.4`, symmetric with `REQ-FIL-086`, `8` planned `@Tst` methods) for auto-calibrated `RUN_SPEED` foot-pod live EKF and post-workout ERTS odometry fusion (`N/A - 0 string changes`). |
+| `1.0.11` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Gate 3 (`ATT-10538`) Rev 1 alignment on `[Planned]` `TST-FIL-086.4`: added explicit `AttFusedDeviceTest` `isExternalSpeedSensorStationary()` veto test (`9` planned `@Tst` methods) and per-slot distance-armed flat-distance stall verification (`N/A - 0 string changes`). |
+| `1.0.12` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Promoted `TST-FIL-086` (`.1`–`.4`) to `[Verified]` with grounded helper components (`FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`), `10` passing `@Tst("TST-FIL-086.*")` methods (`125/125 PASS` across 11 unit/contract suites, `:app:detekt` `0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10478/`). |

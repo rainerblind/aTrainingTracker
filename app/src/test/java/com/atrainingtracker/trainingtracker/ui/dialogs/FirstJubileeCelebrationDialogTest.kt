@@ -252,4 +252,65 @@ class FirstJubileeCelebrationDialogTest {
         assertTrue("Must contain debug_jubilee_preview_button", content.contains("debug_jubilee_preview_button"))
         assertTrue("Must present FirstJubileeCelebrationDialog in preview", content.contains("FirstJubileeCelebrationDialog"))
     }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2811.2")
+    @Test
+    fun testFirstJubileeActionHelper_openPlayStorePage_stripsDebugBeforeOpensourceSuffix_tstUi2811_2() {
+        for (pkg in listOf("com.atrainingtracker.opensource", "com.atrainingtracker.opensource.debug")) {
+            mockkStatic(Uri::class)
+            val parsedUris = mutableListOf<String>()
+            every { Uri.parse(any()) } answers {
+                parsedUris.add(firstArg())
+                mockk<Uri>(relaxed = true)
+            }
+            mockkConstructor(Intent::class)
+            every { anyConstructed<Intent>().addFlags(any()) } answers { self as Intent }
+
+            val mockContext = mockk<Context>(relaxed = true)
+            every { mockContext.packageName } returns pkg
+            every { mockContext.startActivity(any()) } returns Unit
+
+            FirstJubileeActionHelper.openPlayStorePage(mockContext)
+
+            assertEquals(
+                "Package '$pkg' must normalize to canonical com.atrainingtracker Play Store URI",
+                listOf("market://details?id=com.atrainingtracker"),
+                parsedUris
+            )
+            unmockkConstructor(Intent::class)
+            unmockkStatic(Uri::class)
+        }
+    }
+
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-UI-2811.2")
+    @Test
+    fun testOpenSourceTierHidesPlayReviewAndFinancialSupport_tstUi2811_2() {
+        val openSource = com.atrainingtracker.trainingtracker.monetization.SupporterTier.OPEN_SOURCE
+        org.junit.Assert.assertFalse(
+            "Financial support must be hidden for OPEN_SOURCE",
+            shouldShowFinancialSupportForTier(openSource)
+        )
+        org.junit.Assert.assertFalse(
+            "Google Play review section must be hidden for OPEN_SOURCE",
+            shouldShowPlayStoreReviewForTier(openSource)
+        )
+
+        // Contrast against Play-distributed tiers so production visibility helpers are verified end-to-end
+        for (tier in com.atrainingtracker.trainingtracker.monetization.SupporterTier.entries) {
+            if (tier != openSource) {
+                assertTrue(
+                    "Google Play review section must remain visible for $tier",
+                    shouldShowPlayStoreReviewForTier(tier)
+                )
+            }
+            val expectedFinancial =
+                tier == com.atrainingtracker.trainingtracker.monetization.SupporterTier.FREE ||
+                    tier == com.atrainingtracker.trainingtracker.monetization.SupporterTier.PIONEER
+            assertEquals(
+                "Financial support visibility mismatch for $tier",
+                expectedFinancial,
+                shouldShowFinancialSupportForTier(tier)
+            )
+        }
+    }
 }

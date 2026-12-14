@@ -203,7 +203,9 @@ object SupporterPurchaseProcessor {
     ): Pair<SupporterTier, String?> {
         val taggedPlan = SupporterBasePlan.fromBasePlanId(decodeBasePlanId(record.obfuscatedProfileId))
         val pendingPlan = SupporterBasePlan.fromBasePlanId(pendingLaunchedBasePlanId)
-        val isPaidPersisted = previouslyPersistedTier.isPro && previouslyPersistedTier != SupporterTier.PIONEER
+        val isPaidPersisted = previouslyPersistedTier.isPro &&
+            previouslyPersistedTier != SupporterTier.PIONEER &&
+            previouslyPersistedTier != SupporterTier.OPEN_SOURCE
         val tokenMatches = lastKnownPurchaseToken == null || lastKnownPurchaseToken == record.purchaseToken
         val isNewToken = lastKnownPurchaseToken == null || lastKnownPurchaseToken != record.purchaseToken
         return when {

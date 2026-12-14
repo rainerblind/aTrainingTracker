@@ -208,6 +208,19 @@
             </intent-filter>
         </activity-alias>
 
+        <activity-alias
+            android:name=".trainingtracker.activities.MainActivityOpenSource"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher_open_source"
+            android:roundIcon="@mipmap/ic_launcher_open_source_round"
+            android:targetActivity=".trainingtracker.activities.MainActivityWithNavigation">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
         <activity
             android:name=".trainingtracker.activities.GpxImportActivity"
             android:label="@string/route_import"

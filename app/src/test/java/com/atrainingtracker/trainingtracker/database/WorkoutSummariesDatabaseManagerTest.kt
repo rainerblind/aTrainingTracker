@@ -326,4 +326,13 @@ class WorkoutSummariesDatabaseManagerTest {
         assertEquals(920.0, benchmarks[5]!!, 0.001)
         assertFalse("Kotlin guard must reject > 1200W 1m spike even if cursor emits it", benchmarks.containsKey(60))
     }
+
+    @Test(expected = IllegalStateException::class)
+    fun testGetAllWorkoutStartLocations_propagatesDatabaseErrorsInsteadOfReturningEmpty() {
+        every {
+            mockDb.query(any(), any(), any(), any(), any(), any(), any())
+        } throws IllegalStateException("WorkoutSummaries DB locked")
+
+        manager.allWorkoutStartLocations
+    }
 }

@@ -89,15 +89,20 @@ fun EquipmentTabsScreen(
     val bikeSensors by viewModel.bikeSensors.collectAsState()
     val shoeSensors by viewModel.shoeSensors.collectAsState()
     val selectedCircumferenceHistory by viewModel.selectedCircumferenceHistory.collectAsState()
+    val selectedFootPodCalibrationHistory by viewModel.selectedFootPodCalibrationHistory.collectAsState()
 
     // State to track which item is being edited or having stats viewed
     var itemToConfigure by remember { mutableStateOf<EquipmentItem?>(null) }
 
     LaunchedEffect(itemToConfigure?.id, itemToConfigure?.sportType) {
         viewModel.observeCircumferenceHistory(itemToConfigure?.takeIf { it.isBike }?.id)
+        viewModel.observeFootPodCalibrationHistory(itemToConfigure?.takeIf { !it.isBike }?.id)
     }
     DisposableEffect(viewModel) {
-        onDispose { viewModel.observeCircumferenceHistory(null) }
+        onDispose {
+            viewModel.observeCircumferenceHistory(null)
+            viewModel.observeFootPodCalibrationHistory(null)
+        }
     }
     var itemToDelete by remember { mutableStateOf<EquipmentItem?>(null) }
 
@@ -316,12 +321,14 @@ fun EquipmentTabsScreen(
         val availableSensors = if (item.isBike) bikeSensors else shoeSensors
         val availableSportTypes = if (item.isBike) viewModel.bikeSportTypes else viewModel.runSportTypes
         val historyRecords = if (item.isBike) selectedCircumferenceHistory else emptyList()
+        val footPodHistoryRecords = if (!item.isBike) selectedFootPodCalibrationHistory else emptyList()
 
         EditEquipmentDialog(
             item = item,
             availableSensors = availableSensors,
             availableSportTypes = availableSportTypes,
             historyRecords = historyRecords,
+            footPodHistoryRecords = footPodHistoryRecords,
             onResetBaseline = { viewModel.resetCircumferenceBaseline(item.id) },
             onDismiss = { itemToConfigure = null },
             onConfirm = { updated ->

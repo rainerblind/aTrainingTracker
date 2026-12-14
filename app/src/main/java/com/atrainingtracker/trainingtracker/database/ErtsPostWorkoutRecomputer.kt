@@ -25,7 +25,6 @@ import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteStatement
 import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
-import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
@@ -36,8 +35,6 @@ import com.atrainingtracker.banalservice.odometry.RawOdometrySample
 import com.atrainingtracker.banalservice.odometry.RawSidecarPdrRtsRefiner
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
-import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
-import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.util.EnumUtils
 import kotlin.math.abs
@@ -118,25 +115,8 @@ object ErtsPostWorkoutRecomputer {
         return BARO_DEVICE_NAME_TOKENS.any { token -> colName.contains(token, ignoreCase = true) }
     }
 
-    private val EXCLUDED_WHEEL_TOKENS = listOf("RADAR", "YAW", "CADENCE", "ATT", "GPS", "Google")
-
-    internal fun isWheelSpeedColumn(colName: String, knownWheelDeviceNames: Set<String> = emptySet()): Boolean {
-        val prefix = "${SensorType.SPEED_mps.name} ("
-        if (!colName.startsWith(prefix, ignoreCase = true) || !colName.endsWith(")")) return false
-        val devName = colName.substring(prefix.length, colName.length - 1).trim()
-        val matchedKnown = knownWheelDeviceNames.any { it.equals(devName, ignoreCase = true) }
-        val matchedFallback = !EXCLUDED_WHEEL_TOKENS.any { colName.contains(it, ignoreCase = true) } &&
-            (colName.contains("Rad", ignoreCase = true) || colName.contains("Wheel", ignoreCase = true))
-        return matchedKnown || matchedFallback
-    }
-
-    private fun resolveKnownWheelDeviceNames(context: Context): Set<String> = runCatching {
-        DevicesDatabaseManager.getInstance(context).allDevicesForCache
-            .asSequence()
-            .filter { MySensorManager.isWheelDevice(it.type) && !it.name.isNullOrBlank() }
-            .map { it.name.trim() }
-            .toSet()
-    }.getOrDefault(emptySet())
+    internal fun isWheelSpeedColumn(colName: String, knownWheelDeviceNames: Set<String> = emptySet()): Boolean =
+        ErtsFootPodOdometryHelper.isWheelSpeedColumn(colName, knownWheelDeviceNames)
 
     internal fun subsampleStream(values: List<Double>, stepSize: Int = WorkoutSummaries.ENCODING_STEP_SIZE): List<Double> {
         return StreamSummaryCalculator.subsampleStream(values, stepSize)
@@ -174,25 +154,39 @@ object ErtsPostWorkoutRecomputer {
             val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
             val sportType = resolveWorkoutBSportType(context, summariesDbManager, workoutId)
 
-            val rawRows = readWorkoutSamples(context, samplesDb, tableName, sportType)
+            val readResult = readWorkoutSamplesWithFootPodContext(context, samplesDb, tableName, sportType, workoutId)
+            var rawRows = readResult.first
+            val footPodPlans = readResult.second
             if (rawRows.isEmpty()) {
                 Log.w(TAG, "No samples found in $tableName for workout $workoutId")
                 return@withContext false
             }
 
-            // 1. Run Raw-Sidecar Pocket-PDR + Huber-IRLS RTS or 5-State Odometry ERTS (REQ-FIL-084)
+            // 1. Run Raw-Sidecar Pocket-PDR + Huber-IRLS RTS or 5-State Odometry ERTS (REQ-FIL-084, REQ-FIL-086.3)
             val hasGpsData = rawRows.any { ExtendedRtsOdometrySmoother.hasValidGnssFix(it.latitude, it.longitude) }
-            val odomRefinement = if (hasGpsData) {
+            var odomRefinement = if (hasGpsData) {
                 runOdometrySmoothing(context, baseFileName, rawRows, sportType)
             } else null
-            val smoothedOdometry = odomRefinement?.points?.takeIf { it.isNotEmpty() }
+            var smoothedOdometry = odomRefinement?.points?.takeIf { it.isNotEmpty() }
 
             // 2. Run Kinematic Altitude & Slope ERTS Backward Smoother if altitude or reference present (REQ-FIL-033.3)
             val hasAltitudeData = rawRows.any { it.rawAltitude != null || it.referenceAltitude != null }
-            val smoothedAltitude = if (hasAltitudeData) {
-                runAltitudeSmoothing(rawRows, smoothedOdometry)
-            } else {
-                null
+            var smoothedAltitude = if (hasAltitudeData) runAltitudeSmoothing(rawRows, smoothedOdometry) else null
+
+            // 2b. Bounded Pass-2 foot-pod refinement re-syncing both odometry & altitude before commit (REQ-FIL-086.3)
+            val pauseMask = BooleanArray(rawRows.size) { i -> isPauseBoundary(rawRows, i) }
+            val pass2Rows = if (hasGpsData && footPodPlans.isNotEmpty()) {
+                ErtsFootPodOdometryHelper.maybeBuildPass2Rows(
+                    context, workoutId, footPodPlans, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
+                )
+            } else null
+            if (pass2Rows != null) {
+                val p2Ref = runOdometrySmoothing(context, baseFileName, pass2Rows, sportType)
+                val p2Odom = p2Ref.points.takeIf { it.isNotEmpty() }
+                val p2Alt = if (hasAltitudeData) runAltitudeSmoothing(pass2Rows, p2Odom) else null
+                if (isSmoothedOutputSane(pass2Rows, p2Odom, p2Alt, p2Ref)) {
+                    rawRows = pass2Rows; odomRefinement = p2Ref; smoothedOdometry = p2Odom; smoothedAltitude = p2Alt
+                }
             }
 
             if (smoothedOdometry == null && smoothedAltitude == null) {
@@ -210,7 +204,6 @@ object ErtsPostWorkoutRecomputer {
             }
 
             // 3. Prepare post-ERTS RD plan & update WorkoutSamples.db atomically (REQ-FIL-017.3, REQ-FIL-075.3)
-            val pauseMask = BooleanArray(rawRows.size) { i -> isPauseBoundary(rawRows, i) }
             val rdPlan = ErtsRunningDynamicsRecomputer.preparePlan(
                 samplesDb, tableName, sportType, rawRows, smoothedOdometry, pauseMask
             )
@@ -224,6 +217,11 @@ object ErtsPostWorkoutRecomputer {
 
             // 4. Update WorkoutSummaries.db (streams, polyline, total distance, ascent, extrema) & Laps.db
             updateWorkoutSummaries(context, workoutId, rawRows, smoothedOdometry, smoothedAltitude, rdPlan)
+
+            // 5. Fault-isolated post-workout ERTS foot pod calibration (REQ-SEN-044.2)
+            FootPodPostWorkoutCalibrator.calibratePostWorkoutSafely(
+                context, workoutId, samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
+            )
 
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
@@ -268,14 +266,15 @@ object ErtsPostWorkoutRecomputer {
         return parsed ?: BSportType.UNKNOWN
     }
 
-    private fun readWorkoutSamples(
+    private fun readWorkoutSamplesWithFootPodContext(
         context: Context,
         db: SQLiteDatabase,
         tableName: String,
-        sportType: BSportType = BSportType.UNKNOWN
-    ): List<RawSampleRow> {
-        val knownWheelNames = resolveKnownWheelDeviceNames(context)
+        sportType: BSportType = BSportType.UNKNOWN,
+        workoutId: Long = -1L
+    ): Pair<List<RawSampleRow>, List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan>> {
         val result = mutableListOf<RawSampleRow>()
+        var footPodPlans: List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan> = emptyList()
         db.query(tableName, null, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC").use { cursor ->
             val colNames = cursor.columnNames.toSet()
             val idIdx = cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.C_ID)
@@ -305,17 +304,11 @@ object ErtsPostWorkoutRecomputer {
             val gpsAltColName = colNames.firstOrNull { it.startsWith("ALTITUDE (GPS", ignoreCase = true) }
             val gpsAltIdx = if (gpsAltColName != null) cursor.getColumnIndex(gpsAltColName) else -1
 
-            // Discover all paired wheel (SPEED_mps (<dev>), DISTANCE_m (<dev>)) columns read-only (REQ-FIL-070.3)
-            val speedPrefix = "${SensorType.SPEED_mps.name} ("
-            val wheelColPairs = colNames.filter { isWheelSpeedColumn(it, knownWheelNames) }.map { spdCol ->
-                val suffix = spdCol.substring(speedPrefix.length)
-                val distCol = colNames.firstOrNull {
-                    it.equals("${SensorType.DISTANCE_m.name} ($suffix", ignoreCase = true)
-                }
-                cursor.getColumnIndex(spdCol) to (if (distCol != null) cursor.getColumnIndex(distCol) else -1)
-            }
-            val wheelSpeedLists = List(wheelColPairs.size) { mutableListOf<Double>() }
-            val wheelDistLists = wheelColPairs.map { (_, dIdx) -> if (dIdx >= 0) mutableListOf<Double>() else null }
+            // Discover wheel & BSportType.RUN foot-pod columns read-only (REQ-FIL-070.3, REQ-FIL-086.3)
+            val wheelCapture = ErtsFootPodOdometryHelper.discoverWheelColumns(context, colNames, cursor)
+            val footPodCaptures = ErtsFootPodOdometryHelper.discoverFootPodColumns(
+                context, workoutId, sportType, wheelCapture.isNotEmpty, colNames, cursor
+            )
 
             val parsedWallTsList = mutableListOf<Long?>()
             val timeTotalSecList = mutableListOf<Long?>()
@@ -326,40 +319,24 @@ object ErtsPostWorkoutRecomputer {
                 val parsedTs = parseTimestampMs(timeStr)
                 val timeTotalSec = if (timeTotalIdx >= 0 && !cursor.isNull(timeTotalIdx)) {
                     cursor.getLong(timeTotalIdx)
-                } else {
-                    null
-                }
+                } else null
                 val timeActiveSec = if (timeActiveIdx >= 0 && !cursor.isNull(timeActiveIdx)) {
                     cursor.getLong(timeActiveIdx)
-                } else {
-                    null
-                }
-                parsedWallTsList.add(parsedTs)
-                timeTotalSecList.add(timeTotalSec)
-                timeActiveSecList.add(timeActiveSec)
+                } else null
+                parsedWallTsList.add(parsedTs); timeTotalSecList.add(timeTotalSec); timeActiveSecList.add(timeActiveSec)
 
-                val lat = if (latIdx >= 0 && !cursor.isNull(latIdx)) cursor.getDouble(latIdx).takeIf { it.isFinite() } else null
-                val lon = if (lonIdx >= 0 && !cursor.isNull(lonIdx)) cursor.getDouble(lonIdx).takeIf { it.isFinite() } else null
-                val speed = if (speedIdx >= 0 && !cursor.isNull(speedIdx)) cursor.getDouble(speedIdx).takeIf { it.isFinite() } else null
-                val bearing = if (bearingIdx >= 0 && !cursor.isNull(bearingIdx)) cursor.getDouble(bearingIdx).takeIf { it.isFinite() } else null
-                val acc = if (accIdx >= 0 && !cursor.isNull(accIdx)) cursor.getDouble(accIdx).takeIf { it.isFinite() } else null
-                val yawRate = if (yawRateIdx >= 0 && !cursor.isNull(yawRateIdx)) cursor.getDouble(yawRateIdx).takeIf { it.isFinite() } else null
+                val lat = readFiniteDouble(cursor, latIdx)
+                val lon = readFiniteDouble(cursor, lonIdx)
+                val speed = readFiniteDouble(cursor, speedIdx)
+                val bearing = readFiniteDouble(cursor, bearingIdx)
+                val acc = readFiniteDouble(cursor, accIdx)
+                val yawRate = readFiniteDouble(cursor, yawRateIdx)
                 val recordedCarriageMode = if (carriageModeIdx >= 0 && !cursor.isNull(carriageModeIdx)) {
                     PhoneCarriageMode.fromCode(cursor.getInt(carriageModeIdx))
-                } else {
-                    null
-                }
-                val rawBaroAlt = if (baroAltIdx >= 0 && !cursor.isNull(baroAltIdx)) {
-                    cursor.getDouble(baroAltIdx).takeIf { it.isFinite() }
-                } else {
-                    null
-                }
-                val canonicalAlt = if (altIdx >= 0 && !cursor.isNull(altIdx)) {
-                    cursor.getDouble(altIdx).takeIf { it.isFinite() }
-                } else {
-                    null
-                }
-                val rawDist = if (distIdx >= 0 && !cursor.isNull(distIdx)) cursor.getDouble(distIdx).takeIf { it.isFinite() } else null
+                } else null
+                val rawBaroAlt = readFiniteDouble(cursor, baroAltIdx)
+                val canonicalAlt = readFiniteDouble(cursor, altIdx)
+                val rawDist = readFiniteDouble(cursor, distIdx)
                 val lapNr = if (lapNrIdx >= 0 && !cursor.isNull(lapNrIdx)) cursor.getLong(lapNrIdx) else null
 
                 val hasDemRef = demIdx >= 0 && !cursor.isNull(demIdx)
@@ -369,63 +346,43 @@ object ErtsPostWorkoutRecomputer {
                     else -> null
                 }
 
-                for (wIdx in wheelColPairs.indices) {
-                    val (sIdx, dIdx) = wheelColPairs[wIdx]
-                    val ws = if (sIdx >= 0 && !cursor.isNull(sIdx)) cursor.getDouble(sIdx) else Double.NaN
-                    wheelSpeedLists[wIdx].add(ws)
-                    if (dIdx >= 0) {
-                        val wd = if (!cursor.isNull(dIdx)) cursor.getDouble(dIdx) else Double.NaN
-                        wheelDistLists[wIdx]?.add(wd)
-                    }
-                }
+                wheelCapture.captureRow(cursor)
+                footPodCaptures.forEach { it.captureRow(cursor) }
 
                 result.add(
                     RawSampleRow(
-                        rowId = rowId,
-                        timestampMs = 0L,
-                        latitude = lat,
-                        longitude = lon,
-                        speedMps = speed,
-                        bearingDeg = bearing,
-                        accuracyM = acc,
-                        yawRateRadPerSec = yawRate,
-                        rawAltitude = canonicalAlt,
-                        referenceAltitude = refAlt,
-                        referenceIsGps = !hasDemRef && refAlt != null,
-                        wheelSpeedMps = null,
-                        rawDistanceM = rawDist,
-                        lapNr = lapNr,
-                        recordedCarriageMode = recordedCarriageMode,
-                        rawBaroAltitude = rawBaroAlt
+                        rowId = rowId, timestampMs = 0L, latitude = lat, longitude = lon, speedMps = speed,
+                        bearingDeg = bearing, accuracyM = acc, yawRateRadPerSec = yawRate, rawAltitude = canonicalAlt,
+                        referenceAltitude = refAlt, referenceIsGps = !hasDemRef && refAlt != null,
+                        wheelSpeedMps = null, rawDistanceM = rawDist, lapNr = lapNr,
+                        recordedCarriageMode = recordedCarriageMode, rawBaroAltitude = rawBaroAlt
                     )
                 )
             }
             // Reconstruct beat-immune monotonic 1-Hz timestamps & pause boundaries BEFORE barometer/ERTS filtering
-            // (REQ-FIL-027.1, REQ-FIL-032.1, REQ-FIL-045.1)
             val timing = reconstructTimingWithPauses(parsedWallTsList, timeTotalSecList, timeActiveSecList)
-            val wheelAgg = if (wheelColPairs.isNotEmpty() && result.isNotEmpty()) {
-                val series = wheelColPairs.indices.map { idx ->
-                    WheelSpeedFreshnessTracker.ErtsWheelSeries(
-                        wheelSpeedLists[idx].toDoubleArray(),
-                        wheelDistLists[idx]?.toDoubleArray()
-                    )
-                }
-                val gnssSpds = DoubleArray(result.size) { result[it].speedMps ?: Double.NaN }
-                WheelSpeedFreshnessTracker.aggregateErtsWheelSeries(
-                    timing.timestampsMs, series, gnssSpds, timing.pauseGapMask
-                )
-            } else null
+            val gnssSpds = DoubleArray(result.size) { result[it].speedMps ?: Double.NaN }
+            val wheelAgg = wheelCapture.aggregate(timing.timestampsMs, gnssSpds, timing.pauseGapMask)
+            val podPass1 = ErtsFootPodOdometryHelper.buildPass1FootPodAggregation(
+                context, workoutId, footPodCaptures, timing.timestampsMs, gnssSpds, timing.pauseGapMask
+            )
+            footPodPlans = podPass1.plans
             for (i in result.indices) {
                 result[i] = result[i].copy(
                     timestampMs = timing.timestampsMs[i],
                     isPauseGap = timing.pauseGapMask[i],
                     wheelSpeedMps = wheelAgg?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
-                    wheelStoppedConfirmed = wheelAgg?.confirmedStoppedMask?.get(i) == true
+                    wheelStoppedConfirmed = wheelAgg?.confirmedStoppedMask?.get(i) == true,
+                    footPodSpeedMps = podPass1.aggregation?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
+                    footPodStoppedConfirmed = podPass1.aggregation?.confirmedStoppedMask?.get(i) == true
                 )
             }
         }
-        return resolveCarriageModesAndFilterBaro(result, sportType)
+        return resolveCarriageModesAndFilterBaro(result, sportType) to footPodPlans
     }
+
+    private fun readFiniteDouble(cursor: Cursor, idx: Int): Double? =
+        if (idx >= 0 && !cursor.isNull(idx)) cursor.getDouble(idx).takeIf { it.isFinite() } else null
 
     internal data class ReconstructedTiming(
         val timestampsMs: LongArray,
@@ -850,7 +807,8 @@ object ErtsPostWorkoutRecomputer {
                 speedMps = row.speedMps, bearingDeg = row.bearingDeg, accuracyMeters = row.accuracyM,
                 worldYawRateRadPerSec = row.yawRateRadPerSec, wheelSpeedMps = row.wheelSpeedMps,
                 carriageMode = row.effectiveCarriageMode, isPauseGap = row.isPauseGap,
-                wheelStoppedConfirmed = row.wheelStoppedConfirmed
+                wheelStoppedConfirmed = row.wheelStoppedConfirmed,
+                footPodSpeedMps = row.footPodSpeedMps, footPodStoppedConfirmed = row.footPodStoppedConfirmed
             )
         }
         return RawSidecarPdrRtsRefiner.smoothOrRefine(context, baseFileName, rawSamples, sportType)
@@ -1476,6 +1434,8 @@ object ErtsPostWorkoutRecomputer {
         val baroResetStep: Boolean = false,
         val isPauseGap: Boolean = false,
         val wheelStoppedConfirmed: Boolean = false,
-        val referenceIsGps: Boolean = false
+        val referenceIsGps: Boolean = false,
+        val footPodSpeedMps: Double? = null,
+        val footPodStoppedConfirmed: Boolean = false
     )
 }

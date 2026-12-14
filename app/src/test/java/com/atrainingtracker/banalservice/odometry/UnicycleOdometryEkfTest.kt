@@ -848,4 +848,46 @@ class UnicycleOdometryEkfTest {
         val posSigma = kotlin.math.sqrt(ekf.positionVariance)
         assertTrue("Relaxed 45 m canopy fixes must keep sqrt(P_pos) < 20 m (was $posSigma m)", posSigma < 20.0)
     }
+
+    @Test
+    @Tst("TST-FIL-085.1")
+    fun testDegradedCanopyDopplerUnderReading_tracksPositionDerivedGroundSpeed_tstFil085_1() {
+        val trueSpeed = 2.50
+        for ((acc, bias) in listOf(12.0 to 0.88, 14.0 to 0.86, 18.0 to 0.86)) {
+            val ekf = UnicycleOdometryEkf(
+                initialEast = 0.0,
+                initialNorth = 0.0,
+                initialSpeed = trueSpeed * bias,
+                initialHeadingRad = 0.0,
+                recordSnapshots = false
+            )
+            val dopplerVar = DirectedGnssBaselineEstimator.calibratedDopplerVariance(acc, suppressForWheel = false)
+            var sumSpeed = 0.0
+            var count = 0
+            for (sec in 1..120) {
+                val ts = sec * 1_000L
+                ekf.predict(1.0, 0.0, ts)
+                ekf.updateSpeed(trueSpeed * bias, dopplerVar, ts)
+                assertTrue(ekf.updateGnssPosition(sec * trueSpeed, 0.0, acc, ts, isStationary = false))
+                if (sec >= 60) {
+                    sumSpeed += ekf.speedMps
+                    count++
+                }
+            }
+            val steadySpeed = sumSpeed / count
+            val relLag = (trueSpeed - steadySpeed) / trueSpeed
+            val maxAllowedLag = if (acc <= 12.0) 0.065 else 0.04
+            assertTrue(
+                "Canopy acc=$acc m biased Doppler (${(bias - 1) * 100}%) must cut lag well below raw bias " +
+                    "(got steady=$steadySpeed m/s, lag=${"%.1f".format(relLag * 100)}%)",
+                relLag <= maxAllowedLag && steadySpeed <= trueSpeed * 1.02
+            )
+        }
+        // Stationary ZUPT still clamps speed to 0.0 m/s under poor canopy accuracy
+        val statEkf = UnicycleOdometryEkf(initialSpeed = 2.2, initialHeadingRad = 0.0, recordSnapshots = false)
+        statEkf.applyZeroVelocityUpdate(1_000L)
+        statEkf.predict(1.0, 0.0, 2_000L, isStationary = true)
+        statEkf.updateGnssPosition(0.5, 0.5, 16.0, 2_000L, isStationary = true)
+        assertEquals("Stationary ZUPT speed must stay 0.0 m/s", 0.0, statEkf.speedMps, 1e-9)
+    }
 }

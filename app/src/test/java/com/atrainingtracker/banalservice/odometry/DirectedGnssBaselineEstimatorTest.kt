@@ -47,10 +47,51 @@ class DirectedGnssBaselineEstimatorTest {
             DirectedGnssBaselineEstimator.calibratedDopplerVariance(18.9, suppressForWheel = true),
             1e-9
         )
-        // Shadowed non-wheel acc = 18.9 m inflated from 2.25 to ((18.9 - 8.0) * 0.30)^2 = 10.6929
+        // Shadowed non-wheel acc = 18.9 m follows C0 canopy ramp capped at MAX_CANOPY_DOPPLER_VARIANCE (64.0)
         val shadowedVar = DirectedGnssBaselineEstimator.calibratedDopplerVariance(18.9, suppressForWheel = false)
-        assertEquals((10.9 * 0.30) * (10.9 * 0.30), shadowedVar, 1e-6)
+        assertEquals(DirectedGnssBaselineEstimator.MAX_CANOPY_DOPPLER_VARIANCE, shadowedVar, 1e-6)
         assertTrue(shadowedVar > AttFusedColdStartHelper.calibratedDopplerSpeedVariance(18.9))
+    }
+
+    @Test
+    @Tst("TST-FIL-085.1")
+    fun testCanopyDopplerVarianceInflationCurveAndWheelOpenSkyPreservation_tstFil085_1() {
+        // Open-sky <= 10.0 m & external-speed suppressForWheel=true remain bit-exact untouched
+        for (acc in listOf(3.0, 6.0, 8.0, 10.0)) {
+            assertEquals(
+                AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc),
+                DirectedGnssBaselineEstimator.calibratedDopplerVariance(acc, suppressForWheel = false),
+                1e-9
+            )
+        }
+        for (acc in listOf(10.5, 12.0, 14.0, 18.9, 25.0, 32.0)) {
+            assertEquals(
+                AttFusedColdStartHelper.calibratedDopplerSpeedVariance(acc),
+                DirectedGnssBaselineEstimator.calibratedDopplerVariance(acc, suppressForWheel = true),
+                1e-9
+            )
+        }
+        // C0 continuity at lower boundary 10.0 m (0.64 -> 0.664225 at 10.01 m) & upper handoff 32.0 m (64.0)
+        val at10 = DirectedGnssBaselineEstimator.calibratedDopplerVariance(10.0, suppressForWheel = false)
+        val justAbove10 = DirectedGnssBaselineEstimator.calibratedDopplerVariance(10.01, suppressForWheel = false)
+        assertEquals(0.64, at10, 1e-9)
+        assertEquals(0.815 * 0.815, justAbove10, 1e-6)
+        assertTrue("Ramp must be C0-continuous at 10.0 m (no step jump)", justAbove10 - at10 < 0.05)
+
+        assertEquals(1.55 * 1.55, DirectedGnssBaselineEstimator.calibratedDopplerVariance(10.5, false), 1e-6)
+        assertEquals(2.30 * 2.30, DirectedGnssBaselineEstimator.calibratedDopplerVariance(11.0, false), 1e-6)
+        assertEquals(3.80 * 3.80, DirectedGnssBaselineEstimator.calibratedDopplerVariance(12.0, false), 1e-6)
+        assertEquals(6.80 * 6.80, DirectedGnssBaselineEstimator.calibratedDopplerVariance(14.0, false), 1e-6)
+        assertEquals(64.0, DirectedGnssBaselineEstimator.calibratedDopplerVariance(16.0, false), 1e-6)
+        assertEquals(64.0, DirectedGnssBaselineEstimator.calibratedDopplerVariance(20.0, false), 1e-6)
+        assertEquals(64.0, DirectedGnssBaselineEstimator.calibratedDopplerVariance(32.0, false), 1e-6)
+        // Exact C0 handoff above 32.0 m to (acc * 0.25)^2
+        assertEquals(144.0, DirectedGnssBaselineEstimator.calibratedDopplerVariance(48.0, false), 1e-6)
+        assertEquals(
+            AttFusedColdStartHelper.calibratedDopplerSpeedVariance(Double.NaN),
+            DirectedGnssBaselineEstimator.calibratedDopplerVariance(Double.NaN, false),
+            1e-9
+        )
     }
 
     @Test

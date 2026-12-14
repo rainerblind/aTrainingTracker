@@ -3,43 +3,36 @@
 **App-Titel**: aTrainingTracker: Rad & Sport (29/30)
 
 **Kurzbeschreibung**:
-Smarter Radcomputer & Sport-Tracker mit ANT+, BLE, .FIT, Strava & Datenschutz. (78/80)
+Smarter Radcomputer & Sport-Tracker mit ANT+, BLE, Radar, HRV & Datenschutz. (76/80)
 
 **Vollständige Beschreibung**:
 <b>aTrainingTracker – Der intelligente Sport-Tracker für dein Smartphone</b>
 
 Konzentrier dich auf dein Training. Wir kümmern uns um die Technik.
 
-aTrainingTracker verwandelt dein Android-Smartphone in einen professionellen Fahrradcomputer und Multisport-Tracker mit Fokus auf Privatsphäre und Präzision. Entwickelt für Radfahrer, Läufer und Ausdauersportler, die intelligente Automatisierung und volle Kontrolle über ihre Daten verlangen. Keine Cloud-Pflicht, kein Account und 100% werbefrei.
+aTrainingTracker verwandelt dein Android-Smartphone in einen Fahrradcomputer und Multisport-Tracker mit Fokus auf Privatsphäre und Präzision. Entwickelt für Radfahrer, Läufer und Ausdauersportler, die verlässliche Telemetrie, sinnvolle Automatisierung und volle Kontrolle über ihre Daten wünschen. Keine Cloud-Pflicht, kein Account und 100% werbefrei.
 
-<b>INTELLIGENTES SENSOR-MANAGEMENT & HARDWARE-ARBITRIERUNG</b>
-Verbinde mehrere Bluetooth® LE- und ANT+®-Sensoren gleichzeitig: Herzfrequenz, Trittfrequenz, Geschwindigkeit, Wattmessung und Temperatur.
-• <b>Hardware-Priorität</b>: Dedizierte Geschwindigkeitssensoren am Laufrad werden automatisch gegenüber GPS bevorzugt – für maximale Präzision.
-• <b>Nahtloses Failover</b>: Bricht ein Radsensor ab, übernimmt GPS sofort lückenlos die Geschwindigkeitsaufzeichnung.
-• <b>Dual-Protokoll-Stabilität</b>: Verbinde moderne BLE-Sensoren parallel zu etablierten ANT+-Geräten ohne Interferenzen.
+<b>SENSOR-MANAGEMENT, RADAR & POLAR-ÖKOSYSTEM</b>
+Verbinde Bluetooth® LE- und ANT+®-Sensoren für Herzfrequenz, Trittfrequenz, Geschwindigkeit, Wattmessung, Temperatur und BLE-iTPMS-Reifendruck.
+• <b>Hardware-Priorität & Failover</b>: Dedizierte Radsensoren werden automatisch vor GPS bevorzugt; bei Signalverlust übernimmt GPS lückenlos.
+• <b>ATT-Fused Odometrie & Barometer-EKF</b>: Sensorfusion mit barometrischem EKF, ERTS-Glättung und Höhenkalibrierung über bekannte Referenzorte.
+• <b>Bike-Radar & Smart Tail Light</b>: BLE- & ANT+-Radar-Support (Garmin Varia, Magene, Bryton, Wahoo) mit Live-Fahrzeug-Annäherungs-Overlay, Audio-/Haptik-Warnungen und smarter Rücklicht-/Bremslicht-Steuerung.
+• <b>Polar H10 & Verity Sense</b>: Offline-Flash-Backup mit automatischem Stop-Time-Backfill, 200-Hz-Live-IMU Running Dynamics / Schrittfrequenz sowie Schwimm-Modus (Pool & Freiwasser).
 
-<b>SPORTSCIENCE & LEISTUNGSPHYSIOLOGIE</b>
-Profianalysen direkt auf dem Smartphone – ohne teure Cloud-Abos:
+<b>SPORTSCIENCE, HRV & ECHTZEIT-DFA-ALPHA-1</b>
+Fundierte Leistungsanalysen direkt auf dem Smartphone:
+• <b>HRV & Live-DFA-a1 Schwellentracking</b>: Beat-to-Beat RR-Intervalle, Live-DFA-a1 & rMSSD mit 3-Zonen-Anzeige, geführter DFA-a1-Stufentest sowie Morning HRV Readiness und Health Connect Sync.
 • <b>Coggan Power Suite</b>: Normalized Power (NP), Intensity Factor (IF), Training Stress Score (TSS) und Variability Index (VI).
-• <b>Skiba W' Balance</b>: Echtzeit-Anzeige der anaeroben Batterie mit 2-Punkt Critical Power (CP/W') Modellierung.
-• <b>Longitudinales PMC</b>: Verfolge deine Fitness (CTL), Ermüdung (ATL), Form (TSB) und ACWR im Performance Management Chart.
-• <b>Aerobe Effizienz</b>: Live-Anzeige von Efficiency Factor (EF) und aerober Entkopplung (Pw:Hr %).
+• <b>Skiba W' Balance & PMC</b>: Echtzeit-Anzeige der anaeroben Batterie (2-Punkt CP/W') sowie longitudinales PMC (CTL, ATL, TSB, ACWR), Efficiency Factor (EF) und aerobe Entkopplung (Pw:Hr %).
 
-<b>NAVIGATION, LIEBLINGSSTRECKEN & LIVE-SEGMENTE</b>
-• <b>Routen-Cluster (Lieblingsstrecken)</b>: Regelmäßig gefahrene Strecken werden automatisch erkannt, gruppiert, benannt und mit Bestzeiten verglichen.
-• <b>Strava Live-Segmente & Climbs</b>: Verfolge deinen Vorsprung gegen PR und KOM in Echtzeit mit Höhenprofil-Scrubber.
-• <b>Routennavigation</b>: GPX- und Strava-Routen importieren und auf der Vektorkarte abfahren.
-• <b>Barometer-Präzision</b>: Barometrische Höhenkalibrierung mit bekannten Referenzorten.
-• <b>Elektronische Fahrradklingel</b>: Integrierte Klingel direkt am Lenker, hörbar über Audio-Cues.
+<b>NAVIGATION, LIEBLINGSSTRECKEN & PERIODS 2.0</b>
+• <b>Routen-Cluster (Lieblingsstrecken)</b>: Regelmäßig gefahrene Strecken werden automatisch erkannt, benannt und mit Bestzeiten verglichen.
+• <b>Strava Live-Segmente & Climbs</b>: Vorsprung gegen PR und KOM in Echtzeit mit Höhenprofil-Scrubber, GPX-/Strava-Routennavigation und elektronischer Fahrradklingel.
+• <b>Periods 2.0 & Compose UI</b>: Jahres-Beitragsgitter (Activity-Heatmaps) pro Sportart in modernem Jetpack Compose Material 3 Design mit AMOLED-Schwarz-Modus.
 
-<b>PERIODS 2.0 & MEHRJAHRES-ANALYTIK</b>
-• <b>Jahres-Beitragsgitter</b>: GitHub-ähnliche Activity-Heatmaps visualisieren deine Trainingskonstanz pro Sportart.
-• <b>Jetpack Compose UI</b>: Modernes Material 3 Design mit AMOLED-Schwarz-Modus für maximale Akkulaufzeit.
-
-<b>DATENSOUVERÄNITÄT & CLOUD-TRIADE</b>
-Deine Daten gehören dir. Alle Einheiten bleiben in einer lokalen SQLite-Datenbank auf deinem Gerät.
-• <b>Nativer .FIT-Support</b>: Export und Import im FIT-Standard sowie TCX, GPX und CSV.
-• <b>Cloud-Backup-Triade</b>: Automatischer Sync zu Google Drive, Dropbox und Strava – ganz nach deiner Wahl.
-• <b>100% werbefrei & privat</b>: Keine Registrierung, kein Tracking, keine Paywalls für Basisfunktionen. Unterstützt durch ein faires Supporter-Modell.
+<b>DATENSOUVERÄNITÄT, FREE CORE & SUPPORTER</b>
+Deine Daten gehören dir. Alle Einheiten bleiben lokal in SQLite auf deinem Gerät.
+• <b>Nativer .FIT-Support & Cloud-Backup-Triade</b>: Offline-Export und -Import in .FIT, TCX, GPX und CSV sowie automatischer Sync zu Google Drive, Dropbox und Strava nach deiner Wahl.
+• <b>Transparentes Free-Core- & Supporter-Modell</b>: Trainingsaufzeichnung, Kartenanzeige, alle internen Smartphone-Sensoren (GPS, Google Fused, ATT-Fused, Barometer/Höhe), 1 externer BLE-/ANT+-Sensor (z. B. Herzfrequenzgurt) und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Pay-What-You-Want Supporter-Tarif schaltet unbegrenzt viele externe Sensoren frei und finanziert direkt die Weiterentwicklung.
 
 <b>Made in Germany</b>. Seit über 15 Jahren kontinuierlich von Sportlern für Sportler entwickelt.

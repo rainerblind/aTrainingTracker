@@ -138,4 +138,18 @@ class SportingJourneyShareHelperTest {
         assertTrue("Expected German number format: $shareText", shareText.contains("20.529,0 km"))
         assertTrue(shareText.contains("PIONEER"))
     }
+
+    @Tst("TST-UI-2811.2")
+    @Test
+    fun testBuildShareText_openSourceTierLabel_tstUi2811_2() {
+        val mockContext: Context = mockk(relaxed = true)
+        val shareText = SportingJourneyShareHelper.buildShareText(
+            context = mockContext,
+            data = sampleData(),
+            tier = SupporterTier.OPEN_SOURCE,
+            isMetric = true,
+            locale = Locale.US
+        )
+        assertTrue("Expected OPEN SOURCE label in share text: $shareText", shareText.contains("OPEN SOURCE"))
+    }
 }

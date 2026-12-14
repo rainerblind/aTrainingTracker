@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.205  
+**Version**: 1.0.207  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 158
+**Total Tests**: 159
 
 ---
 
@@ -2865,10 +2865,34 @@
 
 ---
 
+### TST-PRO-168: **Dual-Flavor (`play` & `opensource`) Build, Release Staging & Daily Schicht Tooling Suite (`ATT-10385`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-168` (`REQ-PRO-168.1`–`REQ-PRO-168.4`)
+- **Component**: `tools/baseline_manager.py`, `tools/auto_gate.py`, `tools/test_baseline_manager.py`, `tools/test_auto_gate.py`, `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, `.agents/rules/aspice_governance.md`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ReleaseCiAndLintConfigContractTest.kt`
+- **Jira**: `ATT-10385`
+- **Test Description**:
+  1. *Flavor-Qualified `archive-apk` & `stage-beta-bundle` Defaults (`TST-PRO-168.1`, `tools/test_baseline_manager.py`)*:
+     • Verify `archive_schicht_apk()` resolves `app/build/outputs/apk/play/debug/app-play-debug.apk` by default (while falling back cleanly to `app/build/outputs/apk/debug/app-debug.apk` when only the mirrored path exists and failing closed on explicit missing paths).
+     • Verify `stage_beta_bundle()` invokes `:app:bundlePlayRelease` and stages `app/build/outputs/bundle/playRelease/app-play-release.aab` + `app/build/outputs/mapping/playRelease/mapping.txt` (with fallback to mirrored legacy paths), updating `ReleaseCiAndLintConfigContractTest` accordingly. Tag `@tst("TST-PRO-168.1")`.
+  2. *Dual-Artifact Formal Release Staging & Fail-Closed Guards (`TST-PRO-168.2`, `tools/test_baseline_manager.py`)*:
+     • Test `stage_release_artifacts()` and `stage-release-artifacts` CLI with mocked Gradle/apksigner/aapt2 runners: verify it builds `:app:bundlePlayRelease` and `:app:assembleOpensourceRelease`, verifies `ATRAININ.(RSA|SF)` on `app-play-release.aab` + `mapping.txt`, verifies `apksigner`, `applicationId == com.atrainingtracker.opensource`, and `IS_OPEN_SOURCE_BUILD == true` on `app-opensource-release.apk`, stages `app-play-release.aab`, `mapping.txt`, `aTrainingTracker-v<VERSION>-opensource.apk`, `.sha256`, and `release_artifacts.json`, and records dual artifacts in `generate_baseline_manifest()`.
+     • Verify fail-closed errors on unsigned AAB, failing `apksigner`, wrong `applicationId`, or `IS_OPEN_SOURCE_BUILD != true`. Tag `@tst("TST-PRO-168.2")`.
+  3. *`auto_gate.py` Flavor Source, Lint Report & JUnit XML Resolution (`TST-PRO-168.3`, `tools/test_auto_gate.py`)*:
+     • Verify `has_android_prod_or_test_changes()`, `discover_modified_kotlin_files()`, `discover_modified_lint_files()`, `run_lint_check()`, and `_find_reusable_junit_xmls()` detect `app/src/play/` & `app/src/opensource/` sources, resolve `lint-results-playDebug.xml` (and fallback `lint-results-debug.xml`), and reuse fresh JUnit XMLs from `testPlayDebugUnitTest/` as well as `testDebugUnitTest/`. Tag `@tst("TST-PRO-168.3")`.
+  4. *Skill, Governance & Contract Parity (`TST-PRO-168.4`, `tools/test_baseline_manager.py`, `tools/verify_skills.py`, `tools/verify_requirement_governance.py`)*:
+     • Verify `.agents/skills/release-manager/SKILL.md`, `.agents/skills/sprint-planner/SKILL.md`, `.agents/skills/schicht-orchestrator/SKILL.md`, and `.agents/rules/aspice_governance.md` codify dual `playRelease` AAB + `opensourceRelease` APK formal releases and `playDebug` daily/beta defaults while passing `verify_skills.py`, `verify_requirement_governance.py`, `test_doc_and_system_contracts.py`, `test_flock_serialization.py`, and `test_auto_gate.py`. Tag `@tst("TST-PRO-168.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.207` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Promoted `TST-PRO-168` (`TST-PRO-168.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_auto_gate.py`) to `[Verified]` after `318/318` Python tests PASS, `50/50` Android build contract tests (`ReleaseCiAndLintConfigContractTest` `38/38`, `ManifestAndBuildConfigContractTest` `12/12`) PASS, `verify_skills.py` (`12/12`) PASS, and `verify_requirement_governance.py` PASS. |
+| `1.0.206` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Added `[Planned]` `TST-PRO-168` (`TST-PRO-168.1`–`.4`) covering `play`-flavor `archive-apk` & `stage-beta-bundle` defaults, dual `playRelease` AAB + `opensourceRelease` APK release staging and fail-closed verification, `auto_gate.py` flavor source/lint/JUnit support, and governance/skill contract parity. |
 | `1.0.205` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `TST-PRO-167` (`TST-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |
 | `1.0.204` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Added `[Planned]` `TST-PRO-167` (`TST-PRO-167.1`–`.3`) covering runnable test class extraction (`androidTest/` & abstract/helper exclusions, multi-class/nested handling), `auto_gate.py` gate/bundle completeness, and `verify_ticket_evidence_bundle()` per-ticket diff verification. |
 | `1.0.203` | 2026-12-14 | Lane 2 Author (`ATT-10502`, `--as agent1`) | `ATT-10502` | Amended and promoted `TST-PRO-160` (`[Verified]`, `TST-PRO-160.3`–`.5`) covering bare 8-hex `*_probe_<hex>` / KW50 probe token normalization, unrelated git SHA exclusion, ADF-safe `quota_probe=...` key-boundary parsing, multi-row scorecard reuse detection, and intra-ticket bounce deduplication (`Q50-02`). |

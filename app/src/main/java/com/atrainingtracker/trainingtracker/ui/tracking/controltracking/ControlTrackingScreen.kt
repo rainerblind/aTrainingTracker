@@ -63,6 +63,7 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.monetization.findActivity
+import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.PostWorkoutReliabilityBannerHost
 import com.atrainingtracker.trainingtracker.ui.onboarding.permission.resolveNextStartPermissionStep
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -76,9 +77,13 @@ fun ControlTrackingScreen(
     devices: List<RemoteDeviceUIData>,
     currentSport: BSportType,
     isUserSportLocked: Boolean = false,
+    subSports: List<SimpleSportTypeInfo> = emptyList(),
+    activeSportTypeId: Long? = null,
+    explicitUserSportTypeId: Long? = null,
     onSearch: () -> Unit,
     onDeviceClick: (RemoteDeviceUIData) -> Unit,
     onSportSelected: (BSportType) -> Unit,
+    onDetailedSportSelected: (Long) -> Unit = {},
     onStart: () -> Unit,
     onPause: () -> Unit,
     onResume: () -> Unit,
@@ -473,7 +478,11 @@ fun ControlTrackingScreen(
                     SportTypeSelector(
                         currentSport = currentSport,
                         isUserSportLocked = isUserSportLocked,
-                        onSportSelected = onSportSelected
+                        subSports = subSports,
+                        activeSportTypeId = activeSportTypeId,
+                        explicitUserSportTypeId = explicitUserSportTypeId,
+                        onSportSelected = onSportSelected,
+                        onDetailedSportSelected = onDetailedSportSelected
                     )
                 }
 

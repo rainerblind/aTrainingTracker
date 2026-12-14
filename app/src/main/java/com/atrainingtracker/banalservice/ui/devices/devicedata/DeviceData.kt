@@ -63,7 +63,8 @@ data class DeviceRawData(
     val polarLiveImuEnabled: Boolean = false,
     val linkedWheelPositions: Map<String, WheelPosition> = emptyMap(),
     val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
-    val btAddress: String? = null
+    val btAddress: String? = null,
+    val footPodAutoCalibrate: Boolean = true
 )
 
 /**
@@ -106,7 +107,8 @@ data class DeviceUiData(
     val wheelPositionConflicts: Map<String, Map<WheelPosition, String>> = emptyMap(),
     val btAddress: String? = null,
     val hrModality: HrModality? = null,
-    val capabilitySubtitle: String? = null
+    val capabilitySubtitle: String? = null,
+    val footPodAutoCalibrate: Boolean = true
 )
 
 // --- THE NEW, SIMPLIFIED FACTORY ---
@@ -201,7 +203,8 @@ fun raw2UiDeviceData(rawData: DeviceRawData, context: Context): DeviceUiData {
         wheelPositionConflicts = rawData.wheelPositionConflicts,
         btAddress = rawData.btAddress,
         hrModality = hrModality,
-        capabilitySubtitle = capabilitySubtitle
+        capabilitySubtitle = capabilitySubtitle,
+        footPodAutoCalibrate = rawData.footPodAutoCalibrate
     )
 }
 

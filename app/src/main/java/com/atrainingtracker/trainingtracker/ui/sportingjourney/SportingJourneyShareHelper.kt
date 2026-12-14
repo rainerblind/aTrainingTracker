@@ -95,6 +95,7 @@ object SportingJourneyShareHelper {
             SupporterTier.GOLD -> "GOLD SPONSOR"
             SupporterTier.SILVER -> "SILVER SUPPORTER"
             SupporterTier.BRONZE -> "BRONZE SUPPORTER"
+            SupporterTier.OPEN_SOURCE -> "OPEN SOURCE"
             SupporterTier.FREE -> "ATHLETE"
         }
 

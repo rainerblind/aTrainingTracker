@@ -25,6 +25,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
 import com.atrainingtracker.trainingtracker.monetization.SupporterTier
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -66,6 +67,44 @@ class LauncherIconManagerTest {
         assertEquals(LauncherIconVariant.SILVER, LauncherIconVariant.fromTier(SupporterTier.SILVER))
         assertEquals(LauncherIconVariant.GOLD, LauncherIconVariant.fromTier(SupporterTier.GOLD))
         assertEquals(LauncherIconVariant.DIAMOND, LauncherIconVariant.fromTier(SupporterTier.DIAMOND))
+        assertEquals(LauncherIconVariant.OPEN_SOURCE, LauncherIconVariant.fromTier(SupporterTier.OPEN_SOURCE))
+    }
+
+    @Test
+    @Tst("TST-UI-2811.2")
+    fun testOpenSourceUnlockMatrix_lockedInPlayAndExcludesPaidIconsInOpenSource_tstUi2811_2() {
+        // STANDARD is always unlocked even in Open Source edition
+        assertTrue(LauncherIconVariant.STANDARD.isUnlocked(SupporterTier.OPEN_SOURCE, isPioneer = false))
+        // OPEN_SOURCE is strictly unlocked only when effectiveTier == OPEN_SOURCE
+        assertTrue(LauncherIconVariant.OPEN_SOURCE.isUnlocked(SupporterTier.OPEN_SOURCE, isPioneer = false))
+        for (playTier in listOf(
+            SupporterTier.FREE,
+            SupporterTier.PIONEER,
+            SupporterTier.BRONZE,
+            SupporterTier.SILVER,
+            SupporterTier.GOLD,
+            SupporterTier.DIAMOND
+        )) {
+            assertFalse(
+                "OPEN_SOURCE icon must stay locked for Play tier $playTier",
+                LauncherIconVariant.OPEN_SOURCE.isUnlocked(playTier, isPioneer = (playTier == SupporterTier.PIONEER))
+            )
+        }
+        // Paid Play icons BRONZE..DIAMOND remain locked when effectiveTier == OPEN_SOURCE despite rank = 6
+        for (paidIcon in listOf(
+            LauncherIconVariant.BRONZE,
+            LauncherIconVariant.SILVER,
+            LauncherIconVariant.GOLD,
+            LauncherIconVariant.DIAMOND
+        )) {
+            assertFalse(
+                "Paid Play icon $paidIcon must stay locked for OPEN_SOURCE edition",
+                paidIcon.isUnlocked(SupporterTier.OPEN_SOURCE, isPioneer = false)
+            )
+        }
+        // PIONEER unlocks for OPEN_SOURCE only if user is genuinely a Pioneer
+        assertFalse(LauncherIconVariant.PIONEER.isUnlocked(SupporterTier.OPEN_SOURCE, isPioneer = false))
+        assertTrue(LauncherIconVariant.PIONEER.isUnlocked(SupporterTier.OPEN_SOURCE, isPioneer = true))
     }
 
     @Test

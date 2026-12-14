@@ -97,12 +97,14 @@ class RoutesRepositorySyncTest {
         every { StravaHelper.getRefreshedAccessToken() } returns null
 
         RoutesRepository.resetForTesting(null)
+        KnownLocationsRepository.resetForTesting(mockk(relaxed = true))
         val mockTuningStore = mockk<TuningPreferencesDataStore>(relaxed = true)
         TuningPreferencesDataStore.setInstanceForTesting(mockTuningStore)
     }
 
     @After
     fun tearDown() {
+        KnownLocationsRepository.resetForTesting(null)
         RoutesRepository.resetForTesting(null)
         TuningPreferencesDataStore.setInstanceForTesting(null)
         RoutesDatabaseManager.resetForTesting(null)
@@ -486,13 +488,17 @@ class RoutesRepositorySyncTest {
             }
         }
 
-        val repo = RoutesRepository(mockContext, mockRoutesDb, mockClimbsDb, Dispatchers.Unconfined, client)
+        val mockKnownLocRepo = mockk<KnownLocationsRepository>(relaxed = true)
+        val repo = RoutesRepository(mockContext, mockRoutesDb, mockClimbsDb, Dispatchers.Unconfined, client) {
+            mockKnownLocRepo
+        }
         try {
             assertTrue(repo.syncRoutesFromStrava())
             assertTrue(requestedUrls.any { it.contains("per_page=100&page=1") })
             assertTrue(requestedUrls.any { it.contains("per_page=100&page=2") })
             assertEquals(150, prunedActiveIdsSlot.captured.size)
             assertTrue(prunedActiveIdsSlot.captured.contains("101"))
+            coVerify(exactly = 1) { mockKnownLocRepo.reconcileHitCounts() }
             assertTrue(prunedActiveIdsSlot.captured.contains("150"))
             verify(exactly = 1) { StravaHelper.getRefreshedAccessToken() }
         } finally {

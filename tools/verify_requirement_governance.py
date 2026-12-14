@@ -3387,6 +3387,35 @@ _NON_RETRO_BASELINE_RE = re.compile(
     r"(?:\brevert\b.*\b(?:REQ|TST)(?:-[A-Z0-9-]+)?\b|\brevert-verified-reqs\b|\brevert\b.*\[Implemented\]|\brevert\s+verified\s+(?:specs|reqs)\b|\bfollow-up\s+bug\b|\bbump\s+versionCode\b)",
     re.IGNORECASE,
 )
+_CEREMONY_SUBJECT_LEAD_KEY_RE = re.compile(
+    r"^(?:(ATT-\d+)\s*:|(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review)\s*:\s*(ATT-\d+)\b)",
+    re.IGNORECASE,
+)
+_CEREMONY_SUBJECT_TRAILING_KEY_RE = re.compile(
+    r"\(\s*(ATT-\d+)\s*\)\s*$",
+    re.IGNORECASE,
+)
+
+
+def _extract_ceremony_subject_ticket_keys(subject):
+    """
+    Extracts strictly the owning ceremony ticket key from a ceremony/baseline commit subject:
+    either the leading `ATT-N:` / `chore(ceremony1|2|baseline): ATT-N` key or the trailing
+    parenthesized `(ATT-N)` key at end-of-subject, ignoring product keys mentioned inside
+    `tier_changes.jsonl` or `risk_register.md` classification notes (ATT-10521).
+    """
+    s = str(subject or "").strip()
+    if not s:
+        return set()
+    m_lead = _CEREMONY_SUBJECT_LEAD_KEY_RE.match(s)
+    if m_lead:
+        key = m_lead.group(1) or m_lead.group(2)
+        if key:
+            return {key.upper()}
+    m_trail = _CEREMONY_SUBJECT_TRAILING_KEY_RE.search(s)
+    if m_trail:
+        return {m_trail.group(1).upper()}
+    return set()
 
 
 def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=None):
@@ -3437,7 +3466,7 @@ def _collect_retro_ceremony_ticket_keys(repo_root=None, ceremony_ticket_keys=Non
                 if _CEREMONY_RETRO_SUBJECT_RE.match(s) or (
                     _BASELINE_SUBJECT_RE.match(s) and not _NON_RETRO_BASELINE_RE.search(s)
                 ):
-                    keys.update(k.upper() for k in _extract_commit_ticket_keys(s))
+                    keys.update(_extract_ceremony_subject_ticket_keys(s))
         except Exception:
             pass
 

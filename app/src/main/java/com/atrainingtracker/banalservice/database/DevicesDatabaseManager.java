@@ -786,6 +786,10 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         db.update(DevicesDbHelper.DEVICES, values, DevicesDbHelper.C_ID + "=?", new String[]{String.valueOf(deviceID)});
     }
 
+    public boolean isFootPodAutoCalibrateEnabled(long deviceID) { return DevicesDatabaseMigrationV19Helper.isFootPodAutoCalibrateEnabled(getDatabase(), deviceID); }
+    public void setFootPodAutoCalibrateEnabled(long deviceID, boolean enabled) { DevicesDatabaseMigrationV19Helper.setFootPodAutoCalibrateEnabled(getDatabase(), deviceID, enabled); }
+    public void setCalibrationFactor(long deviceID, double factor) { DevicesDatabaseMigrationV19Helper.setCalibrationFactor(getDatabase(), deviceID, factor); }
+
     public boolean isPaired(long deviceID) {
         boolean result = false;
 
@@ -1242,6 +1246,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         public static final String BASELINE_CIRCUMFERENCE = "baselineCircumference";
         public static final String POLAR_H10_OFFLINE_RECORDING = "polarH10OfflineRecording";
         public static final String POLAR_LIVE_IMU_ENABLED = "polarLiveImuEnabled";
+        public static final String FOOT_POD_AUTO_CALIBRATE = "footPodAutoCalibrate";
         public static final String DB_NAME = "Devices.db";
         // static final int DB_VERSION = 4;
         // static final int DB_VERSION = 5;    // upgraded at 30.12.2016 to support storing of BT features
@@ -1257,7 +1262,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
         // static final int DB_VERSION = 15;   // upgraded at 24.11.2026: sanitized NUL bytes in Devices4 (ATT-8996)
         // static final int DB_VERSION = 16;   // upgraded at 25.11.2026: removed 'ATT ' prefix from Fused titles and fixed smartphone manufacturers (ATT-8111)
         // static final int DB_VERSION = 17;   // upgraded at 29.11.2026: unified ATT_FUSED smartphone sensor & cross-DB ID remap (ATT-9860)
-        public static final int DB_VERSION = 18;   // upgraded at 03.12.2026: absorbed standalone Barometer & DEM into ATT_FUSED (ATT-9957)
+        public static final int DB_VERSION = 19;   // upgraded at 13.12.2026: added footPodAutoCalibrate (ATT-10477)
         private static final String TAG = "DeviceDbHelper";
         private static final boolean DEBUG = BANALService.getDebug(false);
         private static final String DEVICES_V3 = "Devices";               // in version 3, the table was simply called Devices
@@ -1303,7 +1308,8 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 + LAST_BATTERY_PERCENTAGE + " int,"
                 + BASELINE_CIRCUMFERENCE + " real DEFAULT 0.0,"
                 + POLAR_H10_OFFLINE_RECORDING + " int DEFAULT 1,"
-                + POLAR_LIVE_IMU_ENABLED + " int DEFAULT 0)";
+                + POLAR_LIVE_IMU_ENABLED + " int DEFAULT 0,"
+                + FOOT_POD_AUTO_CALIBRATE + " int DEFAULT 1)";
         @Deprecated
         private static final String CREATE_BT_SPECIFIC_5 = "create table " + TABLE_BT_SPECIFIC + " ("
                 + C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -1388,6 +1394,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 case 16:
                 case 17:
                 case 18:
+                case 19:
                     db.execSQL(CREATE_DEVICE_DB_14);
                     if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_DEVICE_DB_14);
                     db.execSQL(CREATE_BIKE_POWER_SENSORS_TABLE_6);
@@ -1526,6 +1533,7 @@ public class DevicesDatabaseManager extends BaseDatabaseManager<DevicesDatabaseM
                 if (DEBUG) Log.i(TAG, "onUpgrade: upgrading from Version <= 17 to 18 (absorbing Barometer & DEM into ATT_FUSED)");
                 DevicesDatabaseMigrationV18Helper.absorbStandaloneAltitudeDevicesIntoAttFused(db, mContext);
             }
+            if (oldVersion <= 18 && newVersion >= 19) DevicesDatabaseMigrationV19Helper.addFootPodAutoCalibrateColumn(db);
         }
 
         private static void addColumnIfMissing(SQLiteDatabase db, String columnName, String columnDef) {

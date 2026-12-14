@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.branding
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -101,7 +102,9 @@ class SupporterBadgeContractTest {
             "ic_launcher_gold.xml",
             "ic_launcher_gold_round.xml",
             "ic_launcher_diamond.xml",
-            "ic_launcher_diamond_round.xml"
+            "ic_launcher_diamond_round.xml",
+            "ic_launcher_open_source.xml",
+            "ic_launcher_open_source_round.xml"
         )
 
         for (xmlName in expectedMipmaps) {
@@ -128,7 +131,8 @@ class SupporterBadgeContractTest {
             "drawable/ic_launcher_foreground_bronze.xml",
             "drawable/ic_launcher_foreground_silver.xml",
             "drawable/ic_launcher_foreground_gold.xml",
-            "drawable/ic_launcher_foreground_diamond.xml"
+            "drawable/ic_launcher_foreground_diamond.xml",
+            "drawable/ic_launcher_foreground_open_source.xml"
         )
 
         val pathPattern = Pattern.compile("android:pathData=\"([^\"]+)\"")
@@ -202,7 +206,8 @@ class SupporterBadgeContractTest {
             "drawable/ic_launcher_foreground_bronze.xml",
             "drawable/ic_launcher_foreground_silver.xml",
             "drawable/ic_launcher_foreground_gold.xml",
-            "drawable/ic_launcher_foreground_diamond.xml"
+            "drawable/ic_launcher_foreground_diamond.xml",
+            "drawable/ic_launcher_foreground_open_source.xml"
         )
         for (fgRelPath in fgFiles) {
             val content = File(resDir, fgRelPath).readText()
@@ -250,7 +255,8 @@ class SupporterBadgeContractTest {
             "drawable/ic_launcher_foreground_bronze.xml",
             "drawable/ic_launcher_foreground_silver.xml",
             "drawable/ic_launcher_foreground_gold.xml",
-            "drawable/ic_launcher_foreground_diamond.xml"
+            "drawable/ic_launcher_foreground_diamond.xml",
+            "drawable/ic_launcher_foreground_open_source.xml"
         )
 
         val mandatoryColors = listOf(
@@ -282,7 +288,8 @@ class SupporterBadgeContractTest {
             "drawable/ic_supporter_emblem_bronze.xml",
             "drawable/ic_supporter_emblem_silver.xml",
             "drawable/ic_supporter_emblem_gold.xml",
-            "drawable/ic_supporter_emblem_diamond.xml"
+            "drawable/ic_supporter_emblem_diamond.xml",
+            "drawable/ic_supporter_emblem_open_source.xml"
         )
 
         for (emblemPath in emblemFiles) {
@@ -297,5 +304,29 @@ class SupporterBadgeContractTest {
             assertEquals("24dp", root.getAttributeNS("http://schemas.android.com/apk/res/android", "width"))
             assertEquals("24dp", root.getAttributeNS("http://schemas.android.com/apk/res/android", "height"))
         }
+    }
+
+    @Test
+    @Tst("TST-UI-2811.1")
+    fun testOpenSourceSmaragdEmblem_cleanOctagonWithoutSparkle_tstUi2811_1() {
+        val file = File(getResDir(), "drawable/ic_supporter_emblem_open_source.xml")
+        assertTrue("ic_supporter_emblem_open_source.xml must exist", file.exists())
+        val doc = DocumentBuilderFactory.newInstance().apply { isNamespaceAware = true }.newDocumentBuilder().parse(file)
+        val root = doc.documentElement
+        assertEquals("24", root.getAttributeNS("http://schemas.android.com/apk/res/android", "viewportWidth"))
+        assertEquals("24", root.getAttributeNS("http://schemas.android.com/apk/res/android", "viewportHeight"))
+        val paths = root.getElementsByTagName("path")
+        assertTrue("S1 Smaragd vector must contain multiple faceted paths", paths.length >= 6)
+        val fills = mutableSetOf<String>()
+        for (i in 0 until paths.length) {
+            val p = paths.item(i) as org.w3c.dom.Element
+            val fill = p.getAttributeNS("http://schemas.android.com/apk/res/android", "fillColor").uppercase()
+            if (fill.isNotEmpty()) fills.add(fill)
+            // No external corner sparkle outside octagon body (no pure #FFFFFF sparkle path)
+            assertFalse("S1 Smaragd must omit corner sparkle star (found #FFFFFF)", fill == "#FFFFFF")
+        }
+        assertTrue("Must contain emerald palette #047857", fills.contains("#047857"))
+        assertTrue("Must contain emerald palette #10B981", fills.contains("#10B981"))
+        assertTrue("Must contain emerald palette #34D399", fills.contains("#34D399"))
     }
 }

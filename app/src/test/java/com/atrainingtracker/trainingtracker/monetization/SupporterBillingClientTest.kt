@@ -862,4 +862,46 @@ class SupporterBillingClientTest {
         coVerify(exactly = 0) { mockSettings.setSupporterTier(any()) }
         assertTrue("CancellationException is handled by coroutine machinery, not uncaught handler", recordedUnhandled.isEmpty())
     }
+
+    @Test
+    @Tst("TST-SET-151.4")
+    fun openSourceBuild_isCleanNoOp_zeroBillingClientCreationOrErrors_tstSet151_4() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        var factoryCalls = 0
+        var settingsAccessed = false
+
+        val client = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = {
+                settingsAccessed = true
+                mockk(relaxed = true)
+            },
+            billingCache = InMemoryBillingCache(),
+            billingClientFactory = { _, _ ->
+                factoryCalls++
+                mockk(relaxed = true)
+            },
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            isOpenSourceBuild = true
+        )
+
+        val events = mutableListOf<SupporterBillingEvent>()
+        val collectJob = CoroutineScope(Dispatchers.Unconfined).launch {
+            client.billingEvents.collect { events.add(it) }
+        }
+
+        val silver = SupporterBasePlan.PLANS.first { it.basePlanId == "silver-yearly" }
+        client.refreshOffers()
+        client.refreshPurchases()
+        val launched = client.launchSubscriptionFlow(activity, silver, SupporterTier.OPEN_SOURCE, isPioneer = false)
+
+        assertFalse("launchSubscriptionFlow must return false on Open Source build", launched)
+        assertEquals("BillingClient factory must never be invoked on Open Source build", 0, factoryCalls)
+        assertFalse("SettingsDataStore must never be touched by billing client on Open Source build", settingsAccessed)
+        assertTrue("Subscription offers must remain empty", client.subscriptionOffers.value.isEmpty())
+        assertNull("Active base plan must remain null", client.activeBasePlanId.value)
+        assertTrue("Zero billing error events may be emitted", events.isEmpty())
+        collectJob.cancel()
+    }
 }

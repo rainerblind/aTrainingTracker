@@ -639,5 +639,35 @@ class RouteSelectorViewModelTest {
         verify(exactly = 2) { mockRepository.setActiveNavigatedRoute(null) }
         verify(exactly = 0) { mockBanalRepo.setUserSelectedSportType(any()) }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-TRK-104.4")
+    fun selectRoute_preservesExplicitDetailedSportAndAllowsBaseRefinement_tstTrk104_4() = runTest {
+        allRoutesFlow.value = sampleRoutes() // Route 1 is RUN, Route 2 is BIKE
+        val bSportFlow = MutableStateFlow(BSportType.BIKE)
+        val explicitFlow = MutableStateFlow<Long?>(5L) // Explicit MTB under BIKE
+        val mockBanalRepo = mockk<BANALServiceRepository>(relaxed = true)
+        every { mockBanalRepo.bSportType } returns bSportFlow
+        every { mockBanalRepo.explicitUserSportTypeId } returns explicitFlow
+
+        val viewModel = RouteSelectorViewModel(
+            routesRepository = mockRepository,
+            autoDetector = autoDetector,
+            tuningPreferencesDataStore = mockTuningDataStore,
+            banalServiceRepository = mockBanalRepo,
+            sharingStarted = SharingStarted.Eagerly
+        )
+        advanceUntilIdle()
+
+        // Selecting a BIKE route while explicit MTB (BIKE) is locked preserves MTB without clobbering to base-only
+        viewModel.selectRoute(2L)
+        verify(exactly = 1) { mockRepository.setActiveNavigatedRoute(2L) }
+        verify(exactly = 0) { mockBanalRepo.setUserSelectedSportType(any()) }
+
+        // Selecting a RUN route switches base sport to RUN
+        viewModel.selectRoute(1L)
+        verify(exactly = 1) { mockRepository.setActiveNavigatedRoute(1L) }
+        verify(exactly = 1) { mockBanalRepo.setUserSelectedSportType(BSportType.RUN) }
+    }
 }
 

@@ -91,7 +91,8 @@ class SupporterBillingClient private constructor(
     private val billingCache: SupporterBillingCache,
     private val billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
     private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
-    private val isDebugBuild: Boolean = BuildConfig.DEBUG
+    private val isDebugBuild: Boolean = BuildConfig.DEBUG,
+    private val isOpenSourceBuild: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD
 ) : SupporterBillingOfferProvider {
 
     private data class ProductOfferSnapshot(
@@ -131,10 +132,12 @@ class SupporterBillingClient private constructor(
     private val acknowledgedTokens = mutableSetOf<String>()
 
     init {
-        runCatching {
-            val cached = billingCache.read()
-            activePurchaseToken = cached.purchaseToken
-            _activeBasePlanId.value = cached.basePlanId
+        if (!isOpenSourceBuild) {
+            runCatching {
+                val cached = billingCache.read()
+                activePurchaseToken = cached.purchaseToken
+                _activeBasePlanId.value = cached.basePlanId
+            }
         }
     }
 
@@ -161,10 +164,15 @@ class SupporterBillingClient private constructor(
         }
     }
 
-    override fun refreshOffers() =
+    override fun refreshOffers() {
+        if (isOpenSourceBuild) return
         scheduleConnectionAction(requestOffers = true, requestPurchases = false, notifyIfActive = false)
+    }
 
-    override fun refreshPurchases() = refreshPurchasesInternal(notifyIfActive = false)
+    override fun refreshPurchases() {
+        if (isOpenSourceBuild) return
+        refreshPurchasesInternal(notifyIfActive = false)
+    }
 
     private fun refreshPurchasesInternal(notifyIfActive: Boolean) =
         scheduleConnectionAction(requestOffers = false, requestPurchases = true, notifyIfActive = notifyIfActive)
@@ -231,6 +239,7 @@ class SupporterBillingClient private constructor(
         effectiveTier: SupporterTier,
         isPioneer: Boolean
     ): Boolean {
+        if (isOpenSourceBuild) return false
         val snapshot = productOfferSnapshot
         val productDetails = snapshot.productDetails ?: return false
         val resolved = SupporterOfferSelector.selectPreferredOffer(plan, snapshot.offers, effectiveTier, isPioneer)
@@ -511,9 +520,16 @@ class SupporterBillingClient private constructor(
             billingCache: SupporterBillingCache = SharedPreferencesSupporterBillingCache(context),
             billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
             coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
-            isDebugBuild: Boolean = false
+            isDebugBuild: Boolean = false,
+            isOpenSourceBuild: Boolean = false
         ): SupporterBillingClient = SupporterBillingClient(
-            context, settingsDataStoreProvider, billingCache, billingClientFactory, coroutineScope, isDebugBuild
+            context,
+            settingsDataStoreProvider,
+            billingCache,
+            billingClientFactory,
+            coroutineScope,
+            isDebugBuild,
+            isOpenSourceBuild
         )
 
         @VisibleForTesting

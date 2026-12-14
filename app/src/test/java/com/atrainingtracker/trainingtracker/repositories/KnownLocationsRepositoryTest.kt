@@ -21,6 +21,8 @@ package com.atrainingtracker.trainingtracker.repositories
 import android.content.Context
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
+import com.atrainingtracker.trainingtracker.database.RoutesDatabaseManager
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.elevation.ElevationResult
 import com.atrainingtracker.trainingtracker.elevation.ElevationService
 import com.atrainingtracker.trainingtracker.elevation.ElevationSource
@@ -547,6 +549,112 @@ class KnownLocationsRepositoryTest {
             fail("Expected CancellationException to propagate from healLegacyNames")
         } catch (_: CancellationException) {
             // Expected
+        }
+    }
+
+    @Test
+    fun testReconcileHitCounts_passesBothStartsAndRoutes_andSkipsPruningWhenEitherDbUnavailableOrThrows() = runBlocking {
+        val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val mockRoutesDb = mockk<RoutesDatabaseManager>(relaxed = true)
+        val starts = listOf(LatLng(48.1, 11.5))
+        val routeStarts = listOf(LatLng(48.2, 11.6))
+        every { mockSummariesDb.allWorkoutStartLocations } returns starts
+        every { mockRoutesDb.getAllRouteStartLocations() } returns routeStarts
+        every { mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts, routeStarts) } returns 1
+        every { mockDbManager.allLocations } returns emptyList()
+
+        val repo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService,
+            dbDispatcher = testDispatcher,
+            workoutSummariesDatabaseManager = mockSummariesDb,
+            routesDatabaseManager = mockRoutesDb
+        )
+        try {
+            withContext(testDispatcher) {}
+            verify(exactly = 1) {
+                mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts, routeStarts)
+            }
+
+            // Fail-safe guard (AC-6): RoutesDatabaseManager throws -> must NOT call 2-arg pruning method
+            every { mockRoutesDb.getAllRouteStartLocations() } throws IllegalStateException("routes db corrupt")
+            every { mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts) } returns 0
+            repo.reconcileHitCounts()
+            verify(exactly = 1) {
+                mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts)
+            }
+            verify(exactly = 1) {
+                mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts, any())
+            }
+
+            // Fail-safe guard (AC-6): WorkoutSummariesDatabaseManager throws -> 0 updates & 0 prunes
+            every { mockSummariesDb.allWorkoutStartLocations } throws IllegalStateException("summaries locked")
+            assertEquals(0, repo.reconcileHitCounts())
+            verify(exactly = 1) {
+                mockDbManager.reconcileHitCountsWithWorkoutSummaries(starts)
+            }
+        } finally {
+            repo.cancelScopeForTesting()
+        }
+    }
+
+    @Test
+    fun testAddLocationAndManualCalibration_initializeAtZeroAndReconcileImmediately() = runBlocking {
+        val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
+        val mockRoutesDb = mockk<RoutesDatabaseManager>(relaxed = true)
+        every { mockSummariesDb.allWorkoutStartLocations } returns emptyList()
+        every { mockRoutesDb.getAllRouteStartLocations() } returns emptyList()
+        every { mockDbManager.reconcileHitCountsWithWorkoutSummaries(any(), any()) } returns 0
+        every { mockDbManager.reconcileHitCountsWithWorkoutSummaries(any()) } returns 0
+
+        val createdZero = KnownLocationsDatabaseManager.MyLocation(
+            77L, 48.137, 11.576, "Manual Spot", 520.0, 200, 0, true, ElevationSource.MANUAL_USER
+        )
+        every {
+            mockDbManager.addNewLocation("Manual Spot", 520.0, 200, 48.137, 11.576, any(), true, ElevationSource.MANUAL_USER, 0)
+        } returns createdZero
+        every { mockDbManager.allLocations } returns listOf(createdZero)
+
+        val repo = KnownLocationsRepository(
+            context = mockContext,
+            databaseManager = mockDbManager,
+            elevationService = mockElevationService,
+            dbDispatcher = testDispatcher,
+            workoutSummariesDatabaseManager = mockSummariesDb,
+            routesDatabaseManager = mockRoutesDb
+        )
+        try {
+            withContext(testDispatcher) {}
+            val added = repo.addLocation(
+                name = "Manual Spot",
+                altitude = 520.0,
+                radius = 200,
+                latLng = LatLng(48.137, 11.576)
+            )
+            assertNotNull(added)
+            assertEquals(0, added!!.hitCount)
+            verify(exactly = 1) {
+                mockDbManager.addNewLocation("Manual Spot", 520.0, 200, 48.137, 11.576, any(), true, ElevationSource.MANUAL_USER, 0)
+            }
+
+            // Cockpit manual calibration upsert reconciles immediately without pruning
+            every {
+                mockDbManager.upsertLocationByGeofence(LatLng(48.137, 11.576), 525.0, "Manual Spot", any(), ElevationSource.MANUAL_USER, true)
+            } returns createdZero
+            every { mockDbManager.getMyLocation(77L) } returns createdZero
+            val upserted = repo.upsertLocationByGeofence(
+                latLng = LatLng(48.137, 11.576),
+                altitude = 525.0,
+                name = "Manual Spot",
+                extremaType = com.atrainingtracker.trainingtracker.database.ExtremaType.START,
+                source = ElevationSource.MANUAL_USER,
+                isLocked = true
+            )
+            assertNotNull(upserted)
+            assertEquals(0, upserted!!.hitCount)
+        } finally {
+            repo.cancelScopeForTesting()
         }
     }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.127  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `settings_profiles`  
 **Prefixes**: `LOC`, `MON`, `PRI`, `SET`  
 **Scope**: Athlete settings, bike/sensor profiles, privacy zones, data stores, monetization, and 9-locale parity.  
-**Total Requirements**: 149
+**Total Requirements**: 150
 
 ---
 
@@ -3732,6 +3732,30 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 
 ---
 
+### REQ-SET-151: Open Source Gradle Product Flavor, Side-by-Side Manifest Co-Installation, `SupporterTier.OPEN_SOURCE` Entitlement & Play Billing No-Op (`ATT-10384`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SET-151`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration, On-Device Manual
+- **Implementation**: `app/build.gradle`, `AndroidManifest.xml`, `app/src/opensource/AndroidManifest.xml`, `SupporterTier.kt`, `ProFeatureManager.kt`, `SupporterPurchaseProcessor.kt`, `SupporterBillingClient.kt`, `SupporterOfferSelector.kt`, `GarageLeagueDetector.kt`, `strings_monetization.xml`
+- **Localization Parity**: `Verified (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — supporter_tier_open_source, supporter_open_source_title, supporter_open_source_body, supporter_open_source_sponsors_body, supporter_open_source_sponsors_cta)`
+- **Rationale**: Publishing an official GPLv3 Open Source APK on GitHub Releases requires a distinct `applicationId` (preventing Google Play auto-update overwrites while allowing side-by-side co-installation), automatic Pro entitlement unlock without Google Play Billing connections on de-Googled devices, and zero breakage of existing `play` default build/test/gate/CI pipelines prior to `ATT-10385`.
+- **Description**:
+  1. *Gradle `distribution` Product Flavors & Legacy Task/Path Compatibility (`REQ-SET-151.1`)*: The Android build configuration SHALL define a `distribution` flavor dimension with `play` as the default flavor (`com.atrainingtracker`, open-source build flag `false`) and `opensource` (`com.atrainingtracker.opensource`, open-source build flag `true`, retaining GPS/Drive/Health Connect dependencies), disabling Google Services and Crashlytics tasks for `opensource` variants (zero Crashlytics telemetry and no `google-services.json` failure) while preserving backwards-compatible debug/release unit-test (`--rerun`/`--tests`), compile, lint, Kover, install, duplicate-class, replay, and APK/AAB/mapping output paths for existing tooling and CI.
+  2. *Side-by-Side Manifest Authorities & Default Flavor Alias (`REQ-SET-151.2`)*: The application manifest configuration SHALL keep all content-provider authorities (`${applicationId}.fileprovider`, `${applicationId}.androidx-startup`) and OAuth redirect schemes (`strava.${applicationId}`) scoped to `${applicationId}` so `play` and `opensource` APKs install side-by-side with zero `INSTALL_FAILED_CONFLICTING_PROVIDER` errors, declaring `MainActivityOpenSource` disabled by default in the main manifest and enabled by default (disabling `MainActivityStandard` and setting the Smaragd adaptive icon) in the `opensource` flavor manifest overlay.
+  3. *`SupporterTier.OPEN_SOURCE` Entitlement Resolution & Nudge Suppression (`REQ-SET-151.3`)*: The entitlement subsystem SHALL define `SupporterTier.OPEN_SOURCE` (`rank = 6`, `isPro == true`) and debug override `SupporterTierOverride.FORCE_OPEN_SOURCE`, resolving deterministically to `OPEN_SOURCE` (unlocking unlimited external sensor pairing and suppressing garage upgrade nudges) whenever built in the `opensource` flavor without an active debug override, while rejecting persisted `OPEN_SOURCE` state back to `FREE` on non-open-source builds.
+  4. *Play Billing Clean No-Op & Trial Suppression (`REQ-SET-151.4`)*: In `opensource` builds, the supporter billing and offer-selection subsystem SHALL operate as a strict no-op attempting `0` Google Play Billing connections, emitting `0` billing error events, and suppressing all free-trial offers for `SupporterTier.OPEN_SOURCE`.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* both `playDebug` (`com.atrainingtracker.debug`) and `opensourceDebug` (`com.atrainingtracker.opensource.debug`) APKs, *When* installed simultaneously on the same Android emulator/device, *Then* both install cleanly side-by-side with zero `INSTALL_FAILED_CONFLICTING_PROVIDER` errors, and legacy `:app:testDebugUnitTest --rerun --tests ...`, `:app:compileDebugUnitTestKotlin`, `:app:lintDebug`, and `:app:assembleDebug` continue passing.
+• *Given* an `opensource` build (`isOpenSourceBuild == true`) with no active debug override, *When* `ProFeatureManager`, `SupporterBillingClient`, `SupporterOfferSelector`, and `GarageLeagueDetector` execute, *Then* `effectiveTier == SupporterTier.OPEN_SOURCE` (`isPro == true`), unlimited external sensor pairing is allowed, `0` Play Billing connections are attempted, `0` trial offers resolve, and `0` garage nudges trigger.
+• *Given* a `play` build (`isOpenSourceBuild == false`), *When* `ProFeatureManager` resolves entitlement (even if `OPEN_SOURCE` were persisted in preferences), *Then* `OPEN_SOURCE` is rejected unless `isDebug && override == FORCE_OPEN_SOURCE`, and all Play Billing flows remain unchanged.
+
+**Invariants**: `play` remains the default Gradle flavor (`isDefault = true`); `REQ-SET-083`, `REQ-SET-085`, `REQ-SET-086`, `REQ-SET-150`, `ManifestAndBuildConfigContractTest`, and `ReleaseCiAndLintConfigContractTest` remain 100% preserved; zero edits to `tools/` or `.github/workflows/` in `ATT-10384`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -3860,3 +3884,6 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.125` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Added `REQ-SET-150` (`[Planned]`, `.1`–`.4`, `ATT-10179` Finding `G-01`) for hydration-gated cold-start `SensorQuotaReconciliationManager` + `ProFeatureManager` (`hydratedEffectiveTier`, `isHydrated`, `awaitHydratedEffectiveTier`), off-Main `ioDispatcher` execution + safe `Context` + Pro-safe dismiss guard, `ProFeatureManager`/`GarageLeagueDetector` cancellation & hydration hygiene (cross-ref `ATT-10139`), and `SupporterBillingClient` `CoroutineExceptionHandler` + `runCatchingCancellable` + `PENDING` `pendingLaunchedBasePlanId` retention (`N/A - 0 string changes`). |
 | `1.0.126` | 2026-12-11 | Lane 3 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Gate 3 (`ATT-10456`) Rev 1 alignment of `REQ-SET-150.2`: explicitly specified concurrent check/confirm/dismiss serialization and symmetric non-Pro hydrated guard before unpairing on both confirmation and dismissal. |
 | `1.0.127` | 2026-12-11 | Lane 2 Author (`ATT-10212`, `--as agent1`) | `ATT-10212` | Promoted `REQ-SET-150` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction & verification (`ProFeatureManager.kt` `218/255` LoC, `SensorQuotaReconciliationManager.kt` `295/300` LoC, `GarageLeagueDetector.kt` `312/315` LoC, `SupporterBillingClient.kt` `547/560` LoC, `MainActivityWithNavigation.kt` `1,334/1,340` LoC, `ATrainingTrackerApp.kt` `1,210/1,215` LoC, `TrackingTabsScreen.kt` `1,486/1,488` LoC, `DeviceListViewModel.kt` `288/292` LoC; `112/112 PASS` across 11 targeted JVM/Contract suites & `576/576 PASS` across 77 `auto_gate.py` dependent suites; `0` Detekt diff violations; live `emulator-5554` cold-start/resume/All Sensors verification with `0` crashes/StrictMode/exceptions and visually verified PNGs; `N/A - 0 string changes`; evidence bundle `docs/engineering/test_evidence/tickets/ATT-10212/`). |
+| `1.0.128` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `REQ-SET-151` (`[Planned]`, `.1`–`.4`) for Gradle `distribution` flavors (`play` default vs `opensource` `.opensource`), AGP 9 legacy task/path compatibility, `Opensource` GoogleServices/Crashlytics disable, side-by-side manifest authorities, `SupporterTier.OPEN_SOURCE` entitlement + `FORCE_OPEN_SOURCE` debug override, and `SupporterBillingClient` no-op (`Rule 8.7`: new flavor manifest filename deferred until Stage 4). |
+| `1.0.129` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Gate 3 (`ATT-10527`) Rev 2 alignment on `REQ-SET-151`: added `SupporterPurchaseProcessor.kt` (`isPaidPersisted` `OPEN_SOURCE` exclusion) to `- **Implementation**:`. |
+| `1.0.130` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-SET-151` (`.1`–`.4`) to `[Verified]` and grounded `app/src/opensource/AndroidManifest.xml` following Stage 4/5 verification (`343/343 PASS` on `:app:testDebugUnitTest`, `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, side-by-side `com.atrainingtracker.debug` + `com.atrainingtracker.opensource.debug` live install on `emulator-5554` with `0` `INSTALL_FAILED_CONFLICTING_PROVIDER` & `CRASH_LOGCAT_COUNT=0`, 9/9 locales verified). |

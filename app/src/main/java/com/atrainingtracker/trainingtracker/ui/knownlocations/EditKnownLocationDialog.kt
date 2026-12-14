@@ -188,8 +188,10 @@ fun EditKnownLocationDialog(
             OutlinedTextField(
                 value = altitudeText,
                 onValueChange = {
-                    altitudeText = it
-                    currentSource = ElevationSource.MANUAL_USER
+                    if (it != altitudeText) {
+                        altitudeText = it
+                        currentSource = ElevationSource.MANUAL_USER
+                    }
                     isAltitudeError = false
                 },
                 label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },
@@ -412,8 +414,10 @@ fun EditKnownLocationSheetContent(
             OutlinedTextField(
                 value = altitudeText,
                 onValueChange = {
-                    altitudeText = it
-                    currentSource = ElevationSource.MANUAL_USER
+                    if (it != altitudeText) {
+                        altitudeText = it
+                        currentSource = ElevationSource.MANUAL_USER
+                    }
                     isAltitudeError = false
                 },
                 label = { Text("${stringResource(R.string.altitude)} ($unitSuffix)") },

@@ -163,6 +163,40 @@ class PlayStoreListingContractTest {
                     full.contains("prywatnoś", ignoreCase = true) ||
                     full.contains("プライバシー")
             assertTrue("Locale '$locale' must emphasize privacy / local data sovereignty", hasPrivacy)
+
+            // V5.0.0 headline features (ATT-8977: ATT-1286, ATT-3539, ATT-5910, ATT-166, iTPMS)
+            val hasRadar = full.contains("radar", ignoreCase = true) || full.contains("レーダー")
+            assertTrue("Locale '$locale' must highlight Cycling Rearview Radar (ATT-1286)", hasRadar)
+            assertTrue("Locale '$locale' must highlight HRV & live DFA-a1 (ATT-3539)", full.contains("DFA-a1", ignoreCase = true) && full.contains("rMSSD", ignoreCase = true))
+            assertTrue("Locale '$locale' must mention Health Connect HRV sync (ATT-3539)", full.contains("Health Connect", ignoreCase = true))
+            assertTrue("Locale '$locale' must highlight Polar H10 & Verity Sense (ATT-5910)", full.contains("Polar H10", ignoreCase = true) && full.contains("Verity Sense", ignoreCase = true))
+            assertTrue("Locale '$locale' must highlight ATT-Fused / EKF / ERTS (ATT-166)", full.contains("ATT-Fused", ignoreCase = true) && full.contains("EKF", ignoreCase = true) && full.contains("ERTS", ignoreCase = true))
+            assertTrue("Locale '$locale' must mention BLE iTPMS tire pressure sensors", full.contains("iTPMS", ignoreCase = true))
+
+            // Transparent Free Core vs. Supporter disclosure (ATT-8977 / ATT-9881 / REQ-SET-084)
+            val fullLower = full.lowercase()
+            assertTrue("Locale '$locale' must NOT contain misleading 'paywall' claim", !fullLower.contains("paywall"))
+            assertTrue("Locale '$locale' must NOT claim Supporter is merely 'optional' for external sensors", !fullLower.contains("optional") && !fullLower.contains("voluntario") && !fullLower.contains("dobrowolnego"))
+            val hasOneExternalSensor = full.contains("1 ") || full.contains("1 台") || full.contains("1台")
+            assertTrue("Locale '$locale' must explicitly state the 1 external BLE/ANT+ sensor Free Core allowance", hasOneExternalSensor)
+        }
+    }
+
+    @Test
+    fun storeListingsContainZeroEmojis() {
+        for (locale in supportedLocales) {
+            val listing = loadListing(locale)
+            val combined = "${listing.title}\n${listing.shortDescription}\n${listing.fullDescription}"
+            var i = 0
+            while (i < combined.length) {
+                val cp = combined.codePointAt(i)
+                val isEmoji = cp > 0xFFFF || (cp in 0x2600..0x27BF) || (cp in 0xFE00..0xFE0F)
+                assertTrue(
+                    "Locale '$locale' must not contain decorative Unicode emoji U+%04X (ATT-5400)".format(cp),
+                    !isEmoji
+                )
+                i += Character.charCount(cp)
+            }
         }
     }
 
@@ -184,7 +218,7 @@ class PlayStoreListingContractTest {
 
     @Test
     fun storeListingsDoNotContainUnimplementedBacklogFeatures() {
-        val bannedKeywords = listOf("radar", "mader", "glykogen", "glycogen", "stoffwechselmodell", "レーダー")
+        val bannedKeywords = listOf("mader", "glykogen", "glycogen", "stoffwechselmodell")
         for (locale in supportedLocales) {
             val listing = loadListing(locale)
             val fullLower = listing.fullDescription.lowercase()
@@ -201,7 +235,8 @@ class PlayStoreListingContractTest {
     }
 
     /**
-     * Asserts screenshot resolution (1080x2400/2424) and SHA-256 uniqueness (REQ-STP-004, TST-STP-004).
+     * Asserts screenshot resolution (1080x2400/2424), SHA-256 uniqueness across root, de/, and en/,
+     * and distinct localization between de/ and en/ screenshots (REQ-STP-004, TST-STP-004, ATT-8977).
      */
     @Test
     fun storeScreenshotsAreUniqueAndValid() {
@@ -216,24 +251,41 @@ class PlayStoreListingContractTest {
         val screenshotDir = findRepoRootFile("docs/store_presence/screenshots")
         assertTrue("Screenshots directory must exist", screenshotDir.isDirectory)
 
-        val hashes = mutableSetOf<String>()
-        val md = MessageDigest.getInstance("SHA-256")
+        fun verifyDirectory(dir: File, label: String): Map<String, String> {
+            assertTrue("Screenshots directory '$label' must exist", dir.isDirectory)
+            val hashesByName = mutableMapOf<String, String>()
+            val uniqueHashes = mutableSetOf<String>()
+            val md = MessageDigest.getInstance("SHA-256")
 
-        for (name in screenshotNames) {
-            val file = File(screenshotDir, name)
-            assertTrue("Screenshot '$name' must exist in docs/store_presence/screenshots/", file.exists() && file.isFile)
-            assertTrue("Screenshot '$name' must have size > 50 KB (actual: ${file.length()} bytes)", file.length() > 50_000)
+            for (name in screenshotNames) {
+                val file = File(dir, name)
+                assertTrue("Screenshot '$name' must exist in $label", file.exists() && file.isFile)
+                assertTrue("Screenshot '$name' in $label must have size > 50 KB (actual: ${file.length()} bytes)", file.length() > 50_000)
 
-            val bytes = file.readBytes()
-            val hash = md.digest(bytes).joinToString("") { "%02x".format(it) }
-            assertTrue("Screenshot '$name' duplicate hash detected ($hash). All screenshots must be unique (Rule 71)", hashes.add(hash))
+                val bytes = file.readBytes()
+                val hash = md.digest(bytes).joinToString("") { "%02x".format(it) }
+                assertTrue("Screenshot '$name' in $label duplicate hash detected ($hash). All screenshots must be unique (Rule 71)", uniqueHashes.add(hash))
+                hashesByName[name] = hash
 
-            val (width, height) = getPngDimensions(file)
-            assertEquals("Screenshot '$name' width must be 1080 px", 1080, width)
-            assertTrue("Screenshot '$name' height must be 2400 or 2424 px (actual: $height)", height in listOf(2400, 2424))
+                val (width, height) = getPngDimensions(file)
+                assertEquals("Screenshot '$name' in $label width must be 1080 px", 1080, width)
+                assertTrue("Screenshot '$name' in $label height must be 2400 or 2424 px (actual: $height)", height in listOf(2400, 2424))
+            }
+
+            assertEquals("Must have exactly 6 distinct screenshot hashes in $label", 6, uniqueHashes.size)
+            return hashesByName
         }
 
-        assertEquals("Must have exactly 6 distinct screenshot hashes", 6, hashes.size)
+        verifyDirectory(screenshotDir, "docs/store_presence/screenshots/")
+        val deHashes = verifyDirectory(File(screenshotDir, "de"), "docs/store_presence/screenshots/de/")
+        val enHashes = verifyDirectory(File(screenshotDir, "en"), "docs/store_presence/screenshots/en/")
+
+        for (name in screenshotNames) {
+            assertTrue(
+                "English screenshot 'en/$name' must be genuinely localized and NOT an identical copy of 'de/$name' (ATT-8977)",
+                deHashes[name] != enHashes[name]
+            )
+        }
     }
 
     private fun getPngDimensions(file: File): Pair<Int, Int> {

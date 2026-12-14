@@ -36,16 +36,16 @@ Wenn du **aTrainingTracker** öffnest, startest du direkt im ersten Tab **Start*
 
 ## 1.2 Das Live-Cockpit & Direktstart
 
-Wischst du nach links (oder tippst oben auf **Standard**, **Karte** oder **Runden**), wechselst du in die Live-Datenansichten:
+Wischst du nach links (oder tippst oben auf **Standard**, **Leistung**, **Karte** oder **Runden**), wechselst du in die Live-Datenansichten:
 
-- **Direktstart aus dem Cockpit**: Falls du dich schon im Cockpit befindest, bevor die Aufzeichnung läuft, siehst du oben das blaue Banner **Nicht gestartet**. Mit einem Tipp auf **Start** im Banner kannst du die Aufzeichnung direkt hier starten, ohne zurück zum *Start*-Tab wechseln zu müssen.
-- **Übersichtliche Datenkacheln**: Zeigt dir Live-Werte wie aktive Fahrzeit, Uhrzeit, Geschwindigkeit, Distanz, Herzfrequenz (inklusive farbigem Trainingszonen-Balken), Trittfrequenz, aktuelle Höhe und gesammelte Höhenmeter (*Hoch*).
-- **Integrierte Fahrradklingel**: Über den orangenen **Klingel-Button** unten kannst du Fußgänger oder andere Radfahrer jederzeit per Smartphone-Lautsprecher warnen (kurz antippen für einzelnes Klingeln, gedrückt halten für Dauerklingeln).
+- **Übersichtliche Datenkacheln mit Live-Sparklines**: Zeigt dir während der Fahrt aktive Zeit, Distanz, Uhrzeit, Geschwindigkeit, Trittfrequenz, Herzfrequenz und Leistung – jeweils mit 5-Minuten-Verlaufskurve (*Sparkline*) und farbcodiertem Zonenbalken.
+- **Direktstart aus dem Cockpit**: Falls du dich schon im Cockpit befindest, bevor die Aufzeichnung läuft, erscheint oben ein kompaktes Banner **Nicht gestartet** mit direktem **Start**-Button, damit du nicht erst zum *Start*-Tab zurückwechseln musst.
+- **Radar-Overlay, Rücklicht & Fahrradklingel**: Am Bildschirmrand zeigt das optionale Radar-Overlay herannahende Fahrzeuge an. Unten stehen der **Rücklicht-Schnellschalter** (bei gekoppeltem Radar-Licht) und der orange **Klingel-Button** jederzeit griffbereit (kurz antippen für einzelnes Klingeln, gedrückt halten für Dauerklingeln).
 
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/01_cockpit_standard.png"><img src="../img/01_cockpit_standard.png" width="240" alt="Standard Live-Cockpit" /></a>
-  <br/><sub><em>Live-Cockpit mit Direktstart-Banner & Klingel</em></sub>
+  <br/><sub><em>Aktives Live-Cockpit mit Zonenbalken, Sparklines, Radar & Klingel</em></sub>
 </td>
 </tr>
 </table>

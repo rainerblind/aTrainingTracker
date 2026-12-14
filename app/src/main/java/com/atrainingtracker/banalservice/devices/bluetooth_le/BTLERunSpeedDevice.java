@@ -26,6 +26,7 @@ import android.util.Log;
 import androidx.annotation.VisibleForTesting;
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.odometry.RawFootPodDistanceProvider;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
@@ -36,9 +37,11 @@ import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.TimeUnit;
 
-public class BTLERunSpeedDevice extends MyBTLEDevice {
+public class BTLERunSpeedDevice extends MyBTLEDevice implements RawFootPodDistanceProvider {
     private static final boolean DEBUG = BANALService.getDebug(false);
+    private static final long MAX_PLAUSIBLE_RAW_TICK_DELTA = 100_000L; // 10 km in 0.1 m units
     private final ScheduledExecutorService mScheduler = Executors.newScheduledThreadPool(1);
+    private final Object mDistanceLock = new Object();
     protected MySensor<Integer> mCadenceSensor;
     protected MySensor<Double> mSpeedSensor;
     protected MySensor<Double> mPaceSensor;
@@ -49,24 +52,36 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
     private volatile boolean mDistancePresent;
     private volatile double mDistance = 0;
     private volatile double mSpeed;
+    private double mRawSpeed = 0.0;
+    private long mLastRawHardwareTicks = -1L;
+    private double mRawCumulativeDistanceMeters = 0.0;
+    private double mCalibratedCumulativeDistanceMeters = 0.0;
     private volatile long mLastMeasurementTimestamp;
     final Runnable distanceCalculator = new Runnable() {
         public void run() {
             if (!mDistancePresent) {
                 long now = System.currentTimeMillis();
-                if (mLastMeasurementTimestamp > 0 && (now - mLastMeasurementTimestamp) <= PACKET_TIMEOUT_THRESHOLD_MS) {
-                    mDistance += mSpeed;   // since the sampling time is 1 second, we just have to add the speed;
-
-                    if (DEBUG) Log.d(TAG, "had to calc distance (in meters): " + mDistance);
-
-                    if (mDistanceSensor != null) {
-                        mDistanceSensor.accumulate(mDistance);
+                final double calibratedTotal;
+                synchronized (mDistanceLock) {
+                    if (mLastMeasurementTimestamp > 0 && (now - mLastMeasurementTimestamp) <= PACKET_TIMEOUT_THRESHOLD_MS) {
+                        double deltaRaw = mRawSpeed;
+                        mRawCumulativeDistanceMeters += deltaRaw;
+                        mCalibratedCumulativeDistanceMeters += deltaRaw * mCalibrationFactor;
+                        mDistance = mCalibratedCumulativeDistanceMeters;
+                        calibratedTotal = mCalibratedCumulativeDistanceMeters;
+                    } else {
+                        if (DEBUG) {
+                            Log.d(TAG, "distanceCalculator: packet timeout or no measurement, skipping distance accumulation");
+                        }
+                        return;
                     }
-                    if (mLapDistanceSensor != null) {
-                        mLapDistanceSensor.accumulate(mDistance);
-                    }
-                } else if (DEBUG) {
-                    Log.d(TAG, "distanceCalculator: packet timeout or no measurement, skipping distance accumulation");
+                }
+                if (DEBUG) Log.d(TAG, "had to calc distance (in meters): " + calibratedTotal);
+                if (mDistanceSensor != null) {
+                    mDistanceSensor.accumulate(calibratedTotal);
+                }
+                if (mLapDistanceSensor != null) {
+                    mLapDistanceSensor.accumulate(calibratedTotal);
                 }
             }
         }
@@ -135,12 +150,19 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
 
             Integer speedInt = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT16, 1); // Unit is in m/s with a resolution of 1/256 s
             if (speedInt != null) {
-                int speed = speedInt;
-                mSpeed = mCalibrationFactor * speed / 256;
-                mLastMeasurementTimestamp = System.currentTimeMillis();
-                mSpeedSensor.newValue(mSpeed);
-                if (speed != 0) {
-                    mPaceSensor.newValue(1 / mSpeed);
+                double rawSpd = speedInt / 256.0;
+                final double calibratedSpeed;
+                synchronized (mDistanceLock) {
+                    mRawSpeed = rawSpd;
+                    calibratedSpeed = mCalibrationFactor * rawSpd;
+                    mSpeed = calibratedSpeed;
+                    mLastMeasurementTimestamp = System.currentTimeMillis();
+                }
+                mSpeedSensor.newValue(calibratedSpeed);
+                if (calibratedSpeed > 0.0) {
+                    mPaceSensor.newValue(1.0 / calibratedSpeed);
+                } else {
+                    mPaceSensor.newValue(null);
                 }
             }
 
@@ -164,10 +186,27 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
                 if (value.length >= distance_offset + 4) {
                     Integer rawDistance = characteristic.getIntValue(BluetoothGattCharacteristic.FORMAT_UINT32, distance_offset);
                     if (rawDistance != null) {
-                        mDistance = mCalibrationFactor * (rawDistance.longValue() & 0xFFFFFFFFL) / 10.0;
-                        if (DEBUG) Log.d(TAG, "got distance (in meters): " + mDistance);
-                        mDistanceSensor.accumulate(mDistance);
-                        mLapDistanceSensor.accumulate(mDistance);
+                        long rawTicks = rawDistance.longValue() & 0xFFFFFFFFL;
+                        final double calibratedTotal;
+                        synchronized (mDistanceLock) {
+                            double deltaRaw = 0.0;
+                            if (mLastRawHardwareTicks < 0L) {
+                                mLastRawHardwareTicks = rawTicks;
+                            } else {
+                                long deltaTicks = (rawTicks - mLastRawHardwareTicks) & 0xFFFFFFFFL;
+                                if (deltaTicks <= MAX_PLAUSIBLE_RAW_TICK_DELTA) {
+                                    deltaRaw = deltaTicks / 10.0;
+                                }
+                                mLastRawHardwareTicks = rawTicks;
+                            }
+                            mRawCumulativeDistanceMeters += deltaRaw;
+                            mCalibratedCumulativeDistanceMeters += deltaRaw * mCalibrationFactor;
+                            mDistance = mCalibratedCumulativeDistanceMeters;
+                            calibratedTotal = mCalibratedCumulativeDistanceMeters;
+                        }
+                        if (DEBUG) Log.d(TAG, "got distance (in meters): " + calibratedTotal);
+                        mDistanceSensor.accumulate(calibratedTotal);
+                        mLapDistanceSensor.accumulate(calibratedTotal);
                     }
                 } else {
                     Log.w(TAG, "Distance present in flags but packet truncated: length=" + value.length + ", offset=" + distance_offset);
@@ -179,10 +218,45 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
     }
 
     @Override
+    protected void registerSensors() {
+        super.registerSensors();
+        if (mContext != null && mDeviceId > 0L) {
+            try {
+                com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                        .getInstance(mContext).syncFactorForDeviceAsync(mDeviceId);
+            } catch (Throwable ignored) {
+            }
+        }
+    }
+
+    @Override
+    protected void onNewCalibrationFactor() {
+        synchronized (mDistanceLock) {
+            mSpeed = mCalibrationFactor * mRawSpeed;
+        }
+    }
+
+    @Override
     protected void unregisterSensors() {
         super.unregisterSensors();
-        mSpeed = 0.0;
-        mLastMeasurementTimestamp = 0L;
+        synchronized (mDistanceLock) {
+            mSpeed = 0.0;
+            mRawSpeed = 0.0;
+            mLastRawHardwareTicks = -1L;
+            mLastMeasurementTimestamp = 0L;
+        }
+    }
+
+    @Override
+    public double getRawCumulativeDistanceMeters() {
+        synchronized (mDistanceLock) {
+            return mRawCumulativeDistanceMeters;
+        }
+    }
+
+    @Override
+    public double getActiveCalibrationFactor() {
+        return mCalibrationFactor;
     }
 
     @Override
@@ -212,22 +286,43 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
 
     @VisibleForTesting
     public double getSpeedForTesting() {
-        return mSpeed;
+        synchronized (mDistanceLock) {
+            return mSpeed;
+        }
     }
 
     @VisibleForTesting
     public void setSpeedForTesting(double speed) {
-        this.mSpeed = speed;
+        synchronized (mDistanceLock) {
+            this.mSpeed = speed;
+            double factor = mCalibrationFactor > 1e-6 ? mCalibrationFactor : 1.0;
+            this.mRawSpeed = speed / factor;
+        }
     }
 
     @VisibleForTesting
     public double getDistanceForTesting() {
-        return mDistance;
+        synchronized (mDistanceLock) {
+            return mDistance;
+        }
     }
 
     @VisibleForTesting
     public void setDistanceForTesting(double distance) {
-        this.mDistance = distance;
+        synchronized (mDistanceLock) {
+            this.mDistance = distance;
+            this.mCalibratedCumulativeDistanceMeters = distance;
+            double factor = mCalibrationFactor > 1e-6 ? mCalibrationFactor : 1.0;
+            this.mRawCumulativeDistanceMeters = distance / factor;
+        }
+    }
+
+    @VisibleForTesting
+    public void setCalibrationFactorForTesting(double factor) {
+        synchronized (mDistanceLock) {
+            this.mCalibrationFactor = factor;
+        }
+        onNewCalibrationFactor();
     }
 
     @VisibleForTesting
@@ -248,5 +343,10 @@ public class BTLERunSpeedDevice extends MyBTLEDevice {
     @VisibleForTesting
     public void setLastMeasurementTimestampForTesting(long timestamp) {
         this.mLastMeasurementTimestamp = timestamp;
+    }
+
+    @VisibleForTesting
+    public void onMeasurementCharacteristicUpdateForTesting(BluetoothGatt gatt, BluetoothGattCharacteristic characteristic) {
+        measurementCharacteristicUpdate(gatt, characteristic);
     }
 }

@@ -151,8 +151,6 @@ class DevicesDatabaseManagerMigrationV16Test {
 
         helper.onUpgrade(upgradedDb, 15, 16)
 
-        assertEquals("onCreate and onUpgrade(15, 16) schemas must match", freshColumns, readTableColumns(upgradedDb))
-
         val expectedOdoTitle = context.getString(R.string.devices_location_ATT_fused)
         val expectedAltTitle = context.getString(R.string.devices_altitude_slope_ATT_fused)
 
@@ -163,6 +161,8 @@ class DevicesDatabaseManagerMigrationV16Test {
         assertEquals("Topografische Höhe (DEM)" to "a Training Tracker", readNameAndMfg(upgradedDb, demId))
         assertEquals("Google Standort (Fused)" to "Google", readNameAndMfg(upgradedDb, googleFusedId))
         assertEquals("Smartphone GPS (Satellit)" to "samsung", readNameAndMfg(upgradedDb, gpsId))
+        helper.onUpgrade(upgradedDb, 16, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
+        assertEquals("onCreate and onUpgrade(15, latest) schemas must match", freshColumns, readTableColumns(upgradedDb))
         assertEquals("Polar H10" to "Polar Electro Oy", readNameAndMfg(upgradedDb, bleId))
 
         // Second invocation must be 100% idempotent with 0 rows modified

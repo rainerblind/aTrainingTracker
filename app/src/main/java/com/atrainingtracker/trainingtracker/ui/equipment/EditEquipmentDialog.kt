@@ -41,6 +41,7 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.SimpleSensorInfo
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
@@ -146,12 +147,14 @@ internal fun formatSensorSummaryText(
  * (REQ-UI-149, TST-UI-102, REQ-UI-511, REQ-SEN-035).
  */
 @OptIn(ExperimentalMaterial3Api::class)
+@Suppress("LongMethod")
 @Composable
 fun EditEquipmentDialog(
     item: EquipmentItem,
     availableSensors: List<SimpleSensorInfo>,
     availableSportTypes: List<SimpleSportTypeInfo>,
     historyRecords: List<WheelCircumferenceRecord> = emptyList(),
+    footPodHistoryRecords: List<FootPodCalibrationRecord> = emptyList(),
     onResetBaseline: (() -> Unit)? = null,
     onConfirm: (EquipmentItem) -> Unit,
     onDismiss: () -> Unit
@@ -277,13 +280,12 @@ fun EditEquipmentDialog(
                 )
             }
 
-            // Wheel Circumference History Chart for Bikes (REQ-SEN-030.4, ATT-7753)
-            if (isBike) {
-                WheelCircumferenceHistoryChart(
-                    historyRecords = historyRecords,
-                    onResetBaseline = { onResetBaseline?.invoke() }
-                )
-            }
+            EquipmentHistoryChartSection(
+                isBike = isBike,
+                historyRecords = historyRecords,
+                footPodHistoryRecords = footPodHistoryRecords,
+                onResetBaseline = onResetBaseline
+            )
 
             Spacer(Modifier.height(8.dp))
         }
@@ -322,6 +324,23 @@ fun EditEquipmentDialog(
                 wheelDialogSensor = null
             }
         )
+    }
+}
+
+@Composable
+private fun EquipmentHistoryChartSection(
+    isBike: Boolean,
+    historyRecords: List<WheelCircumferenceRecord>,
+    footPodHistoryRecords: List<FootPodCalibrationRecord>,
+    onResetBaseline: (() -> Unit)?
+) {
+    if (isBike) {
+        WheelCircumferenceHistoryChart(
+            historyRecords = historyRecords,
+            onResetBaseline = { onResetBaseline?.invoke() }
+        )
+    } else if (footPodHistoryRecords.isNotEmpty()) {
+        FootPodCalibrationHistoryChart(historyRecords = footPodHistoryRecords)
     }
 }
 

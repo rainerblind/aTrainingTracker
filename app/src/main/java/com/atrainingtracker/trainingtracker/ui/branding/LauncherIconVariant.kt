@@ -96,19 +96,32 @@ enum class LauncherIconVariant(
         iconRes = R.mipmap.ic_launcher_diamond,
         foregroundRes = R.drawable.ic_launcher_foreground_diamond,
         emblemRes = R.drawable.ic_supporter_emblem_diamond
+    ),
+    OPEN_SOURCE(
+        id = "open_source",
+        aliasName = "com.atrainingtracker.trainingtracker.activities.MainActivityOpenSource",
+        tier = SupporterTier.OPEN_SOURCE,
+        titleRes = R.string.launcher_icon_open_source,
+        iconRes = R.mipmap.ic_launcher_open_source,
+        foregroundRes = R.drawable.ic_launcher_foreground_open_source,
+        emblemRes = R.drawable.ic_supporter_emblem_open_source
     );
 
     /**
      * Evaluates whether this launcher icon is unlocked for the athlete:
      * - Standard is available to everyone.
+     * - Open Source is strictly unlocked only when [effectiveTier] is [SupporterTier.OPEN_SOURCE] (locked in Play).
      * - Pioneer is available to verified Pioneer early adopters and Diamond sponsors.
-     * - Tiered icons are unlocked whenever the athlete's effective supporter tier rank >= icon tier rank.
+     * - Paid Play tiers (Bronze..Diamond) remain locked for [SupporterTier.OPEN_SOURCE] despite its rank,
+     *   and otherwise unlock whenever the athlete's effective supporter tier rank >= icon tier rank.
      */
     fun isUnlocked(effectiveTier: SupporterTier, isPioneer: Boolean): Boolean {
         if (this == STANDARD) return true
+        if (this == OPEN_SOURCE) return effectiveTier == SupporterTier.OPEN_SOURCE
         if (this == PIONEER) {
             return isPioneer || effectiveTier == SupporterTier.PIONEER || effectiveTier == SupporterTier.DIAMOND
         }
+        if (effectiveTier == SupporterTier.OPEN_SOURCE) return false
         return effectiveTier.rank >= this.tier.rank
     }
 
@@ -123,6 +136,7 @@ enum class LauncherIconVariant(
             SupporterTier.SILVER -> SILVER
             SupporterTier.GOLD -> GOLD
             SupporterTier.DIAMOND -> DIAMOND
+            SupporterTier.OPEN_SOURCE -> OPEN_SOURCE
         }
     }
 }

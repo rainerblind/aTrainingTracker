@@ -368,4 +368,47 @@ class SupporterCopyContractTest {
             }
         }
     }
+
+    @Test
+    @Tst("TST-UI-2811.3")
+    fun testOpenSourceStringsNineLocaleParityZeroEmojisAndPlayPolicyGuard_tstUi2811_3() {
+        val openSourceKeys = listOf(
+            "supporter_tier_open_source",
+            "launcher_icon_open_source",
+            "sporting_journey_tier_open_source",
+            "supporter_open_source_title",
+            "supporter_open_source_body",
+            "supporter_open_source_sponsors_body",
+            "supporter_open_source_sponsors_cta"
+        )
+        val formatArgPattern = Pattern.compile("%(?:\\d+\\$)?[sdfoxXeEgGaA]")
+        val emojiPattern = Pattern.compile("[\\x{1F300}-\\x{1F64F}\\x{1F680}-\\x{1F6FF}\\x{2600}-\\x{26FF}\\x{2700}-\\x{27BF}]")
+        val forbiddenTerms = listOf(
+            "15+ Jahre", "15+ years", "indie", "seit 2011", "since 2011",
+            "datenschutz", "privacy", "unabhängig", "independent",
+            "github apk", "free apk", "kostenlose apk", "sideload"
+        )
+
+        for (locale in supportedLocales) {
+            val dirName = if (locale.isEmpty()) "values" else "values-$locale"
+            val strings = LocalizationTestCache.getStrings(dirName, "strings_monetization.xml")
+            for (key in openSourceKeys) {
+                val rawValue = strings[key]
+                assertNotNull("Key '$key' must exist in $dirName/strings_monetization.xml", rawValue)
+                assertFalse("Key '$key' must not be blank in $dirName", rawValue!!.trim().isEmpty())
+                assertFalse("Key '$key' in $dirName must not contain format specifiers", formatArgPattern.matcher(rawValue).find())
+                assertFalse("Key '$key' in $dirName must not contain decorative emojis", emojiPattern.matcher(rawValue).find())
+                val lower = rawValue.lowercase()
+                for (term in forbiddenTerms) {
+                    assertFalse("Key '$key' in $dirName must not contain '$term'", lower.contains(term))
+                }
+            }
+            // Play flavor strings in strings.xml must never mention GitHub Sponsors or free GitHub APK
+            for (playKey in targetStringKeys) {
+                val playVal = extractStringTagRawContent(locale, playKey)?.lowercase() ?: continue
+                assertFalse("Play string '$playKey' in '$locale' must never mention github", playVal.contains("github"))
+                assertFalse("Play string '$playKey' in '$locale' must never mention apk", playVal.contains("apk"))
+            }
+        }
+    }
 }

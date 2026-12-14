@@ -1024,6 +1024,47 @@ object TTColor {
             isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
         )
 
+    /**
+     * Theme-aware color tokens for `FootPodCalibrationHistoryChart` (`REQ-SEN-044.5`, `ATT-10477`).
+     * Reuses WCAG-calibrated Light/Dark/AMOLED tokens for trajectory line, source markers, and
+     * the dashed `1.000` baseline reference line.
+     */
+    data class FootPodCalibrationChartPalette(
+        val seriesLine: Color,
+        val onlinePoint: Color,
+        val postWorkoutPoint: Color,
+        val manualPoint: Color,
+        val baselineReference: Color
+    )
+
+    val FootPodBaselineLight = Color(0xFF546E7A)       // Blue Grey 600 (5.36:1 on White)
+    val FootPodBaselineDark = Color(0xFFB0BEC5)        // Blue Grey 200 (9.62:1 Dark / 11.2:1 AMOLED)
+
+    fun resolveFootPodCalibrationChartPalette(isDarkTheme: Boolean): FootPodCalibrationChartPalette =
+        if (isDarkTheme) {
+            FootPodCalibrationChartPalette(
+                seriesLine = TpmsFrontWheelDark,
+                onlinePoint = TpmsUnspecifiedWheelDark,
+                postWorkoutPoint = TpmsFrontWheelDark,
+                manualPoint = TpmsRearWheelDark,
+                baselineReference = FootPodBaselineDark
+            )
+        } else {
+            FootPodCalibrationChartPalette(
+                seriesLine = TpmsFrontWheelLight,
+                onlinePoint = TpmsUnspecifiedWheelLight,
+                postWorkoutPoint = TpmsFrontWheelLight,
+                manualPoint = TpmsRearWheelLight,
+                baselineReference = FootPodBaselineLight
+            )
+        }
+
+    @Composable
+    fun footPodCalibrationChartPalette(): FootPodCalibrationChartPalette =
+        resolveFootPodCalibrationChartPalette(
+            isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+        )
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {
@@ -1091,6 +1132,14 @@ object TTColor {
      * [Zone3] / DFA alpha1) so the 10%-alpha band fill reads as warm golden amber-orange rather
      * than pinkish-red next to Band 5 (*High*).
      */
+    // Open Source Edition Smaragd Hero Card Palette (REQ-UI-2811.3, ATT-10384)
+    val OpenSourceEmeraldContainerLight = Color(0xFFECFDF5)
+    val OpenSourceEmeraldContainerDark = Color(0xFF062E22)
+    val OpenSourceEmeraldBorderLight = Color(0xFF059669)
+    val OpenSourceEmeraldBorderDark = Color(0xFF34D399)
+    val OpenSourceEmeraldOnContainerLight = Color(0xFF064E3B)
+    val OpenSourceEmeraldOnContainerDark = Color(0xFFECFDF5)
+
     fun runningFormBandFillColor(bandIndex: Int, isDarkTheme: Boolean): Color =
         if (!isDarkTheme && bandIndex == RUNNING_FORM_BAND_FAIR) {
             RunningFormFairBandTintLight

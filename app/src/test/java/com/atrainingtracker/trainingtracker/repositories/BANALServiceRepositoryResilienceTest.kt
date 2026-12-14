@@ -645,6 +645,7 @@ class BANALServiceRepositoryResilienceTest {
 
         val lockedBinder = mockk<BANALService.BANALServiceComm>(relaxed = true)
         every { lockedBinder.userSelectedBSportType } returns BSportType.RUN
+        every { lockedBinder.explicitUserSelectedSportTypeId } returns 7L
         every { lockedBinder.sportTypeId } returns 7L
         every { lockedBinder.databaseIdsOfActiveRemoteDevices } returns listOf(10L)
         every { lockedBinder.bSportType } returns BSportType.RUN
@@ -664,6 +665,50 @@ class BANALServiceRepositoryResilienceTest {
             Thread.sleep(10)
         }
         assertEquals("Stale IO must not overwrite synchronous user-locked sport type", 7L, repo.activeSportTypeId.value)
+    }
+
+    @Test
+    @Tst("TST-TRK-104.3")
+    fun setUserSelectedSportTypeId_andBaseOnlySensorRefinement_respectExplicitVsBasePrecedence_tstTrk104_3() {
+        val mockDiscovery = mockk<EquipmentAndSportTypeDiscoveryManager>(relaxed = true)
+        every { mockDiscovery.resolveLiveLinkedSportTypeId(setOf(20L), BSportType.BIKE, true) } returns 5L
+        mockkObject(EquipmentAndSportTypeDiscoveryManager.Companion)
+        every { EquipmentAndSportTypeDiscoveryManager.getInstance(any()) } returns mockDiscovery
+
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        val binder = mockk<BANALService.BANALServiceComm>(relaxed = true)
+        val binderField = BANALServiceRepository::class.java.getDeclaredField("_serviceBinder").apply {
+            isAccessible = true
+        }
+        @Suppress("UNCHECKED_CAST")
+        (binderField.get(repo) as kotlinx.coroutines.flow.MutableStateFlow<BANALService.BANALServiceComm?>).value = binder
+
+        // 1. Explicit detailed selection locks activeSportTypeId + explicitUserSportTypeId & calls binder
+        repo.setUserSelectedSportTypeId(6L)
+        assertEquals(6L, repo.explicitUserSportTypeId.value)
+        assertEquals(6L, repo.activeSportTypeId.value)
+        assertTrue(repo.isUserSportLocked.value)
+        io.mockk.verify(exactly = 1) { binder.setUserSelectedSportTypeId(6L) }
+
+        // 2. Base-only BIKE lock with connected MTB sensor refines activeSportTypeId to 5L via 3-arg resolver
+        every { binder.userSelectedBSportType } returns BSportType.BIKE
+        every { binder.explicitUserSelectedSportTypeId } returns -1L
+        every { binder.databaseIdsOfActiveRemoteDevices } returns listOf(20L)
+        every { binder.bSportType } returns BSportType.BIKE
+        repo.setUserSelectedSportType(BSportType.BIKE)
+        assertNull(repo.explicitUserSportTypeId.value)
+
+        invokeRefreshActiveSportTypeId(repo, binder, force = true)
+        val deadline = System.currentTimeMillis() + 5_000L
+        while (repo.activeSportTypeId.value != 5L && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10)
+        }
+        assertEquals(5L, repo.activeSportTypeId.value)
+
+        // 3. Base-only BIKE lock without connected sensors leaves activeSportTypeId == null (Tier-2 BIKE)
+        every { binder.databaseIdsOfActiveRemoteDevices } returns emptyList()
+        invokeRefreshActiveSportTypeId(repo, binder, force = true)
+        assertNull(repo.activeSportTypeId.value)
     }
 
     @Test

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.monetization
 
 import android.content.Context
+import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
@@ -64,7 +65,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.AUTO,
             isPioneer = false,
             subscriptionTier = SupporterTier.FREE,
-            isDebug = false
+            isDebug = false,
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.FREE, tier)
         assertFalse(tier.isPro)
@@ -76,7 +78,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.AUTO,
             isPioneer = true,
             subscriptionTier = SupporterTier.FREE,
-            isDebug = false
+            isDebug = false,
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.PIONEER, tier)
         assertTrue(tier.isPro)
@@ -88,7 +91,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.AUTO,
             isPioneer = true,
             subscriptionTier = SupporterTier.GOLD,
-            isDebug = false
+            isDebug = false,
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.GOLD, tier)
         assertTrue(tier.isPro)
@@ -100,7 +104,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.FORCE_DIAMOND,
             isPioneer = false,
             subscriptionTier = SupporterTier.FREE,
-            isDebug = true
+            isDebug = true,
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.DIAMOND, tier)
         assertTrue(tier.isPro)
@@ -109,7 +114,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.FORCE_FREE,
             isPioneer = true,
             subscriptionTier = SupporterTier.GOLD,
-            isDebug = true
+            isDebug = true,
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.FREE, forcedFree)
         assertFalse(forcedFree.isPro)
@@ -121,7 +127,8 @@ class ProFeatureManagerTest {
             override = SupporterTierOverride.FORCE_DIAMOND,
             isPioneer = false,
             subscriptionTier = SupporterTier.FREE,
-            isDebug = false // Release build
+            isDebug = false, // Release build
+            isOpenSourceBuild = false
         )
         assertEquals(SupporterTier.FREE, tier)
         assertFalse(tier.isPro)
@@ -315,5 +322,106 @@ class ProFeatureManagerTest {
         runCurrent()
         assertEquals(SupporterTier.GOLD, manager.hydratedEffectiveTier.value)
         assertEquals(SupporterTier.GOLD, manager.awaitHydratedEffectiveTier())
+    }
+
+    @Test
+    @Tst("TST-SET-151.3")
+    fun testOpenSourceBuildResolvesOpenSourceTierAndSanitizesPlayFlavor_tstSet151_3() = runTest {
+        // 1. Open Source build automatically resolves OPEN_SOURCE (isPro == true) even without Pioneer or subscription
+        val osTier = ProFeatureManager.resolveEffectiveTier(
+            override = SupporterTierOverride.AUTO,
+            isPioneer = false,
+            subscriptionTier = SupporterTier.FREE,
+            isDebug = false,
+            isOpenSourceBuild = true
+        )
+        assertEquals(SupporterTier.OPEN_SOURCE, osTier)
+        assertTrue(osTier.isPro)
+
+        // 2. Debug overrides still work in debug builds on both play (FORCE_OPEN_SOURCE) and opensource (FORCE_FREE)
+        assertEquals(
+            SupporterTier.OPEN_SOURCE,
+            ProFeatureManager.resolveEffectiveTier(
+                override = SupporterTierOverride.FORCE_OPEN_SOURCE,
+                isPioneer = false,
+                subscriptionTier = SupporterTier.FREE,
+                isDebug = true,
+                isOpenSourceBuild = false
+            )
+        )
+        assertEquals(
+            SupporterTier.FREE,
+            ProFeatureManager.resolveEffectiveTier(
+                override = SupporterTierOverride.FORCE_FREE,
+                isPioneer = false,
+                subscriptionTier = SupporterTier.FREE,
+                isDebug = true,
+                isOpenSourceBuild = true
+            )
+        )
+        // Release ignores FORCE_OPEN_SOURCE on play flavor
+        assertEquals(
+            SupporterTier.FREE,
+            ProFeatureManager.resolveEffectiveTier(
+                override = SupporterTierOverride.FORCE_OPEN_SOURCE,
+                isPioneer = false,
+                subscriptionTier = SupporterTier.FREE,
+                isDebug = false,
+                isOpenSourceBuild = false
+            )
+        )
+
+        // 3. Stale persisted OPEN_SOURCE on play flavor is sanitized back to FREE (never unlocks Pro on Play)
+        assertEquals(
+            SupporterTier.FREE,
+            ProFeatureManager.resolveEffectiveTier(
+                override = SupporterTierOverride.AUTO,
+                isPioneer = false,
+                subscriptionTier = SupporterTier.OPEN_SOURCE,
+                isDebug = false,
+                isOpenSourceBuild = false
+            )
+        )
+
+        // 4. ProFeatureManager instance with isOpenSourceBuild = true unlocks unlimited sensors on Frame 0
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { isPioneerEarlyAdopter } returns flowOf(false)
+            every { pioneerSinceYear } returns flowOf(null)
+            every { supporterTierOverride } returns flowOf(SupporterTierOverride.AUTO)
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+        }
+        val mockDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true) {
+            every { hasPioneerEarlyAdopterWorkout() } returns false
+            every { getEarliestWorkoutYear() } returns null
+        }
+        val osManager = ProFeatureManager.createForTesting(
+            context = mockContext,
+            settingsDataStore = mockSettings,
+            workoutSummariesDatabaseManager = mockDb,
+            coroutineScope = backgroundScope,
+            isDebugBuild = false,
+            isOpenSourceBuild = true
+        )
+        assertEquals(SupporterTier.OPEN_SOURCE, osManager.effectiveTier.value)
+        assertTrue(osManager.isProActive.value)
+        assertTrue(osManager.isDevicePairingAllowed(10))
+        runCurrent()
+        advanceUntilIdle()
+        runCurrent()
+        assertEquals(SupporterTier.OPEN_SOURCE, osManager.awaitHydratedEffectiveTier())
+        assertTrue(osManager.awaitHydratedIsProActive())
+
+        // 5. Default resolveEffectiveTier matches compiled flavor BuildConfig.IS_OPEN_SOURCE_BUILD
+        val flavorDefault = ProFeatureManager.resolveEffectiveTier(
+            override = SupporterTierOverride.AUTO,
+            isPioneer = false,
+            subscriptionTier = SupporterTier.FREE,
+            isDebug = false
+        )
+        assertEquals(
+            if (BuildConfig.IS_OPEN_SOURCE_BUILD) SupporterTier.OPEN_SOURCE else SupporterTier.FREE,
+            flavorDefault
+        )
     }
 }

@@ -1,11 +1,11 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.98  
+**Version**: 1.0.100  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
-**Working-Tip-State**: Reviewed (delta since 01b17236)  
+**Working-Tip-State**: Clean  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
@@ -993,19 +993,22 @@
 
 ### TST-DAT-011: **Authoritative Workout Start Count Self-Healing Reconciliation & Reactive Presentation Verification** [Verified]
 - **Requirement(s)**: `REQ-DAT-016`
-- **Component**: **Authoritative Workout Start Count Self-Healing Reconciliation & Reactive Presentation Verification**
-- **Jira**: ``ATT-1734`, `ATT-1780`, `ATT-1781``
+- **Component**: `KnownLocationsDatabaseManager.java`, `KnownLocationsRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `RoutesDatabaseManager.kt`, `RoutesRepository.kt`, `WorkoutDeletionCoordinator.kt`, `KnownLocationsViewModel.kt`
+- **Jira**: ``ATT-1734``, ``ATT-1780``, ``ATT-1781``, ``ATT-10487``
 - **Test Description**:
-  1. *Database Self-Healing Reconciliation Unit Tests (`KnownLocationsDatabaseManagerTest.kt`)*:
+  1. *Database Self-Healing Reconciliation, Orphan Pruning & Route Start-Point Exemption Unit Tests (`KnownLocationsDatabaseManagerTest.kt`, `KnownLocationsRepositoryTest.kt`, `RoutesDatabaseManagerOptimizationTest.kt`)*:
   • Reconcile bloated count: Insert location with historical `hitCount = 625` and provide 5 matching start locations within its 200m radius. Verify `hitCount` updates to 5.
   • Unmatched start locations: Verify coordinates $>200\text{m}$ do not increment or match the location.
   • DEM upsert non-mutation: Call `upsertLocationByGeofence()` on existing location with `hitCount = 10`. Verify altitude updates but `hitCount` remains 10.
-  2. *Workout Start Extraction Unit Tests (`WorkoutSummariesDatabaseManagerTest.kt`)*:
-  • Insert workout extrema records (`TABLE_EXTREMA_VALUES` with `SENSOR_TYPE == LATITUDE` and `EXTREMA_TYPE == START`). Call `getAllWorkoutStartLocations()`. Verify returned list matches non-null start coordinates.
-  3. *Reactive ViewModel Starts Counting Unit Tests (`KnownLocationsViewModelTest.kt`)*:
-  • Verify `uiState.value.startsByLocationId` computes matching workout counts for each location.
-  • Verify sort order `STARTS` orders descending by actual starts count.
-  • Verify workout deletion from `WorkoutRepository` immediately updates `startsByLocationId` reactively.
+  • Orphan pruning & exemptions: Verify non-manual, unlocked, non-home location with `0` matching workout starts and no Route starting within `d <= loc.radius` is deleted from `StartLocation2Altitude.db`, while `MANUAL_USER`, `isLocked`, `isHome`, and Route-anchored (`d <= loc.radius`) locations are preserved.
+  • Fail-safe guard: Verify `0` rows are pruned when `WorkoutSummariesDatabaseManager` or `RoutesDatabaseManager` is unavailable (`null`) or throws during reconciliation.
+  • `RoutesDatabaseManager.getAllRouteStartLocations()`: Verify lightweight query returns strictly the first point (`MIN(id)`) per stored route in `Routes.db`.
+  2. *Workout Start Extraction & Post-Deletion Trigger Unit Tests (`WorkoutSummariesDatabaseManagerTest.kt`, `WorkoutDeletionCoordinatorTest.kt`, `RoutesRepositorySyncTest.kt`, `RoutesRepositoryActiveNavigationTest.kt`)*:
+  • Insert workout extrema records (`TABLE_EXTREMA_VALUES` with `SENSOR_TYPE == LATITUDE` and `EXTREMA_TYPE == START`). Call `getAllWorkoutStartLocations()`. Verify returned list matches non-null start coordinates and propagates errors instead of returning empty on closed/broken DB.
+  • Verify `WorkoutDeletionCoordinator` and `RoutesRepository` invoke `KnownLocationsRepository.reconcileHitCounts()` after workout/route deletion.
+  3. *Manual Creation Initial Start Count & Reactive ViewModel Starts Counting Unit Tests (`KnownLocationsManualCalibrationTest.kt`, `KnownLocationsRepositoryTest.kt`, `KnownLocationsViewModelTest.kt`)*:
+  • Verify manual creation via `+` FAB (`KnownLocationsRepository.addLocation`) and Cockpit manual calibration (`upsertLocationByGeofence` with `MANUAL_USER`) initialize `HIT_COUNT = 0` and immediately reconcile against existing workout starts (`0 Starts` when 0 workouts started there, never transient `1 Start`).
+  • Verify `uiState.value.startsByLocationId` computes matching workout counts for each location, sort order `STARTS` orders descending by actual starts count, and workout deletion from `WorkoutRepository` immediately updates `startsByLocationId` reactively.
   4. *9-Language Localization & Plurals Parity Audit*:
   • Verify `R.plurals.known_locations_starts` across all 9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT).
   5. *Clean-Room Full Suite Regression Execution*:
@@ -2931,6 +2934,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.100` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `TST-DAT-011` to `[Verified]` (`139/139` PASS across 15 targeted unit & Compose UI suites incl. `KnownLocationsDatabaseManagerTest` `21/21`, `KnownLocationsRepositoryTest` `15/15`, `KnownLocationsManualCalibrationTest` `2/2`, `RoutesDatabaseManagerOptimizationTest` `4/4`, `WorkoutSummariesDatabaseManagerTest` `10/10`, `WorkoutDeletionCoordinatorTest` `6/6`, `RoutesRepositorySyncTest` `13/13`, `RoutesRepositoryActiveNavigationTest` `5/5`, `PersistenceSqliteIntegrationTest` `6/6`; `0` fail/err/skip; `:app:detekt` `0` findings; `0` compiler warnings on modified files; `docs/engineering/test_evidence/tickets/ATT-10487/`). |
+| `1.0.99` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Updated `TST-DAT-011` (`[Planned]`, `.1`–`.3`) for `ATT-10487`: verify `RoutesDatabaseManager.getAllRouteStartLocations()`, 0-start orphan pruning, Route start-point exemption, fail-safe DB unavailability/throw guard, post-workout/route deletion reconciliation triggers, and `0 Starts` on manual creation (`+` FAB / Cockpit calibration). |
 | `1.0.98` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Promoted `TST-MIG-067` (`.1`–`.5`) to `[Verified]` (`BackupRestoreSecurityAndResilienceTest`, `ImportBackupTabsCloudGatingAndUiTest`, `BackupRestoreInteractionQueueTest`, `SafDirectoryScannerTest`, `HardcodedStringsAndUnitsContractTest`, `TranslationParityTest` `9/9` locales, `AutoImportLocalizationTest`, `AndroidViewModelReflectionContractTest`, `ArchitectureConformanceContractTest`, and dependent migration suites PASS, `0` fail/err/skip; `:app:detekt` `0` findings; `0` production compiler warnings; live `emulator-5554` 4-tab verification `CRASH_LOGCAT_CLEAN` + `Rule 8.5`-inspected screenshots; `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10200/`). |
 | `1.0.97` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Gate 3 (`ATT-10468`) Rev 1 alignment on `[Planned]` `TST-MIG-067`: added control-char, `C:evil.fit` vs ISO-timestamp, and dangling-symlink tests, flat-dir `SafDirectoryScanner` `ensureActive()` cancellation test, `UiState.Progress(1, 0, ...) -> 0f` assertion, `createBackup`/`restoreFrom*` error-state & `Unit`-return tests, and `ImportMappingDialog` disabled-`OK`-until-loaded assertion. |
 | `1.0.96` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Added `[Planned]` `TST-MIG-067` (`.1`–`.5`, symmetric with `REQ-MIG-067`) covering SAF path-traversal rejection & temp cleanup, `interactionSemaphore` cancellation & atomic queue CAS, Turkish `.FIT` parity & `CancellationException` propagation, decoupled cloud tab gating, Main-thread `onBackupReady`, NaN-safe progress, non-1970 timestamp, off-Main Compose/SAF I/O, keyed `ImportMappingDialog`, and 9-locale `strings_migration.xml` parity. |
@@ -2992,7 +2997,7 @@
 | `1.0.40` | 2026-11-23 | Lane 2 Author (`ATT-9604`, `--as agent1`) | `ATT-9604` | Promoted `TST-EXP-047` to `[Verified]` (`88/88` targeted unit & contract tests PASS across 8 suites incl. `PhoneRawTelemetryReaderTest` `3/3`, `PhoneRawSidecarRecoveryTest` `4/4`, `SmartphoneRawTelemetryRecorderTest` `11/11`, `SpeedAndLocationDevice_ATTFusedTest` `37/37`, `SpeedAndLocationDeviceGoogleFusedTest` `7/7`, `OfflineTelemetryReplayHarnessTest` `11/11`, `OfflineReplayCliTest` `4/4`, `ArchitectureConformanceContractTest` `11/11`; live `:app:replayRawTelemetry` PASS; SHA-256 evidence bundle). |
 | `1.0.39` | 2026-11-22 | Lane 2 Author (`ATT-9604`, `--as agent1`) | `ATT-9604` | Added `[Planned]` `TST-EXP-047` (`TST-EXP-047.1`–`TST-EXP-047.3`, strictly symmetric with `REQ-EXP-047`) covering 9-channel `GNSS`/`GNSS_FUSED` round-trip & salvage, concurrent GPS+ATTFused per-channel deduplication with interleaved Google Fused fixes, and backwards-compatible v1/provider-selectable offline replay + CLI tests. |
 | `1.0.38` | 2026-11-22 | Lane 2 Author (`ATT-8128`, `--as agent1`) | `ATT-8128` | Stage 6 Bounce 1/5 heal: added non-UTC timezone ranking test in `SensorQuotaReconciliationManagerTest` (`13/13`), guarded `finally` cleanup test in `WorkoutRepositoryExtremaAndClusterTest` (`5/5`), and cross-locale `SensorType` test in `LiveWorkoutCardStateStoreTest` (`6/6`); `163/163` targeted tests PASS across 30 suites (`0` new warnings) + refreshed SHA-256 evidence bundle. |
-| `1.0.37` | 2026-11-22 | Lane 2 Author (`ATT-8128`, `--as agent1`) | `ATT-8128` | Promoted `TST-DAT-044` to `[Verified]` (`215/215` PASS across 41 targeted unit & contract suites, `0` fail, `0` err, `0` skip, `0` new compiler warnings; `INSTALL_REQUIRED=true` live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `Rule 8.5` PNG bundled; SHA-256 evidence bundle). |
+| `1.0.98` | 2026-11-22 | Lane 2 Author (`ATT-8128`, `--as agent1`) | `ATT-8128` | Promoted `TST-DAT-044` to `[Verified]` (`215/215` PASS across 41 targeted unit & contract suites, `0` fail, `0` err, `0` skip, `0` new compiler warnings; `INSTALL_REQUIRED=true` live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `Rule 8.5` PNG bundled; SHA-256 evidence bundle). |
 | `1.0.36` | 2026-11-22 | Lane 2 Author (`ATT-8128`, `--as agent1`) | `ATT-8128` | Added `[Planned]` `TST-DAT-044` (`TST-DAT-044.1`–`TST-DAT-044.5`, strictly symmetric `REQ-DAT-048`) covering SQLite null-safe summary getters, `LIMIT 1`/single-PRAGMA sample queries, cursor-safe `getCalibrationFactor` + fail-fast `setInt` + cross-locale UTC `LastActiveDateFormatter`, `paired = 1` SQL filtering, `RoutesDbHelper.onUpgrade` early return & single-read `duplicateRouteAsLocal`, numeric `isMinRelevant`, `SensorType`-keyed `ExtremaDataRow`, and single-reload cluster mutations. |
 | `1.0.35` | 2026-11-22 | Lane 2 Author (`ATT-8127`, `--as agent1`) | `ATT-8127` | Stage 6 Bounce 1/5 heal: added mixed foreign+own, legacy signed-byte radar, and redefined `developerDataIndex` FIT tests (`FitWorkoutParserTest` `7/7`), >1 Hz sub-second GPX & `parseIsoToEpochMillis` tests (`GpxWorkoutParserTest` `6/6`, `WorkoutTimestampParserTest` `4/4`), `106/106` PASS across 14 suites, and `INSTALL_REQUIRED=true` live `emulator-5554` boot smoke (`0` crashes, `Rule 8.5` PNG bundled). |
 | `1.0.34` | 2026-11-22 | Lane 2 Author (`ATT-8127`, `--as agent1`) | `ATT-8127` | Promoted `TST-MIG-058` to `[Verified]` (`98/98` targeted unit & contract tests PASS across 13 suites incl. `FitWorkoutParserTest` `4/4`, `FitLosslessRoundTripTest` `6/6`, `FitFileWriterRadarTest` `2/2`, `HrvPostWorkoutRecomputerTest` `14/14`, `GpxWorkoutParserTest` `5/5`, `GPXFileWriterTest` `5/5`, `HealthConnectRecordMapperTest` `10/10`, `ArchitectureConformanceContractTest` `11/11`; `0` new warnings; SHA-256 evidence bundle). |

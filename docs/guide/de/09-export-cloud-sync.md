@@ -6,14 +6,14 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 9.1 100% Lokale SQLite-Datenhoheit & Import
+## 9.1 100% Lokale SQLite-Datenhoheit, Open Source & Free Core
 
-**aTrainingTracker** basiert auf dem Grundsatz absoluter Privatsphäre und voller digitaler Selbstbestimmung:
+**aTrainingTracker** basiert auf dem Grundsatz absoluter Privatsphäre, Open-Source-Transparenz (GPLv3) und voller digitaler Selbstbestimmung:
 
 - **Kein Account-Zwang**: Du musst kein Benutzerkonto registrieren, keine E-Mail-Adresse angeben und kein Passwort merken.
 - **Vollständige lokale Speicherung**: Sämtliche Trainingseinheiten, Trackpunkte, Sensorkalibrierungen und Ausrüstungsdaten verbleiben in einer standardkonformen SQLite-Datenbank auf deinem Smartphone.
-- **Import bestehender Trainings**: Über **Import & Backup** kannst du historische Aktivitäten (`.fit`, `.tcx`, `.gpx`) direkt importieren und in deine Statistik einbinden.
-- **Keine Werbung & kein Drittanbieter-Tracking**: Deine Trainings- und Standortdaten gehören ausschließlich dir.
+- **Transparentes Free-Core- & Supporter-Modell**: Trainingsaufzeichnung, Karten, alle internen Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer BLE-/ANT+-Sensor sowie Offline-Exporte (GPX/TCX/FIT) bleiben dauerhaft 100 % kostenlos und werbefrei. Optionale *Pay-What-You-Want*-Supporter-Tarife schalten unbegrenzt viele externe Sensoren frei und finanzieren die Weiterentwicklung.
+- **Import bestehender Trainings**: Über **Import & Backup** importierst du historische Aktivitäten (`.fit`, `.tcx`, `.gpx`, Strava-Bulk-Archive) sowie vollständige `.attbackup`-Sicherungen direkt in deine lokale Datenbank.
 
 </td>
 <td width="35%" valign="top" align="center">
@@ -31,15 +31,16 @@
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 9.2 Offene Dateiformate: FIT, TCX, GPX, CSV & Golden Cheetah
+## 9.2 Offene Dateiformate & Raw Polar Sensor Sidecar-Export
 
 Deine Daten bleiben uneingeschränkt portabel und lassen sich über den **Export**-Dialog flexibel ausgeben:
 
-- **`.fit` (Flexible and Interoperable Data Transfer)**: Binäres Garmin/Dynastream-Standardformat mit vollständigen Sensordaten (Watt, Trittfrequenz, Balance, Herzfrequenz).
+- **`.fit` (Flexible and Interoperable Data Transfer)**: Binäres Garmin/Dynastream-Standardformat mit vollständigen Sensordaten (Watt, Trittfrequenz, Balance, Herzfrequenz, Running Dynamics).
 - **`.tcx` (Training Center XML)**: XML-Format mit Runden-Splits und GPS-Trackpunkten.
 - **`.gpx` (GPS Exchange Format)**: Universeller Standard für Kartendienste und Navigationsgeräte.
 - **`Golden Cheetah JSON`**: Direkte Kompatibilität mit der Open-Source-Analyse-Software Golden Cheetah.
 - **`.csv`**: Tabellarischer Rohdatenexport für eigene Auswertungen in Excel oder Python.
+- **Raw Sensor Sidecar-Export (`.polar_raw.csv.gz` & `.phone_raw.csv.gz`)**: Hochfrequente Polar-PMD-Live-/Offline-Rohdaten (z. B. 200-Hz-IMU, EKG/RR) sowie optional aufgezeichnete Smartphone-Rohsensoren (IMU, Barometer, GNSS) werden komprimiert in separaten Sidecar-Dateien abgelegt, ohne die Workout-Datenbank aufzublähen. Unter *Experteneinstellungen* wählst du die Aufbewahrungsdauer (*Aus*, *7 Tage*, *30 Tage*, *Alle*) und exportierst die `.polar_raw.csv.gz`-Dateien bei Bedarf direkt in den Downloads-Ordner.
 
 </td>
 <td width="35%" valign="top" align="center">
@@ -57,13 +58,14 @@ Deine Daten bleiben uneingeschränkt portabel und lassen sich über den **Export
 <tr>
 <td width="65%" valign="top" markdown="1">
 
-## 9.3 Automatische Backups (Dropbox / Google Drive) & Strava-Sync
+## 9.3 Automatische Backups (Dropbox / Google Drive), Health Connect & Strava
 
-Um deine Trainingshistorie vor Geräteverlust oder Neuinstallationen abzusichern:
+Um deine Trainingshistorie vor Geräteverlust oder Neuinstallationen abzusichern und optional mit anderen Plattformen auszutauschen:
 
 - **Automatisierte Cloud-Backups**: Konfiguriere regelmäßige Backups (z. B. täglich) direkt in deinen persönlichen **Dropbox**- oder **Google Drive**-Speicher.
 - **WLAN-Schutz**: Schone dein mobiles Datenvolumen durch Upload nur bei aktiver WLAN-Verbindung.
-- **Strava-Synchronisation**: Verbinde deinen Strava-Account, um absolvierte Einheiten nach dem Speichern automatisch hochzuladen.
+- **Android Health Connect (optional & lokal)**: Exportiere abgeschlossene Trainings und Telemetrie optional zu Health Connect oder importiere nächtliche Ruhe-HRV-, Ruhepuls- und Schlafdaten lokal für deine Bereitschaftstrends – deine Daten verlassen das Gerät dabei nicht.
+- **Strava-Synchronisation**: Verbinde deinen Strava-Account, um absolvierte Einheiten nach dem Speichern automatisch hochzuladen (auf Wunsch inklusive kompakter Radar-Verkehrsübersicht in der Aktivitätsbeschreibung).
 
 </td>
 <td width="35%" valign="top" align="center">

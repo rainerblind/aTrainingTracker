@@ -162,4 +162,63 @@ class LiveSportTypeDetectorTest {
         )
         assertNull(negativeResolved)
     }
+
+    @Test
+    @Tst("TST-TRK-104.3")
+    fun precedence_explicitDetailedVsBaseOnlyRefinementAndTier2Fallback_tstTrk104_3() {
+        // 1. Explicit detailed Gravel (6L) overrides connected MTB sensor (5L)
+        var resolverCalled = false
+        val explicitGravel = LiveSportTypeDetector.resolveLiveSportTypeId(
+            input = LiveSportTypeDetectionInput(
+                isUserSportLocked = true,
+                userSportTypeId = 6L,
+                activeRemoteDeviceIds = setOf(20L),
+                bSportType = BSportType.BIKE,
+                isExplicitDetailedSelection = true
+            ),
+            linkedSportResolver = { _, _ ->
+                resolverCalled = true
+                5L
+            }
+        )
+        assertEquals(6L, explicitGravel)
+        assertEquals(false, resolverCalled)
+
+        // 2. Base-only BIKE lock / route allows connected MTB power meter to refine to MTB (5L)
+        val baseBikeWithMtbSensor = LiveSportTypeDetector.resolveLiveSportTypeId(
+            input = LiveSportTypeDetectionInput(
+                isUserSportLocked = true,
+                userSportTypeId = -1L,
+                activeRemoteDeviceIds = setOf(20L),
+                bSportType = BSportType.BIKE,
+                isExplicitDetailedSelection = false
+            ),
+            linkedSportResolver = { ids, bSport ->
+                if (20L in ids && bSport == BSportType.BIKE) 5L else null
+            }
+        )
+        assertEquals(5L, baseBikeWithMtbSensor)
+
+        // 3. Base-only BIKE lock without linked sensors stays null so Tier-2 BIKE (CYCLING_GRAVEL) applies
+        val baseBikeSensorless = LiveSportTypeDetector.resolveLiveSportTypeId(
+            input = LiveSportTypeDetectionInput(
+                isUserSportLocked = true,
+                userSportTypeId = -1L,
+                activeRemoteDeviceIds = emptySet(),
+                bSportType = BSportType.BIKE,
+                isExplicitDetailedSelection = false
+            ),
+            linkedSportResolver = { _, _ -> 3L }
+        )
+        assertNull(baseBikeSensorless)
+        assertEquals(
+            OfflineMapRenderTheme.CYCLING_GRAVEL,
+            OfflineMapThemeResolver.resolveRenderTheme(
+                sportTypeOverride = null,
+                bSportType = BSportType.BIKE,
+                bSportOverrides = defaultTier2,
+                globalFallback = OfflineMapRenderTheme.STANDARD_STREET
+            )
+        )
+    }
 }

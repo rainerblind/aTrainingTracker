@@ -180,7 +180,7 @@ internal object PostTrimMetadataRecomputer {
         val trimmedDistanceM = repository.getWorkoutDistance(workoutId) ?: 0.0
         val trimmedAvgSpeedMps = repository.getWorkoutAvgSpeed(workoutId) ?: 0.0
         val identitySpeed = EquipmentAndSportTypeDiscoveryManager.resolveEffectiveSpeedForIdentity(
-            hints.banalSportType,
+            hints.userSelectedSportType ?: hints.banalSportType,
             trimmedAvgSpeedMps,
             buildTrimmedMovingSpeedSummary(repository, fileBaseName)
         )
@@ -239,17 +239,15 @@ internal object PostTrimMetadataRecomputer {
         workoutId: Long,
         hints: PostTrimMetadataHints,
         identitySpeed: Double
-    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity {
-        val hwIdentity = discoveryManager.resolveIdentity(workoutId, hints.banalSportType, identitySpeed)
-        return if (
-            hints.userSelectedSportType != null &&
-            hints.userSelectedSportTypeId > 0L &&
-            !hwIdentity.isHighConfidence
-        ) {
-            discoveryManager.inferIdentityFromSport(hints.userSelectedSportTypeId)
-        } else {
-            hwIdentity
-        }
+    ): EquipmentAndSportTypeDiscoveryManager.InferredIdentity = when {
+        hints.userSelectedSportTypeId > 0L ->
+            discoveryManager.inferIdentityFromSport(hints.userSelectedSportTypeId).copy(isHighConfidence = true)
+        hints.userSelectedSportType != null ->
+            discoveryManager.resolveIdentityForLockedBaseSport(
+                workoutId, hints.userSelectedSportType, identitySpeed
+            )
+        else ->
+            discoveryManager.resolveIdentity(workoutId, hints.banalSportType, identitySpeed)
     }
 
     @Suppress("LongParameterList")
@@ -303,8 +301,7 @@ internal object PostTrimMetadataRecomputer {
                 forceIdentity = false,
                 customWorkoutName = targetName
             )
-            val preserveIdentity = resolvedIdentity.isHighConfidence ||
-                (hints.userSelectedSportType != null && hints.userSelectedSportTypeId > 0L)
+            val preserveIdentity = resolvedIdentity.isHighConfidence || hints.userSelectedSportTypeId > 0L
             if (preserveIdentity) {
                 repository.applyInferredIdentity(workoutId, resolvedIdentity)
             }

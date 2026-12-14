@@ -40,6 +40,7 @@ import com.atrainingtracker.trainingtracker.ui.components.stats.StatsData
 import com.atrainingtracker.trainingtracker.ui.components.stats.StatsPeriodHelper
 import com.atrainingtracker.trainingtracker.monetization.GarageLeagueDetector
 import com.atrainingtracker.trainingtracker.monetization.GarageNudgeEvent
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
@@ -134,11 +135,22 @@ class EquipmentViewModel @JvmOverloads constructor(
     private val _selectedCircumferenceHistory = MutableStateFlow<List<WheelCircumferenceRecord>>(emptyList())
     val selectedCircumferenceHistory: StateFlow<List<WheelCircumferenceRecord>> = _selectedCircumferenceHistory
 
+    private val _selectedFootPodCalibrationHistory =
+        MutableStateFlow<List<FootPodCalibrationRecord>>(emptyList())
+    val selectedFootPodCalibrationHistory: StateFlow<List<FootPodCalibrationRecord>> =
+        _selectedFootPodCalibrationHistory
+
     @Volatile
     private var observedHistoryEquipmentId: Long? = null
 
     @Volatile
     private var historyLoadJob: Job? = null
+
+    @Volatile
+    private var observedFootPodEquipmentId: Long? = null
+
+    @Volatile
+    private var footPodHistoryLoadJob: Job? = null
 
     val bikeSensorsList: List<SimpleSensorInfo>
         get() = _bikeSensors.value.ifEmpty { effectiveDeviceRepo.getSensorsForSportType(BSportType.BIKE) }
@@ -161,6 +173,7 @@ class EquipmentViewModel @JvmOverloads constructor(
         observeWorkoutMutations()
         observeSportTypesChanged()
         observeCircumferenceHistoryChanges()
+        observeFootPodCalibrationHistoryChanges()
     }
 
     private fun observeCircumferenceHistoryChanges() {
@@ -169,6 +182,17 @@ class EquipmentViewModel @JvmOverloads constructor(
                 val observedId = observedHistoryEquipmentId
                 if (observedId != null && (changedId == null || changedId == observedId)) {
                     refreshObservedCircumferenceHistory(observedId)
+                }
+            }
+        }
+    }
+
+    private fun observeFootPodCalibrationHistoryChanges() {
+        viewModelScope.launch(ioDispatcher) {
+            EquipmentRepository.footPodCalibrationHistoryChanged.collect { changedId ->
+                val observedId = observedFootPodEquipmentId
+                if (observedId != null && (changedId == null || changedId == observedId)) {
+                    refreshObservedFootPodCalibrationHistory(observedId)
                 }
             }
         }
@@ -445,6 +469,33 @@ class EquipmentViewModel @JvmOverloads constructor(
             val records = effectiveEquipmentRepo.getCircumferenceHistory(equipmentId)
             if (observedHistoryEquipmentId == equipmentId) {
                 _selectedCircumferenceHistory.value = records
+            }
+        }
+    }
+
+    /**
+     * Starts reactive off-main-thread observation of [FootPodCalibrationRecord] history for a
+     * running shoe [equipmentId] (`REQ-SEN-044.5`), clearing prior shoe data on switch/close.
+     */
+    fun observeFootPodCalibrationHistory(equipmentId: Long?) {
+        val targetId = equipmentId?.takeIf { it > 0L }
+        val previousId = observedFootPodEquipmentId
+        observedFootPodEquipmentId = targetId
+        footPodHistoryLoadJob?.cancel()
+        if (targetId == null || targetId != previousId) {
+            _selectedFootPodCalibrationHistory.value = emptyList()
+        }
+        if (targetId != null) {
+            refreshObservedFootPodCalibrationHistory(targetId)
+        }
+    }
+
+    private fun refreshObservedFootPodCalibrationHistory(equipmentId: Long) {
+        footPodHistoryLoadJob?.cancel()
+        footPodHistoryLoadJob = viewModelScope.launch(ioDispatcher) {
+            val records = effectiveEquipmentRepo.getFootPodCalibrationHistoryForEquipment(equipmentId)
+            if (observedFootPodEquipmentId == equipmentId) {
+                _selectedFootPodCalibrationHistory.value = records
             }
         }
     }

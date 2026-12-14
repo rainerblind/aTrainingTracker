@@ -55,7 +55,8 @@ class ProFeatureManager private constructor(
     private val workoutSummariesDatabaseManager: WorkoutSummariesDatabaseManager,
     private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
     private val isDebugBuild: Boolean = BuildConfig.DEBUG,
-    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val isOpenSourceBuild: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD
 ) {
     private val context: Context = context.applicationContext ?: context
 
@@ -96,19 +97,32 @@ class ProFeatureManager private constructor(
         settingsDataStore.supporterTier,
         _pioneerCheckState
     ) { override, isPioneer, subscriptionTier, checkedPioneer ->
-        if (checkedPioneer == null) null
-        else resolveEffectiveTier(override, isPioneer || checkedPioneer, subscriptionTier, isDebugBuild)
+        if (checkedPioneer == null) {
+            null
+        } else {
+            resolveEffectiveTier(
+                override = override,
+                isPioneer = isPioneer || checkedPioneer,
+                subscriptionTier = subscriptionTier,
+                isDebug = isDebugBuild,
+                isOpenSourceBuild = isOpenSourceBuild
+            )
+        }
     }.stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = null)
 
-    /** Authoritative effective SupporterTier (debug override > higher Play tier > Pioneer > Play tier > FREE). */
+    /** Effective tier (debug override > Open Source > higher Play tier > Pioneer > Play tier > FREE). */
     val effectiveTier: StateFlow<SupporterTier> = hydratedEffectiveTier
-        .map { it ?: SupporterTier.FREE }
-        .stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = SupporterTier.FREE)
+        .map { it ?: if (isOpenSourceBuild) SupporterTier.OPEN_SOURCE else SupporterTier.FREE }
+        .stateIn(
+            scope = coroutineScope,
+            started = SharingStarted.Eagerly,
+            initialValue = if (isOpenSourceBuild) SupporterTier.OPEN_SOURCE else SupporterTier.FREE
+        )
 
     /** Reactive StateFlow emitting whether Pro privileges (unlimited sensor pairing, exclusive badge) are active. */
     val isProActive: StateFlow<Boolean> = effectiveTier
         .map { it.isPro }
-        .stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = false)
+        .stateIn(scope = coroutineScope, started = SharingStarted.Eagerly, initialValue = isOpenSourceBuild)
 
     /** Suspends on [ioDispatcher] until Pioneer check and DataStore hydrate (REQ-SET-150.1, REQ-SET-150.3). */
     suspend fun awaitHydratedEffectiveTier(): SupporterTier = withContext(ioDispatcher) {
@@ -116,7 +130,7 @@ class ProFeatureManager private constructor(
         val override = settingsDataStore.supporterTierOverride.first()
         val isPioneer = settingsDataStore.isPioneerEarlyAdopter.first() || (_pioneerCheckState.value == true)
         val subscriptionTier = settingsDataStore.supporterTier.first()
-        resolveEffectiveTier(override, isPioneer, subscriptionTier, isDebugBuild)
+        resolveEffectiveTier(override, isPioneer, subscriptionTier, isDebugBuild, isOpenSourceBuild)
     }
 
     /** Suspends until entitlement state is hydrated and returns whether Pro privileges are active (REQ-SET-150.1). */
@@ -170,7 +184,8 @@ class ProFeatureManager private constructor(
             isDebugBuild: Boolean = BuildConfig.DEBUG,
             ioDispatcher: CoroutineDispatcher =
                 (coroutineScope.coroutineContext[ContinuationInterceptor] as? CoroutineDispatcher)
-                    ?.takeIf { it != Dispatchers.Default } ?: Dispatchers.IO
+                    ?.takeIf { it != Dispatchers.Default } ?: Dispatchers.IO,
+            isOpenSourceBuild: Boolean = false
         ): ProFeatureManager {
             val appContext = context.applicationContext ?: context
             return ProFeatureManager(
@@ -179,7 +194,8 @@ class ProFeatureManager private constructor(
                 workoutSummariesDatabaseManager = workoutSummariesDatabaseManager ?: WorkoutSummariesDatabaseManager.getInstance(appContext),
                 coroutineScope = coroutineScope,
                 isDebugBuild = isDebugBuild,
-                ioDispatcher = ioDispatcher
+                ioDispatcher = ioDispatcher,
+                isOpenSourceBuild = isOpenSourceBuild
             )
         }
 
@@ -190,29 +206,29 @@ class ProFeatureManager private constructor(
         }
 
         /**
-         * Pure deterministic resolution function mapping preference state to effective SupporterTier.
+         * Pure deterministic resolution function mapping preference state and build flavor
+         * to the effective [SupporterTier] (REQ-SET-151.3).
          */
         @VisibleForTesting
         fun resolveEffectiveTier(
             override: SupporterTierOverride,
             isPioneer: Boolean,
             subscriptionTier: SupporterTier,
-            isDebug: Boolean
+            isDebug: Boolean,
+            isOpenSourceBuild: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD
         ): SupporterTier {
-            if (isDebug) {
-                val forcedTier = override.toSupporterTier()
-                if (forcedTier != null) {
-                    return forcedTier
-                }
+            val forcedTier = if (isDebug) override.toSupporterTier() else null
+            val sanitizedSubTier = if (subscriptionTier == SupporterTier.OPEN_SOURCE) {
+                SupporterTier.FREE
+            } else {
+                subscriptionTier
             }
-            if (isPioneer) {
-                return if (subscriptionTier.rank > SupporterTier.PIONEER.rank) {
-                    subscriptionTier
-                } else {
-                    SupporterTier.PIONEER
-                }
+            return when {
+                forcedTier != null -> forcedTier
+                isOpenSourceBuild -> SupporterTier.OPEN_SOURCE
+                isPioneer && sanitizedSubTier.rank <= SupporterTier.PIONEER.rank -> SupporterTier.PIONEER
+                else -> sanitizedSubTier
             }
-            return subscriptionTier
         }
     }
 }

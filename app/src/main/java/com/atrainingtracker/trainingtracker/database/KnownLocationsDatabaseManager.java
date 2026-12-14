@@ -114,8 +114,21 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
     @Nullable
     public MyLocation addNewLocation(String name, double altitude, int radius, double latitude, double longitude, @NonNull ExtremaType type, boolean isLocked, @NonNull ElevationSource source) {
+        int initialHitCount = (source == ElevationSource.MANUAL_USER) ? 0 : 1;
+        return addNewLocation(name, altitude, radius, latitude, longitude, type, isLocked, source, initialHitCount);
+    }
+
+    /**
+     * Inserts a new known location row with an explicit initial [HIT_COUNT] (`REQ-DAT-016.6`, `ATT-10487`).
+     */
+    @Nullable
+    public MyLocation addNewLocation(String name, double altitude, int radius, double latitude, double longitude,
+                                     @NonNull ExtremaType type, boolean isLocked, @NonNull ElevationSource source,
+                                     int initialHitCount) {
+        int sanitizedHitCount = Math.max(0, initialHitCount);
         if (DEBUG)
-            Log.d(TAG, "addNewLocation: " + name + " " + altitude + " m" + ", radius=" + radius + ", type=" + type + ", locked=" + isLocked + ", source=" + source);
+            Log.d(TAG, "addNewLocation: " + name + " " + altitude + " m" + ", radius=" + radius + ", type=" + type
+                    + ", locked=" + isLocked + ", source=" + source + ", hitCount=" + sanitizedHitCount);
 
         MyLocation myLocation = null;
 
@@ -127,13 +140,13 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
         values.put(KnownLocationsDbHelper.LONGITUDE, longitude);
         values.put(KnownLocationsDbHelper.LATITUDE, latitude);
         values.put(KnownLocationsDbHelper.EXTREMA_TYPE, type.name());
-        values.put(KnownLocationsDbHelper.HIT_COUNT, 1);
+        values.put(KnownLocationsDbHelper.HIT_COUNT, sanitizedHitCount);
         values.put(KnownLocationsDbHelper.IS_LOCKED, isLocked ? 1 : 0);
         values.put(KnownLocationsDbHelper.SOURCE, source.name());
 
         try {
             long id = getDatabase().insert(KnownLocationsDbHelper.TABLE, null, values);
-            myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, 1, isLocked, source);
+            myLocation = new MyLocation(id, latitude, longitude, name, altitude, radius, sanitizedHitCount, isLocked, source);
         } catch (SQLException e) {
             Log.e(TAG, "Error while writing" + e);
         }
@@ -497,14 +510,31 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
 
     /**
      * ATT-1734 / REQ-DAT-016: Reconciles hitCount for all known locations against authoritative
-     * workout start locations extracted from WorkoutSummaries.TABLE_EXTREMA_VALUES.
-     * Counts starts within each location's radius (d <= r) and updates my_locations.hitCount in SQLite.
+     * workout start locations extracted from WorkoutSummaries.TABLE_EXTREMA_VALUES without pruning
+     * 0-start rows (fail-safe when route start locations are not supplied).
      *
      * @param startLocations List of all recorded workout starting coordinates.
      * @return Number of locations whose hitCount was updated/reconciled.
      */
     public int reconcileHitCountsWithWorkoutSummaries(@Nullable List<LatLng> startLocations) {
+        return reconcileHitCountsWithWorkoutSummaries(startLocations, null);
+    }
+
+    /**
+     * ATT-1734 / ATT-10487 / REQ-DAT-016: Reconciles hitCount for all known locations against
+     * authoritative workout start locations and, when [routeStartLocations] is non-null, prunes
+     * non-manual, unlocked, non-home 0-start orphans that do not anchor any stored Route
+     * (`d <= loc.radius`, preserving `REQ-UI-186`).
+     *
+     * @param startLocations List of all recorded workout starting coordinates; if null, no-op.
+     * @param routeStartLocations List of all stored Route starting coordinates; if null, 0 rows are pruned.
+     * @return Number of locations updated or pruned.
+     */
+    public int reconcileHitCountsWithWorkoutSummaries(
+            @Nullable List<LatLng> startLocations,
+            @Nullable List<LatLng> routeStartLocations) {
         if (startLocations == null) return 0;
+        final boolean canPruneOrphans = (routeStartLocations != null);
         int reconciledCount = 0;
 
         synchronized (this) {
@@ -514,27 +544,20 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
                 List<MyLocation> locations = getAllLocations();
                 for (MyLocation loc : locations) {
                     if (loc == null || loc.latLng == null) continue;
-                    double latDelta = loc.radius / 111139.0;
-                    double cosLat = Math.cos(Math.toRadians(loc.latLng.latitude));
-                    double lngDelta = loc.radius / (111139.0 * Math.max(0.01, Math.abs(cosLat)));
-                    double minLat = loc.latLng.latitude - latDelta;
-                    double maxLat = loc.latLng.latitude + latDelta;
-                    double minLng = loc.latLng.longitude - lngDelta;
-                    double maxLng = loc.latLng.longitude + lngDelta;
-
-                    int count = 0;
-                    for (LatLng startPos : startLocations) {
-                        if (startPos == null) continue;
-                        if (startPos.latitude < minLat || startPos.latitude > maxLat ||
-                                startPos.longitude < minLng || startPos.longitude > maxLng) {
-                            continue;
+                    int count = countPointsWithinRadius(loc, startLocations, false);
+                    boolean shouldPrune = canPruneOrphans
+                            && count == 0
+                            && !loc.isHome
+                            && loc.source != ElevationSource.MANUAL_USER
+                            && !loc.isLocked
+                            && countPointsWithinRadius(loc, routeStartLocations, true) == 0;
+                    if (shouldPrune) {
+                        deleteId(loc.id);
+                        reconciledCount++;
+                        if (DEBUG) {
+                            Log.i(TAG, "Pruned orphan 0-start location '" + loc.name + "' (id=" + loc.id + ", source=" + loc.source + ")");
                         }
-                        float dist = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.Companion.distanceBetween(loc.latLng, startPos);
-                        if (dist <= loc.radius) {
-                            count++;
-                        }
-                    }
-                    if (loc.hitCount != count) {
+                    } else if (loc.hitCount != count) {
                         ContentValues values = new ContentValues();
                         values.put(KnownLocationsDbHelper.HIT_COUNT, count);
                         updateId(loc.id, values);
@@ -550,6 +573,34 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
             }
         }
         return reconciledCount;
+    }
+
+    private int countPointsWithinRadius(@NonNull MyLocation loc, @NonNull List<LatLng> points, boolean stopOnFirstMatch) {
+        if (points.isEmpty()) return 0;
+        double latDelta = loc.radius / 111139.0;
+        double cosLat = Math.cos(Math.toRadians(loc.latLng.latitude));
+        double lngDelta = loc.radius / (111139.0 * Math.max(0.01, Math.abs(cosLat)));
+        double minLat = loc.latLng.latitude - latDelta;
+        double maxLat = loc.latLng.latitude + latDelta;
+        double minLng = loc.latLng.longitude - lngDelta;
+        double maxLng = loc.latLng.longitude + lngDelta;
+
+        int count = 0;
+        for (LatLng pos : points) {
+            if (pos == null) continue;
+            if (pos.latitude < minLat || pos.latitude > maxLat ||
+                    pos.longitude < minLng || pos.longitude > maxLng) {
+                continue;
+            }
+            float dist = com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine.Companion.distanceBetween(loc.latLng, pos);
+            if (dist <= loc.radius) {
+                count++;
+                if (stopOnFirstMatch) {
+                    return 1;
+                }
+            }
+        }
+        return count;
     }
 
     /**
@@ -583,7 +634,8 @@ public class KnownLocationsDatabaseManager extends BaseDatabaseManager<KnownLoca
                     db.setTransactionSuccessful();
                     return getMyLocation(existing.id);
                 } else {
-                    MyLocation created = addNewLocation(name, altitude, DEFAULT_RADIUS, latLng.latitude, latLng.longitude, type, isLocked, source);
+                    int initialHitCount = (source == ElevationSource.MANUAL_USER) ? 0 : 1;
+                    MyLocation created = addNewLocation(name, altitude, DEFAULT_RADIUS, latLng.latitude, latLng.longitude, type, isLocked, source, initialHitCount);
                     db.setTransactionSuccessful();
                     return created;
                 }
