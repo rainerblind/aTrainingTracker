@@ -94,6 +94,10 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         private const val MIN_ACTIVE_RUN_SPEED_MPS = 1.2
         private const val MIN_ACTIVE_BIKE_SPEED_MPS = 1.5
         private const val MAX_NORMAL_BIKE_SPEED_MPS = 11.0
+        private const val DWELL_INACTIVE_MS = -1L
+        private const val FOOTSTRIKE_RUN_LATCH_DWELL_MS = 3_000L
+        private const val BIKE_TO_RUN_FOOTSTRIKE_DWELL_MS = 5_000L
+        private const val RUN_TO_BIKE_RECOVERY_DWELL_MS = 30_000L
         private const val SAME_SPORT_RESUME_DWELL_MS = 8_000L
         private const val UNCORROBORATED_RESUME_DWELL_MS = 30_000L
         private const val POST_DRIVE_WALK_CLEAR_MS = 10_000L
@@ -129,6 +133,8 @@ class VehicleDrivingDetector @JvmOverloads constructor(
     private var sawPostSportStopGap: Boolean = false
     private var lastLowSpeedMonotonicMs: Long = Long.MIN_VALUE
     private var normalSportResumeMs: Long = 0L
+    private var footstrikeRunLatchMs: Long = DWELL_INACTIVE_MS
+    private var bikeRecoveryFromRunMs: Long = DWELL_INACTIVE_MS
     private var candidateActiveMs: Long = 0L
     private var lastCandidateMonotonicMs: Long = Long.MIN_VALUE
     private var candidateStartAnchor: MultisportTelemetryAnchor? = null
@@ -154,6 +160,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         dismissedForSession = true
         vehicleDrivingCurrentlyActive = false
         postDriveHumanMotionMs = 0L
+        resetDwellTimers()
         clearCandidate()
     }
 
@@ -194,7 +201,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
             sawNonUnknownCarriage = true
         }
         val blocked = handleSessionAndPauseGates(telemetry, nowMs, tickDtMs) ||
-            handleActiveHardwareOrFootstrikeVeto(telemetry, nowMs)
+            handleActiveHardwareOrFootstrikeVeto(telemetry, nowMs, tickDtMs)
         if (blocked) return null
         val trustedSpeedMps = resolveFreshTrustedSpeedMps(telemetry, nowMs)
         val isActiveMovement = updatePreDriveSportAndAnchors(telemetry, trustedSpeedMps, nowMs, tickDtMs)
@@ -281,11 +288,9 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         sawNonUnknownCarriage = false
         lastActiveSportAnchor = null
         lastActiveSportMonotonicMs = Long.MIN_VALUE
-        preDriveExitAnchor = null
-        preDriveExitMonotonicMs = Long.MIN_VALUE
-        sawPostSportStopGap = false
+        clearStopGapAndExitAnchor()
         lastLowSpeedMonotonicMs = Long.MIN_VALUE
-        normalSportResumeMs = 0L
+        resetDwellTimers()
         clearCandidate()
         dismissedForSession = false
         hasEmittedForSession = false
@@ -298,6 +303,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         gradeRing.clear()
         lastAltitudeSource = AltitudeSource.NONE
         normalSportResumeMs = 0L
+        resetDwellTimers()
         if (preDriveExitAnchor == null &&
             (telemetry.carriageMode.isWalkingOrStationary() || lastActiveSportAnchor != null)
         ) {
@@ -313,34 +319,55 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         )
     }
 
-    private fun handleActiveHardwareOrFootstrikeVeto(telemetry: VehicleDrivingTelemetry, nowMs: Long): Boolean {
+    private fun handleActiveHardwareOrFootstrikeVeto(
+        telemetry: VehicleDrivingTelemetry, nowMs: Long, tickDtMs: Long
+    ): Boolean {
         val hw = telemetry.hardwareSignals
         var vetoed = false
         if (hw.hasActiveBikeHardware) {
             hadPriorActiveBikeHardware = true
             establishedPreDriveSport = BSportType.BIKE
+            resetDwellTimers()
             vetoed = true
         }
-        if (hw.hasActiveRunHardware || telemetry.hasActiveRunFootstrike) {
+        if (hw.hasActiveRunHardware) {
             if (!hw.hasActiveBikeHardware) establishedPreDriveSport = BSportType.RUN
+            resetDwellTimers()
             vetoed = true
+        } else if (telemetry.hasActiveRunFootstrike) {
+            if (!hw.hasActiveBikeHardware) updateFootstrikeRunLatch(telemetry, tickDtMs)
+            vetoed = true
+        } else {
+            footstrikeRunLatchMs = DWELL_INACTIVE_MS
         }
         if (vetoed) {
             lastActiveSportAnchor = telemetry.anchor
             lastActiveSportMonotonicMs = nowMs
-            sawPostSportStopGap = false
-            preDriveExitAnchor = null
-            preDriveExitMonotonicMs = Long.MIN_VALUE
-            normalSportResumeMs = 0L
+            clearStopGapAndExitAnchor()
             clearCandidate()
             val speed = resolveFreshTrustedSpeedMps(telemetry, nowMs)
-            anchorHistory.record(
-                PreDriveHistorySample(
-                    nowMs, telemetry.anchor, speed, telemetry.carriageMode, false, false, true, true, false
-                )
-            )
+            anchorHistory.record(PreDriveHistorySample(
+                nowMs, telemetry.anchor, speed, telemetry.carriageMode, false, false, true, true, false
+            ))
         }
         return vetoed
+    }
+
+    private fun updateFootstrikeRunLatch(telemetry: VehicleDrivingTelemetry, tickDtMs: Long) {
+        if (telemetry.isUserSportLocked) { resetDwellTimers(); return }
+        val bikeConflict = establishedPreDriveSport == BSportType.BIKE &&
+            telemetry.sportContext == BSportType.BIKE && !telemetry.carriageMode.isRunningMode()
+        if (telemetry.carriageMode.isCyclingMode() || bikeConflict) {
+            footstrikeRunLatchMs = DWELL_INACTIVE_MS; return
+        }
+        bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
+        footstrikeRunLatchMs = if (footstrikeRunLatchMs < 0L) 0L else footstrikeRunLatchMs + tickDtMs
+        val reqMs = if (establishedPreDriveSport == BSportType.BIKE) {
+            BIKE_TO_RUN_FOOTSTRIKE_DWELL_MS
+        } else {
+            FOOTSTRIKE_RUN_LATCH_DWELL_MS
+        }
+        if (footstrikeRunLatchMs >= reqMs) establishedPreDriveSport = BSportType.RUN
     }
 
     private fun resolveFreshTrustedSpeedMps(telemetry: VehicleDrivingTelemetry, nowMs: Long): Double? {
@@ -373,28 +400,64 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         return when {
             !blockUncorroboratedResume && isActiveRunMotion(telemetry, trustedSpeedMps) -> {
                 establishedPreDriveSport = BSportType.RUN
+                bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
                 recordActiveSportProgress(telemetry.anchor, nowMs, tickDtMs, resumeDwellMs, !uncorroboratedPostStop)
             }
             isNormalBikeMotion(telemetry, trustedSpeedMps) -> {
                 establishedPreDriveSport = BSportType.BIKE
+                bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
                 recordActiveSportProgress(telemetry.anchor, nowMs, tickDtMs, SAME_SPORT_RESUME_DWELL_MS, true)
             }
+            isCorroboratedBikeRecoveryTick(telemetry, trustedSpeedMps) ->
+                advanceBikeRecoveryFromRun(telemetry, trustedSpeedMps, nowMs, tickDtMs)
             !blockUncorroboratedResume && isActiveWalkMotion(telemetry, trustedSpeedMps) -> {
+                bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
                 if (telemetry.sportContext == BSportType.RUN) establishedPreDriveSport = BSportType.RUN
                 if ((trustedSpeedMps ?: Double.MAX_VALUE) < LOW_SPEED_PRE_ACCEL_MPS) lastLowSpeedMonotonicMs = nowMs
                 recordActiveSportProgress(telemetry.anchor, nowMs, tickDtMs, resumeDwellMs, !uncorroboratedPostStop)
             }
-            else -> { recordStopGapOrLowSpeed(telemetry, trustedSpeedMps, nowMs); false }
+            else -> {
+                bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
+                recordStopGapOrLowSpeed(telemetry, trustedSpeedMps, nowMs); false
+            }
         }
     }
 
-    private fun isActiveRunMotion(telemetry: VehicleDrivingTelemetry, speedMps: Double?): Boolean =
-        speedMps != null && speedMps in MIN_ACTIVE_RUN_SPEED_MPS..computeRunSpeedCeilingMps() &&
-            (telemetry.carriageMode.isRunningMode() || telemetry.sportContext == BSportType.RUN)
+    private fun isActiveRunMotion(telemetry: VehicleDrivingTelemetry, speedMps: Double?): Boolean {
+        val inRunSpeedBand = speedMps != null && speedMps in MIN_ACTIVE_RUN_SPEED_MPS..computeRunSpeedCeilingMps()
+        val runModeNoBike = telemetry.carriageMode.isRunningMode() && telemetry.sportContext != BSportType.BIKE
+        val hasRunContext = telemetry.sportContext == BSportType.RUN || runModeNoBike
+        return inRunSpeedBand && !telemetry.carriageMode.isCyclingMode() && hasRunContext
+    }
 
     private fun isNormalBikeMotion(telemetry: VehicleDrivingTelemetry, speedMps: Double?): Boolean =
         establishedPreDriveSport != BSportType.RUN && telemetry.carriageMode.isCyclingMode() &&
             speedMps != null && speedMps in MIN_ACTIVE_BIKE_SPEED_MPS..MAX_NORMAL_BIKE_SPEED_MPS
+
+    private fun isCorroboratedBikeRecoveryTick(telemetry: VehicleDrivingTelemetry, speedMps: Double?): Boolean {
+        val runReady = establishedPreDriveSport == BSportType.RUN &&
+            !telemetry.isUserSportLocked && candidateStartAnchor == null
+        val bikeCorroborated = telemetry.carriageMode.isCyclingMode() && telemetry.sportContext == BSportType.BIKE
+        val inSubCeiling = speedMps != null &&
+            speedMps >= MIN_ACTIVE_BIKE_SPEED_MPS && speedMps < computeRunSpeedCeilingMps()
+        return runReady && bikeCorroborated && inSubCeiling
+    }
+
+    private fun advanceBikeRecoveryFromRun(
+        telemetry: VehicleDrivingTelemetry, trustedSpeedMps: Double?, nowMs: Long, tickDtMs: Long
+    ): Boolean {
+        bikeRecoveryFromRunMs = if (bikeRecoveryFromRunMs < 0L) 0L else bikeRecoveryFromRunMs + tickDtMs
+        if (bikeRecoveryFromRunMs < RUN_TO_BIKE_RECOVERY_DWELL_MS) {
+            recordStopGapOrLowSpeed(telemetry, trustedSpeedMps, nowMs)
+            return false
+        }
+        establishedPreDriveSport = BSportType.BIKE
+        bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
+        clearStopGapAndExitAnchor()
+        lastActiveSportAnchor = telemetry.anchor
+        lastActiveSportMonotonicMs = nowMs
+        return true
+    }
 
     private fun isActiveWalkMotion(telemetry: VehicleDrivingTelemetry, speedMps: Double?): Boolean {
         val inWalkBand = speedMps != null && speedMps in MIN_ACTIVE_WALK_SPEED_MPS..sportSpeedPriors.maxWalkSpeedMps
@@ -441,12 +504,7 @@ class VehicleDrivingDetector @JvmOverloads constructor(
     ): Boolean {
         if (sawPostSportStopGap || preDriveExitAnchor != null) {
             normalSportResumeMs += tickDtMs
-            if (normalSportResumeMs >= requiredResumeDwellMs) {
-                sawPostSportStopGap = false
-                preDriveExitAnchor = null
-                preDriveExitMonotonicMs = Long.MIN_VALUE
-                normalSportResumeMs = 0L
-            }
+            if (normalSportResumeMs >= requiredResumeDwellMs) clearStopGapAndExitAnchor()
         }
         val active = preDriveExitAnchor == null || allowAnchorAdvanceWhileLatched
         if (active) {
@@ -570,18 +628,12 @@ class VehicleDrivingDetector @JvmOverloads constructor(
     }
 
     private fun advanceCandidateAndMaybeEmit(
-        telemetry: VehicleDrivingTelemetry,
-        speedMps: Double,
-        gradePct: Double?,
-        reason: VehicleDrivingTriggerReason,
-        nowMs: Long
+        telemetry: VehicleDrivingTelemetry, speedMps: Double, gradePct: Double?,
+        reason: VehicleDrivingTriggerReason, nowMs: Long
     ): VehicleDrivingEvent? {
         if (candidateStartAnchor == null) {
-            candidateStartAnchor = telemetry.anchor
-            candidateStartMonotonicMs = nowMs
-            candidateActiveMs = 0L
-            candidateSpeedSumMps = speedMps
-            candidateSpeedCount = 1
+            candidateStartAnchor = telemetry.anchor; candidateStartMonotonicMs = nowMs
+            candidateActiveMs = 0L; candidateSpeedSumMps = speedMps; candidateSpeedCount = 1
             lastCandidateMonotonicMs = nowMs
             if (preDriveExitAnchor == null) {
                 preDriveExitAnchor = lastActiveSportAnchor ?: telemetry.anchor
@@ -589,24 +641,20 @@ class VehicleDrivingDetector @JvmOverloads constructor(
             }
         } else {
             candidateActiveMs += (nowMs - lastCandidateMonotonicMs).coerceIn(0L, MAX_TICK_DT_MS)
-            lastCandidateMonotonicMs = nowMs
-            candidateSpeedSumMps += speedMps
-            candidateSpeedCount++
+            lastCandidateMonotonicMs = nowMs; candidateSpeedSumMps += speedMps; candidateSpeedCount++
         }
         candidateReason = reason
         val useCorroborated = reason == VehicleDrivingTriggerReason.BIKE_POST_STOP_ACCELERATION ||
             (hadPriorActiveBikeHardware && sawPostSportStopGap)
-        val requiredMs = if (useCorroborated) corroboratedConfirmationWindowMs else confirmationWindowMs
-        if (candidateActiveMs < requiredMs) return null
+        val reqMs = if (useCorroborated) corroboratedConfirmationWindowMs else confirmationWindowMs
+        if (candidateActiveMs < reqMs) return null
         val anchorStart = candidateStartAnchor ?: telemetry.anchor
         val anchorStartMs = if (candidateStartMonotonicMs != Long.MIN_VALUE) candidateStartMonotonicMs else nowMs
         val confirmedExit = anchorHistory.resolveExitAnchor(
             anchorStartMs, anchorStart, preDriveExitAnchor, preDriveExitMonotonicMs
         )
         val meanSpeed = if (candidateSpeedCount > 0) candidateSpeedSumMps / candidateSpeedCount else speedMps
-        hasEmittedForSession = true
-        vehicleDrivingCurrentlyActive = !dismissedForSession
-        postDriveHumanMotionMs = 0L
+        hasEmittedForSession = true; vehicleDrivingCurrentlyActive = !dismissedForSession; postDriveHumanMotionMs = 0L
         clearCandidate()
         return VehicleDrivingEvent(
             confirmedExit, telemetry.anchor, meanSpeed, reason, gradePct, hadPriorActiveBikeHardware
@@ -622,13 +670,18 @@ class VehicleDrivingDetector @JvmOverloads constructor(
         return gyroQuiet && impactQuiet
     }
 
+    private fun resetDwellTimers() {
+        footstrikeRunLatchMs = DWELL_INACTIVE_MS; bikeRecoveryFromRunMs = DWELL_INACTIVE_MS
+    }
+
+    private fun clearStopGapAndExitAnchor() {
+        sawPostSportStopGap = false; preDriveExitAnchor = null
+        preDriveExitMonotonicMs = Long.MIN_VALUE; normalSportResumeMs = 0L
+    }
+
     private fun clearCandidate() {
-        candidateActiveMs = 0L
-        lastCandidateMonotonicMs = Long.MIN_VALUE
-        candidateStartAnchor = null
-        candidateStartMonotonicMs = Long.MIN_VALUE
-        candidateSpeedSumMps = 0.0
-        candidateSpeedCount = 0
-        candidateReason = null
+        candidateActiveMs = 0L; lastCandidateMonotonicMs = Long.MIN_VALUE
+        candidateStartAnchor = null; candidateStartMonotonicMs = Long.MIN_VALUE
+        candidateSpeedSumMps = 0.0; candidateSpeedCount = 0; candidateReason = null
     }
 }

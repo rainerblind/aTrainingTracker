@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.401  
+**Version**: 1.0.402  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -175,3 +175,5 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.382` | 2026-12-11 | Lane 2 Author (`ATT-10198`, `--as agent1`) | `ATT-10198` | Added and promoted `REQ-MIG-065` (`.1`–`.6`) to `[Verified]` in `req_data_migration_export_part2.md` (`v1.0.91`, `112/112` Tier-1 PASS across `19` suites) and synchronized master index (`Part2=53/53/0/0`, `Total=1563`). |
 | `1.0.383` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Synchronized master index for `[Planned]` `REQ-MIG-066` (`.1`–`.6`) in `req_data_migration_export_part2.md` (`v1.0.92`, `Part2=54/53/0/1`, `Total=1564`). |
 | `1.0.384` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Promoted `REQ-MIG-066` (`.1`–`.6`) to `[Verified]` in `req_data_migration_export_part2.md` (`v1.0.94`, `134/134` Tier-1 PASS across `25` suites, live `emulator-5554` boot smoke `0` crashes) and synchronized master index (`Part2=54/54/0/0`, `Total=1564`). |
+| `1.0.401` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Synchronized master index for amended `[Planned]` `REQ-FIL-059` (`.6`–`.7`, `REQ-PRO-161` `Q1`–`Q4` aligned) in `req_tracking_cockpit_part3.md` (`v1.0.234`, `Part3=119/118/0/1`, `Total=1579`). |
+| `1.0.402` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Promoted `REQ-FIL-059` (`.1`–`.7`) to `[Verified]` in `req_tracking_cockpit_part3.md` (`v1.0.236`, `87/87` Tier-1 targeted/contract PASS, `:app:detekt` `0` issues) and synchronized master index (`Part3=119/119/0/0`, `Total=1579`). |
