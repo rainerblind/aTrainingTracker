@@ -2,7 +2,7 @@
 
 Welcome to the official **aTrainingTracker** User Guide!
 
-aTrainingTracker is an open-source, privacy-first athletic computer and telemetry tracking application for Android. It combines high-performance multi-protocol sensor connectivity (BLE + native ANT+), real-time barometric altitude calibration, offline vector maps, Strava Live Segments, automated *Lieblingsstrecken* route clustering, and full Coggan/Skiba sports science analytics into an intuitive, customizable cockpit.
+aTrainingTracker is an open-source, privacy-first athletic computer and telemetry tracking application for Android. It combines high-performance multi-protocol sensor connectivity (BLE + native ANT+), Cycling Rearview Radar & Smart Tail Light control, Polar H10/Verity Sense offline backup & 200 Hz IMU dynamics, unified ATT-Fused 3D odometry & barometric EKF/ERTS smoothing, real-time HRV & DFA α1 threshold analytics, Strava Live Segments, automated *Lieblingsstrecken* route clustering, and full Coggan/Skiba sports science analytics into an intuitive, customizable cockpit.
 
 ---
 
@@ -33,6 +33,6 @@ aTrainingTracker is an open-source, privacy-first athletic computer and telemetr
 
 ## Key Highlights & Philosophy
 
-- **100% Local Data Ownership**: Your workout records and GPS tracks reside securely on your own device in an open SQLite database. No mandatory accounts, no telemetry tracking, and zero advertising.
-- **Dual-Protocol Hardware Arbitration**: Connect Bluetooth LE and native ANT+ sensors seamlessly with intelligent failover and battery telemetry.
-- **Professional Analytics**: Calculate Normalized Power ($\text{NP}$), Intensity Factor ($\text{IF}$), Training Stress Score ($\text{TSS}$), Skiba Anaerobic Work Capacity balance ($W'_{\text{bal}}$), and longitudinal Performance Management ($\text{CTL}$, $\text{ATL}$, $\text{TSB}$).
+- **100% Local Data Ownership & Free Core**: Your workout records and GPS tracks reside securely on your own device in an open SQLite database. Recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports remain 100% free and ad-free forever; optional Pay-What-You-Want Supporter plans unlock unlimited external sensors.
+- **Dual-Protocol Hardware, Radar & Polar Ecosystem**: Connect Bluetooth LE and native ANT+ sensors seamlessly with failover, Cycling Rearview Radar (BLE V1/V2 & ANT+ `0x28`/`0x23`), Polar H10/Verity Sense offline flash backfill, 200 Hz IMU running dynamics, and unified ATT-Fused 3D sensor fusion.
+- **Professional Sports Science & HRV Analytics**: Calculate Weighted Power ($\text{WP}$), Relative Intensity ($\text{RI}$), Training Load ($\text{Load}$), Skiba Anaerobic Work Capacity balance ($W'_{\text{bal}}$), real-time HRV & DFA $\alpha_1$ aerobic thresholds, and longitudinal Training Load & Form (Fitness, Fatigue, Form).

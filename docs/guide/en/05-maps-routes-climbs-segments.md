@@ -22,7 +22,7 @@ Navigate planned routes with confidence using intuitive visual guidance powered 
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/05_map_cockpit.png"><img src="../img/05_map_cockpit.png" width="240" alt="Map Cockpit & Navigation" /></a>
-  <br/><sub><em>Live map view with direction arrow & telemetry tiles</em></sub>
+  <br/><sub><em>Active map cockpit with live track, elevation profile & bell</em></sub>
 </td>
 </tr>
 </table>

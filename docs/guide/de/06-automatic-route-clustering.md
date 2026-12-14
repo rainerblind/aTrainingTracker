@@ -11,15 +11,15 @@
 Die meisten Athleten haben feste Hausrunden, Pendelwege oder Standard-Trainingsstrecken. **aTrainingTracker** erkennt diese Muster vollkommen autonom im Hintergrund:
 
 - **Autonomes Clustering**: Nach dem Beenden einer Einheit vergleicht ein intelligenter räumlicher Clustering-Algorithmus den GPS-Track mit deinen früheren Aufzeichnungen.
-- **Lieblingsstrecken-Gruppierung**: Werden wiederkehrende Streckenverläufe erkannt, fasst die App diese automatisch zu einem gemeinsamen Cluster unter **Lieblingsstrecken** zusammen.
+- **Lieblingsstrecken-Gruppierung mit 175×120-dp-Karten**: Werden wiederkehrende Streckenverläufe erkannt, fasst die App diese automatisch zu einem gemeinsamen Cluster unter **Lieblingsstrecken** zusammen – übersichtlich präsentiert mit vergrößerten **175×120-dp-Kartenvorschauen** im Querformat, Bestzeit, Distanz und Wiederholungszähler.
 - **Automatische Workout-Benennung mit Nummerierung**:
-  - Benennst du eine Lieblingsstrecke einmalig (z. B. *„Zum Bäcker"*), erhalten alle zukünftigen Einheiten auf dieser Route automatisch denselben Namen.
-  - Mit fortlaufenden Workout-Zählern (z. B. *„Zum Bäcker #44"*) und Meilenstein-Jubiläen feiert die App deine Trainingsdisziplin.
+  - Benennst du eine Lieblingsstrecke einmalig (z. B. *„bike2work Vaihingen"* oder *„Schönbuch-Hausrunde"*), erhalten alle zukünftigen Einheiten auf dieser Route automatisch denselben Namen.
+  - Mit fortlaufenden Workout-Zählern (z. B. *„bike2work Vaihingen #46"*) und Meilenstein-Jubiläen feiert die App deine Trainingsdisziplin.
 
 </td>
 <td width="35%" valign="top" align="center">
   <a href="../img/06_cluster_expanded.png"><img src="../img/06_cluster_expanded.png" width="240" alt="Lieblingsstrecken-Übersicht" /></a>
-  <br/><sub><em>Übersichtsliste der automatisch erkannten Lieblingsstrecken</em></sub>
+  <br/><sub><em>Lieblingsstrecken mit 175×120-dp-Kartenvorschauen & Bestzeiten</em></sub>
 </td>
 </tr>
 </table>
