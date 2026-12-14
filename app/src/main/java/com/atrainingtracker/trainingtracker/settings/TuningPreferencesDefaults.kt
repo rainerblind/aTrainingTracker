@@ -314,4 +314,11 @@ object TuningPreferencesDefaults {
     const val POOL_LENGTH_50M = 50.0f
     const val POOL_LENGTH_25YD_METERS = 22.86f
     val DEFAULT_POOL_LENGTH_UNIT = PoolLengthUnit.METERS
+
+    /** Running Dynamics per-metric display visibility defaults (`REQ-SET-152.1` / `ATT-10486`). */
+    const val DEFAULT_SHOW_STEP_LENGTH = true
+    const val DEFAULT_SHOW_VERTICAL_OSCILLATION = true
+    const val DEFAULT_SHOW_GROUND_CONTACT_TIME = false
+    const val DEFAULT_SHOW_VERTICAL_RATIO = false
+    const val DEFAULT_SHOW_GROUND_CONTACT_BALANCE = false
 }

@@ -420,7 +420,13 @@ class RunningDynamicsTelemetryChartsTest {
                     TelemetryChartStack(
                         path = path,
                         bSportType = BSportType.RUN,
-                        tuningConfig = TuningConfig(),
+                        tuningConfig = TuningConfig(
+                            showStepLength = true,
+                            showVerticalOscillation = true,
+                            showGroundContactTime = true,
+                            showVerticalRatio = true,
+                            showGroundContactBalance = true
+                        ),
                         selectedDistance = selectedDist,
                         onDistanceSelected = { selectedDist = it },
                         activeTelemetryDomain = domain,
@@ -553,7 +559,13 @@ class RunningDynamicsTelemetryChartsTest {
                             TelemetryChartStack(
                                 path = rdOnlyPath,
                                 bSportType = BSportType.RUN,
-                                tuningConfig = TuningConfig(),
+                                tuningConfig = TuningConfig(
+                                    showStepLength = true,
+                                    showVerticalOscillation = true,
+                                    showGroundContactTime = true,
+                                    showVerticalRatio = true,
+                                    showGroundContactBalance = true
+                                ),
                                 selectedDistance = variant.scrubDistance,
                                 onDistanceSelected = {},
                                 activeTelemetryDomain = variant.domain,

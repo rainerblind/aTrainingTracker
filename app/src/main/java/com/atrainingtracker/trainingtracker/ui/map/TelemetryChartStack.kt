@@ -103,6 +103,20 @@ private val TELEMETRY_CHART_KIND_PREDICATES:
     TelemetryChartKind.TEMPERATURE to { path, _ -> TelemetryMetricUtils.hasTemperatureData(path) }
 )
 
+/**
+ * Returns whether [TelemetryChartKind] is enabled for UI display under [tuningConfig]
+ * (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun TelemetryChartKind.isEnabledIn(tuningConfig: TuningConfig): Boolean = when (this) {
+    TelemetryChartKind.STEP_LENGTH -> tuningConfig.showStepLength
+    TelemetryChartKind.VERTICAL_OSCILLATION -> tuningConfig.showVerticalOscillation
+    TelemetryChartKind.GROUND_CONTACT_TIME -> tuningConfig.showGroundContactTime
+    TelemetryChartKind.VERTICAL_RATIO -> tuningConfig.showVerticalRatio
+    TelemetryChartKind.GROUND_CONTACT_BALANCE -> tuningConfig.showGroundContactBalance
+    TelemetryChartKind.W_PRIME_BAL -> tuningConfig.enableCriticalPowerModel
+    else -> true
+}
+
 fun availableTelemetryChartKinds(
     path: List<PathPoint>?,
     enableCriticalPowerModel: Boolean
@@ -114,6 +128,18 @@ fun availableTelemetryChartKinds(
 }
 
 /**
+ * Computes available [TelemetryChartKind]s filtered by [tuningConfig] display visibility
+ * (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun availableTelemetryChartKinds(
+    path: List<PathPoint>?,
+    tuningConfig: TuningConfig
+): List<TelemetryChartKind> = availableTelemetryChartKinds(
+    path = path,
+    enableCriticalPowerModel = tuningConfig.enableCriticalPowerModel
+).filter { it.isEnabledIn(tuningConfig) }
+
+/**
  * Canonical availability check unifying [TrackOnMapScreen] `CHARTS` tab presence and
  * [MapDetailLayout] zoom/scroll gating (`REQ-PER-044.3`, `REQ-PER-044.4`).
  */
@@ -121,6 +147,14 @@ fun hasAnyTelemetryChartSeries(
     path: List<PathPoint>?,
     enableCriticalPowerModel: Boolean
 ): Boolean = availableTelemetryChartKinds(path, enableCriticalPowerModel).isNotEmpty()
+
+/**
+ * [TuningConfig]-aware telemetry chart availability check (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun hasAnyTelemetryChartSeries(
+    path: List<PathPoint>?,
+    tuningConfig: TuningConfig
+): Boolean = availableTelemetryChartKinds(path, tuningConfig).isNotEmpty()
 
 /**
  * Shared viewport and gesture interaction bundle threaded uniformly across all chart sections
@@ -180,8 +214,8 @@ fun TelemetryChartStack(
     multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
     showChartHeader: Boolean = true
 ) {
-    val availableKinds = remember(path, tuningConfig.enableCriticalPowerModel) {
-        availableTelemetryChartKinds(path, tuningConfig.enableCriticalPowerModel)
+    val availableKinds = remember(path, tuningConfig) {
+        availableTelemetryChartKinds(path, tuningConfig)
     }
     if (availableKinds.isEmpty()) return
 

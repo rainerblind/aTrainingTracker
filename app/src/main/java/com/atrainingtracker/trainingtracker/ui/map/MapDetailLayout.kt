@@ -579,7 +579,7 @@ fun MapDetailLayout(
 
     val hasTelemetryGraphs = showZoomControls && showTelemetryCharts && hasAnyTelemetryChartSeries(
         path = activeScrubPath,
-        enableCriticalPowerModel = tuningConfig.enableCriticalPowerModel
+        tuningConfig = tuningConfig
     )
     val hasActivityCarriageBar = showActivityCarriageBar &&
         activityCarriageTimeline != null &&

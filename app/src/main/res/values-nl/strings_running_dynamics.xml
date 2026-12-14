@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Loopdynamiek</string>
+    <string name="tuning_rd_none_enabled">Geen ingeschakeld</string>
+    <string name="tuning_rd_section_hint">Alleen weergave — sensoren blijven alle loopdynamiek opnemen en FIT-exports blijven volledig.</string>
+    <string name="tuning_rd_info_cd">Informatie over %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Afgelegde afstand bij elke looppas (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Hoeveel je bovenlichaam per pas op en neer beweegt (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Tijd dat je voet tijdens elke pas contact maakt met de grond (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Verticale beweging gedeeld door paslengte — lager betekent hogere loopefficiëntie (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Links-rechts symmetrie van de grondcontacttijd (% L / R).</string>
+
+    <string name="tuning_rd_info_section_measurement">Hoe het wordt gemeten</string>
+    <string name="tuning_rd_info_section_ranges">Typische waarden</string>
+    <string name="tuning_rd_info_section_trends">Betekenis voor training &amp; looptechniek</string>
+    <string name="tuning_rd_info_section_display_only_title">Alleen weergave — geen gegevensverlies</string>
+    <string name="tuning_rd_info_section_display_only_body">Uitschakelen verbergt deze metriek alleen in overzichten, grafieken en de Cockpit-kiezer. Sensoren blijven op de achtergrond opnemen en FIT-exports blijven compleet; opnieuw inschakelen toont direct alle historische gegevens.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Gemeten van voetlanding tot voetlanding via een ANT+ loopdynamiek-borstband of pod, gekalibreerde BLE-footpod of smartphone op een heupband.</string>
+    <string name="tuning_rd_info_step_length_ranges">Meestal 0,80–1,50 m (2,6–4,9 ft), afhankelijk van lengte, tempo en terrein. Bij hoger tempo wordt de pas vanzelf langer.</string>
+    <string name="tuning_rd_info_step_length_trends">Snelheid is cadans maal paslengte. Verleng je pas door krachtig naar achteren af te zetten in plaats van te ver voor je lichaam te landen (remkracht).</string>
+
+    <string name="tuning_rd_info_vo_measurement">Meet de verticale op- en neergaande beweging van je romp per pas via de versnellingsmeter in een borstband (bijv. Garmin HRM-Pro, Polar H10), pod of telefoon op de heup.</string>
+    <string name="tuning_rd_info_vo_ranges">Meestal 6,0–13,0 cm (2,4–5,1 in). Ervaren afstandslopers zitten vaak tussen 6,5 en 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Minder verticale beweging bespaart opwaartse energie. Een stijging laat in lange duurlopen wijst vaak op vermoeidheid van de rompspieren.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Meet in milliseconden hoe lang elke voet per pas op de grond blijft, via een loopdynamiek-borstband, pod of 200 Hz borstversnellingsmeter.</string>
+    <string name="tuning_rd_info_gct_ranges">Meestal 190–300 ms. Snelle, efficiënte lopers zitten vaak onder 240 ms; rustige duurlopen liggen meestal rond 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Korter grondcontact hangt samen met veerkracht en een hogere cadans. Een duidelijke stijging bij gelijk tempo duidt op neuromusculaire vermoeidheid.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Berekend als verticale oscillatie gedeeld door paslengte in procenten. Direct geleverd door de borstband of afgeleid uit beide metingen.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Meestal 6,0%–10,5%. Onder 7,5% duidt op hoge loopeconomie; boven 9,5% op relatief veel opwaartse beweging voor je paslengte.</string>
+    <string name="tuning_rd_info_vr_trends">Lager is doorgaans efficiënter omdat meer energie voorwaarts gaat. Vergelijk trends bij vergelijkbaar tempo in plaats van herstelloop met intervallen.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Meet de links-rechts symmetrie van de grondcontacttijd met een 3D-rompsensor in een loopdynamiek-borstband (zoals Garmin HRM-Pro of Polar H10) of heup-pod.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Evenwichtige symmetrie ligt rond 50,0% L / 50,0% R (meestal 49,5%–50,5%). Kleine afwijkingen van 0,5%–1,0% zijn normaal op schuine wegen of heuvels.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Blijvende asymmetrie boven 1–2% — zeker als die toeneemt bij vermoeidheid — kan wijzen op spierdisbalans of beginnende blessurecompensatie.</string>
+</resources>

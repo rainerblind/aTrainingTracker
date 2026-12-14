@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TelemetryGraphColorPreferences
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneDisplayOptionsDraft
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
@@ -56,17 +57,24 @@ import kotlinx.coroutines.withContext
 
 /**
  * Determines whether a [SensorType] should be included in the available sensor types list
- * based on the active Physiology & Training Models toggles (`REQ-UI-403`).
+ * based on the active Physiology & Training Models and Running Dynamics display toggles
+ * (`REQ-UI-403`, `REQ-SET-152.3`).
  *
  * If [type] matches [initialSensorType], it is always included so that editing an existing
- * field configured with a disabled model's sensor does not break.
+ * field configured with a disabled model's or Running Dynamics sensor does not break.
  */
+@Suppress("LongParameterList")
 fun shouldIncludeSensorType(
     type: SensorType,
     initialSensorType: SensorType?,
     enableCogganPowerMetrics: Boolean,
     enableCriticalPowerModel: Boolean,
-    enableCardioPowerDynamics: Boolean = false
+    enableCardioPowerDynamics: Boolean = false,
+    showStepLength: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_STEP_LENGTH,
+    showVerticalOscillation: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_OSCILLATION,
+    showGroundContactTime: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_TIME,
+    showVerticalRatio: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_RATIO,
+    showGroundContactBalance: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_BALANCE
 ): Boolean {
     if (type == initialSensorType) return true
     return when (type) {
@@ -75,6 +83,11 @@ fun shouldIncludeSensorType(
         SensorType.TSS -> enableCogganPowerMetrics
         SensorType.W_PRIME_BAL -> enableCriticalPowerModel
         SensorType.LIVE_HR_DRIFT -> enableCardioPowerDynamics
+        SensorType.STEP_LENGTH -> showStepLength
+        SensorType.VERTICAL_OSCILLATION -> showVerticalOscillation
+        SensorType.GROUND_CONTACT_TIME -> showGroundContactTime
+        SensorType.VERTICAL_RATIO -> showVerticalRatio
+        SensorType.GROUND_CONTACT_BALANCE -> showGroundContactBalance
         else -> true
     }
 }
@@ -246,7 +259,12 @@ class EditSensorFieldViewModel(
                 initialSensorType = initialType,
                 enableCogganPowerMetrics = config.enableCogganPowerMetrics,
                 enableCriticalPowerModel = config.enableCriticalPowerModel,
-                enableCardioPowerDynamics = config.enableCardioPowerDynamics
+                enableCardioPowerDynamics = config.enableCardioPowerDynamics,
+                showStepLength = config.showStepLength,
+                showVerticalOscillation = config.showVerticalOscillation,
+                showGroundContactTime = config.showGroundContactTime,
+                showVerticalRatio = config.showVerticalRatio,
+                showGroundContactBalance = config.showGroundContactBalance
             )
         }
     }

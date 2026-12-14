@@ -25,6 +25,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.sensor.formater.GroundContactBalanceFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.tracker.model.LiveLapSnapshot
 import com.atrainingtracker.trainingtracker.tracker.model.LiveWorkoutCardSnapshot
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
@@ -135,12 +136,14 @@ fun applyLiveSnapshot(
     workoutData: WorkoutData,
     snapshot: LiveWorkoutCardSnapshot?,
     extremaLabels: LiveExtremaLabels = LiveExtremaLabels.Default,
-    formatters: MetricFormatterContext = MetricFormatterContext()
+    formatters: MetricFormatterContext = MetricFormatterContext(),
+    tuningConfig: TuningConfig? = null
 ): WorkoutData {
     if (snapshot == null || workoutData.finished || snapshot.workoutId != workoutData.id) {
         return workoutData
     }
 
+    val mergedRows = mergeLiveExtremaRows(workoutData, snapshot, extremaLabels, formatters)
     return workoutData.copy(
         activeTimeSec = snapshot.activeTimeSec ?: workoutData.activeTimeSec,
         totalTimeSec = snapshot.totalTimeSec ?: workoutData.totalTimeSec,
@@ -148,7 +151,7 @@ fun applyLiveSnapshot(
         avgSpeedMps = snapshot.avgSpeedMps ?: workoutData.avgSpeedMps,
         ascentMeters = snapshot.ascentM ?: workoutData.ascentMeters,
         descentMeters = snapshot.descentM ?: workoutData.descentMeters,
-        extremaRows = mergeLiveExtremaRows(workoutData, snapshot, extremaLabels, formatters),
+        extremaRows = if (tuningConfig != null) mergedRows.filterVisibleRunningDynamics(tuningConfig) else mergedRows,
         laps = mergeLiveLaps(workoutData.laps, snapshot.laps)
     )
 }

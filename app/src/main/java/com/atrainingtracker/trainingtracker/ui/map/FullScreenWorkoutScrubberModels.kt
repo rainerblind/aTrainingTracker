@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.sensor.formater.StepLengthFormatter
 import com.atrainingtracker.banalservice.sensor.formater.VerticalOscillationFormatter
 import com.atrainingtracker.banalservice.sensor.formater.VerticalRatioFormatter
 import com.atrainingtracker.trainingtracker.MyUnits
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import java.util.Locale
@@ -105,6 +106,20 @@ private val SCRUBBER_METRIC_PREDICATES:
 )
 
 /**
+ * Returns whether [FullScreenScrubberMetric] is enabled for UI display under [tuningConfig]
+ * (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun FullScreenScrubberMetric.isEnabledIn(tuningConfig: TuningConfig): Boolean = when (this) {
+    FullScreenScrubberMetric.STEP_LENGTH -> tuningConfig.showStepLength
+    FullScreenScrubberMetric.VERTICAL_OSCILLATION -> tuningConfig.showVerticalOscillation
+    FullScreenScrubberMetric.GROUND_CONTACT_TIME -> tuningConfig.showGroundContactTime
+    FullScreenScrubberMetric.VERTICAL_RATIO -> tuningConfig.showVerticalRatio
+    FullScreenScrubberMetric.GROUND_CONTACT_BALANCE -> tuningConfig.showGroundContactBalance
+    FullScreenScrubberMetric.W_PRIME_BAL -> tuningConfig.enableCriticalPowerModel
+    else -> true
+}
+
+/**
  * Returns all [FullScreenScrubberMetric] streams actually present in [path] with valid recorded
  * values (`REQ-MAP-070.2`). Requires at least 2 points to plot a scrubbable profile.
  */
@@ -117,6 +132,18 @@ fun resolveAvailableScrubberMetrics(
         metric.takeIf { predicate(path, enableCriticalPowerModel) }
     }
 }
+
+/**
+ * Returns available [FullScreenScrubberMetric] streams filtered by [tuningConfig] display visibility
+ * (`REQ-SET-152.3`, `ATT-10486`).
+ */
+fun resolveAvailableScrubberMetrics(
+    path: List<PathPoint>?,
+    tuningConfig: TuningConfig
+): List<FullScreenScrubberMetric> = resolveAvailableScrubberMetrics(
+    path = path,
+    enableCriticalPowerModel = tuningConfig.enableCriticalPowerModel
+).filter { it.isEnabledIn(tuningConfig) }
 
 /**
  * Selects the default metric for the full-screen scrubber: [FullScreenScrubberMetric.ELEVATION]

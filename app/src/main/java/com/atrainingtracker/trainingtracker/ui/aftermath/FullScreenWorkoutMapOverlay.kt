@@ -519,8 +519,8 @@ private fun rememberFullScreenScrubberState(
         if (onSelectedDistanceChange == null) localSelectedDistance = selectedDistance
     }
     val effectiveSelectedDistance = if (onSelectedDistanceChange != null) selectedDistance else localSelectedDistance
-    val availableMetrics = remember(activeScrubPath, tuningConfig.enableCriticalPowerModel) {
-        resolveAvailableScrubberMetrics(activeScrubPath, tuningConfig.enableCriticalPowerModel)
+    val availableMetrics = remember(activeScrubPath, tuningConfig) {
+        resolveAvailableScrubberMetrics(activeScrubPath, tuningConfig)
     }
     var userSelectedMetric by rememberSaveable { mutableStateOf<FullScreenScrubberMetric?>(null) }
     val effectiveMetric = remember(userSelectedMetric, availableMetrics) {

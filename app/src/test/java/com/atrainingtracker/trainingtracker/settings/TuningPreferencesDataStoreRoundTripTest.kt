@@ -170,7 +170,12 @@ class TuningPreferencesDataStoreRoundTripTest {
                 defaultPoolLengthMeters = 50.0f,
                 defaultPoolLengthUnit = PoolLengthUnit.YARDS,
                 carDrivingReminderEnabled = false,
-                carDrivingReminderAudioEnabled = false
+                carDrivingReminderAudioEnabled = false,
+                showStepLength = false,
+                showVerticalOscillation = false,
+                showGroundContactTime = true,
+                showVerticalRatio = true,
+                showGroundContactBalance = true
             )
 
             // Guard against future TuningConfig additions silently falling back to defaults in tests
@@ -186,7 +191,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 109 TuningConfig backing fields to be inspected", 109, fields.size)
+            assertEquals("Expected all 114 TuningConfig backing fields to be inspected", 114, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {

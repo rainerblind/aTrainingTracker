@@ -46,6 +46,7 @@ import kotlin.math.roundToInt
 
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.climbs.ClimbScoringFormula
 import com.atrainingtracker.trainingtracker.ui.tracking.typography.CockpitFontFamily
@@ -245,8 +246,25 @@ data class TuningConfig(
     val defaultPoolLengthMeters: Float = TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS,
     val defaultPoolLengthUnit: PoolLengthUnit = TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_UNIT,
     val carDrivingReminderEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_ENABLED,
-    val carDrivingReminderAudioEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED
+    val carDrivingReminderAudioEnabled: Boolean = TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED,
+    val showStepLength: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_STEP_LENGTH,
+    val showVerticalOscillation: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_OSCILLATION,
+    val showGroundContactTime: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_TIME,
+    val showVerticalRatio: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_RATIO,
+    val showGroundContactBalance: Boolean = TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_BALANCE
 ) {
+    /**
+     * Returns whether [sensorType] is enabled for UI display (`REQ-SET-152.1`).
+     * Non-Running-Dynamics sensors always return `true`.
+     */
+    fun isRunningDynamicsSensorVisible(sensorType: SensorType): Boolean = when (sensorType) {
+        SensorType.STEP_LENGTH -> showStepLength
+        SensorType.VERTICAL_OSCILLATION -> showVerticalOscillation
+        SensorType.GROUND_CONTACT_TIME -> showGroundContactTime
+        SensorType.VERTICAL_RATIO -> showVerticalRatio
+        SensorType.GROUND_CONTACT_BALANCE -> showGroundContactBalance
+        else -> true
+    }
     val showAntMissingAdapterWarnings: Boolean
         get() = !suppressAntMissingAdapterDialog
 
@@ -486,6 +504,16 @@ class TuningPreferencesDataStore private constructor(
             booleanPreferencesKey("tuning_car_driving_reminder_enabled")
         val KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED: Preferences.Key<Boolean> =
             booleanPreferencesKey("tuning_car_driving_reminder_audio_enabled")
+        val KEY_SHOW_STEP_LENGTH: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_show_step_length")
+        val KEY_SHOW_VERTICAL_OSCILLATION: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_show_vertical_oscillation")
+        val KEY_SHOW_GROUND_CONTACT_TIME: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_show_ground_contact_time")
+        val KEY_SHOW_VERTICAL_RATIO: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_show_vertical_ratio")
+        val KEY_SHOW_GROUND_CONTACT_BALANCE: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_show_ground_contact_balance")
 
         internal val PREF_RADAR_ALERT_VOLUME = BoundedPref(KEY_RADAR_ALERT_VOLUME, TuningPreferencesDefaults.RADAR_ALERT_VOLUME, 10, 100)
         internal val PREF_DEFAULT_POOL_LENGTH_METERS = BoundedPref(KEY_DEFAULT_POOL_LENGTH_METERS, TuningPreferencesDefaults.DEFAULT_POOL_LENGTH_METERS, TuningPreferencesDefaults.MIN_POOL_LENGTH_METERS, TuningPreferencesDefaults.MAX_POOL_LENGTH_METERS)
@@ -673,7 +701,12 @@ class TuningPreferencesDataStore private constructor(
             KEY_DEFAULT_POOL_LENGTH_METERS,
             KEY_DEFAULT_POOL_LENGTH_UNIT,
             KEY_CAR_DRIVING_REMINDER_ENABLED,
-            KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED
+            KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED,
+            KEY_SHOW_STEP_LENGTH,
+            KEY_SHOW_VERTICAL_OSCILLATION,
+            KEY_SHOW_GROUND_CONTACT_TIME,
+            KEY_SHOW_VERTICAL_RATIO,
+            KEY_SHOW_GROUND_CONTACT_BALANCE
         )
 
         /**
@@ -1248,7 +1281,17 @@ data class AutoPausePreferences(
             carDrivingReminderEnabled = prefs[KEY_CAR_DRIVING_REMINDER_ENABLED]
                 ?: TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_ENABLED,
             carDrivingReminderAudioEnabled = prefs[KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED]
-                ?: TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED
+                ?: TuningPreferencesDefaults.DEFAULT_CAR_DRIVING_REMINDER_AUDIO_ENABLED,
+            showStepLength = prefs[KEY_SHOW_STEP_LENGTH]
+                ?: TuningPreferencesDefaults.DEFAULT_SHOW_STEP_LENGTH,
+            showVerticalOscillation = prefs[KEY_SHOW_VERTICAL_OSCILLATION]
+                ?: TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_OSCILLATION,
+            showGroundContactTime = prefs[KEY_SHOW_GROUND_CONTACT_TIME]
+                ?: TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_TIME,
+            showVerticalRatio = prefs[KEY_SHOW_VERTICAL_RATIO]
+                ?: TuningPreferencesDefaults.DEFAULT_SHOW_VERTICAL_RATIO,
+            showGroundContactBalance = prefs[KEY_SHOW_GROUND_CONTACT_BALANCE]
+                ?: TuningPreferencesDefaults.DEFAULT_SHOW_GROUND_CONTACT_BALANCE
         )
     }
 
@@ -1534,6 +1577,11 @@ data class AutoPausePreferences(
             prefs[KEY_DEFAULT_POOL_LENGTH_UNIT] = config.defaultPoolLengthUnit.name
             prefs[KEY_CAR_DRIVING_REMINDER_ENABLED] = config.carDrivingReminderEnabled
             prefs[KEY_CAR_DRIVING_REMINDER_AUDIO_ENABLED] = config.carDrivingReminderAudioEnabled
+            prefs[KEY_SHOW_STEP_LENGTH] = config.showStepLength
+            prefs[KEY_SHOW_VERTICAL_OSCILLATION] = config.showVerticalOscillation
+            prefs[KEY_SHOW_GROUND_CONTACT_TIME] = config.showGroundContactTime
+            prefs[KEY_SHOW_VERTICAL_RATIO] = config.showVerticalRatio
+            prefs[KEY_SHOW_GROUND_CONTACT_BALANCE] = config.showGroundContactBalance
         }
     }
 

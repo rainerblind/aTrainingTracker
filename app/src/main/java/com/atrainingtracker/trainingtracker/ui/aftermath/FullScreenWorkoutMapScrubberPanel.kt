@@ -84,6 +84,7 @@ import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
 import com.atrainingtracker.trainingtracker.ui.map.TelemetryZoneMath
 import com.atrainingtracker.trainingtracker.ui.map.formatFullScreenScrubReadout
 import com.atrainingtracker.trainingtracker.ui.map.interpolateScrubAltitude
+import com.atrainingtracker.trainingtracker.ui.map.isEnabledIn
 import com.atrainingtracker.trainingtracker.ui.map.toTelemetryMetricType
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
@@ -138,7 +139,13 @@ internal fun FullScreenWorkoutMapScrubberPanel(
     tuningConfig: TuningConfig = TuningConfig(),
     onDockHeightChanged: ((Dp) -> Unit)? = null
 ) {
-    if (availableMetrics.isEmpty() || path.size < 2) return
+    val visibleMetrics = remember(availableMetrics, tuningConfig) {
+        availableMetrics.filter { it.isEnabledIn(tuningConfig) }
+    }
+    if (visibleMetrics.isEmpty() || path.size < 2) return
+    val effectiveSelectedMetric = remember(selectedMetric, visibleMetrics) {
+        selectedMetric.takeIf { it in visibleMetrics } ?: visibleMetrics.first()
+    }
 
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -170,7 +177,7 @@ internal fun FullScreenWorkoutMapScrubberPanel(
     val gctRightShort = stringResource(R.string.gct_balance_right_short)
     val readout = remember(
         activeScrubPoint,
-        selectedMetric,
+        effectiveSelectedMetric,
         bSportType,
         unit,
         interpolatedAltitude,
@@ -183,7 +190,7 @@ internal fun FullScreenWorkoutMapScrubberPanel(
         activeScrubPoint?.let { point ->
             formatFullScreenScrubReadout(
                 point = point,
-                selectedMetric = selectedMetric,
+                selectedMetric = effectiveSelectedMetric,
                 bSportType = bSportType,
                 unit = unit,
                 interpolatedAltitude = interpolatedAltitude,
@@ -206,7 +213,7 @@ internal fun FullScreenWorkoutMapScrubberPanel(
     ) {
         if (isCollapsed) {
             CollapsedScrubberExpandPill(
-                metricLabel = resolveFullScreenScrubberMetricLabel(selectedMetric, bSportType),
+                metricLabel = resolveFullScreenScrubberMetricLabel(effectiveSelectedMetric, bSportType),
                 onExpand = { onCollapsedChange(false) },
                 modifier = Modifier.onSizeChanged { size ->
                     onDockHeightChanged?.invoke(with(density) { size.height.toDp() } + 16.dp)
@@ -261,10 +268,10 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                availableMetrics.forEach { metric ->
+                                visibleMetrics.forEach { metric ->
                                     ScrubberMetricChip(
                                         label = resolveFullScreenScrubberMetricLabel(metric, bSportType),
-                                        selected = metric == selectedMetric,
+                                        selected = metric == effectiveSelectedMetric,
                                         onClick = { onSelectMetric(metric) },
                                         testTag = FullScreenWorkoutScrubberTestTags.metricChip(metric)
                                     )
@@ -294,9 +301,13 @@ internal fun FullScreenWorkoutMapScrubberPanel(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag(FullScreenWorkoutScrubberTestTags.activeMetricGraph(selectedMetric))
+                                    .testTag(
+                                        FullScreenWorkoutScrubberTestTags.activeMetricGraph(
+                                            effectiveSelectedMetric
+                                        )
+                                    )
                             ) {
-                                val telemetryType = selectedMetric.toTelemetryMetricType(bSportType)
+                                val telemetryType = effectiveSelectedMetric.toTelemetryMetricType(bSportType)
                                 if (telemetryType == null) {
                                     ElevationProfile(
                                         pathPoints = path,

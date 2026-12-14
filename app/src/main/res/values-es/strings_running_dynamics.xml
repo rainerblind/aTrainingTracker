@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Dinámica de carrera</string>
+    <string name="tuning_rd_none_enabled">Ninguna activada</string>
+    <string name="tuning_rd_section_hint">Solo visualización — los sensores siguen registrando toda la dinámica de carrera y las exportaciones FIT permanecen completas.</string>
+    <string name="tuning_rd_info_cd">Información sobre %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Distancia recorrida en cada zancada al correr (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Cuánto sube y baja el torso en cada paso (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Tiempo que el pie permanece en contacto con el suelo en cada paso (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Oscilación vertical dividida por la longitud de zancada — cuanto menor, mayor eficiencia (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Simetría de contacto con el suelo entre pie izquierdo y derecho (% I / D).</string>
+
+    <string name="tuning_rd_info_section_measurement">Cómo se mide</string>
+    <string name="tuning_rd_info_section_ranges">Rangos habituales</string>
+    <string name="tuning_rd_info_section_trends">Guía de técnica y entrenamiento</string>
+    <string name="tuning_rd_info_section_display_only_title">Solo visualización — sin pérdida de datos</string>
+    <string name="tuning_rd_info_section_display_only_body">Desactivar esta métrica solo la oculta en los resúmenes, gráficos y el selector del Cockpit. Los sensores siguen registrando en segundo plano y las exportaciones FIT permanecen intactas; al activarla de nuevo verás al instante los datos históricos.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Se mide de un apoyo del pie al siguiente mediante una banda pectoral o pod ANT+ de dinámica de carrera, un sensor de pie BLE calibrado o un teléfono en cinturón lumbar.</string>
+    <string name="tuning_rd_info_step_length_ranges">Habitualmente entre 0,80 y 1,50 m (2,6–4,9 ft) según estatura, ritmo y terreno. Los ritmos más rápidos alargan la zancada de forma natural.</string>
+    <string name="tuning_rd_info_step_length_trends">La velocidad equivale a cadencia por longitud de zancada. Busca alargar el paso empujando desde atrás en lugar de adelantar demasiado el pie, lo que genera fuerzas de frenado.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Mide el rebote vertical del torso en cada paso mediante el acelerómetro de una banda pectoral (p. ej. Garmin HRM-Pro, Polar H10), pod de dinámica de carrera o teléfono en la cintura.</string>
+    <string name="tuning_rd_info_vo_ranges">Habitualmente entre 6,0 y 13,0 cm (2,4–5,1 in). Los corredores de fondo con experiencia suelen situarse entre 6,5 y 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Una menor oscilación vertical suele ahorrar energía, aunque correr más rápido puede aumentarla ligeramente. Un aumento al final de tiradas largas suele indicar fatiga postural.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Mide en milisegundos cuánto tiempo permanece cada pie en el suelo por paso, registrado por una banda pectoral de dinámica de carrera, pod o acelerómetro pectoral de 200 Hz.</string>
+    <string name="tuning_rd_info_gct_ranges">Habitualmente entre 190 y 300 ms. Corredores rápidos y eficientes suelen promediar menos de 240 ms, mientras que el trote suave ronda 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Un tiempo de contacto más corto suele asociarse con mayor reactividad y cadencia. Un incremento progresivo a ritmo constante refleja fatiga neuromuscular.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Se calcula dividiendo la oscilación vertical entre la longitud de zancada en porcentaje. Procede directamente de la banda de dinámica de carrera o se deriva de ambas métricas.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Habitualmente entre 6,0 % y 10,5 %. Valores inferiores al 7,5 % indican gran economía de carrera; por encima del 9,5 % reflejan un rebote vertical elevado para tu zancada.</string>
+    <string name="tuning_rd_info_vr_trends">Cuanto más bajo, más eficiente es el avance horizontal frente al rebote vertical. Compara tendencias a ritmos similares en lugar de mezclar rodajes suaves con series.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Mide la simetría izquierda-derecha del tiempo de contacto en cada paso con un acelerómetro 3D en banda pectoral (como Garmin HRM-Pro o Polar H10) o pod de cintura.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Una simetría equilibrada está cerca de 50,0 % I / 50,0 % D (habitualmente 49,5 %–50,5 %). Pequeñas variaciones de 0,5 %–1,0 % son normales en pendientes o peraltes.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Asimetrías persistentes mayores del 1–2 %, especialmente si crecen con la fatiga, pueden señalar desequilibrio muscular o compensación temprana por lesión.</string>
+</resources>

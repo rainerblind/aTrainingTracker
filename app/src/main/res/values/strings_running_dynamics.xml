@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Running Dynamics</string>
+    <string name="tuning_rd_none_enabled">None enabled</string>
+    <string name="tuning_rd_section_hint">Display only — sensors continue recording all Running Dynamics data and FIT exports stay complete.</string>
+    <string name="tuning_rd_info_cd">Information about %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Distance covered with each running step (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">How much your torso bounces up and down per step (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Time your foot stays on the ground during each step (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Bounce height divided by step length — lower means better forward efficiency (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Left vs. right ground contact symmetry (% L / R).</string>
+
+    <string name="tuning_rd_info_section_measurement">How it is measured</string>
+    <string name="tuning_rd_info_section_ranges">Typical ranges</string>
+    <string name="tuning_rd_info_section_trends">Training &amp; form guidance</string>
+    <string name="tuning_rd_info_section_display_only_title">Display only — no data loss</string>
+    <string name="tuning_rd_info_section_display_only_body">Turning this metric off only hides it in Aftermath summaries, charts, and the Cockpit sensor picker. Underlying sensor recording, workout history, and FIT exports continue unchanged — enabling it later immediately reveals past data.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Measured from one foot strike to the next via an ANT+ Running Dynamics chest strap or pod, a calibrated BLE foot pod (RSC stride length), or a waist-belt smartphone accelerometer.</string>
+    <string name="tuning_rd_info_step_length_ranges">Typically 0.80–1.50 m (2.6–4.9 ft) depending on height, pace, and terrain. Faster paces naturally lengthen your stride.</string>
+    <string name="tuning_rd_info_step_length_trends">Speed equals cadence multiplied by step length. Aim to lengthen your stride by pushing off behind your center of mass rather than overstriding in front, which increases braking forces.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Measures the vertical bounce of your torso on every running step using an accelerometer in a chest strap (e.g. Garmin HRM-Pro, Polar H10), Running Dynamics pod, or waist-mounted phone.</string>
+    <string name="tuning_rd_info_vo_ranges">Typically 6.0–13.0 cm (2.4–5.1 in). Experienced distance runners often stay between 6.5 and 9.5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Lower vertical oscillation generally wastes less upward energy, though faster running can slightly increase bounce. Watch for rising oscillation late in long runs as a sign of postural fatigue.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Measures the duration in milliseconds that each foot spends in contact with the ground per stride, captured by a Running Dynamics chest strap, pod, or 200 Hz chest accelerometer.</string>
+    <string name="tuning_rd_info_gct_ranges">Typically 190–300 ms. Faster, efficient runners often average below 240 ms, while easy jogging commonly falls around 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Shorter ground contact time usually correlates with springier leg stiffness and faster cadence. A noticeable drift upward over a steady run indicates neuromuscular fatigue.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Calculated as Vertical Oscillation divided by Step Length, expressed as a percentage. Derived directly from chest-strap Running Dynamics or combined stride and bounce sensors.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Typically 6.0%–10.5%. Values below 7.5% indicate high forward running economy; values above 9.5% suggest relatively high vertical bounce for your stride length.</string>
+    <string name="tuning_rd_info_vr_trends">Lower is generally more economical because more energy moves you forward rather than upward. Track trends at comparable paces rather than comparing easy recovery runs to intervals.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Measures the left-to-right symmetry of ground contact time per stride using a 3D torso accelerometer in a Running Dynamics chest strap (such as Garmin HRM-Pro or Polar H10) or waist pod.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">Balanced symmetry is close to 50.0% L / 50.0% R (typically within 49.5%–50.5%). Small deviations of 0.5%–1.0% are common on cambered roads or hills.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Persistent asymmetry greater than 1–2% — especially if it widens during fatigue — can signal muscular imbalance or early injury compensation and merits strength or mobility attention.</string>
+</resources>

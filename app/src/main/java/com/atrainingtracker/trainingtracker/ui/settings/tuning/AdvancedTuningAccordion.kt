@@ -77,7 +77,8 @@ enum class TuningSection {
     MORNING_CHECK,
     ROUTE_CLUSTERING,
     AFTERMATH_ANALYSIS,
-    SWIMMING
+    SWIMMING,
+    RUNNING_DYNAMICS
 }
 
 /**
@@ -324,6 +325,27 @@ object TuningSubtitleFormatter {
         } else {
             context.getString(R.string.tuning_swim_subtitle_inactive, poolStr)
         }
+    }
+
+    /**
+     * Formats active Running Dynamics display toggles summary subtitle (`REQ-SET-152.2`, `ATT-10486`).
+     */
+    fun formatRunningDynamicsSubtitle(
+        showStepLength: Boolean,
+        showVerticalOscillation: Boolean,
+        showGroundContactTime: Boolean,
+        showVerticalRatio: Boolean,
+        showGroundContactBalance: Boolean,
+        context: Context
+    ): String {
+        val activeMetrics = buildList {
+            if (showStepLength) add(context.getString(R.string.step_length_short))
+            if (showVerticalOscillation) add(context.getString(R.string.vertical_oscillation_short))
+            if (showGroundContactTime) add(context.getString(R.string.ground_contact_time_short))
+            if (showVerticalRatio) add(context.getString(R.string.vertical_ratio_short))
+            if (showGroundContactBalance) add(context.getString(R.string.ground_contact_balance_short))
+        }
+        return activeMetrics.ifEmpty { listOf(context.getString(R.string.tuning_rd_none_enabled)) }.joinToString(", ")
     }
 }
 

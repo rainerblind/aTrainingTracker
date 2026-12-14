@@ -397,7 +397,13 @@ class AftermathExtendedTelemetryChartsTest {
                     TelemetryChartStack(
                         path = path,
                         bSportType = BSportType.RUN,
-                        tuningConfig = TuningConfig(),
+                        tuningConfig = TuningConfig(
+                            showStepLength = true,
+                            showVerticalOscillation = true,
+                            showGroundContactTime = true,
+                            showVerticalRatio = true,
+                            showGroundContactBalance = true
+                        ),
                         selectedDistance = 500.0,
                         onDistanceSelected = {},
                         activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
@@ -550,7 +556,14 @@ class AftermathExtendedTelemetryChartsTest {
                         onCollapsedChange = {},
                         selectedDistance = path[10].distance,
                         activeScrubPoint = path[10],
-                        onDistanceSelected = {}
+                        onDistanceSelected = {},
+                        tuningConfig = TuningConfig(
+                            showStepLength = true,
+                            showVerticalOscillation = true,
+                            showGroundContactTime = true,
+                            showVerticalRatio = true,
+                            showGroundContactBalance = true
+                        )
                     )
                 }
             }
@@ -615,7 +628,13 @@ class AftermathExtendedTelemetryChartsTest {
                             TelemetryChartStack(
                                 path = path,
                                 bSportType = BSportType.RUN,
-                                tuningConfig = TuningConfig(),
+                                tuningConfig = TuningConfig(
+                                    showStepLength = true,
+                                    showVerticalOscillation = true,
+                                    showGroundContactTime = true,
+                                    showVerticalRatio = true,
+                                    showGroundContactBalance = true
+                                ),
                                 selectedDistance = 1800.0,
                                 onDistanceSelected = {},
                                 activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,

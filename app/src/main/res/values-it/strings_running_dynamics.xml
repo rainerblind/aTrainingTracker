@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="tuning_cat_running_dynamics">Dinamiche di corsa</string>
+    <string name="tuning_rd_none_enabled">Nessuna attiva</string>
+    <string name="tuning_rd_section_hint">Solo visualizzazione — i sensori continuano a registrare tutte le dinamiche di corsa e gli export FIT restano completi.</string>
+    <string name="tuning_rd_info_cd">Informazioni su %1$s</string>
+
+    <string name="tuning_rd_step_length_summary">Distanza coperta a ogni passo di corsa (m / ft).</string>
+    <string name="tuning_rd_vertical_oscillation_summary">Quanto oscilla verticalmente il busto a ogni passo (cm / in).</string>
+    <string name="tuning_rd_ground_contact_time_summary">Tempo di contatto del piede con il terreno a ogni passo (ms).</string>
+    <string name="tuning_rd_vertical_ratio_summary">Oscillazione verticale divisa per la lunghezza del passo — valori più bassi indicano maggiore efficienza (%).</string>
+    <string name="tuning_rd_ground_contact_balance_summary" formatted="false">Simmetria del contatto al suolo tra sinistra e destra (% S / D).</string>
+
+    <string name="tuning_rd_info_section_measurement">Come viene misurata</string>
+    <string name="tuning_rd_info_section_ranges">Intervalli tipici</string>
+    <string name="tuning_rd_info_section_trends">Indicazioni su tecnica e allenamento</string>
+    <string name="tuning_rd_info_section_display_only_title">Solo visualizzazione — nessuna perdita di dati</string>
+    <string name="tuning_rd_info_section_display_only_body">Disattivare questa metrica la nasconde solo nei riepiloghi, nei grafici e nel selettore del Cockpit. La registrazione dei sensori, lo storico e gli export FIT continuano invariati; riattivandola i dati passati riappaiono subito.</string>
+
+    <string name="tuning_rd_info_step_length_measurement">Misurata da un appoggio al successivo tramite fascia toracica o pod ANT+ per dinamiche di corsa, footpod BLE calibrato o smartphone in fascia lombare.</string>
+    <string name="tuning_rd_info_step_length_ranges">Tipicamente 0,80–1,50 m (2,6–4,9 ft) in base a statura, ritmo e terreno. Ritmi più veloci allungano naturalmente il passo.</string>
+    <string name="tuning_rd_info_step_length_trends">La velocità è cadenza per lunghezza del passo. Allunga la falcata spingendo bene dietro il baricentro anziché appoggiare il piede troppo avanti, evitando frenate.</string>
+
+    <string name="tuning_rd_info_vo_measurement">Misura il rimbalzo verticale del busto a ogni passo tramite l\'accelerometro di una fascia toracica (es. Garmin HRM-Pro, Polar H10), pod dedicato o telefono in vita.</string>
+    <string name="tuning_rd_info_vo_ranges">Tipicamente 6,0–13,0 cm (2,4–5,1 in). I runner di resistenza esperti spesso rientrano tra 6,5 e 9,5 cm.</string>
+    <string name="tuning_rd_info_vo_trends">Una minore oscillazione verticale spreca meno energia verso l\'alto. Un aumento nel finale dei lunghi segnala spesso affaticamento posturale.</string>
+
+    <string name="tuning_rd_info_gct_measurement">Misura in millisecondi quanto tempo ciascun piede resta a contatto con il suolo per passo tramite fascia toracica, pod o accelerometro toracico a 200 Hz.</string>
+    <string name="tuning_rd_info_gct_ranges">Tipicamente 190–300 ms. Runner veloci ed efficienti restano spesso sotto 240 ms, mentre la corsa lenta si colloca attorno a 240–280 ms.</string>
+    <string name="tuning_rd_info_gct_trends">Tempi di contatto più brevi si associano a maggiore reattività elastica e cadenza più elevata. Un incremento progressivo a passo costante indica fatica neuromuscolare.</string>
+
+    <string name="tuning_rd_info_vr_measurement">Calcolato come rapporto percentuale tra oscillazione verticale e lunghezza del passo. Fornito direttamente dalla fascia toracica o derivato dai due valori.</string>
+    <string name="tuning_rd_info_vr_ranges" formatted="false">Tipicamente 6,0%–10,5%. Valori sotto il 7,5% indicano ottima economia di corsa; sopra il 9,5% suggeriscono un rimbalzo verticale alto rispetto alla falcata.</string>
+    <string name="tuning_rd_info_vr_trends">Valori più bassi indicano maggiore efficienza in avanzamento. Confronta i trend a ritmi simili invece di paragonare corsa lenta e ripetute.</string>
+
+    <string name="tuning_rd_info_gct_balance_measurement">Misura la simmetria destra-sinistra del tempo di contatto al suolo tramite accelerometro 3D nella fascia toracica (Garmin HRM-Pro, Polar H10) o pod in vita.</string>
+    <string name="tuning_rd_info_gct_balance_ranges" formatted="false">L\'equilibrio ideale è vicino a 50,0% S / 50,0% D (tipicamente 49,5%–50,5%). Piccole variazioni di 0,5%–1,0% sono comuni su strade inclinate o salite.</string>
+    <string name="tuning_rd_info_gct_balance_trends" formatted="false">Asimmetrie persistenti oltre l\'1–2%, soprattutto se aumentano con la fatica, possono indicare squilibri muscolari o compensazioni iniziali da infortunio.</string>
+</resources>

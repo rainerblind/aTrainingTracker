@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.aftermath.ReorderDragHandle
 import com.atrainingtracker.trainingtracker.ui.aftermath.rememberReorderDragState
 import com.atrainingtracker.trainingtracker.ui.aftermath.reorderableRowElevation
@@ -94,8 +95,12 @@ internal fun TelemetryChartsConfigSheet(
     onToggleChartVisibility: (TelemetryChartKind) -> Unit,
     onChartOrderChange: (List<TelemetryChartKind>) -> Unit,
     onResetOrder: () -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    tuningConfig: TuningConfig? = null
 ) {
+    val effectiveAvailableKinds = remember(availableKinds, tuningConfig) {
+        if (tuningConfig != null) availableKinds.filter { it.isEnabledIn(tuningConfig) } else availableKinds
+    }
     AppModalBottomSheet(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.charts_visibility_button),
@@ -108,7 +113,7 @@ internal fun TelemetryChartsConfigSheet(
         }
     ) {
         TelemetryChartsConfigSheetBody(
-            availableKinds = availableKinds,
+            availableKinds = effectiveAvailableKinds,
             chartOrder = chartOrder,
             hiddenCharts = hiddenCharts,
             isRunning = isRunning,

@@ -261,7 +261,13 @@ class RunningDynamicsSummaryCardUiTest {
                     tabs = WorkoutDetailTabConfig.DEFAULT_TABS,
                     availability = availability,
                     detailPreferences = WorkoutDetailPreferences(showPhotoAddButton = false),
-                    tuningConfig = TuningConfig(),
+                    tuningConfig = TuningConfig(
+                        showStepLength = true,
+                        showVerticalOscillation = true,
+                        showGroundContactTime = true,
+                        showVerticalRatio = true,
+                        showGroundContactBalance = true
+                    ),
                     activeScrubPath = null,
                     hasAltitudeData = false,
                     splitChartData = null,

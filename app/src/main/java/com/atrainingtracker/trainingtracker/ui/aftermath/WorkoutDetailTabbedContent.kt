@@ -1128,14 +1128,16 @@ private fun RenderWorkoutDetailCardSections(
                 }
             }
             WorkoutDetailSectionType.RUNNING_DYNAMICS -> {
-                val rdSummary = remember(workoutData, activeScrubPath) {
+                val rdSummary = remember(workoutData, activeScrubPath, tuningConfig) {
                     RunningDynamicsSummary.resolveEffective(workoutData, activeScrubPath)
+                        ?.filterVisible(tuningConfig)
                 }
                 if (rdSummary != null) {
                     Column(modifier = sectionWrapperModifier(section)) {
                         RunningDynamicsSummaryCard(
                             summary = rdSummary,
                             workoutId = workoutData.id,
+                            tuningConfig = tuningConfig,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -1157,10 +1159,13 @@ private fun RenderWorkoutDetailCardSections(
                 }
             }
             WorkoutDetailSectionType.EXTREMA -> {
-                if (workoutData.extremaData.dataRows.isNotEmpty()) {
+                val visibleExtrema = remember(workoutData.extremaData, tuningConfig) {
+                    workoutData.extremaData.filterVisibleRunningDynamics(tuningConfig)
+                }
+                if (visibleExtrema.dataRows.isNotEmpty()) {
                     Column(modifier = sectionWrapperModifier(section)) {
                         WorkoutExtrema(
-                            data = workoutData.extremaData,
+                            data = visibleExtrema,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)
