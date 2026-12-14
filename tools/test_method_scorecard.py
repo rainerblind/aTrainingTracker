@@ -1982,5 +1982,213 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
         self.assertEqual(prov["tier_a_fallback_by_reason"]["unsanctioned_other"], 10)
 
 
+class TestMethodScorecardStage6CircuitBreaker(unittest.TestCase):
+    """ATT-10563 (REQ-PRO-160.4): Time-bounded 60-min Schicht circuit-breaker vs >60-min stale reuse."""
+
+    @staticmethod
+    def _make_tier_a_issue(key, body, created=None):
+        comment = {"body": body}
+        if created is not None:
+            comment["created"] = created
+        return {
+            "key": key,
+            "fields": {
+                "labels": ["tier-a"],
+                "status": {"name": "Final Review (Human)"},
+                "issuelinks": [],
+                "comment": {"comments": [comment]},
+            },
+        }
+
+    @tst("TST-PRO-160.4")
+    def test_circuit_breaker_within_60_min_including_exact_boundary_is_valid(self):
+        """ATT-10563 AC3/AC4: <= 60 min (including exact 3600s boundary) circuit-breaker citations are not stale."""
+        issues = [
+            self._make_tier_a_issue(
+                "ATT-10601",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T22:00:00.000+0000",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10602",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10601@2026-12-14T22:00:00Z "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-2 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T22:30:00Z",
+            ),
+            # Exact 60-minute (3600s) boundary
+            self._make_tier_a_issue(
+                "ATT-10603",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10601@2026-12-14T22:00:00Z "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-3 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T23:00:00Z",
+            ),
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["stale_probe_reuse_count"], 0)
+        self.assertEqual(prov["reused_probe_ids"], [])
+        self.assertEqual(prov["circuit_breaker_probe_reuse_count"], 1)
+        self.assertEqual(prov["circuit_breaker_probe_ids"], ["cb112233"])
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW51",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                post_hoc_rereview_queue_path="/nonexistent/queue.md",
+            )
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("`circuit_breaker_<=60m`: 1", md)
+        self.assertNotIn("Stage 6 Stale Probe Reuse Detected", md)
+
+    @tst("TST-PRO-160.4")
+    def test_circuit_breaker_over_60_min_untagged_missing_created_or_tampered_flagged_stale(self):
+        """ATT-10563 AC4: > 60 min (3601s), untagged, missing comment_created, tampered probe_ts, and quota fallbacks flag stale."""
+        issues = [
+            # 1. > 60 min boundary (3601s) -> stale (cb445566)
+            self._make_tier_a_issue(
+                "ATT-10611",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                    "probe_conv_id=cb445566-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-11 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10612",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=cb445566-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-12 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T23:00:01Z",
+            ),
+            # 2. Pre-ATT-10563 untagged reuse within 30 min (no probe_ts, no circuit_breaker) -> stale (1122aabb)
+            self._make_tier_a_issue(
+                "ATT-10613",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_10m probe_conv_id=1122aabb-0000-0000-0000-000000000001 "
+                    "conv_id=c-13 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10614",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_10m probe_conv_id=1122aabb-0000-0000-0000-000000000001 "
+                    "conv_id=c-14 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:30:00Z",
+            ),
+            # 3. Missing comment created timestamp on subsequent CB citation -> stale (cc778899)
+            self._make_tier_a_issue(
+                "ATT-10615",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m probe_conv_id=cc778899-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-15 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10616",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=cc778899-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-16 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created=None,
+            ),
+            # 4. Tampered newer probe_ts on subsequent ticket when origin created was >60m ago -> stale (dd990011)
+            self._make_tier_a_issue(
+                "ATT-10617",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m probe_conv_id=dd990011-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-17 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10618",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=dd990011-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:50:00Z circuit_breaker=true "
+                    "conv_id=c-18 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T23:05:00Z",
+            ),
+            # 5. claude_quota_exhausted cannot use outage circuit-breaker exemption -> stale (ee223344)
+            self._make_tier_a_issue(
+                "ATT-10619",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=claude_quota_exhausted "
+                    "quota_probe=sonnet:0%;opus:0% probe_conv_id=ee223344-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-19 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10620",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=claude_quota_exhausted "
+                    "quota_probe=sonnet:0%;opus:0% probe_conv_id=ee223344-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-20 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:15:00Z",
+            ),
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["circuit_breaker_probe_reuse_count"], 0)
+        self.assertEqual(prov["stale_probe_reuse_count"], 5)
+        self.assertEqual(
+            prov["reused_probe_ids"],
+            ["1122aabb", "cb445566", "cc778899", "dd990011", "ee223344"],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

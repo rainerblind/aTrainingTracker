@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.207  
+**Version**: 1.0.208  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2702,26 +2702,26 @@
 
 ---
 
-### TST-PRO-160: **Stage 6 Second-Vendor Resilience — Opus (`M402`) Mapping, Controlled Enum, Mandatory Provenance, ADF-Safe Parsing & KW49/KW50 Probe Reuse Suite** [Verified]
+### TST-PRO-160: **Stage 6 Second-Vendor Resilience — 3-Min Parallel Sonnet+Opus Probe, 60-Min Circuit Breaker, 0%-Quota Fast-Path & Probe Reuse Suite** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-160` (`REQ-PRO-160.1`–`REQ-PRO-160.5`)
 - **Component**: `tools/jira_util.py`, `tools/method_scorecard.py`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/test_method_scorecard.py`, `.agents/rules/aspice_governance.md`, `.agents/skills/stage6-final-review/SKILL.md`, `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md`
-- **Jira**: `ATT-10105`, `ATT-10502`
+- **Jira**: `ATT-10105`, `ATT-10502`, `ATT-10563`
 - **Test Description**:
   1. *Symmetric `MODEL_PLACEHOLDER_M402` Mapping & Mismatch Blocking (`TST-PRO-160.1`, `tools/test_jira_story_points.py`, `tools/test_method_scorecard.py`)*:
      • Assert `KNOWN_STAGE6_PLAN_MODEL_VENDORS` in `jira_util.py` and `method_scorecard.py` are identical and include `"MODEL_PLACEHOLDER_M402": "anthropic"`.
      • Verify `final_review_verdict()` accepts `vendor=anthropic, model=claude-opus-5-5-high, plan_model=MODEL_PLACEHOLDER_M402` (both explicit and `agentapi`-resolved), rejects `vendor=google` claiming `MODEL_PLACEHOLDER_M402`, and `compute_independent_stage6_metrics()` counts `M402` + `anthropic` as verified independent second-vendor review while rejecting `M402` + `google`. Tag `@tst("TST-PRO-160.1")`.
-  2. *Rule 3.3 & Stage 6 Skill Governance Contract (`TST-PRO-160.2`, `tools/test_jira_story_points.py`, `tools/verify_skills.py`)*:
-     • Verify `.agents/rules/aspice_governance.md` (Version `>= 1.0.48`, `Rule 3.3`) and `.agents/skills/stage6-final-review/SKILL.md` document probing `claude-opus-5-5-high` (`M402`) before Gemini fallback, forward-looking-only `anthropic_upstream_outage` (non-retroactive), fresh per-verdict probe requirement, PO deviation visibility, and `post_hoc_claude_rereview_queue.md`. Tag `@tst("TST-PRO-160.2")`.
-  3. *Controlled Fallback-Reason Enum, Mandatory Provenance & Fresh-Probe Enforcement (`TST-PRO-160.3`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`)*:
-     • Verify `final_review_verdict()` on `tier-a` same-vendor fallbacks rejects arbitrary free-text `--fallback-reason` (e.g., `anthropic_upstream_unresponsive`) and missing `--fallback-reason`, accepts `claude_quota_exhausted` and `anthropic_upstream_outage`, exits `1` whenever `--quota-probe`, `--reviewer-conv-id`, or explicit/resolved `--plan-model` is missing, records `--probe-conv-id`, rejects `--probe-conv-id == --reviewer-conv-id`, and rejects reusing a prior verdict's probe ID (whether full UUID or bare 8-hex `*_probe_<hex>`) on the same ticket. Tag `@tst("TST-PRO-160.3")`.
-  4. *KW49 Post-Hoc Claude Re-Review Queue & Multi-Row Scorecard Visibility (`TST-PRO-160.4`, `tools/test_method_scorecard.py`)*:
-     • Verify `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` parses cleanly via `read_post_hoc_rereview_queue()`, contains all `36` KW49 `tier-a` same-vendor fallback tickets with `P0` priority items (`ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`), and verify `compute_independent_stage6_metrics()` / `compute_scorecard()` / `render_scorecard_markdown()` expose `tier_a_fallback_by_reason`, cross-ticket `stale_probe_reuse_count`/`reused_probe_ids` across **all** Stage 6 provenance rows per ticket (excluding intra-ticket bounce double-counting), and `post_hoc_rereview_queue` pending counts. Tag `@tst("TST-PRO-160.4")`.
+  2. *Rule 3.3 & Stage 6 Skill Governance Contract (`TST-PRO-160.2`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`, `tools/verify_skills.py`)*:
+     • Verify `.agents/rules/aspice_governance.md` (Version `>= 1.0.51`, `Rule 3.3`) and `.agents/skills/stage6-final-review/SKILL.md` document the `0%`-quota zero-wait fast-path (`0s` wait, zero probe conversations), `3-minute` parallel Sonnet (`M405`) + Opus (`M402`) outage probe, `60-minute` circuit breaker (`--circuit-breaker --probe-ts`), forward-looking-only `anthropic_upstream_outage` (non-retroactive), PO deviation visibility, and `post_hoc_claude_rereview_queue.md`. Tag `@tst("TST-PRO-160.2")`.
+  3. *Controlled Fallback-Reason Enum, 0%-Quota Fast-Path & 60-Min Circuit-Breaker Enforcement (`TST-PRO-160.3`, `tools/test_jira_story_points.py`, `tools/test_jira_util.py`)*:
+     • Verify `final_review_verdict()` on `tier-a` same-vendor fallbacks rejects arbitrary free-text `--fallback-reason` and missing `--fallback-reason`/`--quota-probe`/`--reviewer-conv-id`/`--plan-model`, accepts `0%`-quota `claude_quota_exhausted` fast-path without `--probe-conv-id` (rejecting `--circuit-breaker` with `claude_quota_exhausted`), auto-stamps `probe_ts` on originating `anthropic_upstream_outage` probes, accepts `<= 60 min` (`<= 3600s` boundary) `--circuit-breaker --probe-ts` citations across tickets and on same-ticket re-reviews, and exits `1` on `--probe-conv-id == --reviewer-conv-id`, `> 60 min` expired probes, invalid/future `--probe-ts`, or un-timestamped probe reuse. Tag `@tst("TST-PRO-160.3")`.
+  4. *KW49 Post-Hoc Claude Re-Review Queue & Time-Bounded Scorecard Reuse Detection (`TST-PRO-160.4`, `tools/test_method_scorecard.py`)*:
+     • Verify `docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md` parses cleanly via `read_post_hoc_rereview_queue()`, contains KW49 `tier-a` same-vendor fallback tickets with `P0` priority items (`ATT-9939`, `ATT-9943`, `ATT-9940`, `ATT-9949`, `ATT-10052`), and verify `compute_independent_stage6_metrics()` / `compute_scorecard()` / `render_scorecard_markdown()` expose `tier_a_fallback_by_reason`, recognize valid `<= 60 min` (`3600s` boundary) circuit-breaker citations in `circuit_breaker_probe_reuse_count` (`0` stale reuse), and flag `> 60 min` (`3601s`), missing-`comment_created`, forged-`probe_ts`, or untagged cross-ticket reuse in `stale_probe_reuse_count`/`reused_probe_ids` (excluding intra-ticket bounce double-counting). Tag `@tst("TST-PRO-160.4")`.
   5. *ADF-Safe `quota_probe` Key-Boundary Parsing & Bare-Hex KW50 Probe Extraction (`TST-PRO-160.5`, `tools/test_method_scorecard.py`, `tools/test_jira_util.py`)*:
-     • Verify `parse_stage6_provenance_from_comments()` and `extract_stage6_probe_ids()` preserve `quota_probe=...` containing literal spaces and embedded `=` up to the next canonical provenance `key=` boundary or closing `]`, match bare 8-hex `*_probe_<hex>` / `step0_<hex>` / `M405_<hex>` / `M402_<hex>` / `<hex>_stalled` / truncated-UUID tokens normalized identically to full UUID prefixes, ignore unrelated 8-hex git SHAs, and detect real KW50 ADF probe reuse across multi-tag tickets (`Q50-02`). Tag `@tst("TST-PRO-160.5")`.
+     • Verify `parse_stage6_provenance_from_comments()` and `extract_stage6_probe_ids()` preserve `quota_probe=...` containing literal spaces and embedded `=` up to the next canonical provenance `key=` boundary or closing `]`, capture `probe_ts`, `circuit_breaker`, and `comment_created`, match bare 8-hex `*_probe_<hex>` / `step0_<hex>` / `M405_<hex>` / `M402_<hex>` / `<hex>_stalled` / truncated-UUID tokens normalized identically to full UUID prefixes, ignore unrelated 8-hex git SHAs, and detect real KW50 ADF probe reuse across multi-tag tickets (`Q50-02`). Tag `@tst("TST-PRO-160.5")`.
 
 ---
 
@@ -2891,6 +2891,7 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.208` | 2026-12-14 | Lane 1 Author (`ATT-10563`, `--as agent1`) | `ATT-10563` | Updated `[Verified]` `TST-PRO-160` (`.2`–`.5`) covering the `0%`-quota zero-wait fast-path, `3-minute` parallel Sonnet+Opus outage probe, `60-minute` (`3600s`) circuit-breaker boundary vs. `> 60 min` stale-probe rejection in `tools/test_jira_util.py` and `tools/test_method_scorecard.py`. |
 | `1.0.207` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Promoted `TST-PRO-168` (`TST-PRO-168.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_auto_gate.py`) to `[Verified]` after `318/318` Python tests PASS, `50/50` Android build contract tests (`ReleaseCiAndLintConfigContractTest` `38/38`, `ManifestAndBuildConfigContractTest` `12/12`) PASS, `verify_skills.py` (`12/12`) PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.206` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Added `[Planned]` `TST-PRO-168` (`TST-PRO-168.1`–`.4`) covering `play`-flavor `archive-apk` & `stage-beta-bundle` defaults, dual `playRelease` AAB + `opensourceRelease` APK release staging and fail-closed verification, `auto_gate.py` flavor source/lint/JUnit support, and governance/skill contract parity. |
 | `1.0.205` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `TST-PRO-167` (`TST-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |

@@ -2788,6 +2788,8 @@ KNOWN_STAGE6_PROVENANCE_KEYS = (
     "author_model",
     "quota_probe",
     "probe_conv_id",
+    "probe_ts",
+    "circuit_breaker",
     "conv_id",
     "plan_model",
     "requested_model",
@@ -2861,9 +2863,12 @@ def parse_stage6_provenance_from_comments(comments):
         body = extract_text_from_comment_body((c or {}).get("body", ""))
         if not body:
             continue
+        created_ts = (c or {}).get("created")
         for match in STAGE6_PROVENANCE_LINE_RE.finditer(body):
             fields = parse_stage6_provenance_fields(match.group(1))
             if fields:
+                if created_ts:
+                    fields["comment_created"] = created_ts
                 records.append(fields)
     return records
 
@@ -3101,6 +3106,8 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 
 MAX_STAGE6_BOUNCES = 5
+STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
+STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
@@ -3361,6 +3368,106 @@ def validate_stage6_review_structure(report_text):
     return len(errors) == 0, errors
 
 
+def _resolve_utc_timestamp_arg(now_utc):
+    """Resolve optional now_utc test override (ISO string or datetime) to timezone-aware UTC datetime."""
+    if isinstance(now_utc, str):
+        parsed = _parse_jira_timestamp_utc(now_utc)
+        if parsed is None:
+            print(f"Error: Invalid now_utc timestamp '{now_utc}'.", file=sys.stderr)
+            sys.exit(1)
+        return parsed
+    if isinstance(now_utc, datetime):
+        return now_utc.replace(tzinfo=timezone.utc) if now_utc.tzinfo is None else now_utc.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def _validate_stage6_probe_window_and_reuse(
+    parent_key,
+    comments,
+    norm_fb_reason,
+    norm_quota_probe,
+    norm_probe_conv_id,
+    parsed_probe_dt,
+    norm_probe_ts,
+    cb_active,
+    current_utc,
+):
+    """
+    Enforce ATT-10563 60-minute circuit-breaker window bounds and same-ticket stale-probe reuse guard.
+    Returns (parsed_probe_dt, norm_probe_ts) — auto-stamping probe_ts on originating outage probes.
+    """
+    max_cb_sec = STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES * 60
+    if cb_active:
+        if norm_fb_reason != "anthropic_upstream_outage":
+            print(
+                f"Error: --circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage "
+                f"(use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not norm_probe_conv_id or parsed_probe_dt is None:
+            print(
+                f"Error: --circuit-breaker on '{parent_key}' requires both --probe-conv-id and --probe-ts=<ISO_UTC> "
+                f"citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    if parsed_probe_dt is not None:
+        skew_sec = (parsed_probe_dt - current_utc).total_seconds()
+        if skew_sec > 300:
+            print(
+                f"Error: Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now "
+                f"({skew_sec:.0f}s ahead) (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        probe_age_sec = (current_utc - parsed_probe_dt).total_seconds()
+        if probe_age_sec > max_cb_sec:
+            print(
+                f"Error: Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is "
+                f"{probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). "
+                f"Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    elif norm_fb_reason == "anthropic_upstream_outage" and norm_probe_conv_id:
+        parsed_probe_dt = current_utc
+        norm_probe_ts = current_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    current_probe_ids = extract_stage6_probe_ids(
+        {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
+    )
+    reused = set()
+    for prior_prov in parse_stage6_provenance_from_comments(comments):
+        prior_dt = (
+            _parse_jira_timestamp_utc(prior_prov.get("probe_ts"))
+            or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
+        )
+        for pid in extract_stage6_probe_ids(prior_prov):
+            if pid not in current_probe_ids:
+                continue
+            valid_cb_reuse = (
+                cb_active
+                and norm_fb_reason == "anthropic_upstream_outage"
+                and parsed_probe_dt is not None
+                and prior_dt is not None
+                and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
+                and (parsed_probe_dt - prior_dt).total_seconds() >= -300
+            )
+            if not valid_cb_reuse:
+                reused.add(pid)
+    if reused:
+        print(
+            f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} "
+            f"already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min "
+            f"circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return parsed_probe_dt, norm_probe_ts
+
+
 def final_review_verdict(
     parent_key,
     verdict_arg,
@@ -3378,6 +3485,9 @@ def final_review_verdict(
     reviewer_conv_id=None,
     plan_model=None,
     probe_conv_id=None,
+    probe_ts=None,
+    circuit_breaker=False,
+    now_utc=None,
     metadata_resolver=None,
     queue_path=None,
     repo_root=None,
@@ -3466,6 +3576,30 @@ def final_review_verdict(
     norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
     norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
     norm_probe_conv_id = _sanitize_provenance_token(probe_conv_id, max_len=128) if probe_conv_id else None
+    current_utc = _resolve_utc_timestamp_arg(now_utc)
+
+    if isinstance(circuit_breaker, bool):
+        cb_active = circuit_breaker
+        norm_cb_token = "true" if circuit_breaker else None
+    elif circuit_breaker is not None:
+        raw_cb = _sanitize_provenance_token(circuit_breaker, max_len=64)
+        cb_active = bool(raw_cb and raw_cb.lower() not in ("false", "0", "none"))
+        norm_cb_token = raw_cb if cb_active else None
+    else:
+        cb_active = False
+        norm_cb_token = None
+
+    parsed_probe_dt = None
+    norm_probe_ts = None
+    if probe_ts is not None and str(probe_ts).strip():
+        parsed_probe_dt = _parse_jira_timestamp_utc(str(probe_ts).strip())
+        if parsed_probe_dt is None:
+            print(
+                f"Error: Invalid --probe-ts '{probe_ts}' on '{parent_key}'. Expected ISO-8601 UTC timestamp (e.g. 2026-12-14T22:15:00Z).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        norm_probe_ts = parsed_probe_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     norm_req_model = None
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
@@ -3534,23 +3668,30 @@ def final_review_verdict(
                     file=sys.stderr,
                 )
                 sys.exit(1)
-            prior_probe_ids = set()
-            for prior_prov in parse_stage6_provenance_from_comments(comments):
-                prior_probe_ids.update(extract_stage6_probe_ids(prior_prov))
-            current_probe_ids = extract_stage6_probe_ids(
-                {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
+            parsed_probe_dt, norm_probe_ts = _validate_stage6_probe_window_and_reuse(
+                parent_key=parent_key,
+                comments=comments,
+                norm_fb_reason=norm_fb_reason,
+                norm_quota_probe=norm_quota_probe,
+                norm_probe_conv_id=norm_probe_conv_id,
+                parsed_probe_dt=parsed_probe_dt,
+                norm_probe_ts=norm_probe_ts,
+                cb_active=cb_active,
+                current_utc=current_utc,
             )
-            reused = sorted(current_probe_ids & prior_probe_ids)
-            if reused:
-                print(
-                    f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(reused)} "
-                    f"already cited in a prior verdict on this ticket. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10050 S-01).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
 
     provenance_line = ""
-    if norm_vendor or norm_model or norm_quota_probe or norm_conv_id or norm_plan_model or norm_req_model or norm_probe_conv_id:
+    if (
+        norm_vendor
+        or norm_model
+        or norm_quota_probe
+        or norm_conv_id
+        or norm_plan_model
+        or norm_req_model
+        or norm_probe_conv_id
+        or norm_probe_ts
+        or norm_cb_token
+    ):
         independent_str = "true" if (norm_vendor and norm_vendor != norm_author_vendor) else "false"
         if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
             fb_str = norm_fb_reason or _sanitize_provenance_token(fallback_reason, max_len=128) or "claude_quota_exhausted"
@@ -3569,6 +3710,10 @@ def final_review_verdict(
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
         if norm_probe_conv_id:
             prov_tokens.append(f"probe_conv_id={norm_probe_conv_id}")
+        if norm_probe_ts:
+            prov_tokens.append(f"probe_ts={norm_probe_ts}")
+        if norm_cb_token:
+            prov_tokens.append(f"circuit_breaker={norm_cb_token}")
         if norm_conv_id:
             prov_tokens.append(f"conv_id={norm_conv_id}")
         if norm_plan_model:
@@ -11215,7 +11360,7 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
@@ -11648,6 +11793,8 @@ if __name__ == "__main__":
         conv_arg = None
         pm_arg = None
         probe_conv_arg = None
+        probe_ts_arg = None
+        cb_arg = False
         idx = 3
         while idx < len(remaining_argv):
             arg = remaining_argv[idx]
@@ -11703,6 +11850,15 @@ if __name__ == "__main__":
             elif arg == "--probe-conv-id" and idx + 1 < len(remaining_argv):
                 probe_conv_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--probe-ts="):
+                probe_ts_arg = arg.split("=", 1)[1]
+            elif arg == "--probe-ts" and idx + 1 < len(remaining_argv):
+                probe_ts_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif arg == "--circuit-breaker":
+                cb_arg = True
+            elif arg.startswith("--circuit-breaker="):
+                cb_arg = arg.split("=", 1)[1]
             elif text_a is None and (arg == "-" or not arg.startswith("--")):
                 text_a = arg
             idx += 1
@@ -11712,7 +11868,7 @@ if __name__ == "__main__":
             vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
             allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
             quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
-            probe_conv_id=probe_conv_arg,
+            probe_conv_id=probe_conv_arg, probe_ts=probe_ts_arg, circuit_breaker=cb_arg,
         )
     elif cmd == "versions":
         list_versions(role=active_role)

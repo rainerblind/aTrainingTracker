@@ -3633,5 +3633,232 @@ class TestAtt10516ClaudeCompletionAndPostHocQueue(unittest.TestCase):
         self.assertNotIn("cafebabe", ids)
 
 
+class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
+    """ATT-10563 (REQ-PRO-160.2/.3/.5): 0%-quota fast-path, 3-min parallel probe & 60-min circuit breaker."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nKeine kritischen Mängel festgestellt.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @tst("TST-PRO-160.2")
+    def test_rule_3_3_and_stage6_skill_document_fast_path_parallel_probe_and_circuit_breaker(self):
+        """ATT-10563 AC1-AC3: Rule 3.3 (v>=1.0.51) & SKILL.md mandate 0%-quota fast-path, 3-min parallel probe, and 60-min circuit breaker."""
+        import re as _re
+
+        gov_path = os.path.join(REPO_ROOT, ".agents", "rules", "aspice_governance.md")
+        skill_path = os.path.join(REPO_ROOT, ".agents", "skills", "stage6-final-review", "SKILL.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        with open(skill_path, "r", encoding="utf-8") as fh:
+            skill_text = fh.read()
+
+        ver_match = _re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov_text)
+        self.assertIsNotNone(ver_match)
+        self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 51))
+
+        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
+            self.assertIn("0%", text, name)
+            self.assertIn("0s", text, name)
+            self.assertIn("3-minute", text, name)
+            self.assertIn("in parallel", text.lower(), name)
+            self.assertIn("60-minute", text.lower(), name)
+            self.assertIn("--circuit-breaker", text, name)
+            self.assertIn("--probe-ts", text, name)
+            self.assertIn("claude_quota_exhausted", text, name)
+            self.assertIn("anthropic_upstream_outage", text, name)
+
+    @tst("TST-PRO-160.3")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_zero_percent_quota_fast_path_and_60_min_circuit_breaker_guards(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-10563 AC1/AC3/AC4: Verify 0%-quota fast-path, probe_ts auto-stamp, <=60m CB validity, and >60m rejection."""
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        empty_resolver = lambda _cid: {}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A circuit breaker test",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+
+        # 1. 0% quota fast-path: zero probe_conv_id required, immediate fallback accepted
+        res_q = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+            quota_probe="claude-sonnet-5-5-high:0%;claude-opus-5-5-high:0%",
+            reviewer_conv_id="conv-neon-q0", plan_model="MODEL_PLACEHOLDER_M532",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_q, "PASS")
+        self.assertIn("fallback=claude_quota_exhausted", mock_comment.call_args[0][1])
+
+        # 1b. --circuit-breaker cannot be paired with claude_quota_exhausted
+        with self.assertRaises(SystemExit) as cm_cb_q:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+                quota_probe="sonnet:0%;opus:0%", reviewer_conv_id="conv-neon-q1",
+                plan_model="MODEL_PLACEHOLDER_M532", probe_conv_id="aa00bb11-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z", circuit_breaker=True,
+                now_utc="2026-12-14T22:10:00Z", metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_cb_q.exception.code, 1)
+
+        # 2. Originating outage verdict auto-stamps probe_ts from now_utc
+        mock_comment.reset_mock()
+        res_orig = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps_3m;opus:0steps_3m",
+            reviewer_conv_id="conv-neon-orig",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T22:00:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_orig, "PASS")
+        self.assertIn("probe_ts=2026-12-14T22:00:00Z", mock_comment.call_args[0][1])
+
+        # 3. Subsequent verdict at exact 60 min (3600s) boundary with --circuit-breaker accepted
+        mock_comment.reset_mock()
+        res_cb60 = jira_util.final_review_verdict(
+            "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+            reviewer_conv_id="conv-neon-cb60",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
+            circuit_breaker=True,
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T23:00:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_cb60, "PASS")
+        posted_cb = mock_comment.call_args[0][1]
+        self.assertIn("probe_ts=2026-12-14T22:00:00Z", posted_cb)
+        self.assertIn("circuit_breaker=true", posted_cb)
+
+        # 4. Expired > 60 min (3601s) circuit-breaker probe rejected
+        with self.assertRaises(SystemExit) as cm_exp:
+            jira_util.final_review_verdict(
+                "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+                reviewer_conv_id="conv-neon-cb61",
+                probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z",
+                circuit_breaker=True,
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T23:00:01Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_exp.exception.code, 1)
+
+        # 5. Same-ticket bounce re-review citing active <=60m circuit-breaker probe passes; without circuit_breaker fails
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A same-ticket CB bounce",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {
+                    "comments": [
+                        {
+                            "created": "2026-12-14T22:00:00Z",
+                            "body": (
+                                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                "independent=false fallback=anthropic_upstream_outage "
+                                "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                                "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "probe_ts=2026-12-14T22:00:00Z conv_id=conv-b1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                            ),
+                        }
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with self.assertRaises(SystemExit) as cm_no_cb:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_3m", reviewer_conv_id="conv-b2",
+                probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T22:30:00Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_no_cb.exception.code, 1)
+
+        res_same_cb = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+            reviewer_conv_id="conv-b2",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
+            circuit_breaker=True,
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T22:30:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_same_cb, "PASS")
+
+        # 6. Malformed, future, or missing probe_ts with --circuit-breaker rejected
+        for bad_ts, now_str in (("not-a-ts", "2026-12-14T22:30:00Z"), ("2026-12-14T22:40:00Z", "2026-12-14T22:30:00Z"), (None, "2026-12-14T22:30:00Z")):
+            with self.assertRaises(SystemExit) as cm_bad_ts:
+                jira_util.final_review_verdict(
+                    "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                    quota_probe="cb", reviewer_conv_id="conv-bad-ts",
+                    probe_conv_id="ff00ee11-0000-0000-0000-000000000001",
+                    probe_ts=bad_ts, circuit_breaker=True,
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                    now_utc=now_str, metadata_resolver=empty_resolver,
+                )
+            self.assertEqual(cm_bad_ts.exception.code, 1)
+
+    @tst("TST-PRO-160.5")
+    def test_parse_stage6_provenance_extracts_probe_ts_circuit_breaker_and_comment_created(self):
+        """ATT-10563: Provenance parser preserves probe_ts, circuit_breaker, and Jira comment created timestamp."""
+        comments = [
+            {
+                "created": "2026-12-14T22:30:00.000+0000",
+                "body": (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10563@2026-12-14T22:00:00Z "
+                    "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=conv-cb plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+            }
+        ]
+        parsed = jira_util.parse_stage6_provenance_from_comments(comments)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["probe_ts"], "2026-12-14T22:00:00Z")
+        self.assertEqual(parsed[0]["circuit_breaker"], "true")
+        self.assertEqual(parsed[0]["comment_created"], "2026-12-14T22:30:00.000+0000")
+
+
 if __name__ == "__main__":
     unittest.main()
