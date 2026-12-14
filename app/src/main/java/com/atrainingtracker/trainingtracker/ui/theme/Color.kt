@@ -1024,6 +1024,47 @@ object TTColor {
             isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
         )
 
+    /**
+     * Theme-aware color tokens for `FootPodCalibrationHistoryChart` (`REQ-SEN-044.5`, `ATT-10477`).
+     * Reuses WCAG-calibrated Light/Dark/AMOLED tokens for trajectory line, source markers, and
+     * the dashed `1.000` baseline reference line.
+     */
+    data class FootPodCalibrationChartPalette(
+        val seriesLine: Color,
+        val onlinePoint: Color,
+        val postWorkoutPoint: Color,
+        val manualPoint: Color,
+        val baselineReference: Color
+    )
+
+    val FootPodBaselineLight = Color(0xFF546E7A)       // Blue Grey 600 (5.36:1 on White)
+    val FootPodBaselineDark = Color(0xFFB0BEC5)        // Blue Grey 200 (9.62:1 Dark / 11.2:1 AMOLED)
+
+    fun resolveFootPodCalibrationChartPalette(isDarkTheme: Boolean): FootPodCalibrationChartPalette =
+        if (isDarkTheme) {
+            FootPodCalibrationChartPalette(
+                seriesLine = TpmsFrontWheelDark,
+                onlinePoint = TpmsUnspecifiedWheelDark,
+                postWorkoutPoint = TpmsFrontWheelDark,
+                manualPoint = TpmsRearWheelDark,
+                baselineReference = FootPodBaselineDark
+            )
+        } else {
+            FootPodCalibrationChartPalette(
+                seriesLine = TpmsFrontWheelLight,
+                onlinePoint = TpmsUnspecifiedWheelLight,
+                postWorkoutPoint = TpmsFrontWheelLight,
+                manualPoint = TpmsRearWheelLight,
+                baselineReference = FootPodBaselineLight
+            )
+        }
+
+    @Composable
+    fun footPodCalibrationChartPalette(): FootPodCalibrationChartPalette =
+        resolveFootPodCalibrationChartPalette(
+            isDarkTheme = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
+        )
+
     fun getCarriageModeColor(
         mode: com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
     ): Color = when (mode) {

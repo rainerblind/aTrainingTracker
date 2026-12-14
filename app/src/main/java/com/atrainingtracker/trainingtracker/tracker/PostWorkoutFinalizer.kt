@@ -32,6 +32,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -292,11 +293,15 @@ object PostWorkoutFinalizer {
             }
         }
 
-        // 7a. Persist Converged Wheel Circumferences for Bike Equipment (REQ-SEN-030.3, REQ-SEN-040.4)
-        try {
-            val targetEquipmentId = identity?.equipmentId?.takeIf { it > 0L }
+        // 7a. Persist Converged Wheel Circumferences & Foot Pod Factors (REQ-SEN-030.3, -040.4, -044.1)
+        val targetEquipmentId = try {
+            identity?.equipmentId?.takeIf { it > 0L }
                 ?: runCatching { repository.getWorkoutDataDirect(workoutId)?.equipmentId }
                     .getOrNull()?.takeIf { it > 0L }
+        } catch (_: Throwable) {
+            null
+        }
+        try {
             BANALServiceRepository.getInstance(context).persistConvergedCircumferences(
                 targetEquipmentId,
                 System.currentTimeMillis()
@@ -307,6 +312,20 @@ object PostWorkoutFinalizer {
                 DiagnosticStage.FINALIZE,
                 t,
                 "Error persisting converged wheel circumferences"
+            )
+        }
+        try {
+            FootPodCalibrationSessionCoordinator.getInstance(context).flushConvergedOnWorkoutEnd(
+                workoutId = workoutId,
+                workoutEquipmentId = targetEquipmentId,
+                timestampMs = System.currentTimeMillis()
+            )
+        } catch (t: Throwable) {
+            Log.e(TAG, "finalizeLiveSession: Error persisting converged foot pod calibration", t)
+            diagnosticCollector.record(
+                DiagnosticStage.FINALIZE,
+                t,
+                "Error persisting converged foot pod calibration"
             )
         }
 

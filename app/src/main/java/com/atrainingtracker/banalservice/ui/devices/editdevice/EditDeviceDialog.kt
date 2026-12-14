@@ -63,6 +63,7 @@ import com.atrainingtracker.banalservice.ui.devices.DeviceStatusRow
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
@@ -86,6 +87,8 @@ fun EditDeviceDialog(
     val persistedIdentity by viewModel.persistedDeviceIdentity.collectAsStateWithLifecycle()
     val liveData by viewModel.deviceLiveData.collectAsStateWithLifecycle(initialValue = null)
     val wheelCircumferenceHistory by viewModel.wheelCircumferenceHistory.collectAsStateWithLifecycle()
+    val footPodCalibrationHistory by viewModel.footPodCalibrationHistory.collectAsStateWithLifecycle()
+    val footPodScope by viewModel.footPodScope.collectAsStateWithLifecycle()
     val deviceNotFound by viewModel.deviceNotFound.collectAsStateWithLifecycle()
     var showWheelGuidanceDialog by remember { mutableStateOf(false) }
 
@@ -191,7 +194,7 @@ fun EditDeviceDialog(
                 }
 
                 // 3. Specialized Calibration
-                CalibrationSection(data, wheelCircumferenceHistory, viewModel)
+                CalibrationSection(data, wheelCircumferenceHistory, footPodCalibrationHistory, footPodScope, viewModel)
 
                 // 4. Power Meter Features
                 if (data.deviceType == DeviceType.BIKE_POWER) PowerMeterSection(data, viewModel)
@@ -576,6 +579,8 @@ internal fun EquipmentSheetListContent(
 private fun CalibrationSection(
     data: DeviceUiData,
     wheelCircumferenceHistory: List<WheelCircumferenceRecord>,
+    footPodCalibrationHistory: List<FootPodCalibrationRecord>,
+    footPodScope: FootPodScopeUiState,
     viewModel: EditDeviceViewModel
 ) {
     when (data.deviceType) {
@@ -591,7 +596,16 @@ private fun CalibrationSection(
             )
         }
         DeviceType.RUN_SPEED -> {
-            RunCalibrationFactorSelector(data, viewModel)
+            RunCalibrationFactorContent(
+                calibrationFactor = data.calibrationFactor,
+                onCalibrationFactorChanged = viewModel::onCalibrationFactorChanged,
+                autoCalibrateEnabled = data.footPodAutoCalibrate,
+                activeShoeName = footPodScope.activeShoeName,
+                linkedRunShoeCount = footPodScope.linkedRunShoeCount,
+                historyRecords = footPodCalibrationHistory,
+                onAutoCalibrateChanged = viewModel::onFootPodAutoCalibrateChanged,
+                onResetFactor = viewModel::resetFootPodCalibrationFactor
+            )
         }
         DeviceType.BIKE_POWER -> {
             // Power meters might support wheel data
@@ -611,14 +625,6 @@ private fun CalibrationSection(
         }
         else -> {}
     }
-}
-
-@Composable
-private fun RunCalibrationFactorSelector(data: DeviceUiData, viewModel: EditDeviceViewModel) {
-    RunCalibrationFactorContent(
-        calibrationFactor = data.calibrationFactor,
-        onCalibrationFactorChanged = viewModel::onCalibrationFactorChanged
-    )
 }
 
 /**
@@ -644,55 +650,27 @@ internal fun formatCalibrationFactor(
 @Composable
 internal fun RunCalibrationFactorContent(
     calibrationFactor: Double?,
-    onCalibrationFactorChanged: (Double) -> Unit
+    onCalibrationFactorChanged: (Double) -> Unit,
+    autoCalibrateEnabled: Boolean = true,
+    activeShoeName: String? = null,
+    linkedRunShoeCount: Int = 0,
+    historyRecords: List<FootPodCalibrationRecord> = emptyList(),
+    onAutoCalibrateChanged: (Boolean) -> Unit = {},
+    onResetFactor: () -> Unit = { onCalibrationFactorChanged(1.0) }
 ) {
     var showCorrectDialog by remember { mutableStateOf(false) }
-    var textBuffer by rememberSaveable {
-        mutableStateOf(formatCalibrationFactor(calibrationFactor))
-    }
 
-    LaunchedEffect(calibrationFactor) {
-        val target = calibrationFactor ?: 1.0
-        val parsedCurrent = parseLocaleDecimal(textBuffer)
-        if (parsedCurrent == null || kotlin.math.abs(parsedCurrent - target) > 1e-9) {
-            textBuffer = formatCalibrationFactor(target)
-        }
-    }
-
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text(
-            text = stringResource(R.string.devices_calibration_factor),
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            OutlinedTextField(
-                value = textBuffer,
-                onValueChange = { input ->
-                    textBuffer = input
-                    parseLocaleDecimal(input)?.takeIf { it > 0.0 }?.let { valDbl ->
-                        onCalibrationFactorChanged(valDbl)
-                    }
-                },
-                singleLine = true,
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("run_calibration_factor_input")
-            )
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            IconButton(onClick = { showCorrectDialog = true }) {
-                Icon(
-                    imageVector = Icons.Default.Calculate,
-                    contentDescription = stringResource(R.string.edit_calibration_factor),
-                    tint = MaterialTheme.colorScheme.primary
-                )
-            }
-        }
-    }
+    FootPodCalibrationSection(
+        calibrationFactor = calibrationFactor,
+        autoCalibrateEnabled = autoCalibrateEnabled,
+        activeShoeName = activeShoeName,
+        linkedRunShoeCount = linkedRunShoeCount,
+        historyRecords = historyRecords,
+        onAutoCalibrateChanged = onAutoCalibrateChanged,
+        onCalibrationFactorChanged = onCalibrationFactorChanged,
+        onResetFactor = onResetFactor,
+        onOpenCalculator = { showCorrectDialog = true }
+    )
 
     if (showCorrectDialog) {
         CorrectCalibrationDialog(

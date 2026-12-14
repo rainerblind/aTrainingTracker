@@ -35,6 +35,7 @@ import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceUiData
 import com.atrainingtracker.banalservice.ui.devices.devicedata.PowerFeatureDisplay
 import com.atrainingtracker.banalservice.ui.devices.devicedata.isWheelSpeedSensor
 import com.atrainingtracker.trainingtracker.database.EquipmentAndSportTypeDiscoveryManager
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
@@ -87,6 +88,16 @@ data class AttFusedAltitudeDraftConfig(
 data class RadarLightDraftSelection(
     val isAutoMode: Boolean,
     val mode: RadarLightMode
+)
+
+/**
+ * Resolved active shoe vs. sensor fallback calibration scope for `DeviceType.RUN_SPEED` in
+ * [EditDeviceDialog] (`REQ-SEN-044.3`, `REQ-SEN-044.4`).
+ */
+data class FootPodScopeUiState(
+    val activeShoeId: Long? = null,
+    val activeShoeName: String? = null,
+    val linkedRunShoeCount: Int = 0
 )
 
 /**
@@ -149,6 +160,13 @@ class EditDeviceViewModel internal constructor(
     private val _wheelCircumferenceHistory = MutableStateFlow<List<WheelCircumferenceRecord>>(emptyList())
     val wheelCircumferenceHistory: StateFlow<List<WheelCircumferenceRecord>> = _wheelCircumferenceHistory.asStateFlow()
 
+    // Longitudinal foot pod calibration history & active shoe scope (REQ-SEN-044.3, REQ-SEN-044.5)
+    private val _footPodCalibrationHistory = MutableStateFlow<List<FootPodCalibrationRecord>>(emptyList())
+    val footPodCalibrationHistory: StateFlow<List<FootPodCalibrationRecord>> = _footPodCalibrationHistory.asStateFlow()
+
+    private val _footPodScope = MutableStateFlow(FootPodScopeUiState())
+    val footPodScope: StateFlow<FootPodScopeUiState> = _footPodScope.asStateFlow()
+
     // Indicates if the device could not be found/loaded from the database
     private val _deviceNotFound = MutableStateFlow(false)
     val deviceNotFound: StateFlow<Boolean> = _deviceNotFound.asStateFlow()
@@ -175,19 +193,23 @@ class EditDeviceViewModel internal constructor(
     private var ertsObserverJob: Job? = null
     private var historyLoadJob: Job? = null
     private var historyObserverJob: Job? = null
+    private var footPodLoadJob: Job? = null
+    private var footPodObserverJob: Job? = null
 
     private fun cancelObservers() {
-        ertsObserverJob?.cancel()
-        ertsObserverJob = null
-        historyLoadJob?.cancel()
-        historyLoadJob = null
-        historyObserverJob?.cancel()
-        historyObserverJob = null
+        ertsObserverJob?.cancel(); ertsObserverJob = null
+        historyLoadJob?.cancel(); historyLoadJob = null
+        historyObserverJob?.cancel(); historyObserverJob = null
+        footPodLoadJob?.cancel(); footPodLoadJob = null
+        footPodObserverJob?.cancel(); footPodObserverJob = null
     }
 
     private var hasUnsavedChanges: Boolean = false
     private var hasPendingBaselineReset: Boolean = false
     private var pendingBaselineResetCircumferenceMm: Int? = null
+    private var footPodFactorEdited: Boolean = false
+    private var footPodManualResetPending: Boolean = false
+    @Volatile private var persistedRunSpeedFallbackFactor: Double = 1.0
 
     /**
      * Loads the initial device data from the repository and populates the initial UI state.
@@ -203,12 +225,17 @@ class EditDeviceViewModel internal constructor(
         hasUnsavedChanges = false
         hasPendingBaselineReset = false
         pendingBaselineResetCircumferenceMm = null
+        footPodFactorEdited = false
+        footPodManualResetPending = false
+        persistedRunSpeedFallbackFactor = 1.0
         _attFusedDraft.value = null
         _attFusedAltitudeDraft.value = null
         _radarLightDraft.value = null
         _postWorkoutErtsDraft.value = null
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
         _wheelCircumferenceHistory.value = emptyList()
+        _footPodCalibrationHistory.value = emptyList()
+        _footPodScope.value = FootPodScopeUiState()
         val snapshot = devicesRepository.getDeviceSnapshotById(deviceId)
         if (snapshot == null) {
             _editingId.value = null
@@ -220,48 +247,53 @@ class EditDeviceViewModel internal constructor(
             _persistedDeviceIdentity.value = snapshot
             _deviceSnapshot.value = snapshot
             _editingId.value = deviceId
-            val dt = snapshot.deviceType
-            if (dt.canonical() == DeviceType.ATT_FUSED) {
-                _attFusedDraft.value = runCatching {
-                    AttFusedDraftConfig(
-                        positionFusionEnabled = AttFusedPreferences.isPositionFusionEnabled(application),
-                        gnssEnabled = AttFusedPreferences.isGnssEnabled(application),
-                        wheelEnabled = AttFusedPreferences.isWheelEnabled(application),
-                        gyroEnabled = AttFusedPreferences.isGyroEnabled(application),
-                        autoCalibEnabled = AttFusedPreferences.isAutoCalibEnabled(application)
-                    )
-                }.getOrElse { AttFusedDraftConfig() }
-                _attFusedAltitudeDraft.value = runCatching {
-                    AttFusedAltitudeDraftConfig(
-                        altitudeFusionEnabled = AttFusedAltitudePreferences.isAltitudeFusionEnabled(application),
-                        barometerEnabled = AttFusedAltitudePreferences.isBarometerEnabled(application),
-                        demEnabled = AttFusedAltitudePreferences.isDemEnabled(application),
-                        gpsEnabled = AttFusedAltitudePreferences.isGpsEnabled(application),
-                        speedEnabled = AttFusedAltitudePreferences.isSpeedEnabled(application)
-                    )
-                }.getOrElse { AttFusedAltitudeDraftConfig() }
-            }
-            if (shouldShowPostWorkoutErtsToggle(snapshot.deviceType)) {
-                val dataStore = resolveTuningDataStore()
-                _postWorkoutErtsPersisted.value = dataStore?.getTuningConfig()?.postWorkoutErtsSmoothingEnabled
-                    ?: TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
-                if (dataStore != null) {
-                    ertsObserverJob = viewModelScope.launch {
-                        runCatching {
-                            dataStore.postWorkoutErtsSmoothingFlow.collect { persisted ->
-                                if (_editingId.value == deviceId) {
-                                    _postWorkoutErtsPersisted.value = persisted
-                                }
-                            }
-                        }
+            initializeDeviceSpecificState(deviceId, snapshot)
+        }
+    }
+
+    private fun initializeDeviceSpecificState(deviceId: Long, snapshot: DeviceUiData) {
+        if (snapshot.deviceType.canonical() == DeviceType.ATT_FUSED) {
+            _attFusedDraft.value = runCatching {
+                AttFusedDraftConfig(
+                    AttFusedPreferences.isPositionFusionEnabled(application),
+                    AttFusedPreferences.isGnssEnabled(application),
+                    AttFusedPreferences.isWheelEnabled(application),
+                    AttFusedPreferences.isGyroEnabled(application),
+                    AttFusedPreferences.isAutoCalibEnabled(application)
+                )
+            }.getOrElse { AttFusedDraftConfig() }
+            _attFusedAltitudeDraft.value = runCatching {
+                AttFusedAltitudeDraftConfig(
+                    AttFusedAltitudePreferences.isAltitudeFusionEnabled(application),
+                    AttFusedAltitudePreferences.isBarometerEnabled(application),
+                    AttFusedAltitudePreferences.isDemEnabled(application),
+                    AttFusedAltitudePreferences.isGpsEnabled(application),
+                    AttFusedAltitudePreferences.isSpeedEnabled(application)
+                )
+            }.getOrElse { AttFusedAltitudeDraftConfig() }
+        }
+        if (shouldShowPostWorkoutErtsToggle(snapshot.deviceType)) observePostWorkoutErts(deviceId)
+        if (snapshot.protocol == Protocol.BLUETOOTH_LE && snapshot.deviceType == DeviceType.HRM) {
+            runCatching { devicesRepository.backfillLegacyPolarIdentityIfNeeded(snapshot) }
+        }
+        if (supportsWheelCircumference(snapshot)) loadWheelCircumferenceHistory(deviceId)
+        if (snapshot.deviceType == DeviceType.RUN_SPEED) {
+            persistedRunSpeedFallbackFactor = snapshot.calibrationFactor ?: 1.0
+            loadFootPodCalibrationState(deviceId, snapshot.linkedEquipment)
+        }
+    }
+
+    private fun observePostWorkoutErts(deviceId: Long) {
+        val dataStore = resolveTuningDataStore()
+        _postWorkoutErtsPersisted.value = dataStore?.getTuningConfig()?.postWorkoutErtsSmoothingEnabled
+            ?: TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
+        if (dataStore != null) {
+            ertsObserverJob = viewModelScope.launch {
+                runCatching {
+                    dataStore.postWorkoutErtsSmoothingFlow.collect { persisted ->
+                        if (_editingId.value == deviceId) _postWorkoutErtsPersisted.value = persisted
                     }
                 }
-            }
-            if (snapshot.protocol == Protocol.BLUETOOTH_LE && snapshot.deviceType == DeviceType.HRM) {
-                runCatching { devicesRepository.backfillLegacyPolarIdentityIfNeeded(snapshot) }
-            }
-            if (supportsWheelCircumference(snapshot)) {
-                loadWheelCircumferenceHistory(deviceId)
             }
         }
     }
@@ -295,6 +327,47 @@ class EditDeviceViewModel internal constructor(
                     _wheelCircumferenceHistory.value = refreshed
                 }
             }
+        }
+    }
+
+    private fun loadFootPodCalibrationState(deviceId: Long, linkedNames: List<String>) {
+        footPodLoadJob?.cancel()
+        footPodLoadJob = viewModelScope.launch {
+            refreshFootPodCalibrationForDraftLinks(deviceId, linkedNames)
+        }
+        footPodObserverJob?.cancel()
+        footPodObserverJob = viewModelScope.launch {
+            EquipmentRepository.footPodCalibrationHistoryChanged.collectLatest {
+                val links = _deviceSnapshot.value?.linkedEquipment ?: linkedNames
+                refreshFootPodCalibrationForDraftLinks(deviceId, links)
+            }
+        }
+    }
+
+    private suspend fun refreshFootPodCalibrationForDraftLinks(deviceId: Long, linkedNames: List<String>) {
+        val (scope, resolvedFactor, history) = withContext(ioDispatcher) {
+            val activeShoes = runCatching {
+                equipmentRepository.getEquipmentItems(com.atrainingtracker.banalservice.BSportType.RUN)
+            }.getOrDefault(emptyList()).filter { !it.isRetired && it.name in linkedNames }
+            val unique = activeShoes.singleOrNull()
+            val s = FootPodScopeUiState(unique?.id, unique?.name, activeShoes.size)
+            val fallbackHistory = equipmentRepository.getFootPodFallbackHistoryForDevice(deviceId)
+            val freshFallback = fallbackHistory.lastOrNull()?.calibrationFactor ?: persistedRunSpeedFallbackFactor
+            persistedRunSpeedFallbackFactor = freshFallback
+            val f = unique?.let {
+                equipmentRepository.getFootPodShoeCalibrationFactor(deviceId, it.id)?.calibrationFactor
+            } ?: freshFallback
+            val h = if (unique != null) {
+                equipmentRepository.getFootPodCalibrationHistoryForEquipment(unique.id)
+            } else {
+                fallbackHistory
+            }
+            Triple(s, f, h)
+        }
+        if (_editingId.value == deviceId) {
+            _footPodScope.value = scope
+            _footPodCalibrationHistory.value = history
+            if (!footPodFactorEdited) _deviceSnapshot.update { it?.copy(calibrationFactor = resolvedFactor) }
         }
     }
 
@@ -514,12 +587,25 @@ class EditDeviceViewModel internal constructor(
                 linkedSportTypes = discoveryManager.getSportNamesForEquipmentList(newEquipment)
             )
         }
+        val currentSnapshot = _deviceSnapshot.value
+        if (currentSnapshot?.deviceType == DeviceType.RUN_SPEED) {
+            val deviceId = currentSnapshot.id
+            footPodLoadJob?.cancel()
+            footPodLoadJob = viewModelScope.launch {
+                refreshFootPodCalibrationForDraftLinks(deviceId, newEquipment)
+            }
+        }
     }
 
 
     fun onCalibrationFactorChanged(calibrationValue: Double) {
-        // TODO: add validation before updating the state?
+        footPodFactorEdited = true; footPodManualResetPending = false
         updateState { it.copy(calibrationFactor = calibrationValue) }
+    }
+    fun onFootPodAutoCalibrateChanged(enabled: Boolean) { updateState { it.copy(footPodAutoCalibrate = enabled) } }
+    fun resetFootPodCalibrationFactor() {
+        footPodFactorEdited = true; footPodManualResetPending = true
+        updateState { it.copy(calibrationFactor = 1.0) }
     }
 
     fun onWheelCircumferenceChanged(wheelCircumference: Int) {
@@ -596,19 +682,14 @@ class EditDeviceViewModel internal constructor(
      */
     fun discardDraft() {
         cancelObservers()
-        hasUnsavedChanges = false
-        hasPendingBaselineReset = false
-        pendingBaselineResetCircumferenceMm = null
-        _attFusedDraft.value = null
-        _attFusedAltitudeDraft.value = null
-        _radarLightDraft.value = null
+        hasUnsavedChanges = false; hasPendingBaselineReset = false; pendingBaselineResetCircumferenceMm = null
+        footPodFactorEdited = false; footPodManualResetPending = false
+        _attFusedDraft.value = null; _attFusedAltitudeDraft.value = null; _radarLightDraft.value = null
         _postWorkoutErtsDraft.value = null
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
-        _editingId.value = null
-        _deviceSnapshot.value = null
-        _persistedDeviceIdentity.value = null
-        _wheelCircumferenceHistory.value = emptyList()
-        _deviceNotFound.value = false
+        _editingId.value = null; _deviceSnapshot.value = null; _persistedDeviceIdentity.value = null
+        _wheelCircumferenceHistory.value = emptyList(); _footPodCalibrationHistory.value = emptyList()
+        _footPodScope.value = FootPodScopeUiState(); _deviceNotFound.value = false
     }
 
     /**
@@ -640,12 +721,13 @@ class EditDeviceViewModel internal constructor(
         val ertsDraft = _postWorkoutErtsDraft.value
         val shouldResetBaseline = hasPendingBaselineReset
         val baselineCircumferenceMm = finalState.wheelCircumference ?: pendingBaselineResetCircumferenceMm
-
-        hasUnsavedChanges = false
-        hasPendingBaselineReset = false
-        pendingBaselineResetCircumferenceMm = null
-        _radarLightDraft.value = null
-        _postWorkoutErtsDraft.value = null
+        val isRunSpeed = finalState.deviceType == DeviceType.RUN_SPEED
+        val shouldPersistFootPodFactor = isRunSpeed && footPodFactorEdited
+        val isFootPodManualReset = footPodManualResetPending
+        val stagedFootPodFactor = finalState.calibrationFactor ?: 1.0
+        hasUnsavedChanges = false; hasPendingBaselineReset = false; pendingBaselineResetCircumferenceMm = null
+        footPodFactorEdited = false; footPodManualResetPending = false
+        _radarLightDraft.value = null; _postWorkoutErtsDraft.value = null
 
         val isAttFused = finalState.deviceType.canonical() == DeviceType.ATT_FUSED
         if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
@@ -706,7 +788,21 @@ class EditDeviceViewModel internal constructor(
                     resolveTuningDataStore()?.updatePostWorkoutErtsSmoothingEnabled(persistedErtsUpdate)
                 }
             }
-            devicesRepository.updateDevice(persistedFinalState)
+            devicesRepository.updateDevice(
+                finalState = persistedFinalState,
+                preserveRunSpeedFallbackFactor = isRunSpeed
+            )
+            if (shouldPersistFootPodFactor) {
+                val resolvedShoeId = withContext(ioDispatcher) {
+                    equipmentRepository.resolveUniqueActiveRunShoeForDevice(id)?.id
+                }
+                devicesRepository.saveFootPodCalibration(
+                    deviceId = id,
+                    activeShoeId = resolvedShoeId,
+                    calibrationFactor = stagedFootPodFactor,
+                    isManualReset = isFootPodManualReset
+                )
+            }
             if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
                 devicesRepository.refreshDeviceFromDb(id)
             }

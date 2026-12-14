@@ -22,6 +22,7 @@ import android.content.Context;
 
 import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.odometry.RawFootPodDistanceProvider;
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MyIntegerAccumulatorSensor;
 import com.atrainingtracker.banalservice.sensor.MySensor;
@@ -42,9 +43,13 @@ import java.math.BigDecimal;
 /**
  * Stride Based Speed and Distance MyANTDevice
  */
-public class ANTRunSpeedDevice extends MyANTDevice {
+public class ANTRunSpeedDevice extends MyANTDevice implements RawFootPodDistanceProvider {
     private static final String TAG = "ANTRunSpeedDevice";
     private static final boolean DEBUG = BANALService.getDebug(false);
+    private final Object mDistanceLock = new Object();
+    private double mLastRawHardwareDistance = Double.NaN;
+    private double mRawCumulativeDistanceMeters = 0.0;
+    private double mCalibratedCumulativeDistanceMeters = 0.0;
     protected MySensor<Double> mCadenceSensor;
     protected MySensor<Double> mSpeedSensor;
     protected MySensor<Double> mPaceSensor;
@@ -101,63 +106,69 @@ public class ANTRunSpeedDevice extends MyANTDevice {
 
 
     @Override
-    protected void subscribeSpecificEvents() {
-        if (mStrideSdmPcc != null) {
-            mStrideSdmPcc.subscribeCalorieDataEvent(new ICalorieDataReceiver() {
-
-                @Override
-                public void onNewCalorieData(long estTimestamp, java.util.EnumSet<EventFlag> eventFlags, long cumulativeCalories) {
-                    mCaloriesSensor.accumulate((int) cumulativeCalories);
-                }
-            });
-
-            mStrideSdmPcc.subscribeDistanceEvent(new IDistanceReceiver() {
-                @Override
-                public void onNewDistance(long estTimestamp, java.util.EnumSet<EventFlag> eventFlags, java.math.BigDecimal cumulativeDistance) {
-                    if (cumulativeDistance != null) {
-                        mDistanceSensor.accumulate(mCalibrationFactor * cumulativeDistance.doubleValue());
-                        mLapDistanceSensor.accumulate(mCalibrationFactor * cumulativeDistance.doubleValue());
-                    } else {
-                        mDistanceSensor.accumulate(0.0);
-                        mLapDistanceSensor.accumulate(0.0);
-                    }
-                }
-            });
-
-            mStrideSdmPcc.subscribeInstantaneousCadenceEvent(new IInstantaneousCadenceReceiver() {
-                @Override
-                public void onNewInstantaneousCadence(long estTimestamp, java.util.EnumSet<EventFlag> eventFlags, java.math.BigDecimal instantaneousCadence) {
-                    mCadenceSensor.newValue(instantaneousCadence.doubleValue());
-                }
-
-            });
-
-            mStrideSdmPcc.subscribeInstantaneousSpeedEvent(new IInstantaneousSpeedReceiver() {
-                @Override
-                public void onNewInstantaneousSpeed(long estTimestamp, java.util.EnumSet<EventFlag> eventFlags, java.math.BigDecimal instantaneousSpeed) {
-                    if (instantaneousSpeed != null) {
-                        double speed = mCalibrationFactor * instantaneousSpeed.doubleValue();
-                        mSpeedSensor.newValue(speed);
-                        mPaceSensor.newValue(1 / speed);
-                    } else {
-                        mSpeedSensor.newValue(0.0);
-                        mPaceSensor.newValue(null);
-                    }
-                }
-            });
-
-            mStrideSdmPcc.subscribeStrideCountEvent(new IStrideCountReceiver() {
-                @Override
-                public void onNewStrideCount(long estTimestamp, java.util.EnumSet<EventFlag> eventFlags, long cumulativeStrides) {
-                    mStridesSensor.accumulate((int) cumulativeStrides);
-                }
-            });
+    protected void registerSensors() {
+        super.registerSensors();
+        if (mContext != null && mDeviceId > 0L) {
+            try {
+                com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                        .getInstance(mContext).syncFactorForDeviceAsync(mDeviceId);
+            } catch (Throwable ignored) { }
         }
     }
 
     @Override
-    protected void subscribeCommonEvents() {
-        onNewCommonPccFound(mStrideSdmPcc);
+    protected void subscribeSpecificEvents() {
+        synchronized (mDistanceLock) { mLastRawHardwareDistance = Double.NaN; }
+        if (mStrideSdmPcc == null) return;
+        mStrideSdmPcc.subscribeCalorieDataEvent((ts, flags, cal) -> mCaloriesSensor.accumulate((int) cal));
+        mStrideSdmPcc.subscribeDistanceEvent((ts, flags, dist) -> processRawDistanceMeasurement(dist));
+        mStrideSdmPcc.subscribeInstantaneousCadenceEvent((ts, flags, cad) -> {
+            if (cad != null) mCadenceSensor.newValue(cad.doubleValue());
+        });
+        mStrideSdmPcc.subscribeInstantaneousSpeedEvent((ts, flags, spd) -> {
+            if (spd != null) {
+                double speed = mCalibrationFactor * spd.doubleValue();
+                mSpeedSensor.newValue(speed);
+                mPaceSensor.newValue(speed > 0.0 ? 1.0 / speed : null);
+            } else {
+                mSpeedSensor.newValue(0.0);
+                mPaceSensor.newValue(null);
+            }
+        });
+        mStrideSdmPcc.subscribeStrideCountEvent((ts, flags, strides) -> mStridesSensor.accumulate((int) strides));
     }
 
+    @Override protected void onNewCalibrationFactor() { /* volatile mCalibrationFactor applied incrementally */ }
+    @Override protected void unregisterSensors() {
+        super.unregisterSensors();
+        synchronized (mDistanceLock) { mLastRawHardwareDistance = Double.NaN; }
+    }
+    @Override public double getRawCumulativeDistanceMeters() { synchronized (mDistanceLock) { return mRawCumulativeDistanceMeters; } }
+    @Override public double getActiveCalibrationFactor() { return mCalibrationFactor; }
+
+    private void processRawDistanceMeasurement(@androidx.annotation.Nullable BigDecimal cumulativeDistance) {
+        if (cumulativeDistance == null) return;
+        double rawHardware = cumulativeDistance.doubleValue();
+        if (!Double.isFinite(rawHardware) || rawHardware < 0.0) return;
+        final double calibratedTotal;
+        synchronized (mDistanceLock) {
+            double deltaRaw = 0.0;
+            if (Double.isNaN(mLastRawHardwareDistance) || rawHardware < mLastRawHardwareDistance) {
+                mLastRawHardwareDistance = rawHardware;
+            } else {
+                deltaRaw = rawHardware - mLastRawHardwareDistance;
+                mLastRawHardwareDistance = rawHardware;
+            }
+            mRawCumulativeDistanceMeters += deltaRaw;
+            mCalibratedCumulativeDistanceMeters += deltaRaw * mCalibrationFactor;
+            calibratedTotal = mCalibratedCumulativeDistanceMeters;
+        }
+        if (mDistanceSensor != null) mDistanceSensor.accumulate(calibratedTotal);
+        if (mLapDistanceSensor != null) mLapDistanceSensor.accumulate(calibratedTotal);
+    }
+
+    @androidx.annotation.VisibleForTesting public void onDistanceMeasurementForTesting(@androidx.annotation.Nullable BigDecimal d) { processRawDistanceMeasurement(d); }
+    @androidx.annotation.VisibleForTesting public void setCalibrationFactorForTesting(double f) { synchronized (mDistanceLock) { mCalibrationFactor = f; } }
+    @androidx.annotation.VisibleForTesting public double getCalibratedCumulativeDistanceForTesting() { synchronized (mDistanceLock) { return mCalibratedCumulativeDistanceMeters; } }
+    @Override protected void subscribeCommonEvents() { onNewCommonPccFound(mStrideSdmPcc); }
 }

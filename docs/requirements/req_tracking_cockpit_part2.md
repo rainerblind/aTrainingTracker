@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.128  
+**Version**: 1.0.130  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, rearview radar acquisition/alerts/tail-light control, Bluetooth/ANT+ connectivity, kinematic sensor fusion, HRV signal quality, and tracking cockpit resilience (Feature-Structured Pilot Domain — `ATT-9522` / Finding `C-08`).  
-**Total Requirements**: 52
+**Total Requirements**: 53
 
 ---
 
@@ -1926,6 +1926,37 @@
 • *Given* a Free-tier profile with a paired bike sensor ordered before a paired HRM in `Devices.db` and `0` active remote devices, *When* an HRM-scoped search executes, *Then* the bike sensor is skipped before quota evaluation and the paired HRM is instantiated and searched.
 • *Given* normal `ControlTracking` or `HrvRampTestViewModel` search initiation without a device-type filter extra, *When* `REQUEST_START_SEARCH_FOR_PAIRED_DEVICES` is received, *Then* full unscoped paired-device discovery runs identically to prior behavior.
 
+### REQ-SEN-044: Foot Pod Auto-Calibration (Online & Post-Workout ERTS), Per-Shoe Factor with Sensor Fallback & History Chart (`ATT-10477`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-044`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-004`, `SYSREQ-TRK-010`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `FootPodCalibrator.kt`, `RawFootPodDistanceProvider.kt`, `ANTRunSpeedDevice.java`, `BTLERunSpeedDevice.java`, `FootPodCalibrationSessionCoordinator.kt`, `FootPodPostWorkoutCalibrator.kt`, `FootPodCalibrationRecord.kt`, `FootPodCalibrationStore.kt`, `ItpmsLocationBridge.kt`, `PostWorkoutFinalizer.kt`, `ErtsPostWorkoutRecomputer.kt`, `DevicesDatabaseManager.java`, `EquipmentDbHelper.java`, `EquipmentRepository.kt`, `EquipmentReconciliationHelper.kt`, `DeviceData.kt`, `RawDeviceDataProvider.kt`, `DeviceDataRepository.kt`, `EditDeviceViewModel.kt`, `EditDeviceDialog.kt`, `FootPodCalibrationSection.kt`, `FootPodCalibrationHistoryChart.kt`, `EquipmentViewModel.kt`, `EquipmentTabsScreen.kt`, `EditEquipmentDialog.kt`, `Color.kt`, `values*/strings_footpod.xml`
+- **Localization Parity**: `14` new strings across all `9` locales (`values*/strings_footpod.xml`; `0` inline Unicode emojis; indexed format specifiers)
+- **Rationale**: Uncalibrated ANT+ and BLE running Foot Pods (`DeviceType.RUN_SPEED`) exhibit shoe- and stride-dependent scale error (~2–5%) that varies across shoes and midsole wear. Extending the proven bike wheel auto-calibration, history persistence, and Compose visualization paradigm to Foot Pods provides drift-free pace/distance without manual track calibration while handling dense forest canopy via post-workout ERTS refinement (`ATT-10477`).
+- **Description**:
+  - **REQ-SEN-044.1** (*Gated Scalar Kalman Calibrator & Glitch-Free Raw Pod Distance*): The system SHALL estimate a dimensionless foot pod scale factor `k` clamped to `[0.75, 1.30]` (default `1.0`) from `z = Δs_3D / Δd_pod_raw` via a pure-Kotlin scalar Kalman filter (`FootPodCalibrator`) with GNSS-accuracy-scaled variance `R`, gating out walking (`cadence < 65 spm` or `speed < 1.5 m/s`), steep slopes (`|slope| > 3.5%`), turns (`|yawRate| >= 4.0 deg/s` or bearing rate `>= 4.0 deg/s`), short intervals (`< 45.0 m`), poor online GNSS (`> 15.0 m`), and ratio outliers (`z !in [0.65, 1.45]`), while integrating incremental raw pod distance independently of `mCalibrationFactor` in `ANTRunSpeedDevice` and `BTLERunSpeedDevice` so calibration never chases its own updates and mid-run `CALIBRATION_FACTOR_CHANGED` broadcasts never cause distance jumps or drops.
+  - **REQ-SEN-044.2** (*Online Live Calibration & Post-Workout ERTS Refinement*): During outdoor running sessions (`TrackingMode.TRACKING`, non-indoor) and upon post-workout `ErtsPostWorkoutRecomputer` completion when Auto-Calibrate is enabled, the system SHALL execute online pre-EKF GNSS calibration (`ONLINE_GNSS`, emitting `BANALService.CALIBRATION_FACTOR_CHANGED` on convergence and flushing at workout finalization) and post-workout ERTS 3D-track refinement (`POST_WORKOUT_ERTS`, reconstructing raw pod deltas via the timestamped calibration timeline under identical running/cadence/slope/curvature gates).
+  - **REQ-SEN-044.3** (*Per-Shoe `(deviceId, equipmentId)` Persistence, Sensor Fallback, Auto-Calibrate Guard & Atomic Reconciliation*): The persistence layer SHALL symmetrically migrate `Devices.db` (`DB_VERSION = 19`, adding `footPodAutoCalibrate int DEFAULT 1` whose `OFF` state blocks all online/post-workout overwrites and auto history) and `Equipment.db` (`DB_VERSION = 7`, adding `FootPodCalibrationFactors` and nullable-`equipment_id` `FootPodCalibrationHistory`), resolving and persisting `(deviceId, equipmentId)` with automatic `CALIBRATION_FACTOR_CHANGED` sync on running-shoe link/switch/run start, falling back to `Devices.db` `calibrationFactor` (`equipment_id = NULL` history) when unlinked, atomically migrating/merging shoe factors and history inside `EquipmentReconciliationHelper` Phase 2, and cascading cleanup on equipment or device deletion.
+  - **REQ-SEN-044.4** (*Foot Pod Device Settings Controls*): In `EditDeviceDialog` for `DeviceType.RUN_SPEED`, `FootPodCalibrationSection` SHALL expose an Auto-Calibrate toggle (default `ON`), active calibration scope subtitle (linked shoe vs sensor fallback), locale-aware manual factor editor (`parseLocaleDecimal` + calculator), and Reset (`1.000`) action staged in `EditDeviceViewModel` draft and persisted strictly on Save (recording `MANUAL_OVERRIDE` / `MANUAL_RESET` and dispatching `CALIBRATION_FACTOR_CHANGED`, with zero writes on Cancel).
+  - **REQ-SEN-044.5** (*Compose Calibration Factor History Chart & 9-Locale Parity*): `FootPodCalibrationHistoryChart` SHALL render chronological calibration factor progression with auto-scaled `%.3f` Y-axis ticks, a dashed `1.000` baseline reference line, current converged factor with `%` delta vs `1.000`, localized non-overlapping X-axis date ticks, and `TTColor`-tokenized source markers/legend across Light, Dark, and AMOLED themes in both `EditEquipmentDialog` (running shoes with recorded history) and `EditDeviceDialog` (`DeviceType.RUN_SPEED`), backed by 9-locale `values*/strings_footpod.xml` parity (`0` inline Unicode emojis, indexed format specifiers).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-SEN-044` extending the bike wheel calibration & history pattern (`REQ-FIL-010`, `REQ-SEN-030`, `REQ-SEN-033`, `REQ-SEN-038`, `REQ-SEN-040`, `REQ-STB-048.3`, `REQ-UI-2799.2`) to `DeviceType.RUN_SPEED`.
+2. *Historical Origin & Commit Trace*: `ATT-131` (`REQ-FIL-010`), `ATT-7753`/`ATT-8422`/`ATT-9951`/`ATT-10036` (`REQ-SEN-030`/`033`/`038`), `ATT-10034` (`REQ-SEN-040`), `ATT-10135` (`REQ-STB-048.3`), `ATT-8125` (`REQ-UI-2799.2`).
+3. *Root Reason for Existing Formulation*: Service-level pre-EKF raw GNSS delivery works when `MainActivity` is unbound; single-tx `Equipment.db` Phase 2 reconciliation avoids cross-DB deadlocks; draft-only `EditDeviceDialog` Save/Cancel prevents partial persistence.
+4. *Preservation of Core Invariants*: Preserves all bike wheel calibration & iTPMS workflows, `ErtsPostWorkoutRecomputer` hardware-column immutability, `EditDeviceDialog` `de_DE` comma/dot input & Cancel zero-write contract, `DatabaseSchemaRegistry` direct `DB_VERSION` parity, and all `ArchitectureConformanceContractTest` monolith ceilings.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a paired ANT+ or BLE Foot Pod (`RUN_SPEED`) with Auto-Calibrate `ON` and a linked running shoe, *When* the athlete runs outdoors across qualified flat straight segments, *Then* `FootPodCalibrator` converges `k`, persists `(deviceId, shoeId)` with source `ONLINE_GNSS`, emits `CALIBRATION_FACTOR_CHANGED` without distance spikes, and appends a history entry.
+• *Given* a finished outdoor run recorded with a Foot Pod (`RUN_SPEED`), *When* `ErtsPostWorkoutRecomputer` finishes, *Then* `FootPodPostWorkoutCalibrator` refines `k` against the ERTS-smoothed 3D track, persists with source `POST_WORKOUT_ERTS`, and appends a history entry.
+• *Given* a Foot Pod with no linked shoe, *When* auto-calibration converges or a run starts, *Then* the factor is read/persisted in `Devices.db` `calibrationFactor` and history is stored with `equipment_id = NULL`.
+• *Given* Auto-Calibrate toggled `OFF`, *When* an outdoor run finishes online and post-workout ERTS passes, *Then* neither pass modifies the manual `calibrationFactor` or writes auto history.
+• *Given* a running shoe or Foot Pod with recorded history, *When* opening `EditEquipmentDialog` or `EditDeviceDialog`, *Then* `FootPodCalibrationHistoryChart` renders chronological progression with `%.3f` Y-axis, localized date X-axis, `1.000` baseline reference, and current value.
+• *Given* steep uphill/downhill (`|slope| > 3.5%`), walking (`cadence < 65` or `speed < 1.5 m/s`), or sharp turns (`|yawRate| >= 4.0 deg/s`), *When* online or post-workout calibration runs, *Then* those intervals are gated out and do not corrupt `k`.
+
 ---
 
 ## 8. Retired & Superseded Requirements (Traceability Archive)
@@ -2098,6 +2129,8 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.130` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Promoted `REQ-SEN-044` (`.1`–`.5`) to `[Verified]` following `100%` targeted unit/migration/UI/contract PASS (`FootPodCalibratorTest`, `FootPodPostWorkoutCalibratorTest`, `FootPodCalibrationDbAndMigrationTest`, `FootPodCalibrationUiAndChartTest`, `BTLERunSpeedDeviceTest`, `DevicesDatabaseManagerMigrationV14..V18Test`, `EquipmentDeduplicationMigrationTest`, `ItpmsCalibrationCarryOverStoreTest`, `ItpmsLocationBridgeAndSyncTest`, `EditDeviceDialogDraftLocaleRotationTest`, `EditDeviceWheelCircumferenceTest`, `TranslationParityTest`, `DatabaseSchemaRegistryParityContractTest`, `SqliteSchemaParityContractTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), `Rule 8.5` Light/Dark/AMOLED & `de` `360 dp` `1.3x` PNG inspection, SWE.2/3 doc parity, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10477/`. |
+| `1.0.129` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Added `[Planned]` `REQ-SEN-044` (`.1`–`.5`, linked to `TST-SEN-044` and `SYSREQ-TRK-001`/`004`/`010`) for dual-stage Foot Pod auto-calibration (online Kalman + post-workout ERTS), glitch-free incremental raw distance on `ANTRunSpeedDevice`/`BTLERunSpeedDevice`, `Devices.db` v19 `footPodAutoCalibrate` + `Equipment.db` v7 per-shoe factor/history & reconciliation migration, `FootPodCalibrationSection` draft controls, and `FootPodCalibrationHistoryChart` in both `EditEquipmentDialog` and `EditDeviceDialog` with 9-locale `strings_footpod.xml` parity. |
 | `1.0.128` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Promoted `REQ-CON-076` (`.1`–`.4`) to `[Verified]` following targeted unit/contract verification (`PairedDeviceSearchQueuePlannerTest`, `DeviceManagerSearchQueueTest`, `DeviceManagerQuotaClampingTest`, `BANALServiceLifecycleTest`, `BANALServiceSportInferenceTest`, `BanalServiceOffMainDbTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`, `ControlTrackingViewModelQuotaTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), SWE.3 `banal_service.md` (`v1.0.38`) parity, and `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10470/`. |
 | `1.0.127` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Added `[Planned]` `REQ-CON-076` (`.1`–`.4`, linked to `TST-CON-077`, `SYSREQ-TRK-001`/`002`/`012`) for HRM-scoped Morning HRV Check paired-device search, cold-bind delivery, idle BLE/ANT+ target isolation, active-search reprioritization (`READY` vs `TRACKING`/`PAUSED`), and unscoped workout/`HrvRampTestViewModel` preservation (`N/A - 0 string changes`). |
 | `1.0.126` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Promoted `REQ-SEN-043` (`.1`–`.5`) to `[Verified]` following `273/273` targeted PASS across `35` suites (incl. `BANALServiceSportInferenceTest`, `MySensorManagerGcDataResetTest`, `TrackerServiceFinalizationTest`, `MorningHrvCheckViewModelTest`, `ControlTrackingViewModelTest`, `SportTypeSelectorUiTest`, `TranslationParityTest`, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`), Light EN + Dark DE `Rule 8.5` PNG inspection, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10471/`. |

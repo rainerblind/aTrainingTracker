@@ -101,12 +101,12 @@ class DevicesDatabaseManagerMigrationV14Test {
         val rowId = upgradedDb.insert(DevicesDatabaseManager.DevicesDbHelper.DEVICES, null, preUpgradeValues)
         assertTrue(rowId > 0)
 
-        helper.onUpgrade(upgradedDb, 13, 14)
+        helper.onUpgrade(upgradedDb, 13, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
         // Idempotent re-invocation check
-        helper.onUpgrade(upgradedDb, 13, 14)
+        helper.onUpgrade(upgradedDb, 13, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
 
         val upgradedColumns = readTableColumns(upgradedDb)
-        assertEquals("onCreate and onUpgrade(13, 14) schemas must match", freshColumns, upgradedColumns)
+        assertEquals("onCreate and onUpgrade(13, latest) schemas must match", freshColumns, upgradedColumns)
         assertTrue(upgradedColumns.containsKey(DevicesDatabaseManager.DevicesDbHelper.POLAR_LIVE_IMU_ENABLED))
 
         upgradedDb.rawQuery(

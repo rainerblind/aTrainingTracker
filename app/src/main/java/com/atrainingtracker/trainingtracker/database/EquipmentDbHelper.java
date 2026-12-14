@@ -71,7 +71,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
     public static final String C_HISTORY_CIRCUMFERENCE_MM = "circumference_mm";
     public static final String C_HISTORY_SOURCE = "source";
     public static final String DB_NAME = "Equipment.db";
-    public static final int DB_VERSION = 6;
+    public static final int DB_VERSION = 7;
     public static final String INDEX_LINKS_EQUIPMENT_DEVICE = "idx_links_equipment_device";
     public static final String INDEX_EQUIPMENT_STRAVA_ID_UNIQUE = "idx_equipment_strava_id_unique";
     private static final String CREATE_INDEX_LINKS_UNIQUE =
@@ -804,6 +804,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         db.beginTransaction();
         try {
             db.delete(TABLE_WHEEL_CIRCUMFERENCE_HISTORY, C_HISTORY_EQUIPMENT_ID + "=?", new String[]{String.valueOf(id)});
+            FootPodCalibrationStore.deleteForEquipment(db, id);
             db.delete(LINKS, EQUIPMENT_ID + "=?", new String[]{String.valueOf(id)});
             db.delete(EQUIPMENT, C_ID + "=?", new String[]{String.valueOf(id)});
             db.setTransactionSuccessful();
@@ -811,6 +812,14 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
             db.endTransaction();
         }
         EquipmentRepository.notifyEquipmentLinksChanged(null);
+        EquipmentRepository.notifyFootPodCalibrationHistoryChanged(id);
+    }
+
+    /** Deletes all foot pod calibration factors & history rows for a deleted device (`REQ-SEN-044.3`). */
+    public void deleteFootPodCalibrationForDevice(long deviceId) {
+        if (deviceId <= 0L) return;
+        FootPodCalibrationStore.deleteForDevice(this.getWritableDatabase(), deviceId);
+        EquipmentRepository.notifyFootPodCalibrationHistoryChanged(null);
     }
 
 
@@ -1322,6 +1331,7 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
         db.execSQL(CREATE_WHEEL_CIRCUMFERENCE_HISTORY_TABLE);
         db.execSQL(CREATE_INDEX_LINKS_UNIQUE);
         db.execSQL(CREATE_INDEX_STRAVA_ID_UNIQUE);
+        FootPodCalibrationStore.createSchema(db);
 
         if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_EQUIPMENT_TABLE);
         if (DEBUG) Log.d(TAG, "onCreated sql: " + CREATE_LINKS_TABLE);
@@ -1351,6 +1361,9 @@ public class EquipmentDbHelper extends TrackingSQLiteOpenHelper {
                     + "AND " + C_ID + " NOT IN (SELECT MIN(" + C_ID + ") FROM " + EQUIPMENT
                     + " WHERE " + STRAVA_ID + " IS NOT NULL AND TRIM(" + STRAVA_ID + ") != '' GROUP BY " + STRAVA_ID + ")");
             db.execSQL(CREATE_INDEX_STRAVA_ID_UNIQUE);
+        }
+        if (oldVersion < 7) {
+            FootPodCalibrationStore.createSchema(db);
         }
         if (DEBUG) Log.d(TAG, "onUpgraded from " + oldVersion + " to " + newVersion);
     }

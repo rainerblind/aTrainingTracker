@@ -225,6 +225,11 @@ object ErtsPostWorkoutRecomputer {
             // 4. Update WorkoutSummaries.db (streams, polyline, total distance, ascent, extrema) & Laps.db
             updateWorkoutSummaries(context, workoutId, rawRows, smoothedOdometry, smoothedAltitude, rdPlan)
 
+            // 5. Fault-isolated post-workout ERTS foot pod calibration (REQ-SEN-044.2)
+            FootPodPostWorkoutCalibrator.calibratePostWorkoutSafely(
+                context, workoutId, samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
+            )
+
             Log.i(TAG, "Successfully completed ERTS post-workout recomputation for workout $workoutId ($baseFileName)")
             return@withContext true
         } catch (t: Throwable) {

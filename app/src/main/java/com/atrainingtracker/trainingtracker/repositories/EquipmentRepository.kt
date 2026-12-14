@@ -24,7 +24,12 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.tpms.ItpmsCalibrationCarryOverStore
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.database.ActiveRunShoe
 import com.atrainingtracker.trainingtracker.database.EquipmentDbHelper
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationRecord
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationSource
+import com.atrainingtracker.trainingtracker.database.FootPodCalibrationStore
+import com.atrainingtracker.trainingtracker.database.FootPodShoeCalibrationFactor
 import com.atrainingtracker.trainingtracker.database.SportTypeEquipmentLinkManager
 import com.atrainingtracker.trainingtracker.database.WheelCircumferenceRecord
 import com.atrainingtracker.trainingtracker.database.WheelPosition
@@ -40,6 +45,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import java.util.concurrent.atomic.AtomicBoolean
 
+@Suppress("TooManyFunctions")
 open class EquipmentRepository internal constructor(
     private val context: Context,
     private val dbHelper: EquipmentDbHelper? = null,
@@ -115,6 +121,67 @@ open class EquipmentRepository internal constructor(
         }
         return deleted
     }
+
+    /** Resolves unique active `RUN` shoe linked to [deviceId], or `null` (`REQ-SEN-044.3`). */
+    open fun resolveUniqueActiveRunShoeForDevice(deviceId: Long): ActiveRunShoe? {
+        val linkedIds = if (deviceId > 0L) {
+            equipmentDbHelper.getLinkedEquipmentIdsFromDeviceId(deviceId).toSet()
+        } else {
+            emptySet()
+        }
+        val unique = if (linkedIds.isEmpty()) {
+            null
+        } else {
+            equipmentDbHelper.getEquipmentItems(BSportType.RUN)
+                .filter { !it.isRetired && it.id in linkedIds }
+                .singleOrNull()
+        }
+        return unique?.let { ActiveRunShoe(id = it.id, name = it.name) }
+    }
+
+    open fun getFootPodShoeCalibrationFactor(deviceId: Long, equipmentId: Long): FootPodShoeCalibrationFactor? =
+        FootPodCalibrationStore.getShoeCalibrationFactor(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
+
+    open fun recordFootPodCalibration(
+        deviceId: Long, equipmentId: Long?, calibrationFactor: Double, timestampMs: Long,
+        source: FootPodCalibrationSource, workoutId: Long? = null,
+        qualifiedDistanceMeters: Double? = null, updateActiveFactor: Boolean = true
+    ): Long {
+        if (deviceId <= 0L || !calibrationFactor.isFinite()) return -1L
+        val db = equipmentDbHelper.writableDatabase
+        var rowId = -1L
+        db.beginTransaction()
+        try {
+            if (updateActiveFactor && equipmentId != null && equipmentId > 0L) {
+                FootPodCalibrationStore.upsertShoeCalibrationFactor(
+                    db, deviceId, equipmentId, calibrationFactor, timestampMs, source
+                )
+            }
+            rowId = FootPodCalibrationStore.insertHistory(
+                db, deviceId, equipmentId, timestampMs, calibrationFactor, source, workoutId, qualifiedDistanceMeters
+            )
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
+        }
+        if (rowId > 0L) notifyFootPodCalibrationHistoryChanged(equipmentId)
+        return rowId
+    }
+
+    open fun getFootPodCalibrationHistoryForEquipment(equipmentId: Long): List<FootPodCalibrationRecord> =
+        FootPodCalibrationStore.getHistoryForEquipment(equipmentDbHelper.readableDatabase, equipmentId)
+    open fun getFootPodCalibrationHistoryForDevice(
+        deviceId: Long, equipmentId: Long? = null
+    ): List<FootPodCalibrationRecord> =
+        FootPodCalibrationStore.getHistoryForDevice(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
+    open fun getFootPodFallbackHistoryForDevice(deviceId: Long): List<FootPodCalibrationRecord> =
+        FootPodCalibrationStore.getFallbackHistoryForDevice(equipmentDbHelper.readableDatabase, deviceId)
+    open fun hasPostWorkoutFootPodCalibration(deviceId: Long, workoutId: Long): Boolean =
+        FootPodCalibrationStore.hasPostWorkoutHistory(equipmentDbHelper.readableDatabase, deviceId, workoutId)
+    open fun getLatestFootPodHistoryTimestampMs(deviceId: Long, equipmentId: Long?): Long? =
+        FootPodCalibrationStore.getLatestHistoryTimestampMs(equipmentDbHelper.readableDatabase, deviceId, equipmentId)
+    open fun isRunShoeEquipment(equipmentId: Long): Boolean =
+        equipmentId > 0L && equipmentDbHelper.getEquipmentItems(BSportType.RUN).any { it.id == equipmentId }
 
     /**
      * Returns chronologically sorted wheel circumference history across all bikes linked to [deviceId],
@@ -242,6 +309,7 @@ open class EquipmentRepository internal constructor(
             Log.w(TAG, "Failed notifying BANALServiceRepository for deleted equipmentId=$equipmentId: ${e.message}")
         }
         notifyCircumferenceHistoryChanged(equipmentId)
+        notifyFootPodCalibrationHistoryChanged(equipmentId)
     }
 
     open fun getIdFromStravaId(stravaId: String): Long = equipmentDbHelper.getIdFromStravaId(stravaId)
@@ -342,6 +410,27 @@ open class EquipmentRepository internal constructor(
             }
         }
 
+        @Volatile
+        private var _footPodCalibrationHistoryChanged = MutableSharedFlow<Long?>(
+            extraBufferCapacity = 64,
+            onBufferOverflow = BufferOverflow.DROP_OLDEST
+        )
+
+        /** Reactive event stream emitting affected shoe ID (`null` for sensor/bulk updates) (`REQ-SEN-044.3`). */
+        @JvmStatic
+        val footPodCalibrationHistoryChanged: SharedFlow<Long?>
+            get() = _footPodCalibrationHistoryChanged.asSharedFlow()
+
+        @JvmStatic
+        @Suppress("TooGenericExceptionCaught")
+        fun notifyFootPodCalibrationHistoryChanged(equipmentId: Long? = null) {
+            try {
+                _footPodCalibrationHistoryChanged.tryEmit(equipmentId)
+            } catch (e: Exception) {
+                if (DEBUG) Log.w(TAG, "Failed to emit footPodCalibrationHistoryChanged event: ${e.message}")
+            }
+        }
+
         // The single, volatile instance of the repository.
         // @Volatile guarantees that writes to this field are immediately visible to other threads.
         @Volatile
@@ -397,6 +486,10 @@ open class EquipmentRepository internal constructor(
                     onBufferOverflow = BufferOverflow.DROP_OLDEST
                 )
                 _circumferenceHistoryChanged = MutableSharedFlow(
+                    extraBufferCapacity = 64,
+                    onBufferOverflow = BufferOverflow.DROP_OLDEST
+                )
+                _footPodCalibrationHistoryChanged = MutableSharedFlow(
                     extraBufferCapacity = 64,
                     onBufferOverflow = BufferOverflow.DROP_OLDEST
                 )

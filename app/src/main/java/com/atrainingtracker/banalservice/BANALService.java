@@ -235,6 +235,8 @@ public class BANALService
             if (intent != null && intent.getBooleanExtra(EXTRA_CLEAR_USER_SPORT_SELECTION, false)) {
                 clearUserSelectedSportType(false);
             }
+            com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                    .getInstance(context).syncActiveFactorsAsync();
         }
     };
     private static final class UserSportSelection {
@@ -1063,6 +1065,8 @@ public class BANALService
         cDeviceManager.addClockTickListener(mItpmsClockTickListener);
         cSensorManager.addWheelMeasurementListener(mItpmsWheelMeasurementListener);
         VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                .getInstance(this).startObserving();
 
         ContextCompat.registerReceiver(this, mStartSearchForPairedDevices, new IntentFilter(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, mNewLapReceiver, new IntentFilter(REQUEST_NEW_LAP), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -1107,6 +1111,8 @@ public class BANALService
         cFilterManager = null;
         cServiceInstance = null;
         cServiceContext = null;
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                .getInstance(this).stopObservingAndReset();
         synchronized (mUserSportLock) {
             mHaveUserSelectedSportType = false;
             mUserSportSelection = UserSportSelection.NONE;

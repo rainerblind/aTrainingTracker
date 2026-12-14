@@ -1,0 +1,24 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "273a6f18054533370aadaf0d01fb577afdee6f0c",
+  "files": {
+    "evidence_summary.json": "f05e5b3c5b2ec5951b0206376830a14ee75fed646aa0369c4a7904b11c4430d6",
+    "junit_summary.json": "5c9e1f0b770af31299df8b6da489897d206f04c40f7399039005a11711abfe1d",
+    "python_junit_summary.json": "2508a1068d7c2099ef61aa90fb6ce03950b5634795974b5a6eb6f4f387b3342e",
+    "screenshots/footpod_chart_light_dark_amoled.png": "cb3e641bd4d8affd041eba096952725300f6e01c0d9941bbf3ab51b9911bfa43",
+    "screenshots/footpod_section_de_360dp_1_3x.png": "58d0a2db55217375cbf63d051408088514c50f1a9bf4129d8a9e0d49749c4c96"
+  },
+  "generated_by": {
+    "script_sha256": "760460c2c4fbdf595af76892d3e4ea3e2bf42026c44cec13c4f3f82771305510",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "d71c1c70ad72eb2af267ee62328cf83e1c920c29",
+  "integrated_source_tree_sha": "36bfe957ca04435e1df930d6f8f9ac26fcd451bd1fdf9ccfdbbbee819f2e26ee",
+  "integrated_sprint": "sprint/2026-12-14_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "273a6f18054533370aadaf0d01fb577afdee6f0c",
+  "run_started_utc": "2026-12-13T17:14:45.375481+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10477"
+}

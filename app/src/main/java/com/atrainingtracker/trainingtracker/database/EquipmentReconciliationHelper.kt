@@ -227,6 +227,7 @@ object EquipmentReconciliationHelper {
             for (dupId in dupIds) {
                 migrateEquipmentLinks(db, canonicalId, dupId)
                 migrateWheelCircumferenceHistory(db, canonicalId, dupId)
+                FootPodCalibrationStore.migrateForDuplicateEquipment(db, canonicalId, dupId)
                 db.delete(EquipmentDbHelper.EQUIPMENT, "${EquipmentDbHelper.C_ID} = ?", arrayOf(dupId.toString()))
             }
             db.update(
@@ -339,6 +340,8 @@ object EquipmentReconciliationHelper {
                 .notifyEquipmentLinksChanged(null)
             com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
                 .notifyCircumferenceHistoryChanged(null)
+            com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+                .notifyFootPodCalibrationHistoryChanged(null)
         } catch (_: Throwable) {
             // Non-fatal in headless JVM tests without initialized repository flow
         }

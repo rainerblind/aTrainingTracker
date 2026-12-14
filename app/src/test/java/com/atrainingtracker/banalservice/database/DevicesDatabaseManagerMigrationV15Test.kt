@@ -111,10 +111,10 @@ class DevicesDatabaseManagerMigrationV15Test {
         val nulOnlyMfgId = insertRow(upgradedDb, "AA:BB:CC:DD:EE:31", "Bad Sensor\u0000", "\u0000")
         val emptyRowId = insertRow(upgradedDb, "AA:BB:CC:DD:EE:32", "", null)
 
-        helper.onUpgrade(upgradedDb, 14, 15)
+        helper.onUpgrade(upgradedDb, 14, DevicesDatabaseManager.DevicesDbHelper.DB_VERSION)
 
         val upgradedColumns = readTableColumns(upgradedDb)
-        assertEquals("onCreate and onUpgrade(14, 15) schemas must match", freshColumns, upgradedColumns)
+        assertEquals("onCreate and onUpgrade(14, latest) schemas must match", freshColumns, upgradedColumns)
 
         assertEquals("Polar H10 12345678" to "Polar Electro Oy", readNameAndMfg(upgradedDb, h10Id))
         assertEquals("Polar Sense A1B2C3D4" to "Polar Electro Oy", readNameAndMfg(upgradedDb, verityId))

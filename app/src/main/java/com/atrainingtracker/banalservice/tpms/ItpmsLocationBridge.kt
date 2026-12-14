@@ -32,6 +32,7 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.google.android.gms.maps.model.LatLng
 import kotlin.math.abs
 
@@ -92,6 +93,9 @@ object ItpmsLocationBridge {
         safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onWheelSensorDisconnected(sensorId) }
     }
     @JvmStatic fun onRawGnssLocation(context: Context?, location: Location?) {
+        if (location != null) {
+            dispatchFootPodRawGnssSample(context, location)
+        }
         val activeWheelDevices = if (location != null) resolveActiveTrackingWheelDevices() else null
         val incoming = if (location != null && activeWheelDevices != null) {
             buildPendingFix(context, location, activeWheelDevices)
@@ -116,6 +120,7 @@ object ItpmsLocationBridge {
         if (mode != TrackingMode.TRACKING) {
             if (mode == TrackingMode.READY) resetSessionState() else synchronized(stateLock) { pendingGnssFix = null }
             safeCall { BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsNonTrackingTick(mode) }
+            safeCall { FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()?.onNonTrackingMode(mode) }
         } else {
             dispatchTrackingClockTick(service, snapshot)
         }
@@ -200,6 +205,39 @@ object ItpmsLocationBridge {
     }
     private fun resolveActiveWheelDevices(dm: DeviceManager?): List<MyDevice> =
         safeCall { dm?.activeDevicesIncludingSpeedAndLocationDevices }?.filter { isItpmsWheelDevice(it) }.orEmpty()
+
+    private fun dispatchFootPodRawGnssSample(context: Context?, loc: Location) {
+        val dm = BANALService.getDeviceManager()
+        val ok = dm != null &&
+            safeCall { TrainingApplication.getTrackingMode() } == TrackingMode.TRACKING &&
+            safeCall { BANALService.isStaticIndoorMode() } != true
+        val runSpeedDevices = if (ok) {
+            safeCall { dm.activeDevicesIncludingSpeedAndLocationDevices }
+                ?.filter { it.deviceType == DeviceType.RUN_SPEED }.orEmpty()
+        } else {
+            emptyList()
+        }
+        val lat = if (runSpeedDevices.isNotEmpty()) safeCall { loc.latitude }?.takeIf { it.isFinite() } else null
+        val lon = if (lat != null) safeCall { loc.longitude }?.takeIf { it.isFinite() } else null
+        val coords = if (lat != null && lon != null) Pair(lat, lon) else null
+        val acc = if (coords != null) readNonNegFloat(loc, Location::hasAccuracy, Location::getAccuracy) else null
+        val ctx = if (acc != null) context ?: BANALService.getServiceContext() else null
+        if (coords != null && acc != null && ctx != null) {
+            safeCall {
+                FootPodCalibrationSessionCoordinator.getInstance(ctx).onRawGnssSample(
+                    runSpeedDevices = runSpeedDevices,
+                    latitude = coords.first,
+                    longitude = coords.second,
+                    accuracyMeters = acc,
+                    speedMps = readNonNegFloat(loc, Location::hasSpeed, Location::getSpeed),
+                    altitudeMeters = extractRawAltitudeMeters(loc),
+                    yawRateRadPerSec = readActiveDoubleSensor(SensorType.WORLD_YAW_RATE_radps),
+                    bearingDeg = readFiniteFloat(loc, Location::hasBearing, Location::getBearing),
+                    timestampMonoMs = resolveMonotonicTimestampMs(loc)
+                )
+            }
+        }
+    }
     private fun resolveMonotonicTimestampMs(loc: Location): Long {
         val now = safeCall { monotonicClockMsProvider() } ?: 0L
         val ns = safeCall { loc.elapsedRealtimeNanos } ?: 0L

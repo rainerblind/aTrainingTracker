@@ -1,0 +1,551 @@
+/*
+ * aTrainingTracker (ANT+ BTLE)
+ * Copyright (c) 2011 - 2026 Rainer Blind <rainer.blind@gmail.com>
+ *
+ * This program is free software: you can redistribute it and/or modify
+ * it under the terms of the GNU General Public License as published by
+ * the Free Software Foundation, either version 3 of the License, or
+ * (at your option) any later version.
+ *
+ * This program is distributed in the hope that it will be useful,
+ * but WITHOUT ANY WARRANTY; without even the implied warranty of
+ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+ * GNU General Public License for more details.
+ *
+ * You should have received a copy of the GNU General Public License
+ * along with this program.  If not, see https://www.gnu.org/licenses/gpl-3.0/>.
+ */
+
+package com.atrainingtracker.trainingtracker.database
+
+import android.content.Context
+import android.content.Intent
+import android.database.sqlite.SQLiteDatabase
+import android.util.Log
+import com.atrainingtracker.banalservice.BANALService
+import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
+import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
+import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
+import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
+import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+
+/**
+ * Post-workout ERTS foot pod calibration recomputer (`REQ-SEN-044.2`, `REQ-SEN-044.3`).
+ *
+ * Reconstructs raw foot pod distance deltas strictly from device-attributed `RUN_SPEED` columns
+ * (`DISTANCE_m (<devName>)` / `SPEED_mps (<devName>)` / `CADENCE (<devName>)`) using the
+ * timestamped calibration timeline so in-workout online updates are accurately un-scaled before
+ * running [FootPodCalibrator] against the ERTS-smoothed 3D trajectory.
+ */
+object FootPodPostWorkoutCalibrator {
+    private const val TAG = "FootPodPostWorkoutCal"
+    private const val MIN_ACCURACY_M = 2.0
+    private const val MAX_ACCURACY_M = 6.0
+    private const val ACCURACY_SCALE = 0.25
+    private const val MAX_PLAUSIBLE_DELTA_M = 100.0
+    private const val MAX_SAMPLE_DT_SEC = 10.0
+    private const val PERCENT_TO_RATIO = 100.0
+    private const val MS_PER_SECOND = 1000.0
+
+    @Volatile
+    internal var broadcastDispatcher: (Context, Intent) -> Unit = { ctx, intent -> ctx.sendBroadcast(intent) }
+
+    internal fun resetForTesting() {
+        broadcastDispatcher = { ctx, intent -> ctx.sendBroadcast(intent) }
+    }
+
+    internal data class DeviceSampleSeries(
+        val distancesM: List<Double?>,
+        val speedsMps: List<Double?>,
+        val cadencesSpm: List<Double?>
+    )
+
+    internal data class FactorTimelineEntry(
+        val timestampMs: Long,
+        val factor: Double
+    )
+
+    /** Fault-isolated entrypoint called by [ErtsPostWorkoutRecomputer]. */
+    @Suppress("LongParameterList")
+    internal fun calibratePostWorkoutSafely(
+        context: Context,
+        workoutId: Long,
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        pauseMask: BooleanArray
+    ) {
+        runCatching {
+            calibratePostWorkout(
+                context, workoutId, samplesDb, tableName, rawRows, smoothedOdometry, smoothedAltitude, pauseMask
+            )
+        }.onFailure { t ->
+            t.rethrowIfCancellation()
+            Log.w(TAG, "Post-workout foot pod calibration failed for workout $workoutId", t)
+        }
+    }
+
+    /**
+     * Runs fault-isolated post-workout ERTS calibration for every `RUN_SPEED` device active in
+     * [workoutId] with `footPodAutoCalibrate == true`.
+     *
+     * @return number of foot pods that produced a newly persisted `POST_WORKOUT_ERTS` calibration.
+     */
+    @Suppress("LongParameterList", "ReturnCount", "TooGenericExceptionCaught")
+    internal fun calibratePostWorkout(
+        context: Context,
+        workoutId: Long,
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>?,
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        pauseMask: BooleanArray
+    ): Int {
+        val validOdometry = smoothedOdometry
+            ?.takeIf { workoutId > 0L && rawRows.size >= 2 && it.size == rawRows.size }
+            ?: return 0
+        val appContext = context.applicationContext
+        val activeDeviceIds = ActiveDevicesDbHelper.getInstance(appContext)
+            .getDatabaseIdsOfActiveDevices(workoutId)
+        if (activeDeviceIds.isEmpty()) return 0
+
+        val devicesDb = DevicesDatabaseManager.getInstance(appContext)
+        val equipmentRepo = EquipmentRepository.getInstance(appContext)
+        val summariesDb = WorkoutSummariesDatabaseManager.getInstance(appContext)
+
+        val candidateDevices = activeDeviceIds.distinct().filter { deviceId ->
+            deviceId > 0L &&
+                devicesDb.getDeviceType(deviceId) == DeviceType.RUN_SPEED &&
+                devicesDb.isFootPodAutoCalibrateEnabled(deviceId)
+        }
+        if (candidateDevices.isEmpty()) return 0
+
+        val workoutEquipmentId = summariesDb.getLong(workoutId, WorkoutSummaries.EQUIPMENT_ID)
+            ?.takeIf { it > 0L && equipmentRepo.isRunShoeEquipment(it) }
+        val workoutStartMs = rawRows.first().timestampMs
+        val workoutEndMs = rawRows.last().timestampMs
+
+        var updatedCount = 0
+        for (deviceId in candidateDevices) {
+            try {
+                if (calibrateSingleDevice(
+                        appContext = appContext,
+                        devicesDb = devicesDb,
+                        equipmentRepo = equipmentRepo,
+                        workoutId = workoutId,
+                        deviceId = deviceId,
+                        verifiedWorkoutShoeId = workoutEquipmentId,
+                        workoutStartMs = workoutStartMs,
+                        workoutEndMs = workoutEndMs,
+                        samplesDb = samplesDb,
+                        tableName = tableName,
+                        rawRows = rawRows,
+                        smoothedOdometry = validOdometry,
+                        smoothedAltitude = smoothedAltitude,
+                        pauseMask = pauseMask
+                    )
+                ) {
+                    updatedCount++
+                }
+            } catch (t: Throwable) {
+                t.rethrowIfCancellation()
+                Log.w(TAG, "Post-workout foot pod calibration failed for device=$deviceId workout=$workoutId", t)
+            }
+        }
+        return updatedCount
+    }
+
+    @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod", "ReturnCount")
+    private fun calibrateSingleDevice(
+        appContext: Context,
+        devicesDb: DevicesDatabaseManager,
+        equipmentRepo: EquipmentRepository,
+        workoutId: Long,
+        deviceId: Long,
+        verifiedWorkoutShoeId: Long?,
+        workoutStartMs: Long,
+        workoutEndMs: Long,
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        smoothedOdometry: List<SmoothedOdometryPoint>,
+        smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
+        pauseMask: BooleanArray
+    ): Boolean {
+        // Idempotency guard: never emit duplicate POST_WORKOUT_ERTS entries for the same (device, workout).
+        if (equipmentRepo.hasPostWorkoutFootPodCalibration(deviceId, workoutId)) {
+            return false
+        }
+
+        val deviceName = devicesDb.getDeviceName(deviceId)?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return false
+
+        val series = readDeviceAttributedSeries(samplesDb, tableName, deviceName, rawRows.size)
+            ?: return false
+
+        // Live scope that actually scaled recorded DISTANCE_m (matches FootPodCalibrationSessionCoordinator):
+        // unique linked non-retired RUN shoe, else sensor fallback (null); ignores WorkoutSummaries.EQUIPMENT_ID.
+        val liveScopeEquipmentId = equipmentRepo.resolveUniqueActiveRunShoeForDevice(deviceId)?.id
+        // Persistence target scope: (1) verified RUN WorkoutSummaries.EQUIPMENT_ID,
+        // (2) unique linked non-retired RUN shoe, (3) null (sensor-level fallback).
+        val targetShoeId = verifiedWorkoutShoeId ?: liveScopeEquipmentId
+
+        val allDeviceHistoryAsc = equipmentRepo.getFootPodCalibrationHistoryForDevice(deviceId)
+        val liveHistoryAsc = allDeviceHistoryAsc.filter { it.equipmentId == liveScopeEquipmentId }
+        val targetHistoryAsc = allDeviceHistoryAsc.filter { it.equipmentId == targetShoeId }
+
+        val deviceFallbackFactor = sanitizeFactor(devicesDb.getCalibrationFactor(deviceId))
+        val livePreWorkoutFallback = resolveLivePreWorkoutFallbackFactor(
+            equipmentRepo = equipmentRepo,
+            deviceId = deviceId,
+            workoutId = workoutId,
+            liveScopeEquipmentId = liveScopeEquipmentId,
+            workoutStartMs = workoutStartMs,
+            deviceFallbackFactor = deviceFallbackFactor
+        )
+        val timeline = buildFactorTimeline(liveHistoryAsc, workoutStartMs, workoutEndMs, livePreWorkoutFallback)
+        val initialFactor = resolveFactorAt(timeline, workoutStartMs, livePreWorkoutFallback)
+        val rawCumulative = reconstructRawCumulativeDistance(rawRows, series, pauseMask, timeline, initialFactor)
+            ?: return false
+
+        val calibrator = FootPodCalibrator(initialFactor)
+        for (i in rawRows.indices) {
+            if (i > 0 && i < pauseMask.size && pauseMask[i]) {
+                calibrator.breakSegment()
+            }
+            val odom = smoothedOdometry[i]
+            val altPoint = smoothedAltitude?.getOrNull(i)
+            val rawRow = rawRows[i]
+            val effectiveAccuracyM = rawRow.accuracyM
+                ?.takeIf { it.isFinite() && it > 0.0 }
+                ?.let { (it * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M) }
+                ?: MIN_ACCURACY_M
+            val slopeRatio = altPoint?.slopePercent
+                ?.takeIf { it.isFinite() }
+                ?.let { it / PERCENT_TO_RATIO }
+
+            calibrator.processTelemetry(
+                lat = odom.latitude,
+                lon = odom.longitude,
+                elevationMeters = altPoint?.altitudeM,
+                rawPodCumulativeDistanceMeters = rawCumulative[i],
+                gnssAccuracyMeters = effectiveAccuracyM,
+                speedMps = odom.speedMps,
+                cadenceSpm = series.cadencesSpm.getOrNull(i),
+                yawRateRadPerSec = rawRow.yawRateRadPerSec,
+                bearingDeg = odom.bearingDeg,
+                explicitSlopeFraction = slopeRatio,
+                timestampMs = odom.timestampMs
+            )
+        }
+
+        if (!calibrator.isConverged) {
+            return false
+        }
+
+        val refinedFactor = sanitizeFactor(calibrator.calibrationFactor)
+        val qualifiedDist = calibrator.totalQualifiedDistanceMeters
+
+        // Staleness guard: ignore own-workout ONLINE_GNSS flush rows; block only genuinely newer calibrations.
+        val isStale = isNewerCalibrationPresent(
+            equipmentRepo = equipmentRepo,
+            deviceId = deviceId,
+            targetShoeId = targetShoeId,
+            workoutId = workoutId,
+            workoutEndMs = workoutEndMs,
+            targetHistoryAsc = targetHistoryAsc
+        )
+        val ownWorkoutOnlineMaxTs = targetHistoryAsc
+            .filter { it.workoutId == workoutId && it.source == FootPodCalibrationSource.ONLINE_GNSS }
+            .maxOfOrNull { it.timestampMs }
+        val recordTimestampMs = if (isStale) {
+            maxOf(workoutEndMs, 1L)
+        } else {
+            maxOf(workoutEndMs, ownWorkoutOnlineMaxTs ?: 0L, 1L)
+        }
+
+        if (targetShoeId != null) {
+            equipmentRepo.recordFootPodCalibration(
+                deviceId = deviceId,
+                equipmentId = targetShoeId,
+                calibrationFactor = refinedFactor,
+                timestampMs = recordTimestampMs,
+                source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+                workoutId = workoutId,
+                qualifiedDistanceMeters = qualifiedDist,
+                updateActiveFactor = !isStale
+            )
+        } else {
+            if (!isStale) {
+                devicesDb.setCalibrationFactor(deviceId, refinedFactor)
+            }
+            equipmentRepo.recordFootPodCalibration(
+                deviceId = deviceId,
+                equipmentId = null,
+                calibrationFactor = refinedFactor,
+                timestampMs = recordTimestampMs,
+                source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+                workoutId = workoutId,
+                qualifiedDistanceMeters = qualifiedDist,
+                updateActiveFactor = false
+            )
+        }
+
+        if (!isStale && targetShoeId == liveScopeEquipmentId) {
+            val intent = Intent(BANALService.CALIBRATION_FACTOR_CHANGED).apply {
+                putExtra(BANALService.DEVICE_ID, deviceId)
+                putExtra(BANALService.CALIBRATION_FACTOR, refinedFactor)
+                setPackage(appContext.packageName)
+            }
+            runCatching { broadcastDispatcher(appContext, intent) }
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun resolveLivePreWorkoutFallbackFactor(
+        equipmentRepo: EquipmentRepository,
+        deviceId: Long,
+        workoutId: Long,
+        liveScopeEquipmentId: Long?,
+        workoutStartMs: Long,
+        deviceFallbackFactor: Double
+    ): Double {
+        val sessionInitial = FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()
+            ?.getWorkoutInitialLiveFactor(workoutId, deviceId)
+        if (sessionInitial != null) return sanitizeFactor(sessionInitial)
+        if (liveScopeEquipmentId != null) {
+            val shoeRow = equipmentRepo.getFootPodShoeCalibrationFactor(deviceId, liveScopeEquipmentId)
+            if (shoeRow != null && shoeRow.updatedAtMs <= workoutStartMs) {
+                return sanitizeFactor(shoeRow.calibrationFactor)
+            }
+        }
+        return deviceFallbackFactor
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun isNewerCalibrationPresent(
+        equipmentRepo: EquipmentRepository,
+        deviceId: Long,
+        targetShoeId: Long?,
+        workoutId: Long,
+        workoutEndMs: Long,
+        targetHistoryAsc: List<FootPodCalibrationRecord>
+    ): Boolean {
+        val ownWorkoutOnlineTs = HashSet<Long>()
+        for (record in targetHistoryAsc) {
+            if (record.timestampMs > workoutEndMs) {
+                val isOwnWorkoutOnline = record.workoutId == workoutId &&
+                    record.source == FootPodCalibrationSource.ONLINE_GNSS
+                if (isOwnWorkoutOnline) {
+                    ownWorkoutOnlineTs.add(record.timestampMs)
+                } else {
+                    return true
+                }
+            }
+        }
+        if (targetShoeId != null) {
+            val existingShoe = equipmentRepo.getFootPodShoeCalibrationFactor(deviceId, targetShoeId)
+            if (existingShoe != null && existingShoe.updatedAtMs > workoutEndMs) {
+                val isOwnFlush = existingShoe.source == FootPodCalibrationSource.ONLINE_GNSS &&
+                    existingShoe.updatedAtMs in ownWorkoutOnlineTs
+                if (!isOwnFlush) return true
+            }
+        }
+        return false
+    }
+
+    /**
+     * Reads strictly device-attributed columns (`DISTANCE_m (<devName>)`, `SPEED_mps (<devName>)`,
+     * `CADENCE (<devName>)`) from [tableName]. Returns `null` if neither device-attributed distance
+     * nor device-attributed speed column exists (never falls back to canonical GPS columns).
+     */
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+    internal fun readDeviceAttributedSeries(
+        samplesDb: SQLiteDatabase,
+        tableName: String,
+        deviceName: String,
+        expectedRows: Int
+    ): DeviceSampleSeries? {
+        val distColName = "${SensorType.DISTANCE_m.name} ($deviceName)"
+        val speedColName = "${SensorType.SPEED_mps.name} ($deviceName)"
+        val cadenceColName = "${SensorType.CADENCE.name} ($deviceName)"
+
+        val availableCols = LinkedHashSet<String>()
+        samplesDb.rawQuery("PRAGMA table_info(${quoteIdentifier(tableName)})", null).use { c ->
+            val nameIdx = c.getColumnIndex("name")
+            if (nameIdx >= 0) {
+                while (c.moveToNext()) {
+                    c.getString(nameIdx)?.let { availableCols.add(it) }
+                }
+            }
+        }
+
+        val matchedDistCol = availableCols.firstOrNull { it.equals(distColName, ignoreCase = true) }
+        val matchedSpeedCol = availableCols.firstOrNull { it.equals(speedColName, ignoreCase = true) }
+        val matchedCadenceCol = availableCols.firstOrNull { it.equals(cadenceColName, ignoreCase = true) }
+
+        if (matchedDistCol == null && matchedSpeedCol == null) {
+            return null
+        }
+
+        val projection = mutableListOf(WorkoutSamplesDbHelper.C_ID)
+        matchedDistCol?.let { projection.add(quoteIdentifier(it)) }
+        matchedSpeedCol?.let { projection.add(quoteIdentifier(it)) }
+        matchedCadenceCol?.let { projection.add(quoteIdentifier(it)) }
+
+        val distList = ArrayList<Double?>(expectedRows)
+        val speedList = ArrayList<Double?>(expectedRows)
+        val cadenceList = ArrayList<Double?>(expectedRows)
+
+        samplesDb.query(
+            quoteIdentifier(tableName),
+            projection.toTypedArray(),
+            null,
+            null,
+            null,
+            null,
+            "${WorkoutSamplesDbHelper.C_ID} ASC"
+        ).use { cursor ->
+            val distIdx = matchedDistCol?.let { cursor.getColumnIndex(it) } ?: -1
+            val speedIdx = matchedSpeedCol?.let { cursor.getColumnIndex(it) } ?: -1
+            val cadenceIdx = matchedCadenceCol?.let { cursor.getColumnIndex(it) } ?: -1
+
+            while (cursor.moveToNext()) {
+                distList.add(readFiniteDouble(cursor, distIdx))
+                speedList.add(readFiniteDouble(cursor, speedIdx))
+                cadenceList.add(readFiniteDouble(cursor, cadenceIdx))
+            }
+        }
+
+        if (distList.size != expectedRows) {
+            return null
+        }
+        return DeviceSampleSeries(distList, speedList, cadenceList)
+    }
+
+    internal fun buildFactorTimeline(
+        historyAsc: List<FootPodCalibrationRecord>,
+        workoutStartMs: Long,
+        workoutEndMs: Long,
+        fallbackFactor: Double
+    ): List<FactorTimelineEntry> {
+        val entries = mutableListOf<FactorTimelineEntry>()
+        val preWorkout = historyAsc.lastOrNull { it.timestampMs <= workoutStartMs }
+        entries.add(
+            FactorTimelineEntry(
+                timestampMs = Long.MIN_VALUE,
+                factor = sanitizeFactor(preWorkout?.calibrationFactor ?: fallbackFactor)
+            )
+        )
+        historyAsc
+            .filter {
+                it.timestampMs in (workoutStartMs + 1L)..workoutEndMs &&
+                    it.source != FootPodCalibrationSource.POST_WORKOUT_ERTS
+            }
+            .forEach { record ->
+                entries.add(
+                    FactorTimelineEntry(
+                        timestampMs = record.timestampMs,
+                        factor = sanitizeFactor(record.calibrationFactor)
+                    )
+                )
+            }
+        return entries
+    }
+
+    internal fun resolveFactorAt(
+        timeline: List<FactorTimelineEntry>,
+        timestampMs: Long,
+        fallbackFactor: Double
+    ): Double {
+        var active = fallbackFactor
+        for (entry in timeline) {
+            if (entry.timestampMs <= timestampMs) {
+                active = entry.factor
+            } else {
+                break
+            }
+        }
+        return sanitizeFactor(active)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    internal fun reconstructRawCumulativeDistance(
+        rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
+        series: DeviceSampleSeries,
+        pauseMask: BooleanArray,
+        timeline: List<FactorTimelineEntry>,
+        fallbackFactor: Double
+    ): DoubleArray? {
+        val n = rawRows.size
+        val rawCumulative = DoubleArray(n)
+        var cumulativeRaw = 0.0
+        var lastCalibratedDist: Double? = null
+        var anyPodSignal = false
+
+        for (i in 0 until n) {
+            val ts = rawRows[i].timestampMs
+            val appliedFactor = resolveFactorAt(timeline, ts, fallbackFactor)
+            val dist = series.distancesM[i]
+            val spd = series.speedsMps[i]
+            val isPause = i > 0 && i < pauseMask.size && pauseMask[i]
+
+            if (isPause) {
+                lastCalibratedDist = dist
+                rawCumulative[i] = cumulativeRaw
+                continue
+            }
+
+            var deltaRaw = 0.0
+            if (dist != null) {
+                anyPodSignal = true
+                val prev = lastCalibratedDist
+                if (prev != null) {
+                    val deltaCal = dist - prev
+                    if (deltaCal >= 0.0 && deltaCal <= MAX_PLAUSIBLE_DELTA_M) {
+                        deltaRaw = deltaCal / appliedFactor
+                    }
+                }
+                lastCalibratedDist = dist
+            } else if (spd != null && i > 0) {
+                anyPodSignal = true
+                val dtSec = (ts - rawRows[i - 1].timestampMs) / MS_PER_SECOND
+                if (dtSec > 0.0 && dtSec <= MAX_SAMPLE_DT_SEC && spd >= 0.0) {
+                    val deltaCal = spd * dtSec
+                    if (deltaCal <= MAX_PLAUSIBLE_DELTA_M) {
+                        deltaRaw = deltaCal / appliedFactor
+                    }
+                }
+            }
+
+            cumulativeRaw += deltaRaw
+            rawCumulative[i] = cumulativeRaw
+        }
+
+        return if (anyPodSignal && cumulativeRaw > 0.0) rawCumulative else null
+    }
+
+    private fun readFiniteDouble(cursor: android.database.Cursor, index: Int): Double? {
+        if (index < 0 || cursor.isNull(index)) return null
+        return cursor.getDouble(index).takeIf { it.isFinite() }
+    }
+
+    private fun quoteIdentifier(name: String): String = "\"${name.replace("\"", "\"\"")}\""
+
+    private fun sanitizeFactor(raw: Double): Double =
+        if (raw.isFinite() && raw > 0.0) {
+            raw.coerceIn(FootPodCalibrator.MIN_CALIBRATION_FACTOR, FootPodCalibrator.MAX_CALIBRATION_FACTOR)
+        } else {
+            1.0
+        }
+}

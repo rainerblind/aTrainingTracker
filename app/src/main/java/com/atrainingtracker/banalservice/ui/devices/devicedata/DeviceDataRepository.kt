@@ -479,113 +479,144 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
      *
      * @param finalState The DeviceUiData object containing the desired final state.
      */
-    suspend fun updateDevice(finalState: DeviceUiData) {
-        // It's safer to run this logic on a background thread.
+    suspend fun updateDevice(
+        finalState: DeviceUiData,
+        preserveRunSpeedFallbackFactor: Boolean = false
+    ) {
         withContext(ioDispatcher) {
-            // We need to compare the finalState with the original state to see what changed.
             val originalState = getDeviceSnapshotById(finalState.id) ?: return@withContext
+            if (originalState == finalState) return@withContext
 
-            if (originalState == finalState) {
-                return@withContext
-            }
-
-            if (originalState.protocol == Protocol.BLUETOOTH_LE &&
-                originalState.deviceType == DeviceType.HRM &&
-                originalState.deviceName != finalState.deviceName
-            ) {
-                backfillLegacyPolarIdentityIfNeeded(originalState)
-                val mac = devicesDatabaseManager.getBluetoothMACAddress(finalState.id)?.takeIf { it.isNotBlank() }
-                if (mac != null &&
-                    PolarOfflineCapabilityStore.getDeviceType(application, mac) ==
-                    PolarOfflineCapabilityStore.PolarDeviceType.UNKNOWN &&
-                    !PolarOfflineCapabilityStore.isConfirmedNonPolarGatt(application, mac) &&
-                    !PolarOfflineCapabilityStore.hasPolarServiceCapability(application, mac) &&
-                    !PolarOfflineCapabilityStore.hasOfflineRecordingCapability(application, mac)
-                ) {
-                    PolarOfflineCapabilityStore.suppressLegacyNameHeuristicIfUnknown(application, mac)
-                }
-            }
-
-            // update the device in the main device database via domain method (§2.5, REQ-SET-147.5)
-            val values = createContentValuesForUpdate(originalState, finalState)
+            handlePolarRenameHeuristic(originalState, finalState)
+            val values = createContentValuesForUpdate(originalState, finalState, preserveRunSpeedFallbackFactor)
             if (values.size() > 0) {
                 devicesDatabaseManager.updateDeviceFields(finalState.id, values)
             }
 
-            // Update the local StateFlow immediately before dispatching link-change notifications
-            // so async DB refreshes (refreshDeviceFromDb / loadAllDevices) are never overwritten.
+            val storedUiState = if (preserveRunSpeedFallbackFactor && finalState.deviceType == DeviceType.RUN_SPEED) {
+                finalState.copy(calibrationFactor = originalState.calibrationFactor)
+            } else {
+                finalState
+            }
             _allDevices.update { currentList ->
-                currentList.map { if (it.id == finalState.id) finalState else it }
+                currentList.map { if (it.id == finalState.id) storedUiState else it }
             }
 
-            // update linked equipment and wheel positions when necessary (REQ-SEN-031.3, REQ-UI-2808)
-            val canLinkEquipment = supportsEquipmentLinking(finalState.protocol, finalState.deviceType)
-            val equipmentLinksModified = canLinkEquipment && originalState.linkedEquipment != finalState.linkedEquipment
-            val wheelPositionsModified = canLinkEquipment && isWheelSpeedSensor(finalState.deviceType) &&
-                originalState.linkedWheelPositions != finalState.linkedWheelPositions
+            val equipmentLinksModified = persistEquipmentLinksForUpdate(originalState, finalState)
+            dispatchDeviceUpdateBroadcasts(
+                originalState,
+                finalState,
+                preserveRunSpeedFallbackFactor,
+                equipmentLinksModified
+            )
+        }
+    }
 
-            if (equipmentLinksModified || wheelPositionsModified) {
-                if (isWheelSpeedSensor(finalState.deviceType)) {
-                    val removedEquipment = originalState.linkedEquipment.filter { it !in finalState.linkedEquipment }
-                    for (eqName in removedEquipment) {
-                        val eqId = equipmentDbHelper.getEquipmentId(eqName)
-                        if (eqId > 0L) {
-                            equipmentRepository.setDeviceLink(eqId, finalState.id, false)
-                        }
-                    }
-                    for (eqName in finalState.linkedEquipment) {
-                        val eqId = equipmentDbHelper.getEquipmentId(eqName)
-                        if (eqId > 0L) {
-                            val targetPos = finalState.linkedWheelPositions[eqName] ?: WheelPosition.UNSPECIFIED
-                            equipmentRepository.setWheelSensorLink(
-                                equipmentId = eqId,
-                                sensorId = finalState.id,
-                                wheelPosition = targetPos,
-                                swapConflict = true
-                            )
-                        }
-                    }
-                    // Reload all devices so unswapped wheel sensors also refresh wheelPositionConflicts
-                    EquipmentRepository.notifyEquipmentLinksChanged(null)
-                } else if (equipmentLinksModified) {
-                    equipmentDbHelper.setEquipmentLinks(
-                        finalState.id.toInt(),
-                        finalState.linkedEquipment
-                    )
-                }
-            }
+    private fun handlePolarRenameHeuristic(originalState: DeviceUiData, finalState: DeviceUiData) {
+        val renamedBleHrm = originalState.protocol == Protocol.BLUETOOTH_LE &&
+            originalState.deviceType == DeviceType.HRM &&
+            originalState.deviceName != finalState.deviceName
+        if (!renamedBleHrm) return
+        backfillLegacyPolarIdentityIfNeeded(originalState)
+        val mac = devicesDatabaseManager.getBluetoothMACAddress(finalState.id)?.takeIf { it.isNotBlank() }
+        val isUnknownPolar = mac != null &&
+            PolarOfflineCapabilityStore.getDeviceType(application, mac) ==
+            PolarOfflineCapabilityStore.PolarDeviceType.UNKNOWN &&
+            !PolarOfflineCapabilityStore.isConfirmedNonPolarGatt(application, mac) &&
+            !PolarOfflineCapabilityStore.hasPolarServiceCapability(application, mac) &&
+            !PolarOfflineCapabilityStore.hasOfflineRecordingCapability(application, mac)
+        if (isUnknownPolar) {
+            PolarOfflineCapabilityStore.suppressLegacyNameHeuristicIfUnknown(application, mac!!)
+        }
+    }
 
-            // send broadcasts
-            if (originalState.wheelCircumference != finalState.wheelCircumference) {
-                sendCalibrationChangedBroadcast(
-                    finalState.id,
-                    finalState.wheelCircumference?.div(1000.0)
-                )
+    private fun persistEquipmentLinksForUpdate(originalState: DeviceUiData, finalState: DeviceUiData): Boolean {
+        val canLink = supportsEquipmentLinking(finalState.protocol, finalState.deviceType)
+        val linksModified = canLink && originalState.linkedEquipment != finalState.linkedEquipment
+        val wheelPosModified = canLink && isWheelSpeedSensor(finalState.deviceType) &&
+            originalState.linkedWheelPositions != finalState.linkedWheelPositions
+        if (!linksModified && !wheelPosModified) return false
+
+        if (isWheelSpeedSensor(finalState.deviceType)) {
+            persistWheelSensorLinks(originalState, finalState)
+        } else if (linksModified) {
+            equipmentDbHelper.setEquipmentLinks(finalState.id.toInt(), finalState.linkedEquipment)
+            if (finalState.deviceType == DeviceType.RUN_SPEED) {
+                EquipmentRepository.notifyEquipmentLinksChanged(null)
             }
-            val wasUnpaired = originalState.isPaired && !finalState.isPaired
-            val baselineExplicitlyReset =
-                originalState.baselineCircumference != finalState.baselineCircumference &&
-                    (finalState.baselineCircumference ?: 0.0) <= 0.0
-            if (wasUnpaired || baselineExplicitlyReset) {
-                ItpmsCalibrationCarryOverStore.clearForDevice(application, finalState.id)
-                if (wasUnpaired) {
-                    BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsDeviceUnpairedOrDeleted(finalState.id)
-                }
+        }
+        return linksModified
+    }
+
+    private fun persistWheelSensorLinks(originalState: DeviceUiData, finalState: DeviceUiData) {
+        for (eqName in originalState.linkedEquipment.filter { it !in finalState.linkedEquipment }) {
+            val eqId = equipmentDbHelper.getEquipmentId(eqName)
+            if (eqId > 0L) equipmentRepository.setDeviceLink(eqId, finalState.id, false)
+        }
+        for (eqName in finalState.linkedEquipment) {
+            val eqId = equipmentDbHelper.getEquipmentId(eqName)
+            if (eqId > 0L) {
+                val targetPos = finalState.linkedWheelPositions[eqName] ?: WheelPosition.UNSPECIFIED
+                equipmentRepository.setWheelSensorLink(eqId, finalState.id, targetPos, swapConflict = true)
             }
-            if (originalState.isPaired != finalState.isPaired) {
-                if (!finalState.isPaired) {
-                    val mac = devicesDatabaseManager.getBluetoothMACAddress(finalState.id)
-                    com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
-                        .forceDisconnectDevice(application, mac, null)
-                }
-                sendPairingChangedBroadcast(finalState.id, finalState.isPaired)
+        }
+        EquipmentRepository.notifyEquipmentLinksChanged(null)
+    }
+
+    private fun dispatchDeviceUpdateBroadcasts(
+        originalState: DeviceUiData,
+        finalState: DeviceUiData,
+        preserveRunSpeedFallbackFactor: Boolean,
+        equipmentLinksModified: Boolean
+    ) {
+        if (originalState.wheelCircumference != finalState.wheelCircumference) {
+            sendCalibrationChangedBroadcast(finalState.id, finalState.wheelCircumference?.div(1000.0))
+        }
+        dispatchRunSpeedSyncIfNeeded(originalState, finalState, preserveRunSpeedFallbackFactor, equipmentLinksModified)
+        handleItpmsAndPairingBroadcasts(originalState, finalState)
+    }
+
+    private fun dispatchRunSpeedSyncIfNeeded(
+        originalState: DeviceUiData,
+        finalState: DeviceUiData,
+        preserveRunSpeedFallbackFactor: Boolean,
+        equipmentLinksModified: Boolean
+    ) {
+        if (finalState.deviceType != DeviceType.RUN_SPEED) return
+        if (!preserveRunSpeedFallbackFactor && originalState.calibrationFactor != finalState.calibrationFactor) {
+            sendCalibrationChangedBroadcast(finalState.id, finalState.calibrationFactor)
+        }
+        if (equipmentLinksModified || originalState.footPodAutoCalibrate != finalState.footPodAutoCalibrate) {
+            runCatching {
+                com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                    .getInstance(application).syncFactorForDeviceNow(finalState.id)
             }
-            if (originalState.polarLiveImuEnabled != finalState.polarLiveImuEnabled) {
-                sendPolarLiveImuChangedBroadcast(finalState.id, finalState.polarLiveImuEnabled)
+        }
+    }
+
+    private fun handleItpmsAndPairingBroadcasts(originalState: DeviceUiData, finalState: DeviceUiData) {
+        val wasUnpaired = originalState.isPaired && !finalState.isPaired
+        val baselineReset = originalState.baselineCircumference != finalState.baselineCircumference &&
+            (finalState.baselineCircumference ?: 0.0) <= 0.0
+        if (wasUnpaired || baselineReset) {
+            ItpmsCalibrationCarryOverStore.clearForDevice(application, finalState.id)
+            if (wasUnpaired) {
+                BANALServiceRepository.getExistingInstanceOrNull()?.onItpmsDeviceUnpairedOrDeleted(finalState.id)
             }
-            if (originalState.baselineCircumference != finalState.baselineCircumference) {
-                notifyBaselineCircumferenceChanged(finalState.id)
+        }
+        if (originalState.isPaired != finalState.isPaired) {
+            if (!finalState.isPaired) {
+                val mac = devicesDatabaseManager.getBluetoothMACAddress(finalState.id)
+                com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
+                    .forceDisconnectDevice(application, mac, null)
             }
+            sendPairingChangedBroadcast(finalState.id, finalState.isPaired)
+        }
+        if (originalState.polarLiveImuEnabled != finalState.polarLiveImuEnabled) {
+            sendPolarLiveImuChangedBroadcast(finalState.id, finalState.polarLiveImuEnabled)
+        }
+        if (originalState.baselineCircumference != finalState.baselineCircumference) {
+            notifyBaselineCircumferenceChanged(finalState.id)
         }
     }
 
@@ -642,34 +673,106 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
     /**
      * A helper function to create a ContentValues object containing only the fields that have changed.
      */
-    private fun createContentValuesForUpdate(original: DeviceUiData, final: DeviceUiData): ContentValues {
-        return ContentValues().apply {
-            if (original.deviceName != final.deviceName) {
-                put(DevicesDatabaseManager.DevicesDbHelper.NAME, BleDisStringSanitizer.sanitize(final.deviceName) ?: "")
-            }
-            if (original.isPaired != final.isPaired) {
-                put(DevicesDatabaseManager.DevicesDbHelper.PAIRED, if (final.isPaired) 1 else 0)
-            }
+    private fun createContentValuesForUpdate(
+        original: DeviceUiData,
+        final: DeviceUiData,
+        preserveRunSpeedFallbackFactor: Boolean = false
+    ): ContentValues = ContentValues().apply {
+        if (original.deviceName != final.deviceName) {
+            put(DevicesDatabaseManager.DevicesDbHelper.NAME, BleDisStringSanitizer.sanitize(final.deviceName) ?: "")
+        }
+        putBoolIfChanged(DevicesDatabaseManager.DevicesDbHelper.PAIRED, original.isPaired, final.isPaired)
+        putCalibrationIfChanged(original, final, preserveRunSpeedFallbackFactor)
+        putBoolIfChanged(
+            DevicesDatabaseManager.DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING,
+            original.polarH10OfflineRecording,
+            final.polarH10OfflineRecording
+        )
+        putBoolIfChanged(
+            DevicesDatabaseManager.DevicesDbHelper.POLAR_LIVE_IMU_ENABLED,
+            original.polarLiveImuEnabled,
+            final.polarLiveImuEnabled
+        )
+        putBoolIfChanged(
+            DevicesDatabaseManager.DevicesDbHelper.FOOT_POD_AUTO_CALIBRATE,
+            original.footPodAutoCalibrate,
+            final.footPodAutoCalibrate
+        )
+    }
 
-            // This handles both wheel circumference and run factor by converting them to the base calibration value
-            val originalCalib = getAsCalibrationValue(original)
-            val finalCalib = getAsCalibrationValue(final)
-            if (originalCalib != finalCalib) {
-                put(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, finalCalib)
-            }
+    private fun ContentValues.putBoolIfChanged(col: String, original: Boolean, final: Boolean) {
+        if (original != final) put(col, if (final) 1 else 0)
+    }
 
-            if (original.baselineCircumference != final.baselineCircumference) {
-                put(DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE, final.baselineCircumference ?: 0.0)
-            }
+    private fun ContentValues.putCalibrationIfChanged(
+        original: DeviceUiData,
+        final: DeviceUiData,
+        preserveRunSpeedFallbackFactor: Boolean
+    ) {
+        val skipFallback = final.deviceType == DeviceType.RUN_SPEED && preserveRunSpeedFallbackFactor
+        val finalCalib = getAsCalibrationValue(final)
+        if (!skipFallback && getAsCalibrationValue(original) != finalCalib) {
+            put(DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, finalCalib)
+        }
+        if (original.baselineCircumference != final.baselineCircumference) {
+            put(DevicesDatabaseManager.DevicesDbHelper.BASELINE_CIRCUMFERENCE, final.baselineCircumference ?: 0.0)
+        }
+    }
 
-            if (original.polarH10OfflineRecording != final.polarH10OfflineRecording) {
-                put(DevicesDatabaseManager.DevicesDbHelper.POLAR_H10_OFFLINE_RECORDING, if (final.polarH10OfflineRecording) 1 else 0)
+    /**
+     * Persists a manual foot pod calibration override or `1.000` reset (`REQ-SEN-044.3`, `.4`).
+     * Routes to `FootPodCalibrationFactors(deviceId, activeShoeId)` without mutating `Devices.db`
+     * sensor fallback when [activeShoeId] is non-null, or updates `Devices.db` sensor fallback when
+     * [activeShoeId] is null. Always appends a history record and broadcasts
+     * [BANALService.CALIBRATION_FACTOR_CHANGED].
+     */
+    suspend fun saveFootPodCalibration(
+        deviceId: Long,
+        activeShoeId: Long?,
+        calibrationFactor: Double,
+        isManualReset: Boolean,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        withContext(ioDispatcher) {
+            val clamped = calibrationFactor.coerceIn(
+                com.atrainingtracker.banalservice.odometry.FootPodCalibrator.MIN_CALIBRATION_FACTOR,
+                com.atrainingtracker.banalservice.odometry.FootPodCalibrator.MAX_CALIBRATION_FACTOR
+            )
+            val source = if (isManualReset) {
+                com.atrainingtracker.trainingtracker.database.FootPodCalibrationSource.MANUAL_RESET
+            } else {
+                com.atrainingtracker.trainingtracker.database.FootPodCalibrationSource.MANUAL_OVERRIDE
             }
-
-            if (original.polarLiveImuEnabled != final.polarLiveImuEnabled) {
-                put(DevicesDatabaseManager.DevicesDbHelper.POLAR_LIVE_IMU_ENABLED, if (final.polarLiveImuEnabled) 1 else 0)
+            if (activeShoeId != null && activeShoeId > 0L) {
+                equipmentRepository.recordFootPodCalibration(
+                    deviceId = deviceId,
+                    equipmentId = activeShoeId,
+                    calibrationFactor = clamped,
+                    timestampMs = timestampMs,
+                    source = source,
+                    workoutId = null,
+                    qualifiedDistanceMeters = null,
+                    updateActiveFactor = true
+                )
+            } else {
+                devicesDatabaseManager.setCalibrationFactor(deviceId, clamped)
+                equipmentRepository.recordFootPodCalibration(
+                    deviceId = deviceId,
+                    equipmentId = null,
+                    calibrationFactor = clamped,
+                    timestampMs = timestampMs,
+                    source = source,
+                    workoutId = null,
+                    qualifiedDistanceMeters = null,
+                    updateActiveFactor = false
+                )
             }
-
+            sendCalibrationChangedBroadcast(deviceId, clamped)
+            runCatching {
+                com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+                    .getInstance(application).syncFactorForDeviceNow(deviceId)
+            }
+            refreshDeviceFromDb(deviceId)
         }
     }
 
@@ -718,6 +821,7 @@ class DeviceDataRepository @androidx.annotation.VisibleForTesting internal const
             }
             withContext(ioDispatcher) {
                 runCatching { ItpmsCalibrationCarryOverStore.clearForDevice(application, deviceId) }
+                runCatching { equipmentDbHelper.deleteFootPodCalibrationForDevice(deviceId) }
                 runCatching { equipmentDbHelper.removeAllLinksForDevice(deviceId) }
                     .onFailure { err ->
                         runCatching { Log.w(TAG, "Error removing links for device $deviceId: ${err.message}") }
