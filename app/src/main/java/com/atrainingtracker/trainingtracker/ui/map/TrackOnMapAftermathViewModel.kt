@@ -84,6 +84,7 @@ data class AftermathMapUIState(
     val hrvTelemetryPath: List<PathPoint> = emptyList(),
     val hrvDurabilityResult: HrvDurabilityResult? = null,
     val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
+    val singleSourceNames: Map<TelemetryMetricType, String> = emptyMap(),
     val hrThresholds: HeartRateZoneThresholds? = null,
     val powerThresholds: PowerZoneThresholds? = null,
     val recentSessions: List<HrvSessionThreshold> = emptyList(),
@@ -370,6 +371,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                             tracks = tracksToSet,
                             availableTrackTypes = fullTracks.map { it.type }.toSet(),
                             multiSensorOverlays = telemetry?.multiSensorOverlays ?: emptyMap(),
+                            singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
                             activityCarriageTimeline = telemetry?.activityCarriageTimeline,
                             hrvTelemetryPath = effectiveHrvPath,
                             hrvDurabilityResult = effectiveDurability
@@ -399,6 +401,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                         current.copy(
                             telemetryPath = telemetryPoints,
                             multiSensorOverlays = tracklessOverlays,
+                            singleSourceNames = telemetry?.singleSourceNames ?: emptyMap(),
                             activityCarriageTimeline = telemetry?.activityCarriageTimeline,
                             hrvTelemetryPath = effectiveHrvPath,
                             hrvDurabilityResult = effectiveDurability

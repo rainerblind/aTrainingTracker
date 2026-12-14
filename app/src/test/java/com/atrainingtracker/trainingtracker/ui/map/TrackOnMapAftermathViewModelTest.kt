@@ -801,4 +801,52 @@ class TrackOnMapAftermathViewModelTest {
         assertEquals(com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvDurabilityStatus.VALID, stateFallback.hrvDurabilityResult?.status)
         assertEquals(901L, stateFallback.hrvDurabilityResult?.freshMatchedSeconds)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-052.6")
+    fun loadAftermathData_propagatesTracklessSingleSourceNamesAndResetsOnWorkoutSwitch() = runTest {
+        val indoorPoints = listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(0.0, 0.0), timeSec = 0L, hr = 142, power = 210),
+            PathPoint(distance = 0.0, latLng = LatLng(0.0, 0.0), timeSec = 10L, hr = 146, power = 225)
+        )
+        val expectedSources = mapOf(
+            TelemetryMetricType.HEART_RATE to "Polar H10",
+            TelemetryMetricType.POWER to "Assioma Duo"
+        )
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(104841L, BSportType.BIKE) } returns
+            WorkoutRepository.WorkoutDetailTelemetry(
+                tracks = emptyMap(),
+                hrZoneDistribution = null,
+                powerZoneDistribution = null,
+                singleSourceNames = expectedSources
+            )
+        coEvery { mockWorkoutRepo.loadTracklessWorkoutTelemetry(104841L) } returns (indoorPoints to emptyMap())
+
+        val viewModel = TrackOnMapAftermathViewModel(mockApplication, ioDispatcher = testDispatcher)
+        viewModel.loadAftermathData(createWorkout(104841L).copy(bSportType = BSportType.BIKE, mapPolyline = ""))
+        advanceUntilIdle()
+
+        val tracklessState = viewModel.uiState.value
+        assertEquals(2, tracklessState.telemetryPath.size)
+        assertEquals(expectedSources, tracklessState.singleSourceNames)
+
+        // Switching to a different legacy workout (!isSameWorkout) must reset stale singleSourceNames cleanly
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(104842L, BSportType.RUN) } returns
+            WorkoutRepository.WorkoutDetailTelemetry(
+                tracks = emptyMap(),
+                hrZoneDistribution = null,
+                powerZoneDistribution = null,
+                singleSourceNames = emptyMap()
+            )
+        coEvery { mockWorkoutRepo.loadTracklessWorkoutTelemetry(104842L) } returns (emptyList<PathPoint>() to emptyMap())
+
+        viewModel.loadAftermathData(createWorkout(104842L).copy(bSportType = BSportType.RUN, mapPolyline = ""))
+        // Immediate Phase 1 reset before IO coroutine completes
+        assertTrue(
+            "Switching workouts (!isSameWorkout) must clear singleSourceNames immediately",
+            viewModel.uiState.value.singleSourceNames.isEmpty()
+        )
+        advanceUntilIdle()
+        assertTrue(viewModel.uiState.value.singleSourceNames.isEmpty())
+    }
 }

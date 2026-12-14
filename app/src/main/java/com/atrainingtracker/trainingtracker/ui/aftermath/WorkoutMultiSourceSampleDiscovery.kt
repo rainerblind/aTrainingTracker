@@ -160,8 +160,38 @@ object WorkoutMultiSourceSampleDiscovery {
     }
 
     /**
-     * Maps overlay-eligible metrics (`ALTITUDE`, `SPEED_mps`, `SLOPE`, `HR`, `POWER`, `CADENCE`)
-     * that have at least 2 distinct source columns (`REQ-PER-042.1`, `REQ-PER-044.2`).
+     * Resolves the normalized display name of the single named source column for [sensorType]
+     * when `sources.size == 1` (`REQ-PER-044.6`, `ATT-10484`).
+     *
+     * Returns `null` when 0 named source columns exist (legacy/imported canonical-only workouts)
+     * or when `>= 2` named source columns exist (handled by multi-source comparison overlays).
+     */
+    fun resolveSingleSourceName(
+        existingColumns: Collection<String>,
+        sensorType: SensorType
+    ): String? {
+        val sources = discoverNamedSourceColumns(existingColumns, sensorType)
+        return if (sources.size == 1) sources.single().first else null
+    }
+
+    /**
+     * Maps telemetry metrics that have exactly 1 named source column to their normalized display
+     * name (`REQ-PER-044.6`, `ATT-10484`).
+     */
+    fun discoverSingleSourceNames(
+        existingColumns: Collection<String>
+    ): Map<TelemetryMetricType, String> {
+        val result = linkedMapOf<TelemetryMetricType, String>()
+        for ((sensorType, metricType) in OVERLAY_SENSOR_MAPPINGS) {
+            resolveSingleSourceName(existingColumns, sensorType)?.let { result[metricType] = it }
+        }
+        return result
+    }
+
+    /**
+     * Maps overlay-eligible metrics (`ALTITUDE`, `SPEED_mps`, `SLOPE`, `HR`, `POWER`, `CADENCE`,
+     * Running Dynamics, `TEMPERATURE`) that have at least 2 distinct source columns
+     * (`REQ-PER-042.1`, `REQ-PER-044.2`).
      */
     fun discoverMultiSourceOverlayColumns(
         existingColumns: Collection<String>
@@ -272,10 +302,32 @@ object WorkoutMultiSourceSampleDiscovery {
         return list
     }
 
+    internal fun buildOverlaySeriesByMetric(
+        accumulators: List<OverlaySeriesAccumulator>
+    ): Map<TelemetryMetricType, List<TelemetrySourceSeries>> =
+        accumulators.mapNotNull { it.build() }.groupBy { it.metricType }
+
+    internal fun selectMultiSourceOverlays(
+        grouped: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+    ): Map<TelemetryMetricType, List<TelemetrySourceSeries>> =
+        grouped.filterValues { it.size >= 2 }
+
+    internal fun resolveSingleSourceNames(
+        existingColumns: Collection<String>,
+        groupedOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>>
+    ): Map<TelemetryMetricType, String> {
+        val result = linkedMapOf<TelemetryMetricType, String>()
+        result.putAll(discoverSingleSourceNames(existingColumns))
+        for ((metricType, seriesList) in groupedOverlays) {
+            if (seriesList.size == 1 && metricType !in result) {
+                result[metricType] = seriesList.single().sourceName
+            }
+        }
+        return result
+    }
+
     internal fun finalizeOverlaySeries(
         accumulators: List<OverlaySeriesAccumulator>
-    ): Map<TelemetryMetricType, List<TelemetrySourceSeries>> {
-        val grouped = accumulators.mapNotNull { it.build() }.groupBy { it.metricType }
-        return grouped.filterValues { it.size >= 2 }
-    }
+    ): Map<TelemetryMetricType, List<TelemetrySourceSeries>> =
+        selectMultiSourceOverlays(buildOverlaySeriesByMetric(accumulators))
 }

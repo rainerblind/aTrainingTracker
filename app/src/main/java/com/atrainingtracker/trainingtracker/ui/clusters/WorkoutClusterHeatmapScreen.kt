@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.saveable.rememberSaveable
 import com.atrainingtracker.trainingtracker.ui.components.core.AppDialogActions
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
@@ -398,6 +399,8 @@ fun WorkoutClusterHeatmapScreen(
                                 MapTrack(workoutData.id, TrackType.BEST, workoutData.bSportType, peekedWorkoutDataWithTrack!!.trackPoints)
                             )
                             val activeAftermathState = aftermathUIState?.takeIf { it.loadedWorkoutId == workoutData.id }
+                            val singleSources = activeAftermathState?.singleSourceNames ?: emptyMap()
+                            CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
                             TrackOnMapScreen(
                                 workoutData = workoutData,
                                 tracks = activeAftermathState?.tracks?.ifEmpty { fallbackTracks } ?: fallbackTracks,
@@ -434,6 +437,7 @@ fun WorkoutClusterHeatmapScreen(
                                 multiSensorOverlays = activeAftermathState?.multiSensorOverlays ?: emptyMap(),
                                 activityCarriageTimeline = activeAftermathState?.activityCarriageTimeline
                             )
+                            }
                         }
                     }
                 } else {

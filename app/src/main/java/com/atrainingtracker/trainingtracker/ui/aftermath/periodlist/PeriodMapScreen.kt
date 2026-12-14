@@ -62,6 +62,8 @@ import androidx.compose.material3.rememberBottomSheetScaffoldState
 import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
 import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -246,6 +248,8 @@ fun PeriodMapScreen(
                     Box(modifier = Modifier.fillMaxWidth().height(maxSheetHeight)) {
                         peekedWorkoutDataWithTrack.workoutData?.let { workoutData ->
                             val activeAftermathState = aftermathUIState?.takeIf { it.loadedWorkoutId == workoutData.id }
+                            val singleSources = activeAftermathState?.singleSourceNames ?: emptyMap()
+                            CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
                             TrackOnMapScreen(
                                 workoutData = workoutData,
                                 tracks = activeAftermathState?.tracks?.ifEmpty { peekedTracks } ?: peekedTracks,
@@ -283,6 +287,7 @@ fun PeriodMapScreen(
                                 multiSensorOverlays = activeAftermathState?.multiSensorOverlays ?: emptyMap(),
                                 activityCarriageTimeline = activeAftermathState?.activityCarriageTimeline
                             )
+                            }
                         }
                     }
                 } else {

@@ -175,6 +175,10 @@ fun TelemetryMetricGraph(
         }
     }
     val hasMultiSourceOverlays = overlaySeries.size >= 2
+    val localSingleSourceNames = LocalSingleSourceNames.current
+    val effectiveSingleSourceName = remember(metricType, localSingleSourceNames, overlaySeries) {
+        resolveSingleSourceNameForMetric(metricType, localSingleSourceNames, overlaySeries)
+    }
     val activeOverlaySeries = remember(overlaySeries, effectiveEnabledOverlayIds, hasMultiSourceOverlays) {
         if (hasMultiSourceOverlays) {
             overlaySeries.filter { it.columnName in effectiveEnabledOverlayIds }
@@ -1347,7 +1351,16 @@ fun TelemetryMetricGraph(
                 isLandscape = isLandscape,
                 hasTrailingActions = hasMultiSourceOverlays,
                 rowTestTag = "telemetry_chart_header_row_${metricType.name}",
-                titleTestTag = "telemetry_chart_header_title_${metricType.name}"
+                titleTestTag = "telemetry_chart_header_title_${metricType.name}",
+                singleSourceAttribution = effectiveSingleSourceName?.let { source ->
+                    {
+                        SingleSourceAttributionPill(
+                            metricType = metricType,
+                            sourceName = source,
+                            dotColor = accentColor
+                        )
+                    }
+                }
             ) {
                 if (hasMultiSourceOverlays) {
                     MultiSensorOverlayLayersButton(
@@ -1389,6 +1402,13 @@ fun TelemetryMetricGraph(
                 paceCeilingMinKm = paceCeilingMinKm,
                 isDarkSurface = isDarkSurface,
                 avoidZoneColors = useZoneColoredCurve
+            )
+        } else if (effectiveSingleSourceName != null) {
+            SingleSourceAttributionRow(
+                metricType = metricType,
+                sourceName = effectiveSingleSourceName,
+                dotColor = accentColor,
+                isLandscape = isLandscape
             )
         }
     }

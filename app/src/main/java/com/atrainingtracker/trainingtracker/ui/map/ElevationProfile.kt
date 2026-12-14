@@ -395,6 +395,10 @@ fun ElevationProfile(
         localEnabledOverlayIds = if (col in localEnabledOverlayIds) localEnabledOverlayIds - col else localEnabledOverlayIds + col
     }
     val hasMultiSourceOverlays = overlaySeries.size >= 2
+    val localSingleSourceNames = LocalSingleSourceNames.current
+    val effectiveSingleSourceName = remember(localSingleSourceNames, overlaySeries) {
+        resolveSingleSourceNameForMetric(TelemetryMetricType.ALTITUDE, localSingleSourceNames, overlaySeries)
+    }
     val activeOverlaySeries = remember(overlaySeries, effectiveEnabledOverlayIds, hasMultiSourceOverlays) {
         if (hasMultiSourceOverlays) overlaySeries.filter { it.columnName in effectiveEnabledOverlayIds } else emptyList()
     }
@@ -606,6 +610,15 @@ fun ElevationProfile(
                 rowTestTag = "elevation_profile_header_row",
                 titleTestTag = "elevation_profile_header_title",
                 maxTitleLines = 1,
+                singleSourceAttribution = effectiveSingleSourceName?.let { source ->
+                    {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.ALTITUDE,
+                            sourceName = source,
+                            dotColor = colorScheme.primary
+                        )
+                    }
+                },
                 trailingActions = renderElevationTrailingActions
             )
             if (hasMultiSourceOverlays && activeOverlaySeries.isNotEmpty()) {
@@ -642,6 +655,14 @@ fun ElevationProfile(
                         avoidZoneColors = false,
                         modifier = Modifier.weight(1f)
                     )
+                } else if (effectiveSingleSourceName != null) {
+                    Box(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.ALTITUDE,
+                            sourceName = effectiveSingleSourceName,
+                            dotColor = colorScheme.primary
+                        )
+                    }
                 } else {
                     Spacer(modifier = Modifier.weight(1f))
                 }

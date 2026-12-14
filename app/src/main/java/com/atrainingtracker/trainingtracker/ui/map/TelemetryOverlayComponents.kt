@@ -18,9 +18,11 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
@@ -31,6 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.Checkbox
@@ -39,8 +42,10 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,8 +57,11 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BANALService
@@ -70,6 +78,7 @@ import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.atrainingtracker.trainingtracker.ui.theme.TelemetryGraphColor
 import java.util.Locale
@@ -308,11 +317,116 @@ internal val CHART_HEADER_ACTION_BUTTON_SIZE = 36.dp
 internal val CHART_HEADER_ACTION_ICON_SIZE = 20.dp
 
 /**
- * Shared single-row header for [ElevationProfile] and [TelemetryMetricGraph] (`ATT-9714`).
- * Aligns the heading text on the left with compact trailing action icon(s) (`Layers`, `(i)`)
+ * Ambient single-source sensor attribution map (`TelemetryMetricType -> normalized source name`)
+ * provided by Aftermath workout detail hosts (`REQ-PER-044.6`, `ATT-10484`). Avoids threading
+ * extra parameters through intermediate layout/stack signatures while remaining reactive.
+ */
+val LocalSingleSourceNames = compositionLocalOf<Map<TelemetryMetricType, String>> { emptyMap() }
+
+/**
+ * Resolves the effective single-source display label for [metricType] given ambient
+ * [singleSourceNames] and any [overlaySeries], returning `null` whenever multi-source overlays
+ * (`overlaySeries.size >= 2`) are active or no named source exists (`REQ-PER-044.6`, `ATT-10484`).
+ */
+internal fun resolveSingleSourceNameForMetric(
+    metricType: TelemetryMetricType,
+    singleSourceNames: Map<TelemetryMetricType, String>,
+    overlaySeries: List<TelemetrySourceSeries>
+): String? {
+    if (overlaySeries.size >= 2) return null
+    val mapped = singleSourceNames[metricType]
+        ?: if (metricType == TelemetryMetricType.PACE) singleSourceNames[TelemetryMetricType.SPEED] else null
+    return (mapped ?: overlaySeries.singleOrNull()?.sourceName)?.trim()?.takeIf { it.isNotEmpty() }
+}
+
+/**
+ * Compact, non-interactive sensor attribution pill displayed on single-source Aftermath telemetry
+ * charts (`REQ-PER-044.6`, `ATT-10484`). Resolves technical source aliases via
+ * [resolveOverlaySourceLabel], enforces single-line ellipsis (zero mid-word wrapping even at
+ * `360.dp` `130%` font scale), and uses Material 3 surface/outline tokens across Light, Dark,
+ * and AMOLED themes (`docs/design_guidelines.md` §5.3–5.4).
+ */
+@Composable
+internal fun SingleSourceAttributionPill(
+    metricType: TelemetryMetricType,
+    sourceName: String,
+    dotColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val resolvedLabel = resolveOverlaySourceLabel(sourceName).trim()
+    if (resolvedLabel.isEmpty()) return
+    val accessibilityLabel = stringResource(R.string.chart_single_source_cd, resolvedLabel)
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        modifier = modifier
+            .testTag("single_source_attribution_${metricType.name}")
+            .semantics(mergeDescendants = true) {
+                contentDescription = accessibilityLabel
+            }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .background(dotColor, CircleShape)
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = resolvedLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
+}
+
+/**
+ * Standalone single-source attribution row used when a chart renders without a [ChartHeaderRow]
+ * (`headerTitle == null`, `REQ-PER-044.6`, `ATT-10484`).
+ */
+@Composable
+internal fun SingleSourceAttributionRow(
+    metricType: TelemetryMetricType,
+    sourceName: String,
+    dotColor: Color,
+    isLandscape: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(
+                start = 16.dp,
+                end = if (isLandscape) 4.dp else 16.dp,
+                top = 2.dp,
+                bottom = 2.dp
+            ),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        SingleSourceAttributionPill(
+            metricType = metricType,
+            sourceName = sourceName,
+            dotColor = dotColor
+        )
+    }
+}
+
+/**
+ * Shared single-row header for [ElevationProfile] and [TelemetryMetricGraph] (`ATT-9714`,
+ * refined by `ATT-10484`). Aligns the heading text (and optional wrapping single-source
+ * attribution pill) on the left with compact trailing action icon(s) (`Layers`, `(i)`)
  * vertically centered on the same horizontal row, keeping right-edge glyph alignment at `16.dp`
  * in Portrait (`8.dp` row end padding + `8.dp` button inset around `20.dp` icon inside `36.dp` target).
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun ChartHeaderRow(
     title: String,
@@ -322,6 +436,7 @@ internal fun ChartHeaderRow(
     rowTestTag: String? = null,
     titleTestTag: String? = null,
     maxTitleLines: Int = 2,
+    singleSourceAttribution: (@Composable () -> Unit)? = null,
     trailingActions: @Composable RowScope.() -> Unit = {}
 ) {
     val rowModifier = modifier
@@ -330,7 +445,7 @@ internal fun ChartHeaderRow(
             start = 16.dp,
             end = if (isLandscape) 4.dp else 8.dp,
             top = if (hasTrailingActions) 0.dp else 4.dp,
-            bottom = 0.dp
+            bottom = if (singleSourceAttribution != null && !hasTrailingActions) 2.dp else 0.dp
         )
         .let { if (rowTestTag != null) it.testTag(rowTestTag) else it }
     Row(
@@ -338,18 +453,40 @@ internal fun ChartHeaderRow(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = title,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.onSurface,
-            maxLines = maxTitleLines,
-            overflow = TextOverflow.Ellipsis,
-            modifier = Modifier
-                .weight(1f)
-                .padding(end = 8.dp)
-                .let { if (titleTestTag != null) it.testTag(titleTestTag) else it }
-        )
+        if (singleSourceAttribution != null) {
+            FlowRow(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = maxTitleLines,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.let { if (titleTestTag != null) it.testTag(titleTestTag) else it }
+                )
+                singleSourceAttribution()
+            }
+        } else {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = maxTitleLines,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 8.dp)
+                    .let { if (titleTestTag != null) it.testTag(titleTestTag) else it }
+            )
+        }
         if (hasTrailingActions) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -658,5 +795,63 @@ internal fun formatPrimaryActiveValueText(
             altitudeFormatter = altitudeFormatter
         )
         else -> null
+    }
+}
+
+@Preview(name = "Single-Source Header Light", showBackground = true, widthDp = 360)
+@Composable
+private fun SingleSourceAttributionHeaderLightPreview() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                ChartHeaderRow(
+                    title = "Ground Contact Balance (%)",
+                    isLandscape = false,
+                    hasTrailingActions = false,
+                    singleSourceAttribution = {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.GROUND_CONTACT_BALANCE,
+                            sourceName = "Polar H10",
+                            dotColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                )
+                ChartHeaderRow(
+                    title = "Step Length (m)",
+                    isLandscape = false,
+                    hasTrailingActions = false,
+                    singleSourceAttribution = {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.STEP_LENGTH,
+                            sourceName = "ATT Fused",
+                            dotColor = TTColor.Zone2
+                        )
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Preview(name = "Single-Source Header Dark/AMOLED", showBackground = true, widthDp = 360)
+@Composable
+private fun SingleSourceAttributionHeaderDarkPreview() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface {
+            Column(modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                ChartHeaderRow(
+                    title = "Bodenkontakt-Balance (%)",
+                    isLandscape = false,
+                    hasTrailingActions = false,
+                    singleSourceAttribution = {
+                        SingleSourceAttributionPill(
+                            metricType = TelemetryMetricType.GROUND_CONTACT_BALANCE,
+                            sourceName = "Polar H10",
+                            dotColor = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                )
+            }
+        }
     }
 }
