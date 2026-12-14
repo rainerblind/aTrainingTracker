@@ -4267,5 +4267,325 @@ class TestAutoGate(unittest.TestCase):
             self.assertTrue(v_ok_s, v_msgs_s)
 
 
+class TestAutoGateDiffTestCompleteness(unittest.TestCase):
+    """ATT-10504 (REQ-PRO-167 / TST-PRO-167): Diff-added/modified *Test*.kt completeness & multi-XML tests."""
+
+    def setUp(self):
+        self._orig_junit_cache_dir = os.environ.get(auto_gate.JUNIT_CACHE_DIR_ENV)
+        self._orig_junit_cache_max = os.environ.get(auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV)
+        self._junit_cache_tmp = tempfile.TemporaryDirectory()
+        os.environ[auto_gate.JUNIT_CACHE_DIR_ENV] = self._junit_cache_tmp.name
+
+    def tearDown(self):
+        if self._orig_junit_cache_dir is None:
+            os.environ.pop(auto_gate.JUNIT_CACHE_DIR_ENV, None)
+        else:
+            os.environ[auto_gate.JUNIT_CACHE_DIR_ENV] = self._orig_junit_cache_dir
+        if self._orig_junit_cache_max is None:
+            os.environ.pop(auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV, None)
+        else:
+            os.environ[auto_gate.JUNIT_CACHE_MAX_ENTRIES_ENV] = self._orig_junit_cache_max
+        self._junit_cache_tmp.cleanup()
+
+    @tst("TST-PRO-167.2")
+    def test_diff_test_completeness_gate_and_bundle_enforced_in_auto_gate(self):
+        """ATT-10504 / Q50-05: Missing or zero-executed diff-added/modified *Test*.kt suites FAIL both run_automated_gates and build_evidence_bundle."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            os.makedirs(pkg_dir, exist_ok=True)
+            primary_kt = os.path.join(pkg_dir, "PrimaryFeatureTest.kt")
+            with open(primary_kt, "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example\n"
+                    "import org.junit.Test\n"
+                    "class PrimaryFeatureTest {\n"
+                    "    @Test fun works() {}\n"
+                    "}\n"
+                )
+
+            results_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(results_dir, exist_ok=True)
+
+            # 1. Missing XML for diff-added runnable test class -> gate MUST fail even when Gradle returns 0
+            with patch("auto_gate.get_head_sha", return_value="112233445566"), \
+                 patch("auto_gate._run_cmd", return_value=(0, "BUILD SUCCESSFUL", "")):
+                r_missing = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10504",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/PrimaryFeatureTest.kt"],
+                    run_detekt=False,
+                    run_lint=False,
+                )
+            self.assertEqual(r_missing["verdict"], "FAIL")
+            self.assertIn("com.example.PrimaryFeatureTest", r_missing["required_diff_test_classes"])
+            self.assertTrue(
+                any(
+                    "Missing diff-added/modified runnable test class(es) in junit_summary.json" in msg
+                    and "PrimaryFeatureTest" in msg
+                    for msg in r_missing["failing_tests"]
+                ),
+                r_missing,
+            )
+
+            # 2. Bundle refusal guard also rejects a forged/incomplete PASS result lacking PrimaryFeatureTest XML
+            forged_pass_result = {
+                "ticket_key": "ATT-10504",
+                "risk_tier": "tier-c",
+                "commit_sha": "112233445566",
+                "verdict": "PASS",
+                "run_started_utc": "2026-12-14T00:30:00+00:00",
+                "ui_touching": False,
+                "changed_files": ["app/src/test/java/com/example/PrimaryFeatureTest.kt"],
+                "required_diff_test_classes": ["com.example.PrimaryFeatureTest"],
+                "checks": [],
+                "failing_tests": [],
+                "android_xml_files": [],
+            }
+            b_ok_miss, _, b_msgs_miss = auto_gate.build_evidence_bundle(
+                forged_pass_result, repo_root=tmp
+            )
+            self.assertFalse(b_ok_miss)
+            self.assertTrue(
+                any(
+                    "Missing diff-added/modified runnable test class(es) in junit_summary.json" in m
+                    for m in b_msgs_miss
+                ),
+                b_msgs_miss,
+            )
+
+            # 3. Present XML with 0 executed tests (all skipped via @Ignore) -> gate MUST fail
+            xml_path = os.path.join(results_dir, "TEST-com.example.PrimaryFeatureTest.xml")
+            xml_mode = {"content": (
+                '<testsuite name="com.example.PrimaryFeatureTest" tests="2" skipped="2" failures="0" errors="0" time="0.01">\n'
+                '  <testcase name="a" classname="com.example.PrimaryFeatureTest" time="0.0"><skipped/></testcase>\n'
+                '  <testcase name="b" classname="com.example.PrimaryFeatureTest" time="0.0"><skipped/></testcase>\n'
+                '</testsuite>\n'
+            )}
+
+            def fake_gradle_write_xml(cmd, cwd, timeout=1800):
+                os.makedirs(results_dir, exist_ok=True)
+                with open(xml_path, "w", encoding="utf-8") as xf:
+                    xf.write(xml_mode["content"])
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="112233445566"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradle_write_xml):
+                r_zero = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10504",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/PrimaryFeatureTest.kt"],
+                    run_detekt=False,
+                    run_lint=False,
+                )
+            self.assertEqual(r_zero["verdict"], "FAIL")
+            self.assertTrue(
+                any(
+                    "recorded 0 executed tests in junit_summary.json" in msg
+                    and "PrimaryFeatureTest" in msg
+                    for msg in r_zero["failing_tests"]
+                ),
+                r_zero,
+            )
+
+            # 4. Present XML with >= 1 executed test -> PASS and bundle writes cleanly
+            xml_mode["content"] = (
+                '<testsuite name="com.example.PrimaryFeatureTest" tests="2" skipped="1" failures="0" errors="0" time="0.05">\n'
+                '  <testcase name="works" classname="com.example.PrimaryFeatureTest" time="0.05"/>\n'
+                '  <testcase name="later" classname="com.example.PrimaryFeatureTest" time="0.0"><skipped/></testcase>\n'
+                '</testsuite>\n'
+            )
+            with patch("auto_gate.get_head_sha", return_value="112233445566"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradle_write_xml):
+                r_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10504",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/PrimaryFeatureTest.kt"],
+                    run_detekt=False,
+                    run_lint=False,
+                )
+            self.assertEqual(r_pass["verdict"], "PASS", r_pass)
+            b_ok_pass, b_rel_pass, b_msgs_pass = auto_gate.build_evidence_bundle(
+                r_pass, repo_root=tmp
+            )
+            self.assertTrue(b_ok_pass, b_msgs_pass)
+            with open(os.path.join(tmp, b_rel_pass, "junit_summary.json"), "r", encoding="utf-8") as jf:
+                js = json.load(jf)
+            suite_names = {s["name"] for s in js["suites"]}
+            self.assertIn("com.example.PrimaryFeatureTest", suite_names)
+
+    @tst("TST-PRO-167.2")
+    def test_diff_test_exclusions_multiclass_nested_and_untracked_discovery(self):
+        """ATT-10504: Verify androidTest/, abstract/helper exclusions, kotlin/ root, multi-class & @Nested XML collection, NFR benchmark deferral, and untracked discovery."""
+        with tempfile.TemporaryDirectory() as tmp:
+            subprocess.run(["git", "init", "-q"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.email", "t@example.com"], cwd=tmp, check=True)
+            subprocess.run(["git", "config", "user.name", "Tester"], cwd=tmp, check=True)
+
+            unit_dir = os.path.join(tmp, "app", "src", "test", "kotlin", "com", "example", "multi")
+            android_test_dir = os.path.join(tmp, "app", "src", "androidTest", "java", "com", "example")
+            nfr_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "atrainingtracker", "trainingtracker", "build")
+            os.makedirs(unit_dir, exist_ok=True)
+            os.makedirs(android_test_dir, exist_ok=True)
+            os.makedirs(nfr_dir, exist_ok=True)
+
+            # androidTest file (must be excluded from unit test requirement)
+            with open(os.path.join(android_test_dir, "UiFlowAndroidTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass UiFlowAndroidTest { @Test fun ui() {} }\n")
+
+            # Helper-only file without @Test (must be excluded)
+            with open(os.path.join(unit_dir, "MorningUiTestHelpers.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example.multi\nclass MorningUiTestHelpers { fun helper() = 1 }\n")
+
+            # Abstract base class even with @Test (must be excluded)
+            with open(os.path.join(unit_dir, "AbstractBaseTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example.multi\n"
+                    "import org.junit.Test\n"
+                    "abstract class AbstractBaseTest { @Test fun inheritedCase() {} }\n"
+                )
+
+            # Multi-class file + private helper + @Nested inner classes
+            with open(os.path.join(unit_dir, "MultiAndNestedTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.example.multi\n"
+                    "import org.junit.Test\n"
+                    "import org.junit.jupiter.api.Nested\n"
+                    "class HelperOnlyInSameFile { fun support() = Unit }\n"
+                    "abstract class AbstractInSameFile { @Test fun base() {} }\n"
+                    "class TopAlphaTest {\n"
+                    "    @Test fun alpha() {}\n"
+                    "}\n"
+                    "class OuterNestedTest {\n"
+                    "    @Nested\n"
+                    "    inner class SubA {\n"
+                    "        @Test fun subATest() {}\n"
+                    "    }\n"
+                    "    @Nested\n"
+                    "    inner class SubB {\n"
+                    "        @Test fun subBTest() {}\n"
+                    "    }\n"
+                    "}\n"
+                )
+
+            # NFR wall-clock benchmark suite
+            with open(os.path.join(nfr_dir, "MeasuredNfrBenchmarkTest.kt"), "w", encoding="utf-8") as f:
+                f.write(
+                    "package com.atrainingtracker.trainingtracker.build\n"
+                    "import org.junit.Test\n"
+                    "class MeasuredNfrBenchmarkTest { @Test fun bench() {} }\n"
+                )
+
+            # Untracked discovery check (discover_changed_files must surface untracked MultiAndNestedTest.kt)
+            subprocess.run(["git", "add", "app/src/androidTest"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-q", "-m", "base"], cwd=tmp, check=True)
+            discovered = auto_gate.discover_changed_files(repo_root=tmp, base_ref="HEAD")
+            self.assertIn("app/src/test/kotlin/com/example/multi/MultiAndNestedTest.kt", discovered)
+
+            changed = [
+                "app/src/androidTest/java/com/example/UiFlowAndroidTest.kt",
+                "app/src/test/kotlin/com/example/multi/MorningUiTestHelpers.kt",
+                "app/src/test/kotlin/com/example/multi/AbstractBaseTest.kt",
+                "app/src/test/kotlin/com/example/multi/MultiAndNestedTest.kt",
+            ]
+            selected = auto_gate.select_dependent_tests(changed, repo_root=tmp)
+            self.assertEqual(
+                sorted(selected["android_tests"]),
+                ["com.example.multi.OuterNestedTest", "com.example.multi.TopAlphaTest"],
+            )
+            self.assertEqual(
+                sorted(selected["required_diff_test_classes"]),
+                [
+                    "com.example.multi.OuterNestedTest$SubA",
+                    "com.example.multi.OuterNestedTest$SubB",
+                    "com.example.multi.TopAlphaTest",
+                ],
+            )
+
+            # Verify NFR deferral removes MeasuredNfrBenchmarkTest only when NOT directly modified
+            sel_nfr_direct = auto_gate.select_dependent_tests(
+                ["app/src/test/java/com/atrainingtracker/trainingtracker/build/MeasuredNfrBenchmarkTest.kt"],
+                repo_root=tmp,
+            )
+            self.assertIn(
+                "com.atrainingtracker.trainingtracker.build.MeasuredNfrBenchmarkTest",
+                sel_nfr_direct["required_diff_test_classes"],
+            )
+            self.assertEqual(sel_nfr_direct["deferred_wall_clock_suites"], [])
+
+            # Verify multi-XML collection preserves BOTH OuterNestedTest$SubA and OuterNestedTest$SubB without overwrite
+            results_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            suites_to_emit = [
+                "com.example.multi.TopAlphaTest",
+                "com.example.multi.OuterNestedTest$SubA",
+                "com.example.multi.OuterNestedTest$SubB",
+            ]
+
+            def fake_gradle_multi(cmd, cwd, timeout=1800):
+                os.makedirs(results_dir, exist_ok=True)
+                for suite_fqcn in suites_to_emit:
+                    with open(os.path.join(results_dir, f"TEST-{suite_fqcn}.xml"), "w", encoding="utf-8") as xf:
+                        xf.write(
+                            f'<testsuite name="{suite_fqcn}" tests="1" skipped="0" failures="0" errors="0" time="0.02">\n'
+                            f'  <testcase name="case1" classname="{suite_fqcn}" time="0.02"/>\n'
+                            f'</testsuite>\n'
+                        )
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with patch("auto_gate.get_head_sha", return_value="998877665544"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradle_multi):
+                r_multi = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10504",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=changed,
+                    run_detekt=False,
+                    run_lint=False,
+                )
+            self.assertEqual(r_multi["verdict"], "PASS", r_multi)
+            self.assertEqual(len(r_multi["android_xml_files"]), 3, r_multi["android_xml_files"])
+
+            # Removing SubB XML emission must fail completeness even when TopAlphaTest & SubA ran
+            suites_to_emit.remove("com.example.multi.OuterNestedTest$SubB")
+            with patch("auto_gate.get_head_sha", return_value="998877665544"), \
+                 patch("auto_gate._run_cmd", side_effect=fake_gradle_multi):
+                r_missing_sub = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10504",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=changed,
+                    run_detekt=False,
+                    run_lint=False,
+                )
+            self.assertEqual(r_missing_sub["verdict"], "FAIL")
+            self.assertTrue(
+                any("OuterNestedTest$SubB" in m for m in r_missing_sub["failing_tests"]),
+                r_missing_sub,
+            )
+
+    @tst("TST-PRO-167.2")
+    def test_deleted_test_file_excluded_from_selection_and_required_diff_tests(self):
+        """ATT-10504 Stage 6 Bounce 1/5: Deleted *Test*.kt files must NOT be added to tier0_tests or required_diff_test_classes."""
+        with tempfile.TemporaryDirectory() as tmp:
+            pkg_dir = os.path.join(tmp, "app", "src", "test", "java", "com", "example")
+            os.makedirs(pkg_dir, exist_ok=True)
+            with open(os.path.join(pkg_dir, "KeptSuiteTest.kt"), "w", encoding="utf-8") as f:
+                f.write("package com.example\nimport org.junit.Test\nclass KeptSuiteTest { @Test fun ok() {} }\n")
+
+            sel = auto_gate.select_dependent_tests(
+                [
+                    "app/src/test/java/com/example/DeletedLegacyTest.kt",
+                    "app/src/test/java/com/example/KeptSuiteTest.kt",
+                ],
+                repo_root=tmp,
+            )
+            self.assertEqual(sel["android_tests"], ["com.example.KeptSuiteTest"])
+            self.assertEqual(sel["required_diff_test_classes"], ["com.example.KeptSuiteTest"])
+            self.assertNotIn("com.example.DeletedLegacyTest", sel["android_tests"])
+            self.assertNotIn("com.example.DeletedLegacyTest", sel["required_diff_test_classes"])
+
+
 if __name__ == "__main__":
     unittest.main()

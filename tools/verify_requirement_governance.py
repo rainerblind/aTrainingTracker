@@ -851,7 +851,516 @@ LEGACY_INFLIGHT_BUNDLE_TICKETS = frozenset({"ATT-9894", "ATT-9895"})
 # integrated_commit is enforced immediately regardless of timestamp.
 INTEGRATION_ANCESTRY_CUTOFF_UTC = datetime.datetime(2026, 12, 13, 21, 0, 0, tzinfo=datetime.timezone.utc)
 LEGACY_INFLIGHT_ANCESTRY_TICKETS = frozenset({"ATT-10512", "ATT-8977", "ATT-10477", "ATT-10460"})
+# ATT-10504 / Q50-05: Enforce diff-added/modified *Test*.kt coverage in junit_summary.json
+# on post-cutoff bundles while grandfathering historical pre-ATT-10504 bundles unless explicitly requested.
+DIFF_TEST_COMPLETENESS_CUTOFF_UTC = datetime.datetime(2026, 12, 14, 0, 15, 0, tzinfo=datetime.timezone.utc)
 _SHA256_HEX_RE = re.compile(r"^[0-9a-f]{64}$")
+_JVM_TEST_ANNOTATION_RE = re.compile(
+    r"^@(?:[A-Za-z_][A-Za-z0-9_.]*\.)?(?:Test|ParameterizedTest|RepeatedTest|TestFactory)$"
+)
+_JVM_RUNWITH_ANNOTATION_RE = re.compile(
+    r"^@(?:[A-Za-z_][A-Za-z0-9_.]*\.)?(?:RunWith|Suite)$"
+)
+_JVM_PACKAGE_DECL_RE = re.compile(r"^\s*package\s+([A-Za-z_][A-Za-z0-9_.]*)\s*;?", re.MULTILINE)
+_JVM_CLASS_MODIFIERS = frozenset({
+    "public", "internal", "protected", "private", "open", "abstract", "final",
+    "sealed", "inner", "static", "data", "enum", "value", "inline", "annotation",
+    "companion", "expect", "actual", "external",
+})
+_JVM_DECL_RESET_KEYWORDS = frozenset({
+    "fun", "val", "var", "interface", "object", "package", "import", "typealias",
+})
+_JVM_TOKEN_RE = re.compile(
+    r"`[^`\n]+`|@[A-Za-z_][A-Za-z0-9_.]*|[A-Za-z_][A-Za-z0-9_]*|[{}();:.=]|\n"
+)
+
+
+def _consume_jvm_char_literal(text, i, n, out):
+    """Consume a single-quoted char literal after opening ' and return new index."""
+    while i < n:
+        c = text[i]
+        if c == "\\" and i + 1 < n:
+            out.append("\n" if text[i + 1] == "\n" else "  ")
+            i += 2
+            continue
+        if c == "'":
+            out.append(" ")
+            return i + 1
+        if c == "\n":
+            out.append("\n")
+            return i + 1
+        out.append(" ")
+        i += 1
+    return i
+
+
+def _consume_jvm_template_expr(text, i, n, out):
+    """Consume a Kotlin ${...} string template expression after '${' and return index after '}'."""
+    brace_depth = 1
+    while i < n and brace_depth > 0:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.append("  ")
+            i += 2
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            c_depth = 1
+            out.append("  ")
+            i += 2
+            while i < n and c_depth > 0:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    c_depth += 1
+                    out.append("  ")
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    c_depth -= 1
+                    out.append("  ")
+                    i += 2
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            continue
+        if text.startswith('"""', i):
+            out.append("   ")
+            i = _consume_jvm_raw_string(text, i + 3, n, out)
+            continue
+        if ch == '"':
+            out.append(" ")
+            i = _consume_jvm_quoted_string(text, i + 1, n, out)
+            continue
+        if ch == "`":
+            out.append(" ")
+            i += 1
+            while i < n and text[i] not in ("`", "\n"):
+                out.append(" ")
+                i += 1
+            if i < n and text[i] == "`":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "'":
+            out.append(" ")
+            i = _consume_jvm_char_literal(text, i + 1, n, out)
+            continue
+        if ch == "{":
+            brace_depth += 1
+            out.append(" ")
+            i += 1
+            continue
+        if ch == "}":
+            brace_depth -= 1
+            out.append(" ")
+            i += 1
+            continue
+        out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return i
+
+
+def _consume_jvm_raw_string(text, i, n, out):
+    """Consume Kotlin/Java triple-quoted raw string after opening '\"\"\"' (handles trailing >=3 quotes and ${...})."""
+    while i < n:
+        ch = text[i]
+        if ch == '"':
+            q = 0
+            while i + q < n and text[i + q] == '"':
+                q += 1
+            out.append(" " * q)
+            i += q
+            if q >= 3:
+                return i
+            continue
+        if text.startswith("${", i):
+            out.append("  ")
+            i = _consume_jvm_template_expr(text, i + 2, n, out)
+            continue
+        out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return i
+
+
+def _consume_jvm_quoted_string(text, i, n, out):
+    """Consume a double-quoted string after opening '\"' (handles escapes and Kotlin ${...} templates)."""
+    while i < n:
+        ch = text[i]
+        if ch == "\\" and i + 1 < n:
+            out.append("\n" if text[i + 1] == "\n" else "  ")
+            i += 2
+            continue
+        if ch == '"':
+            out.append(" ")
+            return i + 1
+        if text.startswith("${", i):
+            out.append("  ")
+            i = _consume_jvm_template_expr(text, i + 2, n, out)
+            continue
+        out.append("\n" if ch == "\n" else " ")
+        i += 1
+    return i
+
+
+def _strip_jvm_comments_and_strings(text):
+    """Strip //, nested /* ... */, raw/quoted strings (${...}-aware), and char literals while preserving newlines."""
+    out = []
+    n = len(text)
+    i = 0
+    while i < n:
+        ch = text[i]
+        nxt = text[i + 1] if i + 1 < n else ""
+        if ch == "/" and nxt == "/":
+            out.append("  ")
+            i += 2
+            while i < n and text[i] != "\n":
+                out.append(" ")
+                i += 1
+            continue
+        if ch == "/" and nxt == "*":
+            depth = 1
+            out.append("  ")
+            i += 2
+            while i < n and depth > 0:
+                if text[i] == "/" and i + 1 < n and text[i + 1] == "*":
+                    depth += 1
+                    out.append("  ")
+                    i += 2
+                elif text[i] == "*" and i + 1 < n and text[i + 1] == "/":
+                    depth -= 1
+                    out.append("  ")
+                    i += 2
+                else:
+                    out.append("\n" if text[i] == "\n" else " ")
+                    i += 1
+            continue
+        if text.startswith('"""', i):
+            out.append("   ")
+            i = _consume_jvm_raw_string(text, i + 3, n, out)
+            continue
+        if ch == '"':
+            out.append(" ")
+            i = _consume_jvm_quoted_string(text, i + 1, n, out)
+            continue
+        if ch == "`":
+            out.append("`")
+            i += 1
+            while i < n and text[i] not in ("`", "\n"):
+                out.append(text[i])
+                i += 1
+            if i < n and text[i] == "`":
+                out.append("`")
+                i += 1
+            continue
+        if ch == "'":
+            out.append(" ")
+            i = _consume_jvm_char_literal(text, i + 1, n, out)
+            continue
+        out.append(ch)
+        i += 1
+    return "".join(out)
+
+
+def extract_runnable_test_classes_from_jvm_source(source_text, rel_path=None):
+    """
+    Parse a Kotlin/Java test source file and return (runnable_suite_fqcns, gradle_filter_fqcns).
+    - runnable_suite_fqcns: concrete non-private class FQCNs (using '$' for nested inner classes)
+      that contain @Test/@ParameterizedTest/@RepeatedTest/@TestFactory, @RunWith/@Suite, or
+      inherit from a test base class.
+    - gradle_filter_fqcns: unique outer/top-level FQCNs suitable for Gradle `--tests` execution.
+    Excludes abstract/sealed/private classes, interfaces, objects, enums, and helper classes without tests.
+    """
+    cleaned = _strip_jvm_comments_and_strings(source_text or "")
+    m_pkg = _JVM_PACKAGE_DECL_RE.search(cleaned)
+    if m_pkg:
+        pkg = m_pkg.group(1)
+    elif rel_path:
+        norm_rel = _normalize_repo_rel_path(rel_path)
+        m_dir = re.match(r"^app/src/test/(?:java|kotlin)/(.+)/[^/]+\.(?:kt|java)$", norm_rel)
+        pkg = m_dir.group(1).replace("/", ".") if m_dir else ""
+    else:
+        pkg = ""
+
+    tokens = _JVM_TOKEN_RE.findall(cleaned)
+    n_tok = len(tokens)
+    brace_depth = 0
+    paren_depth = 0
+    scope_stack = []
+    pending_mods = []
+    pending_has_runwith = False
+    pending_class = None
+    in_inheritance_clause = False
+    all_classes = []
+    prev_sig_tok = ""
+
+    i = 0
+    while i < n_tok:
+        tok = tokens[i]
+        if tok == "\n":
+            i += 1
+            continue
+        if tok == "(":
+            paren_depth += 1
+        elif tok == ")":
+            paren_depth = max(0, paren_depth - 1)
+        elif tok == "{":
+            brace_depth += 1
+            if paren_depth == 0 and pending_class is not None:
+                pending_class["body_depth"] = brace_depth
+                scope_stack.append(pending_class)
+                all_classes.append(pending_class)
+                pending_class = None
+            else:
+                scope_stack.append({"kind": "other", "body_depth": brace_depth})
+            if paren_depth == 0:
+                pending_mods.clear()
+                pending_has_runwith = False
+                in_inheritance_clause = False
+        elif tok == "}":
+            if scope_stack and scope_stack[-1]["body_depth"] == brace_depth:
+                scope_stack.pop()
+            brace_depth = max(0, brace_depth - 1)
+            if paren_depth == 0:
+                pending_mods.clear()
+                pending_has_runwith = False
+                pending_class = None
+                in_inheritance_clause = False
+        elif tok == ";":
+            if paren_depth == 0:
+                pending_mods.clear()
+                pending_has_runwith = False
+                pending_class = None
+                in_inheritance_clause = False
+        elif paren_depth == 0:
+            if tok in ("package", "import") and brace_depth == 0 and prev_sig_tok != ".":
+                pending_class = None
+                pending_mods.clear()
+                pending_has_runwith = False
+                in_inheritance_clause = False
+                while i + 1 < n_tok and tokens[i + 1] not in ("\n", ";"):
+                    i += 1
+                prev_sig_tok = ""
+                i += 1
+                continue
+            if pending_class is not None:
+                if (
+                    tok == "class"
+                    or tok in _JVM_DECL_RESET_KEYWORDS
+                    or tok in _JVM_CLASS_MODIFIERS
+                    or tok.startswith("@")
+                ) and prev_sig_tok != ".":
+                    # Bodyless class declaration (`class SubTest : BaseTest()`) finished before next decl
+                    all_classes.append(pending_class)
+                    pending_class = None
+                    in_inheritance_clause = False
+                    continue
+                if tok in (":", "extends"):
+                    in_inheritance_clause = True
+                elif in_inheritance_clause and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", tok):
+                    if tok not in ("implements", "where"):
+                        pending_class["supertypes"].append(tok)
+            elif tok.startswith("@"):
+                if (
+                    _JVM_TEST_ANNOTATION_RE.match(tok)
+                    and scope_stack
+                    and scope_stack[-1]["kind"] == "class"
+                    and scope_stack[-1]["body_depth"] == brace_depth
+                ):
+                    scope_stack[-1]["has_direct_test"] = True
+                elif _JVM_RUNWITH_ANNOTATION_RE.match(tok):
+                    pending_has_runwith = True
+            elif tok == "class" and prev_sig_tok != ".":
+                in_class_context = (not scope_stack) or (
+                    scope_stack[-1]["kind"] == "class" and scope_stack[-1]["body_depth"] == brace_depth
+                )
+                if in_class_context and i + 1 < n_tok and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", tokens[i + 1]):
+                    cls_name = tokens[i + 1]
+                    mods = set(pending_mods)
+                    enclosing = scope_stack[-1] if scope_stack else None
+                    outer_private = any(
+                        s.get("is_private") for s in scope_stack if s.get("kind") == "class"
+                    )
+                    is_private = "private" in mods
+                    is_non_runnable = (
+                        bool(mods & {"abstract", "sealed", "enum", "annotation"})
+                        or is_private
+                        or outer_private
+                    )
+                    fqcn = (
+                        f"{enclosing['fqcn']}${cls_name}"
+                        if enclosing is not None
+                        else (f"{pkg}.{cls_name}" if pkg else cls_name)
+                    )
+                    pending_class = {
+                        "kind": "class",
+                        "name": cls_name,
+                        "fqcn": fqcn,
+                        "body_depth": None,
+                        "is_runnable_kind": not is_non_runnable,
+                        "is_private": is_private,
+                        "has_direct_test": False,
+                        "has_runwith": pending_has_runwith,
+                        "supertypes": [],
+                    }
+                    pending_mods.clear()
+                    pending_has_runwith = False
+                    in_inheritance_clause = False
+                    prev_sig_tok = cls_name
+                    i += 2
+                    continue
+                pending_mods.clear()
+                pending_has_runwith = False
+            elif tok in _JVM_CLASS_MODIFIERS and prev_sig_tok != ".":
+                pending_mods.append(tok)
+            elif tok in _JVM_DECL_RESET_KEYWORDS and prev_sig_tok != ".":
+                pending_class = None
+                pending_mods.clear()
+                pending_has_runwith = False
+                in_inheritance_clause = False
+            else:
+                pending_mods.clear()
+                pending_has_runwith = False
+        prev_sig_tok = tok
+        i += 1
+
+    if pending_class is not None:
+        all_classes.append(pending_class)
+
+    test_base_names = {
+        cls["name"]
+        for cls in all_classes
+        if cls["has_direct_test"] or cls["has_runwith"]
+    }
+    runnable_suites = []
+    seen_suites = set()
+    gradle_filters = []
+    seen_filters = set()
+    for cls in all_classes:
+        extends_test = any(
+            st in test_base_names or st.endswith(("Test", "Tests", "TestCase"))
+            for st in cls.get("supertypes") or ()
+        )
+        if cls["is_runnable_kind"] and (cls["has_direct_test"] or cls["has_runwith"] or extends_test):
+            fqcn = cls["fqcn"]
+            if fqcn not in seen_suites:
+                seen_suites.add(fqcn)
+                runnable_suites.append(fqcn)
+            outer_fqcn = fqcn.split("$", 1)[0]
+            if outer_fqcn not in seen_filters:
+                seen_filters.add(outer_fqcn)
+                gradle_filters.append(outer_fqcn)
+    return runnable_suites, gradle_filters
+
+
+def extract_runnable_test_classes_from_jvm_file(file_path, rel_path=None):
+    """Read a Kotlin/Java file and return (runnable_suite_fqcns, gradle_filter_fqcns)."""
+    try:
+        with open(file_path, "r", encoding="utf-8", errors="replace") as fh:
+            text = fh.read()
+    except OSError:
+        return [], []
+    return extract_runnable_test_classes_from_jvm_source(text, rel_path=rel_path)
+
+
+def _normalize_repo_rel_with_root(path_str, repo_root=None):
+    norm = _normalize_repo_rel_path(path_str)
+    if not norm:
+        return ""
+    if repo_root:
+        for base in {os.path.abspath(repo_root), os.path.realpath(repo_root)}:
+            prefix = base.replace("\\", "/").rstrip("/") + "/"
+            if norm.startswith(prefix):
+                norm = norm[len(prefix):].lstrip("./")
+                break
+    return norm
+
+
+def is_unit_test_source_candidate(rel_path):
+    """Return True iff rel_path is a *Test*.kt/.java file under app/src/test/ (excluding androidTest/)."""
+    norm = _normalize_repo_rel_path(rel_path)
+    if not norm.startswith("app/src/test/") or norm.startswith("app/src/androidTest/"):
+        return False
+    base = os.path.basename(norm)
+    return ("Test" in base) and base.endswith((".kt", ".java"))
+
+
+def discover_required_diff_test_classes(changed_files, repo_root=None, deferred_suites=None):
+    """
+    Return sorted runnable test suite FQCNs from diff-added/modified app/src/test/**/*Test*.kt(.java)
+    files present on disk, excluding androidTest/, abstract/non-@Test helpers, and deferred suites.
+    """
+    root = repo_root or os.getcwd()
+    deferred_set = {str(s).strip() for s in (deferred_suites or ()) if str(s).strip()}
+    required = []
+    seen = set()
+    for raw_path in (changed_files or ()):
+        rel = _normalize_repo_rel_with_root(raw_path, repo_root=root)
+        if not is_unit_test_source_candidate(rel):
+            continue
+        full = os.path.join(root, rel)
+        if not os.path.isfile(full):
+            continue
+        runnable_suites, _ = extract_runnable_test_classes_from_jvm_file(full, rel_path=rel)
+        for fqcn in runnable_suites:
+            outer = fqcn.split("$", 1)[0]
+            if fqcn in deferred_set or outer in deferred_set:
+                continue
+            if fqcn not in seen:
+                seen.add(fqcn)
+                required.append(fqcn)
+    return sorted(required)
+
+
+def verify_junit_summary_covers_diff_tests(junit_summary_data, required_classes):
+    """
+    Verify every required diff-added/modified runnable test class appears in junit_summary.json
+    with >= 1 executed test (tests - skipped >= 1).
+    Returns (ok: bool, errors: list[str]).
+    """
+    req = list(required_classes or ())
+    if not req:
+        return True, []
+    if not isinstance(junit_summary_data, dict) or not isinstance(junit_summary_data.get("suites"), list):
+        return False, [
+            "junit_summary.json missing valid suites list for diff-modified test class(es): "
+            + ", ".join(req)
+        ]
+    executed_by_suite = {}
+    for s in junit_summary_data.get("suites") or []:
+        if not isinstance(s, dict):
+            continue
+        name = str(s.get("name") or "").strip()
+        if not name:
+            continue
+        try:
+            tests = int(s.get("tests", 0) or 0)
+            skipped = int(s.get("skipped", 0) or 0)
+        except (TypeError, ValueError):
+            continue
+        executed = max(0, tests - skipped)
+        executed_by_suite[name] = executed_by_suite.get(name, 0) + executed
+
+    missing = []
+    zero_exec = []
+    for fqcn in req:
+        if fqcn not in executed_by_suite:
+            missing.append(fqcn)
+        elif executed_by_suite[fqcn] < 1:
+            zero_exec.append(fqcn)
+
+    errors = []
+    if missing:
+        errors.append(
+            "Missing diff-added/modified runnable test class(es) in junit_summary.json: "
+            + ", ".join(missing)
+        )
+    if zero_exec:
+        errors.append(
+            "Diff-added/modified runnable test class(es) recorded 0 executed tests in junit_summary.json: "
+            + ", ".join(zero_exec)
+        )
+    return len(errors) == 0, errors
 
 
 def _parse_iso_utc(ts_value):
@@ -1046,20 +1555,207 @@ def _validate_junit_summary_payload(
     return sum_tests, len(suites)
 
 
+def _resolve_ticket_diff_changed_files(
+    repo_root,
+    ticket_key,
+    base_ref=None,
+    commit_sha=None,
+    integrated_commit=None,
+):
+    """
+    Resolve changed file paths scoped to `ticket_key` without cross-ticket bleed on multi-ticket
+    sprint/develop branches. Returns list[str] (possibly empty).
+    """
+    def _git_lines(args):
+        res = subprocess.run(
+            ["git", "-C", repo_root] + list(args),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            return None
+        return [ln.strip() for ln in res.stdout.splitlines() if ln.strip()]
+
+    def _ref_exists(ref_name):
+        if not ref_name:
+            return False
+        res = subprocess.run(
+            ["git", "-C", repo_root, "rev-parse", "--verify", str(ref_name).strip()],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return res.returncode == 0
+
+    def _diff_tree_for_commits(shas):
+        collected = set()
+        for sha in shas:
+            lines = _git_lines(["-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", sha])
+            if lines:
+                collected.update(_normalize_repo_rel_path(p) for p in lines)
+        return sorted(collected)
+
+    cur_branch_lines = _git_lines(["rev-parse", "--abbrev-ref", "HEAD"])
+    cur_branch = cur_branch_lines[0] if cur_branch_lines else ""
+
+    eff_base = base_ref if _ref_exists(base_ref) else ("develop" if _ref_exists("develop") else None)
+
+    def _working_tree_changed():
+        wt = set()
+        for cmd in (
+            ["diff", "--name-only"],
+            ["diff", "--cached", "--name-only"],
+            ["ls-files", "--others", "--exclude-standard"],
+        ):
+            for p in (_git_lines(cmd) or []):
+                wt.add(_normalize_repo_rel_path(p))
+        return wt
+
+    def _msg_attributed_to_ticket(msg_text):
+        first_ln = (msg_text.strip().splitlines()[0] if msg_text and msg_text.strip() else "").strip()
+        first_keys = _extract_commit_ticket_keys(first_ln)
+        if first_keys:
+            return ticket_key in first_keys
+        return ticket_key in _extract_commit_ticket_keys(msg_text or "")
+
+    def _commit_belongs_to_ticket(sha):
+        if not sha or not _ref_exists(sha):
+            return False
+        res = subprocess.run(
+            ["git", "-C", repo_root, "log", "-n", "1", "--format=%B", str(sha).strip()],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            return False
+        return _msg_attributed_to_ticket(res.stdout)
+
+    # Find commits in range (eff_base..HEAD or recent HEAD) specifically attributed to ticket_key
+    z_args = ["log", "--no-merges", "-z", "--format=%H%x1f%B"]
+    if eff_base:
+        z_args.append(f"{eff_base}..HEAD")
+    else:
+        z_args.extend(["-n", "50", "HEAD"])
+    z_res = subprocess.run(
+        ["git", "-C", repo_root] + z_args,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    matched_shas = []
+    other_ticket_commits_present = False
+    if z_res.returncode == 0 and z_res.stdout:
+        for rec in z_res.stdout.split("\x00"):
+            if "\x1f" not in rec:
+                continue
+            sha, msg = rec.split("\x1f", 1)
+            sha = sha.strip()
+            if not sha:
+                continue
+            first_ln = (msg.strip().splitlines()[0] if msg.strip() else "").strip()
+            msg_keys = _extract_commit_ticket_keys(first_ln) or _extract_commit_ticket_keys(msg)
+            if _msg_attributed_to_ticket(msg):
+                matched_shas.append(sha)
+            elif msg_keys:
+                other_ticket_commits_present = True
+
+    # 1. Active ticket feature branch: if sprint/other-ticket commits sit ahead of eff_base (e.g.
+    # default base_ref='develop' after rebasing onto sprint/*), isolate strictly to ticket_key's
+    # commits + working tree; otherwise diff eff_base...HEAD + working tree.
+    if cur_branch == f"feature/{ticket_key}":
+        changed = _working_tree_changed()
+        if other_ticket_commits_present:
+            if matched_shas:
+                changed.update(_diff_tree_for_commits(matched_shas))
+            return sorted(changed)
+        if eff_base:
+            for p in (_git_lines(["diff", "--name-only", f"{eff_base}...HEAD"]) or []):
+                changed.add(_normalize_repo_rel_path(p))
+        return sorted(changed)
+
+    # 2. Commits specifically attributed to ticket_key in eff_base..HEAD
+    if matched_shas:
+        return _diff_tree_for_commits(matched_shas)
+
+    # 3. Bounded HEAD history lookup attributed strictly to ticket_key (handles post-squash
+    # commits where integrated_commit in manifest.json points to the ancestral parent commit).
+    grep_res = subprocess.run(
+        [
+            "git", "-C", repo_root, "log", "--no-merges", "--fixed-strings",
+            f"--grep={ticket_key}", "-n", "20", "-z", "--format=%H%x1f%B", "HEAD",
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if grep_res.returncode == 0 and grep_res.stdout:
+        grep_shas = []
+        for rec in grep_res.stdout.split("\x00"):
+            if "\x1f" not in rec:
+                continue
+            sha, msg = rec.split("\x1f", 1)
+            sha = sha.strip()
+            if sha and _msg_attributed_to_ticket(msg):
+                grep_shas.append(sha)
+        if grep_shas:
+            return _diff_tree_for_commits(grep_shas)
+
+    # 4. Only inspect integrated_commit when it ITSELF is attributed to ticket_key (never when
+    # it is the --merge-ticket ancestral parent commit of another ticket).
+    if integrated_commit and _commit_belongs_to_ticket(integrated_commit):
+        dt_files = _diff_tree_for_commits([integrated_commit])
+        if dt_files:
+            return dt_files
+
+    # 5. Fallback to commit_sha diff-tree when it resolves directly and is not attributed to
+    # a different ticket (handles pre-squash feature commits without ticket-prefixed messages).
+    if commit_sha and _ref_exists(commit_sha):
+        res_cs = subprocess.run(
+            ["git", "-C", repo_root, "log", "-n", "1", "--format=%B", str(commit_sha).strip()],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        cs_msg = res_cs.stdout if res_cs.returncode == 0 else ""
+        cs_first = (cs_msg.strip().splitlines()[0] if cs_msg.strip() else "").strip()
+        cs_keys = _extract_commit_ticket_keys(cs_first) or _extract_commit_ticket_keys(cs_msg)
+        if not cs_keys or ticket_key in cs_keys:
+            return _diff_tree_for_commits([commit_sha])
+
+    # 6. Pre-squash non-integration branch fallback (strictly exclude detached HEAD and feature/<OTHER>)
+    is_unrelated_branch = (
+        cur_branch in ("", "HEAD", "develop")
+        or cur_branch.startswith(("sprint/", "feature/"))
+        or other_ticket_commits_present
+    )
+    if eff_base and not is_unrelated_branch:
+        changed = _working_tree_changed()
+        for p in (_git_lines(["diff", "--name-only", f"{eff_base}...HEAD"]) or []):
+            changed.add(_normalize_repo_rel_path(p))
+        return sorted(changed)
+    return []
+
+
 def verify_ticket_evidence_bundle(
     ticket_key,
     repo_root=None,
     require_provenance=False,
     require_ancestry=None,
     ancestry_refs=None,
+    base_ref=None,
+    changed_files=None,
+    require_diff_tests=None,
 ):
     """
-    ATT-9544 / ATT-9896 / ATT-10512: Verify a per-ticket machine-generated evidence bundle at
+    ATT-9544 / ATT-9896 / ATT-10512 / ATT-10504: Verify a per-ticket machine-generated evidence bundle at
     docs/engineering/test_evidence/tickets/<KEY>/:
       - manifest.json SHA-256 hashes, commit_sha, run_started_utc
       - evidence_summary.json + mandatory screenshots for UI tickets
       - Compact junit_summary.json (no raw junit/*.xml copies) OR legacy junit/*.xml bundles
       - JUnit total cross-check against evidence_summary.json android_test_summary.ran
+      - Diff-added/modified runnable app/src/test/**/*Test*.kt completeness in junit_summary.json
       - Tool provenance (generated_by) when present or when require_provenance=True
       - Commit / integrated_commit ancestry on sprint/develop/HEAD refs (post-cutoff or require_ancestry=True)
     """
@@ -1198,6 +1894,7 @@ def verify_ticket_evidence_bundle(
     )
     enforce_strict_provenance = bool(require_provenance and ticket_key not in LEGACY_INFLIGHT_BUNDLE_TICKETS)
 
+    compact_js_data = None
     if is_compact:
         junit_dir = os.path.join(bundle_dir, "junit")
         has_raw_xmls_on_disk = os.path.isdir(junit_dir) and any(
@@ -1216,6 +1913,7 @@ def verify_ticket_evidence_bundle(
             try:
                 with open(junit_summary_path, "r", encoding="utf-8") as jf:
                     js = json.load(jf)
+                compact_js_data = js
                 counts = _validate_junit_summary_payload(
                     js,
                     "junit_summary.json",
@@ -1457,6 +2155,44 @@ def verify_ticket_evidence_bundle(
         ):
             errors.append("manifest.json generated_by does not match evidence_summary.json")
 
+    if require_diff_tests is False:
+        enforce_diff_tests = False
+    elif require_diff_tests is True:
+        enforce_diff_tests = True
+    else:
+        enforce_diff_tests = bool(
+            (parsed_run_ts is not None and parsed_run_ts >= DIFF_TEST_COMPLETENESS_CUTOFF_UTC)
+            or (parsed_run_ts is None and changed_files is not None)
+        )
+    if enforce_diff_tests:
+        if changed_files is not None:
+            effective_changed = list(changed_files)
+        elif in_git:
+            effective_changed = _resolve_ticket_diff_changed_files(
+                root,
+                ticket_key,
+                base_ref=base_ref,
+                commit_sha=effective_commit,
+                integrated_commit=effective_integrated,
+            )
+        else:
+            effective_changed = []
+        deferred_from_summary = set()
+        if isinstance(summary, dict):
+            for df in (summary.get("deferred_wall_clock_suites") or ()):
+                deferred_from_summary.add(str(df).strip())
+            for df in (summary.get("deferred_suites") or ()):
+                deferred_from_summary.add(str(df).strip())
+        required_diff_classes = discover_required_diff_test_classes(
+            effective_changed,
+            repo_root=root,
+            deferred_suites=deferred_from_summary,
+        )
+        if required_diff_classes:
+            cov_ok, cov_errs = verify_junit_summary_covers_diff_tests(compact_js_data, required_diff_classes)
+            if not cov_ok:
+                errors.extend(cov_errs)
+
     if errors:
         return False, [f"ERROR: Ticket evidence bundle verification failed for {ticket_key}: " + "; ".join(errors)]
     return True, [f"PASS: Per-ticket evidence bundle verified for {ticket_key} ({len(files)} SHA-256 hashed files)."]
@@ -1521,6 +2257,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
     ceremony_keys = _collect_retro_ceremony_ticket_keys(repo_root=cwd)
     tickets_to_verify = []
     seen_tickets = set()
+    ticket_commits = {}
     exempted = 0
 
     for sha in revs:
@@ -1589,6 +2326,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
             if active_feature_ticket == key and not os.path.isdir(bundle_dir):
                 exempted += 1
                 continue
+            ticket_commits.setdefault(key, []).append(_full_sha.strip() or sha)
             if key not in seen_tickets:
                 seen_tickets.add(key)
                 tickets_to_verify.append(key)
@@ -1596,7 +2334,46 @@ def verify_post_cutoff_ticket_evidence_bundles(
     errors = []
     verified = 0
     for key in tickets_to_verify:
-        ok, diags = verify_ticket_evidence_bundle(key, repo_root=cwd, require_provenance=True)
+        ticket_changed = None
+        if ticket_commits.get(key):
+            per_ticket_files = set()
+            for t_sha in ticket_commits[key]:
+                try:
+                    dt_out = subprocess.check_output(
+                        ["git", "-c", "core.quotePath=false", "diff-tree", "--root", "--no-commit-id", "--name-only", "-r", t_sha],
+                        cwd=cwd,
+                        stderr=subprocess.DEVNULL,
+                    ).decode("utf-8", errors="replace").splitlines()
+                    for p in dt_out:
+                        if p.strip():
+                            per_ticket_files.add(_normalize_repo_rel_path(p))
+                except Exception:
+                    pass
+            if active_feature_ticket == key:
+                for cmd in (
+                    ["diff", "--name-only"],
+                    ["diff", "--cached", "--name-only"],
+                    ["ls-files", "--others", "--exclude-standard"],
+                ):
+                    try:
+                        wt_out = subprocess.check_output(
+                            ["git", "-c", "core.quotePath=false"] + cmd,
+                            cwd=cwd,
+                            stderr=subprocess.DEVNULL,
+                        ).decode("utf-8", errors="replace").splitlines()
+                        for p in wt_out:
+                            if p.strip():
+                                per_ticket_files.add(_normalize_repo_rel_path(p))
+                    except Exception:
+                        pass
+            ticket_changed = sorted(per_ticket_files)
+        ok, diags = verify_ticket_evidence_bundle(
+            key,
+            repo_root=cwd,
+            require_provenance=True,
+            base_ref=base_ref,
+            changed_files=ticket_changed,
+        )
         if ok:
             verified += 1
         else:
@@ -11662,7 +12439,9 @@ def main(argv=None):
     if args.check_ticket_evidence is not None:
         target_ticket = args.check_ticket_evidence.strip()
         if target_ticket:
-            ok, diag = verify_ticket_evidence_bundle(target_ticket, repo_root=args.repo_root)
+            ok, diag = verify_ticket_evidence_bundle(
+                target_ticket, repo_root=args.repo_root, base_ref=args.base_ref
+            )
         else:
             ok, diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=args.repo_root, base_ref=args.base_ref)
         _record_check(ok, diag)

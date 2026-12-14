@@ -1,16 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.203  
+**Version**: 1.0.205  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 157
+**Total Tests**: 158
 
 ---
 
@@ -2847,10 +2847,30 @@
 
 ---
 
+### TST-PRO-167: **Diff-Added/Modified `*Test*.kt` Coverage Enforcement in `auto_gate.py` & `verify_ticket_evidence_bundle()` Suite (`ATT-10504`, `Q50-05`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-167` (`REQ-PRO-167.1`–`REQ-PRO-167.3`)
+- **Component**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`
+- **Jira**: `ATT-10504`
+- **Test Description**:
+  1. *Runnable Diff Test-Class Extraction & Exclusion Suite (`TST-PRO-167.1`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `extract_runnable_test_classes_from_jvm_file()` and `discover_required_diff_test_classes()` extract single-class, multi-class, and nested `$` inner test suites with `@Test` under `app/src/test/`, while excluding `app/src/androidTest/`, `abstract`/`private` classes, non-`@Test` helper classes, and explicitly deferred wall-clock `MeasuredNfrBenchmarkTest`. Tag `@tst("TST-PRO-167.1")`.
+  2. *`auto_gate.py` `junit_summary.json` Completeness & Multi-XML Suite (`TST-PRO-167.2`, `tools/test_auto_gate.py`)*:
+     • Verify positive pass when diff-added/modified `*Test*.kt` suites execute (`>= 1` executed test), deterministic failure in `run_automated_gates()` and `build_evidence_bundle()` when a diff-added `*Test*.kt` suite is omitted or all-skipped (`0` executed), clean pass when only `androidTest/` or abstract/helper classes changed, and multi-class/`@Nested` sibling XML collection without overwrite. Tag `@tst("TST-PRO-167.2")`.
+  3. *`verify_ticket_evidence_bundle()` Diff-Test Verification Suite (`TST-PRO-167.3`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `verify_ticket_evidence_bundle()` and `verify_post_cutoff_ticket_evidence_bundles()` pass when every diff-added/modified runnable `*Test*.kt` class is present in `junit_summary.json` with `>= 1` executed test, fail deterministically when missing or `0`-executed (including multi-class and nested-class cases), exclude `androidTest/` and abstract/helper files, isolate per-ticket diffs across multi-ticket sprint branches, and grandfather historical pre-`ATT-10504` bundles by default. Tag `@tst("TST-PRO-167.3")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.205` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `TST-PRO-167` (`TST-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |
+| `1.0.204` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Added `[Planned]` `TST-PRO-167` (`TST-PRO-167.1`–`.3`) covering runnable test class extraction (`androidTest/` & abstract/helper exclusions, multi-class/nested handling), `auto_gate.py` gate/bundle completeness, and `verify_ticket_evidence_bundle()` per-ticket diff verification. |
 | `1.0.203` | 2026-12-14 | Lane 2 Author (`ATT-10502`, `--as agent1`) | `ATT-10502` | Amended and promoted `TST-PRO-160` (`[Verified]`, `TST-PRO-160.3`–`.5`) covering bare 8-hex `*_probe_<hex>` / KW50 probe token normalization, unrelated git SHA exclusion, ADF-safe `quota_probe=...` key-boundary parsing, multi-row scorecard reuse detection, and intra-ticket bounce deduplication (`Q50-02`). |
 | `1.0.202` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Promoted `TST-PRO-166` (`TST-PRO-166.1`–`.4`, `@tst`-linked across `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_story_points.py`, and `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `237/237` Python tests PASS and `verify_requirement_governance.py` PASS. |
 | `1.0.201` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Added `[Planned]` `TST-PRO-166` (`TST-PRO-166.1`–`.4`) covering the 32-ticket KW50 queue backfill (`78` total), offline `verify_requirement_governance.py` queue completeness cross-check, live Jira `method_scorecard.py` missing-queue alert, and atomic `final_review_verdict()` append/stage + cross-worktree `--merge-ticket` compatibility. |

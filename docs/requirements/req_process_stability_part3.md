@@ -1,16 +1,16 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.85  
+**Version**: 1.0.87  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
 **Working-Tip-State**: Reviewed (delta since 01b17236)  
 
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 40
+**Total Requirements**: 41
 
 ---
 
@@ -997,10 +997,38 @@
 
 ---
 
+### REQ-PRO-167: Diff-Added/Modified `*Test*.kt` Coverage Enforcement in `auto_gate.py` `junit_summary.json` and `verify_ticket_evidence_bundle()` (`ATT-10504`, `Q50-05`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-167`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `tools/auto_gate.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_verify_requirement_governance.py`
+- **Localization Parity**: `N/A - Python tooling, tests & governance docs only`
+- **Rationale**: Weekly Second-Vendor QA Sample `2026-KW50` (`ATT-10399`, Finding `Q50-05`) identified that SHA-protected per-ticket `junit_summary.json` bundles in both `tier-a` samples (`ATT-10141`: `BANALServiceRepositoryReceiverCleanupRobolectricTest`; `ATT-10149`: `TrackingViewModelLifecycleAndConcurrencyTest`) omitted each ticket's own newly added primary unit test suite while still passing `auto_gate.py` and `verify_ticket_evidence_bundle()`.
+- **Description**: Deterministic runnable test-class discovery from ticket diffs and strict `junit_summary.json` completeness enforcement across `tools/auto_gate.py` and `tools/verify_requirement_governance.py`.
+  1. *Runnable Diff Test-Class Extraction (`REQ-PRO-167.1`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`)*: Diff-added/modified test class extraction SHALL identify every concrete non-private runnable test class (including multi-class files and nested `$`-suffixed inner test classes) containing `@Test`, `@ParameterizedTest`, `@RepeatedTest`, or `@TestFactory` in `app/src/test/**/*Test*.kt` (and `.java`) while excluding `app/src/androidTest/`, abstract/sealed classes, non-test helper classes without test annotations, and explicitly deferred wall-clock benchmark suites.
+  2. *`auto_gate.py` Collection & Completeness Gate (`REQ-PRO-167.2`, `tools/auto_gate.py`)*: `tools/auto_gate.py` (`discover_changed_files()`, `select_dependent_tests()`, `_collect_batch_junit_xmls()`, `run_android_tests()`, `run_automated_gates()`, and `build_evidence_bundle()`) SHALL preserve all nested/multi-class XMLs and fail the automated gate and evidence bundle generation whenever any required diff-added/modified runnable test class is absent from `junit_summary.json` or records fewer than `1` executed test (`tests - skipped < 1`).
+  3. *`verify_ticket_evidence_bundle()` Completeness Verification (`REQ-PRO-167.3`, `tools/verify_requirement_governance.py`)*: `verify_ticket_evidence_bundle()` and `verify_post_cutoff_ticket_evidence_bundles()` SHALL enforce that every required runnable test class from the ticket's diff appears in `junit_summary.json` with `>= 1` executed test on post-cutoff bundles, explicit `changed_files`, or `require_diff_tests=True`, using per-ticket diff scoping without breaking historical pre-`ATT-10504` bundles.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-167` (`.1`–`.3`) complementing `REQ-PRO-151` (`ATT-9518`/`ATT-10319`/`ATT-10334`) and `REQ-PRO-159` (`ATT-10404`).
+  2. *Historical Origin & Commit Trace*: `ATT-9896`, `ATT-9518`, `ATT-10319`, and `ATT-10404` introduced tiered selection, compact `junit_summary.json`, and wall-clock benchmark deferral without post-run suite-presence cross-checking.
+  3. *Root Reason for Existing Formulation*: `run_android_tests()` silently skipped suites absent from `staged_xml_by_tc`, `_collect_batch_junit_xmls()` kept only one XML per outer suite, and `verify_ticket_evidence_bundle()` checked total test counts without checking diff-modified suite presence.
+  4. *Preservation of Core Invariants*: Preserves `MAX_ANDROID_SUITES_PER_TICKET = 80`, `MeasuredNfrBenchmarkTest` deferral when unmodified (`REQ-PRO-159`), Python-only/docs-only zero-Android-test bundles (`REQ-PRO-148`), pre-`ATT-10504` historical bundle validity, and zero new `tools/*.py` scripts (`Rule 8.10`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a diff modifying `app/src/test/**/*Test*.kt` (single, multi-class, or `@Nested`) alongside `app/src/androidTest/` and abstract/non-`@Test` helpers, *When* `discover_required_diff_test_classes()` runs, *Then* all runnable classes (and `$`-nested suites) are extracted while `androidTest/`, abstract classes, non-`@Test` helpers, and explicitly deferred wall-clock benchmarks are excluded.
+  • *Given* `auto_gate.py` executing or building a bundle for a diff with a runnable `*Test*.kt` whose suite is missing from `junit_summary.json` or has `0` executed tests (e.g., all skipped), *When* `run_automated_gates()` or `build_evidence_bundle()` runs, *Then* the gate/bundle fails deterministically; when present with `>= 1` executed test, it passes.
+  • *Given* `verify_ticket_evidence_bundle()` on a post-cutoff or `base_ref`/`changed_files`-scoped bundle missing a diff-modified `*Test*.kt` suite (or having `< 1` executed test), *When* verified, *Then* it fails with an explicit missing-suite error, while pre-`ATT-10504` historical bundles remain valid under default checks.
+- **Invariants**: Zero `app/src/main/` or `app/src/test/` edits; zero new `tools/*.py` scripts (`Rule 8.10`); stdlib-only `verify_requirement_governance.py`; `Localization Parity: N/A - Python tooling, tests & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.87` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Promoted `REQ-PRO-167` (`REQ-PRO-167.1`–`.3`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_verify_requirement_governance.py`) to `[Verified]` after `658/658` dependent Python unit tests PASS across 13 suites (`0` failures, `0` errors) and governance checks PASS. |
+| `1.0.86` | 2026-12-14 | Lane 2 Author (`ATT-10504`, `--as agent1`) | `ATT-10504` | Added `[Planned]` `REQ-PRO-167` (`REQ-PRO-167.1`–`.3`, `Q50-05`) for diff-added/modified `*Test*.kt` runnable class extraction, `auto_gate.py` `junit_summary.json` completeness enforcement, and `verify_ticket_evidence_bundle()` verification with historical pre-cutoff grandfathering. |
 | `1.0.85` | 2026-12-14 | Lane 2 Author (`ATT-10502`, `--as agent1`) | `ATT-10502` | Amended `REQ-PRO-160` (`[Verified]`, `REQ-PRO-160.2`–`.5` aligned with `REQ-PRO-161` Q1–Q5 single-`SHALL` atomicity) to mandate ADF-safe key-boundary `quota_probe=...` parsing, bare 8-hex `*_probe_<hex>` / KW50 probe token normalization (excluding unrelated git SHAs), and multi-row cross-ticket stale-probe evaluation without intra-ticket bounce double-counting (`Q50-02`). |
 | `1.0.84` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Promoted `REQ-PRO-166` (`REQ-PRO-166.1`–`.4`, `@tst`-linked across `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `tools/test_jira_story_points.py`, and `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `237/237` targeted Python tests PASS (`69 + 168`) and governance verification PASS. |
 | `1.0.83` | 2026-12-13 | Lane 2 Author (`ATT-10501`, `--as agent1`) | `ATT-10501` | Added `[Planned]` `REQ-PRO-166` (`REQ-PRO-166.1`–`.4`) for 32-ticket KW50 `post_hoc_claude_rereview_queue.md` backfill + `Q50-03` deviation note, offline/live governance & scorecard completeness cross-checks, and atomic `final-review-verdict` queue append/stage + `--merge-ticket` compatibility. |

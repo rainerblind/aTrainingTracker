@@ -58,6 +58,15 @@ JUNIT_CACHE_LOCK_FILENAME = ".cache.lock"
 _VALID_SHA256_RE = re.compile(r"^[0-9a-fA-F]{64}$")
 
 
+def _get_vrg_module():
+    """Import sibling tools/verify_requirement_governance.py regardless of repo_root cwd."""
+    tools_dir = os.path.dirname(os.path.abspath(__file__))
+    if tools_dir not in sys.path:
+        sys.path.insert(0, tools_dir)
+    import verify_requirement_governance
+    return verify_requirement_governance
+
+
 def get_tool_provenance():
     """Return machine provenance metadata (tool id, version, script SHA-256) for evidence bundles."""
     script_path = os.path.abspath(__file__)
@@ -129,12 +138,13 @@ def resolve_integrated_commit_for_head(repo_root=REPO_ROOT, commit_sha=None):
 
 
 def discover_changed_files(repo_root=REPO_ROOT, base_ref="develop"):
-    """Return sorted repo-relative paths changed vs base_ref (plus working tree modifications)."""
+    """Return sorted repo-relative paths changed vs base_ref (plus working tree and untracked files)."""
     changed = set()
     for cmd in (
         ["git", "-C", repo_root, "diff", "--name-only", f"{base_ref}...HEAD"],
         ["git", "-C", repo_root, "diff", "--name-only"],
         ["git", "-C", repo_root, "diff", "--cached", "--name-only"],
+        ["git", "-C", repo_root, "ls-files", "--others", "--exclude-standard"],
     ):
         try:
             out = subprocess.check_output(cmd, text=True, stderr=subprocess.DEVNULL)
@@ -151,7 +161,7 @@ def is_ui_touching(changed_files):
 
 
 def _path_to_fqcn(rel_path):
-    m = re.match(r"app/src/test/java/(.+)\.(?:kt|java)$", rel_path)
+    m = re.match(r"app/src/test/(?:java|kotlin)/(.+)\.(?:kt|java)$", rel_path)
     return m.group(1).replace("/", ".") if m else None
 
 
@@ -534,11 +544,33 @@ def select_dependent_tests(
         if re.match(r"^app/src/main/res/values[^/]*/strings[^/]*\.xml$", f):
             strings_touched = True
 
-        if f.startswith("app/src/test/java/") and f.endswith((".kt", ".java")):
-            fqcn = _path_to_fqcn(f)
-            if fqcn:
-                directly_modified_tests.add(fqcn)
-                tier0_tests.add(fqcn)
+        if f.startswith(("app/src/test/java/", "app/src/test/kotlin/")) and f.endswith((".kt", ".java")):
+            full_test_path = os.path.join(repo_root, f)
+            if os.path.isfile(full_test_path):
+                vrg = _get_vrg_module()
+                runnable_suites, gradle_filters = vrg.extract_runnable_test_classes_from_jvm_file(
+                    full_test_path, rel_path=f
+                )
+                if gradle_filters:
+                    for gf in gradle_filters:
+                        directly_modified_tests.add(gf)
+                        tier0_tests.add(gf)
+                else:
+                    # Exclude non-test helper files (e.g. *Helpers.kt) and abstract base classes
+                    # without @Test, while preserving minimal synthetic *Test.(kt|java) test stubs.
+                    base_name = os.path.basename(f)
+                    is_explicit_test_stem = base_name.endswith(("Test.kt", "Test.java"))
+                    try:
+                        with open(full_test_path, "r", encoding="utf-8", errors="replace") as tfh:
+                            raw_txt = tfh.read()
+                    except OSError:
+                        raw_txt = ""
+                    has_abstract = bool(re.search(r"\babstract\s+class\b", raw_txt))
+                    if is_explicit_test_stem and not has_abstract:
+                        fqcn = _path_to_fqcn(f)
+                        if fqcn:
+                            directly_modified_tests.add(fqcn)
+                            tier0_tests.add(fqcn)
         elif f.startswith("app/src/main/java/") and f.endswith((".kt", ".java")):
             full = os.path.join(repo_root, f)
             stem = os.path.splitext(os.path.basename(f))[0]
@@ -880,10 +912,17 @@ def select_dependent_tests(
     cap_deferred_fqcns = set(deferred_tier1) | {fqcn for _, _, fqcn in deferred_tier2}
     deferred_suites = sorted(deferred_wall_clock_suites | cap_deferred_fqcns)
     deferred_wall_clock_benchmarks = sorted(deferred_wall_clock_suites | deferred_wall_clock_method_entries)
+    vrg = _get_vrg_module()
+    required_diff_test_classes = vrg.discover_required_diff_test_classes(
+        norm_files,
+        repo_root=repo_root,
+        deferred_suites=deferred_wall_clock_suites,
+    )
 
     return {
         "android_tests": android_tests,
         "python_tests": sorted(python_tests),
+        "required_diff_test_classes": required_diff_test_classes,
         "max_android_suites": effective_cap,
         "suites_capped": suites_capped,
         "tier0_count": len(kept_tier0),
@@ -2376,8 +2415,15 @@ def _collect_batch_junit_xmls(xml_dir, batch, batch_stage_dir, staged_xml_by_tc,
         staged = _stage_xml_file(src_path, batch_stage_dir)
         staged_names.add(fname)
         batch_xmls.append(staged)
-        if tc_owner is not None and tc_owner not in staged_xml_by_tc:
-            staged_xml_by_tc[tc_owner] = staged
+        if tc_owner is not None:
+            existing = staged_xml_by_tc.get(tc_owner)
+            if existing is None:
+                staged_xml_by_tc[tc_owner] = [staged]
+            elif isinstance(existing, list):
+                if staged not in existing:
+                    existing.append(staged)
+            else:
+                staged_xml_by_tc[tc_owner] = [existing, staged] if staged != existing else [existing]
 
     for tc in batch:
         cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
@@ -2880,10 +2926,10 @@ def run_android_tests(
     staged_xml_by_tc = {}
     cache_hit_set = set(cache_hits)
     for tc, src in reused_sources.items():
-        if tc in cache_hit_set:
-            staged_xml_by_tc[tc] = src
-        else:
-            staged_xml_by_tc[tc] = _stage_xml_file(src, reused_stage_dir)
+        src_items = src if isinstance(src, (list, tuple)) else [src]
+        for s_item in src_items:
+            staged_item = s_item if tc in cache_hit_set else _stage_xml_file(s_item, reused_stage_dir)
+            staged_xml_by_tc.setdefault(tc, []).append(staged_item)
 
     head_sha = get_head_sha(repo_root=repo_root)
     dirty_android_before = _has_dirty_android_build_inputs(repo_root=repo_root)
@@ -2948,7 +2994,17 @@ def run_android_tests(
                 deferred_benchmark_methods=deferred_benchmark_methods,
             )
 
-    xml_files = [staged_xml_by_tc[tc] for tc in test_classes if tc in staged_xml_by_tc]
+    xml_files = []
+    seen_xml_files = set()
+    for tc in test_classes:
+        staged_entries = staged_xml_by_tc.get(tc)
+        if not staged_entries:
+            continue
+        entry_list = staged_entries if isinstance(staged_entries, (list, tuple)) else [staged_entries]
+        for xp in entry_list:
+            if xp not in seen_xml_files:
+                seen_xml_files.add(xp)
+                xml_files.append(xp)
     parsed = parse_junit_xml_files(xml_files)
     failing = list(parsed["failing_tests"])
     for msg in batch_failure_msgs:
@@ -3584,6 +3640,24 @@ def run_automated_gates(
             }
 
     all_failing = py_res["failing_tests"] + and_res["failing_tests"]
+    required_diff_classes = list(selected.get("required_diff_test_classes") or ())
+    if (
+        required_diff_classes
+        and (run_tests or reuse_junit_xmls or require_test_evidence)
+        and not skip_tests_blocked
+        and not (max_dependent_suites is not None and suite_count > max_dependent_suites)
+    ):
+        probe_junit = summarize_junit_xml_files(and_res.get("xml_files") or [])
+        vrg = _get_vrg_module()
+        cov_ok, cov_errs = vrg.verify_junit_summary_covers_diff_tests(probe_junit, required_diff_classes)
+        if not cov_ok:
+            and_res["passed"] = False
+            for err_msg in cov_errs:
+                if err_msg not in and_res["failing_tests"]:
+                    and_res["failing_tests"].append(err_msg)
+                if err_msg not in all_failing:
+                    all_failing.append(err_msg)
+            and_res["details"] = f"{and_res['details']} | {'; '.join(cov_errs)}"
     cap_suffix = ""
     if selected.get("suites_capped") or selected.get("transitive_suites_capped"):
         cap_suffix = (
@@ -3740,6 +3814,7 @@ def run_automated_gates(
         "reuse_junit_xmls": bool(reuse_junit_xmls),
         "skip_tests_blocked": skip_tests_blocked,
         "changed_files_count": len(files),
+        "required_diff_test_classes": required_diff_classes,
         "selected_tests": selected,
         "max_android_suites": selected.get("max_android_suites"),
         "suites_capped": bool(selected.get("suites_capped", False)),
@@ -4136,6 +4211,53 @@ def build_evidence_bundle(
             f"ERROR: UI ticket {ticket_key} requires at least one before/after screenshot in the evidence bundle (ATT-9544)."
         ]
 
+    # ATT-10504 / Q50-05: Refuse to emit a PASS bundle when any diff-added/modified runnable
+    # app/src/test/**/*Test*.kt suite is absent from junit_summary.json or has < 1 executed test.
+    xml_files = result.get("android_xml_files") or []
+    connected_xml_files = result.get("connected_xml_files") or []
+    gate_verdict = result.get("verdict")
+    vrg = _get_vrg_module()
+    if "required_diff_test_classes" in result:
+        required_diff_classes = list(result.get("required_diff_test_classes") or ())
+    elif "changed_files" in result:
+        deferred_for_check = set(result.get("deferred_wall_clock_suites") or ()) | set(result.get("deferred_suites") or ())
+        required_diff_classes = vrg.discover_required_diff_test_classes(
+            result.get("changed_files") or (),
+            repo_root=repo_root,
+            deferred_suites=deferred_for_check,
+        )
+    else:
+        required_diff_classes = []
+
+    if connected_xml_files:
+        unit_junit_data = summarize_junit_xml_files(xml_files, suite_kind="testDebugUnitTest")
+        conn_junit_data = summarize_junit_xml_files(connected_xml_files, suite_kind="connectedDebugAndroidTest")
+        combined_suites = list(unit_junit_data["suites"]) + list(conn_junit_data["suites"])
+        junit_data = {
+            "totals": {
+                "suites": len(combined_suites),
+                "source_xml_count": unit_junit_data["totals"]["source_xml_count"] + conn_junit_data["totals"]["source_xml_count"],
+                "tests": unit_junit_data["totals"]["tests"] + conn_junit_data["totals"]["tests"],
+                "failures": unit_junit_data["totals"]["failures"] + conn_junit_data["totals"]["failures"],
+                "errors": unit_junit_data["totals"]["errors"] + conn_junit_data["totals"]["errors"],
+                "skipped": unit_junit_data["totals"]["skipped"] + conn_junit_data["totals"]["skipped"],
+                "time_seconds": round(unit_junit_data["totals"]["time_seconds"] + conn_junit_data["totals"]["time_seconds"], 6),
+            },
+            "suites": combined_suites,
+        }
+        connected_junit_totals = conn_junit_data["totals"]
+    else:
+        junit_data = summarize_junit_xml_files(xml_files)
+        connected_junit_totals = None
+
+    if required_diff_classes and str(gate_verdict or "").strip().upper() == "PASS":
+        cov_ok, cov_errs = vrg.verify_junit_summary_covers_diff_tests(
+            {"suites": _compact_junit_suites(junit_data["suites"])},
+            required_diff_classes,
+        )
+        if not cov_ok:
+            return False, bundle_rel, ["ERROR: " + "; ".join(cov_errs)]
+
     if os.path.isdir(bundle_dir):
         shutil.rmtree(bundle_dir)
     os.makedirs(bundle_dir, exist_ok=True)
@@ -4155,28 +4277,8 @@ def build_evidence_bundle(
 
     # 2. Summarize JUnit XML files into compact junit_summary.json (never copying raw XML blobs)
     provenance = get_tool_provenance()
-    xml_files = result.get("android_xml_files") or []
-    connected_xml_files = result.get("connected_xml_files") or []
     android_test_summary_file = None
-    connected_junit_totals = None
-    gate_verdict = result.get("verdict")
     if connected_xml_files:
-        unit_junit_data = summarize_junit_xml_files(xml_files, suite_kind="testDebugUnitTest")
-        conn_junit_data = summarize_junit_xml_files(connected_xml_files, suite_kind="connectedDebugAndroidTest")
-        combined_suites = list(unit_junit_data["suites"]) + list(conn_junit_data["suites"])
-        junit_data = {
-            "totals": {
-                "suites": len(combined_suites),
-                "source_xml_count": unit_junit_data["totals"]["source_xml_count"] + conn_junit_data["totals"]["source_xml_count"],
-                "tests": unit_junit_data["totals"]["tests"] + conn_junit_data["totals"]["tests"],
-                "failures": unit_junit_data["totals"]["failures"] + conn_junit_data["totals"]["failures"],
-                "errors": unit_junit_data["totals"]["errors"] + conn_junit_data["totals"]["errors"],
-                "skipped": unit_junit_data["totals"]["skipped"] + conn_junit_data["totals"]["skipped"],
-                "time_seconds": round(unit_junit_data["totals"]["time_seconds"] + conn_junit_data["totals"]["time_seconds"], 6),
-            },
-            "suites": combined_suites,
-        }
-        connected_junit_totals = conn_junit_data["totals"]
         android_test_junit_summary = {
             "schema_version": "1.0.0",
             "ticket_key": ticket_key,
@@ -4191,8 +4293,6 @@ def build_evidence_bundle(
         with open(android_test_summary_path, "w", encoding="utf-8") as af:
             json.dump(android_test_junit_summary, af, separators=(",", ":"), sort_keys=True)
         android_test_summary_file = "android_test_junit_summary.json"
-    else:
-        junit_data = summarize_junit_xml_files(xml_files)
 
     junit_overall_status = _derive_junit_overall_status(junit_data["totals"], gate_verdict=gate_verdict)
     junit_summary = {
