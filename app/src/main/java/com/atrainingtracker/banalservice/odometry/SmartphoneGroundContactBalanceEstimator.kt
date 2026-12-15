@@ -20,36 +20,53 @@ package com.atrainingtracker.banalservice.odometry
 
 import com.atrainingtracker.banalservice.odometry.SmartphoneRunningDynamicsDsp as Dsp
 import kotlin.math.abs
+import kotlin.math.max
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
  * Pure-Kotlin, zero-allocation bilateral Ground Contact Balance (`% L / % R`) estimator
- * (`ATT-10360`, `REQ-FIL-080.1`).
+ * (`ATT-10360`, `REQ-FIL-080.1`, `ATT-10483`, `REQ-FIL-089.1`).
  *
- * Dual-mode Schmitt-gated architecture:
- * - **Mode A (Primary — Rotation-Invariant Pelvic Yaw + Midline AP->ML Coherence)**: Uses stance
- *   vertical axial yaw rate `omega_Up = omega_body · e_Up` (`GYRO` preferred, `ROTVEC` short-arc
- *   finite-diff fallback; `> 0` CCW = Left, `<= 0` CW = Right) cross-gated over `20` steps against
- *   midline AP->ML acceleration (`e_Left = e_Up x unit(apEma)`). Suppresses off-center hip coupling.
- * - **Mode B (Fallback — Magnetometer-Referenced `TYPE_ROTATION_VECTOR` + Travel Heading `psi`)**:
- *   Strictly gated on `isWorldYawReferenced && useRotVecAligned && headingValid`, projecting raw
- *   body specific force `a` onto world `(-sin(psi), cos(psi), 0)` (zero roll gravity leakage).
+ * Dual-mode Schmitt-gated architecture (100% magnetometer-free on gyro-equipped phones):
+ * - **Mode A (Rear/High-AP Midline Pelvic Yaw + AP->ML Coherence)**: Uses stance vertical axial
+ *   yaw rate `omega_Up = omega_body · e_Up` (`GYRO` preferred, `ROTVEC` short-arc finite-diff
+ *   fallback; `> 0` CCW = Left, `<= 0` CW = Right) cross-gated against midline AP->ML acceleration
+ *   (`e_Left = e_Up x unit(apEma)`) with `0.12`-relative stance duration.
+ * - **Mode B-Sym (Primary Front/Centered Midline Symmetry-Gated Pelvic Yaw)**: Active whenever
+ *   `!modeALatched` on gyro-equipped phones (`TYPE_GAME_ROTATION_VECTOR` + `GYRO`). Cross-gates
+ *   alternating pelvic axial yaw (`wR1`, `wRms`, `wAlt`) against bilateral vertical impact symmetry
+ *   (`apkAsym`, `ampAsym`) and dimensionless off-center coupling (`ampAsym * max(0, -corr(amp, gct))`),
+ *   using scale-invariant `0.30`-relative `midFlankGctMs` to eliminate front-belt flight-trough bias.
+ * - **Mode B-WorldLat (No-Gyro Fallback)**: Strictly gated on `!modeALatched && !modeBSymLatched &&
+ *   isWorldYawReferenced && useRotVecAligned && headingValid`, projecting raw specific force `a` onto
+ *   world `(-sin(psi), cos(psi), 0)`. Active-mode switches clear side GCT windows immediately.
  */
 internal class SmartphoneGroundContactBalanceEstimator {
 
     companion object {
         private const val DETREND_WIN = 8; private const val CONF_WIN = 20; private const val MIN_CONF_STEPS = 16
         private const val SIDE_WIN = 8; private const val MIN_SIDE_STEPS = 3
+        private const val MODE_NONE = 0; private const val MODE_A = 1
+        private const val MODE_B_SYM = 2; private const val MODE_B_WORLD_LAT = 3
         private const val AP_KEEP = 0.90; private const val AP_ALPHA = 0.10; private const val MIN_AP_EPS = 1e-6
         private const val MA_EN_WR1 = -0.65; private const val MA_EX_WR1 = -0.50
         private const val MA_EN_WRMS = 0.15; private const val MA_EX_WRMS = 0.12
         private const val MA_EN_LR1 = -0.35; private const val MA_EX_LR1 = -0.20
         private const val MA_EN_CORR = 0.50; private const val MA_EX_CORR = 0.35
         private const val MA_EN_AP = 3.2; private const val MA_EX_AP = 2.5
+        private const val MB_SYM_EN_WR1 = -0.65; private const val MB_SYM_EX_WR1 = -0.50
+        private const val MB_SYM_EN_WRMS = 0.15; private const val MB_SYM_EX_WRMS = 0.12
+        private const val MB_SYM_EN_WALT = 0.80; private const val MB_SYM_EX_WALT = 0.70
+        private const val MB_SYM_EN_APK_ASYM = 0.22; private const val MB_SYM_EX_APK_ASYM = 0.26
+        private const val MB_SYM_EN_AMP_ASYM = 0.15; private const val MB_SYM_EX_AMP_ASYM = 0.19
+        private const val MB_SYM_EN_OFF_CPL = 0.085; private const val MB_SYM_EX_OFF_CPL = 0.115
+        private const val MB_SYM_MIN_SIDE_COUNT = 4; private const val MB_SYM_ASYM_DENOM_FLOOR = 1.0
+        private const val MB_SYM_MIN_MID_FLANK_MS = 80.0; private const val MB_SYM_MAX_MID_FLANK_MS = 360.0
         private const val MB_EN_LWR1 = -0.70; private const val MB_EX_LWR1 = -0.55
         private const val MB_EN_LWRMS = 0.35; private const val MB_EX_LWRMS = 0.30
         private const val MB_EN_ALT = 0.85; private const val MB_EX_ALT = 0.80
+        private const val HALF = 0.5
         private const val MIN_BAL_PCT = 40.0; private const val MAX_BAL_PCT = 60.0
         private const val FULL_PCT = 100.0; private const val ROUND_SCALE = 10.0
     }
@@ -80,10 +97,15 @@ internal class SmartphoneGroundContactBalanceEstimator {
     private val wDetRing = OrderedDoubleRing(CONF_WIN)
     private val lDetRing = OrderedDoubleRing(CONF_WIN)
     private val lwDetRing = OrderedDoubleRing(CONF_WIN)
+    private val apkRing = OrderedDoubleRing(CONF_WIN)
+    private val ampRing = OrderedDoubleRing(CONF_WIN)
+    private val gctRing = OrderedDoubleRing(CONF_WIN)
     private val gctLeftRing = FixedRollingMean(SIDE_WIN)
     private val gctRightRing = FixedRollingMean(SIDE_WIN)
     private var leftCount = 0; private var rightCount = 0
-    private var modeALatched = false; private var modeBLatched = false
+    private var modeALatched = false
+    private var modeBSymLatched = false; private var modeBWorldLatLatched = false
+    private var activeMode = MODE_NONE
 
     /** Ingests normalized ROTVEC sample for finite-diff `omega_body` & `isWorldYawReferenced` tracking. */
     @Suppress("LongParameterList")
@@ -209,19 +231,28 @@ internal class SmartphoneGroundContactBalanceEstimator {
         val apNorm = sqrt(apX * apX + apY * apY + apZ * apZ)
         val latBody = computeStanceBodyLeftAcc(stance.icIdx, stance.toIdx, ux, uy, uz, apNorm)
         val omegaUp = meanRing(historyOmegaUp, stance.icIdx, stance.toIdx)
-        val allowModeB = isWorldYawReferenced && useRotVecAligned
-        val worldLat = if (allowModeB) meanRing(historyWorldLat, stance.icIdx, stance.toIdx) else 0.0
+        val allowWorldLatFallback = isWorldYawReferenced && useRotVecAligned
+        val worldLat = if (allowWorldLatFallback) meanRing(historyWorldLat, stance.icIdx, stance.toIdx) else 0.0
 
         val wDet = omegaUp - wRawRing.pushAndMean(omegaUp)
         val lDet = latBody - lRawRing.pushAndMean(latBody)
         val lwDet = worldLat - lwRawRing.pushAndMean(worldLat)
-        wDetRing.push(wDet); lDetRing.push(lDet); lwDetRing.push(lwDet)
+        pushConfidenceStep(wDet, lDet, lwDet, stance)
         if (wDetRing.size < MIN_CONF_STEPS) return null
 
-        updateModeLatches(apNorm, allowModeB)
-        if (!modeALatched && !modeBLatched) { clearSideWindowsOnly(); return null }
-        val isLeft = if (modeALatched) wDet > 0.0 else lwDet < 0.0
-        return pushSideGctAndComputeBalance(isLeft, stance.gctMs)
+        updateModeLatches(apNorm, allowWorldLatFallback)
+        val newMode = resolveActiveMode()
+        if (newMode != activeMode) { clearSideWindowsOnly(); activeMode = newMode }
+        if (newMode == MODE_NONE) return null
+        val isLeft = if (newMode == MODE_B_WORLD_LAT) lwDet < 0.0 else wDet > 0.0
+        return pushSideGctAndComputeBalance(isLeft, selectGctForMode(newMode, stance))
+    }
+
+    private fun pushConfidenceStep(wDet: Double, lDet: Double, lwDet: Double, stance: Dsp.StanceDetectionResult) {
+        wDetRing.push(wDet); lDetRing.push(lDet); lwDetRing.push(lwDet)
+        val peakSafe = if (stance.peakMps2.isFinite()) stance.peakMps2 else 0.0
+        val ampSafe = if (stance.amplitudeMps2.isFinite() && stance.amplitudeMps2 > 0.0) stance.amplitudeMps2 else 0.0
+        apkRing.push(peakSafe); ampRing.push(ampSafe); gctRing.push(stance.gctMs)
     }
 
     /** Clears AP EMA, detrend/confidence rings, latches, and side windows (stream reset / gap / carriage exit). */
@@ -232,13 +263,15 @@ internal class SmartphoneGroundContactBalanceEstimator {
 
     /** Clears latches, detrend/confidence rings, and side GCT windows so resumption requires fresh warm-up. */
     fun clearConfidenceAndSideWindows() {
-        modeALatched = false; modeBLatched = false
+        modeALatched = false; modeBSymLatched = false; modeBWorldLatLatched = false; activeMode = MODE_NONE
         wRawRing.clear(); lRawRing.clear(); lwRawRing.clear()
         wDetRing.clear(); lDetRing.clear(); lwDetRing.clear()
+        apkRing.clear(); ampRing.clear(); gctRing.clear()
         clearSideWindowsOnly()
     }
     internal fun isModeALatchedForTest(): Boolean = modeALatched
-    internal fun isModeBLatchedForTest(): Boolean = modeBLatched
+    internal fun isModeBLatchedForTest(): Boolean = modeBSymLatched || modeBWorldLatLatched
+    internal fun isModeBSymLatchedForTest(): Boolean = modeBSymLatched
 
     private fun anchorPrevRot(nqx: Double, nqy: Double, nqz: Double, nqw: Double, tsMs: Long) {
         prevQx = nqx; prevQy = nqy; prevQz = nqz; prevQw = nqw; prevRotTsMs = tsMs; hasPrevRotQ = true
@@ -267,9 +300,25 @@ internal class SmartphoneGroundContactBalanceEstimator {
             meanRing(historyHorizY, icIdx, toIdx) * ly + meanRing(historyHorizZ, icIdx, toIdx) * lz
     }
 
-    private fun updateModeLatches(apNorm: Double, allowModeB: Boolean) {
+    private fun updateModeLatches(apNorm: Double, allowWorldLatFallback: Boolean) {
         modeALatched = evaluateModeALatch(apNorm)
-        modeBLatched = !modeALatched && allowModeB && evaluateModeBLatch()
+        modeBSymLatched = !modeALatched && evaluateModeBSymLatch()
+        modeBWorldLatLatched = !modeALatched && !modeBSymLatched &&
+            allowWorldLatFallback && evaluateModeBWorldLatLatch()
+    }
+
+    private fun resolveActiveMode(): Int = when {
+        modeALatched -> MODE_A
+        modeBSymLatched -> MODE_B_SYM
+        modeBWorldLatLatched -> MODE_B_WORLD_LAT
+        else -> MODE_NONE
+    }
+
+    private fun selectGctForMode(mode: Int, stance: Dsp.StanceDetectionResult): Double {
+        if (mode != MODE_B_SYM) return stance.gctMs
+        val midFlank = stance.midFlankGctMs
+        val midOk = midFlank.isFinite() && midFlank in MB_SYM_MIN_MID_FLANK_MS..MB_SYM_MAX_MID_FLANK_MS
+        return if (midOk) midFlank else stance.gctMs
     }
 
     private fun evaluateModeALatch(apNorm: Double): Boolean {
@@ -284,10 +333,49 @@ internal class SmartphoneGroundContactBalanceEstimator {
         return yawOk && mlOk
     }
 
-    private fun evaluateModeBLatch(): Boolean {
+    @Suppress("ReturnCount")
+    private fun evaluateModeBSymLatch(): Boolean {
+        if (!isModeBSymYawOk()) return false
+        var apkL = 0.0; var apkR = 0.0; var ampL = 0.0; var ampR = 0.0; var cntL = 0; var cntR = 0
+        for (i in 0 until wDetRing.size) {
+            if (wDetRing.getChronological(i) > 0.0) {
+                apkL += apkRing.getChronological(i); ampL += ampRing.getChronological(i); cntL++
+            } else {
+                apkR += apkRing.getChronological(i); ampR += ampRing.getChronological(i); cntR++
+            }
+        }
+        if (cntL < MB_SYM_MIN_SIDE_COUNT || cntR < MB_SYM_MIN_SIDE_COUNT) return false
+        val meanAmpL = ampL / cntL; val meanAmpR = ampR / cntR
+        val meanAmp = HALF * (meanAmpL + meanAmpR)
+        if (!meanAmp.isFinite() || meanAmp < Dsp.MIN_STANCE_AMPLITUDE_MPS2) return false
+        val meanApkL = apkL / cntL; val meanApkR = apkR / cntR
+        val apkDenom = max(MB_SYM_ASYM_DENOM_FLOOR, abs(HALF * (meanApkL + meanApkR)))
+        val apkAsym = abs(meanApkL - meanApkR) / apkDenom
+        val ampAsym = abs(meanAmpL - meanAmpR) / max(MB_SYM_ASYM_DENOM_FLOOR, meanAmp)
+        val offCpl = ampAsym * max(0.0, -OrderedDoubleRing.pearsonCorrelation(ampRing, gctRing))
+        return isModeBSymAsymmetryOk(apkAsym, ampAsym, offCpl)
+    }
+
+    private fun isModeBSymYawOk(): Boolean {
+        val wR1 = wDetRing.lag1Autocorrelation(); val wRms = wDetRing.centeredRms()
+        val wAlt = wDetRing.signAlternationFraction()
+        return if (modeBSymLatched) wR1 <= MB_SYM_EX_WR1 && wRms >= MB_SYM_EX_WRMS && wAlt >= MB_SYM_EX_WALT
+        else wR1 <= MB_SYM_EN_WR1 && wRms >= MB_SYM_EN_WRMS && wAlt >= MB_SYM_EN_WALT
+    }
+
+    private fun isModeBSymAsymmetryOk(apkAsym: Double, ampAsym: Double, offCpl: Double): Boolean {
+        if (!apkAsym.isFinite() || !ampAsym.isFinite() || !offCpl.isFinite()) return false
+        return if (modeBSymLatched) {
+            apkAsym <= MB_SYM_EX_APK_ASYM && ampAsym <= MB_SYM_EX_AMP_ASYM && offCpl <= MB_SYM_EX_OFF_CPL
+        } else {
+            apkAsym <= MB_SYM_EN_APK_ASYM && ampAsym <= MB_SYM_EN_AMP_ASYM && offCpl <= MB_SYM_EN_OFF_CPL
+        }
+    }
+
+    private fun evaluateModeBWorldLatLatch(): Boolean {
         val lwR1 = lwDetRing.lag1Autocorrelation(); val lwRms = lwDetRing.centeredRms()
         val alt = lwDetRing.signAlternationFraction()
-        return if (modeBLatched) lwR1 <= MB_EX_LWR1 && lwRms >= MB_EX_LWRMS && alt >= MB_EX_ALT
+        return if (modeBWorldLatLatched) lwR1 <= MB_EX_LWR1 && lwRms >= MB_EX_LWRMS && alt >= MB_EX_ALT
         else lwR1 <= MB_EN_LWR1 && lwRms >= MB_EN_LWRMS && alt >= MB_EN_ALT
     }
 

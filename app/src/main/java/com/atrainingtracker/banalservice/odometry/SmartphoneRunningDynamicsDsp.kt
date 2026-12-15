@@ -99,6 +99,7 @@ internal object SmartphoneRunningDynamicsDsp {
     const val STANCE_PEAK_SEARCH_FWD_SAMPLES = 4
     const val MIN_STANCE_AMPLITUDE_MPS2 = 6.0
     const val STANCE_BOUNDARY_FRACTION = 0.12
+    const val STANCE_MID_FLANK_FRACTION = 0.30
     const val STANCE_PHYSICAL_FLOOR_FRACTION = 0.755
     const val STANCE_SUB_FREEFALL_WHIP_DAMPING = 0.62
     const val STANCE_MIN_FLOOR_MARGIN_FRACTION = 0.060
@@ -244,12 +245,16 @@ internal object SmartphoneRunningDynamicsDsp {
         return dampedVoCm.takeIf { it.isFinite() && it in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM }
     }
 
-    /** Zero-allocation mutable holder populated by [detectStanceDuration] (`REQ-FIL-080.1`). */
+    /** Zero-allocation mutable holder populated by [detectStanceDuration] (`REQ-FIL-080.1`, `REQ-FIL-089.1`). */
     class StanceDetectionResult(
         var valid: Boolean = false, var gctMs: Double = 0.0,
-        var icIdx: Int = -1, var peakIdx: Int = -1, var toIdx: Int = -1
+        var icIdx: Int = -1, var peakIdx: Int = -1, var toIdx: Int = -1,
+        var peakMps2: Double = 0.0, var amplitudeMps2: Double = 0.0, var midFlankGctMs: Double = Double.NaN
     ) {
-        fun clear() { valid = false; gctMs = 0.0; icIdx = -1; peakIdx = -1; toIdx = -1 }
+        fun clear() {
+            valid = false; gctMs = 0.0; icIdx = -1; peakIdx = -1; toIdx = -1
+            peakMps2 = 0.0; amplitudeMps2 = 0.0; midFlankGctMs = Double.NaN
+        }
     }
 
     /** Free-fall (`-g`) IC/TO threshold (`m/s^2`); returns `NaN` on invalid/inverted bounds (`REQ-FIL-087.1`). */
@@ -322,13 +327,39 @@ internal object SmartphoneRunningDynamicsDsp {
             val w = if (impGct < outResult.gctMs) STANCE_IMPULSE_SKID_WEIGHT else STANCE_IMPULSE_LIFT_WEIGHT
             val fused = w * impGct + (1.0 - w) * outResult.gctMs
             if (fused.isFinite() && fused in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) outResult.gctMs = fused
-            if (outBalanceResult != null) {
-                val relThr = floor + STANCE_BOUNDARY_FRACTION * amplitude
-                val bal = outBalanceResult
-                populateCrossing(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, relThr, bal)
+            val midThr = floor + STANCE_MID_FLANK_FRACTION * amplitude
+            val midMs = computeMidFlankWidthMs(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, midThr)
+            outResult.peakMps2 = aPeak; outResult.amplitudeMps2 = amplitude; outResult.midFlankGctMs = midMs
+            outBalanceResult?.let {
+                populateBalanceStanceResult(
+                    historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, floor, aPeak, amplitude, midMs, it
+                )
             }
         }
         return ok
+    }
+
+    @Suppress("LongParameterList")
+    private fun populateBalanceStanceResult(
+        stance: DoubleArray, tsMs: LongArray, peakIdx: Int, leftBound: Int, rightBound: Int,
+        floor: Double, aPeak: Double, amplitude: Double, midFlankMs: Double, outBalance: StanceDetectionResult
+    ) {
+        val relThr = floor + STANCE_BOUNDARY_FRACTION * amplitude
+        if (populateCrossing(stance, tsMs, peakIdx, leftBound, rightBound, relThr, outBalance)) {
+            outBalance.peakMps2 = aPeak; outBalance.amplitudeMps2 = amplitude; outBalance.midFlankGctMs = midFlankMs
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun computeMidFlankWidthMs(
+        stance: DoubleArray, tsMs: LongArray, peakIdx: Int, leftBound: Int, rightBound: Int, threshold: Double
+    ): Double {
+        if (!threshold.isFinite()) return Double.NaN
+        val icIdx = findLeftCrossingIdx(stance, peakIdx, leftBound, threshold)
+        val toIdx = findRightCrossingIdx(stance, peakIdx, rightBound, threshold)
+        val w = interpolateRightCrossingMs(stance, tsMs, peakIdx, toIdx, threshold) -
+            interpolateLeftCrossingMs(stance, tsMs, peakIdx, icIdx, threshold)
+        return if (w.isFinite() && w > 0.0) w else Double.NaN
     }
 
     @Suppress("LongParameterList", "ReturnCount")

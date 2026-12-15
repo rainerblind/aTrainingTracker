@@ -1124,4 +1124,173 @@ class SmartphoneRunningDynamicsEstimatorTest {
         assertTrue("180-deg yaw GCT delta (${abs(gctIn - gctOut)} ms) must be <= 0.5 ms", abs(gctIn - gctOut) <= 0.5)
         assertTrue("180-deg yaw VO delta (${abs(voIn - voOut)} cm) must be <= 0.1 cm", abs(voIn - voOut) <= 0.1)
     }
+
+    @Test
+    @Tst("TST-FIL-089.1")
+    fun gctBalance_frontWaistBeltGyroGameRotVecModeB_latchesSymmetryGatedAndTracks52And48Pct_tstFil089_1() {
+        // 1. Verify SmartphoneRunningDynamicsDsp.detectStanceDuration populates peakMps2, amplitudeMps2,
+        //    and scale-invariant 0.30-relative midFlankGctMs on BOTH outResult and outBalanceResult (incl. < 140 ms width)
+        val n = 120
+        val stanceBuf = DoubleArray(SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY)
+        val tsBuf = LongArray(SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY)
+        for (i in 0 until n) {
+            tsBuf[i] = i * 10L
+            // Narrow 160 ms stance pulse (0.30-relative width ~ 118 ms < 140 ms MIN_VALID_GCT_MS!)
+            val tMs = (i - 60) * 10.0
+            stanceBuf[i] = if (abs(tMs) < 80.0) 20.0 * cos(PI * tMs / 160.0) - 9.8 else -9.8
+        }
+        val outAbs = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val outBal = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        assertTrue(
+            "detectStanceDuration must succeed on narrow valid 160 ms pulse",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(stanceBuf, tsBuf, n, 60, 36, outAbs, outBal)
+        )
+        assertTrue("outAbs.peakMps2 must be populated (> 8 m/s^2)", outAbs.peakMps2 > 8.0)
+        assertTrue("outAbs.amplitudeMps2 must be populated (> 15 m/s^2)", outAbs.amplitudeMps2 > 15.0)
+        assertTrue("outAbs.midFlankGctMs (${outAbs.midFlankGctMs}) must be valid in 80..140 ms", outAbs.midFlankGctMs in 80.0..140.0)
+        assertEquals("outBal.peakMps2 must match outAbs", outAbs.peakMps2, outBal.peakMps2, 1e-9)
+        assertEquals("outBal.amplitudeMps2 must match outAbs", outAbs.amplitudeMps2, outBal.amplitudeMps2, 1e-9)
+        assertEquals("outBal.midFlankGctMs must match outAbs", outAbs.midFlankGctMs, outBal.midFlankGctMs, 1e-9)
+
+        // 2. Front waist-belt running under magnetometer-free TYPE_GAME_ROTATION_VECTOR (isWorldYawReferenced=false)
+        //    + GYRO with low AP dipole (apNorm ~ 1.1 m/s^2 -> Mode A stays unlatched) across 3D tilt + 180-deg flip
+        val stepSec = 0.365
+        val pitch = Math.toRadians(35.0); val roll = Math.toRadians(-25.0)
+        val qInward = quatMul(
+            sin(pitch / 2.0), 0.0, 0.0, cos(pitch / 2.0),
+            0.0, sin(roll / 2.0), 0.0, cos(roll / 2.0)
+        )
+        val qOutward = quatMul(0.0, 0.0, 1.0, 0.0, qInward[0], qInward[1], qInward[2], qInward[3])
+
+        val cases = listOf(
+            Triple(0.260, 0.240, 52.0),
+            Triple(0.240, 0.260, 48.0)
+        )
+        for ((gctL, gctR, expectedPct) in cases) {
+            for ((orientLabel, qMount) in listOf("inward" to qInward, "outward180" to qOutward)) {
+                val est = SmartphoneRunningDynamicsEstimator()
+                for (i in 0 until 1_600) {
+                    val tsMs = i * 10L
+                    val tSec = tsMs / 1_000.0
+                    val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, gctL, gctR)
+                    val sgn = if (isLeft) 1.0 else -1.0
+                    val omegaUp = if (stanceFrac >= 0.0) 0.75 * sgn * sin(PI * stanceFrac) else -0.15 * sgn
+                    if (i % 2 == 0) {
+                        est.onRotationVector(qMount[0], qMount[1], qMount[2], qMount[3], tsMs, isWorldYawReferenced = false)
+                    }
+                    val (gx, gy, gz) = worldToBody(0.0, 0.0, omegaUp, qMount[0], qMount[1], qMount[2], qMount[3])
+                    est.onGyroscope(gx, gy, gz, tsMs)
+                    if (i % 100 == 0) est.onTravelHeading(0.4, 2.8, isStationary = false, tsMs)
+                    // Weak front-belt AP dipole (apNorm ~ 1.1 m/s^2 < 3.2) & mild lateral noise
+                    val aFwd = if (stanceFrac >= 0.0) -1.1 * cos(PI * stanceFrac) else 0.0
+                    val aLat = 0.2 * sin(2.0 * PI * 0.71 * tSec)
+                    val (bx, by, bz) = worldToBody(aFwd, aLat, aUp, qMount[0], qMount[1], qMount[2], qMount[3])
+                    est.onAccSample(bx, by, bz, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+                }
+                val bal = est.latestGroundContactBalancePct
+                assertNotNull("Front-belt ($orientLabel, exp=$expectedPct%) must publish GCTB", bal)
+                assertFalse("Front-belt low-AP must NOT latch Mode A ($orientLabel)", est.isBalanceModeALatchedForTest())
+                assertTrue("Front-belt gyro+GAME_ROTVEC must latch Mode B ($orientLabel)", est.isBalanceModeBLatchedForTest())
+                assertTrue("Front-belt must specifically latch Mode B-Sym ($orientLabel)", est.isBalanceModeBSymLatchedForTest())
+                assertTrue(
+                    "Front-belt ($orientLabel) balance $bal% must track $expectedPct% within +/-0.8%",
+                    abs(bal!! - expectedPct) <= 0.8
+                )
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-089.2")
+    fun gctBalance_modeBSymmetryRejectsOffCenterAsymmetryAndIsolatesModeASwitch_tstFil089_2() {
+        val stepSec = 0.365
+
+        // 1. Off-center side-hip mount: strong unilateral impact gain asymmetry (1.35x on Left -> ampAsym > 0.15, apkAsym > 0.22)
+        val offCenterEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 1_600) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val (aUpBase, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, 0.250, 0.250)
+            val sgn = if (isLeft) 1.0 else -1.0
+            val aUp = if (isLeft) G_MPS2 + 1.35 * (aUpBase - G_MPS2) else G_MPS2 + 0.85 * (aUpBase - G_MPS2)
+            if (i % 2 == 0) offCenterEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            offCenterEst.onGyroscope(0.0, 0.0, if (stanceFrac >= 0.0) 0.80 * sgn * sin(PI * stanceFrac) else -0.15 * sgn, tsMs)
+            if (i % 100 == 0) offCenterEst.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+            val aFwd = if (stanceFrac >= 0.0) -1.1 * cos(PI * stanceFrac) else 0.0
+            offCenterEst.onAccSample(aFwd, 0.2 * sin(2.0 * PI * 0.67 * tSec), aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertFalse("Off-center asymmetric impact must NOT latch Mode B-Sym", offCenterEst.isBalanceModeBSymLatchedForTest())
+        assertFalse("Off-center asymmetric impact must NOT latch Mode B", offCenterEst.isBalanceModeBLatchedForTest())
+        assertNull("Off-center asymmetric impact must keep GCTB null", offCenterEst.latestGroundContactBalancePct)
+
+        // 2. Direct non-finite / zero-amplitude guard in SmartphoneGroundContactBalanceEstimator (G3)
+        val rawBal = SmartphoneGroundContactBalanceEstimator()
+        rawBal.onTravelHeading(0.0, 2.8, isStationary = false, 0L)
+        for (s in 0 until 24) {
+            val ts = s * 360L
+            val sgn = if (s % 2 == 0) 1.0 else -1.0
+            rawBal.onGyroscope(0.0, 0.0, 0.9 * sgn, ts)
+            rawBal.recordGridSample(s % SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY, ts, 0.0, 0.0, G_MPS2, 0.0, 0.0, G_MPS2, false, 0.0, 0.0, 0.0, 1.0)
+            val badStance = SmartphoneRunningDynamicsDsp.StanceDetectionResult(
+                valid = true, gctMs = 250.0, icIdx = s, peakIdx = s, toIdx = s,
+                peakMps2 = Double.NaN, amplitudeMps2 = 0.0, midFlankGctMs = Double.NaN
+            )
+            assertNull("Zero-amplitude/NaN stance must never latch Mode B-Sym", rawBal.onCompletedStance(ts, badStance, 0.0, 0.0, G_MPS2, false))
+        }
+        assertFalse("Mode B-Sym must stay unlatched on zero-amplitude stances", rawBal.isModeBSymLatchedForTest())
+
+        // 3. Mode A <-> Mode B-Sym switch clears side GCT windows cleanly without mixing widths,
+        //    and post-invalidation clears apkRing/ampRing/gctRing requiring >= 16 fresh steps
+        val switchEst = SmartphoneRunningDynamicsEstimator()
+        fun feedSegment(startMs: Long, samples: Int, highAp: Boolean, gctL: Double, gctR: Double) {
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L
+                val tSec = tsMs / 1_000.0
+                val (aUp, stanceFrac, isLeft) = asymmetricSpringMassSample(tSec, stepSec, gctL, gctR)
+                val sgn = if (isLeft) 1.0 else -1.0
+                val omegaUp = if (stanceFrac >= 0.0) 0.90 * sgn * sin(PI * stanceFrac) else -0.20 * sgn
+                if (i % 2 == 0) switchEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+                switchEst.onGyroscope(0.0, 0.0, omegaUp, tsMs)
+                if (i % 100 == 0) switchEst.onTravelHeading(0.0, 2.8, isStationary = false, tsMs)
+                val aFwd = if (stanceFrac >= 0.0) (if (highAp) -6.5 else -1.0) * cos(PI * stanceFrac) else 0.0
+                val aLat = if (stanceFrac >= 0.0) (if (highAp) 1.2 * sgn * sin(PI * stanceFrac) else 0.1 * sin(2.0 * PI * 0.7 * tSec)) else 0.0
+                switchEst.onAccSample(aFwd, aLat, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+        }
+
+        // Phase A: High-AP Mode A @ 52% L
+        feedSegment(0L, 1_400, highAp = true, gctL = 0.260, gctR = 0.240)
+        assertTrue("Phase A must latch Mode A", switchEst.isBalanceModeALatchedForTest())
+        assertFalse("Phase A must keep Mode B unlatched", switchEst.isBalanceModeBLatchedForTest())
+        assertTrue("Phase A balance ${switchEst.latestGroundContactBalancePct}% must track 52%", abs(switchEst.latestGroundContactBalancePct!! - 52.0) <= 0.8)
+
+        // Phase B: Switch to low-AP front-belt Mode B-Sym @ 48% L (side windows clear immediately on transition)
+        feedSegment(14_000L, 1_800, highAp = false, gctL = 0.240, gctR = 0.260)
+        assertFalse("Phase B must exit Mode A", switchEst.isBalanceModeALatchedForTest())
+        assertTrue("Phase B must latch Mode B-Sym", switchEst.isBalanceModeBSymLatchedForTest())
+        assertTrue("Phase B balance ${switchEst.latestGroundContactBalancePct}% must converge cleanly to 48%", abs(switchEst.latestGroundContactBalancePct!! - 48.0) <= 0.8)
+
+        // Phase C: Travel-heading invalidation clears apkRing/ampRing/gctRing -> < 16 fresh steps stay null, >= 16 re-arm
+        switchEst.onTravelHeadingInvalidated()
+        assertNull("Invalidation must clear GCTB", switchEst.latestGroundContactBalancePct)
+        assertFalse("Invalidation must clear Mode B-Sym latch", switchEst.isBalanceModeBSymLatchedForTest())
+        feedSegment(32_500L, 380, highAp = false, gctL = 0.260, gctR = 0.240) // ~10 steps < 16
+        assertNull("Fewer than 16 fresh post-invalidation front-belt steps must stay null", switchEst.latestGroundContactBalancePct)
+        feedSegment(36_300L, 1_100, highAp = false, gctL = 0.260, gctR = 0.240)
+        assertNotNull("Fresh >= 16-step front-belt burst must re-arm Mode B-Sym", switchEst.latestGroundContactBalancePct)
+        assertTrue("Re-armed front-belt burst must latch Mode B-Sym", switchEst.isBalanceModeBSymLatchedForTest())
+
+        // Phase D: Walking (< 130 spm) & RUN_HANDHELD suppress cleanly with zero leaks
+        for (i in 0 until 250) {
+            val tsMs = 47_310L + i * 10L
+            val tSec = tsMs / 1_000.0
+            val aUp = springMassWorldUpMps2(tSec, 0.571, 0.380)
+            if (i % 100 == 0) switchEst.onTravelHeading(0.0, 1.4, isStationary = false, tsMs)
+            switchEst.onAccSample(0.0, 0.0, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 105.0)
+        }
+        assertNull("Walking < 130 spm must suppress GCTB cleanly", switchEst.latestGroundContactBalancePct)
+        assertFalse("Walking < 130 spm must clear Mode B-Sym latch", switchEst.isBalanceModeBSymLatchedForTest())
+        switchEst.onCarriageModeChanged(PhoneCarriageMode.RUN_HANDHELD)
+        assertNull("RUN_HANDHELD must keep GCTB null", switchEst.latestGroundContactBalancePct)
+    }
 }

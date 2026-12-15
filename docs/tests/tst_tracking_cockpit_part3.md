@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.21  
+**Version**: 1.0.23  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 8
+**Total Tests**: 9
 
 ---
 
@@ -179,6 +179,22 @@
 
 ---
 
+### TST-FIL-089: **Magnetometer-Free Front & Rear Waist-Belt `GROUND_CONTACT_BALANCE` Verification Suite (`ATT-10483`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10483` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-089` (`REQ-FIL-089.1`–`REQ-FIL-089.3`)
+- **Component**: `SmartphoneGroundContactBalanceEstimator.kt`, `SmartphoneRunningDynamicsDsp.kt`, `SmartphoneRunningDynamicsEstimator.kt`, `AttFusedRunningDynamicsController.kt`, `AttFusedDevice.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-089.*")`)**:
+  - `SmartphoneRunningDynamicsEstimatorTest#gctBalance_frontWaistBeltGyroGameRotVecModeB_latchesSymmetryGatedAndTracks52And48Pct_tstFil089_1`
+  - `SmartphoneRunningDynamicsEstimatorTest#gctBalance_modeBSymmetryRejectsOffCenterAsymmetryAndIsolatesModeASwitch_tstFil089_2`
+  - `AttFusedRunningDynamicsTest#attFusedDevice_gyroEquippedFrontBeltLatchesGctBalanceWithoutTypeRotationVector_tstFil089_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_frontWaistBeltPairedPolarH10AndCorpus_latchesGctBalanceAndSuppressesOffCenter_tstFil089_3`
+- **Test Description**:
+  1. *Front Waist-Belt Magnetometer-Free Mode B Latching, Polarity & Mid-Flank `0.30` Width (`TST-FIL-089.1` — `SmartphoneRunningDynamicsEstimatorTest`)*: Verify `SmartphoneRunningDynamicsDsp.detectStanceDuration()` populates `peakMps2`, `amplitudeMps2`, and scale-invariant `midFlankGctMs` (`floor + 0.30 * amplitude`) on `outBalanceResult` with zero allocations; verify synthetic front waist-belt running under `TYPE_GAME_ROTATION_VECTOR` (`isWorldYawReferenced = false`) + `GYRO` (low `apNorm ~ 1.0–1.5 m/s²`, arbitrary 3D phone tilt/yaw including `180°` screen-in/out flip, `52.0% L` and `48.0% L`) latches Mode B (`isBalanceModeBLatchedForTest() == true`, `isBalanceModeALatchedForTest() == false`) and converges within `±0.8%` with correct `% L` polarity; verify `modeA <-> modeB` transitions clear side GCT windows (`clearSideWindowsOnly()`) without mixing `0.12`-relative and `0.30`-relative widths; verify no-gyro `isWorldYawReferenced = true` fallback (`TST-FIL-080.1` Case 3) and `isWorldYawReferenced = false` without gyro suppression (`TST-FIL-080.1` Case 5) remain green.
+  2. *Off-Center/Pocket/Walking Suppression & Gyro-Equipped `AttFusedDevice` Wiring (`TST-FIL-089.2` — `SmartphoneRunningDynamicsEstimatorTest`, `AttFusedRunningDynamicsTest`)*: Verify Mode B rejects synthetic off-center side-hip mounts (`apkAsym > 0.22`, `ampAsym > 0.15`, or `offCenterCoupling = ampAsym * max(0, -corr(amplitude, gct)) > 0.085`), suppresses cleanly on `onTravelHeadingInvalidated()` / slow / stationary / negative-ts / walking `< 130 spm` / non-`RUN_WAIST_HIP` / `> 500 ms` gaps with fresh `>= 16`-step post-invalidation warm-up (proving `apkRing`/`ampRing`/`gctRing` are cleared); verify gyro-equipped `AttFusedDevice` (`TYPE_GAME_ROTATION_VECTOR` + `TYPE_GYROSCOPE`, zero `TYPE_ROTATION_VECTOR`) lazily registers and publishes `SensorType.GROUND_CONTACT_BALANCE` on front waist-belt running and unregisters immediately on `LocationUnavailable()`, `setIndoorMode(true)`, `triggerDecayTick()`, and `shutDown()`.
+  3. *Paired Polar H10 Front/Rear Waist-Belt & Off-Center Corpus Replay + Contracts (`TST-FIL-089.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Verify always-on synthetic front waist-belt replay (`TYPE_GAME_ROTATION_VECTOR` + `GYRO`, `52.0% L`) AND conditional archived captures: `2026-12-12_135458` (`cov >= 70%`, `|bias| <= 1.0%`, `MAE <= 1.2%`, `0` leaks), `2026-12-14_164520` (`cov >= 60%`, `|bias| <= 1.0%`, `0` leaks), `2026-12-09_195501` (`#9`: `cov >= 50%`, `|bias| <= 1.0%`, `0` leaks), `#8` (`2026-12-07_173436`: `cov >= 50%`, `|bias| <= 1.0%`, `MAE <= 1.0%`, `r >= 0.55`), `#47` (`mean in [49.5, 52.0]%`), `#55` (`2026-11-26_162202`: `< 5%` published), and `#46` handheld (`0` leaks), plus `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, and `:app:detekt` (`0`, `Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -205,3 +221,5 @@
 | `1.0.19` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Gate 3 (`ATT-10567`) Rev 1 alignment on `[Planned]` `TST-TRK-105` (`.1`–`.3`): added interleaved `50 Hz` gyro vs `150–400 ms`-lagged `1 Hz` GNSS skew test (`<= 2 s` drop vs `> 2 s` rewind clear), `preResolvedFallback` skip & post-`ekf.reset()` clear ordering, `wasInRiderLane` smooth 6-Hz pull-out tick firing + hysteresis-gated re-arm + 3-site `computeStereoGains()` `laneState` coverage, direct multi-band Schmitt transitions, and `BTLERadarDevice.fallbackToV1()` reset (`N/A - 0 string changes`). |
 | `1.0.20` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Promoted `TST-TRK-105` (`.1`–`.4`) to `[Verified]` with grounded `RadarPoseTrailBuffer.kt` and `RadarLateralStabilizer.kt`, `11` passing `@Tst("TST-TRK-105.*")` methods (`232/232 PASS` across 10 targeted suites, `:app:detekt` `0`, `:app:pmdMain` `0` new), Light EN + Dark DE Compose `Rule 8.5` screenshots + live `emulator-5554` verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10548/`). |
 | `1.0.21` | 2026-12-15 | Lane 3 Author (`ATT-10545`, `--as agent1`) | `ATT-10545` | Added & promoted `[Verified]` `TST-FIL-088` (`.1`–`.4`, symmetric with `REQ-FIL-088`, `6` passing `@Tst("TST-FIL-088.*")` methods covering Gate 3 guardrails `G1`–`G5` and `2026-12-14_164520` `idx 2658–2730` live + ERTS replay, `:app:detekt` `0`, `0` new Kotlin warnings) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10545/`). |
+| `1.0.22` | 2026-12-15 | Lane 3 Author (`ATT-10483`, `--as agent1`) | `ATT-10483` | Added `[Planned]` `TST-FIL-089` (`.1`–`.3`, symmetric with `REQ-FIL-089`, `4` planned `@Tst("TST-FIL-089.*")` methods + existing RD/GCTB/corpus/contract regression suites) for magnetometer-free front/centered waist-belt `GROUND_CONTACT_BALANCE` Mode B latching, off-center suppression, and 6-capture Polar H10 corpus parity (`N/A - 0 string changes`). |
+| `1.0.23` | 2026-12-15 | Lane 2 Author (`ATT-10483`, `--as agent1`) | `ATT-10483` | Promoted `TST-FIL-089` (`.1`–`.3`) to `[Verified]` with `4` passing `@Tst("TST-FIL-089.*")` methods (`59/59 PASS` across 7 targeted unit/corpus/contract suites: `2026-12-12_135458` `cov=84.4%` / `bias=+0.14%` / `MAE=0.94%` / `leaks=0`, `2026-12-14_164520` `cov=66.7%` / `bias=+0.35%`, `#9` `cov=73.4%` / `bias=-0.61%`, `#8` `cov=95.1%` / `bias=-0.66%` / `MAE=0.79%` / `r=0.633`, `#47` `mean=50.62%`, `#55` `1.94% < 5%`, `#46` `0` leaks) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10483/manifest.json`; `N/A - 0 string changes`). |
