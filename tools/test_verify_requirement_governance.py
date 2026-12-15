@@ -8820,6 +8820,82 @@ class TestPostHocRereviewQueueCompleteness(unittest.TestCase):
             ok_full, diag_full = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
             self.assertTrue(ok_full, diag_full)
 
+    @tst("TST-PRO-166.2")
+    def test_verify_post_hoc_rereview_queue_completeness_verdict_and_chronology_rules(self):
+        """ATT-10532: Require queue rows strictly for latest PASS/ESCALATED independent=false, never unmerged BOUNCE or independent=true superseded."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            gates_dir = os.path.join(tmpdir, "docs", "engineering", "gates")
+            audits_dir = os.path.join(tmpdir, "docs", "engineering", "qa_audits")
+            os.makedirs(gates_dir, exist_ok=True)
+            os.makedirs(audits_dir, exist_ok=True)
+            q_path = os.path.join(audits_dir, "post_hoc_claude_rereview_queue.md")
+
+            # 1. Unmerged BOUNCE-only independent=false ticket is NOT flagged (even when queue file does not exist yet)
+            with open(os.path.join(gates_dir, "sprint_2026-12-13_03_nacht.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-20001 | ATT-20101 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-13T18:54:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-20001 | - | Gate 6 | Final Review (Agent) (Gate 6) | BOUNCE | agent2 | Agent 2 | 2026-12-14T03:41:19.308+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=anthropic_upstream_outage] |\n"
+                    "| ATT-20002 | ATT-20102 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-13T19:00:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-20002 | - | Gate 6 | Final Review (Agent) (Gate 6) | BOUNCE | agent2 | Agent 2 | 2026-12-14T03:00:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=anthropic_upstream_outage] |\n"
+                )
+            ok_bounce_only, diag_bounce_only = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertTrue(ok_bounce_only, diag_bounce_only)
+
+            # 2. BOUNCE (independent=false) followed by PASS (independent=true authentic Claude) across Schichten
+            #    (including cross-timezone offset +0100 vs +0000 where 02:30+0000 is later than 03:00+0100) is NOT flagged.
+            with open(os.path.join(gates_dir, "sprint_2026-12-14_01_früh.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-20002 | - | Gate 6 | Final Review (Agent) (Gate 6) | PASS | agent2 | Agent 2 | 2026-12-14T02:30:00+0000 | "
+                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high author_vendor=google independent=true fallback=none] |\n"
+                )
+            ok_healed_claude, diag_healed_claude = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertTrue(ok_healed_claude, diag_healed_claude)
+
+            # 3. BOUNCE followed by PASS (independent=false) IS required in the queue (and flagged if missing)
+            with open(os.path.join(gates_dir, "sprint_2026-12-14_02_spät.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-20003 | ATT-20103 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-14T10:00:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-20003 | - | Gate 6 | Final Review (Agent) (Gate 6) | BOUNCE | agent2 | Agent 2 | 2026-12-14T12:00:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=anthropic model=claude-sonnet-5-5-high author_vendor=google independent=true fallback=none] |\n"
+                    "| ATT-20003 | - | Gate 6 | Final Review (Agent) (Gate 6) | PASS | agent2 | Agent 2 | 2026-12-14T11:30:00+0000 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=anthropic_upstream_outage] |\n"
+                )
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                )
+            ok_pass_fb_miss, diag_pass_fb_miss = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_pass_fb_miss)
+            self.assertTrue(any("ATT-20003" in d for d in diag_pass_fb_miss), diag_pass_fb_miss)
+            self.assertFalse(any("ATT-20001" in d or "ATT-20002" in d for d in diag_pass_fb_miss), diag_pass_fb_miss)
+
+            # 4. ESCALATED (independent=false) IS required in the queue (and flagged if missing)
+            with open(os.path.join(gates_dir, "sprint_2026-12-14_03_nacht.md"), "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| ATT-20004 | ATT-20104 | Gate 3 | Impl-Plan (Gate 3) | PASS | agent2 | Agent 2 | 2026-12-14T20:00:00+0100 | Gate 3 PASS |\n"
+                    "| ATT-20004 | - | Gate 6 | Final Review (Agent) (Gate 6) | BOUNCE | agent2 | Agent 2 | 2026-12-14T21:00:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=anthropic_upstream_outage] |\n"
+                    "| ATT-20004 | - | Gate 6 | Final Review (Agent) (Gate 6) | ESCALATED | agent2 | Agent 2 | 2026-12-14T22:00:00+0100 | "
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google independent=false fallback=anthropic_upstream_outage] |\n"
+                )
+            ok_esc_miss, diag_esc_miss = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertFalse(ok_esc_miss)
+            self.assertTrue(any("ATT-20003" in d and "ATT-20004" in d for d in diag_esc_miss), diag_esc_miss)
+
+            # Once ATT-20003 and ATT-20004 are queued (ATT-20001 & ATT-20002 omitted), verification passes
+            with open(q_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "| Priority | Ticket | Squash SHA | Resolved | Risk Area | Reason | Status |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| P1 | `ATT-20003` | `abcdef12` | 2026-12-14 | Core | `anthropic_upstream_outage` | `PENDING` |\n"
+                    "| P1 | `ATT-20004` | `Pending merge` | 2026-12-14 | Core | `anthropic_upstream_outage` | `PENDING` |\n"
+                )
+            ok_queued, diag_queued = verify_post_hoc_rereview_queue_completeness(repo_root=tmpdir)
+            self.assertTrue(ok_queued, diag_queued)
+
 
 class TestDiffTestCompletenessGovernance(unittest.TestCase):
     @tst("TST-PRO-167.3")
