@@ -18,11 +18,13 @@
 
 package com.atrainingtracker.banalservice
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.location.LocationManager
 import android.util.Log
 import androidx.core.content.ContextCompat
+import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.devices.BatteryDevice
@@ -35,10 +37,12 @@ import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.devices.PairedRemoteDeviceRecord
 import com.atrainingtracker.banalservice.devices.ant_plus.ANTRunSpeedDevice
 import com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice
+import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.monetization.ProFeatureManager
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.dsi.ant.plugins.antplus.pccbase.AntPluginPcc
@@ -100,6 +104,7 @@ class BanalServiceOffMainDbTest {
 
     @Before
     fun setUp() {
+        FootPodCalibrationSessionCoordinator.resetForTesting()
         mockkStatic(Log::class)
         every { Log.d(any<String>(), any<String>()) } returns 0
         every { Log.i(any<String>(), any<String>()) } returns 0
@@ -120,8 +125,9 @@ class BanalServiceOffMainDbTest {
 
     @After
     fun tearDown() {
-        SportTypesRepository.resetForTesting(null)
         unmockkAll()
+        FootPodCalibrationSessionCoordinator.resetForTesting()
+        SportTypesRepository.resetForTesting(null)
     }
 
     @Test
@@ -671,5 +677,84 @@ class BanalServiceOffMainDbTest {
         verify(exactly = 1) { mockDevicesDb.getDeviceName(401L) }
 
         dm.shutDown()
+    }
+
+    @Test
+    @Tst("TST-SEN-044.6")
+    fun testBanalService_onDestroy_unattachedSkipsColdInitAndCompletesCleanup_tstSen044_6() {
+        assertNull(FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull())
+        val unregistered = mutableListOf<BroadcastReceiver?>()
+        val service = object : BANALService() {
+            override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
+            override fun sendBroadcast(intent: Intent?) = Unit
+            override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+                unregistered.add(receiver)
+            }
+        }
+        assertNull("Directly instantiated BANALService must have null base context", service.baseContext)
+        service.setInferredSportTelemetry(BSportType.BIKE, MovingSpeedSummary(5.0, 5.0, 6.0, 30, 100.0))
+        assertEquals(BSportType.BIKE, service.bSportType)
+
+        service.onDestroy()
+
+        assertNull(
+            "onDestroy() must NOT cold-instantiate FootPodCalibrationSessionCoordinator",
+            FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull()
+        )
+        assertEquals(BSportType.UNKNOWN, service.bSportType)
+        assertTrue(unregistered.contains(service.mResetAccumulatorsReceiver))
+        assertTrue(unregistered.contains(service.mNewLapReceiver))
+        assertTrue(unregistered.contains(service.mStartSearchForPairedDevices))
+    }
+
+    @Test
+    @Tst("TST-SEN-044.6")
+    fun testBanalService_onDestroy_stopsExistingCoordinatorAndAbsorbsThrowable_tstSen044_6() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val coordinator = FootPodCalibrationSessionCoordinator.getInstance(appContext)
+        coordinator.startObserving()
+        val scopeField = FootPodCalibrationSessionCoordinator::class.java
+            .getDeclaredField("observerScope").apply { isAccessible = true }
+        assertNotNull("startObserving() must initialize observerScope", scopeField.get(coordinator))
+
+        val unregisteredReal = mutableListOf<BroadcastReceiver?>()
+        val unattachedService = object : BANALService() {
+            override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
+            override fun sendBroadcast(intent: Intent?) = Unit
+            override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+                unregisteredReal.add(receiver)
+            }
+        }
+        unattachedService.onDestroy()
+
+        assertNull(
+            "onDestroy() must stop and reset an already-initialized coordinator even when unattached",
+            scopeField.get(coordinator)
+        )
+        assertTrue(unregisteredReal.contains(unattachedService.mResetAccumulatorsReceiver))
+
+        // Fault isolation: Throwable from stopObservingAndReset() must not abort trailing cleanup
+        val throwingCoordinator = mockk<FootPodCalibrationSessionCoordinator>()
+        every { throwingCoordinator.stopObservingAndReset() } throws RuntimeException("simulated teardown failure")
+        mockkObject(FootPodCalibrationSessionCoordinator.Companion)
+        every { FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull() } returns throwingCoordinator
+
+        val unregisteredFault = mutableListOf<BroadcastReceiver?>()
+        val faultService = object : BANALService() {
+            override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
+            override fun sendBroadcast(intent: Intent?) = Unit
+            override fun unregisterReceiver(receiver: BroadcastReceiver?) {
+                unregisteredFault.add(receiver)
+            }
+        }
+        faultService.setInferredSportTelemetry(BSportType.RUN, MovingSpeedSummary(3.2, 3.2, 3.6, 40, 120.0))
+
+        faultService.onDestroy()
+
+        verify(exactly = 1) { throwingCoordinator.stopObservingAndReset() }
+        assertEquals(BSportType.UNKNOWN, faultService.bSportType)
+        assertTrue(unregisteredFault.contains(faultService.mResetAccumulatorsReceiver))
+        assertTrue(unregisteredFault.contains(faultService.mNewLapReceiver))
+        assertTrue(unregisteredFault.contains(faultService.mStartSearchForPairedDevices))
     }
 }

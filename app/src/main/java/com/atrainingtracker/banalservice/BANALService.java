@@ -47,6 +47,7 @@ import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.ProxySensor;
 import com.atrainingtracker.banalservice.sensor.SensorData;
 import com.atrainingtracker.banalservice.sensor.SensorType;
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator;
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository;
 import com.atrainingtracker.banalservice.filters.FilterData;
 import com.atrainingtracker.banalservice.filters.FilterManager;
@@ -235,8 +236,16 @@ public class BANALService
             if (intent != null && intent.getBooleanExtra(EXTRA_CLEAR_USER_SPORT_SELECTION, false)) {
                 clearUserSelectedSportType(false);
             }
-            com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
-                    .getInstance(context).syncActiveFactorsAsync();
+            try {
+                FootPodCalibrationSessionCoordinator coordinator = FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull();
+                if (coordinator == null && context != null) {
+                    Context appCtx = context.getApplicationContext();
+                    if (appCtx != null) coordinator = FootPodCalibrationSessionCoordinator.getInstance(appCtx);
+                }
+                if (coordinator != null) coordinator.syncActiveFactorsAsync();
+            } catch (Throwable ignored) {
+                // Absorb null/unattached Context or coordinator faults so accumulator reset never aborts (REQ-SEN-044.6).
+            }
         }
     };
     private static final class UserSportSelection {
@@ -1102,8 +1111,14 @@ public class BANALService
         cDeviceManager.addClockTickListener(mItpmsClockTickListener);
         cSensorManager.addWheelMeasurementListener(mItpmsWheelMeasurementListener);
         VehicleDrivingBridge.refreshSportSpeedPriorsAsync(this, mVehicleDrivingDetector);
-        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
-                .getInstance(this).startObserving();
+        if (getBaseContext() != null) {
+            try {
+                Context appCtx = getApplicationContext();
+                if (appCtx != null) FootPodCalibrationSessionCoordinator.getInstance(appCtx).startObserving();
+            } catch (Throwable ignored) {
+                // Absorb coordinator startup faults so receiver registration always completes (REQ-SEN-044.6).
+            }
+        }
 
         ContextCompat.registerReceiver(this, mStartSearchForPairedDevices, new IntentFilter(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES), ContextCompat.RECEIVER_NOT_EXPORTED);
         ContextCompat.registerReceiver(this, mNewLapReceiver, new IntentFilter(REQUEST_NEW_LAP), ContextCompat.RECEIVER_NOT_EXPORTED);
@@ -1148,8 +1163,12 @@ public class BANALService
         cFilterManager = null;
         cServiceInstance = null;
         cServiceContext = null;
-        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
-                .getInstance(this).stopObservingAndReset();
+        try {
+            FootPodCalibrationSessionCoordinator coordinator = FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull();
+            if (coordinator != null) coordinator.stopObservingAndReset();
+        } catch (Throwable ignored) {
+            // Absorb coordinator teardown faults without cold-instantiating on null base context (REQ-SEN-044.6).
+        }
         synchronized (mUserSportLock) {
             mHaveUserSelectedSportType = false;
             mUserSportSelection = UserSportSelection.NONE;

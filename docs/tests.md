@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Test Specification & Verification Plan (Master Index)
 
 **Document ID**: `DOC-TST-INDEX`  
-**Version**: 1.0.418  
+**Version**: 1.0.419  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -167,3 +167,5 @@ Living test specifications use multi-line Markdown headings (`### TST-XXX: Title
 | `1.0.385` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Promoted `TST-MIG-066` (`.1`–`.6`) to `[Verified]` in `tst_data_migration_export.md` (`v1.0.95`, `134/134` Tier-1 PASS across `25` suites, live `emulator-5554` boot smoke `0` crashes, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10199/`) and synchronized master index (`Migration=155/155/0/0`, `Total=1577`). |
 | `1.0.402` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Synchronized master index for amended `[Planned]` `TST-FIL-059` (`.7`) in `tst_tracking_cockpit_part2.md` (`v1.0.259`, `Part2=171/170/0/1`, `Total=1592`). |
 | `1.0.403` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Promoted `TST-FIL-059` (`.1`–`.7`) to `[Verified]` in `tst_tracking_cockpit_part2.md` (`v1.0.261`, `87/87` Tier-1 targeted/contract PASS, `:app:detekt` `0` issues, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10469/`) and synchronized master index (`Part2=171/171/0/0`, `Total=1592`). |
+| `1.0.418` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Synchronized master index for amended `[Planned]` `TST-SEN-044` (`.6`) in `tst_tracking_cockpit_part1.md` (`v1.0.148`, `Part1=93/92/0/1`, `Total=1607`). |
+| `1.0.419` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Promoted `TST-SEN-044` (`.1`–`.6`) to `[Verified]` in `tst_tracking_cockpit_part1.md` (`v1.0.149`, `56/56` Tier-1 targeted & contract PASS, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10541/`) and synchronized master index (`Part1=93/93/0/0`, `Total=1607`). |

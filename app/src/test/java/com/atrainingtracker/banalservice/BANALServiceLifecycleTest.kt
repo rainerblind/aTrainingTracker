@@ -13,12 +13,14 @@ package com.atrainingtracker.banalservice
 import android.Manifest
 import android.app.Application
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.content.pm.PackageManager
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.banalservice.odometry.MovingSpeedSummary
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.ProxySensor
@@ -26,11 +28,14 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.google.android.gms.common.ConnectionResult
 import com.google.android.gms.common.GooglePlayServicesUtil
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.unmockkObject
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -57,6 +62,7 @@ class BANALServiceLifecycleTest {
 
     @Before
     fun setUp() {
+        FootPodCalibrationSessionCoordinator.resetForTesting()
         context = ApplicationProvider.getApplicationContext()
         TrainingApplication.setAppContextForTesting(context)
         TrainingApplication.setSharedPreferencesForTesting(
@@ -69,12 +75,12 @@ class BANALServiceLifecycleTest {
 
     @After
     fun tearDown() {
+        unmockkAll()
+        FootPodCalibrationSessionCoordinator.resetForTesting()
         TrainingApplication.setAppContextForTesting(null)
         TrainingApplication.setSharedPreferencesForTesting(null)
 
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
-
-        unmockkAll()
     }
 
     @Test
@@ -286,5 +292,44 @@ class BANALServiceLifecycleTest {
             dmField.set(null, originalDm)
             controller.destroy()
         }
+    }
+
+    @Test
+    @Tst("TST-SEN-044.6")
+    fun serviceLifecycle_onCreateAndResetReceiver_guardCoordinatorFaultsAndNullContext_tstSen044_6() {
+        // 1. onCreate() must absorb coordinator startup faults and still register all 3 receivers
+        mockkObject(FootPodCalibrationSessionCoordinator.Companion)
+        every { FootPodCalibrationSessionCoordinator.getInstance(any()) } throws IllegalStateException("init failure")
+        val controller = Robolectric.buildService(BANALService::class.java)
+        val service = controller.create().get()
+        try {
+            assertNotNull(BANALService.getDeviceManager())
+            val registered = Shadows.shadowOf(service.application).registeredReceivers.map { it.broadcastReceiver }
+            assertTrue("mStartSearchForPairedDevices must be registered", registered.contains(service.mStartSearchForPairedDevices))
+            assertTrue("mNewLapReceiver must be registered", registered.contains(service.mNewLapReceiver))
+            assertTrue("mResetAccumulatorsReceiver must be registered", registered.contains(service.mResetAccumulatorsReceiver))
+        } finally {
+            controller.destroy()
+            unmockkObject(FootPodCalibrationSessionCoordinator.Companion)
+            FootPodCalibrationSessionCoordinator.resetForTesting()
+        }
+
+        // 2. mResetAccumulatorsReceiver must tolerate null Context and unattached ContextWrapper(null)
+        val unattachedService = object : BANALService() {
+            override fun getPackageName(): String = "com.atrainingtracker.trainingtracker"
+            override fun sendBroadcast(intent: Intent?) = Unit
+            override fun unregisterReceiver(receiver: android.content.BroadcastReceiver?) = Unit
+        }
+        val resetIntent = Intent(BANALService.RESET_ACCUMULATORS_INTENT)
+
+        unattachedService.setInferredSportTelemetry(BSportType.BIKE, MovingSpeedSummary(5.2, 5.2, 6.0, 20, 100.0))
+        unattachedService.mResetAccumulatorsReceiver.onReceive(null, resetIntent)
+        assertEquals(BSportType.UNKNOWN, unattachedService.bSportType)
+        assertNull(FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull())
+
+        unattachedService.setInferredSportTelemetry(BSportType.RUN, MovingSpeedSummary(3.1, 3.1, 3.5, 20, 80.0))
+        unattachedService.mResetAccumulatorsReceiver.onReceive(ContextWrapper(null), resetIntent)
+        assertEquals(BSportType.UNKNOWN, unattachedService.bSportType)
+        assertNull(FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull())
     }
 }
