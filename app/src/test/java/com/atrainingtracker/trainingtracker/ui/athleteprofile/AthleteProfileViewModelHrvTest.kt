@@ -16,10 +16,14 @@
 package com.atrainingtracker.trainingtracker.ui.athleteprofile
 
 import android.app.Application
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.AthleteMetricEntry
+import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.hrv.HrvPosture
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessEntry
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
+import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
+import com.atrainingtracker.trainingtracker.physiology.WorkoutTrainingLoadSample
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SleepInputMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
@@ -762,4 +766,294 @@ class AthleteProfileViewModelHrvTest {
 
             collectJob.cancel()
         }
+
+    private fun localNoonMillis(date: java.time.LocalDate): Long =
+        date.atTime(12, 0).atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli()
+
+    private fun hrvEntryForDate(id: Long, date: java.time.LocalDate, lnRmssd: Double = 4.15): HrvReadinessEntry =
+        HrvReadinessEntry(
+            id = id,
+            timestampMs = localNoonMillis(date) - 18_000_000L,
+            dateIso = date.toString(),
+            timezoneId = java.time.ZoneId.systemDefault().id,
+            restingHrBpm = 50,
+            rmssdMs = kotlin.math.exp(lnRmssd),
+            lnRmssd = lnRmssd,
+            hrvScore100 = 80.0,
+            durationSec = 60,
+            posture = HrvPosture.SUPINE,
+            isPrimaryForDay = true
+        )
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
+    fun testHrvTrainingLoad_walkWithoutPowerHrOrRpeContributesZeroLoad_TST_PER_041() = runTest(testDispatcher) {
+        val zoneId = java.time.ZoneId.systemDefault()
+        val d0 = java.time.LocalDate.now(zoneId).minusDays(2)
+        val d1 = java.time.LocalDate.now(zoneId).minusDays(1)
+        val d2 = java.time.LocalDate.now(zoneId)
+
+        every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
+            WorkoutTrainingLoadSample(
+                timestampMs = localNoonMillis(d1),
+                activeTimeSeconds = 16_038, // ~4.455 h walk without power, HR, or RPE
+                powerTss = null,
+                normalizedPowerWatts = null,
+                avgPowerWatts = null,
+                avgHrBpm = null,
+                rpe = null,
+                bSportType = BSportType.UNKNOWN
+            )
+        )
+
+        val viewModel = createViewModel(listOf(hrvEntryForDate(1L, d0), hrvEntryForDate(2L, d1), hrvEntryForDate(3L, d2)))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val series = viewModel.hrvUiState.value.hrvTrendSeries
+        assertNotNull(series)
+        assertEquals(0.0, series!!.maxTrainingLoad, 1e-6)
+        assertNull(
+            "Walk without power, HR, or RPE must yield 0.0 load (no phantom 50 TSS/h bar)",
+            series.points.first { it.dateIso == d1.toString() }.trainingLoad
+        )
+
+        collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
+    fun testHrvTrainingLoad_hrRunAndRideResolveSportSpecificHrTss_TST_PER_041() = runTest(testDispatcher) {
+        val zoneId = java.time.ZoneId.systemDefault()
+        val d0 = java.time.LocalDate.now(zoneId).minusDays(2)
+        val dRun = java.time.LocalDate.now(zoneId).minusDays(1)
+        val dBike = java.time.LocalDate.now(zoneId)
+        val tsRun = localNoonMillis(dRun)
+        val tsBike = localNoonMillis(dBike)
+
+        val entries = listOf(
+            AthleteMetricEntry(id = 1L, timestampMs = tsRun - 86_400_000L, metricType = AthleteMetricType.HR_REST_BPM, value = 48.0),
+            AthleteMetricEntry(id = 2L, timestampMs = tsRun - 86_400_000L, metricType = AthleteMetricType.HR_MAX_RUN_BPM, value = 192.0),
+            AthleteMetricEntry(id = 3L, timestampMs = tsRun - 86_400_000L, metricType = AthleteMetricType.LTHR_RUN_BPM, value = 172.0),
+            AthleteMetricEntry(id = 4L, timestampMs = tsRun - 86_400_000L, metricType = AthleteMetricType.HR_MAX_BIKE_BPM, value = 184.0),
+            AthleteMetricEntry(id = 5L, timestampMs = tsRun - 86_400_000L, metricType = AthleteMetricType.LTHR_BIKE_BPM, value = 164.0)
+        )
+        every { mockRepo.entriesFlow } returns MutableStateFlow(entries)
+
+        val runSample = WorkoutTrainingLoadSample(
+            timestampMs = tsRun,
+            activeTimeSeconds = 4_092,
+            powerTss = null,
+            avgHrBpm = 152.0,
+            bSportType = BSportType.RUN
+        )
+        val bikeSample = WorkoutTrainingLoadSample(
+            timestampMs = tsBike,
+            activeTimeSeconds = 3_600,
+            powerTss = null,
+            avgHrBpm = 148.0,
+            bSportType = BSportType.BIKE
+        )
+        every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(runSample, bikeSample)
+
+        val expectedRunHrTss = PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(
+            sample = runSample,
+            ftpWatts = null,
+            hrRestBpm = 48.0,
+            hrMaxBpm = 192.0,
+            lthrBpm = 172.0
+        )
+        val expectedBikeHrTss = PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(
+            sample = bikeSample,
+            ftpWatts = null,
+            hrRestBpm = 48.0,
+            hrMaxBpm = 184.0,
+            lthrBpm = 164.0
+        )
+
+        val viewModel = createViewModel(listOf(hrvEntryForDate(1L, d0), hrvEntryForDate(2L, dRun), hrvEntryForDate(3L, dBike)))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val pointsByDate = viewModel.hrvUiState.value.hrvTrendSeries!!.points.associateBy { it.dateIso }
+        assertEquals(expectedRunHrTss, pointsByDate[dRun.toString()]!!.trainingLoad!!, 1e-6)
+        assertEquals(expectedBikeHrTss, pointsByDate[dBike.toString()]!!.trainingLoad!!, 1e-6)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
+    fun testHrvTrainingLoad_rpeOnlyWorkoutUsesCalculateRpeTss_TST_PER_041() = runTest(testDispatcher) {
+        val zoneId = java.time.ZoneId.systemDefault()
+        val d0 = java.time.LocalDate.now(zoneId).minusDays(1)
+        val dRpe = java.time.LocalDate.now(zoneId)
+
+        every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
+            WorkoutTrainingLoadSample(
+                timestampMs = localNoonMillis(dRpe),
+                activeTimeSeconds = 5_400,
+                powerTss = null,
+                avgPowerWatts = null,
+                avgHrBpm = null,
+                rpe = 7,
+                bSportType = BSportType.RUN
+            )
+        )
+
+        val expectedRpeTss = PowerPhysiologyCalculator.calculateRpeTss(7, 5_400.0)
+        val viewModel = createViewModel(listOf(hrvEntryForDate(1L, d0), hrvEntryForDate(2L, dRpe)))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val load = viewModel.hrvUiState.value.hrvTrendSeries!!.points.first { it.dateIso == dRpe.toString() }.trainingLoad!!
+        assertEquals(expectedRpeTss, load, 1e-6)
+
+        collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
+    fun testHrvTrainingLoad_matchesPmcSummaryDailyTssDayByDay_TST_PER_041() = runTest(testDispatcher) {
+        val zoneId = java.time.ZoneId.systemDefault()
+        val d0 = java.time.LocalDate.now(zoneId).minusDays(4)
+        val d1 = java.time.LocalDate.now(zoneId).minusDays(3)
+        val d2 = java.time.LocalDate.now(zoneId).minusDays(2)
+        val d3 = java.time.LocalDate.now(zoneId).minusDays(1)
+        val d4 = java.time.LocalDate.now(zoneId)
+
+        val entries = listOf(
+            AthleteMetricEntry(id = 1L, timestampMs = localNoonMillis(d0), metricType = AthleteMetricType.FTP_WATTS, value = 280.0),
+            AthleteMetricEntry(id = 2L, timestampMs = localNoonMillis(d0), metricType = AthleteMetricType.HR_REST_BPM, value = 50.0),
+            AthleteMetricEntry(id = 3L, timestampMs = localNoonMillis(d0), metricType = AthleteMetricType.HR_MAX_RUN_BPM, value = 190.0),
+            AthleteMetricEntry(id = 4L, timestampMs = localNoonMillis(d0), metricType = AthleteMetricType.LTHR_RUN_BPM, value = 170.0)
+        )
+        every { mockRepo.entriesFlow } returns MutableStateFlow(entries)
+
+        every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
+            // d0: stored power TSS + zero-load walk
+            WorkoutTrainingLoadSample(localNoonMillis(d0), activeTimeSeconds = 3600, powerTss = 72.5, bSportType = BSportType.BIKE),
+            WorkoutTrainingLoadSample(localNoonMillis(d0) + 3600_000L, activeTimeSeconds = 16_000, bSportType = BSportType.UNKNOWN),
+            // d1: derived power TSS (NP + FTP) + HR run
+            WorkoutTrainingLoadSample(localNoonMillis(d1), activeTimeSeconds = 3600, normalizedPowerWatts = 240.0, bSportType = BSportType.BIKE),
+            WorkoutTrainingLoadSample(localNoonMillis(d1) + 7200_000L, activeTimeSeconds = 2700, avgHrBpm = 155.0, bSportType = BSportType.RUN),
+            // d2: workout-only day (no morning HRV) with RPE-only session
+            WorkoutTrainingLoadSample(localNoonMillis(d2), activeTimeSeconds = 1800, rpe = 5, bSportType = BSportType.UNKNOWN),
+            // d3: walk only -> 0.0
+            WorkoutTrainingLoadSample(localNoonMillis(d3), activeTimeSeconds = 9000, bSportType = BSportType.UNKNOWN)
+        )
+
+        val viewModel = createViewModel(
+            listOf(hrvEntryForDate(1L, d0), hrvEntryForDate(2L, d1), hrvEntryForDate(3L, d3), hrvEntryForDate(4L, d4))
+        )
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        val pmcDailyTssByDate = viewModel.pmcUiState.value.pmcSummary.dailyPoints.associate {
+            java.time.LocalDate.ofEpochDay(it.dayEpochIndex).toString() to it.dailyTss
+        }
+        val hrvPoints = viewModel.hrvUiState.value.hrvTrendSeries!!.points
+        assertTrue("Workout-only RPE day d2 must be retained inside HRV span", hrvPoints.any { it.dateIso == d2.toString() })
+        for (pt in hrvPoints) {
+            val hrvLoad = pt.trainingLoad ?: 0.0
+            val pmcLoad = pmcDailyTssByDate[pt.dateIso] ?: 0.0
+            assertEquals("HRV load for ${pt.dateIso} must equal PMC dailyTss", pmcLoad, hrvLoad, 1e-6)
+        }
+
+        collectJob.cancel()
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-041")
+    fun testHrvTrainingLoad_reactivelyRecomputesWhenThresholdsChange_TST_PER_041() = runTest(testDispatcher) {
+        val zoneId = java.time.ZoneId.systemDefault()
+        val dBike = java.time.LocalDate.now(zoneId).minusDays(2)
+        val dRun = java.time.LocalDate.now(zoneId).minusDays(1)
+        val dUnknown = java.time.LocalDate.now(zoneId)
+        val tsBase = localNoonMillis(dBike) - 86_400_000L
+
+        val entriesFlow = MutableStateFlow(
+            listOf(
+                AthleteMetricEntry(id = 1L, timestampMs = tsBase, metricType = AthleteMetricType.FTP_WATTS, value = 250.0),
+                AthleteMetricEntry(id = 2L, timestampMs = tsBase, metricType = AthleteMetricType.HR_REST_BPM, value = 50.0),
+                AthleteMetricEntry(id = 3L, timestampMs = tsBase, metricType = AthleteMetricType.HR_MAX_RUN_BPM, value = 190.0),
+                AthleteMetricEntry(id = 4L, timestampMs = tsBase, metricType = AthleteMetricType.LTHR_RUN_BPM, value = 170.0)
+            )
+        )
+        val hrMaxPrefFlow = MutableStateFlow<Int?>(185)
+        every { mockRepo.entriesFlow } returns entriesFlow
+        every { mockSettingsDataStore.hrMaxFlow } returns hrMaxPrefFlow
+
+        every { mockWorkoutRepo.getWorkoutTrainingLoadRecords() } returns listOf(
+            WorkoutTrainingLoadSample(localNoonMillis(dBike), activeTimeSeconds = 3600, avgPowerWatts = 225.0, bSportType = BSportType.BIKE),
+            WorkoutTrainingLoadSample(localNoonMillis(dRun), activeTimeSeconds = 3600, avgHrBpm = 155.0, bSportType = BSportType.RUN),
+            WorkoutTrainingLoadSample(localNoonMillis(dUnknown), activeTimeSeconds = 3600, avgHrBpm = 150.0, bSportType = BSportType.UNKNOWN)
+        )
+
+        val viewModel = createViewModel(listOf(hrvEntryForDate(1L, dBike), hrvEntryForDate(2L, dRun), hrvEntryForDate(3L, dUnknown)))
+        val collectJob = launch(UnconfinedTestDispatcher(testScheduler)) { viewModel.uiState.collect {} }
+        testScheduler.advanceUntilIdle()
+
+        fun loadOn(date: java.time.LocalDate): Double =
+            viewModel.hrvUiState.value.hrvTrendSeries!!.points.first { it.dateIso == date.toString() }.trainingLoad!!
+
+        fun pmcOn(date: java.time.LocalDate): Double =
+            viewModel.pmcUiState.value.pmcSummary.dailyPoints
+                .first { java.time.LocalDate.ofEpochDay(it.dayEpochIndex) == date }.dailyTss
+
+        val initialBike = loadOn(dBike)
+        val initialRun = loadOn(dRun)
+        val initialUnknown = loadOn(dUnknown)
+        assertEquals(pmcOn(dBike), initialBike, 1e-6)
+        assertEquals(pmcOn(dRun), initialRun, 1e-6)
+        assertEquals(pmcOn(dUnknown), initialUnknown, 1e-6)
+
+        // 1. FTP_WATTS changes -> Bike derived power TSS recomputes reactively
+        entriesFlow.value = listOf(
+            AthleteMetricEntry(id = 10L, timestampMs = tsBase, metricType = AthleteMetricType.FTP_WATTS, value = 300.0)
+        ) + entriesFlow.value.filterNot { it.metricType == AthleteMetricType.FTP_WATTS }
+        testScheduler.advanceUntilIdle()
+        val afterFtpBike = loadOn(dBike)
+        assertTrue("FTP increase (250 -> 300) must lower bike TSS ($initialBike -> $afterFtpBike)", afterFtpBike < initialBike)
+        assertEquals(pmcOn(dBike), afterFtpBike, 1e-6)
+
+        // 2. HR_REST_BPM changes -> HR run TSS recomputes reactively
+        entriesFlow.value = listOf(
+            AthleteMetricEntry(id = 11L, timestampMs = tsBase, metricType = AthleteMetricType.HR_REST_BPM, value = 60.0)
+        ) + entriesFlow.value.filterNot { it.metricType == AthleteMetricType.HR_REST_BPM }
+        testScheduler.advanceUntilIdle()
+        val afterRestRun = loadOn(dRun)
+        assertTrue("HR_REST increase (50 -> 60) must change run hrTSS ($initialRun -> $afterRestRun)", afterRestRun != initialRun)
+        assertEquals(pmcOn(dRun), afterRestRun, 1e-6)
+
+        // 3. LTHR_RUN_BPM changes -> HR run TSS recomputes reactively
+        entriesFlow.value = listOf(
+            AthleteMetricEntry(id = 12L, timestampMs = tsBase, metricType = AthleteMetricType.LTHR_RUN_BPM, value = 160.0)
+        ) + entriesFlow.value.filterNot { it.metricType == AthleteMetricType.LTHR_RUN_BPM }
+        testScheduler.advanceUntilIdle()
+        val afterLthrRun = loadOn(dRun)
+        assertTrue("LTHR_RUN change (170 -> 160) must change run hrTSS ($afterRestRun -> $afterLthrRun)", afterLthrRun != afterRestRun)
+        assertEquals(pmcOn(dRun), afterLthrRun, 1e-6)
+
+        // 4. HR_MAX_RUN_BPM changes -> HR run TSS recomputes reactively
+        entriesFlow.value = listOf(
+            AthleteMetricEntry(id = 13L, timestampMs = tsBase, metricType = AthleteMetricType.HR_MAX_RUN_BPM, value = 202.0)
+        ) + entriesFlow.value.filterNot { it.metricType == AthleteMetricType.HR_MAX_RUN_BPM }
+        testScheduler.advanceUntilIdle()
+        val afterHrMaxRun = loadOn(dRun)
+        assertTrue("HR_MAX_RUN change (190 -> 202) must change run hrTSS ($afterLthrRun -> $afterHrMaxRun)", afterHrMaxRun != afterLthrRun)
+        assertEquals(pmcOn(dRun), afterHrMaxRun, 1e-6)
+
+        // 5. Fallback HR_MAX in SettingsDataStore changes when sport HR_MAX entries are absent
+        entriesFlow.value = entriesFlow.value.filterNot { it.metricType == AthleteMetricType.HR_MAX_RUN_BPM }
+        testScheduler.advanceUntilIdle()
+        val beforePrefHrMaxUnknown = loadOn(dUnknown)
+        hrMaxPrefFlow.value = 205
+        testScheduler.advanceUntilIdle()
+        val afterPrefHrMaxUnknown = loadOn(dUnknown)
+        assertTrue("Fallback hrMaxFlow change (185 -> 205) must recompute UNKNOWN hrTSS", afterPrefHrMaxUnknown != beforePrefHrMaxUnknown)
+        assertEquals(pmcOn(dUnknown), afterPrefHrMaxUnknown, 1e-6)
+
+        collectJob.cancel()
+    }
 }

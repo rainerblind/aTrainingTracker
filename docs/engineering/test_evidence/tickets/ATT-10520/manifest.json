@@ -1,0 +1,22 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "aa9c9ae7033d21a6b0588b43cfbaca85090aca1a",
+  "files": {
+    "evidence_summary.json": "0759b82f62a88bb38438ef50075edb490a7ea4b6ddb3d2484ba5639c86023e24",
+    "junit_summary.json": "ef13889ae8605124549f304165dba756cdf4c697b780a023446053669d898511",
+    "screenshots/ATT-10520_hrv_training_load.png": "511b1ece186c433b059b56054f1bb1dffb69b3909babf7a36b7dfd0a3143f962"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "b629989eac9dc26e1d2045b5ac632deb8108824c",
+  "integrated_source_tree_sha": "fdb95c3c83429f1af75dafb5e78b0bb534b66f79102e4120b776f068dfaa44dd",
+  "integrated_sprint": "sprint/2026-12-15_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "aa9c9ae7033d21a6b0588b43cfbaca85090aca1a",
+  "run_started_utc": "2026-12-15T19:15:41.038724+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10520"
+}

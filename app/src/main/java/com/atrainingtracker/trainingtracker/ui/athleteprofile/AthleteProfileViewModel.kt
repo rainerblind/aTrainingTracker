@@ -498,8 +498,17 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         .map { entries -> entries.filter { it.metricType in PMC_THRESHOLD_METRIC_TYPES } }
         .distinctUntilChanged()
 
-    private val dailyTrainingLoadsFlow = _workoutLoadSamples.map { workoutSamples ->
-        buildDailyTrainingLoadsMap(workoutSamples)
+    // Align HRV daily load bars with Banister PMC daily TSS via PowerPhysiologyCalculator (`REQ-PER-033.3`).
+    private val dailyTrainingLoadsFlow = combine(
+        _workoutLoadSamples,
+        pmcThresholdEntriesFlow,
+        _hrMaxBpm
+    ) { workoutSamples, thresholdEntries, hrMaxBpm ->
+        buildDailyTrainingLoadsMap(
+            workoutSamples = workoutSamples,
+            thresholdEntries = thresholdEntries,
+            fallbackHrMaxBpm = hrMaxBpm?.toDouble()
+        )
     }
 
     /** Body & Thresholds isolated state flow (`REQ-UI-2803.3`). */
@@ -842,19 +851,38 @@ class AthleteProfileViewModel @JvmOverloads constructor(
         initialValue = AthleteProfileUiState(hasLoadedTuningConfig = false)
     )
 
-    private fun buildDailyTrainingLoadsMap(workoutSamples: List<WorkoutTrainingLoadSample>): Map<String, Double> {
+    private fun buildDailyTrainingLoadsMap(
+        workoutSamples: List<WorkoutTrainingLoadSample>,
+        thresholdEntries: List<AthleteMetricEntry>,
+        fallbackHrMaxBpm: Double?
+    ): Map<String, Double> {
+        if (workoutSamples.isEmpty()) return emptyMap()
+        val latestFtp = thresholdEntries.firstOrNull { it.metricType == AthleteMetricType.FTP_WATTS }?.value
+        val latestHrRest = thresholdEntries.firstOrNull { it.metricType == AthleteMetricType.HR_REST_BPM }?.value
+        val zoneId = java.time.ZoneId.systemDefault()
         val dailyLoads = mutableMapOf<String, Double>()
         for (sample in workoutSamples) {
-            if (sample.timestampMs > 0L) {
+            if (sample.timestampMs <= 0L) continue
+            val resolved = resolveWorkoutThresholdsInMemory(
+                entries = thresholdEntries,
+                sportType = sample.bSportType,
+                timestampMs = sample.timestampMs,
+                fallbackHrMaxBpm = fallbackHrMaxBpm
+            )
+            val load = PowerPhysiologyCalculator.resolveWorkoutTrainingLoad(
+                sample = sample,
+                ftpWatts = resolved.ftpWatts ?: latestFtp,
+                hrRestBpm = resolved.hrRestBpm ?: latestHrRest,
+                hrMaxBpm = resolved.hrMaxBpm ?: fallbackHrMaxBpm,
+                lthrBpm = resolved.lthrBpm
+            )
+            if (load > 0.0) {
                 try {
                     val dateIso = java.time.Instant.ofEpochMilli(sample.timestampMs)
-                        .atZone(java.time.ZoneId.systemDefault())
+                        .atZone(zoneId)
                         .toLocalDate()
                         .toString()
-                    val load = sample.powerTss ?: if (sample.activeTimeSeconds > 0) (sample.activeTimeSeconds / 3600.0 * 50.0) else 0.0
-                    if (load > 0.0) {
-                        dailyLoads[dateIso] = (dailyLoads[dateIso] ?: 0.0) + load
-                    }
+                    dailyLoads[dateIso] = (dailyLoads[dateIso] ?: 0.0) + load
                 } catch (_: Exception) {}
             }
         }
