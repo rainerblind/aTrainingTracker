@@ -1,14 +1,14 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.12  
+**Version**: 1.0.16  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 5
+**Total Tests**: 6
 
 ---
 
@@ -118,6 +118,21 @@
 
 ---
 
+### TST-FIL-087: **Physically Anchored Free-Fall Waist-Belt Stance Boundary & Hilly Running GCT Verification Suite (`ATT-10480`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10480` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-087` (`REQ-FIL-087.1`–`REQ-FIL-087.3`)
+- **Component**: `SmartphoneRunningDynamicsDsp.kt`, `SmartphoneRunningDynamicsEstimator.kt`, `SmartphoneGroundContactBalanceEstimator.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-087.*")`)**:
+  - `SmartphoneRunningDynamicsEstimatorTest#computeStanceBoundaryThreshold_freeFallAnchorWhipDampingContinuityAndBounds_tstFil087_1`
+  - `SmartphoneRunningDynamicsEstimatorTest#uphillLowAmplitudeVsDownhill_preservesPhysiologicalSpeedSlopeSignAnd180DegYawInvariance_tstFil087_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_pairedHillyRunsJosefshuetteRauskommenAndFrontBelt_eliminatesUphillGctCollapseAndSignInversion_tstFil087_3`
+- **Test Description**:
+  1. *Free-Fall Anchor, Cavagna Positive-Impulse Asymmetric Fusion, Sub-Freefall Whip Damping, `C^0` Continuity, Reachability Clamps, Decoupled Balance Stance & Non-Finite Guards (`TST-FIL-087.1` — `SmartphoneRunningDynamicsEstimatorTest`)*: Verify `SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(aPeak, floor)` is `C^0`-continuous at `floor == -GRAVITY_MPS2`, pins `effectiveFloor == -g` for shallow uphill troughs (`floor > -g`), attenuates sub-freefall whip by `62%` for `floor < -g`, remains invariant to `aPeak` increases when `targetThreshold` governs, honors `[floor + 0.060 * amplitude, aPeak - 0.5]` clamps, directly returns `Double.NaN` for non-finite `aPeak`/`floor`, `aPeak - floor` overflow, `aPeak <= floor`, and degenerate `amplitude < 0.5 / 0.94` (`minReachable > maxReachable`); verify `computeImpulseFlightGctMs()` shallow-floor (`>= -g`) invariance, sub-freefall whip damping (`1.06` gain), and `Double.NaN` rejection on non-positive/non-finite `stepIntervalMs`, negative `leftBound`, or non-finite ring samples; verify `detectStanceDuration()` cleanly rejects non-finite `aPeak`/`floor`/`amplitude` and low-amplitude (`< 6.0 m/s²`) road bumps, fuses threshold and impulse estimates via `C^0`-continuous asymmetric `0.95`/`0.42` weighting, and populates optional `outBalanceResult` with gain-invariant `0.12`-relative stance boundaries alongside fused physical GCT.
+  2. *Uphill Minimal-Flight Resilience, Physiological Speed/Slope Correlations & 180° Waist-Belt Yaw Invariance (`TST-FIL-087.2` — `SmartphoneRunningDynamicsEstimatorTest`)*: Verify 9-segment synthetic hilly trail run (uphill `+3..+9%`, `VO ~ 6–7 cm`, minimal flight vs flat vs downhill `-4..-12%`, `VO ~ 8–9 cm`, clear `-g` flight) keeps uphill GCT in `235..265 ms` (eliminating `~190 ms` collapse), achieves `r(GCT, speed) < -0.50`, `r(GCT, slope) > +0.50`, and `r(GCT, truth) > +0.80`; verify 180° yaw rotation around world vertical (screen inward vs outward) yields `|ΔGCT| <= 0.5 ms` and `|ΔVO| <= 0.1 cm`; verify all existing `150/164/188 spm` (`290/250/200 ms`, `<= ±15.0 ms`), `50/200 Hz`, dynamic tilt, drifted ROTVEC, asymmetric `52%/48%` GCTB (`±0.8%`), walking/standstill/non-waist suppression tests remain green.
+  3. *Multi-Carriage Paired Corpus Benchmarks & Governance Contracts (`TST-FIL-087.3` — `OfflineTelemetryReplayHarnessTest` & Contract Suites)*: Verify always-on synthetic hilly trail replay AND all 4 archived paired Pixel 10 + Polar H10 sessions: `2026-12-09_195501` (`#9`: `|GCT bias| <= 8.0 ms`, `MAE <= 15.0 ms`, `rH10 >= 0.25`, `rV < -0.10`, `rSlp >= 0.0`), `2026-12-07_173436` (`#8`: `|GCT bias| <= 3.0 ms`, `MAE <= 8.0 ms`, `rH10 >= 0.25`, `rV < -0.05`, GCTB intact), `2026-11-26_162202` (`#55`: `|GCT bias| <= 15.0 ms`, `MAE <= 25.0 ms`, mean in `[235, 270] ms`, `rV < 0.0`, `rSlp > 0.0`), and `2026-12-12_135458` (Workout `8486`: `0` leaks, `phoneMean in 235..280 ms`, `|bias| <= 10.0 ms`, `MAE <= 12.0 ms`, `voR >= 0.85`, `rV < 0`, `rSlp > 0`, `rH10 > 0`), plus `#47`/`#46` zero leaks, `SmartphoneRunningDynamicsDsp.kt` (`494 / 1,500`), `SmartphoneRunningDynamicsEstimator.kt` (`523 / 1,500`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0`), and synced `fusion_ekf.md` (`v1.0.43`, `Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -135,3 +150,7 @@
 | `1.0.10` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Added `[Planned]` `TST-FIL-086` (`.1`–`.4`, symmetric with `REQ-FIL-086`, `8` planned `@Tst` methods) for auto-calibrated `RUN_SPEED` foot-pod live EKF and post-workout ERTS odometry fusion (`N/A - 0 string changes`). |
 | `1.0.11` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Gate 3 (`ATT-10538`) Rev 1 alignment on `[Planned]` `TST-FIL-086.4`: added explicit `AttFusedDeviceTest` `isExternalSpeedSensorStationary()` veto test (`9` planned `@Tst` methods) and per-slot distance-armed flat-distance stall verification (`N/A - 0 string changes`). |
 | `1.0.12` | 2026-12-14 | Lane 2 Author (`ATT-10478`, `--as agent1`) | `ATT-10478` | Promoted `TST-FIL-086` (`.1`–`.4`) to `[Verified]` with grounded helper components (`FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `ErtsFootPodOdometryHelper.kt`), `10` passing `@Tst("TST-FIL-086.*")` methods (`125/125 PASS` across 11 unit/contract suites, `:app:detekt` `0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10478/`). |
+| `1.0.13` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Added `[Planned]` `TST-FIL-087` (`.1`–`.3`, symmetric with `REQ-FIL-087`, `3` planned `@Tst` methods + existing RD/GCTB/corpus/contract regression suites) for physically anchored free-fall waist-belt stance boundary thresholding (`N/A - 0 string changes`). |
+| `1.0.14` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Gate 3 (`ATT-10543`) Rev 1 hardening on `[Planned]` `TST-FIL-087.1`: added explicit direct `Double.NaN` contract assertions in `computeStanceBoundaryThreshold` for non-finite inputs, `aPeak - floor` overflow, `aPeak <= floor`, and degenerate `amplitude < 0.5 / 0.94`. |
+| `1.0.15` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Promoted `TST-FIL-087` (`.1`–`.3`) to `[Verified]` with 3 passing `@Tst("TST-FIL-087.*")` methods (`55/55 PASS` across 7 unit/corpus/contract suites incl. `#8` GCTB `r = 0.633` via decoupled `outBalanceResult`, `#9` `bias = +1.19 ms` / `MAE = 11.34 ms` / `rH10 = 0.352` / `rV = -0.257` / `rSlp = +0.006`, `#8` `bias = -2.46 ms` / `MAE = 6.81 ms` / `rH10 = 0.324` / `rV = -0.141` / `rSlp = +0.049`, `#55` `mean = 266.4 ms` / `rV = -0.128` / `rSlp = +0.057`, `:app:detekt` `0`, `emulator-5554` smoke `APP_PID=5127` / `CRASH_LOG=NONE`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10480/`). |
+| `1.0.16` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Stage 6 Bounce 1/5 healing on `[Verified]` `TST-FIL-087` (`.1`, `.3`): verified Cavagna positive-impulse `computeImpulseFlightGctMs()` + `C^0` asymmetric `0.95`/`0.42` skid-suppression/uphill-rescue fusion across `55/55 PASS` (`:app:detekt` `0`) and all 4 real paired runs including `2026-12-12_135458` (`n=3,756`, `phoneMean=239.0 ms`, `h10Mean=244.3 ms`, `bias=-5.30 ms`, `MAE=8.66 ms`, `rH10=+0.410`, `rV=-0.292`, `rSlp=+0.101`, `voR=0.930`, `0` leaks), `#9` (`bias=0.00 ms`, `MAE=11.31 ms`, `rH10=+0.258`, `rV=-0.544`, `rSlp=+0.194`), `#8` (`bias=-0.86 ms`, `MAE=7.02 ms`, `rH10=+0.288`, `rV=-0.051`, `rSlp=+0.042`, GCTB `r=0.633`), and `#55` (`mean=252.5 ms`, `bias=-0.39 ms`, `MAE=10.01 ms`, `rV=-0.578`, `rSlp=+0.299`), and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10480/`). |

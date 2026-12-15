@@ -35,8 +35,8 @@ import kotlin.math.sqrt
  *    **before** linearly resampling incoming `ACC` (`>= 40 Hz`, `avgDtMs <= 25.0 ms`) onto `100 Hz`.
  * 3. Computes **Vertical Oscillation** (`cm`, `[5.0, 13.0]`, 6-step mean) via zero-alloc per-step
  *    detrended double integration with higher-harmonic elastic waist-belt whip damping (`REQ-FIL-079.2`),
- *    and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean) via `8.0 Hz` stance LPF + `0.12`
- *    relative boundary sub-sample interpolation (`REQ-FIL-079.1`).
+ *    and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean) via `8.0 Hz` stance LPF +
+ *    physically anchored free-fall (`-g`) sub-sample IC/TO interpolation (`REQ-FIL-087.1`).
  * 4. Strictly double-gated on `committedMode == PhoneCarriageMode.RUN_WAIST_HIP` AND effective
  *    running cadence `>= 130.0 steps/min`, immediately clearing both outputs to `null` otherwise.
  */
@@ -101,6 +101,7 @@ class SmartphoneRunningDynamicsEstimator(
     private val voWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
     private val gctWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
     private val stanceResult = Dsp.StanceDetectionResult()
+    private val balanceStanceResult = Dsp.StanceDetectionResult()
     private val balanceEstimator = SmartphoneGroundContactBalanceEstimator()
 
     /** Latest smoothed Vertical Oscillation in `cm`, or `null` when suppressed/unavailable. */
@@ -401,7 +402,8 @@ class SmartphoneRunningDynamicsEstimator(
         } else if (latestVerticalOscillationCm != null) {
             val approxStepSamples = (stepIntervalMs / Dsp.GRID_STEP_MS).toInt()
             if (Dsp.detectStanceDuration(
-                    historyStanceMps2, historyTsMs, totalPushed, peakIdx, approxStepSamples, stanceResult
+                    historyStanceMps2, historyTsMs, totalPushed, peakIdx, approxStepSamples,
+                    stanceResult, balanceStanceResult
                 )
             ) {
                 publishRollingGct(stanceResult.gctMs)
@@ -508,17 +510,14 @@ class SmartphoneRunningDynamicsEstimator(
     }
 
     private fun evaluateAndPublishGctBalance(stanceTsMs: Long) {
+        val balStance = if (balanceStanceResult.valid) balanceStanceResult else stanceResult
         val balancePct = balanceEstimator.onCompletedStance(
-            stanceTsMs, stanceResult, gravXMps2, gravYMps2, gravZMps2, useRotVecAligned
+            stanceTsMs, balStance, gravXMps2, gravYMps2, gravZMps2, useRotVecAligned
         )
-        if (balancePct == null) {
-            if (latestGroundContactBalancePct != null) {
-                latestGroundContactBalancePct = null
-                onGroundContactBalance(null)
-            }
-        } else {
-            latestGroundContactBalancePct = balancePct
-            onGroundContactBalance(balancePct)
+        if (balancePct == null && latestGroundContactBalancePct != null) {
+            latestGroundContactBalancePct = null; onGroundContactBalance(null)
+        } else if (balancePct != null) {
+            latestGroundContactBalancePct = balancePct; onGroundContactBalance(balancePct)
         }
     }
 }
