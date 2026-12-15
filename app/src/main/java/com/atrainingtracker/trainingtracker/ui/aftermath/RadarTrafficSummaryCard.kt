@@ -39,12 +39,13 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.Hyphens
+import androidx.compose.ui.text.style.LineBreak
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.ui.components.MetricItem
 import com.atrainingtracker.trainingtracker.ui.components.MetricLayout
 import com.atrainingtracker.trainingtracker.ui.util.LocalMetricFormatter
-import java.util.Locale
 
 /**
  * Dedicated Aftermath summary card displaying post-workout cycling rearview radar traffic statistics (REQ-RAD-005, REQ-UI-2784 / ATT-5088, ATT-8440).
@@ -57,6 +58,18 @@ fun RadarTrafficSummaryCard(
     if (summary == null || summary.totalVehicles <= 0) return
     val locale = LocalConfiguration.current.locales[0]
     val speedFormatter = LocalMetricFormatter.current.speed
+    val metricLabelStyle = MaterialTheme.typography.labelSmall.copy(
+        hyphens = Hyphens.Auto,
+        lineBreak = LineBreak.Simple
+    )
+    val densityLabelStyle = MaterialTheme.typography.labelSmall.copy(
+        hyphens = Hyphens.Auto,
+        lineBreak = LineBreak.Heading
+    )
+    val metricValueStyle = MaterialTheme.typography.bodyMedium.copy(
+        fontWeight = FontWeight.Bold,
+        lineBreak = LineBreak.Heading
+    )
 
     ElevatedCard(
         shape = RoundedCornerShape(12.dp),
@@ -82,7 +95,10 @@ fun RadarTrafficSummaryCard(
                 Spacer(modifier = Modifier.width(12.dp))
                 Text(
                     text = stringResource(R.string.radar_traffic_card_title),
-                    style = MaterialTheme.typography.titleMedium,
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        hyphens = Hyphens.Auto,
+                        lineBreak = LineBreak.Simple
+                    ),
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     modifier = Modifier.weight(1f)
@@ -104,6 +120,7 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_total_vehicles),
                     value = summary.totalVehicles.toString(),
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 MetricItem(
@@ -111,6 +128,7 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_traffic_density_km),
                     value = String.format(locale, "%.1f", summary.vehiclesPerKm),
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = densityLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 MetricItem(
@@ -118,6 +136,7 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_traffic_density_hour),
                     value = String.format(locale, "%.1f", summary.vehiclesPerHour),
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = densityLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -132,6 +151,8 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_max_closing_speed),
                     value = speedFormatter.format_with_units(summary.maxApproachSpeedMps),
                     layout = MetricLayout.VERTICAL,
+                    valueStyle = metricValueStyle,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 MetricItem(
@@ -139,6 +160,8 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_max_vehicle_speed),
                     value = speedFormatter.format_with_units(summary.maxVehicleSpeedMps),
                     layout = MetricLayout.VERTICAL,
+                    valueStyle = metricValueStyle,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 MetricItem(
@@ -146,6 +169,7 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_high_threat_passes),
                     value = summary.highThreatPassCount.toString(),
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
             }
@@ -156,13 +180,14 @@ fun RadarTrafficSummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 val minClearanceStr = summary.minPassingDistanceM?.let {
-                    String.format(Locale.getDefault(), "%.1f m", it)
+                    String.format(locale, "%.1f m", it)
                 } ?: "-"
                 MetricItem(
                     iconRes = null,
                     label = stringResource(R.string.radar_min_passing_distance),
                     value = minClearanceStr,
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 val closePassStr = if (summary.closePassCount > 0) {
@@ -172,9 +197,10 @@ fun RadarTrafficSummaryCard(
                 }
                 MetricItem(
                     iconRes = null,
-                    label = stringResource(R.string.radar_close_pass_threshold_title),
+                    label = stringResource(R.string.radar_close_passes_count_label),
                     value = closePassStr,
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
                 MetricItem(
@@ -182,6 +208,7 @@ fun RadarTrafficSummaryCard(
                     label = stringResource(R.string.radar_heavy_vehicle_share),
                     value = summary.heavyVehicleCount.toString(),
                     layout = MetricLayout.VERTICAL,
+                    labelStyle = metricLabelStyle,
                     modifier = Modifier.weight(1f)
                 )
             }

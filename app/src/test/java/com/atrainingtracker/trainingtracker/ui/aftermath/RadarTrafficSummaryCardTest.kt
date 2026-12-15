@@ -29,22 +29,36 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.semantics.SemanticsNode
+import androidx.compose.ui.semantics.getOrNull
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
+import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -218,5 +232,289 @@ class RadarTrafficSummaryCardTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("Preview PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    /**
+     * ATT-10552 AC1 & AC2: Verifies across all 9 supported locales that:
+     * - Row 3 Col 2 renders the dedicated close-pass count label (never the settings threshold title),
+     * - Row 3 Col 3 renders a heavy-vehicle count label (never share/percentage terminology).
+     */
+    @Test
+    fun testCard_closePassAndHeavyVehicleLabels_accurateCountSemanticsAcrossAll9Locales() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val all9Locales = listOf("en", "de", "es", "fr", "it", "ja", "nl", "pl", "pt")
+        val forbiddenShareTerms = listOf("anteil", "割合", "share", "ratio", "prozent", "percent", "%", "verkeer")
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = baseContext,
+            locales = all9Locales,
+            widthDp = 360.dp,
+            fontScale = 1.0f,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false) {
+                    RadarTrafficSummaryCard(
+                        summary = sampleSummary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val expectedClosePassLabel = localizedContext.getString(R.string.radar_close_passes_count_label)
+                val forbiddenThresholdTitle = localizedContext.getString(R.string.radar_close_pass_threshold_title)
+                val heavyVehicleLabel = localizedContext.getString(R.string.radar_heavy_vehicle_share)
+
+                composeTestRule.onNodeWithText(expectedClosePassLabel).assertIsDisplayed()
+                assertEquals(
+                    "[$localeTag] Settings threshold title '$forbiddenThresholdTitle' must NOT appear in summary card",
+                    0,
+                    composeTestRule.onAllNodesWithText(forbiddenThresholdTitle).fetchSemanticsNodes().size
+                )
+                composeTestRule.onNodeWithText(heavyVehicleLabel).assertIsDisplayed()
+                val lowerHeavy = heavyVehicleLabel.lowercase()
+                for (term in forbiddenShareTerms) {
+                    assertFalse(
+                        "[$localeTag] Heavy-vehicle count label '$heavyVehicleLabel' must not contain share/mass term '$term'",
+                        lowerHeavy.contains(term)
+                    )
+                }
+            }
+        )
+    }
+
+    /**
+     * ATT-10552 AC3: Verifies that metric labels in DE, EN, and PL at 360 dp (100% font scale)
+     * never produce unhyphenated mid-word breaks or 1-2 character orphan fragments.
+     */
+    @Test
+    fun testCard_cleanLabelWrappingAt360dp_100FontScale_deEnPl() {
+        verifyCleanLabelWrappingAt360dp(fontScale = 1.0f)
+    }
+
+    /**
+     * ATT-10552 AC3: Verifies that metric labels in DE, EN, and PL at 360 dp (130% font scale)
+     * never produce unhyphenated mid-word breaks or 1-2 character orphan fragments.
+     */
+    @Test
+    fun testCard_cleanLabelWrappingAt360dp_130FontScale_deEnPl() {
+        verifyCleanLabelWrappingAt360dp(fontScale = 1.3f)
+    }
+
+    private fun verifyCleanLabelWrappingAt360dp(fontScale: Float) {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+
+        val labelResIds = listOf(
+            R.string.radar_total_vehicles,
+            R.string.radar_traffic_density_km,
+            R.string.radar_traffic_density_hour,
+            R.string.radar_max_closing_speed,
+            R.string.radar_max_vehicle_speed,
+            R.string.radar_high_threat_passes,
+            R.string.radar_min_passing_distance,
+            R.string.radar_close_passes_count_label,
+            R.string.radar_heavy_vehicle_share
+        )
+
+        StressLocaleComposeTestHelper.runAcrossStressLocales(
+            composeRule = composeTestRule,
+            baseContext = baseContext,
+            locales = listOf("de", "en", "pl"),
+            widthDp = 360.dp,
+            fontScale = fontScale,
+            content = { _, _ ->
+                ATrainingTrackerTheme(darkTheme = false) {
+                    RadarTrafficSummaryCard(
+                        summary = sampleSummary(),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp)
+                            .testTag("RadarCard360")
+                    )
+                }
+            },
+            verify = { localeTag, localizedContext ->
+                val cardNode = composeTestRule.onNodeWithTag("RadarCard360").fetchSemanticsNode()
+                val textLayouts = collectTextLayouts(cardNode)
+
+                for (resId in labelResIds) {
+                    val expectedLabel = localizedContext.getString(resId)
+                    val layout = textLayouts.firstOrNull { it.layoutInput.text.text == expectedLabel }
+                    assertTrue(
+                        "[$localeTag @ ${fontScale}x] Expected TextLayoutResult for label '$expectedLabel'",
+                        layout != null
+                    )
+                    layout!!
+                    assertFalse(
+                        "[$localeTag @ ${fontScale}x] Label '$expectedLabel' must not overflow vertically",
+                        layout.didOverflowHeight
+                    )
+                    val renderedText = layout.layoutInput.text.text
+                    for (lineIdx in 1 until layout.lineCount) {
+                        val start = layout.getLineStart(lineIdx)
+                        val end = layout.getLineEnd(lineIdx, visibleEnd = true)
+                        val prevChar = renderedText.getOrNull(start - 1)
+                        val curChar = renderedText.getOrNull(start)
+                        val lineTrimmed = renderedText.substring(start, end).trim()
+                        val isUnhyphenatedMidWordBreak =
+                            prevChar != null && curChar != null &&
+                                prevChar.isLetterOrDigit() && curChar.isLetterOrDigit()
+                        assertFalse(
+                            "[$localeTag @ ${fontScale}x] Label '$expectedLabel' must not break mid-word without hyphen (lines: ${formatLines(layout)})",
+                            isUnhyphenatedMidWordBreak
+                        )
+                        assertFalse(
+                            "[$localeTag @ ${fontScale}x] Label '$expectedLabel' must not orphan short unit suffix '$lineTrimmed' (lines: ${formatLines(layout)})",
+                            lineTrimmed == "h)" || lineTrimmed == "km)"
+                        )
+                    }
+                }
+            }
+        )
+    }
+
+    /**
+     * ATT-10552 Rule 8.5: Captures 360 dp visual verification screenshot (720px wide at xhdpi)
+     * for German (DE) at 100% (Light) and 130% (Dark) font scale into build/reports/att10552/.
+     */
+    @Test
+    fun testCard_captureAtt10552VisualEvidence_de_360dp() {
+        captureLocaleVisualEvidence("de")
+    }
+
+    /**
+     * ATT-10552 Rule 8.5: Captures 360 dp visual verification screenshot (720px wide at xhdpi)
+     * for English (EN) at 100% (Light) and 130% (Dark) font scale into build/reports/att10552/.
+     */
+    @Test
+    fun testCard_captureAtt10552VisualEvidence_en_360dp() {
+        captureLocaleVisualEvidence("en")
+    }
+
+    private fun captureLocaleVisualEvidence(localeTag: String) {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val summary = RadarTrafficSummary(
+            totalVehicles = 42,
+            vehiclesPerKm = 21.5,
+            vehiclesPerHour = 438.3,
+            maxApproachSpeedMps = 40.5,
+            maxVehicleSpeedMps = 49.14,
+            highThreatPassCount = 1,
+            closePassCount = 2,
+            minPassingDistanceM = 1.4,
+            heavyVehicleCount = 3
+        )
+
+        val outDir = File("build/reports/att10552")
+        outDir.mkdirs()
+
+        composeTestRule.setContent {
+            val baseDensity = LocalDensity.current
+            val ctx100 = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, localeTag, 1.0f)
+            val ctx130 = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, localeTag, 1.3f)
+
+            Column(
+                modifier = Modifier
+                    .width(360.dp)
+                    .background(Color(0xFFE8EEF2))
+                    .padding(vertical = 12.dp)
+                    .testTag("Att10552Capture_$localeTag"),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // 100% font scale (Light)
+                CompositionLocalProvider(
+                    LocalContext provides ctx100,
+                    LocalConfiguration provides ctx100.resources.configuration,
+                    LocalDensity provides Density(density = baseDensity.density, fontScale = 1.0f)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = "${localeTag.uppercase()} • 360 dp • 100% Font Scale (Light)",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = Color(0xFF263238),
+                                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                            RadarTrafficSummaryCard(
+                                summary = summary,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 4.dp)
+                            )
+                        }
+                    }
+                }
+
+                // 130% font scale (Dark)
+                CompositionLocalProvider(
+                    LocalContext provides ctx130,
+                    LocalConfiguration provides ctx130.resources.configuration,
+                    LocalDensity provides Density(density = baseDensity.density, fontScale = 1.3f)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = "${localeTag.uppercase()} • 360 dp • 130% Font Scale (Dark)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                                RadarTrafficSummaryCard(
+                                    summary = summary,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val bmp = composeTestRule.onNodeWithTag("Att10552Capture_$localeTag")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = File(outDir, "att10552_${localeTag}_360dp_100_130.png")
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("Screenshot ${outFile.path} must exist and be non-empty", outFile.exists() && outFile.length() > 0)
+    }
+
+    private fun collectTextLayouts(root: SemanticsNode): List<TextLayoutResult> {
+        val layouts = mutableListOf<TextLayoutResult>()
+        fun visit(node: SemanticsNode) {
+            node.config.getOrNull(SemanticsActions.GetTextLayoutResult)?.action?.let { action ->
+                val out = mutableListOf<TextLayoutResult>()
+                if (action.invoke(out) && out.isNotEmpty()) {
+                    layouts.add(out.first())
+                }
+            }
+            for (child in node.children) {
+                visit(child)
+            }
+        }
+        visit(root)
+        return layouts
+    }
+
+    private fun formatLines(layout: TextLayoutResult): List<String> {
+        val text = layout.layoutInput.text.text
+        return (0 until layout.lineCount).map { idx ->
+            text.substring(layout.getLineStart(idx), layout.getLineEnd(idx, visibleEnd = true))
+        }
     }
 }
