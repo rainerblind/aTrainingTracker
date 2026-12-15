@@ -57,6 +57,7 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -164,6 +165,7 @@ fun RacesAndEpicsScreen(
         if (selectedWorkoutForDetails != null) {
             val aftermathUIState by trackOnMapViewModel.uiState.collectAsStateWithLifecycle()
             val enabledTrackTypes by trackOnMapViewModel.enabledTrackTypes.collectAsStateWithLifecycle()
+            CompositionLocalProvider(LocalSingleSourceNames provides aftermathUIState.singleSourceNames) {
             TrackOnMapScreen(
                 workoutData = selectedWorkoutForDetails,
                 tracks = aftermathUIState.tracks,
@@ -202,6 +204,7 @@ fun RacesAndEpicsScreen(
                 onSnapshotComplete = {},
                 modifier = Modifier.fillMaxSize()
             )
+            }
 
             BackHandler {
                 selectedWorkoutIdForDetails = null

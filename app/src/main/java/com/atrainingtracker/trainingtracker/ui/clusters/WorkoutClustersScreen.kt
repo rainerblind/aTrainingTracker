@@ -36,6 +36,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -167,6 +169,7 @@ fun WorkoutClustersScreen(
 
             val initialTrack = remember(workout) { workout.toMapTrack() }
 
+            CompositionLocalProvider(LocalSingleSourceNames provides aftermathUIState.singleSourceNames) {
             TrackOnMapScreen(
                 workoutData = workout,
                 tracks = aftermathUIState.tracks.ifEmpty { listOf(initialTrack) },
@@ -216,6 +219,7 @@ fun WorkoutClustersScreen(
                 initialSection = initialDetailSection,
                 isAftermathLoading = aftermathUIState.isLoading
             )
+            }
 
             if (workoutToCluster != null) {
                 val candidates = remember(workoutToCluster) { viewModel.getCandidateClustersForWorkout(workoutToCluster!!) }

@@ -50,6 +50,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel;
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory;
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder;
 import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
@@ -660,9 +661,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             }
             byte[] payload = characteristic.getValue();
             List<RadarTarget> targets = parseV2ThreatPacket(payload);
-            if (targets != null) {
-                processTargets(targets);
-            }
+            RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, targets);
+            if (targets != null) { processTargets(targets); }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1.equals(characteristic.getUuid())) {
             byte[] payload = characteristic.getValue();
             processV1Notification(payload);
@@ -1103,30 +1103,25 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     }
 
     public void processV1Notification(@Nullable byte[] payload) {
-        if (payload == null || payload.length < 1) {
-            return;
-        }
-
+        if (payload == null || payload.length < 1) return;
         long nowMs = SystemClock.elapsedRealtime();
 
         // 1-Byte Heartbeat (~7 Hz when no vehicles present, cycling 0x02..0xF2)
         if (isV1Heartbeat(payload)) {
-            synchronized (mTrackHistory) {
-                mTrackHistory.clear();
-            }
+            RadarRawTelemetryRecorder.recordBleV1Frame(mAddress, payload, Collections.emptyList());
+            synchronized (mTrackHistory) { mTrackHistory.clear(); }
             processTargets(Collections.emptyList());
             return;
         }
 
         // 6-Byte Sector Amplitude Packet (diagnostic frame emitted alongside heartbeats/threats)
         if (isV1SectorPacket(payload)) {
+            RadarRawTelemetryRecorder.recordBleV1Frame(mAddress, payload, Collections.emptyList());
             pruneStaleTracks(nowMs);
             List<RadarTarget> active = new ArrayList<>();
             synchronized (mTrackHistory) {
                 for (RadarTarget target : RadarStateRepository.getState().getTargets()) {
-                    if (mTrackHistory.containsKey(target.getTargetId())) {
-                        active.add(target);
-                    }
+                    if (mTrackHistory.containsKey(target.getTargetId())) active.add(target);
                 }
             }
             processTargets(active);
@@ -1136,9 +1131,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         // Threat Packet (len >= 4, (len - 1) % 3 == 0)
         pruneStaleTracks(nowMs);
         List<RadarTarget> targets = parseV1ThreatPacket(payload, mTrackHistory, nowMs);
-        if (targets != null) {
-            processTargets(targets);
-        }
+        RadarRawTelemetryRecorder.recordBleV1Frame(mAddress, payload, targets);
+        if (targets != null) { processTargets(targets); }
     }
 
     /**

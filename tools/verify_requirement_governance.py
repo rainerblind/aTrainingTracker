@@ -2813,6 +2813,19 @@ def _is_tier_a_ticket_offline(ticket_key, gate3_keys, provenance_excerpts, evide
     return False
 
 
+def _gate_verdict_sort_key(entry):
+    """Sort Gate 6 verdict records deterministically by UTC timestamp, sprint date, filename, and row order."""
+    parsed_dt, sprint_date, fname, row_idx, ts, _verdict, _excerpt = entry
+    return (
+        1 if parsed_dt is not None else 0,
+        parsed_dt if parsed_dt is not None else datetime.datetime.min.replace(tzinfo=datetime.timezone.utc),
+        sprint_date,
+        fname,
+        row_idx,
+        ts,
+    )
+
+
 def verify_post_hoc_rereview_queue_completeness(
     repo_root=None,
     gates_dir=None,
@@ -2822,11 +2835,12 @@ def verify_post_hoc_rereview_queue_completeness(
     start_date=POST_HOC_REREVIEW_QUEUE_START_DATE,
 ):
     """
-    REQ-PRO-166.2 / ATT-10501 (Q50-01):
+    REQ-PRO-166.2 / ATT-10501 (Q50-01) / ATT-10532:
     Verifies deterministically offline that every tier-a ticket in docs/engineering/gates/sprint_*.md
     from `start_date` ('2026-11-29', KW49 queue inception) onward whose latest Gate 6
-    [STAGE6-PROVENANCE] tag carries independent=false has a unique queue row in
-    docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md.
+    [STAGE6-PROVENANCE] verdict is PASS or ESCALATED with independent=false has a unique queue row in
+    docs/engineering/qa_audits/post_hoc_claude_rereview_queue.md (never flagging unmerged BOUNCE
+    verdicts or tickets superseded by an authentic independent=true PASS).
     """
     if repo_root is None:
         repo_root = os.getcwd()
@@ -2848,32 +2862,41 @@ def verify_post_hoc_rereview_queue_completeness(
         m_date = _SPRINT_GATE_FILE_DATE_RE.match(fname)
         if not m_date or m_date.group(1) < start_date:
             continue
+        sprint_date = m_date.group(1)
         fpath = os.path.join(gates_dir, fname)
         if not os.path.isfile(fpath):
             continue
         with open(fpath, "r", encoding="utf-8") as fh:
-            for line in fh:
-                if not line.startswith("| ATT-"):
+            for row_idx, line in enumerate(fh, 1):
+                if not line.lstrip().startswith("|"):
                     continue
                 cols = [c.strip() for c in line.split("|")[1:-1]]
                 if len(cols) < 9:
                     continue
                 key = cols[0].strip("` ").upper()
+                if not re.match(r"^ATT-\d+$", key):
+                    continue
                 gate = cols[2].strip()
-                verdict = cols[4].strip()
+                verdict = cols[4].strip("` ").upper()
                 ts = cols[7].strip()
                 excerpt = cols[8].strip()
                 if gate == "Gate 3":
                     gate3_keys.add(key)
                 elif gate == "Gate 6" and "[STAGE6-PROVENANCE" in excerpt:
-                    gate6_by_key.setdefault(key, []).append((ts, verdict, excerpt))
+                    parsed_dt = _parse_iso_utc(ts)
+                    gate6_by_key.setdefault(key, []).append(
+                        (parsed_dt, sprint_date, fname, row_idx, ts, verdict, excerpt)
+                    )
 
     required_keys = []
     for key, entries in sorted(gate6_by_key.items()):
-        entries_sorted = sorted(entries, key=lambda item: item[0])
-        latest_excerpt = entries_sorted[-1][2]
-        if _is_tier_a_ticket_offline(key, gate3_keys, [e[2] for e in entries_sorted], evidence_dir, analysis_dir):
-            if re.search(r"\bindependent=false\b", latest_excerpt, re.IGNORECASE):
+        entries_sorted = sorted(entries, key=_gate_verdict_sort_key)
+        latest_verdict = entries_sorted[-1][5]
+        latest_excerpt = entries_sorted[-1][6]
+        if _is_tier_a_ticket_offline(key, gate3_keys, [e[6] for e in entries_sorted], evidence_dir, analysis_dir):
+            if latest_verdict in ("PASS", "ESCALATED") and re.search(
+                r"\bindependent=false\b", latest_excerpt, re.IGNORECASE
+            ):
                 required_keys.append(key)
 
     if not os.path.isfile(queue_path):

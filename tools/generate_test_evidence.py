@@ -74,6 +74,28 @@ def derive_overall_test_result(
     return OVERALL_RESULT_PASS
 
 
+def _load_sibling_baseline_manager():
+    """Loads sibling tools/baseline_manager.py without colliding with unrelated cached sys.modules entries (ATT-10562)."""
+    import importlib.util
+    sibling_path = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline_manager.py"))
+    for mod_name in ("baseline_manager", "tools.baseline_manager"):
+        cached = sys.modules.get(mod_name)
+        if cached is not None and os.path.abspath(getattr(cached, "__file__", "") or "") == sibling_path:
+            return cached
+    try:
+        from tools import baseline_manager as _pkg_bm
+        if os.path.abspath(getattr(_pkg_bm, "__file__", "") or "") == sibling_path:
+            return _pkg_bm
+    except ImportError:
+        pass
+    spec = importlib.util.spec_from_file_location("_att_sibling_baseline_manager", sibling_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _load_sibling_auto_gate():
     """Loads sibling tools/auto_gate.py without colliding with unrelated cached sys.modules entries."""
     import importlib.util
@@ -852,6 +874,37 @@ def _parse_manual_protocol_ledger(manual_protocol_path: Optional[str]) -> Tuple[
     return manual_exists, entries
 
 
+def classify_nfr_measurement_sanity(entry: Dict[str, Any]) -> Tuple[bool, str]:
+    """
+    Discriminating sanity guard for Group A NFR measurements (ATT-10518 / C50-11).
+    Flags tautological measurements that equal their budget threshold by construction
+    or report an exact 0.0 value without discriminating separation.
+    """
+    val = entry.get("measured_value")
+    budget_str = str(entry.get("budget") or "").strip()
+    unit_str = str(entry.get("unit") or "").strip().lower()
+    verification_mode = str(entry.get("verification_mode") or "").strip()
+    explicit_disc = entry.get("discriminating")
+    explicit_status = str(entry.get("sanity_status") or "").strip()
+
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        fval = float(val)
+        if abs(fval) < 1e-12:
+            return False, explicit_status or "NOT DISCRIMINATING (exact 0.0)"
+        m_budget = re.match(r"^(?:<=|>=|<|>|==|=)\s*([0-9]+(?:\.[0-9]+)?)", budget_str)
+        if m_budget:
+            bval = float(m_budget.group(1))
+            if abs(fval - bval) < 1e-9 and (
+                verification_mode == "design_constant_and_virtual_clock" or unit_str != "emissions"
+            ):
+                return False, explicit_status or "NOT DISCRIMINATING (equals budget)"
+
+    if explicit_disc is False:
+        return False, explicit_status or "NOT DISCRIMINATING"
+
+    return True, explicit_status or "DISCRIMINATING"
+
+
 def parse_nfr_measurements(
     nfr_json_path: str,
     manual_protocol_path: Optional[str] = None,
@@ -910,6 +963,7 @@ def parse_nfr_measurements(
         cleaned: List[Dict[str, Any]] = []
         passed_count = 0
         failed_count = 0
+        non_discriminating_reqs: List[str] = []
         for req_key in sorted(items_by_req.keys()):
             entry = items_by_req[req_key]
             passed = bool(entry.get("passed", False))
@@ -917,6 +971,9 @@ def parse_nfr_measurements(
                 passed_count += 1
             else:
                 failed_count += 1
+            is_discriminating, sanity_status = classify_nfr_measurement_sanity(entry)
+            if not is_discriminating:
+                non_discriminating_reqs.append(str(entry.get("req_id", req_key)))
             item_dict = {
                 "req_id": entry.get("req_id", ""),
                 "tst_id": entry.get("tst_id", ""),
@@ -926,12 +983,16 @@ def parse_nfr_measurements(
                 "unit": entry.get("unit", ""),
                 "budget": entry.get("budget", ""),
                 "passed": passed,
+                "discriminating": is_discriminating,
+                "sanity_status": sanity_status,
                 "warmup_iterations": entry.get("warmup_iterations", 0),
                 "measured_iterations": entry.get("measured_iterations", 0),
                 "details": entry.get("details", ""),
             }
             if entry.get("verification_mode"):
                 item_dict["verification_mode"] = entry.get("verification_mode")
+            if entry.get("baseline_allocated_mb") is not None:
+                item_dict["baseline_allocated_mb"] = entry.get("baseline_allocated_mb")
             cleaned.append(item_dict)
 
         return {
@@ -940,6 +1001,8 @@ def parse_nfr_measurements(
             "measured_count": len(cleaned),
             "passed_count": passed_count,
             "failed_count": failed_count,
+            "non_discriminating_count": len(non_discriminating_reqs),
+            "non_discriminating_reqs": non_discriminating_reqs,
             "measurements": cleaned,
             "manual_protocol_present": manual_exists,
             "manual_protocols": manual_entries,
@@ -1125,22 +1188,32 @@ def render_markdown_evidence(
             "## 4. Non-Functional Requirements (NFR) Verification Summary",
         ])
         if nfr_summary.get("measured", False):
+            non_disc_count = int(nfr_summary.get("non_discriminating_count") or 0)
+            non_disc_note = (
+                f"; {non_disc_count} non-discriminating/tautological flagged"
+                if non_disc_count > 0
+                else "; 0 tautological"
+            )
             md.append(
                 f"- **Group A (JVM/Robolectric Measured)**: {nfr_summary.get('passed_count', 0)}/"
                 f"{nfr_summary.get('measured_count', 0)} passed "
-                f"({nfr_summary.get('failed_count', 0)} failed)"
+                f"({nfr_summary.get('failed_count', 0)} failed{non_disc_note})"
             )
             md.append("")
             md.append("| REQ ID | TST ID | Metric | Measured Value | Budget | Verdict |")
             md.append("| :--- | :--- | :--- | :---: | :---: | :---: |")
             for item in nfr_summary.get("measurements", []):
                 verdict = "PASS" if item.get("passed") else "FAIL"
+                if not item.get("discriminating", True):
+                    verdict_cell = f"**{verdict}** *(NOT DISCRIMINATING)*"
+                else:
+                    verdict_cell = f"**{verdict}**"
                 val = item.get("measured_value")
                 unit = item.get("unit", "")
                 val_str = f"`{val:.4f} {unit}`" if isinstance(val, (int, float)) else f"`{val} {unit}`"
                 md.append(
                     f"| `{item.get('req_id')}` | `{item.get('tst_id')}` | `{item.get('metric')}` | "
-                    f"{val_str} | `{item.get('budget')}` | **{verdict}** |"
+                    f"{val_str} | `{item.get('budget')}` | {verdict_cell} |"
                 )
         else:
             md.append(
@@ -1963,6 +2036,11 @@ def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
         action="store_true",
         help="Certify a single full green run on the integrated SHA, overriding PASS (reconciled) to PASS (ATT-10512).",
     )
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="Force sprint evidence export even when baseline_manager.check_tier2_mode resolves merge-safety (ATT-10562).",
+    )
     return parser.parse_args(argv)
 
 
@@ -1988,6 +2066,31 @@ def main(argv: Optional[List[str]] = None) -> int:
     target_type = "sprint" if args.sprint else ("release" if args.release else "generic")
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
+
+    if target_type == "sprint" and not args.force:
+        bm_mod = _load_sibling_baseline_manager()
+        if bm_mod is not None and hasattr(bm_mod, "check_tier2_mode"):
+            eff_root = args.repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+            schicht_name = target_id[len("sprint_"):] if target_id.startswith("sprint_") else target_id
+            tier2_report = bm_mod.check_tier2_mode(
+                schicht_name,
+                target_ref="HEAD",
+                develop_ref="develop",
+                repo_root=eff_root,
+            )
+            resolved_mode = str((tier2_report or {}).get("mode") or "").strip().lower()
+            if resolved_mode in ("merge-safety", "merge_safety"):
+                formatter = getattr(bm_mod, "format_merge_safety_fast_exit_message", None)
+                if callable(formatter):
+                    print(formatter(schicht_name, tier2_report))
+                else:
+                    print(
+                        f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{schicht_name}' resolved to '{resolved_mode}'.\n"
+                        "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+                        f"Proceed directly to baseline_manager.py --tier2-mode auto "
+                        f"(python3 tools/baseline_manager.py manifest sprint/{schicht_name} --tier2-mode auto)."
+                    )
+                return 0
 
     if args.archive_batch:
         try:

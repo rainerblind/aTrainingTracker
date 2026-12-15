@@ -34,6 +34,10 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
+import com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata
+import com.atrainingtracker.banalservice.devices.raw.RadarRawProtocol
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRow
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -967,6 +971,79 @@ class ANTBikeRadarDeviceTest {
             assertNull("Companion light device must not be spawned after shutDown()", device2.companionLightDevice)
         } finally {
             AntChannelHelper.setChannelAcquirerForTesting(null)
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-056.1", "TST-EXP-056.2", "TST-EXP-056.4")
+    fun antPlusRadarRawTelemetryRecording_capturesPages0x30And0x31AndRespectsOptOut() {
+        var tempDir: java.io.File? = null
+        try {
+            // 1. Opt-out / inactive guard: zero timestamp provider invocations
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            var nsCalls = 0
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = {
+                nsCalls++
+                100L
+            }
+            val page30WithTarget = byteArrayOf(0x30, 0x01, 0x02, 0x0A, 0x00, 0x00, 0x04, 0x00)
+            radarDevice.decodeBroadcastData(page30WithTarget)
+            assertEquals("Inactive recorder must not invoke timestamp provider on ANT+ decode", 0, nsCalls)
+
+            // 2. Active recording captures 0x30 target, 0x31 clear page, and survives watchdog/reconnect
+            tempDir = java.nio.file.Files.createTempDirectory("ant_radar_raw").toFile()
+            val targetFile = java.io.File(tempDir, "2026-12-14_141000.radar_raw.csv.gz")
+            val recorder = RadarRawTelemetryRecorder(
+                targetFile = targetFile,
+                metadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L),
+                fileBaseName = "2026-12-14_141000"
+            )
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { 80_000_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_080_000L }
+            recorder.start()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+
+            // Explicit RX timestamp path (live onReceiveMessage path)
+            radarDevice.decodeBroadcastData(page30WithTarget, rxElapsedNs = 77_000_000_000L, rxEpochMs = 1_760_000_077_000L)
+
+            // Default 1-arg overload on clear page 0x31 (page-scoped: must emit targetCount=0 even though bank 0x30 has active target)
+            val page31Clear = byteArrayOf(0x31, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+            radarDevice.decodeBroadcastData(page31Clear)
+
+            // Simulate watchdog disconnect then recovery frame
+            radarDevice.onWatchdogTimeout()
+            val page31WithTarget = byteArrayOf(0x31, 0x02, 0x01, 0x08, 0x00, 0x00, 0x05, 0x00)
+            radarDevice.decodeBroadcastData(page31WithTarget)
+
+            RadarRawTelemetryRecorder.stopActiveSession()
+            assertTrue(targetFile.exists())
+            val rows = java.io.FileInputStream(targetFile).use { fis ->
+                java.util.zip.GZIPInputStream(fis).bufferedReader(java.nio.charset.StandardCharsets.UTF_8).readLines()
+            }.drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }
+
+            assertEquals(3, rows.size)
+            assertEquals(RadarRawProtocol.ANT_PLUS, rows[0].protocol)
+            assertEquals("ANT:${radarDevice.antDeviceNumber}", rows[0].sourceId)
+            assertEquals(77_000_000_000L, rows[0].elapsedRealtimeNs)
+            assertEquals(1_760_000_077_000L, rows[0].epochMs)
+            assertEquals("3001020A00000400", rows[0].payloadHex)
+            assertEquals(1, rows[0].targetCount)
+            assertEquals(31.25f, rows[0].rangeMeters!!, 0.01f)
+            assertEquals(-1.5f, rows[0].lateralOffsetMeters!!, 0.01f)
+            assertEquals(LaneState.PASSING_LANE, rows[0].laneState)
+
+            assertEquals("3100000000000000", rows[1].payloadHex)
+            assertEquals(0, rows[1].targetCount)
+            assertEquals(80_000_000_000L, rows[1].elapsedRealtimeNs)
+
+            assertEquals("3102010800000500", rows[2].payloadHex)
+            assertEquals(ThreatLevel.FAST_APPROACHING, rows[2].threatLevel)
+            assertEquals(listOf(1L, 2L, 3L), rows.map { it.frameSeq })
+        } finally {
+            RadarRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            RadarRawTelemetryRecorder.resetClockProvidersForTest()
+            tempDir?.deleteRecursively()
         }
     }
 }

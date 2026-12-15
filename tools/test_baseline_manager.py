@@ -1062,7 +1062,14 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             self.assertEqual(dry_rep["version_code"], 276)
             self.assertEqual(dry_rep["version_name"], "5.0.0-beta.2026-12-07")
             self.assertEqual(dry_rep["beta_tag"], "beta/2026-12-07_2026-12-07_02_Spaet")
-            self.assertEqual(dry_rep["commit_message"], "ATT-10162: bump versionCode to 276 for beta/2026-12-07_2026-12-07_02_Spaet")
+            self.assertEqual(
+                dry_rep["commit_message"].splitlines()[0],
+                "ATT-10162: bump versionCode to 276 for beta/2026-12-07_2026-12-07_02_Spaet",
+            )
+            from tools.parallel_sprint_lock import validate_commit_trailers
+
+            tr_ok, tr_issues = validate_commit_trailers(dry_rep["commit_message"])
+            self.assertTrue(tr_ok, f"Expected valid ATT-9525 trailers in dry-run commit_message: {tr_issues}")
             self.assertIn("Play Store Open Testing (Beta) Bundle Staged (Option A)", dry_rep["jira_handoff_comment"])
             self.assertFalse(os.path.exists(cache_dir))
             with open(os.path.join(tmpdir, "app", "build.gradle"), "r", encoding="utf-8") as f:
@@ -1495,6 +1502,147 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             finally:
                 subprocess.check_call(["git", "worktree", "remove", "--force", secondary_dir], cwd=primary_dir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    @tst("TST-PRO-143.2")
+    def test_stage_beta_bundle_emits_att_9525_trailers_and_passes_commit_hygiene(self):
+        """ATT-10522: stage_beta_bundle commits on develop include ATT-9525 trailers honoring --ticket/--as/JIRA_ACTOR/ATT_AGENT_ROLE and pass verify_commit_hygiene."""
+        import io
+        import zipfile
+        from contextlib import redirect_stdout
+        from baseline_manager import main as bm_main, stage_beta_bundle
+        from tools.verify_requirement_governance import verify_commit_hygiene
+
+        def _fake_play_build(cmd, cwd):
+            aab_out = os.path.join(cwd, "app", "build", "outputs", "bundle", "playRelease", "app-play-release.aab")
+            map_out = os.path.join(cwd, "app", "build", "outputs", "mapping", "playRelease", "mapping.txt")
+            os.makedirs(os.path.dirname(aab_out), exist_ok=True)
+            os.makedirs(os.path.dirname(map_out), exist_ok=True)
+            with zipfile.ZipFile(aab_out, "w") as zf:
+                zf.writestr("BundleConfig.pb", b"play-bundle")
+                zf.writestr("META-INF/ATRAININ.SF", b"sf")
+                zf.writestr("META-INF/ATRAININ.RSA", b"rsa")
+            with open(map_out, "w", encoding="utf-8") as mf:
+                mf.write("com.atrainingtracker.Main -> a.b.c:\n")
+            return subprocess.CompletedProcess(cmd, 0, stdout="BUILD SUCCESSFUL", stderr="")
+
+        trailer_env_keys = (
+            "ATT_AGENT_ROLE", "AGENT_ROLE", "JIRA_ACTOR",
+            "AGENT_MODEL", "ATT_AGENT_MODEL",
+            "REVIEWED_BY", "REVIEWER_VENDOR", "REVIEWER_MODEL",
+            "STAGE6_REVIEWER_VENDOR", "STAGE6_REVIEWER_MODEL",
+        )
+        clean_env = {k: v for k, v in os.environ.items() if k not in trailer_env_keys}
+
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as cache_dir, patch.dict(os.environ, clean_env, clear=True):
+            self._init_beta_repo(tmpdir, version_code=273)
+            self._seed_beta_local_configs(tmpdir, commit_tracked=True)
+            subprocess.check_call(["git", "checkout", "-B", "develop"], cwd=tmpdir, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.check_call(["git", "config", "user.name", "Test Bot"], cwd=tmpdir)
+            subprocess.check_call(["git", "config", "user.email", "bot@example.com"], cwd=tmpdir)
+
+            # 1. Default trailers when role/model env vars are unset
+            ok_def, rep_def, msg_def = stage_beta_bundle(
+                schicht_name="01_Früh",
+                ticket_key="ATT-10244",
+                release_date="2026-12-13",
+                cache_dir=cache_dir,
+                repo_root=tmpdir,
+                build_runner=_fake_play_build,
+                secrets_checker=lambda _: (True, "clean"),
+            )
+            self.assertTrue(ok_def, msg_def)
+            sha1 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            body1 = subprocess.check_output(["git", "log", "-1", "--format=%B"], cwd=tmpdir, text=True)
+            self.assertTrue(body1.startswith("ATT-10244: bump versionCode to 274 for beta/2026-12-13_01_Frueh\n\n"))
+            self.assertIn("Agent-Role: agent1\n", body1)
+            self.assertIn("Agent-Model: unspecified\n", body1)
+            self.assertIn("Reviewed-by: Agent 2 (Reviewer, unspecified)\n", body1)
+            hyg_ok1, hyg_msgs1 = verify_commit_hygiene(repo_root=tmpdir, refs_to_check=[sha1], require_trailers=True)
+            self.assertTrue(hyg_ok1, hyg_msgs1)
+
+            # 2. Shifted/invalid agent_role fails closed before Gradle without mutating app/build.gradle
+            gradle_calls = []
+            ok_bad, _, msg_bad = stage_beta_bundle(
+                schicht_name="02_Spät",
+                ticket_key="ATT-10522",
+                release_date="2026-12-14",
+                force=True,
+                cache_dir=cache_dir,
+                repo_root=tmpdir,
+                build_runner=lambda cmd, cwd: gradle_calls.append(cmd) or _fake_play_build(cmd, cwd),
+                secrets_checker=lambda _: (True, "clean"),
+                agent_role="flash",
+            )
+            self.assertFalse(ok_bad)
+            self.assertIn("trailer", msg_bad.lower())
+            self.assertEqual(gradle_calls, [])
+
+            # 3. Honors JIRA_ACTOR and ATT_AGENT_ROLE env vars (dry-run & commit)
+            with patch.dict(os.environ, {"JIRA_ACTOR": "agent2"}, clear=False):
+                ok_ja, rep_ja, msg_ja = stage_beta_bundle(
+                    schicht_name="02_Spät",
+                    ticket_key="ATT-10522",
+                    release_date="2026-12-14",
+                    force=True,
+                    dry_run=True,
+                    cache_dir=cache_dir,
+                    repo_root=tmpdir,
+                    secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertTrue(ok_ja, msg_ja)
+                self.assertIn("Agent-Role: agent2", rep_ja["commit_message"])
+
+            with patch.dict(os.environ, {"ATT_AGENT_ROLE": "coordinator", "JIRA_ACTOR": "agent1"}, clear=False):
+                ok_att, rep_att, msg_att = stage_beta_bundle(
+                    schicht_name="02_Spät",
+                    ticket_key="ATT-10522",
+                    release_date="2026-12-14",
+                    force=True,
+                    dry_run=True,
+                    cache_dir=cache_dir,
+                    repo_root=tmpdir,
+                    secrets_checker=lambda _: (True, "clean"),
+                )
+                self.assertTrue(ok_att, msg_att)
+                self.assertIn("Agent-Role: coordinator", rep_att["commit_message"])
+
+            # 4. End-to-end CLI invocation with --ticket, --as, and --agent-model on develop passes verify_commit_hygiene
+            with open(os.path.join(tmpdir, "work.txt"), "w", encoding="utf-8") as wf:
+                wf.write("next beta commit\n")
+            subprocess.check_call(["git", "add", "work.txt"], cwd=tmpdir, stdout=subprocess.DEVNULL)
+            subprocess.check_call(
+                ["git", "commit", "-m", "ATT-10522: substantive change\n\nAgent-Role: agent1\nAgent-Model: flash\nReviewed-by: Agent 2 (Reviewer, flash)"],
+                cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL,
+            )
+            with unittest.mock.patch("baseline_manager._run_secrets_hygiene_check", return_value=(True, "clean")):
+                real_run = subprocess.run
+
+                def _cli_subprocess_run(cmd, **kwargs):
+                    if isinstance(cmd, list) and cmd and cmd[0] == "./gradlew":
+                        return _fake_play_build(cmd, kwargs.get("cwd", tmpdir))
+                    return real_run(cmd, **kwargs)
+
+                with unittest.mock.patch("baseline_manager.subprocess.run", side_effect=_cli_subprocess_run), \
+                     patch.dict(os.environ, {"ATT_AGENT_ROLE": "agent1"}, clear=False):
+                    buf = io.StringIO()
+                    with redirect_stdout(buf):
+                        rc = bm_main([
+                            "--repo-root", tmpdir, "stage-beta-bundle",
+                            "--schicht", "03_Nacht",
+                            "--ticket", "ATT-10522",
+                            "--date", "2026-12-15",
+                            "--as", "coordinator",
+                            "--agent-model", "gemini-2.5-flash",
+                            "--cache-dir", cache_dir,
+                            "--json",
+                        ])
+                    self.assertEqual(rc, 0, buf.getvalue())
+            sha2 = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+            body2 = subprocess.check_output(["git", "log", "-1", "--format=%B"], cwd=tmpdir, text=True)
+            self.assertIn("Agent-Role: coordinator\n", body2)
+            self.assertIn("Agent-Model: gemini-2.5-flash\n", body2)
+            hyg_ok2, hyg_msgs2 = verify_commit_hygiene(repo_root=tmpdir, refs_to_check=[sha2], require_trailers=True)
+            self.assertTrue(hyg_ok2, hyg_msgs2)
+
 
 class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
     """TST-PRO-162 / ATT-10424: Two-mode Ceremony 2 gate selection, cumulative diff rollover & SUP.8 manifests."""
@@ -1636,6 +1784,13 @@ class TestCeremony2TwoModeTier2Cadence(unittest.TestCase):
             # CLI check-tier2-mode exits 0
             rc_cli = baseline_main(["--repo-root", tmpdir, "check-tier2-mode", "2026-12-11_02_Spät", "--json"])
             self.assertEqual(rc_cli, 0)
+
+            # Programmatic check_tier2_mode & fast-exit notice parity (ATT-10562)
+            from tools.baseline_manager import check_tier2_mode, format_merge_safety_fast_exit_message
+            rep_alias = check_tier2_mode("2026-12-11_01_Früh", target_ref="HEAD", develop_ref="develop", repo_root=tmpdir, now_utc=t_frueh)
+            self.assertEqual(rep_alias["mode"], "merge-safety")
+            msg_fast = format_merge_safety_fast_exit_message("2026-12-11_01_Früh", rep_alias)
+            self.assertIn("baseline_manager.py --tier2-mode auto", msg_fast)
 
     @tst("TST-PRO-162.2")
     def test_tst_pro_162_2_merge_safety_manifest_links_bundles_and_daily_baseline_and_fails_closed(self):

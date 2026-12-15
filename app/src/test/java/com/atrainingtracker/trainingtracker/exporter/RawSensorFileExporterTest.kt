@@ -13,6 +13,7 @@ package com.atrainingtracker.trainingtracker.exporter
 import android.content.Context
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
 import com.atrainingtracker.trainingtracker.exporter.writer.RawSensorFileExporter
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -196,5 +197,47 @@ class RawSensorFileExporterTest {
         val result = exporter.export(ExportInfo(fileBaseName, FileFormat.RAW_SENSOR, ExportType.FILE))
         assertTrue("RawSensorFileExporter must succeed after invalidation", result.success())
         assertEquals("Successfully exported 2 raw sensor sidecars", result.answer())
+    }
+
+    @Test
+    @Tst("TST-EXP-056.3")
+    fun testDoExport_radarOnlyAndThreeSidecarsAndRadarTmpSalvage() {
+        val rawDir = File(context.filesDir, "raw_sensor").apply { mkdirs() }
+
+        // 1. Radar-only sidecar
+        val radarOnlyBase = "workout_radar_only_10547"
+        File(rawDir, "$radarOnlyBase.radar_raw.csv.gz").writeBytes(byteArrayOf(0x1F, 0x8B.toByte(), 0x08, 0x00))
+        val radarOnlyRes = exporter.export(ExportInfo(radarOnlyBase, FileFormat.RAW_SENSOR, ExportType.FILE))
+        assertTrue(radarOnlyRes.success())
+        assertEquals("Successfully exported raw sensor sidecar", radarOnlyRes.answer())
+
+        // 2. Polar + Phone + Radar (all 3 sidecars)
+        val allThreeBase = "workout_all_three_10547"
+        File(rawDir, "$allThreeBase.polar_raw.csv.gz").writeBytes(byteArrayOf(0x1F, 0x8B.toByte(), 0x08, 0x00))
+        File(rawDir, "$allThreeBase.phone_raw.csv.gz").writeBytes(byteArrayOf(0x1F, 0x8B.toByte(), 0x08, 0x00))
+        File(rawDir, "$allThreeBase.radar_raw.csv.gz").writeBytes(byteArrayOf(0x1F, 0x8B.toByte(), 0x08, 0x00))
+        val allThreeRes = exporter.export(ExportInfo(allThreeBase, FileFormat.RAW_SENSOR, ExportType.FILE))
+        assertTrue(allThreeRes.success())
+        assertEquals("Successfully exported 3 raw sensor sidecars", allThreeRes.answer())
+
+        // 3. Abandoned .radar_raw.csv.gz.tmp salvaged during export
+        val tmpBase = "workout_radar_tmp_10547"
+        val tmpFile = File(rawDir, "$tmpBase.radar_raw.csv.gz.tmp")
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gzip ->
+            val w = java.io.OutputStreamWriter(gzip, java.nio.charset.StandardCharsets.UTF_8)
+            w.write("${com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L).toHeaderLine()}\n")
+            w.write("${com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRow.CSV_HEADER}\n")
+            for (i in 1..15) {
+                w.write("${com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRow.emptyFrame(i * 10L, 1000L + i, i.toLong(), com.atrainingtracker.banalservice.devices.raw.RadarRawProtocol.BLE_V2, "AA:BB", "0200").toCsvLine()}\n")
+            }
+            w.flush()
+        }
+        val bytes = baos.toByteArray()
+        tmpFile.writeBytes(bytes.copyOfRange(0, bytes.size - 8))
+
+        val tmpRes = exporter.export(ExportInfo(tmpBase, FileFormat.RAW_SENSOR, ExportType.FILE))
+        assertTrue(tmpRes.success())
+        assertTrue(File(rawDir, "$tmpBase.radar_raw.csv.gz").exists())
     }
 }

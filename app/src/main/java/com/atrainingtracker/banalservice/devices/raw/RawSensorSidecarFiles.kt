@@ -25,19 +25,20 @@ import java.io.File
 
 /**
  * Shared sidecar discovery, salvage, and path resolution across all `FileFormat.RAW_SENSOR`
- * archives (`.polar_raw.csv.gz` and `.phone_raw.csv.gz`) (REQ-EXP-045.3, REQ-EXP-045.4, ATT-9348).
+ * archives (`.polar_raw.csv.gz`, `.phone_raw.csv.gz`, and `.radar_raw.csv.gz`)
+ * (`REQ-EXP-045.3`, `REQ-EXP-045.4`, `REQ-EXP-056.3`, `ATT-9348`, `ATT-10547`).
  */
 object RawSensorSidecarFiles {
 
     /**
-     * Triggers abandoned `.tmp` crash-recovery salvage for both Polar and smartphone raw sidecars
-     * and returns all existing non-empty finalized sidecar files in deterministic order:
-     * `[.polar_raw.csv.gz, .phone_raw.csv.gz]` (omitting whichever is absent).
+     * Triggers abandoned `.tmp` crash-recovery salvage for Polar, smartphone, and radar raw
+     * sidecars and returns all existing non-empty finalized sidecar files in deterministic order:
+     * `[.polar_raw.csv.gz, .phone_raw.csv.gz, .radar_raw.csv.gz]` (omitting whichever is absent).
      */
     @JvmStatic
     fun resolveExportableSidecars(context: Context?, fileBaseName: String?): List<File> {
         if (context == null || fileBaseName.isNullOrBlank()) return emptyList()
-        val result = ArrayList<File>(2)
+        val result = ArrayList<File>(SIDECAR_FAMILY_COUNT)
 
         try {
             val polarFile = PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
@@ -52,6 +53,7 @@ object RawSensorSidecarFiles {
         }
 
         resolvePhoneRawSidecar(context, fileBaseName)?.let { result.add(it) }
+        resolveRadarRawSidecar(context, fileBaseName)?.let { result.add(it) }
 
         return result
     }
@@ -77,79 +79,108 @@ object RawSensorSidecarFiles {
     }
 
     /**
-     * Returns `true` if either a Polar or smartphone raw sidecar exists and is non-empty.
+     * Resolves an existing finalized or crash-salvaged `.radar_raw.csv.gz` sidecar for
+     * [fileBaseName] while respecting active/draining session guards (`REQ-EXP-056.3`, `ATT-10547`).
+     * Returns `null` when absent, empty, or in headless/unmocked contexts.
+     */
+    @JvmStatic
+    fun resolveRadarRawSidecar(context: Context?, fileBaseName: String?): File? {
+        if (context == null || fileBaseName.isNullOrBlank()) return null
+        return try {
+            RadarRawTelemetryRecorder.getSidecarFile(context, fileBaseName)?.let { radarFile ->
+                if (!radarFile.exists() || radarFile.length() == 0L) {
+                    RadarRawSidecarRecovery.recoverAbandonedTmpToFinal(context, fileBaseName)
+                }
+                radarFile.takeIf { it.exists() && it.length() > 0L }
+            }
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    /**
+     * Returns `true` if a Polar, smartphone, or radar raw sidecar exists and is non-empty.
      */
     @JvmStatic
     fun hasAnySidecar(context: Context?, fileBaseName: String?): Boolean {
         if (context == null || fileBaseName.isNullOrBlank()) return false
-        val polarExists = try {
-            val f = PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
-            f.exists() && f.length() > 0L
-        } catch (_: Throwable) {
-            false
-        }
-        if (polarExists) return true
-        return try {
-            val f = SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
-            f != null && f.exists() && f.length() > 0L
-        } catch (_: Throwable) {
-            false
-        }
+        return isNonEmptyFile { PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName) } ||
+            isNonEmptyFile { SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName) } ||
+            isNonEmptyFile { RadarRawTelemetryRecorder.getSidecarFile(context, fileBaseName) }
     }
 
+    private inline fun isNonEmptyFile(provider: () -> File?): Boolean = try {
+        val file = provider()
+        file != null && file.exists() && file.length() > 0L
+    } catch (_: Throwable) {
+        false
+    }
+
+    private const val SIDECAR_FAMILY_COUNT = 3
     private const val SALVAGE_EXTENSION = ".salvage"
+    private const val RECOVERED_TMP_EXTENSION = ".recovered.tmp"
+    private const val INITIAL_CASCADE_CAPACITY = 15
 
     /**
-     * Returns all sidecar, active `.tmp`, and crash-recovery `.salvage` file candidates for
-     * [fileBaseName] (Polar + Phone) for workout cascade deletion (`REQ-DAT-049.1`).
+     * Returns all sidecar, active `.tmp`, crash-recovery `.salvage`, and `.recovered.tmp` staging
+     * file candidates for [fileBaseName] (Polar + Phone + Radar, 15 paths) for workout cascade
+     * deletion (`REQ-DAT-049.1`, `REQ-EXP-056.3`).
      */
     @JvmStatic
     fun getAllSidecarAndTmpFiles(context: Context?, fileBaseName: String?): List<File> {
         if (context == null || fileBaseName.isNullOrBlank()) return emptyList()
-        val out = ArrayList<File>(8)
+        val out = ArrayList<File>(INITIAL_CASCADE_CAPACITY)
         try {
             val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
-            val polarName = "$fileBaseName${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}"
-            val polarTmpName = "$polarName${PolarRawTelemetryRecorder.TMP_EXTENSION}"
-            out.add(File(dir, polarName))
-            out.add(File(dir, polarTmpName))
-            out.add(File(dir, "$polarTmpName$SALVAGE_EXTENSION"))
-            out.add(File(dir, "$polarName$SALVAGE_EXTENSION"))
-            val phoneName = "$fileBaseName${SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION}"
-            val phoneTmpName = "$phoneName${SmartphoneRawTelemetryRecorder.TMP_EXTENSION}"
-            out.add(File(dir, phoneName))
-            out.add(File(dir, phoneTmpName))
-            out.add(File(dir, "$phoneTmpName$SALVAGE_EXTENSION"))
-            out.add(File(dir, "$phoneName$SALVAGE_EXTENSION"))
+            addSidecarFamily(out, dir, fileBaseName, PolarRawTelemetryRecorder.SIDECAR_EXTENSION)
+            addSidecarFamily(out, dir, fileBaseName, SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION)
+            addSidecarFamily(out, dir, fileBaseName, RadarRawTelemetryRecorder.SIDECAR_EXTENSION)
         } catch (_: Throwable) {
             // Safe fallback
         }
         return out
     }
 
+    private fun addSidecarFamily(out: MutableList<File>, dir: File, fileBaseName: String, ext: String) {
+        val mainName = "$fileBaseName$ext"
+        val tmpName = "$mainName${PolarRawTelemetryRecorder.TMP_EXTENSION}"
+        out.add(File(dir, mainName))
+        out.add(File(dir, tmpName))
+        out.add(File(dir, "$tmpName$SALVAGE_EXTENSION"))
+        out.add(File(dir, "$mainName$SALVAGE_EXTENSION"))
+        out.add(File(dir, "$mainName$RECOVERED_TMP_EXTENSION"))
+    }
+
     /**
-     * Returns `true` if [file] is a Polar or smartphone raw sidecar (or `.tmp`) eligible for
-     * retention pruning.
+     * Returns `true` if [file] is a Polar, smartphone, or radar raw sidecar (or `.tmp`,
+     * `.salvage`, `.recovered.tmp` artifact) eligible for retention pruning (`REQ-EXP-056.3`).
      */
     @JvmStatic
     fun isManagedSidecarFile(file: File): Boolean {
         val name = file.name
-        return name.endsWith(PolarRawTelemetryRecorder.SIDECAR_EXTENSION) ||
-            name.endsWith("${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}") ||
-            name.endsWith(SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION) ||
-            name.endsWith("${SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION}${SmartphoneRawTelemetryRecorder.TMP_EXTENSION}") ||
-            name.endsWith(PolarRawTelemetryRecorder.TMP_EXTENSION)
+        val base = name.removeSuffix(SALVAGE_EXTENSION)
+            .removeSuffix(RECOVERED_TMP_EXTENSION)
+            .removeSuffix(PolarRawTelemetryRecorder.TMP_EXTENSION)
+        return base.endsWith(PolarRawTelemetryRecorder.SIDECAR_EXTENSION) ||
+            base.endsWith(SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION) ||
+            base.endsWith(RadarRawTelemetryRecorder.SIDECAR_EXTENSION) ||
+            name.endsWith(PolarRawTelemetryRecorder.TMP_EXTENSION) ||
+            name.endsWith(SALVAGE_EXTENSION)
     }
 
     /**
-     * Extracts the workout `fileBaseName` prefix from any Polar or smartphone raw sidecar file.
+     * Extracts the workout `fileBaseName` prefix from any Polar, smartphone, or radar raw sidecar
+     * or staging (`.tmp`, `.salvage`, `.recovered.tmp`) file (`REQ-EXP-056.3`).
      */
     @JvmStatic
     fun extractFileBaseName(file: File): String {
         return file.name
+            .removeSuffix(SALVAGE_EXTENSION)
+            .removeSuffix(RECOVERED_TMP_EXTENSION)
             .removeSuffix(PolarRawTelemetryRecorder.TMP_EXTENSION)
             .removeSuffix(PolarRawTelemetryRecorder.SIDECAR_EXTENSION)
             .removeSuffix(SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION)
+            .removeSuffix(RadarRawTelemetryRecorder.SIDECAR_EXTENSION)
     }
 
     /**

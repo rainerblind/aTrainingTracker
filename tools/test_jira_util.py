@@ -305,6 +305,7 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
                 commit_sha="deadbeef01",
                 archive_batch=True,
                 repo_root=tmp_root,
+                force=True,
             )
             self.assertEqual(arch_info["archived"], 1)
             self.assertTrue(os.path.isdir(arch_dir))
@@ -335,6 +336,7 @@ class TestExportTestEvidenceMultiBatch(unittest.TestCase):
                 skip_kover=True,
                 min_tests=5,
                 repo_root=tmp_root,
+                force=True,
             )
             self.assertTrue(os.path.isfile(md_path))
             self.assertTrue(os.path.isfile(json_path))
@@ -3631,6 +3633,707 @@ class TestAtt10516ClaudeCompletionAndPostHocQueue(unittest.TestCase):
         self.assertNotIn("deadbeef", ids)
         self.assertNotIn("12345678", ids)
         self.assertNotIn("cafebabe", ids)
+
+
+class TestStage6CircuitBreakerAndQuotaFastPath(unittest.TestCase):
+    """ATT-10563 (REQ-PRO-160.2/.3/.5): 0%-quota fast-path, 3-min parallel probe & 60-min circuit breaker."""
+
+    VALID_REPORT = (
+        "*Pros (Was ist gut/gelungen?)*\nOK.\n\n"
+        "*Cons / Auffälligkeiten / Defects Identified*\nKeine kritischen Mängel festgestellt.\n\n"
+        "*Würdest du das freigeben? (Freigabe-Empfehlung)*\nJA — Freigabe empfohlen."
+    )
+
+    @tst("TST-PRO-160.2")
+    def test_rule_3_3_and_stage6_skill_document_fast_path_parallel_probe_and_circuit_breaker(self):
+        """ATT-10563 AC1-AC3: Rule 3.3 (v>=1.0.51) & SKILL.md mandate 0%-quota fast-path, 3-min parallel probe, and 60-min circuit breaker."""
+        import re as _re
+
+        gov_path = os.path.join(REPO_ROOT, ".agents", "rules", "aspice_governance.md")
+        skill_path = os.path.join(REPO_ROOT, ".agents", "skills", "stage6-final-review", "SKILL.md")
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        with open(skill_path, "r", encoding="utf-8") as fh:
+            skill_text = fh.read()
+
+        ver_match = _re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov_text)
+        self.assertIsNotNone(ver_match)
+        self.assertGreaterEqual(tuple(int(x) for x in ver_match.groups()), (1, 0, 51))
+
+        for name, text in (("aspice_governance.md", gov_text), ("stage6-final-review/SKILL.md", skill_text)):
+            self.assertIn("0%", text, name)
+            self.assertIn("0s", text, name)
+            self.assertIn("3-minute", text, name)
+            self.assertIn("in parallel", text.lower(), name)
+            self.assertIn("60-minute", text.lower(), name)
+            self.assertIn("--circuit-breaker", text, name)
+            self.assertIn("--probe-ts", text, name)
+            self.assertIn("claude_quota_exhausted", text, name)
+            self.assertIn("anthropic_upstream_outage", text, name)
+
+    @tst("TST-PRO-160.3")
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_zero_percent_quota_fast_path_and_60_min_circuit_breaker_guards(
+        self, mock_req, mock_comment, mock_trans, mock_assign
+    ):
+        """ATT-10563 AC1/AC3/AC4: Verify 0%-quota fast-path, probe_ts auto-stamp, <=60m CB validity, and >60m rejection."""
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        empty_resolver = lambda _cid: {}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A circuit breaker test",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {"comments": []},
+                "subtasks": [],
+            }
+        }
+
+        # 1. 0% quota fast-path: zero probe_conv_id required, immediate fallback accepted
+        res_q = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+            quota_probe="claude-sonnet-5-5-high:0%;claude-opus-5-5-high:0%",
+            reviewer_conv_id="conv-neon-q0", plan_model="MODEL_PLACEHOLDER_M532",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_q, "PASS")
+        self.assertIn("fallback=claude_quota_exhausted", mock_comment.call_args[0][1])
+
+        # 1b. --circuit-breaker cannot be paired with claude_quota_exhausted
+        with self.assertRaises(SystemExit) as cm_cb_q:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="claude_quota_exhausted",
+                quota_probe="sonnet:0%;opus:0%", reviewer_conv_id="conv-neon-q1",
+                plan_model="MODEL_PLACEHOLDER_M532", probe_conv_id="aa00bb11-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z", circuit_breaker=True,
+                now_utc="2026-12-14T22:10:00Z", metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_cb_q.exception.code, 1)
+
+        # 2. Originating outage verdict auto-stamps probe_ts from now_utc
+        mock_comment.reset_mock()
+        res_orig = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="sonnet:0steps_3m;opus:0steps_3m",
+            reviewer_conv_id="conv-neon-orig",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T22:00:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_orig, "PASS")
+        self.assertIn("probe_ts=2026-12-14T22:00:00Z", mock_comment.call_args[0][1])
+
+        # 3. Subsequent verdict at exact 60 min (3600s) boundary with --circuit-breaker accepted
+        mock_comment.reset_mock()
+        res_cb60 = jira_util.final_review_verdict(
+            "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+            reviewer_conv_id="conv-neon-cb60",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
+            circuit_breaker=True,
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T23:00:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_cb60, "PASS")
+        posted_cb = mock_comment.call_args[0][1]
+        self.assertIn("probe_ts=2026-12-14T22:00:00Z", posted_cb)
+        self.assertIn("circuit_breaker=true", posted_cb)
+
+        # 4. Expired > 60 min (3601s) circuit-breaker probe rejected
+        with self.assertRaises(SystemExit) as cm_exp:
+            jira_util.final_review_verdict(
+                "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+                reviewer_conv_id="conv-neon-cb61",
+                probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                probe_ts="2026-12-14T22:00:00Z",
+                circuit_breaker=True,
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T23:00:01Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_exp.exception.code, 1)
+
+        # 5. Same-ticket bounce re-review citing active <=60m circuit-breaker probe passes; without circuit_breaker fails
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier-A same-ticket CB bounce",
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-a"],
+                "comment": {
+                    "comments": [
+                        {
+                            "created": "2026-12-14T22:00:00Z",
+                            "body": (
+                                "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                                "independent=false fallback=anthropic_upstream_outage "
+                                "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                                "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                                "probe_ts=2026-12-14T22:00:00Z conv_id=conv-b1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                                "[FINAL REVIEW (AGENT) — BOUNCE 1/5]"
+                            ),
+                        }
+                    ]
+                },
+                "subtasks": [],
+            }
+        }
+        with self.assertRaises(SystemExit) as cm_no_cb:
+            jira_util.final_review_verdict(
+                "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="google", model="gemini-4-neon-high",
+                allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                quota_probe="sonnet:0steps_3m", reviewer_conv_id="conv-b2",
+                probe_conv_id="aa112233-0000-0000-0000-000000000001",
+                plan_model="MODEL_PLACEHOLDER_M532",
+                now_utc="2026-12-14T22:30:00Z",
+                metadata_resolver=empty_resolver,
+            )
+        self.assertEqual(cm_no_cb.exception.code, 1)
+
+        res_same_cb = jira_util.final_review_verdict(
+            "ATT-10563", "PASS", self.VALID_REPORT, config=mock_cfg,
+            vendor="google", model="gemini-4-neon-high",
+            allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+            quota_probe="circuit_breaker:ATT-10563@2026-12-14T22:00:00Z",
+            reviewer_conv_id="conv-b2",
+            probe_conv_id="aa112233-0000-0000-0000-000000000001",
+            probe_ts="2026-12-14T22:00:00Z",
+            circuit_breaker=True,
+            plan_model="MODEL_PLACEHOLDER_M532",
+            now_utc="2026-12-14T22:30:00Z",
+            metadata_resolver=empty_resolver,
+        )
+        self.assertEqual(res_same_cb, "PASS")
+
+        # 6. Malformed, future, or missing probe_ts with --circuit-breaker rejected
+        for bad_ts, now_str in (("not-a-ts", "2026-12-14T22:30:00Z"), ("2026-12-14T22:40:00Z", "2026-12-14T22:30:00Z"), (None, "2026-12-14T22:30:00Z")):
+            with self.assertRaises(SystemExit) as cm_bad_ts:
+                jira_util.final_review_verdict(
+                    "ATT-10564", "PASS", self.VALID_REPORT, config=mock_cfg,
+                    vendor="google", model="gemini-4-neon-high",
+                    allow_same_vendor_fallback=True, fallback_reason="anthropic_upstream_outage",
+                    quota_probe="cb", reviewer_conv_id="conv-bad-ts",
+                    probe_conv_id="ff00ee11-0000-0000-0000-000000000001",
+                    probe_ts=bad_ts, circuit_breaker=True,
+                    plan_model="MODEL_PLACEHOLDER_M532",
+                    now_utc=now_str, metadata_resolver=empty_resolver,
+                )
+            self.assertEqual(cm_bad_ts.exception.code, 1)
+
+    @tst("TST-PRO-160.5")
+    def test_parse_stage6_provenance_extracts_probe_ts_circuit_breaker_and_comment_created(self):
+        """ATT-10563: Provenance parser preserves probe_ts, circuit_breaker, and Jira comment created timestamp."""
+        comments = [
+            {
+                "created": "2026-12-14T22:30:00.000+0000",
+                "body": (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10563@2026-12-14T22:00:00Z "
+                    "probe_conv_id=aa112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=conv-cb plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+            }
+        ]
+        parsed = jira_util.parse_stage6_provenance_from_comments(comments)
+        self.assertEqual(len(parsed), 1)
+        self.assertEqual(parsed[0]["probe_ts"], "2026-12-14T22:00:00Z")
+        self.assertEqual(parsed[0]["circuit_breaker"], "true")
+        self.assertEqual(parsed[0]["comment_created"], "2026-12-14T22:30:00.000+0000")
+
+
+class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
+    """ATT-10562 / TST-PRO-162.5: Guard export-test-evidence against executing full suites in Fast Merge-Safety Gate mode."""
+
+    @staticmethod
+    def _init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2):
+        import datetime as dt
+        env = dict(os.environ)
+        env["GIT_AUTHOR_NAME"] = "Test"
+        env["GIT_AUTHOR_EMAIL"] = "test@example.com"
+        env["GIT_COMMITTER_NAME"] = "Test"
+        env["GIT_COMMITTER_EMAIL"] = "test@example.com"
+        subprocess.check_call(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        gen_dt = dt.datetime.now(dt.timezone.utc) - dt.timedelta(hours=hours_ago)
+        gen_iso = gen_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+        base_tag = "sprint/2026-12-13_02_Spät"
+        manifest_dir = os.path.join(tmpdir, "docs", "releases", "sprint_2026-12-13_02_Spät")
+        os.makedirs(manifest_dir, exist_ok=True)
+        with open(os.path.join(tmpdir, "README.md"), "w", encoding="utf-8") as f:
+            f.write("# Repo\n")
+        subprocess.check_call(["git", "add", "README.md"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "initial"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        base_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        with open(os.path.join(manifest_dir, "manifest.md"), "w", encoding="utf-8") as f:
+            f.write(
+                f"# Baseline Content Manifest: {base_tag}\n\n"
+                f"- **Baseline Tag**: `{base_tag}`\n"
+                f"- **Baseline Commit**: `{base_sha}`\n"
+                f"- **Generated (UTC)**: `{gen_iso}`\n"
+                f"- **Tier-2 Mode**: `Daily Tier-2 Gate`\n"
+                f"- **Test Evidence Artifact**: `docs/engineering/test_evidence/sprint_2026-12-13_02_Spät.md`\n"
+                f"- **Test Evidence Summary**: PASS (768 passed, 0 failed)\n"
+            )
+        subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        subprocess.check_call(["git", "commit", "-m", "chore(baseline): daily manifest"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        daily_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=tmpdir, text=True).strip()
+        subprocess.check_call(["git", "tag", "-a", base_tag, daily_sha, "-m", "Daily"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+        return env
+
+    @staticmethod
+    def _write_junit_fixture(results_dir):
+        os.makedirs(results_dir, exist_ok=True)
+        with open(os.path.join(results_dir, "TEST-Sample.xml"), "w", encoding="utf-8") as f:
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>'
+                '<testsuite name="Sample" tests="1" failures="0" errors="0" skipped="0" time="0.1">'
+                '<testcase name="testA" classname="Sample" time="0.1"/>'
+                '</testsuite>'
+            )
+
+    @tst("TST-PRO-162.5")
+    def test_merge_safety_fast_exit_python_and_cli_no_synthetic_files(self):
+        """ATT-10562 AC1/AC2/AC4: --sprint on 01_Früh within 24h of Daily Tier-2 fast-exits 0 with baseline_manager.py --tier2-mode auto and writes 0 files."""
+        import contextlib
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-14_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            os.makedirs(os.path.join(tmpdir, "app", "src", "main"), exist_ok=True)
+            with open(os.path.join(tmpdir, "app", "src", "main", "A.kt"), "w", encoding="utf-8") as f:
+                f.write("class A\n")
+            subprocess.check_call(["git", "add", "."], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10562: sample app edit"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            out_dir = os.path.join(tmpdir, "evidence_out")
+            results_dir = os.path.join(tmpdir, "results")
+            self._write_junit_fixture(results_dir)
+
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                md_path, json_path, payload = jira_util.export_test_evidence(
+                    sprint_arg="2026-12-14_01_Früh",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    repo_root=tmpdir,
+                )
+            self.assertIsNone(md_path)
+            self.assertIsNone(json_path)
+            self.assertTrue(payload["skipped"])
+            self.assertEqual(payload["reason"], "merge_safety")
+            self.assertEqual(payload["tier2_mode"], "merge-safety")
+            self.assertIn("baseline_manager.py --tier2-mode auto", buf.getvalue())
+            self.assertFalse(os.path.exists(out_dir), "Must not create synthetic sprint evidence directory on merge-safety fast-exit")
+
+            # CLI subprocess check
+            jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+            res = subprocess.run(
+                [
+                    sys.executable, jira_script, "export-test-evidence",
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--out-dir", out_dir,
+                    "--test-results-dir", results_dir,
+                    "--repo-root", tmpdir,
+                    "--no-kover", "--min-tests", "1",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("baseline_manager.py --tier2-mode auto", res.stdout)
+            self.assertIn("merge-safety", res.stdout)
+            self.assertFalse(os.path.exists(out_dir))
+
+    @tst("TST-PRO-162.5")
+    def test_daily_tier2_and_force_override_execute_normally(self):
+        """ATT-10562 AC3/AC4: daily_tier2 (02_Spät) and --force override preserve full export-test-evidence file generation."""
+        with tempfile.TemporaryDirectory() as tmpdir:
+            env = self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            subprocess.check_call(["git", "checkout", "-b", "sprint/2026-12-14_01_Früh"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            out_dir = os.path.join(tmpdir, "evidence_out")
+            results_dir = os.path.join(tmpdir, "results")
+            self._write_junit_fixture(results_dir)
+
+            # 1. Explicit --force override via CLI on 01_Früh (which would otherwise fast-exit)
+            jira_script = os.path.join(TOOLS_DIR, "jira_util.py")
+            res_force = subprocess.run(
+                [
+                    sys.executable, jira_script, "export-test-evidence",
+                    "--sprint", "2026-12-14_01_Früh",
+                    "--out-dir", out_dir,
+                    "--test-results-dir", results_dir,
+                    "--repo-root", tmpdir,
+                    "--no-kover", "--min-tests", "1", "--force",
+                ],
+                capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(res_force.returncode, 0, res_force.stderr)
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.md")))
+            self.assertTrue(os.path.isfile(os.path.join(out_dir, "sprint_2026-12-14_01_Früh.json")))
+
+            # 2. Daily Tier-2 (02_Spät) executes normally without --force
+            md_path, json_path, payload = jira_util.export_test_evidence(
+                sprint_arg="2026-12-14_02_Spät",
+                out_dir=out_dir,
+                test_results_dir=results_dir,
+                skip_kover=True,
+                min_tests=1,
+                repo_root=tmpdir,
+            )
+            self.assertTrue(os.path.isfile(md_path))
+            self.assertTrue(os.path.isfile(json_path))
+            self.assertEqual(payload["target"], "sprint_2026-12-14_02_Spät")
+            self.assertEqual(payload["unit_tests"]["total"], 1)
+
+    @tst("TST-PRO-162.5")
+    def test_release_and_weekly_target_bypass_tier2_mode_check(self):
+        """ATT-10562 AC3/AC4: --release and --target weekly_* bypass check_tier2_mode completely."""
+        import baseline_manager
+        with tempfile.TemporaryDirectory() as tmpdir, tempfile.TemporaryDirectory() as io_dir:
+            self._init_temp_repo_with_daily_baseline(tmpdir, hours_ago=2)
+            out_dir = os.path.join(io_dir, "evidence_out")
+            results_dir = os.path.join(io_dir, "results")
+            self._write_junit_fixture(results_dir)
+
+            with patch.object(baseline_manager, "check_tier2_mode", side_effect=AssertionError("Must not be called for release/weekly")) as mock_check:
+                md_rel, json_rel, payload_rel = jira_util.export_test_evidence(
+                    release_arg="V5.0.0",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    preserve_batches=False,
+                    repo_root=tmpdir,
+                )
+                self.assertTrue(os.path.isfile(md_rel))
+                self.assertTrue(os.path.isfile(json_rel))
+                self.assertEqual(payload_rel["type"], "release")
+
+                md_wk, json_wk, payload_wk = jira_util.export_test_evidence(
+                    target_arg="weekly_2026_KW50",
+                    out_dir=out_dir,
+                    test_results_dir=results_dir,
+                    skip_kover=True,
+                    min_tests=1,
+                    preserve_batches=False,
+                    repo_root=tmpdir,
+                )
+                self.assertTrue(os.path.isfile(md_wk))
+                self.assertTrue(os.path.isfile(json_wk))
+                self.assertEqual(payload_wk["target"], "weekly_2026_KW50")
+                mock_check.assert_not_called()
+
+
+class TestAtt10560HeldBlockedLaneOccupancy(unittest.TestCase):
+    """ATT-10560: Exclude human-assigned and unresolved-Blocks held tickets from occupied_lanes while retaining Epic exclusion."""
+
+    def setUp(self):
+        self.mock_config = {"JIRA_URL": "https://jira.example.test"}
+
+    @tst("TST-PRO-097.7")
+    def test_human_assigned_held_ticket_excluded_from_occupied_lanes_but_keeps_epic_excluded(self):
+        sprint_issues = [
+            {
+                "key": "ATT-10477",
+                "fields": {
+                    "summary": "Held waiting for PO approval",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-8171"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"], "displayName": "Rainer Blind"},
+                    "issuelinks": [],
+                },
+            },
+            {
+                "key": "ATT-10478",
+                "fields": {
+                    "summary": "Held in Implementation assigned by displayName",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Verbesserung"},
+                    "parent": {"key": "ATT-68"},
+                    "labels": ["tier-c"],
+                    "assignee": {"displayName": "human"},
+                },
+            },
+            {
+                "key": "ATT-10501",
+                "fields": {
+                    "summary": "Active agent1 ticket",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-166"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"], "displayName": "agent1"},
+                },
+            },
+        ]
+
+        requested_urls = []
+
+        def fake_req(url, method="GET", payload=None, role="coordinator"):
+            requested_urls.append(url)
+            if "/rest/agile/1.0/sprint/568/issue" in url:
+                return {"total": len(sprint_issues), "issues": sprint_issues}
+            raise AssertionError(f"Unexpected request: {method} {url}")
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(568, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-8171", "ATT-68", "ATT-166"})
+        self.assertEqual(occupied_lanes, 1)
+        self.assertTrue(requested_urls)
+        self.assertIn("assignee", requested_urls[0])
+        self.assertIn("issuelinks", requested_urls[0])
+
+    @tst("TST-PRO-097.7")
+    def test_unresolved_blocks_link_excluded_from_occupied_lanes_but_keeps_epic_excluded(self):
+        sprint_issues = [
+            {
+                "key": "ATT-8977",
+                "fields": {
+                    "summary": "Blocked by open ATT-10521",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10521", "fields": {"status": {"name": "Final Review (Human)"}}},
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-8978",
+                "fields": {
+                    "summary": "Reversed outward is-blocked-by link",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-236"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "blocks", "outward": "is blocked by"},
+                            "outwardIssue": {"key": "ATT-10522", "fields": {"status": {"name": "Zu erledigen"}}},
+                        }
+                    ],
+                },
+            },
+        ]
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(569, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-235", "ATT-236"})
+        self.assertEqual(occupied_lanes, 0)
+
+    @tst("TST-PRO-097.7")
+    def test_resolved_blocks_link_and_outward_blocks_count_as_occupied_lanes(self):
+        for resolved_status in ("Erledigt", "Done", "Abgebrochen"):
+            sprint_issues = [
+                {
+                    "key": "ATT-9001",
+                    "fields": {
+                        "summary": f"Blocker is {resolved_status}",
+                        "status": {"name": "Implementation"},
+                        "issuetype": {"name": "Feature"},
+                        "parent": {"key": "ATT-68"},
+                        "labels": ["tier-b"],
+                        "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                        "issuelinks": [
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "inwardIssue": {"key": "ATT-8999", "fields": {"status": {"name": resolved_status}}},
+                            }
+                        ],
+                    },
+                },
+                {
+                    "key": "ATT-9002",
+                    "fields": {
+                        "summary": "Outward blocks (this ticket blocks another) + Relates + Epic link",
+                        "status": {"name": "Test"},
+                        "issuetype": {"name": "Bug"},
+                        "parent": {"key": "ATT-166"},
+                        "labels": ["tier-c"],
+                        "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                        "issuelinks": [
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "outwardIssue": {"key": "ATT-9999", "fields": {"status": {"name": "Zu erledigen"}}},
+                            },
+                            {
+                                "type": {"name": "Relates", "inward": "relates to", "outward": "relates to"},
+                                "inwardIssue": {"key": "ATT-9888", "fields": {"status": {"name": "Zu erledigen"}}},
+                            },
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "inwardIssue": {
+                                    "key": "ATT-166",
+                                    "fields": {"status": {"name": "Zu erledigen"}, "issuetype": {"name": "Epic"}},
+                                },
+                            },
+                        ],
+                    },
+                },
+            ]
+
+            with patch("jira_util.get_config", return_value=self.mock_config), \
+                 patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}):
+                active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(570, role="coordinator")
+
+            self.assertEqual(active_epics, {"ATT-68", "ATT-166"})
+            self.assertEqual(occupied_lanes, 2, msg=f"Failed for resolved blocker status {resolved_status}")
+
+    @tst("TST-PRO-097.7")
+    def test_pack_sprint_fills_free_lanes_around_held_tickets_without_same_epic_collision(self):
+        sprint_issues = [
+            {
+                "key": "ATT-10477",
+                "fields": {
+                    "summary": "Held by human",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-8171"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]},
+                },
+            },
+            {
+                "key": "ATT-8977",
+                "fields": {
+                    "summary": "Held by unresolved blocker",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10521", "fields": {"status": {"name": "In Bearbeitung"}}},
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-10550",
+                "fields": {
+                    "summary": "Active agent lane 1",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-68"},
+                    "labels": ["tier-c"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                },
+            },
+        ]
+
+        po_queue = [
+            {
+                "key": "ATT-C1",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with human-held ATT-8171",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-8171"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-C2",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with blocker-held ATT-235",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-235"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-C3",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with active ATT-68",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-68"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-1",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Disjoint Epic ATT-232",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-c"],
+                    "parent": {"key": "ATT-232"},
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-2",
+                "fields": {
+                    "issuetype": {"name": "Bug"},
+                    "summary": "Disjoint Epic ATT-166",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-c"],
+                    "parent": {"key": "ATT-166"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-3",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Extra disjoint Epic beyond 3 lanes",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-237"},
+                    jira_util.STORY_POINTS_FIELD: 3.0,
+                },
+            },
+        ]
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            pulled = jira_util.pack_sprint_from_po_queue(571, max_lanes=3, role="coordinator")
+
+        self.assertEqual(pulled, ["ATT-FREE-1", "ATT-FREE-2"])
+        mock_move.assert_called_once_with(
+            571, ["ATT-FREE-1", "ATT-FREE-2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
 
 
 if __name__ == "__main__":

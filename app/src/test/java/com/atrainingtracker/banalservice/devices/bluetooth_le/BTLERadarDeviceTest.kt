@@ -47,6 +47,10 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
+import com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata
+import com.atrainingtracker.banalservice.devices.raw.RadarRawProtocol
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRow
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
@@ -2542,5 +2546,110 @@ class BTLERadarDeviceTest {
         verify(atLeast = 1) { gatt3.close() }
 
         radar.shutDown()
+    }
+
+    @Test
+    @Tst("TST-EXP-056.2", "TST-EXP-056.4")
+    fun bleRadarRawTelemetryRecording_capturesV2V1FramesAndSurvivesReconnect() {
+        val tempDir = java.nio.file.Files.createTempDirectory("btle_radar_raw").toFile()
+        val targetFile = java.io.File(tempDir, "2026-12-14_140000.radar_raw.csv.gz")
+        val recorder = RadarRawTelemetryRecorder(
+            targetFile = targetFile,
+            metadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L),
+            fileBaseName = "2026-12-14_140000"
+        )
+        try {
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { 50_000_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_050_000L }
+            recorder.start()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+
+            val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+            radarDevice.setBluetoothGattForTesting(mockGatt)
+            radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+            // 1. BLE V2 multi-target frame (2 + 9*1 bytes): targetId=5, class=23 (CAR), latX=-1.5m (-15), rangeY=40.0m (400), len=4.0m (16), wid=2.0m (8), speedY=-10.0m/s (-20), speedX=1.0m/s (2)
+            val packed = ((-15) and 0x7FF) or ((400 and 0x1FFF) shl 11)
+            val v2Payload = byteArrayOf(
+                0x00, 0x00,
+                0x05, 0x17,
+                (packed and 0xFF).toByte(),
+                ((packed ushr 8) and 0xFF).toByte(),
+                ((packed ushr 16) and 0xFF).toByte(),
+                16, 8, (-20).toByte(), 2
+            )
+            val v2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { v2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+            every { v2Char.value } returns v2Payload
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+
+            // 2. BLE V2 2-byte heartbeat and 5/6-byte status frames
+            val v2HbChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { v2HbChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+            every { v2HbChar.value } returns byteArrayOf(0x02, 0x00)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2HbChar)
+
+            val v2Status5Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { v2Status5Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+            every { v2Status5Char.value } returns byteArrayOf(0x01, 0x10, 0x20, 0x30, 0x40)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Status5Char)
+
+            val v2Status6Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { v2Status6Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+            every { v2Status6Char.value } returns byteArrayOf(0x03, 0x0A, 0x0B, 0x0C, 0x0D, 0x0E)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Status6Char)
+
+            // 3. Simulate mid-workout disconnect/watchdog/reconnect -> recorder remains active
+            radarDevice.watchdogRunnableForTesting.run()
+            radarDevice.disconnectFromGatt()
+            radarDevice.setBluetoothGattForTesting(mockGatt)
+            radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+            // 4. BLE V1 threat, 1B heartbeat, 6B sector, and unparsed frame
+            radarDevice.processV1NotificationForTesting(byteArrayOf(0x12, 0x81.toByte(), 30, 0x00))
+            radarDevice.processV1NotificationForTesting(byteArrayOf(0x22))
+            radarDevice.processV1NotificationForTesting(byteArrayOf(0x06, 0x01, 0x02, 0x03, 0x04, 0x05))
+            radarDevice.processV1NotificationForTesting(byteArrayOf(0xFF.toByte(), 0xAA.toByte()))
+
+            RadarRawTelemetryRecorder.stopActiveSession()
+            assertTrue("Finalized radar sidecar must exist", targetFile.exists())
+            val rows = java.io.FileInputStream(targetFile).use { fis ->
+                java.util.zip.GZIPInputStream(fis).bufferedReader(java.nio.charset.StandardCharsets.UTF_8).readLines()
+            }.drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }
+
+            assertEquals(8, rows.size)
+            assertEquals(RadarRawProtocol.BLE_V2, rows[0].protocol)
+            assertEquals(5, rows[0].targetId)
+            assertEquals(40.0f, rows[0].rangeMeters!!, 0.05f)
+            assertEquals(-1.5f, rows[0].lateralOffsetMeters!!, 0.05f)
+            assertEquals(10.0f, rows[0].approachSpeedMps!!, 0.05f)
+            assertEquals(1.0f, rows[0].lateralSpeedMps!!, 0.05f)
+            assertEquals(2.0f, rows[0].widthMeters!!, 0.05f)
+            assertEquals(4.0f, rows[0].lengthMeters!!, 0.05f)
+            assertEquals(VehicleSizeCategory.CAR, rows[0].vehicleSizeCategory)
+
+            assertEquals("0200", rows[1].payloadHex)
+            assertEquals(0, rows[1].targetCount)
+            assertEquals(RadarRawProtocol.BLE_V2, rows[2].protocol)
+            assertEquals("0110203040", rows[2].payloadHex)
+            assertEquals(0, rows[2].targetCount)
+            assertEquals(RadarRawProtocol.BLE_V2, rows[3].protocol)
+            assertEquals("030A0B0C0D0E", rows[3].payloadHex)
+            assertEquals(0, rows[3].targetCount)
+
+            assertEquals(RadarRawProtocol.BLE_V1, rows[4].protocol)
+            assertEquals(1, rows[4].targetId)
+            assertEquals("22", rows[5].payloadHex)
+            assertEquals(0, rows[5].targetCount)
+            assertEquals("060102030405", rows[6].payloadHex)
+            assertEquals(0, rows[6].targetCount)
+            assertEquals("FFAA", rows[7].payloadHex)
+            assertEquals(0, rows[7].targetCount)
+        } finally {
+            RadarRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            RadarRawTelemetryRecorder.resetClockProvidersForTest()
+            tempDir.deleteRecursively()
+        }
     }
 }

@@ -981,6 +981,74 @@ class TestMethodScorecard(unittest.TestCase):
             "testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3",
             repeat_ids,
         )
+        # ATT-10561: Non-test wrapper / missing-class diagnostics are reclassified as not_a_flake and never repeat-offenders
+        self.assertFalse(any("exited non-zero" in tid or "Missing diff-added" in tid for tid in repeat_ids))
+        self.assertGreaterEqual(summary.get("not_a_flake_events", 0), 28)
+
+    @tst("TST-PRO-147.2")
+    def test_summarize_flake_register_excludes_not_a_flake_and_closed_from_open_and_repeat_offenders(self):
+        """ATT-10561: not_a_flake and closed entries are excluded from open_events and repeat_offenders; not_a_flake excluded from total/weekly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = os.path.join(tmp, "flake_register.jsonl")
+            entries = [
+                # 3x not_a_flake wrapper lines -> must be excluded completely
+                {
+                    "ticket_key": "ATT-10167", "commit_sha": "c1", "domain": "android",
+                    "test_id": "Gradle :app:testDebugUnitTest batch 1/1 exited non-zero (rc=1)",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T01:00:00+00:00", "passed_at_utc": "2026-12-08T01:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10169", "commit_sha": "c2", "domain": "android",
+                    "test_id": "Gradle :app:testDebugUnitTest batch 1/1 exited non-zero (rc=1)",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T02:00:00+00:00", "passed_at_utc": "2026-12-08T02:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10490", "commit_sha": "c3", "domain": "android",
+                    "test_id": "Missing diff-added/modified runnable test class(es) in junit_summary.json: FooTest",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T03:00:00+00:00", "passed_at_utc": "2026-12-08T03:05:00+00:00",
+                },
+                # 2x closed rows -> excluded from open_events and repeat_offenders
+                {
+                    "ticket_key": "ATT-10200", "commit_sha": "c4", "domain": "android",
+                    "test_id": "com.example.ClosedFlakeTest.caseA",
+                    "iso_week": "2026-KW50", "root_cause_status": "closed",
+                    "failed_at_utc": "2026-12-08T04:00:00+00:00", "passed_at_utc": "2026-12-08T04:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10201", "commit_sha": "c5", "domain": "android",
+                    "test_id": "com.example.ClosedFlakeTest.caseA",
+                    "iso_week": "2026-KW50", "root_cause_status": "closed",
+                    "failed_at_utc": "2026-12-08T05:00:00+00:00", "passed_at_utc": "2026-12-08T05:05:00+00:00",
+                },
+                # 2x open real flake -> included in open_events and repeat_offenders
+                {
+                    "ticket_key": "ATT-10300", "commit_sha": "c6", "domain": "android",
+                    "test_id": "com.example.RealFlakeTest.caseB",
+                    "iso_week": "2026-KW50", "root_cause_status": "open",
+                    "failed_at_utc": "2026-12-08T06:00:00+00:00", "passed_at_utc": "2026-12-08T06:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10301", "commit_sha": "c7", "domain": "android",
+                    "test_id": "com.example.RealFlakeTest.caseB",
+                    "iso_week": "2026-KW50", "root_cause_status": "open",
+                    "failed_at_utc": "2026-12-08T07:00:00+00:00", "passed_at_utc": "2026-12-08T07:05:00+00:00",
+                },
+            ]
+            with open(reg, "w", encoding="utf-8") as f:
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+
+            summary = method_scorecard.summarize_flake_register(reg, iso_week="2026-KW50")
+            self.assertEqual(summary["not_a_flake_events"], 3)
+            self.assertEqual(summary["closed_events"], 2)
+            self.assertEqual(summary["total_events"], 4)
+            self.assertEqual(summary["weekly_events"], 4)
+            self.assertEqual(summary["open_events"], 2)
+            self.assertEqual(summary["repeat_offenders_count"], 1)
+            self.assertEqual([r["test_id"] for r in summary["repeat_offenders"]], ["com.example.RealFlakeTest.caseB"])
 
     @tst("TST-PRO-148.3")
     def test_scorecard_surfaces_verified_tst_ratchet_burndown_and_handles_absent_file(self):
@@ -1556,12 +1624,26 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
 
     @tst("TST-PRO-166.1")
     def test_kw50_backfill_32_omitted_tickets_and_deviation_record_in_queue(self):
-        """ATT-10501 (Q50-01 / Q50-03): Live queue includes all 32 backfilled KW50 tickets (78 total) and Q50-03 deviation notice."""
+        """ATT-10501 / ATT-10537 (Q50-01 / Q50-03): Live queue includes all 32 backfilled KW50 tickets (>= 78 unique rows) and Q50-03 deviation notice."""
+        import jira_util
+
         q = method_scorecard.read_post_hoc_rereview_queue()
         self.assertIsNotNone(q)
-        self.assertEqual(q["total"], 78)
-        self.assertEqual(len(set(q["ticket_keys"])), 78)
-        self.assertEqual(q["p0_total"], 19)
+        parsed_rows = jira_util.parse_post_hoc_rereview_queue_rows(
+            queue_path=method_scorecard.DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH
+        )
+        # Baseline cohort: 36 KW49 + 32 KW50 backfill + >= 10 KW50 forward = >= 78 (>= 19 P0);
+        # append-only forward fallback rows grow monotonically over time.
+        self.assertGreaterEqual(q["total"], 78)
+        self.assertEqual(q["total"], len(parsed_rows))
+        self.assertEqual(q["ticket_keys"], [r["ticket"] for r in parsed_rows])
+        self.assertEqual(len(set(q["ticket_keys"])), q["total"])
+        self.assertEqual(q["pending"] + q["completed"], q["total"])
+        self.assertEqual(sum(bucket["total"] for bucket in q["by_priority"].values()), q["total"])
+        self.assertGreaterEqual(q["p0_total"], 19)
+        self.assertEqual(q["p0_total"], q["by_priority"]["P0"]["total"])
+        self.assertEqual(q["p0_total"], sum(1 for r in parsed_rows if r["priority"] == "P0"))
+        self.assertEqual(q["p0_pending"] + q["p0_completed"], q["p0_total"])
         omitted_32 = [
             "ATT-9813", "ATT-10080", "ATT-10111", "ATT-10113", "ATT-10114", "ATT-10115",
             "ATT-10134", "ATT-10135", "ATT-10136", "ATT-10141", "ATT-10142", "ATT-10143",
@@ -1980,6 +2062,214 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
         # ATT-10383 prov_list[-1] is anthropic_upstream_outage while c[0] was unsanctioned
         self.assertEqual(prov["tier_a_fallback_by_reason"]["anthropic_upstream_outage"], 3)
         self.assertEqual(prov["tier_a_fallback_by_reason"]["unsanctioned_other"], 10)
+
+
+class TestMethodScorecardStage6CircuitBreaker(unittest.TestCase):
+    """ATT-10563 (REQ-PRO-160.4): Time-bounded 60-min Schicht circuit-breaker vs >60-min stale reuse."""
+
+    @staticmethod
+    def _make_tier_a_issue(key, body, created=None):
+        comment = {"body": body}
+        if created is not None:
+            comment["created"] = created
+        return {
+            "key": key,
+            "fields": {
+                "labels": ["tier-a"],
+                "status": {"name": "Final Review (Human)"},
+                "issuelinks": [],
+                "comment": {"comments": [comment]},
+            },
+        }
+
+    @tst("TST-PRO-160.4")
+    def test_circuit_breaker_within_60_min_including_exact_boundary_is_valid(self):
+        """ATT-10563 AC3/AC4: <= 60 min (including exact 3600s boundary) circuit-breaker citations are not stale."""
+        issues = [
+            self._make_tier_a_issue(
+                "ATT-10601",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-1 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T22:00:00.000+0000",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10602",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10601@2026-12-14T22:00:00Z "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-2 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T22:30:00Z",
+            ),
+            # Exact 60-minute (3600s) boundary
+            self._make_tier_a_issue(
+                "ATT-10603",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=circuit_breaker:ATT-10601@2026-12-14T22:00:00Z "
+                    "probe_conv_id=cb112233-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-3 plan_model=MODEL_PLACEHOLDER_M532]\n\n"
+                    "[FINAL REVIEW (AGENT) — PASS]"
+                ),
+                created="2026-12-14T23:00:00Z",
+            ),
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["stale_probe_reuse_count"], 0)
+        self.assertEqual(prov["reused_probe_ids"], [])
+        self.assertEqual(prov["circuit_breaker_probe_reuse_count"], 1)
+        self.assertEqual(prov["circuit_breaker_probe_ids"], ["cb112233"])
+
+        fake_git = method_scorecard.parse_git_numstat_output("COMMIT:1\n10\t0\ttools/jira_util.py\n")
+        with patch("method_scorecard.collect_git_metrics", return_value=fake_git), \
+             patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"}), \
+             patch("jira_util.paged_jql_search", side_effect=[[], [], issues, []]):
+            card = method_scorecard.compute_scorecard(
+                iso_week="2026-KW51",
+                query_jira=True,
+                baseline_path="/nonexistent/baseline.json",
+                process_metrics_path="/nonexistent/pm.jsonl",
+                po_sessions_path="/nonexistent/po.jsonl",
+                post_hoc_rereview_queue_path="/nonexistent/queue.md",
+            )
+        md = method_scorecard.render_scorecard_markdown(card)
+        self.assertIn("`circuit_breaker_<=60m`: 1", md)
+        self.assertNotIn("Stage 6 Stale Probe Reuse Detected", md)
+
+    @tst("TST-PRO-160.4")
+    def test_circuit_breaker_over_60_min_untagged_missing_created_or_tampered_flagged_stale(self):
+        """ATT-10563 AC4: > 60 min (3601s), untagged, missing comment_created, tampered probe_ts, and quota fallbacks flag stale."""
+        issues = [
+            # 1. > 60 min boundary (3601s) -> stale (cb445566)
+            self._make_tier_a_issue(
+                "ATT-10611",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m;opus:0steps_3m "
+                    "probe_conv_id=cb445566-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-11 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10612",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=cb445566-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-12 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T23:00:01Z",
+            ),
+            # 2. Pre-ATT-10563 untagged reuse within 30 min (no probe_ts, no circuit_breaker) -> stale (1122aabb)
+            self._make_tier_a_issue(
+                "ATT-10613",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_10m probe_conv_id=1122aabb-0000-0000-0000-000000000001 "
+                    "conv_id=c-13 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10614",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_10m probe_conv_id=1122aabb-0000-0000-0000-000000000001 "
+                    "conv_id=c-14 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:30:00Z",
+            ),
+            # 3. Missing comment created timestamp on subsequent CB citation -> stale (cc778899)
+            self._make_tier_a_issue(
+                "ATT-10615",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m probe_conv_id=cc778899-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-15 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10616",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=cc778899-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-16 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created=None,
+            ),
+            # 4. Tampered newer probe_ts on subsequent ticket when origin created was >60m ago -> stale (dd990011)
+            self._make_tier_a_issue(
+                "ATT-10617",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=sonnet:0steps_3m probe_conv_id=dd990011-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-17 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10618",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=anthropic_upstream_outage "
+                    "quota_probe=cb probe_conv_id=dd990011-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:50:00Z circuit_breaker=true "
+                    "conv_id=c-18 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T23:05:00Z",
+            ),
+            # 5. claude_quota_exhausted cannot use outage circuit-breaker exemption -> stale (ee223344)
+            self._make_tier_a_issue(
+                "ATT-10619",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=claude_quota_exhausted "
+                    "quota_probe=sonnet:0%;opus:0% probe_conv_id=ee223344-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z conv_id=c-19 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:00:00Z",
+            ),
+            self._make_tier_a_issue(
+                "ATT-10620",
+                (
+                    "[STAGE6-PROVENANCE vendor=google model=gemini-4-neon-high author_vendor=google "
+                    "independent=false fallback=claude_quota_exhausted "
+                    "quota_probe=sonnet:0%;opus:0% probe_conv_id=ee223344-0000-0000-0000-000000000001 "
+                    "probe_ts=2026-12-14T22:00:00Z circuit_breaker=true "
+                    "conv_id=c-20 plan_model=MODEL_PLACEHOLDER_M532]"
+                ),
+                created="2026-12-14T22:15:00Z",
+            ),
+        ]
+        prov = method_scorecard.compute_independent_stage6_metrics(issues)
+        self.assertEqual(prov["circuit_breaker_probe_reuse_count"], 0)
+        self.assertEqual(prov["stale_probe_reuse_count"], 5)
+        self.assertEqual(
+            prov["reused_probe_ids"],
+            ["1122aabb", "cb445566", "cc778899", "dd990011", "ee223344"],
+        )
 
 
 if __name__ == "__main__":

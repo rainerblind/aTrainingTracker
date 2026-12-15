@@ -1,17 +1,17 @@
 # V5.0.0 Product Release Plan & Project Plan
 
 **Document ID**: `DOC-MGT-REL`  
-**Version**: 2.2.0  
-**Status**: Approved  
+**Version**: 2.2.1  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 **Project**: aTrainingTracker (ATT)  
 **Target Release**: `V5.0.0` (Target GA Date: **`2026-12-28`**; Jira Version ID `10372` — see §2.1 RBAC note)  
 **Configuration Item**: `docs/management/release_plan.md` (ASPICE 4.0 `MAN.3 BP2–BP8`, `SUP.8`, `SUP.10`)  
 **Parent Epic**: `ATT-8138` (*ASPICE 4.0 Audit Remediation 2026-11*), `ATT-9494` (*ASPICE 4.0 Audit Remediation 2026-11-21*)  
-**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`, `ATT-10246`, `ATT-10514`  
-**Baseline Date**: 2026-11-30  
+**Associated Ticket**: `ATT-8162`, `ATT-8164`, `ATT-9494`, `ATT-9524`, `ATT-10381`, `ATT-10246`, `ATT-10514`, `ATT-10518`  
+**Baseline Date**: 2026-12-15  
 
 ---
 
@@ -24,18 +24,20 @@ Per Product Owner decision (`2026-11-29`, documented on `ATT-9524`), **`V5.0.0` 
 * **Authoritative `V5.0.0` Cut-Line**: Jira marker **`ATT-5314` (`-- Release V5.0.0 --`)**. Everything already accepted under `fixVersion = V5.0.0`, all tickets in active/protected execution & PO queues (Active Schicht, `Vom PO Freigegeben` ID `447`, `Bereit für PO Abnahme` ID `453`, `Bereit für PO Systemtest` ID `454`), and backlog items ranked **above** `ATT-5314` are **IN Scope for `V5.0.0`**.
 * **Next Release Cut-Line (`V5.1.0`)**: Backlog items ranked between `ATT-5314` (`-- Release V5.0.0 --`) and `ATT-3932` (`-- Release V5.1 --`), plus subsequent `-- Release V5.2..V6.0 --` markers (`ATT-3933`, `ATT-4671`, `ATT-4938`, `ATT-5108`, `ATT-5113`, `ATT-6071`, `ATT-3935`), are **OUT of Scope for `V5.0.0`** (deferred to `V5.1.0+`).
 
-### 1.2 In-Scope (`V5.0.0`) vs. Out-of-Scope (`V5.1.0+`) Baseline (`2026-11-30`)
+### 1.2 In-Scope (`V5.0.0`) vs. Out-of-Scope (`V5.1.0+`) Snapshot (`2026-12-15`)
 
 | Partition | Status / Queue | Tickets | Est. SP | Scope Contents |
 | :--- | :--- | ---: | ---: | :--- |
-| **IN Scope — Completed** | `Erledigt` (`fixVersion = V5.0.0`, excl. ceremony retros) | **876** | **1,808.0** | Core V5.0.0 features, `ATT-8138` CL2 baseline, `ATT-235` telemetry/cycling dynamics, `ATT-5910` FitFileWriter v2 & Polar/BLE stabilization, `ATT-166` unified `ATT-Fused` 3D sensor |
-| **IN Scope — Active Engineering** | Active Schicht (`495`) + `Vom PO Freigegeben` (`447`) + Backlog > `ATT-5314` | **72** | **189.0** | Remaining `ATT-9494` / `ATT-9896`–`ATT-9902` ASPICE 4.0 CL2 audit remediations, `Critical`/`Major` bugs, PO review follow-ups, Play Store / User Guide V5.0.0 polish (`ATT-8976`, `ATT-8977`, `ATT-9881`, `ATT-5484`) |
-| **IN Scope — PO Acceptance & Release Prep** | `Bereit für PO Abnahme` (`453`) | **8** | **15.0** | `Final Review (Human)` review items + pre-release human PO tasks (`ATT-9526` Strava/Dropbox secret rotation due `2026-12-20`, `ATT-8883` Maps key restriction, `ATT-5374` Play Store subscription, `ATT-6291`, `ATT-8084`, `ATT-9882`) |
-| **IN Scope — Physical `SYS.5` Verification** | `Bereit für PO Systemtest` (`454`) | **29** | **10.0** | `ATT-8141` Pixel 10 outdoor field verification anchored by `SYS-VRF-001`..`008` (`ATT-8423`, `ATT-8428`–`ATT-8434`) plus deferred hardware field tests |
-| **Total `V5.0.0` Scope** | **Completed + Remaining** | **985** | **2,022.0** | **`88.9%` of work tickets / `89.4%` of estimated SP complete** |
-| **OUT of Scope — Deferred `V5.1.0`** | Backlog between `ATT-5314` & `ATT-3932` | *35* | *95.0* | Swimming IMU (`ATT-8008` / `ATT-8009`–`ATT-8013`, `ATT-9933`–`ATT-9935`), Polar Cloud AccessLink (`ATT-8021`), Polar Loop/360 (`ATT-9614` / `ATT-9622`–`ATT-9623`) |
-| **OUT of Scope — Deferred `V5.2.0–V6.0+`** | Backlog below `ATT-3932` | *130* | *209.0* | E-Bike LEV (`ATT-9754`), Intervals.icu (`ATT-163`), Adaptive Training Plan Coach (`ATT-9869`), BRouter (`ATT-8185`), Garmin Running Dynamics (`ATT-8190`), Athlete Energy/Fueling (`ATT-4785`), 3-Domain Load (`ATT-9376`), Structured Workouts (`ATT-6064`), Sporting Journey 2.0 (`ATT-9838`) |
-| **Total Deferred Out-of-Scope** | **Post-`V5.0.0` Horizon** | **165** | **304.0** | Frozen out of `V5.0.0` unless explicitly promoted above `ATT-5314` by PO |
+| **IN Scope — Completed** | `Erledigt` (`fixVersion = V5.0.0`, excl. ceremony retros) | **1,190** | **2,657.0** | Core V5.0.0 features, `ATT-8138` CL2 baseline, `ATT-235` telemetry/cycling dynamics, `ATT-5910` FitFileWriter v2 & Polar/BLE stabilization, `ATT-166` unified `ATT-Fused` 3D sensor, `ATT-9494` original 26 remediation items (`28/32` done; 4 Q1–Q5 waves remaining), `ATT-9537` (`13/13` Epic closed) |
+| **IN Scope — Active Engineering** | Active Schicht (`571`) + `Vom PO Freigegeben` (`447`) + Backlog > `ATT-5314` | **79** | **180.0** | Active Schicht (`13` / `25.0` SP), PO-approved queue `447` (`61` / `150.0` SP), Backlog > `ATT-5314` (`5` / `5.0` SP): `ATT-10444`–`10447` Q1–Q5 waves, `ATT-10517`/`ATT-10518` remaining KW50 audit fixes (`ATT-10512`–`10516` `Erledigt`), `ATT-10496`–`10499` sweep polish, open bugs & review actions |
+| **IN Scope — PO Acceptance & Release Prep** | `Bereit für PO Abnahme` (`453`) | **11** | **16.0** | `Final Review (Human)` items (`ATT-10479`, `ATT-10485`, `ATT-10486`, `ATT-10422`) + open PO items (`ATT-8084`, `ATT-3925`, `ATT-10`, `ATT-9882`, `ATT-10415`, `ATT-10554`, `ATT-10555`); note `ATT-5374`, `ATT-8883`, `ATT-9526`, `ATT-6291` are now `Erledigt` |
+| **IN Scope — Physical `SYS.5` Verification** | `Bereit für PO Systemtest` (`454`) | **18** | **8.0** | `ATT-8141` Pixel 10 outdoor field verification (`3/8` core `SYS-VRF` PASS + `10` feature systemtests attested `2026-12-10`; remaining `SYS-VRF-001/002/005/006` + `008` `.attbackup` restore + `ATT-10434` Group B NFRs + sensor field tests) |
+| **Total `V5.0.0` Scope** | **Completed + Remaining** | **1,298** | **2,861.0** | **`91.7%` of work tickets / `92.9%` of estimated SP complete** |
+| **OUT of Scope — Deferred `V5.1.0`** | Backlog between `ATT-5314` & `ATT-3932` | *155* | *466.0* | Swimming IMU (`ATT-8008` / `ATT-8009`–`ATT-8013`, `ATT-9933`–`ATT-9935`), Polar Cloud AccessLink (`ATT-8021`), Polar Loop/360 (`ATT-9614` / `ATT-9622`–`ATT-9623`), plus deferred post-freeze items |
+| **OUT of Scope — Deferred `V5.2.0–V6.0+`** | Backlog below `ATT-3932` | *130* | *208.0* | E-Bike LEV (`ATT-9754`), Intervals.icu (`ATT-163`), Adaptive Training Plan Coach (`ATT-9869`), BRouter (`ATT-8185`), Garmin Running Dynamics (`ATT-8190`), Athlete Energy/Fueling (`ATT-4785`), 3-Domain Load (`ATT-9376`), Structured Workouts (`ATT-6064`), Sporting Journey 2.0 (`ATT-9838`) |
+| **Total Deferred Out-of-Scope** | **Post-`V5.0.0` Horizon** | **285** | **674.0** | Frozen out of `V5.0.0` unless explicitly promoted above `ATT-5314` by PO |
+
+*Snapshot Notes (`2026-12-15`)*: Derived directly from `tools/method_scorecard.py` (`collect_v5_release_burnup` on `2026-12-15`, Jira `V5.0.0.releaseDate = 2026-12-28`). `M3` Beta Cut was met on `2026-12-13` via `ATT-10244` (`Erledigt`, tag `beta/2026-12-13_2026-12-13_01_Frueh`, Play Open Testing `versionCode 274` submitted), and `ATT-10514` (`M3` Beta Cut triage / re-baselining) closed `Erledigt` on `2026-12-14`.
 
 ---
 
@@ -150,6 +152,7 @@ Release `V5.0.0` (and subsequent production releases) may branch from an explici
 | :--- | :--- | :--- | :--- | :--- |
 | `2.2.0` | 2026-12-14 | Rainer Blind (PO) (`ATT-10246`, `ATT-10514`) | `ATT-10246`, `ATT-10514` | Recorded PO 2026-KW50 decision: M3 Beta Cut met on `2026-12-13` (`ATT-10244` / `beta/2026-12-13_2026-12-13_01_Frueh`), M4 (`2026-12-14`–`2026-12-27`) and M5 Target GA (`2026-12-28`) unchanged, non-product tooling findings deferred below `ATT-5314`, and user-observable must-haves bounded by `ATT-10500` with `SPL.2` cut-off governance (`ATT-10381`). |
 | `2.1.0` | 2026-12-11 | Lane 1 Author (`ATT-10381`, `--as agent1`) | `ATT-10381` | Partitioned §6 Exit Criteria into Strictly Non-Waivable Hard Invariants (§6.1) vs. ASPICE `SPL.2`/`SUP.9` Management-Waivable Residual Risks (§6.2) via `baseline_manager.py prepare-release-approval` / `record-release-approval`, candidate-SHA branching without freezing `develop`, `447` continuity, and `ATT-5314` cut-line advancement (`REQ-PRO-163`). |
+| `2.1.1` | 2026-12-15 | Lane 1 Author (`ATT-10518`, `--as agent1`) | `ATT-10518` | Refreshed §1.2 snapshot counts against live Jira `2026-12-15` state (`1,190/1,298` tickets = `91.7%`, `2,657.0/2,861.0` SP = `92.9%`; `453`=`11`, `454`=`18`, `447`=`61`, `285` deferred) and recorded `M3` Beta Cut completion (`ATT-10244`/`ATT-10514` `Erledigt`, `beta/2026-12-13_2026-12-13_01_Frueh`) and remaining KW50 audit fixes (`ATT-10517`/`ATT-10518`) (`G50-05(b)`). |
 | `1.0.0` | 2026-11-17 | AI Agent (`ATT-8164`) | `ATT-8164` | Added standardized `DOC-MGT-REL` work-product control header and Change History (`ATT-8162` baseline). |
 | `1.1.0` | 2026-11-21 | Independent ASPICE Auditor (Gemini) | `ATT-9494` | Reconciled §2 cadence and §5 exit criteria with live 3-`Schicht` cadence (`05:00`/`15:00`/`22:00`, `max_sp 8`, `YYYY-MM-DD_0x_Schichtname`, `schichtbetrieb.md`) and Stage 6 Cold Final Review + `REQ-PRO-135` emulator sweep (`Finding m1`). |
 | `2.0.0` | 2026-11-30 | Lane 3 Author (`ATT-9524`, `--as agent1`) | `ATT-9524` | Upgraded to full ASPICE 4.0 `MAN.3` release-level project plan (`Finding C-10`): codified PO `2026-11-29` Big Feature Freeze & authoritative `-- Release VX.Y --` Jira cut-line (`ATT-5314`/`ATT-3932`), target GA date `2026-12-28` (`V5.0.0` `id=10372` + RBAC note), milestones `M1`–`M5`, Mermaid roadmap & automated weekly Gantt + Burn-Up PNG (`docs/management/v5_0_0_roadmap_burnup.png`), velocity-grounded effort/capacity estimate & feasibility verdict, and `MAN.3.BP8` Schicht timebox-overrun (`>30 min`) deviation tracking policy. |

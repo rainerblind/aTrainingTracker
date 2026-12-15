@@ -2150,7 +2150,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         val multiSensorOverlays: Map<TelemetryMetricType, List<TelemetrySourceSeries>> = emptyMap(),
         val activityCarriageTimeline: ActivityCarriageTimeline? = null,
         val hrvTelemetryPath: List<PathPoint> = emptyList(),
-        val hrvDurabilityResult: HrvDurabilityResult? = null
+        val hrvDurabilityResult: HrvDurabilityResult? = null,
+        val singleSourceNames: Map<TelemetryMetricType, String> = emptyMap()
     )
 
     private fun getExistingColumns(db: android.database.sqlite.SQLiteDatabase, tableName: String): Set<String> {
@@ -2680,6 +2681,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             ?.takeIf { it.isNotEmpty() }
             ?.let { HrvDurabilityCalculator.calculateDurability(it) }
 
+        val groupedOverlays = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(overlayAccumulators)
         WorkoutDetailTelemetry(
             tracks = enrichedTracks,
             hrZoneDistribution = hrDistribution,
@@ -2687,10 +2689,14 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             hrThresholds = hrThresholds,
             powerThresholds = powerThresholds,
             gradeZoneDistribution = gradeDistribution,
-            multiSensorOverlays = WorkoutMultiSourceSampleDiscovery.finalizeOverlaySeries(overlayAccumulators),
+            multiSensorOverlays = WorkoutMultiSourceSampleDiscovery.selectMultiSourceOverlays(groupedOverlays),
             activityCarriageTimeline = carriageAccumulator?.build(),
             hrvTelemetryPath = hrvTelemetryPath,
-            hrvDurabilityResult = hrvDurabilityResult
+            hrvDurabilityResult = hrvDurabilityResult,
+            singleSourceNames = WorkoutMultiSourceSampleDiscovery.resolveSingleSourceNames(
+                existingColumns,
+                groupedOverlays
+            )
         )
     }
 

@@ -31,8 +31,9 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Pure-JVM unit tests for [SmartphoneRunningDynamicsEstimator] (`ATT-9970`, `ATT-10361`,
- * `REQ-FIL-067.1`–`.2`, `REQ-FIL-079.1`–`.2`, `TST-FIL-067.1`–`.2`, `TST-FIL-079.1`–`.2`).
+ * Pure-JVM unit tests for [SmartphoneRunningDynamicsEstimator] (`ATT-9970`, `ATT-10361`, `ATT-10480`,
+ * `REQ-FIL-067.1`–`.2`, `REQ-FIL-079.1`–`.2`, `REQ-FIL-087.1`–`.2`, `TST-FIL-067.1`–`.2`,
+ * `TST-FIL-079.1`–`.2`, `TST-FIL-087.1`–`.2`).
  */
 class SmartphoneRunningDynamicsEstimatorTest {
 
@@ -873,5 +874,254 @@ class SmartphoneRunningDynamicsEstimatorTest {
         assertNull("Fewer than 16 fresh post-invalidation steps must stay suppressed", est.latestGroundContactBalancePct)
         feedValidBurst(37_800L, 1_100)
         assertNotNull("Fresh >= 16-step coherent burst must cleanly re-arm GCTB", est.latestGroundContactBalancePct)
+    }
+
+    private fun pearsonCorrelation(xs: List<Double>, ys: List<Double>): Double {
+        if (xs.size < 2 || xs.size != ys.size) return 0.0
+        val mx = xs.average()
+        val my = ys.average()
+        var num = 0.0
+        var dx2 = 0.0
+        var dy2 = 0.0
+        for (i in xs.indices) {
+            val dx = xs[i] - mx
+            val dy = ys[i] - my
+            num += dx * dy
+            dx2 += dx * dx
+            dy2 += dy * dy
+        }
+        val den = kotlin.math.sqrt(dx2 * dy2)
+        return if (den > 0.0) num / den else 0.0
+    }
+
+    @Test
+    @Tst("TST-FIL-087.1")
+    fun computeStanceBoundaryThreshold_freeFallAnchorWhipDampingContinuityAndBounds_tstFil087_1() {
+        // 1. C^0 continuity at floor == -GRAVITY_MPS2
+        val tAtG = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(18.0, -G_MPS2)
+        val tAboveG = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(18.0, -G_MPS2 + 1e-6)
+        val tBelowG = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(18.0, -G_MPS2 - 1e-6)
+        assertEquals(0.755 * (-G_MPS2), tAtG, 1e-9)
+        assertTrue("Must be C^0 continuous from above at -g", abs(tAboveG - tAtG) < 1e-5)
+        assertTrue("Must be C^0 continuous from below at -g", abs(tBelowG - tAtG) < 1e-5)
+
+        // 2. Uphill floor pinning (floor > -g) and strict peak-amplitude decoupling (where targetThreshold > minReachable)
+        val tLowPeak = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(12.0, -9.2)
+        val tHighPeak = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(20.0, -9.2)
+        assertEquals("Shallow uphill trough must pin to -g anchor", 0.755 * (-G_MPS2), tLowPeak, 1e-9)
+        assertEquals("Peak amplitude must NOT lift physically anchored threshold", tLowPeak, tHighPeak, 1e-9)
+
+        // 3. 62% sub-freefall elastic whip attenuation (floor < -g)
+        val whipFloor = -15.0
+        val expectedWhipEff = -G_MPS2 + (1.0 - 0.62) * (whipFloor + G_MPS2)
+        val tWhip = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(20.0, whipFloor)
+        assertEquals("Sub-freefall trough must attenuate whip by 62%", 0.755 * expectedWhipEff, tWhip, 1e-9)
+        assertTrue("Whip-attenuated threshold must remain strictly above raw 0.755*floor", tWhip > 0.755 * whipFloor)
+
+        // 4. Lower reachability clamp: floor + 0.060 * (aPeak - floor)
+        val tLowClamp = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(11.0, -6.0)
+        assertEquals(-6.0 + 0.060 * (11.0 - (-6.0)), tLowClamp, 1e-9)
+
+        // 5. Upper peak clearance clamp: aPeak - 0.5
+        val tHighClamp = SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(-7.2, -9.8)
+        assertEquals(-7.7, tHighClamp, 1e-9)
+
+        // 6. Direct-caller Double.NaN contract: non-finite inputs, overflow, aPeak <= floor, degenerate interval
+        assertTrue(SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(Double.NaN, -9.8).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(15.0, Double.NaN).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(Double.POSITIVE_INFINITY, -9.8).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(15.0, Double.NEGATIVE_INFINITY).isNaN())
+        assertTrue(
+            "Overflowing amplitude = aPeak - floor must return NaN",
+            SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(Double.MAX_VALUE, -Double.MAX_VALUE).isNaN()
+        )
+        assertTrue(
+            "aPeak == floor must return NaN",
+            SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(-10.0, -10.0).isNaN()
+        )
+        assertTrue(
+            "aPeak < floor must return NaN",
+            SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(-12.0, -10.0).isNaN()
+        )
+        assertTrue(
+            "Degenerate amplitude < 0.5 / 0.94 (minReachable > maxReachable) must return NaN",
+            SmartphoneRunningDynamicsDsp.computeStanceBoundaryThreshold(-9.5, -9.8).isNaN()
+        )
+
+        // 7. detectStanceDuration rejects non-finite ring samples (peak & valley) and < 6.0 m/s^2 pulses cleanly
+        val cap = SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY
+        val out = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val ts = LongArray(cap) { i -> i * 10L }
+        val ringNanPeak = DoubleArray(cap) { i -> 10.0 * sin(PI * (i % 40) / 39.0) - 5.0 }
+        ringNanPeak[20] = Double.NaN
+        assertFalse(
+            "Non-finite peak sample must be rejected cleanly",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringNanPeak, ts, 45, 20, 36, out)
+        )
+        assertFalse(out.valid)
+        assertEquals(0.0, out.gctMs, 1e-9)
+
+        val ringNanValley = DoubleArray(cap) { i -> 10.0 * sin(PI * (i % 40) / 39.0) - 5.0 }
+        ringNanValley[8] = Double.NaN
+        assertFalse(
+            "Non-finite valley sample must be rejected cleanly",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringNanValley, ts, 45, 20, 36, out)
+        )
+        assertFalse(out.valid)
+
+        val ringInf = DoubleArray(cap) { i -> 8.0 * sin(PI * (i % 40) / 39.0) - 4.0 }
+        ringInf[20] = Double.POSITIVE_INFINITY
+        assertFalse(
+            "Infinite ring sample must be rejected cleanly",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringInf, ts, 45, 20, 36, out)
+        )
+        assertFalse(out.valid)
+
+        val ringLowAmp = DoubleArray(cap) { i -> 2.0 * sin(2.0 * PI * i / 39.0) } // peak-to-trough = 4.0 < 6.0 m/s^2
+        assertFalse(
+            "Amplitude < 6.0 m/s^2 must be rejected cleanly",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringLowAmp, ts, 45, 20, 36, out)
+        )
+        assertFalse(out.valid)
+
+        // 8. Optional outBalanceResult populates gain-invariant 0.12-relative stance alongside physical GCT
+        val ringValid = DoubleArray(cap) { i ->
+            val ph = i % 36
+            if (ph in 4..28) 18.0 * sin(PI * (ph - 4) / 24.0) - 9.0 else -9.0
+        }
+        val balOut = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        assertTrue(
+            "Valid stance pulse must populate both physical GCT and gain-invariant balance stance",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringValid, ts, 45, 16, 36, out, balOut)
+        )
+        assertTrue(out.valid && out.gctMs in 140.0..400.0)
+        assertTrue(balOut.valid && balOut.gctMs in 140.0..400.0)
+        assertTrue("Fused physical GCT must exceed 0.12-relative on shallow-floor pulse", out.gctMs > balOut.gctMs)
+
+        // 9. Cavagna positive-impulse flight-time helper: shallow-floor invariance, sub-freefall whip normalization & NaN guard
+        val impFlat = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0)
+        val impShallow = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -6.5)
+        val impWhip = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -14.5)
+        assertEquals("Shallow floor >= -g must NOT alter positive-impulse GCT", impFlat, impShallow, 1e-9)
+        assertTrue("Sub-freefall whip floor < -g must damp excess flight impulse (raising GCT)", impWhip > impFlat)
+        assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 0.0, -9.0).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, Double.NaN, -9.0).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, -1, 28, 360.0, -9.0).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringNanPeak, 20, 4, 36, 360.0, -9.0).isNaN())
+    }
+
+    @Test
+    @Tst("TST-FIL-087.2")
+    fun uphillLowAmplitudeVsDownhill_preservesPhysiologicalSpeedSlopeSignAnd180DegYawInvariance_tstFil087_2() {
+        // 1. Synthetic 9-segment hilly trail run: steep uphill (minimal-flight low-amplitude, VO ~ 6-7 cm)
+        //    through flat to steep downhill (high-amplitude + mild elastic belt whip).
+        data class TrailSegment(
+            val slopePct: Double,
+            val speedMps: Double,
+            val stepSec: Double,
+            val trueGctSec: Double,
+            val ampScale: Double,
+            val whipDipMps2: Double,
+            val roundedUphill: Boolean = false
+        )
+        val segments = listOf(
+            TrailSegment(+10.0, 1.85, 0.366, 0.260, 0.85, 0.0, roundedUphill = true),
+            TrailSegment(+8.0, 2.00, 0.364, 0.255, 0.90, 0.0, roundedUphill = true),
+            TrailSegment(+5.0, 2.25, 0.362, 0.248, 0.95, 0.0, roundedUphill = true),
+            TrailSegment(+2.0, 2.50, 0.360, 0.242, 0.92, 0.0),
+            TrailSegment(0.0, 2.70, 0.358, 0.238, 1.00, 0.0),
+            TrailSegment(-2.0, 2.90, 0.356, 0.230, 1.00, 0.6),
+            TrailSegment(-5.0, 3.10, 0.354, 0.222, 1.00, 1.4),
+            TrailSegment(-8.0, 3.25, 0.352, 0.214, 1.00, 2.2),
+            TrailSegment(-10.0, 3.35, 0.350, 0.208, 1.00, 2.8)
+        )
+
+        val estGcts = ArrayList<Double>()
+        val speeds = ArrayList<Double>()
+        val slopes = ArrayList<Double>()
+        val truthGcts = ArrayList<Double>()
+        val uphillGcts = ArrayList<Double>()
+
+        for (seg in segments) {
+            val est = SmartphoneRunningDynamicsEstimator()
+            val cadenceSpm = 60.0 / seg.stepSec
+            val steadyGcts = ArrayList<Double>()
+            for (i in 0 until 1_200) { // 12 s @ 100 Hz
+                val tsMs = i * 10L
+                val tSec = tsMs / 1_000.0
+                val phase = tSec % seg.stepSec
+                val aUp = if (seg.roundedUphill) {
+                    // Smooth minimal-flight uphill waveform matching real 2026-12-12 uphill (aPeak ~ 11..12.6, floor ~ -7.2 m/s^2)
+                    val w = 2.0 * PI * phase / seg.stepSec
+                    G_MPS2 + seg.ampScale * (12.0 * sin(w) + 2.5 * sin(2.0 * w - PI / 2.0))
+                } else {
+                    val baseDyn = springMassWorldUpMps2(tSec, seg.stepSec, seg.trueGctSec) - G_MPS2
+                    val whip = if (phase >= seg.trueGctSec && seg.whipDipMps2 > 0.0) {
+                        val fFrac = (phase - seg.trueGctSec) / (seg.stepSec - seg.trueGctSec).coerceAtLeast(1e-3)
+                        -seg.whipDipMps2 * sin(PI * fFrac)
+                    } else 0.0
+                    G_MPS2 + seg.ampScale * baseDyn + whip
+                }
+                if (i % 2 == 0) est.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs)
+                est.onAccSample(0.0, 0.0, aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, cadenceSpm)
+                if (i >= 800) {
+                    est.latestGroundContactTimeMs?.let { steadyGcts.add(it) }
+                }
+            }
+            assertTrue("Segment slope=${seg.slopePct}% must publish GCT", steadyGcts.isNotEmpty())
+            val meanGct = steadyGcts.average()
+            estGcts.add(meanGct)
+            speeds.add(seg.speedMps)
+            slopes.add(seg.slopePct)
+            truthGcts.add(seg.trueGctSec * 1_000.0)
+            if (seg.slopePct >= 8.0) uphillGcts.add(meanGct)
+        }
+
+        for (uGct in uphillGcts) {
+            assertTrue(
+                "Uphill low-amplitude GCT ($uGct ms) must stay in 235..265 ms without collapsing",
+                uGct in 235.0..265.0
+            )
+        }
+        val rSpeed = pearsonCorrelation(estGcts, speeds)
+        val rSlope = pearsonCorrelation(estGcts, slopes)
+        val rTruth = pearsonCorrelation(estGcts, truthGcts)
+        assertTrue("Expected physiological negative r(GCT, speed) < -0.50 (got $rSpeed)", rSpeed < -0.50)
+        assertTrue("Expected physiological positive r(GCT, slope) > +0.50 (got $rSlope)", rSlope > 0.50)
+        assertTrue("Expected strong positive r(GCT, truth) > +0.80 (got $rTruth)", rTruth > 0.80)
+
+        // 2. 180-degree yaw rotation invariance around world vertical (waist-belt screen inward vs outward)
+        val pitch = Math.toRadians(30.0)
+        val roll = Math.toRadians(15.0)
+        val qInward = quatMul(
+            sin(pitch / 2.0), 0.0, 0.0, cos(pitch / 2.0),
+            0.0, sin(roll / 2.0), 0.0, cos(roll / 2.0)
+        )
+        val qOutward = quatMul(0.0, 0.0, 1.0, 0.0, qInward[0], qInward[1], qInward[2], qInward[3])
+
+        fun runOrientation(q: DoubleArray): Pair<Double, Double> {
+            val est = SmartphoneRunningDynamicsEstimator()
+            val stepSec = 0.365
+            val gctSec = 0.255
+            for (i in 0 until 1_400) {
+                val tsMs = i * 10L
+                val tSec = tsMs / 1_000.0
+                val aUp = G_MPS2 + 0.78 * (springMassWorldUpMps2(tSec, stepSec, gctSec) - G_MPS2)
+                val phase = tSec % stepSec
+                val aFwd = if (phase < gctSec) -4.5 * cos(PI * phase / gctSec) else 0.0
+                val aLat = 0.8 * sin(2.0 * PI * tSec / (2.0 * stepSec))
+                if (i % 2 == 0) est.onRotationVector(q[0], q[1], q[2], q[3], tsMs)
+                val (bx, by, bz) = worldToBody(aFwd, aLat, aUp, q[0], q[1], q[2], q[3])
+                est.onAccSample(bx, by, bz, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 60.0 / stepSec)
+            }
+            return (est.latestGroundContactTimeMs ?: Double.NaN) to (est.latestVerticalOscillationCm ?: Double.NaN)
+        }
+
+        val (gctIn, voIn) = runOrientation(qInward)
+        val (gctOut, voOut) = runOrientation(qOutward)
+        assertTrue("Inward/outward GCT must be finite ($gctIn vs $gctOut)", gctIn.isFinite() && gctOut.isFinite())
+        assertTrue("Inward/outward VO must be finite ($voIn vs $voOut)", voIn.isFinite() && voOut.isFinite())
+        assertTrue("180-deg yaw GCT delta (${abs(gctIn - gctOut)} ms) must be <= 0.5 ms", abs(gctIn - gctOut) <= 0.5)
+        assertTrue("180-deg yaw VO delta (${abs(voIn - voOut)} cm) must be <= 0.1 cm", abs(voIn - voOut) <= 0.1)
     }
 }

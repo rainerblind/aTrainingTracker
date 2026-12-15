@@ -38,6 +38,7 @@ import com.atrainingtracker.trainingtracker.activities.MainActivityWithNavigatio
 import com.atrainingtracker.trainingtracker.migration.AutoImportManager
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import com.atrainingtracker.trainingtracker.ui.map.LocalSingleSourceNames
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -333,6 +334,7 @@ fun WorkoutSummariesTabbedScreen(
             if (selectedWorkoutForDetails != null) {
                 val aftermathUIState by trackOnMapViewModel.uiState.collectAsStateWithLifecycle()
                 val enabledTrackTypes by trackOnMapViewModel.enabledTrackTypes.collectAsStateWithLifecycle()
+                CompositionLocalProvider(LocalSingleSourceNames provides aftermathUIState.singleSourceNames) {
                 TrackOnMapScreen(
                     workoutData = selectedWorkoutForDetails,
                     tracks = aftermathUIState.tracks,
@@ -377,6 +379,7 @@ fun WorkoutSummariesTabbedScreen(
                     },
                     modifier = Modifier
                 )
+                }
 
                 // 4. Handle System Back Button
                 BackHandler {

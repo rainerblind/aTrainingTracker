@@ -156,35 +156,49 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     val explicitUserSportTypeId: StateFlow<Long?> = banalServiceRepository.explicitUserSportTypeId
 
     /**
-     * Reactive active non-placeholder sub-sports belonging to the current [bSportType], refreshed
-     * off-Main on [bSportType] changes and [SportTypesRepository.sportTypesChanged] (`REQ-TRK-104.1`).
+     * Reactive active non-placeholder sport types grouped by base [BSportType] (`BIKE`, `RUN`, `UNKNOWN`),
+     * refreshed off-Main on [SportTypesRepository.sportTypesChanged] so icon-anchored dropdown menus open
+     * immediately without async lookup lag on any tapped base icon (`REQ-TRK-104.1`, `ATT-10557`).
      */
     @OptIn(ExperimentalCoroutinesApi::class)
-    val availableSubSports: StateFlow<List<SimpleSportTypeInfo>> = combine(
-        bSportType,
-        SportTypesRepository.sportTypesChanged.onStart { emit(Unit) }
-    ) { sport, _ -> sport }
-        .mapLatest { sport ->
-            if (sport == BSportType.CONFLICT) {
-                emptyList()
-            } else {
+    val subSportsByBaseSport: StateFlow<Map<BSportType, List<SimpleSportTypeInfo>>> =
+        SportTypesRepository.sportTypesChanged
+            .onStart { emit(Unit) }
+            .mapLatest {
                 runCatchingCancellable {
                     withContext(ioDispatcher) {
-                        sportTypesRepository.getSportTypesForBaseSport(sport)
+                        listOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN).associateWith { base ->
+                            sportTypesRepository.getSportTypesForBaseSport(base)
+                        }
                     }
-                }.getOrDefault(emptyList())
+                }.getOrDefault(emptyMap())
             }
-        }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = emptyList()
-        )
+            .stateIn(
+                scope = viewModelScope,
+                started = SharingStarted.WhileSubscribed(5000),
+                initialValue = emptyMap()
+            )
+
+    /**
+     * Reactive active non-placeholder sub-sports belonging to the current [bSportType], derived
+     * from [subSportsByBaseSport] (`REQ-TRK-104.1`).
+     */
+    val availableSubSports: StateFlow<List<SimpleSportTypeInfo>> = combine(
+        bSportType,
+        subSportsByBaseSport
+    ) { sport, byBase ->
+        if (sport == BSportType.CONFLICT) emptyList() else byBase[sport].orEmpty()
+    }.stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000),
+        initialValue = emptyList()
+    )
 
     fun setSport(bSportType: BSportType) {
         val currentLocked = banalServiceRepository.isUserSportLocked.value
         val currentUserSport = banalServiceRepository.getUserSelectedBSportType()
-        if (currentLocked && currentUserSport == bSportType) {
+        val hasExplicitDetailed = (banalServiceRepository.explicitUserSportTypeId.value ?: 0L) > 0L
+        if (currentLocked && currentUserSport == bSportType && !hasExplicitDetailed) {
             banalServiceRepository.clearUserSelectedSportType()
         } else {
             banalServiceRepository.setUserSelectedSportType(bSportType)

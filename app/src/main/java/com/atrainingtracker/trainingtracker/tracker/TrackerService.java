@@ -1989,6 +1989,7 @@ public class TrackerService extends Service {
             com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.resumeOrStartActiveSession(
                     getApplicationContext(), baseFileName, sportId, resumedSport != null ? resumedSport.ordinal() : -1);
         } catch (Throwable t) { Log.w(TAG, "Error resuming SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
+        try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.resumeOrStartActiveSession(getApplicationContext(), baseFileName, sportId); } catch (Throwable t) { Log.w(TAG, "Error resuming RadarRawTelemetryRecorder: " + t.getMessage()); }
     }
 
     private void recordRehydrateDiagnostic(@NonNull TrackerSessionContext ctx, long workoutId, @Nullable Throwable cause, @NonNull String message, boolean persistToDb) {
@@ -2303,6 +2304,7 @@ public class TrackerService extends Service {
         propagateResolvedBSportType(bSport);
         try { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, mSessionEpochStartTimeMs, (int) sportTypeId); } catch (Throwable t) { Log.w(TAG, "Error starting PolarRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error starting SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
+        try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, sportTypeId); } catch (Throwable t) { Log.w(TAG, "Error starting RadarRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
         Boolean explicitIndoor = mExplicitIndoorOverride;
         boolean isIndoor = explicitIndoor != null ? explicitIndoor : false;
@@ -2541,6 +2543,7 @@ public class TrackerService extends Service {
         try {
             com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.stopActiveSession();
         } catch (Throwable t) { Log.w(TAG, "Error stopping SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
+        try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.stopActiveSession(); } catch (Throwable t) { Log.w(TAG, "Error stopping RadarRawTelemetryRecorder: " + t.getMessage()); }
         try {
             com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(getApplicationContext());
         } catch (Throwable t) {

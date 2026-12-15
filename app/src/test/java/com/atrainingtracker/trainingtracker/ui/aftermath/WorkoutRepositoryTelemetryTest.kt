@@ -888,4 +888,80 @@ class WorkoutRepositoryTelemetryTest {
         assertTrue(nonHrvTelemetry.hrvTelemetryPath.isEmpty())
         assertNull(nonHrvTelemetry.hrvDurabilityResult)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-052.6")
+    fun testLoadWorkoutDetailTelemetry_populatesSingleSourceNamesAndPreservesMultiSourceOverlays() = runBlocking {
+        val baseFileName = "2026-12-12_135458"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        every { mockSummariesDb.getBaseFileName(10484L) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val cols = listOf(
+            TrackType.BEST.latitudeColumn,
+            TrackType.BEST.longitudeColumn,
+            SensorType.DISTANCE_m.name,
+            SensorType.TIME_ACTIVE.name,
+            SensorType.CADENCE.name,
+            SensorType.GROUND_CONTACT_BALANCE.name,
+            "${SensorType.GROUND_CONTACT_BALANCE.name} (Polar H10)",
+            SensorType.STEP_LENGTH.name,
+            "${SensorType.STEP_LENGTH.name}_att_fused",
+            SensorType.GROUND_CONTACT_TIME.name,
+            "${SensorType.GROUND_CONTACT_TIME.name} (Polar H10)",
+            "${SensorType.GROUND_CONTACT_TIME.name}_att_fused"
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), cols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                cols,
+                listOf(
+                    listOf(48.137, 11.575, 0.0, 0L, 86, 50.2, 50.2, 1.12, 1.12, 240.0, 239.0, 244.0),
+                    listOf(48.138, 11.576, 100.0, 30L, 87, 50.4, 50.4, 1.14, 1.14, 242.0, 241.0, 246.0)
+                )
+            )
+
+        val telemetry = repository.loadWorkoutDetailTelemetry(10484L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertEquals("Polar H10", telemetry.singleSourceNames[TelemetryMetricType.GROUND_CONTACT_BALANCE])
+        assertEquals("ATT Fused", telemetry.singleSourceNames[TelemetryMetricType.STEP_LENGTH])
+        assertFalse(telemetry.singleSourceNames.containsKey(TelemetryMetricType.CADENCE))
+        assertFalse(telemetry.singleSourceNames.containsKey(TelemetryMetricType.GROUND_CONTACT_TIME))
+        assertEquals(2, telemetry.multiSensorOverlays[TelemetryMetricType.GROUND_CONTACT_TIME]?.size)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-052.6")
+    fun testLoadWorkoutDetailTelemetry_tracklessTableWithoutGpsPopulatesSingleSourceNames() = runBlocking {
+        val baseFileName = "2026-12-14_100000_indoor"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        every { mockSummariesDb.getBaseFileName(10485L) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val cols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.HR.name,
+            "${SensorType.HR.name} (Polar H10)",
+            SensorType.POWER.name,
+            "${SensorType.POWER.name} (Assioma Duo)",
+            SensorType.CADENCE.name
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), cols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                cols,
+                listOf(
+                    listOf(0L, 142, 142, 210, 210, 88),
+                    listOf(10L, 146, 146, 225, 225, 90)
+                )
+            )
+
+        val telemetry = repository.loadWorkoutDetailTelemetry(10485L, com.atrainingtracker.banalservice.BSportType.BIKE)
+        assertTrue("Trackless indoor table without LATITUDE/LONGITUDE must have empty tracks", telemetry.tracks.isEmpty())
+        assertEquals("Polar H10", telemetry.singleSourceNames[TelemetryMetricType.HEART_RATE])
+        assertEquals("Assioma Duo", telemetry.singleSourceNames[TelemetryMetricType.POWER])
+        assertFalse(telemetry.singleSourceNames.containsKey(TelemetryMetricType.CADENCE))
+        assertTrue(telemetry.multiSensorOverlays.isEmpty())
+    }
 }

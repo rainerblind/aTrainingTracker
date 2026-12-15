@@ -117,4 +117,5 @@
     <string name="sport_type_lock_tap_to_auto_cd">Handmatige sportvergrendeling actief. Tik opnieuw voor automatische detectie.</string>
     <string name="sport_type_sub_locked_tap_to_clear_cd">Gedetailleerde sport geselecteerd en vergrendeld. Tik opnieuw om terug te keren naar automatisch.</string>
     <string name="sport_type_sub_auto_detected_cd">Automatisch gedetecteerd via verbonden sensor.</string>
+    <string name="sport_type_open_sub_sports_cd">Sport of subtype kiezen</string>
 </resources>

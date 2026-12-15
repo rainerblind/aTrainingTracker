@@ -48,13 +48,11 @@ internal object SmartphoneRunningDynamicsDsp {
     const val MIN_ROTVEC_DIFF_DT_SEC = 0.005
     const val MAX_ROTVEC_DIFF_DT_SEC = 0.10
     const val MIN_QUAT_DIFF_VEC_NORM = 1e-12
-
     const val MIN_ROTVEC_VALUES = 3
     const val FULL_ROTVEC_VALUES = 4
     const val ROTVEC_W_INDEX = 3
     const val MIN_QUAT_NORM_SQ = 1e-12
     const val HALF = 0.5
-
     const val GRAVITY_LPF_HZ = 0.25
     val GRAVITY_LPF_ALPHA_100HZ = 1.0 - exp(-2.0 * PI * GRAVITY_LPF_HZ * GRID_DT_SEC)
     const val GRAVITY_MPS2 = 9.80665
@@ -72,11 +70,9 @@ internal object SmartphoneRunningDynamicsDsp {
     const val CM_PER_METER = 100.0
     const val MILLIS_PER_SEC = 1000.0
     const val MILLIS_PER_MINUTE = 60_000.0
-
     const val HISTORY_CAPACITY = 300 // 3.0 s at 100 Hz
     const val MAX_STEP_SAMPLES = 96  // > 0.90 s at 100 Hz
     const val LOOKAHEAD_MARGIN_SAMPLES = 4
-
     const val STEP_HPF_HZ = 1.2
     const val STEP_LPF_HZ = 4.0
     const val STANCE_LPF_HZ = 8.0
@@ -87,7 +83,6 @@ internal object SmartphoneRunningDynamicsDsp {
     const val MIN_STEP_INTERVAL_MS = 240L
     const val MAX_STEP_INTERVAL_MS = 900L
     const val TOE_OFF_LOOKAHEAD_MS = 220L
-
     const val MIN_STEP_SAMPLES = 15
     const val MIN_STEP_DURATION_SEC = 0.24
     const val MAX_STEP_DURATION_SEC = 0.90
@@ -96,7 +91,6 @@ internal object SmartphoneRunningDynamicsDsp {
     const val MIN_BOUNDED_VO_CM = 5.0
     const val MAX_BOUNDED_VO_CM = 13.0
     const val VO_ROUND_SCALE = 10.0
-
     const val WALKING_CADENCE_CUTOFF_SPM = 130.0
     const val MIN_HALF_SPAN_SAMPLES = 9
     const val MAX_HALF_SPAN_SAMPLES = 35
@@ -105,6 +99,14 @@ internal object SmartphoneRunningDynamicsDsp {
     const val STANCE_PEAK_SEARCH_FWD_SAMPLES = 4
     const val MIN_STANCE_AMPLITUDE_MPS2 = 6.0
     const val STANCE_BOUNDARY_FRACTION = 0.12
+    const val STANCE_PHYSICAL_FLOOR_FRACTION = 0.755
+    const val STANCE_SUB_FREEFALL_WHIP_DAMPING = 0.62
+    const val STANCE_MIN_FLOOR_MARGIN_FRACTION = 0.060
+    const val STANCE_PEAK_CLEARANCE_MPS2 = 0.5
+    const val STANCE_IMPULSE_FLIGHT_SCALE = 0.84
+    const val STANCE_IMPULSE_WHIP_GAIN = 1.06
+    const val STANCE_IMPULSE_SKID_WEIGHT = 0.95
+    const val STANCE_IMPULSE_LIFT_WEIGHT = 0.42
     const val MIN_VALID_GCT_MS = 140.0
     const val MAX_VALID_GCT_MS = 400.0
     const val SMOOTH_WINDOW_STEPS = 6
@@ -210,19 +212,11 @@ internal object SmartphoneRunningDynamicsDsp {
         return (ax * gx + ay * gy + az * gz) / gravMag - gravMag
     }
 
-    /**
-     * Computes per-step Vertical Oscillation (`cm`) via zero-allocation detrended double integration
-     * over `[startIdx..endIdx]` in the circular `historyDynMps2` / `historyTsMs` ring buffers.
-     */
+    /** Per-step Vertical Oscillation (`cm`) via zero-alloc detrended double integration over `[startIdx..endIdx]`. */
     @Suppress("LongParameterList", "ReturnCount")
     fun integrateVerticalOscillationCm(
-        historyDynMps2: DoubleArray,
-        historyTsMs: LongArray,
-        scratchVel: DoubleArray,
-        scratchPos: DoubleArray,
-        totalPushed: Int,
-        startIdx: Int,
-        endIdx: Int
+        historyDynMps2: DoubleArray, historyTsMs: LongArray, scratchVel: DoubleArray, scratchPos: DoubleArray,
+        totalPushed: Int, startIdx: Int, endIdx: Int
     ): Double? {
         val count = endIdx - startIdx + 1
         if (count < MIN_STEP_SAMPLES || count > MAX_STEP_SAMPLES || totalPushed - startIdx >= HISTORY_CAPACITY) {
@@ -232,11 +226,9 @@ internal object SmartphoneRunningDynamicsDsp {
             historyTsMs[startIdx % HISTORY_CAPACITY]) / MILLIS_PER_SEC
         if (durationSec !in MIN_STEP_DURATION_SEC..MAX_STEP_DURATION_SEC) return null
         val dt = durationSec / (count - 1)
-
         var sumA = 0.0
         for (k in 0 until count) sumA += historyDynMps2[(startIdx + k) % HISTORY_CAPACITY]
         val meanA = sumA / count
-
         scratchVel[0] = 0.0
         for (k in 1 until count) {
             val aPrev = historyDynMps2[(startIdx + k - 1) % HISTORY_CAPACITY] - meanA
@@ -244,11 +236,8 @@ internal object SmartphoneRunningDynamicsDsp {
             scratchVel[k] = scratchVel[k - 1] + HALF * (aPrev + aCurr) * dt
         }
         detrendAndCenter(scratchVel, count)
-
         scratchPos[0] = 0.0
-        for (k in 1 until count) {
-            scratchPos[k] = scratchPos[k - 1] + HALF * (scratchVel[k - 1] + scratchVel[k]) * dt
-        }
+        for (k in 1 until count) scratchPos[k] = scratchPos[k - 1] + HALF * (scratchVel[k - 1] + scratchVel[k]) * dt
         val rawVoCm = detrendedRange(scratchPos, count) * CM_PER_METER
         if (!rawVoCm.isFinite() || rawVoCm !in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM) return null
         val dampedVoCm = dampElasticBeltWhipVo(historyDynMps2, startIdx, count, rawVoCm)
@@ -263,16 +252,58 @@ internal object SmartphoneRunningDynamicsDsp {
         fun clear() { valid = false; gctMs = 0.0; icIdx = -1; peakIdx = -1; toIdx = -1 }
     }
 
-    /** Computes single-step GCT (`ms`) & stance boundaries `[icIdx..peakIdx..toIdx]` (`0.12` relative floor). */
+    /** Free-fall (`-g`) IC/TO threshold (`m/s^2`); returns `NaN` on invalid/inverted bounds (`REQ-FIL-087.1`). */
+    fun computeStanceBoundaryThreshold(aPeak: Double, floor: Double): Double {
+        val amplitude = aPeak - floor
+        val inputsFinite = aPeak.isFinite() && floor.isFinite() && amplitude.isFinite()
+        val minReachable = floor + STANCE_MIN_FLOOR_MARGIN_FRACTION * amplitude
+        val maxReachable = aPeak - STANCE_PEAK_CLEARANCE_MPS2
+        val boundsValid = inputsFinite && minReachable.isFinite() && maxReachable.isFinite()
+        if (!boundsValid || minReachable > maxReachable) return Double.NaN
+        val effFloor = if (floor >= -GRAVITY_MPS2) -GRAVITY_MPS2
+        else -GRAVITY_MPS2 + (1.0 - STANCE_SUB_FREEFALL_WHIP_DAMPING) * (floor + GRAVITY_MPS2)
+        return max(minReachable, min(STANCE_PHYSICAL_FLOOR_FRACTION * effFloor, maxReachable))
+    }
+
+    /** Cavagna positive-impulse GCT `T_step - k * I_+ / g_whip` (`ms`, floor- & skirt-invariant, `REQ-FIL-087.1`). */
+    @Suppress("LongParameterList", "ReturnCount")
+    fun computeImpulseFlightGctMs(
+        stance: DoubleArray, peakIdx: Int, leftBound: Int, rightBound: Int, stepIntervalMs: Double, floor: Double
+    ): Double {
+        val valid = stepIntervalMs.isFinite() && floor.isFinite() && stepIntervalMs > 0.0
+        if (!valid || leftBound < 0 || peakIdx !in leftBound..rightBound) return Double.NaN
+        val impulseMps = integratePositiveStanceImpulse(stance, peakIdx, leftBound, rightBound)
+        if (!impulseMps.isFinite()) return Double.NaN
+        val gWhip = GRAVITY_MPS2 + STANCE_IMPULSE_WHIP_GAIN * max(0.0, -floor - GRAVITY_MPS2)
+        val gctMs = stepIntervalMs - STANCE_IMPULSE_FLIGHT_SCALE * MILLIS_PER_SEC * (impulseMps / gWhip)
+        return if (gctMs.isFinite()) gctMs.coerceAtLeast(MIN_VALID_GCT_MS) else Double.NaN
+    }
+
+    private fun integratePositiveStanceImpulse(
+        stance: DoubleArray, peakIdx: Int, leftBound: Int, rightBound: Int
+    ): Double {
+        if (!stance[peakIdx % HISTORY_CAPACITY].isFinite()) return Double.NaN
+        var l = peakIdx; while (l > leftBound && stance[l % HISTORY_CAPACITY] > 0.0) l--
+        var r = peakIdx; while (r < rightBound && stance[r % HISTORY_CAPACITY] > 0.0) r++
+        var impulseMps = 0.0
+        for (i in l until r) {
+            val v0 = stance[i % HISTORY_CAPACITY]; val v1 = stance[(i + 1) % HISTORY_CAPACITY]
+            if (!v0.isFinite() || !v1.isFinite()) { impulseMps = Double.NaN; break }
+            impulseMps += HALF * (max(0.0, v0) + max(0.0, v1)) * GRID_DT_SEC
+        }
+        return impulseMps
+    }
+
+    /** Computes fused `-g`/impulse GCT (`ms`) & optional `0.12`-relative [outBalanceResult] (`REQ-FIL-087.1`). */
     @Suppress("LongParameterList", "ReturnCount")
     fun detectStanceDuration(
         historyStanceMps2: DoubleArray, historyTsMs: LongArray, totalPushed: Int,
-        bpPeakIdx: Int, approxStepSamples: Int, outResult: StanceDetectionResult
+        bpPeakIdx: Int, approxStepSamples: Int, outResult: StanceDetectionResult,
+        outBalanceResult: StanceDetectionResult? = null
     ): Boolean {
-        outResult.clear()
+        outResult.clear(); outBalanceResult?.clear()
         val halfSpan = (approxStepSamples / 2).coerceIn(MIN_HALF_SPAN_SAMPLES, MAX_HALF_SPAN_SAMPLES)
-        val oldestValid = max(0, totalPushed - HISTORY_CAPACITY + 2)
-        val leftBound = max(oldestValid, bpPeakIdx - halfSpan)
+        val leftBound = max(max(0, totalPushed - HISTORY_CAPACITY + 2), bpPeakIdx - halfSpan)
         val rightBound = min(totalPushed - 2, bpPeakIdx + halfSpan)
         if (bpPeakIdx - leftBound < MIN_BOUND_MARGIN || rightBound - bpPeakIdx < MIN_BOUND_MARGIN) return false
         val peakIdx = findLocalStancePeakIdx(historyStanceMps2, bpPeakIdx, leftBound, rightBound)
@@ -281,59 +312,65 @@ internal object SmartphoneRunningDynamicsDsp {
         val floor = HALF * (minStanceInRange(historyStanceMps2, leftBound, peakIdx - 1) +
             minStanceInRange(historyStanceMps2, peakIdx + 1, rightBound))
         val amplitude = aPeak - floor
-        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return false
-        val threshold = floor + STANCE_BOUNDARY_FRACTION * amplitude
-        val icIdx = findLeftCrossingIdx(historyStanceMps2, peakIdx, leftBound, threshold)
-        val toIdx = findRightCrossingIdx(historyStanceMps2, peakIdx, rightBound, threshold)
-        val rawGctMs = interpolateRightCrossingMs(historyStanceMps2, historyTsMs, peakIdx, toIdx, threshold) -
-            interpolateLeftCrossingMs(historyStanceMps2, historyTsMs, peakIdx, icIdx, threshold)
-        if (!rawGctMs.isFinite() || rawGctMs !in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) return false
-        outResult.valid = true; outResult.gctMs = rawGctMs
+        val inputsFinite = aPeak.isFinite() && floor.isFinite() && amplitude.isFinite()
+        if (!inputsFinite || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return false
+        val thr = computeStanceBoundaryThreshold(aPeak, floor)
+        val ok = populateCrossing(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, thr, outResult)
+        if (ok) {
+            val stepMs = approxStepSamples * GRID_STEP_MS.toDouble()
+            val impGct = computeImpulseFlightGctMs(historyStanceMps2, peakIdx, leftBound, rightBound, stepMs, floor)
+            val w = if (impGct < outResult.gctMs) STANCE_IMPULSE_SKID_WEIGHT else STANCE_IMPULSE_LIFT_WEIGHT
+            val fused = w * impGct + (1.0 - w) * outResult.gctMs
+            if (fused.isFinite() && fused in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) outResult.gctMs = fused
+            if (outBalanceResult != null) {
+                val relThr = floor + STANCE_BOUNDARY_FRACTION * amplitude
+                val bal = outBalanceResult
+                populateCrossing(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, relThr, bal)
+            }
+        }
+        return ok
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun populateCrossing(
+        stance: DoubleArray, tsMs: LongArray, peakIdx: Int, leftBound: Int, rightBound: Int,
+        threshold: Double, outResult: StanceDetectionResult
+    ): Boolean {
+        if (!threshold.isFinite()) return false
+        val icIdx = findLeftCrossingIdx(stance, peakIdx, leftBound, threshold)
+        val toIdx = findRightCrossingIdx(stance, peakIdx, rightBound, threshold)
+        val gctMs = interpolateRightCrossingMs(stance, tsMs, peakIdx, toIdx, threshold) -
+            interpolateLeftCrossingMs(stance, tsMs, peakIdx, icIdx, threshold)
+        if (!gctMs.isFinite() || gctMs !in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) return false
+        outResult.valid = true; outResult.gctMs = gctMs
         outResult.icIdx = icIdx; outResult.peakIdx = peakIdx; outResult.toIdx = toIdx
         return true
     }
 
     private fun detrendAndCenter(buf: DoubleArray, count: Int) {
-        val slope = (buf[count - 1] - buf[0]) / (count - 1)
-        val first = buf[0]
-        var sum = 0.0
-        for (k in 0 until count) {
-            buf[k] -= first + slope * k
-            sum += buf[k]
-        }
+        val slope = (buf[count - 1] - buf[0]) / (count - 1); val first = buf[0]; var sum = 0.0
+        for (k in 0 until count) { buf[k] -= first + slope * k; sum += buf[k] }
         val mean = sum / count
         for (k in 0 until count) buf[k] -= mean
     }
 
     private fun detrendedRange(buf: DoubleArray, count: Int): Double {
-        val slope = (buf[count - 1] - buf[0]) / (count - 1)
-        val first = buf[0]
-        var minVal = Double.POSITIVE_INFINITY
-        var maxVal = Double.NEGATIVE_INFINITY
+        val slope = (buf[count - 1] - buf[0]) / (count - 1); val first = buf[0]
+        var minVal = Double.POSITIVE_INFINITY; var maxVal = Double.NEGATIVE_INFINITY
         for (k in 0 until count) {
             val v = buf[k] - (first + slope * k)
-            if (v < minVal) minVal = v
-            if (v > maxVal) maxVal = v
+            minVal = min(minVal, v); maxVal = max(maxVal, v)
         }
         return maxVal - minVal
     }
 
-    private fun findLocalStancePeakIdx(
-        stance: DoubleArray,
-        bpPeakIdx: Int,
-        leftBound: Int,
-        rightBound: Int
-    ): Int {
+    private fun findLocalStancePeakIdx(stance: DoubleArray, bpPeakIdx: Int, leftBound: Int, rightBound: Int): Int {
         val searchLeft = max(leftBound, bpPeakIdx - STANCE_PEAK_SEARCH_BACK_SAMPLES)
         val searchRight = min(rightBound, bpPeakIdx + STANCE_PEAK_SEARCH_FWD_SAMPLES)
-        var peakIdx = bpPeakIdx
-        var aPeak = stance[bpPeakIdx % HISTORY_CAPACITY]
+        var peakIdx = bpPeakIdx; var aPeak = stance[bpPeakIdx % HISTORY_CAPACITY]
         for (i in searchLeft..searchRight) {
             val v = stance[i % HISTORY_CAPACITY]
-            if (v > aPeak) {
-                aPeak = v
-                peakIdx = i
-            }
+            if (v > aPeak) { aPeak = v; peakIdx = i }
         }
         return peakIdx
     }
@@ -342,6 +379,7 @@ internal object SmartphoneRunningDynamicsDsp {
         var minVal = Double.POSITIVE_INFINITY
         for (i in fromIdx..toIdx) {
             val v = stance[i % HISTORY_CAPACITY]
+            if (!v.isFinite()) return Double.NaN
             if (v < minVal) minVal = v
         }
         return minVal
@@ -393,20 +431,15 @@ internal class FixedRollingMean(capacity: Int) {
     private val values = DoubleArray(capacity)
     private var head = 0
     private var count = 0
-
     fun pushAndAverage(value: Double): Double {
         values[head] = value; head = (head + 1) % values.size
         if (count < values.size) count++
         return currentMean()
     }
-
     fun currentMean(): Double {
         if (count == 0) return 0.0
-        var sum = 0.0
-        for (i in 0 until count) sum += values[i]
-        return sum / count
+        var sum = 0.0; for (i in 0 until count) sum += values[i]; return sum / count
     }
-
     fun clear() { head = 0; count = 0 }
 }
 
@@ -415,35 +448,29 @@ internal class OrderedDoubleRing(private val capacity: Int) {
     private val buf = DoubleArray(capacity)
     private var head = 0
     var size = 0; private set
-
     fun push(value: Double) { buf[head] = value; head = (head + 1) % capacity; if (size < capacity) size++ }
     fun pushAndMean(value: Double): Double { push(value); return mean() }
     fun clear() { head = 0; size = 0 }
     fun getChronological(i: Int): Double = buf[((if (size < capacity) 0 else head) + i) % capacity]
-
     fun mean(): Double {
         if (size == 0) return 0.0
         var s = 0.0; for (i in 0 until size) s += getChronological(i); return s / size
     }
-
     fun centeredRms(): Double {
         if (size == 0) return 0.0
         val m = mean(); var sq = 0.0
         for (i in 0 until size) { val d = getChronological(i) - m; sq += d * d }
         return sqrt(sq / size)
     }
-
     fun lag1Autocorrelation(): Double {
         if (size < 2) return 0.0
         val m = mean(); var prev = getChronological(0) - m; var v = prev * prev; var c = 0.0
         for (i in 1 until size) { val cur = getChronological(i) - m; v += cur * cur; c += cur * prev; prev = cur }
         return if (v > MIN_VAR_EPS) c / v else 0.0
     }
-
     fun signAlternationFraction(): Double {
         if (size < 2) return 0.0
-        var opp = 0
-        var prev = getChronological(0)
+        var opp = 0; var prev = getChronological(0)
         for (i in 1 until size) {
             val cur = getChronological(i)
             if (cur * prev < 0.0) opp++
@@ -451,7 +478,6 @@ internal class OrderedDoubleRing(private val capacity: Int) {
         }
         return opp.toDouble() / (size - 1)
     }
-
     companion object {
         private const val MIN_VAR_EPS = 1e-9
         fun pearsonCorrelation(a: OrderedDoubleRing, b: OrderedDoubleRing): Double {

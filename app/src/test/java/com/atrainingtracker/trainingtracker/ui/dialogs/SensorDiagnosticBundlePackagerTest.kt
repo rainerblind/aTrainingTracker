@@ -13,7 +13,11 @@ package com.atrainingtracker.trainingtracker.ui.dialogs
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
 import com.atrainingtracker.trainingtracker.exporter.SensorDiagnosticBundlePackager
+import com.atrainingtracker.trainingtracker.testing.Tst
+import org.junit.Assert.assertNull
 import kotlinx.coroutines.runBlocking
 import org.json.JSONObject
 import org.junit.After
@@ -86,6 +90,31 @@ class SensorDiagnosticBundlePackagerTest {
             assertTrue(metaJson.getBoolean("includeGps"))
             assertTrue(metaJson.has("appVersion"))
             assertTrue(metaJson.has("androidVersion"))
+        }
+    }
+
+    @Test
+    @Tst("TST-EXP-056.3")
+    fun testCreateBundle_includesRadarSidecarWithoutLeakingPhoneGpsWhenIncludeGpsFalse() = runBlocking {
+        val phoneSidecar = SmartphoneRawTelemetryRecorder.getSidecarFile(context, testBaseName)!!
+        val radarSidecar = RadarRawTelemetryRecorder.getSidecarFile(context, testBaseName)!!
+        phoneSidecar.writeText("phone_gps_content")
+        radarSidecar.writeText("radar_non_gps_content")
+        try {
+            val result = SensorDiagnosticBundlePackager.createBundle(
+                context = context,
+                fileBaseName = testBaseName,
+                includeGps = false,
+                symptomNotes = "Radar curve tracking diagnostic"
+            )
+            assertTrue(result.isSuccess)
+            ZipFile(result.getOrThrow()).use { zf ->
+                assertNotNull("Radar sidecar has zero GPS coords and must be bundled", zf.getEntry("$testBaseName.radar_raw.csv.gz"))
+                assertNull("Phone sidecar contains GNSS and must stay excluded when includeGps=false", zf.getEntry("$testBaseName.phone_raw.csv.gz"))
+            }
+        } finally {
+            phoneSidecar.delete()
+            radarSidecar.delete()
         }
     }
 }

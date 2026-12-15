@@ -2788,6 +2788,8 @@ KNOWN_STAGE6_PROVENANCE_KEYS = (
     "author_model",
     "quota_probe",
     "probe_conv_id",
+    "probe_ts",
+    "circuit_breaker",
     "conv_id",
     "plan_model",
     "requested_model",
@@ -2861,9 +2863,12 @@ def parse_stage6_provenance_from_comments(comments):
         body = extract_text_from_comment_body((c or {}).get("body", ""))
         if not body:
             continue
+        created_ts = (c or {}).get("created")
         for match in STAGE6_PROVENANCE_LINE_RE.finditer(body):
             fields = parse_stage6_provenance_fields(match.group(1))
             if fields:
+                if created_ts:
+                    fields["comment_created"] = created_ts
                 records.append(fields)
     return records
 
@@ -3101,6 +3106,8 @@ def gate_verdict(subtask_key, verdict_arg, text_or_file, role="agent2", file_esc
 
 
 MAX_STAGE6_BOUNCES = 5
+STAGE6_OUTAGE_PROBE_STALL_MINUTES = 3
+STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES = 60
 ALLOWED_STAGE6_VENDORS = ("anthropic", "google")
 ALLOWED_STAGE6_FALLBACK_REASONS = ("claude_quota_exhausted", "anthropic_upstream_outage")
 KNOWN_STAGE6_PLAN_MODEL_VENDORS = {
@@ -3361,6 +3368,106 @@ def validate_stage6_review_structure(report_text):
     return len(errors) == 0, errors
 
 
+def _resolve_utc_timestamp_arg(now_utc):
+    """Resolve optional now_utc test override (ISO string or datetime) to timezone-aware UTC datetime."""
+    if isinstance(now_utc, str):
+        parsed = _parse_jira_timestamp_utc(now_utc)
+        if parsed is None:
+            print(f"Error: Invalid now_utc timestamp '{now_utc}'.", file=sys.stderr)
+            sys.exit(1)
+        return parsed
+    if isinstance(now_utc, datetime):
+        return now_utc.replace(tzinfo=timezone.utc) if now_utc.tzinfo is None else now_utc.astimezone(timezone.utc)
+    return datetime.now(timezone.utc)
+
+
+def _validate_stage6_probe_window_and_reuse(
+    parent_key,
+    comments,
+    norm_fb_reason,
+    norm_quota_probe,
+    norm_probe_conv_id,
+    parsed_probe_dt,
+    norm_probe_ts,
+    cb_active,
+    current_utc,
+):
+    """
+    Enforce ATT-10563 60-minute circuit-breaker window bounds and same-ticket stale-probe reuse guard.
+    Returns (parsed_probe_dt, norm_probe_ts) — auto-stamping probe_ts on originating outage probes.
+    """
+    max_cb_sec = STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES * 60
+    if cb_active:
+        if norm_fb_reason != "anthropic_upstream_outage":
+            print(
+                f"Error: --circuit-breaker on '{parent_key}' is only valid with --fallback-reason=anthropic_upstream_outage "
+                f"(use zero-wait fast-path directly for claude_quota_exhausted) (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        if not norm_probe_conv_id or parsed_probe_dt is None:
+            print(
+                f"Error: --circuit-breaker on '{parent_key}' requires both --probe-conv-id and --probe-ts=<ISO_UTC> "
+                f"citing the originating {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel probe (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+
+    if parsed_probe_dt is not None:
+        skew_sec = (parsed_probe_dt - current_utc).total_seconds()
+        if skew_sec > 300:
+            print(
+                f"Error: Probe timestamp '{norm_probe_ts}' on '{parent_key}' is in the future relative to UTC now "
+                f"({skew_sec:.0f}s ahead) (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        probe_age_sec = (current_utc - parsed_probe_dt).total_seconds()
+        if probe_age_sec > max_cb_sec:
+            print(
+                f"Error: Stale/expired circuit-breaker probe on '{parent_key}': probe_ts='{norm_probe_ts}' is "
+                f"{probe_age_sec / 60.0:.1f} min old (> {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES} min window). "
+                f"Run a fresh {STAGE6_OUTAGE_PROBE_STALL_MINUTES}-min parallel Sonnet+Opus probe (ATT-10563).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+    elif norm_fb_reason == "anthropic_upstream_outage" and norm_probe_conv_id:
+        parsed_probe_dt = current_utc
+        norm_probe_ts = current_utc.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+    current_probe_ids = extract_stage6_probe_ids(
+        {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
+    )
+    reused = set()
+    for prior_prov in parse_stage6_provenance_from_comments(comments):
+        prior_dt = (
+            _parse_jira_timestamp_utc(prior_prov.get("probe_ts"))
+            or _parse_jira_timestamp_utc(prior_prov.get("comment_created"))
+        )
+        for pid in extract_stage6_probe_ids(prior_prov):
+            if pid not in current_probe_ids:
+                continue
+            valid_cb_reuse = (
+                cb_active
+                and norm_fb_reason == "anthropic_upstream_outage"
+                and parsed_probe_dt is not None
+                and prior_dt is not None
+                and -300 <= (current_utc - prior_dt).total_seconds() <= max_cb_sec
+                and (parsed_probe_dt - prior_dt).total_seconds() >= -300
+            )
+            if not valid_cb_reuse:
+                reused.add(pid)
+    if reused:
+        print(
+            f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(sorted(reused))} "
+            f"already cited in a prior verdict on this ticket outside an active <= {STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES}-min "
+            f"circuit-breaker window. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10563).",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    return parsed_probe_dt, norm_probe_ts
+
+
 def final_review_verdict(
     parent_key,
     verdict_arg,
@@ -3378,6 +3485,9 @@ def final_review_verdict(
     reviewer_conv_id=None,
     plan_model=None,
     probe_conv_id=None,
+    probe_ts=None,
+    circuit_breaker=False,
+    now_utc=None,
     metadata_resolver=None,
     queue_path=None,
     repo_root=None,
@@ -3466,6 +3576,30 @@ def final_review_verdict(
     norm_conv_id = _sanitize_provenance_token(reviewer_conv_id, max_len=128) if reviewer_conv_id else None
     norm_plan_model = _sanitize_provenance_token(plan_model, max_len=128) if plan_model else None
     norm_probe_conv_id = _sanitize_provenance_token(probe_conv_id, max_len=128) if probe_conv_id else None
+    current_utc = _resolve_utc_timestamp_arg(now_utc)
+
+    if isinstance(circuit_breaker, bool):
+        cb_active = circuit_breaker
+        norm_cb_token = "true" if circuit_breaker else None
+    elif circuit_breaker is not None:
+        raw_cb = _sanitize_provenance_token(circuit_breaker, max_len=64)
+        cb_active = bool(raw_cb and raw_cb.lower() not in ("false", "0", "none"))
+        norm_cb_token = raw_cb if cb_active else None
+    else:
+        cb_active = False
+        norm_cb_token = None
+
+    parsed_probe_dt = None
+    norm_probe_ts = None
+    if probe_ts is not None and str(probe_ts).strip():
+        parsed_probe_dt = _parse_jira_timestamp_utc(str(probe_ts).strip())
+        if parsed_probe_dt is None:
+            print(
+                f"Error: Invalid --probe-ts '{probe_ts}' on '{parent_key}'. Expected ISO-8601 UTC timestamp (e.g. 2026-12-14T22:15:00Z).",
+                file=sys.stderr,
+            )
+            sys.exit(1)
+        norm_probe_ts = parsed_probe_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     norm_req_model = None
     if norm_conv_id:
         resolver_fn = metadata_resolver or resolve_agentapi_conversation_provenance
@@ -3534,23 +3668,30 @@ def final_review_verdict(
                     file=sys.stderr,
                 )
                 sys.exit(1)
-            prior_probe_ids = set()
-            for prior_prov in parse_stage6_provenance_from_comments(comments):
-                prior_probe_ids.update(extract_stage6_probe_ids(prior_prov))
-            current_probe_ids = extract_stage6_probe_ids(
-                {"probe_conv_id": norm_probe_conv_id, "quota_probe": norm_quota_probe}
+            parsed_probe_dt, norm_probe_ts = _validate_stage6_probe_window_and_reuse(
+                parent_key=parent_key,
+                comments=comments,
+                norm_fb_reason=norm_fb_reason,
+                norm_quota_probe=norm_quota_probe,
+                norm_probe_conv_id=norm_probe_conv_id,
+                parsed_probe_dt=parsed_probe_dt,
+                norm_probe_ts=norm_probe_ts,
+                cb_active=cb_active,
+                current_utc=current_utc,
             )
-            reused = sorted(current_probe_ids & prior_probe_ids)
-            if reused:
-                print(
-                    f"Error: Stale probe reuse detected on '{parent_key}': probe conversation ID(s) {', '.join(reused)} "
-                    f"already cited in a prior verdict on this ticket. Run a fresh Anthropic probe per verdict (ATT-10105 / ATT-10050 S-01).",
-                    file=sys.stderr,
-                )
-                sys.exit(1)
 
     provenance_line = ""
-    if norm_vendor or norm_model or norm_quota_probe or norm_conv_id or norm_plan_model or norm_req_model or norm_probe_conv_id:
+    if (
+        norm_vendor
+        or norm_model
+        or norm_quota_probe
+        or norm_conv_id
+        or norm_plan_model
+        or norm_req_model
+        or norm_probe_conv_id
+        or norm_probe_ts
+        or norm_cb_token
+    ):
         independent_str = "true" if (norm_vendor and norm_vendor != norm_author_vendor) else "false"
         if allow_same_vendor_fallback and norm_vendor == norm_author_vendor:
             fb_str = norm_fb_reason or _sanitize_provenance_token(fallback_reason, max_len=128) or "claude_quota_exhausted"
@@ -3569,6 +3710,10 @@ def final_review_verdict(
             prov_tokens.append(f"quota_probe={norm_quota_probe}")
         if norm_probe_conv_id:
             prov_tokens.append(f"probe_conv_id={norm_probe_conv_id}")
+        if norm_probe_ts:
+            prov_tokens.append(f"probe_ts={norm_probe_ts}")
+        if norm_cb_token:
+            prov_tokens.append(f"circuit_breaker={norm_cb_token}")
         if norm_conv_id:
             prov_tokens.append(f"conv_id={norm_conv_id}")
         if norm_plan_model:
@@ -5176,13 +5321,81 @@ TERMINAL_LANE_STATUSES = {
     "abgebrochen",
 }
 
+RESOLVED_BLOCKER_LINK_STATUSES = {
+    "erledigt",
+    "done",
+    "closed",
+    "abgebrochen",
+}
+
+
+def _is_human_assigned(issue, config=None):
+    """Returns True when an issue is assigned to the human PO role/account."""
+    fields = (issue or {}).get("fields") or {}
+    assignee = fields.get("assignee")
+    if not isinstance(assignee, dict) or not assignee:
+        return False
+    human_account_id = get_account_id_for_role("human", config=config) or ROLE_ACCOUNT_IDS.get("human")
+    assignee_id = str(assignee.get("accountId") or "").strip()
+    if human_account_id and assignee_id == str(human_account_id).strip():
+        return True
+    assignee_name = str(assignee.get("name") or "").strip().lower()
+    assignee_display = str(assignee.get("displayName") or "").strip().lower()
+    return assignee_name in ("human", "user", "rainer") or assignee_display in ("human", "rainer blind")
+
+
+def _has_unresolved_blocks_link(issue, parent_key=""):
+    """
+    Returns True if `issue` has an unresolved blocking `issuelinks` dependency
+    (inward `is blocked by` / `Blocks`, or reversed outward `is blocked by`)
+    pointing to a non-Epic issue whose status is not in RESOLVED_BLOCKER_LINK_STATUSES.
+    """
+    fields = (issue or {}).get("fields") or {}
+    self_key = str((issue or {}).get("key") or "").strip().upper()
+    parent_upper = str(parent_key or "").strip().upper()
+    for lk in (fields.get("issuelinks") or []):
+        if not isinstance(lk, dict):
+            continue
+        link_type = lk.get("type") or {}
+        type_name = str(link_type.get("name") or "").strip().lower()
+        inward_label = str(link_type.get("inward") or "").strip().lower()
+        outward_label = str(link_type.get("outward") or "").strip().lower()
+
+        blocker_issue = None
+        inward_issue = lk.get("inwardIssue")
+        outward_issue = lk.get("outwardIssue")
+        if isinstance(inward_issue, dict) and (
+            inward_label == "is blocked by" or (type_name == "blocks" and inward_label != "blocks")
+        ):
+            blocker_issue = inward_issue
+        elif isinstance(outward_issue, dict) and outward_label == "is blocked by":
+            blocker_issue = outward_issue
+
+        if not isinstance(blocker_issue, dict):
+            continue
+        blocker_key = str(blocker_issue.get("key") or "").strip().upper()
+        if blocker_key and (blocker_key == self_key or (parent_upper and blocker_key == parent_upper)):
+            continue
+        blocker_fields = blocker_issue.get("fields") or {}
+        blocker_itype = str((blocker_fields.get("issuetype") or {}).get("name") or "").strip().lower()
+        if blocker_itype == "epic":
+            continue
+        blocker_status = str((blocker_fields.get("status") or {}).get("name") or "").strip().lower()
+        if blocker_status not in RESOLVED_BLOCKER_LINK_STATUSES:
+            return True
+    return False
+
 
 def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
     via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
-    `(active_epics, occupied_lanes)` for issues still occupying a lane
-    (i.e. status NOT in terminal states like 'Final Review (Human)' or 'Erledigt').
+    `(active_epics, occupied_lanes)` for issues still occupying an execution lane.
+
+    Terminal statuses (`TERMINAL_LANE_STATUSES`) are ignored completely. Held non-terminal
+    issues assigned to `human` or holding an unresolved `Blocks` link still add their
+    Parent Epic to `active_epics` (preventing same-Epic merge collisions) while being
+    excluded from `occupied_lanes` so autonomous Schichten are not starved (ATT-10560).
     """
     if config is None:
         config = get_config(role=role)
@@ -5190,7 +5403,7 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     issues = fetch_all_sprint_issues(
         base,
         int(target_sprint_id),
-        "summary,status,issuetype,parent,labels",
+        "summary,status,issuetype,parent,labels,assignee,issuelinks",
         role=role,
     )
     active_epics = set()
@@ -5209,6 +5422,10 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
         active_epics.add(epic_key)
+        if _is_human_assigned(issue, config=config) or _has_unresolved_blocks_link(
+            issue, parent_key=parent_obj.get("key") or ""
+        ):
+            continue
         occupied_lanes += 1
     return active_epics, occupied_lanes
 
@@ -9533,6 +9750,31 @@ def export_gates(sprint_arg=None, out_path=None, role="coordinator", as_role=Non
     return out_path, records
 
 
+def _load_sibling_baseline_manager():
+    """Loads sibling tools/baseline_manager.py while isolating unrelated sys.modules caches (ATT-10562)."""
+    sibling_path = os.path.abspath(
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "baseline_manager.py")
+    )
+    for mod_name in ("baseline_manager", "tools.baseline_manager"):
+        cached_mod = sys.modules.get(mod_name)
+        if cached_mod is not None and os.path.abspath(getattr(cached_mod, "__file__", "") or "") == sibling_path:
+            return cached_mod
+    try:
+        from tools import baseline_manager as _pkg_bm
+        if os.path.abspath(getattr(_pkg_bm, "__file__", "") or "") == sibling_path:
+            return _pkg_bm
+    except ImportError:
+        pass
+    import importlib.util
+    spec = importlib.util.spec_from_file_location(
+        "_att_sibling_baseline_manager",
+        sibling_path,
+    )
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
 def _load_sibling_generate_test_evidence():
     """Loads sibling tools/generate_test_evidence.py while isolating unrelated sys.modules caches (ATT-8875)."""
     sibling_path = os.path.abspath(
@@ -9562,12 +9804,16 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
                          skip_kover=False, role="coordinator", as_role=None,
                          merge_results_dirs=None, min_tests=None, allow_failure=False,
                          snapshot_to=None, archive_batch=False, preserve_batches=True,
-                         fresh_batches=False, commit_sha=None, repo_root=None):
+                         fresh_batches=False, commit_sha=None, repo_root=None,
+                         force=False):
     """
-    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900:
+    REQ-PRO-100.4 / TST-PRO-100.1 / ATT-9900 / ATT-10562:
     Exports persistent, version-controlled test and coverage evidence to
     docs/engineering/test_evidence/<target>.md and .json, with multi-batch JUnit XML
     preservation (--snapshot-to, --archive-batch, --merge-results-dir, and automatic per-target batch archive).
+    When invoked for a sprint target without force=True, checks baseline_manager.check_tier2_mode(...)
+    and fast-exits cleanly under Merge-Safety Gate so Coordinators proceed directly to
+    baseline_manager.py --tier2-mode auto.
     """
     if as_role:
         role = as_role
@@ -9577,9 +9823,8 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
         if os.path.basename(os.path.dirname(__file__)) == "tools" and os.path.basename(os.path.dirname(os.path.dirname(__file__))) == "hoechstmass":
             repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
 
-    gte_mod = _load_sibling_generate_test_evidence()
-
     if snapshot_to:
+        gte_mod = _load_sibling_generate_test_evidence()
         src_dir = test_results_dir or os.path.join(repo_root, "app", "build", "test-results")
         count = gte_mod.snapshot_junit_results(src_dir, snapshot_to)
         print(f"Snapshotted {count} JUnit XML suite file(s) from {src_dir} to {snapshot_to}.")
@@ -9623,6 +9868,38 @@ def export_test_evidence(sprint_arg=None, release_arg=None, target_arg=None, out
 
     if target_type == "sprint" and not target_id.startswith("sprint_"):
         target_id = f"sprint_{target_id}"
+
+    if target_type == "sprint" and not force:
+        bm_mod = _load_sibling_baseline_manager()
+        schicht_name = target_id[len("sprint_"):] if target_id.startswith("sprint_") else target_id
+        tier2_report = bm_mod.check_tier2_mode(
+            schicht_name,
+            target_ref="HEAD",
+            develop_ref="develop",
+            repo_root=repo_root,
+        )
+        resolved_mode = str((tier2_report or {}).get("mode") or "").strip().lower()
+        if resolved_mode in ("merge-safety", "merge_safety"):
+            formatter = getattr(bm_mod, "format_merge_safety_fast_exit_message", None)
+            if callable(formatter):
+                msg = formatter(schicht_name, tier2_report)
+            else:
+                msg = (
+                    f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{schicht_name}' resolved to '{resolved_mode}'.\n"
+                    "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+                    f"Proceed directly to baseline_manager.py --tier2-mode auto "
+                    f"(python3 tools/baseline_manager.py manifest sprint/{schicht_name} --tier2-mode auto)."
+                )
+            print(msg)
+            return None, None, {
+                "skipped": True,
+                "reason": "merge_safety",
+                "tier2_mode": (tier2_report or {}).get("mode") or resolved_mode,
+                "tier2_report": tier2_report,
+                "target": target_id,
+            }
+
+    gte_mod = _load_sibling_generate_test_evidence()
 
     if archive_batch:
         arch_dir, count = gte_mod.archive_batch_results(
@@ -11215,7 +11492,7 @@ USAGE_TEXT = (
     "                                                        Record SUP.9 bug resolution label/field and audit comment (Human Gate preserved)\n"
     "  file-process-escape SUMMARY DESC [--severity=major] [--source=tier2|gate-revision] [--ticket=KEY] [--parent=ATT-8138]\n"
     "                                                        Create or deduplicate a process-escape Bug (10006) via Cloud v3 JQL\n"
-    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
+    "  final-review-verdict PARENT_KEY PASS|BOUNCE TEXT_OR_@FILE [--bounce-target=implementation|analysis|zu erledigen] [--vendor=anthropic|google] [--model=ID] [--allow-same-vendor-fallback] [--fallback-reason=claude_quota_exhausted|anthropic_upstream_outage] [--quota-probe=TEXT_OR_@FILE] [--probe-conv-id=ID] [--probe-ts=ISO_UTC] [--circuit-breaker] [--reviewer-conv-id=ID] [--plan-model=ID]\n"
     "                                                        Record Stage 6 Cold review verdict & provenance on parent ticket\n"
     "  move KEY <target>                                     Transition issue (todo|in_progress|in_review|freigabe|analysis|test|final review (agent)|final review (human))\n"
     "  comment KEY TEXT_OR_@FILE                             Add role-attributed comment\n"
@@ -11236,7 +11513,7 @@ USAGE_TEXT = (
     "                                                        Calculate PA 4.1 sprint metrics and PA 4.2 SPC control limits (auto-rolls up to Wochen Review & Retro with --post-to-retro)\n"
     "  export-gates [--sprint <ID|NAME>] [--out <FILE>]\n"
     "                                                        Export sprint gate records to docs/engineering/gates/<sprint>.md\n"
-    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover]\n"
+    "  export-test-evidence [--sprint <ID|NAME>] [--release <TAG>] [--target <NAME>] [--out-dir <DIR>] [--test-results-dir <DIR>] [--repo-root <DIR>] [--snapshot-to <DIR>] [--archive-batch] [--merge-results-dir <DIR>] [--fresh-batches] [--min-tests <N>] [--allow-failure] [--no-kover] [--force]\n"
     "                                                        Export versioned test and coverage evidence to docs/engineering/test_evidence/ (preserving multi-batch JUnit XMLs)\n"
     "  qa-audit [--sprint <ID|NAME>] [--sample N] [--out <FILE>] [--repo-root <DIR>] [--allow-detached] [--model <ID>] [--vendor <anthropic|google|human>] [--author-vendor <VENDOR>]\n"
     "                                                        Sample >= 2 sprint tickets and audit ASPICE process compliance (requires --as qa)\n"
@@ -11648,6 +11925,8 @@ if __name__ == "__main__":
         conv_arg = None
         pm_arg = None
         probe_conv_arg = None
+        probe_ts_arg = None
+        cb_arg = False
         idx = 3
         while idx < len(remaining_argv):
             arg = remaining_argv[idx]
@@ -11703,6 +11982,15 @@ if __name__ == "__main__":
             elif arg == "--probe-conv-id" and idx + 1 < len(remaining_argv):
                 probe_conv_arg = remaining_argv[idx + 1]
                 idx += 1
+            elif arg.startswith("--probe-ts="):
+                probe_ts_arg = arg.split("=", 1)[1]
+            elif arg == "--probe-ts" and idx + 1 < len(remaining_argv):
+                probe_ts_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif arg == "--circuit-breaker":
+                cb_arg = True
+            elif arg.startswith("--circuit-breaker="):
+                cb_arg = arg.split("=", 1)[1]
             elif text_a is None and (arg == "-" or not arg.startswith("--")):
                 text_a = arg
             idx += 1
@@ -11712,7 +12000,7 @@ if __name__ == "__main__":
             vendor=v_arg, model=m_arg, author_vendor=av_arg, author_model=am_arg,
             allow_same_vendor_fallback=allow_fb, fallback_reason=fb_reason,
             quota_probe=qp_arg, reviewer_conv_id=conv_arg, plan_model=pm_arg,
-            probe_conv_id=probe_conv_arg,
+            probe_conv_id=probe_conv_arg, probe_ts=probe_ts_arg, circuit_breaker=cb_arg,
         )
     elif cmd == "versions":
         list_versions(role=active_role)
@@ -11979,6 +12267,7 @@ if __name__ == "__main__":
         target_arg = None
         out_arg = None
         results_dir_arg = None
+        repo_root_arg = None
         snapshot_to_arg = None
         commit_arg = None
         no_kover_arg = False
@@ -11988,6 +12277,7 @@ if __name__ == "__main__":
         merge_dirs_arg = []
         min_tests_arg = None
         allow_failure_arg = False
+        force_arg = False
         idx = 1
         while idx < len(remaining_argv):
             a = remaining_argv[idx]
@@ -12015,6 +12305,11 @@ if __name__ == "__main__":
                 results_dir_arg = a.split("=", 1)[1]
             elif a == "--test-results-dir" and idx + 1 < len(remaining_argv):
                 results_dir_arg = remaining_argv[idx + 1]
+                idx += 1
+            elif a.startswith("--repo-root="):
+                repo_root_arg = a.split("=", 1)[1]
+            elif a == "--repo-root" and idx + 1 < len(remaining_argv):
+                repo_root_arg = remaining_argv[idx + 1]
                 idx += 1
             elif a.startswith("--snapshot-to="):
                 snapshot_to_arg = a.split("=", 1)[1]
@@ -12046,6 +12341,8 @@ if __name__ == "__main__":
                 allow_failure_arg = True
             elif a == "--no-kover":
                 no_kover_arg = True
+            elif a == "--force":
+                force_arg = True
             elif a.startswith("--"):
                 print(f"Error: Unknown export-test-evidence flag '{a}'.", file=sys.stderr)
                 sys.exit(1)
@@ -12070,6 +12367,8 @@ if __name__ == "__main__":
                 preserve_batches=preserve_batches_arg,
                 fresh_batches=fresh_batches_arg,
                 commit_sha=commit_arg,
+                repo_root=repo_root_arg,
+                force=force_arg,
             )
         except ValueError as err:
             print(f"Error: {err}", file=sys.stderr)

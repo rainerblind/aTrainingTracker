@@ -117,4 +117,5 @@
     <string name="sport_type_lock_tap_to_auto_cd">Blocco manuale sport attivo. Tocca di nuovo per il rilevamento automatico.</string>
     <string name="sport_type_sub_locked_tap_to_clear_cd">Sport dettagliato selezionato e bloccato. Tocca di nuovo per tornare in automatico.</string>
     <string name="sport_type_sub_auto_detected_cd">Rilevato automaticamente tramite il sensore connesso.</string>
+    <string name="sport_type_open_sub_sports_cd">Scegli sport o sottotipo</string>
 </resources>

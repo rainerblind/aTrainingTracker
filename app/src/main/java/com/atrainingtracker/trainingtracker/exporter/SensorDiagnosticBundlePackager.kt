@@ -15,6 +15,7 @@ import android.os.Build
 import android.util.Log
 import com.atrainingtracker.BuildConfig
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
+import com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
@@ -54,6 +55,7 @@ object SensorDiagnosticBundlePackager {
 
             val sidecarFile = PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
             val phoneSidecarFile = com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
+            val radarSidecarFile = RawSensorSidecarFiles.resolveRadarRawSidecar(context, fileBaseName)
 
             val workoutRepo = WorkoutRepository.getInstance(context)
             val workoutId = workoutRepo.getWorkoutIdByBaseFileName(fileBaseName)
@@ -79,6 +81,14 @@ object SensorDiagnosticBundlePackager {
                 if (includeGps && phoneSidecarFile != null && phoneSidecarFile.exists() && phoneSidecarFile.length() > 0) {
                     zos.putNextEntry(ZipEntry(phoneSidecarFile.name))
                     FileInputStream(phoneSidecarFile).use { fis ->
+                        fis.copyTo(zos)
+                    }
+                    zos.closeEntry()
+                }
+                // 1c. Raw cycling radar sidecar (zero GPS coordinates -> always safe to include, REQ-EXP-056.3)
+                if (radarSidecarFile != null && radarSidecarFile.exists() && radarSidecarFile.length() > 0) {
+                    zos.putNextEntry(ZipEntry(radarSidecarFile.name))
+                    FileInputStream(radarSidecarFile).use { fis ->
                         fis.copyTo(zos)
                     }
                     zos.closeEntry()

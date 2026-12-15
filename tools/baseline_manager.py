@@ -1175,6 +1175,53 @@ def determine_tier2_gate_mode(
     }
 
 
+def check_tier2_mode(
+    schicht_or_baseline: str,
+    target_ref: str = "HEAD",
+    develop_ref: str = "develop",
+    repo_root: str = ".",
+    now_utc: Optional[datetime.datetime] = None,
+    max_age_hours: float = DEFAULT_DAILY_TIER2_MAX_AGE_HOURS,
+    force_mode: Optional[str] = None,
+) -> Dict[str, Any]:
+    """
+    ATT-10562 / REQ-PRO-162: Programmatic entrypoint matching CLI `check-tier2-mode`.
+    Delegates to `determine_tier2_gate_mode(...)`.
+    """
+    return determine_tier2_gate_mode(
+        schicht_or_baseline=schicht_or_baseline,
+        target_ref=target_ref,
+        develop_ref=develop_ref,
+        repo_root=repo_root,
+        now_utc=now_utc,
+        max_age_hours=max_age_hours,
+        force_mode=force_mode,
+    )
+
+
+def format_merge_safety_fast_exit_message(
+    schicht_or_baseline: str,
+    report: Optional[Dict[str, Any]] = None,
+) -> str:
+    """Formats the explicit Merge-Safety Gate fast-exit notice for export-test-evidence (ATT-10562)."""
+    cleaned = (schicht_or_baseline or "").strip()
+    if cleaned.startswith("sprint_"):
+        cleaned = cleaned[len("sprint_"):]
+    baseline_tag = cleaned if cleaned.startswith("sprint/") else f"sprint/{cleaned}"
+    rep = report or {}
+    mode_val = rep.get("mode") or TIER2_MODE_MERGE_SAFETY
+    mode_label = rep.get("mode_label") or TIER2_MODE_LABEL_MERGE_SAFETY
+    reason = rep.get("reason") or "within_24h_of_daily_tier2"
+    return (
+        f"FAST-EXIT (ATT-10562 / REQ-PRO-162): Tier-2 gate mode for '{cleaned}' resolved to "
+        f"'{mode_val}' ({mode_label}, reason={reason}).\n"
+        "Skipping export-test-evidence (no Gradle test suite execution or synthetic sprint XMLs required).\n"
+        f"Proceed directly to baseline_manager.py --tier2-mode auto "
+        f"(python3 tools/baseline_manager.py manifest {baseline_tag} --tier2-mode auto).\n"
+        "(Pass --force only if an explicit override is intended.)"
+    )
+
+
 def _extract_schicht_ticket_keys(
     repo_root: str,
     target_ref: str,
@@ -2111,6 +2158,47 @@ def _prepare_beta_local_configs(
     return True, staged_paths, hydrated_rels, "OK"
 
 
+def _build_beta_bump_commit_message(
+    ticket_key: Optional[str],
+    next_version_code: int,
+    beta_tag: str,
+    *,
+    agent_role: Optional[str] = None,
+    agent_model: Optional[str] = None,
+    reviewed_by: Optional[str] = None,
+    reviewer_model: Optional[str] = None,
+    reviewer_vendor: Optional[str] = None,
+    human_approved: Optional[str] = None,
+) -> str:
+    """Builds the versionCode bump commit message with canonical ATT-9525 agent trailers."""
+    commit_subject = (
+        f"{ticket_key}: bump versionCode to {next_version_code} for {beta_tag}"
+        if ticket_key
+        else f"chore(baseline): bump versionCode to {next_version_code} for {beta_tag}"
+    )
+    resolved_role = (
+        (agent_role or "").strip()
+        or (os.environ.get("ATT_AGENT_ROLE") or "").strip()
+        or (os.environ.get("AGENT_ROLE") or "").strip()
+        or (os.environ.get("JIRA_ACTOR") or "").strip()
+        or None
+    )
+    psl = _import_tool_module("parallel_sprint_lock")
+    full_msg = psl.format_commit_with_trailers(
+        commit_subject,
+        agent_role=resolved_role,
+        agent_model=agent_model,
+        reviewed_by=reviewed_by,
+        reviewer_model=reviewer_model,
+        reviewer_vendor=reviewer_vendor,
+        human_approved=human_approved,
+    )
+    valid, issues = psl.validate_commit_trailers(full_msg)
+    if not valid:
+        raise ValueError(f"Missing or invalid commit trailer(s): {', '.join(issues)}")
+    return full_msg
+
+
 def stage_beta_bundle(
     schicht_name: str,
     ticket_key: Optional[str] = None,
@@ -2126,6 +2214,12 @@ def stage_beta_bundle(
     repo_root: str = ".",
     build_runner: Optional[Callable[[List[str], str], subprocess.CompletedProcess]] = None,
     secrets_checker: Optional[Callable[[str], Tuple[bool, str]]] = None,
+    agent_role: Optional[str] = None,
+    agent_model: Optional[str] = None,
+    reviewed_by: Optional[str] = None,
+    reviewer_model: Optional[str] = None,
+    reviewer_vendor: Optional[str] = None,
+    human_approved: Optional[str] = None,
 ) -> Tuple[bool, Dict[str, Any], str]:
     """
     REQ-PRO-144.2 / ATT-10162 / ATT-10320 (Option A):
@@ -2182,11 +2276,20 @@ def stage_beta_bundle(
         eff_cache_dir = os.path.abspath(os.path.expanduser(cache_dir or get_default_beta_bundle_dir()))
         bundle_dir = os.path.join(eff_cache_dir, bundle_dirname)
         latest_symlink = os.path.join(eff_cache_dir, "latest")
-        commit_msg = (
-            f"{clean_ticket}: bump versionCode to {next_vc} for {beta_tag}"
-            if clean_ticket
-            else f"chore(baseline): bump versionCode to {next_vc} for {beta_tag}"
-        )
+        try:
+            commit_msg = _build_beta_bump_commit_message(
+                clean_ticket,
+                next_vc,
+                beta_tag,
+                agent_role=agent_role,
+                agent_model=agent_model,
+                reviewed_by=reviewed_by,
+                reviewer_model=reviewer_model,
+                reviewer_vendor=reviewer_vendor,
+                human_approved=human_approved,
+            )
+        except ValueError as exc:
+            return False, plan, f"ERROR: Invalid commit trailer metadata: {exc}"
 
         with tempfile.TemporaryDirectory() as tmp_notes_dir:
             ok_notes, notes_rep, notes_msg = generate_beta_release_notes(
@@ -3367,6 +3470,11 @@ def main(argv: Optional[List[str]] = None) -> int:
     p_sb.add_argument("--max-keep", type=int, default=DEFAULT_MAX_ARCHIVED_BETA_BUNDLES, help="Max archived beta bundles to retain (default: 10)")
     p_sb.add_argument("--aab", default=DEFAULT_PLAY_RELEASE_AAB_REL, help="Path to built playRelease AAB")
     p_sb.add_argument("--mapping", default=DEFAULT_PLAY_RELEASE_MAPPING_REL, help="Path to playRelease R8 mapping.txt")
+    p_sb.add_argument("--as", dest="agent_role", default=None, help="Agent role for ATT-9525 commit trailers (defaults to ATT_AGENT_ROLE / AGENT_ROLE / JIRA_ACTOR / agent1)")
+    p_sb.add_argument("--agent-model", default=None, help="Agent model for ATT-9525 commit trailer (defaults to AGENT_MODEL / ATT_AGENT_MODEL / unspecified)")
+    p_sb.add_argument("--reviewed-by", default=None, help="Reviewed-by trailer override for ATT-9525 commit trailers")
+    p_sb.add_argument("--reviewer-model", default=None, help="Reviewer model for Reviewed-by ATT-9525 commit trailer")
+    p_sb.add_argument("--reviewer-vendor", default=None, help="Reviewer vendor for Reviewed-by ATT-9525 commit trailer")
     p_sb.add_argument("--json", action="store_true", help="Print JSON report")
 
     p_sra = sub.add_parser("stage-release-artifacts", help="Build, verify, and stage dual Play AAB and GitHub Open Source APK release artifacts (ATT-10385).")
@@ -3562,6 +3670,11 @@ def main(argv: Optional[List[str]] = None) -> int:
             aab_rel_path=args.aab,
             mapping_rel_path=args.mapping,
             repo_root=args.repo_root,
+            agent_role=args.agent_role,
+            agent_model=args.agent_model,
+            reviewed_by=args.reviewed_by,
+            reviewer_model=args.reviewer_model,
+            reviewer_vendor=args.reviewer_vendor,
         )
         print(json.dumps(report, indent=2, ensure_ascii=False) if args.json else msg, file=sys.stdout if ok else sys.stderr)
         return 0 if ok else 1

@@ -24,6 +24,7 @@ import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
@@ -233,5 +234,43 @@ class PolarRawTelemetryPrunerTest {
         assertEquals("Post-reset pruneExpiredSidecarsAsync must schedule cleanly", 1, secondChildren.size)
         scheduler.advanceUntilIdle()
         assertTrue("Post-reset pruneExpiredSidecarsAsync job must complete cleanly", secondChildren.single().isCompleted)
+    }
+
+    @Test
+    @Tst("TST-EXP-056.3")
+    fun radarRawSidecar_hasSidecarDeleteAndRetentionPruneInclSalvageAndRecoveredTmp() {
+        val nowMs = System.currentTimeMillis()
+        val msPerDay = 24L * 60L * 60L * 1000L
+        val dateFormat = SimpleDateFormat("yyyy-MM-dd_HHmmss", Locale.US)
+
+        val recentBase = dateFormat.format(Date(nowMs - (5L * msPerDay)))
+        val oldBase = dateFormat.format(Date(nowMs - (40L * msPerDay)))
+
+        val recentRadar = File(rawDir, "$recentBase.radar_raw.csv.gz").apply { writeText("recent radar") }
+        val recentRadarSalvage = File(rawDir, "$recentBase.radar_raw.csv.gz.tmp.salvage").apply { writeText("recent salvage") }
+        val oldRadar = File(rawDir, "$oldBase.radar_raw.csv.gz").apply { writeText("old radar") }
+        val oldRadarTmp = File(rawDir, "$oldBase.radar_raw.csv.gz.tmp").apply { writeText("old tmp") }
+        val oldRadarSalvage = File(rawDir, "$oldBase.radar_raw.csv.gz.salvage").apply { writeText("old salvage") }
+        val oldRadarRecoveredTmp = File(rawDir, "$oldBase.radar_raw.csv.gz.recovered.tmp").apply { writeText("old rec tmp") }
+
+        assertTrue("hasSidecar must detect .radar_raw.csv.gz", PolarRawTelemetryPruner.hasSidecar(context, recentBase))
+
+        val pruned = PolarRawTelemetryPruner.pruneExpiredSidecars(
+            context = context,
+            policy = RawSensorRetentionPolicy.DAYS_30,
+            nowEpochMs = nowMs
+        )
+        assertEquals(4, pruned)
+        assertTrue("Recent radar sidecar must be kept", recentRadar.exists())
+        assertTrue("Recent radar salvage must be kept", recentRadarSalvage.exists())
+        assertFalse(oldRadar.exists())
+        assertFalse(oldRadarTmp.exists())
+        assertFalse(oldRadarSalvage.exists())
+        assertFalse(oldRadarRecoveredTmp.exists())
+
+        assertTrue(PolarRawTelemetryPruner.deleteSidecar(context, recentBase))
+        assertFalse(recentRadar.exists())
+        assertFalse(recentRadarSalvage.exists())
+        assertFalse(PolarRawTelemetryPruner.hasSidecar(context, recentBase))
     }
 }

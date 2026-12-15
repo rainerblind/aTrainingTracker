@@ -1,16 +1,16 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.97  
-**Status**: Approved  
+**Version**: 1.0.99  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Requirements**: 55
+**Total Requirements**: 56
 
 ---
 
@@ -1823,10 +1823,44 @@
 
 ---
 
+### REQ-EXP-056: Opt-In Synchronized Raw Cycling Radar Telemetry Sidecars (`.radar_raw.csv.gz`) for Offline Analysis (`ATT-10547`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-056`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-DEX-001`, `SYSREQ-DEX-004`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `RadarRawTelemetryRecorder.kt`, `RadarRawSidecarRecovery.kt`, `RadarRawTelemetryRow.kt`, `RawSensorSidecarFiles.kt`, `BTLERadarDevice.java`, `ANTBikeRadarDevice.kt`, `TrackerService.java`, `SensorDiagnosticBundlePackager.kt`
+- **Localization Parity**: `N/A — 0 string changes`
+- **Rationale**: Recording raw cycling radar frames alongside smartphone raw IMU/GNSS telemetry (`REQ-EXP-045`) on the identical monotonic `CLOCK_BOOTTIME` (`elapsedRealtimeNs`) timebase enables deterministic offline correlation, latency measurement, curve-compensation tuning, static mount-angle analysis, and real-world replay without bloating `WorkoutSamples.db` (`ATT-10547`, Epic `ATT-1286`).
+- **Description**:
+  1. *Zero-Overhead Opt-In Guard & Bounded Lazy Session Recording (`REQ-EXP-056.1`)*: The radar sidecar recorder SHALL allocate zero background writer resources and create zero `.radar_raw.csv.gz` or `.tmp` files while the existing *"Record Smartphone Raw Telemetry"* opt-in preference (`recordSmartphoneRawTelemetryEnabled`) is disabled (default `false`), and when enabled during an active workout lazily open `files/raw_sensor/<fileBaseName>.radar_raw.csv.gz.tmp` strictly upon the first radar frame (or salvaged resume rows), buffer frames non-blockingly under drop-oldest backpressure with dropped-frame accounting, flush compressed output periodically (at least every `256` rows or `5 s`), and atomically finalize `.tmp` to `.radar_raw.csv.gz` upon session stop while discarding zero-row sessions cleanly.
+  2. *Synchronized Multi-Transport Wire & Target Schema (`REQ-EXP-056.2`)*: During active opt-in workout recording, the system SHALL capture incoming cycling radar frames from BLE V2 (`6a4e3204`), BLE V1 (`6a4e3203`), and ANT+ (`0x28` Pages `0x30`/`0x31`) asynchronously without blocking transport callbacks, writing a `# metadata:` header followed by an 18-column CSV schema containing unified `CLOCK_BOOTTIME` (`elapsedRealtimeNs`), wall-clock `epochMs`, monotonic `frameSeq`, protocol tag (`BLE_V2`, `BLE_V1`, `ANT_PLUS`), sanitized `sourceId`, raw wire `payloadHex`, `targetCount`, `targetIndex`, and decoded per-target fields (`targetId`, `rangeMeters`, `lateralOffsetMeters`, `approachSpeedMps`, `lateralSpeedMps`, `widthMeters`, `lengthMeters`, `vehicleSizeCategory`, `threatLevel`, `laneState`).
+  3. *Crash Salvage, Export, Retention & Cascade Deletion Parity (`REQ-EXP-056.3`)*: Across workout resume, `FileFormat.RAW_SENSOR` export (Local Downloads, Dropbox, Google Drive), diagnostic bundle packaging, rolling retention pruning, and single/bulk workout cascade deletion, the system SHALL salvage intact validated CSV rows from crash-truncated `.radar_raw.csv.gz.tmp` archives (discarding partial trailing bytes), export finalized `.radar_raw.csv.gz` archives alongside `.polar_raw.csv.gz` and `.phone_raw.csv.gz`, and delete or prune all radar sidecar, `.tmp`, and `.salvage` artifacts symmetrically.
+  4. *Mid-Workout Disconnect, Reconnect & Transport-Switch Resilience (`REQ-EXP-056.4`)*: When a cycling radar disconnects and reconnects mid-workout or switches between BLE and ANT+ transports during an active recording session, the workout-scoped radar sidecar session SHALL remain open without crashing or losing the active writer, continue appending subsequent frames with monotonic `frameSeq` and per-frame protocol/source attribution, and finalize a valid RFC-1952 gzip archive upon workout end.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-EXP-056` extending `REQ-EXP-045` (`ATT-9348`, smartphone raw sidecars) and `REQ-EXP-044` (`ATT-8020`, `FileFormat.RAW_SENSOR` export & diagnostic ZIP) across `banalservice/devices/raw/`, `BTLERadarDevice.java`, `ANTBikeRadarDevice.kt`, `TrackerService.java`, `RawSensorSidecarFiles.kt`, and `SensorDiagnosticBundlePackager.kt`.
+2. *Historical Origin & Commit Trace*: `ATT-8019`/`ATT-8020` created `files/raw_sensor/`, `FileFormat.RAW_SENSOR`, and `PolarRawTelemetryPruner`; `ATT-9348` introduced `RawSensorSidecarFiles` and `CLOCK_BOOTTIME` `.phone_raw.csv.gz` sidecars; `ATT-9578` (`REQ-SET-131`) added O(1) non-blocking `isRecordSmartphoneRawTelemetryEnabled`; `ATT-10115` (`REQ-SET-147.3`) introduced `RawSidecarAtomicFileMover` and outside-lock session draining.
+3. *Root Reason for Existing Formulation*: High-frequency raw telemetry is persisted outside SQLite to prevent `WorkoutSamples.db` bloat, with strict opt-in gating and bounded drop-oldest queues protecting live sensor callbacks.
+4. *Preservation of Core Invariants*: Zero SQLite schema changes; zero changes to `.polar_raw.csv.gz` / `.phone_raw.csv.gz` schemas, `FileFormat.RAW_SENSOR` enum, `includeGps` privacy gating for `.phone_raw.csv.gz`, or live radar alert/overlay/1-Hz scalar behavior.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `recordSmartphoneRawTelemetryEnabled` is `false` (default), *When* a workout runs with active BLE V2/V1 or ANT+ radar frames, *Then* zero `.radar_raw.csv.gz` or `.tmp` files are created and zero recorder coroutines/channels/per-frame objects are allocated.
+• *Given* `recordSmartphoneRawTelemetryEnabled` is `true` and a workout is actively recording, *When* BLE V2 (`6a4e3204`), BLE V1 (`6a4e3203`), and ANT+ (`0x30`/`0x31`) frames arrive, *Then* frames write asynchronously to `files/raw_sensor/<fileBaseName>.radar_raw.csv.gz` with `elapsedRealtimeNs`, `epochMs`, `frameSeq`, protocol tag, wire hex, and decoded target fields without blocking GATT/ANT callbacks, while non-radar rides leave zero files.
+• *Given* a crash-truncated `.radar_raw.csv.gz.tmp` or finalized `.radar_raw.csv.gz`, *When* resume salvage, `RawSensorSidecarFiles.resolveExportableSidecars()`, retention pruning, diagnostic bundling, or workout cascade deletion executes, *Then* intact rows salvage cleanly, finalized radar sidecars export alongside Polar/Phone sidecars, and pruning/cascade deletion removes all `.radar_raw.csv.gz*` artifacts.
+• *Given* a radar disconnects/reconnects or switches between BLE and ANT+ mid-workout, *When* recording resumes and stops, *Then* no crash or dropped writer occurs and the finalized gzip archive decompresses cleanly with chronologically valid CSV rows across both transports.
+
+**Invariants**: Zero SQLite schema migrations; zero UI/string changes (`0` localization deltas); zero impact on live radar alerts, overlay, or 1-Hz scalar sensors; `full_backup_content.xml` / `data_extraction_rules.xml` continue excluding `raw_sensor`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.99` | 2026-12-14 | Lane 3 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Promoted `REQ-EXP-056` (`.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10556`) PASS implementation across `RadarRawTelemetryRow.kt` (`485`), `RadarRawSidecarRecovery.kt` (`278`), `RadarRawTelemetryRecorder.kt` (`611`), `RawSensorSidecarFiles.kt` (`191`), `BTLERadarDevice.java` (`1,489/1,500`), `ANTBikeRadarDevice.kt` (`720`), `TrackerService.java` (`3,205/3,220`), and `SensorDiagnosticBundlePackager.kt` (`240`), `148/148` Tier-1 targeted & contract tests PASS across `10` suites (`0` fail/err/skip), `0` compiler warnings on modified files, live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` (`ATT-10547_emulator_smoke.png`, `0` phantom `raw_sensor` files on default opt-out), SWE.2/SWE.3/SYS.2 doc grounding, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10547/`). |
+| `1.0.98` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Added `[Planned]` `REQ-EXP-056` (`.1`–`.4`, `SYSREQ-TRK-001`, `SYSREQ-DEX-001`, `SYSREQ-DEX-004`, Q1–Q5 compliant) for opt-in `CLOCK_BOOTTIME`-synchronized `.radar_raw.csv.gz` sidecar recording across BLE V2 (`6a4e3204`), BLE V1 (`6a4e3203`), and ANT+ (`0x30`/`0x31`), crash `.tmp` salvage, `RAW_SENSOR` export/pruning/cascade-deletion parity, and disconnect/transport-switch resilience (`N/A - 0 string changes`). |
 | `1.0.97` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Promoted `REQ-MIG-067` (`.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10468`) PASS implementation across `SecureZipExtractor.kt` (`429/435`), `SafDirectoryScanner.kt` (`146/150`), `BackupRestoreViewModel.kt` (`1,284/1,290`), `ImportMappingDialog.kt` (`184/185`), `ImportBackupTabsScreen.kt` (`1,305/1,310`), `AutoImportTabContent.kt` (`476/480`), `BackupTabContent.kt` (`395/395`), and 9-locale `values*/strings_migration.xml` (`33` keys), `:app:detekt` `0` findings, `0` production compiler warnings, Tier-1 targeted & localization/contract unit/Compose tests PASS, live `emulator-5554` 4-tab visual verification (`CRASH_LOGCAT_CLEAN`, 4 `Rule 8.5`-inspected screenshots), and `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10200/`). |
 | `1.0.96` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Gate 3 (`ATT-10468`) Rev 1 alignment on `[Planned]` `REQ-MIG-067`: added control-char (`0x00..0x1F`, `0x7F`), Windows drive-prefix (`^[A-Za-z]:`, preserving ISO timestamps), and dangling/existing symlink rejection + try-scoped sanitization; balanced semaphore/atomic dequeue & exception-safe `createBackup`/`restoreFrom*` (`Unit` return preserved); `SafDirectoryScanner` active cancellation propagation; `total <= 0 -> 0f` progress guard; and `Rule 82` nullable async hydration with disabled `OK` until loaded in `ImportMappingDialog`. |
 | `1.0.95` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Added `[Planned]` `REQ-MIG-067` (`.1`–`.5`, `SYSREQ-DEX-002`, `SYSREQ-DEX-004`, `SYSREQ-DEX-005`, `SYSREQ-DEX-006`) for SAF `DISPLAY_NAME` path-traversal sanitization & temp cleanup, cancellation-safe `interactionSemaphore` & atomic queue CAS, `Locale.ROOT` `.FIT` parity & `CancellationException` propagation, decoupled cloud tab gating, Main-thread `onBackupReady`, NaN-safe progress, non-1970 timestamp guard, off-Main Compose/SAF I/O, keyed `ImportMappingDialog`, and 9-locale `strings_migration.xml` parity (`33` keys). |

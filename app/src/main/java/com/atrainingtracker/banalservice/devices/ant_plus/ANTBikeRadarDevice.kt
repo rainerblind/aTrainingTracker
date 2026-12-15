@@ -41,6 +41,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarThreatState
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
+import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -187,9 +188,16 @@ class ANTBikeRadarDevice(
                 MessageFromAntType.ACKNOWLEDGED_DATA -> {
                     val broadcastMsg = BroadcastDataMessage(messageParcel)
                     val payloadCopy = broadcastMsg.payload?.clone()
+                    val recordingActive = RadarRawTelemetryRecorder.isRecordingActive()
+                    val rxElapsedNs = if (recordingActive) {
+                        RadarRawTelemetryRecorder.currentElapsedRealtimeNanos()
+                    } else {
+                        0L
+                    }
+                    val rxEpochMs = if (recordingActive) System.currentTimeMillis() else 0L
                     handler.post {
                         if (isShutDown) return@post
-                        decodeBroadcastData(payloadCopy)
+                        decodeBroadcastData(payloadCopy, rxElapsedNs, rxEpochMs)
                         if (isSearching) {
                             notifyStopSearching(true)
                         }
@@ -303,17 +311,18 @@ class ANTBikeRadarDevice(
         }
     }
 
-    fun decodeBroadcastData(payload: ByteArray?) {
+    @JvmOverloads
+    fun decodeBroadcastData(payload: ByteArray?, rxElapsedNs: Long = 0L, rxEpochMs: Long = 0L) {
         if (payload == null || payload.size < 8) return
         lastPacketReceivedRealtimeMs = SystemClock.elapsedRealtime()
 
         val pageNumber = payload[0].toInt() and 0xFF
         when (pageNumber) {
             PAGE_RADAR_TARGETS_1_4 -> {
-                parseTargetsPage(payload, baseId = 0)
+                parseTargetsPage(payload, baseId = 0, rxElapsedNs = rxElapsedNs, rxEpochMs = rxEpochMs)
             }
             PAGE_RADAR_TARGETS_5_8 -> {
-                parseTargetsPage(payload, baseId = 4)
+                parseTargetsPage(payload, baseId = 4, rxElapsedNs = rxElapsedNs, rxEpochMs = rxEpochMs)
             }
             PAGE_SYSTEM_STATUS -> {
                 parseSystemStatus(payload)
@@ -330,31 +339,23 @@ class ANTBikeRadarDevice(
         }
     }
 
-    private fun parseTargetsPage(payload: ByteArray, baseId: Int) {
-        // Restart 3.5s watchdog
-        handler.removeCallbacks(watchdogRunnable)
-        handler.postDelayed(watchdogRunnable, WATCHDOG_TIMEOUT_MS)
+    private data class RawTarget(
+        val rawRange: Int,
+        val rawSpeed: Int,
+        val threatLevel: ThreatLevel,
+        val laneState: LaneState,
+        val lateralOffsetMeters: Float?,
+        val distanceMeters: Float,
+        val approachSpeedMps: Float
+    )
 
+    private fun decodeRawTargetsFromPage(payload: ByteArray): MutableList<RawTarget> {
         val threatByte = payload[1].toInt() and 0xFF
         val sideByte = payload[2].toInt() and 0xFF
-
         val rangeBits = ((payload[3].toLong() and 0xFFL)) or
-                ((payload[4].toLong() and 0xFFL) shl 8) or
-                ((payload[5].toLong() and 0xFFL) shl 16)
-
-        val speedBits = ((payload[6].toInt() and 0xFF)) or
-                ((payload[7].toInt() and 0xFF) shl 8)
-
-        data class RawTarget(
-            val rawRange: Int,
-            val rawSpeed: Int,
-            val threatLevel: ThreatLevel,
-            val laneState: LaneState,
-            val lateralOffsetMeters: Float?,
-            val distanceMeters: Float,
-            val approachSpeedMps: Float
-        )
-
+            ((payload[4].toLong() and 0xFFL) shl 8) or
+            ((payload[5].toLong() and 0xFFL) shl 16)
+        val speedBits = ((payload[6].toInt() and 0xFF)) or ((payload[7].toInt() and 0xFF) shl 8)
         val rawTargets = mutableListOf<RawTarget>()
 
         for (i in 0..3) {
@@ -365,43 +366,53 @@ class ANTBikeRadarDevice(
 
             // REQ-CON-040.2: Accept 0-bin targets at 0.0m (rawRange == 0) when threatLevelBits > 0
             if (threatLevelBits > 0) {
-                val distanceMeters = rawRange * 3.125f
-                val approachSpeedMps = rawSpeed * 3.04f
-                val threatLevel = when (threatLevelBits) {
-                    1 -> ThreatLevel.APPROACHING
-                    2 -> ThreatLevel.FAST_APPROACHING
-                    else -> ThreatLevel.NONE
-                }
-                val laneState = when (threatSideBits) {
-                    0 -> LaneState.IN_RIDER_LANE
-                    1, 2 -> LaneState.PASSING_LANE
-                    else -> LaneState.UNKNOWN
-                }
-                val lateralOffsetMeters = when (threatSideBits) {
-                    0 -> 0.0f
-                    1 -> 1.5f // right
-                    2 -> -1.5f // left
-                    else -> null
-                }
-
                 rawTargets.add(
                     RawTarget(
                         rawRange = rawRange,
                         rawSpeed = rawSpeed,
-                        threatLevel = threatLevel,
-                        laneState = laneState,
-                        lateralOffsetMeters = lateralOffsetMeters,
-                        distanceMeters = distanceMeters,
-                        approachSpeedMps = approachSpeedMps
+                        threatLevel = when (threatLevelBits) {
+                            1 -> ThreatLevel.APPROACHING
+                            2 -> ThreatLevel.FAST_APPROACHING
+                            else -> ThreatLevel.NONE
+                        },
+                        laneState = when (threatSideBits) {
+                            0 -> LaneState.IN_RIDER_LANE
+                            1, 2 -> LaneState.PASSING_LANE
+                            else -> LaneState.UNKNOWN
+                        },
+                        lateralOffsetMeters = when (threatSideBits) {
+                            0 -> 0.0f
+                            1 -> 1.5f // right
+                            2 -> -1.5f // left
+                            else -> null
+                        },
+                        distanceMeters = rawRange * 3.125f,
+                        approachSpeedMps = rawSpeed * 3.04f
                     )
                 )
             }
         }
-
-        // Sort incoming targets by range ascending (closest first)
         rawTargets.sortBy { it.distanceMeters }
+        return rawTargets
+    }
 
+    private fun parseTargetsPage(
+        payload: ByteArray,
+        baseId: Int,
+        rxElapsedNs: Long = 0L,
+        rxEpochMs: Long = 0L
+    ) {
+        // Restart 3.5s watchdog
+        handler.removeCallbacks(watchdogRunnable)
+        handler.postDelayed(watchdogRunnable, WATCHDOG_TIMEOUT_MS)
+
+        val rawTargets = decodeRawTargetsFromPage(payload)
         val assignedTrackIds = mutableSetOf<Int>()
+        val pageTargets = if (RadarRawTelemetryRecorder.isRecordingActive()) {
+            ArrayList<RadarTarget>(rawTargets.size)
+        } else {
+            null
+        }
 
         for (raw in rawTargets) {
             val rNew = raw.distanceMeters
@@ -434,6 +445,7 @@ class ANTBikeRadarDevice(
                 laneState = raw.laneState
             )
             activeTargets[trackId] = target
+            pageTargets?.add(target)
         }
 
         // Evict unassigned tracks from reporting page bank (REQ-CON-040.1)
@@ -444,6 +456,12 @@ class ANTBikeRadarDevice(
         for (id in evictedTrackIds) {
             activeTracks.remove(id)
             activeTargets.remove(id)
+        }
+
+        if (pageTargets != null) {
+            RadarRawTelemetryRecorder.recordAntPlusFrame(
+                antDeviceNumber, payload, pageTargets, rxElapsedNs, rxEpochMs
+            )
         }
 
         publishTargets()

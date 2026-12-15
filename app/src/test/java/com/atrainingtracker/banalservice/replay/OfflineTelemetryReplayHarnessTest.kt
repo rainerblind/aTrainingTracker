@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079, TST-FIL-085
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079, TST-FIL-085, TST-FIL-087
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -3887,6 +3887,273 @@ class OfflineTelemetryReplayHarnessTest {
             val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
             println("ATT-10481_31: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
             assertTrue("#31 wheel-sensor ERTS distance must stay in 1767..2067 m (was $ertsDist m)", ertsDist in 1_767.0..2_067.0)
+        }
+    }
+
+    // REQ-FIL-087.3 / TST-FIL-087.3 (ATT-10480): Always-on synthetic hilly trail replay + conditional paired
+    // Pixel 10 + Polar H10 captures (#9 2026-12-09_195501 front hip, #8 2026-12-07_173436 rear hip,
+    // #55 2026-11-26_162202 Salomon front belt, and conditional 2026-12-12_135458) verifying uphill GCT
+    // resilience, physiological speed/slope correlation signs, and zero VO/GCTB/carriage regression.
+    @Tst("TST-FIL-087.3")
+    @Test
+    fun replay_pairedHillyRunsJosefshuetteRauskommenAndFrontBelt_eliminatesUphillGctCollapseAndSignInversion_tstFil087_3() {
+        fun pearson(xs: List<Double>, ys: List<Double>): Double {
+            if (xs.size < 2 || xs.size != ys.size) return 0.0
+            val mx = xs.average(); val my = ys.average()
+            var num = 0.0; var dx2 = 0.0; var dy2 = 0.0
+            for (i in xs.indices) {
+                val dx = xs[i] - mx; val dy = ys[i] - my
+                num += dx * dy; dx2 += dx * dx; dy2 += dy * dy
+            }
+            val den = kotlin.math.sqrt(dx2 * dy2)
+            return if (den > 0.0) num / den else 0.0
+        }
+
+        // 1. Always-on synthetic hilly trail run through OfflineTelemetryReplayHarness (90 s: 30 s +9% uphill
+        //    minimal-flight low-amplitude -> 30 s 0% flat -> 30 s -9% downhill high-amplitude with belt whip)
+        val baseEpochMs = 1_797_200_000_000L
+        val lat0 = 48.5500; val lon0 = 9.0500; val degPerMeterLat = 1.0 / 111_132.0
+        val synRows = ArrayList<PhoneRawTelemetryRow>(15_000)
+        synRows.add(PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 1.0, BSportType.RUN.ordinal.toDouble(), -1.0))
+        var distM = 0.0
+        var altM = 400.0
+        var nextStepMs = 360L
+        data class SynSeg(
+            val slopePct: Double,
+            val speedMps: Double,
+            val stepSec: Double,
+            val gctSec: Double,
+            val ampScale: Double,
+            val whipDip: Double,
+            val roundedUphill: Boolean = false
+        )
+        for (sec in 0 until 90) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val (slopePct, speedMps, stepSec, gctSec, ampScale, whipDip, roundedUphill) = when {
+                sec < 30 -> SynSeg(+9.0, 1.95, 0.366, 0.258, 0.88, 0.0, roundedUphill = true)
+                sec < 60 -> SynSeg(0.0, 2.70, 0.358, 0.238, 1.00, 0.0)
+                else -> SynSeg(-9.0, 3.30, 0.350, 0.212, 1.00, 2.2)
+            }
+            if (sec > 0) {
+                distM += speedMps
+                altM += speedMps * (slopePct / 100.0)
+            }
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat0 + distM * degPerMeterLat, lon0, altM, speedMps, 0.0, 4.0))
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 960.0, altM))
+            for (k in 0 until 100) {
+                val sMs = sec * 1_000L + k * 10L
+                val sNs = sMs * 1_000_000L
+                val tSec = sMs / 1_000.0
+                val phase = tSec % stepSec
+                val aUp = if (roundedUphill) {
+                    val w = 2.0 * PI * phase / stepSec
+                    9.80665 + ampScale * (12.0 * sin(w) + 2.5 * sin(2.0 * w - PI / 2.0))
+                } else {
+                    val baseUp = if (phase < gctSec) ((PI * 9.80665 * stepSec) / (2.0 * gctSec)) * sin(PI * phase / gctSec) else 0.0
+                    val whip = if (phase >= gctSec && whipDip > 0.0) {
+                        val fFrac = (phase - gctSec) / (stepSec - gctSec).coerceAtLeast(1e-3)
+                        -whipDip * sin(PI * fFrac)
+                    } else 0.0
+                    9.80665 + ampScale * (baseUp - 9.80665) + whip
+                }
+                if (k % 2 == 0) {
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.GYRO, 0.25 * sin(2.0 * PI * 1.4 * tSec), 0.10, 0.35 * sin(2.0 * PI * 1.4 * tSec)))
+                }
+                synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ACC, 0.3, 0.2, aUp))
+                if (sMs >= nextStepMs) {
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.STEP, 1.0))
+                    nextStepMs += (stepSec * 1_000.0).toLong()
+                }
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val synNonWaistLeaks = synRes.series.count {
+            it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null)
+        }
+        assertEquals("Zero non-waist leaks on synthetic hilly trail replay", 0, synNonWaistLeaks)
+        val synValid = synRes.series.filter { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.elapsedSec >= 10L }
+        assertTrue("Synthetic hilly trail must publish >= 50 GCT rows (got ${synValid.size})", synValid.size >= 50)
+        val synUpGct = synValid.filter { it.elapsedSec in 12L..29L }.map { it.phoneGctMs!! }
+        assertTrue("Synthetic uphill must have GCT samples", synUpGct.isNotEmpty())
+        assertTrue(
+            "Synthetic uphill mean GCT (${synUpGct.average()} ms) must stay in 235..265 ms",
+            synUpGct.average() in 235.0..265.0
+        )
+        val synRv = pearson(synValid.map { it.phoneGctMs!! }, synValid.map { it.ekfSpeedMps })
+        val synRslp = pearson(synValid.map { it.phoneGctMs!! }, synValid.map { it.ekfSlopePct })
+        println("ATT-10480_SYNTH: n=${synValid.size} upGct=${"%.1f".format(Locale.US, synUpGct.average())}ms rV=${"%.3f".format(Locale.US, synRv)} rSlp=${"%.3f".format(Locale.US, synRslp)}")
+        assertTrue("Synthetic hilly r(GCT, speed)=$synRv must be < -0.30", synRv < -0.30)
+        assertTrue("Synthetic hilly r(GCT, slope)=$synRslp must be > +0.30", synRslp > 0.30)
+
+        // Helper computing centered 30-s terrain slope (%) on replay rows for robust grade correlation
+        fun slope30sBySec(series: List<OneHzReplayRow>): Map<Long, Double> {
+            val bySec = series.associateBy { it.elapsedSec }
+            val out = HashMap<Long, Double>(series.size)
+            for (r in series) {
+                val p = bySec[r.elapsedSec - 15L] ?: continue
+                val n = bySec[r.elapsedSec + 15L] ?: continue
+                val ds = n.ekfDistanceM - p.ekfDistanceM
+                if (ds >= 20.0) out[r.elapsedSec] = 100.0 * (n.ekfAltitudeM - p.ekfAltitudeM) / ds
+            }
+            return out
+        }
+
+        // 2. Conditional paired real-world Pixel 10 + Polar H10 hilly captures
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+
+        // 2a. #9 Josefshütte front hip pocket (2026-12-09_195501)
+        val p9 = File(archiveDir, "2026-12-09_195501.phone_raw.csv.gz")
+        val h9 = File(archiveDir, "2026-12-09_195501.polar_raw.csv.gz")
+        if (p9.isFile && h9.isFile) {
+            val res9 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = p9, polarRawFiles = listOf(h9), config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val leaks9 = res9.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null) }
+            assertEquals("Zero nonWaistLeaks on #9 (2026-12-09_195501)", 0, leaks9)
+            val slp9 = slope30sBySec(res9.series)
+            val paired9 = res9.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.h10GctMs != null
+            }
+            val voPairs9 = res9.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneVoCm != null && it.h10VoCm != null
+            }
+            assertTrue("#9 expected > 1,500 paired GCT seconds (got ${paired9.size})", paired9.size > 1_500)
+            val bias9 = paired9.map { it.phoneGctMs!! - it.h10GctMs!! }.average()
+            val mae9 = paired9.map { kotlin.math.abs(it.phoneGctMs!! - it.h10GctMs!!) }.average()
+            val rH10_9 = pearson(paired9.map { it.phoneGctMs!! }, paired9.map { it.h10GctMs!! })
+            val voR9 = pearson(voPairs9.map { it.phoneVoCm!! }, voPairs9.map { it.h10VoCm!! })
+            val active9 = paired9.filter { it.ekfSpeedMps >= 1.2 && slp9.containsKey(it.elapsedSec) }
+            val rV9 = pearson(active9.map { it.phoneGctMs!! }, active9.map { it.ekfSpeedMps })
+            val rSlp9 = pearson(active9.map { it.phoneGctMs!! }, active9.map { slp9[it.elapsedSec]!! })
+            println(
+                "ATT-10480_JOSEFSHUETTE9: n=${paired9.size} phone=${"%.1f".format(Locale.US, paired9.map { it.phoneGctMs!! }.average())}ms " +
+                    "h10=${"%.1f".format(Locale.US, paired9.map { it.h10GctMs!! }.average())}ms " +
+                    "bias=${"%.2f".format(Locale.US, bias9)}ms mae=${"%.2f".format(Locale.US, mae9)}ms " +
+                    "rH10=${"%.3f".format(Locale.US, rH10_9)} rV=${"%.3f".format(Locale.US, rV9)} " +
+                    "rSlp=${"%.3f".format(Locale.US, rSlp9)} voR=${"%.3f".format(Locale.US, voR9)} leaks=$leaks9"
+            )
+            assertTrue("#9 |GCT bias|=$bias9 must be <= 8.0 ms", kotlin.math.abs(bias9) <= 8.0)
+            assertTrue("#9 GCT MAE=$mae9 must be <= 15.0 ms", mae9 <= 15.0)
+            assertTrue("#9 r(Phone, H10)=$rH10_9 must be >= 0.25", rH10_9 >= 0.25)
+            assertTrue("#9 r(GCT, speed)=$rV9 must be < -0.10", rV9 < -0.10)
+            assertTrue("#9 r(GCT, slope)=$rSlp9 must be >= 0.0", rSlp9 >= 0.0)
+            assertTrue("#9 VO r=$voR9 must stay >= 0.85", voR9 >= 0.85)
+        }
+
+        // 2b. #8 Rauskommen rear hip pocket (2026-12-07_173436)
+        val p8 = File(archiveDir, "2026-12-07_173436.phone_raw.csv.gz")
+        val h8 = File(archiveDir, "2026-12-07_173436.polar_raw.csv.gz")
+        if (p8.isFile && h8.isFile) {
+            val res8 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = p8, polarRawFiles = listOf(h8), config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val slp8 = slope30sBySec(res8.series)
+            val paired8 = res8.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.h10GctMs != null
+            }
+            val bias8 = paired8.map { it.phoneGctMs!! - it.h10GctMs!! }.average()
+            val mae8 = paired8.map { kotlin.math.abs(it.phoneGctMs!! - it.h10GctMs!!) }.average()
+            val rH10_8 = pearson(paired8.map { it.phoneGctMs!! }, paired8.map { it.h10GctMs!! })
+            val active8 = paired8.filter { it.ekfSpeedMps >= 1.2 && slp8.containsKey(it.elapsedSec) }
+            val rV8 = pearson(active8.map { it.phoneGctMs!! }, active8.map { it.ekfSpeedMps })
+            val rSlp8 = pearson(active8.map { it.phoneGctMs!! }, active8.map { slp8[it.elapsedSec]!! })
+            println(
+                "ATT-10480_RAUSKOMMEN8: n=${paired8.size} bias=${"%.2f".format(Locale.US, bias8)}ms " +
+                    "mae=${"%.2f".format(Locale.US, mae8)}ms rH10=${"%.3f".format(Locale.US, rH10_8)} " +
+                    "rV=${"%.3f".format(Locale.US, rV8)} rSlp=${"%.3f".format(Locale.US, rSlp8)}"
+            )
+            assertTrue("#8 |GCT bias|=$bias8 must stay <= 3.0 ms", kotlin.math.abs(bias8) <= 3.0)
+            assertTrue("#8 GCT MAE=$mae8 must be <= 8.0 ms", mae8 <= 8.0)
+            assertTrue("#8 r(Phone, H10)=$rH10_8 must be >= 0.25", rH10_8 >= 0.25)
+            assertTrue("#8 r(GCT, speed)=$rV8 must be < -0.05", rV8 < -0.05)
+        }
+
+        // 2c. #55 Salomon front waist belt (2026-11-26_162202)
+        val p55 = File(archiveDir, "2026-11-26_162202.phone_raw.csv.gz")
+        val csv55 = File("/home/rainer/Dropbox/apps/Workouts/CSV/2026-11-26_162202.csv")
+        if (p55.isFile && csv55.isFile) {
+            val res55 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = p55, config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val gtGct55 = HashMap<Long, Double>()
+            csv55.useLines { seq ->
+                val iter = seq.iterator()
+                if (iter.hasNext()) {
+                    val cols = iter.next().split(',').map { it.trim().trim('"') }
+                    val tIdx = cols.indexOf("TIME_TOTAL")
+                    val gctIdx = cols.indexOf("GROUND_CONTACT_TIME")
+                    while (iter.hasNext()) {
+                        val parts = iter.next().split(',').map { it.trim().trim('"') }
+                        if (tIdx >= 0 && gctIdx >= 0 && parts.size > maxOf(tIdx, gctIdx)) {
+                            val sec = parts[tIdx].toDoubleOrNull()?.toLong() ?: continue
+                            parts[gctIdx].toDoubleOrNull()?.let { gtGct55[sec] = it }
+                        }
+                    }
+                }
+            }
+            val slp55 = slope30sBySec(res55.series)
+            val paired55 = res55.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && gtGct55.containsKey(it.elapsedSec)
+            }
+            val bias55 = paired55.map { it.phoneGctMs!! - gtGct55[it.elapsedSec]!! }.average()
+            val mae55 = paired55.map { kotlin.math.abs(it.phoneGctMs!! - gtGct55[it.elapsedSec]!!) }.average()
+            val mean55 = paired55.map { it.phoneGctMs!! }.average()
+            val active55 = paired55.filter { it.ekfSpeedMps >= 1.2 && slp55.containsKey(it.elapsedSec) }
+            val rV55 = pearson(active55.map { it.phoneGctMs!! }, active55.map { it.ekfSpeedMps })
+            val rSlp55 = pearson(active55.map { it.phoneGctMs!! }, active55.map { slp55[it.elapsedSec]!! })
+            println(
+                "ATT-10480_FRONTBELT55: n=${paired55.size} mean=${"%.1f".format(Locale.US, mean55)}ms " +
+                    "bias=${"%.2f".format(Locale.US, bias55)}ms mae=${"%.2f".format(Locale.US, mae55)}ms " +
+                    "rV=${"%.3f".format(Locale.US, rV55)} rSlp=${"%.3f".format(Locale.US, rSlp55)}"
+            )
+            assertTrue("#55 |GCT bias|=$bias55 must stay <= 15.0 ms", kotlin.math.abs(bias55) <= 15.0)
+            assertTrue("#55 GCT MAE=$mae55 must stay <= 25.0 ms", mae55 <= 25.0)
+            assertTrue("#55 mean GCT=$mean55 must stay in 235..270 ms", mean55 in 235.0..270.0)
+            assertTrue("#55 r(GCT, speed)=$rV55 must be < 0.0", rV55 < 0.0)
+            assertTrue("#55 r(GCT, slope)=$rSlp55 must be > 0.0", rSlp55 > 0.0)
+        }
+
+        // 2d. Conditional 2026-12-12_135458 (when paired raw sidecars are present)
+        val p12 = File(archiveDir, "2026-12-12_135458.phone_raw.csv.gz")
+        val h12 = File(archiveDir, "2026-12-12_135458.polar_raw.csv.gz")
+        if (p12.isFile && h12.isFile) {
+            val res12 = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = p12, polarRawFiles = listOf(h12), config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val leaks12 = res12.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null) }
+            val slp12 = slope30sBySec(res12.series)
+            val paired12 = res12.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.h10GctMs != null
+            }
+            val voPairs12 = res12.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneVoCm != null && it.h10VoCm != null
+            }
+            val phoneMean12 = paired12.map { it.phoneGctMs!! }.average()
+            val h10Mean12 = paired12.map { it.h10GctMs!! }.average()
+            val bias12 = paired12.map { it.phoneGctMs!! - it.h10GctMs!! }.average()
+            val mae12 = paired12.map { kotlin.math.abs(it.phoneGctMs!! - it.h10GctMs!!) }.average()
+            val rH10_12 = pearson(paired12.map { it.phoneGctMs!! }, paired12.map { it.h10GctMs!! })
+            val voR12 = pearson(voPairs12.map { it.phoneVoCm!! }, voPairs12.map { it.h10VoCm!! })
+            val active12 = paired12.filter { it.ekfSpeedMps >= 1.2 && slp12.containsKey(it.elapsedSec) }
+            val rV12 = pearson(active12.map { it.phoneGctMs!! }, active12.map { it.ekfSpeedMps })
+            val rSlp12 = pearson(active12.map { it.phoneGctMs!! }, active12.map { slp12[it.elapsedSec]!! })
+            println(
+                "ATT-10480_20261212: n=${paired12.size} phoneMean=${"%.1f".format(Locale.US, phoneMean12)}ms " +
+                    "h10Mean=${"%.1f".format(Locale.US, h10Mean12)}ms bias=${"%.2f".format(Locale.US, bias12)}ms " +
+                    "mae=${"%.2f".format(Locale.US, mae12)}ms rH10=${"%.3f".format(Locale.US, rH10_12)} " +
+                    "rV=${"%.3f".format(Locale.US, rV12)} rSlp=${"%.3f".format(Locale.US, rSlp12)} " +
+                    "voR=${"%.3f".format(Locale.US, voR12)} leaks=$leaks12"
+            )
+            assertEquals("Zero nonWaistLeaks on 2026-12-12_135458", 0, leaks12)
+            assertTrue("2026-12-12_135458 phoneMean=$phoneMean12 must be in 235..280 ms", phoneMean12 in 235.0..280.0)
+            assertTrue("2026-12-12_135458 |GCT bias|=$bias12 must be <= 10.0 ms", kotlin.math.abs(bias12) <= 10.0)
+            assertTrue("2026-12-12_135458 GCT MAE=$mae12 must be <= 12.0 ms", mae12 <= 12.0)
+            assertTrue("2026-12-12_135458 VO r=$voR12 must stay >= 0.85", voR12 >= 0.85)
+            assertTrue("2026-12-12_135458 r(GCT, speed)=$rV12 must be < 0.0", rV12 < 0.0)
+            assertTrue("2026-12-12_135458 r(GCT, slope)=$rSlp12 must be > 0.0", rSlp12 > 0.0)
+            assertTrue("2026-12-12_135458 r(Phone, H10)=$rH10_12 must be > 0.0", rH10_12 > 0.0)
         }
     }
 }

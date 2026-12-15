@@ -424,13 +424,86 @@ def parse_stage6_provenance_from_comments(comments):
     return jira_util.parse_stage6_provenance_from_comments(comments)
 
 
+def _is_valid_circuit_breaker_probe_reuse(occurrences, jira_util_mod, window_minutes=60):
+    """
+    Evaluate whether cross-ticket citations of a probe ID all fall within a valid
+    <= window_minutes (60-min) same-window Schicht circuit-breaker (ATT-10563).
+    Returns True strictly when:
+      1. All occurrences are `anthropic_upstream_outage` fallbacks,
+      2. At least one occurrence carries explicit circuit-breaker/timestamp provenance
+         (`probe_ts=...` or `circuit_breaker=...`), preventing historical KW49/KW50
+         untagged probe reuse from being excused, and
+      3. Every cross-ticket citation has a verifiable timestamp within `<= window_minutes`
+         of the earliest probe/comment timestamp (`origin_dt`).
+    """
+    if not occurrences:
+        return False
+    max_window_sec = float(window_minutes) * 60.0
+    parsed = []
+    has_cb_provenance = False
+    for issue_key, row_prov in occurrences:
+        row_fb = (row_prov.get("fallback") or "none").strip().lower()
+        if row_fb != "anthropic_upstream_outage":
+            return False
+        probe_dt = jira_util_mod._parse_jira_timestamp_utc(row_prov.get("probe_ts"))
+        comment_dt = jira_util_mod._parse_jira_timestamp_utc(row_prov.get("comment_created"))
+        cb_raw = str(row_prov.get("circuit_breaker") or "").strip().lower()
+        cb_active = cb_raw not in ("", "false", "0", "none")
+        if probe_dt is not None or cb_active:
+            has_cb_provenance = True
+        parsed.append({
+            "issue_key": issue_key,
+            "probe_dt": probe_dt,
+            "comment_dt": comment_dt,
+            "cb_active": cb_active,
+        })
+
+    if not has_cb_provenance:
+        return False
+
+    all_dts = [d for item in parsed for d in (item["probe_dt"], item["comment_dt"]) if d is not None]
+    if not all_dts:
+        return False
+    origin_dt = min(all_dts)
+
+    origin_ticket_keys = set()
+    for item in parsed:
+        if item["cb_active"]:
+            continue
+        verdict_dt = item["comment_dt"] or item["probe_dt"]
+        if verdict_dt is not None and abs((verdict_dt - origin_dt).total_seconds()) <= 300:
+            origin_ticket_keys.add(item["issue_key"])
+
+    for item in parsed:
+        is_origin_ticket = (not item["cb_active"]) and (item["issue_key"] in origin_ticket_keys)
+        if is_origin_ticket:
+            verdict_dt = item["comment_dt"] or item["probe_dt"]
+            if verdict_dt is None:
+                return False
+            delta_sec = (verdict_dt - origin_dt).total_seconds()
+            if delta_sec < -300 or delta_sec > max_window_sec:
+                return False
+        else:
+            if item["comment_dt"] is None:
+                return False
+            if not (item["cb_active"] or item["probe_dt"] is not None):
+                return False
+            delta_sec = (item["comment_dt"] - origin_dt).total_seconds()
+            if delta_sec < -300 or delta_sec > max_window_sec:
+                return False
+            if item["probe_dt"] is not None and (item["probe_dt"] - origin_dt).total_seconds() < -300:
+                return False
+    return True
+
+
 def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_path=None):
     """
-    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502) across Jira issues.
+    Compute Stage 6 second-vendor independence rate (ATT-9902 / ATT-9546 / ATT-10105 / ATT-10502 / ATT-10563) across Jira issues.
     Evaluates the latest [STAGE6-PROVENANCE ...] comment per ticket for verdict metrics, scans ALL Stage 6
     provenance rows per tier-a ticket for cross-ticket stale probe conversation ID reuse (ATT-10050 S-01 / Q50-02,
-    deduplicating per-ticket so intra-ticket bounce reuse is not double-counted), and optionally cross-checks
-    tier-a independent=false tickets against post_hoc_claude_rereview_queue.md (ATT-10501 / Q50-01).
+    deduplicating per-ticket so intra-ticket bounce reuse is not double-counted, and recognizing valid <= 60 min
+    same-window circuit-breaker citations per ATT-10563), and optionally cross-checks tier-a independent=false
+    tickets against post_hoc_claude_rereview_queue.md (ATT-10501 / Q50-01).
     `independent_stage6_rate` measures the Tier-A second-vendor independence percentage (0.0..100.0),
     or None when no Tier-A tickets carry Stage 6 provenance.
     """
@@ -444,7 +517,7 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         "anthropic_upstream_outage": 0,
         "unsanctioned_other": 0,
     }
-    probe_id_tickets = {}
+    probe_id_occurrences = {}
     all_tagged_total = 0
     all_independent = 0
     tier_a_non_independent_keys = []
@@ -510,11 +583,21 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
                 row_fb = (row_prov.get("fallback") or "none").strip().lower()
                 if row_fb not in ("", "none") or row_prov.get("probe_conv_id"):
                     for pid in jira_util.extract_stage6_probe_ids(row_prov):
-                        probe_id_tickets.setdefault(pid, set()).add(issue_key.upper())
+                        probe_id_occurrences.setdefault(pid, []).append((issue_key.upper(), row_prov))
             if plan_model or prov.get("conv_id"):
                 tier_a_verified_plan_model += 1
 
-    reused_probe_ids = sorted(pid for pid, tkeys in probe_id_tickets.items() if len(tkeys) >= 2)
+    cb_window_minutes = getattr(jira_util, "STAGE6_CIRCUIT_BREAKER_WINDOW_MINUTES", 60)
+    reused_probe_ids = []
+    circuit_breaker_probe_ids = []
+    for pid, occs in sorted(probe_id_occurrences.items()):
+        distinct_tickets = {k for k, _ in occs}
+        if len(distinct_tickets) < 2:
+            continue
+        if _is_valid_circuit_breaker_probe_reuse(occs, jira_util, window_minutes=cb_window_minutes):
+            circuit_breaker_probe_ids.append(pid)
+        else:
+            reused_probe_ids.append(pid)
     missing_from_queue_keys = (
         sorted(set(tier_a_non_independent_keys) - queue_key_set)
         if queue_key_set is not None
@@ -531,6 +614,8 @@ def compute_independent_stage6_metrics(issues, queued_ticket_keys=None, queue_pa
         "tier_a_outage_fallbacks": tier_a_fallback_by_reason["anthropic_upstream_outage"],
         "stale_probe_reuse_count": len(reused_probe_ids),
         "reused_probe_ids": reused_probe_ids,
+        "circuit_breaker_probe_reuse_count": len(circuit_breaker_probe_ids),
+        "circuit_breaker_probe_ids": circuit_breaker_probe_ids,
         "tier_a_verified_plan_model": tier_a_verified_plan_model,
         "all_tagged_total": all_tagged_total,
         "all_independent": all_independent,
@@ -816,18 +901,28 @@ def summarize_flake_register(
         return False
 
     by_test = {}
+    authentic_events = 0
     weekly_events = 0
     open_events = 0
+    not_a_flake_events = 0
+    closed_events = 0
     for rec in records:
         tid = str(rec.get("test_id") or "").strip()
         if not tid:
             continue
+        status = str(rec.get("root_cause_status") or "open").strip().lower()
+        if status == "not_a_flake":
+            not_a_flake_events += 1
+            continue
+        authentic_events += 1
         in_wk = _in_week(rec)
         if in_wk:
             weekly_events += 1
-        status = str(rec.get("root_cause_status") or "open").strip().lower()
         if status == "open":
             open_events += 1
+        elif status == "closed":
+            closed_events += 1
+            continue
         bucket = by_test.setdefault(tid, {
             "test_id": tid,
             "domain": rec.get("domain"),
@@ -861,9 +956,11 @@ def summarize_flake_register(
     repeat_offenders.sort(key=lambda r: (-r["occurrences"], -r["weekly_occurrences"], r["test_id"]))
 
     return {
-        "total_events": len(records),
+        "total_events": authentic_events,
         "weekly_events": weekly_events,
         "open_events": open_events,
+        "not_a_flake_events": not_a_flake_events,
+        "closed_events": closed_events,
         "unique_tests": len(by_test),
         "repeat_threshold": repeat_threshold,
         "repeat_offenders_count": len(repeat_offenders),
@@ -1329,10 +1426,12 @@ def render_scorecard_markdown(card):
                 f"outage={by_reason.get('anthropic_upstream_outage', 0)}, "
                 f"other={by_reason.get('unsanctioned_other', 0)}"
             )
+        cb_hits = int(prov.get("circuit_breaker_probe_reuse_count", 0) or 0)
+        cb_str = f" | `circuit_breaker_<=60m`: {cb_hits}" if cb_hits > 0 else ""
         lines.append(
             f"**Stage 6 Provenance (`Tier A`)**: `independent_stage6_rate`: {_fmt(prov.get('independent_stage6_rate'), '%')} "
             f"({prov.get('tier_a_independent', 0)}/{prov.get('tier_a_total', 0)}) | "
-            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str} | "
+            f"`fallback`: {prov.get('tier_a_fallback', 0)} (with `quota_probe`: {prov.get('tier_a_fallback_with_quota_probe', 0)}){reason_str}{cb_str} | "
             f"`verified_plan_model`: {prov.get('tier_a_verified_plan_model', 0)}/{prov.get('tier_a_total', 0)}"
         )
         outage_cnt = int(by_reason.get("anthropic_upstream_outage", prov.get("tier_a_outage_fallbacks", 0)) or 0)
