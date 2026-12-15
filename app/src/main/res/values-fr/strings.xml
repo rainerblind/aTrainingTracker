@@ -1541,7 +1541,7 @@
     <string name="tuning_post_workout_erts_smoothing_desc">Applique un lissage bidirectionnel Extended Rauch-Tung-Striebel à la trajectoire et au profil d\'altitude après l\'enregistrement de la séance.</string>
     <string name="tuning_show_ant_missing_adapter_warnings_title">Afficher les avertissements d\'adaptateur ANT+ manquant</string>
     <string name="tuning_show_ant_missing_adapter_warnings_desc">Afficher une boîte de dialogue d\'alerte lorsqu\'un capteur ANT+ est recherché mais qu\'aucun adaptateur n\'est détecté</string>
-    <string name="tuning_cat_aftermath">Aftermath et analyse de profil</string>
+    <string name="tuning_cat_aftermath">Post-séance et analyse de profil</string>
     <string name="tuning_profile_x_axis_title">Axe X du profil d\'altitude</string>
     <string name="tuning_profile_x_axis_desc">Sélectionner la métrique de l\'axe horizontal pour les graphiques d\'altitude.</string>
     <string name="tuning_profile_x_axis_distance">Distance</string>
