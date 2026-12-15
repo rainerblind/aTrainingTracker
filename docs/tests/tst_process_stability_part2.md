@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.209  
+**Version**: 1.0.210  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW49 @ 01b17236  
@@ -2145,7 +2145,7 @@
 
 ---
 
-### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`, `ATT-10515`)** [Verified]
+### TST-PRO-147: **Flake Register Detection, JSONL Persistence & Repeat-Offender Scorecard Suite (`ATT-10107`, `ATT-10515`, `ATT-10561`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Priority**: Medium
 - **Type**: Functional
@@ -2154,10 +2154,10 @@
 - **Component**: `tools/auto_gate.py`, `tools/method_scorecard.py`, `tools/verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_method_scorecard.py`, `tools/test_verify_requirement_governance.py`, `docs/engineering/metrics/flake_register.jsonl`, `.agents/rules/aspice_governance.md`
 - **Jira**: `ATT-10107`
 - **Test Description**:
-  1. *Same-Commit `FAIL->PASS` & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
-     • Verify `auto_gate.py` extracts failing JUnit class/method names from matched `TEST-{tc}.xml`, nested `TEST-{tc}$*.xml`, fresh failing `TEST-*.xml` files in `xml_dir`, and Gradle console lines (`Class > method FAILED`, JUnit4 `method(cls)`, resolving simple names against batch FQCNs) before falling back to batch status text (with `test_class = None`, `test_method = None` on unresolved `"Gradle ..."` banners), records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, detects same-commit `FAIL->PASS` transitions for Android and Python tests (plus overridden failing XMLs), appends schema-valid deduplicated JSONL rows to `docs/engineering/metrics/flake_register.jsonl` without failing `PASS`, suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
-  2. *Scorecard Repeat-Offender Surfacing (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
-     • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts and surface repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
+  1. *Same-Commit `FAIL->PASS`, Non-Test Wrapper Filtering & Overridden Failing XML Detection (`TST-PRO-147.1`, `tools/test_auto_gate.py`)*:
+     • Verify `auto_gate.py` extracts failing JUnit class/method names from matched `TEST-{tc}.xml`, nested `TEST-{tc}$*.xml`, fresh failing `TEST-*.xml` files in `xml_dir`, and Gradle console lines (`Class > method FAILED`, JUnit4 `method(cls)`, resolving simple names against batch FQCNs), records `FAIL` runs in `app/build/auto_gate_runs.jsonl`, filters out non-test wrapper/gate diagnostic messages (`Gradle ... exited non-zero`, `Missing diff-added/modified runnable test class`, XML parse/runner/blocked banners without a concrete JUnit/unittest test case) via `is_authentic_flake_test_id()` while still recording authentic JUnit (`ClassName#methodName` / `pkg.Class.method`) and Python (`file::Class.method` / `module.Class.test_method`) test cases on same-commit `FAIL->PASS` (and overridden failing XMLs), suppresses duplicate entries on repeated `PASS`, and surfaces a visible notice in markdown output. Tag `@tst("TST-PRO-147.1")`.
+  2. *Scorecard Repeat-Offender Surfacing & `not_a_flake`/`closed` Exclusion (`TST-PRO-147.2`, `tools/test_method_scorecard.py`)*:
+     • Verify `summarize_flake_register()`, `compute_scorecard()`, and `render_scorecard_markdown()` aggregate weekly/total flake counts, exclude `not_a_flake` and `closed` rows from open and repeat-offender counts (and `not_a_flake` from total/weekly counts), and surface authentic repeat offenders (`>= 2` entries) sorted deterministically while preserving compatibility when `flake_register.jsonl` is absent. Tag `@tst("TST-PRO-147.2")`.
   3. *Rule 2.7 Allowlist & Seeded Register Schema (`TST-PRO-147.3`, `tools/test_verify_requirement_governance.py`)*:
      • Verify `RETRO_ALLOWLIST_PATTERNS` permits `docs/engineering/metrics/flake_register.jsonl` during autonomous Ceremony 2 closes and verify the live seeded `flake_register.jsonl` parses cleanly with all Q49-06 and `ATT-10050` S-02 entries. Tag `@tst("TST-PRO-147.3")`.
 
@@ -3106,3 +3106,4 @@
 | `1.0.195` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-129`, `TST-PRO-130`, `TST-PRO-132` (`5/5` PASS), and `TST-PRO-147` (`60/60` `test_auto_gate.py` PASS) to `[Verified]` (`C50-05`/`G50-05`). |
 | `1.0.196` | 2026-12-13 | Lane 2 Author (`ATT-10512`, `--as agent1`) | `ATT-10512` | Updated and promoted `TST-PRO-125.1` and `TST-PRO-153` (`.1`, `.3`) to `[Verified]` (`@tst`-linked across `test_generate_test_evidence.py`, `test_auto_gate.py`, `test_verify_requirement_governance.py`, `test_parallel_sprint_lock.py`, and `test_method_scorecard.py`). |
 | `1.0.209` | 2026-12-15 | Lane 1 Author (`ATT-10562`, `--as agent1`) | `ATT-10562` | Updated `[Verified]` `TST-PRO-162` adding `TST-PRO-162.5` (`@tst`-linked in `tools/test_jira_util.py`, plus `tools/test_generate_test_evidence.py` and `tools/test_baseline_manager.py`) covering `merge-safety` fast-exit (`exit 0`, zero synthetic files), `daily` execution, `--release` / `--target weekly_*` bypass, and `--force` override. |
+| `1.0.210` | 2026-12-15 | Lane 1 Author (`ATT-10561`, `--as agent1`) | `ATT-10561` | Updated `[Verified]` `TST-PRO-147` (`.1`–`.2`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_method_scorecard.py`) verifying non-test Gradle wrapper / missing-class diagnostics are never logged to `flake_register.jsonl`, authentic JUnit/unittest tests still record cleanly, and `not_a_flake`/`closed` rows are excluded from open and repeat-offender scorecard counts. |

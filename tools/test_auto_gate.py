@@ -1475,9 +1475,134 @@ class TestAutoGate(unittest.TestCase):
                     changed_files=["app/src/test/java/com/example/ConsoleFlakeTest.kt"],
                     run_detekt=False,
                 )
-                self.assertEqual(len(r_fb_pass["flake_events"]), 1)
-                self.assertIsNone(r_fb_pass["flake_events"][0]["test_class"])
-                self.assertIsNone(r_fb_pass["flake_events"][0]["test_method"])
+                # ATT-10561: generic Gradle batch wrapper banner without a concrete test case is filtered out
+                self.assertEqual(r_fb_pass["flake_events"], [])
+
+    @tst("TST-PRO-147.1")
+    def test_non_test_wrapper_and_missing_class_diagnostics_excluded_from_flake_register(self):
+        """ATT-10561: Filter Gradle/gate/missing-class wrapper messages out of flake_register.jsonl while recording real tests."""
+        # 1. Helper classification across authentic JUnit/unittest IDs and non-test wrapper/diagnostic strings
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("com.example.FlakyTest.flakyCase", domain="android"))
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("FlakyTest#flakyCase", domain="android"))
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("com.example.OuterTest$Inner.nested[0]", domain="android"))
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("com.example.MyTest.given x when y", domain="android"))
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("tools/test_demo.py::TestDemo.test_one", domain="python"))
+        self.assertTrue(auto_gate.is_authentic_flake_test_id("tools.test_demo.TestDemo.test_one", domain="python"))
+
+        non_test_android = [
+            "Gradle :app:testDebugUnitTest batch 1/2 exited non-zero (rc=1; check compilation/test logs)",
+            "Missing diff-added/modified runnable test class(es) in junit_summary.json: com.example.FooTest, com.example.BarTest",
+            "Diff-added/modified runnable test class(es) recorded 0 executed tests in junit_summary.json: com.example.FooTest",
+            "junit_summary.json missing valid suites list for diff-modified test class(es): com.example.FooTest",
+            "TEST-com.example.BrokenTest.xml (XML parse error: syntax error)",
+            "BLOCKED: --write-bundle --skip-tests without --reuse-junit-xmls is prohibited",
+            "Selected 50 Android test suite(s), exceeding --max-dependent-suites=10.",
+            "Explicit --android-test-results-dir has no JUnit XML files: /tmp/xml",
+            "connectedDebugAndroidTest XML files contained 0 testcases.",
+            "com.example.ClassOnlyWithoutMethod",
+        ]
+        for msg in non_test_android:
+            self.assertFalse(auto_gate.is_authentic_flake_test_id(msg, domain="android"), msg)
+
+        non_test_python = [
+            "tools/test_demo.py (exit rc=1)",
+            "tools/test_demo.py (runner failed without structured JSON, rc=1)",
+            "tools/test_demo.py::module_load",
+            "BLOCKED: --advance-jira --skip-tests without --reuse-junit-xmls is prohibited",
+        ]
+        for msg in non_test_python:
+            self.assertFalse(auto_gate.is_authentic_flake_test_id(msg, domain="python"), msg)
+
+        # 2. Direct append_flake_register_entries also drops wrapper/missing-class entries
+        with tempfile.TemporaryDirectory() as tmp:
+            appended = auto_gate.append_flake_register_entries([
+                {
+                    "ticket_key": "ATT-10561", "commit_sha": "abc123", "domain": "android",
+                    "test_id": "Gradle :app:testDebugUnitTest batch 1/1 exited non-zero (rc=1; check compilation/test logs)",
+                    "failed_at_utc": "2026-12-14T10:00:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10561", "commit_sha": "abc123", "domain": "android",
+                    "test_id": "Missing diff-added/modified runnable test class(es) in junit_summary.json: com.example.FooTest",
+                    "failed_at_utc": "2026-12-14T10:00:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10561", "commit_sha": "abc123", "domain": "android",
+                    "test_id": "com.example.FlakyTest#flakyCase",
+                    "failed_at_utc": "2026-12-14T10:00:00+00:00",
+                },
+            ], repo_root=tmp)
+            self.assertEqual([e["test_id"] for e in appended], ["com.example.FlakyTest#flakyCase"])
+
+        # 3. End-to-end SAME_COMMIT_FAIL->PASS: mixed wrapper + missing-class + real Android & Python failures
+        with tempfile.TemporaryDirectory() as tmp:
+            with patch("auto_gate.get_head_sha", return_value="deadbeef10561"), \
+                 patch("auto_gate.run_android_tests", side_effect=[
+                     {
+                         "passed": False,
+                         "ran": 1,
+                         "failing_tests": [
+                             "Gradle :app:testDebugUnitTest batch 1/2 exited non-zero (rc=1; check compilation/test logs)",
+                             "Missing diff-added/modified runnable test class(es) in junit_summary.json: com.example.FooTest",
+                             "com.example.RealFlakyTest.flakyCase",
+                         ],
+                         "xml_files": [],
+                         "prior_failing_xml_tests": [],
+                         "details": "Failed",
+                     },
+                     {
+                         "passed": True,
+                         "ran": 1,
+                         "failing_tests": [],
+                         "xml_files": [],
+                         "prior_failing_xml_tests": [],
+                         "details": "1 passed",
+                     },
+                 ]), \
+                 patch("auto_gate.run_python_tests", side_effect=[
+                     {
+                         "passed": False,
+                         "ran": 1,
+                         "failing_tests": [
+                             "tools/test_broken.py (runner failed without structured JSON, rc=1)",
+                             "tools/test_real.py::RealPyTest.test_flaky",
+                         ],
+                         "details": "Failed",
+                     },
+                     {
+                         "passed": True,
+                         "ran": 1,
+                         "failing_tests": [],
+                         "details": "1 passed",
+                     },
+                 ]):
+                r_fail = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10561",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/RealFlakyTest.kt", "tools/test_real.py"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_fail["verdict"], "FAIL")
+
+                r_pass = auto_gate.run_automated_gates(
+                    ticket_key="ATT-10561",
+                    tier="tier-c",
+                    repo_root=tmp,
+                    changed_files=["app/src/test/java/com/example/RealFlakyTest.kt", "tools/test_real.py"],
+                    run_detekt=False,
+                )
+                self.assertEqual(r_pass["verdict"], "PASS")
+                logged_ids = {ev["test_id"] for ev in r_pass["flake_events"]}
+                self.assertEqual(
+                    logged_ids,
+                    {"com.example.RealFlakyTest.flakyCase", "tools/test_real.py::RealPyTest.test_flaky"},
+                )
+                reg_path = os.path.join(tmp, auto_gate.FLAKE_REGISTER_REL_PATH)
+                with open(reg_path, "r", encoding="utf-8") as rf:
+                    rows = [json.loads(line) for line in rf if line.strip()]
+                self.assertEqual(len(rows), 2)
+                self.assertTrue(all(r["test_class"] and r["test_method"] for r in rows))
 
     @tst("TST-PRO-148.1")
     def test_structured_python_unittest_runner_ignores_error_logs_and_emits_hashed_summary(self):

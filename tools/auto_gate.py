@@ -2534,20 +2534,92 @@ def _iso_week_from_utc(iso_ts):
         return f"{iso.year}-KW{iso.week:02d}"
 
 
+_NON_TEST_DIAGNOSTIC_PREFIXES = (
+    "BLOCKED:",
+    "Selected ",
+    "Gradle ",
+    "Missing diff-added",
+    "Diff-added/modified",
+    "junit_summary.json",
+    "Explicit --android-test-results-dir",
+    "connectedDebugAndroidTest ",
+    "Execution failed for task",
+    "FAILURE:",
+    "> Task ",
+)
+
+_NON_TEST_DIAGNOSTIC_SUBSTRINGS = (
+    "exited non-zero",
+    "(XML parse error:",
+    "(exit rc=",
+    "(runner failed without structured JSON",
+    "Missing diff-added/modified runnable test class",
+    "in junit_summary.json:",
+    "check compilation/test logs",
+)
+
+_ANDROID_CLASS_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.$]*$")
+_PYTHON_MODULE_FILE_RE = re.compile(r"^[A-Za-z0-9_./\\-]+\.py$")
+_PYTHON_DOTTED_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+$")
+_PYTHON_METHOD_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.]*(?:\s*\([^)]*\)|\[[^\]]+\])*$")
+
+
 def _split_test_id(test_id, domain="android"):
     raw = str(test_id or "").strip()
-    if not raw or raw.startswith(("Gradle ", "BLOCKED:", "Selected ")):
+    if not raw or raw.startswith(_NON_TEST_DIAGNOSTIC_PREFIXES) or any(
+        sub in raw for sub in _NON_TEST_DIAGNOSTIC_SUBSTRINGS
+    ):
         return None, None
     if "::" in raw:
         cls, method = raw.split("::", 1)
-        return cls, method
+        return cls.strip() or None, method.strip() or None
     if domain == "android":
+        if "#" in raw:
+            cls, method = raw.split("#", 1)
+            return cls.strip() or None, method.strip() or None
         head = re.sub(r"(?:\([^)]*\)|\[[^\]]*\])+$", "", raw)
         if "." in head:
             cls, _ = head.rsplit(".", 1)
+            if "." in cls and not cls.rsplit(".", 1)[-1][:1].isupper():
+                return raw, None
             method = raw[len(cls) + 1 :]
-            return cls, method
+            return cls.strip() or None, method.strip() or None
+    elif domain == "python" and _PYTHON_DOTTED_RE.match(raw) and not raw.endswith(".py"):
+        cls, method = raw.rsplit(".", 1)
+        return cls, method
     return raw, None
+
+
+def is_authentic_flake_test_id(test_id, domain="android"):
+    """
+    Return True iff test_id identifies a concrete JUnit or Python unittest test case
+    (with class/module and method) rather than a Gradle/gate/build wrapper diagnostic.
+    """
+    raw = str(test_id or "").strip()
+    if not raw:
+        return False
+    if raw.startswith(_NON_TEST_DIAGNOSTIC_PREFIXES) or any(
+        sub in raw for sub in _NON_TEST_DIAGNOSTIC_SUBSTRINGS
+    ):
+        return False
+    test_class, test_method = _split_test_id(raw, domain=domain)
+    if not test_class or not test_method:
+        return False
+    if domain == "python":
+        if test_method == "module_load":
+            return False
+        valid_cls = bool(
+            _PYTHON_MODULE_FILE_RE.match(test_class)
+            or _PYTHON_DOTTED_RE.match(test_class)
+            or test_class.isidentifier()
+        )
+        valid_method = bool(_PYTHON_METHOD_RE.match(test_method))
+        return valid_cls and valid_method
+    if not _ANDROID_CLASS_RE.match(test_class):
+        return False
+    if any(tok in test_method for tok in ("rc=", "/", "\\")):
+        return False
+    return True
 
 
 def _load_prior_same_commit_failures(ticket_key, commit_sha, repo_root=REPO_ROOT):
@@ -2609,6 +2681,12 @@ def append_flake_register_entries(entries, repo_root=REPO_ROOT):
     """
     if not entries:
         return []
+    filtered_entries = [
+        item for item in entries
+        if is_authentic_flake_test_id(item.get("test_id"), domain=item.get("domain", "android"))
+    ]
+    if not filtered_entries:
+        return []
     reg_path = os.path.join(repo_root, FLAKE_REGISTER_REL_PATH)
     os.makedirs(os.path.dirname(reg_path), exist_ok=True)
     seen = set()
@@ -2630,7 +2708,7 @@ def append_flake_register_entries(entries, repo_root=REPO_ROOT):
                     continue
     appended = []
     with open(reg_path, "a", encoding="utf-8") as fh:
-        for item in entries:
+        for item in filtered_entries:
             key = (
                 item.get("ticket_key"),
                 item.get("commit_sha"),
@@ -2693,13 +2771,15 @@ def record_same_commit_flakes_if_passed(result, prior_failing_xml_tests=None, re
     entries = []
     dedup_batch = set()
     for domain, test_id, fail_ts, mode in candidates:
-        if str(test_id).startswith(("BLOCKED:", "Selected ")):
+        if not is_authentic_flake_test_id(test_id, domain=domain):
             continue
         batch_key = (domain, test_id, fail_ts)
         if batch_key in dedup_batch:
             continue
         dedup_batch.add(batch_key)
         test_class, test_method = _split_test_id(test_id, domain=domain)
+        if not test_class or not test_method:
+            continue
         transition = "XML_FAIL_OVERRIDDEN->PASS" if mode == "overridden_failing_xml" else "SAME_COMMIT_FAIL->PASS"
         entries.append({
             "schema_version": "1.0.0",

@@ -981,6 +981,74 @@ class TestMethodScorecard(unittest.TestCase):
             "testCropWorkoutTailTrim_recomputesAllExtremaCaloriesLapsRrAndSkipsExport_tstWko041_3",
             repeat_ids,
         )
+        # ATT-10561: Non-test wrapper / missing-class diagnostics are reclassified as not_a_flake and never repeat-offenders
+        self.assertFalse(any("exited non-zero" in tid or "Missing diff-added" in tid for tid in repeat_ids))
+        self.assertGreaterEqual(summary.get("not_a_flake_events", 0), 28)
+
+    @tst("TST-PRO-147.2")
+    def test_summarize_flake_register_excludes_not_a_flake_and_closed_from_open_and_repeat_offenders(self):
+        """ATT-10561: not_a_flake and closed entries are excluded from open_events and repeat_offenders; not_a_flake excluded from total/weekly."""
+        with tempfile.TemporaryDirectory() as tmp:
+            reg = os.path.join(tmp, "flake_register.jsonl")
+            entries = [
+                # 3x not_a_flake wrapper lines -> must be excluded completely
+                {
+                    "ticket_key": "ATT-10167", "commit_sha": "c1", "domain": "android",
+                    "test_id": "Gradle :app:testDebugUnitTest batch 1/1 exited non-zero (rc=1)",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T01:00:00+00:00", "passed_at_utc": "2026-12-08T01:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10169", "commit_sha": "c2", "domain": "android",
+                    "test_id": "Gradle :app:testDebugUnitTest batch 1/1 exited non-zero (rc=1)",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T02:00:00+00:00", "passed_at_utc": "2026-12-08T02:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10490", "commit_sha": "c3", "domain": "android",
+                    "test_id": "Missing diff-added/modified runnable test class(es) in junit_summary.json: FooTest",
+                    "iso_week": "2026-KW50", "root_cause_status": "not_a_flake",
+                    "failed_at_utc": "2026-12-08T03:00:00+00:00", "passed_at_utc": "2026-12-08T03:05:00+00:00",
+                },
+                # 2x closed rows -> excluded from open_events and repeat_offenders
+                {
+                    "ticket_key": "ATT-10200", "commit_sha": "c4", "domain": "android",
+                    "test_id": "com.example.ClosedFlakeTest.caseA",
+                    "iso_week": "2026-KW50", "root_cause_status": "closed",
+                    "failed_at_utc": "2026-12-08T04:00:00+00:00", "passed_at_utc": "2026-12-08T04:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10201", "commit_sha": "c5", "domain": "android",
+                    "test_id": "com.example.ClosedFlakeTest.caseA",
+                    "iso_week": "2026-KW50", "root_cause_status": "closed",
+                    "failed_at_utc": "2026-12-08T05:00:00+00:00", "passed_at_utc": "2026-12-08T05:05:00+00:00",
+                },
+                # 2x open real flake -> included in open_events and repeat_offenders
+                {
+                    "ticket_key": "ATT-10300", "commit_sha": "c6", "domain": "android",
+                    "test_id": "com.example.RealFlakeTest.caseB",
+                    "iso_week": "2026-KW50", "root_cause_status": "open",
+                    "failed_at_utc": "2026-12-08T06:00:00+00:00", "passed_at_utc": "2026-12-08T06:05:00+00:00",
+                },
+                {
+                    "ticket_key": "ATT-10301", "commit_sha": "c7", "domain": "android",
+                    "test_id": "com.example.RealFlakeTest.caseB",
+                    "iso_week": "2026-KW50", "root_cause_status": "open",
+                    "failed_at_utc": "2026-12-08T07:00:00+00:00", "passed_at_utc": "2026-12-08T07:05:00+00:00",
+                },
+            ]
+            with open(reg, "w", encoding="utf-8") as f:
+                for e in entries:
+                    f.write(json.dumps(e) + "\n")
+
+            summary = method_scorecard.summarize_flake_register(reg, iso_week="2026-KW50")
+            self.assertEqual(summary["not_a_flake_events"], 3)
+            self.assertEqual(summary["closed_events"], 2)
+            self.assertEqual(summary["total_events"], 4)
+            self.assertEqual(summary["weekly_events"], 4)
+            self.assertEqual(summary["open_events"], 2)
+            self.assertEqual(summary["repeat_offenders_count"], 1)
+            self.assertEqual([r["test_id"] for r in summary["repeat_offenders"]], ["com.example.RealFlakeTest.caseB"])
 
     @tst("TST-PRO-148.3")
     def test_scorecard_surfaces_verified_tst_ratchet_burndown_and_handles_absent_file(self):

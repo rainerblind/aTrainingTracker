@@ -901,18 +901,28 @@ def summarize_flake_register(
         return False
 
     by_test = {}
+    authentic_events = 0
     weekly_events = 0
     open_events = 0
+    not_a_flake_events = 0
+    closed_events = 0
     for rec in records:
         tid = str(rec.get("test_id") or "").strip()
         if not tid:
             continue
+        status = str(rec.get("root_cause_status") or "open").strip().lower()
+        if status == "not_a_flake":
+            not_a_flake_events += 1
+            continue
+        authentic_events += 1
         in_wk = _in_week(rec)
         if in_wk:
             weekly_events += 1
-        status = str(rec.get("root_cause_status") or "open").strip().lower()
         if status == "open":
             open_events += 1
+        elif status == "closed":
+            closed_events += 1
+            continue
         bucket = by_test.setdefault(tid, {
             "test_id": tid,
             "domain": rec.get("domain"),
@@ -946,9 +956,11 @@ def summarize_flake_register(
     repeat_offenders.sort(key=lambda r: (-r["occurrences"], -r["weekly_occurrences"], r["test_id"]))
 
     return {
-        "total_events": len(records),
+        "total_events": authentic_events,
         "weekly_events": weekly_events,
         "open_events": open_events,
+        "not_a_flake_events": not_a_flake_events,
+        "closed_events": closed_events,
         "unique_tests": len(by_test),
         "repeat_threshold": repeat_threshold,
         "repeat_offenders_count": len(repeat_offenders),
