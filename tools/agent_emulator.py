@@ -1528,6 +1528,27 @@ def _find_and_tap_node(
     return cur_xml
 
 
+def _optimize_sweep_screenshot_png(shot_path: str) -> None:
+    """Best-effort in-place PNG downscale/compression via tools/auto_gate.py --optimize-png (ATT-10517)."""
+    if not shot_path or not os.path.isfile(shot_path):
+        return
+    if os.path.getsize(shot_path) <= 512:
+        return
+    auto_gate_cli = os.path.join(os.path.dirname(os.path.abspath(__file__)), "auto_gate.py")
+    if not os.path.isfile(auto_gate_cli):
+        return
+    try:
+        subprocess.run(
+            [sys.executable, auto_gate_cli, "--optimize-png", shot_path],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except Exception:
+        pass
+
+
 def execute_multi_screen_sweep_steps(
     serial: str,
     avd_name: str,
@@ -1674,6 +1695,7 @@ def execute_multi_screen_sweep_steps(
                     raise RuntimeError(f"screencap failed on '{label}'")
                 with open(shot_path, "wb") as sf:
                     sf.write(png_bytes)
+                _optimize_sweep_screenshot_png(shot_path)
 
                 log_res = run_fn([adb_bin, "-s", serial, "logcat", "-d", "-v", "time"], capture_output=True, text=True, timeout=20)
                 if logcat_fn is not None:

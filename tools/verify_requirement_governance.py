@@ -2258,6 +2258,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
     tickets_to_verify = []
     seen_tickets = set()
     ticket_commits = {}
+    ticket_msgs = {}
     exempted = 0
 
     for sha in revs:
@@ -2327,6 +2328,7 @@ def verify_post_cutoff_ticket_evidence_bundles(
                 exempted += 1
                 continue
             ticket_commits.setdefault(key, []).append(_full_sha.strip() or sha)
+            ticket_msgs.setdefault(key, []).append((_full_sha.strip() or sha, ts, msg))
             if key not in seen_tickets:
                 seen_tickets.add(key)
                 tickets_to_verify.append(key)
@@ -2334,6 +2336,36 @@ def verify_post_cutoff_ticket_evidence_bundles(
     errors = []
     verified = 0
     for key in tickets_to_verify:
+        bundle_dir = os.path.join(cwd, "docs", "engineering", "test_evidence", "tickets", key)
+        manifest_file = os.path.join(bundle_dir, "manifest.json")
+        commit_recs = ticket_msgs.get(key) or []
+        if not os.path.isfile(manifest_file) and commit_recs:
+            all_ipo_valid = True
+            ipo_errors = []
+            for c_sha, c_ts, c_msg in commit_recs:
+                has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(c_msg)
+                if not (has_ipo and ipo_ok):
+                    all_ipo_valid = False
+                    if has_ipo and ipo_err:
+                        ipo_errors.append(f"Commit {c_sha[:8]} ({key}): {ipo_err}")
+                    break
+                if c_ts is None or c_ts > INTERACTIVE_PO_LANE_CUTOFF_TS:
+                    c_files = _get_commit_changed_files(cwd, c_sha)
+                    has_gated = any(_is_gated_code_or_test_path(p) for p in c_files)
+                    if has_gated and not _VERIFICATION_TRAILER_RE.search(c_msg or ""):
+                        all_ipo_valid = False
+                        ipo_errors.append(
+                            f"ERROR: Interactive-PO direct commit {c_sha[:8]} ({key}) modifies gated code/test/tool "
+                            f"path(s) without manifest.json and lacks a 'Verification:' trailer (ATT-10517 / C50-09)."
+                        )
+                        break
+            if ipo_errors:
+                errors.extend(ipo_errors)
+                continue
+            if all_ipo_valid:
+                exempted += len(commit_recs)
+                continue
+
         ticket_changed = None
         if ticket_commits.get(key):
             per_ticket_files = set()
@@ -3410,8 +3442,12 @@ _NON_RETRO_BASELINE_RE = re.compile(
     r"(?:\brevert\b.*\b(?:REQ|TST)(?:-[A-Z0-9-]+)?\b|\brevert-verified-reqs\b|\brevert\b.*\[Implemented\]|\brevert\s+verified\s+(?:specs|reqs)\b|\bfollow-up\s+bug\b|\bbump\s+versionCode\b)",
     re.IGNORECASE,
 )
+_CEREMONY_SUBJECT_OUTER_LEAD_RE = re.compile(
+    r"^(ATT-\d+)\s*:\s*(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review\b)",
+    re.IGNORECASE,
+)
 _CEREMONY_SUBJECT_LEAD_KEY_RE = re.compile(
-    r"^(?:(ATT-\d+)\s*:|(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review)\s*:\s*(ATT-\d+)\b)",
+    r"^(?:ATT-\d+\s*:\s*)?(?:chore\s*\(\s*(?:ceremony[12]|baseline)\s*\)|Ceremony\s+[12]\s+Risk\s+Review)\s*:\s*(ATT-\d+)\b(?!\s*(?:\.\.|,|/|tier\b|tier-|\bclassified\b|\bclassification\b))",
     re.IGNORECASE,
 )
 _CEREMONY_SUBJECT_TRAILING_KEY_RE = re.compile(
@@ -3423,21 +3459,24 @@ _CEREMONY_SUBJECT_TRAILING_KEY_RE = re.compile(
 def _extract_ceremony_subject_ticket_keys(subject):
     """
     Extracts strictly the owning ceremony ticket key from a ceremony/baseline commit subject:
-    either the leading `ATT-N:` / `chore(ceremony1|2|baseline): ATT-N` key or the trailing
-    parenthesized `(ATT-N)` key at end-of-subject, ignoring product keys mentioned inside
-    `tier_changes.jsonl` or `risk_register.md` classification notes (ATT-10521).
+    1. Explicit outer leading `ATT-N: chore(ceremony1|2|baseline): ...`
+    2. Trailing parenthesized `(ATT-N)` at end-of-subject (takes precedence over product keys
+       cited in the subject body, e.g. `chore(ceremony1): ATT-10429 classified (ATT-10442)`)
+    3. Inner `chore(ceremony1|2|baseline): ATT-N ...` when ATT-N is not a product list/range/classification
+       (ATT-10442 Proposal P1 / ATT-10521 / ATT-10517).
     """
     s = str(subject or "").strip()
     if not s:
         return set()
-    m_lead = _CEREMONY_SUBJECT_LEAD_KEY_RE.match(s)
-    if m_lead:
-        key = m_lead.group(1) or m_lead.group(2)
-        if key:
-            return {key.upper()}
+    m_outer = _CEREMONY_SUBJECT_OUTER_LEAD_RE.match(s)
+    if m_outer:
+        return {m_outer.group(1).upper()}
     m_trail = _CEREMONY_SUBJECT_TRAILING_KEY_RE.search(s)
     if m_trail:
         return {m_trail.group(1).upper()}
+    m_lead = _CEREMONY_SUBJECT_LEAD_KEY_RE.match(s)
+    if m_lead:
+        return {m_lead.group(1).upper()}
     return set()
 
 
@@ -9304,6 +9343,18 @@ DOC_HEADER_CUTOFF_TS = 1794934635  # ATT-8163 baseline commit timestamp; enforce
 COMMIT_HYGIENE_CUTOFF_TS = 1794939034  # ATT-8164 baseline commit timestamp; enforces post-ATT-8165 commits
 COMMIT_TRAILER_HYGIENE_CUTOFF_TS = 1796645700  # ATT-9525 baseline timestamp; enforces post-ATT-9525 agent trailers
 PO_SESSION_APPEND_ONLY_CUTOFF_TS = 1796674671  # 9341a99f (2026-12-07); enforces post-Q50-07 append-only po_sessions.jsonl
+PNG_CAP_MAX_BYTES = 250 * 1024  # 250 KB cap aligned with ATT-10129
+PNG_CAP_EXTENSION_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 PNG cap on walkthroughs/img & emulator_sweeps/img
+INTERACTIVE_PO_LANE_CUTOFF_TS = 1797309500  # 2026-12-15T04:38:20Z; enforces ATT-10517 Interactive-PO direct-commit lane trailers
+PNG_CAP_GOVERNED_PREFIXES = (
+    "docs/engineering/walkthroughs/img/",
+    "docs/engineering/emulator_sweeps/img/",
+)
+_PNG_CAP_BUNDLE_SCREENSHOT_RE = re.compile(
+    r"^docs/engineering/test_evidence/tickets/ATT-\d+/screenshots/.+\.png$",
+    re.IGNORECASE,
+)
+_VERIFICATION_TRAILER_RE = re.compile(r"^\s*Verification\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
 _PO_SESSION_TRAILER_BASELINE_RE = re.compile(r"^\s*Human-Approved\s*:\s*(.+?)\bbaseline=([0-9a-fA-F]{7,40})\b(.*)$")
 _AGENT_CONTAMINATION_TRAILER_RE = re.compile(r"^\s*(?:Agent-Role|Agent-Model|AI-Role|Jira-Actor)\s*:\s*\S+", re.MULTILINE | re.IGNORECASE)
 _INTERACTIVE_PO_TRAILER_RE = re.compile(r"^\s*Interactive-PO\s*:\s*(.+?)\s*$", re.MULTILINE | re.IGNORECASE)
@@ -11017,6 +11068,130 @@ def _validate_commit_trailer_value(field_name, raw_value):
     return None
 
 
+def _has_valid_interactive_po_trailer(commit_msg):
+    """
+    Validate Interactive-PO trailer(s) on a commit message (ATT-10517 / C50-09).
+    Returns (has_trailer: bool, is_valid: bool, error_msg: str|None).
+    """
+    matches = list(_INTERACTIVE_PO_TRAILER_RE.finditer(commit_msg or ""))
+    if not matches:
+        return False, False, None
+    for m in matches:
+        val = (m.group(1) or "").strip()
+        if (
+            not val
+            or _TRAILER_CONTAINER_RE.match(val)
+            or _TRAILER_TICKET_OR_SPEC_RE.search(val)
+            or _SYNTHETIC_HUMAN_APPROVED_RE.match(val)
+            or not _is_human_approver(val)
+        ):
+            return (
+                True,
+                False,
+                f"ERROR: Invalid or non-human 'Interactive-PO' trailer value '{val}' (ATT-10517 / C50-09).",
+            )
+    return True, True, None
+
+
+def _is_png_cap_governed_path(path_str):
+    """Return True if path_str is a PNG inside walkthroughs/img/, emulator_sweeps/img/, or ticket screenshots."""
+    norm = _normalize_repo_rel_path(path_str)
+    if not norm.lower().endswith(".png"):
+        return False
+    return norm.startswith(PNG_CAP_GOVERNED_PREFIXES) or bool(_PNG_CAP_BUNDLE_SCREENSHOT_RE.match(norm))
+
+
+def verify_engineering_png_caps(
+    repo_root=None,
+    base_ref="develop",
+    cutoff_ts=PNG_CAP_EXTENSION_CUTOFF_TS,
+    max_bytes=PNG_CAP_MAX_BYTES,
+    paths_to_check=None,
+    include_working_tree=True,
+):
+    """
+    ATT-10129 / ATT-10517 AC 1: Enforce <= 250 KB PNG size cap on new/modified PNGs under
+    docs/engineering/walkthroughs/img/, docs/engineering/emulator_sweeps/img/, and
+    docs/engineering/test_evidence/tickets/*/screenshots/ while grandfathering pre-cutoff PNGs.
+    """
+    cwd = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    candidate_paths = []
+    seen = set()
+
+    def _add_path(p):
+        norm = _normalize_repo_rel_path(p)
+        if norm and norm not in seen and _is_png_cap_governed_path(norm):
+            seen.add(norm)
+            candidate_paths.append(norm)
+
+    if paths_to_check is not None:
+        for p in paths_to_check:
+            _add_path(p)
+    else:
+        resolved_base = _resolve_git_base_ref(base_ref=base_ref, cwd=cwd)
+        rev_range = f"{resolved_base}..HEAD" if resolved_base else "HEAD~10..HEAD"
+        try:
+            revs_out = subprocess.check_output(
+                ["git", "rev-list", "--no-merges", rev_range],
+                cwd=cwd,
+                stderr=subprocess.DEVNULL,
+            ).decode("utf-8", errors="replace").splitlines()
+            for sha in revs_out:
+                sha = sha.strip()
+                if not sha:
+                    continue
+                if cutoff_ts is not None:
+                    ts_out = subprocess.check_output(
+                        ["git", "log", "-n", "1", "--format=%ct", sha],
+                        cwd=cwd,
+                        stderr=subprocess.DEVNULL,
+                    ).decode("utf-8", errors="replace").strip()
+                    try:
+                        if int(ts_out) <= cutoff_ts:
+                            continue
+                    except ValueError:
+                        continue
+                for p in _get_commit_changed_files(cwd, sha):
+                    _add_path(p)
+        except Exception:
+            pass
+
+        if include_working_tree:
+            for git_cmd in (
+                ["diff", "--name-only"],
+                ["diff", "--cached", "--name-only"],
+                ["ls-files", "--others", "--exclude-standard"],
+            ):
+                try:
+                    wt_out = subprocess.check_output(
+                        ["git", "-c", "core.quotePath=false"] + git_cmd,
+                        cwd=cwd,
+                        stderr=subprocess.DEVNULL,
+                    ).decode("utf-8", errors="replace").splitlines()
+                    for p in wt_out:
+                        _add_path(p)
+                except Exception:
+                    pass
+
+    errors = []
+    checked = 0
+    for rel in sorted(candidate_paths):
+        full = rel if os.path.isabs(rel) else os.path.join(cwd, rel)
+        if not os.path.isfile(full):
+            continue
+        checked += 1
+        sz = os.path.getsize(full)
+        if sz > max_bytes:
+            errors.append(
+                f"ERROR: Engineering PNG {rel} is {sz / 1024:.1f} KB (> {max_bytes // 1024} KB cap, ATT-10129 / ATT-10517). "
+                f"Compress via: python3 tools/auto_gate.py --optimize-png {rel}"
+            )
+
+    if errors:
+        return False, errors
+    return True, [f"PASS: Engineering PNG size cap verified ({checked} new/modified governed PNG(s) <= {max_bytes // 1024} KB)."]
+
+
 def _evaluate_commit_hygiene_entry(
     full_sha,
     msg,
@@ -11080,17 +11255,172 @@ def _evaluate_commit_hygiene_entry(
                     f"({tr_err}) (ATT-9525 / C-11)."
                 )
 
-        if enforce_trailers and not is_chore and not has_interactive_po and not has_po_override:
-            missing_trailers = [
-                k for k in ("Agent-Role", "Agent-Model", "Reviewed-by")
-                if k not in found_trailers
-            ]
-            if missing_trailers:
-                return (
-                    f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
-                    f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
-                )
+        if enforce_trailers and not is_chore and not has_po_override:
+            if has_interactive_po:
+                has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
+                if has_ipo and not ipo_ok:
+                    return ipo_err
+                if commit_ts is None or commit_ts > INTERACTIVE_PO_LANE_CUTOFF_TS:
+                    if "Agent-Model" not in found_trailers:
+                        return (
+                            f"ERROR: Interactive-PO commit {full_sha[:8]} ('{first_line}') is missing mandatory "
+                            f"'Agent-Model:' trailer (e.g. 'Agent-Model: gemini-4-neon-high' or 'Agent-Model: human-only') "
+                            f"(ATT-10517 / C50-09)."
+                        )
+            else:
+                missing_trailers = [
+                    k for k in ("Agent-Role", "Agent-Model", "Reviewed-by")
+                    if k not in found_trailers
+                ]
+                if missing_trailers:
+                    return (
+                        f"ERROR: Commit {full_sha[:8]} ('{first_line}') is missing mandatory agent "
+                        f"trailer(s): {', '.join(k + ':' for k in missing_trailers)} (ATT-9525 / C-11)."
+                    )
+        elif has_interactive_po and (commit_ts is None or commit_ts > INTERACTIVE_PO_LANE_CUTOFF_TS):
+            has_ipo, ipo_ok, ipo_err = _has_valid_interactive_po_trailer(msg)
+            if has_ipo and not ipo_ok:
+                return ipo_err
     return None
+
+
+def _collect_develop_commits_since_prior_baseline(
+    repo_root,
+    develop_ref="develop",
+    exclude_baseline=None,
+):
+    """
+    ATT-10517 / C50-09: Resolve the latest prior `sprint/*` baseline tag on `develop_ref`
+    (excluding `exclude_baseline` if set) and return `(prior_tag, commit_shas)` covering:
+      1. All non-merge first-parent commits on `develop_ref` since `prior_tag`
+      2. All side-branch commits from any non-sprint/non-release direct merge into `develop_ref`.
+    """
+    excl_raw = (exclude_baseline or os.environ.get("ATT_EXCLUDE_BASELINE") or "").strip()
+    excl_candidates = set()
+    if excl_raw:
+        excl_candidates.add(excl_raw)
+        if excl_raw.startswith("sprint/"):
+            excl_candidates.add(excl_raw[len("sprint/"):])
+        else:
+            excl_candidates.add(f"sprint/{excl_raw}")
+
+    chk_dev = subprocess.run(
+        ["git", "rev-parse", "--verify", "--quiet", develop_ref],
+        cwd=repo_root,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+    )
+    if chk_dev.returncode != 0:
+        return None, []
+
+    tags_out = subprocess.check_output(
+        ["git", "for-each-ref", f"--merged={develop_ref}", "--sort=-creatordate", "--format=%(refname:short)", "refs/tags/sprint/*"],
+        cwd=repo_root,
+        stderr=subprocess.DEVNULL,
+    ).decode("utf-8", errors="replace").splitlines()
+
+    prior_tag = None
+    for t in tags_out:
+        tn = t.strip()
+        if not tn or tn in excl_candidates:
+            continue
+        prior_tag = tn
+        break
+
+    if not prior_tag:
+        return None, []
+
+    fp_out = subprocess.check_output(
+        ["git", "rev-list", "--first-parent", f"{prior_tag}..{develop_ref}"],
+        cwd=repo_root,
+        stderr=subprocess.DEVNULL,
+    ).decode("utf-8", errors="replace").splitlines()
+
+    commits = []
+    seen = set()
+    for sha in fp_out:
+        sha = sha.strip()
+        if not sha:
+            continue
+        meta = subprocess.check_output(
+            ["git", "log", "-n", "1", "--format=%P%x1f%s", sha],
+            cwd=repo_root,
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", errors="replace")
+        parts = meta.split("\x1f", 1)
+        parents = (parts[0] if parts else "").split()
+        subj = (parts[1] if len(parts) > 1 else "").strip()
+        if len(parents) <= 1:
+            if sha not in seen:
+                seen.add(sha)
+                commits.append(sha)
+        else:
+            # Skip standard sprint/* and release/* integration merges (audited on their branch)
+            if re.match(r"^Merge\s+(?:branch|tag)\s+['\"]?(?:sprint|release)/", subj, re.IGNORECASE):
+                continue
+            try:
+                side_out = subprocess.check_output(
+                    ["git", "rev-list", "--no-merges", f"{sha}^1..{sha}^2"],
+                    cwd=repo_root,
+                    stderr=subprocess.DEVNULL,
+                ).decode("utf-8", errors="replace").splitlines()
+                for s_sha in side_out:
+                    s_sha = s_sha.strip()
+                    if s_sha and s_sha not in seen:
+                        seen.add(s_sha)
+                        commits.append(s_sha)
+            except Exception:
+                pass
+    return prior_tag, commits
+
+
+def verify_develop_direct_commits_since_baseline(
+    repo_root=None,
+    develop_ref="develop",
+    exclude_baseline=None,
+    cutoff_ts=COMMIT_HYGIENE_CUTOFF_TS,
+    trailer_cutoff_ts=COMMIT_TRAILER_HYGIENE_CUTOFF_TS,
+    bundle_cutoff_ts=EVIDENCE_BUNDLE_EXISTENCE_CUTOFF_TS,
+):
+    """
+    ATT-10517 / C50-09: Extend Ceremony 2 governance verification to inspect first-parent
+    `develop` commits (and non-sprint direct merges) since the prior `sprint/*` baseline tag.
+    """
+    cwd = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+    try:
+        prior_tag, revs = _collect_develop_commits_since_prior_baseline(
+            cwd, develop_ref=develop_ref, exclude_baseline=exclude_baseline
+        )
+    except Exception as exc:
+        return True, [f"PASS: Ceremony 2 develop first-parent audit skipped ({exc})."]
+
+    if not prior_tag:
+        return True, ["PASS: Ceremony 2 develop first-parent audit skipped (no prior sprint/* baseline tag)."]
+    if not revs:
+        return True, [f"PASS: Ceremony 2 develop first-parent audit verified (0 commit(s) since {prior_tag})."]
+
+    ch_ok, ch_diag = verify_commit_hygiene(
+        repo_root=cwd,
+        cutoff_ts=cutoff_ts,
+        refs_to_check=revs,
+        trailer_cutoff_ts=trailer_cutoff_ts,
+        require_trailers=True,
+    )
+    eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(
+        repo_root=cwd,
+        cutoff_ts=bundle_cutoff_ts,
+        refs_to_check=revs,
+    )
+    if ch_ok and eb_ok:
+        return True, [
+            f"PASS: Ceremony 2 develop first-parent audit verified ({len(revs)} commit(s) since {prior_tag})."
+        ]
+    errors = []
+    if not ch_ok:
+        errors.extend(ch_diag)
+    if not eb_ok:
+        errors.extend(eb_diag)
+    return False, errors
 
 
 def verify_commit_hygiene(
@@ -11697,8 +12027,14 @@ def verify_governance(
         ch_ok, ch_diag = verify_commit_hygiene(repo_root=repo_root, base_ref=base_ref)
         _record(ch_ok, ch_diag)
 
+        dev_ok, dev_diag = verify_develop_direct_commits_since_baseline(repo_root=repo_root)
+        _record(dev_ok, dev_diag)
+
         eb_ok, eb_diag = verify_post_cutoff_ticket_evidence_bundles(repo_root=repo_root, base_ref=base_ref)
         _record(eb_ok, eb_diag)
+
+        png_ok, png_diag = verify_engineering_png_caps(repo_root=repo_root, base_ref=base_ref)
+        _record(png_ok, png_diag)
 
         st_ok, st_diag = verify_sensor_type_javadocs(repo_root=repo_root, require_file=False)
         _record(st_ok, st_diag)
@@ -11764,8 +12100,10 @@ def _classify_governance_error(msg):
         return "Architecture / System Spec Grounding"
     if "Per-ticket evidence" in text or "evidence_summary" in text or "manifest.json" in text:
         return "Ticket Evidence Bundles"
-    if "Commit " in text or "ATT-\\d+" in text or "chore(" in text:
+    if "Commit " in text or "Interactive-PO" in text or "ATT-\\d+" in text or "chore(" in text:
         return "Commit Hygiene (REQ-PRO-121.3 / REQ-PRO-151.2)"
+    if "Engineering PNG" in text or "KB cap" in text:
+        return "PNG Size Cap (ATT-10129 / ATT-10517)"
     if "allowlist" in text.lower() or "Ceremony 2" in text or "REQ-PRO-117" in text:
         return "Retro Write-Allowlist (REQ-PRO-117)"
     if "conflict marker" in text.lower():
@@ -11908,6 +12246,21 @@ def main(argv=None):
         "--check-commit-hygiene",
         action="store_true",
         help="Verify post-cutoff commits reference a Jira ATT-\\d+ ticket key (REQ-PRO-121.3).",
+    )
+    parser.add_argument(
+        "--check-develop-since-baseline",
+        action="store_true",
+        help="Audit first-parent develop commits since the prior sprint/* baseline tag (ATT-10517 / C50-09).",
+    )
+    parser.add_argument(
+        "--exclude-baseline",
+        default=None,
+        help="Optional sprint/* tag name to exclude when resolving the prior baseline on develop.",
+    )
+    parser.add_argument(
+        "--check-png-caps",
+        action="store_true",
+        help="Verify new/modified PNGs in walkthroughs/img, emulator_sweeps/img, and ticket screenshots obey <= 250 KB cap (ATT-10129 / ATT-10517).",
     )
     parser.add_argument(
         "--check-sensor-javadocs",
@@ -12529,6 +12882,17 @@ def main(argv=None):
 
     if args.check_commit_hygiene:
         ok, diag = verify_commit_hygiene(repo_root=args.repo_root, base_ref=args.base_ref)
+        _record_check(ok, diag)
+
+    if args.check_develop_since_baseline:
+        ok, diag = verify_develop_direct_commits_since_baseline(
+            repo_root=args.repo_root,
+            exclude_baseline=args.exclude_baseline,
+        )
+        _record_check(ok, diag)
+
+    if args.check_png_caps:
+        ok, diag = verify_engineering_png_caps(repo_root=args.repo_root, base_ref=args.base_ref)
         _record_check(ok, diag)
 
     if args.check_sensor_javadocs:

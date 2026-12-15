@@ -766,6 +766,83 @@ class TestHostMemoryHygiene(unittest.TestCase):
         self.assertIn("host_memory_hygiene.py", inv)
         self.assertIn("2026-12-06/07", inv)
 
+    def test_att_10517_origin_develop_lag_threshold_warning_and_fail_open_jira_alert(self):
+        """ATT-10517 AC2: Emit origin/develop lag warning + deduplicated PO alert only when ahead > 50, always exiting 0."""
+        with tempfile.TemporaryDirectory() as tmp:
+            bare_remote = os.path.join(tmp, "origin.git")
+            repo_dir = os.path.join(tmp, "repo")
+            proc_dir = os.path.join(tmp, "proc")
+            state_path = os.path.join(tmp, "state.json")
+            cache_dir = os.path.join(tmp, "cache")
+            subprocess.run(["git", "init", "--bare", "-b", "develop", bare_remote], check=True, capture_output=True)
+            _init_git_repo(repo_dir, with_sprint_branch=False)
+            subprocess.run(["git", "remote", "add", "origin", bare_remote], cwd=repo_dir, check=True)
+            subprocess.run(["git", "push", "-u", "origin", "develop"], cwd=repo_dir, check=True, capture_output=True)
+            _create_fake_proc(
+                proc_dir,
+                [{"pid": 7001, "comm": "language_server", "rss_kib": 1000 * 1024, "swap_kib": 0}],
+                mem_available_kib=8192 * 1024,
+            )
+            _write_state(state_path, {"state": "IDLE", "master_conversation_id": "master-lag"})
+
+            # Exactly 50 commits ahead (<= 50) -> no lag warning
+            for i in range(50):
+                with open(os.path.join(repo_dir, f"c_{i}.txt"), "w", encoding="utf-8") as fh:
+                    fh.write(f"{i}\n")
+                subprocess.run(["git", "add", f"c_{i}.txt"], cwd=repo_dir, check=True)
+                subprocess.run(["git", "commit", "-m", f"commit {i}"], cwd=repo_dir, check=True, capture_output=True)
+
+            jira_calls = []
+            rc_50, res_50 = hygiene.evaluate_host_memory_hygiene(
+                proc_root=proc_dir,
+                repo_root=repo_dir,
+                state_file=state_path,
+                cache_dir=cache_dir,
+                jira_handler=lambda payload: jira_calls.append(payload) or {"status": "created", "issue_key": "ATT-99900"},
+            )
+            self.assertEqual(hygiene.EXIT_OK, rc_50)
+            self.assertTrue(res_50["remote_sync"]["checked"])
+            self.assertEqual(50, res_50["remote_sync"]["ahead"])
+            self.assertFalse(res_50["remote_sync"]["lag_exceeded"])
+            self.assertIsNone(res_50["remote_sync"]["warning"])
+            self.assertEqual([], jira_calls)
+
+            # 51st commit ahead (> 50) -> warning + fail-open Jira alert, exit 0
+            with open(os.path.join(repo_dir, "c_50.txt"), "w", encoding="utf-8") as fh:
+                fh.write("50\n")
+            subprocess.run(["git", "add", "c_50.txt"], cwd=repo_dir, check=True)
+            subprocess.run(["git", "commit", "-m", "commit 50"], cwd=repo_dir, check=True, capture_output=True)
+
+            rc_51, res_51 = hygiene.evaluate_host_memory_hygiene(
+                proc_root=proc_dir,
+                repo_root=repo_dir,
+                state_file=state_path,
+                cache_dir=cache_dir,
+                jira_handler=lambda payload: jira_calls.append(payload) or {"status": "created", "issue_key": "ATT-99901"},
+            )
+            self.assertEqual(hygiene.EXIT_OK, rc_51)
+            self.assertEqual(51, res_51["remote_sync"]["ahead"])
+            self.assertTrue(res_51["remote_sync"]["lag_exceeded"])
+            self.assertIn("51 commit(s) ahead (> 50 threshold)", res_51["remote_sync"]["warning"])
+            self.assertEqual(1, len(jira_calls))
+            self.assertIn(hygiene.REMOTE_SYNC_ALERT_LABEL, jira_calls[0]["labels"])
+
+            stderr_buf = io.StringIO()
+            stdout_buf = io.StringIO()
+            with patch("sys.stderr", stderr_buf), patch("sys.stdout", stdout_buf):
+                rc_cli = hygiene.main(
+                    [
+                        "--proc-root", proc_dir,
+                        "--repo-root", repo_dir,
+                        "--state-file", state_path,
+                        "--cache-dir", cache_dir,
+                        "--no-jira",
+                    ]
+                )
+            self.assertEqual(hygiene.EXIT_OK, rc_cli)
+            self.assertIn("origin_develop_lag ahead=51", stdout_buf.getvalue())
+            self.assertIn("origin/develop lag warning", stderr_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

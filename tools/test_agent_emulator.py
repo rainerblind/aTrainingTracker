@@ -1048,6 +1048,25 @@ class TestMultiScreenHygieneAndApi26To30(unittest.TestCase):
             self.assertEqual("noop", payload["status"])
             self.assertTrue(os.path.exists(lock_path))
 
+    def test_att_10517_sweep_png_optimization_caps_large_png(self):
+        """ATT-10517 AC1: Sweep screenshot optimizer downscales/compresses oversized PNGs <= 250 KB."""
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            shot = os.path.join(tmp, "Pixel_8_Android_15_stress_ja_drawer.png")
+            im = Image.new("RGBA", (1080, 1440))
+            px = im.load()
+            for y in range(1440):
+                for x in range(1080):
+                    px[x, y] = ((x * 3 + y) % 256, (y * 5 + x // 4) % 256, ((x ^ y) * 2) % 256, 255)
+            im.save(shot, format="PNG", compress_level=0)
+            self.assertGreater(os.path.getsize(shot), 250 * 1024)
+
+            agent_emulator._optimize_sweep_screenshot_png(shot)
+            self.assertLessEqual(os.path.getsize(shot), 250 * 1024)
+            with Image.open(shot) as out_im:
+                self.assertLessEqual(out_im.width, 720)
+
 
 if __name__ == "__main__":
     unittest.main()

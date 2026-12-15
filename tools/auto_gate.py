@@ -37,6 +37,14 @@ MAX_ANDROID_SUITES_PER_TICKET = 80
 SCREENSHOT_MAX_WIDTH_PX = 720
 SCREENSHOT_MAX_BYTES = 250 * 1024
 SCREENSHOT_FALLBACK_WIDTHS = (540, 480, 360)
+PNG_CAP_TARGET_PREFIXES = (
+    "docs/engineering/walkthroughs/img/",
+    "docs/engineering/emulator_sweeps/img/",
+)
+PNG_CAP_BUNDLE_SCREENSHOT_RE = re.compile(
+    r"^docs/engineering/test_evidence/tickets/ATT-\d+/screenshots/.+\.png$",
+    re.IGNORECASE,
+)
 PLACEHOLDER_RE = re.compile(r"\b(TODO|TBD|FIXME|XXX)\b|<TICKET_KEY>")
 MD_LINK_RE = re.compile(r"\[[^\]]+\]\(([^)]+)\)")
 UI_PATH_HINTS = ("/ui/", "compose", "res/layout/", "res/drawable/", "Theme.kt", "Screen.kt", "Dialog.kt", "Sheet.kt")
@@ -3901,6 +3909,14 @@ def run_automated_gates(
                 "details": q_detail,
             })
 
+    # 5b. Engineering PNG Size Cap Guard (ATT-10129 / ATT-10517)
+    png_ok, png_detail = check_png_size_caps(files, repo_root=repo_root)
+    checks.append({
+        "name": "png_size_cap",
+        "passed": png_ok,
+        "details": png_detail,
+    })
+
     overall_pass = all(c["passed"] for c in checks)
     compact_py_res = {k: v for k, v in py_res.items() if k not in ("testcases", "suites")}
     result = {
@@ -4032,6 +4048,79 @@ def _encode_png_candidate(img_obj, quantize_colors=None):
     return buf.getvalue()
 
 
+def _same_file_path(src_path, dst_path):
+    """Return True if src_path and dst_path resolve to the exact same filesystem path/file."""
+    try:
+        if os.path.abspath(src_path) == os.path.abspath(dst_path):
+            return True
+        if os.path.exists(src_path) and os.path.exists(dst_path):
+            return os.path.samefile(src_path, dst_path)
+    except OSError:
+        pass
+    return False
+
+
+def is_png_cap_governed_path(path_str):
+    """Return True if path_str is a PNG inside a size-capped engineering screenshot directory."""
+    norm = str(path_str or "").replace("\\", "/").lstrip("./")
+    if not norm.lower().endswith(".png"):
+        return False
+    return norm.startswith(PNG_CAP_TARGET_PREFIXES) or bool(PNG_CAP_BUNDLE_SCREENSHOT_RE.match(norm))
+
+
+def check_png_size_caps(changed_files, repo_root=REPO_ROOT, max_bytes=SCREENSHOT_MAX_BYTES):
+    """
+    ATT-10129 / ATT-10517: Verify new or modified governed PNGs under
+    docs/engineering/walkthroughs/img/, docs/engineering/emulator_sweeps/img/, and
+    docs/engineering/test_evidence/tickets/*/screenshots/ obey <= max_bytes (250 KB).
+    """
+    governed = []
+    oversized = []
+    for raw_path in sorted(set(changed_files or [])):
+        norm = str(raw_path or "").replace("\\", "/").lstrip("./")
+        if not is_png_cap_governed_path(norm):
+            continue
+        full = norm if os.path.isabs(norm) else os.path.join(repo_root, norm)
+        if not os.path.isfile(full):
+            continue
+        governed.append(norm)
+        sz = os.path.getsize(full)
+        if sz > max_bytes:
+            oversized.append(f"{norm} ({sz / 1024:.1f} KB > {max_bytes // 1024} KB cap)")
+
+    if oversized:
+        return (
+            False,
+            f"Oversized PNG(s) exceed {max_bytes // 1024} KB cap: {'; '.join(oversized)}. "
+            "Run: python3 tools/auto_gate.py --optimize-png <path>",
+        )
+    if not governed:
+        return True, "0 governed PNG(s) in diff."
+    return True, f"{len(governed)} governed PNG(s) within {max_bytes // 1024} KB cap."
+
+
+def optimize_ticket_walkthrough_pngs(
+    ticket_key,
+    repo_root=REPO_ROOT,
+    max_width=SCREENSHOT_MAX_WIDTH_PX,
+    max_bytes=SCREENSHOT_MAX_BYTES,
+):
+    """Compress/downscale matching docs/engineering/walkthroughs/img/<KEY>_*.png files in-place."""
+    wt_img_dir = os.path.join(repo_root, "docs", "engineering", "walkthroughs", "img")
+    if not os.path.isdir(wt_img_dir):
+        return []
+    results = []
+    prefix = f"{ticket_key}_"
+    for fname in sorted(os.listdir(wt_img_dir)):
+        if fname.startswith(prefix) and fname.lower().endswith(".png"):
+            full = os.path.join(wt_img_dir, fname)
+            if os.path.isfile(full):
+                res = optimize_screenshot_png(full, full, max_width=max_width, max_bytes=max_bytes)
+                res["path"] = full
+                results.append(res)
+    return results
+
+
 def optimize_screenshot_png(
     src_path,
     dst_path,
@@ -4039,19 +4128,22 @@ def optimize_screenshot_png(
     max_bytes=SCREENSHOT_MAX_BYTES,
 ):
     """
-    ATT-10129 AC 1: Copy and optimize/downscale PNG screenshots into ticket evidence bundles.
+    ATT-10129 / ATT-10517 AC 1: Copy and optimize/downscale PNG screenshots into ticket evidence
+    bundles or in-place under walkthroughs/img & emulator_sweeps/img.
     Downscales PNGs wider than max_width (default 720px), applies PNG optimize=True and
     palette quantization when needed to stay <= max_bytes (default 250 KB), and falls back
-    cleanly to shutil.copy2 when Pillow is unavailable or on non-image/synthetic files.
+    cleanly to shutil.copy2 (or no-op in-place) when Pillow is unavailable or on non-image files.
     Returns dict with keys: optimized, fallback, bytes, orig_bytes, width, warnings.
     """
     dst_dir = os.path.dirname(os.path.abspath(dst_path))
     if dst_dir:
         os.makedirs(dst_dir, exist_ok=True)
     orig_bytes = os.path.getsize(src_path)
+    in_place = _same_file_path(src_path, dst_path)
 
     if not src_path.lower().endswith(".png"):
-        shutil.copy2(src_path, dst_path)
+        if not in_place:
+            shutil.copy2(src_path, dst_path)
         return {
             "optimized": False,
             "fallback": True,
@@ -4064,7 +4156,8 @@ def optimize_screenshot_png(
     try:
         from PIL import Image
     except ImportError:
-        shutil.copy2(src_path, dst_path)
+        if not in_place:
+            shutil.copy2(src_path, dst_path)
         warnings = []
         if orig_bytes > max_bytes:
             warnings.append(
@@ -4110,7 +4203,8 @@ def optimize_screenshot_png(
             # 1. Try initial width lossless optimize=True
             cand = _try_candidate(initial_w, None)
             if orig_w <= max_width and orig_bytes <= len(cand) and orig_bytes <= max_bytes:
-                shutil.copy2(src_path, dst_path)
+                if not in_place:
+                    shutil.copy2(src_path, dst_path)
                 return {
                     "optimized": False,
                     "fallback": False,
@@ -4163,7 +4257,8 @@ def optimize_screenshot_png(
                 "warnings": warnings,
             }
     except Exception:
-        shutil.copy2(src_path, dst_path)
+        if not in_place:
+            shutil.copy2(src_path, dst_path)
         return {
             "optimized": False,
             "fallback": True,
@@ -4665,7 +4760,13 @@ def advance_jira_after_auto_gate(result, bundle_rel_dir=None, role="agent1"):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description="Run Lean AAA v2 automated quality gates & evidence bundler (ATT-9543, ATT-9544).")
-    parser.add_argument("--ticket", required=True, help="Jira ticket key (e.g. ATT-9543)")
+    parser.add_argument("--ticket", required=False, default=None, help="Jira ticket key (e.g. ATT-9543)")
+    parser.add_argument(
+        "--optimize-png",
+        nargs="+",
+        default=None,
+        help="Compress/downscale PNG file(s) or directories in-place to <= 720px & <= 250 KB (ATT-10129 / ATT-10517)",
+    )
     parser.add_argument("--tier", default="tier-b", choices=("tier-a", "tier-b", "tier-c"), help="Ticket risk tier")
     parser.add_argument("--base-ref", default="develop", help="Git base ref for changed-file discovery")
     parser.add_argument("--skip-tests", action="store_true", help="Skip test execution (lint-only dry run)")
@@ -4728,6 +4829,33 @@ def main(argv=None):
     parser.add_argument("--json", action="store_true", help="Output JSON verdict")
     args = parser.parse_args(argv)
 
+    if args.optimize_png:
+        targets = []
+        for raw_p in args.optimize_png:
+            abs_p = raw_p if os.path.isabs(raw_p) else os.path.join(REPO_ROOT, raw_p)
+            if os.path.isdir(abs_p):
+                for dp, _, fns in os.walk(abs_p):
+                    for fn in sorted(fns):
+                        if fn.lower().endswith(".png"):
+                            targets.append(os.path.join(dp, fn))
+            elif os.path.isfile(abs_p):
+                targets.append(abs_p)
+            else:
+                print(f"ERROR: PNG target not found: {raw_p}", file=sys.stderr)
+                return 1
+        any_warn = False
+        for tp in sorted(set(targets)):
+            res = optimize_screenshot_png(tp, tp)
+            rel_tp = os.path.relpath(tp, REPO_ROOT)
+            print(f"PNG {rel_tp}: {res['orig_bytes']} -> {res['bytes']} bytes (optimized={res['optimized']})")
+            for w in res.get("warnings") or []:
+                print(w, file=sys.stderr)
+                any_warn = True
+        return 0 if not any_warn else 0
+
+    if not args.ticket:
+        parser.error("the following arguments are required: --ticket (unless --optimize-png is specified)")
+
     if args.batch_size < 1:
         parser.error("--batch-size must be >= 1")
     if args.max_dependent_suites is not None and args.max_dependent_suites < 1:
@@ -4758,6 +4886,7 @@ def main(argv=None):
     if args.lint:
         gate_kwargs["run_lint"] = True
     if args.write_bundle:
+        optimize_ticket_walkthrough_pngs(args.ticket, repo_root=REPO_ROOT)
         gate_kwargs["write_bundle"] = True
     if args.advance_jira:
         gate_kwargs["advance_jira"] = True

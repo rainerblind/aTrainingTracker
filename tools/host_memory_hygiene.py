@@ -37,6 +37,7 @@ DEFAULT_HELPER_MARKER_NAME = "helper_installed"
 DEFAULT_TRIGGER_FILENAME = "restart_requested.json"
 DEFAULT_SYSTEMD_UNIT = "att-host-hygiene.service"
 DEFAULT_MAX_TRANSCRIPT_STEPS = 500
+DEFAULT_REMOTE_SYNC_LAG_THRESHOLD = 50
 DEFAULT_BRAIN_ROOT = os.path.expanduser("~/.gemini/antigravity/brain")
 DEFAULT_JIRA_EPIC = "ATT-232"
 DEFAULT_JIRA_ROLE = "coordinator"
@@ -45,6 +46,7 @@ DEFAULT_ALERT_ISSUE_TYPE = "Verbesserung"
 DEFAULT_ALERT_TIER = "tier-c"
 MEMORY_ALERT_LABEL = "host-memory-hygiene-alert"
 ROTATION_ALERT_LABEL = "master-transcript-rotation-alert"
+REMOTE_SYNC_ALERT_LABEL = "origin-develop-lag-alert"
 HUMAN_EXECUTION_LABEL = "human-execution"
 JIRA_CLI_TIMEOUT_SECONDS = 30
 
@@ -237,6 +239,78 @@ def get_develop_short_sha(
     return None
 
 
+def check_origin_develop_lag(
+    repo_root: str = ".",
+    local_ref: str = "develop",
+    remote_ref: str = "origin/develop",
+    max_lag_commits: int = DEFAULT_REMOTE_SYNC_LAG_THRESHOLD,
+    runner: Optional[Callable[..., Any]] = None,
+) -> Dict[str, Any]:
+    """
+    Inspect commit lag between local `develop` and `origin/develop` (ATT-10517 / G50-04).
+    Emits a warning whenever local `develop` is ahead of `origin/develop` by > max_lag_commits (50).
+    Fails open (checked=False) when refs are missing or git cannot inspect them.
+    """
+    run_fn = runner or subprocess.run
+    local_full = local_ref if local_ref.startswith("refs/") else f"refs/heads/{local_ref}"
+    remote_full = remote_ref if remote_ref.startswith("refs/") else f"refs/remotes/{remote_ref}"
+    base_res: Dict[str, Any] = {
+        "checked": False,
+        "local_ref": local_ref,
+        "remote_ref": remote_ref,
+        "ahead": 0,
+        "behind": 0,
+        "max_lag_commits": int(max_lag_commits),
+        "lag_exceeded": False,
+        "warning": None,
+    }
+    try:
+        for ref_full in (local_full, remote_full):
+            chk = run_fn(
+                ["git", "-C", repo_root, "rev-parse", "--verify", "--quiet", ref_full],
+                capture_output=True,
+                text=True,
+                timeout=5,
+            )
+            if getattr(chk, "returncode", 1) != 0:
+                return base_res
+        cnt_res = run_fn(
+            ["git", "-C", repo_root, "rev-list", "--left-right", "--count", f"{remote_ref}...{local_ref}"],
+            capture_output=True,
+            text=True,
+            timeout=10,
+        )
+        if getattr(cnt_res, "returncode", 1) != 0:
+            return base_res
+    except Exception:
+        return base_res
+
+    parts = (getattr(cnt_res, "stdout", "") or "").strip().split()
+    if len(parts) < 2 or not (parts[0].isdigit() and parts[1].isdigit()):
+        return base_res
+
+    behind = int(parts[0])
+    ahead = int(parts[1])
+    lag_exceeded = ahead > int(max_lag_commits)
+    warning = None
+    if lag_exceeded:
+        warning = (
+            f"origin/develop lag warning: local '{local_ref}' is {ahead} commit(s) ahead "
+            f"(> {int(max_lag_commits)} threshold) and {behind} commit(s) behind '{remote_ref}'. "
+            f"Run 'git push origin {local_ref}' (and tags) to avoid single-workstation history loss (ATT-10517 / G50-04)."
+        )
+    return {
+        "checked": True,
+        "local_ref": local_ref,
+        "remote_ref": remote_ref,
+        "ahead": ahead,
+        "behind": behind,
+        "max_lag_commits": int(max_lag_commits),
+        "lag_exceeded": lag_exceeded,
+        "warning": warning,
+    }
+
+
 def read_master_state(state_file: Optional[str]) -> Tuple[bool, Optional[Dict[str, Any]], str]:
     """Read and validate schicht_master_state.json; fail closed on missing/corrupted JSON."""
     if not state_file or not str(state_file).strip():
@@ -330,6 +404,7 @@ def inspect_master_transcript(
     master_conversation_id: Optional[str] = None,
     brain_root: str = DEFAULT_BRAIN_ROOT,
     max_steps: int = DEFAULT_MAX_TRANSCRIPT_STEPS,
+    remote_lag_threshold: int = DEFAULT_REMOTE_SYNC_LAG_THRESHOLD,
     weekly_rollover: bool = False,
 ) -> Dict[str, Any]:
     """
@@ -651,6 +726,7 @@ def evaluate_host_memory_hygiene(
     transcript_path: Optional[str] = None,
     brain_root: str = DEFAULT_BRAIN_ROOT,
     max_steps: int = DEFAULT_MAX_TRANSCRIPT_STEPS,
+    remote_lag_threshold: int = DEFAULT_REMOTE_SYNC_LAG_THRESHOLD,
     weekly_rollover: bool = False,
     require_idle: bool = False,
     force_trigger: bool = False,
@@ -668,6 +744,8 @@ def evaluate_host_memory_hygiene(
         raise ValueError(f"threshold_mib must be > 0 (got {threshold_mib})")
     if max_steps < 1:
         raise ValueError(f"max_steps must be >= 1 (got {max_steps})")
+    if remote_lag_threshold < 0:
+        raise ValueError(f"remote_lag_threshold must be >= 0 (got {remote_lag_threshold})")
 
     resolved_cache_dir = os.path.abspath(os.path.expanduser(cache_dir))
     trigger_path = os.path.join(resolved_cache_dir, DEFAULT_TRIGGER_FILENAME)
@@ -718,6 +796,11 @@ def evaluate_host_memory_hygiene(
         max_steps=max_steps,
         weekly_rollover=weekly_rollover,
     )
+    remote_sync = check_origin_develop_lag(
+        repo_root=repo_root,
+        max_lag_commits=remote_lag_threshold,
+        runner=runner,
+    )
 
     jira_notifications: List[Dict[str, Any]] = []
     jira_errors: List[str] = []
@@ -739,6 +822,7 @@ def evaluate_host_memory_hygiene(
         "trigger_payload": None,
         "po_alert": None,
         "transcript": transcript,
+        "remote_sync": remote_sync,
         "jira_notifications": jira_notifications,
         "jira_errors": jira_errors,
         "dry_run": bool(dry_run),
@@ -789,6 +873,43 @@ def evaluate_host_memory_hygiene(
         jira_notifications.append(rot_note)
         if rot_note.get("error"):
             jira_errors.append(rot_note["error"])
+
+    if remote_sync.get("lag_exceeded"):
+        lag_summary = (
+            f"[Hygiene] Push local develop to origin/develop "
+            f"({remote_sync['ahead']} commits ahead > {remote_sync['max_lag_commits']})"
+        )
+        lag_body = (
+            f"Local `develop` exceeded the `origin/develop` sync lag threshold (`> {remote_sync['max_lag_commits']}` commits) "
+            f"at `Schichtwechsel` ({now_utc.isoformat()} / local {now_local.isoformat()}).\n\n"
+            f"* **Ahead of `origin/develop`**: `{remote_sync['ahead']}` commit(s)\n"
+            f"* **Behind `origin/develop`**: `{remote_sync['behind']}` commit(s)\n"
+            f"* **`develop` SHA**: `{develop_sha or 'unknown'}`\n\n"
+            f"Action: Run `git push origin develop` (and push tags) so CI and remote backup stay current. "
+            f"Autonomous `Schichten` continue uninterrupted."
+        )
+        lag_comment = (
+            f"Updated origin/develop sync lag telemetry at {now_utc.isoformat()} (local {now_local.isoformat()}): "
+            f"ahead=`{remote_sync['ahead']}` (threshold `>{remote_sync['max_lag_commits']}`), "
+            f"behind=`{remote_sync['behind']}`, develop=`{develop_sha or 'unknown'}`."
+        )
+        lag_note = notify_po_jira_ticket(
+            alert_label=REMOTE_SYNC_ALERT_LABEL,
+            summary=lag_summary,
+            description=lag_body,
+            comment_body=lag_comment,
+            repo_root=repo_root,
+            jira_util_path=jira_util_path,
+            jira_role=jira_role,
+            epic_key=jira_epic,
+            dry_run=dry_run,
+            no_jira=no_jira,
+            runner=runner,
+            jira_handler=jira_handler,
+        )
+        jira_notifications.append(lag_note)
+        if lag_note.get("error"):
+            jira_errors.append(lag_note["error"])
 
     if not exceeded and not force_trigger:
         return EXIT_OK, result
@@ -903,6 +1024,12 @@ def _build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--transcript-path", default=None, help="Explicit path to Master transcript.jsonl.")
     parser.add_argument("--brain-root", default=DEFAULT_BRAIN_ROOT, help=f"Antigravity brain root (default: {DEFAULT_BRAIN_ROOT}).")
     parser.add_argument("--max-steps", type=int, default=DEFAULT_MAX_TRANSCRIPT_STEPS, help=f"Master transcript step advisory threshold (default: {DEFAULT_MAX_TRANSCRIPT_STEPS}).")
+    parser.add_argument(
+        "--remote-lag-threshold",
+        type=int,
+        default=DEFAULT_REMOTE_SYNC_LAG_THRESHOLD,
+        help=f"origin/develop ahead commit lag warning threshold (default: {DEFAULT_REMOTE_SYNC_LAG_THRESHOLD}).",
+    )
     parser.add_argument("--weekly-rollover", action="store_true", help="Emit Master transcript rotation advisory for weekly rollover.")
     parser.add_argument("--require-idle", action="store_true", help="Fail non-zero unless verified IDLE boundary even when below memory threshold.")
     parser.add_argument("--force-trigger", action="store_true", help="Force threshold-exceeded boundary action (testing/manual drill; still enforces IDLE gate for helper trigger).")
@@ -923,6 +1050,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if args.max_steps < 1:
         print(f"Error: --max-steps must be >= 1 (got {args.max_steps}).", file=sys.stderr)
         return EXIT_INVALID_ARGS
+    if args.remote_lag_threshold < 0:
+        print(f"Error: --remote-lag-threshold must be >= 0 (got {args.remote_lag_threshold}).", file=sys.stderr)
+        return EXIT_INVALID_ARGS
 
     rc, result = evaluate_host_memory_hygiene(
         threshold_mib=args.threshold_mib,
@@ -937,6 +1067,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         transcript_path=args.transcript_path,
         brain_root=args.brain_root,
         max_steps=args.max_steps,
+        remote_lag_threshold=args.remote_lag_threshold,
         weekly_rollover=args.weekly_rollover,
         require_idle=args.require_idle,
         force_trigger=args.force_trigger,
@@ -968,6 +1099,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
         if tr.get("rotation_advisory_message"):
             print(f"[host-memory-hygiene] ADVISORY: {tr['rotation_advisory_message']}", file=sys.stderr)
+        rs = result.get("remote_sync") or {}
+        if rs.get("checked"):
+            print(
+                f"[host-memory-hygiene] origin_develop_lag ahead={rs['ahead']} "
+                f"behind={rs['behind']} threshold={rs['max_lag_commits']}"
+            )
+        if rs.get("warning"):
+            print(f"[host-memory-hygiene] WARNING: {rs['warning']}", file=sys.stderr)
         for note in result.get("jira_notifications", []):
             print(
                 f"[host-memory-hygiene] jira_notification label={note.get('label')} "
