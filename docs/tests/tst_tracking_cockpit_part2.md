@@ -1,11 +1,11 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.261  
+**Version**: 1.0.262  
 **Status**: Approved  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
@@ -1534,9 +1534,9 @@
 
 ### TST-TRK-089: **Full-Screen Radar Vehicle Markers, V1/V2 Icons, 2D Lane Guides & Non-Oscillating Threat Color Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-8733`, `ATT-8958`, `ATT-9815`
+- **Tickets**: `ATT-8733`, `ATT-8958`, `ATT-9815`, `ATT-10549`
 - **Requirement(s)**: `REQ-TRK-089` (`REQ-TRK-089.1`..`REQ-TRK-089.3`)
-- **Component**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlay.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlayTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `DeadCodeEliminationContractTest.kt`, `SourceTextReadingAuditContractTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Component**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlay.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/theme/Color.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/radar/RadarEdgeOverlayTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsRadarSmartOverlayUiTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `DeadCodeEliminationContractTest.kt`, `SourceTextReadingAuditContractTest.kt`, `ArchitectureConformanceContractTest.kt`
 - **Test Type**: Unit
 - **Verification Method**: Unit
 - **Procedure**:
@@ -1545,6 +1545,7 @@
      • Assert each enlarged marker meets handlebar-legibility minimums (`>= 92.dp` wide, `>= 42.dp` tall, `18–21.sp` font), distance labels (`15m`, `128m`, `160m`) render unclipped inside marker bounds, marker bounds clamp strictly inside `RadarFullScreenThreatOverlay` on Frame 1 and across `99m -> 100m` width growth, and `UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`.
      • Assert `RadarOverlayMath.hasFullScreen2DLateralData()` returns `false` for V1 / 1D ANT+ states and `true` for V2 / 2D lateral states, and assert `onNodeWithTag("RadarFullScreenLaneGuides")` does not exist in V1 / `!has2DData` mode while displaying in V2 / `has2DData` mode.
      • Assert (`ATT-9815`) `RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx` and behavioral Compose UI tests align 1D BLE V1 & ANT+ vehicles cleanly along the user's configured `LEFT` or `RIGHT` screen edge leaving center cockpit unobstructed while preserving 2D BLE V2 full-width lateral positioning, and assert `RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx` + Compose UI travel maps `140m`/`175m` to bottom-edge entry peek (~22% front visible, rear clipped below bottom) through linear upward travel to full top-edge exit (`0m` bottom <= container top).
+     • Assert (`ATT-10549`, `TrackingTabsRadarSmartOverlayUiTest.kt`) inside the real hosted `TrackingTabsScreen` (Portrait & Landscape `ScreenMode.TRACKING`) that `RadarSmartOverlayVehicleLayer` renders close-range markers above the pager top boundary overlapping `TabRow`/`SensorStatus` until exiting past `y = 0`, starts bottom entry at true root bottom edge (zero `.navigationBarsPadding()` clip), passes all header taps unobstructed, keeps `RadarStatusBadgePill`, 2D `RadarFullScreenLaneGuides`, and `Compact Strip` (`RadarVerticalRail`) bounded below the header, and orders `SnackbarHost`/modals above radar vehicles (`TrackingTabsScreen.kt <= 1,500` LoC, `RadarEdgeOverlay.kt <= 1,500` LoC).
   2. *Neutral V1 Iconography, Non-Oscillating Opaque Threat Colors, Hysteresis & Invariant Preservation (`TST-TRK-089.2`, `RadarEdgeOverlayTest.kt`)*:
      • Assert `resolveFullScreenVehicleVisualSpec(VehicleSizeCategory.UNKNOWN_OR_LIGHT)` uses `Icons.Filled.DirectionsCar` (never `Icons.Filled.TwoWheeler`), `CAR` uses `Icons.Filled.DirectionsCar`, `TRUCK_OR_BUS` uses `Icons.Filled.LocalShipping`, and localized accessibility descriptions reuse `radar_vehicle_size_*` (zero `"Target"` fallback).
      • Assert `FAST_APPROACHING` full-screen marker renders rock-solid opaque pixels over time (`!bitmapsDiffer` across clock ticks, zero red-to-orange alpha-pulse blending) and `RadarOverlayMath.stepThreatHysteresis()` suppresses alternating 8-Hz `APPROACHING ↔ FAST_APPROACHING` jitter while promoting after `3` consecutive `FAST_APPROACHING` frames and demoting after `4` consecutive `APPROACHING` frames (both unit-level and Compose UI stateful emissions).
@@ -2192,9 +2193,9 @@
 
 ### TST-TRK-098: **Full-Screen Radar Top-Down ("GTA-1 Style") Overhead Vehicle Markers & Expert Settings Selector Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-8959`, `ATT-9815`
+- **Tickets**: `ATT-8959`, `ATT-9815`, `ATT-10549`
 - **Requirement(s)**: `REQ-TRK-098` (`REQ-TRK-098.1`–`REQ-TRK-098.3`)
-- **Component**: `RadarTopDownVehicleMarker.kt`, `RadarEdgeOverlay.kt`, `Color.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `TrackingTabsScreen.kt`, `RadarTopDownVehicleMarkerTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarSettingsSectionTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Component**: `RadarTopDownVehicleMarker.kt`, `RadarEdgeOverlay.kt`, `Color.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `TrackingTabsScreen.kt`, `RadarTopDownVehicleMarkerTest.kt`, `RadarEdgeOverlayTest.kt`, `TrackingTabsRadarSmartOverlayUiTest.kt`, `RadarSettingsSectionTest.kt`, `TranslationParityTest.kt`, `ThemeColorCentralizationAuditTest.kt`, `ArchitectureConformanceContractTest.kt`
 - **Test Type**: Unit
 - **Verification Method**: Unit
 - **Procedure**:
@@ -2203,7 +2204,7 @@
      • Verify `RadarSettingsSection` hides the marker-style segmented control when `edgeSide != FULL_SCREEN`, displays `Compact Badge` / `Top-Down Vehicles` when `edgeSide == FULL_SCREEN`, and invokes `updateRadarFullScreenMarkerStyle(TOP_DOWN_VEHICLES)` on tap; verify 9/9 localization parity across all `values*/strings_radar.xml` files via `TranslationParityTest`.
   2. *Top-Down Overhead Silhouettes, Proportions, Frame-1 Clamping & Touch Pass-Through (`TST-TRK-098.2`, `RadarTopDownVehicleMarkerTest.kt`, `RadarEdgeOverlayTest.kt`)*:
      • Assert `resolveTopDownVehicleVisualSpec()` enforces strict size hierarchy (`UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`, generic compact vehicle kind for `UNKNOWN_OR_LIGHT` — never motorcycle) and `>= 18.sp` tabular typography.
-     • Render `RadarEdgeOverlay` in `FULL_SCREEN` + `TOP_DOWN_VEHICLES` mode with `15m`/`128m`/`160m` targets near lateral/vertical boundaries; assert Frame-1 `.layout` clamping inside container bounds, unclipped distance labels, distinct rendered heights/widths (`UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`), V1 `!has2DData` lane-guide suppression, non-pulsing solid opaque pixels + hysteresis stability, and direct tap + horizontal swipe pass-through over top-down markers to underlying siblings.
+     • Render `RadarEdgeOverlay` in `FULL_SCREEN` + `TOP_DOWN_VEHICLES` mode with `15m`/`128m`/`160m` targets near lateral/vertical boundaries; assert Frame-1 `.layout` clamping inside container bounds, unclipped distance labels, distinct rendered heights/widths (`UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`), V1 `!has2DData` lane-guide suppression, non-pulsing solid opaque pixels + hysteresis stability, and direct tap + horizontal swipe pass-through over top-down markers to underlying siblings; verify inside hosted `TrackingTabsScreen` (`ATT-10549`, `TrackingTabsRadarSmartOverlayUiTest.kt`) that top-down vehicles travel above `TabRow`/`SensorStatus` to `y = 0` and enter from true root bottom edge while header clicks succeed and `RadarStatusBadgePill`/2D lane guides remain below the header.
   3. *Contract Hygiene & Rule 8.5 Live Emulator Visual Inspection (`TST-TRK-098.3`, `ThemeColorCentralizationAuditTest`, `ArchitectureConformanceContractTest`, `Rule 8.5`)*:
      • Execute `RadarTopDownVehicleMarkerTest`, `RadarEdgeOverlayTest`, `RadarSettingsSectionTest`, `TranslationParityTest`, `ThemeColorCentralizationAuditTest`, and `ArchitectureConformanceContractTest` cleanly (`0` new compiler warnings; `RadarEdgeOverlay.kt <= 1,500` LoC).
      • Verify live on `emulator-5554` (`com.atrainingtracker.debug` in Light & Dark themes) capturing both Expert Settings marker-style selector and live Full-Screen Top-Down Radar overlay PNGs (`docs/engineering/walkthroughs/img/ATT-8959_*.png`) plus V1/V2 Car/Truck preview composite inspected via `read_file` with clean `logcat`.
@@ -3975,3 +3976,4 @@
 | `1.0.259` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Added `[Planned]` `TST-FIL-059.7` (symmetric with `REQ-FIL-059.6`–`.7` `v1.0.234`) with 3 planned `@Tst("TST-FIL-059.7")` test methods covering transient footstrike/cycling-conflict guard, `>= 3 s`/`5 s` T2 run latch, `>= 30 s` sub-ceiling `RUN -> BIKE` recovery vs `< 30 s` pull-out & `RUN -> CAR` coasting immunity, and `2026-12-12_083338` / `2026-12-11_164256` replay parity (`N/A - 0 string changes`). |
 | `1.0.260` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Gate 3 (`ATT-10530`) Rev 1 alignment on `[Planned]` `TST-FIL-059.7` (symmetric with `REQ-FIL-059.6`–`.7` `v1.0.235`): added explicit single-tick-after-`5_000L`-ms-gap non-latch assertions for both footstrike latch and `RUN -> BIKE` recovery (`-1L -> 0L` arming), `isUserSportLocked` footstrike-mutation guard, and cycling-conflicted blip hold assertion (`N/A - 0 string changes`). |
 | `1.0.261` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Promoted `TST-FIL-059` (`.1`–`.7`, symmetric with `REQ-FIL-059` `v1.0.236`) to `[Verified]` with 3 verbatim `@Tst("TST-FIL-059.7")` method citations (`87/87` Tier-1 targeted & contract PASS across `7` suites: `VehicleDrivingDetectorTest 17/17`, `VehicleDrivingBridgeAndServiceTest 3/3`, `PhoneCarriageClassifierTest 42/42`, `OfflineTelemetryReplayHarnessTest.*tstFil059* 3/3` [real `2026-12-12_083338` `STATE`-stripped `0` events & `2026-12-11_164256` `1` event], `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10469/`). |
+| `1.0.262` | 2026-12-15 | Lane 1 Author (`ATT-10549`, `--as agent1`) | `ATT-10549` | Extended & promoted `TST-TRK-089` & `TST-TRK-098` to `[Verified]` (`REQ-*` unchanged per `Rule 8.3` `Bug` policy) with `TrackingTabsRadarSmartOverlayUiTest.kt` (`4/4` PASS: Portrait/Landscape above-header travel to `y = 0`, true bottom-edge entry without `.navigationBarsPadding()`, unobstructed header clicks, below-header badge/lane-guides/`Compact Strip`, modal/`SnackbarHost` z-order; `87/87` targeted & contract PASS across `6` suites, `:app:detekt` `0` issues, `TrackingTabsScreen.kt 1,492/1,500`, `RadarEdgeOverlay.kt 1,396/1,500`, live `emulator-5554` `APP_PID=9886` `CRASH_LINES=0`, `Rule 8.5` 4 PNGs inspected via `read_file`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10549/`; `N/A - 0 string changes`). |

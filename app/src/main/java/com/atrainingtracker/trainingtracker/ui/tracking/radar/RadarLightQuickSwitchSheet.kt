@@ -39,6 +39,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,7 +55,10 @@ import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeMode
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
+import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.devices.radar.RadarState
+import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
 import com.atrainingtracker.trainingtracker.ui.components.radar.RadarLightModeGrid
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
@@ -108,6 +112,42 @@ fun RadarLightQuickSwitchSheet(
             onDismiss = onDismiss
         )
     }
+}
+
+/**
+ * Stateful host for [RadarLightQuickSwitchSheet] wired directly to [RadarLightController]
+ * and [RadarAlertManager] so [TrackingTabsScreen] hosts modals cleanly at root level (`ATT-10549`).
+ */
+@Composable
+internal fun RadarLightQuickSwitchHost(
+    visible: Boolean,
+    radarState: RadarState,
+    onDismiss: () -> Unit
+) {
+    if (!visible) return
+    RadarLightQuickSwitchSheet(
+        currentMode = radarState.lightMode,
+        availableModes = RadarLightController.getAvailableModes(),
+        isStvzo = RadarLightController.isStvzo.collectAsState().value,
+        isAutoMode = radarState.isAutoMode,
+        isLightControlSupported = radarState.isLightControlSupported,
+        snoozeState = radarState.audioSnoozeState,
+        onModeSelected = { mode ->
+            RadarLightController.setManualLightMode(mode)
+            onDismiss()
+        },
+        onAutoSelected = {
+            RadarLightController.setAutoMode()
+            onDismiss()
+        },
+        onSnoozeSelected = { mode ->
+            RadarAlertManager.snooze(mode)
+        },
+        onResumeAudio = {
+            RadarAlertManager.resumeAudio()
+        },
+        onDismiss = onDismiss
+    )
 }
 
 /**

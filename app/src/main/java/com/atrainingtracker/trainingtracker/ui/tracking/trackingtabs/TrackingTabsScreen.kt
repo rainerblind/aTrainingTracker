@@ -53,7 +53,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -138,11 +137,12 @@ import com.atrainingtracker.trainingtracker.ui.theme.resolveEffectiveCockpitThem
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
-import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
-import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
-import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
-import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarEdgeOverlay
-import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwitchSheet
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarBelowHeaderOverlayHost
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarLightQuickSwitchHost
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarSmartOverlayVehicleLayer
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.isSmartRadarOverlayEnabled
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.rememberRadarOverlaySessionState
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.resolvePreferredRadarEdgeSide
 import com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.resolveTrackingTabTitle
@@ -173,6 +173,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val TAG = "TrackingTabsScreen"
 private val DEBUG = BuildConfig.DEBUG
+internal const val RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX = 1f
+private const val RADAR_BONDING_PROMPT_Z_INDEX = 2f
+private const val SNACKBAR_HOST_Z_INDEX = 3f
 
 @Composable
 fun TrackingTabsScreen(
@@ -679,6 +682,11 @@ fun TrackingTabsScreen(
                 }
             }
 
+            val isRadarActive = isRadarOverlayVisible(screenMode, radarState.connectionState)
+            val isSmartOverlay = isSmartRadarOverlayEnabled(tuningConfig)
+            val preferredEdgeSide = resolvePreferredRadarEdgeSide(tuningConfig)
+            val radarSessionState = rememberRadarOverlaySessionState(radarState, isSmartOverlay)
+
             Column {
 
                 if (isLandscapeTracking) {
@@ -693,6 +701,7 @@ fun TrackingTabsScreen(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("TrackingTabsHeader")
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = null
@@ -719,7 +728,8 @@ fun TrackingTabsScreen(
                 } else {
                     // Portrait Mode or Non-Tracking Modes: preserved statusBarsPadding and stacked headers (REQ-UI-434.3)
                     Surface(
-                        color = MaterialTheme.colorScheme.primaryContainer
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.testTag("TrackingTabsHeader")
                     ) {
                         Column(
                             modifier = Modifier
@@ -847,7 +857,12 @@ fun TrackingTabsScreen(
                 }
 
                 // The Main content hosted inside a constant-weight Box so coachmark overlay never shifts or resizes HorizontalPager
-                Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("TrackingTabsPagerContainer")
+                ) {
                     HorizontalPager(
                         state = pagerState,
                         modifier = Modifier
@@ -1033,54 +1048,14 @@ fun TrackingTabsScreen(
                         )
                     }
 
-                    // Live Rearview Radar Vertical Edge Overlay (REQ-TRK-062 / ATT-5085 / ATT-7744 / REQ-TRK-062.4)
-                    val isRadarActive = isRadarOverlayVisible(
-                        screenMode = screenMode,
-                        connectionState = radarState.connectionState
+                    // Live Rearview Radar Edge Overlay chrome below header (REQ-TRK-062, ATT-10549)
+                    RadarBelowHeaderOverlayHost(
+                        isRadarActive = isRadarActive,
+                        radarState = radarState,
+                        tuningConfig = tuningConfig,
+                        sessionState = radarSessionState,
+                        onBadgeClick = { showRadarLightQuickSwitch = true }
                     )
-                    if (isRadarActive) {
-                        val isSmartOverlay = tuningConfig.radarOverlayMode == RadarOverlayMode.SMART_OVERLAY || tuningConfig.radarEdgeSide == RadarEdgeSide.FULL_SCREEN
-                        val preferredEdgeSide = if (tuningConfig.radarEdgeSide == RadarEdgeSide.LEFT) RadarEdgeSide.LEFT else RadarEdgeSide.RIGHT
-                        RadarEdgeOverlay(
-                            radarState = radarState,
-                            edgeSide = preferredEdgeSide,
-                            clearMode = tuningConfig.radarClearMode,
-                            trafficOrientation = tuningConfig.radarTrafficOrientation,
-                            fullScreenMarkerStyle = tuningConfig.radarFullScreenMarkerStyle,
-                            overlayMode = if (isSmartOverlay) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,
-                            onBadgeClick = { showRadarLightQuickSwitch = true },
-                            modifier = Modifier
-                                .align(if (isSmartOverlay) Alignment.Center else if (preferredEdgeSide == RadarEdgeSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd)
-                                .then(if (isSmartOverlay) Modifier.fillMaxSize() else Modifier.fillMaxHeight())
-                                .zIndex(1.2f)
-                        )
-                    }
-
-                    if (showRadarLightQuickSwitch) {
-                        RadarLightQuickSwitchSheet(
-                            currentMode = radarState.lightMode,
-                            availableModes = RadarLightController.getAvailableModes(),
-                            isStvzo = RadarLightController.isStvzo.collectAsState().value,
-                            isAutoMode = radarState.isAutoMode,
-                            isLightControlSupported = radarState.isLightControlSupported,
-                            snoozeState = radarState.audioSnoozeState,
-                            onModeSelected = { mode ->
-                                RadarLightController.setManualLightMode(mode)
-                                showRadarLightQuickSwitch = false
-                            },
-                            onAutoSelected = {
-                                RadarLightController.setAutoMode()
-                                showRadarLightQuickSwitch = false
-                            },
-                            onSnoozeSelected = { mode ->
-                                RadarAlertManager.snooze(mode)
-                            },
-                            onResumeAudio = {
-                                RadarAlertManager.resumeAudio()
-                            },
-                            onDismiss = { showRadarLightQuickSwitch = false }
-                        )
-                    }
                 }
             }
 
@@ -1149,6 +1124,23 @@ fun TrackingTabsScreen(
                 }
             }
 
+            // Hoisted 100% touch-transparent Smart Overlay vehicle layer above header/TabRow (ATT-10549)
+            if (isRadarActive && isSmartOverlay) {
+                RadarSmartOverlayVehicleLayer(
+                    sessionState = radarSessionState,
+                    preferredEdgeSide = preferredEdgeSide,
+                    trafficOrientation = tuningConfig.radarTrafficOrientation,
+                    fullScreenMarkerStyle = tuningConfig.radarFullScreenMarkerStyle,
+                    modifier = Modifier.zIndex(RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX)
+                )
+            }
+
+            RadarLightQuickSwitchHost(
+                visible = showRadarLightQuickSwitch,
+                radarState = radarState,
+                onDismiss = { showRadarLightQuickSwitch = false }
+            )
+
             // Modal Bottom Sheet for Route Selector (REQ-UI-279, REQ-UI-280, REQ-UI-282 / ATT-2459, ATT-2462)
             if (showRouteSelectorSheet) {
                 val isMidRide = trackingMode == TrackingMode.TRACKING || trackingMode == TrackingMode.PAUSED
@@ -1194,13 +1186,18 @@ fun TrackingTabsScreen(
 
             RadarV2BondingPromptOverlay(
                 isAllowedToShow = (trackingMode == TrackingMode.READY || trackingMode == TrackingMode.IDLE),
-                modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (visibleButtonCount > 0) 64.dp else 8.dp)
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .zIndex(RADAR_BONDING_PROMPT_Z_INDEX)
+                    .navigationBarsPadding()
+                    .padding(bottom = if (visibleButtonCount > 0) 64.dp else 8.dp)
             )
 
             SnackbarHost(
                 hostState = snackbarHostState,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .zIndex(SNACKBAR_HOST_Z_INDEX)
                     .navigationBarsPadding()
                     .padding(bottom = if (shouldShowLapButton || shouldShowBikeBell) 64.dp else 8.dp)
             ) { data ->
