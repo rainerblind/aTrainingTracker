@@ -43,6 +43,18 @@ DEFAULT_REPO_WORKTREE_MARKERS = (
     ".gemini/antigravity/worktrees/",
 )
 DEFAULT_PROCESS_GRACE_SEC = 1.0
+KOTLIN_COMPILE_DAEMON_MAIN_CLASS = "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"
+GRADLE_LIVE_PARENT_MAIN_CLASSES = frozenset({
+    "org.gradle.launcher.daemon.bootstrap.GradleDaemon",
+    "org.gradle.launcher.GradleMain",
+    "org.gradle.wrapper.GradleWrapperMain",
+})
+DEFAULT_KOTLIN_THRASH_OLD_PCT = 98.0
+DEFAULT_KOTLIN_THRASH_MIN_SAMPLES = 2
+DEFAULT_KOTLIN_THRASH_SAMPLE_INTERVAL_SEC = 1.5
+DEFAULT_KOTLIN_WATCHDOG_POLL_SEC = 10.0
+DEFAULT_KOTLIN_WATCHDOG_MIN_SAMPLES = 3
+DEFAULT_KOTLIN_WATCHDOG_MIN_FGC_DELTA = 2
 
 
 class _SignalInterrupt(BaseException):
@@ -274,7 +286,37 @@ def _terminate_process_group(proc, pgid=None, grace_sec=DEFAULT_PROCESS_GRACE_SE
         pass
 
 
-def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
+def _is_gradle_command(cmd):
+    """Returns True when cmd invokes gradlew/gradle directly or inside a shell snippet."""
+    if not cmd:
+        return False
+    if isinstance(cmd, (list, tuple)):
+        head_base = os.path.basename(str(cmd[0])).lower()
+        if head_base in ("gradlew", "gradlew.bat", "gradle"):
+            return True
+        if head_base in _WRAPPER_SHELLS:
+            return any(
+                re.search(r"(?:^|[\s;|&/])gradlew(?:\.bat)?(?:\s|$)", str(arg))
+                for arg in cmd[1:]
+            )
+        return False
+    return bool(re.search(r"(?:^|[\s;|&/])gradlew(?:\.bat)?(?:\s|$)", str(cmd)))
+
+
+def _run_subprocess(
+    cmd,
+    cwd=None,
+    cmd_timeout_sec=None,
+    kotlin_watchdog=None,
+    watchdog_poll_sec=DEFAULT_KOTLIN_WATCHDOG_POLL_SEC,
+    watchdog_min_samples=DEFAULT_KOTLIN_WATCHDOG_MIN_SAMPLES,
+    watchdog_min_fgc_delta=DEFAULT_KOTLIN_WATCHDOG_MIN_FGC_DELTA,
+    watchdog_old_threshold_pct=DEFAULT_KOTLIN_THRASH_OLD_PCT,
+    watchdog_proc_root="/proc",
+    watchdog_jstat_bin=None,
+    watchdog_run_fn=None,
+    watchdog_kill_fn=None,
+):
     """
     Runs cmd with stdin=DEVNULL in its own session (preventing PTY SIGTTIN/SIGTTOU
     lock wedges), propagates SIGTERM/SIGINT to the child process group while
@@ -297,6 +339,28 @@ def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
 
     proc = subprocess.Popen(cmd_arg, **popen_kwargs)
     pgid = proc.pid if os.name == "posix" else None
+
+    use_watchdog = (
+        kotlin_watchdog
+        if kotlin_watchdog is not None
+        else (
+            _is_gradle_command(cmd)
+            and os.environ.get("ATT_DISABLE_KOTLIN_DAEMON_GUARD") != "1"
+        )
+    )
+    watchdog = None
+    if use_watchdog:
+        watchdog = _KotlinDaemonWatchdog(
+            poll_interval_sec=watchdog_poll_sec,
+            min_samples=watchdog_min_samples,
+            min_fgc_delta=watchdog_min_fgc_delta,
+            old_threshold_pct=watchdog_old_threshold_pct,
+            proc_root=watchdog_proc_root,
+            jstat_bin=watchdog_jstat_bin,
+            run_fn=watchdog_run_fn,
+            kill_fn=watchdog_kill_fn,
+        )
+        watchdog.start()
 
     installed_handlers = {}
     if threading.current_thread() is threading.main_thread():
@@ -335,6 +399,8 @@ def _run_subprocess(cmd, cwd=None, cmd_timeout_sec=None):
         _terminate_process_group(proc, pgid=pgid)
         raise
     finally:
+        if watchdog is not None:
+            watchdog.stop()
         for sig, prev_handler in installed_handlers.items():
             signal.signal(sig, prev_handler)
 
@@ -374,8 +440,18 @@ def run_locked(
     """
     if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
         raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
+    guard_active = (
+        _is_gradle_command(cmd)
+        and os.environ.get("ATT_DISABLE_KOTLIN_DAEMON_GUARD") != "1"
+    )
     with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
-        return _run_subprocess(cmd, cmd_timeout_sec=cmd_timeout_sec)
+        if guard_active:
+            guard_kotlin_compile_daemons()
+        try:
+            return _run_subprocess(cmd, cmd_timeout_sec=cmd_timeout_sec)
+        finally:
+            if guard_active:
+                guard_kotlin_compile_daemons()
 
 
 def git_cmd(args, cwd=None, check=True):
@@ -1729,6 +1805,10 @@ def run_in_warm_worktree(
     """
     if cmd_timeout_sec is not None and float(cmd_timeout_sec) <= 0.0:
         raise ValueError(f"cmd_timeout_sec must be > 0, got {cmd_timeout_sec}")
+    guard_active = (
+        _is_gradle_command(cmd)
+        and os.environ.get("ATT_DISABLE_KOTLIN_DAEMON_GUARD") != "1"
+    )
     with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
         info = prepare_warm_verify_worktree(ref=ref, warm_dir=warm_dir, cwd=cwd)
         print(
@@ -1739,11 +1819,17 @@ def run_in_warm_worktree(
         if not cmd:
             print(info["warm_dir"])
             return 0
-        return _run_subprocess(
-            cmd,
-            cwd=info["warm_dir"],
-            cmd_timeout_sec=cmd_timeout_sec,
-        )
+        if guard_active:
+            guard_kotlin_compile_daemons()
+        try:
+            return _run_subprocess(
+                cmd,
+                cwd=info["warm_dir"],
+                cmd_timeout_sec=cmd_timeout_sec,
+            )
+        finally:
+            if guard_active:
+                guard_kotlin_compile_daemons()
 
 
 def _read_proc_ppid(pid_dir):
@@ -1835,6 +1921,65 @@ def _has_repo_worktree_path(args, markers):
     return False
 
 
+def _read_proc_cmdline(pid_dir):
+    """Reads and decodes NUL-delimited cmdline arguments from /proc/<pid>/cmdline."""
+    cmdline_path = os.path.join(pid_dir, "cmdline")
+    try:
+        with open(cmdline_path, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    if not raw:
+        return None
+    args = [
+        part.decode("utf-8", errors="replace")
+        for part in raw.split(b"\x00")
+        if part
+    ]
+    return args or None
+
+
+def _read_proc_uid(pid_dir):
+    """Reads real UID from /proc/<pid>/status safely, returning None if absent/unreadable."""
+    status_path = os.path.join(pid_dir, "status")
+    try:
+        with open(status_path, "r", encoding="utf-8", errors="replace") as fh:
+            for line in fh:
+                if line.startswith("Uid:"):
+                    parts = line.split()
+                    if len(parts) >= 2:
+                        return int(parts[1])
+                    return None
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def _is_java_exec_cmdline(cmdline_args):
+    """Returns True if cmdline_args invokes java/java.exe directly or via flock."""
+    if not cmdline_args:
+        return False
+    argv0_base = os.path.basename(cmdline_args[0]).lower()
+    return argv0_base in ("java", "java.exe") or (
+        argv0_base == "flock"
+        and any(os.path.basename(a).lower() in ("java", "java.exe") for a in cmdline_args[1:])
+    )
+
+
+def _find_java_exec_arg(cmdline_args):
+    """Returns the java executable path from cmdline_args, or None."""
+    if not cmdline_args:
+        return None
+    argv0_base = os.path.basename(cmdline_args[0]).lower()
+    if argv0_base in ("java", "java.exe"):
+        return cmdline_args[0]
+    if argv0_base == "flock":
+        for arg in cmdline_args[1:]:
+            if os.path.basename(arg).lower() in ("java", "java.exe"):
+                return arg
+    return None
+
+
 def is_repo_gradle_process(cmdline_args, repo_markers=None):
     """
     Returns True strictly for Gradle wrapper executables or Java Gradle launcher/worker/
@@ -1858,10 +2003,7 @@ def is_repo_gradle_process(cmdline_args, repo_markers=None):
         return True
 
     # 2. Java JVM process (or flock wrapping java) running a Gradle main class / wrapper jar
-    is_java_exec = argv0_base in ("java", "java.exe") or (
-        argv0_base == "flock" and any(os.path.basename(a).lower() == "java" for a in cmdline_args[1:])
-    )
-    if not is_java_exec:
+    if not _is_java_exec_cmdline(cmdline_args):
         return False
 
     rest = cmdline_args[1:]
@@ -1876,6 +2018,28 @@ def is_repo_gradle_process(cmdline_args, repo_markers=None):
         return False
 
     return _has_repo_worktree_path(cmdline_args, markers)
+
+
+def is_kotlin_compile_daemon_process(cmdline_args):
+    """Returns True strictly for Java processes running KotlinCompileDaemon."""
+    if not _is_java_exec_cmdline(cmdline_args):
+        return False
+    return KOTLIN_COMPILE_DAEMON_MAIN_CLASS in cmdline_args[1:]
+
+
+def is_live_gradle_parent_process(cmdline_args):
+    """Returns True for live Gradle wrapper/launcher/daemon parent processes."""
+    if not cmdline_args:
+        return False
+    argv0_base = os.path.basename(cmdline_args[0]).lower()
+    if argv0_base in _GRADLEW_NAMES:
+        return True
+    if argv0_base in _WRAPPER_SHELLS and len(cmdline_args) >= 2:
+        if os.path.basename(cmdline_args[1]).lower() in _GRADLEW_NAMES:
+            return True
+    if not _is_java_exec_cmdline(cmdline_args):
+        return False
+    return any(arg in GRADLE_LIVE_PARENT_MAIN_CLASSES for arg in cmdline_args[1:])
 
 
 def scan_orphaned_gradle_processes(
@@ -1910,21 +2074,8 @@ def scan_orphaned_gradle_processes(
             continue
 
         pid_dir = os.path.join(proc_root, entry)
-        cmdline_path = os.path.join(pid_dir, "cmdline")
-        try:
-            with open(cmdline_path, "rb") as fh:
-                raw = fh.read()
-        except OSError:
-            continue
-        if not raw:
-            continue
-
-        cmdline_args = [
-            part.decode("utf-8", errors="replace")
-            for part in raw.split(b"\x00")
-            if part
-        ]
-        if not is_repo_gradle_process(cmdline_args, repo_markers=markers):
+        cmdline_args = _read_proc_cmdline(pid_dir)
+        if not cmdline_args or not is_repo_gradle_process(cmdline_args, repo_markers=markers):
             continue
 
         matches.append(
@@ -1937,6 +2088,414 @@ def scan_orphaned_gradle_processes(
 
     matches.sort(key=lambda item: item["pid"])
     return matches
+
+
+def scan_kotlin_compile_daemons(
+    proc_root="/proc",
+    self_pid=None,
+    ancestor_pids=None,
+    owner_uid=None,
+):
+    """
+    Scans /proc for KotlinCompileDaemon JVMs owned by the current user (when UID
+    is readable), classifying each daemon as orphaned when its PPID <= 1 or its
+    parent PID is not a live GradleDaemon/GradleMain/GradleWrapperMain process.
+    """
+    if not proc_root or not os.path.isdir(proc_root):
+        return []
+
+    cur_pid = int(os.getpid() if self_pid is None else self_pid)
+    excluded = set(ancestor_pids) if ancestor_pids is not None else collect_ancestor_pids(cur_pid, proc_root=proc_root)
+    excluded.add(cur_pid)
+    expected_uid = os.getuid() if (owner_uid is None and hasattr(os, "getuid")) else owner_uid
+
+    try:
+        entries = os.listdir(proc_root)
+    except OSError:
+        return []
+
+    live_gradle_pids = set()
+    candidates = []
+    for entry in entries:
+        if not entry.isdigit():
+            continue
+        pid = int(entry)
+        if pid <= 1:
+            continue
+        pid_dir = os.path.join(proc_root, entry)
+        cmdline_args = _read_proc_cmdline(pid_dir)
+        if not cmdline_args:
+            continue
+
+        if is_live_gradle_parent_process(cmdline_args):
+            live_gradle_pids.add(pid)
+
+        if pid in excluded or not is_kotlin_compile_daemon_process(cmdline_args):
+            continue
+
+        if expected_uid is not None:
+            proc_uid = _read_proc_uid(pid_dir)
+            if proc_uid is not None and proc_uid != expected_uid:
+                continue
+
+        candidates.append(
+            {
+                "pid": pid,
+                "ppid": _read_proc_ppid(pid_dir),
+                "cmdline": cmdline_args,
+            }
+        )
+
+    for item in candidates:
+        ppid = item["ppid"]
+        item["orphaned"] = ppid is None or ppid <= 1 or ppid not in live_gradle_pids
+
+    candidates.sort(key=lambda item: item["pid"])
+    return candidates
+
+
+def resolve_jstat_binary(cmdline_args=None, jstat_bin=None):
+    """
+    Resolves jstat from explicit override, the daemon's own JDK bin directory,
+    PATH, or JAVA_HOME/bin. Returns None when unavailable (fail-open).
+    """
+    if jstat_bin is not None:
+        return jstat_bin or None
+
+    java_arg = _find_java_exec_arg(cmdline_args)
+    if java_arg:
+        java_dir = os.path.dirname(java_arg)
+        if java_dir:
+            for name in ("jstat", "jstat.exe"):
+                cand = os.path.join(java_dir, name)
+                if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                    return cand
+
+    which_jstat = shutil.which("jstat")
+    if which_jstat:
+        return which_jstat
+
+    java_home = (os.environ.get("JAVA_HOME") or "").strip()
+    if java_home:
+        for name in ("jstat", "jstat.exe"):
+            cand = os.path.join(java_home, "bin", name)
+            if os.path.isfile(cand) and os.access(cand, os.X_OK):
+                return cand
+
+    return None
+
+
+def _parse_jstat_float(raw):
+    text = (raw or "").strip()
+    if not text or text in ("-", "?"):
+        return None
+    return float(text.replace(",", "."))
+
+
+def parse_jstat_gcutil_output(output_text):
+    """
+    Parses `jstat -gcutil <pid>` stdout (handling ParallelGC/G1GC '-' columns and
+    locale comma decimals) into {'old_pct', 'fgc', 'fgct', ...}, or None.
+    """
+    lines = [ln.strip() for ln in (output_text or "").splitlines() if ln.strip()]
+    if len(lines) < 2:
+        return None
+    headers = lines[0].split()
+    values = lines[-1].split()
+    if len(headers) != len(values):
+        return None
+    row = dict(zip(headers, values))
+    try:
+        old_pct = _parse_jstat_float(row.get("O"))
+        fgc_float = _parse_jstat_float(row.get("FGC"))
+        fgct = _parse_jstat_float(row.get("FGCT"))
+    except ValueError:
+        return None
+    if old_pct is None or fgc_float is None or fgct is None:
+        return None
+
+    parsed = {
+        "old_pct": old_pct,
+        "fgc": int(round(fgc_float)),
+        "fgct": fgct,
+    }
+    for key, out_key in (("E", "eden_pct"), ("GCT", "gct")):
+        try:
+            val = _parse_jstat_float(row.get(key))
+            if val is not None:
+                parsed[out_key] = val
+        except ValueError:
+            pass
+    return parsed
+
+
+def sample_jstat_gcutil(pid, cmdline_args=None, jstat_bin=None, run_fn=None, timeout_sec=5.0):
+    """
+    Samples `jstat -gcutil <pid>` safely with LC_ALL=C. Returns parsed dict or None
+    on missing jstat, subprocess error, timeout, or unparseable output (fail-open).
+    """
+    jstat_path = resolve_jstat_binary(cmdline_args=cmdline_args, jstat_bin=jstat_bin)
+    if not jstat_path:
+        return None
+
+    runner = run_fn or subprocess.run
+    env = dict(os.environ)
+    env["LC_ALL"] = "C"
+    env["LANG"] = "C"
+    try:
+        res = runner(
+            [jstat_path, "-gcutil", str(pid)],
+            capture_output=True,
+            text=True,
+            timeout=timeout_sec,
+            env=env,
+        )
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+    if getattr(res, "returncode", 1) != 0:
+        return None
+    return parse_jstat_gcutil_output(getattr(res, "stdout", ""))
+
+
+def is_kotlin_daemon_thrashing(
+    samples,
+    old_threshold_pct=DEFAULT_KOTLIN_THRASH_OLD_PCT,
+    min_samples=DEFAULT_KOTLIN_THRASH_MIN_SAMPLES,
+    min_fgc_delta=1,
+    min_fgct_delta=0.0,
+):
+    """
+    Returns True strictly when the trailing `min_samples` jstat snapshots all show
+    OldGen >= old_threshold_pct AND monotonically rising FGC count + FGCT time.
+    """
+    if not samples or len(samples) < min_samples:
+        return False
+
+    window = samples[-min_samples:]
+    for idx, sample in enumerate(window):
+        if sample.get("old_pct", 0.0) < old_threshold_pct:
+            return False
+        if idx > 0:
+            prev = window[idx - 1]
+            if sample["fgc"] < prev["fgc"] or sample["fgct"] < prev["fgct"]:
+                return False
+
+    fgc_delta = window[-1]["fgc"] - window[0]["fgc"]
+    fgct_delta = window[-1]["fgct"] - window[0]["fgct"]
+    return fgc_delta >= min_fgc_delta and fgct_delta > min_fgct_delta
+
+
+def guard_kotlin_compile_daemons(
+    proc_root="/proc",
+    dry_run=False,
+    check_thrash=True,
+    old_threshold_pct=DEFAULT_KOTLIN_THRASH_OLD_PCT,
+    min_samples=DEFAULT_KOTLIN_THRASH_MIN_SAMPLES,
+    sample_interval_sec=DEFAULT_KOTLIN_THRASH_SAMPLE_INTERVAL_SEC,
+    min_fgc_delta=1,
+    grace_sec=DEFAULT_PROCESS_GRACE_SEC,
+    kill_fn=None,
+    jstat_bin=None,
+    run_fn=None,
+    sleep_fn=None,
+    self_pid=None,
+    ancestor_pids=None,
+    owner_uid=None,
+):
+    """
+    Detects and (unless dry_run=True) reaps orphaned and Full-GC-thrashing
+    KotlinCompileDaemon processes while leaving healthy daemons, caller/ancestor
+    PIDs, and unrelated host JVMs untouched, failing open cleanly if jstat is absent.
+    """
+    daemons = scan_kotlin_compile_daemons(
+        proc_root=proc_root,
+        self_pid=self_pid,
+        ancestor_pids=ancestor_pids,
+        owner_uid=owner_uid,
+    )
+    orphaned_targets = [d for d in daemons if d["orphaned"]]
+    parented = [d for d in daemons if not d["orphaned"]]
+
+    thrashing_targets = []
+    thrash_reasons = {}
+    jstat_available = None
+
+    if check_thrash and parented:
+        histories = {}
+        suspects = []
+        for daemon in parented:
+            sample = sample_jstat_gcutil(
+                daemon["pid"],
+                cmdline_args=daemon["cmdline"],
+                jstat_bin=jstat_bin,
+                run_fn=run_fn,
+            )
+            if sample is not None:
+                jstat_available = True
+                if sample["old_pct"] >= old_threshold_pct:
+                    histories[daemon["pid"]] = [sample]
+                    suspects.append(daemon)
+            elif jstat_available is None:
+                jstat_available = resolve_jstat_binary(daemon["cmdline"], jstat_bin=jstat_bin) is not None
+
+        sleeper = sleep_fn or time.sleep
+        for _ in range(max(0, min_samples - 1)):
+            if not suspects:
+                break
+            if sample_interval_sec > 0.0:
+                sleeper(sample_interval_sec)
+            next_suspects = []
+            for daemon in suspects:
+                sample = sample_jstat_gcutil(
+                    daemon["pid"],
+                    cmdline_args=daemon["cmdline"],
+                    jstat_bin=jstat_bin,
+                    run_fn=run_fn,
+                )
+                if sample is None or sample["old_pct"] < old_threshold_pct:
+                    continue
+                histories[daemon["pid"]].append(sample)
+                next_suspects.append(daemon)
+            suspects = next_suspects
+
+        for daemon in suspects:
+            hist = histories.get(daemon["pid"], [])
+            if is_kotlin_daemon_thrashing(
+                hist,
+                old_threshold_pct=old_threshold_pct,
+                min_samples=min_samples,
+                min_fgc_delta=min_fgc_delta,
+            ):
+                thrashing_targets.append(daemon)
+                first_s, last_s = hist[0], hist[-1]
+                thrash_reasons[daemon["pid"]] = (
+                    f"fgc-thrash O={last_s['old_pct']:.2f}% "
+                    f"FGC={first_s['fgc']}->{last_s['fgc']} "
+                    f"FGCT={first_s['fgct']:.1f}s->{last_s['fgct']:.1f}s"
+                )
+
+    reaped_pids = []
+    sigkilled_pids = []
+    skipped_pids = []
+
+    if not dry_run:
+        to_reap = [(d["pid"], f"orphaned (ppid={d['ppid']})") for d in orphaned_targets]
+        to_reap.extend((d["pid"], thrash_reasons[d["pid"]]) for d in thrashing_targets)
+        for pid, reason in to_reap:
+            outcome = _reap_pid(pid, kill_fn=kill_fn, grace_sec=grace_sec)
+            print(
+                f"[kotlin-daemon-guard] Terminated KotlinCompileDaemon PID {pid} ({reason}, outcome={outcome}).",
+                file=sys.stderr,
+                flush=True,
+            )
+            if outcome in ("terminated", "sigkilled"):
+                reaped_pids.append(pid)
+                if outcome == "sigkilled":
+                    sigkilled_pids.append(pid)
+            elif outcome == "permission_denied":
+                skipped_pids.append(pid)
+
+    return {
+        "dry_run": bool(dry_run),
+        "scanned_pids": [d["pid"] for d in daemons],
+        "orphaned_pids": [d["pid"] for d in orphaned_targets],
+        "thrashing_pids": [d["pid"] for d in thrashing_targets],
+        "reaped_pids": reaped_pids,
+        "sigkilled_pids": sigkilled_pids,
+        "skipped_pids": skipped_pids,
+        "jstat_available": jstat_available,
+    }
+
+
+class _KotlinDaemonWatchdog:
+    """
+    Lightweight background watchdog monitoring KotlinCompileDaemon via jstat -gcutil
+    during locked Gradle commands so Full-GC wedges fail fast instead of stalling 15 min.
+    """
+
+    def __init__(
+        self,
+        poll_interval_sec=DEFAULT_KOTLIN_WATCHDOG_POLL_SEC,
+        min_samples=DEFAULT_KOTLIN_WATCHDOG_MIN_SAMPLES,
+        min_fgc_delta=DEFAULT_KOTLIN_WATCHDOG_MIN_FGC_DELTA,
+        old_threshold_pct=DEFAULT_KOTLIN_THRASH_OLD_PCT,
+        proc_root="/proc",
+        jstat_bin=None,
+        run_fn=None,
+        kill_fn=None,
+        grace_sec=DEFAULT_PROCESS_GRACE_SEC,
+    ):
+        self.poll_interval_sec = max(0.01, float(poll_interval_sec))
+        self.min_samples = max(2, int(min_samples))
+        self.min_fgc_delta = max(1, int(min_fgc_delta))
+        self.old_threshold_pct = float(old_threshold_pct)
+        self.proc_root = proc_root
+        self.jstat_bin = jstat_bin
+        self.run_fn = run_fn
+        self.kill_fn = kill_fn
+        self.grace_sec = grace_sec
+        self._stop_event = threading.Event()
+        self._histories = {}
+        self._thread = None
+        self.terminated_pids = []
+
+    def poll_once(self):
+        daemons = scan_kotlin_compile_daemons(proc_root=self.proc_root)
+        active_pids = {d["pid"] for d in daemons}
+        for stale_pid in list(self._histories.keys()):
+            if stale_pid not in active_pids:
+                self._histories.pop(stale_pid, None)
+
+        for daemon in daemons:
+            pid = daemon["pid"]
+            sample = sample_jstat_gcutil(
+                pid,
+                cmdline_args=daemon["cmdline"],
+                jstat_bin=self.jstat_bin,
+                run_fn=self.run_fn,
+            )
+            if sample is None or sample["old_pct"] < self.old_threshold_pct:
+                self._histories.pop(pid, None)
+                continue
+            hist = self._histories.setdefault(pid, [])
+            hist.append(sample)
+            if len(hist) > self.min_samples:
+                del hist[: len(hist) - self.min_samples]
+            if is_kotlin_daemon_thrashing(
+                hist,
+                old_threshold_pct=self.old_threshold_pct,
+                min_samples=self.min_samples,
+                min_fgc_delta=self.min_fgc_delta,
+            ):
+                first_s, last_s = hist[0], hist[-1]
+                outcome = _reap_pid(pid, kill_fn=self.kill_fn, grace_sec=self.grace_sec)
+                print(
+                    f"[kotlin-daemon-guard] Watchdog terminated thrashing KotlinCompileDaemon PID {pid} "
+                    f"(O={last_s['old_pct']:.2f}%, FGC={first_s['fgc']}->{last_s['fgc']}, "
+                    f"FGCT={first_s['fgct']:.1f}s->{last_s['fgct']:.1f}s, outcome={outcome}).",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                self._histories.pop(pid, None)
+                if outcome in ("terminated", "sigkilled"):
+                    self.terminated_pids.append(pid)
+
+    def _run(self):
+        while not self._stop_event.wait(self.poll_interval_sec):
+            try:
+                self.poll_once()
+            except Exception:
+                pass
+
+    def start(self):
+        self._thread = threading.Thread(target=self._run, name="kotlin-daemon-watchdog", daemon=True)
+        self._thread.start()
+
+    def stop(self):
+        self._stop_event.set()
+        if self._thread is not None:
+            self._thread.join(timeout=2.0)
 
 
 def _reap_pid(pid, kill_fn=None, grace_sec=DEFAULT_PROCESS_GRACE_SEC, poll_interval=0.05):
@@ -1987,11 +2546,16 @@ def cleanup_orphaned_gradle(
     stop_daemon_fn=None,
     self_pid=None,
     ancestor_pids=None,
+    jstat_bin=None,
+    run_fn=None,
+    sleep_fn=None,
+    owner_uid=None,
 ):
     """
-    Scans and reaps orphaned repo-scoped Gradle wrapper/worker processes BEFORE acquiring
+    Scans and reaps orphaned repo-scoped Gradle wrapper/worker processes AND
+    orphaned/thrashing KotlinCompileDaemon processes BEFORE acquiring
     /tmp/att_build_merge.lock (so an orphan holding the lock never deadlocks cleanup),
-    then acquires the lock strictly to run `./gradlew --stop` (ATT-10390 / REQ-PRO-156.2).
+    then acquires the lock strictly to run `./gradlew --stop` (ATT-10390 / ATT-10578).
     """
     resolved_root = os.path.abspath(
         repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
@@ -2026,6 +2590,21 @@ def cleanup_orphaned_gradle(
             elif outcome == "permission_denied":
                 skipped_pids.append(pid)
 
+    kotlin_daemon_cleanup = guard_kotlin_compile_daemons(
+        proc_root=proc_root,
+        dry_run=dry_run,
+        check_thrash=True,
+        grace_sec=grace_sec,
+        kill_fn=kill_fn,
+        jstat_bin=jstat_bin,
+        run_fn=run_fn,
+        sleep_fn=sleep_fn,
+        self_pid=self_pid,
+        ancestor_pids=ancestor_pids,
+        owner_uid=owner_uid,
+    )
+
+    if not dry_run:
         with sprint_lock(lock_path=lock_path, timeout_sec=timeout_sec):
             if stop_daemon_fn is not None:
                 daemon_stop_invoked = True
@@ -2048,6 +2627,7 @@ def cleanup_orphaned_gradle(
         "sigkilled_pids": sigkilled_pids,
         "skipped_pids": skipped_pids,
         "targets": targets,
+        "kotlin_daemon_cleanup": kotlin_daemon_cleanup,
         "daemon_stop_invoked": daemon_stop_invoked,
         "daemon_stop_rc": daemon_stop_rc,
     }

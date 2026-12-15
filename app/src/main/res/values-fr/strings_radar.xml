@@ -146,7 +146,7 @@
     <string name="radar_traffic_density_hour">Densité (véh/h)</string>
     <string name="radar_max_closing_speed">Vitesse max. d\'approche</string>
     <string name="radar_max_vehicle_speed">Vitesse max. du véhicule</string>
-    <string name="radar_high_threat_passes">Dépassements à haut risque</string>
+    <string name="radar_high_threat_passes">Dépasse&#173;ments à haut risque</string>
     <string name="radar_marker_pass_title">Dépassement de véhicule (%1$s km/h)</string>
     <string name="radar_marker_high_threat_title">Dépassement à haut risque (%1$s km/h)</string>
 
@@ -173,6 +173,7 @@
     <string name="radar_vehicle_size_truck">Poids lourd (Camion/Bus)</string>
     <string name="radar_min_passing_distance">Écartement minimal</string>
     <string name="radar_close_pass_warning">⚠️ %1$d dépassements serrés (&lt;%2$sm)</string>
+    <string name="radar_close_passes_count_label">Dépasse&#173;ments serrés</string>
     <string name="radar_heavy_vehicle_share">Poids lourds</string>
 
     <!-- Smartphone IMU/GPS Deceleration Brake-Light Trigger (ATT-5121 / REQ-CON-035) -->

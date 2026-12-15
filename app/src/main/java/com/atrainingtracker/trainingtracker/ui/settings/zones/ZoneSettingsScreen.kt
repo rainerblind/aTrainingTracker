@@ -364,8 +364,9 @@ fun SettingsScreenContent(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
-            .verticalScroll(scrollState),
+            .verticalScroll(scrollState)
+            .navigationBarsPadding()
+            .padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         if (thresholdsSection != null) {
@@ -562,8 +563,20 @@ fun SettingsScreenContent(
             6 -> (z5Max + 1).toString()
             else -> (z6Max + 1).toString()
         }
-        val previewLabel = if (zoneType == ZoneType.PWR_BIKE) "Power" else "Heart Rate"
-        val previewUnits = if (zoneType == ZoneType.PWR_BIKE) "W" else "bpm"
+        val previewLabel = stringResource(
+            if (zoneType == ZoneType.PWR_BIKE) {
+                R.string.graph_heading_power
+            } else {
+                R.string.graph_heading_heart_rate
+            }
+        )
+        val previewUnits = stringResource(
+            if (zoneType == ZoneType.PWR_BIKE) {
+                R.string.units_power
+            } else {
+                R.string.units_heart_rate
+            }
+        )
 
         val previewGaugeState = ZoneGaugeMath.calculateZoneGaugeState(
             value = previewValue.toDoubleOrNull(),
@@ -589,7 +602,10 @@ fun SettingsScreenContent(
             showBar = true
         )
 
-        ZoneLivePreviewTileCard(fieldState = previewFieldState)
+        ZoneLivePreviewTileCard(
+            fieldState = previewFieldState,
+            modifier = Modifier.testTag("zone_live_preview_tile_card")
+        )
 
         if (wPrimeDisplaySection != null) {
             Spacer(modifier = Modifier.height(16.dp))

@@ -118,16 +118,42 @@ class RadarEdgeOverlayTest {
     val composeTestRule = createComposeRule()
 
     @Test
+    @Tst("TST-TRK-062.1")
     fun normalizeRadarRange_computesAccurateNormalizedPositions() {
-        // TST-TRK-062.1a: 140m -> 1.0 (bottom), 70m -> 0.5 (mid), 0m -> 0.0 (top / cyclist)
-        val pos140m = RadarOverlayMath.normalizeRadarRange(140.0f)
-        assertEquals(1.0f, pos140m, 0.01f)
+        // TST-TRK-062.1 (ATT-10550): Logarithmic distance mapping with d0 = 25m across 140m (V1) and 175m (V2)
+        assertEquals(1.0f, RadarOverlayMath.normalizeRadarRange(140.0f, 140.0f), 0.001f)
+        assertEquals(1.0f, RadarOverlayMath.normalizeRadarRange(175.0f, 175.0f), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.normalizeRadarRange(0.0f, 140.0f), 0.001f)
+        assertEquals(0.0f, RadarOverlayMath.normalizeRadarRange(0.0f, 175.0f), 0.001f)
 
-        val pos70m = RadarOverlayMath.normalizeRadarRange(70.0f)
-        assertEquals(0.5f, pos70m, 0.01f)
+        // Criterion 1: 20m on 175m V2 maps to ~0.28 in [0.24..0.32]
+        val pos20mV2 = RadarOverlayMath.normalizeRadarRange(20.0f, 175.0f)
+        assertTrue("20m on 175m must map to [0.24..0.32], got $pos20mV2", pos20mV2 in 0.24f..0.32f)
+        assertEquals(0.2827f, pos20mV2, 0.005f)
 
-        val pos0m = RadarOverlayMath.normalizeRadarRange(0.0f)
-        assertEquals(0.0f, pos0m, 0.01f)
+        // Criterion 2: Cross-protocol parity (140m V1 vs 175m V2 at 20m <= 0.04 delta)
+        val pos20mV1 = RadarOverlayMath.normalizeRadarRange(20.0f, 140.0f)
+        assertTrue(
+            "20m screen fraction must match closely across 140m ($pos20mV1) and 175m ($pos20mV2) within <= 0.04",
+            kotlin.math.abs(pos20mV1 - pos20mV2) <= 0.04f
+        )
+
+        // Key reference points on 175m V2 curve
+        assertEquals(0.1618f, RadarOverlayMath.normalizeRadarRange(10.0f, 175.0f), 0.01f)
+        assertEquals(0.3792f, RadarOverlayMath.normalizeRadarRange(30.0f, 175.0f), 0.01f)
+        assertEquals(0.5283f, RadarOverlayMath.normalizeRadarRange(50.0f, 175.0f), 0.01f)
+        assertEquals(0.7740f, RadarOverlayMath.normalizeRadarRange(100.0f, 175.0f), 0.01f)
+
+        // Strict monotonicity across [0..maxRange] for both 140m and 175m
+        for (maxRange in listOf(140.0f, 175.0f)) {
+            var prev = -1.0f
+            for (d in 0..maxRange.toInt()) {
+                val curr = RadarOverlayMath.normalizeRadarRange(d.toFloat(), maxRange)
+                assertTrue("Value at ${d}m/$maxRange must be finite in [0,1], got $curr", curr.isFinite() && curr in 0.0f..1.0f)
+                assertTrue("normalizeRadarRange must be strictly increasing at ${d}m/$maxRange (prev=$prev, curr=$curr)", curr > prev)
+                prev = curr
+            }
+        }
     }
 
     @Test
@@ -1011,17 +1037,17 @@ class RadarEdgeOverlayTest {
         val carBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val truckBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
 
-        assertTrue("UNKNOWN_OR_LIGHT marker must meet handlebar-legible min width (>= 92.dp), got ${lightBounds.width}", lightBounds.width >= 92.dp)
-        assertTrue("UNKNOWN_OR_LIGHT marker must meet handlebar-legible min height (>= 42.dp), got ${lightBounds.height}", lightBounds.height >= 42.dp)
+        assertTrue("UNKNOWN_OR_LIGHT marker must meet compact handlebar-legible min width (>= 70.dp scaled at 80m), got ${lightBounds.width}", lightBounds.width >= 70.dp)
+        assertTrue("UNKNOWN_OR_LIGHT marker must meet compact handlebar-legible min height (>= 30.dp scaled at 80m), got ${lightBounds.height}", lightBounds.height >= 30.dp)
         assertTrue("CAR marker must exceed UNKNOWN_OR_LIGHT width", carBounds.width > lightBounds.width)
         assertTrue("TRUCK_OR_BUS marker must exceed CAR width", truckBounds.width > carBounds.width)
         assertTrue("TRUCK_OR_BUS marker must exceed CAR height", truckBounds.height > carBounds.height)
     }
 
     /**
-     * TST-TRK-089.2 / REQ-TRK-089.2 (ATT-8958): UNKNOWN_OR_LIGHT (V1 / ANT+ / simulator)
+     * TST-TRK-089.2 / REQ-TRK-089.2 (ATT-8958, ATT-10550): UNKNOWN_OR_LIGHT (V1 / ANT+ / simulator)
      * must render DirectionsCar (never TwoWheeler motorcycle), TRUCK_OR_BUS renders LocalShipping,
-     * and all categories enforce enlarged handlebar-legible dimensions and >= 18.sp typography.
+     * and all categories enforce compact ~15-20% tightened dimensions and 15-17.sp typography.
      */
     @Test
     fun resolveFullScreenVehicleVisualSpec_neverUsesMotorcycleForUnknownOrLight_andEnforcesLargeSizing() {
@@ -1038,10 +1064,16 @@ class RadarEdgeOverlayTest {
         assertEquals(Icons.Filled.DirectionsCar, carSpec.icon)
         assertEquals(Icons.Filled.LocalShipping, truckSpec.icon)
 
-        assertTrue("UNKNOWN_OR_LIGHT minWidth must be >= 92.dp", unknownSpec.minWidth >= 92.dp)
-        assertTrue("UNKNOWN_OR_LIGHT minHeight must be >= 42.dp", unknownSpec.minHeight >= 42.dp)
-        assertTrue("UNKNOWN_OR_LIGHT fontSize must be >= 18.sp", unknownSpec.fontSize >= 18.sp)
-        assertTrue("UNKNOWN_OR_LIGHT iconSize must be >= 24.dp", unknownSpec.iconSize >= 24.dp)
+        assertEquals(76.dp, unknownSpec.minWidth)
+        assertEquals(34.dp, unknownSpec.minHeight)
+        assertEquals(15.sp, unknownSpec.fontSize)
+        assertEquals(20.dp, unknownSpec.iconSize)
+        assertEquals(82.dp, carSpec.minWidth)
+        assertEquals(38.dp, carSpec.minHeight)
+        assertEquals(16.sp, carSpec.fontSize)
+        assertEquals(94.dp, truckSpec.minWidth)
+        assertEquals(42.dp, truckSpec.minHeight)
+        assertEquals(17.sp, truckSpec.fontSize)
 
         assertTrue("CAR dimensions must exceed UNKNOWN_OR_LIGHT", carSpec.minWidth > unknownSpec.minWidth && carSpec.minHeight > unknownSpec.minHeight)
         assertTrue("TRUCK_OR_BUS dimensions must exceed CAR", truckSpec.minWidth > carSpec.minWidth && truckSpec.minHeight > carSpec.minHeight)
@@ -2002,8 +2034,8 @@ class RadarEdgeOverlayTest {
             assertTrue("$side/$style: 135m ($top135) must be above 140m ($top140)", top135 < top140)
             assertTrue("$side/$style: 100m ($top100) must be above 135m ($top135)", top100 < top135)
 
-            // All Clear resets latch to 140m: fresh V1 target at 140m renders at bottom (140/140 = 1.0),
-            // visibly lower than latched 140m (140/175 = 0.80) by ~20% of travel height (> 40dp)
+            // All Clear resets latch to 140m: fresh V1 target at 140m renders at bottom (fraction = 1.0),
+            // visibly lower than latched 140m on 175m log curve (ln(6.6)/ln(8) = 0.9075 -> ~9.25% / > 25dp)
             composeTestRule.runOnIdle { currentState = v1State(null) }
             composeTestRule.mainClock.advanceTimeBy(300L)
             composeTestRule.waitForIdle()
@@ -2018,7 +2050,7 @@ class RadarEdgeOverlayTest {
                 .value
             assertTrue(
                 "$side/$style: after All Clear, fresh 140m ($fresh140Top) must reset to 140m bottom below latched 140m ($top140)",
-                fresh140Top > top140 + 40f
+                fresh140Top > top140 + 25f
             )
         }
     }
@@ -2089,7 +2121,7 @@ class RadarEdgeOverlayTest {
 
         assertTrue(
             "Reconnected 140m target ($reconnected140Top) must reset to 140m scale below latched 140m ($latched140Top)",
-            reconnected140Top > latched140Top + 40f
+            reconnected140Top > latched140Top + 25f
         )
     }
 
@@ -2567,24 +2599,43 @@ class RadarEdgeOverlayTest {
         )
         assertTrue("2D passing vehicle ($x2dPassing) must position across interior lane, not pinned to right edge ($x1dRight)", x2dPassing in 100..220)
 
-        // Full vertical bottom-entry to top-exit travel
+        // Full vertical bottom-entry to top-anchor (0m -> y=0) + pass-out exit travel (ATT-10550)
         val heightPx = 600f
         val markerH = 100
         val yEntry = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(1.0f, heightPx, markerH)
         val yMid = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.5f, heightPx, markerH)
-        val yApproachingExit = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.05f, heightPx, markerH)
-        val yExited = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.0f, heightPx, markerH)
+        val y20mV2 = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
+            RadarOverlayMath.normalizeRadarRange(20f, 175f),
+            heightPx,
+            markerH
+        )
+        val yTopAnchor = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(0.0f, heightPx, markerH)
+        val yPassOutMid = RadarOverlayMath.calculateSmartOverlayPassOutExitVerticalOffsetPx(y20mV2, 0.5f, markerH)
+        val yPassOutEnd = RadarOverlayMath.calculateSmartOverlayPassOutExitVerticalOffsetPx(y20mV2, 1.0f, markerH)
 
         // At 1.0 (max range): front ~22% peeking above bottom edge, rear clipped below bottom
         assertEquals(578, yEntry)
         assertTrue("Entry marker top must be above bottom edge", yEntry < heightPx)
         assertTrue("Entry marker bottom must extend below bottom edge for progressive roll-in", yEntry + markerH > heightPx)
 
-        // Strictly monotonic upward progression
+        // Strictly monotonic upward progression; 20m sits completely inside viewport with generous top margin
         assertTrue("Mid must be above entry", yMid < yEntry)
-        assertTrue("Approaching exit must be above mid", yApproachingExit < yMid)
-        assertTrue("Approaching exit (5%) must partially cross top edge", yApproachingExit < 0 && yApproachingExit + markerH > 0)
-        assertTrue("Full exit (0m) must sit completely past top edge including perspective scale overhang", yExited + markerH <= 0)
+        assertTrue("20m must be above mid", y20mV2 < yMid)
+        assertTrue("20m front bumper must have generous top margin (>= 120px on 600px viewport), got $y20mV2", y20mV2 >= 120)
+        assertTrue("20m rear badge must sit completely inside viewport", y20mV2 + markerH <= heightPx)
+        assertEquals("0m front bumper must anchor at top edge y=0", 0, yTopAnchor)
+
+        // Pass-out exit glides smoothly from startY past top screen edge (bottom <= 0)
+        assertTrue("Mid pass-out must sit between start ($y20mV2) and end ($yPassOutEnd)", yPassOutMid < y20mV2 && yPassOutMid > yPassOutEnd)
+        assertTrue("Completed pass-out exit must sit completely past top edge including perspective overhang", yPassOutEnd + markerH <= 0)
+
+        // Perspective scaling: 0.78x at max range -> 1.02x at 0m
+        assertEquals(0.78f, RadarOverlayMath.calculateSmartOverlayPerspectiveScale(1.0f), 0.001f)
+        assertEquals(1.02f, RadarOverlayMath.calculateSmartOverlayPerspectiveScale(0.0f), 0.001f)
+        assertTrue(
+            "Closer target must scale larger than distant target",
+            RadarOverlayMath.calculateSmartOverlayPerspectiveScale(0.28f) > RadarOverlayMath.calculateSmartOverlayPerspectiveScale(0.90f)
+        )
     }
 
     /**
@@ -2738,12 +2789,25 @@ class RadarEdgeOverlayTest {
                 )
             }
             composeTestRule.waitForIdle()
-            val exitBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            val topAnchorBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
                 .getUnclippedBoundsInRoot()
             assertTrue(
-                "$style @ 0m must exit past very top edge (bottom=${exitBounds.bottom}, containerTop=${overlayBounds.top})",
-                exitBounds.bottom.value <= overlayBounds.top.value + 0.5f
+                "$style @ 0m must anchor front bumper near top edge y=0 (top=${topAnchorBounds.top}, containerTop=${overlayBounds.top}, height=${topAnchorBounds.height})",
+                topAnchorBounds.top.value <= overlayBounds.top.value + 2f &&
+                    topAnchorBounds.top.value >= overlayBounds.top.value - topAnchorBounds.height.value * 0.15f
             )
+            // Clearing after 0m triggers smooth ~250ms pass-out exit off top edge before removal
+            composeTestRule.runOnIdle {
+                activeState = RadarState(
+                    connectionState = RadarConnectionState.CONNECTED,
+                    overallThreatLevel = ThreatLevel.NONE,
+                    targets = emptyList(),
+                    source = RadarSource.BLE
+                )
+            }
+            composeTestRule.mainClock.advanceTimeBy(350L)
+            composeTestRule.waitForIdle()
+            composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
         }
     }
 
@@ -3348,6 +3412,219 @@ class RadarEdgeOverlayTest {
         darkOut.parentFile?.mkdirs()
         FileOutputStream(darkOut).use { darkBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("Dark+DE evidence PNG must exist", darkOut.exists() && darkOut.length() > 0)
+    }
+
+    /**
+     * TST-TRK-089.1 / ATT-10550 Criterion 3: Pure unit test for [RadarPassOutExitSession] verifying:
+     * - Targets disappearing at <= 18m (including exact 18.0m boundary) spawn a pass-out exit preserving
+     *   prior latched maxRangeMeters and 2D lane flag.
+     * - Targets disappearing at > 18m (e.g., 18.1m, 60m turning off) do NOT trigger a pass-out exit.
+     * - Re-appearance of the same targetId evicts the in-flight ghost immediately (zero stale ghost leak).
+     * - Disconnect or switching away from Smart Overlay clears all ghosts immediately.
+     */
+    @Test
+    @Tst("TST-TRK-089.1")
+    fun passOutExitSession_triggersStrictlyUnder18m_andCleansUpOnDisconnectOrIdReuse() {
+        val session = RadarPassOutExitSession()
+        val closeTarget = RadarTarget(
+            targetId = 1,
+            rangeMeters = 18.0f,
+            approachSpeedMps = 18f,
+            threatLevel = ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = -1.8f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val distantTarget = RadarTarget(
+            targetId = 2,
+            rangeMeters = 60.0f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+        )
+        val justOverThresholdTarget = RadarTarget(
+            targetId = 3,
+            rangeMeters = 18.1f,
+            approachSpeedMps = 12f,
+            threatLevel = ThreatLevel.APPROACHING
+        )
+
+        val activeFrame = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(closeTarget, distantTarget, justOverThresholdTarget),
+            source = RadarSource.BLE
+        )
+        assertTrue(session.update(activeFrame, 175f, true, isConnected = true, isSmartOverlay = true).isEmpty())
+
+        // All 3 disappear -> strictly targetId=1 (<= 18m) spawns pass-out exit retaining 175m & 2D flag
+        val clearFrame = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList(),
+            source = RadarSource.BLE
+        )
+        val exits = session.update(clearFrame, 140f, false, isConnected = true, isSmartOverlay = true)
+        assertEquals(1, exits.size)
+        assertEquals(1, exits.first().target.targetId)
+        assertEquals(175f, exits.first().maxRangeMeters, 0.01f)
+        assertTrue("Ghost exit must preserve departing 2D lane flag", exits.first().has2DLateralData)
+
+        // Idempotent recomposition on identical clear frame retains single ghost exit
+        val repeatExits = session.update(clearFrame, 140f, false, isConnected = true, isSmartOverlay = true)
+        assertEquals(1, repeatExits.size)
+        assertEquals(exits.first().exitId, repeatExits.first().exitId)
+
+        // Re-appearance of targetId=1 at 150m immediately cancels the in-flight ghost (zero stale leak)
+        val reusedIdFrame = activeFrame.copy(targets = listOf(closeTarget.copy(rangeMeters = 150f)))
+        assertTrue(session.update(reusedIdFrame, 175f, true, isConnected = true, isSmartOverlay = true).isEmpty())
+
+        // Spawn another close exit then verify disconnect clears immediately
+        assertTrue(session.update(activeFrame.copy(targets = listOf(closeTarget.copy(rangeMeters = 12f))), 175f, true, true, true).isEmpty())
+        val secondExits = session.update(clearFrame, 140f, false, true, true)
+        assertEquals(1, secondExits.size)
+        val afterDisconnect = session.update(
+            clearFrame.copy(connectionState = RadarConnectionState.DISCONNECTED_ERROR),
+            140f,
+            false,
+            isConnected = false,
+            isSmartOverlay = true
+        )
+        assertTrue("Disconnect must immediately purge all active pass-out exits", afterDisconnect.isEmpty())
+    }
+
+    /**
+     * TST-TRK-089.1 / ATT-10550 Criterion 3: Behavioral Compose UI test confirming a passing vehicle
+     * disappearing at <= 18m glides smoothly past the top screen edge over ~250ms before removal
+     * (while RadarStatusBadgePill & 2D guides clear immediately), whereas a distant target at 60m
+     * clears immediately without zipping upward, and disconnect / same-targetId reuse cancels cleanly.
+     */
+    @Test
+    @Tst("TST-TRK-089.1")
+    fun smartOverlay_passOutExit_glidesUpwardStrictlyForCloseTargets_andClearsDistantOrDisconnectedImmediately() {
+        var activeState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(
+                    RadarTarget(
+                        targetId = 1,
+                        rangeMeters = 14f,
+                        approachSpeedMps = 20f,
+                        threatLevel = ThreatLevel.FAST_APPROACHING,
+                        lateralOffsetMeters = -1.8f,
+                        laneState = LaneState.PASSING_LANE,
+                        vehicleSizeCategory = VehicleSizeCategory.CAR
+                    ),
+                    RadarTarget(
+                        targetId = 2,
+                        rangeMeters = 60f,
+                        approachSpeedMps = 12f,
+                        threatLevel = ThreatLevel.APPROACHING,
+                        lateralOffsetMeters = 0.0f,
+                        laneState = LaneState.IN_RIDER_LANE,
+                        vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                    )
+                ),
+                source = RadarSource.BLE
+            )
+        )
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(360.dp).height(600.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = activeState,
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        val overlayBounds = composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        val beforeExitBounds1 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertIsDisplayed()
+
+        // Both targets disappear simultaneously (road clears):
+        // - Target 2 (60m > 18m) must clear IMMEDIATELY without ghost zip-up
+        // - Target 1 (14m <= 18m) must glide upward over ~250ms past y=0 and then unmount
+        // - RadarStatusBadge & RadarFullScreenLaneGuides must vanish immediately on clear road
+        composeTestRule.runOnIdle {
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
+
+        // Mid-glide (~130ms): Target 1 has moved visibly upward above its 14m starting position
+        composeTestRule.mainClock.advanceTimeBy(130L)
+        composeTestRule.waitForIdle()
+        val midExitBounds1 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Passing target 1 must glide upward during ~250ms exit (before=${beforeExitBounds1.top}, mid=${midExitBounds1.top})",
+            midExitBounds1.top.value < beforeExitBounds1.top.value - 20f
+        )
+
+        // End of 250ms glide (+160ms = 290ms total): Target 1 finishes exit and is cleanly removed
+        composeTestRule.mainClock.advanceTimeBy(160L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
+
+        // Verify same-targetId re-appearance mid-exit cancels stale ghost cleanly without duplicate nodes
+        composeTestRule.runOnIdle {
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+                targets = listOf(
+                    RadarTarget(targetId = 1, rangeMeters = 10f, approachSpeedMps = 20f, threatLevel = ThreatLevel.FAST_APPROACHING)
+                ),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.runOnIdle {
+            activeState = activeState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList())
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
+
+        // New car with same targetId=1 appears at 140m while ghost is mid-flight -> single node at bottom, zero leak
+        composeTestRule.runOnIdle {
+            activeState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(
+                    RadarTarget(targetId = 1, rangeMeters = 140f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING)
+                ),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        val reappearedBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot()
+        assertTrue(
+            "Re-appeared targetId=1 at 140m must replace ghost at bottom (top=${reappearedBounds.top}, overlayBottom=${overlayBounds.bottom})",
+            reappearedBounds.top.value > overlayBounds.bottom.value * 0.7f
+        )
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

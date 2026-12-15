@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.211  
+**Version**: 1.0.213  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 159
+**Total Tests**: 160
 
 ---
 
@@ -2890,10 +2890,32 @@
 
 ---
 
+### TST-PRO-169: **`KotlinCompileDaemon` Heap/G1GC Sizing & Thrashing/Orphan Guard Suite (`ATT-10578`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-PRO-169` (`REQ-PRO-169.1`–`REQ-PRO-169.4`)
+- **Component**: `gradle.properties`, `gradlew`, `tools/parallel_sprint_lock.py`, `tools/test_parallel_sprint_lock.py`, `tools/test_jira_accounts.py`, `.agents/rules/aspice_governance.md`
+- **Jira**: `ATT-10578`
+- **Test Description**:
+  1. *`gradle.properties`, `gradlew` & `Rule 8.6` Config Parity (`TST-PRO-169.1`, `tools/test_parallel_sprint_lock.py`, `tools/test_jira_accounts.py`)*:
+     • Verify `gradle.properties` configures `kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` and consistent `-Dkotlin.daemon.jvm.options` inside `org.gradle.jvmargs`, `Rule 8.6` documents `-Xmx6144m` + G1GC, and `gradlew` warns when user `gradle.properties` overrides below `6144m`. Tag `@tst("TST-PRO-169.1")`.
+  2. *Orphaned `KotlinCompileDaemon` Detection, Reaping & Unrelated JVM Immunity (`TST-PRO-169.2`, `tools/test_parallel_sprint_lock.py`)*:
+     • Build a mocked `/proc` tree containing a healthy `KotlinCompileDaemon` (parented by a live `GradleDaemon`), an orphaned `KotlinCompileDaemon` (`PPID == 1` or reparented to non-Gradle PID), caller/ancestor PIDs, and unrelated host JVMs: verify only the orphaned `KotlinCompileDaemon` is reaped (`SIGTERM` + `SIGKILL` fallback) while healthy and unrelated JVMs remain untouched. Tag `@tst("TST-PRO-169.2")`.
+  3. *`jstat -gcutil` Full-GC Thrash Detection, Watchdog & Fail-Open Handling (`TST-PRO-169.3`, `tools/test_parallel_sprint_lock.py`)*:
+     • Verify `jstat` parsing (both dot and German comma decimals, ParallelGC and G1GC `-` fields), thrash classification (`O >= 98.0%` across consecutive samples with rising `FGC` and `FGCT` vs. transient single-GC recovery), watchdog termination of a thrashing daemon during a locked Gradle command, and clean fail-open when `jstat` is missing or fails. Tag `@tst("TST-PRO-169.3")`.
+  4. *Full Lock, Tooling & Build-Contract Regression Verification (`TST-PRO-169.4`, `tools/test_parallel_sprint_lock.py`, `tools/test_flock_serialization.py`, `tools/test_jira_accounts.py`, `ManifestAndBuildConfigContractTest.kt`)*:
+     • Verify `test_parallel_sprint_lock.py`, `test_flock_serialization.py`, `test_jira_accounts.py`, `ManifestAndBuildConfigContractTest`, `verify_requirement_governance.py`, and `./gradlew --version` / help smoke check pass cleanly without touching live host daemons. Tag `@tst("TST-PRO-169.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.213` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `TST-PRO-169` (`TST-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
+| `1.0.212` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `TST-PRO-169` (`TST-PRO-169.1`–`.4`) covering `gradle.properties`/`gradlew`/`Rule 8.6` config parity, mocked `/proc` orphaned `KotlinCompileDaemon` reaping, `jstat -gcutil` Full-GC thrash detection + watchdog + fail-open handling, and unrelated host JVM immunity. |
 | `1.0.208` | 2026-12-14 | Lane 1 Author (`ATT-10563`, `--as agent1`) | `ATT-10563` | Updated `[Verified]` `TST-PRO-160` (`.2`–`.5`) covering the `0%`-quota zero-wait fast-path, `3-minute` parallel Sonnet+Opus outage probe, `60-minute` (`3600s`) circuit-breaker boundary vs. `> 60 min` stale-probe rejection in `tools/test_jira_util.py` and `tools/test_method_scorecard.py`. |
 | `1.0.207` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Promoted `TST-PRO-168` (`TST-PRO-168.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_auto_gate.py`) to `[Verified]` after `318/318` Python tests PASS, `50/50` Android build contract tests (`ReleaseCiAndLintConfigContractTest` `38/38`, `ManifestAndBuildConfigContractTest` `12/12`) PASS, `verify_skills.py` (`12/12`) PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.206` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Added `[Planned]` `TST-PRO-168` (`TST-PRO-168.1`–`.4`) covering `play`-flavor `archive-apk` & `stage-beta-bundle` defaults, dual `playRelease` AAB + `opensourceRelease` APK release staging and fail-closed verification, `auto_gate.py` flavor source/lint/JUnit support, and governance/skill contract parity. |

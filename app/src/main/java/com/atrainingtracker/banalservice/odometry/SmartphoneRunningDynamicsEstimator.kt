@@ -36,7 +36,9 @@ import kotlin.math.sqrt
  * 3. Computes **Vertical Oscillation** (`cm`, `[5.0, 13.0]`, 6-step mean) via zero-alloc per-step
  *    detrended double integration with higher-harmonic elastic waist-belt whip damping (`REQ-FIL-079.2`),
  *    and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean) via `8.0 Hz` stance LPF +
- *    physically anchored free-fall (`-g`) sub-sample IC/TO interpolation (`REQ-FIL-087.1`).
+ *    physically anchored free-fall (`-g`) / impulse fusion (`REQ-FIL-087.1`), plus magnetometer-free
+ *    dual-mode **Ground Contact Balance** (`% L / % R`) across rear/high-AP Mode A and front/centered
+ *    symmetry-gated Mode B (`REQ-FIL-080.1`, `REQ-FIL-089.1`).
  * 4. Strictly double-gated on `committedMode == PhoneCarriageMode.RUN_WAIST_HIP` AND effective
  *    running cadence `>= 130.0 steps/min`, immediately clearing both outputs to `null` otherwise.
  */
@@ -192,6 +194,7 @@ class SmartphoneRunningDynamicsEstimator(
     internal fun isRotVecAlignedForTest(): Boolean = useRotVecAligned
     internal fun isBalanceModeALatchedForTest(): Boolean = balanceEstimator.isModeALatchedForTest()
     internal fun isBalanceModeBLatchedForTest(): Boolean = balanceEstimator.isModeBLatchedForTest()
+    internal fun isBalanceModeBSymLatchedForTest(): Boolean = balanceEstimator.isModeBSymLatchedForTest()
 
     /**
      * Ingests one 3-axis smartphone accelerometer sample (`m/s^2`) with monotonic `timestampMs`.

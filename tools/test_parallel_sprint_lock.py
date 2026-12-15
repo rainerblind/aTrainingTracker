@@ -919,5 +919,288 @@ class TestMergeTicketRereviewQueueCarry(unittest.TestCase):
             self.assertEqual(fh.read(), mixed_content)
 
 
+class TestKotlinCompileDaemonGuard(unittest.TestCase):
+    """ATT-10578 (REQ-PRO-169 / TST-PRO-169): KotlinCompileDaemon sizing, orphan reaper & jstat thrash guard."""
+
+    def setUp(self):
+        self.temp_dir = tempfile.TemporaryDirectory()
+        self.lock_file = os.path.join(self.temp_dir.name, "test_kt_guard.lock")
+
+    def tearDown(self):
+        self.temp_dir.cleanup()
+
+    @staticmethod
+    def _write_fake_proc_entry(proc_root, pid, ppid, cmdline_args, comm="java", uid=1000):
+        pid_dir = os.path.join(proc_root, str(pid))
+        os.makedirs(pid_dir, exist_ok=True)
+        with open(os.path.join(pid_dir, "stat"), "w", encoding="utf-8") as fh:
+            fh.write(f"{pid} ({comm}) S {ppid} {pid} {pid} 0 -1 4194304 0 0 0 0 0 0 0 0 20 0 1 0 100 0 0\n")
+        with open(os.path.join(pid_dir, "cmdline"), "wb") as fh:
+            fh.write(b"\x00".join(arg.encode("utf-8") for arg in cmdline_args) + b"\x00")
+        with open(os.path.join(pid_dir, "status"), "w", encoding="utf-8") as fh:
+            fh.write(f"Name:\t{comm}\nUid:\t{uid}\t{uid}\t{uid}\t{uid}\n")
+
+    @tst("TST-PRO-169.1")
+    def test_gradle_properties_and_rule_8_6_kotlin_daemon_config_parity(self):
+        """ATT-10578: gradle.properties and Rule 8.6 configure -Xmx6144m, -XX:+UseG1GC, and -XX:+ExitOnOutOfMemoryError consistently."""
+        repo_root = os.path.abspath(os.path.join(_TOOLS_DIR, ".."))
+        props_path = os.path.join(repo_root, "gradle.properties")
+        gov_path = os.path.join(repo_root, ".agents", "rules", "aspice_governance.md")
+
+        props = {}
+        with open(props_path, "r", encoding="utf-8") as fh:
+            for raw in fh:
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                props[k.strip()] = v.strip()
+
+        kt_args = props.get("kotlin.daemon.jvmargs", "")
+        gradle_args = props.get("org.gradle.jvmargs", "")
+        self.assertIn("-Xmx6144m", kt_args)
+        self.assertIn("-XX:+UseG1GC", kt_args)
+        self.assertIn("-XX:+ExitOnOutOfMemoryError", kt_args)
+        self.assertNotIn("-Xmx3072m", kt_args)
+        self.assertIn('-Dkotlin.daemon.jvm.options\\="-Xmx6144m,-XX:+UseG1GC,-XX:+ExitOnOutOfMemoryError"', gradle_args)
+        self.assertNotIn("-Xmx3072m", gradle_args)
+
+        with open(gov_path, "r", encoding="utf-8") as fh:
+            gov_text = fh.read()
+        self.assertIn("kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError", gov_text)
+
+    @tst("TST-PRO-169.2")
+    def test_orphaned_kotlin_compile_daemon_reaped_while_healthy_and_unrelated_jvms_untouched(self):
+        """ATT-10578: Reaps orphaned KotlinCompileDaemons (PPID=1 or non-Gradle parent) while leaving parented daemons, ancestors, and unrelated JVMs untouched."""
+        import signal
+
+        proc_root = os.path.join(self.temp_dir.name, "proc_kt_orphan")
+        self._write_fake_proc_entry(proc_root, 100, 1, ["bash"], comm="bash", uid=1000)
+        self._write_fake_proc_entry(proc_root, 200, 100, ["python3", "tools/parallel_sprint_lock.py"], comm="python3", uid=1000)
+        self._write_fake_proc_entry(
+            proc_root, 300, 1,
+            ["/jdk/bin/java", "-Xmx4096m", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.6.0"],
+            uid=1000,
+        )
+        # Healthy KotlinCompileDaemon parented by live GradleDaemon 300
+        self._write_fake_proc_entry(
+            proc_root, 301, 300,
+            ["/jdk/bin/java", "-Xmx6144m", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"],
+            uid=1000,
+        )
+        # Orphaned KotlinCompileDaemon reparented to PID 1
+        self._write_fake_proc_entry(
+            proc_root, 401, 1,
+            ["/jdk/bin/java", "-Xmx3072m", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"],
+            uid=1000,
+        )
+        # Orphaned KotlinCompileDaemon reparented to systemd --user (PID 3745, not a Gradle process)
+        self._write_fake_proc_entry(proc_root, 3745, 1, ["/usr/lib/systemd/systemd", "--user"], comm="systemd", uid=1000)
+        self._write_fake_proc_entry(
+            proc_root, 402, 3745,
+            ["/jdk/bin/java", "-Xmx3072m", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"],
+            uid=1000,
+        )
+        # Unrelated non-repo host JVM & other-UID Kotlin daemon (MUST BE IMMUNE)
+        self._write_fake_proc_entry(proc_root, 501, 1, ["java", "-jar", "/opt/elasticsearch/elasticsearch.jar"], uid=1000)
+        self._write_fake_proc_entry(
+            proc_root, 502, 1,
+            ["/jdk/bin/java", "-Xmx3072m", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"],
+            uid=9999,
+        )
+
+        scanned = _psl_mod.scan_kotlin_compile_daemons(
+            proc_root=proc_root, self_pid=200, ancestor_pids={1, 100, 200}, owner_uid=1000,
+        )
+        self.assertEqual([(d["pid"], d["orphaned"]) for d in scanned], [(301, False), (401, True), (402, True)])
+
+        alive = {100, 200, 300, 301, 401, 402, 501, 502, 3745}
+        kill_events = []
+
+        def _fake_kill(pid, sig):
+            kill_events.append((pid, sig))
+            if pid not in alive:
+                raise ProcessLookupError(pid)
+            if sig == 0:
+                return
+            if sig == signal.SIGTERM and pid == 401:
+                alive.remove(pid)
+            elif sig == signal.SIGKILL:
+                alive.discard(pid)
+
+        summary = _psl_mod.guard_kotlin_compile_daemons(
+            proc_root=proc_root,
+            check_thrash=False,
+            grace_sec=0.05,
+            kill_fn=_fake_kill,
+            self_pid=200,
+            ancestor_pids={1, 100, 200},
+            owner_uid=1000,
+        )
+        self.assertEqual(summary["orphaned_pids"], [401, 402])
+        self.assertEqual(summary["reaped_pids"], [401, 402])
+        self.assertEqual(summary["sigkilled_pids"], [402])
+        self.assertEqual(alive, {100, 200, 300, 301, 501, 502, 3745})
+        for immune in (300, 301, 501, 502, 3745):
+            self.assertFalse(any(p == immune for p, _ in kill_events))
+
+    @tst("TST-PRO-169.3")
+    def test_jstat_parsing_thrash_detection_and_missing_jstat_fail_open(self):
+        """ATT-10578: Parses Parallel/G1/comma jstat output, kills FGC-thrashing daemons, preserves healthy spikes, and fails open when jstat is absent."""
+        import signal
+        from unittest.mock import patch
+
+        # 1. German comma decimal ParallelGC output + G1GC '-' columns
+        par_out = (
+            "  S0     S1     E      O      M     CCS    YGC     YGCT    FGC    FGCT     CGC    CGCT       GCT   \n"
+            " 28,99   0,00  54,14  99,98  99,60  98,08     99     7,410   369   632,100     -         -   639,510\n"
+        )
+        parsed_par = _psl_mod.parse_jstat_gcutil_output(par_out)
+        self.assertEqual(parsed_par["old_pct"], 99.98)
+        self.assertEqual(parsed_par["fgc"], 369)
+        self.assertEqual(parsed_par["fgct"], 632.1)
+
+        g1_out = (
+            "  S0     S1     E      O      M     CCS    YGC     YGCT    FGC    FGCT     CGC    CGCT       GCT   \n"
+            "  -     100.0  42.10  23.34  98.10  95.00     12     0.410     0     0.000     4     0.120     0.530\n"
+        )
+        parsed_g1 = _psl_mod.parse_jstat_gcutil_output(g1_out)
+        self.assertEqual(parsed_g1["old_pct"], 23.34)
+        self.assertEqual(parsed_g1["fgc"], 0)
+        self.assertIsNone(_psl_mod.parse_jstat_gcutil_output("bad output"))
+
+        # 2. Sibling <jdk>/bin/jstat discovery when PATH has no jstat
+        fake_jdk_bin = os.path.join(self.temp_dir.name, "jbr", "bin")
+        os.makedirs(fake_jdk_bin, exist_ok=True)
+        fake_jstat = os.path.join(fake_jdk_bin, "jstat")
+        with open(fake_jstat, "w", encoding="utf-8") as fh:
+            fh.write("#!/bin/sh\nexit 0\n")
+        os.chmod(fake_jstat, 0o755)
+        with patch("shutil.which", return_value=None), patch.dict(os.environ, {"JAVA_HOME": ""}):
+            self.assertEqual(
+                _psl_mod.resolve_jstat_binary([os.path.join(fake_jdk_bin, "java"), _psl_mod.KOTLIN_COMPILE_DAEMON_MAIN_CLASS]),
+                fake_jstat,
+            )
+            self.assertIsNone(_psl_mod.resolve_jstat_binary(["/no/such/dir/java", _psl_mod.KOTLIN_COMPILE_DAEMON_MAIN_CLASS]))
+
+        # 3. Thrashing vs. healthy daemon + missing jstat fail-open in guard_kotlin_compile_daemons
+        proc_root = os.path.join(self.temp_dir.name, "proc_kt_thrash")
+        self._write_fake_proc_entry(proc_root, 300, 1, ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.6.0"], uid=1000)
+        self._write_fake_proc_entry(proc_root, 301, 300, ["java", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"], uid=1000)
+        self._write_fake_proc_entry(proc_root, 302, 300, ["java", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"], uid=1000)
+
+        # Missing jstat -> fail-open (zero errors, zero kills)
+        with patch("shutil.which", return_value=None), patch.dict(os.environ, {"JAVA_HOME": ""}):
+            fail_open = _psl_mod.guard_kotlin_compile_daemons(
+                proc_root=proc_root,
+                jstat_bin="",
+                kill_fn=lambda *_a: (_ for _ in ()).throw(AssertionError("must not kill when jstat absent")),
+                self_pid=999,
+                ancestor_pids={1, 999},
+                owner_uid=1000,
+            )
+        self.assertEqual(fail_open["thrashing_pids"], [])
+        self.assertEqual(fail_open["reaped_pids"], [])
+        self.assertFalse(fail_open["jstat_available"])
+
+        # PID 301 is thrashing (O=99.98->99.99, FGC=130->132, FGCT=246.6->250.2);
+        # PID 302 has a transient spike (O=98.5, FGC=10->11 then recovers to O=52.0) -> MUST stay alive
+        seq_301 = iter([
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  0  0  100.0  99.98  99.0  95.0  50  5.0  130  246.6  -  -  251.6\n",
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  0  0  100.0  99.99  99.0  95.0  50  5.0  132  250.2  -  -  255.2\n",
+        ])
+        seq_302 = iter([
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  0  0  80.0  98.50  95.0  90.0  20  2.0  10  5.0  -  -  7.0\n",
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  0  0  20.0  52.00  95.0  90.0  20  2.0  11  5.8  -  -  7.8\n",
+        ])
+
+        class _FakeRes:
+            def __init__(self, stdout):
+                self.returncode = 0
+                self.stdout = stdout
+
+        def _fake_jstat_run(cmd, **_kwargs):
+            pid_str = cmd[-1]
+            return _FakeRes(next(seq_301) if pid_str == "301" else next(seq_302))
+
+        alive = {300, 301, 302}
+
+        def _fake_kill(pid, sig):
+            if pid not in alive:
+                raise ProcessLookupError(pid)
+            if sig in (signal.SIGTERM, signal.SIGKILL):
+                alive.discard(pid)
+
+        res = _psl_mod.guard_kotlin_compile_daemons(
+            proc_root=proc_root,
+            jstat_bin="/fake/jstat",
+            run_fn=_fake_jstat_run,
+            sleep_fn=lambda _s: None,
+            kill_fn=_fake_kill,
+            sample_interval_sec=0.0,
+            self_pid=999,
+            ancestor_pids={1, 999},
+            owner_uid=1000,
+        )
+        self.assertEqual(res["thrashing_pids"], [301])
+        self.assertEqual(res["reaped_pids"], [301])
+        self.assertEqual(alive, {300, 302})
+
+    @tst("TST-PRO-169.4")
+    def test_watchdog_terminates_thrashing_daemon_during_locked_gradle_command(self):
+        """ATT-10578: Background watchdog terminates thrashing KotlinCompileDaemon mid-command, and run_locked guards Gradle commands only."""
+        import signal
+        from unittest.mock import patch
+
+        proc_root = os.path.join(self.temp_dir.name, "proc_kt_wd")
+        self._write_fake_proc_entry(proc_root, 300, 1, ["java", "org.gradle.launcher.daemon.bootstrap.GradleDaemon", "9.6.0"], uid=1000)
+        self._write_fake_proc_entry(proc_root, 301, 300, ["java", "org.jetbrains.kotlin.daemon.KotlinCompileDaemon"], uid=1000)
+
+        samples = iter([
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  -  100  99  99.90  98  95  10  1.0  10  10.0  2  0.1  11.1\n",
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  -  100  99  99.95  98  95  10  1.0  11  12.0  2  0.1  13.1\n",
+            "  S0  S1  E  O  M  CCS  YGC  YGCT  FGC  FGCT  CGC  CGCT  GCT\n  -  100  99  99.99  98  95  10  1.0  13  15.5  2  0.1  16.6\n",
+        ])
+
+        class _FakeRes:
+            def __init__(self, stdout):
+                self.returncode = 0
+                self.stdout = stdout
+
+        killed = []
+        alive = {301}
+
+        def _fake_kill_stateful(pid, sig):
+            killed.append((pid, sig))
+            if pid not in alive:
+                raise ProcessLookupError(pid)
+            if sig in (signal.SIGTERM, signal.SIGKILL):
+                alive.discard(pid)
+
+        rc = _psl_mod._run_subprocess(
+            [sys.executable, "-c", "import time; time.sleep(0.35)"],
+            kotlin_watchdog=True,
+            watchdog_poll_sec=0.04,
+            watchdog_min_samples=3,
+            watchdog_min_fgc_delta=2,
+            watchdog_proc_root=proc_root,
+            watchdog_jstat_bin="/fake/jstat",
+            watchdog_run_fn=lambda _cmd, **_kw: _FakeRes(next(samples)),
+            watchdog_kill_fn=_fake_kill_stateful,
+        )
+        self.assertEqual(rc, 0)
+        self.assertIn((301, signal.SIGTERM), killed)
+        self.assertNotIn(301, alive)
+
+        # Verify run_locked invokes guard_kotlin_compile_daemons for gradlew commands and skips for python commands
+        with patch.object(_psl_mod, "guard_kotlin_compile_daemons") as mock_guard, \
+             patch.object(_psl_mod, "_run_subprocess", return_value=0):
+            self.assertEqual(_psl_mod.run_locked(["./gradlew", "--version"], lock_path=self.lock_file), 0)
+            self.assertEqual(mock_guard.call_count, 2)  # pre-run + post-run
+            mock_guard.reset_mock()
+            self.assertEqual(_psl_mod.run_locked([sys.executable, "-c", "pass"], lock_path=self.lock_file), 0)
+            self.assertEqual(mock_guard.call_count, 0)
+
+
 if __name__ == "__main__":
     unittest.main()

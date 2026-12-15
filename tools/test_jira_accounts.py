@@ -5630,9 +5630,10 @@ class TestATT9728ToolingAndArchive(unittest.TestCase):
 
             for jvmargs, should_warn in [
                 ("-Xmx2048m", True),
-                ("-Xmx2g", True),
-                ("-Xmx3072m -XX:ReservedCodeCacheSize=256m", False),
-                ("-Xmx4g", False),
+                ("-Xmx3072m -XX:ReservedCodeCacheSize=256m", True),
+                ("-Xmx4g", True),
+                ("-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError", False),
+                ("-Xmx8g", False),
             ]:
                 with open(props_path, "w", encoding="utf-8") as f:
                     f.write(f"kotlin.daemon.jvmargs={jvmargs}\n")
@@ -5640,7 +5641,7 @@ class TestATT9728ToolingAndArchive(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, f"{jvmargs}: {res.stderr}")
                 if should_warn:
                     self.assertIn("WARNING:", res.stderr, f"Expected warning for {jvmargs}, got: {res.stderr}")
-                    self.assertIn("< 3072m", res.stderr)
+                    self.assertIn("< 6144m", res.stderr)
                 else:
                     self.assertNotIn("WARNING:", res.stderr, f"Unexpected warning for {jvmargs}: {res.stderr}")
 

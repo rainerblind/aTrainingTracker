@@ -187,7 +187,7 @@ if [ "$(uname)" = "Darwin" ] && [ "$HOME" = "$PWD" ]; then
   cd "$(dirname "$0")"
 fi
 
-# Non-blocking guardrail (ATT-9728): warn if user gradle.properties overrides Kotlin daemon heap below 3072m
+# Non-blocking guardrail (ATT-9728 / ATT-10578): warn if user gradle.properties overrides Kotlin daemon heap below 6144m
 USER_GRADLE_PROPS="${GRADLE_USER_HOME:-$HOME/.gradle}/gradle.properties"
 if [ -f "$USER_GRADLE_PROPS" ]; then
     KOTLIN_DAEMON_LINE=`grep -E '^[[:space:]]*kotlin\.daemon\.jvmargs=' "$USER_GRADLE_PROPS" 2>/dev/null | tail -n 1`
@@ -201,8 +201,8 @@ if [ -f "$USER_GRADLE_PROPS" ]; then
                 *[kK]) KOTLIN_XMX_MB=$(( ${KOTLIN_XMX%[kK]} / 1024 )) ;;
                 *[0-9]) KOTLIN_XMX_MB=$(( KOTLIN_XMX / 1048576 )) ;;
             esac
-            if [ -n "$KOTLIN_XMX_MB" ] && [ "$KOTLIN_XMX_MB" -lt 3072 ]; then
-                warn "WARNING: $USER_GRADLE_PROPS overrides kotlin.daemon.jvmargs (-Xmx$KOTLIN_XMX < 3072m), risking KotlinCompileDaemon OOM/GC thrash. Recommended: kotlin.daemon.jvmargs=-Xmx3072m -XX:ReservedCodeCacheSize=256m" >&2
+            if [ -n "$KOTLIN_XMX_MB" ] && [ "$KOTLIN_XMX_MB" -lt 6144 ]; then
+                warn "WARNING: $USER_GRADLE_PROPS overrides kotlin.daemon.jvmargs (-Xmx$KOTLIN_XMX < 6144m), risking KotlinCompileDaemon OOM/GC thrash. Recommended: kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError" >&2
             fi
         fi
     fi

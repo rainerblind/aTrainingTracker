@@ -140,13 +140,13 @@
     <string name="tuning_cat_cycling_radar">Fahrrad-Radar</string>
 
     <!-- Post-Workout Traffic Analytics & Map Hotspots (ATT-5088 / REQ-RAD-005 / REQ-RAD-006) -->
-    <string name="radar_traffic_card_title">Radar-Verkehrszusammenfassung</string>
+    <string name="radar_traffic_card_title">Radar-Verkehrs&#173;zusammen&#173;fassung</string>
     <string name="radar_total_vehicles">Überholende Fahrzeuge</string>
     <string name="radar_traffic_density_km">Dichte (Fzg./km)</string>
     <string name="radar_traffic_density_hour">Dichte (Fzg./h)</string>
-    <string name="radar_max_closing_speed">Max. Annäherungstempo</string>
-    <string name="radar_max_vehicle_speed">Max. Fahrzeugtempo</string>
-    <string name="radar_high_threat_passes">Gefährliche Überholungen</string>
+    <string name="radar_max_closing_speed">Max. Annäherung</string>
+    <string name="radar_max_vehicle_speed">Max. Fahrzeug&#173;tempo</string>
+    <string name="radar_high_threat_passes">Gefährliche Über&#173;holungen</string>
     <string name="radar_marker_pass_title">Fahrzeugüberholung (%1$s km/h)</string>
     <string name="radar_marker_high_threat_title">Gefährliche Überholung (%1$s km/h)</string>
 
@@ -171,9 +171,10 @@
     <string name="radar_vehicle_size_light">Leichtfahrzeug</string>
     <string name="radar_vehicle_size_car">PKW</string>
     <string name="radar_vehicle_size_truck">Schwerlastfahrzeug (LKW/Bus)</string>
-    <string name="radar_min_passing_distance">Min. Seitenabstand</string>
+    <string name="radar_min_passing_distance">Min. Seiten&#173;abstand</string>
     <string name="radar_close_pass_warning">⚠️ %1$d gefährlich nahe Überholungen (&lt;%2$sm)</string>
-    <string name="radar_heavy_vehicle_share">Schwerlastanteil</string>
+    <string name="radar_close_passes_count_label">Enge Über&#173;holungen</string>
+    <string name="radar_heavy_vehicle_share">Groß&#173;fahrzeuge</string>
 
     <!-- Smartphone IMU/GPS Deceleration Brake-Light Trigger (ATT-5121 / REQ-CON-035) -->
     <string name="radar_brake_light_title">Verzögerungs-Bremslicht</string>

@@ -493,4 +493,71 @@ class AttFusedRunningDynamicsTest {
         assertTrue("IMU reset-race thread must terminate cleanly", !imuResetThread.isAlive)
         assertTrue("Resumed IMU flush MUST NOT re-register stale VO/GCT/GCTB after reset()", !voRegistered && !gctRegistered && !gctbRegistered)
     }
+
+    @Test
+    @Tst("TST-FIL-089.2")
+    fun attFusedDevice_gyroEquippedFrontBeltLatchesGctBalanceWithoutTypeRotationVector_tstFil089_2() {
+        val device = TestableAttFusedDevice()
+        assertNull("Cold-start GCTB must remain unregistered (Rule 52)", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        fun feedFrontBeltGameRotVecBurst(startMs: Long, samples: Int = 1_500) {
+            val stepSec = 0.365
+            val g = 9.80665
+            val acc = FloatArray(3)
+            val gyro = FloatArray(3)
+            val rot = floatArrayOf(0f, 0f, 0f, 1f)
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L
+                val tSec = tsMs / 1_000.0
+                val stepIdx = (tSec / stepSec).toInt()
+                val isLeft = (stepIdx % 2 == 0)
+                val gctSec = if (isLeft) 0.260 else 0.240
+                val phase = tSec - stepIdx * stepSec
+                val stanceFrac = if (phase < gctSec) phase / gctSec else -1.0
+                val sgn = if (isLeft) 1.0 else -1.0
+                // Strictly magnetometer-free TYPE_GAME_ROTATION_VECTOR (isWorldYawReferenced = false) + GYRO
+                if (i % 2 == 0) device.runningDynamicsController.onRotationVectorSample(rot, tsMs, isWorldYawReferenced = false)
+                gyro[0] = 0f; gyro[1] = 0f
+                gyro[2] = (if (stanceFrac >= 0.0) 0.80 * sgn * sin(PI * stanceFrac) else -0.15 * sgn).toFloat()
+                device.runningDynamicsController.onGyroscopeSample(gyro, tsMs)
+                if (i % 100 == 0) {
+                    device.runningDynamicsController.onTravelHeadingSample(0.0, 2.8, isStationary = false, tsMs)
+                }
+                // Low front-belt AP dipole (apNorm ~ 1.1 m/s^2 -> Mode A unreachable; Mode B-Sym must latch!)
+                val amp = (PI * g * stepSec) / (2.0 * gctSec)
+                acc[0] = (if (stanceFrac >= 0.0) -1.1 * cos(PI * stanceFrac) else 0.0).toFloat()
+                acc[1] = (0.2 * sin(2.0 * PI * 0.71 * tSec)).toFloat()
+                acc[2] = (if (phase < gctSec) amp * sin(PI * phase / gctSec) else 0.0).toFloat()
+                device.runningDynamicsController.onAccelerometerSample(acc, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 82.0)
+            }
+        }
+
+        // Gyro-equipped front waist-belt burst lazily registers & publishes GCTB with zero TYPE_ROTATION_VECTOR
+        feedFrontBeltGameRotVecBurst(startMs = 0L)
+        val gctbSensor = device.getSensor(SensorType.GROUND_CONTACT_BALANCE)
+        assertNotNull("Gyro-equipped front waist-belt must register GCTB without TYPE_ROTATION_VECTOR", gctbSensor)
+        val value = gctbSensor!!.value as Double
+        assertTrue("Front-belt GCTB $value% must converge in [50.5, 53.5]%", value in 50.5..53.5)
+
+        // Lifecycle teardowns: LocationUnavailable(), indoor mode, decay tick, shutDown()
+        device.invokeLocationAvailableForTest()
+        device.invokeLocationUnavailableForTest()
+        assertNull("LocationUnavailable() must unregister front-belt GCTB", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        feedFrontBeltGameRotVecBurst(startMs = 20_000L)
+        assertNotNull(device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        device.setIndoorMode(true)
+        assertNull("setIndoorMode(true) must unregister front-belt GCTB", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        device.setIndoorMode(false)
+
+        feedFrontBeltGameRotVecBurst(startMs = 40_000L)
+        assertNotNull(device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        device.invokeTriggerDecayTickForTest()
+        assertNull("triggerDecayTick() must unregister front-belt GCTB", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+
+        feedFrontBeltGameRotVecBurst(startMs = 60_000L)
+        assertNotNull(device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+        device.shutDown()
+        assertNull("shutDown() must unregister front-belt GCTB", device.getSensor(SensorType.GROUND_CONTACT_BALANCE))
+    }
 }

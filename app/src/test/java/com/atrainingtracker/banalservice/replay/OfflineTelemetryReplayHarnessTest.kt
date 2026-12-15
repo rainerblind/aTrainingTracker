@@ -4156,4 +4156,112 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("2026-12-12_135458 r(Phone, H10)=$rH10_12 must be > 0.0", rH10_12 > 0.0)
         }
     }
+
+    @Test
+    @Tst("TST-FIL-089.3")
+    fun replay_frontWaistBeltPairedPolarH10AndCorpus_latchesGctBalanceAndSuppressesOffCenter_tstFil089_3() {
+        // 1. Always-on synthetic front waist-belt run (magnetometer-free GAME_ROTVEC + GYRO, low apNorm ~ 1.1, 52.0% L)
+        val baseEpochMs = 1_765_400_000_000L
+        val lat0 = 48.6567; val lon0 = 9.0545; val mPerDegLat = 111_132.0
+        val stepSec = 0.365
+        val synRows = ArrayList<PhoneRawTelemetryRow>(7_500)
+        var distM = 0.0
+        for (sec in 0 until 60) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            distM += 2.8
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.STATE, 0.0, BSportType.RUN.ordinal.toDouble()))
+            synRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat0 + distM / mPerDegLat, lon0, 440.0, 2.8, 0.0, 4.0))
+            for (k in 0 until 100) {
+                val sMs = sec * 1_000L + k * 10L
+                val sNs = sMs * 1_000_000L
+                val tSec = sMs / 1_000.0
+                val stepIdx = (tSec / stepSec).toInt()
+                val isLeft = (stepIdx % 2 == 0)
+                val gct = if (isLeft) 0.260 else 0.240
+                val phase = tSec - stepIdx * stepSec
+                val stanceFrac = if (phase < gct) phase / gct else -1.0
+                val sgn = if (isLeft) 1.0 else -1.0
+                if (k % 2 == 0) {
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.GYRO, 0.0, 0.0, if (stanceFrac >= 0.0) 0.80 * sgn * sin(PI * stanceFrac) else -0.15 * sgn))
+                }
+                val aUp = if (phase < gct) ((PI * 9.80665 * stepSec) / (2.0 * gct)) * sin(PI * phase / gct) else 0.0
+                val aFwd = if (stanceFrac >= 0.0) -1.1 * cos(PI * stanceFrac) else 0.0
+                val aLat = 0.2 * sin(2.0 * PI * 0.71 * tSec)
+                synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.ACC, aFwd, aLat, aUp))
+                if (k % 20 == 0) synRows.add(PhoneRawTelemetryRow(sNs, baseEpochMs + sMs, PhoneRawChannel.BARO, 962.0, 440.0 + 0.85 * sin(PI * tSec)))
+            }
+            var off = 0L
+            while (off < 1_000L) { synRows.add(PhoneRawTelemetryRow(tNs + off * 1_000_000L, epochMs + off, PhoneRawChannel.STEP, 1.0)); off += 365L }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList(), ReplayConfig(enableErtsSmoothing = false))
+        val synPub = synRes.series.mapNotNull { it.phoneGctBalancePct }
+        val synLeaks = synRes.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctBalancePct != null }
+        assertEquals("Zero GCTB leaks outside RUN_WAIST_HIP on synthetic front-belt run", 0, synLeaks)
+        assertTrue("Synthetic front-belt run must publish GCTB (got ${synPub.size} rows)", synPub.size >= 20)
+        assertTrue("Synthetic front-belt mean ${synPub.average()}% must track 52.0% within +/-1.0%", kotlin.math.abs(synPub.average() - 52.0) <= 1.0)
+
+        // 2. Conditional archived front waist-belt paired Polar H10 + off-center/handheld suppression corpus
+        val archiveDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+
+        fun verifyPairedFrontBelt(base: String, minCovPct: Double, maxMaePct: Double?) {
+            val phoneFile = File(archiveDir, "$base.phone_raw.csv.gz")
+            val polarFile = File(archiveDir, "$base.polar_raw.csv.gz")
+            if (!phoneFile.isFile || !polarFile.isFile) return
+            val res = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(phoneRawFile = phoneFile, polarRawFiles = listOf(polarFile), config = ReplayConfig(enableErtsSmoothing = false))
+            )
+            val leaks = res.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctBalancePct != null }
+            assertEquals("Zero GCTB nonWaistLeaks on $base", 0, leaks)
+            val whRunning = res.series.filter {
+                it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.ekfSpeedMps >= 1.2
+            }
+            val pubRows = whRunning.filter { it.phoneGctBalancePct != null }
+            val covPct = 100.0 * pubRows.size / whRunning.size.coerceAtLeast(1)
+            val polarTruthBy30s = computePolarH10GctBalanceBy30sBin(polarFile)
+            val phoneBy30s = LinkedHashMap<Int, MutableList<Double>>()
+            for (r in pubRows) {
+                phoneBy30s.getOrPut((r.elapsedSec / 30L).toInt()) { ArrayList() }.add(r.phoneGctBalancePct!!)
+            }
+            val pairs = ArrayList<Pair<Double, Double>>()
+            for ((bin, phVals) in phoneBy30s) {
+                val poVal = polarTruthBy30s[bin]
+                if (poVal != null && phVals.size >= 8) pairs.add(phVals.average() to poVal)
+            }
+            val meanPh = pairs.map { it.first }.average()
+            val meanPo = pairs.map { it.second }.average()
+            val bias = meanPh - meanPo
+            val mae = pairs.map { kotlin.math.abs(it.first - it.second) }.average()
+            println(
+                "ATT-10483_${base}_GCTB: cov=${"%.1f".format(Locale.US, covPct)}% (${pubRows.size}/${whRunning.size}) " +
+                    "bins=${pairs.size} phone=${"%.2f".format(Locale.US, meanPh)}% polar=${"%.2f".format(Locale.US, meanPo)}% " +
+                    "bias=${"%.2f".format(Locale.US, bias)}% mae=${"%.2f".format(Locale.US, mae)}% leaks=$leaks"
+            )
+            assertTrue("$base coverage $covPct% must be >= $minCovPct%", covPct >= minCovPct)
+            assertTrue("$base |bias|=$bias% must be <= 1.0%", kotlin.math.abs(bias) <= 1.0)
+            if (maxMaePct != null) {
+                assertTrue("$base MAE=$mae% must be <= $maxMaePct%", mae <= maxMaePct)
+            }
+        }
+
+        verifyPairedFrontBelt("2026-12-12_135458", minCovPct = 70.0, maxMaePct = 1.2)
+        verifyPairedFrontBelt("2026-12-14_164520", minCovPct = 60.0, maxMaePct = null)
+        verifyPairedFrontBelt("2026-12-09_195501", minCovPct = 50.0, maxMaePct = null)
+
+        // Off-center front hip #55 (< 5%) and handheld #46 (0) suppression
+        File(archiveDir, "2026-11-26_162202.phone_raw.csv.gz").takeIf { it.isFile }?.let { f55 ->
+            val res55 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f55, config = ReplayConfig(enableErtsSmoothing = false)))
+            val wh55 = res55.series.count { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null }
+            val pub55 = res55.series.count { it.phoneGctBalancePct != null }
+            val cov55 = 100.0 * pub55 / wh55.coerceAtLeast(1)
+            println("ATT-10483_55_OFFCENTER_GCTB: pub=$pub55/$wh55 (${"%.2f".format(Locale.US, cov55)}%)")
+            assertTrue("Off-center #55 must suppress GCTB (< 5%, got $cov55%)", cov55 < 5.0)
+        }
+        File(archiveDir, "2026-11-30_180637.phone_raw.csv.gz").takeIf { it.isFile }?.let { f46 ->
+            val res46 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f46, config = ReplayConfig(enableErtsSmoothing = false)))
+            val pub46 = res46.series.count { it.phoneGctBalancePct != null }
+            assertEquals("Handheld #46 must emit 0 GCTB samples", 0, pub46)
+        }
+    }
 }
