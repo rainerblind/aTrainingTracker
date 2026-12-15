@@ -1,0 +1,36 @@
+# Stage 5 Verification Walkthrough: ATT-10547 — Opt-In Raw Cycling Radar Telemetry Sidecars (`.radar_raw.csv.gz`)
+
+**Ticket**: [ATT-10547](https://atrainingtracker.atlassian.net/browse/ATT-10547) (`5 SP`, `Feature`, `tier-a`) | **Epic**: [ATT-1286](https://atrainingtracker.atlassian.net/browse/ATT-1286) | **Target Release**: `V5.0.0`  
+**Branch**: `feature/ATT-10547` (preserved intact for Stage 6 Cold Review) | **Gate 3**: `ATT-10556` (`Erledigt`, Rev 1 PASS)  
+**Evidence Bundle**: [`docs/engineering/test_evidence/tickets/ATT-10547/`](../test_evidence/tickets/ATT-10547/) | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-14
+
+---
+
+## 1. Summary of Changes
+1. **Pure-JVM Schema & Zero-Allocation Formatting (`RadarRawTelemetryRow.kt`, `485` LoC, `REQ-EXP-056.2`)**:
+   - Implemented `RadarRawProtocol` (`BLE_V2`, `BLE_V1`, `ANT_PLUS`), `RadarRawMetadata` (`# metadata: {...}` JSON serializer/parser), `RadarRawFrameHeader`, and 18-column `RadarRawTelemetryRow` (`elapsedRealtimeNs`, `epochMs`, `frameSeq`, `protocol`, `sourceId`, `payloadHex`, `targetCount`, `targetIndex`, `targetId`, `rangeMeters`, `lateralOffsetMeters`, `approachSpeedMps`, `lateralSpeedMps`, `widthMeters`, `lengthMeters`, `vehicleSizeCategory`, `threatLevel`, `laneState`).
+   - Uses reusable `StringBuilder` (`appendCsvLine` with `frameSeqOverride`, zero `String.format`), nibble-table `bytesToHex()`, CSV/control-char `sanitizeSourceId()`, and strict `fromCsvLine()` validation (`0` Android/`org.json` imports).
+2. **Bounded Crash-Safe Recorder & Salvage (`RadarRawTelemetryRecorder.kt` `617` LoC, `RadarRawSidecarRecovery.kt` `278` LoC, `REQ-EXP-056.1`, `.3`, `.4`)**:
+   - Opt-in gated via O(1) `SettingsDataStoreJavaHelper.isRecordSmartphoneRawTelemetryEnabled(context)`; lock-free `activeRecorder ?: return` fast path guarantees zero allocations/files when disabled or on non-radar workouts (lazy `.tmp` open on first frame or salvaged resume rows).
+   - Bounded `Channel(8192, DROP_OLDEST)` with dropped-frame counter, periodic `syncFlush` (`<= 256` rows / `<= 5 s`), outside-lock `stopBlocking(5_000 ms)` with `CountDownLatch`/`sessionGeneration` fencing, `isSessionActiveOrDraining()` export/bundle guard, IO-thread `salvagedFrameSeqOffset` monotonicity on crash-truncated `.tmp` resume, and atomic `.tmp -> .radar_raw.csv.gz` move via `RawSidecarAtomicFileMover`.
+3. **Multi-Transport Taps, Lifecycle Parity & Living Docs (`REQ-EXP-056.2`–`.4`)**:
+   - Wired non-blocking taps in `BTLERadarDevice.java` (`1,489/1,500` LoC — BLE V2 `6a4e3204` & BLE V1 `6a4e3203` incl. 1B heartbeat, 6B sector, threat, and unparsed frames), `ANTBikeRadarDevice.kt` (`720/1,500` LoC — `isRecordingActive()`-gated RX timestamps & page-scoped `0x30`/`0x31` capture with `@JvmOverloads`), and `TrackerService.java` (`3,205/3,220` LoC — 3 fault-isolated session start/resume/stop hooks).
+   - Extended `RawSensorSidecarFiles.kt` (`193` LoC — 3-sidecar export order, `hasAnySidecar`, 15-path cascade delete incl. `.recovered.tmp`, `.salvage`/`.recovered.tmp` pruning/baseName parity) and `SensorDiagnosticBundlePackager.kt` (`240` LoC — GPS-free `.radar_raw.csv.gz` via `resolveRadarRawSidecar`).
+   - Grounded SWE.2 (`docs/architecture.md`), SWE.3 (`banal_service.md`, `tracker_service.md`, `my_btle_device.md`, `fusion_ekf.md`), SYS.2 (`sysreq_data_exchange.md`, `sysreq_live_tracking.md`, `system_software_traceability.md`), and promoted `REQ-EXP-056` / `TST-EXP-056` to `[Verified]` (`0` SQLite/UI/string changes).
+
+---
+
+## 2. Verification Evidence (Tier-1 Targeted Scope + `auto_gate.py` Fan-Out + Live Emulator Smoke)
+* **Tier-1 Targeted Run (`150/150 PASS`, `0` fail/err/skip)**: `./gradlew :app:testDebugUnitTest --rerun --tests ...` across all 10 `TST-EXP-056` suites (`0` compiler warnings on modified files; Bounce 1/5 healed: added `resumeOrStartActiveSession` + concurrent stop/start latch/generation fencing tests, BLE V2 5/6B status assertions, `resetClockProvidersForTest()` hygiene, and `.recovered.tmp` cascade delete).
+* **`auto_gate.py --tier tier-a` Verification**: `698/698` dependent Android unit tests PASS across `80` suites (`2` batches) + `25/25` Python governance tests PASS + diff-scoped `:app:detekt` `0` findings across `14` modified `.kt` files + static baselines/linters/conflict/REQ-quality/LoC budgets PASS *(Stage 4 Detekt/KDoc sync transparently updated the 3 net-new file budgets in `ATT-10547_plan.md` to `485/495`, `278/285`, `617/620` — all `< 42%` of `1,500` LoC cap; all 5 existing files remained strictly within original Stage 3 ceilings)*.
+* **Live `emulator-5554` Verification (`Pixel_8_Android_15`, `INSTALL_REQUIRED=true`)**: Installed `app-play-debug.apk` from `feature/ATT-10547` inside `agent_emulator.py exec --ensure`, launched `MainActivityWithNavigation` (`LaunchState: COLD`, PID `13009`), confirmed `files/raw_sensor` absent on default opt-out (`AC-1`), verified `logcat -b crash -d` & exception grep `CRASH_LOGCAT_CLEAN`, and visually audited [`ATT-10547_emulator_smoke.png`](img/ATT-10547_emulator_smoke.png) via `read_file` (`Rule 8.5`).
+
+| Verification Suite / Check | Result | Scope & Key Assertions Verified (`TST-EXP-056.1`–`.4`) |
+| :--- | :---: | :--- |
+| `RadarRawTelemetryRecorderTest` | `8/8 PASS` | `TST-EXP-056.1`/`.2`/`.3`/`.4`: opt-out `0` files, empty-session discard, `DROP_OLDEST` backpressure, 18-col CSV/hex/sanitize round-trip, blank-`filesDir` safety, enabled `resumeOrStartActiveSession` reuse & `.tmp` salvage, concurrent stop/start `CountDownLatch`/`sessionGeneration` fencing, BLE $\leftrightarrow$ ANT+ single-archive switch, `resetClockProvidersForTest()` cleanup. |
+| `RadarRawSidecarRecoveryTest` | `3/3 PASS` | `TST-EXP-056.3`: truncated `.tmp` salvage dropping partial tail, concurrent early-frame `salvagedFrameSeqOffset` monotonicity, `isSessionActiveOrDraining` active `.tmp` protection. |
+| `RawSensorSidecarFilesTest` | `3/3 PASS` | `TST-EXP-056.3`: 3-sidecar export order + salvage, radar-only `hasAnySidecar`, 15-path cascade delete (incl. `.recovered.tmp`), `.salvage`/`.recovered.tmp` pruning & baseName parsing. |
+| `BTLERadarDeviceTest` & `ANTBikeRadarDeviceTest` | `75/75` & `25/25 PASS` | `TST-EXP-056.1`/`.2`/`.4`: BLE V2 (multi-target, 2B heartbeat, 5/6B status) & V1 (threat, 1B heartbeat, 6B sector, unparsed) & ANT+ `0x30`/`0x31` page-scoped capture, `isRecordingActive()` opt-out, `@JvmOverloads`, disconnect/reconnect continuity, `resetClockProvidersForTest()` cleanup. |
+| `PolarRawTelemetryPrunerTest`, `RawSensorFileExporterTest`, `SensorDiagnosticBundlePackagerTest` | `8/8`, `7/7`, `2/2 PASS` | `TST-EXP-056.3`: rolling retention pruning (`.radar_raw.csv.gz*`/`.salvage`), `RAW_SENSOR` export inclusion, GPS-safe diagnostic ZIP bundling (`includeGps = false`). |
+| `ArchitectureConformanceContractTest` & `DetailedDesignParityContractTest` | `16/16` & `3/3 PASS` | `TST-EXP-056.4`: LoC ceilings (`BTLERadarDevice.java 1,489/1,500`, `TrackerService.java 3,205/3,220`, all new files `<= 1,500`) & SWE.3 parity. |
+| `verify_requirement_governance.py` & `auto_gate.py --tier tier-a` | `PASS` | `REQ-PRO-161` `Q1`–`Q5`, 100% shard/index/SYSREQ/code-grounding parity, diff-scoped `:app:detekt` `0` findings, SHA-256 evidence bundle archived. |
