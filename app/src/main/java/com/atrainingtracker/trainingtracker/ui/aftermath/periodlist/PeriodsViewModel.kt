@@ -76,11 +76,16 @@ class PeriodsViewModel @JvmOverloads constructor(
         _selectedMetric.value = metric
     }
 
-    val groups = listOf(
-        application.getString(R.string.workout_periods__days),
-        application.getString(R.string.workout_periods__weeks),
-        application.getString(R.string.workout_periods__months),
-        application.getString(R.string.workout_periods__years)
+    /**
+     * Ordered string resource IDs for the 4 period aggregation tabs (`DAY`, `WEEK`, `MONTH`, `YEAR`).
+     * Stored as resource IDs rather than eager `application.getString()` strings so Compose resolves
+     * tab labels dynamically across runtime Per-App Language changes (`ATT-10496`, `REQ-LOC-003`).
+     */
+    val groupTitleResIds: List<Int> = listOf(
+        R.string.workout_periods__days,
+        R.string.workout_periods__weeks,
+        R.string.workout_periods__months,
+        R.string.workout_periods__years
     )
 
     private val _selectedPeriod = MutableStateFlow<PeriodSummary?>(null)
