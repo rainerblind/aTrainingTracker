@@ -71,7 +71,8 @@ data class RawOdometrySample(
     val wheelDistanceM: Double? = null,
     val wheelStoppedConfirmed: Boolean = false,
     val footPodSpeedMps: Double? = null,
-    val footPodStoppedConfirmed: Boolean = false
+    val footPodStoppedConfirmed: Boolean = false,
+    val footPodCadenceSpm: Double? = null
 ) {
     /**
      * Checks whether this sample contains a physically valid, non-Null-Island GNSS position fix (REQ-FIL-019.1).
@@ -582,7 +583,10 @@ object ExtendedRtsOdometrySmoother {
         val hasFootPod = samples.any { it.footPodSpeedMps != null }
         val podSan = if (hasFootPod) {
             val segRawPod = DoubleArray(samples.size) { samples[it].footPodSpeedMps ?: Double.NaN }
-            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(segTs, segRawPod, null, null, segGnss)
+            val segPodCad = if (samples.any { it.footPodCadenceSpm?.isFinite() == true }) {
+                DoubleArray(samples.size) { samples[it].footPodCadenceSpm ?: Double.NaN }
+            } else null
+            FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries(segTs, segRawPod, null, segPodCad, segGnss)
         } else null
         val effectiveSamples = samples.mapIndexed { i, s ->
             val sanW = wheelSan.sanitizedSpeeds[i].takeIf { it.isFinite() }

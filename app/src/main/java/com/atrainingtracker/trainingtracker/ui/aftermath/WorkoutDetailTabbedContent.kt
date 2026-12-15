@@ -217,9 +217,27 @@ fun WorkoutDetailTabbedContent(
     var pendingScrollSection by remember(workoutData.id, initialSection) {
         mutableStateOf(initialSection?.takeIf { it != WorkoutDetailSectionType.MAP })
     }
+    var lastProgrammaticTargetPage by remember(workoutData.id, initialSection) {
+        mutableIntStateOf(initialResolvedPage)
+    }
+
+    LaunchedEffect(workoutData.id, initialSection, pagerState) {
+        var lastObservedPage = pagerState.currentPage
+        snapshotFlow { pagerState.currentPage }
+            .collect { currentPage ->
+                if (currentPage != lastObservedPage) {
+                    lastObservedPage = currentPage
+                    if (currentPage != lastProgrammaticTargetPage) {
+                        pendingTargetTabSection = null
+                        pendingScrollSection = null
+                    }
+                }
+            }
+    }
 
     LaunchedEffect(
         workoutData.id,
+        initialSection,
         pendingTargetTabSection,
         visibleTabs,
         availability,
@@ -238,11 +256,13 @@ fun WorkoutDetailTabbedContent(
         )
         if (resolvedIndex != null) {
             if (pagerState.currentPage != resolvedIndex) {
+                lastProgrammaticTargetPage = resolvedIndex
                 pagerState.scrollToPage(resolvedIndex)
             }
             pendingTargetTabSection = null
         } else if (!isSectionDataLoading) {
             if (pagerState.currentPage != 0 && visibleTabs.isNotEmpty()) {
+                lastProgrammaticTargetPage = 0
                 pagerState.scrollToPage(0)
             }
             pendingTargetTabSection = null
@@ -446,20 +466,33 @@ fun WorkoutDetailTabbedContent(
                     !(orderedLowerSections.size == 1 && orderedLowerSections[0] == WorkoutDetailSectionType.ELEVATION)
 
                 val pageScrollState = rememberScrollState()
+                val pageCoroutineScope = rememberCoroutineScope()
                 var scrollViewportRootY by remember(pageIndex, workoutData.id) { mutableStateOf<Float?>(null) }
                 val sectionRootYMap = remember(pageIndex, workoutData.id) {
                     mutableStateMapOf<WorkoutDetailSectionType, Float>()
                 }
 
+                LaunchedEffect(pageScrollState, workoutData.id, initialSection) {
+                    snapshotFlow { pageScrollState.isScrollInProgress }
+                        .collect { isScrolling ->
+                            if (isScrolling && pendingScrollSection != null) {
+                                pendingScrollSection = null
+                            }
+                        }
+                }
+
                 val targetScroll = pendingScrollSection
-                val targetSectionY = if (targetScroll != null) sectionRootYMap[targetScroll] else null
+                val hasTargetSectionY = targetScroll != null && sectionRootYMap.containsKey(targetScroll)
+                val hasViewportY = scrollViewportRootY != null
                 LaunchedEffect(
                     pageIndex,
+                    workoutData.id,
+                    initialSection,
                     pagerState.currentPage,
                     pendingTargetTabSection,
                     targetScroll,
-                    targetSectionY,
-                    scrollViewportRootY,
+                    hasTargetSectionY,
+                    hasViewportY,
                     isTabsConfigReady,
                     isSectionDataLoading
                 ) {
@@ -480,17 +513,29 @@ fun WorkoutDetailTabbedContent(
                         pendingScrollSection = null
                         return@LaunchedEffect
                     }
-                    val viewportY = scrollViewportRootY ?: return@LaunchedEffect
-                    val sectionY = targetSectionY ?: return@LaunchedEffect
+                    if (!hasViewportY || !hasTargetSectionY) {
+                        return@LaunchedEffect
+                    }
                     withFrameNanos { }
-                    val finalViewportY = scrollViewportRootY ?: viewportY
-                    val finalSectionY = sectionRootYMap[targetScroll] ?: sectionY
+                    if (pendingScrollSection != targetScroll || pageScrollState.isScrollInProgress) {
+                        return@LaunchedEffect
+                    }
+                    val finalViewportY = scrollViewportRootY ?: return@LaunchedEffect
+                    val finalSectionY = sectionRootYMap[targetScroll] ?: return@LaunchedEffect
                     val delta = (finalSectionY - finalViewportY).roundToInt()
                     val targetOffset = (pageScrollState.value + delta).coerceIn(0, pageScrollState.maxValue)
-                    if (targetOffset != pageScrollState.value) {
-                        pageScrollState.animateScrollTo(targetOffset)
+                    try {
+                        pendingScrollSection = null
+                        if (targetOffset != pageScrollState.value) {
+                            pageCoroutineScope.launch {
+                                pageScrollState.animateScrollTo(targetOffset)
+                            }
+                        }
+                    } finally {
+                        if (pendingScrollSection == targetScroll) {
+                            pendingScrollSection = null
+                        }
                     }
-                    pendingScrollSection = null
                 }
 
                 val renderOrderedSections: @Composable (MapDetailLowerContentScope?) -> Unit = { lowerScope ->
@@ -549,7 +594,7 @@ fun WorkoutDetailTabbedContent(
                         },
                         lowerContentScope = lowerScope,
                         onSectionPositioned = { section, rootY ->
-                            if (sectionRootYMap[section] != rootY) {
+                            if (pendingScrollSection != null && sectionRootYMap[section] != rootY) {
                                 sectionRootYMap[section] = rootY
                             }
                         }
@@ -649,7 +694,7 @@ fun WorkoutDetailTabbedContent(
                             },
                             lowerScrollState = pageScrollState,
                             onLowerScrollViewportPositioned = { rootY ->
-                                if (scrollViewportRootY != rootY) {
+                                if (pendingScrollSection != null && scrollViewportRootY != rootY) {
                                     scrollViewportRootY = rootY
                                 }
                             },
@@ -704,7 +749,7 @@ fun WorkoutDetailTabbedContent(
                                 },
                                 lowerScrollState = pageScrollState,
                                 onLowerScrollViewportPositioned = { rootY ->
-                                    if (scrollViewportRootY != rootY) {
+                                    if (pendingScrollSection != null && scrollViewportRootY != rootY) {
                                         scrollViewportRootY = rootY
                                     }
                                 },
@@ -716,7 +761,7 @@ fun WorkoutDetailTabbedContent(
                                     .fillMaxSize()
                                     .onGloballyPositioned { coords ->
                                         val rootY = coords.positionInRoot().y
-                                        if (scrollViewportRootY != rootY) {
+                                        if (pendingScrollSection != null && scrollViewportRootY != rootY) {
                                             scrollViewportRootY = rootY
                                         }
                                     }

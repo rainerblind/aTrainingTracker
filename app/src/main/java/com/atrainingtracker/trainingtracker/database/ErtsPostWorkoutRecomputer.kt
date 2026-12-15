@@ -304,7 +304,9 @@ object ErtsPostWorkoutRecomputer {
             val gpsAltColName = colNames.firstOrNull { it.startsWith("ALTITUDE (GPS", ignoreCase = true) }
             val gpsAltIdx = if (gpsAltColName != null) cursor.getColumnIndex(gpsAltColName) else -1
 
-            // Discover wheel & BSportType.RUN foot-pod columns read-only (REQ-FIL-070.3, REQ-FIL-086.3)
+            // Discover raw GNSS (GPS / Google Fused), wheel & BSportType.RUN foot-pod columns read-only
+            val hasAttFused = ErtsFootPodOdometryHelper.hasAttFusedColumns(colNames)
+            val rawGnssCapture = ErtsFootPodOdometryHelper.discoverRawGnssColumns(colNames, cursor)
             val wheelCapture = ErtsFootPodOdometryHelper.discoverWheelColumns(context, colNames, cursor)
             val footPodCaptures = ErtsFootPodOdometryHelper.discoverFootPodColumns(
                 context, workoutId, sportType, wheelCapture.isNotEmpty, colNames, cursor
@@ -346,6 +348,7 @@ object ErtsPostWorkoutRecomputer {
                     else -> null
                 }
 
+                rawGnssCapture.captureRow(cursor)
                 wheelCapture.captureRow(cursor)
                 footPodCaptures.forEach { it.captureRow(cursor) }
 
@@ -355,10 +358,17 @@ object ErtsPostWorkoutRecomputer {
                         bearingDeg = bearing, accuracyM = acc, yawRateRadPerSec = yawRate, rawAltitude = canonicalAlt,
                         referenceAltitude = refAlt, referenceIsGps = !hasDemRef && refAlt != null,
                         wheelSpeedMps = null, rawDistanceM = rawDist, lapNr = lapNr,
-                        recordedCarriageMode = recordedCarriageMode, rawBaroAltitude = rawBaroAlt
+                        recordedCarriageMode = recordedCarriageMode, rawBaroAltitude = rawBaroAlt,
+                        hasCanonicalGnssFix = ExtendedRtsOdometrySmoother.hasValidGnssFix(lat, lon)
                     )
                 )
             }
+            // Prefer raw GNSS (GPS -> Google Fused) over ATT Fused / external-speed canonical cols (REQ-FIL-088.3)
+            rawGnssCapture.applyToRows(
+                result,
+                useRawPosition = hasAttFused,
+                useRawSpeed = hasAttFused || wheelCapture.isNotEmpty || footPodCaptures.isNotEmpty()
+            )
             // Reconstruct beat-immune monotonic 1-Hz timestamps & pause boundaries BEFORE barometer/ERTS filtering
             val timing = reconstructTimingWithPauses(parsedWallTsList, timeTotalSecList, timeActiveSecList)
             val gnssSpds = DoubleArray(result.size) { result[it].speedMps ?: Double.NaN }
@@ -983,6 +993,9 @@ object ErtsPostWorkoutRecomputer {
         }
     }
 
+    private fun hasOutputGnssFix(row: RawSampleRow): Boolean =
+        ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude) || row.hasCanonicalGnssFix
+
     internal fun bindColumnValue(
         stmt: SQLiteStatement,
         bindIdx: Int,
@@ -993,7 +1006,7 @@ object ErtsPostWorkoutRecomputer {
         row: RawSampleRow,
         lapCumulativeDist: Double = cumulativeDist
     ) {
-        val hasRawFix = ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude)
+        val hasRawFix = hasOutputGnssFix(row)
         when (columnName) {
             SensorType.LATITUDE.name -> {
                 // REQ-FIL-019.3: Pre-fix / missing-fix rows preserve SQLite NULL; never populate (0.0, 0.0)
@@ -1074,7 +1087,7 @@ object ErtsPostWorkoutRecomputer {
             val validLatLngs = rawRows.indices.mapNotNull { i ->
                 val row = rawRows[i]
                 val odom = smoothedOdometry.getOrNull(i)
-                if (odom != null && ExtendedRtsOdometrySmoother.hasValidGnssFix(row.latitude, row.longitude)) {
+                if (odom != null && hasOutputGnssFix(row)) {
                     LatLng(odom.latitude, odom.longitude)
                 } else null
             }
@@ -1231,10 +1244,8 @@ object ErtsPostWorkoutRecomputer {
                 summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SPEED_mps, ExtremaType.MAX, maxSpeed, null)
                 summariesManager.updateExtremaValue(summariesDb, workoutId, SensorType.SPEED_mps, ExtremaType.AVG, avgSpeed, null)
 
-                // REQ-FIL-019.3: Exclude Null Island / no-fix rows from START and END position extrema
-                val validIndices = rawRows.indices.filter { i ->
-                    ExtendedRtsOdometrySmoother.hasValidGnssFix(rawRows[i].latitude, rawRows[i].longitude)
-                }
+                // REQ-FIL-019.3 / REQ-FIL-088.3: Exclude Null Island / pre-fix rows from START and END extrema
+                val validIndices = rawRows.indices.filter { i -> hasOutputGnssFix(rawRows[i]) }
                 if (validIndices.isNotEmpty()) {
                     val startPt = smoothedOdometry[validIndices.first()]
                     val endPt = smoothedOdometry[validIndices.last()]
@@ -1436,6 +1447,7 @@ object ErtsPostWorkoutRecomputer {
         val wheelStoppedConfirmed: Boolean = false,
         val referenceIsGps: Boolean = false,
         val footPodSpeedMps: Double? = null,
-        val footPodStoppedConfirmed: Boolean = false
+        val footPodStoppedConfirmed: Boolean = false,
+        val hasCanonicalGnssFix: Boolean = false
     )
 }

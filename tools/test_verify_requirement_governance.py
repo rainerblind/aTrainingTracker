@@ -9363,6 +9363,116 @@ class SoftKeywordAndBacktickTest {
             )
             self.assertTrue(ok_b_det, msgs_b_det)
 
+    def test_scenario_105_att_10517_png_caps_p1_ceremony_keys_and_interactive_po_lane(self):
+        """ATT-10517 AC1/AC3/AC4: PNG size caps on walkthroughs/img & emulator_sweeps/img, P1 ceremony key extraction, Interactive-PO direct-commit lane, and develop first-parent audit."""
+        from tools import verify_requirement_governance as vrg
+
+        with tempfile.TemporaryDirectory() as tmp:
+            env = dict(
+                os.environ,
+                GIT_AUTHOR_NAME="Rainer Blind",
+                GIT_AUTHOR_EMAIL="rainer.blind@gmail.com",
+                GIT_COMMITTER_NAME="Rainer Blind",
+                GIT_COMMITTER_EMAIL="rainer.blind@gmail.com",
+                GIT_AUTHOR_DATE="2026-12-15T10:00:00+01:00",
+                GIT_COMMITTER_DATE="2026-12-15T10:00:00+01:00",
+            )
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmp, check=True, stdout=subprocess.DEVNULL)
+
+            # 1. ATT-10442 P1: trailing (ATT-10442) takes precedence over inner product keys; product classification without trailing key ignored
+            self.assertEqual(
+                vrg._extract_ceremony_subject_ticket_keys("chore(ceremony1): ATT-10429, ATT-10430 classified (ATT-10442)"),
+                {"ATT-10442"},
+            )
+            self.assertEqual(
+                vrg._extract_ceremony_subject_ticket_keys("chore(ceremony1): ATT-10429 tier classification"),
+                set(),
+            )
+            self.assertEqual(
+                vrg._extract_ceremony_subject_ticket_keys("chore(ceremony1): ATT-10523 record ATT-10501 escalation note"),
+                {"ATT-10523"},
+            )
+
+            # 2. PNG cap guard on walkthroughs/img & emulator_sweeps/img (grandfathers pre-cutoff, rejects post-cutoff/untracked >250KB)
+            wt_dir = os.path.join(tmp, "docs", "engineering", "walkthroughs", "img")
+            sw_dir = os.path.join(tmp, "docs", "engineering", "emulator_sweeps", "img", "2026-12-15")
+            os.makedirs(wt_dir, exist_ok=True)
+            os.makedirs(sw_dir, exist_ok=True)
+            old_png = os.path.join(wt_dir, "ATT-10308_legacy.png")
+            with open(old_png, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + b"0" * (300 * 1024))
+            old_env = dict(env, GIT_AUTHOR_DATE="2026-12-10T10:00:00+01:00", GIT_COMMITTER_DATE="2026-12-10T10:00:00+01:00")
+            subprocess.run(["git", "add", "--all"], cwd=tmp, check=True)
+            subprocess.run(["git", "commit", "-m", "ATT-10308: legacy PNG"], cwd=tmp, env=old_env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "tag", "-a", "sprint/2026-12-14_03_Nacht", "-m", "baseline"], cwd=tmp, env=old_env, check=True)
+
+            # Historical pre-cutoff oversized PNG must NOT cause false failure
+            ok_hist, msgs_hist = vrg.verify_engineering_png_caps(repo_root=tmp, base_ref="HEAD~1")
+            self.assertTrue(ok_hist, msgs_hist)
+
+            # Untracked/new oversized sweep PNG must FAIL
+            big_sw = os.path.join(sw_dir, "Pixel_8_en.png")
+            with open(big_sw, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + b"1" * (260 * 1024))
+            ok_big, msgs_big = vrg.verify_engineering_png_caps(repo_root=tmp, base_ref="sprint/2026-12-14_03_Nacht")
+            self.assertFalse(ok_big)
+            self.assertTrue(any("Pixel_8_en.png" in m for m in msgs_big), msgs_big)
+
+            # Shrunk <=250KB sweep PNG passes
+            with open(big_sw, "wb") as f:
+                f.write(b"\x89PNG\r\n\x1a\n" + b"1" * 1024)
+            ok_small, msgs_small = vrg.verify_engineering_png_caps(repo_root=tmp, base_ref="sprint/2026-12-14_03_Nacht")
+            self.assertTrue(ok_small, msgs_small)
+
+            # 3. Interactive-PO direct-commit lane + Ceremony 2 develop first-parent audit
+            tools_dir = os.path.join(tmp, "tools")
+            os.makedirs(tools_dir, exist_ok=True)
+            with open(os.path.join(tools_dir, "test_sample.py"), "w", encoding="utf-8") as f:
+                f.write("def test_ok(): assert True\n")
+            subprocess.run(["git", "add", "--all"], cwd=tmp, check=True)
+            subprocess.run(
+                [
+                    "git",
+                    "commit",
+                    "-m",
+                    "ATT-10950: polish docs and test via PO session\n\n"
+                    "Interactive-PO: Rainer Blind (PO)\n"
+                    "Agent-Model: claude-opus-5-5-high\n"
+                    "Verification: python3 -m unittest tools/test_sample.py -> 1/1 OK",
+                ],
+                cwd=tmp,
+                env=env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            ok_dev_ipo, msgs_dev_ipo = vrg.verify_develop_direct_commits_since_baseline(repo_root=tmp, develop_ref="develop")
+            self.assertTrue(ok_dev_ipo, msgs_dev_ipo)
+
+            # Direct commit on develop missing trailers & manifest must FAIL Ceremony 2 develop first-parent audit
+            with open(os.path.join(tools_dir, "test_untracked.py"), "w", encoding="utf-8") as f:
+                f.write("def test_bad(): assert True\n")
+            subprocess.run(["git", "add", "--all"], cwd=tmp, check=True)
+            subprocess.run(
+                ["git", "commit", "-m", "ATT-10951: un-trailered direct commit on develop"],
+                cwd=tmp,
+                env=env,
+                check=True,
+                stdout=subprocess.DEVNULL,
+            )
+            bad_dev, bad_dev_msgs = vrg.verify_develop_direct_commits_since_baseline(repo_root=tmp, develop_ref="develop")
+            self.assertFalse(bad_dev)
+            self.assertTrue(any("ATT-10951" in m or "missing mandatory agent trailer" in m for m in bad_dev_msgs), bad_dev_msgs)
+
+            # Synthetic Interactive-PO: agent1 must be rejected
+            bad_ipo_err = vrg._evaluate_commit_hygiene_entry(
+                "deadbeef1234",
+                "ATT-10952: fake interactive\n\nInteractive-PO: agent1\nAgent-Model: flash",
+                ["tools/x.py"],
+                enforce_trailers=True,
+            )
+            self.assertIsNotNone(bad_ipo_err)
+            self.assertIn("Interactive-PO", bad_ipo_err)
+
 
 if __name__ == "__main__":
     unittest.main()

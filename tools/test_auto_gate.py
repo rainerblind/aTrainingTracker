@@ -4777,6 +4777,49 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
                 prior_fails = auto_gate._inspect_prior_failing_xmls(["com.example.PlaySuiteTest"], repo_root=tmp, changed_files=[])
             self.assertTrue(any("PlaySuiteTest" in item["test_id"] for item in prior_fails))
 
+    def test_att_10517_png_size_cap_walkthrough_and_sweep_dirs_and_inplace_optimize(self):
+        """ATT-10517 AC1: Extend <=250KB PNG cap guard to walkthroughs/img and emulator_sweeps/img + in-place optimize."""
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as tmp:
+            wt_dir = os.path.join(tmp, "docs", "engineering", "walkthroughs", "img")
+            sw_dir = os.path.join(tmp, "docs", "engineering", "emulator_sweeps", "img", "2026-12-15")
+            os.makedirs(wt_dir, exist_ok=True)
+            os.makedirs(sw_dir, exist_ok=True)
+
+            def _make_big_png(dest):
+                im = Image.new("RGBA", (1080, 1440))
+                px = im.load()
+                for y in range(1440):
+                    for x in range(1080):
+                        px[x, y] = ((x * 3 + y) % 256, (y * 5 + x // 4) % 256, ((x ^ y) * 2) % 256, 255)
+                im.save(dest, format="PNG", compress_level=0)
+
+            wt_png = os.path.join(wt_dir, "ATT-10517_sample.png")
+            sw_png = os.path.join(sw_dir, "Pixel_8_Android_15_en.png")
+            _make_big_png(wt_png)
+            _make_big_png(sw_png)
+            self.assertGreater(os.path.getsize(wt_png), auto_gate.SCREENSHOT_MAX_BYTES)
+            self.assertGreater(os.path.getsize(sw_png), auto_gate.SCREENSHOT_MAX_BYTES)
+
+            rel_wt = "docs/engineering/walkthroughs/img/ATT-10517_sample.png"
+            rel_sw = "docs/engineering/emulator_sweeps/img/2026-12-15/Pixel_8_Android_15_en.png"
+            ok_fail, detail_fail = auto_gate.check_png_size_caps([rel_wt, rel_sw], repo_root=tmp)
+            self.assertFalse(ok_fail)
+            self.assertIn(rel_wt, detail_fail)
+            self.assertIn(rel_sw, detail_fail)
+
+            # In-place ticket walkthrough PNG compression & direct in-place optimization
+            wt_res = auto_gate.optimize_ticket_walkthrough_pngs("ATT-10517", repo_root=tmp)
+            self.assertEqual(len(wt_res), 1)
+            self.assertLessEqual(os.path.getsize(wt_png), auto_gate.SCREENSHOT_MAX_BYTES)
+            sw_res = auto_gate.optimize_screenshot_png(sw_png, sw_png)
+            self.assertTrue(sw_res["optimized"])
+            self.assertLessEqual(os.path.getsize(sw_png), auto_gate.SCREENSHOT_MAX_BYTES)
+
+            ok_pass, detail_pass = auto_gate.check_png_size_caps([rel_wt, rel_sw], repo_root=tmp)
+            self.assertTrue(ok_pass, detail_pass)
+
 
 if __name__ == "__main__":
     unittest.main()

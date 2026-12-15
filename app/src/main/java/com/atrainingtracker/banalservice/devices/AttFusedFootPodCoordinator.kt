@@ -36,7 +36,8 @@ internal class AttFusedFootPodCoordinator(
     private val isGnssImuCorroboratedMoving: (Long) -> Boolean,
     private val isIndoorOrUnanchored: () -> Boolean,
     private val applyEkfSpeedUpdate: (speedMps: Double, variance: Double, timestampMs: Long) -> Unit,
-    private val applyEkfZupt: (timestampMs: Long) -> Unit
+    private val applyEkfZupt: (timestampMs: Long) -> Unit,
+    private val currentFreshGnssSpeedMps: (Long) -> Double = { Double.NaN }
 ) {
     internal val tracker = FootPodSpeedFreshnessTracker()
 
@@ -44,7 +45,10 @@ internal class AttFusedFootPodCoordinator(
         val monoMs = timestampNormalizer.resolveWheelTimestampMs(timestampMs)
         val isPaused = host.isDistanceAccumulationPaused()
         val movingCorroborated = isGnssImuCorroboratedMoving(monoMs)
-        val decision = tracker.recordSpeed(sensorId, speedMps, monoMs, isPaused, movingCorroborated)
+        val decision = tracker.recordSpeed(
+            sensorId, speedMps, monoMs, isPaused, movingCorroborated,
+            currentFreshGnssSpeedMps(monoMs), host.currentImuCadenceStridesPerMin()
+        )
         if (isWheelFreshlyMoving(monoMs)) return
         when (decision.action) {
             FootPodSpeedFreshnessTracker.SpeedAction.ACCEPT -> {

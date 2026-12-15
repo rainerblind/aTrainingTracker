@@ -33,6 +33,7 @@ import android.os.Bundle
 import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore
 import com.atrainingtracker.banalservice.odometry.AttFusedTimestampNormalizer
 import com.atrainingtracker.banalservice.odometry.KinematicAltitudeSlopeEkf
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
@@ -424,6 +425,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         mAllowColdStartPinRelease = false
         mHasFreshMovingWheel = false
         horizontalController.reset()
+        RadarPoseTrailStore.clear()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
         stepLengthController.reset(clearSensors = true)
@@ -457,6 +459,7 @@ open class AttFusedDevice @JvmOverloads constructor(
         mAllowColdStartPinRelease = false
         mHasFreshMovingWheel = false
         horizontalController.reset()
+        RadarPoseTrailStore.clear()
         cadenceController.reset(clearSensors = true)
         runningDynamicsController.reset(clearSensors = true)
         stepLengthController.reset(clearSensors = true)
@@ -488,6 +491,7 @@ open class AttFusedDevice @JvmOverloads constructor(
             hardwareBinder.syncWheelListener(this, true)
             hardwareBinder.syncFootPodListener(this, true)
         } else {
+            RadarPoseTrailStore.clear()
             removeAndUnregisterHorizontalSensors()
             hardwareBinder.syncWheelListener(this, false)
             hardwareBinder.syncFootPodListener(this, false)

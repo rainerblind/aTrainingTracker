@@ -22,6 +22,7 @@ import android.app.Application
 import android.content.ContentValues
 import android.content.Context
 import android.database.sqlite.SQLiteDatabase
+import android.util.Log
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
 import com.atrainingtracker.banalservice.BSportType
@@ -35,13 +36,16 @@ import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessi
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.shadows.ShadowLog
 
 /**
  * Behavioral verification of [FootPodPostWorkoutCalibrator] (`REQ-SEN-044.2`, `TST-SEN-044.2`):
@@ -626,5 +630,192 @@ class FootPodPostWorkoutCalibratorTest {
         assertEquals(FootPodCalibrationSource.POST_WORKOUT_ERTS, refinedShoeD.source)
         // Unique linked Shoe C must remain untouched at 1.030
         assertEquals(1.030, equipRepo.getFootPodShoeCalibrationFactor(podDiff, shoeC)!!.calibrationFactor, 1e-6)
+    }
+
+    @Test
+    @Tst("TST-SEN-047.3")
+    fun postWorkoutErts_20261214TrailProfile_convergesUnderWaistYawSwayPersistsSauconyTrailAndLogsDiagnostics() {
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val equipRepo = EquipmentRepository.getInstance(context)
+        val activeDb = ActiveDevicesDbHelper.getInstance(context)
+
+        val podId = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Run Pod 1", 3434, true, "Garmin", 90)
+        devicesDb.setCalibrationFactor(podId, 1.000)
+        devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+        val sauconyTrailId = equipRepo.addEquipment("Saucony Trail", 0, listOf(podId))
+        val workoutId = insertWorkoutSummaryWithEquipment(sauconyTrailId, "2026-12-14_164520")
+        activeDb.addActiveDevice(workoutId, podId)
+
+        // Build 2026-12-14_164520-profile trail run (600 s):
+        // - ~35% seconds with |WORLD_YAW_RATE| >= 4.0 deg/s (5..24 deg/s pelvic sway on straight trails!)
+        // - ~40% seconds with |slope| > 3.5% (rolling +/-6.5% hills)
+        // - Real switchbacks (15 deg/s ERTS trajectory turns) that MUST be rejected
+        // - Clean ERTS / Run Pod ratio = 1.024
+        val tableName = "WorkoutSamples_20261214_trail"
+        samplesDb.execSQL(
+            "CREATE TABLE $tableName (_id INTEGER PRIMARY KEY AUTOINCREMENT, DISTANCE_m REAL, " +
+                "\"DISTANCE_m (Run Pod 1)\" REAL, \"SPEED_mps (Run Pod 1)\" REAL, \"CADENCE (Run Pod 1)\" REAL)"
+        )
+        val startMs = 1_765_727_120_000L
+        val durationSec = 600
+        val speedMps = 3.2
+        val trueFactor = 1.024
+        val metersPerDegLat = 111_132.0
+        val rawRows = ArrayList<ErtsPostWorkoutRecomputer.RawSampleRow>(durationSec + 1)
+        val odom = ArrayList<SmoothedOdometryPoint>(durationSec + 1)
+        val alt = ArrayList<SmoothedAltitudeSlopePoint>(durationSec + 1)
+        val pauseMask = BooleanArray(durationSec + 1)
+
+        var lat = 48.1000
+        var altM = 500.0
+        var gpsDist = 0.0
+        var podDist = 0.0
+        var bearingDeg = 0.0
+        var highBodyYawSteps = 0
+        var steepSlopeSteps = 0
+
+        samplesDb.beginTransaction()
+        try {
+            for (sec in 0..durationSec) {
+                val ts = startMs + sec * 1_000L
+                val isSwitchback = sec in 120..135 || sec in 360..375
+                val isSteepHill = (sec in 40..119) || (sec in 240..319) || (sec in 440..519)
+                val slopePct = if (isSteepHill) (if (sec % 2 == 0) 6.5 else -6.0) else 1.2
+                if (kotlin.math.abs(slopePct) > 3.5) steepSlopeSteps++
+
+                if (isSwitchback) {
+                    bearingDeg = (bearingDeg + 15.0) % 360.0
+                }
+                // 35%+ of seconds exceed 4.0 deg/s in body-mounted WORLD_YAW_RATE even on straight trails
+                val bodyYawDegPerSec = when {
+                    sec % 3 == 0 -> 8.5
+                    sec % 7 == 0 -> -14.0
+                    else -> 2.4
+                }
+                if (kotlin.math.abs(bodyYawDegPerSec) >= 4.0) highBodyYawSteps++
+
+                if (sec > 0) {
+                    val dh = speedMps * (slopePct / 100.0)
+                    altM += dh
+                    lat += speedMps / metersPerDegLat
+                    val step3d = kotlin.math.sqrt(speedMps * speedMps + dh * dh)
+                    gpsDist += step3d
+                    podDist += step3d / trueFactor
+                }
+                val cv = ContentValues().apply {
+                    put("DISTANCE_m", gpsDist)
+                    put("\"DISTANCE_m (Run Pod 1)\"", podDist)
+                    put("\"SPEED_mps (Run Pod 1)\"", speedMps / trueFactor)
+                    put("\"CADENCE (Run Pod 1)\"", 170.0)
+                }
+                val rowId = samplesDb.insert(tableName, null, cv)
+                rawRows.add(
+                    ErtsPostWorkoutRecomputer.RawSampleRow(
+                        rowId, ts, lat, 11.5, speedMps, bearingDeg, 6.0, Math.toRadians(bodyYawDegPerSec),
+                        altM, altM, null, gpsDist, 1L
+                    )
+                )
+                odom.add(
+                    SmoothedOdometryPoint(
+                        ts, 0.0, gpsDist, speedMps, Math.toRadians(bearingDeg), 0.0,
+                        lat, 11.5, bearingDeg, if (sec == 0) 0.0 else speedMps
+                    )
+                )
+                alt.add(SmoothedAltitudeSlopePoint(ts, altM, slopePct, 0.0, 0.0, 0.0))
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+        assertTrue("Profile must have >= 31% body yaw >= 4 deg/s", highBodyYawSteps.toDouble() / durationSec >= 0.31)
+        assertTrue("Profile must have >= 39% steep slope > 3.5%", steepSlopeSteps.toDouble() / durationSec >= 0.39)
+
+        // 1. Verify Pass-2 in-memory estimation converges on the waist-belt trail run
+        ShadowLog.clear()
+        val series = FootPodPostWorkoutCalibrator.readDeviceAttributedSeries(samplesDb, tableName, "Run Pod 1", rawRows.size)!!
+        val inMemory = FootPodPostWorkoutCalibrator.estimateRefinedFactorInMemory(
+            context, workoutId, podId, series, rawRows, odom, alt, pauseMask
+        )
+        assertNotNull("Pass-2 in-memory estimation must converge despite 35% body yaw >= 4 deg/s", inMemory)
+        assertEquals(1.024, inMemory!!.refinedFactor, 0.005)
+        assertTrue(inMemory.qualifiedDistanceMeters >= 400.0)
+        assertFalse(inMemory.isStale)
+        val pass2DebugLogs = ShadowLog.getLogsForTag("FootPodPostWorkoutCal").filter { it.type == Log.DEBUG }
+        assertTrue(
+            "Pass-2 estimation must emit structured Log.d summary",
+            pass2DebugLogs.any { it.msg.contains("Pass-2 estimate converged") && it.msg.contains("factor=1.02") }
+        )
+
+        // 2. Verify full post-workout persistence to FootPodCalibrationFactors & FootPodCalibrationHistory + Log.i
+        ShadowLog.clear()
+        val updated = FootPodPostWorkoutCalibrator.calibratePostWorkout(
+            context, workoutId, samplesDb, tableName, rawRows, odom, alt, pauseMask
+        )
+        assertEquals(1, updated)
+        val sauconyFactor = equipRepo.getFootPodShoeCalibrationFactor(podId, sauconyTrailId)
+        assertNotNull("Saucony Trail factor must be persisted in FootPodCalibrationFactors", sauconyFactor)
+        assertEquals(1.024, sauconyFactor!!.calibrationFactor, 0.005)
+        assertEquals(FootPodCalibrationSource.POST_WORKOUT_ERTS, sauconyFactor.source)
+
+        val sauconyHistory = equipRepo.getFootPodCalibrationHistoryForEquipment(sauconyTrailId)
+        assertTrue(
+            "Saucony Trail history row must be persisted in FootPodCalibrationHistory",
+            sauconyHistory.any {
+                it.source == FootPodCalibrationSource.POST_WORKOUT_ERTS &&
+                    it.workoutId == workoutId &&
+                    (it.qualifiedDistanceMeters ?: 0.0) >= 400.0
+            }
+        )
+        val convergedInfoLogs = ShadowLog.getLogsForTag("FootPodPostWorkoutCal").filter { it.type == Log.INFO }
+        assertTrue(
+            "Converged post-workout calibration must emit structured Locale.US Log.i summary",
+            convergedInfoLogs.any {
+                it.msg.contains("Post-workout converged") &&
+                    it.msg.contains("name=Run Pod 1") &&
+                    it.msg.contains("updates=") &&
+                    it.msg.contains("qualifiedDistM=") &&
+                    it.msg.contains("factor=1.02") &&
+                    it.msg.contains("rejSlope=") &&
+                    it.msg.contains("rejYaw=")
+            }
+        )
+
+        // 3. Verify non-converged twisty run emits structured Log.i summary with reason & rejYaw > 0
+        val podTwisty = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Twisty Pod", 3435, true, "Garmin", 90)
+        devicesDb.setFootPodAutoCalibrateEnabled(podTwisty, true)
+        val workoutTwistyId = insertWorkoutSummaryWithEquipment(sauconyTrailId, "twisty_non_converged")
+        activeDb.addActiveDevice(workoutTwistyId, podTwisty)
+        val twistyTrack = buildSyntheticRunSamples("Twisty Pod", trueFactor = 1.03, appliedFactorTimeline = { 1.0 }, durationSec = 180)
+        val twistyOdom = twistyTrack.smoothedOdom.mapIndexed { idx, pt ->
+            pt.copy(bearingDeg = (idx * 12.0) % 360.0) // sustained 12 deg/s real trail turns
+        }
+        ShadowLog.clear()
+        assertEquals(
+            0,
+            FootPodPostWorkoutCalibrator.calibratePostWorkout(
+                context, workoutTwistyId, samplesDb, twistyTrack.tableName,
+                twistyTrack.rawRows, twistyOdom, twistyTrack.smoothedAlt, twistyTrack.pauseMask
+            )
+        )
+        val nonConvergedLogs = ShadowLog.getLogsForTag("FootPodPostWorkoutCal").filter { it.type == Log.INFO }
+        assertTrue(
+            "Non-converged run must emit Log.i with explicit reason and rejYaw count",
+            nonConvergedLogs.any {
+                it.msg.contains("Post-workout non-converged") &&
+                    it.msg.contains("reason=insufficient_updates") &&
+                    it.msg.contains("rejYaw=") &&
+                    !it.msg.contains("rejYaw=0")
+            }
+        )
+        assertNull(
+            "Twisty run must not converge in Pass-2 either",
+            FootPodPostWorkoutCalibrator.estimateRefinedFactorInMemory(
+                context, workoutTwistyId, podTwisty,
+                FootPodPostWorkoutCalibrator.readDeviceAttributedSeries(
+                    samplesDb, twistyTrack.tableName, "Twisty Pod", twistyTrack.rawRows.size
+                )!!,
+                twistyTrack.rawRows, twistyOdom, twistyTrack.smoothedAlt, twistyTrack.pauseMask
+            )
+        )
     }
 }

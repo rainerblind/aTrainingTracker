@@ -39,6 +39,7 @@ TIER2_MODE_LABEL_MERGE_SAFETY = "Merge-Safety Gate (Daily Tier-2 scheduled at 02
 TIER2_MODE_LABEL_DAILY = "Daily Tier-2 Gate"
 TIER2_MODE_LABEL_DAILY_ROLLOVER = "Daily Tier-2 Gate (Rollover after skipped 02_Spät)"
 DEFAULT_DAILY_TIER2_MAX_AGE_HOURS = 24.0
+REMOTE_SYNC_LAG_THRESHOLD = 50
 _SCHICHT_02_SPAET_RE = re.compile(r"(?:^|[/_-])02_sp(?:ä|ae?)t(?:$|[/_-])", re.IGNORECASE)
 _STRINGS_XML_RE = re.compile(r"(?:^|/)values[^/]*/strings[^/]*\.xml$")
 _ATT_KEY_RE = re.compile(r"\bATT-\d+\b")
@@ -737,27 +738,81 @@ def _collect_open_risks_and_deviations(repo_root: str, norm_dir: str) -> Dict[st
     return {"risks": high_medium_risks, "deviations": open_deviations}
 
 
-def _resolve_governance_status(
+def _extract_governance_failure_summary(
+    stdout: str,
+    stderr: str,
+    max_items: int = 12,
+    max_len: int = 240,
+) -> List[str]:
+    """Extract concise unique ERROR/FAIL diagnostic lines from verify_requirement_governance.py output."""
+    combined = f"{stdout or ''}\n{stderr or ''}"
+    items: List[str] = []
+    seen = set()
+    for raw in combined.splitlines():
+        line = " ".join(raw.strip().split())
+        if not line:
+            continue
+        is_fail = line.startswith(("ERROR:", "FAIL:", "ERROR ", "FAIL ")) or line.startswith("| Total Errors |")
+        if not is_fail:
+            continue
+        if len(line) > max_len:
+            line = line[: max_len - 3] + "..."
+        if line not in seen:
+            seen.add(line)
+            items.append(line)
+        if len(items) >= max_items:
+            break
+    if not items:
+        tail = [" ".join(ln.strip().split()) for ln in combined.splitlines() if ln.strip()][-5:]
+        for line in tail:
+            if len(line) > max_len:
+                line = line[: max_len - 3] + "..."
+            if line not in seen:
+                seen.add(line)
+                items.append(line)
+    return items
+
+
+def _resolve_governance_details(
     repo_root: str,
     override: Optional[str] = None,
     base_ref: Optional[str] = "HEAD",
-) -> str:
+    exclude_baseline: Optional[str] = None,
+) -> Tuple[str, List[str]]:
+    """Run verify_requirement_governance.py and return (status_str, failure_diagnostics)."""
     if override and override.strip():
-        return override.strip()
+        return override.strip(), []
     gov_script = os.path.join(repo_root, "tools", "verify_requirement_governance.py")
     if not os.path.isfile(gov_script):
-        return "UNKNOWN (verify_requirement_governance.py not found)"
+        return "UNKNOWN (verify_requirement_governance.py not found)", []
     cmd = [sys.executable, gov_script]
     if base_ref and base_ref.strip():
         cmd.extend(["--base-ref", base_ref.strip()])
+    env = None
+    if exclude_baseline and exclude_baseline.strip():
+        env = dict(os.environ)
+        env["ATT_EXCLUDE_BASELINE"] = exclude_baseline.strip()
     res = subprocess.run(
         cmd,
         cwd=repo_root,
         capture_output=True,
         text=True,
         check=False,
+        env=env,
     )
-    return "PASS (exit 0)" if res.returncode == 0 else f"FAIL (exit {res.returncode})"
+    if res.returncode == 0:
+        return "PASS (exit 0)", []
+    diag = _extract_governance_failure_summary(res.stdout, res.stderr)
+    return f"FAIL (exit {res.returncode})", diag
+
+
+def _resolve_governance_status(
+    repo_root: str,
+    override: Optional[str] = None,
+    base_ref: Optional[str] = "HEAD",
+) -> str:
+    status_str, _ = _resolve_governance_details(repo_root, override=override, base_ref=base_ref)
+    return status_str
 
 
 def _get_worktree_branches(repo_root: str) -> set:
@@ -1359,6 +1414,7 @@ def generate_baseline_manifest(
     ticket_keys: Optional[List[str]] = None,
     base_ref: str = "develop",
     release_artifacts_path: Optional[str] = None,
+    governance_diagnostics: Optional[List[str]] = None,
 ) -> Tuple[bool, str, str]:
     """
     REQ-PRO-119.2 / REQ-PRO-162.2: Generates deterministic docs/releases/<baseline>/manifest.md aggregating
@@ -1397,14 +1453,26 @@ def generate_baseline_manifest(
     # Pass target_ref (or exact commit_sha when target_ref == "develop") so verify_requirement_governance.py
     # validates the merged baseline commit instead of scanning leftover sprint/* branches (ATT-9900).
     gov_base_ref = commit_sha if target_ref.strip() == "develop" else target_ref.strip()
-    gov_status = _resolve_governance_status(repo_root, override=governance_status, base_ref=gov_base_ref)
+    gov_status, resolved_gov_diags = _resolve_governance_details(
+        repo_root,
+        override=governance_status,
+        base_ref=gov_base_ref,
+        exclude_baseline=baseline_name if baseline_type == "sprint" else None,
+    )
+    gov_diags: List[str] = []
+    for item in list(governance_diagnostics or []) + list(resolved_gov_diags or []):
+        cleaned = " ".join(str(item or "").strip().split())
+        if cleaned and cleaned not in gov_diags:
+            gov_diags.append(cleaned)
+    gov_failed = not gov_status.strip().upper().startswith("PASS")
 
-    if not allow_failed_governance and not gov_status.strip().upper().startswith("PASS"):
+    if not allow_failed_governance and gov_failed:
+        diag_suffix = f" Diagnostics: {'; '.join(gov_diags[:3])}" if gov_diags else ""
         return (
             False,
             "",
             f"ERROR: Governance verification failed ({gov_status}); refusing to emit baseline manifest "
-            f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.",
+            f"(ATT-9500 / M16). Fix governance or pass --allow-failed-governance explicitly.{diag_suffix}",
         )
 
     eff_tier2_mode = (tier2_mode or "auto").strip().lower()
@@ -1472,6 +1540,15 @@ def generate_baseline_manifest(
     target_file = out_path or os.path.join(repo_root, "docs", "releases", norm_dir, "manifest.md")
     os.makedirs(os.path.dirname(target_file), exist_ok=True)
 
+    # Non-blocking remote sync lag & stale local branch hygiene check (ATT-9900 / ATT-10517)
+    _, prune_rep, _ = prune_stale_local_branches(
+        base_ref="develop", execute=prune_stale_branches, repo_root=repo_root
+    )
+    remote_sync_info = prune_rep.get("remote_sync") or {}
+    remote_ahead = int(remote_sync_info.get("ahead", 0) or 0)
+    remote_behind = int(remote_sync_info.get("behind", 0) or 0)
+    remote_lag_exceeded = bool(remote_sync_info.get("checked") and remote_ahead > REMOTE_SYNC_LAG_THRESHOLD)
+
     lines = [
         f"# Baseline Content Manifest: {baseline_name}",
         "",
@@ -1480,6 +1557,13 @@ def generate_baseline_manifest(
         f"- **Generated (UTC)**: `{generated_utc}`",
         f"- **Governance Status (`verify_requirement_governance.py`)**: `{gov_status}`",
     ]
+    if gov_failed:
+        diag_items = gov_diags or [
+            "Diagnostic summary unavailable (explicit --governance-status override without verifier output)."
+        ]
+        lines.append("- **Governance Failure Diagnostics**:")
+        for d_line in diag_items:
+            lines.append(f"  - `{d_line}`")
     if gate_info:
         lines.append(f"- **Tier-2 Mode**: `{gate_info['mode_label']}`")
         lines.append(
@@ -1534,9 +1618,24 @@ def generate_baseline_manifest(
     ])
     for r in risks_devs["risks"]:
         lines.append(f"  - {r}")
-    lines.append(f"- **Open Release Deviations**: {len(risks_devs['deviations'])}")
-    for d in risks_devs["deviations"]:
+    deviations_out = list(risks_devs["deviations"])
+    if gov_failed:
+        first_diag = gov_diags[0] if gov_diags else "see Governance Failure Diagnostics above"
+        deviations_out.append(f"Governance verification failed ({gov_status}): {first_diag}")
+    if remote_lag_exceeded:
+        deviations_out.append(
+            f"origin/develop sync lag exceeds {REMOTE_SYNC_LAG_THRESHOLD} commits: "
+            f"local 'develop' is {remote_ahead} commit(s) ahead and {remote_behind} commit(s) behind 'origin/develop'."
+        )
+    lines.append(f"- **Open Release Deviations**: {len(deviations_out)}")
+    for d in deviations_out:
         lines.append(f"  - {d}")
+    if remote_lag_exceeded:
+        lines.append(
+            f"- **Remote Sync Lag (`origin/develop`)**: `WARNING` — local `develop` is "
+            f"`{remote_ahead}` commit(s) ahead (> `{REMOTE_SYNC_LAG_THRESHOLD}` threshold) and "
+            f"`{remote_behind}` behind `origin/develop` (`git push origin develop` recommended)."
+        )
 
     rel_art_data = _load_release_artifacts_metadata(repo_root, norm_dir, explicit_path=release_artifacts_path)
     if baseline_type == "release" and rel_art_data:
@@ -1561,12 +1660,14 @@ def generate_baseline_manifest(
     with open(target_file, "w", encoding="utf-8") as f:
         f.write("\n".join(lines))
 
-    # Non-blocking remote sync lag & stale local branch hygiene check (ATT-9900)
-    _, prune_rep, _ = prune_stale_local_branches(
-        base_ref="develop", execute=prune_stale_branches, repo_root=repo_root
-    )
-    remote_warn = (prune_rep.get("remote_sync") or {}).get("warning")
-    if remote_warn:
+    remote_warn = remote_sync_info.get("warning")
+    if remote_lag_exceeded:
+        print(
+            f"WARNING: origin/develop lag threshold exceeded ({remote_ahead} > {REMOTE_SYNC_LAG_THRESHOLD} commits ahead, "
+            f"{remote_behind} behind). Run 'git push origin develop' (and tags) (ATT-10517 / G50-04).",
+            file=sys.stderr,
+        )
+    elif remote_warn:
         print(remote_warn, file=sys.stderr)
     if prune_stale_branches:
         deleted = prune_rep.get("deleted_branches") or []

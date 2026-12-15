@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -138,6 +139,24 @@ internal fun resolveTopDownVehicleVisualSpec(
  * 1D Left/Right edge alignment vs. 2D lateral positioning, and full bottom-to-top clipped
  * entry/exit kinematics (REQ-TRK-098.2/.3, ATT-8959, ATT-9815).
  */
+internal const val RADAR_HORIZONTAL_MIN_FRACTION = 0.15f
+internal const val RADAR_HORIZONTAL_MAX_FRACTION = 0.85f
+internal const val RADAR_HORIZONTAL_CENTER_FRACTION = 0.5f
+
+internal fun clampRadarHorizontalFraction(fraction: Float): Float =
+    if (fraction.isFinite()) fraction.coerceIn(RADAR_HORIZONTAL_MIN_FRACTION, RADAR_HORIZONTAL_MAX_FRACTION)
+    else RADAR_HORIZONTAL_CENTER_FRACTION
+
+internal fun calculateVerticalRailTargetOffsetPx(
+    normalizedFraction: Float, travelHeightPx: Float, xOffsetDp: Float, densityPxPerDp: Float
+): androidx.compose.ui.unit.IntOffset {
+    val safeY = if (normalizedFraction.isFinite()) normalizedFraction.coerceIn(0f, 1f) else 0f
+    val rawX = if (xOffsetDp.isFinite() && densityPxPerDp.isFinite()) xOffsetDp * densityPxPerDp else 0f
+    val xPx = if (rawX.isFinite()) rawX.roundToInt() else 0
+    val yPx = (safeY * travelHeightPx).let { if (it.isFinite()) it.roundToInt() else 0 }
+    return androidx.compose.ui.unit.IntOffset(x = xPx, y = yPx)
+}
+
 @Composable
 internal fun RadarTopDownVehicleMarker(
     target: RadarTarget,
@@ -159,14 +178,18 @@ internal fun RadarTopDownVehicleMarker(
         animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "topDownTarget_${target.targetId}_pos"
     )
+    val targetHorizontalFraction = clampRadarHorizontalFraction(
+        RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
+    )
+    val animatedHorizontalFractionState = animateFloatAsState(
+        targetValue = targetHorizontalFraction,
+        animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "topDownTarget_${target.targetId}_x"
+    )
     val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
-
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
-    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
-        TTColor.RadarFullScreenApproachingContent
-    } else {
-        TTColor.RadarFullScreenFastContent
-    }
+    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) TTColor.RadarFullScreenApproachingContent
+    else TTColor.RadarFullScreenFastContent
     val capsuleShape = RoundedCornerShape(percent = 50)
 
     Column(
@@ -174,12 +197,12 @@ internal fun RadarTopDownVehicleMarker(
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                val xFraction = clampRadarHorizontalFraction(animatedHorizontalFractionState.value)
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
-                    target = target,
+                    horizontalFraction = xFraction,
                     has2DLateralData = has2DLateralData,
                     preferredEdgeSide = preferredEdgeSide,
-                    trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     markerWidthPx = placeable.width,
                     perspectiveScale = perspectiveScale,

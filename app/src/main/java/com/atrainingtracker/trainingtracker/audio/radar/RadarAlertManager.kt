@@ -30,6 +30,7 @@ import android.os.VibrationEffect
 import android.os.Vibrator
 import android.util.Log
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.banalservice.devices.radar.LaneState
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeMode
 import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
@@ -256,11 +257,12 @@ class RadarAlertManager @JvmOverloads constructor(
     private var urbanCongestionStartTimeMs: Long? = null
     private var urbanClearStartTimeMs: Long? = null
 
-    // Spatial target tracking state (REQ-TRK-065.3)
+    // Spatial target tracking state (REQ-TRK-065.3, REQ-TRK-105.2/.3)
     data class LaneTrackState(
         var previousOffsetMeters: Float?,
         var lastTickTimestampMs: Long = 0L,
-        var hasTriggeredTick: Boolean = false
+        var hasTriggeredTick: Boolean = false,
+        var wasInRiderLane: Boolean = false
     )
     private val laneTrackStates = mutableMapOf<Int, LaneTrackState>()
 
@@ -496,26 +498,34 @@ class RadarAlertManager @JvmOverloads constructor(
 
                 if (config.laneChangeTickEnabled && !isRoutineAlertSuppressed() && config.alertMode != RadarAudioAlertMode.MUTED) {
                     for (target in targets) {
-                        val offset = target.lateralOffsetMeters ?: continue
+                        val offset = target.lateralOffsetMeters?.takeIf { it.isFinite() } ?: continue
+                        val inRiderLane = isTargetInRiderLane(target.laneState, offset)
                         val trackState = laneTrackStates.getOrPut(target.targetId) {
-                            LaneTrackState(previousOffsetMeters = offset)
+                            LaneTrackState(previousOffsetMeters = offset, wasInRiderLane = inRiderLane)
                         }
-                        if (!trackState.hasTriggeredTick && (now - trackState.lastTickTimestampMs >= LANE_CHANGE_COOLDOWN_MS)) {
-                            if (RadarSpatialAudioMath.isLaneChangeToSafePassing(trackState.previousOffsetMeters, offset, config.trafficOrientation)) {
-                                trackState.hasTriggeredTick = true
-                                trackState.lastTickTimestampMs = now
-                                triggerLaneChangeTick(offset, config)
-                            }
-                        } else if (kotlin.math.abs(offset) < RadarSpatialAudioMath.IN_LANE_THRESHOLD_METERS) {
+                        if (inRiderLane) {
+                            trackState.wasInRiderLane = true
                             trackState.hasTriggeredTick = false
+                        } else if (!trackState.hasTriggeredTick && (now - trackState.lastTickTimestampMs >= LANE_CHANGE_COOLDOWN_MS)) {
+                            val priorForCheck = if (trackState.wasInRiderLane) 0.0f else trackState.previousOffsetMeters
+                            if (RadarSpatialAudioMath.isLaneChangeToSafePassing(priorForCheck, offset, config.trafficOrientation)) {
+                                trackState.hasTriggeredTick = true
+                                trackState.wasInRiderLane = false
+                                trackState.lastTickTimestampMs = now
+                                triggerLaneChangeTick(offset, target.laneState, config)
+                            }
                         }
                         trackState.previousOffsetMeters = offset
                     }
                 } else {
                     for (target in targets) {
-                        target.lateralOffsetMeters?.let { offset ->
-                            laneTrackStates.getOrPut(target.targetId) { LaneTrackState(previousOffsetMeters = offset) }
-                                .previousOffsetMeters = offset
+                        target.lateralOffsetMeters?.takeIf { it.isFinite() }?.let { offset ->
+                            val inRiderLane = isTargetInRiderLane(target.laneState, offset)
+                            val trackState = laneTrackStates.getOrPut(target.targetId) {
+                                LaneTrackState(previousOffsetMeters = offset, wasInRiderLane = inRiderLane)
+                            }
+                            if (inRiderLane) trackState.wasInRiderLane = true
+                            trackState.previousOffsetMeters = offset
                         }
                     }
                 }
@@ -633,6 +643,12 @@ class RadarAlertManager @JvmOverloads constructor(
         )
     }
 
+    private fun isTargetInRiderLane(laneState: LaneState, offsetMeters: Float): Boolean {
+        val inUnknownLane = laneState == LaneState.UNKNOWN &&
+            kotlin.math.abs(offsetMeters) < RadarSpatialAudioMath.IN_LANE_THRESHOLD_METERS
+        return laneState == LaneState.IN_RIDER_LANE || inUnknownLane
+    }
+
     private fun triggerApproachAlert(primaryTarget: RadarTarget?, config: TuningPreferencesConfigSnapshot) {
         if (config.haptics) {
             vibrate(VibrationPattern.APPROACH)
@@ -645,7 +661,8 @@ class RadarAlertManager @JvmOverloads constructor(
                 config.trafficOrientation,
                 config.spatialAudioEnabled,
                 config.route,
-                hasHeadphones
+                hasHeadphones,
+                primaryTarget?.laneState
             )
             val pitch = RadarSpatialAudioMath.computeSpeedPitch(
                 primaryTarget?.approachSpeedMps,
@@ -673,7 +690,8 @@ class RadarAlertManager @JvmOverloads constructor(
                 config.trafficOrientation,
                 config.spatialAudioEnabled,
                 config.route,
-                hasHeadphones
+                hasHeadphones,
+                fastTarget?.laneState
             )
             val pitch = RadarSpatialAudioMath.computeSpeedPitch(
                 fastTarget?.approachSpeedMps,
@@ -689,14 +707,19 @@ class RadarAlertManager @JvmOverloads constructor(
         }
     }
 
-    private fun triggerLaneChangeTick(lateralOffsetMeters: Float?, config: TuningPreferencesConfigSnapshot) {
+    private fun triggerLaneChangeTick(
+        lateralOffsetMeters: Float?,
+        laneState: LaneState?,
+        config: TuningPreferencesConfigSnapshot
+    ) {
         val hasHeadphones = synthesizer.isHeadphonesOrBluetoothConnected()
         val (leftGain, rightGain) = RadarSpatialAudioMath.computeStereoGains(
             lateralOffsetMeters,
             config.trafficOrientation,
             config.spatialAudioEnabled,
             config.route,
-            hasHeadphones
+            hasHeadphones,
+            laneState
         )
         playChime(config) { vol, route ->
             synthesizer.playLaneChangeTick(vol * 0.7f, route, leftGain, rightGain)

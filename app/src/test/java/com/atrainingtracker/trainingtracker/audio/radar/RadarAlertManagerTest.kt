@@ -1068,4 +1068,87 @@ class RadarAlertManagerTest {
 
         manager.release()
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-TRK-105.3")
+    fun laneStateHysteresis_smoothPullOutTickFiringRearmHysteresisAndThreeSiteStereoPanning_tstTrk105_3() {
+        val manager = createManager()
+
+        // 1. Smooth 6-Hz Kalman-filtered pull-out across 1.0..1.5 m intermediate frames MUST still fire lane-change tick once!
+        val frames = listOf(
+            RadarTarget(10, 28f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.10f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.IN_RIDER_LANE),
+            RadarTarget(10, 26f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.60f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.IN_RIDER_LANE),
+            RadarTarget(10, 24f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.25f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.CHANGING_LANE),
+            RadarTarget(10, 22f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.75f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.CHANGING_LANE),
+            RadarTarget(10, 20f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.05f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.PASSING_LANE)
+        )
+        for (frame in frames) {
+            mockCurrentTimeMs += 166L
+            manager.onRadarStateUpdated(
+                RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(frame))
+            )
+        }
+        verify(exactly = 1) { mockSynthesizer.playLaneChangeTick(any(), any(), eq(1.0f), match { kotlin.math.abs(it - 0.20f) < 0.01f }) }
+
+        // 2. Boundary flutter at -0.95 m while laneState remains CHANGING_LANE (hysteresis dead-band) MUST NOT re-arm tick!
+        mockCurrentTimeMs += 3_500L // past 3000 ms cooldown
+        manager.onRadarStateUpdated(
+            RadarState(
+                RadarConnectionState.CONNECTED,
+                ThreatLevel.APPROACHING,
+                listOf(RadarTarget(10, 18f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.95f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.CHANGING_LANE))
+            )
+        )
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(
+            RadarState(
+                RadarConnectionState.CONNECTED,
+                ThreatLevel.APPROACHING,
+                listOf(RadarTarget(10, 16f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.80f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.CHANGING_LANE))
+            )
+        )
+        verify(exactly = 1) { mockSynthesizer.playLaneChangeTick(any(), any(), any(), any()) }
+
+        // 3. Genuine return to IN_RIDER_LANE (< 0.80 m) re-arms hasTriggeredTick cleanly -> next pull-out fires 2nd tick!
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(
+            RadarState(
+                RadarConnectionState.CONNECTED,
+                ThreatLevel.APPROACHING,
+                listOf(RadarTarget(10, 15f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.60f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.IN_RIDER_LANE))
+            )
+        )
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(
+            RadarState(
+                RadarConnectionState.CONNECTED,
+                ThreatLevel.APPROACHING,
+                listOf(RadarTarget(10, 13f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.85f, laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.CHANGING_LANE))
+            )
+        )
+        verify(exactly = 2) { mockSynthesizer.playLaneChangeTick(any(), any(), any(), any()) }
+
+        // 4. Approach & Fast-Threat stereo panning sites honor IN_RIDER_LANE hysteresis (centered 1.0/1.0 even at -1.15 m)
+        mockCurrentTimeMs += 1_500L
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.NONE, emptyList()))
+        mockCurrentTimeMs += 1_000L
+        val inLaneDeadBandApproach = RadarTarget(
+            11, 35f, 12f, ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.15f,
+            laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.IN_RIDER_LANE
+        )
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(inLaneDeadBandApproach)))
+        verify(atLeast = 1) { mockSynthesizer.playApproach(any(), any(), eq(1.0f), eq(1.0f), any()) }
+
+        mockCurrentTimeMs += 1_000L
+        val inLaneDeadBandFast = RadarTarget(
+            11, 20f, 22f, ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = -1.15f,
+            laneState = com.atrainingtracker.banalservice.devices.radar.LaneState.IN_RIDER_LANE
+        )
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.FAST_APPROACHING, listOf(inLaneDeadBandFast)))
+        verify(atLeast = 1) { mockSynthesizer.playFastThreat(any(), any(), eq(1.0f), eq(1.0f), any()) }
+
+        manager.release()
+    }
 }

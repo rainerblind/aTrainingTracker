@@ -580,6 +580,60 @@ class RadarTopDownVehicleMarkerTest {
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_104", useUnmergedTree = true).assertIsDisplayed()
     }
 
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun topDownVehicleMarker_animatesHorizontalXContinuouslyAcrossMidTweenAndPreserves1DEdge_tstTrk105_4() {
+        var lateralOffset by mutableStateOf(0.0f)
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(360.dp).height(520.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = RadarState(
+                            connectionState = RadarConnectionState.CONNECTED,
+                            overallThreatLevel = ThreatLevel.APPROACHING,
+                            targets = listOf(
+                                RadarTarget(
+                                    targetId = 77,
+                                    rangeMeters = 35f,
+                                    approachSpeedMps = 14f,
+                                    threatLevel = ThreatLevel.APPROACHING,
+                                    lateralOffsetMeters = lateralOffset,
+                                    laneState = if (lateralOffset < -1.2f) LaneState.PASSING_LANE else LaneState.IN_RIDER_LANE,
+                                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                                )
+                            ),
+                            source = RadarSource.BLE
+                        ),
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        val startBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_77", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val startCenterX = (startBounds.left.value + startBounds.right.value) / 2f
+
+        composeTestRule.runOnIdle { lateralOffset = -2.4f }
+        // Flush snapshot & recompose -> Animatable starts at t=0 on first frame -> +90 ms samples mid-tween
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(90L)
+        val midBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_77", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val midCenterX = (midBounds.left.value + midBounds.right.value) / 2f
+
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        val endBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_77", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val endCenterX = (endBounds.left.value + endBounds.right.value) / 2f
+
+        assertTrue(
+            "Top-down vehicle marker must glide smoothly across mid-tween (start=$startCenterX, mid=$midCenterX, end=$endCenterX)",
+            startCenterX > midCenterX + 5f && midCenterX > endCenterX + 5f
+        )
+    }
+
     private fun bitmapsDiffer(a: Bitmap, b: Bitmap): Boolean {
         if (a.width != b.width || a.height != b.height) return true
         for (y in 0 until a.height) {

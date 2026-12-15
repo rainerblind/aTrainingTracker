@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.11  
+**Version**: 1.0.12  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -156,6 +156,10 @@
 | P2 | `ATT-10479` | `23df6653` | 2026-12-14 | `tier-a` · ANT+ HRM Page 4 (previousHeartBeatEventTime) lossless RR recovery for single-packet RF drops (deltaC == 2) | `anthropic_upstream_outage` (probe `716cad85-a131-4714-ae09-e1076e78cbbf`, rev `843f22c9-f770-4def-8151-601cd5d6d540`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10480` | `22b86802` | 2026-12-15 | `severity-major` · Fix Smartphone waist-belt GROUND_CONTACT_TIME uphill/low-amplitude collapse and inverted speed/slope correlation | `anthropic_upstream_outage` (Bounce 1 Sonnet `339ad980` + Opus `fc7bacbf`, rev `cef2d6e6`; Pass 2 60-min circuit-breaker probe `ab7f6cd2-5978-4af6-98b1-5a12fb441e35` @ `2026-12-15T00:31:00Z`, rev `7fe51e18-b051-42cf-b010-4b0d1e89724f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10547` | `81c26510` | 2026-12-15 | `tier-a` · Record raw cycling radar telemetry sidecars (.radar_raw.csv.gz) for offline analysis | `anthropic_upstream_outage` (Pass 1 probe `5731e6f1-39dc-4e3e-beb2-6da2c3cee8be`, rev `a7b72d94-96d1-404d-b736-ed4fbbde6af3`; Pass 2 parallel 3-min probe `88a7ef9c` / `ab7f6cd2-5978-4af6-98b1-5a12fb441e35`, rev `fa34cb0a-302d-46e9-b92f-07a94c30efe2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10546` | `805a7680` | 2026-12-15 | `severity-major` · Foot Pod auto-calibration fails to converge on waist/body-mounted phones because WORLD_YAW_RATE_radps (< 4 deg/s) resets the 45 m accumul... | `anthropic_upstream_outage` (probe `e08a317f-21ba-4d36-8b25-d43672464fb4`, rev `a5d1b743-663d-4e30-b185-7328446911db`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10548` | `a63fb34d` | 2026-12-15 | `tier-a` · Stabilize continuous radar lateral positioning across curves with breadcrumb-trail projection and smooth overlay animation | `anthropic_upstream_outage` (Pass 2 fresh 3-min parallel probe `fce48729-f94a-4c9f-a55d-b8dc07b179cf`, rev `413b281a-ac84-40a7-8f26-751e137f2994`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10541` | `47df2fc3` | 2026-12-15 | `severity-major` · Guard BANALService.onDestroy() FootPodCalibrationSessionCoordinator cleanup against null base context | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `69e7ed2a-da28-4205-a988-b5044352848f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10545` | `49d4456d` | 2026-12-15 | `severity-major` · Foot Pod multi-second saturation spikes (9.0 m/s) bypass Live EKF and ERTS outlier gating, causing 46 m overshoot and 7.83 m/s smoothed s... | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `c77bf091-97f5-43bb-8823-b06a02e40376`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -174,3 +178,4 @@
 | `1.0.8` | 2026-12-14 | Schicht Coordinator (`ATT-10544`) | `ATT-10544` | Queued `ATT-10480` (unmerged Bounce 1 `anthropic_upstream_outage` fallback `cef2d6e6` with fresh Sonnet `339ad980` + Opus `fc7bacbf` probes) pending `03_Nacht` Pass 2 Claude re-probe alongside merged `ATT-10479` @ `23df6653`. |
 | `1.0.9` | 2026-12-15 | Schicht Coordinator (`ATT-10565`) | `ATT-10565` | Queued merged `ATT-10547` @ `81c26510` (`tier-a` `P2`, `anthropic_upstream_outage` Pass 1 `a7b72d94` / Pass 2 `fa34cb0a` with parallel 3-min probe `88a7ef9c` / `ab7f6cd2`). |
 | `1.0.10` | 2026-12-15 | Schicht Coordinator (`ATT-10565`) | `ATT-10565` | Updated merged `ATT-10480` @ `22b86802` (`tier-a` `P1`, `anthropic_upstream_outage` Pass 2 `7fe51e18` via 60-min circuit-breaker probe `ab7f6cd2`). |
+| `1.0.12` | 2026-12-15 | Schicht Coordinator (`ATT-10569`) | `ATT-10569` | Updated merged SHAs for Schicht `2026-12-15_01_Früh` (`572`) `tier-a` controlled `anthropic_upstream_outage` fallbacks (`ATT-10546` @ `805a7680`, `ATT-10541` @ `47df2fc3`, `ATT-10545` @ `49d4456d`) and restored merged `ATT-10548` @ `a63fb34d` (`P2`, fresh 3-min parallel probe `fce48729`, Pass 2 rev `413b281a`). |

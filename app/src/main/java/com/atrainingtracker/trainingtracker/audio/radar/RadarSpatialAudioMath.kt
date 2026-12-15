@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.audio.radar
 
+import com.atrainingtracker.banalservice.devices.radar.LaneState
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import kotlin.math.abs
@@ -51,37 +52,44 @@ object RadarSpatialAudioMath {
      *   - Physical lateral offset directly maps negative values to left channel and positive values to right channel.
      * - Smooth linear attenuation between 1.0m and 1.5m.
      */
+    @JvmOverloads
     fun computeStereoGains(
         lateralOffsetMeters: Float?,
         trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
         isSpatialAudioEnabled: Boolean = true,
         route: RadarAudioRoute = RadarAudioRoute.SYSTEM_DEFAULT,
-        hasHeadphones: Boolean = true
+        hasHeadphones: Boolean = true,
+        laneState: LaneState? = null
     ): Pair<Float, Float> {
-        if (!isSpatialAudioEnabled ||
-            route == RadarAudioRoute.FORCE_SPEAKER ||
-            (!hasHeadphones && route == RadarAudioRoute.SYSTEM_DEFAULT) ||
-            lateralOffsetMeters == null
-        ) {
-            return Pair(1.0f, 1.0f)
-        }
-
-        val absOffset = abs(lateralOffsetMeters)
-        if (absOffset < IN_LANE_THRESHOLD_METERS) {
-            return Pair(1.0f, 1.0f)
-        }
-
-        val fraction = ((absOffset - IN_LANE_THRESHOLD_METERS) / (PASSING_LANE_THRESHOLD_METERS - IN_LANE_THRESHOLD_METERS))
-            .coerceIn(0.0f, 1.0f)
-        val oppositeGain = 1.0f - fraction * (1.0f - ATTENUATED_GAIN)
-
-        return if (lateralOffsetMeters < 0f) {
-            // Target is laterally on the left
-            Pair(1.0f, oppositeGain)
+        val centered = shouldUseCenteredStereo(
+            lateralOffsetMeters, isSpatialAudioEnabled, route, hasHeadphones, laneState
+        )
+        return if (centered || lateralOffsetMeters == null) {
+            Pair(1.0f, 1.0f)
         } else {
-            // Target is laterally on the right
-            Pair(oppositeGain, 1.0f)
+            val absOffset = abs(lateralOffsetMeters)
+            val span = PASSING_LANE_THRESHOLD_METERS - IN_LANE_THRESHOLD_METERS
+            val fraction = ((absOffset - IN_LANE_THRESHOLD_METERS) / span).coerceIn(0.0f, 1.0f)
+            val oppositeGain = 1.0f - fraction * (1.0f - ATTENUATED_GAIN)
+            if (lateralOffsetMeters < 0f) Pair(1.0f, oppositeGain) else Pair(oppositeGain, 1.0f)
         }
+    }
+
+    private fun shouldUseCenteredStereo(
+        lateralOffsetMeters: Float?,
+        isSpatialAudioEnabled: Boolean,
+        route: RadarAudioRoute,
+        hasHeadphones: Boolean,
+        laneState: LaneState?
+    ): Boolean {
+        val routeBlocked = !isSpatialAudioEnabled ||
+            route == RadarAudioRoute.FORCE_SPEAKER ||
+            (!hasHeadphones && route == RadarAudioRoute.SYSTEM_DEFAULT)
+        val offsetCentered = lateralOffsetMeters == null ||
+            !lateralOffsetMeters.isFinite() ||
+            laneState == LaneState.IN_RIDER_LANE ||
+            abs(lateralOffsetMeters) < IN_LANE_THRESHOLD_METERS
+        return routeBlocked || offsetCentered
     }
 
     /**

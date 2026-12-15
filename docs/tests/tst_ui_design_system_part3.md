@@ -1,11 +1,11 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.72  
-**Status**: Approved  
+**Version**: 1.0.75  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `ui_design_system_part3`  
 **Prefixes**: `UI`, `UNT`  
@@ -1983,15 +1983,15 @@
      - Render `SensorSourceDialog` via Robolectric `createComposeRule()` for `SensorType.HR` and assert rendered tree node order (`onAllNodes` / text y-position order) across ECG, ANT+, Optical PPG, and Healthy/Degraded/Stale backups (including `"Armband Optical"` vs `"Polar H10"`).
      - Verify live `emulator-5554` (`com.atrainingtracker.debug`) launch, opening `SensorSourceDialog` from `SensorStatus` (`HR` icon), clean `logcat -b crash -d`, and `Rule 8.5` PNG inspection via `read_file`.
 
-### TST-UI-2805: **Summary-Section-to-Detail-Tab Dynamic Navigation Verification Suite (`ATT-8721`)** [Verified]
+### TST-UI-2805: **Summary-Section-to-Detail-Tab Dynamic Navigation Verification Suite (`ATT-8721`, `ATT-10553`)** [Verified]
 - **Requirement(s)**: `REQ-UI-2805`
 - **Component**: `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutLaps.kt`, `WorkoutSummary.kt`, `WorkoutList.kt`, `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`, `WorkoutDetailTabsTest.kt`, `WorkoutDetailSectionNavigationUiTest.kt`
 - **Verification Evidence**:
-  - `WorkoutDetailTabsTest` (`21/21` PASS, incl. `TST-UI-2805_1 resolveTabIndexForSection handles renamed reordered deleted and unavailable tabs`).
-  - `WorkoutDetailSectionNavigationUiTest` (`5/5` PASS: `TST-UI-2805_2 workoutSummary propagates tapped sectionType via onSectionClick`, `TST-UI-2805_2 renamed and reordered tabs open matching tab regardless of title or index`, `TST-UI-2805_2 deleted tab and unavailable section fall back safely to tab zero`, `TST-UI-2805_2 async tabConfig and sectionData loading resolves target tab once ready`, `TST-UI-2805_2 singlePageMode scrolls target section into view without tab bar`).
-  - Adjacent & Contract suites (`53/53` PASS): `WorkoutDetailTabbedContentTest` (`7/7`), `WorkoutDetailSectionOrderUiTest` (`5/5`), `WorkoutDetailSummaryDecouplingTest` (`2/2`), `WorkoutSummaryClickContractTest` (`3/3`), `WorkoutSummaryDynamicOrderContractTest` (`3/3`), `WorkoutSummaryLiveUpdateUiTest` (`3/3`), `TrackOnMapAftermathViewModelTest` (`10/10`), `TrackOnMapViewModelTelemetryTest` (`2/2`), `MapDetailLayoutViewportConsolidationUiTest` (`4/4`), `InterfaceSignatureDriftContractTest` (`3/3`), `ArchitectureConformanceContractTest` (`11/11`); total `79/79` PASS across `13` suites (`0` fail/err/skip).
-  - Live `emulator-5554` PNGs `docs/engineering/walkthroughs/img/ATT-8721_emulator_smoke.png` and `docs/engineering/walkthroughs/img/ATT-8721_emulator_map_tab.png` inspected via `read_file` confirming tapping Map on the `Loop from Marienplatz, München` summary card opens Workout Details directly on the `Map & Graphs` tab with `0` crashes in `logcat -b crash -d`.
-- **Jira**: `ATT-8721`
+  - `WorkoutDetailTabsTest` (`25/25` PASS, incl. `TST-UI-2805_1 resolveTabIndexForSection handles renamed reordered deleted and unavailable tabs`).
+  - `WorkoutDetailSectionNavigationUiTest` (`10/10` PASS: `TST-UI-2805_2 workoutSummary propagates tapped sectionType via onSectionClick`, `TST-UI-2805_2 renamed and reordered tabs open matching tab regardless of title or index`, `TST-UI-2805_2 deleted tab and unavailable section fall back safely to tab zero`, `TST-UI-2805_2 async tabConfig and sectionData loading resolves target tab once ready`, `TST-UI-2805_2 singlePageMode scrolls target section into view without tab bar`, `TST-UI-2805_4 nonZeroInitialSection scrolls once and manual scrolling never snaps back`, `TST-UI-2805_4 manualScrollWhilePendingCancelsPendingAutoScrollPermanently`, `TST-UI-2805_4 horizontalPagerSwipeClearsPendingScrollSection`, `TST-UI-2805_4 asyncTabResolutionStillScrollsOnceToNonZeroSectionWithoutSnapBack`, `TST-UI-2805_4 inPlaceWorkoutIdRecompositionStillCancelsPendingAutoScrollOnManualScroll`).
+  - Adjacent `WorkoutDetail*` suites (`14/14` PASS on `ATT-10553`, total `49/49` PASS across `5` core suites): `WorkoutDetailTabbedContentTest` (`7/7`), `WorkoutDetailSectionOrderUiTest` (`5/5`), `WorkoutDetailSummaryDecouplingTest` (`2/2`); full dependent suite verified via `tools/auto_gate.py` (`docs/engineering/test_evidence/tickets/ATT-10553/`).
+  - Live `emulator-5554` (`de` stress locale, `com.atrainingtracker.debug`): `docs/engineering/walkthroughs/img/ATT-10553_01_overview_initial_jump.png`, `ATT-10553_02_overview_scrolled_down.png`, `ATT-10553_03_overview_scrolled_up.png` inspected via `read_file` confirming opening `Übersicht` via `DESCRIPTION` (`Endurance`) on `Schönbuch-Hausrunde #28`, manually collapsing/expanding `WorkoutHeader` and scrolling vertically, and swiping horizontally between tabs produce zero snap-back and `CRASH_LEN=0` in `logcat -b crash -d`. (Historical `ATT-8721` evidence: `ATT-8721_emulator_smoke.png`, `ATT-8721_emulator_map_tab.png`.)
+- **Jira**: `ATT-8721`, `ATT-10553`
 - **Test Description**:
   1. *Dynamic Tab-Resolution Unit Tests (`TST-UI-2805.1`, `WorkoutDetailTabsTest`)*:
      - Verify `WorkoutDetailTabConfig.resolveTabIndexForSectionOrNull` and `resolveTabIndexForSection` resolve renamed, reordered, and custom-grouped tabs strictly by `normalizedSections` membership.
@@ -2001,6 +2001,10 @@
      - Render `WorkoutDetailTabbedContent` with renamed/reordered tabs, deleted-tab fallback, unavailable-section fallback, async `isTabsConfigReady`/`isSectionDataLoading` transitions, and single-page mode (`visibleTabs.size == 1`), asserting the matching tab is selected and the target section scrolls into view.
   3. *Live Emulator Verification (`TST-UI-2805.3`, `emulator-5554`)*:
      - Verify live `emulator-5554` (`com.atrainingtracker.debug`) launch, clean `logcat -b crash -d`, and `Rule 8.5` PNG inspection via `read_file`.
+  4. *One-Shot Initial Scroll & Manual Scroll Non-Interference Regression Tests (`TST-UI-2805.4`, `ATT-10553`, `WorkoutDetailSectionNavigationUiTest`)*:
+     - Open `WorkoutDetailTabbedContent` on a multi-section `Übersicht` tab (`RPE_AND_FEEL` at index `0` followed by `DETAILS`, `DESCRIPTION`, `EXTREMA`, `EXPORT_STATUS`) with non-zero `initialSection = DETAILS`, verify the initial jump executes at most once, and verify subsequent manual vertical scrolling (scrolling up back to `RPE_AND_FEEL` and scrolling down past `DETAILS` including collapsing/expanding `WorkoutHeader`) never snaps back to `DETAILS`.
+     - Verify that starting a manual scroll (`pageScrollState.isScrollInProgress`) while `pendingScrollSection` is pending cancels auto-scroll permanently without snap-back.
+     - Verify that horizontally swiping tabs in `HorizontalPager` (`pagerState.currentPage` change) clears `pendingScrollSection` so swiping back to `Übersicht` triggers zero automatic scrolling, while async DataStore tab resolution (`isTabsConfigReady: false -> true`) still scrolls once to the target section.
 
 ### TST-UI-2806: **Durable Cross-Restart Persistence of Sensor List Sort Order Verification Suite (`ATT-8101`)** [Verified]
 - **Requirement(s)**: `REQ-UI-2806`
@@ -2171,3 +2175,6 @@
 | `1.0.70` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `TST-UI-2811` (`.1`–`.3`) to `[Verified]` with verbatim passing `TestClass#testMethod` citations (`333/333 PASS` on `:app:testDebugUnitTest` + `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, `:app:detekt` `0` findings, 10 `Rule 8.5` PNGs incl. `en`/`de`/`pl` `360dp` `130%` inspected via `read_file`, live `emulator-5554` `CRASH_LOGCAT_COUNT=0`). |
 | `1.0.71` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Updated `TST-UI-466` (`[Planned]`, `.1`, `.3`, `.5`) for `ATT-10487`: verify non-manual 0-start locations stay hidden on Main Map (unless focused) and under `alwaysShowManualLocations`, `MANUAL_USER` 0-start locations stay visible, and name/radius-only edits preserve non-`MANUAL_USER` source. |
 | `1.0.72` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `TST-UI-466` to `[Verified]` (`139/139` PASS across 15 targeted unit & Compose UI suites incl. `KnownLocationsFilterCriteriaTest` `8/8`, `KnownLocationsViewModelTest` `22/22`, `KnownLocationsFilterUiTest` `5/5`, `EditKnownLocationDialogTest` `9/9`, `EditKnownLocationSheetComposeTest` `4/4`, `MapFragmentWithTrackViewModelTest` `9/9`; `0` fail/err/skip; `:app:detekt` `0` findings; `0` compiler warnings on modified files; `Rule 8.5` PNGs inspected via `read_file`; `docs/engineering/test_evidence/tickets/ATT-10487/`). |
+| `1.0.73` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Updated `TST-UI-2805` (`[Planned]`, added `TST-UI-2805.4`) to specify Robolectric Compose UI regression tests for one-shot `pendingScrollSection` consumption, manual vertical scroll / collapsing-header non-interference, early `pageScrollState.isScrollInProgress` cancellation, and horizontal `HorizontalPager` swipe cancellation. |
+| `1.0.74` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Promoted `TST-UI-2805` (`.1`–`.4`) to `[Verified]` (`48/48` PASS across `5` core suites incl. `WorkoutDetailSectionNavigationUiTest` `9/9` & `WorkoutDetailTabsTest` `25/25`, `0` fail/err/skip; 3 live `emulator-5554` `de` PNGs inspected via `read_file` with `CRASH_LEN=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10553/`). |
+| `1.0.75` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Stage 6 Bounce 1/5 heal on `TST-UI-2805.4`: added `@Tst("TST-UI-2805.4")` regression test `TST-UI-2805_4 inPlaceWorkoutIdRecompositionStillCancelsPendingAutoScrollOnManualScroll` (`WorkoutDetailSectionNavigationUiTest` `10/10`, `49/49` across 5 core suites) verifying `LaunchedEffect(pageScrollState, workoutData.id, initialSection)` restarts cleanly across in-place `workoutData.id` / `initialSection` recompositions. |

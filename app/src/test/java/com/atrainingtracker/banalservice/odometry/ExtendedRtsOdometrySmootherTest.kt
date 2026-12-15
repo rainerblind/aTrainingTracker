@@ -2301,4 +2301,42 @@ class ExtendedRtsOdometrySmootherTest {
         assertEquals("Genuine foot-pod standstill must yield 0.0 m distance", 0.0, stopSmoothed.sumOf { it.deltaDistanceMeters }, 1e-9)
         assertTrue("Genuine foot-pod standstill must clamp all speeds to 0.0 m/s", stopSmoothed.all { it.speedMps == 0.0 })
     }
+
+    @Tst("TST-FIL-088.2")
+    @Test
+    fun testFootPodMultiSecondBurstSanitizedWithCadenceAndGnss_tstFil088_2() {
+        val baseTs = 1_760_200_000_000L
+        val spike1 = doubleArrayOf(6.79, 8.99, 9.03, 9.00, 9.00, 9.00, 8.99, 8.99, 8.96, 8.67, 4.40)
+        val spike2 = doubleArrayOf(6.77, 8.99, 6.57, 4.36)
+        val n = 73
+        val samples = (0 until n).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 2.1, 0.0, originLat, originLon)
+            val podSpd = when {
+                t in 5 until (5 + spike1.size) -> spike1[t - 5]
+                t in 62 until (62 + spike2.size) -> spike2[t - 62]
+                else -> 2.1
+            }
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.05,
+                bearingDeg = 90.0,
+                accuracyMeters = 6.0,
+                footPodSpeedMps = podSpd,
+                footPodCadenceSpm = 83.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val smoothed = ExtendedRtsOdometrySmoother.smoothSamples(samples)
+        assertEquals(n, smoothed.size)
+        val maxSpd = smoothed.maxOf { it.speedMps }
+        val totalDist = smoothed.sumOf { it.deltaDistanceMeters }
+        val expectedDist = (n - 1) * 2.1
+        assertTrue("ERTS smoothed MAX speed across double burst must stay < 3.0 m/s (was $maxSpd)", maxSpd < 3.0)
+        assertTrue(
+            "ERTS smoothed distance across double burst must stay within 15 m of true ~151 m (was $totalDist vs $expectedDist)",
+            abs(totalDist - expectedDist) <= 15.0
+        )
+    }
 }

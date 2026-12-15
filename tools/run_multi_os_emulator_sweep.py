@@ -878,6 +878,7 @@ def run_ui_probe(
         )
     with open(screenshot_path, "wb") as f:
         f.write(png_bytes)
+    agent_emulator._optimize_sweep_screenshot_png(screenshot_path)
 
     log_defects = scan_logcat_defects(
         getattr(log_res, "stdout", "") or "",

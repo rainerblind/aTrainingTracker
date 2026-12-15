@@ -2482,6 +2482,80 @@ class TestDualFlavorReleaseAndDailyTooling(unittest.TestCase):
             for tok in tokens:
                 self.assertIn(tok, txt, f"{rel} missing expected flavor token '{tok}'")
 
+    def test_att_10517_manifest_records_failing_diagnostics_and_origin_lag_warning(self):
+        """ATT-10517 AC2 & AC3: manifest.md embeds failing governance diagnostics on non-zero exit and warns on >50 commit origin/develop lag."""
+        import io
+        from contextlib import redirect_stderr
+
+        env = _git_env()
+        with tempfile.TemporaryDirectory() as root_tmp:
+            bare_remote = os.path.join(root_tmp, "origin.git")
+            tmpdir = os.path.join(root_tmp, "repo")
+            os.makedirs(bare_remote)
+            os.makedirs(tmpdir)
+            subprocess.check_call(["git", "init", "--bare", "-b", "develop", bare_remote], env=env, stdout=subprocess.DEVNULL)
+            _init_temp_git_repo(tmpdir)
+            os.makedirs(os.path.join(tmpdir, "docs"), exist_ok=True)
+            with open(os.path.join(tmpdir, "docs", "requirements.md"), "w", encoding="utf-8") as f:
+                f.write("| Domain | Total | Verified | Implemented | Planned |\n| :--- | :---: | :---: | :---: | :---: |\n| **Total** | **10** | **8** | **2** | **0** |\n")
+            with open(os.path.join(tmpdir, "docs", "tests.md"), "w", encoding="utf-8") as f:
+                f.write("| Domain | Total | Verified | Implemented | Planned |\n| :--- | :---: | :---: | :---: | :---: |\n| **Total** | **10** | **8** | **2** | **0** |\n")
+            subprocess.check_call(["git", "add", "docs"], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "commit", "-m", "ATT-10517: seed living docs"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+            subprocess.check_call(["git", "remote", "add", "origin", bare_remote], cwd=tmpdir, env=env)
+            subprocess.check_call(["git", "push", "-u", "origin", "develop"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            # Advance local develop by 51 commits without pushing (> 50 lag threshold)
+            for i in range(51):
+                p = os.path.join(tmpdir, f"step_{i}.txt")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(f"s{i}\n")
+                subprocess.check_call(["git", "add", f"step_{i}.txt"], cwd=tmpdir, env=env)
+                subprocess.check_call(["git", "commit", "-m", f"ATT-10517: step {i}"], cwd=tmpdir, env=env, stdout=subprocess.DEVNULL)
+
+            ev_dir = os.path.join(tmpdir, "docs", "engineering", "test_evidence")
+            os.makedirs(ev_dir, exist_ok=True)
+            with open(os.path.join(ev_dir, "sprint_2026-99.8.md"), "w", encoding="utf-8") as f:
+                f.write("**Overall Test Result**: **PASS**\n")
+
+            os.makedirs(os.path.join(tmpdir, "tools"), exist_ok=True)
+            gov_stub = os.path.join(tmpdir, "tools", "verify_requirement_governance.py")
+            with open(gov_stub, "w", encoding="utf-8") as f:
+                f.write(
+                    "import sys\n"
+                    "print('PASS: Living docs OK')\n"
+                    "print('ERROR: Commit deadbeef missing mandatory agent trailer(s): Reviewed-by:', file=sys.stderr)\n"
+                    "print('ERROR: Engineering PNG docs/engineering/walkthroughs/img/x.png is 500.0 KB (> 250 KB cap)')\n"
+                    "sys.exit(1)\n"
+                )
+
+            # Refuses by default with diagnostics surfaced in refusal message
+            ok_refuse, _, msg_refuse = generate_baseline_manifest(
+                "sprint/2026-99.8", target_ref="HEAD", repo_root=tmpdir
+            )
+            self.assertFalse(ok_refuse)
+            self.assertIn("ERROR: Commit deadbeef", msg_refuse)
+
+            # With allow_failed_governance=True, writes inline diagnostics + >50 lag warning into manifest.md
+            stderr_buf = io.StringIO()
+            with redirect_stderr(stderr_buf):
+                ok_allow, man_path, msg_allow = generate_baseline_manifest(
+                    "sprint/2026-99.8",
+                    target_ref="HEAD",
+                    repo_root=tmpdir,
+                    allow_failed_governance=True,
+                )
+            self.assertTrue(ok_allow, msg_allow)
+            with open(man_path, "r", encoding="utf-8") as f:
+                man_txt = f.read()
+            self.assertIn("`FAIL (exit 1)`", man_txt)
+            self.assertIn("**Governance Failure Diagnostics**:", man_txt)
+            self.assertIn("ERROR: Commit deadbeef missing mandatory agent trailer(s)", man_txt)
+            self.assertIn("ERROR: Engineering PNG docs/engineering/walkthroughs/img/x.png", man_txt)
+            self.assertIn("Remote Sync Lag (`origin/develop`)", man_txt)
+            self.assertIn("51", man_txt)
+            self.assertIn("51 > 50", stderr_buf.getvalue())
+
 
 if __name__ == "__main__":
     unittest.main()

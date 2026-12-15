@@ -34,6 +34,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
 import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
+import java.util.Locale
 
 /**
  * Post-workout ERTS foot pod calibration recomputer (`REQ-SEN-044.2`, `REQ-SEN-044.3`).
@@ -107,14 +108,32 @@ object FootPodPostWorkoutCalibrator {
         val cal = runCalibratorOnTrajectory(
             initFactor, rawRows, smoothedOdometry, smoothedAltitude, pauseMask, series, rawCum
         )
-        if (!cal.isConverged) return null
+        val diag = cal.getDiagnosticsSnapshot()
+        if (!diag.isConverged) {
+            logInfoOrDebug(
+                isInfo = false,
+                "Pass-2 estimate non-converged workout=%d device=%d updates=%d qualifiedDistM=%.1f factor=%.4f " +
+                    "reason=%s rejYaw=%d rejSlope=%d",
+                workoutId, deviceId, diag.updateCount, diag.totalQualifiedDistanceMeters,
+                diag.calibrationFactor, resolveNonConvergedReason(diag), diag.rejectedYaw, diag.rejectedSlope
+            )
+            return null
+        }
         val targetHist = allHist.filter { it.equipmentId == targetShoeId }
         val stale = isNewerCalibrationPresent(equipmentRepo, deviceId, targetShoeId, workoutId, endMs, targetHist)
-        return InMemoryRefinedFactor(
-            deviceId, sanitizeFactor(cal.calibrationFactor), cal.totalQualifiedDistanceMeters, stale
+        val refined = sanitizeFactor(diag.calibrationFactor)
+        logInfoOrDebug(
+            isInfo = false,
+            "Pass-2 estimate converged workout=%d device=%d updates=%d qualifiedDistM=%.1f factor=%.4f stale=%s",
+            workoutId, deviceId, diag.updateCount, diag.totalQualifiedDistanceMeters, refined, stale.toString()
         )
+        return InMemoryRefinedFactor(deviceId, refined, diag.totalQualifiedDistanceMeters, stale)
     }
 
+    /**
+     * Runs [FootPodCalibrator] over the ERTS-smoothed trajectory passing `yawRateRadPerSec = null`
+     * so curvature gating strictly uses trajectory course rate (`REQ-SEN-047.3`).
+     */
     @Suppress("LongParameterList")
     private fun runCalibratorOnTrajectory(
         initialFactor: Double, rawRows: List<ErtsPostWorkoutRecomputer.RawSampleRow>,
@@ -129,7 +148,7 @@ object FootPodPostWorkoutCalibrator {
                 ?.let { (it * ACCURACY_SCALE).coerceIn(MIN_ACCURACY_M, MAX_ACCURACY_M) } ?: MIN_ACCURACY_M
             cal.processTelemetry(
                 odom.latitude, odom.longitude, alt?.altitudeM, rawCumulative[i], acc, odom.speedMps,
-                series.cadencesSpm.getOrNull(i), row.yawRateRadPerSec, odom.bearingDeg,
+                series.cadencesSpm.getOrNull(i), null, odom.bearingDeg,
                 alt?.slopePercent?.takeIf { it.isFinite() }?.let { it / PERCENT_TO_RATIO }, odom.timestampMs
             )
         }
@@ -246,16 +265,23 @@ object FootPodPostWorkoutCalibrator {
         smoothedAltitude: List<SmoothedAltitudeSlopePoint>?,
         pauseMask: BooleanArray
     ): Boolean {
-        // Idempotency guard: never emit duplicate POST_WORKOUT_ERTS entries for the same (device, workout).
         if (equipmentRepo.hasPostWorkoutFootPodCalibration(deviceId, workoutId)) {
+            logInfoOrDebug(false, "Post-workout skip workout=%d device=%d reason=already_calibrated",
+                workoutId, deviceId)
             return false
         }
-
-        val deviceName = devicesDb.getDeviceName(deviceId)?.trim()?.takeIf { it.isNotEmpty() }
-            ?: return false
-
-        val series = readDeviceAttributedSeries(samplesDb, tableName, deviceName, rawRows.size)
-            ?: return false
+        val deviceName = devicesDb.getDeviceName(deviceId)?.trim()?.takeIf { it.isNotEmpty() } ?: run {
+            logInfoOrDebug(false, "Post-workout skip workout=%d device=%d reason=missing_device_name",
+                workoutId, deviceId)
+            return false
+        }
+        val series = readDeviceAttributedSeries(samplesDb, tableName, deviceName, rawRows.size) ?: run {
+            logInfoOrDebug(
+                false, "Post-workout skip workout=%d device=%d name=%s reason=missing_attributed_series",
+                workoutId, deviceId, deviceName
+            )
+            return false
+        }
 
         // Live scope that actually scaled recorded DISTANCE_m (matches FootPodCalibrationSessionCoordinator):
         // unique linked non-retired RUN shoe, else sensor fallback (null); ignores WorkoutSummaries.EQUIPMENT_ID.
@@ -280,18 +306,33 @@ object FootPodPostWorkoutCalibrator {
         val timeline = buildFactorTimeline(liveHistoryAsc, workoutStartMs, workoutEndMs, livePreWorkoutFallback)
         val initialFactor = resolveFactorAt(timeline, workoutStartMs, livePreWorkoutFallback)
         val rawCumulative = reconstructRawCumulativeDistance(rawRows, series, pauseMask, timeline, initialFactor)
-            ?: return false
+            ?: run {
+                logInfoOrDebug(
+                    false, "Post-workout skip workout=%d device=%d name=%s reason=no_raw_pod_signal",
+                    workoutId, deviceId, deviceName
+                )
+                return false
+            }
 
         val calibrator = runCalibratorOnTrajectory(
             initialFactor, rawRows, smoothedOdometry, smoothedAltitude, pauseMask, series, rawCumulative
         )
-
-        if (!calibrator.isConverged) {
+        val diag = calibrator.getDiagnosticsSnapshot()
+        if (!diag.isConverged) {
+            logInfoOrDebug(
+                true,
+                "Post-workout non-converged workout=%d device=%d name=%s shoe=%s updates=%d qualifiedDistM=%.1f " +
+                    "factor=%.4f var=%.6f reason=%s rejYaw=%d rejSlope=%d rejSpdCad=%d rejAcc=%d rejOutlier=%d",
+                workoutId, deviceId, deviceName, targetShoeId?.toString() ?: "fallback", diag.updateCount,
+                diag.totalQualifiedDistanceMeters, diag.calibrationFactor, diag.variance,
+                resolveNonConvergedReason(diag), diag.rejectedYaw, diag.rejectedSlope,
+                diag.rejectedSpeedCadence, diag.rejectedAccuracy, diag.rejectedOutlier
+            )
             return false
         }
 
-        val refinedFactor = sanitizeFactor(calibrator.calibrationFactor)
-        val qualifiedDist = calibrator.totalQualifiedDistanceMeters
+        val refinedFactor = sanitizeFactor(diag.calibrationFactor)
+        val qualifiedDist = diag.totalQualifiedDistanceMeters
 
         // Staleness guard: ignore own-workout ONLINE_GNSS flush rows; block only genuinely newer calibrations.
         val isStale = isNewerCalibrationPresent(
@@ -310,33 +351,13 @@ object FootPodPostWorkoutCalibrator {
         } else {
             maxOf(workoutEndMs, ownWorkoutOnlineMaxTs ?: 0L, 1L)
         }
-
-        if (targetShoeId != null) {
-            equipmentRepo.recordFootPodCalibration(
-                deviceId = deviceId,
-                equipmentId = targetShoeId,
-                calibrationFactor = refinedFactor,
-                timestampMs = recordTimestampMs,
-                source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
-                workoutId = workoutId,
-                qualifiedDistanceMeters = qualifiedDist,
-                updateActiveFactor = !isStale
-            )
-        } else {
-            if (!isStale) {
-                devicesDb.setCalibrationFactor(deviceId, refinedFactor)
-            }
-            equipmentRepo.recordFootPodCalibration(
-                deviceId = deviceId,
-                equipmentId = null,
-                calibrationFactor = refinedFactor,
-                timestampMs = recordTimestampMs,
-                source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
-                workoutId = workoutId,
-                qualifiedDistanceMeters = qualifiedDist,
-                updateActiveFactor = false
-            )
-        }
+        if (targetShoeId == null && !isStale) devicesDb.setCalibrationFactor(deviceId, refinedFactor)
+        equipmentRepo.recordFootPodCalibration(
+            deviceId = deviceId, equipmentId = targetShoeId, calibrationFactor = refinedFactor,
+            timestampMs = recordTimestampMs, source = FootPodCalibrationSource.POST_WORKOUT_ERTS,
+            workoutId = workoutId, qualifiedDistanceMeters = qualifiedDist,
+            updateActiveFactor = targetShoeId != null && !isStale
+        )
 
         if (!isStale && targetShoeId == liveScopeEquipmentId) {
             val intent = Intent(BANALService.CALIBRATION_FACTOR_CHANGED).apply {
@@ -346,7 +367,27 @@ object FootPodPostWorkoutCalibrator {
             }
             runCatching { broadcastDispatcher(appContext, intent) }
         }
+        logInfoOrDebug(
+            true,
+            "Post-workout converged workout=%d device=%d name=%s shoe=%s updates=%d qualifiedDistM=%.1f " +
+                "factor=%.4f initialFactor=%.4f stale=%s rejYaw=%d rejSlope=%d rejSpdCad=%d rejAcc=%d rejOutlier=%d",
+            workoutId, deviceId, deviceName, targetShoeId?.toString() ?: "fallback", diag.updateCount,
+            diag.totalQualifiedDistanceMeters, refinedFactor, initialFactor, isStale.toString(), diag.rejectedYaw,
+            diag.rejectedSlope, diag.rejectedSpeedCadence, diag.rejectedAccuracy, diag.rejectedOutlier
+        )
         return true
+    }
+
+    private fun logInfoOrDebug(isInfo: Boolean, fmt: String, vararg args: Any) {
+        val msg = String.format(Locale.US, fmt, *args)
+        if (isInfo) Log.i(TAG, msg) else Log.d(TAG, msg)
+    }
+
+    private fun resolveNonConvergedReason(diag: FootPodCalibrator.DiagnosticsSnapshot): String = when {
+        diag.updateCount < FootPodCalibrator.MIN_CONVERGENCE_UPDATES -> "insufficient_updates"
+        diag.totalQualifiedDistanceMeters < FootPodCalibrator.MIN_CONVERGENCE_DISTANCE_METERS -> "insufficient_distance"
+        diag.variance >= FootPodCalibrator.MAX_CONVERGENCE_VARIANCE -> "high_variance"
+        else -> "not_converged"
     }
 
     @Suppress("LongParameterList", "ReturnCount")
