@@ -117,4 +117,5 @@
     <string name="sport_type_lock_tap_to_auto_cd">Verrouillage manuel du sport actif. Appuyez de nouveau pour la détection automatique.</string>
     <string name="sport_type_sub_locked_tap_to_clear_cd">Sport détaillé sélectionné et verrouillé. Appuyez de nouveau pour repasser en mode automatique.</string>
     <string name="sport_type_sub_auto_detected_cd">Détecté automatiquement via le capteur connecté.</string>
+    <string name="sport_type_open_sub_sports_cd">Choisir un sport ou sous-type</string>
 </resources>
