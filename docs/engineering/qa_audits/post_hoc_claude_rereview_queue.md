@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.12  
+**Version**: 1.0.13  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -160,6 +160,7 @@
 | P2 | `ATT-10548` | `a63fb34d` | 2026-12-15 | `tier-a` · Stabilize continuous radar lateral positioning across curves with breadcrumb-trail projection and smooth overlay animation | `anthropic_upstream_outage` (Pass 2 fresh 3-min parallel probe `fce48729-f94a-4c9f-a55d-b8dc07b179cf`, rev `413b281a-ac84-40a7-8f26-751e137f2994`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10541` | `47df2fc3` | 2026-12-15 | `severity-major` · Guard BANALService.onDestroy() FootPodCalibrationSessionCoordinator cleanup against null base context | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `69e7ed2a-da28-4205-a988-b5044352848f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10545` | `49d4456d` | 2026-12-15 | `severity-major` · Foot Pod multi-second saturation spikes (9.0 m/s) bypass Live EKF and ERTS outlier gating, causing 46 m overshoot and 7.83 m/s smoothed s... | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `c77bf091-97f5-43bb-8823-b06a02e40376`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10483` | `13d931ee` | 2026-12-15 | `severity-major` · Smartphone waist-belt GROUND_CONTACT_BALANCE never latches on gyro-equipped phones (Mode B unreachable under GAME_ROTATION_VECTOR, Mode A... | `anthropic_upstream_outage` (probe `38f6d048-33c0-4ac0-b0a1-8fdaf7724b27`, rev `0ac59690-6765-4f52-98ef-a42e3a2bbb19`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -179,3 +180,4 @@
 | `1.0.9` | 2026-12-15 | Schicht Coordinator (`ATT-10565`) | `ATT-10565` | Queued merged `ATT-10547` @ `81c26510` (`tier-a` `P2`, `anthropic_upstream_outage` Pass 1 `a7b72d94` / Pass 2 `fa34cb0a` with parallel 3-min probe `88a7ef9c` / `ab7f6cd2`). |
 | `1.0.10` | 2026-12-15 | Schicht Coordinator (`ATT-10565`) | `ATT-10565` | Updated merged `ATT-10480` @ `22b86802` (`tier-a` `P1`, `anthropic_upstream_outage` Pass 2 `7fe51e18` via 60-min circuit-breaker probe `ab7f6cd2`). |
 | `1.0.12` | 2026-12-15 | Schicht Coordinator (`ATT-10569`) | `ATT-10569` | Updated merged SHAs for Schicht `2026-12-15_01_Früh` (`572`) `tier-a` controlled `anthropic_upstream_outage` fallbacks (`ATT-10546` @ `805a7680`, `ATT-10541` @ `47df2fc3`, `ATT-10545` @ `49d4456d`) and restored merged `ATT-10548` @ `a63fb34d` (`P2`, fresh 3-min parallel probe `fce48729`, Pass 2 rev `413b281a`). |
+| `1.0.13` | 2026-12-15 | Schicht Coordinator (`ATT-10577`) | `ATT-10577` | Recorded merged SHA for Schicht `2026-12-15_02_Spät` (`573`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10483` @ `13d931ee`, `P1`, fresh 3-min parallel probe `38f6d048` / `51d08f06`, rev `0ac59690`). |
