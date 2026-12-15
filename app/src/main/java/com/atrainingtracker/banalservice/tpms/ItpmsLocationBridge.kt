@@ -27,6 +27,7 @@ import com.atrainingtracker.banalservice.devices.ClockTickSnapshot
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -233,7 +234,8 @@ object ItpmsLocationBridge {
                     altitudeMeters = extractRawAltitudeMeters(loc),
                     yawRateRadPerSec = readActiveDoubleSensor(SensorType.WORLD_YAW_RATE_radps),
                     bearingDeg = readFiniteFloat(loc, Location::hasBearing, Location::getBearing),
-                    timestampMonoMs = resolveMonotonicTimestampMs(loc)
+                    timestampMonoMs = resolveMonotonicTimestampMs(loc),
+                    carriageMode = readActiveCarriageMode()
                 )
             }
         }
@@ -251,6 +253,12 @@ object ItpmsLocationBridge {
     }
     private fun readActiveDoubleSensor(type: SensorType): Double? =
         safeCall { (BANALService.getActiveSensorData(type)?.value as? Number)?.toDouble()?.takeIf { it.isFinite() } }
+    private fun readActiveCarriageMode(): PhoneCarriageMode {
+        val code = safeCall {
+            (BANALService.getActiveSensorData(SensorType.ACTIVITY_AND_CARRIAGE_MODE)?.value as? Number)?.toInt()
+        }
+        return PhoneCarriageMode.fromCode(code)
+    }
     private inline fun <T> safeCall(block: () -> T): T? = try { block() } catch (_: Throwable) { null }
     private const val NANOS_PER_MS = 1_000_000L
     private const val MAX_LOCATION_CLOCK_SKEW_MS = 60_000L

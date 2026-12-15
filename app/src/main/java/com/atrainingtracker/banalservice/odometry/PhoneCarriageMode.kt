@@ -246,6 +246,12 @@ enum class PhoneCarriageMode(
     fun isWalkingOrStationary(): Boolean =
         this == STATIONARY || this == WALKING_TRANSITION
 
+    /**
+     * True strictly when the phone is rigidly chassis-mounted so IMU world yaw reflects vehicle
+     * path curvature (`REQ-SEN-047.2`). All body-mounted and [UNKNOWN] modes return `false`.
+     */
+    fun isRigidChassisMount(): Boolean = this == BIKE_HANDLEBAR
+
     companion object {
         @JvmStatic
         fun fromCode(code: Int?): PhoneCarriageMode {

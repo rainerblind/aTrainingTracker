@@ -25,9 +25,13 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
+import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
+import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -97,5 +101,86 @@ class ErtsFootPodOdometryHelperTest {
             context, -1L, BSportType.RUN, hasWheelColumns = true, colNames = cols.toSet(), cursor = cursor
         )
         assertTrue("Presence of bike wheel columns must strictly suppress foot-pod discovery", withWheel.isEmpty())
+    }
+
+    @Tst("TST-SEN-047.3")
+    @Test
+    fun testMaybeBuildPass2Rows_triggersOnWaistMountedBodyYawSwayRun() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        DevicesDatabaseManager.resetForTesting()
+        EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        context.deleteDatabase(DevicesDatabaseManager.DevicesDbHelper.DB_NAME)
+        context.deleteDatabase(EquipmentDbHelper.DB_NAME)
+
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val podId = devicesDb.insertNewAntDeviceIntoDB(DeviceType.RUN_SPEED, "Run Pod 1", 9091, true, "Garmin", 90)
+        devicesDb.setCalibrationFactor(podId, 1.000)
+        devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+
+        val startMs = 1_765_727_120_000L
+        val durationSec = 300
+        val speedMps = 3.5
+        val trueFactor = 1.024
+        val metersPerDegLat = 111_132.0
+        val rawRows = ArrayList<ErtsPostWorkoutRecomputer.RawSampleRow>(durationSec + 1)
+        val odom = ArrayList<SmoothedOdometryPoint>(durationSec + 1)
+        val alt = ArrayList<SmoothedAltitudeSlopePoint>(durationSec + 1)
+        val speeds = mutableListOf<Double>()
+        val dists = mutableListOf<Double>()
+        val cads = mutableListOf<Double>()
+
+        var lat = 48.1000
+        var gpsDist = 0.0
+        var podDist = 0.0
+        for (sec in 0..durationSec) {
+            val ts = startMs + sec * 1_000L
+            if (sec > 0) {
+                lat += speedMps / metersPerDegLat
+                gpsDist += speedMps
+                podDist += speedMps / trueFactor
+            }
+            speeds.add(speedMps / trueFactor)
+            dists.add(podDist)
+            cads.add(172.0)
+            // Body-mounted waist sway >= 4 deg/s on 50% of samples
+            val bodyYawRad = Math.toRadians(if (sec % 2 == 0) 8.0 else -2.0)
+            rawRows.add(
+                ErtsPostWorkoutRecomputer.RawSampleRow(
+                    sec.toLong() + 1L, ts, lat, 11.5, speedMps, 0.0, 5.0, bodyYawRad,
+                    500.0, 500.0, null, gpsDist, 1L
+                )
+            )
+            odom.add(
+                SmoothedOdometryPoint(
+                    ts, 0.0, gpsDist, speedMps, 0.0, 0.0, lat, 11.5, 0.0, if (sec == 0) 0.0 else speedMps
+                )
+            )
+            alt.add(SmoothedAltitudeSlopePoint(ts, 500.0, 0.0, 0.0, 0.0, 0.0))
+        }
+
+        val capture = ErtsFootPodOdometryHelper.FootPodDeviceCapture(
+            deviceId = podId, deviceName = "Run Pod 1", speedIdx = 0, distIdx = 1, cadenceIdx = 2,
+            speeds = speeds, distances = dists, cadences = cads
+        )
+        val plan = ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan(
+            capture = capture,
+            timeline = listOf(FootPodPostWorkoutCalibrator.FactorTimelineEntry(Long.MIN_VALUE, 1.000)),
+            preWorkoutFallback = 1.000,
+            activeTargetFactor = 1.000,
+            hasConvergedCalibration = false
+        )
+        val pass2Rows = ErtsFootPodOdometryHelper.maybeBuildPass2Rows(
+            context = context,
+            workoutId = 8490L,
+            plans = listOf(plan),
+            rawRows = rawRows,
+            pass1Odometry = odom,
+            pass1Altitude = alt,
+            pauseMask = BooleanArray(durationSec + 1)
+        )
+        assertNotNull("ERTS Pass-2 must trigger on waist-mounted run despite >= 4 deg/s body yaw sway", pass2Rows)
+        assertEquals(rawRows.size, pass2Rows!!.size)
+        assertEquals(speedMps, pass2Rows[150].footPodSpeedMps!!, 0.05)
     }
 }

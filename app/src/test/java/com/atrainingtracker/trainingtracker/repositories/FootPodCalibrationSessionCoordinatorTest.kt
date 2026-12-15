@@ -31,10 +31,12 @@ import com.atrainingtracker.banalservice.devices.ClockTickSnapshot
 import com.atrainingtracker.banalservice.devices.DeviceManager
 import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
+import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.RawFootPodDistanceProvider
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
 import com.atrainingtracker.banalservice.odometry.SmoothedOdometryPoint
 import com.atrainingtracker.banalservice.sensor.MySensor
+import com.atrainingtracker.banalservice.sensor.SensorData
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -54,6 +56,7 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -499,5 +502,166 @@ class FootPodCalibrationSessionCoordinatorTest {
         }
         ItpmsLocationBridge.onClockTick(mockService, mockSnapshot)
         assertEquals(0, coordinator.flushConvergedOnWorkoutEnd(workoutId = 404L, workoutEquipmentId = shoeId))
+    }
+
+    @Test
+    @Tst("TST-SEN-047.2")
+    fun onlineBodyMountedCarriageModes_suppressImuYawSwayAndPersist_whileBikeHandlebarEnforcesImuYaw() {
+        // 1. Verify PhoneCarriageMode.isRigidChassisMount() contract across all 9 enum constants
+        assertTrue(PhoneCarriageMode.BIKE_HANDLEBAR.isRigidChassisMount())
+        for (mode in PhoneCarriageMode.entries) {
+            if (mode != PhoneCarriageMode.BIKE_HANDLEBAR) {
+                assertFalse("$mode must NOT be classified as a rigid chassis mount", mode.isRigidChassisMount())
+            }
+        }
+
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val equipRepo = EquipmentRepository.getInstance(context)
+        val metersPerDegLat = 111_132.0
+
+        // 2. All body-mounted & pre-convergence modes must converge despite 3..10 deg/s waist/body IMU yaw sway
+        val bodyModes = listOf(
+            PhoneCarriageMode.RUN_WAIST_HIP,
+            PhoneCarriageMode.RUN_BICEP_ARM,
+            PhoneCarriageMode.RUN_HANDHELD,
+            PhoneCarriageMode.BIKE_FRONT_POCKET,
+            PhoneCarriageMode.UNKNOWN
+        )
+        bodyModes.forEachIndexed { idx, mode ->
+            val coordinator = configureCoordinator()
+            val podId = devicesDb.insertNewBluetoothDeviceIntoDB(
+                DeviceType.RUN_SPEED, "AA:BB:CC:DD:47:0$idx", "BodyPod $mode", "Garmin", 90, true
+            )
+            devicesDb.setCalibrationFactor(podId, 1.000)
+            devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+            val shoeId = equipRepo.addEquipment("Trail Shoe $mode", 0, listOf(podId))
+            val pod = FakeRunSpeedPod(context, podId)
+
+            var lat = 48.1000
+            for (sec in 0..360) {
+                if (sec > 0) {
+                    lat += 3.6 / metersPerDegLat
+                    pod.rawDistanceMeters += 3.6 / 1.045
+                }
+                wallClockMs += 1_000L
+                // Realistic 3..10 deg/s stride pelvic sway (well above 4 deg/s gate)
+                val swayDegPerSec = if (sec % 2 == 0) 7.5 else -6.5
+                coordinator.onRawGnssSample(
+                    runSpeedDevices = listOf(pod), latitude = lat, longitude = 11.5, accuracyMeters = 3.0,
+                    speedMps = 3.6, altitudeMeters = 500.0, yawRateRadPerSec = Math.toRadians(swayDegPerSec),
+                    bearingDeg = 0.0, timestampMonoMs = 10_000L + sec * 1_000L, carriageMode = mode
+                )
+            }
+            val factor = equipRepo.getFootPodShoeCalibrationFactor(podId, shoeId)
+            assertNotNull("$mode must suppress body IMU yaw sway and persist ONLINE_GNSS factor", factor)
+            assertEquals(1.045, factor!!.calibrationFactor, 0.005)
+            assertEquals(FootPodCalibrationSource.ONLINE_GNSS, factor.source)
+            assertTrue(
+                "$mode must record ONLINE_GNSS row in FootPodCalibrationHistory",
+                equipRepo.getFootPodCalibrationHistoryForEquipment(shoeId).any {
+                    it.source == FootPodCalibrationSource.ONLINE_GNSS
+                }
+            )
+            FootPodCalibrationSessionCoordinator.resetForTesting()
+        }
+
+        // 3. Rigid BIKE_HANDLEBAR mount MUST still enforce IMU yaw rate gate and block persistence under 7.5 deg/s yaw
+        val handlebarCoord = configureCoordinator()
+        val hbPodId = devicesDb.insertNewBluetoothDeviceIntoDB(
+            DeviceType.RUN_SPEED, "AA:BB:CC:DD:47:99", "HandlebarPod", "Garmin", 90, true
+        )
+        devicesDb.setCalibrationFactor(hbPodId, 1.000)
+        devicesDb.setFootPodAutoCalibrateEnabled(hbPodId, true)
+        val hbShoeId = equipRepo.addEquipment("Handlebar Shoe", 0, listOf(hbPodId))
+        val hbPod = FakeRunSpeedPod(context, hbPodId)
+
+        var lat = 48.1000
+        for (sec in 0..360) {
+            if (sec > 0) {
+                lat += 3.6 / metersPerDegLat
+                hbPod.rawDistanceMeters += 3.6 / 1.045
+            }
+            wallClockMs += 1_000L
+            handlebarCoord.onRawGnssSample(
+                runSpeedDevices = listOf(hbPod), latitude = lat, longitude = 11.5, accuracyMeters = 3.0,
+                speedMps = 3.6, altitudeMeters = 500.0, yawRateRadPerSec = Math.toRadians(7.5),
+                bearingDeg = 0.0, timestampMonoMs = 10_000L + sec * 1_000L,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        assertNull(
+            "Rigid BIKE_HANDLEBAR must retain IMU yaw gate and reject 7.5 deg/s yaw",
+            equipRepo.getFootPodShoeCalibrationFactor(hbPodId, hbShoeId)
+        )
+        assertTrue(equipRepo.getFootPodCalibrationHistoryForEquipment(hbShoeId).isEmpty())
+    }
+
+    @Test
+    @Tst("TST-SEN-047.2")
+    fun itpmsLocationBridge_readsLiveCarriageModeSensor_suppressesWaistYawAndEnforcesHandlebarYaw() {
+        val devicesDb = DevicesDatabaseManager.getInstance(context)
+        val equipRepo = EquipmentRepository.getInstance(context)
+        configureCoordinator()
+
+        val podId = devicesDb.insertNewBluetoothDeviceIntoDB(
+            DeviceType.RUN_SPEED, "AA:BB:CC:DD:47:50", "Run Pod 1", "Garmin", 90, true
+        )
+        devicesDb.setCalibrationFactor(podId, 1.000)
+        devicesDb.setFootPodAutoCalibrateEnabled(podId, true)
+        val shoeId = equipRepo.addEquipment("Saucony Trail", 0, listOf(podId))
+        val pod = FakeRunSpeedPod(context, podId)
+
+        var activeCarriageCode = PhoneCarriageMode.RUN_WAIST_HIP.code
+        val yawData = mockk<SensorData<Double>>(relaxed = true) {
+            every { value } returns Math.toRadians(8.0) // 8 deg/s body pelvic sway (> 4 deg/s!)
+        }
+        val carriageData = mockk<SensorData<Int>>(relaxed = true) {
+            every { value } answers { activeCarriageCode }
+        }
+        val mockDm = mockk<DeviceManager>(relaxed = true) {
+            every { activeDevicesIncludingSpeedAndLocationDevices } returns listOf(pod)
+        }
+        mockkStatic(BANALService::class)
+        mockkStatic(TrainingApplication::class)
+        every { BANALService.getDeviceManager() } returns mockDm
+        every { BANALService.isStaticIndoorMode() } returns false
+        every { BANALService.getServiceContext() } returns context
+        every { BANALService.getActiveSensorData(SensorType.WORLD_YAW_RATE_radps) } returns yawData
+        every { BANALService.getActiveSensorData(SensorType.ACTIVITY_AND_CARRIAGE_MODE) } returns carriageData
+        every { TrainingApplication.getTrackingMode() } returns TrackingMode.TRACKING
+
+        var monoMs = 50_000L
+        ItpmsLocationBridge.monotonicClockMsProvider = { monoMs }
+        fun makeLoc(lat: Double, elapsedMs: Long): Location = Location("gps").apply {
+            latitude = lat; longitude = 11.5; accuracy = 3.0f; speed = 3.6f; bearing = 0.0f
+            altitude = 500.0; elapsedRealtimeNanos = elapsedMs * 1_000_000L
+        }
+
+        // First: BIKE_HANDLEBAR with 8 deg/s IMU yaw must NOT converge or persist
+        activeCarriageCode = PhoneCarriageMode.BIKE_HANDLEBAR.code
+        var lat = 48.2000
+        for (sec in 0..360) {
+            monoMs = 50_000L + sec * 1_000L
+            if (sec > 0) { lat += 3.6 / 111_132.0; pod.rawDistanceMeters += 3.6 / 1.035 }
+            wallClockMs += 1_000L
+            ItpmsLocationBridge.onRawGnssLocation(context, makeLoc(lat, monoMs))
+        }
+        assertNull(
+            "Bridge with BIKE_HANDLEBAR carriage mode must enforce IMU yaw gate",
+            equipRepo.getFootPodShoeCalibrationFactor(podId, shoeId)
+        )
+
+        // Second: RUN_WAIST_HIP with same 8 deg/s IMU yaw must suppress body yaw and persist ONLINE_GNSS
+        activeCarriageCode = PhoneCarriageMode.RUN_WAIST_HIP.code
+        for (sec in 0..360) {
+            monoMs = 500_000L + sec * 1_000L
+            if (sec > 0) { lat += 3.6 / 111_132.0; pod.rawDistanceMeters += 3.6 / 1.035 }
+            wallClockMs += 1_000L
+            ItpmsLocationBridge.onRawGnssLocation(context, makeLoc(lat, monoMs))
+        }
+        val persisted = equipRepo.getFootPodShoeCalibrationFactor(podId, shoeId)
+        assertNotNull("Bridge with RUN_WAIST_HIP carriage mode must suppress IMU yaw and persist", persisted)
+        assertEquals(1.035, persisted!!.calibrationFactor, 0.005)
+        assertEquals(FootPodCalibrationSource.ONLINE_GNSS, persisted.source)
     }
 }

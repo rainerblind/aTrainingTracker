@@ -28,6 +28,7 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.MyDevice
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice
 import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
+import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.RawFootPodDistanceProvider
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrackingMode
@@ -187,12 +188,15 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
     fun onRawGnssSample(
         runSpeedDevices: List<MyDevice>, latitude: Double, longitude: Double, accuracyMeters: Double,
         speedMps: Double?, altitudeMeters: Double?, yawRateRadPerSec: Double?,
-        bearingDeg: Double?, timestampMonoMs: Long
+        bearingDeg: Double?, timestampMonoMs: Long,
+        carriageMode: PhoneCarriageMode = PhoneCarriageMode.UNKNOWN
     ) {
         if (runSpeedDevices.isEmpty()) return
         val devicesToHydrate = mutableListOf<Long>()
         val persistRequests = mutableListOf<PersistRequest>()
         val nowWallMs = clockMsProvider()
+        // Suppress body-mounted & UNKNOWN IMU yaw sway; keep rigid BIKE_HANDLEBAR IMU gate (REQ-SEN-047.2).
+        val effectiveYawRad = if (carriageMode.isRigidChassisMount()) yawRateRadPerSec else null
 
         for (device in runSpeedDevices) {
             val rawDistM = extractRawDistanceMeters(device) ?: continue
@@ -200,7 +204,7 @@ class FootPodCalibrationSessionCoordinator private constructor(private val appCo
                 ?.toDouble()?.takeIf { it.isFinite() }
             processDeviceGnssSample(
                 device.deviceId, latitude, longitude, accuracyMeters, speedMps, altitudeMeters,
-                yawRateRadPerSec, bearingDeg, rawDistM, cadenceSpm, timestampMonoMs, nowWallMs,
+                effectiveYawRad, bearingDeg, rawDistM, cadenceSpm, timestampMonoMs, nowWallMs,
                 devicesToHydrate, persistRequests
             )
         }

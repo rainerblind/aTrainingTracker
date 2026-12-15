@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.145  
+**Version**: 1.0.147  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part1`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 92
+**Total Tests**: 93
 
 ---
 
@@ -2081,12 +2081,29 @@
   4. *Lifecycle & Reset Hygiene + SWE.3 Parity (`TST-SEN-046.4`, `ANTHeartRateDeviceTest.kt`, `DetailedDesignParityContractTest.kt`)*:
   • Seed cached Page 4 and parked `PendingDelta2` state, invoke `DataState.ZERO_DETECTED`, `> 64 s` dropout, `onAccumulatorsReset()`, `unregisterSensors()`, and `shutDown()`, and assert zero stale Page 4 reuse or phantom emissions on subsequent packets; verify `BTLEHeartRateDeviceTest`, `DeviceManagerRrSourceTest`, and `DetailedDesignParityContractTest` (`banal_service.md` parity; `N/A - 0 string changes`).
 
+### TST-SEN-047: Carriage-Aware & Trajectory-Course Curvature Gating for Foot Pod Auto-Calibration Verification (`ATT-10546`) [Verified]
+- **Requirement(s)**: `REQ-SEN-047` (`REQ-SEN-047.1`–`REQ-SEN-047.3`)
+- **Verification Method**: Unit, Integration
+- **Component**: `app/src/test/java/com/atrainingtracker/banalservice/odometry/FootPodCalibratorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/repositories/FootPodCalibrationSessionCoordinatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/database/FootPodPostWorkoutCalibratorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/database/ErtsFootPodOdometryHelperTest.kt`
+- **Target Suites**: `FootPodCalibratorTest.kt`, `FootPodCalibrationSessionCoordinatorTest.kt`, `FootPodPostWorkoutCalibratorTest.kt`, `ErtsFootPodOdometryHelperTest.kt`, `ItpmsLocationBridgeAndSyncTest.kt`, `ErtsPostWorkoutRecomputerTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `InterfaceSignatureDriftContractTest.kt`
+- **Procedure & Expected Results**:
+  1. *Multi-Second Unwrapped Bearing Window, Wrap-Around, Jitter Resilience & Low-Speed Reset (`TST-SEN-047.1`, `FootPodCalibratorTest.kt`)*:
+  • Feed straight running tracks (`yawRateRadPerSec = null`) crossing `±180°` (`179° <-> -179°`) and `0°/360°` (`359° <-> 1°`) with single-sample GNSS bearing jitter (`±6°–10°`) and assert `FootPodCalibrator` converges cleanly (`>= 5` updates, `>= 400 m`, error `< 0.5%`) without false accumulator wipes.
+  • Feed sustained curves (`>= 5°/s` via `bearingDeg` and fast `180°/360°` U-turns) with `yawRateRadPerSec = null` and assert `updateCount == 0`; verify sub-running stop + stationary bearing rotation (`< 1.5 m/s`) clears bearing history so immediate resumption on a straight segment converges cleanly; verify explicit `yawRateRadPerSec = 0.15` still rejects turns for rigid mounts.
+  2. *Online Carriage-Aware Yaw Gating, Waist-Belt Sway Convergence & Handlebar Preservation (`TST-SEN-047.2`, `FootPodCalibrationSessionCoordinatorTest.kt`, `ItpmsLocationBridgeAndSyncTest.kt`)*:
+  • Exercise `FootPodCalibrationSessionCoordinator.onRawGnssSample` & `ItpmsLocationBridge.onRawGnssLocation` with realistic body-mounted yaw sway (`3–10°/s`, `>= 31%` of steps `>= 4°/s`) across `RUN_WAIST_HIP`, `RUN_BICEP_ARM`, `RUN_HANDHELD`, `BIKE_FRONT_POCKET`, and `UNKNOWN`, asserting convergence (`>= 5` updates, `>= 400 m`) and persistence to both `FootPodCalibrationFactors` & `FootPodCalibrationHistory` (`ONLINE_GNSS`).
+  • Exercise `PhoneCarriageMode.BIKE_HANDLEBAR` with sustained IMU `yawRateRadPerSec = 0.15 rad/s` on constant bearing and assert IMU turn gate remains enforced (`0` updates / no persistence); verify cycling iTPMS wheel routing remains 100% unchanged.
+  3. *Post-Workout ERTS `2026-12-14_164520` Replay, Pass-2 Parity & Logcat Diagnostics (`TST-SEN-047.3`, `FootPodPostWorkoutCalibratorTest.kt`, `ErtsFootPodOdometryHelperTest.kt`, Contract Suites)*:
+  • Replay a synthetic `2026-12-14_164520`-profile trail run (`RUN_WAIST_HIP`, `Saucony Trail`, `Run Pod 1`, `ERTS/pod = 1.024`, `31%` of steps `|WORLD_YAW_RATE_radps| >= 4.0°/s` up to `10–50°/s`, `~40%` steep slope `> 3.5%`, smooth ERTS `bearingDeg` on straight sections plus real switchbacks `>= 10°/s`) through `FootPodPostWorkoutCalibrator.calibratePostWorkout()` and `estimateRefinedFactorInMemory()`; assert convergence (`>= 5` updates, `>= 400 m`, factor `~1.024 ± 0.008`), persistence of both `FootPodCalibrationFactors` & `FootPodCalibrationHistory` (`POST_WORKOUT_ERTS`) for `Saucony Trail`, Pass-2 refinement trigger, and emitted `Log.i`/`Log.d` summary containing updates, qualified distance, and convergence status/reason (tested for both converged and non-converged outcomes via Robolectric `ShadowLog`); verify LoC/SWE.3/ABI contract suites (`N/A - 0 string changes`).
+
 ---
 
 ## Change History
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.147` | 2026-12-15 | Lane 2 Author (`ATT-10546`, `--as agent1`) | `ATT-10546` | Promoted `TST-SEN-047` (`.1`–`.3`) to `[Verified]` (`80/80` Tier-1 targeted & contract PASS across `9` suites: `FootPodCalibratorTest 7/7` with `@Tst("TST-SEN-047.1")`, `FootPodCalibrationSessionCoordinatorTest 8/8` with `@Tst("TST-SEN-047.2")`, `FootPodPostWorkoutCalibratorTest 5/5` & `ErtsFootPodOdometryHelperTest 2/2` with `@Tst("TST-SEN-047.3")`, `ItpmsLocationBridgeAndSyncTest 4/4`, `ErtsPostWorkoutRecomputerTest 32/32`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10546/`). |
+| `1.0.146` | 2026-12-15 | Lane 2 Author (`ATT-10546`, `--as agent1`) | `ATT-10546` | Added `[Planned]` `TST-SEN-047` (`.1`–`.3`, linked to `REQ-SEN-047`) covering multi-second unwrapped bearing rate (`±180°` wrap-around, GNSS jitter, U-turns, stop reset), online carriage-aware body-sway immunity vs `BIKE_HANDLEBAR` IMU preservation, and post-workout ERTS `2026-12-14_164520`-profile replay + Pass-2 parity + `ShadowLog` `Log.i`/`Log.d` diagnostics (`N/A - 0 string changes`). |
 | `1.0.145` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Promoted `TST-SEN-046` (`.1`–`.4`) to `[Verified]` (`45/45` Tier-1 targeted PASS across `5` suites: `ANTHeartRateDeviceTest 15/15` with `@Tst("TST-SEN-046.1")`–`(".4")`, `ANTHeartRateDeviceHrvIntegrationTest 2/2` with `@Tst("TST-SEN-046.2")`, `DeviceManagerRrSourceTest 4/4`, `BTLEHeartRateDeviceTest 21/21`, `DetailedDesignParityContractTest 3/3`; `:app:pmdMain` & `:app:detekt` PASS; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10479/`). |
 | `1.0.144` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Added `[Planned]` `TST-SEN-046` (`.1`–`.4`, linked to `REQ-SEN-046`) covering `AntPlusHeartRatePcc` Page 4 subscription wiring & bidirectional callback ordering (`Page4 -> HR` and `HR -> Page4`), lossless `deltaC == 2` recovery across 64.0 s / 8-bit rollovers & 5% RF drop E2E `HRV_ARTIFACT_RATE <= 5.0%` (`HRV_DFA_A1` / `HRV_SDNN` populated), absent/stale/corrupted Page 4 & `deltaC >= 3` `ARTIFACT_GAP` fallback, and lifecycle/reset state clearing (`N/A - 0 string changes`). |
 | `1.0.143` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `TST-SEN-045` (`.1`–`.3`) to `[Verified]` (`52/52` Tier-1 targeted unit/contract PASS across 9 suites incl. `ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10482/`). |

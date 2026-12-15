@@ -289,4 +289,207 @@ class FootPodCalibratorTest {
             dev.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-SEN-047.1")
+    fun windowedBearingCourseRate_absorbsGnssJitterAcrossWrapBoundaries_andRejectsTurnsAndUTurns() {
+        val metersPerDegLat = 111_132.0
+
+        // 1. Straight run crossing +/-180 deg with single-sample GNSS heading jitter (+/-6..10 deg) -> converges!
+        val calPm180 = FootPodCalibrator(initialFactor = 1.0)
+        var lat = 48.0
+        var rawPodM = 0.0
+        for (sec in 0..480) {
+            val baseBearing = if (sec % 2 == 0) 179.0 else -179.0
+            val jitter = when {
+                sec > 10 && sec % 15 == 0 -> 9.0
+                sec > 10 && sec % 15 == 7 -> -8.0
+                else -> 0.0
+            }
+            var noisyBearing = baseBearing + jitter
+            if (noisyBearing > 180.0) noisyBearing -= 360.0
+            if (noisyBearing < -180.0) noisyBearing += 360.0
+            calPm180.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = noisyBearing, timestampMs = 10_000L + sec * 1_000L
+            )
+            lat -= 3.5 / metersPerDegLat
+            rawPodM += 3.5 / 1.040
+        }
+        assertTrue("Straight run crossing +/-180 deg with GNSS jitter must converge", calPm180.isConverged)
+        assertEquals(1.040, calPm180.calibrationFactor, 0.005)
+        assertEquals("Single-sample +/-8..9 deg jitter over 3s window must not reject yaw", 0, calPm180.getDiagnosticsSnapshot().rejectedYaw)
+
+        // 2. Straight run crossing 0/360 deg boundary with GNSS jitter (+/-7..10 deg) -> converges!
+        val cal360 = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0
+        rawPodM = 0.0
+        for (sec in 0..480) {
+            val baseBearing = if (sec % 2 == 0) 359.0 else 1.0
+            val jitter = if (sec > 10 && sec % 14 == 0) 9.5 else 0.0
+            val noisyBearing = (baseBearing + jitter + 360.0) % 360.0
+            cal360.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = noisyBearing, timestampMs = 10_000L + sec * 1_000L
+            )
+            lat += 3.5 / metersPerDegLat
+            rawPodM += 3.5 / 0.960
+        }
+        assertTrue("Straight run crossing 0/360 deg with GNSS jitter must converge", cal360.isConverged)
+        assertEquals(0.960, cal360.calibrationFactor, 0.005)
+
+        // 3. Sustained 5 deg/s curve (yawRateRadPerSec = null) -> 0 updates
+        val calCurve = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0; rawPodM = 0.0
+        for (sec in 0..200) {
+            val b = (sec * 5.0) % 360.0
+            calCurve.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = b, timestampMs = 10_000L + sec * 1_000L
+            )
+            lat += 3.5 / metersPerDegLat
+            rawPodM += 3.5 / 1.08
+        }
+        assertEquals("Sustained 5 deg/s curve must yield 0 updates", 0, calCurve.updateCount)
+        assertTrue(calCurve.getDiagnosticsSnapshot().rejectedYaw > 0)
+
+        // 4. Fast 360-deg loop in 3 seconds (120 deg/s -> naive wrapped diff would alias 0->360 to 0!) -> 0 updates
+        val calFastUTurn = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0; rawPodM = 0.0
+        for (sec in 0..180) {
+            val b = (sec * 120.0) % 360.0
+            calFastUTurn.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = b, timestampMs = 10_000L + sec * 1_000L
+            )
+            lat += 3.5 / metersPerDegLat
+            rawPodM += 3.5 / 1.08
+        }
+        assertEquals("Fast 120 deg/s U-turns must never alias to 0 deg/s", 0, calFastUTurn.updateCount)
+        assertTrue(calFastUTurn.getDiagnosticsSnapshot().rejectedYaw > 0)
+
+        // 5. Explicit rigid-mount yawRateRadPerSec still takes precedence over straight bearingDeg
+        val calRigid = FootPodCalibrator(initialFactor = 1.0)
+        runStraightFlatSimulation(calRigid, trueFactor = 1.08, yawRateRadPerSec = 0.15, bearingDeg = 0.0, durationSeconds = 120)
+        assertEquals(0, calRigid.updateCount)
+        assertTrue(calRigid.getDiagnosticsSnapshot().rejectedYaw > 0)
+    }
+
+    @Test
+    @Tst("TST-SEN-047.1")
+    fun guardrails_stationaryDeltaPodZeroTurn_highRateRingOverflow_modeSwitch_andDiagnosticsLifecycle() {
+        val metersPerDegLat = 111_132.0
+
+        // Guardrail 1: Multi-second deltaPod == 0.0 stop + 180 deg turn followed by straight resumption
+        val calStop = FootPodCalibrator(initialFactor = 1.0)
+        var lat = 48.0
+        var rawPodM = 0.0
+        var tMs = 10_000L
+        // Run straight North for 10s (~35 m, < 45 m pending segment)
+        for (sec in 0..10) {
+            if (sec > 0) {
+                lat += 3.5 / metersPerDegLat
+                rawPodM += 3.5 / 1.05
+            }
+            calStop.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = 0.0, timestampMs = tMs
+            )
+            tMs += 1_000L
+        }
+        // Stop for 15s (deltaPod == 0.0, speed == 0.0) while turning 180 deg to South
+        for (sec in 0 until 15) {
+            calStop.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 0.0, cadenceSpm = 0.0,
+                yawRateRadPerSec = null, bearingDeg = (sec * 12.0), timestampMs = tMs
+            )
+            tMs += 1_000L
+        }
+        // Immediately resume running straight South (bearing = 180 deg) with true factor 1.05
+        val yawRejBeforeResume = calStop.getDiagnosticsSnapshot().rejectedYaw
+        for (sec in 0..480) {
+            lat -= 3.5 / metersPerDegLat
+            rawPodM += 3.5 / 1.05
+            calStop.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = 180.0, timestampMs = tMs
+            )
+            tMs += 1_000L
+        }
+        assertTrue("Resumption after stationary deltaPod==0 stop + 180 deg turn must converge", calStop.isConverged)
+        assertEquals(1.05, calStop.calibrationFactor, 0.005)
+        assertEquals(
+            "Pre-stop bearing history must be cleared so resumption has zero yaw rejections",
+            yawRejBeforeResume,
+            calStop.getDiagnosticsSnapshot().rejectedYaw
+        )
+
+        // Guardrail 1b: Delayed pod packet (deltaPod == 0.0 while moving >= 1.5 m/s, dist2d < 1.0 m) preserves prevBearingDeg
+        val calDelayed = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0; rawPodM = 0.0; tMs = 10_000L
+        for (sec in 0..480) {
+            val isDelayedPod = sec in setOf(5, 25, 45)
+            if (sec > 0 && !isDelayedPod) {
+                lat += 3.5 / metersPerDegLat
+                rawPodM += 3.5 / 1.04
+            }
+            calDelayed.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 4.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = null, bearingDeg = if (isDelayedPod) 90.0 else 0.0, timestampMs = tMs
+            )
+            tMs += 1_000L
+        }
+        assertTrue("Delayed pod packet with dist2d < 1.0m must not corrupt prevBearingDeg", calDelayed.isConverged)
+        assertEquals(1.04, calDelayed.calibrationFactor, 0.005)
+
+        // Guardrail 2: 10 Hz GNSS ring overflow (> 16 slots) + mode switch (yawRate != null -> null)
+        val calHighRate = FootPodCalibrator(initialFactor = 1.0)
+        lat = 48.0; rawPodM = 0.0; tMs = 50_000L
+        for (tick in 0..3_000) { // 300 seconds at 10 Hz (dt = 100 ms)
+            if (tick > 0) {
+                lat += 0.35 / metersPerDegLat
+                rawPodM += 0.35 / 1.035
+            }
+            // First 400 ticks use explicit yawRate = 0.0 (BIKE_HANDLEBAR), then switch to null (RUN_WAIST_HIP)
+            val explicitYaw = if (tick < 400) 0.0 else null
+            calHighRate.processTelemetry(
+                lat = lat, lon = 11.0, elevationMeters = 500.0, rawPodCumulativeDistanceMeters = rawPodM,
+                gnssAccuracyMeters = 3.0, speedMps = 3.5, cadenceSpm = 172.0,
+                yawRateRadPerSec = explicitYaw, bearingDeg = 0.0, timestampMs = tMs
+            )
+            tMs += 100L
+        }
+        assertTrue("10 Hz ring wrap and mode switch must converge cleanly", calHighRate.isConverged)
+        assertEquals(1.035, calHighRate.calibrationFactor, 0.005)
+        assertEquals(0, calHighRate.getDiagnosticsSnapshot().rejectedYaw)
+
+        // Guardrail 3: DiagnosticsSnapshot preserves rejection counters across breakSegment() and clears in reset()
+        val calDiag = FootPodCalibrator(initialFactor = 1.0)
+        calDiag.processStep(5.0, 5.0, 25.0, 1.0, 50.0, 0.08, 0.20)
+        val snapBeforeBreak = calDiag.getDiagnosticsSnapshot()
+        assertEquals(1, snapBeforeBreak.rejectedAccuracy)
+        assertEquals(1, snapBeforeBreak.rejectedSpeedCadence)
+        assertEquals(1, snapBeforeBreak.rejectedSlope)
+        assertEquals(1, snapBeforeBreak.rejectedYaw)
+
+        calDiag.breakSegment()
+        val snapAfterBreak = calDiag.getDiagnosticsSnapshot()
+        assertEquals("breakSegment() must preserve rejection counters", snapBeforeBreak, snapAfterBreak)
+
+        calDiag.reset()
+        val snapAfterReset = calDiag.getDiagnosticsSnapshot()
+        assertEquals(0, snapAfterReset.rejectedAccuracy)
+        assertEquals(0, snapAfterReset.rejectedSpeedCadence)
+        assertEquals(0, snapAfterReset.rejectedSlope)
+        assertEquals(0, snapAfterReset.rejectedYaw)
+        assertEquals(0, snapAfterReset.rejectedOutlier)
+    }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-REQ-TRK-P2`  
-**Version**: 1.0.135  
+**Version**: 1.0.137  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part2`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, rearview radar acquisition/alerts/tail-light control, Bluetooth/ANT+ connectivity, kinematic sensor fusion, HRV signal quality, and tracking cockpit resilience (Feature-Structured Pilot Domain — `ATT-9522` / Finding `C-08`).  
-**Total Requirements**: 55
+**Total Requirements**: 56
 
 ---
 
@@ -2011,6 +2011,32 @@
 • *Given* `deltaC == 2` without Page 4 (legacy HRM or background Page 1/2/3), with null/stale/mismatched Page 4 timestamp, or `deltaC >= 3`, *When* `ANTHeartRateDevice` processes the packet, *Then* it emits `ARTIFACT_GAP` (`gapBeats = deltaC - 1`) and leaves `RR_INTERVAL` unchanged.
 • *Given* cached Page 4 or pending `deltaC == 2` state followed by `ZERO_DETECTED`, `> 64 s` dropout, `onAccumulatorsReset()`, `unregisterSensors()`, or `shutDown()`, *When* subsequent packets arrive, *Then* no stale Page 4 state is reused.
 
+### REQ-SEN-047: Carriage-Aware & Trajectory-Course Curvature Gating for Foot Pod Auto-Calibration (`ATT-10546`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-SEN-047`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `FootPodCalibrator.kt`, `PhoneCarriageMode.kt`, `ItpmsLocationBridge.kt`, `FootPodCalibrationSessionCoordinator.kt`, `FootPodPostWorkoutCalibrator.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Real-world 9.0 km trail run `2026-12-14_164520` (Workout `8490`, Pixel 10, `RUN_WAIST_HIP` `94.8%`, Garmin ANT+ `Run Pod 1`, `Saucony Trail`) failed to converge or persist any foot-pod calibration factor (`0` rows in `FootPodCalibrationFactors` & `FootPodCalibrationHistory`, `3` updates / `139.9 m` vs `85` updates / `3,930.2 m` on ERTS bearing) because both online and post-workout passes fed raw body-mounted `WORLD_YAW_RATE_radps` (`31.0%` of steps `>= 4.0 deg/s` from pelvic counter-rotation) into `FootPodCalibrator`'s hard `4.0 deg/s` 45 m reset gate (`ATT-10546`, refining `REQ-SEN-044.1`/`.2`).
+- **Description**:
+  - **REQ-SEN-047.1** (*Multi-Second Unwrapped Trajectory Course-Change Rate & Low-Speed Noise Isolation*): When estimating foot-pod calibration curvature without a trusted chassis yaw-rate input, the foot-pod calibrator SHALL compute turn rate from an unwrapped multi-second trajectory bearing window (`>= 3.0 s` nominal span once warmed up, falling back to elapsed span on initial segment samples) that handles `±180°` and `0°/360°` wrap-around without discontinuity, rejects sustained curves `>= 4.0 deg/s` and fast `>= 180°` U-turns without aliasing, absorbs single-sample GNSS heading jitter on straight running segments without prematurely wiping the `45.0 m` accumulator, and clears bearing history on pauses, time gaps, or sub-running speeds (`< 1.5 m/s`) while preserving explicit chassis yaw-rate precedence when provided.
+  - **REQ-SEN-047.2** (*Carriage-Aware Online Yaw Gating & Body-Mount Immunity*): During online outdoor tracking with an auto-calibrate-enabled `RUN_SPEED` foot pod, the online calibration pipeline SHALL resolve the active phone carriage regime (`ACTIVITY_AND_CARRIAGE_MODE`) and suppress raw 1-Hz body-mounted IMU `WORLD_YAW_RATE_radps` across all non-rigid carriage modes (`RUN_WAIST_HIP`, `RUN_BICEP_ARM`, `RUN_HANDHELD`, `BIKE_FRONT_POCKET`, `BIKE_JERSEY_BACK`, `WALKING_TRANSITION`, `STATIONARY`, and pre-convergence `UNKNOWN`) in favor of trajectory course-change gating so realistic running pelvic/body sway (`3–10 deg/s`) on straight segments converges (`>= 5` updates, `>= 400 m`) and persists to `FootPodCalibrationFactors` and `FootPodCalibrationHistory`, while forwarding IMU `WORLD_YAW_RATE_radps` strictly when rigidly chassis-mounted (`BIKE_HANDLEBAR`) and keeping cycling wheel/iTPMS calibration untouched.
+  - **REQ-SEN-047.3** (*Post-Workout ERTS Trajectory-Only Curvature Gating, Pass-2 Parity & Field Diagnostics*): During post-workout ERTS foot-pod calibration and ERTS Pass-2 in-memory refinement (`REQ-FIL-086.3`), the post-workout calibrator SHALL gate turns strictly from the ERTS-smoothed trajectory course (`bearingDeg` / chord heading) rather than recorded body-frame `WORLD_YAW_RATE_radps` so trail runs exhibiting `2026-12-14_164520`-class body sway (`31%` of steps `>= 4.0 deg/s`) converge cleanly (`>= 5` updates, `>= 400 m`) and persist both `FootPodCalibrationFactors` and `FootPodCalibrationHistory` for the active running shoe, while emitting structured `Log.i` / `Log.d` diagnostic summaries reporting updates, qualified distance, estimated factor, and convergence status/reason.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines curvature/turn gating semantics of `REQ-SEN-044.1` & `REQ-SEN-044.2` (`FootPodCalibrator.kt`, `FootPodCalibrationSessionCoordinator.kt`, `FootPodPostWorkoutCalibrator.kt`, `ItpmsLocationBridge.kt`) without altering `REQ-SEN-044`'s core Kalman/persistence/UI clauses.
+2. *Historical Origin & Commit Trace*: `770c7987` (`ATT-10477`, initial foot-pod auto-calibration modeled on `WheelCircumferenceCalibrator`), `2d95ab65` (`ATT-10478`, ERTS Pass-2 `estimateRefinedFactorInMemory`).
+3. *Root Reason for Existing Formulation*: `WheelCircumferenceCalibrator` (`REQ-FIL-010`) relied on `WORLD_YAW_RATE_radps` because bike handlebar phones share rigid chassis yaw; `ATT-10477` reused that input path without distinguishing body-mounted running oscillation from vehicle turns.
+4. *Preservation of Core Invariants*: Preserves `WheelCircumferenceCalibrator` & cycling `ItpmsLocationBridge` paths (`0` diff), `FootPodCalibrator` Kalman math & gates (`[0.75, 1.30]`, `>= 5` updates, `>= 400 m`, `var < 5e-4`, `speed >= 1.5 m/s`, `cadence >= 65 spm`, `|slope| <= 3.5%`, `|turnRate| < 4.0 deg/s`), rigid `BIKE_HANDLEBAR` IMU yaw support, `Auto-Calibrate OFF` / idempotency / staleness guards, and `0` DB/UI/string changes.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a runner carrying the phone on their body (`RUN_WAIST_HIP`, `RUN_BICEP_ARM`, `RUN_HANDHELD`, `BIKE_FRONT_POCKET`, or `UNKNOWN`) with an auto-calibrate-enabled `RUN_SPEED` foot pod and natural body yaw sway (`3–10 deg/s`) on straight segments (`>= 2 km`), *When* online calibration executes via `ItpmsLocationBridge` / `FootPodCalibrationSessionCoordinator`, *Then* body-mounted `WORLD_YAW_RATE_radps` is suppressed in favor of multi-second unwrapped GNSS course-change rate and calibration converges (`>= 5` updates, `>= 400 m`) and persists `ONLINE_GNSS` to `FootPodCalibrationFactors` & `FootPodCalibrationHistory`.
+• *Given* a completed trail run matching `2026-12-14_164520` (`RUN_WAIST_HIP`, `31%` body `WORLD_YAW_RATE_radps >= 4 deg/s`, `Saucony Trail`, `ERTS/pod = 1.024`), *When* `FootPodPostWorkoutCalibrator` runs post-workout (and during ERTS Pass-2 `estimateRefinedFactorInMemory`), *Then* ERTS trajectory course gating converges cleanly (`>= 5` updates, `>= 400 m`), persists both `FootPodCalibrationFactors` and `FootPodCalibrationHistory` (`POST_WORKOUT_ERTS`), and logs a `Log.i` / `Log.d` diagnostic summary (updates, qualified distance, factor, converged/reason).
+• *Given* straight running across `±180°` / `0°↔360°` bearing wrap-around, single-sample GNSS heading jitter, or a stop-and-turn pause followed by straight running, *When* `FootPodCalibrator` processes telemetry without chassis yaw rate, *Then* wrap-around and single-sample jitter do not wipe valid segments, stationary drift does not poison resumption, and sustained turns (`>= 4.0 deg/s`) or rigid `BIKE_HANDLEBAR` yaw (`>= 4.0 deg/s`) remain strictly rejected.
+
 ---
 
 ## 8. Retired & Superseded Requirements (Traceability Archive)
@@ -2183,6 +2209,8 @@
 
 | Version | Date | Author | Ticket | Summary |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.137` | 2026-12-15 | Lane 2 Author (`ATT-10546`, `--as agent1`) | `ATT-10546` | Promoted `REQ-SEN-047` (`.1`–`.3`) to `[Verified]` following Gate 3 (`ATT-10570`) PASS + all 3 guardrails (`FootPodCalibrator.kt` `364/380`, `PhoneCarriageMode.kt` `262/268`, `ItpmsLocationBridge.kt` `266/275`, `FootPodCalibrationSessionCoordinator.kt` `356/370`, `FootPodPostWorkoutCalibrator.kt` `633/650`), `80/80` Tier-1 targeted & contract PASS across `9` suites (`FootPodCalibratorTest 7/7`, `FootPodCalibrationSessionCoordinatorTest 8/8`, `FootPodPostWorkoutCalibratorTest 5/5`, `ErtsFootPodOdometryHelperTest 2/2`, `ItpmsLocationBridgeAndSyncTest 4/4`, `ErtsPostWorkoutRecomputerTest 32/32`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), SWE.3/SYS doc sync, static analysis baseline PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10546/`. |
+| `1.0.136` | 2026-12-15 | Lane 2 Author (`ATT-10546`, `--as agent1`) | `ATT-10546` | Added `[Planned]` `REQ-SEN-047` (`.1`–`.3`, linked to `TST-SEN-047` and `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, refining `REQ-SEN-044.1`/`.2` with Chesterton's Fence audit) for multi-second unwrapped trajectory course-change gating, carriage-aware online suppression of body-mounted `WORLD_YAW_RATE_radps`, post-workout ERTS trajectory-only yaw gating + Pass-2 parity, and `Log.i`/`Log.d` diagnostics (`N/A - 0 string changes`). |
 | `1.0.135` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Promoted `REQ-SEN-046` (`.1`–`.4`) to `[Verified]` following Gate 3 (`ATT-10542`) PASS, Stage 4 implementation (`ANTHeartRateDevice.java` `584/620` LoC with all 3 Gate 3 guardrails, SWE.3 `banal_service.md` `v1.0.41`), `45/45` Tier-1 targeted PASS across `5` suites (`ANTHeartRateDeviceTest 15/15`, `ANTHeartRateDeviceHrvIntegrationTest 2/2`, `DeviceManagerRrSourceTest 4/4`, `BTLEHeartRateDeviceTest 21/21`, `DetailedDesignParityContractTest 3/3`), `:app:pmdMain` (`0` on `ANTHeartRateDevice.java`), `:app:detekt` PASS, `0` compiler warnings, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10479/`. |
 | `1.0.134` | 2026-12-14 | Lane 1 Author (`ATT-10479`, `--as agent1`) | `ATT-10479` | Added `[Planned]` `REQ-SEN-046` (`.1`–`.4`, linked to `TST-SEN-046` and `SYSREQ-TRK-001`, `SYSREQ-TRK-012`, refining `REQ-CON-027.4` with Chesterton's Fence audit, compliant with `REQ-PRO-161` `Q1`–`Q5`) for ANT+ HRM Page 4 (`previousHeartBeatEventTime`) lossless single-packet RF drop (`deltaC == 2`) RR recovery, bidirectional callback correlation, 64.0 s / 8-bit rollover math, physiological bounds, strict gap fallback, and lifecycle/reset state hygiene (`N/A - 0 string changes`). |
 | `1.0.133` | 2026-12-14 | Lane 3 Author (`ATT-10482`, `--as agent1`) | `ATT-10482` | Promoted `REQ-SEN-045` (`.1`–`.3`) to `[Verified]` following `52/52` Tier-1 targeted unit/contract PASS (`ANTRunSpeedDeviceTest 7/7`, `BTLERunSpeedDeviceTest 5/5`, `FootPodCalibratorTest 5/5`, `DeviceTypeSensorMappingTest 5/5`, `ActivityTypeTest 7/7`, `BanalServiceOffMainDbTest` `ANTRunSpeedDevice` test `1/1`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`), `:app:detekt` `0` findings, SWE.3 `banal_service.md` `v1.0.41` parity, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10482/`. |
