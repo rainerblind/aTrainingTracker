@@ -40,8 +40,14 @@ import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
+import androidx.compose.ui.test.swipeUp
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
@@ -49,6 +55,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.WorkoutCardSectionPreferences
 import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutlist.WorkoutSummary
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
@@ -58,7 +65,9 @@ import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.google.android.gms.maps.model.LatLng
+import kotlin.math.abs
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -540,5 +549,617 @@ class WorkoutDetailSectionNavigationUiTest {
         composeTestRule.onNodeWithText("All Sections").assertDoesNotExist()
         // Single-page container automatically scrolled down to bring ZONES into view
         composeTestRule.onNodeWithTag("workout_detail_section_ZONES").assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-UI-2805.4")
+    fun `TST-UI-2805_4 nonZeroInitialSection scrolls once and manual scrolling never snaps back`() {
+        val workout = sampleWorkoutData()
+        val overviewTabs = listOf(
+            WorkoutDetailTabConfig(
+                id = "tab_overview",
+                preset = WorkoutDetailTabPreset.OVERVIEW,
+                customTitle = "Übersicht",
+                sections = listOf(
+                    WorkoutDetailSectionType.RPE_AND_FEEL,
+                    WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.DESCRIPTION,
+                    WorkoutDetailSectionType.EXTREMA,
+                    WorkoutDetailSectionType.ZONES,
+                    WorkoutDetailSectionType.LAPS
+                )
+            ),
+            WorkoutDetailTabConfig(
+                id = "tab_laps",
+                preset = WorkoutDetailTabPreset.LAPS_AND_SEGMENTS,
+                customTitle = "Runden",
+                sections = listOf(WorkoutDetailSectionType.LAPS)
+            )
+        )
+        val availability = WorkoutDetailSectionAvailability(
+            hasRpeAndFeel = true,
+            hasDetails = true,
+            hasDescription = true,
+            hasExtrema = true,
+            hasZones = true,
+            hasLaps = true
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 420.dp)) {
+                    WorkoutDetailTabbedContent(
+                        workoutData = workout,
+                        tabs = overviewTabs,
+                        availability = availability,
+                        detailPreferences = WorkoutDetailPreferences(),
+                        tuningConfig = TuningConfig(
+                            enableCogganPowerMetrics = true,
+                            enableAerobicEfficiencyModel = true,
+                            enableCriticalPowerModel = true
+                        ),
+                        activeScrubPath = samplePath(),
+                        hasAltitudeData = false,
+                        splitChartData = null,
+                        selectedLapNr = null,
+                        onSelectLapNr = {},
+                        hrZoneDistribution = sampleHrZones(),
+                        powerZoneDistribution = null,
+                        effectiveHrZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        effectivePowerZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        onHrZoneDisplayModeChange = {},
+                        onPowerZoneDisplayModeChange = {},
+                        useStatusBarsPadding = false,
+                        onClusterClick = null,
+                        onEditWorkout = null,
+                        headerActions = {},
+                        onOpenTabsConfig = {},
+                        mapContent = {},
+                        mapOverlay = {},
+                        initialSection = WorkoutDetailSectionType.DETAILS
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+
+        // 1. Initial jump brought DETAILS into view and scrolled past RPE_AND_FEEL
+        val detailsYAfterInitialJump = composeTestRule
+            .onNodeWithTag("workout_detail_section_DETAILS")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        val rpeYAfterInitialJump = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Expected initial jump to scroll DETAILS above RPE_AND_FEEL's original top offset (rpeY=$rpeYAfterInitialJump, detailsY=$detailsYAfterInitialJump)",
+            detailsYAfterInitialJump > rpeYAfterInitialJump
+        )
+
+        // 2. Manual scroll DOWN (swiping up — also collapses WorkoutHeader via CollapsingAppBarNestedScrollConnection)
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = bottom * 0.85f,
+                endY = top + height * 0.25f,
+                durationMillis = 250L
+            )
+        }
+        composeTestRule.waitForIdle()
+        val detailsYImmediatelyAfterSwipeUp = composeTestRule
+            .onNodeWithTag("workout_detail_section_DETAILS")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Expected manual swipeUp to move DETAILS upward (before=$detailsYAfterInitialJump, after=$detailsYImmediatelyAfterSwipeUp)",
+            detailsYImmediatelyAfterSwipeUp < detailsYAfterInitialJump - 40f
+        )
+
+        // Advance clock to prove no delayed/re-triggered animateScrollTo snaps DETAILS back down
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+        val detailsYAfterSettle = composeTestRule
+            .onNodeWithTag("workout_detail_section_DETAILS")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Manual scroll down must NOT snap back to initialSection DETAILS (immediately=$detailsYImmediatelyAfterSwipeUp, settled=$detailsYAfterSettle)",
+            abs(detailsYAfterSettle - detailsYImmediatelyAfterSwipeUp) < 5f
+        )
+
+        // 3. Manual scroll back UP to top (swiping down — expands WorkoutHeader and reveals RPE_AND_FEEL)
+        // Start below expanded WorkoutHeader + TabRow chrome (height * 0.55f) so every swipe hits the scroll viewport.
+        repeat(4) {
+            composeTestRule.onRoot().performTouchInput {
+                swipeDown(
+                    startY = top + height * 0.55f,
+                    endY = bottom * 0.95f,
+                    durationMillis = 250L
+                )
+            }
+            composeTestRule.waitForIdle()
+        }
+        val rpeYImmediatelyAfterSwipeDown = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Expected manual swipeDown to reveal RPE_AND_FEEL lower in root than initial jumped state (initial=$rpeYAfterInitialJump, after=$rpeYImmediatelyAfterSwipeDown)",
+            rpeYImmediatelyAfterSwipeDown > rpeYAfterInitialJump + 30f
+        )
+
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+        val rpeYAfterSettle = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Manual scroll up to RPE_AND_FEEL must NOT snap back down to DETAILS (immediately=$rpeYImmediatelyAfterSwipeDown, settled=$rpeYAfterSettle)",
+            abs(rpeYAfterSettle - rpeYImmediatelyAfterSwipeDown) < 5f
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2805.4")
+    fun `TST-UI-2805_4 manualScrollWhilePendingCancelsPendingAutoScrollPermanently`() {
+        val workout = sampleWorkoutData()
+        val tabs = listOf(
+            WorkoutDetailTabConfig(
+                id = "tab_overview",
+                preset = WorkoutDetailTabPreset.OVERVIEW,
+                customTitle = "Übersicht",
+                sections = listOf(
+                    WorkoutDetailSectionType.RPE_AND_FEEL,
+                    WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.DESCRIPTION,
+                    WorkoutDetailSectionType.EXTREMA,
+                    WorkoutDetailSectionType.ZONES
+                )
+            )
+        )
+        var availabilityState by mutableStateOf(
+            WorkoutDetailSectionAvailability(
+                hasRpeAndFeel = true,
+                hasDetails = true,
+                hasDescription = true,
+                hasExtrema = true,
+                hasZones = false
+            )
+        )
+        var hrZonesState by mutableStateOf<ZoneDistributionData?>(null)
+        var isDataLoading by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 400.dp)) {
+                    WorkoutDetailTabbedContent(
+                        workoutData = workout,
+                        tabs = tabs,
+                        availability = availabilityState,
+                        detailPreferences = WorkoutDetailPreferences(),
+                        tuningConfig = TuningConfig(),
+                        activeScrubPath = null,
+                        hasAltitudeData = false,
+                        splitChartData = null,
+                        selectedLapNr = null,
+                        onSelectLapNr = {},
+                        hrZoneDistribution = hrZonesState,
+                        powerZoneDistribution = null,
+                        effectiveHrZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        effectivePowerZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        onHrZoneDisplayModeChange = {},
+                        onPowerZoneDisplayModeChange = {},
+                        useStatusBarsPadding = false,
+                        onClusterClick = null,
+                        onEditWorkout = null,
+                        headerActions = {},
+                        onOpenTabsConfig = {},
+                        mapContent = {},
+                        mapOverlay = {},
+                        initialSection = WorkoutDetailSectionType.ZONES,
+                        isTabsConfigReady = true,
+                        isSectionDataLoading = isDataLoading
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        // User starts scrolling manually BEFORE ZONES finishes loading
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = bottom * 0.85f,
+                endY = top + height * 0.55f,
+                durationMillis = 200L
+            )
+        }
+        composeTestRule.waitForIdle()
+        val rpeYBeforeDataLoads = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+
+        // Now ZONES finishes loading -> pendingScrollSection was already cleared by isScrollInProgress
+        composeTestRule.runOnUiThread {
+            hrZonesState = sampleHrZones()
+            availabilityState = availabilityState.copy(hasZones = true)
+            isDataLoading = false
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+
+        val rpeYAfterDataLoads = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Late section load must NOT auto-scroll after user already scrolled manually (before=$rpeYBeforeDataLoads, after=$rpeYAfterDataLoads)",
+            abs(rpeYAfterDataLoads - rpeYBeforeDataLoads) < 5f
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2805.4")
+    fun `TST-UI-2805_4 horizontalPagerSwipeClearsPendingScrollSection`() {
+        val workout = sampleWorkoutData()
+        val tabs = listOf(
+            WorkoutDetailTabConfig(
+                id = "tab_overview",
+                preset = WorkoutDetailTabPreset.OVERVIEW,
+                customTitle = "Übersicht",
+                sections = listOf(
+                    WorkoutDetailSectionType.RPE_AND_FEEL,
+                    WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.DESCRIPTION,
+                    WorkoutDetailSectionType.EXTREMA,
+                    WorkoutDetailSectionType.ZONES
+                )
+            ),
+            WorkoutDetailTabConfig(
+                id = "tab_laps",
+                preset = WorkoutDetailTabPreset.LAPS_AND_SEGMENTS,
+                customTitle = "Runden",
+                sections = listOf(WorkoutDetailSectionType.LAPS)
+            )
+        )
+        var availabilityState by mutableStateOf(
+            WorkoutDetailSectionAvailability(
+                hasRpeAndFeel = true,
+                hasDetails = true,
+                hasDescription = true,
+                hasExtrema = true,
+                hasZones = false,
+                hasLaps = true
+            )
+        )
+        var hrZonesState by mutableStateOf<ZoneDistributionData?>(null)
+        var isDataLoading by mutableStateOf(true)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 400.dp)) {
+                    WorkoutDetailTabbedContent(
+                        workoutData = workout,
+                        tabs = tabs,
+                        availability = availabilityState,
+                        detailPreferences = WorkoutDetailPreferences(),
+                        tuningConfig = TuningConfig(),
+                        activeScrubPath = null,
+                        hasAltitudeData = false,
+                        splitChartData = null,
+                        selectedLapNr = null,
+                        onSelectLapNr = {},
+                        hrZoneDistribution = hrZonesState,
+                        powerZoneDistribution = null,
+                        effectiveHrZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        effectivePowerZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        onHrZoneDisplayModeChange = {},
+                        onPowerZoneDisplayModeChange = {},
+                        useStatusBarsPadding = false,
+                        onClusterClick = null,
+                        onEditWorkout = null,
+                        headerActions = {},
+                        onOpenTabsConfig = {},
+                        mapContent = {},
+                        mapOverlay = {},
+                        initialSection = WorkoutDetailSectionType.ZONES,
+                        isTabsConfigReady = true,
+                        isSectionDataLoading = isDataLoading
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        val rpeYInitialTop = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+
+        // User horizontally swipes from Übersicht (page 0) to Runden (page 1)
+        composeTestRule.onRoot().performTouchInput {
+            swipeLeft(
+                startX = right * 0.90f,
+                endX = left + width * 0.10f,
+                durationMillis = 250L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Runden").assertIsSelected()
+
+        // ZONES finishes loading while user is on Runden
+        composeTestRule.runOnUiThread {
+            hrZonesState = sampleHrZones()
+            availabilityState = availabilityState.copy(hasZones = true)
+            isDataLoading = false
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+        // User must stay on Runden (pendingTargetTabSection was also cleared by swipe)
+        composeTestRule.onNodeWithText("Runden").assertIsSelected()
+
+        // User swipes back horizontally to Übersicht -> must remain at top, zero auto-scroll to ZONES
+        composeTestRule.onRoot().performTouchInput {
+            swipeRight(
+                startX = left + width * 0.10f,
+                endX = right * 0.90f,
+                durationMillis = 250L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Übersicht").assertIsSelected()
+        val rpeYAfterSwipeBack = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Swiping back to Übersicht after horizontal swipe must NOT auto-scroll to ZONES (initial=$rpeYInitialTop, after=$rpeYAfterSwipeBack)",
+            abs(rpeYAfterSwipeBack - rpeYInitialTop) < 5f
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2805.4")
+    fun `TST-UI-2805_4 asyncTabResolutionStillScrollsOnceToNonZeroSectionWithoutSnapBack`() {
+        val workout = sampleWorkoutData()
+        var tabsState by mutableStateOf(WorkoutDetailTabConfig.DEFAULT_TABS)
+        var isTabsReady by mutableStateOf(false)
+        val availability = WorkoutDetailSectionAvailability(
+            hasRpeAndFeel = true,
+            hasDetails = true,
+            hasDescription = true,
+            hasExtrema = true,
+            hasZones = true,
+            hasLaps = true
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 420.dp)) {
+                    WorkoutDetailTabbedContent(
+                        workoutData = workout,
+                        tabs = tabsState,
+                        availability = availability,
+                        detailPreferences = WorkoutDetailPreferences(),
+                        tuningConfig = TuningConfig(),
+                        activeScrubPath = null,
+                        hasAltitudeData = false,
+                        splitChartData = null,
+                        selectedLapNr = null,
+                        onSelectLapNr = {},
+                        hrZoneDistribution = sampleHrZones(),
+                        powerZoneDistribution = null,
+                        effectiveHrZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        effectivePowerZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        onHrZoneDisplayModeChange = {},
+                        onPowerZoneDisplayModeChange = {},
+                        useStatusBarsPadding = false,
+                        onClusterClick = null,
+                        onEditWorkout = null,
+                        headerActions = {},
+                        onOpenTabsConfig = {},
+                        mapContent = {},
+                        mapOverlay = {},
+                        initialSection = WorkoutDetailSectionType.DETAILS,
+                        isTabsConfigReady = isTabsReady,
+                        isSectionDataLoading = false
+                    )
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+
+        // Async DataStore loads tabs where Overview (RPE_AND_FEEL + DETAILS + ...) is on Page 1
+        composeTestRule.runOnUiThread {
+            tabsState = listOf(
+                WorkoutDetailTabConfig(
+                    id = "tab_laps_first",
+                    preset = WorkoutDetailTabPreset.LAPS_AND_SEGMENTS,
+                    customTitle = "Runden",
+                    sections = listOf(WorkoutDetailSectionType.LAPS)
+                ),
+                WorkoutDetailTabConfig(
+                    id = "tab_overview_second",
+                    preset = WorkoutDetailTabPreset.OVERVIEW,
+                    customTitle = "Übersicht",
+                    sections = listOf(
+                        WorkoutDetailSectionType.RPE_AND_FEEL,
+                        WorkoutDetailSectionType.DETAILS,
+                        WorkoutDetailSectionType.DESCRIPTION,
+                        WorkoutDetailSectionType.EXTREMA,
+                        WorkoutDetailSectionType.ZONES
+                    )
+                )
+            )
+            isTabsReady = true
+        }
+
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithText("Übersicht").assertIsSelected()
+        val rpeYAfterAsyncJump = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+
+        // Manual scroll back UP reveals RPE_AND_FEEL and stays there without snapping back
+        repeat(3) {
+            composeTestRule.onRoot().performTouchInput {
+                swipeDown(
+                    startY = top + height * 0.55f,
+                    endY = bottom * 0.95f,
+                    durationMillis = 250L
+                )
+            }
+            composeTestRule.waitForIdle()
+        }
+        val rpeYAfterManualScrollUp = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Expected async jump to have scrolled past RPE_AND_FEEL so manual scroll up brings it lower (asyncJump=$rpeYAfterAsyncJump, manualUp=$rpeYAfterManualScrollUp)",
+            rpeYAfterManualScrollUp > rpeYAfterAsyncJump + 30f
+        )
+
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+        val rpeYAfterSettle = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "Manual scroll up after async tab+section jump must NOT snap back (immediately=$rpeYAfterManualScrollUp, settled=$rpeYAfterSettle)",
+            abs(rpeYAfterSettle - rpeYAfterManualScrollUp) < 5f
+        )
+    }
+
+    @Test
+    @Tst("TST-UI-2805.4")
+    fun `TST-UI-2805_4 inPlaceWorkoutIdRecompositionStillCancelsPendingAutoScrollOnManualScroll`() {
+        val tabs = listOf(
+            WorkoutDetailTabConfig(
+                id = "tab_overview",
+                preset = WorkoutDetailTabPreset.OVERVIEW,
+                customTitle = "Übersicht",
+                sections = listOf(
+                    WorkoutDetailSectionType.RPE_AND_FEEL,
+                    WorkoutDetailSectionType.DETAILS,
+                    WorkoutDetailSectionType.DESCRIPTION,
+                    WorkoutDetailSectionType.EXTREMA,
+                    WorkoutDetailSectionType.ZONES
+                )
+            )
+        )
+        var workoutState by mutableStateOf(sampleWorkoutData().copy(id = 8721L))
+        var initialSectionState by mutableStateOf<WorkoutDetailSectionType?>(WorkoutDetailSectionType.DETAILS)
+        var availabilityState by mutableStateOf(
+            WorkoutDetailSectionAvailability(
+                hasRpeAndFeel = true,
+                hasDetails = true,
+                hasDescription = true,
+                hasExtrema = true,
+                hasZones = false
+            )
+        )
+        var hrZonesState by mutableStateOf<ZoneDistributionData?>(null)
+        var isDataLoading by mutableStateOf(false)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Box(modifier = Modifier.size(width = 412.dp, height = 400.dp)) {
+                    WorkoutDetailTabbedContent(
+                        workoutData = workoutState,
+                        tabs = tabs,
+                        availability = availabilityState,
+                        detailPreferences = WorkoutDetailPreferences(),
+                        tuningConfig = TuningConfig(),
+                        activeScrubPath = null,
+                        hasAltitudeData = false,
+                        splitChartData = null,
+                        selectedLapNr = null,
+                        onSelectLapNr = {},
+                        hrZoneDistribution = hrZonesState,
+                        powerZoneDistribution = null,
+                        effectiveHrZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        effectivePowerZoneDisplayMode = ZoneCardDisplayMode.COLUMNS,
+                        onHrZoneDisplayModeChange = {},
+                        onPowerZoneDisplayModeChange = {},
+                        useStatusBarsPadding = false,
+                        onClusterClick = null,
+                        onEditWorkout = null,
+                        headerActions = {},
+                        onOpenTabsConfig = {},
+                        mapContent = {},
+                        mapOverlay = {},
+                        initialSection = initialSectionState,
+                        isTabsConfigReady = true,
+                        isSectionDataLoading = isDataLoading
+                    )
+                }
+            }
+        }
+
+        // 1. Settle initial workout (id = 8721L)
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_000L)
+        composeTestRule.waitForIdle()
+
+        // 2. Recompose in-place with a NEW workoutData.id and pending ZONES target while ZONES is still loading.
+        // pageScrollState retains the same ScrollState instance, while pendingScrollSection allocates a fresh MutableState.
+        composeTestRule.runOnUiThread {
+            workoutState = sampleWorkoutData().copy(id = 9999L, workoutName = "Follow-Up Trail Run")
+            initialSectionState = WorkoutDetailSectionType.ZONES
+            availabilityState = availabilityState.copy(hasZones = false)
+            hrZonesState = null
+            isDataLoading = true
+        }
+        composeTestRule.waitForIdle()
+
+        // 3. User starts scrolling manually BEFORE ZONES finishes loading -> must clear the NEW workout's pendingScrollSection
+        composeTestRule.onRoot().performTouchInput {
+            swipeUp(
+                startY = bottom * 0.85f,
+                endY = top + height * 0.55f,
+                durationMillis = 200L
+            )
+        }
+        composeTestRule.waitForIdle()
+        val rpeYBeforeZonesLoads = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+
+        // 4. ZONES finishes loading for the new workout -> must NOT auto-scroll because user already scrolled
+        composeTestRule.runOnUiThread {
+            hrZonesState = sampleHrZones()
+            availabilityState = availabilityState.copy(hasZones = true)
+            isDataLoading = false
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(1_500L)
+        composeTestRule.waitForIdle()
+
+        val rpeYAfterZonesLoads = composeTestRule
+            .onNodeWithTag("workout_detail_section_RPE_AND_FEEL")
+            .fetchSemanticsNode()
+            .positionInRoot.y
+        assertTrue(
+            "After in-place workoutData.id recomposition, manual scroll must cancel the new workout's pendingScrollSection (before=$rpeYBeforeZonesLoads, after=$rpeYAfterZonesLoads)",
+            abs(rpeYAfterZonesLoads - rpeYBeforeZonesLoads) < 5f
+        )
     }
 }
