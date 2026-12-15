@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.92  
+**Version**: 1.0.94  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Requirements**: 42
+**Total Requirements**: 43
 
 ---
 
@@ -1051,10 +1051,39 @@
 
 ---
 
+### REQ-PRO-169: `KotlinCompileDaemon` Heap/G1GC Sizing & Thrashing/Orphan Guard Across Parallel Worktrees (`ATT-10578`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-PRO-169`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `gradle.properties`, `gradlew`, `tools/parallel_sprint_lock.py`, `.agents/rules/aspice_governance.md`, `tools/test_parallel_sprint_lock.py`, `tools/test_jira_accounts.py`
+- **Localization Parity**: `N/A - Build config, Python tooling & governance docs only`
+- **Rationale**: During 3-lane `Schicht` execution (`ATT-10577`, `2026-12-15`), `KotlinCompileDaemon` (Kotlin `2.4.10`, Gradle `9.6.0`) wedged 5 times in 4.5 h (`O=99.98%–100.00%`, `FGC=130–369`, `FGCT=246s–632s`) under `-Xmx3072m` + ParallelGC while rotating across 4 worktrees, stalling `/tmp/att_build_merge.lock` for 60–75 min total because `parallel_sprint_lock.py` lacked `KotlinCompileDaemon` orphan/thrash detection.
+- **Description**: Enlarged G1GC `KotlinCompileDaemon` sizing and non-disruptive orphan/Full-GC-thrash guarding inside `tools/parallel_sprint_lock.py`.
+  1. *Kotlin Daemon Heap, G1GC & Override Guardrail (`REQ-PRO-169.1`, `gradle.properties`, `gradlew`, `.agents/rules/aspice_governance.md`)*: `gradle.properties` SHALL configure `kotlin.daemon.jvmargs=-Xmx6144m -XX:+UseG1GC -XX:+ExitOnOutOfMemoryError` and aligned `org.gradle.jvmargs` (`-Dkotlin.daemon.jvm.options="-Xmx6144m,-XX:+UseG1GC,-XX:+ExitOnOutOfMemoryError"`), with `gradlew` (`ATT-9728`) and `Rule 8.6` enforcing the matching `6144m` user-override warning floor.
+  2. *Orphaned `KotlinCompileDaemon` Reaper (`REQ-PRO-169.2`, `tools/parallel_sprint_lock.py`)*: `tools/parallel_sprint_lock.py` SHALL detect orphaned `KotlinCompileDaemon` processes (`PPID <= 1` or parent PID absent from live `GradleDaemon`/`GradleMain`/`GradleWrapperMain` processes) and reap them cleanly before lock acquisition in `--cleanup-orphaned-gradle` and pre-lock Gradle health checks while strictly excluding `os.getpid()`, all ancestor PIDs, healthy parented daemons, and unrelated host JVMs.
+  3. *`jstat` Full-GC Thrash Guard & Watchdog (`REQ-PRO-169.3`, `tools/parallel_sprint_lock.py`)*: `tools/parallel_sprint_lock.py` SHALL detect Full-GC-thrashing `KotlinCompileDaemon` processes via `jstat -gcutil <pid>` (resolving `jstat` from the daemon's JDK `bin/`, `PATH`, or `$JAVA_HOME`, forcing `LC_ALL=C`, and requiring `OldGen >= 98.0%` across consecutive samples with rising `FGC` count and `FGCT` time) in pre/post-lock Gradle health checks and a lightweight watchdog thread during locked Gradle commands, terminating thrashing daemons while failing open cleanly when `jstat` is unavailable and never interrupting healthy compiles or unrelated host JVMs.
+  4. *Mocked Unit & Config Parity Verification (`REQ-PRO-169.4`, `tools/test_parallel_sprint_lock.py`, `tools/test_jira_accounts.py`)*: Automated unit tests SHALL verify healthy daemon preservation, orphaned daemon reaping, FGC-thrashing daemon termination, unrelated host JVM immunity, missing-`jstat` fail-open handling, and `gradle.properties`/`gradlew` config parity via mocked `/proc`/`jstat`/`kill` fixtures without signaling live host daemons.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-PRO-169` (`.1`–`.4`), extending `REQ-PRO-156` (`ATT-10390`, `--cleanup-orphaned-gradle`) and `ATT-9728` (`gradlew` `-Xmx3072m` guardrail / `Rule 8.6`).
+  2. *Historical Origin & Commit Trace*: `fe33260d` (`ATT-8030`, `Rule 8.6` daemon resources), `9d1e3270` (`ATT-9728`, `-Xmx3072m` + `gradlew` guardrail), and `a59bbc7e` (`ATT-10390`, repo-scoped `scan_orphaned_gradle_processes()`).
+  3. *Root Reason for Existing Formulation*: `3072m` + ParallelGC sufficed before 3-lane parallel worktree + `--verify-warm` rotation; `scan_orphaned_gradle_processes()` required repo paths in `cmdline`, whereas `KotlinCompileDaemon` runs user-scoped (`~/.local/share/kotlin/daemon`).
+  4. *Preservation of Core Invariants*: Preserves `ManifestAndBuildConfigContractTest`, `Rule 8.6` cache-stable debug `versionNameSuffix`, `REQ-PRO-156` caller/ancestor/non-repo JVM immunity, zero new `tools/*.py` scripts (`Rule 8.10`), and zero `app/src/main/` edits.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `gradle.properties`, `gradlew`, and `Rule 8.6`, *When* inspected and smoke-checked with Gradle, *Then* `kotlin.daemon.jvmargs` and `-Dkotlin.daemon.jvm.options` specify `-Xmx6144m`, `-XX:+UseG1GC`, and `-XX:+ExitOnOutOfMemoryError`, and `gradlew` warns on `< 6144m` user overrides.
+  • *Given* a mocked `/proc` tree containing a parented healthy `KotlinCompileDaemon`, an orphaned `KotlinCompileDaemon`, an FGC-thrashing `KotlinCompileDaemon` (`O >= 98%`, rising `FGC`/`FGCT`), and an unrelated host JVM, *When* the guard runs, *Then* strictly the orphaned and thrashing daemons are terminated while the healthy daemon and unrelated JVM remain untouched.
+  • *Given* missing or failing `jstat`, *When* the thrash guard runs, *Then* it fails open cleanly without errors or kills.
+- **Invariants**: Zero `app/src/main/` or `strings*.xml` edits; zero new `tools/*.py` scripts (`Rule 8.10`); zero live host daemon termination during unit tests; `Localization Parity: N/A - Build config, Python tooling & governance docs only`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.94` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
+| `1.0.93` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `REQ-PRO-169` (`REQ-PRO-169.1`–`.4`) for `-Xmx6144m` + G1GC + `ExitOnOutOfMemoryError` Kotlin daemon sizing, `gradlew`/`Rule 8.6` parity, and orphaned/Full-GC-thrashing `KotlinCompileDaemon` guard + watchdog in `tools/parallel_sprint_lock.py`. |
 | `1.0.90` | 2026-12-14 | Lane 1 Author (`ATT-10563`, `--as agent1`) | `ATT-10563` | Refined `[Verified]` `REQ-PRO-160` (`.2`–`.5`) to add `0%`-quota zero-wait fast-path (`0s` wait, zero probes), `3-minute` parallel Sonnet+Opus outage probe (`20 min -> 3 min`), `60-minute` Schicht circuit breaker (`--circuit-breaker --probe-ts=<ISO_UTC>`), and `method_scorecard.py` / `jira_util.py` `<= 60 min` circuit-breaker vs. `> 60 min` stale-probe validation. |
 | `1.0.89` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Promoted `REQ-PRO-168` (`REQ-PRO-168.1`–`.4`, `@tst`-linked in `tools/test_baseline_manager.py` and `tools/test_auto_gate.py`) to `[Verified]` after `318/318` Python unit/contract tests PASS, `50/50` Android build contract tests (`ReleaseCiAndLintConfigContractTest` `38/38`, `ManifestAndBuildConfigContractTest` `12/12`) PASS, `verify_skills.py` (`12/12`) PASS, and `verify_requirement_governance.py` PASS. |
 | `1.0.88` | 2026-12-14 | Lane 2 Author (`ATT-10385`, `--as agent1`) | `ATT-10385` | Added `[Planned]` `REQ-PRO-168` (`REQ-PRO-168.1`–`.4`) for flavor-qualified `play` daily/beta defaults (`archive-apk`, `stage-beta-bundle`), dual `playRelease` AAB + `opensourceRelease` APK formal release staging (`stage-release-artifacts`), `auto_gate.py` flavor source/report/JUnit support, and governance/skill alignment. |
