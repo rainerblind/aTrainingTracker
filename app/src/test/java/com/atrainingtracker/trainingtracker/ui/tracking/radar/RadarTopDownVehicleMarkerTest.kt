@@ -118,6 +118,7 @@ class RadarTopDownVehicleMarkerTest {
     }
 
     @Test
+    @Tst("TST-TRK-098.2")
     fun resolveTopDownVehicleVisualSpec_enforcesNonMotorcycleCompactCarAndDistinctProportions() {
         val compactSpec = resolveTopDownVehicleVisualSpec(VehicleSizeCategory.UNKNOWN_OR_LIGHT)
         val carSpec = resolveTopDownVehicleVisualSpec(VehicleSizeCategory.CAR)
@@ -127,11 +128,27 @@ class RadarTopDownVehicleMarkerTest {
         assertEquals(TopDownSilhouetteKind.SEDAN, carSpec.silhouette)
         assertEquals(TopDownSilhouetteKind.TRUCK_OR_BUS, truckSpec.silhouette)
 
+        // Criterion 4 (ATT-10550): ~25-30% smaller compact base sizing across all 3 categories
+        assertEquals(34.dp, compactSpec.canvasWidth)
+        assertEquals(54.dp, compactSpec.canvasHeight)
+        assertEquals(54.dp, compactSpec.badgeMinWidth)
+        assertEquals(24.dp, compactSpec.badgeMinHeight)
+        assertEquals(14.sp, compactSpec.fontSize)
+
+        assertEquals(38.dp, carSpec.canvasWidth)
+        assertEquals(62.dp, carSpec.canvasHeight)
+        assertEquals(58.dp, carSpec.badgeMinWidth)
+        assertEquals(26.dp, carSpec.badgeMinHeight)
+        assertEquals(15.sp, carSpec.fontSize)
+
+        assertEquals(44.dp, truckSpec.canvasWidth)
+        assertEquals(84.dp, truckSpec.canvasHeight)
+        assertEquals(64.dp, truckSpec.badgeMinWidth)
+        assertEquals(28.dp, truckSpec.badgeMinHeight)
+        assertEquals(16.sp, truckSpec.fontSize)
+
         assertTrue("CAR canvas must exceed UNKNOWN_OR_LIGHT dimensions", carSpec.canvasWidth > compactSpec.canvasWidth && carSpec.canvasHeight > compactSpec.canvasHeight)
         assertTrue("TRUCK_OR_BUS canvas must exceed CAR dimensions", truckSpec.canvasWidth > carSpec.canvasWidth && truckSpec.canvasHeight > carSpec.canvasHeight)
-        assertTrue("Compact vehicle font size must be >= 18.sp", compactSpec.fontSize >= 18.sp)
-        assertTrue("Sedan font size must be >= 19.sp", carSpec.fontSize >= 19.sp)
-        assertTrue("Truck font size must be >= 20.sp", truckSpec.fontSize >= 20.sp)
     }
 
     @Test
@@ -198,11 +215,14 @@ class RadarTopDownVehicleMarkerTest {
         assertTrue("Marker 1 left must stay inside overlay on Frame 1", b1.left.value >= overlayBounds.left.value - 0.5f)
         assertTrue("Marker 2 right must stay inside overlay on Frame 1", b2.right.value <= overlayBounds.right.value + 0.5f)
         assertTrue(
+            "Close 15m marker must sit cleanly inside viewport with positive top margin (top=${b1.top}, overlayTop=${overlayBounds.top})",
+            b1.top.value > overlayBounds.top.value + 40f && b1.bottom.value <= overlayBounds.bottom.value
+        )
+        assertTrue(
             "Distant 160m marker must progressively emerge from the bottom edge (top inside overlay, bottom entering from edge)",
             b3.top.value < overlayBounds.bottom.value && b3.bottom.value > overlayBounds.bottom.value - b3.height.value
         )
-        assertTrue("CAR marker height must exceed UNKNOWN_OR_LIGHT", b2.height > b1.height)
-        assertTrue("TRUCK_OR_BUS marker height must exceed CAR", b3.height > b2.height)
+        assertTrue("TRUCK_OR_BUS marker height must exceed CAR even at farther range", b3.height > b2.height)
 
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertIsDisplayed()
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_2", useUnmergedTree = true).assertIsDisplayed()
@@ -632,6 +652,327 @@ class RadarTopDownVehicleMarkerTest {
             "Top-down vehicle marker must glide smoothly across mid-tween (start=$startCenterX, mid=$midCenterX, end=$endCenterX)",
             startCenterX > midCenterX + 5f && midCenterX > endCenterX + 5f
         )
+    }
+
+    /**
+     * TST-TRK-098.2 / ATT-10550 Criteria 1 & 4: Verifies compact top-down vehicle rendering at 20m
+     * (completely inside viewport with generous top margin), expressive perspective scaling
+     * (0.78x at 150m -> ~0.97x at 15m -> 1.02x at 0m), equal-distance category ordering
+     * (UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS), non-ellipsized distance badges, and captures
+     * Light, Dark, and AMOLED (incl. German stress locale) visual verification screenshots.
+     */
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun att10550_topDownCompactSizingPerspectiveScaling_20mFullVisibility_andLightDarkAmoledEvidence() {
+        val equalDistanceState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 40f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
+                RadarTarget(targetId = 2, rangeMeters = 40f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -1.0f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 3, rangeMeters = 40f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
+            ),
+            source = RadarSource.BLE
+        )
+        val perspectiveCarsState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 10, rangeMeters = 15f, approachSpeedMps = 20f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 11, rangeMeters = 20f, approachSpeedMps = 16f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -1.0f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 12, rangeMeters = 40f, approachSpeedMps = 12f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 13, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)
+            ),
+            source = RadarSource.BLE
+        )
+        var currentState by mutableStateOf(equalDistanceState)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(color = Color.White, modifier = Modifier.width(380.dp).height(640.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // 1. Equal-distance category ordering: UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS
+        val light40 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val car40 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val truck40 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("CAR must be taller than UNKNOWN_OR_LIGHT at 40m", car40.height > light40.height)
+        assertTrue("TRUCK_OR_BUS must be taller than CAR at 40m", truck40.height > car40.height)
+
+        // 2. Perspective looming (15m > 40m > 150m for identical CAR category) + 20m fully inside viewport with generous top margin
+        composeTestRule.runOnIdle { currentState = perspectiveCarsState }
+        composeTestRule.waitForIdle()
+        val overlayBounds = composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val car20 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_11", useUnmergedTree = true).getUnclippedBoundsInRoot()
+
+        assertTrue(
+            "20m CAR must sit completely inside viewport with generous top margin (>= 120dp on 640dp viewport), got top=${car20.top}, bottom=${car20.bottom}",
+            car20.top.value >= overlayBounds.top.value + 120f && car20.bottom.value <= overlayBounds.bottom.value
+        )
+        // Measure actual rendered non-white pixel width of each CAR silhouette (graphicsLayer scaleX/scaleY applies at draw time)
+        val car15DrawnWidthPx = measureRenderedContentWidthPx(
+            composeTestRule.onNodeWithTag("RadarTopDownCanvas_10", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        )
+        val car40DrawnWidthPx = measureRenderedContentWidthPx(
+            composeTestRule.onNodeWithTag("RadarTopDownCanvas_12", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        )
+        val car150DrawnWidthPx = measureRenderedContentWidthPx(
+            composeTestRule.onNodeWithTag("RadarTopDownCanvas_13", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        )
+        assertTrue(
+            "Expressive perspective scaling must visibly enlarge rendered CAR width as it closes (15m=${car15DrawnWidthPx}px > 40m=${car40DrawnWidthPx}px > 150m=${car150DrawnWidthPx}px)",
+            car15DrawnWidthPx > car40DrawnWidthPx && car40DrawnWidthPx > car150DrawnWidthPx
+        )
+        assertEquals(0.78f, RadarOverlayMath.calculateSmartOverlayPerspectiveScale(1.0f), 0.001f)
+        assertEquals(1.02f, RadarOverlayMath.calculateSmartOverlayPerspectiveScale(0.0f), 0.001f)
+        for (label in listOf("15m", "20m", "40m")) {
+            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        }
+        val text150Bounds = composeTestRule.onNodeWithText("150m", useUnmergedTree = true).assertExists().getUnclippedBoundsInRoot()
+        val marker150Bounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_13", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "3-digit '150m' label must fit unclipped inside compact badge width (text=${text150Bounds.width}, marker=${marker150Bounds.width})",
+            text150Bounds.width < marker150Bounds.width
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-098.2")
+    fun captureAtt10550LightDarkAmoledGermanEvidencePng() {
+        val mixedCategoriesState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 15f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 2, rangeMeters = 40f, approachSpeedMps = 14f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -0.9f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
+                RadarTarget(targetId = 3, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT)
+            ),
+            source = RadarSource.BLE
+        )
+        val close20mState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 20f, approachSpeedMps = 18f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -1.8f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
+                RadarTarget(targetId = 2, rangeMeters = 40f, approachSpeedMps = 13f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 3, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            val baseCtx = androidx.compose.ui.platform.LocalContext.current
+            val baseCfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val deCfg = android.content.res.Configuration(baseCfg).apply { setLocale(java.util.Locale.GERMAN) }
+            val deCtx = baseCtx.createConfigurationContext(deCfg)
+
+            Row(
+                modifier = Modifier
+                    .width(840.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(12.dp)
+                    .testTag("Att10550EvidenceComposite"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Panel 1: Light (EN) — 15m CAR, 40m TRUCK, 150m UNKNOWN_OR_LIGHT
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(264.dp).height(520.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Light: 15m Car / 40m Truck / 150m Light", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = mixedCategoriesState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark (DE stress locale) — 20m UNKNOWN_OR_LIGHT, 40m CAR, 150m TRUCK
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides deCfg,
+                    androidx.compose.ui.platform.LocalContext provides deCtx
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(modifier = Modifier.width(264.dp).height(520.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Dunkel (DE): 20m / 40m / 150m", fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = close20mState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED (DE stress locale) — 15m CAR, 40m TRUCK, 150m UNKNOWN_OR_LIGHT + COMPACT_BADGE parity
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides deCfg,
+                    androidx.compose.ui.platform.LocalContext provides deCtx
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(520.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("AMOLED (DE): 15m / 40m / 150m", color = Color.White, fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = mixedCategoriesState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10550EvidenceComposite").captureToImage().asAndroidBitmap()
+        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "app/build/outputs/att10550_screenshots/att10550_topdown_light_dark_amoled_de.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("ATT-10550 composite PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    @Test
+    @Tst("TST-TRK-089.1", "TST-TRK-098.2")
+    fun captureAtt10550CompactBadgeAndPerspectiveEvidencePng() {
+        val sameCategoryPerspectiveState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 15f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 2, rangeMeters = 40f, approachSpeedMps = 14f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -0.9f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 3, rangeMeters = 110f, approachSpeedMps = 11f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)
+            ),
+            source = RadarSource.BLE
+        )
+        val compactBadgeMixedState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 15f, approachSpeedMps = 22f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
+                RadarTarget(targetId = 2, rangeMeters = 40f, approachSpeedMps = 14f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -0.8f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 3, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
+            ),
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            val baseCtx = androidx.compose.ui.platform.LocalContext.current
+            val baseCfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val deCfg = android.content.res.Configuration(baseCfg).apply { setLocale(java.util.Locale.GERMAN) }
+            val deCtx = baseCtx.createConfigurationContext(deCfg)
+
+            Row(
+                modifier = Modifier
+                    .width(840.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(12.dp)
+                    .testTag("Att10550BadgePerspectiveComposite"),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                // Panel 1: Same CAR perspective looming (15m vs 40m vs 110m) Light
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(264.dp).height(520.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Perspective CAR: 15m / 40m / 110m", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = sameCategoryPerspectiveState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Tightened COMPACT_BADGE Light (15m Light, 40m Car, 150m Truck)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(264.dp).height(520.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Compact Badge Light: 15m/40m/150m", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = compactBadgeMixedState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: Tightened COMPACT_BADGE AMOLED (DE)
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides deCfg,
+                    androidx.compose.ui.platform.LocalContext provides deCtx
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(520.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Kompakt AMOLED (DE): 15m/40m/150m", color = Color.White, fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = compactBadgeMixedState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10550BadgePerspectiveComposite").captureToImage().asAndroidBitmap()
+        val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "app/build/outputs/att10550_screenshots/att10550_compact_badge_and_perspective_de.png")
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("ATT-10550 compact-badge/perspective PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    private fun measureRenderedContentWidthPx(bmp: Bitmap): Int {
+        var minX = bmp.width
+        var maxX = -1
+        for (y in 0 until bmp.height) {
+            for (x in 0 until bmp.width) {
+                val pixel = bmp.getPixel(x, y)
+                val r = (pixel shr 16) and 0xFF
+                val g = (pixel shr 8) and 0xFF
+                val b = pixel and 0xFF
+                // Exclude pure white background and faint gray lane-guide dashes (r,g,b > 210)
+                if (r < 190 || g < 190 || b < 190) {
+                    if (x < minX) minX = x
+                    if (x > maxX) maxX = x
+                }
+            }
+        }
+        return if (maxX >= minX) (maxX - minX + 1) else 0
     }
 
     private fun bitmapsDiffer(a: Bitmap, b: Bitmap): Boolean {

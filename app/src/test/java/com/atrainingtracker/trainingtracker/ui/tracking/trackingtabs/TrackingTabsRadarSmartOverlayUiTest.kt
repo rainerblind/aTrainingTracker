@@ -152,7 +152,7 @@ class TrackingTabsRadarSmartOverlayUiTest {
                 radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
             )
         )
-        radarStateFlow = MutableStateFlow(create2DThreatState(closeRangeMeters = 10f, farRangeMeters = 175f))
+        radarStateFlow = MutableStateFlow(create2DThreatState(closeRangeMeters = 4f, farRangeMeters = 175f))
         screenModeFlow = MutableStateFlow(ScreenMode.TRACKING)
         WorkoutNavigationEvents.consumeLowBatteryAlert()
     }
@@ -373,11 +373,11 @@ class TrackingTabsRadarSmartOverlayUiTest {
             overlayBounds.bottom.value >= rootBounds.bottom.value - 1f
         )
 
-        // Criterion 1 (TOP_DOWN_VEHICLES 2D): close-range car overlaps header above pager top boundary
+        // Criterion 1 (TOP_DOWN_VEHICLES 2D): close-range car (4m on log curve) overlaps header above pager top boundary
         composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).assertExists()
         val topDownCloseBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(
-            "Close-range top-down car (10m) must overlap above pager top (top=${topDownCloseBounds.top} < pagerTop=${pagerBounds.top})",
+            "Close-range top-down car (4m) must overlap above pager top (top=${topDownCloseBounds.top} < pagerTop=${pagerBounds.top})",
             topDownCloseBounds.top.value < pagerBounds.top.value
         )
 
@@ -416,44 +416,70 @@ class TrackingTabsRadarSmartOverlayUiTest {
         composeTestRule.waitForIdle()
         val compactBadgeCloseBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(
-            "Close-range compact badge marker (10m) must overlap above pager top (top=${compactBadgeCloseBounds.top} < pagerTop=${pagerBounds.top})",
+            "Close-range compact badge marker (4m) must overlap above pager top (top=${compactBadgeCloseBounds.top} < pagerTop=${pagerBounds.top})",
             compactBadgeCloseBounds.top.value < pagerBounds.top.value
         )
 
-        // Criterion 1 (1D mode + 0m full top exit): 1D vehicle overlaps header, guides absent, 0m exits past y=0
+        // Criterion 1 (1D mode + 0m top anchor + smooth pass-out exit): 1D vehicle overlaps header, guides absent
         composeTestRule.runOnIdle {
             tuningConfigFlow.value = tuningConfigFlow.value.copy(
                 radarFullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
             )
-            radarStateFlow.value = create1DThreatState(closeRangeMeters = 8f, farRangeMeters = 140f)
+            radarStateFlow.value = create1DThreatState(closeRangeMeters = 4f, farRangeMeters = 140f)
         }
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
         val oneDCloseBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(
-            "1D close-range vehicle (8m) must overlap above pager top (top=${oneDCloseBounds.top} < pagerTop=${pagerBounds.top})",
+            "1D close-range vehicle (4m) must overlap above pager top (top=${oneDCloseBounds.top} < pagerTop=${pagerBounds.top})",
             oneDCloseBounds.top.value < pagerBounds.top.value
         )
         val oneDBadgeBounds = composeTestRule.onNodeWithTag("RadarStatusBadge", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue("1D RadarStatusBadgePill must stay below header", oneDBadgeBounds.top.value >= pagerBounds.top.value - 0.5f)
 
+        // ATT-10550: At 20m, entire vehicle sits cleanly inside viewport with generous top margin above front bumper
+        composeTestRule.runOnIdle {
+            radarStateFlow.value = create2DThreatState(closeRangeMeters = 20f, farRangeMeters = 175f)
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        val at20mBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue(
+            "20m vehicle must sit completely inside viewport with generous top margin (>= 150dp on 820dp screen), got top=${at20mBounds.top}",
+            at20mBounds.top.value >= rootBounds.top.value + 150f && at20mBounds.bottom.value <= rootBounds.bottom.value
+        )
+
+        // ATT-10550: At 0m, front bumper anchors at top edge (y ~= 0, overhang <= 15%), and clearing triggers pass-out exit
         composeTestRule.runOnIdle {
             radarStateFlow.value = create1DThreatState(closeRangeMeters = 0f, farRangeMeters = 140f)
         }
         composeTestRule.mainClock.advanceTimeBy(300L)
         composeTestRule.waitForIdle()
-        val exitedBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val anchored0mBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         assertTrue(
-            "Vehicle at 0m must exit completely past top screen edge y=0 (bottom=${exitedBounds.bottom} <= top=${rootBounds.top})",
-            exitedBounds.bottom.value <= rootBounds.top.value + 1f
+            "Vehicle at 0m must anchor front bumper at top screen edge y=0 (top=${anchored0mBounds.top}, rootTop=${rootBounds.top})",
+            anchored0mBounds.top.value <= rootBounds.top.value + 2f &&
+                anchored0mBounds.top.value >= rootBounds.top.value - anchored0mBounds.height.value * 0.15f
         )
+
+        composeTestRule.runOnIdle {
+            radarStateFlow.value = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(350L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
     @Tst("TST-TRK-089", "TST-TRK-098")
     fun landscapeSmartOverlay_closeVehicleOverlapsCompactHeader_andBadgeStaysBelowHeader() {
         val vm = setupHostedViewModel()
-        radarStateFlow.value = create2DThreatState(closeRangeMeters = 6f, farRangeMeters = 175f)
+        radarStateFlow.value = create2DThreatState(closeRangeMeters = 2f, farRangeMeters = 175f)
 
         composeTestRule.setContent {
             val baseConfig = LocalConfiguration.current
@@ -484,7 +510,7 @@ class TrackingTabsRadarSmartOverlayUiTest {
 
         assertTrue("Landscape hoisted vehicle overlay must start at y=0", overlayBounds.top.value <= rootBounds.top.value + 1f)
         assertTrue(
-            "Landscape close-range vehicle (6m) must overlap above compact header bottom (top=${markerBounds.top} < pagerTop=${pagerBounds.top})",
+            "Landscape close-range vehicle (2m) must overlap above compact header bottom (top=${markerBounds.top} < pagerTop=${pagerBounds.top})",
             markerBounds.top.value < pagerBounds.top.value
         )
         assertTrue(
@@ -543,6 +569,74 @@ class TrackingTabsRadarSmartOverlayUiTest {
 
         // Verify explicit outer z-order constant places vehicle overlay strictly below snackbar/prompts
         assertEquals(1f, RADAR_SMART_OVERLAY_VEHICLE_Z_INDEX, 0.001f)
+    }
+
+    @Test
+    @Tst("TST-TRK-089", "TST-TRK-098")
+    fun screenModeTransitionAwayFromTracking_clearsPassOutExitsAndNeverReplaysStaleGhosts() {
+        val vm = setupHostedViewModel()
+        val clearState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.NONE,
+            targets = emptyList(),
+            source = RadarSource.BLE
+        )
+        radarStateFlow.value = create2DThreatState(closeRangeMeters = 10f, farRangeMeters = 80f)
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.setContent {
+            Box(
+                modifier = Modifier
+                    .width(412.dp)
+                    .height(820.dp)
+                    .testTag("HostedScreenModeBounceRoot")
+            ) {
+                TrackingTabsScreen(trackingTabsViewModel = vm)
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
+
+        // Scenario A (mid-exit unmount): Target 1 (10m <= 18m) disappears -> pass-out glide begins,
+        // then user leaves ScreenMode.TRACKING for CONFIGURATION before the 250ms glide finishes.
+        composeTestRule.runOnIdle { radarStateFlow.value = clearState }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(80L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
+
+        composeTestRule.runOnIdle { screenModeFlow.value = ScreenMode.CONFIGURATION }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
+
+        // Returning to ScreenMode.TRACKING on clear road must NOT replay stale ghost Target 1.
+        composeTestRule.runOnIdle { screenModeFlow.value = ScreenMode.TRACKING }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true).assertDoesNotExist()
+
+        // Scenario B (disappearance while hidden in PREVIEW): Target at 12m appears & clears while in PREVIEW.
+        composeTestRule.runOnIdle { screenModeFlow.value = ScreenMode.PREVIEW }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.runOnIdle {
+            radarStateFlow.value = create1DThreatState(closeRangeMeters = 12f, farRangeMeters = 90f)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.runOnIdle { radarStateFlow.value = clearState }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+
+        // Returning to ScreenMode.TRACKING on clear road must NOT replay any stale ghost marker.
+        composeTestRule.runOnIdle { screenModeFlow.value = ScreenMode.TRACKING }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test

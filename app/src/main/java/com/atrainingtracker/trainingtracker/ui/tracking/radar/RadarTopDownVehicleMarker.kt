@@ -19,10 +19,6 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.content.res.Configuration
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -41,6 +37,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
@@ -52,9 +49,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.layout.layout
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
@@ -106,29 +100,29 @@ internal fun resolveTopDownVehicleVisualSpec(
 ): TopDownVehicleVisualSpec = when (category) {
     VehicleSizeCategory.UNKNOWN_OR_LIGHT -> TopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.COMPACT_VEHICLE,
-        canvasWidth = 46.dp,
-        canvasHeight = 72.dp,
-        badgeMinWidth = 68.dp,
-        badgeMinHeight = 30.dp,
-        fontSize = 18.sp,
+        canvasWidth = 34.dp,
+        canvasHeight = 54.dp,
+        badgeMinWidth = 54.dp,
+        badgeMinHeight = 24.dp,
+        fontSize = 14.sp,
         descriptionRes = R.string.radar_vehicle_size_light
     )
     VehicleSizeCategory.CAR -> TopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.SEDAN,
-        canvasWidth = 52.dp,
-        canvasHeight = 84.dp,
-        badgeMinWidth = 74.dp,
-        badgeMinHeight = 32.dp,
-        fontSize = 19.sp,
+        canvasWidth = 38.dp,
+        canvasHeight = 62.dp,
+        badgeMinWidth = 58.dp,
+        badgeMinHeight = 26.dp,
+        fontSize = 15.sp,
         descriptionRes = R.string.radar_vehicle_size_car
     )
     VehicleSizeCategory.TRUCK_OR_BUS -> TopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.TRUCK_OR_BUS,
-        canvasWidth = 60.dp,
-        canvasHeight = 114.dp,
-        badgeMinWidth = 82.dp,
-        badgeMinHeight = 34.dp,
-        fontSize = 20.sp,
+        canvasWidth = 44.dp,
+        canvasHeight = 84.dp,
+        badgeMinWidth = 64.dp,
+        badgeMinHeight = 28.dp,
+        fontSize = 16.sp,
         descriptionRes = R.string.radar_vehicle_size_truck
     )
 }
@@ -165,65 +159,33 @@ internal fun RadarTopDownVehicleMarker(
     preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
-    usableHeightPx: Float
+    usableHeightPx: Float,
+    exitProgressState: State<Float>? = null
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
     val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
     val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
-
-    val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
-    val animatedFractionState = animateFloatAsState(
-        targetValue = normalizedY,
-        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
-        label = "topDownTarget_${target.targetId}_pos"
-    )
-    val targetHorizontalFraction = clampRadarHorizontalFraction(
-        RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
-    )
-    val animatedHorizontalFractionState = animateFloatAsState(
-        targetValue = targetHorizontalFraction,
-        animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
-        label = "topDownTarget_${target.targetId}_x"
-    )
-    val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
-    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) TTColor.RadarFullScreenApproachingContent
-    else TTColor.RadarFullScreenFastContent
-    val capsuleShape = RoundedCornerShape(percent = 50)
+    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
+        TTColor.RadarFullScreenApproachingContent
+    } else {
+        TTColor.RadarFullScreenFastContent
+    }
+    val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
+        target = target,
+        maxRangeMeters = maxRangeMeters,
+        has2DLateralData = has2DLateralData,
+        preferredEdgeSide = preferredEdgeSide,
+        trafficOrientation = trafficOrientation,
+        usableWidthPx = usableWidthPx,
+        usableHeightPx = usableHeightPx,
+        labelPrefix = "topDownTarget",
+        exitProgressState = exitProgressState
+    )
 
     Column(
-        modifier = Modifier
-            .layout { measurable, constraints ->
-                val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-                val xFraction = clampRadarHorizontalFraction(animatedHorizontalFractionState.value)
-                val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
-                val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
-                    horizontalFraction = xFraction,
-                    has2DLateralData = has2DLateralData,
-                    preferredEdgeSide = preferredEdgeSide,
-                    usableWidthPx = usableWidthPx,
-                    markerWidthPx = placeable.width,
-                    perspectiveScale = perspectiveScale,
-                    edgeInsetPx = edgeInsetPx
-                )
-                val yOffsetPx = RadarOverlayMath.calculateSmartOverlayVerticalOffsetPx(
-                    normalizedFraction = fraction,
-                    usableHeightPx = usableHeightPx,
-                    markerHeightPx = placeable.height
-                )
-
-                layout(placeable.width, placeable.height) {
-                    placeable.placeRelative(xOffsetPx, yOffsetPx)
-                }
-            }
-            .graphicsLayer {
-                val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-                val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
-                scaleX = perspectiveScale
-                scaleY = perspectiveScale
-            }
+        modifier = placementModifier
             .semantics(mergeDescendants = true) {
                 contentDescription = "$vehicleDesc, $distanceLabel"
             }
@@ -242,42 +204,57 @@ internal fun RadarTopDownVehicleMarker(
                 TopDownSilhouetteKind.TRUCK_OR_BUS -> drawTruckOverhead(baseThreatColor)
             }
         }
+        RadarTopDownDistanceBadge(
+            spec = spec,
+            distanceLabel = distanceLabel,
+            baseThreatColor = baseThreatColor,
+            contentColor = contentColor
+        )
+    }
+}
 
+@Composable
+private fun RadarTopDownDistanceBadge(
+    spec: TopDownVehicleVisualSpec,
+    distanceLabel: String,
+    baseThreatColor: Color,
+    contentColor: Color
+) {
+    val capsuleShape = RoundedCornerShape(percent = 50)
+    Box(
+        modifier = Modifier
+            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
+            .padding(2.dp)
+    ) {
         Box(
             modifier = Modifier
-                .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
-                .padding(2.dp)
+                .widthIn(min = spec.badgeMinWidth)
+                .heightIn(min = spec.badgeMinHeight)
+                .shadow(elevation = 4.dp, shape = capsuleShape, clip = false)
+                .drawBehind {
+                    val radiusPx = size.height / 2f
+                    drawRoundRect(
+                        color = baseThreatColor,
+                        cornerRadius = CornerRadius(radiusPx, radiusPx)
+                    )
+                }
+                .border(
+                    width = 1.5.dp,
+                    color = TTColor.RadarFullScreenMarkerInnerBorder,
+                    shape = capsuleShape
+                ),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .widthIn(min = spec.badgeMinWidth)
-                    .heightIn(min = spec.badgeMinHeight)
-                    .shadow(elevation = 4.dp, shape = capsuleShape, clip = false)
-                    .drawBehind {
-                        val radiusPx = size.height / 2f
-                        drawRoundRect(
-                            color = baseThreatColor,
-                            cornerRadius = CornerRadius(radiusPx, radiusPx)
-                        )
-                    }
-                    .border(
-                        width = 1.5.dp,
-                        color = TTColor.RadarFullScreenMarkerInnerBorder,
-                        shape = capsuleShape
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = distanceLabel,
-                    color = contentColor,
-                    fontSize = spec.fontSize,
-                    fontWeight = FontWeight.ExtraBold,
-                    maxLines = 1,
-                    softWrap = false,
-                    style = TextStyle(fontFeatureSettings = "tnum"),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                )
-            }
+            Text(
+                text = distanceLabel,
+                color = contentColor,
+                fontSize = spec.fontSize,
+                fontWeight = FontWeight.ExtraBold,
+                maxLines = 1,
+                softWrap = false,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+            )
         }
     }
 }
@@ -333,8 +310,8 @@ private fun DrawScope.drawChassisWithDualRim(
     cornerRadius: CornerRadius,
     bodyColor: Color
 ) {
-    val scrimStroke = 3.5.dp.toPx()
-    val borderStroke = 1.5.dp.toPx()
+    val scrimStroke = 3.dp.toPx()
+    val borderStroke = 1.25.dp.toPx()
     drawRoundRect(
         color = TTColor.RadarFullScreenMarkerScrim,
         topLeft = topLeft,
