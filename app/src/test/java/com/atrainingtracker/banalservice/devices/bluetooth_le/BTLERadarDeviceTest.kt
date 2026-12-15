@@ -40,6 +40,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarAudioSnoozeState
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
@@ -2646,6 +2647,139 @@ class BTLERadarDeviceTest {
             assertEquals("FFAA", rows[7].payloadHex)
             assertEquals(0, rows[7].targetCount)
         } finally {
+            RadarRawTelemetryRecorder.stopActiveSession()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            RadarRawTelemetryRecorder.resetClockProvidersForTest()
+            tempDir.deleteRecursively()
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-105.3")
+    fun processV2Targets_stabilizesPublishedStateWhilePreservingRawWindowAggregatorAndSidecar_tstTrk105_3() {
+        val tempDir = java.nio.file.Files.createTempDirectory("btle_radar_stab").toFile()
+        val targetFile = java.io.File(tempDir, "2026-12-15_020000.radar_raw.csv.gz")
+        val recorder = RadarRawTelemetryRecorder(
+            targetFile = targetFile,
+            metadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L),
+            fileBaseName = "2026-12-15_020000"
+        )
+        var nowMs = 50_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        try {
+            RadarPoseTrailStore.clear()
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { nowMs * 1_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_000_000L + nowMs }
+            recorder.start()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+
+            // Populate handlebar straight trail with active yaw rate (0.35 rad/s) so far-range spikes are heavily damped
+            for (i in 0..30) {
+                RadarPoseTrailStore.recordPose(
+                    timestampMs = nowMs - (30 - i) * 40L,
+                    eastM = i * 0.32,
+                    northM = 0.0,
+                    headingRad = 0.0,
+                    speedMps = 8.0,
+                    yawRateRadPs = 0.35,
+                    carriageMode = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            }
+
+            val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+            radarDevice.setBluetoothGattForTesting(mockGatt)
+            radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+            fun buildV2Payload(targetId: Int, latDm: Int, rangeDm: Int): ByteArray {
+                val packed = (latDm and 0x7FF) or ((rangeDm and 0x1FFF) shl 11)
+                return byteArrayOf(
+                    0x00, 0x00,
+                    targetId.toByte(), 0x17,
+                    (packed and 0xFF).toByte(),
+                    ((packed ushr 8) and 0xFF).toByte(),
+                    ((packed ushr 16) and 0xFF).toByte(),
+                    16, 8, (-20).toByte(), 0x80.toByte() // 0x80 sentinel speedX
+                )
+            }
+
+            val v2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { v2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+
+            // 1. Prime targetId=5 at 80 m, lateral 0.0 m
+            val payload1 = buildV2Payload(5, 0, 800)
+            every { v2Char.value } returns payload1
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            val state1 = RadarStateRepository.getState()
+            assertEquals(1, state1.targets.size)
+            assertEquals(0.0f, state1.targets[0].lateralOffsetMeters!!, 0.05f)
+            assertEquals(LaneState.IN_RIDER_LANE, state1.targets[0].laneState)
+
+            // 2. Single-frame curve/multipath glitch (+3.5 m at 80 m) -> parseV2ThreatPacket & raw sidecar keep raw +3.5 m,
+            //    while published RadarStateRepository target is stabilized (< 0.6 m, stays IN_RIDER_LANE)
+            nowMs += 166L
+            val payloadGlitch = buildV2Payload(5, 35, 800)
+            val parsedRaw = BTLERadarDevice.parseV2ThreatPacket(payloadGlitch)
+            assertEquals("parseV2ThreatPacket must remain pure raw", 3.5f, parsedRaw!![0].lateralOffsetMeters!!, 0.05f)
+            every { v2Char.value } returns payloadGlitch
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            val stateGlitch = RadarStateRepository.getState()
+            assertTrue(
+                "Published stabilized lateral must dampen 80m glitch (< 0.60 m, was ${stateGlitch.targets[0].lateralOffsetMeters})",
+                kotlin.math.abs(stateGlitch.targets[0].lateralOffsetMeters!!) < 0.60f
+            )
+            assertEquals(LaneState.IN_RIDER_LANE, stateGlitch.targets[0].laneState)
+
+            // 3. Close pass <= 3.0 m (targetId=6 at 2.5 m, raw lateral -1.6 m after prior 0.0 m at 5.0 m):
+            //    RadarWindowAggregator MUST latch raw zero-lag RADAR_PASSING_DISTANCE_m (~1.6 m), NOT lagged filtered value!
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(6, 0, 50)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(6, -16, 25)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            // Trigger 1 Hz window latch at >= 1000 ms later with authentic RearVue 2-byte idle clear frame (0x02, 0x00)
+            nowMs += 1_050L
+            every { v2Char.value } returns byteArrayOf(0x02, 0x00)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            val passingSensor = radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m)
+            val latchedPassing = (passingSensor?.value as? Number)?.toDouble()
+            assertNotNull("Close pass <= 3.0 m must latch RADAR_PASSING_DISTANCE_m", latchedPassing)
+            assertEquals("RADAR_PASSING_DISTANCE_m must use raw zero-lag 1.6 m offset", 1.6, latchedPassing!!, 0.08)
+
+            // 4. Verify lifecycle resets clear RadarLateralStabilizer state cleanly (fallbackToV1, watchdog, accumulators, disconnect)
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(9, 0, 300)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            assertTrue(radarDevice.lateralStabilizerForTesting.activeTrackCountForTest() >= 1)
+
+            val mockService = mockk<BluetoothGattService>(relaxed = true)
+            radarDevice.fallbackToV1(mockGatt, mockService)
+            assertEquals("fallbackToV1 must clear stabilizer tracks", 0, radarDevice.lateralStabilizerForTesting.activeTrackCountForTest())
+
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(9, 0, 300)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            assertTrue(radarDevice.lateralStabilizerForTesting.activeTrackCountForTest() >= 1)
+            radarDevice.watchdogRunnableForTesting.run()
+            assertEquals("Watchdog timeout must clear stabilizer tracks", 0, radarDevice.lateralStabilizerForTesting.activeTrackCountForTest())
+
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(9, 0, 300)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            assertTrue(radarDevice.lateralStabilizerForTesting.activeTrackCountForTest() >= 1)
+            radarDevice.onAccumulatorsReset()
+            assertEquals("onAccumulatorsReset must clear stabilizer tracks", 0, radarDevice.lateralStabilizerForTesting.activeTrackCountForTest())
+
+            // 5. Verify raw sidecar recorded unmodified raw +3.5 m glitch value
+            RadarRawTelemetryRecorder.stopActiveSession()
+            val rows = java.io.FileInputStream(targetFile).use { fis ->
+                java.util.zip.GZIPInputStream(fis).bufferedReader(java.nio.charset.StandardCharsets.UTF_8).readLines()
+            }.drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }
+            val glitchRow = rows.firstOrNull { it.targetId == 5 && (it.lateralOffsetMeters ?: 0f) > 3.0f }
+            assertNotNull("RadarRawTelemetryRecorder sidecar must preserve raw unmodified +3.5 m V2 lateral", glitchRow)
+            assertEquals(3.5f, glitchRow!!.lateralOffsetMeters!!, 0.05f)
+        } finally {
+            RadarPoseTrailStore.clear()
             RadarRawTelemetryRecorder.stopActiveSession()
             RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
             RadarRawTelemetryRecorder.resetClockProvidersForTest()

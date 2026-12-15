@@ -18,8 +18,10 @@
 
 package com.atrainingtracker.trainingtracker.audio.radar
 
+import com.atrainingtracker.banalservice.devices.radar.LaneState
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -162,5 +164,45 @@ class RadarSpatialAudioMathTest {
 
         // Already passing
         assertFalse(RadarSpatialAudioMath.isLaneChangeToSafePassing(-2.0f, -2.2f, RadarTrafficOrientation.RIGHT_HAND))
+    }
+
+    @Test
+    @Tst("TST-TRK-105.3")
+    fun computeStereoGains_honorsInRiderLaneHysteresisAndPreservesUnknownCompatibility_tstTrk105_3() {
+        // Hysteresis IN_RIDER_LANE forces centered (1.0, 1.0) even at -1.15 m (inside 0.80..1.20 m dead-band)
+        val inLaneDeadBand = RadarSpatialAudioMath.computeStereoGains(
+            lateralOffsetMeters = -1.15f,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            laneState = LaneState.IN_RIDER_LANE
+        )
+        assertEquals(1.0f, inLaneDeadBand.first, 0.001f)
+        assertEquals(1.0f, inLaneDeadBand.second, 0.001f)
+
+        // CHANGING_LANE or PASSING_LANE at -1.25 m pans smoothly using offset interpolation
+        val changing = RadarSpatialAudioMath.computeStereoGains(
+            lateralOffsetMeters = -1.25f,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            laneState = LaneState.CHANGING_LANE
+        )
+        assertEquals(1.0f, changing.first, 0.001f)
+        assertEquals(0.60f, changing.second, 0.001f)
+
+        // Legacy/V1 callers passing UNKNOWN or null keep full backward compatibility
+        val unknownPan = RadarSpatialAudioMath.computeStereoGains(
+            lateralOffsetMeters = -2.0f,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            laneState = LaneState.UNKNOWN
+        )
+        assertEquals(1.0f, unknownPan.first, 0.001f)
+        assertEquals(0.20f, unknownPan.second, 0.001f)
+
+        // Non-finite lateral offset returns centered stereo safely
+        val nanGains = RadarSpatialAudioMath.computeStereoGains(
+            lateralOffsetMeters = Float.NaN,
+            trafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+            laneState = LaneState.PASSING_LANE
+        )
+        assertEquals(1.0f, nanGains.first, 0.001f)
+        assertEquals(1.0f, nanGains.second, 0.001f)
     }
 }

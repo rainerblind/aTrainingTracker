@@ -34,6 +34,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.location.LocationCompat
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
+import com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -2250,6 +2251,77 @@ class AttFusedDeviceTest {
             assertEquals("Genuine standstill must clamp EKF speed to 0.0 m/s (ATT-10463)", 0.0, ctrl.currentFusedSpeedMps, 1e-6)
         } finally {
             device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-105.3")
+    fun poseTrailPublishing_interleavedGyroGnssAndLifecycleClears_tstTrk105_3() {
+        RadarPoseTrailStore.clear()
+        val device = TestableAttFusedDevice()
+        try {
+            val ctrl = device.horizontalController
+            val g = 9.81f
+            val degLat = 1.0 / 111_111.0
+            val lat0 = 48.5200
+            val lon0 = 9.0550
+            var tMs = 10_000L
+            fakeMonoMs = tMs
+
+            // Ride north at 8.0 m/s with 50 Hz handlebar IMU and 1 Hz GNSS fixes
+            for (sec in 0..8) {
+                for (k in 0 until 50) {
+                    tMs += 20L
+                    fakeMonoMs = tMs
+                    ctrl.ingestAccelerometer(floatArrayOf(0.05f, g, 0.05f), tMs)
+                    ctrl.ingestGyroEvent(floatArrayOf(0.0f, 0.0f, 0.02f), tMs * 1_000_000L, tMs)
+                }
+                val loc = createMutableMockLocation(lat0 + (sec * 8.0) * degLat, lon0, 8.0f, 4.0f, tMs)
+                device.onLocationChanged(loc)
+            }
+
+            // Interleaved 50 Hz gyro pose runs 240 ms ahead of a slightly older 1 Hz GNSS pose -> trail MUST stay intact!
+            val crumbsBefore = RadarPoseTrailStore.buffer.breadcrumbCountForTest()
+            assertTrue("Riding at 8 m/s must populate RadarPoseTrailStore breadcrumbs (was $crumbsBefore)", crumbsBefore >= 15)
+            RadarPoseTrailStore.recordPose(
+                timestampMs = tMs - 240L,
+                eastM = 0.0,
+                northM = 60.0,
+                headingRad = kotlin.math.PI / 2.0,
+                speedMps = 8.0,
+                yawRateRadPs = 0.0,
+                carriageMode = com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+            assertEquals(
+                "Interleaved 240 ms lagged GNSS pose must NOT clear breadcrumb trail",
+                crumbsBefore,
+                RadarPoseTrailStore.buffer.breadcrumbCountForTest()
+            )
+
+            // Pause-resume clears trail cleanly
+            ctrl.onPauseResumed()
+            assertEquals("onPauseResumed must clear RadarPoseTrailStore", 0, RadarPoseTrailStore.buffer.breadcrumbCountForTest())
+
+            // Repopulate then verify horizontalController.reset() clears trail strictly after ekf.reset()
+            for (i in 1..10) {
+                tMs += 200L; fakeMonoMs = tMs
+                device.onLocationChanged(createMutableMockLocation(lat0 + (10 + i) * 8.0 * degLat, lon0, 8.0f, 4.0f, tMs))
+            }
+            assertTrue(RadarPoseTrailStore.buffer.breadcrumbCountForTest() > 0)
+            ctrl.reset()
+            assertEquals("horizontalController.reset() must clear RadarPoseTrailStore", 0, RadarPoseTrailStore.buffer.breadcrumbCountForTest())
+
+            // Repopulate then verify shutDown() clears trail cleanly
+            for (i in 1..6) {
+                tMs += 200L; fakeMonoMs = tMs
+                device.onLocationChanged(createMutableMockLocation(lat0 + (25 + i) * 8.0 * degLat, lon0, 8.0f, 4.0f, tMs))
+            }
+            assertTrue(RadarPoseTrailStore.buffer.breadcrumbCountForTest() > 0)
+            device.shutDown()
+            assertEquals("shutDown() must clear RadarPoseTrailStore", 0, RadarPoseTrailStore.buffer.breadcrumbCountForTest())
+        } finally {
+            device.shutDown()
+            RadarPoseTrailStore.clear()
         }
     }
 

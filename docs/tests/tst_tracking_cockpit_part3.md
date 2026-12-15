@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.17  
+**Version**: 1.0.20  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 6
+**Total Tests**: 7
 
 ---
 
@@ -135,6 +135,31 @@
 
 ---
 
+### TST-TRK-105: **Continuous Radar Lateral Stabilization, Adaptive Filtering & Smooth Horizontal Overlay Verification Suite (`ATT-10548`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10548` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-105` (`REQ-TRK-105.1`–`REQ-TRK-105.4`)
+- **Component**: `RadarPoseTrailBuffer.kt`, `RadarLateralStabilizer.kt`, `AttFusedHorizontalController.kt`, `AttFusedDevice.kt`, `BTLERadarDevice.java`, `RadarWindowAggregator.kt`, `RadarSpatialAudioMath.kt`, `RadarAlertManager.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`
+- **Test Methods (`@Tst("TST-TRK-105.*")`)**:
+  - `RadarPoseTrailBufferTest#projectTargetToRoadFrame_gentleCurveSBendWeaveLatencyTauAndHairpinWindow_tstTrk105_1`
+  - `RadarPoseTrailBufferTest#projectTargetToRoadFrame_gracefulBypassLowSpeedPocketStaleShortTrailResetAndNaN_tstTrk105_1`
+  - `RadarPoseTrailBufferTest#projectTargetToRoadFrame_curveBoundaryOvershootPastTrailEnds_returnsNullInsteadOfPhantomLateral_tstTrk105_1`
+  - `RadarLateralStabilizerTest#stabilizeTargets_curveSuppressionCloseRangeOvertakeLatencySentinelSpeedXAndLaneHysteresis_tstTrk105_2`
+  - `RadarLateralStabilizerTest#stabilizeTargets_staleTrackPruningRangeJumpResetAndDegradedFallback_tstTrk105_2`
+  - `BTLERadarDeviceTest#processV2Targets_stabilizesPublishedStateWhilePreservingRawWindowAggregatorAndSidecar_tstTrk105_3`
+  - `AttFusedDeviceTest#poseTrailPublishing_interleavedGyroGnssAndLifecycleClears_tstTrk105_3`
+  - `RadarSpatialAudioMathTest#computeStereoGains_honorsInRiderLaneHysteresisAndPreservesUnknownCompatibility_tstTrk105_3`
+  - `RadarAlertManagerTest#laneStateHysteresis_smoothPullOutTickFiringRearmHysteresisAndThreeSiteStereoPanning_tstTrk105_3`
+  - `RadarEdgeOverlayTest#smartOverlayAndCompactStrip_animateHorizontalXContinuouslyAcrossMidTweenWithoutSnappingOrNaNCrash_tstTrk105_4`
+  - `RadarEdgeOverlayTest#captureAtt10548SmartOverlayEvidenceCompositePngs_tstTrk105_4`
+  - `RadarTopDownVehicleMarkerTest#topDownVehicleMarker_animatesHorizontalXContinuouslyAcrossMidTweenAndPreserves1DEdge_tstTrk105_4`
+- **Test Description**:
+  1. *Breadcrumb-Trail Road-Frame Projection, Interleaved Multi-Stream Skew & Graceful Degradation (`TST-TRK-105.1` — `RadarPoseTrailBufferTest`)*: Verify exact ENU world projection ($P_t = P_r - d\hat{f} + x\hat{r}$) and directed forward segment right-normal cross-track distance across gentle curves ($R = 40\text{ m}, 50\text{ m}$), S-bends, and `4–5°` steering weaves at `20–100 m` (following vehicle stays near `0 m`, `|x_road| < 0.3 m` despite `4.0 m` raw chord sweep); verify latency compensation at $t_{\text{now}} - \tau$ (`tau = 0..500 ms`, default `150 ms`) with shortest-angle `headingRad` wrap across `±π`; verify bounded arc-length search window rejects opposite branches in `R = 10 m` `180°` hairpins; verify interleaved `50 Hz` gyro timestamps ahead of `1 Hz` GNSS by `150–400 ms` (`0 < latestTs - ts <= 2_000 ms`) drop safely without wiping the trail while genuine clock rewinds (`> 2_000 ms`) auto-clear; verify safe bypass (`null`, `0` crashes/`NaN`) when speed `< 1.5 m/s`, `carriageMode != BIKE_HANDLEBAR` (pocket/handheld/stationary/unknown), pose stale `> 1.5 s`, trail span `< d_euclid`, non-finite inputs, or `clear()` on reset/pause-resume/reanchor.
+  2. *Per-Target Range- & Yaw-Adaptive 1D Kalman Filter, Sentinel `speedX`, Stale Pruning & Direct Multi-Band Lane Hysteresis (`TST-TRK-105.2` — `RadarLateralStabilizerTest`)*: Verify $R(d, \omega) = \sigma_0^2 + (d\sigma_\theta)^2 + c_\omega(\omega d)^2$ heavily damps far/high-yaw curve noise at `20–100 m` while converging a `1.5–2.0 m` close-range overtake pull-out at `15–30 m` into the passing lane within `0.3–0.5 s` (`6 Hz` frames) with `lateralSpeedMps == null` (`0x80` sentinel); verify symmetric `LaneState` Schmitt hysteresis (`0.80/1.20 m` and `2.00/2.40 m`, including direct `IN_RIDER_LANE -> PASSING_LANE` at `> 2.40 m` and `PASSING_LANE -> IN_RIDER_LANE` at `< 0.80 m`) eliminates boundary ping-pong; verify stale track pruning (`> 2000 ms`), range-jump (`> 25 m`) ID reuse reset, and graceful Layer-2+3 operation when Layer 1 is bypassed (`omega = 0` for non-handlebar/low-speed).
+  3. *Raw Close-Pass Clearance (`<= 3.0 m`), Raw Sidecar Fidelity, Multi-Stream Pose Lifecycle & Smooth Pull-Out Audio Stability (`TST-TRK-105.3` — `BTLERadarDeviceTest`, `AttFusedDeviceTest`, `RadarSpatialAudioMathTest`, `RadarAlertManagerTest`)*: Verify `BTLERadarDevice` publishes stabilized targets to `RadarStateRepository` while feeding raw decoded targets to `RadarWindowAggregator` (unbiased low-lag `RADAR_PASSING_DISTANCE_m` at `rangeMeters <= 3.0 m`) and `RadarRawTelemetryRecorder` (unmodified `.radar_raw.csv.gz`), preserving raw `parseV2ThreatPacket()` and resetting stabilizer on `fallbackToV1()`/disconnect/watchdog/accumulator reset; verify `AttFusedDevice`/`AttFusedHorizontalController` preserves trail across interleaved `50 Hz` gyro + `150–400 ms`-lagged `1 Hz` GNSS fixes, skips stale `preResolvedFallback` blackout fixes, publishes poses strictly outside `ekf` lock, and clears trail strictly post-`ekf.reset()`/pause-resume/reanchor/disable/shutdown; verify `RadarSpatialAudioMath` & `RadarAlertManager` forward `target.laneState` to all 3 live `computeStereoGains()` call sites, fire `REQ-TRK-065.3` lane-change tick once on smooth 6-Hz Kalman pull-outs (`0.0 -> -0.6 -> -1.25 -> -1.75 -> -2.0 m`) via `wasInRiderLane` latching, gate `hasTriggeredTick = false` re-arming on `laneState` hysteresis (`0.95–1.05 m` in `CHANGING_LANE` does not re-arm), and preserve `LaneState.UNKNOWN` callers.
+  4. *Smooth Continuous Horizontal `X` Animation, `Rule 8.5` Visual Screenshots & Governance Contracts (`TST-TRK-105.4` — `RadarEdgeOverlayTest`, `RadarTopDownVehicleMarkerTest`, Contract Suites)*: Verify Robolectric Compose animation advancement across mid-tween frames confirms continuous smooth horizontal `X` gliding (no instantaneous jump, no discrete column snapping, finite/NaN-safe clamping, preserved 1D V1/ANT+ edge alignment & touch pass-through) across `RadarTopDownVehicleMarker`, `RadarFullScreenVehicleMarker`, and `RadarVerticalRailTargetDot`; capture Light/Dark Smart Overlay PNG screenshots (`docs/engineering/walkthroughs/img/ATT-10548_*.png`) and inspect via `read_file` (`Rule 8.5`); verify LoC ceilings (`BTLERadarDevice.java <= 1,500`, all new/modified files `<= 1,500`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `:app:detekt` (`0`), and `:app:pmdMain` (`0` new).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -157,3 +182,6 @@
 | `1.0.15` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Promoted `TST-FIL-087` (`.1`–`.3`) to `[Verified]` with 3 passing `@Tst("TST-FIL-087.*")` methods (`55/55 PASS` across 7 unit/corpus/contract suites incl. `#8` GCTB `r = 0.633` via decoupled `outBalanceResult`, `#9` `bias = +1.19 ms` / `MAE = 11.34 ms` / `rH10 = 0.352` / `rV = -0.257` / `rSlp = +0.006`, `#8` `bias = -2.46 ms` / `MAE = 6.81 ms` / `rH10 = 0.324` / `rV = -0.141` / `rSlp = +0.049`, `#55` `mean = 266.4 ms` / `rV = -0.128` / `rSlp = +0.057`, `:app:detekt` `0`, `emulator-5554` smoke `APP_PID=5127` / `CRASH_LOG=NONE`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10480/`). |
 | `1.0.16` | 2026-12-14 | Lane 2 Author (`ATT-10480`, `--as agent1`) | `ATT-10480` | Stage 6 Bounce 1/5 healing on `[Verified]` `TST-FIL-087` (`.1`, `.3`): verified Cavagna positive-impulse `computeImpulseFlightGctMs()` + `C^0` asymmetric `0.95`/`0.42` skid-suppression/uphill-rescue fusion across `55/55 PASS` (`:app:detekt` `0`) and all 4 real paired runs including `2026-12-12_135458` (`n=3,756`, `phoneMean=239.0 ms`, `h10Mean=244.3 ms`, `bias=-5.30 ms`, `MAE=8.66 ms`, `rH10=+0.410`, `rV=-0.292`, `rSlp=+0.101`, `voR=0.930`, `0` leaks), `#9` (`bias=0.00 ms`, `MAE=11.31 ms`, `rH10=+0.258`, `rV=-0.544`, `rSlp=+0.194`), `#8` (`bias=-0.86 ms`, `MAE=7.02 ms`, `rH10=+0.288`, `rV=-0.051`, `rSlp=+0.042`, GCTB `r=0.633`), and `#55` (`mean=252.5 ms`, `bias=-0.39 ms`, `MAE=10.01 ms`, `rV=-0.578`, `rSlp=+0.299`), and refreshed SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10480/`). |
 | `1.0.17` | 2026-12-15 | Lane 2 Author (`ATT-10557`, `--as agent1`) | `ATT-10557` | Promoted `TST-TRK-104` (`.1`–`.5`) to `[Verified]` after `51/51 PASS` across `SportTypeSelectorUiTest` (`4/4`), `ControlTrackingViewModelTest` (`29/29`), `SportTypeSelectorContractTest` (`2/2`), `ControlTrackingLayoutContractTest` (`4/4`), and `TranslationParityTest` (`12/12`), `:app:detekt` (`0`), Light EN (`100%`) / Dark DE (`130%`) PNG inspection (`ATT-10557_*.png`), live `emulator-5554` verification (`PID=15370`, `CRASH_LOG=NONE`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10557/`). |
+| `1.0.18` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Added `[Planned]` `TST-TRK-105` (`.1`–`.4`, symmetric with `REQ-TRK-105`, `10` planned `@Tst("TST-TRK-105.*")` methods + Robolectric/Compose `Rule 8.5` screenshot verification) for continuous radar lateral stabilization and smooth horizontal overlay animation (`N/A - 0 string changes`). |
+| `1.0.19` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Gate 3 (`ATT-10567`) Rev 1 alignment on `[Planned]` `TST-TRK-105` (`.1`–`.3`): added interleaved `50 Hz` gyro vs `150–400 ms`-lagged `1 Hz` GNSS skew test (`<= 2 s` drop vs `> 2 s` rewind clear), `preResolvedFallback` skip & post-`ekf.reset()` clear ordering, `wasInRiderLane` smooth 6-Hz pull-out tick firing + hysteresis-gated re-arm + 3-site `computeStereoGains()` `laneState` coverage, direct multi-band Schmitt transitions, and `BTLERadarDevice.fallbackToV1()` reset (`N/A - 0 string changes`). |
+| `1.0.20` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Promoted `TST-TRK-105` (`.1`–`.4`) to `[Verified]` with grounded `RadarPoseTrailBuffer.kt` and `RadarLateralStabilizer.kt`, `11` passing `@Tst("TST-TRK-105.*")` methods (`232/232 PASS` across 10 targeted suites, `:app:detekt` `0`, `:app:pmdMain` `0` new), Light EN + Dark DE Compose `Rule 8.5` screenshots + live `emulator-5554` verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10548/`). |

@@ -20,6 +20,7 @@ package com.atrainingtracker.banalservice.devices
 
 import android.content.Context
 import android.location.Location
+import com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore
 import com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel
 import com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
 import com.atrainingtracker.banalservice.odometry.AttFusedColdStartHelper
@@ -62,7 +63,7 @@ import kotlin.math.sqrt
  * invokes vertical-controller locks while holding them. Exposes lock-free `@Volatile`
  * [currentCarriageMode] and [currentFusedSpeedMps] for 3D vertical coupling.
  */
-@Suppress("MagicNumber", "TooGenericExceptionCaught", "ReturnCount")
+@Suppress("MagicNumber", "TooGenericExceptionCaught", "ReturnCount", "LargeClass")
 class AttFusedHorizontalController(
     private val context: Context,
     elapsedRealtimeNanosProvider: () -> Long,
@@ -114,18 +115,6 @@ class AttFusedHorizontalController(
         private const val MIN_GYRO_DT_SEC = 0.0001; private const val MAX_GYRO_DT_SEC = 0.5
         private const val DOPPLER_HEADING_STD_DEG = 5.0; private const val MIN_ANCHOR_POS_VAR_M2 = 25.0
     }
-
-    private data class TangentAnchor(val lat: Double, val lon: Double, val newlyAnchored: Boolean)
-    private data class EkfStepSnapshot(
-        val gnssAccepted: Boolean, val clusterSnapped: Boolean, val coldStartAnchorRefined: Boolean,
-        val residualMeters: Double, val fusedEast: Double, val fusedNorth: Double,
-        val dEast: Double, val dNorth: Double, val fusedHeadingRad: Double,
-        val fusedSpeed: Double, val fusedBearing: Double, val fusedPosVar: Double
-    )
-    private data class YawPredictOutcome(
-        val speedAfterPredict: Double, val shouldFreezeEkf: Boolean, val didZupt: Boolean,
-        val outageDrResult: LocationFusionResult? = null
-    )
 
     val ekf = UnicycleOdometryEkf(recordSnapshots = false)
     internal val pocketWalkingPdr = PocketWalkingPdrEstimator()
@@ -384,7 +373,7 @@ class AttFusedHorizontalController(
         val anchor = resolveOrInitTangentAnchor(inp.lat, inp.lon, inp.acc, inp.timestampMs, isStat)
             ?: return handleUnanchoredLocation(isStat, inp.timestampMs, inp.rawAltitudeM, activeMode)
         if (anchor.newlyAnchored) {
-            coldStartHelper.recordInitialAnchor(inp.acc)
+            RadarPoseTrailStore.clear(); coldStartHelper.recordInitialAnchor(inp.acc)
             kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = false)
         }
         return finishAnchoredLocationStep(
@@ -502,7 +491,7 @@ class AttFusedHorizontalController(
     /** Re-inflates EKF covariance and resets heading anchors strictly outside `ekf` lock (`REQ-FIL-071.2`). */
     fun onPauseResumed(timestampMs: Long = timestampNormalizer.currentMonotonicMs()) {
         synchronized(ekf) { ekf.inflateCovarianceForPauseResume(timestampMs = timestampMs); outageZuptApplied = false }
-        coldStartHelper.resetHeadingAnchor(); canopyRecoveryHelper.clearChordAnchor()
+        RadarPoseTrailStore.clear(); coldStartHelper.resetHeadingAnchor(); canopyRecoveryHelper.clearChordAnchor()
         stationarySinceMs = Long.MIN_VALUE; lastFreshMovingGnssTimestampMs = Long.MIN_VALUE
         outageZeroSpeedPublished = false; carriageCoordinator.clearLocomotionCorroborationCache()
         kinematicDistanceIntegrator.onStationaryOrPaused(armPostPauseHold = true)
@@ -522,7 +511,7 @@ class AttFusedHorizontalController(
         lastRawGnssTimestampMs = Long.MIN_VALUE; lastFreshMovingGnssTimestampMs = Long.MIN_VALUE
         outageZeroSpeedPublished = false; currentFusedSpeedMps = 0.0; lastActiveWriteMs = Long.MIN_VALUE
         lastCalibLat = null; lastCalibLon = null; lastCalibAlt = null; lastCalibRevolutions = null
-        synchronized(ekf) { ekf.reset(); outageZuptApplied = false }
+        synchronized(ekf) { ekf.reset(); outageZuptApplied = false }; RadarPoseTrailStore.clear()
     }
 
     fun classifyEvaluationCountForTest(): Int = carriageCoordinator.classifyEvaluationCountForTest()
@@ -587,7 +576,8 @@ class AttFusedHorizontalController(
             wheelState.isAnyWheelFreshlyMoving || footPodMoving, poorAnchorAcc
         )
         recordDistanceAndYawPostStep(
-            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive, baselineEst != null
+            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive, baselineEst != null,
+            preResolvedFallback == null, activeMode
         )
         if (!snap.gnssAccepted && (isStationary || snap.fusedSpeed <= SPEED_ZERO_THRESHOLD)) {
             currentFusedSpeedMps = 0.0; host.onPublishStationaryZeroSpeed()
@@ -602,8 +592,13 @@ class AttFusedHorizontalController(
     @Suppress("LongParameterList")
     private fun recordDistanceAndYawPostStep(
         snap: EkfStepSnapshot, coldStart: ColdStartDecision, effAcc: Double, timestampMs: Long,
-        isStationary: Boolean, wheelSuppresses6B: Boolean, hasBaselineEst: Boolean
+        isStationary: Boolean, wheelSuppresses6B: Boolean, hasBaselineEst: Boolean,
+        recordPoseTrail: Boolean, activeMode: PhoneCarriageMode
     ) {
+        if (recordPoseTrail) RadarPoseTrailStore.recordPose(
+            timestampNormalizer.currentMonotonicMs(), snap.fusedEast, snap.fusedNorth,
+            snap.fusedHeadingRad, snap.fusedSpeed, host.currentYawRateValue(), activeMode
+        )
         val isDistPaused = host.isDistanceAccumulationPaused() || host.isIndoorMode()
         val allowCatchUp = snap.gnssAccepted && !coldStart.decouplePositionVelocity &&
             !snap.clusterSnapped && !snap.coldStartAnchorRefined
@@ -888,7 +883,7 @@ class AttFusedHorizontalController(
                 outageZeroSpeedPublished = true; host.onPublishStationaryZeroSpeed()
             }
         }
-        integrateKinematicYawStep(outcome, dtSec, timestampMs, mode, wheelState, extMoving)
+        integrateKinematicYawStep(outcome, dtSec, timestampMs, mode, wheelState, extMoving, yawForEkf)
         if (outcome.outageDrResult != null && !host.isStationaryPinned() && !host.isIndoorMode()) {
             host.onPublishOutageDeadReckonedLocation(outcome.outageDrResult)
         }
@@ -935,14 +930,22 @@ class AttFusedHorizontalController(
                 drResult = buildOutageDrResult(refLat, refLon, ekf, timestampMs, mode, EARTH_RADIUS_METERS)
             }
         }
-        YawPredictOutcome(ekf.speedMps.also { currentFusedSpeedMps = it }, freeze, didZupt, drResult)
+        YawPredictOutcome(
+            ekf.speedMps.also { currentFusedSpeedMps = it }, freeze, didZupt, drResult,
+            ekf.eastMeters, ekf.northMeters, ekf.headingRad
+        )
     }
 
     private fun integrateKinematicYawStep(
         outcome: YawPredictOutcome, dtSec: Double, timestampMs: Long,
-        mode: PhoneCarriageMode, wheelState: WheelSpeedFreshnessTracker.WheelFreshnessState, extMoving: Boolean
+        mode: PhoneCarriageMode, wheelState: WheelSpeedFreshnessTracker.WheelFreshnessState,
+        extMoving: Boolean, yawForEkf: Double
     ) {
         if (!hasValidGnssAnchor) return
+        RadarPoseTrailStore.recordPose(
+            timestampMs, outcome.eastM, outcome.northM, outcome.headingRad,
+            outcome.speedAfterPredict, yawForEkf, mode
+        )
         val statByClass = mode.profile.forceStationaryPinning &&
             !extMoving && outcome.speedAfterPredict <= MOVING_GNSS_THRESHOLD_MPS
         val isStat = host.isStationaryPinned() || host.isIndoorMode() || statByClass || outcome.shouldFreezeEkf
@@ -975,9 +978,25 @@ class AttFusedHorizontalController(
         synchronized(ekf) { ekf.unlockHeadingCovariance(timestampMs = timestampMs) }
         coldStartHelper.resetHeadingAnchor(); canopyRecoveryHelper.clearChordAnchor()
     }
-    private fun computeVectorNorm3(v: FloatArray): Double =
-        sqrt(v[0].toDouble() * v[0] + v[1].toDouble() * v[1] + v[2].toDouble() * v[2])
 }
+
+private data class TangentAnchor(val lat: Double, val lon: Double, val newlyAnchored: Boolean)
+
+private data class EkfStepSnapshot(
+    val gnssAccepted: Boolean, val clusterSnapped: Boolean, val coldStartAnchorRefined: Boolean,
+    val residualMeters: Double, val fusedEast: Double, val fusedNorth: Double,
+    val dEast: Double, val dNorth: Double, val fusedHeadingRad: Double,
+    val fusedSpeed: Double, val fusedBearing: Double, val fusedPosVar: Double
+)
+
+private data class YawPredictOutcome(
+    val speedAfterPredict: Double, val shouldFreezeEkf: Boolean, val didZupt: Boolean,
+    val outageDrResult: AttFusedHorizontalController.LocationFusionResult? = null,
+    val eastM: Double = 0.0, val northM: Double = 0.0, val headingRad: Double = 0.0
+)
+
+private fun computeVectorNorm3(v: FloatArray): Double =
+    sqrt(v[0].toDouble() * v[0] + v[1].toDouble() * v[1] + v[2].toDouble() * v[2])
 
 @Suppress("LongParameterList")
 private fun buildOutageDrResult(

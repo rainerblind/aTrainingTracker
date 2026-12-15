@@ -3103,6 +3103,253 @@ class RadarEdgeOverlayTest {
         )
     }
 
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun smartOverlayAndCompactStrip_animateHorizontalXContinuouslyAcrossMidTweenWithoutSnappingOrNaNCrash_tstTrk105_4() {
+        // Pure math overload handles NaN / Inf horizontalFraction cleanly
+        val nanX = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            horizontalFraction = Float.NaN,
+            has2DLateralData = true,
+            preferredEdgeSide = RadarEdgeSide.RIGHT,
+            usableWidthPx = 400f,
+            markerWidthPx = 60
+        )
+        assertEquals(170, nanX)
+
+        // 1. Smart Overlay COMPACT_BADGE + COMPACT_STRIP continuous mid-tween horizontal X glide
+        var lateralOffset by mutableStateOf(0.0f)
+        var mode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(400.dp).height(500.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = RadarState(
+                            connectionState = RadarConnectionState.CONNECTED,
+                            overallThreatLevel = ThreatLevel.APPROACHING,
+                            targets = listOf(
+                                RadarTarget(
+                                    targetId = 42,
+                                    rangeMeters = 45f,
+                                    approachSpeedMps = 12f,
+                                    threatLevel = ThreatLevel.APPROACHING,
+                                    lateralOffsetMeters = lateralOffset,
+                                    laneState = if (lateralOffset < -1.2f) LaneState.PASSING_LANE else LaneState.IN_RIDER_LANE,
+                                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                                )
+                            ),
+                            source = RadarSource.BLE
+                        ),
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = mode,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        val startBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val startCenterX = (startBounds.left.value + startBounds.right.value) / 2f
+
+        // Smooth pull-out from 0.0 m -> -2.4 m: mid-tween at +80 ms must sit strictly between start and settled X
+        composeTestRule.runOnIdle { lateralOffset = -2.4f }
+        // Flush snapshot & recompose -> Animatable starts at t=0 on first frame -> +90 ms samples mid-tween
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(90L)
+        val midBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val midCenterX = (midBounds.left.value + midBounds.right.value) / 2f
+
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        val endBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val endCenterX = (endBounds.left.value + endBounds.right.value) / 2f
+
+        assertTrue(
+            "Target moving from 0.0 m to -2.4 m (RHT) must glide leftward continuously (start=$startCenterX, mid=$midCenterX, end=$endCenterX)",
+            startCenterX > midCenterX + 5f && midCenterX > endCenterX + 5f
+        )
+
+        // Intermediate continuous offset (-1.15 m) renders strictly between 0.0 m and -2.4 m (no discrete column snapping!)
+        composeTestRule.runOnIdle { lateralOffset = -1.15f }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        val intermediateBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val intermediateCenterX = (intermediateBounds.left.value + intermediateBounds.right.value) / 2f
+        assertTrue(
+            "Continuous intermediate offset (-1.15 m) must NOT snap to lane edges (end=$endCenterX < inter=$intermediateCenterX < start=$startCenterX)",
+            intermediateCenterX > endCenterX + 15f && intermediateCenterX < startCenterX - 15f
+        )
+
+        // 2. Compact vertical edge rail dot (RadarVerticalRailTargetDot) also glides horizontally across mid-tween
+        composeTestRule.runOnIdle {
+            mode = RadarOverlayMode.COMPACT_STRIP
+            lateralOffset = 0.0f
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        val railStartX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
+        composeTestRule.runOnIdle { lateralOffset = -2.4f }
+        // Flush snapshot & recompose -> Animatable starts at t=0 on first frame -> +90 ms samples mid-tween
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.mainClock.advanceTimeBy(90L)
+        val railMidX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        val railEndX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
+        assertTrue(
+            "Compact rail target dot must glide smoothly across mid-tween (start=$railStartX, mid=$railMidX, end=$railEndX)",
+            railStartX > railMidX + 0.5f && railMidX > railEndX + 0.5f
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun captureAtt10548SmartOverlayEvidenceCompositePngs_tstTrk105_4() {
+        val stabilizedV2State = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 1,
+                    rangeMeters = 24f,
+                    approachSpeedMps = 19f,
+                    threatLevel = ThreatLevel.FAST_APPROACHING,
+                    lateralOffsetMeters = -2.1f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                ),
+                RadarTarget(
+                    targetId = 2,
+                    rangeMeters = 62f,
+                    approachSpeedMps = 12f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -1.1f,
+                    laneState = LaneState.CHANGING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                ),
+                RadarTarget(
+                    targetId = 3,
+                    rangeMeters = 115f,
+                    approachSpeedMps = 10f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -0.15f,
+                    laneState = LaneState.IN_RIDER_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                )
+            ),
+            source = RadarSource.BLE
+        )
+        val v1PreservedState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 1, rangeMeters = 35f, approachSpeedMps = 14f, threatLevel = ThreatLevel.APPROACHING),
+                RadarTarget(targetId = 2, rangeMeters = 95f, approachSpeedMps = 11f, threatLevel = ThreatLevel.APPROACHING)
+            ),
+            source = RadarSource.BLE
+        )
+
+        var darkGermanMode by mutableStateOf(false)
+        composeTestRule.setContent {
+            val isDark = darkGermanMode
+            val bgColor = if (isDark) Color.Black else Color.White
+            val fgColor = if (isDark) Color.White else Color.Black
+            val context = androidx.compose.ui.platform.LocalContext.current
+            val baseConfig = androidx.compose.ui.platform.LocalConfiguration.current
+            val effectiveConfig = android.content.res.Configuration(baseConfig).apply {
+                setLocale(if (isDark) java.util.Locale.GERMAN else java.util.Locale.ENGLISH)
+            }
+            val localizedContext = context.createConfigurationContext(effectiveConfig)
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalConfiguration provides effectiveConfig,
+                androidx.compose.ui.platform.LocalContext provides localizedContext
+            ) {
+                Row(
+                    modifier = Modifier
+                        .width(780.dp)
+                        .background(TTColor.RadarRailTrack)
+                        .padding(12.dp)
+                        .testTag("Att10548CompositeRoot"),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    ATrainingTrackerTheme(darkTheme = isDark) {
+                        Surface(color = bgColor, modifier = Modifier.width(244.dp).height(460.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text(
+                                    if (isDark) "2D Stabilisiert Top-Down (DE)" else "2D Stabilized Top-Down (Light)",
+                                    color = fgColor,
+                                    fontSize = 11.sp
+                                )
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = stabilizedV2State,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = isDark) {
+                        Surface(color = bgColor, modifier = Modifier.width(244.dp).height(460.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text(
+                                    if (isDark) "2D Kompakt-Abzeichen (DE)" else "2D Compact Badge (Light)",
+                                    color = fgColor,
+                                    fontSize = 11.sp
+                                )
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = stabilizedV2State,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = isDark) {
+                        Surface(color = bgColor, modifier = Modifier.width(244.dp).height(460.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text(
+                                    if (isDark) "1D V1 Rand-Fallback (AMOLED)" else "2D Compact Strip (Light)",
+                                    color = fgColor,
+                                    fontSize = 11.sp
+                                )
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = if (isDark) v1PreservedState else stabilizedV2State,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = if (isDark) RadarOverlayMode.SMART_OVERLAY else RadarOverlayMode.COMPACT_STRIP,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val lightBmp = composeTestRule.onNodeWithTag("Att10548CompositeRoot").captureToImage().asAndroidBitmap()
+        val lightOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_light.png")
+        lightOut.parentFile?.mkdirs()
+        FileOutputStream(lightOut).use { lightBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("Light evidence PNG must exist", lightOut.exists() && lightOut.length() > 0)
+
+        composeTestRule.runOnIdle { darkGermanMode = true }
+        composeTestRule.waitForIdle()
+        val darkBmp = composeTestRule.onNodeWithTag("Att10548CompositeRoot").captureToImage().asAndroidBitmap()
+        val darkOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10548_smart_overlay_dark_de.png")
+        darkOut.parentFile?.mkdirs()
+        FileOutputStream(darkOut).use { darkBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("Dark+DE evidence PNG must exist", darkOut.exists() && darkOut.length() > 0)
+    }
+
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.content.res.Configuration
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -127,6 +128,7 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_ENTRY_VISIBLE_FRACTION = 0.22f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
     const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.03f
+    const val HORIZONTAL_ANIMATION_DURATION_MS = 180
 
     /**
      * Per-target display hysteresis state preventing frame-to-frame red/orange oscillation (REQ-TRK-089.2).
@@ -310,6 +312,26 @@ object RadarOverlayMath {
         perspectiveScale: Float = 1.0f,
         edgeInsetPx: Float = 0f
     ): Int {
+        val frac = if (has2DLateralData) {
+            calculateFullScreenHorizontalFraction(target, trafficOrientation)
+        } else {
+            RADAR_HORIZONTAL_CENTER_FRACTION
+        }
+        return calculateSmartOverlayHorizontalOffsetPx(
+            frac, has2DLateralData, preferredEdgeSide, usableWidthPx, markerWidthPx, perspectiveScale, edgeInsetPx
+        )
+    }
+
+    /** Computes Smart Overlay X offset from a pre-animated horizontal fraction (`REQ-TRK-105.4`). */
+    fun calculateSmartOverlayHorizontalOffsetPx(
+        horizontalFraction: Float,
+        has2DLateralData: Boolean,
+        preferredEdgeSide: RadarEdgeSide,
+        usableWidthPx: Float,
+        markerWidthPx: Int,
+        perspectiveScale: Float = 1.0f,
+        edgeInsetPx: Float = 0f
+    ): Int {
         if (!usableWidthPx.isFinite()) return 0
         val safeScale = if (perspectiveScale.isFinite()) perspectiveScale else 1.0f
         val safeEdgeInset = if (edgeInsetPx.isFinite()) edgeInsetPx else 0f
@@ -317,8 +339,7 @@ object RadarOverlayMath {
         val minX = ceil(scaleOverhangX).toInt()
         val maxX = floor(usableWidthPx - markerWidthPx - scaleOverhangX).toInt().coerceAtLeast(minX)
         val rawX = if (has2DLateralData) {
-            val horizontalFraction = calculateFullScreenHorizontalFraction(target, trafficOrientation)
-            horizontalFraction * usableWidthPx - markerWidthPx / 2f
+            clampRadarHorizontalFraction(horizontalFraction) * usableWidthPx - markerWidthPx / 2f
         } else if (preferredEdgeSide == RadarEdgeSide.LEFT) {
             minX + safeEdgeInset
         } else {
@@ -847,6 +868,14 @@ private fun RadarFullScreenVehicleMarker(
         animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "fullScreenTarget_${target.targetId}_pos"
     )
+    val targetHorizontalFraction = clampRadarHorizontalFraction(
+        RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
+    )
+    val animatedHorizontalFractionState = animateFloatAsState(
+        targetValue = targetHorizontalFraction,
+        animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "fullScreenTarget_${target.targetId}_x"
+    )
     val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
 
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
@@ -863,12 +892,12 @@ private fun RadarFullScreenVehicleMarker(
             .layout { measurable, constraints ->
                 val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
                 val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+                val xFraction = clampRadarHorizontalFraction(animatedHorizontalFractionState.value)
                 val perspectiveScale = 0.94f + (1.0f - fraction) * 0.12f
                 val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
-                    target = target,
+                    horizontalFraction = xFraction,
                     has2DLateralData = has2DLateralData,
                     preferredEdgeSide = preferredEdgeSide,
-                    trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     markerWidthPx = placeable.width,
                     perspectiveScale = perspectiveScale,
@@ -1023,19 +1052,21 @@ private fun RadarVerticalRailTargetDot(
         VehicleSizeCategory.CAR -> Triple(14.dp, 14.dp, CircleShape)
         VehicleSizeCategory.TRUCK_OR_BUS -> Triple(20.dp, 12.dp, RoundedCornerShape(4.dp))
     }
-    val targetHeightPx = with(LocalDensity.current) { targetHeightDp.toPx() }
+    val density = LocalDensity.current
+    val targetHeightPx = with(density) { targetHeightDp.toPx() }
     val travelHeightPx = (usableHeightPx - targetHeightPx).coerceAtLeast(0f)
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
-    val animatedFraction by animateFloatAsState(
+    val animatedFractionState = animateFloatAsState(
         targetValue = normalizedY,
         animationSpec = tween(durationMillis = 150, easing = LinearEasing),
         label = "target_${target.targetId}_pos"
     )
-    val rawY = animatedFraction * travelHeightPx
-    val yOffsetPx = if (rawY.isFinite()) rawY.roundToInt() else 0
-    val xOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
-    val rawX = with(LocalDensity.current) { xOffsetDp.dp.toPx() }
-    val xOffsetPx = if (rawX.isFinite()) rawX.roundToInt() else 0
+    val targetXOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
+    val animatedXOffsetDpState = animateFloatAsState(
+        targetValue = if (targetXOffsetDp.isFinite()) targetXOffsetDp else 0f,
+        animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
+        label = "target_${target.targetId}_x"
+    )
     val dotColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
     val vehicleDesc = when (target.vehicleSizeCategory) {
         VehicleSizeCategory.TRUCK_OR_BUS -> stringResource(R.string.radar_vehicle_size_truck)
@@ -1049,7 +1080,11 @@ private fun RadarVerticalRailTargetDot(
 
     Box(
         modifier = modifier
-            .offset { IntOffset(x = xOffsetPx, y = yOffsetPx) }
+            .offset {
+                calculateVerticalRailTargetOffsetPx(
+                    animatedFractionState.value, travelHeightPx, animatedXOffsetDpState.value, density.density
+                )
+            }
             .size(width = targetWidthDp, height = targetHeightDp)
             .clip(targetShape)
             .background(dotColor)
