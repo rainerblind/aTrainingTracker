@@ -5321,13 +5321,81 @@ TERMINAL_LANE_STATUSES = {
     "abgebrochen",
 }
 
+RESOLVED_BLOCKER_LINK_STATUSES = {
+    "erledigt",
+    "done",
+    "closed",
+    "abgebrochen",
+}
+
+
+def _is_human_assigned(issue, config=None):
+    """Returns True when an issue is assigned to the human PO role/account."""
+    fields = (issue or {}).get("fields") or {}
+    assignee = fields.get("assignee")
+    if not isinstance(assignee, dict) or not assignee:
+        return False
+    human_account_id = get_account_id_for_role("human", config=config) or ROLE_ACCOUNT_IDS.get("human")
+    assignee_id = str(assignee.get("accountId") or "").strip()
+    if human_account_id and assignee_id == str(human_account_id).strip():
+        return True
+    assignee_name = str(assignee.get("name") or "").strip().lower()
+    assignee_display = str(assignee.get("displayName") or "").strip().lower()
+    return assignee_name in ("human", "user", "rainer") or assignee_display in ("human", "rainer blind")
+
+
+def _has_unresolved_blocks_link(issue, parent_key=""):
+    """
+    Returns True if `issue` has an unresolved blocking `issuelinks` dependency
+    (inward `is blocked by` / `Blocks`, or reversed outward `is blocked by`)
+    pointing to a non-Epic issue whose status is not in RESOLVED_BLOCKER_LINK_STATUSES.
+    """
+    fields = (issue or {}).get("fields") or {}
+    self_key = str((issue or {}).get("key") or "").strip().upper()
+    parent_upper = str(parent_key or "").strip().upper()
+    for lk in (fields.get("issuelinks") or []):
+        if not isinstance(lk, dict):
+            continue
+        link_type = lk.get("type") or {}
+        type_name = str(link_type.get("name") or "").strip().lower()
+        inward_label = str(link_type.get("inward") or "").strip().lower()
+        outward_label = str(link_type.get("outward") or "").strip().lower()
+
+        blocker_issue = None
+        inward_issue = lk.get("inwardIssue")
+        outward_issue = lk.get("outwardIssue")
+        if isinstance(inward_issue, dict) and (
+            inward_label == "is blocked by" or (type_name == "blocks" and inward_label != "blocks")
+        ):
+            blocker_issue = inward_issue
+        elif isinstance(outward_issue, dict) and outward_label == "is blocked by":
+            blocker_issue = outward_issue
+
+        if not isinstance(blocker_issue, dict):
+            continue
+        blocker_key = str(blocker_issue.get("key") or "").strip().upper()
+        if blocker_key and (blocker_key == self_key or (parent_upper and blocker_key == parent_upper)):
+            continue
+        blocker_fields = blocker_issue.get("fields") or {}
+        blocker_itype = str((blocker_fields.get("issuetype") or {}).get("name") or "").strip().lower()
+        if blocker_itype == "epic":
+            continue
+        blocker_status = str((blocker_fields.get("status") or {}).get("name") or "").strip().lower()
+        if blocker_status not in RESOLVED_BLOCKER_LINK_STATUSES:
+            return True
+    return False
+
 
 def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", config=None):
     """
     Inspects regular (non-Subtask, non-ceremony-retro) issues already in `target_sprint_id`
     via the Agile Sprint Issues endpoint (`/rest/agile/1.0/sprint/{id}/issue`) and returns
-    `(active_epics, occupied_lanes)` for issues still occupying a lane
-    (i.e. status NOT in terminal states like 'Final Review (Human)' or 'Erledigt').
+    `(active_epics, occupied_lanes)` for issues still occupying an execution lane.
+
+    Terminal statuses (`TERMINAL_LANE_STATUSES`) are ignored completely. Held non-terminal
+    issues assigned to `human` or holding an unresolved `Blocks` link still add their
+    Parent Epic to `active_epics` (preventing same-Epic merge collisions) while being
+    excluded from `occupied_lanes` so autonomous Schichten are not starved (ATT-10560).
     """
     if config is None:
         config = get_config(role=role)
@@ -5335,7 +5403,7 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
     issues = fetch_all_sprint_issues(
         base,
         int(target_sprint_id),
-        "summary,status,issuetype,parent,labels",
+        "summary,status,issuetype,parent,labels,assignee,issuelinks",
         role=role,
     )
     active_epics = set()
@@ -5354,6 +5422,10 @@ def get_active_sprint_lane_occupancy(target_sprint_id, role="coordinator", confi
         parent_obj = fields.get("parent") or {}
         epic_key = parent_obj.get("key") or f"__NO_EPIC__:{issue.get('key')}"
         active_epics.add(epic_key)
+        if _is_human_assigned(issue, config=config) or _has_unresolved_blocks_link(
+            issue, parent_key=parent_obj.get("key") or ""
+        ):
+            continue
         occupied_lanes += 1
     return active_epics, occupied_lanes
 

@@ -4044,5 +4044,297 @@ class TestATT10562ExportTestEvidenceTier2Guard(unittest.TestCase):
                 mock_check.assert_not_called()
 
 
+class TestAtt10560HeldBlockedLaneOccupancy(unittest.TestCase):
+    """ATT-10560: Exclude human-assigned and unresolved-Blocks held tickets from occupied_lanes while retaining Epic exclusion."""
+
+    def setUp(self):
+        self.mock_config = {"JIRA_URL": "https://jira.example.test"}
+
+    @tst("TST-PRO-097.7")
+    def test_human_assigned_held_ticket_excluded_from_occupied_lanes_but_keeps_epic_excluded(self):
+        sprint_issues = [
+            {
+                "key": "ATT-10477",
+                "fields": {
+                    "summary": "Held waiting for PO approval",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-8171"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"], "displayName": "Rainer Blind"},
+                    "issuelinks": [],
+                },
+            },
+            {
+                "key": "ATT-10478",
+                "fields": {
+                    "summary": "Held in Implementation assigned by displayName",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Verbesserung"},
+                    "parent": {"key": "ATT-68"},
+                    "labels": ["tier-c"],
+                    "assignee": {"displayName": "human"},
+                },
+            },
+            {
+                "key": "ATT-10501",
+                "fields": {
+                    "summary": "Active agent1 ticket",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-166"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"], "displayName": "agent1"},
+                },
+            },
+        ]
+
+        requested_urls = []
+
+        def fake_req(url, method="GET", payload=None, role="coordinator"):
+            requested_urls.append(url)
+            if "/rest/agile/1.0/sprint/568/issue" in url:
+                return {"total": len(sprint_issues), "issues": sprint_issues}
+            raise AssertionError(f"Unexpected request: {method} {url}")
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", side_effect=fake_req):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(568, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-8171", "ATT-68", "ATT-166"})
+        self.assertEqual(occupied_lanes, 1)
+        self.assertTrue(requested_urls)
+        self.assertIn("assignee", requested_urls[0])
+        self.assertIn("issuelinks", requested_urls[0])
+
+    @tst("TST-PRO-097.7")
+    def test_unresolved_blocks_link_excluded_from_occupied_lanes_but_keeps_epic_excluded(self):
+        sprint_issues = [
+            {
+                "key": "ATT-8977",
+                "fields": {
+                    "summary": "Blocked by open ATT-10521",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10521", "fields": {"status": {"name": "Final Review (Human)"}}},
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-8978",
+                "fields": {
+                    "summary": "Reversed outward is-blocked-by link",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-236"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "blocks", "outward": "is blocked by"},
+                            "outwardIssue": {"key": "ATT-10522", "fields": {"status": {"name": "Zu erledigen"}}},
+                        }
+                    ],
+                },
+            },
+        ]
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}):
+            active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(569, role="coordinator")
+
+        self.assertEqual(active_epics, {"ATT-235", "ATT-236"})
+        self.assertEqual(occupied_lanes, 0)
+
+    @tst("TST-PRO-097.7")
+    def test_resolved_blocks_link_and_outward_blocks_count_as_occupied_lanes(self):
+        for resolved_status in ("Erledigt", "Done", "Abgebrochen"):
+            sprint_issues = [
+                {
+                    "key": "ATT-9001",
+                    "fields": {
+                        "summary": f"Blocker is {resolved_status}",
+                        "status": {"name": "Implementation"},
+                        "issuetype": {"name": "Feature"},
+                        "parent": {"key": "ATT-68"},
+                        "labels": ["tier-b"],
+                        "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                        "issuelinks": [
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "inwardIssue": {"key": "ATT-8999", "fields": {"status": {"name": resolved_status}}},
+                            }
+                        ],
+                    },
+                },
+                {
+                    "key": "ATT-9002",
+                    "fields": {
+                        "summary": "Outward blocks (this ticket blocks another) + Relates + Epic link",
+                        "status": {"name": "Test"},
+                        "issuetype": {"name": "Bug"},
+                        "parent": {"key": "ATT-166"},
+                        "labels": ["tier-c"],
+                        "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                        "issuelinks": [
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "outwardIssue": {"key": "ATT-9999", "fields": {"status": {"name": "Zu erledigen"}}},
+                            },
+                            {
+                                "type": {"name": "Relates", "inward": "relates to", "outward": "relates to"},
+                                "inwardIssue": {"key": "ATT-9888", "fields": {"status": {"name": "Zu erledigen"}}},
+                            },
+                            {
+                                "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                                "inwardIssue": {
+                                    "key": "ATT-166",
+                                    "fields": {"status": {"name": "Zu erledigen"}, "issuetype": {"name": "Epic"}},
+                                },
+                            },
+                        ],
+                    },
+                },
+            ]
+
+            with patch("jira_util.get_config", return_value=self.mock_config), \
+                 patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}):
+                active_epics, occupied_lanes = jira_util.get_active_sprint_lane_occupancy(570, role="coordinator")
+
+            self.assertEqual(active_epics, {"ATT-68", "ATT-166"})
+            self.assertEqual(occupied_lanes, 2, msg=f"Failed for resolved blocker status {resolved_status}")
+
+    @tst("TST-PRO-097.7")
+    def test_pack_sprint_fills_free_lanes_around_held_tickets_without_same_epic_collision(self):
+        sprint_issues = [
+            {
+                "key": "ATT-10477",
+                "fields": {
+                    "summary": "Held by human",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-8171"},
+                    "labels": ["tier-b"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["human"]},
+                },
+            },
+            {
+                "key": "ATT-8977",
+                "fields": {
+                    "summary": "Held by unresolved blocker",
+                    "status": {"name": "Final Review (Agent)"},
+                    "issuetype": {"name": "Feature"},
+                    "parent": {"key": "ATT-235"},
+                    "labels": ["tier-a"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                    "issuelinks": [
+                        {
+                            "type": {"name": "Blocks", "inward": "is blocked by", "outward": "blocks"},
+                            "inwardIssue": {"key": "ATT-10521", "fields": {"status": {"name": "In Bearbeitung"}}},
+                        }
+                    ],
+                },
+            },
+            {
+                "key": "ATT-10550",
+                "fields": {
+                    "summary": "Active agent lane 1",
+                    "status": {"name": "Implementation"},
+                    "issuetype": {"name": "Bug"},
+                    "parent": {"key": "ATT-68"},
+                    "labels": ["tier-c"],
+                    "assignee": {"accountId": jira_util.ROLE_ACCOUNT_IDS["agent1"]},
+                },
+            },
+        ]
+
+        po_queue = [
+            {
+                "key": "ATT-C1",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with human-held ATT-8171",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-8171"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-C2",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with blocker-held ATT-235",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-235"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-C3",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Collides with active ATT-68",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-68"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-1",
+                "fields": {
+                    "issuetype": {"name": "Verbesserung"},
+                    "summary": "Disjoint Epic ATT-232",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-c"],
+                    "parent": {"key": "ATT-232"},
+                    jira_util.STORY_POINTS_FIELD: 1.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-2",
+                "fields": {
+                    "issuetype": {"name": "Bug"},
+                    "summary": "Disjoint Epic ATT-166",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-c"],
+                    "parent": {"key": "ATT-166"},
+                    jira_util.STORY_POINTS_FIELD: 2.0,
+                },
+            },
+            {
+                "key": "ATT-FREE-3",
+                "fields": {
+                    "issuetype": {"name": "Feature"},
+                    "summary": "Extra disjoint Epic beyond 3 lanes",
+                    "status": {"name": "Zu erledigen"},
+                    "labels": ["tier-b"],
+                    "parent": {"key": "ATT-237"},
+                    jira_util.STORY_POINTS_FIELD: 3.0,
+                },
+            },
+        ]
+
+        with patch("jira_util.get_config", return_value=self.mock_config), \
+             patch("jira_util.jira_request", return_value={"total": len(sprint_issues), "issues": sprint_issues}), \
+             patch("jira_util.paged_jql_search", return_value=po_queue), \
+             patch("jira_util.move_issues_to_sprint_guarded") as mock_move:
+            pulled = jira_util.pack_sprint_from_po_queue(571, max_lanes=3, role="coordinator")
+
+        self.assertEqual(pulled, ["ATT-FREE-1", "ATT-FREE-2"])
+        mock_move.assert_called_once_with(
+            571, ["ATT-FREE-1", "ATT-FREE-2"], role="coordinator", source_sprint_id=jira_util.PO_RELEASED_QUEUE_SPRINT_ID
+        )
+
+
 if __name__ == "__main__":
     unittest.main()
