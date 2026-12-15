@@ -1624,12 +1624,26 @@ class TestMethodScorecardRereviewQueueCrossCheck(unittest.TestCase):
 
     @tst("TST-PRO-166.1")
     def test_kw50_backfill_32_omitted_tickets_and_deviation_record_in_queue(self):
-        """ATT-10501 (Q50-01 / Q50-03): Live queue includes all 32 backfilled KW50 tickets (78 total) and Q50-03 deviation notice."""
+        """ATT-10501 / ATT-10537 (Q50-01 / Q50-03): Live queue includes all 32 backfilled KW50 tickets (>= 78 unique rows) and Q50-03 deviation notice."""
+        import jira_util
+
         q = method_scorecard.read_post_hoc_rereview_queue()
         self.assertIsNotNone(q)
-        self.assertEqual(q["total"], 78)
-        self.assertEqual(len(set(q["ticket_keys"])), 78)
-        self.assertEqual(q["p0_total"], 19)
+        parsed_rows = jira_util.parse_post_hoc_rereview_queue_rows(
+            queue_path=method_scorecard.DEFAULT_POST_HOC_REREVIEW_QUEUE_PATH
+        )
+        # Baseline cohort: 36 KW49 + 32 KW50 backfill + >= 10 KW50 forward = >= 78 (>= 19 P0);
+        # append-only forward fallback rows grow monotonically over time.
+        self.assertGreaterEqual(q["total"], 78)
+        self.assertEqual(q["total"], len(parsed_rows))
+        self.assertEqual(q["ticket_keys"], [r["ticket"] for r in parsed_rows])
+        self.assertEqual(len(set(q["ticket_keys"])), q["total"])
+        self.assertEqual(q["pending"] + q["completed"], q["total"])
+        self.assertEqual(sum(bucket["total"] for bucket in q["by_priority"].values()), q["total"])
+        self.assertGreaterEqual(q["p0_total"], 19)
+        self.assertEqual(q["p0_total"], q["by_priority"]["P0"]["total"])
+        self.assertEqual(q["p0_total"], sum(1 for r in parsed_rows if r["priority"] == "P0"))
+        self.assertEqual(q["p0_pending"] + q["p0_completed"], q["p0_total"])
         omitted_32 = [
             "ATT-9813", "ATT-10080", "ATT-10111", "ATT-10113", "ATT-10114", "ATT-10115",
             "ATT-10134", "ATT-10135", "ATT-10136", "ATT-10141", "ATT-10142", "ATT-10143",
