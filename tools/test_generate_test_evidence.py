@@ -18,6 +18,7 @@ try:
     from tools.generate_test_evidence import (
         CRITICAL_SUBSYSTEMS,
         GROUP_B_MANUAL_NFRS,
+        classify_nfr_measurement_sanity,
         generate_test_evidence,
         get_git_commit,
         inspect_kover_error_log,
@@ -30,6 +31,7 @@ except ImportError:
     from generate_test_evidence import (  # type: ignore
         CRITICAL_SUBSYSTEMS,
         GROUP_B_MANUAL_NFRS,
+        classify_nfr_measurement_sanity,
         generate_test_evidence,
         get_git_commit,
         inspect_kover_error_log,
@@ -477,6 +479,93 @@ class TestGenerateTestEvidence(unittest.TestCase):
                 disk_payload = json.load(f)
             self.assertIn("nfr_verification", disk_payload)
             self.assertEqual(disk_payload["nfr_verification"]["measurements"][0]["measured_value"], 4.25)
+
+    def test_nfr_sanity_guard_flags_zero_and_equals_budget_while_preserving_discriminating(self):
+        """ATT-10518 / C50-11: Sanity guard flags exact 0.0 and equals-budget measurements cleanly."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            manual_tpl = os.path.join(tmp_dir, "nfr_manual_protocol_template.md")
+            with open(manual_tpl, "w", encoding="utf-8") as f:
+                f.write("[MANUAL PROTOCOL — NOT EXECUTED IN JVM]\n")
+
+            nfr_path = os.path.join(tmp_dir, "nfr_measurements.json")
+            with open(nfr_path, "w", encoding="utf-8") as f:
+                json.dump(
+                    {
+                        "schema_version": 1,
+                        "suite": "MeasuredNfrBenchmarkTest",
+                        "measurements": [
+                            {
+                                "req_id": "REQ-NFR-002",
+                                "tst_id": "TST-NFR-002",
+                                "name": "Stationary Pinning",
+                                "metric": "stationary_drift_m_per_min",
+                                "measured_value": 0.0,
+                                "unit": "m/min",
+                                "budget": "< 0.5 m/min",
+                                "passed": True,
+                            },
+                            {
+                                "req_id": "REQ-NFR-005",
+                                "tst_id": "TST-NFR-005",
+                                "name": "Heap Footprint",
+                                "metric": "thread_allocated_mb",
+                                "measured_value": 2.15,
+                                "unit": "MB",
+                                "budget": "< 40.0 MB delta (total <= 150.0 MB)",
+                                "baseline_allocated_mb": 2.15,
+                                "passed": True,
+                            },
+                            {
+                                "req_id": "REQ-NFR-008",
+                                "tst_id": "TST-NFR-008",
+                                "name": "Failover Watchdog",
+                                "metric": "virtual_clock_watchdog_failover_ms",
+                                "measured_value": 3500.0,
+                                "unit": "ms",
+                                "budget": "<= 3500 ms (design-constant + virtual-clock looper; not wall-clock)",
+                                "verification_mode": "design_constant_and_virtual_clock",
+                                "passed": True,
+                            },
+                            {
+                                "req_id": "REQ-NFR-014",
+                                "tst_id": "TST-NFR-014",
+                                "name": "Cockpit Throttling",
+                                "metric": "emissions_in_5s",
+                                "measured_value": 5.0,
+                                "unit": "emissions",
+                                "budget": "<= 5 emissions / 5s (<= 1.0 Hz)",
+                                "passed": True,
+                            },
+                        ],
+                    },
+                    f,
+                )
+
+            parsed = parse_nfr_measurements(nfr_path, manual_protocol_path=manual_tpl)
+            self.assertEqual(parsed["non_discriminating_count"], 2)
+            self.assertEqual(parsed["non_discriminating_reqs"], ["REQ-NFR-002", "REQ-NFR-008"])
+            by_req = {m["req_id"]: m for m in parsed["measurements"]}
+            self.assertFalse(by_req["REQ-NFR-002"]["discriminating"])
+            self.assertIn("exact 0.0", by_req["REQ-NFR-002"]["sanity_status"])
+            self.assertTrue(by_req["REQ-NFR-005"]["discriminating"])
+            self.assertEqual(by_req["REQ-NFR-005"]["baseline_allocated_mb"], 2.15)
+            self.assertFalse(by_req["REQ-NFR-008"]["discriminating"])
+            self.assertIn("equals budget", by_req["REQ-NFR-008"]["sanity_status"])
+            self.assertTrue(by_req["REQ-NFR-014"]["discriminating"])
+
+            md_text = render_markdown_evidence(
+                target_id="ATT-10518",
+                target_type="ticket",
+                commit_sha="deadbeef",
+                timestamp="2026-12-15T01:55:00Z",
+                test_summary={"total": 1, "passed": 1, "failures": 0, "errors": 0, "skipped": 0, "time": 0.1},
+                tst_results={},
+                coverage_summary={"measured": False, "reason": "skipped"},
+                nfr_summary=parsed,
+            )
+            self.assertIn("2 non-discriminating/tautological flagged", md_text)
+            self.assertIn("**PASS** *(NOT DISCRIMINATING)*", md_text)
+            self.assertIn("| `REQ-NFR-005` | `TST-NFR-005` | `thread_allocated_mb` | `2.1500 MB` |", md_text)
 
     def test_snapshot_merge_and_guardrails_reject_truncated_or_failing_evidence(self):
         """ATT-9497 / Finding K3: Merge full Tier-2 snapshot with targeted re-run and enforce min_tests/allow_failure."""

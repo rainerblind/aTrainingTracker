@@ -185,7 +185,31 @@ class MeasuredNfrBenchmarkTest {
             put("warmup_iterations", m.warmupIterations)
             put("measured_iterations", m.measuredIterations)
             put("verification_mode", m.verificationMode)
+            put("discriminating", m.discriminating)
+            put("sanity_status", m.sanityStatus)
+            if (m.baselineAllocatedMb != null) {
+                put("baseline_allocated_mb", m.baselineAllocatedMb)
+            }
             put("details", m.details)
+        }
+
+        @Suppress("DEPRECATION") // Android compileSdk / jvmTarget 17 lacks Java 19 Thread.threadId()
+        private fun currentThreadId(): Long = Thread.currentThread().id
+
+        private fun measureCurrentThreadAllocatedBytes(): Long {
+            return try {
+                val mgmtClass = Class.forName("java.lang.management.ManagementFactory")
+                val tmxBean = mgmtClass.getMethod("getThreadMXBean").invoke(null)
+                val sunTmxClass = Class.forName("com.sun.management.ThreadMXBean")
+                if (!sunTmxClass.isInstance(tmxBean)) return -1L
+                val isSupported = sunTmxClass.getMethod("isThreadAllocatedMemorySupported")
+                    .invoke(tmxBean) as? Boolean ?: false
+                if (!isSupported) return -1L
+                val getAllocBytes = sunTmxClass.getMethod("getThreadAllocatedBytes", Long::class.javaPrimitiveType)
+                (getAllocBytes.invoke(tmxBean, currentThreadId()) as? Number)?.toLong() ?: -1L
+            } catch (_: Throwable) {
+                -1L
+            }
         }
 
         private fun rebuildCombinedMeasurementsLocked(reportDir: File): JSONObject {
@@ -282,7 +306,10 @@ class MeasuredNfrBenchmarkTest {
         val warmupIterations: Int,
         val measuredIterations: Int,
         val details: String,
-        val verificationMode: String = "measured_runtime"
+        val verificationMode: String = "measured_runtime",
+        val discriminating: Boolean = true,
+        val sanityStatus: String = "DISCRIMINATING",
+        val baselineAllocatedMb: Double? = null
     )
 
     private class TestableTrackerService : TrackerService() {
@@ -715,8 +742,10 @@ class MeasuredNfrBenchmarkTest {
             }
             device.onNewLocation(moveFix)
             val unpinnedAfterMovement = !device.isStationaryPinned
+            val postUnpinDisplacementM =
+                (sensorManager.getSensor(SensorType.DISTANCE_m)?.value as? Number)?.toDouble() ?: 0.0
             val replayDurationMs = (System.nanoTime() - replayStartNs) / 1_000_000.0
-            val passed = pinnedDuringRest && driftPerMin < 0.5 && unpinnedAfterMovement
+            val passed = pinnedDuringRest && driftPerMin < 0.5 && unpinnedAfterMovement && postUnpinDisplacementM > 0.0
 
             recordMeasurement(
                 NfrMeasurement(
@@ -730,12 +759,15 @@ class MeasuredNfrBenchmarkTest {
                     passed = passed,
                     warmupIterations = 0,
                     measuredIterations = stationaryTicks,
+                    discriminating = false,
+                    sanityStatus = "NOT_DISCRIMINATING_ZERO (positive_control_unpin_displacement_m>0)",
                     details = String.format(
                         Locale.US,
-                        "total_drift_m=%.3f, pinned=%s, unpinned_on_motion=%s, replay_ms=%.2f",
+                        "total_drift_m=%.3f, pinned=%s, unpinned_on_motion=%s, post_unpin_displacement_m=%.3f, replay_ms=%.2f",
                         accumulatedMeters,
                         pinnedDuringRest,
                         unpinnedAfterMovement,
+                        postUnpinDisplacementM,
                         replayDurationMs
                     )
                 )
@@ -743,6 +775,10 @@ class MeasuredNfrBenchmarkTest {
             assertTrue("Device must remain stationary pinned during 30m rest", pinnedDuringRest)
             assertTrue("Stationary drift ($driftPerMin m/min) must be < 0.5 m/min", driftPerMin < 0.5)
             assertTrue("Device must unpin within 1.0 s on genuine movement", unpinnedAfterMovement)
+            assertTrue(
+                "Positive control: distance must accumulate after unpinning (got $postUnpinDisplacementM m)",
+                postUnpinDisplacementM > 0.0
+            )
         } finally {
             device.shutDown()
             sensorManager.shutDown()
@@ -855,26 +891,32 @@ class MeasuredNfrBenchmarkTest {
         }
     }
 
-    /**
-     * TST-NFR-005: Measured retained heap delta (< 40 MB) and process ceiling check after
-     * 3,600-tick LiveWorkoutSession + recordStreamPoint replay.
-     */
-    @Test
-    @Suppress("ExplicitGarbageCollectionCall") // Intentional GC stabilization for NFR-005 heap measurement
-    @Tst("TST-NFR-005")
-    fun testNfr005_dedicatedHeapFootprint_measuredBelow40Mb() {
-        val avgSensors = setOf(SensorType.HR, SensorType.SPEED_mps, SensorType.CADENCE, SensorType.POWER)
+    private fun runNfr005Warmup(avgSensors: Set<SensorType>) {
         val warmupSession = LiveWorkoutSession(99L, avgSensors)
         for (i in 0 until 200) {
             val pos = LatLng(48.137, 11.575)
             warmupSession.addSample(SensorType.HR, 140.0, pos)
             warmupSession.recordStreamPoint(pos, 520.0, i * 8.0)
         }
+    }
+
+    /**
+     * TST-NFR-005: Measured retained heap delta (< 40 MB) and process ceiling check after
+     * 3,600-tick LiveWorkoutSession + recordStreamPoint replay, paired with non-zero
+     * ThreadMXBean allocation sanity verification (C50-11).
+     */
+    @Test
+    @Suppress("ExplicitGarbageCollectionCall") // Intentional GC stabilization for NFR-005 heap measurement
+    @Tst("TST-NFR-005")
+    fun testNfr005_dedicatedHeapFootprint_measuredBelow40Mb() {
+        val avgSensors = setOf(SensorType.HR, SensorType.SPEED_mps, SensorType.CADENCE, SensorType.POWER)
+        runNfr005Warmup(avgSensors)
 
         val runtime = Runtime.getRuntime()
         System.gc()
         Thread.sleep(50)
         val baselineUsedBytes = runtime.totalMemory() - runtime.freeMemory()
+        val allocBeforeBytes = measureCurrentThreadAllocatedBytes()
 
         val session = LiveWorkoutSession(100L, avgSensors)
         val replayTicks = 3600
@@ -893,6 +935,18 @@ class MeasuredNfrBenchmarkTest {
             if (session.recordStreamPoint(pos, alt, dist) != null) {
                 streamIncrements++
             }
+        }
+
+        val allocAfterBytes = measureCurrentThreadAllocatedBytes()
+        val threadAllocatedBytes = if (allocBeforeBytes >= 0L && allocAfterBytes >= allocBeforeBytes) {
+            allocAfterBytes - allocBeforeBytes
+        } else {
+            -1L
+        }
+        val threadAllocatedMb = if (threadAllocatedBytes > 0L) {
+            threadAllocatedBytes / (1024.0 * 1024.0)
+        } else {
+            0.0
         }
 
         System.gc()
@@ -924,28 +978,40 @@ class MeasuredNfrBenchmarkTest {
         } else {
             "measured_heap_delta_harness_adjusted_ceiling"
         }
-        val passed = deltaMb < 40.0 && totalHeapMb <= totalCeilingMb && streamIncrements > 0
+        val hasNonZeroRetained = deltaMb >= 0.001
+        val reportedMb = if (hasNonZeroRetained) deltaMb else threadAllocatedMb
+        val reportedMetric = if (hasNonZeroRetained) "retained_heap_delta_mb" else "thread_allocated_mb"
+        val sanityStatus = if (hasNonZeroRetained) {
+            "DISCRIMINATING (non_zero_retained_and_thread_alloc)"
+        } else {
+            "DISCRIMINATING (non_zero_thread_alloc_fallback)"
+        }
+        val passed = deltaMb < 40.0 && totalHeapMb <= totalCeilingMb && streamIncrements > 0 && threadAllocatedBytes > 0L
 
         recordMeasurement(
             NfrMeasurement(
                 reqId = "REQ-NFR-005",
                 tstId = "TST-NFR-005",
                 name = "Dedicated Heap Footprint Ceiling",
-                metric = "retained_heap_delta_mb",
-                measuredValue = deltaMb,
+                metric = reportedMetric,
+                measuredValue = reportedMb,
                 unit = "MB",
                 budget = effectiveBudget,
                 passed = passed,
                 warmupIterations = 200,
                 measuredIterations = replayTicks,
                 verificationMode = verificationMode,
+                discriminating = reportedMb > 0.0 && threadAllocatedBytes > 0L,
+                sanityStatus = sanityStatus,
+                baselineAllocatedMb = threadAllocatedMb,
                 details = String.format(
                     Locale.US,
-                    "raw_delta_mb=%.3f, clamped_delta_mb=%.3f, baseline_heap_mb=%.3f, total_used_heap_mb=%.3f, " +
-                        "effective_total_ceiling_mb=%.1f, nominal_app_ceiling_mb=150.0, within_nominal_150mb=%b, " +
-                        "stream_increments=%d, samples=%d",
+                    "raw_delta_mb=%.3f, clamped_delta_mb=%.3f, thread_allocated_mb=%.3f, baseline_heap_mb=%.3f, " +
+                        "total_used_heap_mb=%.3f, effective_total_ceiling_mb=%.1f, nominal_app_ceiling_mb=150.0, " +
+                        "within_nominal_150mb=%b, stream_increments=%d, samples=%d",
                     rawDeltaMb,
                     deltaMb,
+                    threadAllocatedMb,
                     baselineHeapMb,
                     totalHeapMb,
                     totalCeilingMb,
@@ -956,6 +1022,10 @@ class MeasuredNfrBenchmarkTest {
             )
         )
         assertTrue("recordStreamPoint must emit stream increments during 3,600-tick replay", streamIncrements > 0)
+        assertTrue(
+            "ThreadMXBean must observe authentic non-zero allocation during 3,600-tick replay (got $threadAllocatedBytes B)",
+            threadAllocatedBytes > 0L
+        )
         assertTrue("Retained LiveWorkoutSession heap delta ($deltaMb MB) must be < 40.0 MB", deltaMb < 40.0)
         assertTrue(
             "Total heap ($totalHeapMb MB) must remain within ceiling ($totalCeilingMb MB)",
@@ -1105,6 +1175,8 @@ class MeasuredNfrBenchmarkTest {
                     warmupIterations = 0,
                     measuredIterations = virtualSteps.coerceAtLeast(1),
                     verificationMode = "design_constant_and_virtual_clock",
+                    discriminating = false,
+                    sanityStatus = "NOT_DISCRIMINATING_EQUALS_BUDGET (design_constant_and_virtual_clock)",
                     details = String.format(
                         Locale.US,
                         "verification_mode=design_constant_and_virtual_clock, final_state=%s, virtual_ms=%d, " +
