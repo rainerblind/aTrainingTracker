@@ -3721,4 +3721,227 @@ class ErtsPostWorkoutRecomputerTest {
         EquipmentDbHelper.resetForTesting()
         ActiveDevicesDbHelper.resetForTesting()
     }
+
+    @Tst("TST-FIL-088.3", "TST-FIL-088.4")
+    @Test
+    fun testErtsRawGnssIsolationAnd20261214SpikeWindowReplay_tstFil088_4() = runBlocking {
+        val baseFileName = "2026-12-14_164520"
+        val summariesDb = summariesDbManager.database
+        val workoutCv = ContentValues().apply {
+            put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+            put(WorkoutSummaries.TIME_START, "2026-12-14 16:45:20")
+            put(WorkoutSummaries.TIME_TOTAL_s, 74.0)
+            put(WorkoutSummaries.TIME_ACTIVE_s, 74.0)
+            put(WorkoutSummaries.SPORT_ID, 1L)
+            put(WorkoutSummaries.B_SPORT, BSportType.RUN.name)
+        }
+        val workoutId = summariesDb.insertOrThrow(WorkoutSummaries.TABLE, null, workoutCv)
+
+        FootPodPostWorkoutCalibrator.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        ActiveDevicesDbHelper.resetForTesting()
+
+        val devicesDb = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val podName = "Run Pod 1"
+        val podDeviceId = devicesDb.insertNewBluetoothDeviceIntoDB(
+            com.atrainingtracker.banalservice.devices.DeviceType.RUN_SPEED,
+            "AA:BB:CC:DD:10:88", podName, "RunPod", 90, true
+        )
+        assertTrue(podDeviceId > 0L)
+        devicesDb.setCalibrationFactor(podDeviceId, 1.02) // converged non-trivial calibration -> activates Pass-1 foot-pod ERTS
+        ActiveDevicesDbHelper.getInstance(context).addActiveDevice(workoutId, podDeviceId)
+
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.SPEED_mps, SensorType.PACE_spm,
+                SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.CADENCE, SensorType.STEP_LENGTH,
+                SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        val rawCols = listOf(
+            "LATITUDE (ATT Fused)", "LONGITUDE (ATT Fused)", "SPEED_mps (ATT Fused)", "DISTANCE_m (ATT Fused)",
+            "LATITUDE (GPS)", "LONGITUDE (GPS)", "SPEED_mps (GPS)", "BEARING (GPS)", "ACCURACY (GPS)", "DISTANCE_m (GPS)",
+            "LATITUDE (Google Fused)", "LONGITUDE (Google Fused)", "SPEED_mps (Google Fused)", "ACCURACY (Google Fused)",
+            "SPEED_mps ($podName)", "DISTANCE_m ($podName)", "CADENCE ($podName)"
+        )
+        for (c in rawCols) samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$c\" REAL")
+
+        // Row 0 = pre-fix NULL (REQ-FIL-017.8); Rows 1..73 = exact 73-s 2026-12-14_164520 window (idx 2658..2730)
+        // Row 20 = GPS null -> Google Fused fallback; Row 35 = BOTH GPS & Google Fused null (G1 dropout isolation)
+        val spike1 = doubleArrayOf(6.79, 8.99, 9.03, 9.00, 9.00, 9.00, 8.99, 8.99, 8.96, 8.67, 4.40)
+        val spike2 = doubleArrayOf(6.77, 8.99, 6.57, 4.36)
+        val baseTimeMs = 1_797_266_720_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val degLat = 1.0 / 111_111.0
+        val lat0 = 48.5200; val lon0 = 9.0550
+
+        var trueNorthM = 0.0
+        var contaminatedNorthM = 0.0
+        var podCumDistM = 0.0
+        val rawGpsLats = DoubleArray(74) { Double.NaN }
+        val rawPodSpds = DoubleArray(74) { Double.NaN }
+
+        samplesDb.beginTransaction()
+        try {
+            // Row 0: leading pre-fix NULL (REQ-FIL-017.8)
+            samplesDb.insertOrThrow(tableName, null, ContentValues().apply {
+                put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(baseTimeMs)))
+                putNull(SensorType.LATITUDE.name); putNull(SensorType.LONGITUDE.name)
+                put(SensorType.SPEED_mps.name, 0.0); put(SensorType.DISTANCE_m.name, 0.0)
+                put(SensorType.DISTANCE_m_LAP.name, 0.0)
+                put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+            })
+
+            for (off in 0 until 73) {
+                val rowIdx = off + 1
+                val trueSpd = 2.15
+                val gpsSpd = 2.05
+                val podSpd = when {
+                    off in 5 until (5 + spike1.size) -> spike1[off - 5]
+                    off in 62 until (62 + spike2.size) -> spike2[off - 62]
+                    else -> trueSpd
+                }
+                val cadSpm = 83.0
+                trueNorthM += trueSpd
+                podCumDistM += podSpd
+                // Contaminated live canonical ATT Fused suffered 8.92 m/s & +46 m overshoot during Spike 1, then 35 m snapback!
+                val contamSpd = when {
+                    off in 5..14 -> 8.92
+                    off == 15 -> 4.40
+                    off in 62..64 -> 8.80
+                    off == 35 -> 8.92 // Mid-workout dropout row ALSO carries contaminated canonical speed/pos (G1)
+                    else -> trueSpd
+                }
+                contaminatedNorthM = when {
+                    off in 5..14 -> trueNorthM + (off - 4) * 4.6 // up to +46 m overshoot
+                    off == 35 -> trueNorthM + 40.0 // contaminated canonical spike at G1 dropout row
+                    else -> trueNorthM
+                }
+                val gpsLat = lat0 + trueNorthM * degLat
+                val contamLat = lat0 + contaminatedNorthM * degLat
+                rawGpsLats[rowIdx] = gpsLat
+                rawPodSpds[rowIdx] = podSpd
+
+                val cv = ContentValues().apply {
+                    put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(baseTimeMs + rowIdx * 1_000L)))
+                    put(SensorType.LATITUDE.name, contamLat)
+                    put(SensorType.LONGITUDE.name, lon0)
+                    put(SensorType.SPEED_mps.name, contamSpd)
+                    put(SensorType.PACE_spm.name, 1.0 / contamSpd)
+                    put(SensorType.DISTANCE_m.name, trueNorthM + if (off >= 15) 43.8 else 0.0)
+                    put(SensorType.DISTANCE_m_LAP.name, trueNorthM + if (off >= 15) 43.8 else 0.0)
+                    put(SensorType.BEARING.name, 0.0)
+                    put(SensorType.ACCURACY.name, 6.0)
+                    put(SensorType.CADENCE.name, cadSpm)
+                    put(SensorType.STEP_LENGTH.name, (contamSpd * 30.0) / cadSpm)
+                    put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.RUN_WAIST_HIP.code)
+
+                    put("\"LATITUDE (ATT Fused)\"", contamLat)
+                    put("\"LONGITUDE (ATT Fused)\"", lon0)
+                    put("\"SPEED_mps (ATT Fused)\"", contamSpd)
+                    put("\"DISTANCE_m (ATT Fused)\"", trueNorthM + if (off >= 15) 43.8 else 0.0)
+
+                    if (off != 20 && off != 35) {
+                        put("\"LATITUDE (GPS)\"", gpsLat)
+                        put("\"LONGITUDE (GPS)\"", lon0)
+                        put("\"SPEED_mps (GPS)\"", gpsSpd)
+                        put("\"BEARING (GPS)\"", 0.0)
+                        put("\"ACCURACY (GPS)\"", 6.0)
+                        put("\"DISTANCE_m (GPS)\"", trueNorthM)
+                    }
+                    if (off != 35) {
+                        put("\"LATITUDE (Google Fused)\"", gpsLat)
+                        put("\"LONGITUDE (Google Fused)\"", lon0)
+                        put("\"SPEED_mps (Google Fused)\"", 2.20)
+                        put("\"ACCURACY (Google Fused)\"", 7.5)
+                    }
+                    put("\"SPEED_mps ($podName)\"", podSpd)
+                    put("\"DISTANCE_m ($podName)\"", podCumDistM)
+                    put("\"CADENCE ($podName)\"", cadSpm)
+                }
+                samplesDb.insertOrThrow(tableName, null, cv)
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val ok = ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        assertTrue("ERTS recompute on 2026-12-14 spike window must succeed", ok)
+
+        samplesDb.query(
+            tableName,
+            arrayOf(
+                SensorType.LATITUDE.name, SensorType.LONGITUDE.name, SensorType.SPEED_mps.name,
+                SensorType.DISTANCE_m.name, SensorType.STEP_LENGTH.name,
+                "\"LATITUDE (GPS)\"", "\"SPEED_mps ($podName)\""
+            ),
+            null, null, null, null, "_id ASC"
+        ).use { c ->
+            var idx = 0
+            var maxSpeed = 0.0
+            var maxStepLen = 0.0
+            var maxStepJumpM = 0.0
+            var prevNorthM = Double.NaN
+            var lastDist = 0.0
+            while (c.moveToNext()) {
+                if (idx == 0) {
+                    assertTrue("REQ-FIL-017.8: Row 0 pre-fix LATITUDE must stay NULL", c.isNull(0))
+                    assertTrue("REQ-FIL-017.8: Row 0 pre-fix LONGITUDE must stay NULL", c.isNull(1))
+                } else {
+                    assertFalse("Row $idx (incl. G1 dropout row 36) must emit smoothed LATITUDE", c.isNull(0))
+                    assertFalse("Row $idx must emit smoothed LONGITUDE", c.isNull(1))
+                    val lat = c.getDouble(0)
+                    val spd = c.getDouble(2)
+                    lastDist = c.getDouble(3)
+                    val stepLen = c.getDouble(4)
+                    if (spd > maxSpeed) maxSpeed = spd
+                    if (stepLen > maxStepLen) maxStepLen = stepLen
+                    val northM = (lat - lat0) / degLat
+                    if (prevNorthM.isFinite()) {
+                        val jump = abs(northM - prevNorthM)
+                        if (jump > maxStepJumpM) maxStepJumpM = jump
+                    }
+                    prevNorthM = northM
+                    // Raw device-attributed columns MUST stay 100% byte-identical (REQ-FIL-017.3)
+                    if (idx - 1 != 20 && idx - 1 != 35) {
+                        assertEquals("Raw LATITUDE (GPS) byte-immutable", rawGpsLats[idx], c.getDouble(5), 0.0)
+                    }
+                    assertEquals("Raw SPEED_mps ($podName) byte-immutable", rawPodSpds[idx], c.getDouble(6), 0.0)
+                }
+                idx++
+            }
+            assertEquals(74, idx)
+            assertTrue("ERTS MAX SPEED_mps must stay < 3.5 m/s (was $maxSpeed m/s)", maxSpeed < 3.5)
+            assertTrue("ERTS MAX STEP_LENGTH must stay < 1.35 m (was $maxStepLen m)", maxStepLen < 1.35)
+            assertTrue("ERTS must have zero 35 m snapback (max 1-s step was $maxStepJumpM m)", maxStepJumpM < 8.0)
+            val expectedDist = 72.0 * 2.15
+            assertTrue(
+                "ERTS total distance must match clean ~155 m (not +43.8 m inflated; was $lastDist m vs $expectedDist m)",
+                abs(lastDist - expectedDist) <= 15.0
+            )
+        }
+
+        // Verify ExtremumValues & START/END parity (G1)
+        val maxSpeedExt = summariesDbManager.getExtremaValue(workoutId, SensorType.SPEED_mps, ExtremaType.MAX)
+        val startLatExt = summariesDbManager.getExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.START)
+        val endLatExt = summariesDbManager.getExtremaValue(workoutId, SensorType.LATITUDE, ExtremaType.END)
+        assertTrue("ExtremumValues MAX SPEED_mps must be < 3.5 m/s (was $maxSpeedExt)", maxSpeedExt != null && maxSpeedExt < 3.5)
+        assertTrue("G1: ExtremumValues START LATITUDE must be populated", startLatExt != null && abs(startLatExt - lat0) < 0.001)
+        assertTrue("G1: ExtremumValues END LATITUDE must be populated", endLatExt != null && endLatExt > startLatExt!!)
+
+        FootPodPostWorkoutCalibrator.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        com.atrainingtracker.trainingtracker.repositories.EquipmentRepository.resetForTesting()
+        EquipmentDbHelper.resetForTesting()
+        ActiveDevicesDbHelper.resetForTesting()
+    }
 }

@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 7
+**Total Requirements**: 8
 
 ---
 
@@ -174,6 +174,30 @@
 
 ---
 
+### REQ-FIL-088: Foot Pod Multi-Second Saturation Spike Gating, ERTS Burst Sanitization & Raw GNSS Input Isolation (`ATT-10545`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-088`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010` — Hardens live `RUN_SPEED` foot-pod EKF ingestion and post-workout ERTS sanitization against multi-second saturation bursts (`6.6–9.0 m/s`) via physical step-length plausibility, GNSS innovation gating, and post-burst tail recovery, and isolates post-workout ERTS from live `ATT Fused` dead-reckoning overshoots by preferring immutable raw GNSS (`GPS` / `Google Fused`) columns (`REQ-FIL-086.4`, `REQ-FIL-017.3`, `REQ-FIL-017.8`; zero new Android permissions, HAL/RF profiles, UI/strings, or DB schema changes).
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsFootPodOdometryHelper.kt`, `ErtsPostWorkoutRecomputer.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: On forest run `2026-12-14_164520` (Workout `8490`, Pixel 10, `Run Pod 1`), two multi-second foot-pod saturation glitches (`6.79–9.03–4.40 m/s` for 11 s and `6.77–8.99–6.57–4.36 m/s` for 4 s at steady `82–84 strides/min` and `~2.1 m/s` GNSS) bypassed 2-sample corroboration and 1-sample ERTS gating, driving live `ATT Fused` to `8.92 m/s` with a `46.1 m` overshoot / `35.06 m` snapback and dragging ERTS canonical `SPEED_mps` to `7.83 m/s` (`MAX STEP_LENGTH = 2.38 m`, `+43.8 m` ERTS distance) because `ErtsPostWorkoutRecomputer` read contaminated canonical columns instead of raw GNSS (`ATT-10545`, Epic `ATT-166`).
+- **Description**:
+  1. *Live Physical Step-Length Plausibility, GNSS Innovation & Post-Burst Tail Gating (`REQ-FIL-088.1`)*: Live `RUN_SPEED` speed evaluation (`FootPodSpeedFreshnessTracker`, wired via `AttFusedFootPodCoordinator` and `AttFusedHorizontalController`) SHALL reject multi-second saturation bursts violating a `C^0`-continuous cadence-aware step-length ceiling (`stepLengthM = (speedMps * 30.0) / effectiveStridesPerMin > 2.20 m/step` for `<= 105 strides/min`, ramping linearly to `2.55 m/step` at `>= 125 strides/min`, armed when pod or fallback IMU cadence `>= 45 strides/min` with `> 140` steps/min auto-normalization) OR diverging massively above fresh outdoor trusted GNSS (`speedMps > max(gnssSpeed * 2.2, gnssSpeed + 3.0)` for `gnssSpeed >= 0.5 m/s`), reject elevated ramp-down tail ticks within `2.5 s` of a hard-rejected burst (`speedMps > max(ref * 1.5, ref + 1.2)`), and transition slot freshness to idle during active burst rejection or stale `lastAcceptedTsMs` so live `ATT Fused` falls back cleanly to GNSS + IMU without overshoots or snapbacks—while preserving genuine elite/sprint accelerations, `-30%` canopy GNSS under-reading (`REQ-FIL-086.1`), indoor/missing-cadence operation, and 1-tick uncorroborated spike rejection.
+  2. *Non-Causal ERTS Multi-Second Burst & Tail Sanitization (`REQ-FIL-088.2`)*: `FootPodSpeedFreshnessTracker.sanitizeErtsFootPodSeries()` (and `ExtendedRtsOdometrySmoother.smoothSamples()` via optional trailing `footPodCadenceSpm` on `RawOdometrySample`) SHALL mask (`Double.NaN`) multi-second bursts (`>= 2` consecutive samples) violating cadence-aware step-length bounds, diverging massively from local GNSS reference speed (`> max(gRef * 2.2, gRef + 3.0)`), or forming discontinuous uncorroborated short-burst plateaus (`2..20` samples flanked by normal anchors), plus adjacent elevated ramp-down tail samples (`> max(ref * 1.5, ref + 1.2)`), while preserving genuine gradual sprint intervals, flat-distance stall gating, and zero-while-moving fault veto (`REQ-FIL-086.4`).
+  3. *ERTS Raw GNSS Column Isolation Against Live `ATT Fused` Contamination (`REQ-FIL-088.3`)*: During post-workout ERTS recomputation (`ErtsPostWorkoutRecomputer` via `ErtsFootPodOdometryHelper`), whenever live `ATT Fused` columns or external speed columns exist alongside immutable raw GNSS columns (`GPS` preferred over `Google Fused`, supporting both parenthesized/localized aliases and `_(gps|google_fused)` suffixes, requiring paired `(LATITUDE, LONGITUDE)` with `> 0` valid raw fixes for position), once a raw GNSS column set is active per-row resolution SHALL stop strictly at `GPS -> Google Fused -> null` (never falling back per-row to contaminated canonical `ATT Fused`/foot-pod values on mid-workout dropout rows; canonical fallback is reserved strictly for the workout/schema level when no valid raw GNSS columns exist), feeding raw uncontaminated GNSS position, speed, bearing, accuracy, and reference distance into `sanitizeErtsFootPodSeries()` and `ExtendedRtsOdometrySmoother` so canonical `SPEED_mps`, `LATITUDE`/`LONGITUDE`, `DISTANCE_m`, `STEP_LENGTH`, `VERTICAL_RATIO`, and `ExtremumValues` never inherit live `ATT Fused` overshoots—preserving `ALLOWED_CANONICAL_COLUMNS` immutability, `REQ-FIL-017.8` pre-fix `NULL`s with consistent `(hasRawFix || hasCanonicalGnssFix)` parity across `bindColumnValue()`, `updateWorkoutSummaries()` polyline, and `updateExtrema()` START/END, and canonical-only / non-`att_fused` fallback schemas (`REQ-FIL-084.3`).
+  4. *Workout `2026-12-14_164520` (`idx 2658–2730`) Replay Regression & Non-Target Invariants (`REQ-FIL-088.4`)*: Replaying the `2026-12-14_164520` (`idx 2658–2730`) double-burst saturation window through live `AttFusedDevice` and post-workout `ErtsPostWorkoutRecomputer` SHALL keep `MAX SPEED_mps < 3.5 m/s`, `MAX STEP_LENGTH < 1.35 m`, and trajectory aligned with GPS without `35 m` snapbacks or `46 m` overshoots, while preserving `REQ-FIL-085`/`086`/`087`, cycling wheel/iTPMS, `ATT-10463` ZUPT, and SWE.3 `fusion_ekf.md` parity.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-FIL-088`, hardening `REQ-FIL-086.4` (live & ERTS foot-pod spike guard) and `REQ-FIL-017.3`/`.8` (ERTS raw GNSS input isolation).
+  - **Historical Origin & Commit Trace**: `2d95ab65` (`ATT-10478`), `1d3da29b` (`ATT-10481`), `22b86802` (`ATT-10480`), `ATT-7750` (`REQ-FIL-017`).
+  - **Root Reason for Existing Formulation**: `ATT-10478` allowed 2-sample corroboration (`0.75 * pendingSpikeSpd`) for rapid genuine acceleration, and `ErtsPostWorkoutRecomputer` read canonical columns before `ATT Fused` became the default canonical source.
+  - **Preservation of Core Invariants**: Retains `ATT-10478` canopy tracking (`<= 3%`), steep-grade scaling, indoor/treadmill mode, `ATT-10481` canopy ramp & reconciliation, `ATT-10480` RD, cycling wheel/iTPMS isolation, `UnicycleOdometryEkf.kt` (`0` diff), `ALLOWED_CANONICAL_COLUMNS` immutability, `REQ-FIL-017.8` pre-fix `NULL`s, backward-compatible public interfaces, and `0` UI/string/DB schema changes.
+- **Acceptance Criteria (Given-When-Then)**: (1) Live foot pod emitting `6.6–9.0 m/s` burst + `4.4 m/s` tail at `82–84 strides/min` and/or `~2.1 m/s` GNSS -> every burst/tail tick rejected, freshness yields to GNSS+IMU, zero overshoot/snapback, genuine sprints & `-30%` canopy under-reading preserved; (2) `sanitizeErtsFootPodSeries()` on multi-second bursts (with cadence, GNSS, or standalone) -> burst & tail masked to `NaN`, gradual sprints intact; (3) `ErtsPostWorkoutRecomputer` with contaminated canonical `ATT Fused` columns + clean raw `GPS`/`Google Fused` columns -> clean canonical outputs & `ExtremumValues`, immutable raw columns, pre-fix `NULL`s & canonical fallback preserved; (4) `2026-12-14_164520` (`idx 2658–2730`) replay -> `MAX SPEED_mps < 3.5 m/s`, zero `35 m` snapback, zero regressions.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -197,3 +221,4 @@
 | `1.0.16` | 2026-12-15 | Lane 2 Author (`ATT-10557`, `--as agent1`) | `ATT-10557` | Refined and verified `[Verified]` `REQ-TRK-104` (`.1`, `.2`, `.5`) per PO review follow-up of `ATT-10490`: replaced the horizontal sub-sport chip strip with an icon-anchored dropdown menu (main sport clearly distinguished above sub-types, shown strictly when `> 1` active non-placeholder sports exist for the tapped icon; direct selection when `<= 1`), reordered base sport icons left-to-right to `Bike`, `Run`, `Other`, added closed-state active sub-sport badge, added 9/9 `sport_type_open_sub_sports_cd`, verified `51/51` targeted unit/UI/localization tests (`:app:detekt` `0`), Light EN (`100%`) / Dark DE (`130%`) PNGs, and live `emulator-5554` verification (`CRASH_LOG=NONE`). |
 | `1.0.17` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Added `[Planned]` `REQ-TRK-105` (`.1`–`.4`, linked to `TST-TRK-105` and `SYSREQ-TRK-006`, `SYSREQ-TRK-010`) for continuous radar lateral stabilization via EKF breadcrumb-trail projection, range/yaw-adaptive lateral filtering with lane hysteresis, and smooth horizontal overlay animation (`Rule 8.7`: net-new helper `.kt` filenames deferred until Stage 4; `N/A - 0 string changes`). |
 | `1.0.18` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Promoted `REQ-TRK-105` (`.1`–`.4`) to `[Verified]` with grounded `RadarPoseTrailBuffer.kt` (`363` LoC) and `RadarLateralStabilizer.kt` (`244` LoC) after `232/232` targeted PASS across 10 unit/Compose/contract suites (`11` `@Tst("TST-TRK-105.*")` methods), `:app:detekt` (`0`), `:app:pmdMain` (`0` new), Light EN + Dark DE `Rule 8.5` PNG inspection, live `emulator-5554` verification, and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10548_walkthrough.md`; `N/A - 0 string changes`). |
+| `1.0.19` | 2026-12-15 | Lane 3 Author (`ATT-10545`, `--as agent1`) | `ATT-10545` | Added & promoted `[Verified]` `REQ-FIL-088` (`.1`–`.4`, linked to `TST-FIL-088` and `SYSREQ-TRK-001`, `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, hardening `REQ-FIL-086.4` & `REQ-FIL-017.3`/`.8`, incl. Gate 3 `G1` per-row `GPS -> Google Fused -> null` isolation & `hasCanonicalGnssFix` parity across `bindColumnValue`, `updateWorkoutSummaries`, and `updateExtrema`) for foot-pod multi-second saturation spike gating, ERTS burst sanitization, and ERTS raw GNSS isolation (`N/A - 0 string changes`). |

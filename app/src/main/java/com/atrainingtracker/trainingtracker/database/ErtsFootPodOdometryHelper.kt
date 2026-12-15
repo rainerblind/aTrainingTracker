@@ -23,6 +23,7 @@ import android.database.Cursor
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.FootPodCalibrator
 import com.atrainingtracker.banalservice.odometry.FootPodSpeedFreshnessTracker
 import com.atrainingtracker.banalservice.odometry.SmoothedAltitudeSlopePoint
@@ -33,12 +34,15 @@ import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.repositories.EquipmentRepository
 import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
+import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Wheel and running foot-pod (`DeviceType.RUN_SPEED`) ERTS column discovery, calibration timeline
- * re-scaling, and bounded Pass-2 refinement helper (`REQ-FIL-086.3`, `REQ-FIL-086.4`, `ATT-10478`).
+ * Wheel, running foot-pod (`DeviceType.RUN_SPEED`), and raw GNSS (`GPS` / `Google Fused`) ERTS
+ * column discovery, calibration timeline re-scaling, and bounded Pass-2 refinement helper
+ * (`REQ-FIL-086.3`, `REQ-FIL-086.4`, `REQ-FIL-088.3`, `ATT-10478`, `ATT-10545`).
  */
+@Suppress("TooManyFunctions")
 internal object ErtsFootPodOdometryHelper {
 
     internal const val PASS2_MIN_FACTOR_DELTA = 0.005
@@ -330,6 +334,137 @@ internal object ErtsFootPodOdometryHelper {
         }
         return FootPodSpeedFreshnessTracker.ErtsFootPodSanitizationResult(outSpd, outStop)
     }
+    internal fun hasAttFusedColumns(colNames: Set<String>): Boolean = colNames.any { col ->
+        val lower = col.lowercase(Locale.US)
+        val isTarget = lower.startsWith("latitude") || lower.startsWith("longitude") ||
+            lower.startsWith("speed_mps") || lower.startsWith("distance_m")
+        isTarget && (lower.endsWith("_att_fused") || lower.contains("(att_fused)") || lower.contains("(att fused)"))
+    }
+
+    internal data class RawGnssSourceCols(
+        val latIdx: Int, val lonIdx: Int, val speedIdx: Int,
+        val bearingIdx: Int, val accIdx: Int, val distIdx: Int
+    ) {
+        val hasPositionPair: Boolean get() = latIdx >= 0 && lonIdx >= 0
+    }
+
+    private class RawGnssSourceBuffer(val cols: RawGnssSourceCols) {
+        val lat = mutableListOf<Double>(); val lon = mutableListOf<Double>()
+        val spd = mutableListOf<Double>(); val bear = mutableListOf<Double>()
+        val acc = mutableListOf<Double>(); val dist = mutableListOf<Double>()
+        var validPos = 0; var validSpd = 0; var validBear = 0; var validAcc = 0; var validDist = 0
+        fun capture(cursor: Cursor) {
+            if (cols.hasPositionPair) {
+                val la = readDoubleOrNaN(cursor, cols.latIdx); val lo = readDoubleOrNaN(cursor, cols.lonIdx)
+                lat.add(la); lon.add(lo); if (ExtendedRtsOdometrySmoother.hasValidGnssFix(la, lo)) validPos++
+            }
+            if (cols.speedIdx >= 0 && captureScalar(cursor, cols.speedIdx, spd) { it >= 0.0 }) validSpd++
+            if (cols.bearingIdx >= 0 && captureScalar(cursor, cols.bearingIdx, bear) { true }) validBear++
+            if (cols.accIdx >= 0 && captureScalar(cursor, cols.accIdx, acc) { it > 0.0 }) validAcc++
+            if (cols.distIdx >= 0 && captureScalar(cursor, cols.distIdx, dist) { it >= 0.0 }) validDist++
+        }
+        private inline fun captureScalar(
+            c: Cursor, idx: Int, out: MutableList<Double>, ok: (Double) -> Boolean
+        ): Boolean { val v = readDoubleOrNaN(c, idx); out.add(v); return v.isFinite() && ok(v) }
+    }
+
+    internal class RawGnssColumnsCapture(
+        val gpsCols: RawGnssSourceCols, val fusedCols: RawGnssSourceCols
+    ) {
+        private val gps = RawGnssSourceBuffer(gpsCols); private val fused = RawGnssSourceBuffer(fusedCols)
+        fun captureRow(cursor: Cursor) { gps.capture(cursor); fused.capture(cursor) }
+
+        /** Applies raw GNSS (`GPS -> Google Fused -> null` per row once active, `REQ-FIL-088.3` / `G1`). */
+        @Suppress("CyclomaticComplexMethod")
+        fun applyToRows(
+            rows: MutableList<ErtsPostWorkoutRecomputer.RawSampleRow>,
+            useRawPosition: Boolean, useRawSpeed: Boolean
+        ) {
+            val activePos = useRawPosition && (gps.validPos > 0 || fused.validPos > 0)
+            val activeSpd = useRawSpeed && (gps.validSpd > 0 || fused.validSpd > 0)
+            val activeBear = useRawPosition && (gps.validBear > 0 || fused.validBear > 0)
+            val activeAcc = useRawPosition && (gps.validAcc > 0 || fused.validAcc > 0)
+            val activeDist = useRawPosition && (gps.validDist > 0 || fused.validDist > 0)
+            val anyActive = activePos || activeSpd || activeBear
+            if (!anyActive && !activeAcc && !activeDist) return
+            for (i in rows.indices) {
+                val r = rows[i]; var lat = r.latitude; var lon = r.longitude
+                if (activePos) {
+                    val gOk = gpsCols.hasPositionPair &&
+                        ExtendedRtsOdometrySmoother.hasValidGnssFix(gps.lat.getOrNull(i), gps.lon.getOrNull(i))
+                    val fOk = !gOk && fusedCols.hasPositionPair &&
+                        ExtendedRtsOdometrySmoother.hasValidGnssFix(fused.lat.getOrNull(i), fused.lon.getOrNull(i))
+                    lat = when { gOk -> gps.lat[i]; fOk -> fused.lat[i]; else -> null }
+                    lon = when { gOk -> gps.lon[i]; fOk -> fused.lon[i]; else -> null }
+                }
+                rows[i] = r.copy(
+                    latitude = lat, longitude = lon,
+                    speedMps = if (activeSpd) pick(gps.spd, fused.spd, i) { it >= 0.0 } else r.speedMps,
+                    bearingDeg = if (activeBear) pick(gps.bear, fused.bear, i) { true } else r.bearingDeg,
+                    accuracyM = if (activeAcc) pick(gps.acc, fused.acc, i) { it > 0.0 } else r.accuracyM,
+                    rawDistanceM = if (activeDist) pick(gps.dist, fused.dist, i) { it >= 0.0 } else r.rawDistanceM
+                )
+            }
+        }
+        private inline fun pick(a: List<Double>, b: List<Double>, i: Int, ok: (Double) -> Boolean): Double? =
+            a.getOrNull(i)?.takeIf { it.isFinite() && ok(it) } ?: b.getOrNull(i)?.takeIf { it.isFinite() && ok(it) }
+    }
+
+    internal fun discoverRawGnssColumns(colNames: Set<String>, cursor: Cursor): RawGnssColumnsCapture =
+        RawGnssColumnsCapture(
+            resolveRawGnssSourceCols(colNames, cursor, isGps = true),
+            resolveRawGnssSourceCols(colNames, cursor, isGps = false)
+        )
+
+    private fun resolveRawGnssSourceCols(colNames: Set<String>, cursor: Cursor, isGps: Boolean): RawGnssSourceCols {
+        val pair = resolvePairedLatLon(colNames, isGps)
+        val suf = pair?.first?.removePrefix(SensorType.LATITUDE.name)
+        val idxOf: (SensorType) -> Int = { t ->
+            resolveScalarGnssCol(colNames, t, suf, isGps)?.let(cursor::getColumnIndex) ?: -1
+        }
+        return RawGnssSourceCols(
+            pair?.first?.let(cursor::getColumnIndex) ?: -1, pair?.second?.let(cursor::getColumnIndex) ?: -1,
+            idxOf(SensorType.SPEED_mps), idxOf(SensorType.BEARING),
+            idxOf(SensorType.ACCURACY), idxOf(SensorType.DISTANCE_m)
+        )
+    }
+
+    private fun resolvePairedLatLon(colNames: Set<String>, isGps: Boolean): Pair<String, String>? {
+        val exact = if (isGps) listOf(" (GPS)", "_gps") else listOf(" (Google Fused)", "_google_fused")
+        for (suf in exact) {
+            val la = "${SensorType.LATITUDE.name}$suf"; val lo = "${SensorType.LONGITUDE.name}$suf"
+            if (la in colNames && lo in colNames) return la to lo
+        }
+        val prefix = "${SensorType.LATITUDE.name} ("
+        return colNames.asSequence()
+            .filter { it.startsWith(prefix) && it.endsWith(")") }
+            .mapNotNull { la ->
+                val alias = la.substring(prefix.length, la.length - 1).trim()
+                val lo = "${SensorType.LONGITUDE.name} ($alias)"
+                if (lo in colNames && matchesRawGnssAlias(alias, isGps)) la to lo else null
+            }.sortedBy { it.first.lowercase(Locale.US) }.firstOrNull()
+    }
+
+    private fun resolveScalarGnssCol(
+        colNames: Set<String>, type: SensorType, preferredSuffix: String?, isGps: Boolean
+    ): String? {
+        val direct = preferredSuffix?.let { "${type.name}$it" }?.takeIf { it in colNames }
+        val exact = if (isGps) listOf(" (GPS)", "_gps") else listOf(" (Google Fused)", "_google_fused")
+        val byExact = direct ?: exact.firstNotNullOfOrNull { suf -> "${type.name}$suf".takeIf { it in colNames } }
+        val prefix = "${type.name} ("
+        return byExact ?: colNames.asSequence()
+            .filter { it.startsWith(prefix) && it.endsWith(")") }
+            .filter { matchesRawGnssAlias(it.substring(prefix.length, it.length - 1).trim(), isGps) }
+            .sortedBy { it.lowercase(Locale.US) }.firstOrNull()
+    }
+
+    private fun matchesRawGnssAlias(alias: String, isGps: Boolean): Boolean {
+        val lower = alias.lowercase(Locale.US)
+        return if (isGps) (lower.contains("gps") || lower.contains("satellit")) &&
+            !lower.contains("fused") && !lower.contains("att")
+        else lower.contains("google") && lower.contains("fused") && !lower.contains("att")
+    }
+
     private fun readDoubleOrNaN(cursor: Cursor, idx: Int): Double =
         if (idx >= 0 && !cursor.isNull(idx)) cursor.getDouble(idx) else Double.NaN
     private fun sanitizeFactor(raw: Double): Double =

@@ -136,7 +136,8 @@ class AttFusedHorizontalController(
         { ts -> wheelFreshnessTracker.evaluateAt(ts, wheelCalibrator.circumferenceMeters).isAnyWheelFreshlyMoving },
         ::isGnssImuCorroboratedRunning, { host.isIndoorMode() || !hasValidGnssAnchor },
         ::applyFootPodSpeedToEkf,
-        { ts -> synchronized(ekf) { ekf.applyZeroVelocityUpdate(ts); currentFusedSpeedMps = 0.0 } }
+        { ts -> synchronized(ekf) { ekf.applyZeroVelocityUpdate(ts); currentFusedSpeedMps = 0.0 } },
+        ::currentFreshTrustedGnssSpeedMps
     )
 
     val carriageClassifier: PhoneCarriageClassifier get() = carriageCoordinator.carriageClassifier
@@ -969,6 +970,12 @@ class AttFusedHorizontalController(
         monoMs, lastTrustedGnssTimestampMs, lastTrustedGnssSpeedMps,
         carriageClassifier.hasActiveRunFootstrike(monoMs), currentCarriageMode.isRunningMode()
     )
+    private fun currentFreshTrustedGnssSpeedMps(monoMs: Long): Double {
+        val ts = lastTrustedGnssTimestampMs; val spd = lastTrustedGnssSpeedMps
+        val fresh = ts != Long.MIN_VALUE && spd.isFinite() &&
+            (monoMs - ts) in 0L..FootPodSpeedFreshnessTracker.STALE_PACKET_TIMEOUT_MS
+        return if (!host.isIndoorMode() && fresh) spd else Double.NaN
+    }
     private fun classifyAndSyncHeadingUnlock(timestampMs: Long, forceClassify: Boolean = false): PhoneCarriageMode {
         val mode = carriageCoordinator.updateCarriageClassification(timestampMs, forceClassify)
         if (canopyRecoveryHelper.observeCarriageMode(mode)) unlockHeadingForTransition(timestampMs)

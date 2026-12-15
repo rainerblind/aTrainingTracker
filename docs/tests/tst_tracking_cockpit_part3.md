@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.20  
+**Version**: 1.0.21  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 7
+**Total Tests**: 8
 
 ---
 
@@ -160,6 +160,25 @@
 
 ---
 
+### TST-FIL-088: **Foot Pod Multi-Second Saturation Spike Gating, ERTS Burst Sanitization & Raw GNSS Isolation Verification Suite (`ATT-10545`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10545` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-088` (`REQ-FIL-088.1`–`REQ-FIL-088.4`)
+- **Component**: `FootPodSpeedFreshnessTracker.kt`, `AttFusedFootPodCoordinator.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `ErtsFootPodOdometryHelper.kt`, `ErtsPostWorkoutRecomputer.kt`
+- **Test Methods (`@Tst("TST-FIL-088.*")`)**:
+  - `FootPodSpeedFreshnessTrackerTest#testStepLengthGnssInnovationPostBurstTailAndSprintImmunity_tstFil088_1`
+  - `FootPodSpeedFreshnessTrackerTest#testErtsMultiSecondBurstTailSanitizationAndSprintPreservation_tstFil088_2`
+  - `ExtendedRtsOdometrySmootherTest#testFootPodMultiSecondBurstSanitizedWithCadenceAndGnss_tstFil088_2`
+  - `ErtsFootPodOdometryHelperTest#testRawGnssColumnResolutionGpsFusedFallbackAndPairedSafety_tstFil088_3`
+  - `AttFusedDeviceTest#testLiveFootPod20261214SaturationWindow_zeroOvershootAndSnapback_tstFil088_4`
+  - `ErtsPostWorkoutRecomputerTest#testErtsRawGnssIsolationAnd20261214SpikeWindowReplay_tstFil088_4`
+- **Test Description**:
+  1. *Live `C^0` Step-Length Plausibility, GNSS Innovation, Post-Burst Tail & Burst-Idle Freshness (`TST-FIL-088.1` — `FootPodSpeedFreshnessTrackerTest`, `AttFusedDeviceTest`)*: Verify `FootPodSpeedFreshnessTracker` enforces `2.20 m/step` (`<= 105 strides/min`) ramping linearly to `2.55 m/step` (`>= 125 strides/min`), arms strictly for `>= 45 strides/min` (pod cadence or IMU fallback) with `> 140` steps/min auto-normalization, enforces `max(gnss * 2.2, gnss + 3.0)` for fresh outdoor `gnss >= 0.5 m/s` (even when cadence is absent), rejects `4.40`/`4.36 m/s` ramp-down tails within `2.5 s` of a hard reject, transitions `evaluateAt()` to idle (`isAnyFootPodFreshlyMoving = false`, `isFootPodConfirmedStationary = false`) during active burst rejection or stale `lastAcceptedTsMs`, and accepts genuine elite/sprint runs (`5.8 m/s @ 95`, `8.5 m/s @ 112`, `10.0 m/s @ 122`), `-30%` canopy under-reading (`3.0 vs 2.1 m/s`), and missing-cadence/indoor operation without false rejection.
+  2. *Non-Causal ERTS Multi-Second Burst & Tail Sanitization (`TST-FIL-088.2` — `FootPodSpeedFreshnessTrackerTest`, `ExtendedRtsOdometrySmootherTest`)*: Verify `sanitizeErtsFootPodSeries()` masks 2–15 s saturation bursts and elevated adjacent tails to `NaN` across (a) cadence-only, (b) GNSS-only, (c) cadence+GNSS, and (d) cadence+GNSS-absent discontinuous burst inputs while preserving gradual sprint ramps, flat-distance stall gating, and zero-while-moving fault veto; verify `ExtendedRtsOdometrySmoother.smoothSamples()` forwards optional `footPodCadenceSpm` and outputs clean `< 3.5 m/s` smoothed speed.
+  3. *ERTS Raw GNSS Column Resolution & Live `ATT Fused` Contamination Immunity (`TST-FIL-088.3` — `ErtsFootPodOdometryHelperTest`, `ErtsPostWorkoutRecomputerTest`)*: Verify `ErtsFootPodOdometryHelper` resolves raw GNSS (`GPS` -> `Google Fused`, parenthesized/localized aliases and `_(gps|google_fused)` suffixes, requiring paired `(LATITUDE, LONGITUDE)` with `> 0` valid fixes, activating on `att_fused` or external-speed presence and falling back to canonical-only when absent); verify `ErtsPostWorkoutRecomputer` ignores contaminated canonical `8.92 m/s` / `46 m` live `ATT Fused` overshoots when raw `GPS`/`Google Fused` columns exist, keeps raw columns byte-identical (`REQ-FIL-017.3`), and preserves `REQ-FIL-017.8` pre-fix `NULL`s and non-`att_fused` schemas (`TST-FIL-084.3`).
+  4. *Workout `2026-12-14_164520` (`idx 2658–2730`) Double-Burst Live & ERTS Replay + Contracts (`TST-FIL-088.4` — `AttFusedDeviceTest`, `ErtsPostWorkoutRecomputerTest` & Contract Suites)*: Replay the exact 73-second `idx 2658–2730` window (Spike 1 `6.79→9.03→8.67→4.40`, Spike 2 `6.77→8.99→6.57→4.36`, `cadence 82–84`, `GPS ~1.7–2.2 m/s`, `Google Fused ~2.16–2.31 m/s`) through live `AttFusedDevice` AND post-workout `ErtsPostWorkoutRecomputer` (including uncalibrated Pass-1 scenario matching Workout `8490`): assert `MAX SPEED_mps < 3.5 m/s`, `MAX STEP_LENGTH < 1.35 m`, max GPS track deviation `< 10 m` (zero `35 m` snapback), window distance aligned (`~170 m ± 15 m`), and green `TST-FIL-085`/`086`/`087`, LoC/ABI/SWE.3 (`fusion_ekf.md`), and `:app:detekt` (`0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -185,3 +204,4 @@
 | `1.0.18` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Added `[Planned]` `TST-TRK-105` (`.1`–`.4`, symmetric with `REQ-TRK-105`, `10` planned `@Tst("TST-TRK-105.*")` methods + Robolectric/Compose `Rule 8.5` screenshot verification) for continuous radar lateral stabilization and smooth horizontal overlay animation (`N/A - 0 string changes`). |
 | `1.0.19` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Gate 3 (`ATT-10567`) Rev 1 alignment on `[Planned]` `TST-TRK-105` (`.1`–`.3`): added interleaved `50 Hz` gyro vs `150–400 ms`-lagged `1 Hz` GNSS skew test (`<= 2 s` drop vs `> 2 s` rewind clear), `preResolvedFallback` skip & post-`ekf.reset()` clear ordering, `wasInRiderLane` smooth 6-Hz pull-out tick firing + hysteresis-gated re-arm + 3-site `computeStereoGains()` `laneState` coverage, direct multi-band Schmitt transitions, and `BTLERadarDevice.fallbackToV1()` reset (`N/A - 0 string changes`). |
 | `1.0.20` | 2026-12-15 | Lane 3 Author (`ATT-10548`, `--as agent1`) | `ATT-10548` | Promoted `TST-TRK-105` (`.1`–`.4`) to `[Verified]` with grounded `RadarPoseTrailBuffer.kt` and `RadarLateralStabilizer.kt`, `11` passing `@Tst("TST-TRK-105.*")` methods (`232/232 PASS` across 10 targeted suites, `:app:detekt` `0`, `:app:pmdMain` `0` new), Light EN + Dark DE Compose `Rule 8.5` screenshots + live `emulator-5554` verification, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10548/`). |
+| `1.0.21` | 2026-12-15 | Lane 3 Author (`ATT-10545`, `--as agent1`) | `ATT-10545` | Added & promoted `[Verified]` `TST-FIL-088` (`.1`–`.4`, symmetric with `REQ-FIL-088`, `6` passing `@Tst("TST-FIL-088.*")` methods covering Gate 3 guardrails `G1`–`G5` and `2026-12-14_164520` `idx 2658–2730` live + ERTS replay, `:app:detekt` `0`, `0` new Kotlin warnings) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10545/`). |
