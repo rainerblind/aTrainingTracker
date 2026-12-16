@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "004c00ac45cf885444aca409a936582eaa6246c5",
+  "files": {
+    "evidence_summary.json": "d6dabf3fca154cf2db8945f611816ac3c43efd52aacd114233c589d3322062a8",
+    "junit_summary.json": "1e1fa3acb09596a14850497695fcb7f154e94a72854b5027026ad99c6ce23a0a",
+    "screenshots/ATT-10539_de_dark_enabled.png": "90d6fc6eb6461cee5edf96ddeccfbab2dc0e092a7ae38990e8e7285b9821fff2",
+    "screenshots/ATT-10539_de_light_disabled.png": "cb67bcfff595685bc637a7e600eb7a2bf56278ed75c61f2fc89cf37640b35b26",
+    "screenshots/ATT-10539_de_light_enabled.png": "651264656db2289bf8715001cf9d90c39a40a78bb04842fd75a1f5506f8eb39a",
+    "screenshots/ATT-10539_emulator_disabled.png": "2b9c23287cb6b7925e8e5bcf7b68d0145377eac158f23d3643788d2a93d03419",
+    "screenshots/ATT-10539_emulator_enabled.png": "39149eb185b6567d249c7f5368843c24d19598d291228e3f765dde9f3c5b4663",
+    "screenshots/ATT-10539_en_light_enabled.png": "85c85aea3cb0d647cbdfd880039c32834ff680d44d3d22015a609fcfe9331ba6"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "c811fcf2e7f1ea82558f406c89e16823a0088e41",
+  "integrated_source_tree_sha": "7b7f94613087173966912f02282e506def6cef014e3a75b3c3eb9ce8bf557814",
+  "integrated_sprint": "sprint/2026-12-15_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "004c00ac45cf885444aca409a936582eaa6246c5",
+  "run_started_utc": "2026-12-16T00:32:13.406028+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10539"
+}

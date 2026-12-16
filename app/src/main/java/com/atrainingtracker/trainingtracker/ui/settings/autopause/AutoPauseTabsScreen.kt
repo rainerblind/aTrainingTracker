@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -35,10 +38,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.RestartAlt
-import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -48,15 +51,14 @@ import androidx.compose.material3.Tab
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -67,9 +69,7 @@ import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
-import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningAccordionSection
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
-import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSubtitleFormatter
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.LayoutConstants
@@ -83,7 +83,7 @@ private data class AutoPauseTabItem(
 
 /**
  * Dedicated tabbed full-screen settings cockpit for sport-specific Auto-Pause configuration
- * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924).
+ * (REQ-SET-080, TST-SET-080, ATT-4836, ATT-4924, ATT-10539).
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -156,7 +156,8 @@ fun AutoPauseTabsScreen(
                     Card(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                            .testTag("auto_pause_global_start_card"),
                         shape = RoundedCornerShape(12.dp),
                         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
                     ) {
@@ -177,7 +178,9 @@ fun AutoPauseTabsScreen(
 
                     PrimaryScrollableTabRow(
                         selectedTabIndex = pagerState.currentPage,
+                        modifier = Modifier.testTag("auto_pause_sport_tab_row"),
                         containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                        edgePadding = 0.dp,
                         divider = {}
                     ) {
                         tabs.forEachIndexed { index, tab ->
@@ -186,7 +189,15 @@ fun AutoPauseTabsScreen(
                                 onClick = {
                                     coroutineScope.launch { pagerState.animateScrollToPage(index) }
                                 },
-                                text = { Text(text = stringResource(tab.titleRes)) }
+                                modifier = Modifier.testTag("auto_pause_sport_tab_${tab.sportType.name}"),
+                                text = {
+                                    Text(
+                                        text = stringResource(tab.titleRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
                             )
                         }
                     }
@@ -194,6 +205,13 @@ fun AutoPauseTabsScreen(
             }
 
             // Content Pager
+            val navBarBottomPadding = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+            val contentPadding = PaddingValues(
+                start = 16.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 16.dp + navBarBottomPadding
+            )
             HorizontalPager(
                 state = pagerState,
                 modifier = Modifier
@@ -201,7 +219,6 @@ fun AutoPauseTabsScreen(
                     .weight(1f)
             ) { page ->
                 val tab = tabs[page]
-                val contentPadding = PaddingValues(16.dp)
 
                 when (tab.sportType) {
                     BSportType.BIKE -> {
@@ -285,10 +302,8 @@ private fun AutoPauseSportTabContent(
     defaultResumeDebounce: Int,
     contentPadding: PaddingValues
 ) {
-    val context = LocalContext.current
     val speedUnit = stringResource(MyHelper.getShortUnitsId(SensorType.SPEED_mps))
     val isMetric = (TrainingApplication.getUnit() == MyUnits.METRIC)
-    var isSlidersExpanded by rememberSaveable { mutableStateOf(false) }
 
     val defaultThreshold = when (sportType) {
         BSportType.BIKE -> if (isMetric) TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_SPEED_THRESHOLD_METRIC else TuningPreferencesDefaults.DEFAULT_AUTO_PAUSE_BIKE_SPEED_THRESHOLD_IMPERIAL
@@ -328,63 +343,54 @@ private fun AutoPauseSportTabContent(
                     )
 
                     if (enabled) {
-                        val subtitle = TuningSubtitleFormatter.formatAutoPauseSubtitle(
-                            speedThreshold = speedThreshold,
-                            speedUnit = speedUnit,
-                            debounceSec = debounceSec,
-                            resumeDebounceSec = resumeDebounceSec,
-                            context = context
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
                         )
 
-                        TuningAccordionSection(
-                            icon = Icons.Default.Tune,
-                            title = stringResource(R.string.tuning_auto_pause_custom_thresholds_title),
-                            subtitle = subtitle,
-                            isExpanded = isSlidersExpanded,
-                            onToggle = { isSlidersExpanded = !isSlidersExpanded }
-                        ) {
-                            TuningSliderItem(
-                                title = stringResource(R.string.tuning_auto_pause_speed_threshold_title),
-                                valueText = stringResource(R.string.tuning_speed_value_format, speedThreshold, speedUnit),
-                                helperText = stringResource(R.string.tuning_auto_pause_speed_threshold_desc),
-                                defaultText = stringResource(
-                                    R.string.tuning_default_format,
-                                    stringResource(R.string.tuning_speed_value_format, defaultThreshold, speedUnit)
-                                ),
-                                value = speedThreshold.toFloat(),
-                                onValueChange = { onSpeedThresholdChange(it.roundToInt()) },
-                                valueRange = TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD.toFloat()..TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD.toFloat(),
-                                steps = 3
-                            )
+                        TuningSliderItem(
+                            title = stringResource(R.string.tuning_auto_pause_speed_threshold_title),
+                            valueText = stringResource(R.string.tuning_speed_value_format, speedThreshold, speedUnit),
+                            helperText = stringResource(R.string.tuning_auto_pause_speed_threshold_desc),
+                            defaultText = stringResource(
+                                R.string.tuning_default_format,
+                                stringResource(R.string.tuning_speed_value_format, defaultThreshold, speedUnit)
+                            ),
+                            value = speedThreshold.toFloat(),
+                            onValueChange = { onSpeedThresholdChange(it.roundToInt()) },
+                            valueRange = TuningPreferencesDefaults.MIN_AUTO_PAUSE_SPEED_THRESHOLD.toFloat()..TuningPreferencesDefaults.MAX_AUTO_PAUSE_SPEED_THRESHOLD.toFloat(),
+                            steps = 3,
+                            modifier = Modifier.testTag("auto_pause_speed_slider")
+                        )
 
-                            TuningSliderItem(
-                                title = stringResource(R.string.tuning_auto_pause_debounce_title),
-                                valueText = stringResource(R.string.tuning_seconds_value_format, debounceSec),
-                                helperText = stringResource(R.string.tuning_auto_pause_debounce_desc),
-                                defaultText = stringResource(
-                                    R.string.tuning_default_format,
-                                    stringResource(R.string.tuning_seconds_value_format, defaultDebounce)
-                                ),
-                                value = debounceSec.toFloat(),
-                                onValueChange = { onDebounceSecChange(it.roundToInt()) },
-                                valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
-                                steps = debounceSteps
-                            )
+                        TuningSliderItem(
+                            title = stringResource(R.string.tuning_auto_pause_debounce_title),
+                            valueText = stringResource(R.string.tuning_seconds_value_format, debounceSec),
+                            helperText = stringResource(R.string.tuning_auto_pause_debounce_desc),
+                            defaultText = stringResource(
+                                R.string.tuning_default_format,
+                                stringResource(R.string.tuning_seconds_value_format, defaultDebounce)
+                            ),
+                            value = debounceSec.toFloat(),
+                            onValueChange = { onDebounceSecChange(it.roundToInt()) },
+                            valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
+                            steps = debounceSteps,
+                            modifier = Modifier.testTag("auto_pause_debounce_slider")
+                        )
 
-                            TuningSliderItem(
-                                title = stringResource(R.string.tuning_auto_pause_resume_debounce_title),
-                                valueText = stringResource(R.string.tuning_seconds_value_format, resumeDebounceSec),
-                                helperText = stringResource(R.string.tuning_auto_pause_resume_debounce_desc),
-                                defaultText = stringResource(
-                                    R.string.tuning_default_format,
-                                    stringResource(R.string.tuning_seconds_value_format, defaultResumeDebounce)
-                                ),
-                                value = resumeDebounceSec.toFloat(),
-                                onValueChange = { onResumeDebounceSecChange(it.roundToInt()) },
-                                valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
-                                steps = debounceSteps
-                            )
-                        }
+                        TuningSliderItem(
+                            title = stringResource(R.string.tuning_auto_pause_resume_debounce_title),
+                            valueText = stringResource(R.string.tuning_seconds_value_format, resumeDebounceSec),
+                            helperText = stringResource(R.string.tuning_auto_pause_resume_debounce_desc),
+                            defaultText = stringResource(
+                                R.string.tuning_default_format,
+                                stringResource(R.string.tuning_seconds_value_format, defaultResumeDebounce)
+                            ),
+                            value = resumeDebounceSec.toFloat(),
+                            onValueChange = { onResumeDebounceSecChange(it.roundToInt()) },
+                            valueRange = minDebounce.toFloat()..maxDebounce.toFloat(),
+                            steps = debounceSteps,
+                            modifier = Modifier.testTag("auto_pause_resume_debounce_slider")
+                        )
                     }
                 }
             }
@@ -426,6 +432,32 @@ private fun PreviewAutoPauseTabsScreenDark() {
             AutoPauseSportTabContent(
                 sportType = BSportType.BIKE,
                 enabled = true,
+                onEnabledChange = {},
+                speedThreshold = 3,
+                onSpeedThresholdChange = {},
+                debounceSec = 5,
+                onDebounceSecChange = {},
+                resumeDebounceSec = 2,
+                onResumeDebounceSecChange = {},
+                minDebounce = 1,
+                maxDebounce = 20,
+                debounceSteps = 18,
+                defaultDebounce = 5,
+                defaultResumeDebounce = 2,
+                contentPadding = PaddingValues(16.dp)
+            )
+        }
+    }
+}
+
+@Preview(name = "AutoPauseTabsScreen Disabled")
+@Composable
+private fun PreviewAutoPauseTabsScreenDisabled() {
+    ATrainingTrackerTheme(darkTheme = false) {
+        Surface {
+            AutoPauseSportTabContent(
+                sportType = BSportType.RUN,
+                enabled = false,
                 onEnabledChange = {},
                 speedThreshold = 3,
                 onSpeedThresholdChange = {},

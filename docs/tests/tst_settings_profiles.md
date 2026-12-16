@@ -1,7 +1,7 @@
 # Living Test Specification: Settings, Profiles & Localization
 
 **Document ID**: `DOC-TST-SET`  
-**Version**: 1.0.136  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -855,8 +855,10 @@
 
 ### TST-SET-080: **Dedicated Auto-Pause Settings Cockpit & Navigation Drawer Entry Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-SET-080`
-- **Component**: **Dedicated Auto-Pause Settings Cockpit & Navigation Drawer Entry Verification Suite**
-- **Jira**: `ATT-4836`, `ATT-4924`, `ATT-5820`
+- **Component**: `AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `AdvancedTuningAccordion.kt`, `AutoPauseTabsScreenContractTest.kt`, `AutoPauseTabsScreenUiTest.kt`, `AdvancedTuningAccordionTest.kt`
+- **Jira**: `ATT-4836`, `ATT-4924`, `ATT-5820`, `ATT-10539`
+- **Status**: Verified
+- **Verification Evidence**: Verified (`ATT-10539`, `49/49 PASS` across 7 targeted suites + `:app:assemblePlayDebug` PASS, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10539/`): `AutoPauseTabsScreenUiTest` (`6/6`, incl. `enabledSportTab_rendersThreeSlidersDirectlyWithoutAccordion_andKeepsGlobalCardAboveTabs`, `disabledSportTab_hidesAllThreeSlidersAndShowsOnlyEnableToggle`, `switchingSportTabs_reflectsPerSportDirectSliderVisibility`, `sportTabRow_eliminatesLeftGapAndRendersSingleLineAcrossNarrowStressLocales`, `sportTabRow_rendersSingleLineAt130PercentFontScaleAcrossStressLocales`, `captureVisualEvidenceScreenshots_lightDarkEnabledDisabledDeStress`), `AutoPauseTabsScreenContractTest` (`5/5`), `AutoPauseViewModelTest` (`6/6`), `AutoPauseRetirementContractTest` (`2/2`), `AutoPauseNavigationTest` (`2/2`), `AdvancedTuningAccordionTest` (`16/16`), `TranslationParityTest` (`12/12`); 4 Robolectric (`de`/`en`, Light/Dark, enabled/disabled) + 2 live `emulator-5554` PNGs (`<= 720px`, `<= 250 KB`, `CRASHES_COUNT=0`) visually verified via `read_file`.
 - **Test Description**:
   1. *Navigation Drawer & Route Resolution Contract Test (`TST-SET-080.1`, `AutoPauseNavigationTest.kt`)*:
   • Verify `NavRoutes.toRoute(R.id.drawer_auto_pause)` returns `NavRoutes.AUTO_PAUSE`.
@@ -869,19 +871,19 @@
   3. *Single Canonical Configuration Surface Retirement Contract Test (`TST-SET-080.3`, `AutoPauseRetirementContractTest.kt`)*:
   • Verify `SensorsGpsFilterSection.kt` no longer binds `autoPause*` parameters.
   • Verify `AdvancedTuningScreen.kt` and `AdvancedTuningDialog.kt` no longer render auto-pause toggles or sliders.
-  4. *Fixed Header & Global Card UI Contract Test (`TST-SET-080.4`, `AutoPauseTabsScreenContractTest.kt`)*:
-  • Verify `AutoPauseTabsScreen.kt` source contract: zero references to `CollapsingAppBarNestedScrollConnection` or `appBarOffset`.
-  • Verify single global `startInAutoPauseEnabled` card placed above the tab row.
-  • Verify main switch uses `tuning_auto_pause_enable_title`.
+  4. *Fixed Header, Global Card & Unused Resource/Formatter Cleanup Contract Test (`TST-SET-080.4`, `AutoPauseTabsScreenContractTest.kt`, `AdvancedTuningAccordionTest.kt`)*:
+  • Verify `AutoPauseTabsScreen` exposes its public composable and `AutoPauseSportTabContent` does not receive global `startInAutoPause`.
+  • Verify global `tuning_auto_pause_start_in_auto_pause_title`/`_desc` and dedicated `tuning_auto_pause_enable_title` + 3 slider title/description resources exist.
+  • Verify superseded accordion strings (`tuning_auto_pause_custom_thresholds_title`, `tuning_auto_pause_subtitle_format`) are absent across all 9 locales and `TuningSubtitleFormatter` no longer declares `formatAutoPauseSubtitle`.
   5. *9-Language Localization Parity (`TST-SET-080.5`, `TranslationParityTest.kt`)*:
-  • Verify `tuning_auto_pause_enable_title`, updated `tuning_auto_pause_speed_threshold_title`, `tuning_auto_pause_speed_threshold_desc`, and `tuning_auto_pause_start_in_auto_pause_desc` exist across all 9 canonical locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+  • Verify 100% 9-locale parity across `values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/` with zero orphaned or mismatched Auto-Pause string keys.
   6. *Clean-Room Regression Execution (`TST-SET-080.6`)*:
-  • Execute targeted unit tests and AAPT2 resources with 100% success.
-  7. *Collapsible Calibration Accordion & Subtitle Format Contract Test (`TST-SET-080.7`, `AutoPauseTabsScreenContractTest.kt`, `TuningSubtitleFormatterTest.kt`)*:
-  • Verify `AutoPauseTabsScreen.kt` source contract: encapsulates `TuningSliderItem` inside `TuningAccordionSection`.
-  • Verify default collapsed state (`isExpanded = false` via `rememberSaveable`).
-  • Verify `TuningSubtitleFormatter.formatAutoPauseSubtitle` formats active threshold and debounce delays with units.
-  • Verify localization parity across all 9 languages for accordion title and subtitle strings.
+  • Execute targeted unit tests (`AutoPauseTabsScreenContractTest`, `AutoPauseTabsScreenUiTest`, `AdvancedTuningAccordionTest`, `AutoPauseViewModelTest`, `AutoPauseRetirementContractTest`, `AutoPauseNavigationTest`, `TranslationParityTest`) with 100% success.
+  7. *Direct Slider Rendering, Aligned 3-Sport Tab Row & Stress-Locale Visual Verification (`TST-SET-080.7`, `AutoPauseTabsScreenUiTest.kt`)*:
+  • Render `AutoPauseTabsScreen` via Robolectric `createComposeRule()`: verify when `enabled == true`, all 3 calibration sliders (`Speed Threshold`, `Pause Debounce Delay`, `Resume Debounce Delay`) are immediately visible directly inside the sport tab card below the enable toggle without expanding any accordion, while the global *"Start in Auto-Paused"* card remains visible above the tabs.
+  • Verify when `enabled == false`, all 3 calibration sliders are hidden and only the enable toggle is shown.
+  • Verify via `StressLocaleComposeTestHelper` at `360.dp` width (`de`, `pl`, `es`, `fr`, `ja`) that the leftmost tab starts at `0.dp` (no `52.dp` dead left gap) and every sport tab renders on strictly 1 line with zero mid-word wrapping, zero clipping, and zero ellipsis.
+  • Capture compressed PNG visual evidence (`<= 720px`, `<= 250 KB`, Light + Dark, enabled + disabled, DE stress locale) and inspect every PNG via `read_file` against the `Rule 8.5` 4-point Visual Self-Inspection Checklist plus live `emulator-5554` verification.
 
 
 ---
@@ -2366,3 +2368,5 @@
 | `1.0.134` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Added `TST-SET-152` (`[Planned]`, `.1`–`.4`, strictly symmetric `REQ-SET-152`) covering DataStore defaults/reset, Expert Settings accordion + `(i)` info sheet + design guidelines, 4-surface reactive display gating, 9-locale parity, `en`/`de` `360.dp`/`1.3x` screenshots, and live `emulator-5554` smoke verification. |
 | `1.0.135` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Promoted `TST-SET-152` (`.1`–`.4`) to `[Verified]` with all verbatim `RunningDynamicsSettingsAndGatingTest#*` citations (`127/127 PASS` across 15 targeted suites + `:app:assembleDebug` PASS, 3 Robolectric `en`/`de` `360.dp`/`1.3x` Light/Dark + 2 live `emulator-5554` PNGs visually verified via `read_file`, `CRASHES_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10486/`). |
 | `1.0.136` | 2026-12-15 | Lane 2 Author (`ATT-10496`, `--as agent1`) | `ATT-10496` | Extended and verified `TST-LOC-003.3` (`[Verified]`, linked to preserved `REQ-LOC-003`) with `PeriodsScreenLocaleSwitchTest` (`5/5 PASS`) proving retained `PeriodsViewModel` runtime locale switch (`de -> pl -> ja`) and `de`/`pl`/`ja` stress-locale single-line tab rendering (`40/40 PASS` across 7 targeted suites, `Rule 8.5` PNGs `periods_screen_pl.png` & `periods_screen_de_360dp_1_3x.png` verified via `read_file`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10496/`). |
+| `1.0.137` | 2026-12-15 | Lane 3 Author (`ATT-10539`, `--as agent1`) | `ATT-10539` | Refined `TST-SET-080` (`[Planned]`, `.4`/`.7`): replaced accordion contract with behavioral `AutoPauseTabsScreenUiTest` (`createComposeRule()` + `StressLocaleComposeTestHelper`) verifying direct 3-slider visibility when enabled, hidden sliders when disabled, aligned `edgePadding = 0.dp` single-line 3-sport tab row at `360.dp`, dead formatter/string removal, and `Rule 8.5` Light/Dark/DE visual PNG & emulator checks. |
+| `1.0.138` | 2026-12-16 | Lane 3 Author (`ATT-10539`, `--as agent1`) | `ATT-10539` | Promoted `TST-SET-080` (`.1`–`.7`) to `[Verified]` with verbatim `AutoPauseTabsScreenUiTest` citations (`49/49 PASS` across 7 targeted suites + `:app:assemblePlayDebug` PASS, 4 Robolectric + 2 live `emulator-5554` PNGs visually verified via `read_file`, `CRASHES_COUNT=0`, evidence bundle `docs/engineering/test_evidence/tickets/ATT-10539/`). |

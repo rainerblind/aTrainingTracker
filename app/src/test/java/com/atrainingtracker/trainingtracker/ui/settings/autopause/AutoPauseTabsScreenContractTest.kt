@@ -19,15 +19,18 @@
 package com.atrainingtracker.trainingtracker.ui.settings.autopause
 
 import com.atrainingtracker.testing.LocalizationTestCache
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.Modifier
 
 /**
  * Architectural contract test verifying fixed header architecture, global Start-in-Auto-Pause
- * placement, and descriptive toggle labels in AutoPauseTabsScreen.kt
- * (REQ-SET-080.2, REQ-SET-080.3, REQ-TRK-044.2, TST-SET-080.4, ATT-4924).
+ * placement, descriptive toggle/slider labels, and retirement of the superseded collapsible
+ * accordion resources/formatter in AutoPauseTabsScreen.kt
+ * (REQ-SET-080.2, REQ-SET-080.3, REQ-SET-080.5, REQ-SET-080.6, TST-SET-080.4, ATT-4924, ATT-10539).
  * Refactored to pure JVM reflection and LocalizationTestCache per docs/coding_standards.md §5.4 and REQ-PRO-049.
  */
 class AutoPauseTabsScreenContractTest {
@@ -58,6 +61,8 @@ class AutoPauseTabsScreenContractTest {
         assertNotNull("tuning_auto_pause_enable_title must exist", strings["tuning_auto_pause_enable_title"])
         assertNotNull("tuning_auto_pause_speed_threshold_title must exist", strings["tuning_auto_pause_speed_threshold_title"])
         assertNotNull("tuning_auto_pause_speed_threshold_desc must exist", strings["tuning_auto_pause_speed_threshold_desc"])
+        assertNotNull("tuning_auto_pause_debounce_title must exist", strings["tuning_auto_pause_debounce_title"])
+        assertNotNull("tuning_auto_pause_resume_debounce_title must exist", strings["tuning_auto_pause_resume_debounce_title"])
     }
 
     @Test
@@ -67,19 +72,38 @@ class AutoPauseTabsScreenContractTest {
         val tabMethod = methods.find { it.name.startsWith("AutoPauseSportTabContent") }
         assertNotNull("AutoPauseSportTabContent composable must exist", tabMethod)
 
-        // Verify that startInAutoPause is not part of per-sport tab content parameters
-        // The per-sport tab takes sport-specific settings, not global startInAutoPause
-        assertNotNull("AutoPauseTabsScreenKt must contain tab content composable", tabMethod)
+        val metadata = clazz.getAnnotation(Metadata::class.java)
+        assertNotNull("AutoPauseTabsScreenKt must carry Kotlin Metadata", metadata)
+        val symbols = metadata!!.data2.toList()
+        assertFalse(
+            "AutoPauseTabsScreenKt must not retain dead isSlidersExpanded accordion state (ATT-10539)",
+            "isSlidersExpanded" in symbols
+        )
     }
 
     @Test
-    fun testAutoPauseSportTabContent_encapsulatesSlidersInsideDefaultCollapsedAccordion() {
-        val strings = LocalizationTestCache.getStrings("values", "strings.xml")
-        assertNotNull("tuning_auto_pause_custom_thresholds_title must exist", strings["tuning_auto_pause_custom_thresholds_title"])
-        assertNotNull("tuning_auto_pause_debounce_title must exist", strings["tuning_auto_pause_debounce_title"])
-        assertNotNull("tuning_auto_pause_resume_debounce_title must exist", strings["tuning_auto_pause_resume_debounce_title"])
+    fun testAutoPauseSupersededAccordionStringsAndFormatter_areRemovedAcrossAllLocales() {
+        val locales = listOf(
+            "values", "values-de", "values-es", "values-fr",
+            "values-it", "values-ja", "values-nl", "values-pl", "values-pt"
+        )
+        for (locale in locales) {
+            val strings = LocalizationTestCache.getStrings(locale, "strings.xml")
+            assertNull(
+                "$locale must not retain unused tuning_auto_pause_custom_thresholds_title",
+                strings["tuning_auto_pause_custom_thresholds_title"]
+            )
+            assertNull(
+                "$locale must not retain unused tuning_auto_pause_subtitle_format",
+                strings["tuning_auto_pause_subtitle_format"]
+            )
+        }
 
         val formatterClass = Class.forName("com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSubtitleFormatter")
-        assertNotNull("TuningSubtitleFormatter must exist", formatterClass)
+        val removedFormatter = formatterClass.declaredMethods.find { it.name == "formatAutoPauseSubtitle" }
+        assertNull(
+            "TuningSubtitleFormatter.formatAutoPauseSubtitle must be removed once unused (ATT-10539)",
+            removedFormatter
+        )
     }
 }

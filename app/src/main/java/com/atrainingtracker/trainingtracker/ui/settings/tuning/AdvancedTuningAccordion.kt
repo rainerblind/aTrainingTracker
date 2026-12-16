@@ -251,15 +251,6 @@ object TuningSubtitleFormatter {
     fun appendKnownLocationsMinStartsSubtitle(base: String, minStarts: Int, context: Context): String =
         "$base · ${context.getString(R.string.filter_min_starts_chip_format, minStarts)}"
 
-    fun formatAutoPauseSubtitle(
-        speedThreshold: Int, speedUnit: String, debounceSec: Int, resumeDebounceSec: Int, context: Context
-    ): String = context.getString(
-        R.string.tuning_auto_pause_subtitle_format,
-        context.getString(R.string.tuning_speed_value_format, speedThreshold, speedUnit),
-        context.getString(R.string.tuning_seconds_value_format, debounceSec),
-        context.getString(R.string.tuning_seconds_value_format, resumeDebounceSec)
-    )
-
     /**
      * Formats active Radar overlay mode, alert mode, and tail light mode subtitle (REQ-UI-512, ATT-6702, ATT-9815).
      */
