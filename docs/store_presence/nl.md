@@ -33,6 +33,6 @@ Diepgaande prestatie-analyses direct op je smartphone:
 <b>GEGEVENSSOEVEREINITEIT, FREE CORE & SUPPORTER</b>
 Jouw gegevens blijven van jou. Alle trainingen worden lokaal opgeslagen in een SQLite-database op je toestel.
 • <b>Natief .FIT-support & cloud-triade</b>: Offline export en import in .FIT, TCX, GPX en CSV plus automatische sync naar Google Drive, Dropbox en Strava wanneer jij dat wilt.
-• <b>Transparant Free Core- & Supporter-model</b>: Trainingsregistratie, kaartweergave, alle interne smartphonesensoren (GPS, Google Fused, ATT-Fused, barometer/hoogte), 1 externe BLE-/ANT+-sensor (bijv. hartslagband) en offline GPX/TCX/FIT-export blijven voor altijd 100% gratis en reclamevrij. Elk Pay-What-You-Want Supporter-niveau ontgrendelt een onbeperkt aantal externe sensoren en financiert direct de verdere ontwikkeling.
+• <b>Transparant Free Core- & Supporter-model</b>: Trainingsregistratie, kaartweergave, alle interne smartphonesensoren (GPS, Google Fused, ATT-Fused, barometer/hoogte), 1 externe BLE-/ANT+-sensor (bijv. hartslagband) en offline GPX/TCX/FIT-export zijn 100% gratis en reclamevrij. Elk Pay-What-You-Want Supporter-niveau ontgrendelt een onbeperkt aantal externe sensoren en financiert direct de verdere ontwikkeling.
 
 Al meer dan 15 jaar continu ontwikkeld door en voor duursporters.

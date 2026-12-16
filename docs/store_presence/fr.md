@@ -33,6 +33,6 @@ Des analyses physiologiques approfondies directement sur votre téléphone :
 <b>SOUVERAINETÉ DES DONNÉES, FREE CORE ET SUPPORTER</b>
 Vos données vous appartiennent. Vos séances restent stockées dans une base SQLite locale sur votre téléphone.
 • <b>Support natif .FIT et triade cloud</b> : Export et import hors ligne en .FIT, TCX, GPX et CSV, plus synchronisation automatique vers Google Drive, Dropbox et Strava selon votre choix.
-• <b>Modèle transparent Free Core vs Supporter</b> : L'enregistrement des entraînements, les cartes, tous les capteurs internes du smartphone (GPS, Google Fused, ATT-Fused, baromètre/altitude), 1 capteur externe BLE/ANT+ (ex. ceinture cardio) et l'export hors ligne GPX/TCX/FIT restent 100% gratuits et sans publicité pour toujours. Chaque formule Supporter à prix libre débloque un nombre illimité de capteurs externes et finance directement le développement continu.
+• <b>Modèle transparent Free Core vs Supporter</b> : L'enregistrement des entraînements, les cartes, tous les capteurs internes du smartphone (GPS, Google Fused, ATT-Fused, baromètre/altitude), 1 capteur externe BLE/ANT+ (ex. ceinture cardio) et l'export hors ligne GPX/TCX/FIT sont 100% gratuits et sans publicité. Chaque formule Supporter à prix libre débloque un nombre illimité de capteurs externes et finance directement le développement continu.
 
 Développé en continu depuis plus de 15 ans par et pour des passionnés d'endurance.

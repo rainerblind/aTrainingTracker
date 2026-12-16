@@ -33,6 +33,6 @@ Metriche fisiologiche approfondite direttamente sullo smartphone:
 <b>SOVRANITÀ DEI DATI, FREE CORE E SOSTENITORI</b>
 I tuoi dati restano tuoi. Tutti gli allenamenti sono salvati localmente in SQLite sul dispositivo.
 • <b>Supporto nativo .FIT e triade cloud</b>: Esportazione e importazione offline in .FIT, TCX, GPX e CSV, con sincronizzazione automatica su Google Drive, Dropbox e Strava a tua scelta.
-• <b>Modello trasparente Free Core vs. Supporter</b>: La registrazione degli allenamenti, le mappe, tutti i sensori interni dello smartphone (GPS, Google Fused, ATT-Fused, barometro/altitudine), 1 sensore esterno BLE/ANT+ (es. fascia cardio) e l'esportazione offline GPX/TCX/FIT rimangono gratuiti al 100% e senza pubblicità per sempre. Ogni piano Supporter a offerta libera sblocca sensori esterni illimitati e finanzia direttamente lo sviluppo continuo.
+• <b>Modello trasparente Free Core vs. Supporter</b>: La registrazione degli allenamenti, le mappe, tutti i sensori interni dello smartphone (GPS, Google Fused, ATT-Fused, barometro/altitudine), 1 sensore esterno BLE/ANT+ (es. fascia cardio) e l'esportazione offline GPX/TCX/FIT sono gratuiti al 100% e senza pubblicità. Ogni piano Supporter a offerta libera sblocca sensori esterni illimitati e finanzia direttamente lo sviluppo continuo.
 
 Sviluppato con continuità da oltre 15 anni da atleti di resistenza, per atleti di resistenza.

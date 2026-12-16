@@ -33,6 +33,6 @@ Fundierte Leistungsanalysen direkt auf dem Smartphone:
 <b>DATENSOUVERÄNITÄT, FREE CORE & SUPPORTER</b>
 Deine Daten gehören dir. Alle Einheiten bleiben lokal in SQLite auf deinem Gerät.
 • <b>Nativer .FIT-Support & Cloud-Backup-Triade</b>: Offline-Export und -Import in .FIT, TCX, GPX und CSV sowie automatischer Sync zu Google Drive, Dropbox und Strava nach deiner Wahl.
-• <b>Transparentes Free-Core- & Supporter-Modell</b>: Trainingsaufzeichnung, Kartenanzeige, alle internen Smartphone-Sensoren (GPS, Google Fused, ATT-Fused, Barometer/Höhe), 1 externer BLE-/ANT+-Sensor (z. B. Herzfrequenzgurt) und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Pay-What-You-Want Supporter-Tarif schaltet unbegrenzt viele externe Sensoren frei und finanziert direkt die Weiterentwicklung.
+• <b>Transparentes Free-Core- & Supporter-Modell</b>: Trainingsaufzeichnung, Kartenanzeige, alle internen Smartphone-Sensoren (GPS, Google Fused, ATT-Fused, Barometer/Höhe), 1 externer BLE-/ANT+-Sensor (z. B. Herzfrequenzgurt) und Offline-GPX/TCX/FIT-Exporte sind 100% kostenlos und werbefrei. Jeder Pay-What-You-Want Supporter-Tarif schaltet unbegrenzt viele externe Sensoren frei und finanziert direkt die Weiterentwicklung.
 
 <b>Made in Germany</b>. Seit über 15 Jahren kontinuierlich von Sportlern für Sportler entwickelt.

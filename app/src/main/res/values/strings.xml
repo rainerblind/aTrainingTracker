@@ -2598,7 +2598,7 @@
     <string name="supporter_period_year">year</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">100% Free Core</string>
-    <string name="supporter_core_invariant_body" formatted="false">Core workout recording, map display, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external sensor (BLE/ANT+), and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution unlocks unlimited external sensors and goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!</string>
+    <string name="supporter_core_invariant_body" formatted="false">Core workout recording, map display, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external sensor (BLE/ANT+), and offline GPX/TCX/FIT export are 100% free and ad-free. Every Supporter contribution unlocks unlimited external sensors and goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!</string>
     <string name="swap_dialog_title">External Sensor Limit (1/1 Slot Used)</string>
     <string name="swap_dialog_select_device_to_unpair">Select external sensor to unpair:</string>
     <string name="swap_dialog_message">In the base version, all smartphone sensors remain free and 1 external sensor (BLE/ANT+) can be paired at a time. To pair \'%1$s\', unpair an existing external sensor — or support the ongoing development of the app to unlock unlimited external sensors.</string>

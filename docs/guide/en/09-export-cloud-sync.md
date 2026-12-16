@@ -12,7 +12,7 @@
 
 - **Zero Mandatory Accounts**: No registration, no email address submission, and no cloud account requirement.
 - **Local Database Architecture**: Every workout point, sensor calibration parameter, and gear item is stored inside a standard SQLite database directly on your smartphone.
-- **Transparent Free Core & Supporter Model**: Workout recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports remain 100% free and ad-free forever. Optional Pay-What-You-Want Supporter plans unlock unlimited external sensors and directly fund ongoing development.
+- **Transparent Free Core & Supporter Model**: Workout recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports are 100% free and ad-free. Optional Pay-What-You-Want Supporter plans unlock unlimited external sensors and directly fund ongoing development.
 - **Historic Workout Import**: Easily import existing `.fit`, `.tcx`, `.gpx`, Strava bulk archives, and full `.attbackup` archives via **Import & Backup** to build your comprehensive local history.
 
 </td>

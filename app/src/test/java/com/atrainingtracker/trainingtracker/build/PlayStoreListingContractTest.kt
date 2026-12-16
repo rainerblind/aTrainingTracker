@@ -183,6 +183,38 @@ class PlayStoreListingContractTest {
     }
 
     @Test
+    fun freeCoreBulletsOmitPermanentFreePromiseAcrossAllLocales() {
+        val forbiddenPermanentTerms = listOf(
+            "forever", "dauerhaft", "voor altijd", "今後もずっと",
+            "pour toujours", "siempre", "per sempre", "para sempre", "na zawsze"
+        )
+        val forbiddenPermanenceVerbsOnFreeCoreLine = listOf(
+            "remain", "bleiben", "restent", "rimangono", "permanecem", "pozostają", "blijven"
+        )
+        for (locale in supportedLocales) {
+            val listing = loadListing(locale)
+            val fullLower = listing.fullDescription.lowercase()
+            for (term in forbiddenPermanentTerms) {
+                assertTrue(
+                    "Locale '$locale' must NOT promise permanent free tier via '$term' (ATT-10564)",
+                    !fullLower.contains(term.lowercase())
+                )
+            }
+            val freeCoreLine = listing.fullDescription
+                .lineSequence()
+                .firstOrNull { (it.contains("100%") && it.contains("Supporter", ignoreCase = false)) || it.contains("サポーター制度") }
+                ?.lowercase()
+                ?: error("Could not locate Free Core & Supporter bullet in docs/store_presence/$locale.md")
+            for (verb in forbiddenPermanenceVerbsOnFreeCoreLine) {
+                assertTrue(
+                    "Free Core bullet in '$locale' must use factual present tense rather than '$verb' (ATT-10564)",
+                    !freeCoreLine.contains(verb)
+                )
+            }
+        }
+    }
+
+    @Test
     fun storeListingsContainZeroEmojis() {
         for (locale in supportedLocales) {
             val listing = loadListing(locale)

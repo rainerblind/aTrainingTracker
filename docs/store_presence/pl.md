@@ -33,6 +33,6 @@ Zaawansowana analityka bezpośrednio na smartfonie:
 <b>SUWERENNOŚĆ DANYCH, FREE CORE I SUPPORTER</b>
 Twoje dane należą do Ciebie. Wszystkie treningi zapisywane są lokalnie w bazie SQLite na urządzeniu.
 • <b>Natywna obsługa .FIT i triada w chmurze</b>: Eksport i import offline w .FIT, TCX, GPX i CSV oraz automatyczna kopia na Google Drive, Dropbox i Strava według Twojego wyboru.
-• <b>Przejrzysty model Free Core i Supporter</b>: Rejestrowanie treningów, mapy, wszystkie wewnętrzne czujniki smartfona (GPS, Google Fused, ATT-Fused, barometr/wysokość), 1 czujnik zewnętrzny BLE/ANT+ (np. pas tętna) i eksport offline GPX/TCX/FIT pozostają w 100% darmowe i bez reklam na zawsze. Każdy próg wsparcia Supporter (płać, ile chcesz) odblokowuje nielimitowaną liczbę czujników zewnętrznych i bezpośrednio finansuje dalszy rozwój.
+• <b>Przejrzysty model Free Core i Supporter</b>: Rejestrowanie treningów, mapy, wszystkie wewnętrzne czujniki smartfona (GPS, Google Fused, ATT-Fused, barometr/wysokość), 1 czujnik zewnętrzny BLE/ANT+ (np. pas tętna) i eksport offline GPX/TCX/FIT są w 100% darmowe i bez reklam. Każdy próg wsparcia Supporter (płać, ile chcesz) odblokowuje nielimitowaną liczbę czujników zewnętrznych i bezpośrednio finansuje dalszy rozwój.
 
 Rozwijany nieprzerwanie od ponad 15 lat przez i dla sportowców wytrzymałościowych.

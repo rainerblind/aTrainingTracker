@@ -33,6 +33,6 @@ In-depth performance analytics directly on your phone:
 <b>DATA SOVEREIGNTY, FREE CORE & SUPPORTER MODEL</b>
 You own your data. All workouts stay in a local SQLite database on your device.
 • <b>Native .FIT Support & Cloud Backup Triad</b>: Offline .FIT, TCX, GPX, and CSV export/import plus automatic sync to Google Drive, Dropbox, and Strava whenever you choose.
-• <b>Transparent Free Core vs. Supporter</b>: Core workout recording, maps, all internal smartphone sensors (GPS, Google Fused, ATT-Fused, barometer/altitude), 1 external BLE/ANT+ sensor (e.g. heart rate strap), and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Any Pay-What-You-Want Supporter tier unlocks unlimited external sensors and directly funds ongoing development.
+• <b>Transparent Free Core vs. Supporter</b>: Core workout recording, maps, all internal smartphone sensors (GPS, Google Fused, ATT-Fused, barometer/altitude), 1 external BLE/ANT+ sensor (e.g. heart rate strap), and offline GPX/TCX/FIT export are 100% free and ad-free. Any Pay-What-You-Want Supporter tier unlocks unlimited external sensors and directly funds ongoing development.
 
 Developed continuously for over 15 years by endurance athletes, for endurance athletes.

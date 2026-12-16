@@ -145,7 +145,7 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_title")!!)
         )
         assertEquals(
-            "Trainingsaufzeichnung, Kartenanzeige, alle Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer Sensor (BLE/ANT+) und Offline-GPX/TCX/FIT-Exporte bleiben dauerhaft 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer schaltet unbegrenzt viele externe Sensoren frei und fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!",
+            "Trainingsaufzeichnung, Kartenanzeige, alle Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer Sensor (BLE/ANT+) und Offline-GPX/TCX/FIT-Exporte sind 100% kostenlos und werbefrei. Jeder Beitrag als Unterstützer schaltet unbegrenzt viele externe Sensoren frei und fließt direkt in die laufende Weiterentwicklung, Pflege und Verbesserung von aTrainingTracker – danke, dass du hilfst, die App weiter voranzubringen!",
             unescapeXml(extractStringTagRawContent("de", "supporter_core_invariant_body")!!)
         )
         assertEquals(
@@ -174,7 +174,7 @@ class SupporterCopyContractTest {
             unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_title")!!)
         )
         assertEquals(
-            "Core workout recording, map display, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external sensor (BLE/ANT+), and offline GPX/TCX/FIT export remain 100% free and ad-free forever. Every Supporter contribution unlocks unlimited external sensors and goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!",
+            "Core workout recording, map display, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external sensor (BLE/ANT+), and offline GPX/TCX/FIT export are 100% free and ad-free. Every Supporter contribution unlocks unlimited external sensors and goes directly toward the ongoing development, maintenance, and improvement of aTrainingTracker—thank you for helping keep the app moving forward!",
             unescapeXml(extractStringTagRawContent("", "supporter_core_invariant_body")!!)
         )
         assertEquals(
@@ -204,6 +204,26 @@ class SupporterCopyContractTest {
                 "supporter_core_invariant_body in '$locale' must clarify 1 external sensor (BLE/ANT+)",
                 body.contains("BLE/ANT+") && body.contains("1")
             )
+        }
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.7")
+    fun testSupporterCoreInvariantBodyOmitsPermanentFreePromiseAcrossAllNineLocales() {
+        val forbiddenPermanentTerms = listOf(
+            "forever", "dauerhaft", "voor altijd", "今後もずっと",
+            "pour toujours", "toujours", "siempre", "per sempre", "para sempre", "na zawsze",
+            "remain", "bleiben", "restent", "rimangono", "permanecem", "pozostają", "blijven"
+        )
+        for (locale in supportedLocales) {
+            val body = unescapeXml(extractStringTagRawContent(locale, "supporter_core_invariant_body")!!)
+            val lower = body.lowercase()
+            for (term in forbiddenPermanentTerms) {
+                assertFalse(
+                    "supporter_core_invariant_body in '$locale' must NOT promise permanent free tier via '$term' (ATT-10564, content: '$body')",
+                    lower.contains(term.lowercase())
+                )
+            }
         }
     }
 
