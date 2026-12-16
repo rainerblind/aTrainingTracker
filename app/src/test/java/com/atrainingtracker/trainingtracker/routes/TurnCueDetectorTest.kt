@@ -14,6 +14,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.RouteSource
 import com.atrainingtracker.trainingtracker.database.RouteSummary
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
@@ -530,5 +531,68 @@ class TurnCueDetectorTest {
         val cues = TurnCueDetector.detectGeometricCuesFromLatLng(pts)
         assertEquals(1, cues.size)
         assertEquals(TurnDirection.SLIGHT_RIGHT, cues[0].direction)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.1")
+    fun testClassifyTurn_zeroSubThresholdAndNonFiniteReturnStraight() {
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(0f))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(-0f))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(Float.NaN))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(Float.POSITIVE_INFINITY))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(Float.NEGATIVE_INFINITY))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(10f))
+        assertEquals(TurnDirection.STRAIGHT, TurnCueDetector.classifyTurn(-10f))
+        assertEquals(
+            TurnDirection.STRAIGHT,
+            TurnCueDetector.classifyTurn(0f, TurnCueDetectorConfig(thresholdSlightDeg = 0f))
+        )
+        assertEquals(0f, TurnCueDetector.computeSignedAngleDelta(Float.NaN, 90f), 0.001f)
+        assertEquals(0f, TurnCueDetector.computeSignedAngleDelta(90f, Float.POSITIVE_INFINITY), 0.001f)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.1")
+    fun testInterpolateLongitude_wrapsCleanlyAcrossAntimeridian() {
+        // Eastbound across ±180° (179.999 -> -179.999, shortest delta = +0.002°)
+        assertEquals(179.9995, TurnCueDetector.interpolateLongitude(179.999, -179.999, 0.25), 1e-6)
+        assertEquals(180.0, abs(TurnCueDetector.interpolateLongitude(179.999, -179.999, 0.5)), 1e-6)
+        assertEquals(-179.9995, TurnCueDetector.interpolateLongitude(179.999, -179.999, 0.75), 1e-6)
+
+        // Westbound across ±180° (-179.999 -> 179.999, shortest delta = -0.002°)
+        assertEquals(-179.9995, TurnCueDetector.interpolateLongitude(-179.999, 179.999, 0.25), 1e-6)
+        assertEquals(179.9995, TurnCueDetector.interpolateLongitude(-179.999, 179.999, 0.75), 1e-6)
+
+        // Non-finite fallback
+        assertEquals(179.5, TurnCueDetector.interpolateLongitude(179.5, -179.5, Double.NaN), 1e-6)
+        assertEquals(0.0, TurnCueDetector.interpolateLongitude(Double.NaN, 10.0, 0.5), 1e-6)
+    }
+
+    @Test
+    @Tst("TST-MAP-030.1")
+    fun testDetectGeometricCues_antimeridianCrossingStraightAndRightTurn() {
+        // Straight Eastbound route with sparse (> 40m) segments crossing ±180° at equator: zero phantom turns
+        val straightCross = listOf(
+            LatLng(0.0, 179.9985),
+            LatLng(0.0, 179.9995), // ~111m East
+            LatLng(0.0, -179.9995), // ~111m East across antimeridian (forces chord interpolation)
+            LatLng(0.0, -179.9985)  // ~111m East
+        )
+        assertTrue(
+            "Straight antimeridian crossing must produce zero phantom turns",
+            TurnCueDetector.detectGeometricCuesFromLatLng(straightCross).isEmpty()
+        )
+
+        // Eastbound across ±180° followed by clean 90° Right turn South
+        val turnCross = listOf(
+            LatLng(0.0, 179.9990),
+            LatLng(0.0, -179.9995), // ~167m East across antimeridian
+            LatLng(0.0, -179.9985), // ~111m East
+            LatLng(-0.0010, -179.9985), // ~111m South (90° Right)
+            LatLng(-0.0020, -179.9985)
+        )
+        val cues = TurnCueDetector.detectGeometricCuesFromLatLng(turnCross)
+        assertEquals(1, cues.size)
+        assertEquals(TurnDirection.RIGHT, cues[0].direction)
     }
 }

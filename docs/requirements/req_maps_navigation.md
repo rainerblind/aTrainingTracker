@@ -1,8 +1,8 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.67  
-**Status**: Approved  
+**Version**: 1.0.69  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
@@ -728,13 +728,15 @@
 - **Priority**: Medium
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `RoutesDatabaseManager.kt`, `RouteWaypoint.kt`, `MapLayers.kt`, `ATrainingTrackerMap.kt`
-- **Rationale**: Preserves trail huts, water fountains, peaks, benches, and turn/course cues embedded in GPX `<wpt>` and TCX `<CoursePoint>` files (`ATT-1758`).
+- **Implementation**: `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `RoutesDatabaseManager.kt`, `RouteWaypoint.kt`, `WaypointDistanceCalculator.kt`, `MapLayers.kt`, `ATrainingTrackerMap.kt`
+- **Rationale**: Preserves trail huts, water fountains, peaks, benches, and turn/course cues embedded in GPX `<wpt>` and TCX `<CoursePoint>` files (`ATT-1758`, refined `ATT-10223` for corrupt/non-finite distance safety).
 - **Description**:
   1. *GPX & TCX Waypoint Extraction & Persistence (`REQ-MAP-026.1`)*: `GpxRouteImporter`, `TcxCourseParser`, and `RoutesDatabaseManager` SHALL parse `<wpt>` and `<CoursePoint>` waypoints into typed `RouteWaypoint` records persisted alongside imported routes.
   2. *Categorized Map Waypoint Rendering (`REQ-MAP-026.2`)*: `RouteWaypointsLayer` and `ATrainingTrackerMap` SHALL display persisted route waypoints at their geodesic coordinates with category icons and interactive info titles.
+  3. *Finite Non-Negative Waypoint Distance Clamping (`REQ-MAP-026.3`)*: `WaypointDistanceCalculator` SHALL guard cumulative origin and total route distances against negative or non-finite values before clamping projected waypoint distances to valid non-negative bounds and sorting waypoints in ascending distance order.
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* a GPX or TCX route containing water, summit, bench, or course-point annotations, *When* imported and opened on a route or live tracking map, *Then* persisted `RouteWaypoint` markers render accurately at their coordinates.
+  - *Given* a route polyline whose `pathPoints.last().distance` is negative or `NaN`/`Infinity` (or `originDist` is non-finite), *When* `WaypointDistanceCalculator.projectWaypoints` runs, *Then* no `IllegalArgumentException` is thrown and every projected waypoint receives a finite non-negative `distanceFromStart`.
 
 ### REQ-MAP-033: High-Contrast Maki POI Waypoint Badges, Shelter Classification & Substring Disambiguation [Verified]
 - **Tests**: `TST-MAP-035`
@@ -982,14 +984,21 @@
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration, On-Device Manual
-- **Implementation**: `TurnCueDetector.kt`, `TurnCue.kt`, `TurnByTurnNavigationEngine.kt`, `TurnByTurnNavigationRepository.kt`, `TurnPromptBanner.kt`, `NavigationAudioAlertManager.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `SensorGridScreen.kt`
-- **Rationale**: Delivers safe, low-distraction visual banners, TTS/beeper voice alerts, off-route warnings, and optional screen wake-up prior to road junctions (`ATT-1759`, refined `ATT-4356`).
+- **Implementation**: `TurnCueDetector.kt`, `TurnCue.kt`, `TurnByTurnNavigationEngine.kt`, `PolylineProgressTracker.kt`, `TurnByTurnNavigationRepository.kt`, `TurnPromptBanner.kt`, `NavigationAudioAlertManager.kt`, `TuningPreferencesDataStore.kt`, `NavigationSection.kt`, `SensorGridScreen.kt`
+- **Rationale**: Delivers safe, low-distraction visual banners, outdoor-audible chimes, off-route warnings, and optional screen wake-up prior to road junctions (`ATT-1759`, refined `ATT-4356`, `ATT-10223`).
 - **Description**:
   1. *Course-Point & Geometric Turn Cue Extraction (`REQ-MAP-028.1`)*: `TurnCueDetector` and `TurnByTurnNavigationEngine` SHALL detect upcoming left/right/sharp/U-turn/roundabout cues from persisted course points and polyline heading curvature ($\frac{d\theta}{ds}$) along the active route.
   2. *Cockpit Turn Banner & Audio/Voice Cues (`REQ-MAP-028.2`)*: `TurnByTurnNavigationRepository`, `TurnPromptBanner`, and `NavigationAudioAlertManager` SHALL surface configurable upcoming turn banners with remaining countdown distance, auditory beeps/spoken TTS prompts, and clear off-route divergence warnings.
   3. *Optional Approach Screen Wake-Up (`REQ-MAP-028.3`)*: When enabled in Navigation Tuning, approaching a turn cue while the screen is dimmed/asleep SHALL trigger a bounded temporary screen wake-up so the rider reads the junction safely.
+  4. *Windowed Route Projection, Safe Clamping & Scaled Off-Route Hysteresis (`REQ-MAP-028.4`)*: `TurnByTurnNavigationEngine` SHALL maintain stateful windowed segment progress (`PolylineProgressTracker.projectLocation`) reset on route change or off-route rejoin, guard cumulative route distance clamping against negative or non-finite bounds, reset consecutive off-route fix counts on any in-corridor fix, and scale off-route recovery hysteresis proportionally (`0.6 × offRouteCorridorThresholdMeters`) so loops and out-and-back routes do not jump legs and isolated glitches do not trigger false alarms.
+  5. *Thread-Safe Navigation State, Fault-Isolated Collection & Cue-ID Transition Alerts (`REQ-MAP-028.5`)*: `TurnByTurnNavigationRepository` SHALL serialize navigation state and configuration updates safely across concurrent observation streams with uncaught-exception fault containment and trigger approach and turn-now audio alerts both on rising state edges and whenever the active upcoming cue identity transitions while already inside the countdown or execution zone.
+  6. *Outdoor-Audible Audio Stream & Thread-Safe Tone Lifecycle (`REQ-MAP-028.6`)*: `NavigationAudioAlertManager` SHALL route navigation chimes through the outdoor-audible media audio stream (`AudioManager.STREAM_MUSIC`, avoiding ringer/notification stream muting on Vibrate/Silent mode) and guard tone playback and hardware release under mutually exclusive lifecycle control so post-release or concurrent playback calls never fail.
+  7. *Neutral/Non-Finite Turn Classification & Antimeridian Chord Wrapping (`REQ-MAP-028.7`)*: `TurnCueDetector` SHALL classify `0°`, sub-threshold (`|delta| < thresholdSlightDeg`), and non-finite (`NaN`/`Infinity`) heading deltas as `TurnDirection.STRAIGHT` and wrap chord-window longitude interpolation across the `±180°` antimeridian so routes crossing the International Date Line produce accurate turn bearings.
 - **Acceptance Criteria (Given-When-Then)**:
-  - *Given* an active navigated route approaching a right-hand turn within trigger lead distance, *When* location advances along the route, *Then* `TurnPromptBanner` displays the turn glyph and countdown distance alongside optional audio alert/screen wake-up, switching to off-route alert if corridor tolerance is exceeded.
+  - *Given* an active navigated out-and-back or loop route, *When* the athlete progresses along the outbound leg past overlapping return segments (including after a single isolated GPS outlier), *Then* `TurnByTurnNavigationEngine` stays locked onto the outbound window without jumping legs, resets `lastSegmentIndex` on route switch or off-route rejoin, and recovers off-route status strictly at `<= 0.6 × offRouteCorridorThresholdMeters` (`30 m` at default `50 m`, `60 m` at `100 m`, `12 m` at `20 m`).
+  - *Given* two consecutive turn cues spaced closer than `turnCueCountdownDistanceMeters` (or `<= 25 m` apart), *When* passing Cue 1 transitions `upcomingCue` directly to Cue 2 already inside the approach or turn-now zone, *Then* `TurnByTurnNavigationRepository` fires the approach and/or turn-now alert for Cue 2 without suppression and contains collector errors safely.
+  - *Given* default `NavigationAudioAlertManager` playback in Vibrate/Silent mode or concurrent `play*()`/`release()` calls, *When* chimes are triggered, *Then* `ToneGenerator` uses `AudioManager.STREAM_MUSIC`, concurrent release never crashes playback, and post-release calls are safe no-ops.
+  - *Given* `TurnCueDetector` evaluating `0f`, `NaN`, or `±Infinity` deltas or an antimeridian-crossing `±180°` route, *When* classifying turns or interpolating chord boundaries, *Then* neutral/non-finite deltas return `TurnDirection.STRAIGHT` and longitudes wrap cleanly in `[-180, 180]`.
 
 ### REQ-MAP-054: TurnCueDetector Dead Code Cleanup, Unused Circular Smoothing Removal & Continuous Chord Window Boundary Interpolation Architecture [Verified]
 - **Tests**: `TST-MAP-057`
@@ -1376,3 +1385,5 @@
 | `1.0.65` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Promoted `REQ-MAP-085` to `[Verified]` (`66/66 PASS`, `CRASH_COUNT=0`). |
 | `1.0.66` | 2026-12-12 | Lane 3 Author (`ATT-10457`, `--as agent1`) | `ATT-10457` | Refined & verified (`[Verified]`) `REQ-MAP-083` (`REQ-MAP-083.1`, `REQ-MAP-083.2`): `muteBaseTiles = true` on `KnownLocationsScreen` thumbnails while preserving `PeriodSummaryCard` isolation (`56/56 PASS`). |
 | `1.0.67` | 2026-12-16 | Lane 3 Author (`ATT-10445`, `--as agent1`) | `ATT-10445` | Restructured shard into feature-structured Q1–Q5 format: organized all 91 requirements into 6 capability sections plus terminal `## 7. Retired & Superseded Requirements` (`REQ-MAP-030` `[Superseded]` by `REQ-MAP-035`), backfilled all 59 legacy missing `- **Description**:` blocks, fixed 6 legacy parser-split entries (`REQ-MAP-028`, `032`, `033`, `049`, `052`, `REQ-GEO-001`), decomposed all multi-`SHALL` descriptions into atomic single-`SHALL` clauses, purged Q3/Q4 leakage from normative descriptions, aligned stale production paths, and preserved 100% of `REQ-*` IDs, `Tests`, and `System Requirement(s)` traceability. |
+| `1.0.68` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Refined `REQ-MAP-028` (added `[Planned]` atomic clauses `REQ-MAP-028.4`–`.7` for windowed polyline projection, safe distance clamping, scaled `0.6 × threshold` off-route hysteresis, thread-safe repository state/exception handling, cue-ID transition alerts, `STREAM_MUSIC` audio routing & synchronized `ToneGenerator` lifecycle, and `TurnCueDetector` `0f`/`NaN` + antimeridian fixes) and `REQ-MAP-026` (added `[Planned]` `REQ-MAP-026.3` for `WaypointDistanceCalculator` safe distance clamping). |
+| `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `REQ-MAP-028` (`.4`–`.7`) and `REQ-MAP-026` (`.3`) to `[Verified]` following Stage 4 implementation and Stage 5 Tier-1 + `auto_gate.py` (`tier-a`) verification across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, `WaypointDistanceCalculatorTest`, `GeoMathTest`, `ArchitectureConformanceContractTest`, and `SystemArchitectureDesignContractTest`. |

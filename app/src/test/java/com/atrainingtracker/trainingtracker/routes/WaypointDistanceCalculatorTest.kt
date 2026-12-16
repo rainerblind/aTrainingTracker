@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import android.location.Location
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.every
@@ -121,5 +122,32 @@ class WaypointDistanceCalculatorTest {
         val singlePoint = WaypointDistanceCalculator.projectWaypoints(listOf(waypoint), listOf(PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 0.0)))
         assertEquals(1, singlePoint.size)
         assertEquals(0.0, singlePoint[0].distanceFromStart, 0.001)
+    }
+
+    @Test
+    @Tst("TST-MAP-028.3")
+    fun testCalculateWaypointDistance_negativeAndNonFiniteDistancesDoNotThrow() {
+        val waypoint = RouteWaypoint(latLng = LatLng(48.0, 11.01), name = "Summit", type = WaypointType.POI_SUMMIT)
+        val corruptPaths = listOf(
+            listOf(
+                PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 0.0),
+                PathPoint(distance = -5.0, latLng = LatLng(48.0, 11.02), altitude = 0.0)
+            ),
+            listOf(
+                PathPoint(distance = Double.NaN, latLng = LatLng(48.0, 11.0), altitude = 0.0),
+                PathPoint(distance = Double.NaN, latLng = LatLng(48.0, 11.02), altitude = 0.0)
+            ),
+            listOf(
+                PathPoint(distance = 0.0, latLng = LatLng(48.0, 11.0), altitude = 0.0),
+                PathPoint(distance = Double.POSITIVE_INFINITY, latLng = LatLng(48.0, 11.02), altitude = 0.0)
+            )
+        )
+
+        corruptPaths.forEach { path ->
+            val result = WaypointDistanceCalculator.projectWaypoints(listOf(waypoint), path)
+            assertEquals(1, result.size)
+            assertTrue("distanceFromStart must be finite", result[0].distanceFromStart.isFinite())
+            assertTrue("distanceFromStart must be non-negative", result[0].distanceFromStart >= 0.0)
+        }
     }
 }

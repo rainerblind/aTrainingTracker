@@ -20,8 +20,9 @@ package com.atrainingtracker.trainingtracker.routes
 
 import android.location.Location
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
-import com.atrainingtracker.trainingtracker.geo.GeoMath
+import com.atrainingtracker.trainingtracker.geo.PolylineProgressTracker
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -38,13 +39,24 @@ import kotlinx.coroutines.flow.asStateFlow
  */
 class TurnByTurnNavigationEngine {
 
+    companion object {
+        private const val OFF_ROUTE_DEBOUNCE_FIXES = 3
+        internal const val OFF_ROUTE_RECOVERY_RATIO = 0.6
+        private const val CUE_PASS_OFFSET_METERS = 20.0
+        private const val TURN_NOW_THRESHOLD_METERS = 25.0
+    }
+
     private val _navigationState = MutableStateFlow(TurnNavigationState())
     val navigationState: StateFlow<TurnNavigationState> = _navigationState.asStateFlow()
 
     private var activeRoute: RouteWithPath? = null
     private var turnCues: List<TurnCue> = emptyList()
+    private var lastSegmentIndex: Int? = null
     private var consecutiveOffRouteFixes: Int = 0
     private var isCurrentlyOffRoute: Boolean = false
+
+    internal val currentSegmentIndex: Int?
+        @Synchronized get() = lastSegmentIndex
 
     /**
      * Updates the currently active navigated route.
@@ -53,6 +65,7 @@ class TurnByTurnNavigationEngine {
     @Synchronized
     fun setActiveRoute(route: RouteWithPath?) {
         activeRoute = route
+        lastSegmentIndex = null
         consecutiveOffRouteFixes = 0
         isCurrentlyOffRoute = false
 
@@ -99,52 +112,70 @@ class TurnByTurnNavigationEngine {
         val route = activeRoute ?: return TurnNavigationState()
         val path = route.path
         if (path.isEmpty()) return TurnNavigationState()
+        if (!locLat.isFinite() || !locLng.isFinite()) return _navigationState.value
 
-        // 1. Orthogonal projection onto route polyline via canonical GeoMath (REQ-GEO-003)
-        val projection = GeoMath.projectOntoPolyline(path, locLat, locLng) ?: return TurnNavigationState()
-        val totalDist = path.last().distance
-        val currentDist = (path.first().distance + projection.alongTrackDistance).coerceIn(0.0, totalDist)
-        val crossTrackDist = projection.crossTrackDistanceMeters
+        val offRouteCorridorMeters = resolveCorridorThreshold(tuningConfig.offRouteCorridorThresholdMeters)
+        val projection = PolylineProgressTracker.projectLocation(
+            path = path,
+            location = LatLng(locLat, locLng),
+            lastSegmentIndex = if (isCurrentlyOffRoute) null else lastSegmentIndex,
+            maxCorridorMeters = offRouteCorridorMeters
+        ) ?: return _navigationState.value
 
-        // 2. Off-Route Corridor Evaluation
-        val offRouteCorridorMeters = tuningConfig.offRouteCorridorThresholdMeters.toDouble()
-        if (crossTrackDist > offRouteCorridorMeters) {
-            consecutiveOffRouteFixes++
-            if (consecutiveOffRouteFixes >= 3) {
-                isCurrentlyOffRoute = true
-            }
-        } else if (crossTrackDist <= 30.0) {
-            consecutiveOffRouteFixes = 0
-            isCurrentlyOffRoute = false
-        }
+        val currentDist = resolveCurrentDistance(path, projection.alongTrackDistance)
+        val crossTrackDist = projection.crossTrackDistanceMeters.takeIf { it.isFinite() } ?: Double.MAX_VALUE
+        updateOffRouteState(crossTrackDist, offRouteCorridorMeters, projection.segmentIndex)
 
-        // 3. Upcoming Cue Tracking & Countdown
-        // Cues that are at least within 20m behind or ahead of current position
-        val remainingCues = turnCues.filter { it.distanceFromStart >= (currentDist - 20.0) }
+        val remainingCues = turnCues.filter { it.distanceFromStart >= (currentDist - CUE_PASS_OFFSET_METERS) }
         val upcomingCue = remainingCues.firstOrNull()
-        val passedCount = turnCues.size - remainingCues.size
-
-        val distToCue = if (upcomingCue != null) {
-            (upcomingCue.distanceFromStart - currentDist).coerceAtLeast(0.0)
-        } else 0.0
-
-        val countdownThreshold = tuningConfig.turnCueCountdownDistanceMeters.toDouble()
-        val isApproaching = upcomingCue != null && distToCue <= countdownThreshold
-        val isTurnNow = upcomingCue != null && distToCue <= 25.0
+        val distToCue = upcomingCue?.let { (it.distanceFromStart - currentDist).coerceAtLeast(0.0) } ?: 0.0
+        val countdownThreshold = resolveCountdownThreshold(tuningConfig.turnCueCountdownDistanceMeters)
 
         val newState = TurnNavigationState(
             activeRouteId = route.summary.id,
             upcomingCue = upcomingCue,
             distanceToNextCueMeters = distToCue,
-            isApproaching = isApproaching,
-            isTurnNow = isTurnNow,
+            isApproaching = upcomingCue != null && distToCue <= countdownThreshold,
+            isTurnNow = upcomingCue != null && distToCue <= TURN_NOW_THRESHOLD_METERS,
             isOffRoute = isCurrentlyOffRoute,
             crossTrackDistanceMeters = crossTrackDist,
-            passedCuesCount = passedCount,
+            passedCuesCount = turnCues.size - remainingCues.size,
             totalCuesCount = turnCues.size
         )
 
         _navigationState.value = newState
         return newState
+    }
+
+    private fun resolveCorridorThreshold(raw: Float): Double =
+        if (raw.isFinite() && raw > 0f) raw.toDouble()
+        else TuningPreferencesDefaults.OFF_ROUTE_CORRIDOR_THRESHOLD_METERS.toDouble()
+
+    private fun resolveCountdownThreshold(raw: Float): Double =
+        if (raw.isFinite() && raw >= 0f) raw.toDouble()
+        else TuningPreferencesDefaults.TURN_CUE_COUNTDOWN_DISTANCE_METERS.toDouble()
+
+    private fun resolveCurrentDistance(path: List<PathPoint>, alongTrackDistance: Double): Double {
+        val originDist = path.first().distance.takeIf { it.isFinite() } ?: 0.0
+        val safeTotalDist = path.last().distance.takeIf { it.isFinite() && it > 0.0 } ?: 0.0
+        val alongTrack = alongTrackDistance.takeIf { it.isFinite() } ?: 0.0
+        val rawCurrentDist = originDist + alongTrack
+        return if (rawCurrentDist.isFinite()) rawCurrentDist.coerceIn(0.0, safeTotalDist) else 0.0
+    }
+
+    private fun updateOffRouteState(crossTrackDist: Double, corridorMeters: Double, segmentIndex: Int) {
+        if (crossTrackDist > corridorMeters) {
+            consecutiveOffRouteFixes++
+            if (consecutiveOffRouteFixes >= OFF_ROUTE_DEBOUNCE_FIXES) {
+                isCurrentlyOffRoute = true
+                lastSegmentIndex = null
+            }
+            return
+        }
+        consecutiveOffRouteFixes = 0
+        if (!isCurrentlyOffRoute || crossTrackDist <= corridorMeters * OFF_ROUTE_RECOVERY_RATIO) {
+            isCurrentlyOffRoute = false
+            lastSegmentIndex = segmentIndex
+        }
     }
 }

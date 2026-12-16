@@ -48,19 +48,25 @@ object WaypointDistanceCalculator {
             return waypoints.map { it.copy(distanceFromStart = 0.0) }
         }
 
-        val originDist = pathPoints.first().distance
-        val totalDist = pathPoints.last().distance
+        val rawOriginDist = pathPoints.first().distance
+        val originDist = if (rawOriginDist.isFinite()) rawOriginDist else 0.0
+        val rawTotalDist = pathPoints.last().distance
+        val safeTotalDist = if (rawTotalDist.isFinite() && rawTotalDist > 0.0) rawTotalDist else 0.0
 
         val projected = waypoints.map { waypoint ->
             val proj = GeoMath.projectOntoPolyline(pathPoints, waypoint.latLng)
-            val bestDistanceAlongRoute = if (proj != null) {
-                originDist + proj.alongTrackDistance
+            val alongTrack = if (proj != null && proj.alongTrackDistance.isFinite()) {
+                proj.alongTrackDistance
             } else {
                 0.0
             }
-            waypoint.copy(
-                distanceFromStart = bestDistanceAlongRoute.coerceIn(0.0, totalDist)
-            )
+            val rawDistanceAlongRoute = originDist + alongTrack
+            val clampedDistance = if (rawDistanceAlongRoute.isFinite()) {
+                rawDistanceAlongRoute.coerceIn(0.0, safeTotalDist)
+            } else {
+                0.0
+            }
+            waypoint.copy(distanceFromStart = clampedDistance)
         }
 
         return projected.sortedBy { it.distanceFromStart }
