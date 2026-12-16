@@ -228,7 +228,7 @@ enum class CompassSector {
 
 /**
  * Adaptively clustered group of valid GPS workouts plotted on the Home-Turf Polar Radar
- * (`REQ-SPT-007.5`, `ATT-10473`).
+ * (`REQ-SPT-007.5`, `ATT-10473`, `ATT-10558`).
  */
 data class SportingFootprintCluster(
     val id: Int,
@@ -237,8 +237,15 @@ data class SportingFootprintCluster(
     val bearingDeg: Double,
     val zone: FootprintDistanceZone,
     val label: String,
-    val latestWorkoutId: Long
-)
+    val latestWorkoutId: Long,
+    val workoutIds: List<Long> = listOf(latestWorkoutId)
+) {
+    val isMultiWorkout: Boolean
+        get() = workoutCount > 1 || workoutIds.size > 1
+
+    val effectiveWorkoutIds: List<Long>
+        get() = workoutIds.ifEmpty { listOf(latestWorkoutId) }
+}
 
 /**
  * Geographic footprint & Home-Turf Polar Radar spotlight (`REQ-SPT-007.5`, `ATT-9840`, `ATT-10473`).

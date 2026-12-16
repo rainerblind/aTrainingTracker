@@ -568,6 +568,46 @@ class SportingJourneyInsightsRepositoryTest {
         assertTrue(nullOnly.clusters.isEmpty())
     }
 
+    @Tst("TST-SPT-009")
+    @Test
+    fun testPolarRadarClustering_capturesExactMemberWorkoutIdsForMultiAndSingleClusters() {
+        val homeKnownLocations = listOf(
+            KnownLocationMeta(
+                name = "Home Munich",
+                latitude = 48.1351,
+                longitude = 11.5820,
+                radiusMeters = 300,
+                hitCount = 10,
+                isHome = true
+            )
+        )
+        // Ordered newest-first (matching SQLite ORDER BY time_start DESC)
+        val envelopes = listOf(
+            WorkoutSpatialEnvelope(501L, "Sella Ronda Epic", 2_100, 46.50, 11.82, 46.56, 11.88),
+            WorkoutSpatialEnvelope(402L, "Sella Ronda Epic", 2_050, 46.51, 11.83, 46.55, 11.87),
+            WorkoutSpatialEnvelope(303L, "Dolomites Loop", 1_900, 46.49, 11.81, 46.54, 11.86),
+            WorkoutSpatialEnvelope(999L, "Marin Headlands Solo", 620, 37.76, -122.44, 37.79, -122.40)
+        )
+
+        val result = SportingJourneySpatialQueries.buildAdaptiveFootprintClusters(
+            envelopes = envelopes,
+            knownLocations = homeKnownLocations
+        )
+
+        val soloCluster = result.clusters.first { it.zone == FootprintDistanceZone.WORLDWIDE }
+        assertEquals(1, soloCluster.workoutCount)
+        assertTrue(!soloCluster.isMultiWorkout)
+        assertEquals(999L, soloCluster.latestWorkoutId)
+        assertEquals(listOf(999L), soloCluster.workoutIds)
+
+        val travelCluster = result.clusters.first { it.zone == FootprintDistanceZone.TRAVEL }
+        assertEquals(3, travelCluster.workoutCount)
+        assertTrue(travelCluster.isMultiWorkout)
+        assertEquals("Sella Ronda Epic", travelCluster.label)
+        assertEquals(501L, travelCluster.latestWorkoutId)
+        assertEquals(listOf(501L, 402L, 303L), travelCluster.workoutIds)
+    }
+
     private fun insertWorkout(
         name: String,
         sport: String,

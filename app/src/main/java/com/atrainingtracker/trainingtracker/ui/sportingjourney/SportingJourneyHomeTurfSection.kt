@@ -145,7 +145,10 @@ fun GeographicFootprintCard(
     isImperial: Boolean,
     onWorkoutClick: (Long) -> Unit,
     modifier: Modifier = Modifier,
-    onClusterClick: (Long) -> Unit = {}
+    onClusterClick: (Long) -> Unit = {},
+    onFootprintWorkoutsClick: (List<Long>, String?) -> Unit = { ids, _ ->
+        ids.firstOrNull()?.let(onWorkoutClick)
+    }
 ) {
     if (!footprint.hasContent) return
     val palette = TTColor.resolveSportingJourneyPalette(MaterialTheme.colorScheme)
@@ -179,7 +182,8 @@ fun GeographicFootprintCard(
                     isImperial = isImperial,
                     locale = locale,
                     palette = palette,
-                    onWorkoutClick = onWorkoutClick
+                    onWorkoutClick = onWorkoutClick,
+                    onFootprintWorkoutsClick = onFootprintWorkoutsClick
                 )
             }
             if (footprint.topLocations.isNotEmpty()) {

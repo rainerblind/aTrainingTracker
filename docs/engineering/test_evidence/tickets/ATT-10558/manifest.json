@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "92a4e0e1a19a93827184a6e8e10cfa7e61984d43",
+  "files": {
+    "evidence_summary.json": "129adb1f5d0f1b872b3ed08ff6ab0a640663a2b7ee8f1149aecf4f48f0e29ba4",
+    "junit_summary.json": "143af799ee02b56fd394dbb9757d2fd6fa9402d46ac0a76af44a3f3188c0750e",
+    "screenshots/01_polar_radar_multi_readout_en_light_360dp.png": "a2f340839b39457ad697c0907062736ab283a04ff634b3fdb869dfa5aef9cd42",
+    "screenshots/02_filtered_workouts_en_light_360dp.png": "68a9566fb7cb2fa6a6a5ee144248651fbf0afcb93d054409d5126f67699b1e6a",
+    "screenshots/03_filtered_workouts_en_dark_360dp.png": "493f5a874430c18f575e21f60bb93d893a44eb48c394a71471fc56b2a7977f2c",
+    "screenshots/04_filtered_workouts_en_amoled_360dp.png": "277765505fa13fe9fae2623aad5e1e03678cd12c603a793eb9e83990647c35ae",
+    "screenshots/05_filtered_workouts_de_130pct_360dp.png": "3c09492fd0d52daa8365253bea7f1315e4d12f32f66646063ae15898b2dda3f5",
+    "screenshots/06_filtered_workouts_pl_130pct_360dp.png": "9a1fa9dc73f8b6d35f36b8df6278ec341f57fe655bb0765800a04050befd0815"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "30884b800493470b10b6691594c8016064974df7",
+  "integrated_source_tree_sha": "727bf23bfe9ce8590ba42d39db9a22c285f1d08fd47d53d15b36341d05611a9c",
+  "integrated_sprint": "sprint/2026-12-16_01_Fr\u00fch",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "92a4e0e1a19a93827184a6e8e10cfa7e61984d43",
+  "run_started_utc": "2026-12-16T06:39:41.861354+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10558"
+}
