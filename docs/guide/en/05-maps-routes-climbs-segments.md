@@ -1,5 +1,7 @@
 # Chapter 5: Maps, GPX Routes, Climb Profiles & Strava Live Segments
 
+[Deutsch](../de/05-maps-routes-climbs-segments.md) | [English](../en/05-maps-routes-climbs-segments.md) | [Español](../es/05-maps-routes-climbs-segments.md) | [Français](../fr/05-maps-routes-climbs-segments.md) | [Italiano](../it/05-maps-routes-climbs-segments.md) | [日本語](../ja/05-maps-routes-climbs-segments.md) | [Nederlands](../nl/05-maps-routes-climbs-segments.md) | [Polski](../pl/05-maps-routes-climbs-segments.md) | [Português](../pt/05-maps-routes-climbs-segments.md)
+
 <a id="gpx-import-and-map-navigation"></a>
 
 <table>

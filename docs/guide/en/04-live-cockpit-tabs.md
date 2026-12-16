@@ -1,5 +1,7 @@
 # Chapter 4: Customizable Live Cockpit & Tracking Tabs
 
+[Deutsch](../de/04-live-cockpit-tabs.md) | [English](../en/04-live-cockpit-tabs.md) | [Español](../es/04-live-cockpit-tabs.md) | [Français](../fr/04-live-cockpit-tabs.md) | [Italiano](../it/04-live-cockpit-tabs.md) | [日本語](../ja/04-live-cockpit-tabs.md) | [Nederlands](../nl/04-live-cockpit-tabs.md) | [Polski](../pl/04-live-cockpit-tabs.md) | [Português](../pt/04-live-cockpit-tabs.md)
+
 <a id="grid-layout-and-widths"></a>
 
 <table>

@@ -1,11 +1,11 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 1 of 2)
 
 **Document ID**: `DOC-TST-PRO-P1`  
-**Version**: 1.0.10  
-**Status**: Approved  
+**Version**: 1.0.11  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `process_stability_part1`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
@@ -1866,20 +1866,20 @@
 - **Verification Method**: Unit / Review
 - **Requirement(s)**: `REQ-PRO-033`
 - **Component**: **Online User Guide Content, Exclusion & Asset Contract**
-- **Jira**: ``ATT-2275``, ``ATT-5418``
+- **Verification Evidence**: `tools/test_doc_and_system_contracts.py::TestOnlineUserGuideContract::test_jekyll_config_excludes_internal_developer_docs`, `tools/test_doc_and_system_contracts.py::TestOnlineUserGuideContract::test_landing_page_and_chapters_exist_for_all_locales`, `tools/test_doc_and_system_contracts.py::TestOnlineUserGuideContract::test_image_references_layout_and_sizes`, `tools/test_doc_and_system_contracts.py::TestOnlineUserGuideContract::test_anchor_parity_switchers_du_pronouns_and_no_hallucinations` (`ATT-5484`)
+- **Jira**: ``ATT-2275``, ``ATT-5418``, ``ATT-5484``
 - **Test Description**:
   1. *Jekyll Configuration & Exclusion Hygiene (`TST-PRO-033.1`)*:
   • Verify `docs/_config.yml` exists and explicitly excludes internal developer paths (`ci-secrets.md`, `project_protocol.md`, `coding_standards.md`, `design_guidelines.md`, `engineering/`, `requirements/`, `tests/`).
-  2. *Landing Page & Bilingual Chapter Completeness (`TST-PRO-033.2`)*:
-  • Verify `docs/index.md` exists and links to both German and English guides.
-  • Verify all 18 chapter files exist across `docs/guide/de/` and `docs/guide/en/` with non-empty content.
-  3. *Image Asset Resolution & Existence (`TST-PRO-033.3`)*:
-  • Verify all markdown image references (`../img/...` or `img/...`) resolve to existing, non-empty PNG/JPG image assets under `docs/guide/img/`.
-  4. *Anchor Parity & Deep Linking Contract (`TST-PRO-033.4`)*:
-  • Verify all `<a id="...">` anchor identifiers match 1:1 between corresponding German and English chapter files.
-  5. *Layout Structure & HTML/Markdown Asset Resolution (`TST-PRO-033.5`, ATT-5418)*:
-  • Verify `OnlineUserGuideContractTest.kt` parses both Markdown `![]()` and HTML `<img src="...">` / `<a href="...">` syntax, asserting all referenced screenshot assets exist and are non-empty.
-  • Verify 100% anchor parity across all 9 chapters between DE and EN.
+  2. *Landing Page & 9-Locale Chapter Completeness (`TST-PRO-033.2`)*:
+  • Verify `docs/index.md` exists and links to all 9 supported locale guides (`de, en, es, fr, it, ja, nl, pl, pt`).
+  • Verify all 90 files (`index.md` + `01-quick-start.md`..`09-export-cloud-sync.md`) exist across `docs/guide/{de,en,es,fr,it,ja,nl,pl,pt}/` with non-empty content and 9-language switcher bars.
+  3. *Shared Image Asset Resolution, Layout & Non-Duplication (`TST-PRO-033.3`)*:
+  • Verify all image references (`../img/...`) resolve to existing, non-empty PNG/JPG image assets under `docs/guide/img/` with zero duplicated image binaries inside locale folders.
+  4. *9-Locale Anchor Parity & Deep Linking Contract (`TST-PRO-033.4`)*:
+  • Verify all `<a id="...">` anchor identifiers and screenshot lists match 1:1 across all 9 locales for chapters 1 to 9.
+  5. *Layout Structure & HTML/Markdown Asset Resolution (`TST-PRO-033.5`, ATT-5418, ATT-5484)*:
+  • Verify `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py` parses both Markdown `![]()` and HTML `<img src="...">` / `<a href="...">` syntax, asserting `width="240"` 2-column layout, localized `alt`/caption tags, informal DE "Du" tone, and zero forbidden/hallucinated terms across all 90 files.
 
 ### TST-PRO-034: **ASPICE SWE.1/2/4/6 Audit Hardening Verification Suite** [Verified]
 - **Priority**: High
@@ -2532,3 +2532,4 @@
 | `1.0.8` | 2026-11-30 | Lane 2 (`ATT-9890`, `--as agent1`) | `ATT-9890` | Updated `TST-PRO-018.2` worker heap expectation (`-Xmx768m` -> `-Xmx1536m` under `maxParallelForks = 2`) and added `coverage-error.log` zero-OOM check. |
 | `1.0.9` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Updated `TST-BLD-003` (`[Planned]`, added `TST-BLD-003.4`) for Google Play permission minimization and `firebase-analytics`/AdServices/`AppMeasurement*` purge verification across `app/build.gradle`, source manifest, and merged debug/release manifests. |
 | `1.0.10` | 2026-12-13 | Lane 2 Author (`ATT-10515`, `--as agent1`) | `ATT-10515` | Updated and promoted `TST-PRO-049` (`7/7` PASS) and `TST-PRO-050` (`16/16` PASS) to `[Verified]` with one-directional `actual <= baseline` checks, `INFO` ratchet hints, and `@Tst`-tagged tolerance tests (`C50-05`). |
+| `1.0.11` | 2026-12-16 | Lane 3 Author (`ATT-5484`, `--as agent1`) | `ATT-5484` | Expanded `[Verified]` `TST-PRO-033` (`.1`–`.5`) to enforce 9-locale parity (`de, en, es, fr, it, ja, nl, pl, pt` = 90 files), shared `../img/` assets, 2-column `width="240"` layout, 9-language switchers, and 1:1 anchor parity via `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py`. |

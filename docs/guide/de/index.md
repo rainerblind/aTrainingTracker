@@ -1,5 +1,7 @@
 # aTrainingTracker Benutzerhandbuch (Deutsch)
 
+[Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
+
 Willkommen im offiziellen deutschen Benutzerhandbuch für **aTrainingTracker**. Dieses Handbuch führt dich durch alle Funktionen, Einstellungsmöglichkeiten und sportwissenschaftlichen Trainingsmetriken der App.
 
 ---
@@ -43,4 +45,4 @@ Willkommen im offiziellen deutschen Benutzerhandbuch für **aTrainingTracker**. 
 
 ---
 
-[Zurück zur Hauptseite](../../index.md) | [English Version](../en/index.md)
+[Zurück zur Hauptseite](../../index.md)

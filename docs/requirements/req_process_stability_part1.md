@@ -1,11 +1,11 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 1 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P1`  
-**Version**: 1.0.8  
-**Status**: Approved  
+**Version**: 1.0.9  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `process_stability_part1`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
@@ -2822,43 +2822,30 @@ The workflow SHALL mandate that:
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Implementation**: `docs/_config.yml`, `docs/index.md`, `docs/guide/`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/OnlineUserGuideContractTest.kt`
-- **Rationale**: Establish a comprehensive, responsive, screenshot-illustrated online user manual and feature showcase on GitHub Pages (in German and English) covering quick start, sensors, equipment matrix, live cockpit, maps/segments, route clustering, physiology, aftermath, and data export while preserving developer protocol hygiene (ATT-2275, Parent Epic ATT-2273):
-1. *Bilingual Screenshot-Rich Feature Chapters (`REQ-PRO-033.1`)*:
-• The documentation SHALL provide 9 comprehensive chapters in both German (`docs/guide/de/`) and English (`docs/guide/en/`) covering Quick Start, Sensors & Dual-Protocol Hardware, Equipment & Sensor Matrix, Live Cockpit & Tabs, Maps & Live Segments, Route Clustering (Lieblingsstrecken), Physiology & Training Zones, Workout Aftermath & Periods 2.0, and Data Sovereignty & Cloud Sync.
-• Each chapter SHALL feature high-resolution Compose UI screenshot references illustrating actual app workflows in Light and Dark/AMOLED modes.
-2. *GitHub Pages Hosting & Internal File Exclusion Hygiene (`REQ-PRO-033.2`)*:
-• `docs/_config.yml` SHALL configure Jekyll site exclusions to hide internal developer artifacts (`ci-secrets.md`, `project_protocol.md`, `coding_standards.md`, `design_guidelines.md`, `engineering/`, `requirements/`, `tests/`) from public website navigation and sitemaps.
-• `docs/index.md` SHALL serve as the mobile-friendly landing page with language selection and direct links to all chapters.
-3. *Stable Section Anchors & Deep Linking (`REQ-PRO-033.3`)*:
-• Every chapter SHALL maintain identical HTML anchor identifiers (`<a id="...">`) across German and English versions to allow deep linking from in-app Help and Info dialogs to corresponding manual sections.
-4. *Automated Build Contract Verification (`REQ-PRO-033.4`)*:
-• `OnlineUserGuideContractTest.kt` SHALL verify chapter completeness (18 files), exclusion list hygiene, image asset existence, and anchor parity across languages.
-5. *Responsive 2-Column Layout, Du-Anrede & Screenshot Authenticity (`REQ-PRO-033.5`, ATT-5418)*:
-• All 9 chapters across German (`docs/guide/de/`) and English (`docs/guide/en/`) SHALL implement a 2-column table layout with text in `<td width="65%" valign="top" markdown="1">` and clickable screenshot thumbnail in `<td width="35%" valign="top" align="center">` constrained to `width="240"` (`<a href="../img/..."><img src="../img/..." width="240" alt="..." /></a><br/><sub><em>Caption</em></sub>`).
-• The German edition SHALL consistently adopt personal "Du"-Anrede across all chapters and index.
-• All screenshot assets in `docs/guide/img/` SHALL reflect actual production app screens, eliminating mismatched screens, internal developer boards, private user assets, and scrolled-off content.
-• Descriptions in chapters 1 to 9 SHALL strictly correspond to authentic application features, removing hallucinated or unsupported capabilities.
-• `OnlineUserGuideContractTest.kt` SHALL validate both standard Markdown and HTML `<img>` tag image references without breaking asset verification.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-PRO-033` under Epic `ATT-2273` (*User Documentation & Video Guides*). Targets `docs/guide/`, `docs/index.md`, and `app/src/test/java/com/atrainingtracker/trainingtracker/build/OnlineUserGuideContractTest.kt`.
-2. *Historical Origin & Commit Trace*: Created in `ATT-2275` (commit `1fbb551625`), amended in `ATT-5418` (Sprint 2026-45.6).
-3. *Root Reason for Existing Formulation*: Initial generation created full-width portrait screenshots (~1,400 px height), mismatched image assets, formal "Sie" tone, and hallucinated feature descriptions needing systematic structural and factual rectification.
-4. *Preservation of Core Invariants*: Bilingual chapter parity (18 files), anchor parity (`<a id="...">`) for in-app deep-linking, Jekyll exclusion hygiene, and zero runtime app regression remain 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the `docs/` repository structure,
-• *When* Jekyll builds the GitHub Pages site,
-• *Then* internal developer documentation is excluded and the landing page offers bilingual navigation.
-• *Given* an athlete accessing the user guide in DE or EN,
-• *When* reading chapters 1 to 9,
-• *Then* content is formatted in a 2-column layout with `width="240"` thumbnails, German chapters use "Du", and all screenshots and features match actual app behavior.
-• *Given* `OnlineUserGuideContractTest`,
-• *When* executed via Gradle,
-• *Then* all 18 chapter files, exclusion rules, HTML/Markdown image assets, and anchor parity pass with 100% success.
-
-**Invariants**: Developer ASPICE documentation files remain strictly in git; zero regression in app performance or build hygiene.
+- **Implementation**: `docs/_config.yml`, `docs/index.md`, `docs/guide/`, `tools/test_doc_and_system_contracts.py` (`TestOnlineUserGuideContract`)
+- **Rationale**: Establish a comprehensive, responsive, screenshot-illustrated online user manual and feature showcase on GitHub Pages across all 9 app-supported languages (`de, en, es, fr, it, ja, nl, pl, pt`) covering quick start, sensors, equipment matrix, live cockpit, maps/segments, route clustering, physiology, aftermath, and data export while preserving developer protocol hygiene (ATT-2275, ATT-5418, ATT-5484, Parent Epic ATT-2273).
+- **Description**:
+  1. *9-Language Screenshot-Rich Feature Chapters (`REQ-PRO-033.1`)*: The documentation SHALL provide 9 comprehensive chapters (`01-quick-start.md`..`09-export-cloud-sync.md`) plus a localized `index.md` in all 9 app-supported locales (`docs/guide/{de,en,es,fr,it,ja,nl,pl,pt}/`, 90 Markdown files total) sharing Compose UI screenshots from `docs/guide/img/` via `../img/<filename>.png` without duplicating PNG binaries and using exact localized App-UI terms from `app/src/main/res/values*/strings*.xml`.
+  2. *GitHub Pages Hosting & Internal File Exclusion Hygiene (`REQ-PRO-033.2`)*: `docs/_config.yml` SHALL configure Jekyll exclusions (`ci-secrets.md`, `project_protocol.md`, `coding_standards.md`, `design_guidelines.md`, `engineering/`, `requirements/`, `tests/`) while `docs/index.md` and every `docs/guide/<locale>/*.md` provide 9-language navigation (`Deutsch | English | Español | Français | Italiano | 日本語 | Nederlands | Polski | Português`).
+  3. *Stable Section Anchors & Deep Linking (`REQ-PRO-033.3`)*: Every chapter SHALL maintain identical HTML anchor identifiers (`<a id="...">`) across all 9 locales (`de, en, es, fr, it, ja, nl, pl, pt`) for deterministic deep linking.
+  4. *Automated Build Contract Verification (`REQ-PRO-033.4`)*: `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py` SHALL verify 90-file completeness, exclusion list hygiene, shared `../img/` asset existence, 2-column `width="240"` layout, 9-language switcher links, and 1:1 anchor parity across all 9 locales.
+  5. *Responsive 2-Column Layout, Natural Athletic Tone & Screenshot Authenticity (`REQ-PRO-033.5`, ATT-5418, ATT-5484)*: All 9 chapters across all 9 locales SHALL render screenshots in the 2-column table layout (`<td width="65%" valign="top" markdown="1">` and `<td width="35%" valign="top" align="center">` with `width="240"` thumbnails, localized `alt` text and `<sub><em>Caption</em></sub>`), adopt natural athletic tone (`Du` in `de`, `tú` in `es`, `tu` in `it`/`pt`, `je/jij` in `nl`, `ty` in `pl`, friendly athletic tone in `fr`, polite natural Japanese in `ja`), and document strictly authentic app features.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: `REQ-PRO-033` under Epic `ATT-2273` (*User Documentation & Video Guides*). Targets `docs/guide/`, `docs/index.md`, and `tools/test_doc_and_system_contracts.py` (`TestOnlineUserGuideContract`).
+  2. *Historical Origin & Commit Trace*: Created in `ATT-2275` (commit `1fbb551625`), amended in `ATT-5418` (Sprint 2026-45.6), contract test migrated from Kotlin to `tools/test_doc_and_system_contracts.py` in `ATT-8136`, and expanded to full 9-locale parity (`de, en, es, fr, it, ja, nl, pl, pt`) in `ATT-5484`.
+  3. *Root Reason for Existing Formulation*: Initial generation created full-width portrait screenshots (~1,400 px height), mismatched image assets, formal "Sie" tone, and hallucinated feature descriptions needing systematic structural and factual rectification, later expanded to match all 9 live app locales.
+  4. *Preservation of Core Invariants*: 1:1 chapter and anchor parity (`<a id="...">`) across all 9 locales (90 files), shared `docs/guide/img/` assets without duplication, Jekyll exclusion hygiene, and zero runtime app regression remain 100% preserved.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the `docs/` repository structure,
+  • *When* Jekyll builds the GitHub Pages site,
+  • *Then* internal developer documentation is excluded and the landing page offers 9-language navigation.
+  • *Given* an athlete accessing the user guide in any of the 9 supported locales (`de, en, es, fr, it, ja, nl, pl, pt`),
+  • *When* reading `index.md` or chapters 1 to 9,
+  • *Then* content is formatted in a 2-column layout with `width="240"` shared thumbnails, uses natural athletic address and exact `strings*.xml` UI labels, and includes a 9-language switcher bar.
+  • *Given* `TestOnlineUserGuideContract` in `tools/test_doc_and_system_contracts.py`,
+  • *When* executed via `unittest`,
+  • *Then* all 90 guide files, exclusion rules, shared HTML/Markdown image assets, switcher links, and 9-locale anchor parity pass with 100% success.
+- **Invariants**: Developer ASPICE documentation files remain strictly in git; zero regression in app performance or build hygiene.
 
 ### REQ-PRO-034: ASPICE Audit Hardening (SWE.1/2/4/6): Living Doc Synchronization, Modern SWE.2 Architecture, Universal Image Inspection & Continuous Governance [Verified]
 - **Tests**: `TST-PRO-034`
@@ -3396,3 +3383,4 @@ The workflow SHALL mandate that:
 | `1.0.6` | 2026-12-06 | Lane 1 Author (`ATT-10168`, `--as agent1`) | `ATT-10168` | Extended `REQ-BLD-003` (`[Planned]`, added `REQ-BLD-003.6`) for Google Play permission minimization and unused `firebase-analytics` / transitive AdServices & `AppMeasurement*` purge while preserving `firebase-crashlytics` standalone. |
 | `1.0.7` | 2026-12-07 | Lane 1 Author (`ATT-9521`, `--as agent1`) | `ATT-9521` | Pruned over-broad `SYSREQ-TRK-004` / dual-derived links to authentic `SYSREQ-*` parents or explicit `Derived (SW-only)` rationales for exact bidirectional `SYS <-> SWE` traceability (Finding `C-07`). |
 | `1.0.8` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Corrective version bump & Requirement Archaeology entry for `ATT-9938` (`334ce444`), which modified `[Verified]` `REQ-STB-019.2` (`checkSensorBatteryOnStart` -> `checkSensorBatteryOnLaunch`, `Dispatchers.IO` -> `ioDispatcher`) without bumping `1.0.5` (`REQ-PRO-120.2`, KW49 audit `C49-02`). |
+| `1.0.9` | 2026-12-16 | Lane 3 Author (`ATT-5484`, `--as agent1`) | `ATT-5484` | Expanded `[Verified]` `REQ-PRO-033` (`.1`–`.5` with `REQ-PRO-161` Q1–Q5 Description structure) to 9-locale Online User Guide parity (`de, en, es, fr, it, ja, nl, pl, pt` = 90 Markdown files, shared `../img/` screenshots, 9-language switchers, and `TestOnlineUserGuideContract` enforcement). |
