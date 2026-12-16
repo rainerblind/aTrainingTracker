@@ -1,16 +1,16 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.104  
+**Version**: 1.0.107  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 157
+**Total Tests**: 158
 
 ---
 
@@ -2944,10 +2944,39 @@
 
 ---
 
+### TST-EXP-057: **`SegmentsRepository` Non-Destructive Strava Sync, Off-Main-Thread Lifecycle, Safe Stream Parsing, Cancellation & Cache Serialization Suite (`ATT-10247`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Requirement(s)**: `REQ-EXP-057` (`REQ-EXP-057.1.1`–`REQ-EXP-057.4.2`)
+- **Component**: `SegmentsRepository.kt`, `StravaSegmentsSyncWorker.kt`, `StravaActivitySection.kt`, `StravaUploader.kt`, `SegmentsRepositorySyncTest.kt`, `SegmentsRepositoryHardeningTest.kt`, `StravaSegmentsSyncWorkerTest.kt`, `SegmentListViewModelTest.kt`, `StravaUploaderNamingTest.kt`
+- **Jira**: `ATT-10247`
+- **Verification Evidence**: `docs/engineering/test_evidence/tickets/ATT-10247/` (`auto_gate.py` Tier-A SHA-256 bundle + `122/122` Tier-1 targeted & contract tests PASS across `15` suites + `docs/engineering/walkthroughs/ATT-10247_walkthrough.md`)
+- **Test Description**:
+  1. *Non-Destructive Strava Sync Error Preservation & Single-Pass `BSportType.UNKNOWN` Sync (`TST-EXP-057.1`, `SegmentsRepositorySyncTest.kt`, `SegmentsRepositoryHardeningTest.kt`)*:
+     • Seed cached local starred segments (`BIKE`, `RUN`, `UNKNOWN`) and invoke `syncStarredSegments()` under null/blank OAuth token, HTTP `401` (with failed/identical refresh), HTTP `429`, HTTP `500`, `IOException`, malformed JSON, mid-pagination page-2 failure, and `MAX_STRAVA_SEGMENT_PAGES` cap; verify `syncStarredSegments()` returns `false`, `deleteSegment()` is called `0` times, `_allSegmentsWithPath` retains all local segments, and `TrainingApplication.setLastUpdateTimeOfStravaSegments()` is called `0` times.
+     • Verify HTTP `401` with a distinct refreshed token retries once and succeeds; verify authentic `2xx` `[]` and complete `BSportType.UNKNOWN` sync fetch each `/segments/starred?page=N&per_page=30` page strictly once (halving requests vs. prior `BIKE`+`RUN` double fetch), emit `BIKE`+`RUN`+`UNKNOWN` in `refreshingSports` during sync (clearing in `finally`), prune unstarred `BIKE`, `RUN`, and `UNKNOWN` segments cleanly, and persist a formatted timestamp strictly once on success. Tag `@Tst("TST-EXP-057.1")`.
+  2. *Zero Synchronous Caller-Thread SQLite I/O & `StravaSegmentsSyncWorker` Offload/Retry/Dedup (`TST-EXP-057.2`, `SegmentsRepositoryHardeningTest.kt`, `StravaSegmentsSyncWorkerTest.kt`)*:
+     • Construct `SegmentsRepository` with a paused `StandardTestDispatcher` `ioDispatcher` and assert `0` synchronous calls to `segmentsDb.pruneExpiredSegments()`, `getAllSegmentSummaries()`, or `getSegmentPath()` on the caller thread during `init` and during `allSegmentSummaries` snapshot access; advance `ioDispatcher` and verify startup prune -> initial refresh execute sequentially on `ioDispatcher`.
+     • Verify `getAllSegmentSummaries()`, `pruneExpiredSegments()`, `syncStarredSegments()`, and `updateSegmentPrTime()` execute DB work strictly on injected `ioDispatcher` (zero blocking on caller thread).
+     • In `StravaSegmentsSyncWorkerTest.kt`, verify `doWork()` executes `StravaHelper.getRefreshedAccessToken()` on `ioDispatcher`, returns `Result.retry()` (NOT `Result.success()`) with `1` `pruneExpiredSegments()` call when token refresh returns `null`/blank, throws a transient exception, or `syncStarredSegments()` returns `false`, and on connected sync calls `syncStarredSegments(BSportType.UNKNOWN)` once with `0` duplicate worker-level `pruneExpiredSegments()` or `setLastUpdateTimeOfStravaSegments()` calls. Tag `@Tst("TST-EXP-057.2")`.
+  3. *Validated Stream Parsing, Nullable Altitude & `CancellationException` Propagation (`TST-EXP-057.3`, `SegmentsRepositoryHardeningTest.kt`, `StravaSegmentsSyncWorkerTest.kt`)*:
+     • Verify `fetchAndInsertStream()` rejects non-2xx HTTP (`404`/`500`) without decoding or inserting streams and passes `haveTime = false` without any `"time"` key in stream rows; verify pure-JVM `parseStravaSegmentStreams()` safely handles missing `latlng` stream (returns `null`, zero NPE), shorter/unequal `distance`/`altitude`/`time` streams (zero `IOOBE`), `JsonNull`, non-array or `< 2`-element coords, `NaN`/`Infinity`, out-of-range lat/lng, and Null-Island `(0.0, 0.0)` coordinates (skipped safely), computes missing distance via `GeoUtils.haversineDistanceMeters`, and yields `PathPoint.altitude == null` (NEVER `0.0`) when altitude is absent or malformed.
+     • Verify cancelling coroutines suspended inside `fetchStarredSegmentsPage`, `fetchDetailedSegment`, `fetchAndInsertStream`, `refreshSegments`, `syncStarredSegments`, and `StravaSegmentsSyncWorker.doWork()` propagates `CancellationException` unswallowed (never returning `Result.retry()` or logging spurious errors). Tag `@Tst("TST-EXP-057.3")`.
+  4. *Serialized Cache Publication, Purge Non-Resurrection & `resetForTesting()` Scope Cancellation (`TST-EXP-057.4`, `SegmentsRepositoryHardeningTest.kt`)*:
+     • Block `refreshSegments()` or `syncStarredSegments()` mid-flight and invoke `clearSegmentsCache()`; verify `_allSegmentsWithPath` clears immediately and stays empty after the in-flight DB read / network call completes (zero resurrection, zero timestamp write).
+     • Invoke `clearSegmentsCache()` immediately followed by a fresh `syncStarredSegments()` / `refreshSegments()` and verify the earlier queued clear coroutine never wipes the newer sync's segments; verify `SegmentsRepository.resetForTesting(null)` cancels the replaced instance's `repositoryScope` (`isActive == false`) without leaking coroutines across tests. Tag `@Tst("TST-EXP-057.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.107` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-EXP-057`: added `CountDownLatch` post-purge stream DB-write race regression test (`testClearSegmentsCacheMidStreamFetchPreventsPostPurgeStreamDbWrite`, `@Tst("TST-EXP-057.4")`), wired `StravaActivitySection.kt` to `getAllSegmentSummaries()` + `rethrowIfCancellation()`, and captured live `emulator-5554` verification screenshot (`ATT-10247_emulator_smoke.png`). |
+| `1.0.106` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Promoted `TST-EXP-057` (`TST-EXP-057.1`–`.4`, `@Tst`-linked across `SegmentsRepositoryHardeningTest.kt`, `SegmentsRepositorySyncTest.kt`, and `StravaSegmentsSyncWorkerTest.kt`) to `[Verified]` (`122/122` Tier-1 targeted & contract tests PASS across `15` suites, `0` fail/err/skip, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10247/`). |
+| `1.0.105` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Added `[Planned]` `TST-EXP-057` (`TST-EXP-057.1`–`.4`, re-homed from `STB` to `EXP`) covering `SegmentsRepository` non-destructive Strava error preservation & single-pass `UNKNOWN` sync, off-Main-thread `init`/persistence & `StravaSegmentsSyncWorker` offload/retry/dedup, validated stream parsing with nullable altitude & `CancellationException` propagation, and serialized cache/purge non-resurrection & `resetForTesting()` scope cancellation (`ATT-10184` *G-01*..*G-04*). |
 | `1.0.104` | 2026-12-15 | Lane 3 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-EXP-056`: added enabled `resumeOrStartActiveSession` (reuse + crash `.tmp` salvage) and concurrent stop/start `CountDownLatch`/`sessionGeneration` fencing tests in `RadarRawTelemetryRecorderTest` (`8/8`), added BLE V2 5/6-byte status frame capture assertions in `BTLERadarDeviceTest` (`75/75`), added `resetClockProvidersForTest()` cleanup in `@After`/`finally` across radar raw tests, and included `.recovered.tmp` in `RawSensorSidecarFiles.getAllSidecarAndTmpFiles()` (`15` cascade paths, `150/150` Tier-1 PASS across `10` suites). |
 | `1.0.103` | 2026-12-14 | Lane 3 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Promoted `TST-EXP-056` (`.1`–`.4`) to `[Verified]` (`148/148` Tier-1 targeted & contract tests PASS across `10` suites: `RadarRawTelemetryRecorderTest` `6/6`, `RadarRawSidecarRecoveryTest` `3/3`, `RawSensorSidecarFilesTest` `3/3`, `BTLERadarDeviceTest` `75/75`, `ANTBikeRadarDeviceTest` `25/25`, `PolarRawTelemetryPrunerTest` `8/8`, `RawSensorFileExporterTest` `7/7`, `SensorDiagnosticBundlePackagerTest` `2/2`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `0` fail/err/skip; live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` + `ATT-10547_emulator_smoke.png`; `docs/engineering/test_evidence/tickets/ATT-10547/`). |
 | `1.0.102` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Gate 3 (`ATT-10556`) Rev 1 test-spec alignment on `[Planned]` `TST-EXP-056`: added concurrent mid-salvage `salvagedFrameSeqOffset` monotonicity test, `isSessionActiveOrDraining` active `.tmp` export/bundle salvage guard, `ANTBikeRadarDevice` `isRecordingActive()` zero-overhead opt-out + `@JvmOverloads` checks, `.salvage`/`.recovered.tmp` pruning/baseName parity, and unparsed BLE V1 hex capture. |

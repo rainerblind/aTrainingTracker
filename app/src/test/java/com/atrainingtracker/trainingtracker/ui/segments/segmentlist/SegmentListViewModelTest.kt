@@ -138,7 +138,7 @@ class SegmentListViewModelTest {
 
     @Test
     fun testOnRefreshSuccess() = runTest(testDispatcher) {
-        coEvery { mockSegmentsRepo.syncStarredSegments(any()) } returns Unit
+        coEvery { mockSegmentsRepo.syncStarredSegments(any()) } returns true
 
         val viewModel = createViewModel()
         viewModel.onRefresh(BSportType.RUN)

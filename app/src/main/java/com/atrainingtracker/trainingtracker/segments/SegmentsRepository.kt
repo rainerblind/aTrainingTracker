@@ -27,30 +27,36 @@ import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 import com.atrainingtracker.banalservice.sensor.formater.TimeFormatter
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
-import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaMap
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaSegment
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaStream
-import com.atrainingtracker.trainingtracker.ui.map.MapSegment
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.util.AppHttpClient
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
-import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
-import kotlinx.serialization.SerialName
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.*
-import com.atrainingtracker.trainingtracker.util.AppHttpClient
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonNull
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.doubleOrNull
+import okhttp3.OkHttpClient
 import okhttp3.Request
-import kotlin.text.equals
+import java.util.concurrent.atomic.AtomicLong
 
 data class SegmentSummary @JvmOverloads constructor(
     val stravaId: Long,
@@ -66,7 +72,7 @@ data class SegmentSummary @JvmOverloads constructor(
     val averageGrade_raw: Double,
     val averageGrade: String,
     val maxGrade: String,
-    val elevationGain_raw: Double,  // necessary for sorting
+    val elevationGain_raw: Double, // necessary for sorting
     val elevationGain: String,
     val elevationMin: String,
     val elevationMax: String,
@@ -85,18 +91,18 @@ data class SegmentWithPath(
     val latLngs: List<LatLng> = path.map { it.latLng }
 )
 
+private fun StravaSegment.toBSportType(): BSportType = when {
+    activityType.equals("Ride", ignoreCase = true) -> BSportType.BIKE
+    activityType.equals("Run", ignoreCase = true) -> BSportType.RUN
+    else -> BSportType.UNKNOWN
+}
 
 /**
  * Extension function to convert a StravaSegment (API Model)
  * to a SegmentSummary (Internal App Model).
  */
 private fun StravaSegment.toSummary(): SegmentSummary {
-    // Map Strava's activity_type string to our BSportType enum
-    val sportType = when (this.activityType) {
-        "Ride" -> BSportType.BIKE
-        "Run" -> BSportType.RUN
-        else -> BSportType.UNKNOWN
-    }
+    val sportType = toBSportType()
     val tf = TimeFormatter()
     val df = DistanceFormatter()
     val af = AltitudeFormatter()
@@ -125,76 +131,52 @@ private fun StravaSegment.toSummary(): SegmentSummary {
     )
 }
 
-
 private val json = Json {
     ignoreUnknownKeys = true // CRITICAL: Strava sends many fields we don't need
     coerceInputValues = true
 }
 
-class SegmentsRepository private constructor(private val context: Context) {
+class SegmentsRepository internal constructor(
+    private val context: Context,
+    private val segmentsDbProvider: () -> SegmentsDatabaseManager = {
+        SegmentsDatabaseManager.getInstance(context)
+    },
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val httpClient: OkHttpClient = AppHttpClient.shared,
+    private val stravaApiBaseUrl: String = STRAVA_API_BASE_URL,
+    private val streamRowFactory: (PathPoint) -> ContentValues = ::toStreamContentValues
+) {
 
-    private val segmentsDb get() = SegmentsDatabaseManager.getInstance(context)
+    private class TokenHolder(
+        var token: String,
+        var hasRefreshedOn401: Boolean = false
+    )
 
-    val allSegmentSummaries: List<SegmentSummary>
-        get() = segmentsDb.allSegmentSummaries
+    internal sealed interface StarredSegmentsPageResult {
+        data class Success(val segments: List<StravaSegment>) : StarredSegmentsPageResult
+        data class Failure(val reason: String, val cause: Throwable? = null) : StarredSegmentsPageResult
+    }
 
+    private val segmentsDb: SegmentsDatabaseManager
+        get() = segmentsDbProvider()
 
-    // Repository scope for background loading
-    private val repositoryScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    // Repository scope for background loading & sync (REQ-EXP-057.2.1, .4.2)
+    private val repositoryScope = CoroutineScope(SupervisorJob() + ioDispatcher)
     private val syncMutex = Mutex()
+    private val dbWriteLock = Any()
+    private val clearGeneration = AtomicLong(0L)
+    private val opSequence = AtomicLong(0L)
 
     private val _allSegmentsWithPath = MutableStateFlow(emptyList<SegmentWithPath>())
-    val allSegmentsWithPath: StateFlow<List<SegmentWithPath>> = _allSegmentsWithPath
+    val allSegmentsWithPath: StateFlow<List<SegmentWithPath>> = _allSegmentsWithPath.asStateFlow()
+
+    /** Non-blocking snapshot of loaded starred segment summaries (REQ-UI-510.2, REQ-EXP-057.2.1). */
+    val allSegmentSummaries: List<SegmentSummary>
+        get() = _allSegmentsWithPath.value.map { it.summary }
 
     val connectedToStrava: Boolean
         get() = TrainingApplication.getStravaAccessToken() != null
 
-    init {
-        if (DEBUG) Log.i(TAG, "init")
-        // Prune expired starred segments on initialization (Section 6.2 compliance)
-        segmentsDb.pruneExpiredSegments(7 * 24 * 60 * 60 * 1000L)
-        refreshSegments()
-
-        // Auto-sync Strava segments if user is connected and cache has no segments
-        if (connectedToStrava) {
-            repositoryScope.launch {
-                val summaries = segmentsDb.getAllSegmentSummaries()
-                if (summaries.isEmpty()) {
-                    syncSegmentsAsync(BSportType.UNKNOWN)
-                }
-            }
-        }
-    }
-
-    /**
-     * Executes manual or periodic TTL pruning of expired cached Strava segments.
-     */
-    fun pruneExpiredSegments(maxAgeMs: Long = 7 * 24 * 60 * 60 * 1000L): Int {
-        val pruned = segmentsDb.pruneExpiredSegments(maxAgeMs)
-        if (pruned > 0) {
-            refreshSegments()
-        }
-        return pruned
-    }
-
-    /**
-     * Reloads segments from the database into [_allSegmentsWithPath], guaranteeing deduplication.
-     */
-    fun refreshSegments() {
-        repositoryScope.launch {
-            val segmentSummaries = segmentsDb.getAllSegmentSummaries()
-            val loaded = segmentSummaries.distinctBy { it.stravaId }.map { segmentSummary ->
-                val path = segmentsDb.getSegmentPath(segmentSummary.stravaId)
-                SegmentWithPath(segmentSummary, path)
-            }
-            _allSegmentsWithPath.value = loaded
-        }
-    }
-
-    /***********************************************************************************************
-     * Get segments from Strava
-     **********************************************************************************************/
-    // Set containing the sport types currently being refreshed
     private val _refreshingSports = MutableStateFlow<Set<BSportType>>(emptySet())
     val refreshingSports: StateFlow<Set<BSportType>> = _refreshingSports.asStateFlow()
 
@@ -202,200 +184,381 @@ class SegmentsRepository private constructor(private val context: Context) {
     private val _isSyncing = MutableStateFlow(false)
     val isSyncing: StateFlow<Boolean> = _isSyncing.asStateFlow()
 
+    init {
+        if (DEBUG) Log.i(TAG, "init")
+        val initClearGen = clearGeneration.get()
+        repositoryScope.launch {
+            var isEmptyAfterLoad = false
+            syncMutex.withLock {
+                try {
+                    pruneExpiredSegmentsLocked(DEFAULT_STRAVA_TTL_MS)
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.w(TAG, "Failed to prune expired Strava segments during init", e)
+                }
+                try {
+                    refreshSegmentsLocked(initClearGen)
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.w(TAG, "Failed initial segment load during init", e)
+                }
+                isEmptyAfterLoad = _allSegmentsWithPath.value.isEmpty()
+            }
+            val stravaConnected = try {
+                connectedToStrava
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                false
+            }
+            if (stravaConnected && isEmptyAfterLoad && clearGeneration.get() == initClearGen) {
+                try {
+                    syncStarredSegments(BSportType.UNKNOWN)
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.w(TAG, "Failed initial Strava segments auto-sync", e)
+                }
+            }
+        }
+    }
+
+    /** Asynchronously reads all persisted starred segment summaries on [ioDispatcher] (REQ-EXP-057.2.1). */
+    suspend fun getAllSegmentSummaries(): List<SegmentSummary> = withContext(ioDispatcher) {
+        segmentsDb.allSegmentSummaries
+    }
+
+    /** Executes TTL pruning of expired cached Strava segments on [ioDispatcher] under [syncMutex]. */
+    suspend fun pruneExpiredSegments(maxAgeMs: Long = DEFAULT_STRAVA_TTL_MS): Int {
+        opSequence.incrementAndGet()
+        val expectedClearGen = clearGeneration.get()
+        return withContext(ioDispatcher) {
+            syncMutex.withLock {
+                val pruned = pruneExpiredSegmentsLocked(maxAgeMs)
+                if (pruned > 0) refreshSegmentsLocked(expectedClearGen)
+                pruned
+            }
+        }
+    }
+
+    private fun pruneExpiredSegmentsLocked(maxAgeMs: Long = DEFAULT_STRAVA_TTL_MS): Int =
+        segmentsDb.pruneExpiredSegments(maxAgeMs)
+
+    /** Reloads segments from DB into [_allSegmentsWithPath], serialized under [syncMutex] (REQ-EXP-057.4.1). */
+    fun refreshSegments() {
+        opSequence.incrementAndGet()
+        val expectedClearGen = clearGeneration.get()
+        repositoryScope.launch {
+            try {
+                syncMutex.withLock { refreshSegmentsLocked(expectedClearGen) }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.e(TAG, "Failed to refresh segments from database", e)
+            }
+        }
+    }
+
+    private fun refreshSegmentsLocked(expectedClearGen: Long) {
+        if (clearGeneration.get() != expectedClearGen) return
+        val segmentSummaries = segmentsDb.getAllSegmentSummaries()
+        val loaded = segmentSummaries.distinctBy { it.stravaId }.map { segmentSummary ->
+            SegmentWithPath(segmentSummary, segmentsDb.getSegmentPath(segmentSummary.stravaId))
+        }
+        if (clearGeneration.get() == expectedClearGen) {
+            _allSegmentsWithPath.value = loaded
+        }
+    }
+
+    /***********************************************************************************************
+     * Get segments from Strava
+     **********************************************************************************************/
+
     /**
      * Java-friendly method to trigger a sync without dealing with Coroutines in Java code.
-     * Executes on [repositoryScope] and catches unhandled non-cancellation exceptions to prevent crashes (REQ-MAP-061.1, ATT-6165).
+     * Executes on [repositoryScope] and catches unhandled non-cancellation exceptions (REQ-MAP-061.1).
      */
     fun syncSegmentsAsync(bSportType: BSportType) {
         repositoryScope.launch {
             try {
                 syncStarredSegments(bSportType)
             } catch (e: Exception) {
-                if (e is CancellationException) throw e
+                e.rethrowIfCancellation()
                 Log.e(TAG, "Async segment sync failed", e)
             }
         }
     }
 
     /**
-     * Synchronizes starred segments from Strava.
-     * Protected by [syncMutex] to prevent race conditions during concurrent sync triggers (ATT-1078).
+     * Synchronizes starred segments from Strava on [ioDispatcher], protected by [syncMutex]
+     * (ATT-1078, REQ-EXP-057).
+     *
+     * Returns `true` strictly when all pages fetched cleanly (`2xx`) and completed without hitting
+     * the page safety limit or a concurrent [clearSegmentsCache]; returns `false` without pruning
+     * local segments or updating `last_update_time_of_strava_segments` on transient fetch/auth errors.
      */
-    suspend fun syncStarredSegments(bSportType: BSportType) = syncMutex.withLock {
-        _isSyncing.value = true
-        try {
-            // Prune expired segments before synchronization (Section 6.2 compliance)
-            segmentsDb.pruneExpiredSegments(7 * 24 * 60 * 60 * 1000L)
-            if (bSportType == BSportType.UNKNOWN) {
-                syncStarredSegmentsWorker(BSportType.BIKE)
-                syncStarredSegmentsWorker(BSportType.RUN)
+    suspend fun syncStarredSegments(bSportType: BSportType): Boolean {
+        opSequence.incrementAndGet()
+        val startClearGen = clearGeneration.get()
+        return withContext(ioDispatcher) {
+            syncMutex.withLock {
+                _isSyncing.value = true
+                try {
+                    if (clearGeneration.get() != startClearGen) return@withLock false
+
+                    // Prune expired segments once on ioDispatcher (Section 6.2 compliance)
+                    val pruned = pruneExpiredSegmentsLocked(DEFAULT_STRAVA_TTL_MS)
+                    if (pruned > 0) {
+                        refreshSegmentsLocked(startClearGen)
+                    }
+                    if (clearGeneration.get() != startClearGen) return@withLock false
+
+                    val succeeded = syncStarredSegmentsWorker(bSportType, startClearGen)
+                    val completedCleanly = succeeded && clearGeneration.get() == startClearGen
+                    if (completedCleanly) {
+                        val timestamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
+                        TrainingApplication.setLastUpdateTimeOfStravaSegments(timestamp)
+                    }
+                    completedCleanly
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
+                    Log.e(TAG, "Error syncing starred segments", e)
+                    throw e
+                } finally {
+                    _isSyncing.value = false
+                }
             }
-            else {
-                syncStarredSegmentsWorker(bSportType)
-            }
-            val timestamp = java.text.DateFormat.getDateTimeInstance().format(java.util.Date())
-            TrainingApplication.setLastUpdateTimeOfStravaSegments(timestamp)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error syncing starred segments", e)
-            throw e
-        } finally {
-            _isSyncing.value = false
         }
     }
 
-    private suspend fun syncStarredSegmentsWorker(bSportType: BSportType) = withContext(Dispatchers.IO) {
-        _refreshingSports.update { it + bSportType } // Add sport to refreshing set
+    private suspend fun syncStarredSegmentsWorker(
+        bSportType: BSportType,
+        startClearGen: Long
+    ): Boolean = withContext(ioDispatcher) {
+        val activeSports = if (bSportType == BSportType.UNKNOWN) {
+            setOf(BSportType.BIKE, BSportType.RUN, BSportType.UNKNOWN)
+        } else {
+            setOf(bSportType)
+        }
+        _refreshingSports.update { it + activeSports }
         try {
-
-        // sport to ignore:  For Run we ignore Ride and for Run we ignore Bike.  For Unknown we should not ignore.
-        val ignoreSport = when (bSportType) {
-            BSportType.RUN -> "Ride"
-            BSportType.BIKE -> "Run"
-            else -> "Foo"
+            syncStarredSegmentsWorkerBody(bSportType, startClearGen)
+        } finally {
+            _refreshingSports.update { it - activeSports }
         }
+    }
 
-        // Store existing IDs to find what to delete later
-        val oldIds = if (bSportType == BSportType.UNKNOWN) {
-            allSegmentsWithPath.value.map { it.summary.stravaId }.toSet() }
-        else {
-            allSegmentsWithPath.value.filter { it.summary.bSportType == bSportType }.map { it.summary.stravaId }.toSet()
+    private suspend fun syncStarredSegmentsWorkerBody(
+        bSportType: BSportType,
+        startClearGen: Long
+    ): Boolean {
+        val initialToken = if (clearGeneration.get() == startClearGen) StravaHelper.getRefreshedAccessToken() else null
+        val fetched = if (!initialToken.isNullOrBlank()) {
+            val tokenHolder = TokenHolder(initialToken)
+            fetchAllStarredSegments(tokenHolder, startClearGen)?.let { tokenHolder to it }
+        } else {
+            if (clearGeneration.get() == startClearGen) {
+                Log.w(TAG, "Strava access token is null or blank; aborting segment sync without pruning")
+            }
+            null
         }
+        var succeeded = false
+        if (fetched != null) {
+            val (tokenHolder, pageData) = fetched
+            val (allFetchedSegments, paginationComplete) = pageData
+            val newIds = upsertMatchingSegments(allFetchedSegments, bSportType, tokenHolder, startClearGen)
+            if (newIds != null && clearGeneration.get() == startClearGen) {
+                if (paginationComplete) {
+                    pruneUnstarredSegments(bSportType, newIds, startClearGen)
+                    succeeded = true
+                } else {
+                    Log.w(TAG, "Strava segment pagination hit safety cap ($MAX_STRAVA_SEGMENT_PAGES pages)")
+                }
+            }
+        }
+        return succeeded
+    }
 
+    private suspend fun upsertMatchingSegments(
+        allFetchedSegments: List<StravaSegment>,
+        bSportType: BSportType,
+        tokenHolder: TokenHolder,
+        startClearGen: Long
+    ): Set<Long>? {
         val newIds = mutableSetOf<Long>()
-        // Create a local copy of the current list to modify
-        // val currentLiveSegments = _liveSegments.value.toMutableList()
-
-        var page = 1
-        var hasMore = true
-
-        // 2. Pagination Loop
-        while (hasMore) {
-            val responseBody = fetchStarredSegmentsFromStrava(page)
-
-            // AUTOMATIC PARSING: Converts the whole string into a List of objects
-            val segments = json.decodeFromString<List<StravaSegment>>(responseBody)
-
-            if (segments.isEmpty()) {
-                hasMore = false
-                continue
-            }
-
-            for (segment in segments) {
-                if (ignoreSport.equals(segment.activityType, ignoreCase = true)) continue
-
-                // get the detailed segment
-                val detailedSegment = fetchDetailedSegment(segment.id) ?: segment
-
-                // unfortunately, the detailedSegment does not contain the pr_time directly, so we have to copy it from the original segment.
-                detailedSegment.prTime = segment.prTime
-
-                // store or update the database
-                addOrUpdateSegmentOnDb(detailedSegment)
-                newIds.add(segment.id)
-
-                val existing = _allSegmentsWithPath.value.find { it.summary.stravaId == segment.id }
-                if (existing == null) {
-                    val path = fetchAndInsertStream(segment.id) ?: emptyList()
-                    _allSegmentsWithPath.update { currentList ->
-                        if (currentList.none { it.summary.stravaId == segment.id }) {
-                            currentList + SegmentWithPath(detailedSegment.toSummary(), path)
-                        } else {
-                            currentList.map { item ->
-                                if (item.summary.stravaId == segment.id) {
-                                    item.copy(
-                                        summary = detailedSegment.toSummary(),
-                                        path = if (path.isNotEmpty()) path else item.path
-                                    )
-                                } else {
-                                    item
-                                }
-                            }
-                        }
-                    }
-                }
-                else {
-                    // Update the item in the list if it exists
-                    _allSegmentsWithPath.update { currentList ->
-                        currentList.map { item ->
-                            if (item.summary.stravaId == segment.id) {
-                                item.copy(summary = detailedSegment.toSummary())
-                            } else {
-                                item
-                            }
-                        }
-                    }
-                }
-            }
-            page++
-            hasMore = segments.size >= 30 // Strava default page size
+        val matching = allFetchedSegments.filter {
+            bSportType == BSportType.UNKNOWN || it.toBSportType() == bSportType
         }
+        var aborted = false
+        for (segment in matching) {
+            if (!upsertSingleSegment(segment, tokenHolder, startClearGen)) {
+                aborted = true
+                break
+            }
+            newIds.add(segment.id)
+        }
+        return if (aborted) null else newIds
+    }
 
-        // 4. Cleanup: Remove segments no longer starred on Strava
+    private suspend fun upsertSingleSegment(
+        segment: StravaSegment,
+        tokenHolder: TokenHolder,
+        startClearGen: Long
+    ): Boolean {
+        if (clearGeneration.get() != startClearGen) return false
+        val detailedSegment = fetchDetailedSegment(segment.id, tokenHolder) ?: segment
+        detailedSegment.prTime = segment.prTime
+
+        val persisted = synchronized(dbWriteLock) {
+            if (clearGeneration.get() == startClearGen) {
+                addOrUpdateSegmentOnDb(detailedSegment)
+                true
+            } else false
+        }
+        var completed = false
+        if (persisted) {
+            val existing = _allSegmentsWithPath.value.find { it.summary.stravaId == segment.id }
+            val path = if (existing == null) {
+                fetchAndInsertStream(segment.id, tokenHolder, startClearGen) ?: emptyList()
+            } else null
+            if (clearGeneration.get() == startClearGen) {
+                if (path != null) upsertSegmentInStateFlow(detailedSegment.toSummary(), path)
+                else updateSegmentSummaryInStateFlow(detailedSegment.toSummary())
+                completed = true
+            }
+        }
+        return completed
+    }
+
+    private fun pruneUnstarredSegments(
+        bSportType: BSportType,
+        newIds: Set<Long>,
+        startClearGen: Long
+    ) {
+        val dbSummaries = segmentsDb.getAllSegmentSummaries()
+        val oldIds = if (bSportType == BSportType.UNKNOWN) {
+            dbSummaries.map { it.stravaId }.toSet()
+        } else {
+            dbSummaries.filter { it.bSportType == bSportType }.map { it.stravaId }.toSet()
+        }
         val toDelete = oldIds - newIds
-        // val toDelete = oldIds + newIds // uncomment to delete all segments (ONLY FOR TESTING!)
-        if (toDelete.isNotEmpty()) {
-            toDelete.forEach { deleteSegment(it) }
-
-            // Filter the StateFlow list directly
+        if (toDelete.isEmpty()) return
+        toDelete.forEach { deleteSegment(it) }
+        if (clearGeneration.get() == startClearGen) {
             _allSegmentsWithPath.update { currentList ->
                 currentList.filterNot { toDelete.contains(it.summary.stravaId) }
             }
         }
+    }
 
-        } finally {
-            _refreshingSports.update { it - bSportType } // Remove sport when done
+    private fun upsertSegmentInStateFlow(summary: SegmentSummary, path: List<PathPoint>) {
+        _allSegmentsWithPath.update { currentList ->
+            if (currentList.none { it.summary.stravaId == summary.stravaId }) {
+                currentList + SegmentWithPath(summary, path)
+            } else {
+                currentList.map { item ->
+                    if (item.summary.stravaId == summary.stravaId) {
+                        item.copy(summary = summary, path = path.ifEmpty { item.path })
+                    } else item
+                }
+            }
         }
     }
 
-    private suspend fun fetchStarredSegmentsFromStrava(page: Int): String = withContext(Dispatchers.IO) {
-        // 1. Get the access token from your existing StravaHelper
-        val accessToken = StravaHelper.getRefreshedAccessToken()
-        if (accessToken.isNullOrEmpty()) {
-            Log.e(TAG, "Strava Access Token is null or empty")
-            return@withContext "[]"
+    private fun updateSegmentSummaryInStateFlow(summary: SegmentSummary) {
+        _allSegmentsWithPath.update { currentList ->
+            currentList.map { item ->
+                if (item.summary.stravaId == summary.stravaId) item.copy(summary = summary) else item
+            }
         }
+    }
 
-        // 2. Build the URL for starred segments
-        // Strava API: GET /segments/starred
-        val url = "https://www.strava.com/api/v3/segments/starred?page=$page&per_page=30"
+    private fun fetchAllStarredSegments(
+        tokenHolder: TokenHolder,
+        startClearGen: Long
+    ): Pair<List<StravaSegment>, Boolean>? {
+        val seen = LinkedHashMap<Long, StravaSegment>()
+        var paginationComplete = false
+        var aborted = false
+        var page = 1
+        while (page <= MAX_STRAVA_SEGMENT_PAGES && !paginationComplete && !aborted) {
+            val pageResult = if (clearGeneration.get() == startClearGen) {
+                fetchStarredSegmentsPage(page, tokenHolder)
+            } else {
+                null
+            }
+            if (pageResult is StarredSegmentsPageResult.Success) {
+                pageResult.segments.forEach { seen.putIfAbsent(it.id, it) }
+                paginationComplete = pageResult.segments.size < STRAVA_SEGMENTS_PER_PAGE
+            } else {
+                if (pageResult is StarredSegmentsPageResult.Failure) {
+                    Log.e(TAG, "Aborting segments sync on page $page: ${pageResult.reason}", pageResult.cause)
+                }
+                aborted = true
+            }
+            page++
+        }
+        return if (aborted) null else (seen.values.toList() to paginationComplete)
+    }
 
-        val client = AppHttpClient.shared
+    private fun fetchStarredSegmentsPage(
+        page: Int,
+        tokenHolder: TokenHolder
+    ): StarredSegmentsPageResult {
+        val url = "$stravaApiBaseUrl/segments/starred?page=$page&per_page=$STRAVA_SEGMENTS_PER_PAGE"
+        return try {
+            val body = executeStravaGet(url, tokenHolder)
+                ?: return StarredSegmentsPageResult.Failure("Non-2xx HTTP response or empty body on page $page")
+            val segments = json.decodeFromString<List<StravaSegment>>(body)
+            StarredSegmentsPageResult.Success(segments)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            StarredSegmentsPageResult.Failure("Exception fetching/decoding page $page", e)
+        }
+    }
+
+    private fun executeStravaGet(url: String, tokenHolder: TokenHolder): String? {
+        var responseBody: String? = null
+        var shouldRetry = false
         val request = Request.Builder()
             .url(url)
-            .addHeader("Authorization", "Bearer $accessToken")
+            .addHeader("Authorization", "Bearer ${tokenHolder.token}")
             .build()
 
-        try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) {
-                    Log.e(TAG, "Failed to fetch segments: ${response.code} ${response.message}")
-                    return@withContext "[]"
+        httpClient.newCall(request).execute().use { response ->
+            if (response.isSuccessful) {
+                responseBody = response.body.string()
+            } else if (response.code == HTTP_UNAUTHORIZED && !tokenHolder.hasRefreshedOn401) {
+                tokenHolder.hasRefreshedOn401 = true
+                val refreshed = StravaHelper.getRefreshedAccessToken()
+                if (!refreshed.isNullOrBlank() && refreshed != tokenHolder.token) {
+                    tokenHolder.token = refreshed
+                    shouldRetry = true
+                } else {
+                    Log.e(TAG, "Strava request returned 401 without a new refreshed token: $url")
                 }
-                return@withContext response.body?.string() ?: "[]"
+            } else {
+                Log.e(TAG, "Failed Strava GET (${response.code} ${response.message}): $url")
             }
-        } catch (e: Exception) {
-            Log.e(TAG, "Exception fetching Strava segments", e)
-            "[]"
+        }
+        if (!shouldRetry) return responseBody
+
+        val retryRequest = Request.Builder()
+            .url(url)
+            .addHeader("Authorization", "Bearer ${tokenHolder.token}")
+            .build()
+        return httpClient.newCall(retryRequest).execute().use { retryResponse ->
+            if (!retryResponse.isSuccessful) {
+                Log.e(TAG, "Failed Strava GET retry (${retryResponse.code} ${retryResponse.message}): $url")
+                null
+            } else {
+                retryResponse.body.string()
+            }
         }
     }
 
-    private fun addOrUpdateSegmentOnDb(segment: StravaSegment) {
-        segmentsDb.addOrUpdateSegment(segment)
-    }
+    private fun addOrUpdateSegmentOnDb(segment: StravaSegment) = segmentsDb.addOrUpdateSegment(segment)
 
-    private fun deleteSegment(segmentId: Long) {
-        segmentsDb.deleteSegment(segmentId)
-    }
+    private fun deleteSegment(segmentId: Long) = segmentsDb.deleteSegment(segmentId)
 
-    /**
-     * Updates the personal best (PR) time of a segment in memory.
-     *
-     * Atomically updates the matching [SegmentSummary] in [_allSegmentsWithPath] so all
-     * UI observers (e.g. [SegmentListViewModel], [LiveSegmentsRepository]) react immediately.
-     *
-     * @param stravaSegmentId The Strava ID of the segment.
-     * @param newPrTimeSeconds The new PR time in seconds.
-     */
+    /** Atomically updates the personal best (PR) time of a segment in [_allSegmentsWithPath]. */
     fun updateSegmentPr(stravaSegmentId: Long, newPrTimeSeconds: Int) {
         if (newPrTimeSeconds <= 0) return
         val tf = TimeFormatter()
@@ -414,136 +577,168 @@ class SegmentsRepository private constructor(private val context: Context) {
         }
     }
 
-    /**
-     * Updates personal record (PR) time in both the database and reactive state flow.
-     */
-    fun updateSegmentPrTime(stravaSegmentId: Long, newPrTimeSeconds: Int): Boolean {
-        val updated = segmentsDb.updateSegmentPrTime(stravaSegmentId, newPrTimeSeconds)
-        if (updated) {
-            updateSegmentPr(stravaSegmentId, newPrTimeSeconds)
+    /** Updates personal record (PR) time in DB and reactive state flow on [ioDispatcher] (REQ-EXP-057.2.1). */
+    suspend fun updateSegmentPrTime(stravaSegmentId: Long, newPrTimeSeconds: Int): Boolean =
+        withContext(ioDispatcher) {
+            val updated = segmentsDb.updateSegmentPrTime(stravaSegmentId, newPrTimeSeconds)
+            if (updated) updateSegmentPr(stravaSegmentId, newPrTimeSeconds)
+            updated
         }
-        return updated
-    }
 
-    private suspend fun fetchDetailedSegment(segmentId: Long): StravaSegment? = withContext(Dispatchers.IO) {
-        val accessToken = StravaHelper.getRefreshedAccessToken() ?: return@withContext null
-        val url = "https://www.strava.com/api/v3/segments/$segmentId"
-
-        val client = AppHttpClient.shared
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("Authorization", "Bearer $accessToken")
-            .build()
-
+    private suspend fun fetchDetailedSegment(
+        segmentId: Long,
+        tokenHolder: TokenHolder
+    ): StravaSegment? = withContext(ioDispatcher) {
+        val url = "$stravaApiBaseUrl/segments/$segmentId"
         return@withContext try {
-            client.newCall(request).execute().use { response ->
-                if (!response.isSuccessful) return@withContext null
-                val body = response.body?.string() ?: return@withContext null
-                json.decodeFromString<StravaSegment>(body)
-            }
+            val body = executeStravaGet(url, tokenHolder) ?: return@withContext null
+            json.decodeFromString<StravaSegment>(body)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error fetching details for segment $segmentId", e)
             null
         }
     }
 
-    private suspend fun fetchAndInsertStream(segmentId: Long): List<PathPoint>? = withContext(Dispatchers.IO) {
-
-        // 2. Fetch from Strava
-        val accessToken = StravaHelper.getRefreshedAccessToken() ?: return@withContext null
-        val url = "https://www.strava.com/api/v3/segments/$segmentId/streams/latlng,distance,altitude,time"
-
-        val client = AppHttpClient.shared
-        val request = Request.Builder()
-            .url(url)
-            .addHeader("Authorization", "Bearer $accessToken")
-            .build()
-
+    private suspend fun fetchAndInsertStream(
+        segmentId: Long,
+        tokenHolder: TokenHolder,
+        startClearGen: Long
+    ): List<PathPoint>? = withContext(ioDispatcher) {
+        val url = "$stravaApiBaseUrl/segments/$segmentId/streams/latlng,distance,altitude,time"
         val responseBody = try {
-            client.newCall(request).execute().use { it.body?.string() }
+            executeStravaGet(url, tokenHolder)
         } catch (e: Exception) {
+            e.rethrowIfCancellation()
             Log.e(TAG, "Error fetching streams for $segmentId", e)
             null
         } ?: return@withContext null
 
-        // 3. Decode JSON into our List<StravaStream>
+        if (clearGeneration.get() != startClearGen) return@withContext null
         val streams = try {
             json.decodeFromString<List<StravaStream>>(responseBody)
         } catch (e: Exception) {
-            Log.e(TAG, "Error decoding stream JSON", e)
+            e.rethrowIfCancellation()
+            Log.e(TAG, "Error decoding stream JSON for segment $segmentId", e)
             return@withContext null
         }
 
-        if (streams.isEmpty()) return@withContext emptyList()
-
-        // 4. Transform parallel streams into rows of ContentValues
-        val streamSize = streams.first().data.size
-        val effortRows = List(streamSize) { ContentValues() }
-        val pathPoints = mutableListOf<PathPoint>()
-        var haveTime = false
-
-        for (stream in streams) {
-            for (i in 0 until streamSize) {
-                val element = stream.data[i]
-                when (stream.type) {
-                    "latlng" -> {
-                        // latlng is a JsonArray [lat, lng]
-                        val coords = element.jsonArray
-                        effortRows[i].put(SegmentsDatabaseManager.Segments.LATITUDE, coords[0].jsonPrimitive.double)
-                        effortRows[i].put(SegmentsDatabaseManager.Segments.LONGITUDE, coords[1].jsonPrimitive.double)
-                    }
-                    "time" -> {
-                        effortRows[i].put("time", element.jsonPrimitive.int)
-                        haveTime = true
-                    }
-                    "distance" -> effortRows[i].put(SegmentsDatabaseManager.Segments.DISTANCE, element.jsonPrimitive.double)
-                    "altitude" -> effortRows[i].put(SegmentsDatabaseManager.Segments.ALTITUDE, element.jsonPrimitive.double)
-                }
-            }
+        val pathPoints = parseStravaSegmentStreams(streams) ?: return@withContext null
+        val effortRows = pathPoints.map(streamRowFactory)
+        // Fence DB stream write under dbWriteLock so mid-flight purge cannot be resurrected in SQLite
+        val inserted = synchronized(dbWriteLock) {
+            if (clearGeneration.get() == startClearGen) {
+                segmentsDb.insertSegmentStreams(segmentId, effortRows, false)
+                true
+            } else false
         }
-        effortRows.forEach { row ->
-            pathPoints.add(PathPoint(
-                latLng = LatLng(row.getAsDouble(SegmentsDatabaseManager.Segments.LATITUDE), row.getAsDouble(SegmentsDatabaseManager.Segments.LONGITUDE)),
-                distance = row.getAsDouble(SegmentsDatabaseManager.Segments.DISTANCE) ?: 0.0,
-                altitude = row.getAsDouble(SegmentsDatabaseManager.Segments.ALTITUDE) ?: 0.0
-            ))
-        }
-
-        // 5. Delegate database insertion and interpolation to the Manager
-        segmentsDb.insertSegmentStreams(segmentId, effortRows, haveTime)
-
-        return@withContext pathPoints
+        return@withContext if (inserted) pathPoints else null
     }
-
-
-    /***********************************************************************************************
-     * Companion Object
-     **********************************************************************************************/
 
     /**
-     * Clears the in-memory cache of segments. Called during Strava data purge (ATT-1078).
+     * Clears the in-memory cache of segments, fencing all in-flight refreshes/syncs against
+     * resurrecting purged entries in DB or memory while preserving post-purge syncs (REQ-EXP-057.4.1).
      */
     fun clearSegmentsCache() {
-        _allSegmentsWithPath.value = emptyList()
+        val mySeq: Long
+        synchronized(dbWriteLock) {
+            clearGeneration.incrementAndGet()
+            mySeq = opSequence.incrementAndGet()
+            _allSegmentsWithPath.value = emptyList()
+        }
+        repositoryScope.launch {
+            try {
+                syncMutex.withLock {
+                    if (opSequence.get() == mySeq) _allSegmentsWithPath.value = emptyList()
+                }
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
+                Log.e(TAG, "Failed to synchronize clearSegmentsCache", e)
+            }
+        }
     }
+
+    @androidx.annotation.VisibleForTesting
+    fun cancelScope() = repositoryScope.cancel()
+
+    @androidx.annotation.VisibleForTesting
+    internal fun isScopeActiveForTesting(): Boolean = repositoryScope.isActive
 
     companion object {
         val DEBUG = com.atrainingtracker.BuildConfig.DEBUG
-        val TAG = "SegmentsRepository"
+        const val TAG = "SegmentsRepository"
+        internal const val STRAVA_API_BASE_URL = "https://www.strava.com/api/v3"
+        internal const val STRAVA_SEGMENTS_PER_PAGE = 30
+        internal const val MAX_STRAVA_SEGMENT_PAGES = 50
+        private const val HTTP_UNAUTHORIZED = 401
+        internal const val DEFAULT_STRAVA_TTL_MS = 7L * 24L * 60L * 60L * 1000L
 
         @Volatile
         private var instance: SegmentsRepository? = null
 
-        fun getInstance(context: Context): SegmentsRepository {
-            return instance ?: synchronized(this) {
+        fun getInstance(context: Context): SegmentsRepository =
+            instance ?: synchronized(this) {
                 instance ?: SegmentsRepository(context.applicationContext).also { instance = it }
             }
-        }
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: SegmentsRepository? = null) {
-            instance = newInstance
+            val previous = synchronized(this) { val old = instance; instance = newInstance; old }
+            if (previous != null && previous !== newInstance) runCatching { previous.cancelScope() }
+        }
+
+        internal fun toStreamContentValues(point: PathPoint): ContentValues = ContentValues().apply {
+            put(SegmentsDatabaseManager.Segments.LATITUDE, point.latLng.latitude)
+            put(SegmentsDatabaseManager.Segments.LONGITUDE, point.latLng.longitude)
+            put(SegmentsDatabaseManager.Segments.DISTANCE, point.distance)
+            if (point.altitude != null) put(SegmentsDatabaseManager.Segments.ALTITUDE, point.altitude)
+            else putNull(SegmentsDatabaseManager.Segments.ALTITUDE)
+        }
+
+        private fun JsonElement.safeFiniteDoubleOrNull(): Double? =
+            (this as? JsonPrimitive)?.takeIf { it !is JsonNull }?.doubleOrNull?.takeIf { it.isFinite() }
+
+        private fun parseValidLatLng(element: JsonElement): LatLng? {
+            val coords = (element as? JsonArray)?.takeIf { it.size >= 2 }
+            val lat = coords?.get(0)?.safeFiniteDoubleOrNull()
+            val lng = coords?.get(1)?.safeFiniteDoubleOrNull()
+            return if (lat != null && lng != null && GeoUtils.isValidGpsCoordinate(lat, lng)) LatLng(lat, lng) else null
+        }
+
+        /**
+         * Safely parses Strava segment streams into valid [PathPoint]s, guarding missing `latlng`,
+         * unequal companion stream lengths, malformed JSON elements, non-finite values, and
+         * Null-Island coordinates while preserving `null` altitude (REQ-EXP-057.3.1).
+         */
+        internal fun parseStravaSegmentStreams(streams: List<StravaStream>): List<PathPoint>? {
+            val latLngStream = streams.find { it.type == "latlng" } ?: return null
+            val distanceStream = streams.find { it.type == "distance" }
+            val altitudeStream = streams.find { it.type == "altitude" }
+
+            val pathPoints = ArrayList<PathPoint>(latLngStream.data.size)
+            var prevValidLatLng: LatLng? = null
+            var lastDistance = 0.0
+
+            for (i in 0 until latLngStream.data.size) {
+                val currentLatLng = parseValidLatLng(latLngStream.data[i]) ?: continue
+
+                val rawDist = distanceStream?.data?.getOrNull(i)?.safeFiniteDoubleOrNull()?.takeIf { it >= 0.0 }
+                val dist = when {
+                    rawDist != null -> maxOf(lastDistance, rawDist)
+                    prevValidLatLng != null -> lastDistance + GeoUtils.haversineDistanceMeters(
+                        prevValidLatLng.latitude, prevValidLatLng.longitude,
+                        currentLatLng.latitude, currentLatLng.longitude
+                    )
+                    else -> lastDistance
+                }
+                lastDistance = dist
+                prevValidLatLng = currentLatLng
+
+                val alt = altitudeStream?.data?.getOrNull(i)?.safeFiniteDoubleOrNull()
+                pathPoints.add(PathPoint(dist, currentLatLng, alt))
+            }
+
+            return pathPoints.takeIf { it.isNotEmpty() }
         }
     }
-
 }

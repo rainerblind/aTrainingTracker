@@ -939,7 +939,10 @@ open class StravaUploader @JvmOverloads constructor(
         if (prUpdates.isEmpty()) return
         val segmentsRepo = SegmentsRepository.getInstance(mContext)
         for ((segmentId, elapsedTime) in prUpdates) {
-            if (segmentsRepo.updateSegmentPrTime(segmentId, elapsedTime) && DEBUG) {
+            val updated = kotlinx.coroutines.runBlocking {
+                segmentsRepo.updateSegmentPrTime(segmentId, elapsedTime)
+            }
+            if (updated && DEBUG) {
                 Log.i(TAG, "processSegmentEffortsForPrs: Updated PR for segment $segmentId to ${elapsedTime}s")
             }
         }

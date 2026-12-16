@@ -23,8 +23,14 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import kotlinx.coroutines.*
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -43,6 +49,7 @@ class SegmentsRepositorySyncTest {
 
     private lateinit var mockContext: Context
     private lateinit var mockSegmentsDb: SegmentsDatabaseManager
+    private lateinit var mockOkHttpClient: OkHttpClient
 
     @Before
     fun setUp() {
@@ -70,9 +77,26 @@ class SegmentsRepositorySyncTest {
         every { TrainingApplication.setLastUpdateTimeOfStravaSegments(any()) } just Runs
 
         mockkStatic(StravaHelper::class)
-        every { StravaHelper.getRefreshedAccessToken() } returns null
+        every { StravaHelper.getRefreshedAccessToken() } returns "valid_test_token"
 
-        SegmentsRepository.resetForTesting(null)
+        mockOkHttpClient = OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                Response.Builder()
+                    .request(chain.request())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body("[]".toResponseBody("application/json".toMediaType()))
+                    .build()
+            }
+            .build()
+
+        val testRepo = SegmentsRepository(
+            context = mockContext,
+            segmentsDbProvider = { mockSegmentsDb },
+            httpClient = mockOkHttpClient
+        )
+        SegmentsRepository.resetForTesting(testRepo)
     }
 
     @After
@@ -88,6 +112,7 @@ class SegmentsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-EXP-057.1")
     fun testIsSyncingTransitionsDuringSyncAndResetsOnCompletion() = runBlocking {
         val repository = SegmentsRepository.getInstance(mockContext)
         assertFalse(repository.isSyncing.value)
@@ -122,6 +147,7 @@ class SegmentsRepositorySyncTest {
     }
 
     @Test
+    @Tst("TST-EXP-057.1")
     fun testSharedPreferencesNeverMutatedWithTransientNowString() = runBlocking {
         val capturedTimestamps = mutableListOf<String>()
         every { TrainingApplication.setLastUpdateTimeOfStravaSegments(capture(capturedTimestamps)) } just Runs

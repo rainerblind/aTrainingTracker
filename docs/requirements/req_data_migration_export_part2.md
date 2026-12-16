@@ -1,16 +1,16 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.100  
+**Version**: 1.0.103  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 56
+**Total Requirements**: 57
 
 ---
 
@@ -681,6 +681,27 @@
   - **REQ-EXP-055.4** (*Hardened Equipment Sync Lifecycle*): `StravaEquipmentSynchronizeThread` SHALL use the shared bounded-timeout HTTP pool, validate HTTP status codes before JSON parsing, preserve `retired` gear, reuse inline/cached `frame_type`, propagate failures without writing fake timestamps, retain application context, and enforce atomic exclusion.
   - **REQ-EXP-055.5** (*Off-Caller Equipment Worker Retries & Cancellation*): `StravaEquipmentSyncWorker` SHALL run token refresh and sync on a background I/O pool, cap `Result.retry()` at `runAttemptCount < 3`, and propagate `CancellationException`.
 
+### REQ-EXP-057: `SegmentsRepository` Non-Destructive Strava Sync, Off-Main-Thread Lifecycle, Safe Stream Parsing, Cancellation & Cache Serialization (`ATT-10247`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-057`
+- **System Requirement(s)**: `SYSREQ-DEX-003`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Review
+- **Implementation**: `SegmentsRepository.kt`, `StravaSegmentsSyncWorker.kt`, `StravaActivitySection.kt`, `StravaUploader.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Weekly `segments & climbs` code review (`ATT-10184`, Findings `G-01`..`G-04`) identified four critical/major defects: (1) `fetchStarredSegmentsFromStrava()` returns `"[]"` on null OAuth tokens, non-2xx HTTP errors, and `IOException`, causing `syncStarredSegmentsWorker()` to delete all locally cached starred segments and overwrite `last_update_time_of_strava_segments`, while `BSportType.UNKNOWN` fetches every page twice and never prunes `UNKNOWN`-typed stale segments; (2) `SegmentsRepository.init` (`:155`), `syncStarredSegments()` (`:228`), `allSegmentSummaries`, `pruneExpiredSegments()`, and `updateSegmentPrTime()` execute blocking SQLite I/O on the caller/Main thread (violating `REQ-NFR-018`); (3) `fetchAndInsertStream()` omits HTTP status checks, crashes on unequal companion stream lengths or missing `latlng` streams, fabricates `0.0 m` altitude instead of `null`, and catch blocks in `SegmentsRepository` and `StravaSegmentsSyncWorker.doWork()` swallow `CancellationException` while the worker runs token refresh off-IO, returns `Result.success()` on token failure, and duplicates TTL pruning and timestamp writes; (4) `refreshSegments()` mutates cached segments unserialized against `syncStarredSegments()` and `clearSegmentsCache()` (resurrecting purged data), and `resetForTesting()` never cancels the repository coroutine scope.
+- **Description**:
+  - **REQ-EXP-057.1.1** (*Non-Destructive Strava Sync Error Handling*): `SegmentsRepository.syncStarredSegments()` SHALL distinguish an authentic empty `2xx` starred-segment list from missing or blank OAuth tokens, non-`2xx` HTTP responses, network exceptions, or JSON decoding errors, preserving all locally cached segments and leaving `last_update_time_of_strava_segments` unmodified whenever any page fails or pagination reaches its page limit.
+  - **REQ-EXP-057.1.2** (*Single-Pass All-Sport Sync & Complete Stale Pruning*): When synchronizing with `BSportType.UNKNOWN`, `SegmentsRepository.syncStarredSegments()` SHALL fetch each `/segments/starred` page at most once per sync cycle, signal active refresh for both cycling and running lists, and prune stale cached segments across all sport types including `BSportType.UNKNOWN` strictly after complete `2xx` pagination.
+  - **REQ-EXP-057.2.1** (*Off-Main-Thread Initialization & Segment Persistence*): `SegmentsRepository` SHALL perform zero synchronous database reads or writes on the caller thread during construction or `allSegmentSummaries` snapshot access and execute startup TTL pruning, `getAllSegmentSummaries()`, `pruneExpiredSegments()`, `refreshSegments()`, `syncStarredSegments()`, and `updateSegmentPrTime()` on its background I/O executor.
+  - **REQ-EXP-057.2.2** (*Background Worker I/O Offload, Retry & Deduplication*): `StravaSegmentsSyncWorker.doWork()` SHALL execute OAuth token refresh on its background I/O executor, return `Result.retry()` when token refresh or segment synchronization fails while enforcing 7-day TTL pruning, and delegate connected sync TTL pruning and last-sync timestamp updates solely to `SegmentsRepository.syncStarredSegments()` without duplication.
+  - **REQ-EXP-057.3.1** (*Validated Segment Stream Ingestion with Nullable Altitude*): `SegmentsRepository` stream ingestion SHALL verify HTTP `2xx` status before decoding, handle unequal companion stream lengths and missing or malformed `latlng` elements without throwing uncaught exceptions, reject non-finite, out-of-range, or Null-Island `(0.0, 0.0)` coordinates, and store `null` altitude when elevation data is absent or invalid rather than substituting `0.0`.
+  - **REQ-EXP-057.3.2** (*Structured Coroutine Cancellation Propagation*): Every exception handler in `SegmentsRepository` and `StravaSegmentsSyncWorker.doWork()` SHALL propagate `CancellationException` without logging spurious sync errors or converting cancelled background work into `Result.retry()`.
+  - **REQ-EXP-057.4.1** (*Serialized Cache Publication & Purge Non-Resurrection*): `SegmentsRepository` SHALL serialize `refreshSegments()`, `syncStarredSegments()`, `pruneExpiredSegments()`, and `clearSegmentsCache()` so in-flight loads or syncs cannot overwrite newer cache states or resurrect purged segments after `clearSegmentsCache()`.
+  - **REQ-EXP-057.4.2** (*Test Teardown Scope Cancellation*): `SegmentsRepository.resetForTesting()` SHALL swap the singleton reference atomically and cancel the replaced repository instance's background coroutine scope so background work does not leak across tests.
+- **Invariants**: Zero DB schema version bumps; `AppHttpClient.shared` production default preserved (`REQ-UI-2793.9`); `allSegmentSummaries` property preserved as non-blocking snapshot (`REQ-UI-510.2`); `SegmentsRepository.kt <= 750` LoC, `StravaSegmentsSyncWorker.kt <= 125` LoC, `StravaActivitySection.kt <= 615` LoC, `StravaUploader.kt <= 955` LoC; `0` `strings*.xml` edits; `0` new Detekt/PMD/compiler warnings.
+
 ### REQ-EXP-050: Strava API v3 Activity Photo Download, Settings Toggle & Local Deduplication (`ATT-8100`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-EXP-050`
@@ -858,6 +879,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.103` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `REQ-EXP-057`: wired `StravaActivitySection.kt` (`610/615` LoC) to `getAllSegmentSummaries()` + `rethrowIfCancellation()`, synchronized `fetchAndInsertStream()`/`addOrUpdateSegmentOnDb()` with `clearSegmentsCache()` under `dbWriteLock` + `CountDownLatch` regression test, linked `REQ-EXP-057` under `SYSREQ-DEX-003` in `system_software_traceability.md` & `sysreq_data_exchange.md`, and synced exact LoC (`SegmentsRepository.kt` `744/750`, `StravaSegmentsSyncWorker.kt` `113/125`, `StravaActivitySection.kt` `610/615`, `StravaUploader.kt` `950/955`). |
+| `1.0.102` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Promoted `REQ-EXP-057` (`REQ-EXP-057.1.1`–`.4.2`) to `[Verified]` after Gate 3 (`ATT-10616`) PASS implementation across `SegmentsRepository.kt` (`717/750` LoC), `StravaSegmentsSyncWorker.kt` (`109/125` LoC), `StravaActivitySection.kt` (`609/615` LoC), and `StravaUploader.kt` (`950/955` LoC), `122/122` Tier-1 targeted & contract tests PASS across `15` suites (`0` fail/err/skip), `0` new compiler warnings on modified files, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10247/`). |
+| `1.0.101` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Added `[Planned]` `REQ-EXP-057` (`REQ-EXP-057.1.1`–`.4.2`, `SYSREQ-DEX-003`) re-homed from `STB` to `EXP` for `SegmentsRepository` non-destructive Strava error handling, single-pass `BSportType.UNKNOWN` sync, off-Main-thread `init`/persistence, `StravaSegmentsSyncWorker` I/O offload/retry/dedup, validated stream parsing with nullable altitude, `CancellationException` propagation, serialized cache/purge fencing, and `resetForTesting()` scope cancellation (`ATT-10184` *G-01*..*G-04*). |
 | `1.0.99` | 2026-12-14 | Lane 3 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Promoted `REQ-EXP-056` (`.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10556`) PASS implementation across `RadarRawTelemetryRow.kt` (`485`), `RadarRawSidecarRecovery.kt` (`278`), `RadarRawTelemetryRecorder.kt` (`611`), `RawSensorSidecarFiles.kt` (`191`), `BTLERadarDevice.java` (`1,489/1,500`), `ANTBikeRadarDevice.kt` (`720`), `TrackerService.java` (`3,205/3,220`), and `SensorDiagnosticBundlePackager.kt` (`240`), `148/148` Tier-1 targeted & contract tests PASS across `10` suites (`0` fail/err/skip), `0` compiler warnings on modified files, live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` (`ATT-10547_emulator_smoke.png`, `0` phantom `raw_sensor` files on default opt-out), SWE.2/SWE.3/SYS.2 doc grounding, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10547/`). |
 | `1.0.98` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Added `[Planned]` `REQ-EXP-056` (`.1`–`.4`, `SYSREQ-TRK-001`, `SYSREQ-DEX-001`, `SYSREQ-DEX-004`, Q1–Q5 compliant) for opt-in `CLOCK_BOOTTIME`-synchronized `.radar_raw.csv.gz` sidecar recording across BLE V2 (`6a4e3204`), BLE V1 (`6a4e3203`), and ANT+ (`0x30`/`0x31`), crash `.tmp` salvage, `RAW_SENSOR` export/pruning/cascade-deletion parity, and disconnect/transport-switch resilience (`N/A - 0 string changes`). |
 | `1.0.97` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Promoted `REQ-MIG-067` (`.1`–`.5`) to `[Verified]` after Gate 3 (`ATT-10468`) PASS implementation and `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10200/`). |
