@@ -26,6 +26,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -98,6 +99,7 @@ class WorkoutRepositoryBoundaryMoveTest {
         )
 
     @Test
+    @Tst("TST-UI-450.2")
     fun `moveLapBoundary forward shift updates samples range and replaces laps in LapsDb`() = runBlocking {
         val workoutId = 200L
         val baseFileName = "workout_200"
@@ -120,7 +122,7 @@ class WorkoutRepositoryBoundaryMoveTest {
         coEvery { repoSpy.reloadWorkoutData(workoutId) } just Runs
 
         every { mockLapsDb.getLaps(workoutId) } returns listOf(
-            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0),
+            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0),
             LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0)
         )
         every { mockSamplesDb.updateLapNumberForSampleRange(baseFileName, 13L, 13L, 1L) } returns 1
@@ -137,11 +139,11 @@ class WorkoutRepositoryBoundaryMoveTest {
         assertEquals(1L, newLaps[0].lapNr)
         assertEquals(2L, newLaps[1].lapNr)
 
-        // Lap 1: samples 0..3 -> duration 300s, distance 1500m
-        assertEquals(300, newLaps[0].timeTotalS)
-        assertEquals(1500.0, newLaps[0].distanceTotalM, 1e-4)
+        // Lap 1: [0 -> 4] -> duration 400s, distance 2000m (conserved)
+        assertEquals(400, newLaps[0].timeTotalS)
+        assertEquals(2000.0, newLaps[0].distanceTotalM, 1e-4)
 
-        // Lap 2: samples 4..5 -> duration 100s, distance 500m
+        // Lap 2: [4 -> 5] -> duration 100s, distance 500m (conserved)
         assertEquals(100, newLaps[1].timeTotalS)
         assertEquals(500.0, newLaps[1].distanceTotalM, 1e-4)
 
@@ -151,6 +153,7 @@ class WorkoutRepositoryBoundaryMoveTest {
     }
 
     @Test
+    @Tst("TST-UI-450.2")
     fun `moveLapBoundary backward shift updates samples range and replaces laps in LapsDb`() = runBlocking {
         val workoutId = 200L
         val baseFileName = "workout_200"
@@ -173,7 +176,7 @@ class WorkoutRepositoryBoundaryMoveTest {
         coEvery { repoSpy.reloadWorkoutData(workoutId) } just Runs
 
         every { mockLapsDb.getLaps(workoutId) } returns listOf(
-            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0),
+            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0),
             LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0)
         )
         // Shift boundary from 3 backward to 2:
@@ -188,11 +191,11 @@ class WorkoutRepositoryBoundaryMoveTest {
         assertNotNull(newLaps)
         assertEquals(2, newLaps!!.size)
 
-        // Lap 1: samples 0..1 -> duration 100s, distance 500m
-        assertEquals(100, newLaps[0].timeTotalS)
-        assertEquals(500.0, newLaps[0].distanceTotalM, 1e-4)
+        // Lap 1: [0 -> 2] -> duration 200s, distance 1000m (conserved)
+        assertEquals(200, newLaps[0].timeTotalS)
+        assertEquals(1000.0, newLaps[0].distanceTotalM, 1e-4)
 
-        // Lap 2: samples 2..5 -> duration 300s, distance 1500m
+        // Lap 2: [2 -> 5] -> duration 300s, distance 1500m (conserved)
         assertEquals(300, newLaps[1].timeTotalS)
         assertEquals(1500.0, newLaps[1].distanceTotalM, 1e-4)
 

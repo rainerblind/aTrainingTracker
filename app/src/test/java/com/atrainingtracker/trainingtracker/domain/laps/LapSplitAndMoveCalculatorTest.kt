@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.domain.laps
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.google.android.gms.maps.model.LatLng
@@ -48,6 +49,7 @@ class LapSplitAndMoveCalculatorTest {
     )
 
     @Test
+    @Tst("TST-UI-449.1")
     fun `validateSplit successfully splits single lap workout`() {
         val samples = listOf(
             createPoint(1, 0, 0, 0.0, 1),
@@ -60,8 +62,8 @@ class LapSplitAndMoveCalculatorTest {
         )
 
         // Split at index 2 (time: 200s, dist: 1000m)
-        // Part 1: [0..1] -> duration: 100s, dist: 500m
-        // Part 2: [2..3] -> duration: 100s, dist: 500m
+        // Part 1: [0 -> 2] -> duration: 200s, dist: 1000m (conserves boundary interval 1->2)
+        // Part 2: [2 -> 3] -> duration: 100s, dist: 500m
         val result = LapSplitAndMoveCalculator.validateSplit(samples, splitSampleIndex = 2, existingLaps = existingLaps)
 
         assertTrue(result.isValid)
@@ -72,8 +74,8 @@ class LapSplitAndMoveCalculatorTest {
         val after = result.previewLapAfter!!
 
         assertEquals(1L, before.lapNr)
-        assertEquals(100, before.timeTotalS)
-        assertEquals(500.0, before.distanceTotalM, 1e-4)
+        assertEquals(200, before.timeTotalS)
+        assertEquals(1000.0, before.distanceTotalM, 1e-4)
         assertEquals(5.0, before.speedAverageMps, 1e-4)
         assertEquals("Base", before.name)
 
@@ -81,6 +83,105 @@ class LapSplitAndMoveCalculatorTest {
         assertEquals(100, after.timeTotalS)
         assertEquals(500.0, after.distanceTotalM, 1e-4)
         assertEquals(5.0, after.speedAverageMps, 1e-4)
+
+        // Conservation invariant: duration1 + duration2 == original, distance1 + distance2 == original
+        assertEquals(300, before.timeTotalS + after.timeTotalS)
+        assertEquals(1500.0, before.distanceTotalM + after.distanceTotalM, 1e-4)
+    }
+
+    @Test
+    @Tst("TST-UI-449.1")
+    fun `validateSplit allows split at startIndex plus 1 and conserves total duration and distance`() {
+        val samples = listOf(
+            createPoint(1, 0, 0, 0.0, 1),
+            createPoint(2, 1, 100, 500.0, 1),
+            createPoint(3, 2, 200, 1000.0, 1),
+            createPoint(4, 3, 300, 1500.0, 1)
+        )
+        val existingLaps = listOf(
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0)
+        )
+
+        val result = LapSplitAndMoveCalculator.validateSplit(samples, splitSampleIndex = 1, existingLaps = existingLaps)
+
+        assertTrue(result.isValid)
+        assertEquals(100, result.previewLapBefore!!.timeTotalS)
+        assertEquals(500.0, result.previewLapBefore!!.distanceTotalM, 1e-4)
+        assertEquals(200, result.previewLapAfter!!.timeTotalS)
+        assertEquals(1000.0, result.previewLapAfter!!.distanceTotalM, 1e-4)
+        assertEquals(300, result.previewLapBefore!!.timeTotalS + result.previewLapAfter!!.timeTotalS)
+        assertEquals(1500.0, result.previewLapBefore!!.distanceTotalM + result.previewLapAfter!!.distanceTotalM, 1e-4)
+    }
+
+    @Test
+    @Tst("TST-UI-449.1")
+    fun `validateSplit on non-final lap at endIndex conserves interval to next lap start and matches recalculateLapsAfterSplit`() {
+        val samples = listOf(
+            createPoint(1, 0, 0, 0.0, 1),
+            createPoint(2, 1, 100, 500.0, 1),
+            createPoint(3, 2, 200, 1000.0, 1), // endIndex of Lap 1; next lap starts at index 3 (300s, 1500m)
+            createPoint(4, 3, 300, 1500.0, 2),
+            createPoint(5, 4, 500, 2500.0, 2)
+        )
+        val existingLaps = listOf(
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0, name = "Lap 1"),
+            LapData(id = 2L, workoutId = 10L, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Lap 2")
+        )
+
+        val preview = LapSplitAndMoveCalculator.validateSplit(samples, splitSampleIndex = 2, existingLaps = existingLaps)
+        assertTrue(preview.isValid)
+        assertEquals(200, preview.previewLapBefore!!.timeTotalS)
+        assertEquals(1000.0, preview.previewLapBefore!!.distanceTotalM, 1e-4)
+        assertEquals(100, preview.previewLapAfter!!.timeTotalS)
+        assertEquals(500.0, preview.previewLapAfter!!.distanceTotalM, 1e-4)
+        assertEquals(300, preview.previewLapBefore!!.timeTotalS + preview.previewLapAfter!!.timeTotalS)
+
+        val updatedSamples = samples.map { pt -> if (pt.index >= 2) pt.copy(lapNr = pt.lapNr + 1L) else pt }
+        val recalculated = LapSplitAndMoveCalculator.recalculateLapsAfterSplit(
+            workoutId = 10L,
+            existingLaps = existingLaps,
+            updatedSamples = updatedSamples,
+            splitLapNr = 1L
+        )
+        assertEquals(3, recalculated.size)
+        assertEquals(preview.previewLapBefore!!.timeTotalS, recalculated[0].timeTotalS)
+        assertEquals(preview.previewLapAfter!!.timeTotalS, recalculated[1].timeTotalS)
+        assertEquals(200, recalculated[2].timeTotalS)
+        assertEquals(500, recalculated.sumOf { it.timeTotalS })
+        assertEquals(2500.0, recalculated.sumOf { it.distanceTotalM }, 1e-4)
+    }
+
+    @Test
+    @Tst("TST-UI-449.1")
+    fun `validateSplit and validateBoundaryMove never fall back to sample rowId as workoutId`() {
+        val samplesSingle = listOf(
+            createPoint(rowId = 999L, index = 0, timeS = 0, distM = 0.0, lapNr = 1),
+            createPoint(rowId = 1000L, index = 1, timeS = 100, distM = 500.0, lapNr = 1),
+            createPoint(rowId = 1001L, index = 2, timeS = 200, distM = 1000.0, lapNr = 1)
+        )
+        val splitDefault = LapSplitAndMoveCalculator.validateSplit(samplesSingle, splitSampleIndex = 1, existingLaps = emptyList())
+        assertTrue(splitDefault.isValid)
+        assertEquals(0L, splitDefault.previewLapBefore!!.workoutId)
+        assertEquals(0L, splitDefault.previewLapAfter!!.workoutId)
+
+        val splitExplicit = LapSplitAndMoveCalculator.validateSplit(samplesSingle, splitSampleIndex = 1, existingLaps = emptyList(), workoutId = 77L)
+        assertEquals(77L, splitExplicit.previewLapBefore!!.workoutId)
+        assertEquals(77L, splitExplicit.previewLapAfter!!.workoutId)
+
+        val samplesTwoLaps = listOf(
+            createPoint(rowId = 888L, index = 0, timeS = 0, distM = 0.0, lapNr = 1),
+            createPoint(rowId = 889L, index = 1, timeS = 100, distM = 500.0, lapNr = 1),
+            createPoint(rowId = 890L, index = 2, timeS = 200, distM = 1000.0, lapNr = 2),
+            createPoint(rowId = 891L, index = 3, timeS = 300, distM = 1500.0, lapNr = 2)
+        )
+        val moveDefault = LapSplitAndMoveCalculator.validateBoundaryMove(samplesTwoLaps, boundaryLapNr = 1L, newBoundaryIndex = 1, existingLaps = emptyList())
+        assertTrue(moveDefault.isValid)
+        assertEquals(0L, moveDefault.previewLapK!!.workoutId)
+        assertEquals(0L, moveDefault.previewLapKPlus1!!.workoutId)
+
+        val moveExplicit = LapSplitAndMoveCalculator.validateBoundaryMove(samplesTwoLaps, boundaryLapNr = 1L, newBoundaryIndex = 1, existingLaps = emptyList(), workoutId = 55L)
+        assertEquals(55L, moveExplicit.previewLapK!!.workoutId)
+        assertEquals(55L, moveExplicit.previewLapKPlus1!!.workoutId)
     }
 
     @Test
@@ -124,47 +225,75 @@ class LapSplitAndMoveCalculatorTest {
     }
 
     @Test
+    @Tst("TST-UI-449.1")
     fun `recalculateLapsAfterSplit preserves contiguous 1 to K numbering and metadata`() {
         val workoutId = 42L
         val existingLaps = listOf(
-            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "Warmup"),
-            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Main")
+            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 150, distanceTotalM = 800.0, speedAverageMps = 5.33, name = "Warmup", description = "Easy spin"),
+            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 150, distanceTotalM = 700.0, speedAverageMps = 4.67, name = "Main", description = "Threshold"),
+            LapData(id = 3L, workoutId = workoutId, lapNr = 3L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "Cooldown", description = "Recovery")
         )
 
-        // Simulate splitting Lap 1 at sample 1:
-        // Sample 0: lapNr 1
-        // Sample 1: lapNr 2 (new split part of Lap 1)
-        // Sample 2, 3: lapNr 3 (shifted from Lap 2)
+        // Simulate splitting Lap 1 at sample 2:
+        // Samples 0..1: lapNr 1 (first half of Lap 1)
+        // Samples 2..3: lapNr 2 (new second half of Lap 1 -> clean null name/description)
+        // Samples 4..5: lapNr 3 (shifted from old Lap 2 -> retains "Main" / "Threshold")
+        // Samples 6..7: lapNr 4 (shifted from old Lap 3 -> retains "Cooldown" / "Recovery")
         val updatedSamples = listOf(
             createPoint(1, 0, 0, 0.0, 1),
             createPoint(2, 1, 50, 250.0, 1),
             createPoint(3, 2, 60, 300.0, 2),
             createPoint(4, 3, 100, 500.0, 2),
             createPoint(5, 4, 150, 800.0, 3),
-            createPoint(6, 5, 300, 1500.0, 3)
+            createPoint(6, 5, 300, 1500.0, 3),
+            createPoint(7, 6, 350, 1750.0, 4),
+            createPoint(8, 7, 400, 2000.0, 4)
         )
 
-        val newLaps = LapSplitAndMoveCalculator.recalculateLapsAfterSplit(workoutId, existingLaps, updatedSamples)
+        val newLaps = LapSplitAndMoveCalculator.recalculateLapsAfterSplit(
+            workoutId = workoutId,
+            existingLaps = existingLaps,
+            updatedSamples = updatedSamples,
+            splitLapNr = 1L
+        )
 
-        assertEquals(3, newLaps.size)
+        assertEquals(4, newLaps.size)
         assertEquals(1L, newLaps[0].lapNr)
         assertEquals(2L, newLaps[1].lapNr)
         assertEquals(3L, newLaps[2].lapNr)
+        assertEquals(4L, newLaps[3].lapNr)
 
-        // Lap 1: 0..50s, 250m -> 5.0 m/s
-        assertEquals(50, newLaps[0].timeTotalS)
-        assertEquals(250.0, newLaps[0].distanceTotalM, 1e-4)
+        // Lap 1: 0..60s (60s), 0..300m (300m) -> retains Warmup metadata
+        assertEquals(60, newLaps[0].timeTotalS)
+        assertEquals(300.0, newLaps[0].distanceTotalM, 1e-4)
+        assertEquals("Warmup", newLaps[0].name)
+        assertEquals("Easy spin", newLaps[0].description)
 
-        // Lap 2: 60..100s (40s), 300..500m (200m) -> 5.0 m/s
-        assertEquals(40, newLaps[1].timeTotalS)
-        assertEquals(200.0, newLaps[1].distanceTotalM, 1e-4)
+        // Lap 2 (new second half of Lap 1): 60..150s (90s), 300..800m (500m) -> clean metadata
+        assertEquals(90, newLaps[1].timeTotalS)
+        assertEquals(500.0, newLaps[1].distanceTotalM, 1e-4)
+        assertNull(newLaps[1].name)
+        assertNull(newLaps[1].description)
 
-        // Lap 3: 150..300s (150s), 800..1500m (700m) -> ~4.67 m/s
-        assertEquals(150, newLaps[2].timeTotalS)
-        assertEquals(700.0, newLaps[2].distanceTotalM, 1e-4)
+        // Lap 3 (shifted old Lap 2): 150..350s (200s), 800..1750m (950m) -> retains Main metadata
+        assertEquals(200, newLaps[2].timeTotalS)
+        assertEquals(950.0, newLaps[2].distanceTotalM, 1e-4)
+        assertEquals("Main", newLaps[2].name)
+        assertEquals("Threshold", newLaps[2].description)
+
+        // Lap 4 (shifted old Lap 3): 350..400s (50s), 1750..2000m (250m) -> retains Cooldown metadata
+        assertEquals(50, newLaps[3].timeTotalS)
+        assertEquals(250.0, newLaps[3].distanceTotalM, 1e-4)
+        assertEquals("Cooldown", newLaps[3].name)
+        assertEquals("Recovery", newLaps[3].description)
+
+        // Exact telescoping conservation across entire workout
+        assertEquals(400, newLaps.sumOf { it.timeTotalS })
+        assertEquals(2000.0, newLaps.sumOf { it.distanceTotalM }, 1e-4)
     }
 
     @Test
+    @Tst("TST-UI-450.1")
     fun `validateBoundaryMove clamps to legal range and computes forward shift metrics`() {
         // Samples 0..2 are Lap 1, 3..5 are Lap 2
         val samples = listOf(
@@ -176,12 +305,11 @@ class LapSplitAndMoveCalculatorTest {
             createPoint(6, 5, 500, 2500.0, 2)
         )
         val existingLaps = listOf(
-            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Lap 1"),
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0, name = "Lap 1"),
             LapData(id = 2L, workoutId = 10L, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Lap 2")
         )
 
-        // Current boundary between Lap 1 and 2 is at index 3 (Lap 2 starts at 3).
-        // Forward shift: move boundary to index 4 (Lap 1 expands to 0..3, Lap 2 shrinks to 4..5)
+        // Forward shift: move boundary to index 4 (Lap 1 spans [0 -> 4], Lap 2 spans [4 -> 5])
         val result = LapSplitAndMoveCalculator.validateBoundaryMove(
             samples = samples,
             boundaryLapNr = 1L,
@@ -197,22 +325,27 @@ class LapSplitAndMoveCalculatorTest {
         val lap1 = result.previewLapK!!
         val lap2 = result.previewLapKPlus1!!
 
-        // Lap 1: samples 0..3 (time: 0..300s -> 300s, dist: 0..1500m -> 1500m)
+        // Lap 1: 0..400s -> 400s, 0..2000m -> 2000m
         assertEquals(1L, lap1.lapNr)
-        assertEquals(300, lap1.timeTotalS)
-        assertEquals(1500.0, lap1.distanceTotalM, 1e-4)
+        assertEquals(400, lap1.timeTotalS)
+        assertEquals(2000.0, lap1.distanceTotalM, 1e-4)
         assertEquals(5.0, lap1.speedAverageMps, 1e-4)
         assertEquals("Lap 1", lap1.name)
 
-        // Lap 2: samples 4..5 (time: 400..500s -> 100s, dist: 2000..2500m -> 500m)
+        // Lap 2: 400..500s -> 100s, 2000..2500m -> 500m
         assertEquals(2L, lap2.lapNr)
         assertEquals(100, lap2.timeTotalS)
         assertEquals(500.0, lap2.distanceTotalM, 1e-4)
         assertEquals(5.0, lap2.speedAverageMps, 1e-4)
         assertEquals("Lap 2", lap2.name)
+
+        // Exact conservation
+        assertEquals(500, lap1.timeTotalS + lap2.timeTotalS)
+        assertEquals(2500.0, lap1.distanceTotalM + lap2.distanceTotalM, 1e-4)
     }
 
     @Test
+    @Tst("TST-UI-450.1")
     fun `validateBoundaryMove clamps to legal range and computes backward shift metrics`() {
         // Samples 0..2 are Lap 1, 3..5 are Lap 2
         val samples = listOf(
@@ -224,11 +357,11 @@ class LapSplitAndMoveCalculatorTest {
             createPoint(6, 5, 500, 2500.0, 2)
         )
         val existingLaps = listOf(
-            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0),
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0),
             LapData(id = 2L, workoutId = 10L, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0)
         )
 
-        // Backward shift: move boundary to index 2 (Lap 1 shrinks to 0..1, Lap 2 expands to 2..5)
+        // Backward shift: move boundary to index 2 (Lap 1 spans [0 -> 2], Lap 2 spans [2 -> 5])
         val result = LapSplitAndMoveCalculator.validateBoundaryMove(
             samples = samples,
             boundaryLapNr = 1L,
@@ -242,16 +375,21 @@ class LapSplitAndMoveCalculatorTest {
         val lap1 = result.previewLapK!!
         val lap2 = result.previewLapKPlus1!!
 
-        // Lap 1: samples 0..1 (time: 0..100s -> 100s, dist: 0..500m -> 500m)
-        assertEquals(100, lap1.timeTotalS)
-        assertEquals(500.0, lap1.distanceTotalM, 1e-4)
+        // Lap 1: 0..200s -> 200s, 0..1000m -> 1000m
+        assertEquals(200, lap1.timeTotalS)
+        assertEquals(1000.0, lap1.distanceTotalM, 1e-4)
 
-        // Lap 2: samples 2..5 (time: 200..500s -> 300s, dist: 1000..2500m -> 1500m)
+        // Lap 2: 200..500s -> 300s, 1000..2500m -> 1500m
         assertEquals(300, lap2.timeTotalS)
         assertEquals(1500.0, lap2.distanceTotalM, 1e-4)
+
+        // Exact conservation
+        assertEquals(500, lap1.timeTotalS + lap2.timeTotalS)
+        assertEquals(2500.0, lap1.distanceTotalM + lap2.distanceTotalM, 1e-4)
     }
 
     @Test
+    @Tst("TST-UI-450.1")
     fun `validateBoundaryMove clamps values exceeding min and max boundary range`() {
         val samples = listOf(
             createPoint(1, 0, 0, 0.0, 1),
@@ -265,22 +403,29 @@ class LapSplitAndMoveCalculatorTest {
         // minBoundaryIndex = 0 + 1 = 1
         // maxBoundaryIndex = 5 - 1 = 4
 
-        // Attempt to move below min (e.g. -5) -> clamps to 1
+        // Attempt to move below min (e.g. -5) -> clamps to 1 and remains valid with conserved totals
         val resBelow = LapSplitAndMoveCalculator.validateBoundaryMove(samples, 1L, newBoundaryIndex = -5)
+        assertTrue(resBelow.isValid)
         assertEquals(1, resBelow.clampedSampleIndex)
+        assertEquals(100, resBelow.previewLapK!!.timeTotalS)
+        assertEquals(400, resBelow.previewLapKPlus1!!.timeTotalS)
 
-        // Attempt to move above max (e.g. 10) -> clamps to 4
+        // Attempt to move above max (e.g. 10) -> clamps to 4 and remains valid with conserved totals
         val resAbove = LapSplitAndMoveCalculator.validateBoundaryMove(samples, 1L, newBoundaryIndex = 10)
+        assertTrue(resAbove.isValid)
         assertEquals(4, resAbove.clampedSampleIndex)
+        assertEquals(400, resAbove.previewLapK!!.timeTotalS)
+        assertEquals(100, resAbove.previewLapKPlus1!!.timeTotalS)
     }
 
     @Test
+    @Tst("TST-UI-450.1")
     fun `recalculateLapsAfterBoundaryMove updates only affected adjacent laps and preserves other laps`() {
         val workoutId = 99L
         val existingLaps = listOf(
-            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "Warmup"),
-            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Tempo"),
-            LapData(id = 3L, workoutId = workoutId, lapNr = 3L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Interval"),
+            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 110, distanceTotalM = 550.0, speedAverageMps = 5.0, name = "Warmup"),
+            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 210, distanceTotalM = 1050.0, speedAverageMps = 5.0, name = "Tempo"),
+            LapData(id = 3L, workoutId = workoutId, lapNr = 3L, timeTotalS = 210, distanceTotalM = 1050.0, speedAverageMps = 5.0, name = "Interval"),
             LapData(id = 4L, workoutId = workoutId, lapNr = 4L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "Cooldown")
         )
 
@@ -299,8 +444,8 @@ class LapSplitAndMoveCalculatorTest {
         )
 
         // Move boundary between Lap 2 and Lap 3 to index 6
-        // Lap 2 expands from [2..4] to [2..5]
-        // Lap 3 shrinks from [5..7] to [6..7]
+        // Lap 2 spans [2 -> 6] (110..400s = 290s, 550..2000m = 1450m)
+        // Lap 3 spans [6 -> 8] (400..530s = 130s, 2000..2650m = 650m; end anchor is Lap 4 start index 8)
         val updatedLaps = LapSplitAndMoveCalculator.recalculateLapsAfterBoundaryMove(
             workoutId = workoutId,
             existingLaps = existingLaps,
@@ -314,20 +459,24 @@ class LapSplitAndMoveCalculatorTest {
         // Lap 1: untouched
         assertEquals(existingLaps[0], updatedLaps[0])
 
-        // Lap 2: updated (samples 2..5 -> 110..320s = 210s, 550..1600m = 1050m)
+        // Lap 2: updated (110..400s = 290s, 550..2000m = 1450m)
         assertEquals(2L, updatedLaps[1].lapNr)
-        assertEquals(210, updatedLaps[1].timeTotalS)
-        assertEquals(1050.0, updatedLaps[1].distanceTotalM, 1e-4)
+        assertEquals(290, updatedLaps[1].timeTotalS)
+        assertEquals(1450.0, updatedLaps[1].distanceTotalM, 1e-4)
         assertEquals("Tempo", updatedLaps[1].name)
 
-        // Lap 3: updated (samples 6..7 -> 400..520s = 120s, 2000..2600m = 600m)
+        // Lap 3: updated (400..530s = 130s, 2000..2650m = 650m)
         assertEquals(3L, updatedLaps[2].lapNr)
-        assertEquals(120, updatedLaps[2].timeTotalS)
-        assertEquals(600.0, updatedLaps[2].distanceTotalM, 1e-4)
+        assertEquals(130, updatedLaps[2].timeTotalS)
+        assertEquals(650.0, updatedLaps[2].distanceTotalM, 1e-4)
         assertEquals("Interval", updatedLaps[2].name)
 
         // Lap 4: untouched
         assertEquals(existingLaps[3], updatedLaps[3])
+
+        // Exact conservation across all 4 laps
+        assertEquals(630, updatedLaps.sumOf { it.timeTotalS })
+        assertEquals(3150.0, updatedLaps.sumOf { it.distanceTotalM }, 1e-4)
     }
 
     @Test
@@ -428,6 +577,7 @@ class LapSplitAndMoveCalculatorTest {
     }
 
     @Test
+    @Tst("TST-UI-454.1")
     fun `recalculateLapsAfterMerge rejects invalid boundary numbers and single lap lists`() {
         val laps = listOf(
             LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0)
@@ -443,5 +593,67 @@ class LapSplitAndMoveCalculatorTest {
         assertEquals(twoLaps, LapSplitAndMoveCalculator.recalculateLapsAfterMerge(10L, twoLaps, 0L))
         // Invalid boundary 2 (there is no Lap 3)
         assertEquals(twoLaps, LapSplitAndMoveCalculator.recalculateLapsAfterMerge(10L, twoLaps, 2L))
+    }
+
+    @Test
+    @Tst("TST-UI-454.1")
+    fun `recalculateLapsAfterMerge supports non-contiguous lap numbers and renumbers contiguously`() {
+        val nonContiguous = listOf(
+            LapData(id = 2L, workoutId = 10L, lapNr = 2L, timeTotalS = 120, distanceTotalM = 600.0, speedAverageMps = 5.0, name = "Climb"),
+            LapData(id = 3L, workoutId = 10L, lapNr = 3L, timeTotalS = 180, distanceTotalM = 900.0, speedAverageMps = 5.0, name = "Descent")
+        )
+        val merged = LapSplitAndMoveCalculator.recalculateLapsAfterMerge(
+            workoutId = 10L,
+            existingLaps = nonContiguous,
+            removedBoundaryLapNr = 2L
+        )
+        assertEquals(1, merged.size)
+        assertEquals(1L, merged[0].lapNr)
+        assertEquals(300, merged[0].timeTotalS)
+        assertEquals(1500.0, merged[0].distanceTotalM, 1e-4)
+        assertEquals("Climb / Descent", merged[0].name)
+
+        // With gap before adjacent pair: [1, 3, 4], merge 3+4 -> [1, 2]
+        val gapped = listOf(
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "Start"),
+            LapData(id = 3L, workoutId = 10L, lapNr = 3L, timeTotalS = 200, distanceTotalM = 1000.0, speedAverageMps = 5.0, name = "Mid"),
+            LapData(id = 4L, workoutId = 10L, lapNr = 4L, timeTotalS = 300, distanceTotalM = 1500.0, speedAverageMps = 5.0, name = "Finish")
+        )
+        val mergedGapped = LapSplitAndMoveCalculator.recalculateLapsAfterMerge(10L, gapped, 3L)
+        assertEquals(2, mergedGapped.size)
+        assertEquals(1L, mergedGapped[0].lapNr)
+        assertEquals("Start", mergedGapped[0].name)
+        assertEquals(2L, mergedGapped[1].lapNr)
+        assertEquals(500, mergedGapped[1].timeTotalS)
+        assertEquals("Mid / Finish", mergedGapped[1].name)
+    }
+
+    @Test
+    @Tst("TST-UI-454.1")
+    fun `recalculateLapsAfterMerge recomputes merged metrics from updatedSamples when provided`() {
+        val laps = listOf(
+            LapData(id = 1L, workoutId = 10L, lapNr = 1L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "A"),
+            LapData(id = 2L, workoutId = 10L, lapNr = 2L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "B"),
+            LapData(id = 3L, workoutId = 10L, lapNr = 3L, timeTotalS = 100, distanceTotalM = 500.0, speedAverageMps = 5.0, name = "C")
+        )
+        // Updated samples after decrementLapNumbersAbove(1L): merged Lap 1 spans 0..250s (next lap starts at idx 3 = 250s, 1250m)
+        val updatedSamples = listOf(
+            createPoint(1, 0, 0, 0.0, 1),
+            createPoint(2, 1, 100, 500.0, 1),
+            createPoint(3, 2, 200, 1000.0, 1),
+            createPoint(4, 3, 250, 1250.0, 2),
+            createPoint(5, 4, 350, 1750.0, 2)
+        )
+        val result = LapSplitAndMoveCalculator.recalculateLapsAfterMerge(
+            workoutId = 10L,
+            existingLaps = laps,
+            removedBoundaryLapNr = 1L,
+            updatedSamples = updatedSamples
+        )
+        assertEquals(2, result.size)
+        assertEquals(250, result[0].timeTotalS)
+        assertEquals(1250.0, result[0].distanceTotalM, 1e-4)
+        assertEquals(5.0, result[0].speedAverageMps, 1e-4)
+        assertEquals("A / B", result[0].name)
     }
 }

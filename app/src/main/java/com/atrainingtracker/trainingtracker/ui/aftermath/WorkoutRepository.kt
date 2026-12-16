@@ -4069,7 +4069,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             val validation = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.validateSplit(
                 samples = samples,
                 splitSampleIndex = splitSampleIndex,
-                existingLaps = existingLaps
+                existingLaps = existingLaps,
+                workoutId = workoutId
             )
             if (!validation.isValid) {
                 return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid split point"))
@@ -4089,7 +4090,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             val newLaps = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.recalculateLapsAfterSplit(
                 workoutId = workoutId,
                 existingLaps = existingLaps,
-                updatedSamples = updatedSamples
+                updatedSamples = updatedSamples,
+                splitLapNr = splitPoint.lapNr
             )
 
             // 4. Persist updated laps to Laps.db atomically
@@ -4147,7 +4149,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                 samples = samples,
                 boundaryLapNr = boundaryLapNr,
                 newBoundaryIndex = newBoundarySampleIndex,
-                existingLaps = existingLaps
+                existingLaps = existingLaps,
+                workoutId = workoutId
             )
             if (!validation.isValid) {
                 return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid boundary position"))
@@ -4231,7 +4234,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             if (existingLaps.size < 2) {
                 return@withContext Result.failure(IllegalStateException("Cannot delete lap: workout must have at least 2 laps"))
             }
-            if (removedBoundaryLapNr < 1L || removedBoundaryLapNr >= existingLaps.size.toLong()) {
+            val hasAdjacentPair = existingLaps.any { it.lapNr == removedBoundaryLapNr } &&
+                existingLaps.any { it.lapNr == removedBoundaryLapNr + 1L }
+            if (removedBoundaryLapNr < 1L || !hasAdjacentPair) {
                 return@withContext Result.failure(IllegalArgumentException("Invalid boundary lap number $removedBoundaryLapNr for ${existingLaps.size} laps"))
             }
 

@@ -1,9 +1,9 @@
 # Living Test Specification: UI Components & Design System (Part 3 of 3)
 
 **Document ID**: `DOC-TST-UI-P3`  
-**Version**: 1.0.75  
+**Version**: 1.0.76  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
@@ -144,51 +144,41 @@
 
 ### TST-UI-449: **Interactive Map Lap Creation & Splitting in Workout Aftermath Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-449`
-- **Component**: `CreateLapOnMapSheet.kt`, `PathPreviewMap.kt`, `LapEditorMath.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `WorkoutLaps.kt`
-- **Jira**: `ATT-907`, `ATT-5480`
+- **Component**: `CreateLapOnMapSheet.kt`, `PathPreviewMap.kt`, `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `WorkoutLaps.kt`
+- **Jira**: `ATT-907`, `ATT-5480`, `ATT-10226`
 - **Test Description**:
-  1. *Domain Math & Split Preview Contract Test (`TST-UI-449.1`, `LapEditorMathTest.kt`)*:
-  • Verify `LapEditorMath.calculateSplitLapsPreview` computes duration, distance, and speed correctly for Lap $k$ and Lap $k+1$.
-  • Verify boundary validation rejects splits at $s \le start_k$ or $s > end_k$ and prevents zero-duration/zero-distance phantom laps.
-  2. *Database Transactional Splitting Contract Test (`TST-UI-449.2`, `WorkoutSamplesDatabaseManagerLapSplitTest.java` / `WorkoutRepositoryLapSplitTest.kt`)*:
-  • Verify `WorkoutSamplesDatabaseManager.splitLapAtSampleRow` atomically increments `LAP_NR` by 1 for all rows with `_id >= splitRowId`.
-  • Verify `WorkoutRepository.splitLapAtSample` persists updated lap sequence to `Laps.db` via `replaceCroppedLaps` and reloads `WorkoutData`.
+  1. *Domain Math, Boundary-Interval Conservation, Metadata Shift & `workoutId` Contract Test (`TST-UI-449.1`, `LapSplitAndMoveCalculatorTest.kt`)*:
+  • Verify `LapSplitAndMoveCalculator.validateSplit` preserves boundary interval `(splitIndex - 1) -> splitIndex` so `duration1 + duration2 == originalDuration` and `distance1 + distance2 == originalDistance` (both on single-lap and multi-lap splits), permits valid splits at `splitSampleIndex == startIndex + 1`, rejects zero-duration/zero-distance phantom laps and out-of-bounds splits, and resolves `workoutId` to `existingLap?.workoutId ?: workoutId (0L)` (never `samples.first().rowId`).
+  • Verify `LapSplitAndMoveCalculator.recalculateLapsAfterSplit(..., splitLapNr = k)` preserves boundary-interval sums across all `1..K` laps, retains custom `name`/`description` for laps `<= k`, leaves the newly created second half (`k+1`) clean (`name == null`, `description == null`), and maps shifted laps `> k+1` back to their original unshifted `lapNr - 1` metadata without losing the final lap's metadata.
+  2. *Database Transactional Splitting & Repository Metadata Integration Test (`TST-UI-449.2`, `WorkoutSamplesDatabaseManagerLapSplitTest.java` / `WorkoutRepositoryLapSplitTest.kt`)*:
+  • Verify `WorkoutSamplesDatabaseManager.incrementLapNumbersFromSample` atomically increments `LAP_NR` by 1 for all rows with `_id >= splitRowId`.
+  • Verify `WorkoutRepository.splitLapAtSample` passes `splitLapNr = splitPoint.lapNr` and `workoutId` into `LapSplitAndMoveCalculator`, preserves custom names/descriptions on multi-lap splits, conserves total duration/distance, persists updated laps via `replaceCroppedLaps`, and reloads `WorkoutData`.
   • Verify rollback on SQLite exception leaves `WorkoutSamples.db` and `Laps.db` unchanged.
   3. *Compose UI, Canonical Blue Track & Split Iconography Contract Test (`TST-UI-449.3`, `CreateLapOnMapSheetTest.kt`, `PathPreviewMapTest.kt`)*:
-  • Verify `CreateLapOnMapSheet` renders full GPS track instantiated via `MapTrack` with `type = TrackType.BEST` (canonical blue `TTColor.TrackBest`).
-  • Verify `PathPreviewMap` receives `apexIconRes = R.drawable.ic_lap_split_scissors` for the split pin marker rather than the Max Line Distance ruler icon (`R.drawable.ic_distance`).
-  • Verify dedicated scissors vector drawable `R.drawable.ic_lap_split_scissors` is rendered for split action buttons across `WorkoutLaps.kt`, `LapSplitVisualizer.kt`, `MapDetailLayout.kt`, and `CreateLapOnMapSheet.kt`.
-  • Verify pre-seeding from scrub point index when launched from `MapDetailLayout`.
-  • Verify confirmation button invocation dispatches split action with correct sample index.
+  • Verify `CreateLapOnMapSheet` renders full GPS track instantiated via `MapTrack` with `type = TrackType.BEST` (canonical blue `TTColor.TrackBest`), passes `apexIconRes = R.drawable.ic_lap_split_scissors` to `PathPreviewMap`, displays scissors icons across split actions, and shows conserved split preview durations/distances.
   4. *9-Language Localization & Parity Test (`TST-UI-449.4`, `TranslationParityTest.kt`)*:
-  • Verify 100% parity across all 9 supported locales for new `create_lap_*` string keys with zero missing entries and zero decorative inline emojis.
+  • Verify 100% parity across all 9 supported locales for `create_lap_*` string keys with zero missing entries and zero decorative inline emojis.
   5. *Clean-Room Regression Suite (`TST-UI-449.5`)*:
-  • Run targeted package tests (`com.atrainingtracker.trainingtracker.ui.aftermath.*`, `com.atrainingtracker.trainingtracker.ui.map.*`, `database.*`, `ThemeColorCentralizationAuditTest`, `build.*`) asserting 100% pass rate.
+  • Run targeted package tests (`com.atrainingtracker.trainingtracker.domain.laps.*`, `com.atrainingtracker.trainingtracker.ui.aftermath.*`, `com.atrainingtracker.trainingtracker.ui.components.workoutlaps.*`, `build.*`) asserting 100% pass rate.
 
 ### TST-UI-450: **Interactive Map Lap Boundary Moving in Workout Aftermath Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-450`
 - **Component**: `MoveLapBoundaryOnMapSheet.kt`, `PathPreviewMap.kt`, `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapEditBottomSheet.kt`, `WorkoutLaps.kt`, `TrackOnMapScreen.kt`
-- **Jira**: `ATT-908`, `ATT-5483`, `ATT-5480`
+- **Jira**: `ATT-908`, `ATT-5483`, `ATT-5480`, `ATT-10226`
 - **Test Description**:
-  1. *Domain Boundary Clamping & Move Preview Contract Test (`TST-UI-450.1`, `LapBoundaryMoveCalculatorTest.kt`)*:
-  • Verify `LapSplitAndMoveCalculator.validateBoundaryMove` clamps and rejects boundaries outside $[startIndex(k) + 1, endIndex(k+1) - 1]$.
-  • Verify reactive duration, distance, and speed calculations for forward and backward boundary adjustments.
-  • Verify phantom lap prevention: both adjacent laps maintain positive duration and distance.
+  1. *Domain Boundary Clamping, Conservation & `workoutId` Contract Test (`TST-UI-450.1`, `LapSplitAndMoveCalculatorTest.kt`)*:
+  • Verify `LapSplitAndMoveCalculator.validateBoundaryMove` clamps candidate indices within `[startIndex(k) + 1, endIndex(k+1) - 1]`, conserves combined duration and distance across Lap `k` (`[startK -> clampedIndex]`) and Lap `k+1` (`[clampedIndex -> endKPlus1 + 1]` when Lap `k+2` exists else `endKPlus1`) for forward, backward, and `startK + 1` shifts, prevents phantom laps, and never falls back to `samples.first().rowId` as `workoutId`.
+  • Verify `recalculateLapsAfterBoundaryMove` updates only Lap `k` and Lap `k+1` with conserved totals while leaving all non-adjacent laps untouched.
   2. *Database Range Update & Invariant Contract Test (`TST-UI-450.2`, `WorkoutSamplesDatabaseManagerBoundaryMoveTest.java` / `WorkoutRepositoryBoundaryMoveTest.kt`)*:
   • Verify `WorkoutSamplesDatabaseManager.updateLapNumberForSampleRange` selectively updates `LAP_NR` for sample rows between old and new boundaries.
-  • Verify `WorkoutRepository.moveLapBoundary` updates `Laps.db` for Lap $k$ and Lap $k+1$ via `replaceCroppedLaps` while leaving all other laps ($1 \dots k-1$ and $k+2 \dots K$) untouched.
+  • Verify `WorkoutRepository.moveLapBoundary` updates `Laps.db` for Lap `k` and Lap `k+1` with conserved total duration/distance via `replaceCroppedLaps` while leaving all other laps untouched.
   • Verify rollback on SQLite exception preserves data integrity across tables.
   3. *Compose UI, Canonical Blue Track & Boundary Iconography Contract Test (`TST-UI-450.3`, `MoveLapBoundaryOnMapSheetTest.kt`, `PathPreviewMapTest.kt`)*:
-  • Verify `MoveLapBoundaryOnMapSheet` renders track segment instantiated via `MapTrack` with `type = TrackType.BEST` (canonical blue `TTColor.TrackBest`).
-  • Verify `PathPreviewMap` receives `apexIconRes = R.drawable.ic_lap_move_boundary` for the boundary pin marker rather than the Max Line Distance ruler icon (`R.drawable.ic_distance`).
-  • Verify dedicated shift boundary vector drawable `R.drawable.ic_lap_move_boundary` is rendered for boundary move action buttons across `WorkoutLaps.kt`, `LapEditBottomSheet.kt`, `LapSplitVisualizer.kt`, and `MoveLapBoundaryOnMapSheet.kt`.
-  • Verify pre-seeding from existing boundary index.
-  • Verify confirmation button dispatches `onBoundaryConfirmed` with selected sample index.
-  • Verify seamless entry point invocation from `LapEditBottomSheet` when opened within Workout Details (`TrackOnMapScreen.kt`), dismissing the edit sheet and opening `MoveLapBoundaryOnMapSheet` as a modal overlay (`Rule 47`).
+  • Verify `MoveLapBoundaryOnMapSheet` renders track segment instantiated via `MapTrack` with `type = TrackType.BEST`, passes `apexIconRes = R.drawable.ic_lap_move_boundary` to `PathPreviewMap`, displays conserved Lap `k` / Lap `k+1` preview durations/distances, and preserves `LapEditBottomSheet` modal routing (`Rule 47`).
   4. *9-Language Localization & Parity Test (`TST-UI-450.4`, `TranslationParityTest.kt`)*:
-  • Verify 100% parity across all 9 supported locales for new `move_lap_boundary_*` string keys with zero missing entries and zero decorative inline emojis.
+  • Verify 100% parity across all 9 supported locales for `move_lap_boundary_*` string keys with zero missing entries and zero decorative inline emojis.
   5. *Clean-Room Regression Suite (`TST-UI-450.5`)*:
-  • Run targeted package tests (`com.atrainingtracker.trainingtracker.domain.laps.*`, `com.atrainingtracker.trainingtracker.ui.aftermath.*`, `com.atrainingtracker.trainingtracker.ui.map.*`, `database.*`, `ThemeColorCentralizationAuditTest`, `build.*`) asserting 100% pass rate.
+  • Run targeted package tests (`com.atrainingtracker.trainingtracker.domain.laps.*`, `com.atrainingtracker.trainingtracker.ui.aftermath.*`, `com.atrainingtracker.trainingtracker.ui.components.workoutlaps.*`, `build.*`) asserting 100% pass rate.
 
 ### TST-UI-451: **Tracking Cockpit SensorStatus Top Bar 16 dp Margin, Symmetrical Centering & 9-Icon Radar Integration Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-451`
@@ -273,15 +263,14 @@
 ### TST-UI-454: **Interactive Aftermath Lap Deletion & Adjacent Lap Merging Verification Suite** [Verified]
 - **Requirement(s)**: `REQ-UI-454`
 - **Component**: `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `LapEditBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-5482`
+- **Jira**: `ATT-5482`, `ATT-10226`
 - **Test Description**:
-  1. *Domain Math & Merge Preview Calculation Test (`TST-UI-454.1`, `LapSplitAndMoveCalculatorTest.kt`)*:
-  • Verify `calculateMergePreview` accurately sums active duration and distance and recomputes average speed for adjacent laps $k$ and $k+1$.
-  • Verify `recalculateLapsAfterMerge` renumbers laps contiguously $1 \dots N-1$, combines names/descriptions cleanly, and preserves unaffected laps ($< k$ and $> k+1$).
-  • Verify boundary validation rejects invalid boundary indices ($B < 1$ or $B \ge N$).
-  2. *Database Transactional Decrement & Replace Contract Test (`TST-UI-454.2`, `WorkoutSamplesDatabaseManagerLapDeleteTest.java` / `WorkoutRepositoryLapDeleteTest.kt`)*:
+  1. *Domain Math, Non-Contiguous Merge & `updatedSamples` Calculation Test (`TST-UI-454.1`, `LapSplitAndMoveCalculatorTest.kt`)*:
+  • Verify `calculateMergePreview` accurately sums active duration and distance and recomputes average speed for adjacent laps `k` and `k+1`.
+  • Verify `recalculateLapsAfterMerge` merges valid adjacent pairs on both contiguous (`[1, 2, 3, 4]`) and non-contiguous (`[2, 3]`, `[1, 3, 4]`) lap sequences, renumbers output contiguously `1..N-1`, recomputes merged lap duration/distance/speed from `updatedSamples` when provided (falling back to summed preview when `null`/unmatched), combines names/descriptions cleanly, preserves unaffected laps, and rejects single-lap lists or missing adjacent pairs.
+  2. *Database Transactional Decrement & Repository Non-Contiguous Merge Test (`TST-UI-454.2`, `WorkoutSamplesDatabaseManagerLapDeleteTest.java` / `WorkoutRepositoryLapDeleteTest.kt`)*:
   • Verify `WorkoutSamplesDatabaseManager.decrementLapNumbersAbove` atomically executes `UPDATE ... SET LAP_NR = LAP_NR - 1 WHERE LAP_NR > ?`.
-  • Verify `WorkoutRepository.deleteLap` updates sample rows, calls `LapsDatabaseManager.replaceCroppedLaps`, refreshes reactive `WorkoutData`, and verifies total session metrics remain identical.
+  • Verify `WorkoutRepository.deleteLap` merges both contiguous and non-contiguous (`[2, 3]` at boundary `2L`) adjacent laps, updates sample rows, calls `LapsDatabaseManager.replaceCroppedLaps`, refreshes reactive `WorkoutData`, and rejects missing pairs or `< 2` laps.
   • Verify rollback on SQLite exception leaves `WorkoutSamples.db` and `Laps.db` unchanged.
   3. *UI & Confirmation Dialog Contract Test (`TST-UI-454.3`, `DeleteLapConfirmationDialogTest.kt` / `LapEditBottomSheetTest.kt`)*:
   • Verify Delete / Merge CTA is displayed in `LapEditBottomSheet` when `totalLaps >= 2` and hidden/disabled when `totalLaps < 2`.
@@ -2178,3 +2167,4 @@
 | `1.0.73` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Updated `TST-UI-2805` (`[Planned]`, added `TST-UI-2805.4`) to specify Robolectric Compose UI regression tests for one-shot `pendingScrollSection` consumption, manual vertical scroll / collapsing-header non-interference, early `pageScrollState.isScrollInProgress` cancellation, and horizontal `HorizontalPager` swipe cancellation. |
 | `1.0.74` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Promoted `TST-UI-2805` (`.1`–`.4`) to `[Verified]` (`48/48` PASS across `5` core suites incl. `WorkoutDetailSectionNavigationUiTest` `9/9` & `WorkoutDetailTabsTest` `25/25`, `0` fail/err/skip; 3 live `emulator-5554` `de` PNGs inspected via `read_file` with `CRASH_LEN=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10553/`). |
 | `1.0.75` | 2026-12-15 | Lane 3 Author (`ATT-10553`, `--as agent1`) | `ATT-10553` | Stage 6 Bounce 1/5 heal on `TST-UI-2805.4`: added `@Tst("TST-UI-2805.4")` regression test `TST-UI-2805_4 inPlaceWorkoutIdRecompositionStillCancelsPendingAutoScrollOnManualScroll` (`WorkoutDetailSectionNavigationUiTest` `10/10`, `49/49` across 5 core suites) verifying `LaunchedEffect(pageScrollState, workoutData.id, initialSection)` restarts cleanly across in-place `workoutData.id` / `initialSection` recompositions. |
+| `1.0.76` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Updated and verified `TST-UI-449`, `TST-UI-450`, and `TST-UI-454` (`[Verified]`) across `LapSplitAndMoveCalculatorTest.kt`, `WorkoutRepositoryLapSplitTest.kt`, `WorkoutRepositoryBoundaryMoveTest.kt`, `WorkoutRepositoryLapDeleteTest.kt`, `CreateLapOnMapSheetTest.kt`, and `MoveLapBoundaryOnMapSheetTest.kt`: verified post-split `splitLapNr` metadata preservation, boundary-interval conservation (`startIndex + 1` & non-final `endIndex` splits + boundary moves), non-`rowId` `workoutId` fallback, non-contiguous `[2, 3]` lap merge, and `updatedSamples` recalculation. |

@@ -1,16 +1,16 @@
 # Detailed Design: WorkoutRepository (ASPICE SWE.3)
 
 **Document ID**: `DOC-ARC-DD-WKO`  
-**Version**: 1.0.23  
+**Version**: 1.0.24  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
-**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,021 LOC)  
-**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `RadarTrafficSummaryCalculator`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
+**Unit**: `WorkoutRepository` (`app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, 5,026 LOC)  
+**Collaborators**: `WorkoutSummariesDatabaseManager`, `WorkoutSamplesDatabaseManager`, `LapsDatabaseManager`, `LapSplitAndMoveCalculator`, `LapRunningDynamics`, `ErtsRunningDynamicsRecomputer`, `ActiveDevicesDbHelper`, `WorkoutDeletionHelper`, `WorkoutDeletionCoordinator`, `WorkoutMutationEvent`, `RaceResultsStore`, `RaceResult`, `WorkoutPauseRepository`, `WorkoutPauseStore`, `WorkoutMmpRepositoryHelper`, `WorkoutMmpBenchmarkQueries`, `MultisportLapSamplesRepositoryHelper`, `WorkoutCropExtremaRecomputer`, `VehicleDrivingTrimMath`, `RadarTrafficSummaryCalculator`, `WorkoutRrRepository`, `WorkoutClusterRepository`, `ExportManager`, `StravaUploadDbHelper`, `CropCoordinator`, `WorkoutMultiSourceSampleDiscovery`, `ActivityCarriageTimelineCalculator`, `HrvDurabilityCalculator`, `WorkoutClimbIngestionCoordinator`, `LiveClimbsRepository`, `DatabaseBackfillManager`, `CoroutineSafety`, `tracker.model` (`TrackerBroadcastContracts`, `ResumedWorkoutState`, `ExtremaUpdate`, `StreamIncrement`, `AltitudeStatsSnapshot`, `PostProcessingExportDeferralBridge`, `LiveWorkoutCardStateStore`)  
 **SWE.2 Alignment**: `docs/architecture.md` §1, §3.3, §4.1, §4.9, §5.1 (`IF-SWE-02`, `IF-SWE-05`, `IF-SWE-06`, `IF-SWE-07`)  
-**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
+**Requirement Trace**: `REQ-ARC-009`, `REQ-PRO-114`, `REQ-PRO-129.2`, `REQ-PRO-130.1`, `REQ-DAT-042`, `REQ-DAT-049`, `REQ-DAT-051`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-FIL-075`, `REQ-MIG-066.2`, `REQ-SET-139`, `REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-WKO-035`, `REQ-WKO-040`, `REQ-WKO-041`, `REQ-WKO-042`, `REQ-WKO-044`, `REQ-PER-038`, `REQ-PER-045`, `REQ-STB-021.3`, `REQ-STB-021.5`, `REQ-STB-038`, `REQ-STB-039`, `REQ-STB-043`, `REQ-TRK-091`
 
 ---
 
@@ -84,7 +84,7 @@ stateDiagram-v2
 
 ### 4.4 Resource Constraints
 * **Memory & Cache Ceilings (`REQ-PRO-130.1`)**: `_allWorkouts` retains encoded polylines/scalars only (lazy track loading, zero eager `LatLng` lists); multi-source overlays decimated to `MAX_OVERLAY_POINTS = 800`; `recentHrvThresholdsCache` capped via `LruCache(64)` (`HRV_THRESHOLD_CACHE_SIZE = 64`); `_workoutMutationEvents` bounded to `replay = 0`, `extraBufferCapacity = 64`, `BufferOverflow.DROP_OLDEST` (`REQ-DAT-049.3`).
-* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,021 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `150 / 480` LoC, `ArchitectureConformanceContractTest`).
+* **Unit LoC Ceiling**: `WorkoutRepository.kt` bounded at `5,026 / 5,117` LoC (`RadarTrafficSummaryCalculator.kt` `150 / 480` LoC, `ArchitectureConformanceContractTest`).
 
 ---
 
@@ -128,3 +128,4 @@ stateDiagram-v2
 | `1.0.21` | 2026-12-10 | Lane 3 Author (`ATT-10351`, `--as agent1`) | `ATT-10351` | Documented single-pass pre-simplification HRV telemetry extraction (`WorkoutDetailTelemetry.hrvTelemetryPath <= 800` uniform time-domain samples & full-resolution `WorkoutDetailTelemetry.hrvDurabilityResult` via `HrvDurabilityCalculator`, zero allocation on non-HRV workouts) (`5,066 / 5,117` LoC, `REQ-PER-038.1`). |
 | `1.0.22` | 2026-12-11 | Lane 1 Author (`ATT-10199`, `--as agent1`) | `ATT-10199` | Wired durable post-restore marker `DatabaseBackfillManager.hasPendingClimbsBackfillAfterRestore()` into `triggerHistoricalClimbBackfillIfPending()` / `backfillHistoricalClimbs()` and guarded `clearClimbsBackfillAfterRestoreMarker()` + `PREF_CLIMBS_WORKOUT_BACKFILL_V1` persistence strictly behind `!hadFailure` (`5,076 / 5,117` LoC, `REQ-MIG-066.2`). |
 | `1.0.23` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Delegated `computeRadarTrafficSummaryFromSamples()` to pure-JVM `O(1)` streaming `RadarTrafficSummaryCalculator` (`150 / 480` LoC, shrinking `WorkoutRepository.kt` to `5,021 / 5,117` LoC) for event-based `highThreatPassCount` (`radarApproachSpeedMps >= 15.0 m/s` per `radarVehicleCount` increment with 4-tick clear carry), `0.0..4.0 m` plausible passing clearance bounds, and isolated-spike (`>= 35.0 m/s` with `0.0` boundary neighbors) rejection (`REQ-RAD-005`, `TST-RAD-005.2`, `REQ-PRO-114`). |
+| `1.0.24` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Hardened `splitLapAtSample`, `moveLapBoundary`, and `deleteLap` (`5,026 / 5,117` LoC): passed explicit `splitLapNr = splitPoint.lapNr` and `workoutId` to `LapSplitAndMoveCalculator` (preserving shifted custom lap metadata and eliminating `rowId`-as-`workoutId` fallback with conserved boundary intervals) and replaced `removedBoundaryLapNr >= existingLaps.size` with an adjacent-pair existence check supporting non-contiguous lap merges (`REQ-UI-449`, `REQ-UI-450`, `REQ-UI-454`, `REQ-PRO-114`). |

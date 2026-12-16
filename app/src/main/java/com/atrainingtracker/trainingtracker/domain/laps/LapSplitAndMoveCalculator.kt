@@ -66,103 +66,126 @@ object LapSplitAndMoveCalculator {
             ?: LapData(workoutId = 0L, lapNr = targetLapNr, timeTotalS = 0, distanceTotalM = 0.0, speedAverageMps = 0.0)
     }
 
+    private data class LapSpanMetrics(
+        val durationS: Int,
+        val distanceM: Double,
+        val avgSpeedMps: Double
+    )
+
+    private fun computeSpanMetrics(start: CropSamplePoint, end: CropSamplePoint): LapSpanMetrics {
+        val durationS = (end.timeTotalS - start.timeTotalS).coerceAtLeast(0L).toInt()
+        val distanceM = (end.distanceTotalM - start.distanceTotalM).coerceAtLeast(0.0)
+        return LapSpanMetrics(
+            durationS = durationS,
+            distanceM = distanceM,
+            avgSpeedMps = CropWorkoutMath.calculateAverageSpeed(distanceM, durationS)
+        )
+    }
+
+    private fun resolveWorkoutId(
+        preferredLap: LapData?,
+        existingLaps: List<LapData>,
+        fallbackWorkoutId: Long
+    ): Long =
+        preferredLap?.workoutId?.takeIf { it > 0L }
+            ?: existingLaps.firstOrNull { it.workoutId > 0L }?.workoutId
+            ?: fallbackWorkoutId
+
     /**
      * Validates whether [splitSampleIndex] can legally split the target lap,
-     * ensuring both resulting laps have duration > 0 or distance > 0.0 (REQ-TRK-002, zero phantom laps).
+     * ensuring both resulting laps have duration > 0 or distance > 0.0 (REQ-TRK-002, zero phantom laps)
+     * while conserving the boundary interval `(splitSampleIndex - 1) -> splitSampleIndex` (REQ-UI-449.3).
      */
     fun validateSplit(
         samples: List<CropSamplePoint>,
         splitSampleIndex: Int,
-        existingLaps: List<LapData> = emptyList()
-    ): LapSplitValidationResult {
-        if (samples.isEmpty()) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "No samples available")
-        }
-        if (splitSampleIndex !in samples.indices) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "Split index out of bounds")
-        }
+        existingLaps: List<LapData> = emptyList(),
+        workoutId: Long = 0L
+    ): LapSplitValidationResult = when {
+        samples.isEmpty() -> LapSplitValidationResult(isValid = false, errorMessage = "No samples available")
+        splitSampleIndex !in samples.indices ->
+            LapSplitValidationResult(isValid = false, errorMessage = "Split index out of bounds")
+        else -> evaluateSplitCandidate(samples, splitSampleIndex, existingLaps, workoutId)
+    }
 
+    private fun evaluateSplitCandidate(
+        samples: List<CropSamplePoint>,
+        splitSampleIndex: Int,
+        existingLaps: List<LapData>,
+        workoutId: Long
+    ): LapSplitValidationResult {
         val targetLapNr = samples[splitSampleIndex].lapNr
         val lapIndices = samples.indices.filter { samples[it].lapNr == targetLapNr }
-        if (lapIndices.size < 2) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "Lap has insufficient samples to split")
+        val startIndex = lapIndices.firstOrNull() ?: 0
+        val endIndex = lapIndices.lastOrNull() ?: 0
+
+        return when {
+            lapIndices.size < 2 ->
+                LapSplitValidationResult(isValid = false, errorMessage = "Lap has insufficient samples to split")
+            splitSampleIndex <= startIndex || splitSampleIndex > endIndex -> LapSplitValidationResult(
+                isValid = false,
+                errorMessage = "Split point must be strictly inside the target lap"
+            )
+            else -> buildValidatedSplitResult(samples, splitSampleIndex, startIndex, endIndex, existingLaps, workoutId)
         }
+    }
 
-        val startIndex = lapIndices.first()
-        val endIndex = lapIndices.last()
-
-        // Split index must strictly be inside (startIndex, endIndex]
-        if (splitSampleIndex <= startIndex || splitSampleIndex > endIndex) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "Split point must be strictly inside the target lap")
-        }
-
+    @Suppress("LongParameterList")
+    private fun buildValidatedSplitResult(
+        samples: List<CropSamplePoint>,
+        splitSampleIndex: Int,
+        startIndex: Int,
+        endIndex: Int,
+        existingLaps: List<LapData>,
+        workoutId: Long
+    ): LapSplitValidationResult {
+        val targetLapNr = samples[splitSampleIndex].lapNr
         val targetLap = existingLaps.firstOrNull { it.lapNr == targetLapNr }
-
-        // Part 1: [startIndex, splitSampleIndex - 1]
+        val lapEndAnchorIndex = if (endIndex + 1 < samples.size) endIndex + 1 else endIndex
         val p1Start = samples[startIndex]
-        val p1End = samples[splitSampleIndex - 1]
-        val duration1S = (p1End.timeTotalS - p1Start.timeTotalS).coerceAtLeast(0L).toInt()
-        val distance1M = (p1End.distanceTotalM - p1Start.distanceTotalM).coerceAtLeast(0.0)
+        val splitPt = samples[splitSampleIndex]
+        val part1 = computeSpanMetrics(p1Start, splitPt)
+        val part2 = computeSpanMetrics(splitPt, samples[lapEndAnchorIndex])
 
-        // Part 2: [splitSampleIndex, endIndex]
-        val p2Start = samples[splitSampleIndex]
-        val p2End = samples[endIndex]
-        val duration2S = (p2End.timeTotalS - p2Start.timeTotalS).coerceAtLeast(0L).toInt()
-        val distance2M = (p2End.distanceTotalM - p2Start.distanceTotalM).coerceAtLeast(0.0)
-
-        // Zero phantom lap invariant (REQ-TRK-002)
-        if (duration1S <= 0 && distance1M <= 0.0) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "First split lap would be empty")
+        return when {
+            part1.durationS <= 0 && part1.distanceM <= 0.0 ->
+                LapSplitValidationResult(isValid = false, errorMessage = "First split lap would be empty")
+            part2.durationS <= 0 && part2.distanceM <= 0.0 ->
+                LapSplitValidationResult(isValid = false, errorMessage = "Second split lap would be empty")
+            else -> {
+                val resolvedWorkoutId = resolveWorkoutId(targetLap, existingLaps, workoutId)
+                val lapBefore = LapData(
+                    id = 0L, workoutId = resolvedWorkoutId, lapNr = targetLapNr,
+                    timeStart = p1Start.timeStr ?: targetLap?.timeStart,
+                    timeTotalS = part1.durationS, distanceTotalM = part1.distanceM,
+                    speedAverageMps = part1.avgSpeedMps, name = targetLap?.name, description = targetLap?.description
+                )
+                val lapAfter = LapData(
+                    id = 0L, workoutId = resolvedWorkoutId, lapNr = targetLapNr + 1L,
+                    timeStart = splitPt.timeStr, timeTotalS = part2.durationS,
+                    distanceTotalM = part2.distanceM, speedAverageMps = part2.avgSpeedMps,
+                    name = null, description = null
+                )
+                LapSplitValidationResult(
+                    isValid = true, targetLap = targetLap, splitSampleIndex = splitSampleIndex,
+                    previewLapBefore = lapBefore, previewLapAfter = lapAfter
+                )
+            }
         }
-        if (duration2S <= 0 && distance2M <= 0.0) {
-            return LapSplitValidationResult(isValid = false, errorMessage = "Second split lap would be empty")
-        }
-
-        val avgSpeed1 = CropWorkoutMath.calculateAverageSpeed(distance1M, duration1S)
-        val avgSpeed2 = CropWorkoutMath.calculateAverageSpeed(distance2M, duration2S)
-
-        val workoutId = targetLap?.workoutId ?: samples.first().rowId
-        val lapBefore = LapData(
-            id = 0L,
-            workoutId = workoutId,
-            lapNr = targetLapNr,
-            timeStart = p1Start.timeStr ?: targetLap?.timeStart,
-            timeTotalS = duration1S,
-            distanceTotalM = distance1M,
-            speedAverageMps = avgSpeed1,
-            name = targetLap?.name,
-            description = targetLap?.description
-        )
-
-        val lapAfter = LapData(
-            id = 0L,
-            workoutId = workoutId,
-            lapNr = targetLapNr + 1L,
-            timeStart = p2Start.timeStr,
-            timeTotalS = duration2S,
-            distanceTotalM = distance2M,
-            speedAverageMps = avgSpeed2,
-            name = null,
-            description = null
-        )
-
-        return LapSplitValidationResult(
-            isValid = true,
-            targetLap = targetLap,
-            splitSampleIndex = splitSampleIndex,
-            previewLapBefore = lapBefore,
-            previewLapAfter = lapAfter
-        )
     }
 
     /**
-     * Recalculates the complete sequence of laps after a split.
+     * Recalculates the complete sequence of laps after a split (REQ-UI-449.3, REQ-UI-449.4).
      * [updatedSamples] contains points with their updated lap numbers.
+     * When [splitLapNr] is provided, laps `<= splitLapNr` keep their original metadata,
+     * the newly created second half (`splitLapNr + 1`) starts clean (`name = null`, `description = null`),
+     * and shifted laps `> splitLapNr + 1` retain the metadata of their original unshifted lap (`lapNr - 1`).
      */
     fun recalculateLapsAfterSplit(
         workoutId: Long,
         existingLaps: List<LapData>,
-        updatedSamples: List<CropSamplePoint>
+        updatedSamples: List<CropSamplePoint>,
+        splitLapNr: Long? = null
     ): List<LapData> {
         val groupedByLap = updatedSamples.groupBy { it.lapNr }
         val allLapNrs = groupedByLap.keys.sorted()
@@ -170,19 +193,29 @@ object LapSplitAndMoveCalculator {
         val resultLaps = mutableListOf<LapData>()
         var newSequenceNr = 1L
 
-        for (lapNr in allLapNrs) {
+        for (lapIdx in allLapNrs.indices) {
+            val lapNr = allLapNrs[lapIdx]
             val pts = groupedByLap[lapNr] ?: continue
             if (pts.isEmpty()) continue
             val firstPt = pts.first()
-            val lastPt = pts.last()
+            val endAnchorPt = if (lapIdx + 1 < allLapNrs.size) {
+                groupedByLap[allLapNrs[lapIdx + 1]]?.firstOrNull() ?: pts.last()
+            } else {
+                pts.last()
+            }
 
-            val durationS = (lastPt.timeTotalS - firstPt.timeTotalS).coerceAtLeast(0L).toInt()
-            val distanceM = (lastPt.distanceTotalM - firstPt.distanceTotalM).coerceAtLeast(0.0)
+            val durationS = (endAnchorPt.timeTotalS - firstPt.timeTotalS).coerceAtLeast(0L).toInt()
+            val distanceM = (endAnchorPt.distanceTotalM - firstPt.distanceTotalM).coerceAtLeast(0.0)
 
             if (durationS <= 0 && distanceM <= 0.0) continue
 
             val avgSpeed = CropWorkoutMath.calculateAverageSpeed(distanceM, durationS)
-            val matchedExisting = existingLaps.firstOrNull { it.lapNr == lapNr }
+            val matchedExisting = when {
+                splitLapNr == null -> existingLaps.firstOrNull { it.lapNr == lapNr }
+                lapNr <= splitLapNr -> existingLaps.firstOrNull { it.lapNr == lapNr }
+                lapNr == splitLapNr + 1L -> null
+                else -> existingLaps.firstOrNull { it.lapNr == lapNr - 1L }
+            }
 
             resultLaps.add(
                 LapData(
@@ -217,112 +250,106 @@ object LapSplitAndMoveCalculator {
 
     /**
      * Validates shifting the boundary between [boundaryLapNr] (Lap k) and [boundaryLapNr] + 1 (Lap k+1)
-     * to [newBoundaryIndex], enforcing boundary clamping within [startIndex(k) + 1, endIndex(k+1) - 1]
-     * and zero-phantom lap invariants (REQ-UI-450.3 / ATT-908).
+     * to [newBoundaryIndex], enforcing boundary clamping within [startIndex(k) + 1, endIndex(k+1) - 1],
+     * boundary-interval conservation, and zero-phantom lap invariants (REQ-UI-450.3 / ATT-908 / ATT-10226).
      */
     fun validateBoundaryMove(
         samples: List<CropSamplePoint>,
         boundaryLapNr: Long,
         newBoundaryIndex: Int,
-        existingLaps: List<LapData> = emptyList()
+        existingLaps: List<LapData> = emptyList(),
+        workoutId: Long = 0L
     ): LapBoundaryMoveValidationResult {
         if (samples.isEmpty()) {
-            return LapBoundaryMoveValidationResult(isValid = false, boundaryLapNr = boundaryLapNr, errorMessage = "No samples available")
+            return LapBoundaryMoveValidationResult(
+                isValid = false,
+                boundaryLapNr = boundaryLapNr,
+                errorMessage = "No samples available"
+            )
         }
 
         val lapKIndices = samples.indices.filter { samples[it].lapNr == boundaryLapNr }
         val lapKPlus1Indices = samples.indices.filter { samples[it].lapNr == boundaryLapNr + 1L }
 
-        if (lapKIndices.isEmpty() || lapKPlus1Indices.isEmpty()) {
-            return LapBoundaryMoveValidationResult(
+        return if (lapKIndices.isEmpty() || lapKPlus1Indices.isEmpty()) {
+            LapBoundaryMoveValidationResult(
                 isValid = false,
                 boundaryLapNr = boundaryLapNr,
                 errorMessage = "Adjacent laps $boundaryLapNr and ${boundaryLapNr + 1} not found"
             )
+        } else {
+            val startK = lapKIndices.first()
+            val endKPlus1 = lapKPlus1Indices.last()
+            val minBoundaryIndex = (startK + 1).coerceAtMost(endKPlus1 - 1)
+            val maxBoundaryIndex = (endKPlus1 - 1).coerceAtLeast(startK + 1)
+            val clampedIndex = newBoundaryIndex.coerceIn(minBoundaryIndex, maxBoundaryIndex)
+            if (clampedIndex - 1 < startK || clampedIndex > endKPlus1) {
+                LapBoundaryMoveValidationResult(
+                    isValid = false, boundaryLapNr = boundaryLapNr,
+                    clampedSampleIndex = clampedIndex, errorMessage = "Boundary position out of legal lap range"
+                )
+            } else {
+                buildValidatedBoundaryMoveResult(
+                    samples = samples,
+                    boundaryLapNr = boundaryLapNr,
+                    startK = startK,
+                    clampedIndex = clampedIndex,
+                    endKPlus1 = endKPlus1,
+                    existingLaps = existingLaps,
+                    workoutId = workoutId
+                )
+            }
         }
+    }
 
-        val startK = lapKIndices.first()
-        val endKPlus1 = lapKPlus1Indices.last()
-
-        val minBoundaryIndex = (startK + 1).coerceAtMost(endKPlus1 - 1)
-        val maxBoundaryIndex = (endKPlus1 - 1).coerceAtLeast(startK + 1)
-        val clampedIndex = newBoundaryIndex.coerceIn(minBoundaryIndex, maxBoundaryIndex)
-
-        if (clampedIndex - 1 < startK || clampedIndex > endKPlus1) {
-            return LapBoundaryMoveValidationResult(
-                isValid = false,
-                boundaryLapNr = boundaryLapNr,
-                clampedSampleIndex = clampedIndex,
-                errorMessage = "Boundary position out of legal lap range"
-            )
-        }
-
+    @Suppress("LongParameterList")
+    private fun buildValidatedBoundaryMoveResult(
+        samples: List<CropSamplePoint>,
+        boundaryLapNr: Long,
+        startK: Int,
+        clampedIndex: Int,
+        endKPlus1: Int,
+        existingLaps: List<LapData>,
+        workoutId: Long
+    ): LapBoundaryMoveValidationResult {
+        val lapKPlus1EndAnchorIndex = if (endKPlus1 + 1 < samples.size) endKPlus1 + 1 else endKPlus1
         val pKStart = samples[startK]
-        val pKEnd = samples[clampedIndex - 1]
-        val durationKS = (pKEnd.timeTotalS - pKStart.timeTotalS).coerceAtLeast(0L).toInt()
-        val distanceKM = (pKEnd.distanceTotalM - pKStart.distanceTotalM).coerceAtLeast(0.0)
+        val boundaryPt = samples[clampedIndex]
+        val spanK = computeSpanMetrics(pKStart, boundaryPt)
+        val spanKPlus1 = computeSpanMetrics(boundaryPt, samples[lapKPlus1EndAnchorIndex])
 
-        val pKPlus1Start = samples[clampedIndex]
-        val pKPlus1End = samples[endKPlus1]
-        val durationKPlus1S = (pKPlus1End.timeTotalS - pKPlus1Start.timeTotalS).coerceAtLeast(0L).toInt()
-        val distanceKPlus1M = (pKPlus1End.distanceTotalM - pKPlus1Start.distanceTotalM).coerceAtLeast(0.0)
-
-        // Zero phantom lap invariant (REQ-TRK-002)
-        if (durationKS <= 0 && distanceKM <= 0.0) {
-            return LapBoundaryMoveValidationResult(
-                isValid = false,
-                boundaryLapNr = boundaryLapNr,
-                clampedSampleIndex = clampedIndex,
-                errorMessage = "First lap would be empty"
+        return when {
+            spanK.durationS <= 0 && spanK.distanceM <= 0.0 -> LapBoundaryMoveValidationResult(
+                isValid = false, boundaryLapNr = boundaryLapNr,
+                clampedSampleIndex = clampedIndex, errorMessage = "First lap would be empty"
             )
-        }
-        if (durationKPlus1S <= 0 && distanceKPlus1M <= 0.0) {
-            return LapBoundaryMoveValidationResult(
-                isValid = false,
-                boundaryLapNr = boundaryLapNr,
-                clampedSampleIndex = clampedIndex,
-                errorMessage = "Second lap would be empty"
+            spanKPlus1.durationS <= 0 && spanKPlus1.distanceM <= 0.0 -> LapBoundaryMoveValidationResult(
+                isValid = false, boundaryLapNr = boundaryLapNr,
+                clampedSampleIndex = clampedIndex, errorMessage = "Second lap would be empty"
             )
+            else -> {
+                val existingK = existingLaps.firstOrNull { it.lapNr == boundaryLapNr }
+                val existingKPlus1 = existingLaps.firstOrNull { it.lapNr == boundaryLapNr + 1L }
+                val resolvedWorkoutId = resolveWorkoutId(existingK ?: existingKPlus1, existingLaps, workoutId)
+                val previewLapK = LapData(
+                    id = existingK?.id ?: 0L, workoutId = resolvedWorkoutId, lapNr = boundaryLapNr,
+                    timeStart = pKStart.timeStr ?: existingK?.timeStart,
+                    timeTotalS = spanK.durationS, distanceTotalM = spanK.distanceM,
+                    speedAverageMps = spanK.avgSpeedMps, name = existingK?.name, description = existingK?.description
+                )
+                val previewLapKPlus1 = LapData(
+                    id = existingKPlus1?.id ?: 0L, workoutId = resolvedWorkoutId, lapNr = boundaryLapNr + 1L,
+                    timeStart = boundaryPt.timeStr ?: existingKPlus1?.timeStart,
+                    timeTotalS = spanKPlus1.durationS, distanceTotalM = spanKPlus1.distanceM,
+                    speedAverageMps = spanKPlus1.avgSpeedMps,
+                    name = existingKPlus1?.name, description = existingKPlus1?.description
+                )
+                LapBoundaryMoveValidationResult(
+                    isValid = true, boundaryLapNr = boundaryLapNr, clampedSampleIndex = clampedIndex,
+                    previewLapK = previewLapK, previewLapKPlus1 = previewLapKPlus1
+                )
+            }
         }
-
-        val avgSpeedK = CropWorkoutMath.calculateAverageSpeed(distanceKM, durationKS)
-        val avgSpeedKPlus1 = CropWorkoutMath.calculateAverageSpeed(distanceKPlus1M, durationKPlus1S)
-
-        val existingK = existingLaps.firstOrNull { it.lapNr == boundaryLapNr }
-        val existingKPlus1 = existingLaps.firstOrNull { it.lapNr == boundaryLapNr + 1L }
-        val workoutId = existingK?.workoutId ?: samples.first().rowId
-
-        val previewLapK = LapData(
-            id = existingK?.id ?: 0L,
-            workoutId = workoutId,
-            lapNr = boundaryLapNr,
-            timeStart = pKStart.timeStr ?: existingK?.timeStart,
-            timeTotalS = durationKS,
-            distanceTotalM = distanceKM,
-            speedAverageMps = avgSpeedK,
-            name = existingK?.name,
-            description = existingK?.description
-        )
-
-        val previewLapKPlus1 = LapData(
-            id = existingKPlus1?.id ?: 0L,
-            workoutId = workoutId,
-            lapNr = boundaryLapNr + 1L,
-            timeStart = pKPlus1Start.timeStr ?: existingKPlus1?.timeStart,
-            timeTotalS = durationKPlus1S,
-            distanceTotalM = distanceKPlus1M,
-            speedAverageMps = avgSpeedKPlus1,
-            name = existingKPlus1?.name,
-            description = existingKPlus1?.description
-        )
-
-        return LapBoundaryMoveValidationResult(
-            isValid = true,
-            boundaryLapNr = boundaryLapNr,
-            clampedSampleIndex = clampedIndex,
-            previewLapK = previewLapK,
-            previewLapKPlus1 = previewLapKPlus1
-        )
     }
 
     /**
@@ -337,7 +364,7 @@ object LapSplitAndMoveCalculator {
         boundaryLapNr: Long,
         newBoundarySampleIndex: Int
     ): List<LapData> {
-        val validation = validateBoundaryMove(samples, boundaryLapNr, newBoundarySampleIndex, existingLaps)
+        val validation = validateBoundaryMove(samples, boundaryLapNr, newBoundarySampleIndex, existingLaps, workoutId)
         if (!validation.isValid || validation.previewLapK == null || validation.previewLapKPlus1 == null) {
             return existingLaps
         }
@@ -408,44 +435,66 @@ object LapSplitAndMoveCalculator {
      * @param updatedSamples Optional list of CropSamplePoints with updated lap numbers if available.
      * @return List of updated LapData with contiguous 1..N-1 lap numbers, or [existingLaps] if invalid.
      */
+    private fun applyMergedSampleMetrics(
+        baseMergedLap: LapData,
+        removedBoundaryLapNr: Long,
+        updatedSamples: List<CropSamplePoint>?
+    ): LapData {
+        val mergedIndices = updatedSamples
+            ?.indices
+            ?.filter { updatedSamples[it].lapNr == removedBoundaryLapNr }
+            .orEmpty()
+        return if (updatedSamples == null || mergedIndices.isEmpty()) {
+            baseMergedLap
+        } else {
+            val firstPt = updatedSamples[mergedIndices.first()]
+            val lastIdx = mergedIndices.last()
+            val endAnchorPt = if (lastIdx + 1 < updatedSamples.size) {
+                updatedSamples[lastIdx + 1]
+            } else {
+                updatedSamples[lastIdx]
+            }
+            val span = computeSpanMetrics(firstPt, endAnchorPt)
+            if (span.durationS > 0 || span.distanceM > 0.0) {
+                baseMergedLap.copy(
+                    timeStart = firstPt.timeStr ?: baseMergedLap.timeStart,
+                    timeTotalS = span.durationS,
+                    distanceTotalM = span.distanceM,
+                    speedAverageMps = span.avgSpeedMps
+                )
+            } else {
+                baseMergedLap
+            }
+        }
+    }
+
     fun recalculateLapsAfterMerge(
         workoutId: Long,
         existingLaps: List<LapData>,
         removedBoundaryLapNr: Long,
         updatedSamples: List<CropSamplePoint>? = null
     ): List<LapData> {
-        if (existingLaps.size < 2 || removedBoundaryLapNr < 1L || removedBoundaryLapNr >= existingLaps.size) {
+        val sortedLaps = existingLaps.sortedBy { it.lapNr }
+        val isBoundaryEligible = existingLaps.size >= 2 && removedBoundaryLapNr >= 1L
+        val lapA = if (isBoundaryEligible) sortedLaps.firstOrNull { it.lapNr == removedBoundaryLapNr } else null
+        val lapB = if (lapA != null) sortedLaps.firstOrNull { it.lapNr == removedBoundaryLapNr + 1L } else null
+        if (lapA == null || lapB == null) {
             return existingLaps
         }
 
-        val sortedLaps = existingLaps.sortedBy { it.lapNr }
-        val lapA = sortedLaps.firstOrNull { it.lapNr == removedBoundaryLapNr } ?: return existingLaps
-        val lapB = sortedLaps.firstOrNull { it.lapNr == removedBoundaryLapNr + 1L } ?: return existingLaps
-
-        val mergedLap = calculateMergePreview(lapA, lapB).copy(
-            workoutId = workoutId,
-            lapNr = removedBoundaryLapNr
+        val mergedLap = applyMergedSampleMetrics(
+            baseMergedLap = calculateMergePreview(lapA, lapB).copy(workoutId = workoutId, lapNr = removedBoundaryLapNr),
+            removedBoundaryLapNr = removedBoundaryLapNr,
+            updatedSamples = updatedSamples
         )
 
-        val result = mutableListOf<LapData>()
         var seqNr = 1L
-        for (lap in sortedLaps) {
-            when {
-                lap.lapNr < removedBoundaryLapNr -> {
-                    result.add(lap.copy(lapNr = seqNr++))
-                }
-                lap.lapNr == removedBoundaryLapNr -> {
-                    result.add(mergedLap.copy(lapNr = seqNr++))
-                }
-                lap.lapNr == removedBoundaryLapNr + 1L -> {
-                    // Merged into lapA, omit from output
-                }
-                else -> {
-                    // Subsequent laps: lapNr > removedBoundaryLapNr + 1
-                    result.add(lap.copy(lapNr = seqNr++))
-                }
+        return sortedLaps.mapNotNull { lap ->
+            when (lap.lapNr) {
+                removedBoundaryLapNr -> mergedLap.copy(workoutId = workoutId, lapNr = seqNr++)
+                removedBoundaryLapNr + 1L -> null
+                else -> lap.copy(workoutId = workoutId, lapNr = seqNr++)
             }
         }
-        return result
     }
 }

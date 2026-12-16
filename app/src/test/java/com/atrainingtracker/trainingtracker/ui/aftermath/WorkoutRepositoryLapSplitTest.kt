@@ -27,6 +27,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -102,6 +103,7 @@ class WorkoutRepositoryLapSplitTest {
         )
 
     @Test
+    @Tst("TST-UI-449.2")
     fun `splitLapAtSample successfully persists split and reloads workout data`() = runBlocking {
         val workoutId = 100L
         val baseFileName = "workout_100"
@@ -134,11 +136,62 @@ class WorkoutRepositoryLapSplitTest {
         assertNotNull(newLaps)
         assertEquals(2, newLaps!!.size)
         assertEquals(1L, newLaps[0].lapNr)
+        assertEquals(120, newLaps[0].timeTotalS)
+        assertEquals(600.0, newLaps[0].distanceTotalM, 1e-4)
         assertEquals(2L, newLaps[1].lapNr)
+        assertEquals(60, newLaps[1].timeTotalS)
+        assertEquals(300.0, newLaps[1].distanceTotalM, 1e-4)
 
         verify { mockSamplesDb.incrementLapNumbersFromSample(baseFileName, 12L) }
         verify { mockLapsDb.replaceCroppedLaps(workoutId, any()) }
         coVerify { repoSpy.reloadWorkoutData(workoutId) }
+    }
+
+    @Test
+    @Tst("TST-UI-449.2")
+    fun `splitLapAtSample preserves custom metadata on shifted subsequent laps and leaves new half clean`() = runBlocking {
+        val workoutId = 101L
+        val baseFileName = "workout_101"
+
+        every { mockSummariesDb.getBaseFileName(workoutId) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val samples = listOf(
+            createPoint(10, 0, 0, 0.0, 1),
+            createPoint(11, 1, 60, 300.0, 1),
+            createPoint(12, 2, 120, 600.0, 2),
+            createPoint(13, 3, 180, 900.0, 2),
+            createPoint(14, 4, 240, 1200.0, 3),
+            createPoint(15, 5, 300, 1500.0, 3)
+        )
+
+        val repoSpy = spyk(repository)
+        coEvery { repoSpy.getCropSamplePoints(workoutId) } returns samples
+        coEvery { repoSpy.reloadWorkoutData(workoutId) } just Runs
+
+        every { mockLapsDb.getLaps(workoutId) } returns listOf(
+            LapData(id = 1L, workoutId = workoutId, lapNr = 1L, timeTotalS = 120, distanceTotalM = 600.0, speedAverageMps = 5.0, name = "Warmup", description = "Easy"),
+            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 120, distanceTotalM = 600.0, speedAverageMps = 5.0, name = "Main", description = "Threshold"),
+            LapData(id = 3L, workoutId = workoutId, lapNr = 3L, timeTotalS = 60, distanceTotalM = 300.0, speedAverageMps = 5.0, name = "Cooldown", description = "Spin")
+        )
+        every { mockSamplesDb.incrementLapNumbersFromSample(baseFileName, 11L) } returns 5
+        every { mockLapsDb.replaceCroppedLaps(workoutId, any()) } just Runs
+
+        val result = repoSpy.splitLapAtSample(workoutId, splitSampleIndex = 1)
+
+        assertTrue(result.isSuccess)
+        val newLaps = result.getOrNull()!!
+        assertEquals(4, newLaps.size)
+        assertEquals("Warmup", newLaps[0].name)
+        assertEquals("Easy", newLaps[0].description)
+        assertNull(newLaps[1].name)
+        assertNull(newLaps[1].description)
+        assertEquals("Main", newLaps[2].name)
+        assertEquals("Threshold", newLaps[2].description)
+        assertEquals("Cooldown", newLaps[3].name)
+        assertEquals("Spin", newLaps[3].description)
+        assertEquals(300, newLaps.sumOf { it.timeTotalS })
+        assertEquals(1500.0, newLaps.sumOf { it.distanceTotalM }, 1e-4)
     }
 
     @Test
