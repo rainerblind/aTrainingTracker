@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.69  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 91
+**Total Requirements**: 92
 
 ---
 
@@ -1104,6 +1104,24 @@
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* an athlete navigating an out-and-back route followed by switching routes mid-session, *When* tracking location updates in `TrackingElevationProfileResolver`, `LiveSegmentsRepository`, or `LiveClimbsRepository`, *Then* `lastSegmentIndex` advances cleanly along outbound/return legs and resets to initial state on route switch.
 
+### REQ-MAP-086: Return & Fork Navigation Concurrency Safety, Live-Altitude Geodesic ETA, Per-Fork Dismissal Reset & Localized Bounds-Safe ETA Formatting [Verified]
+- **Tests**: `TST-MAP-086`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-TRK-006`
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ReturnNavigationRepository.kt`, `ReturnCorridorSnapper.kt`, `ReturnNavigationState.kt`, `ForkNavigationRepository.kt`, `ElevationAwareEtaCalculator.kt`, `values*/strings_return_nav.xml`
+- **Rationale**: Eliminates Main-thread SQLite/snapping freezes, hardcoded `0.0 m` sea-level phantom climb ETAs, permanent fork dismissal latching, unwired sport/history production filters, half-wired singleton caching, and out-of-bounds/`NaN` ETA crashes identified in KW50 Code Review `ATT-10180` (`G-04`, ticket `ATT-10225`, hardening `REQ-MAP-029`, `REQ-MAP-031`, `REQ-MAP-038`, `REQ-MAP-039`, and `REQ-MAP-041`).
+- **Description**:
+  1. *Off-Main-Thread Return Navigation, Live Altitude & Concurrency Safety (`REQ-MAP-086.1`)*: `ReturnNavigationRepository` SHALL execute home-location database lookup and corridor snapping off the UI thread under thread-safe state coordination with uncaught-coroutine exception containment and pass the athlete's live finite altitude (defaulting to zero climb when altitude is unavailable) rather than hardcoded `0.0 m` sea level.
+  2. *Canonical Geodesic Distance, Bounds Guards, Localized Reverse Label & Reusable Metric Formatters (`REQ-MAP-086.2`)*: `ReturnCorridorSnapper` and `ReturnNavigationState` SHALL compute geodesic point distances through `AndroidGeoDistance`, clamp negative or non-finite route distances safely without throwing, format reverse-route start destinations via 9-language localized string resources, and reuse shared stateless metric formatter instances across reads.
+  3. *Per-Fork & Per-Session Dismissal Reset, Production Filter Wiring & Monotonic Clock (`REQ-MAP-086.3`)*: `ForkNavigationRepository` SHALL scope fork prompt dismissal strictly to the active fork and workout session (automatically resetting when leaving the fork, approaching a distinct fork, or starting/ending a session), protect mutable navigation state across threads with uncaught-coroutine exception containment, forward recent outbound track history and active sport type from live tracking updates, prevent half-wired singleton caching, and measure quiescent throttle intervals with a monotonic clock resilient to backward wall-clock jumps.
+  4. *Bounds-Safe, Finite-Guarded, Hysteresis-Filtered & Localized Elevation-Aware ETA (`REQ-MAP-086.4`)*: `ElevationAwareEtaCalculator` SHALL guard path index bounds and non-finite numeric inputs without throwing, compute remaining forward and reverse elevation gain using `GeoMath.calculateElevationGain` (`2.0 m` hysteresis), and format arrival clock times and approximate durations using thread-safe reusable formatters honoring the system 12h/24h clock preference and 9-language string resources.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an athlete at `800 m` riding downhill toward Home at `300 m` when activating `"Take Me Home"`, *When* `ReturnNavigationRepository` resolves Home and computes geodesic ETA, *Then* database lookup and snapping run off the UI thread, remaining climb is `0.0 m` (zero phantom climb), and concurrent stop/dismiss calls never resurrect stale active state.
+  - *Given* a dismissed fork prompt at Fork 1, *When* the athlete moves past Fork 1 toward Fork 2 or starts a new workout session, *Then* Fork 2 triggers normally, live updates apply sport and recent-history filtering, and monotonic throttling never wedges on backward clock steps.
+  - *Given* out-of-bounds path indices, `NaN`/`Infinity` ETA inputs, or `±1.0 m` altitude jitter, *When* `ElevationAwareEtaCalculator` and `ReturnCorridorSnapper` evaluate metrics, *Then* zero exceptions are thrown, micro-jitter yields `0.0 m` climb, and output strings respect 12h/24h clock preference and all 9 supported locales.
+
 ---
 
 ## 6. Live Segments, ClimbPro & Known Locations
@@ -1387,3 +1405,5 @@
 | `1.0.67` | 2026-12-16 | Lane 3 Author (`ATT-10445`, `--as agent1`) | `ATT-10445` | Restructured shard into feature-structured Q1–Q5 format: organized all 91 requirements into 6 capability sections plus terminal `## 7. Retired & Superseded Requirements` (`REQ-MAP-030` `[Superseded]` by `REQ-MAP-035`), backfilled all 59 legacy missing `- **Description**:` blocks, fixed 6 legacy parser-split entries (`REQ-MAP-028`, `032`, `033`, `049`, `052`, `REQ-GEO-001`), decomposed all multi-`SHALL` descriptions into atomic single-`SHALL` clauses, purged Q3/Q4 leakage from normative descriptions, aligned stale production paths, and preserved 100% of `REQ-*` IDs, `Tests`, and `System Requirement(s)` traceability. |
 | `1.0.68` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Refined `REQ-MAP-028` (added `[Planned]` atomic clauses `REQ-MAP-028.4`–`.7` for windowed polyline projection, safe distance clamping, scaled `0.6 × threshold` off-route hysteresis, thread-safe repository state/exception handling, cue-ID transition alerts, `STREAM_MUSIC` audio routing & synchronized `ToneGenerator` lifecycle, and `TurnCueDetector` `0f`/`NaN` + antimeridian fixes) and `REQ-MAP-026` (added `[Planned]` `REQ-MAP-026.3` for `WaypointDistanceCalculator` safe distance clamping). |
 | `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `REQ-MAP-028` (`.4`–`.7`) and `REQ-MAP-026` (`.3`) to `[Verified]` following Stage 4 implementation and Stage 5 Tier-1 + `auto_gate.py` (`tier-a`) verification across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, `WaypointDistanceCalculatorTest`, `GeoMathTest`, `ArchitectureConformanceContractTest`, and `SystemArchitectureDesignContractTest`. |
+| `1.0.70` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Added `[Planned]` `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) hardening `ReturnNavigationRepository`, `ReturnCorridorSnapper`, `ReturnNavigationState`, `ForkNavigationRepository`, and `ElevationAwareEtaCalculator` (KW50 `ATT-10180` Finding `G-04`). |
+| `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) to `[Verified]` following `86/86` Tier-1 targeted unit/contract/localization test PASS and automated gate verification. |

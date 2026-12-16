@@ -18,16 +18,21 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import android.content.Context
+import android.text.format.DateFormat
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.geo.GeoMath
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
-import java.text.SimpleDateFormat
-import java.util.Date
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.roundToInt
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.roundToLong
 
 /**
- * Result data class for elevation-aware dynamic ETA predictions (REQ-MAP-029 / ATT-1953).
+ * Result data class for elevation-aware dynamic ETA predictions (REQ-MAP-029, REQ-MAP-086).
  */
 data class EtaResult(
     val remainingDistanceMeters: Double,
@@ -39,7 +44,7 @@ data class EtaResult(
 )
 
 /**
- * Standalone calculation engine for elevation-aware dynamic ETA predictions.
+ * Standalone calculation engine for elevation-aware dynamic ETA predictions (REQ-MAP-029, REQ-MAP-086.4).
  *
  * Models athletic travel duration using Naismith's rule and VAM (Velocità Ascensionale Media):
  *   T_remaining = (D_remaining / V_flat) + (H_climb / VAM_climb)
@@ -47,171 +52,256 @@ data class EtaResult(
 object ElevationAwareEtaCalculator {
 
     // Default flat speeds in m/s (20 km/h for bike, 10 km/h for run, 5 km/h for walk)
-    const val DEFAULT_CYCLING_FLAT_SPEED_MPS = 20.0 / 3.6  // ~5.556 m/s
-    const val DEFAULT_RUNNING_FLAT_SPEED_MPS = 10.0 / 3.6  // ~2.778 m/s
-    const val DEFAULT_WALKING_FLAT_SPEED_MPS = 5.0 / 3.6   // ~1.389 m/s
+    const val DEFAULT_CYCLING_FLAT_SPEED_MPS = 20.0 / 3.6
+    const val DEFAULT_RUNNING_FLAT_SPEED_MPS = 10.0 / 3.6
+    const val DEFAULT_WALKING_FLAT_SPEED_MPS = 5.0 / 3.6
 
-    // Default VAM (vertical ascent rate) in m/s (500 m/h for bike, 400 m/h for run)
-    const val DEFAULT_CYCLING_VAM_MPS = 500.0 / 3600.0     // ~0.1389 m/s
-    const val DEFAULT_RUNNING_VAM_MPS = 400.0 / 3600.0     // ~0.1111 m/s
-    const val DEFAULT_WALKING_VAM_MPS = 350.0 / 3600.0     // ~0.0972 m/s
+    // Default VAM (vertical ascent rate) in m/s (500 m/h for bike, 400 m/h for run, 350 m/h for walk)
+    const val DEFAULT_CYCLING_VAM_MPS = 500.0 / 3600.0
+    const val DEFAULT_RUNNING_VAM_MPS = 400.0 / 3600.0
+    const val DEFAULT_WALKING_VAM_MPS = 350.0 / 3600.0
+
+    private const val MIN_LIVE_SPEED_MPS = 1.5
+    private const val BIKE_MIN_SPEED_MPS = 3.0
+    private const val BIKE_MAX_SPEED_MPS = 15.0
+    private const val RUN_MIN_SPEED_MPS = 1.5
+    private const val RUN_MAX_SPEED_MPS = 6.0
+    private const val WALK_MIN_SPEED_MPS = 0.8
+    private const val WALK_MAX_SPEED_MPS = 3.0
+
+    private const val MILLIS_PER_SECOND = 1000.0
+    private const val SECONDS_PER_MINUTE = 60L
+    private const val HALF_MINUTE_SECONDS = 30L
+    private const val MINUTES_PER_HOUR = 60L
+    private const val MAX_ETA_DURATION_SECONDS = 365.0 * 86_400.0
+    private const val MAX_CACHED_LOCALE_FORMATTERS = 32
+
+    private val formatter24h: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.ROOT)
+    private val formatters12h = ConcurrentHashMap<Locale, DateTimeFormatter>()
 
     /**
-     * Calculates the positive elevation gain along the remaining path segments.
+     * Calculates hysteresis-filtered positive elevation gain along the remaining forward path
+     * segments using [GeoMath.calculateElevationGain] (`2.0 m` dead-band hysteresis).
      */
     @JvmStatic
+    @JvmOverloads
     fun calculateClimbAlongPath(
         path: List<PathPoint>,
         startIndex: Int,
         tFraction: Double = 0.0
     ): Double {
-        if (path.isEmpty() || startIndex >= path.size - 1) return 0.0
+        if (path.size < 2 || startIndex < 0 || startIndex >= path.size - 1) return 0.0
 
-        var totalClimb = 0.0
+        val safeT = if (tFraction.isFinite()) tFraction.coerceIn(0.0, 1.0) else 0.0
+        val interpolatedAlt = interpolateAltitude(path[startIndex].altitude, path[startIndex + 1].altitude, safeT)
 
-        // 1. Initial segment interpolation
-        val p1 = path[startIndex]
-        val p2 = path[startIndex + 1]
-        val alt1 = p1.altitude
-        val alt2 = p2.altitude
-        if (alt1 != null && alt2 != null) {
-            val interpolatedAlt = alt1 + tFraction.coerceIn(0.0, 1.0) * (alt2 - alt1)
-            if (alt2 > interpolatedAlt) {
-                totalClimb += (alt2 - interpolatedAlt)
-            }
-        }
-
-        // 2. Subsequent segments
-        for (i in (startIndex + 1) until (path.size - 1)) {
-            val currAlt = path[i].altitude
-            val nextAlt = path[i + 1].altitude
-            if (currAlt != null && nextAlt != null) {
-                val delta = nextAlt - currAlt
-                if (delta > 0.0) {
-                    totalClimb += delta
+        val altitudes = Iterable {
+            object : Iterator<Double?> {
+                private var emitInterpolated = interpolatedAlt != null
+                private var idx = startIndex + 1
+                override fun hasNext(): Boolean = emitInterpolated || idx < path.size
+                override fun next(): Double? {
+                    if (emitInterpolated) {
+                        emitInterpolated = false
+                        return interpolatedAlt
+                    }
+                    if (idx >= path.size) throw NoSuchElementException()
+                    return path[idx++].altitude
                 }
             }
         }
-
-        return totalClimb
+        return GeoMath.calculateElevationGain(altitudes)
     }
 
     /**
-     * Calculates the positive elevation gain along the path in reverse direction (backtracking to start).
+     * Calculates hysteresis-filtered positive elevation gain along the path in reverse direction
+     * (backtracking to start) using [GeoMath.calculateElevationGain] (`2.0 m` dead-band hysteresis).
+     *
+     * Supports `endIndex == path.size - 1` when positioned at the terminal route vertex.
      */
     @JvmStatic
+    @JvmOverloads
     fun calculateReverseClimbAlongPath(
         path: List<PathPoint>,
         endIndex: Int,
         tFraction: Double = 0.0
     ): Double {
-        if (path.isEmpty() || endIndex < 0) return 0.0
+        if (path.size < 2 || endIndex < 0 || endIndex >= path.size) return 0.0
 
-        var totalClimb = 0.0
+        val safeT = if (tFraction.isFinite()) tFraction.coerceIn(0.0, 1.0) else 0.0
+        val interpolatedAlt = if (endIndex < path.size - 1) {
+            interpolateAltitude(path[endIndex].altitude, path[endIndex + 1].altitude, safeT)
+        } else {
+            null
+        }
 
-        // 1. Initial segment reverse interpolation (moving from interpolated point back to path[endIndex])
-        if (endIndex < path.size - 1) {
-            val p1 = path[endIndex]
-            val p2 = path[endIndex + 1]
-            val alt1 = p1.altitude
-            val alt2 = p2.altitude
-            if (alt1 != null && alt2 != null) {
-                val interpolatedAlt = alt1 + tFraction.coerceIn(0.0, 1.0) * (alt2 - alt1)
-                if (alt1 > interpolatedAlt) {
-                    totalClimb += (alt1 - interpolatedAlt)
+        val altitudes = Iterable {
+            object : Iterator<Double?> {
+                private var emitInterpolated = interpolatedAlt != null
+                private var idx = endIndex
+                override fun hasNext(): Boolean = emitInterpolated || idx >= 0
+                override fun next(): Double? {
+                    if (emitInterpolated) {
+                        emitInterpolated = false
+                        return interpolatedAlt
+                    }
+                    if (idx < 0) throw NoSuchElementException()
+                    return path[idx--].altitude
                 }
             }
         }
-
-        // 2. Preceding segments moving backwards: (i+1) -> i
-        for (i in (endIndex - 1) downTo 0) {
-            val fromAlt = path[i + 1].altitude
-            val toAlt = path[i].altitude
-            if (fromAlt != null && toAlt != null) {
-                val delta = toAlt - fromAlt
-                if (delta > 0.0) {
-                    totalClimb += delta
-                }
-            }
-        }
-
-        return totalClimb
+        return GeoMath.calculateElevationGain(altitudes)
     }
 
     /**
-     * Calculates the dynamic elevation-aware ETA.
+     * Calculates the dynamic elevation-aware ETA with bounds/finiteness safety, localized duration
+     * strings, and cached 12h/24h arrival clock formatting (REQ-MAP-086.4).
      */
     @JvmStatic
+    @JvmOverloads
+    @Suppress("LongParameterList")
     fun calculateEta(
         remainingDistanceMeters: Double,
         remainingClimbMeters: Double,
         currentSpeedMps: Double? = null,
         sportType: BSportType = BSportType.BIKE,
-        currentTimeMillis: Long = System.currentTimeMillis()
+        currentTimeMillis: Long = System.currentTimeMillis(),
+        context: Context? = null,
+        is24HourFormat: Boolean? = null,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+        locale: Locale = Locale.getDefault()
     ): EtaResult {
-        val dist = remainingDistanceMeters.coerceAtLeast(0.0)
-        val climb = remainingClimbMeters.coerceAtLeast(0.0)
+        val dist = sanitizeNonNegative(remainingDistanceMeters)
+        val climb = sanitizeNonNegative(remainingClimbMeters)
 
-        val defaultFlatSpeed = when (sportType) {
-            BSportType.BIKE -> DEFAULT_CYCLING_FLAT_SPEED_MPS
-            BSportType.RUN -> DEFAULT_RUNNING_FLAT_SPEED_MPS
-            else -> DEFAULT_WALKING_FLAT_SPEED_MPS
-        }
+        val effectiveFlatSpeed = resolveEffectiveFlatSpeed(currentSpeedMps, sportType)
+        val defaultVam = resolveDefaultVam(sportType)
 
-        val defaultVam = when (sportType) {
-            BSportType.BIKE -> DEFAULT_CYCLING_VAM_MPS
-            BSportType.RUN -> DEFAULT_RUNNING_VAM_MPS
-            else -> DEFAULT_WALKING_VAM_MPS
-        }
-
-        val effectiveFlatSpeed = if (currentSpeedMps != null && currentSpeedMps > 1.5) {
-            when (sportType) {
-                BSportType.BIKE -> currentSpeedMps.coerceIn(3.0, 15.0)
-                BSportType.RUN -> currentSpeedMps.coerceIn(1.5, 6.0)
-                else -> currentSpeedMps.coerceIn(0.8, 3.0)
-            }
+        val rawDurationSeconds = (dist / effectiveFlatSpeed) + (climb / defaultVam)
+        val totalDurationSeconds = if (rawDurationSeconds.isFinite()) {
+            rawDurationSeconds.coerceIn(0.0, MAX_ETA_DURATION_SECONDS)
         } else {
-            defaultFlatSpeed
+            0.0
         }
 
-        val tFlatSeconds = dist / effectiveFlatSpeed
-        val tClimbSeconds = climb / defaultVam
-        val totalDurationSeconds = tFlatSeconds + tClimbSeconds
-
-        val arrivalClockMillis = currentTimeMillis + (totalDurationSeconds * 1000.0).roundToLong()
-
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-        val formattedClock = timeFormat.format(Date(arrivalClockMillis))
-
-        val formattedDuration = formatDuration(totalDurationSeconds)
+        val durationMillis = (totalDurationSeconds * MILLIS_PER_SECOND).roundToLong().coerceAtLeast(0L)
+        val arrivalClockMillis = safeAddMillis(currentTimeMillis, durationMillis)
+        val use24Hour = is24HourFormat ?: resolve24HourPreference(context)
 
         return EtaResult(
             remainingDistanceMeters = dist,
             remainingElevationGainMeters = climb,
             durationSeconds = totalDurationSeconds,
             clockTimeMillis = arrivalClockMillis,
-            formattedClockTime = formattedClock,
-            formattedDuration = formattedDuration
+            formattedClockTime = formatClockTime(arrivalClockMillis, use24Hour, zoneId, locale),
+            formattedDuration = formatDuration(totalDurationSeconds, context)
         )
     }
 
+    /**
+     * Formats an approximate travel duration in seconds using localized string resources when
+     * [context] is available, falling back cleanly to English templates in headless JVM tests.
+     */
     @JvmStatic
-    fun formatDuration(durationSeconds: Double): String {
-        val totalSecs = durationSeconds.roundToLong().coerceAtLeast(0L)
-        val totalMinutes = (totalSecs + 30L) / 60L
+    @JvmOverloads
+    fun formatDuration(durationSeconds: Double, context: Context? = null): String {
+        val totalSecs = if (durationSeconds.isFinite()) {
+            durationSeconds.coerceIn(0.0, MAX_ETA_DURATION_SECONDS).roundToLong()
+        } else {
+            0L
+        }
+        val totalMinutes = (totalSecs + HALF_MINUTE_SECONDS) / SECONDS_PER_MINUTE
 
         return when {
-            totalMinutes < 1L -> "< 1 min"
-            totalMinutes < 60L -> "~$totalMinutes min"
+            totalMinutes < 1L -> resolveString(context, R.string.nav_eta_less_than_min) ?: "< 1 min"
+            totalMinutes < MINUTES_PER_HOUR -> {
+                resolveString(context, R.string.nav_eta_minutes, totalMinutes) ?: "~$totalMinutes min"
+            }
             else -> {
-                val hours = totalMinutes / 60L
-                val mins = totalMinutes % 60L
+                val hours = totalMinutes / MINUTES_PER_HOUR
+                val mins = totalMinutes % MINUTES_PER_HOUR
                 if (mins == 0L) {
-                    "~$hours h"
+                    resolveString(context, R.string.nav_eta_hours, hours) ?: "~$hours h"
                 } else {
-                    "~$hours h $mins min"
+                    resolveString(context, R.string.nav_eta_hours_minutes, hours, mins) ?: "~$hours h $mins min"
                 }
             }
+        }
+    }
+
+    private fun interpolateAltitude(alt1: Double?, alt2: Double?, safeT: Double): Double? {
+        val a1 = alt1?.takeIf { it.isFinite() }
+        val a2 = alt2?.takeIf { it.isFinite() }
+        return if (a1 != null && a2 != null) (a1 + safeT * (a2 - a1)).takeIf { it.isFinite() } else null
+    }
+
+    private fun sanitizeNonNegative(value: Double): Double =
+        if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
+
+    private fun resolveEffectiveFlatSpeed(currentSpeedMps: Double?, sportType: BSportType): Double {
+        if (currentSpeedMps != null && currentSpeedMps.isFinite() && currentSpeedMps > MIN_LIVE_SPEED_MPS) {
+            return when (sportType) {
+                BSportType.BIKE -> currentSpeedMps.coerceIn(BIKE_MIN_SPEED_MPS, BIKE_MAX_SPEED_MPS)
+                BSportType.RUN -> currentSpeedMps.coerceIn(RUN_MIN_SPEED_MPS, RUN_MAX_SPEED_MPS)
+                else -> currentSpeedMps.coerceIn(WALK_MIN_SPEED_MPS, WALK_MAX_SPEED_MPS)
+            }
+        }
+        return when (sportType) {
+            BSportType.BIKE -> DEFAULT_CYCLING_FLAT_SPEED_MPS
+            BSportType.RUN -> DEFAULT_RUNNING_FLAT_SPEED_MPS
+            else -> DEFAULT_WALKING_FLAT_SPEED_MPS
+        }
+    }
+
+    private fun resolveDefaultVam(sportType: BSportType): Double = when (sportType) {
+        BSportType.BIKE -> DEFAULT_CYCLING_VAM_MPS
+        BSportType.RUN -> DEFAULT_RUNNING_VAM_MPS
+        else -> DEFAULT_WALKING_VAM_MPS
+    }
+
+    private fun safeAddMillis(baseMillis: Long, deltaMillis: Long): Long {
+        if (deltaMillis <= 0L) return baseMillis
+        return if (baseMillis > Long.MAX_VALUE - deltaMillis) Long.MAX_VALUE else baseMillis + deltaMillis
+    }
+
+    private fun resolve24HourPreference(context: Context?): Boolean {
+        if (context == null) return true
+        return try {
+            DateFormat.is24HourFormat(context)
+        } catch (_: RuntimeException) {
+            true
+        }
+    }
+
+    private fun formatClockTime(
+        epochMillis: Long,
+        use24Hour: Boolean,
+        zoneId: ZoneId,
+        locale: Locale
+    ): String {
+        val formatter = if (use24Hour) {
+            formatter24h
+        } else {
+            if (formatters12h.size >= MAX_CACHED_LOCALE_FORMATTERS && !formatters12h.containsKey(locale)) {
+                formatters12h.clear()
+            }
+            formatters12h.computeIfAbsent(locale) { DateTimeFormatter.ofPattern("h:mm a", it) }
+        }
+        val safeInstant = try {
+            Instant.ofEpochMilli(epochMillis)
+        } catch (_: RuntimeException) {
+            Instant.EPOCH
+        }
+        return formatter.format(safeInstant.atZone(zoneId))
+    }
+
+    private fun resolveString(context: Context?, resId: Int, vararg args: Any): String? {
+        if (context == null) return null
+        return try {
+            val resolved = if (args.isEmpty()) context.getString(resId) else context.getString(resId, *args)
+            resolved.takeIf { it.isNotBlank() }
+        } catch (_: RuntimeException) {
+            null
         }
     }
 }

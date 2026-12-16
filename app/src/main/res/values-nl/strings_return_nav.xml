@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="nav_route_start_destination">%1$s (Start)</string>
+    <string name="nav_eta_less_than_min">&lt; 1 min</string>
+    <string name="nav_eta_minutes">~%1$d min</string>
+    <string name="nav_eta_hours">~%1$d u</string>
+    <string name="nav_eta_hours_minutes">~%1$d u %2$d min</string>
+</resources>

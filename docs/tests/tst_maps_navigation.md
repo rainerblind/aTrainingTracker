@@ -1,7 +1,7 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.69  
+**Version**: 1.0.71  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 86
+**Total Tests**: 87
 
 ---
 
@@ -1611,6 +1611,20 @@
   3. *Bounded Multi-Theme `RenderThemeFuture` LRU Cap Across 4+ Themes (`TST-MAP-085.3`, `OfflineOsmPreviewSportThemeTest.kt`, `MapsforgeOfflineTileProviderTest.kt`)*: Verify `BoundedRenderThemePool` and `MapsforgeOfflineTileProvider` cap concurrently retained secondary render themes at `<= 3` (standard) and `<= 2` (low-RAM) across 5+ distinct themes during simulated rapid mixed-sport scrolling, release evicted handles via `decrementRefCount()` without freeing an actively borrowed in-flight render, reuse the primary theme without consuming a secondary slot, and trigger zero `provider.reload()` ping-pong.
   4. *`MapMemoryTrimHelper` Eviction & Live `emulator-5554` Visual Verification (`TST-MAP-085.4`, `MapMemoryTrimHelperTest.kt`, `OfflineOsmPreviewSportThemeTest.kt`)*: Verify `MapMemoryTrimHelper.trimMemory(TRIM_MEMORY_RUNNING_LOW / UI_HIDDEN)` and `onLowMemory()` evict `OfflineOsmPreviewTileCache`, `MapsforgeOfflineTileProvider` PNG LRU, and all secondary retained preview render themes cleanly (while ignoring `TRIM_MEMORY_RUNNING_MODERATE` and keeping live `.map` handles intact), and inspect Robolectric mixed-sport comparison PNG + live `emulator-5554` workout/route preview screenshots via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`).
 
+### TST-MAP-086: **Return & Fork Navigation Concurrency Safety, Live-Altitude Geodesic ETA, Per-Fork Dismissal Reset & Localized Bounds-Safe ETA Formatting Verification Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MAP-086` (`REQ-MAP-086.1`..`REQ-MAP-086.4`)
+- **Component**: `ReturnNavigationRepository.kt`, `ReturnCorridorSnapper.kt`, `ReturnNavigationState.kt`, `ForkNavigationRepository.kt`, `ElevationAwareEtaCalculator.kt`, `values*/strings_return_nav.xml`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ReturnNavigationRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ReturnCorridorSnapperTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ForkNavigationRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ElevationAwareEtaCalculatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/routes/ReturnNavigationHudContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/util/MetricFormatterContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ExceptionHandlingHygieneTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`
+- **Jira**: `ATT-10225` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Off-Main-Thread `ReturnNavigationRepository`, Live Altitude & Concurrency Safety (`TST-MAP-086.1`, `ReturnNavigationRepositoryTest.kt`)*: Verify `startTakeMeHome()` and `setReverseReturn()` dispatch SQLite home lookup onto the injected I/O dispatcher and snapping off Main; verify downhill geodesic fallback (`currentAltitude = 800 m`, `home = 300 m`) yields `0.0 m` climb, unavailable/`null` live altitude yields `0.0 m` climb, uphill (`250 m -> 350 m`) yields `+100 m` climb; verify `stopTakeMeHome()` generation fencing prevents stale in-flight DB results from re-activating HUD; verify `CoroutineExceptionHandler` contains unexpected collector exceptions and concurrent state mutations remain consistent.
+  2. *`ReturnCorridorSnapper` `AndroidGeoDistance`, Bounds Guards, Localized Reverse Label & `ReturnNavigationState` Formatter Reuse (`TST-MAP-086.2`, `ReturnCorridorSnapperTest.kt`, `ReturnNavigationHudContractTest.kt`, `MetricFormatterContractTest.kt`, `TranslationParityTest.kt`)*: Verify plain-JVM `snapToCorridor` / `snapActiveRoute` execute via `AndroidGeoDistance` without mocking `android.location.Location`; verify negative and `NaN` `totalDist` never throw `IllegalArgumentException`; verify reverse start destination resolves `nav_route_start_destination` via Context with graceful fallback on null/blank mock; verify `ReturnNavigationState` reuses shared stateless `DistanceFormatter`/`AltitudeFormatter` instances while preserving Metric/Imperial parity and 9-locale `TranslationParityTest`.
+  3. *`ForkNavigationRepository` Per-Fork/Per-Session Dismissal Reset, Live Filter Wiring, Singleton Guard & Monotonic Clock (`TST-MAP-086.3`, `ForkNavigationRepositoryTest.kt`, `ExceptionHandlingHygieneTest.kt`)*: Verify `dismissPrompt()` suppresses re-emission only for the dismissed fork and clears automatically upon leaving the fork, approaching a distinct second fork, `currentTrack` session reset, or explicit `resetSession()`; verify live `currentLocation` collector passes trailing `~350 m` `recentHistory` and `bSportType` (filtering wrong-sport routes while allowing mid-ride route joins); verify `getInstance(routesRepository)` does not poison `getInstance(context)` with a null `banalRepository`; verify monotonic throttling survives backward clock jumps and concurrent updates/exceptions remain safe.
+  4. *`ElevationAwareEtaCalculator` Bounds/Finite Safety, `GeoMath` Hysteresis & Localized 12h/24h Formatting (`TST-MAP-086.4`, `ElevationAwareEtaCalculatorTest.kt`, `TranslationParityTest.kt`)*: Verify `calculateClimbAlongPath(path, -1)` and `calculateReverseClimbAlongPath(path, path.size)` return `0.0` without OOB crash; verify `NaN`/`±Infinity` inputs in `calculateEta` and `formatDuration` never throw or overflow epoch `Long`; verify `GeoMath.calculateElevationGain` `2.0 m` hysteresis suppresses `±1.0 m` GPS altitude jitter in forward and reverse climb; verify 12h vs 24h clock formatting via reusable `DateTimeFormatter` and 9-locale duration strings (`nav_eta_*`).
+
 ---
 
 ## Change History
@@ -1683,3 +1697,5 @@
 | `1.0.67` | 2026-12-12 | Lane 3 Author (`ATT-10457`, `--as agent1`) | `ATT-10457` | Extended & verified (`[Verified]`) `TST-MAP-083` (`TST-MAP-083.1`, `TST-MAP-083.5`) for `ATT-10457`: added `knownLocationsScreen_offlineOsmThumbnail_appliesMutedTilesAcrossLightDarkAndAmoled` (`@Tst("TST-MAP-083.1", "TST-MAP-083.5", "TST-MAP-078.7")`) in `PeriodAndKnownLocationOfflineOsmPreviewTest` (`7/7 PASS`) and updated muted standard-provider assertion in `OfflineMapPeriodMutedThemeTest` (`5/5 PASS`) — `56/56 PASS` across 7 targeted suites (`PathPreviewRouteVisibilityTest` `6/6`, `OfflineOsmPreviewCanvasComposeTest` `10/10`, `KnownLocationCardComposeUiTest` `4/4`, `KnownLocationCardLayoutTest` `10/10`, `KnownLocationsScreenTest` `14/14`) + `de` Light/Dark/AMOLED BEFORE vs AFTER visual gallery inspected via `read_file` (`Rule 8.5`). |
 | `1.0.68` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Updated `TST-MAP-030` (`TST-MAP-030.1`..`TST-MAP-030.4`, `[Planned]`) and `TST-MAP-028` (`TST-MAP-028.3`, `[Planned]`) with `- **Code**:` pointers and deterministic unit test specifications covering windowed projection, scaled `0.6 × threshold` hysteresis, safe distance clamping, multi-collector concurrency & `CoroutineExceptionHandler`, cue-ID transition alerts, `AudioManager.STREAM_MUSIC` + thread-safe `ToneGenerator` lifecycle, and `TurnCueDetector` `0f`/`NaN` + antimeridian wrapping. |
 | `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `TST-MAP-030` (`TST-MAP-030.1`..`TST-MAP-030.4`) and `TST-MAP-028` (`TST-MAP-028.3`) to `[Verified]` with method-level `@Tst` coverage across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, and `WaypointDistanceCalculatorTest`, backed by `docs/engineering/test_evidence/tickets/ATT-10223/` (`auto_gate.py --tier tier-a` PASS). |
+| `1.0.70` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Added `[Planned]` `TST-MAP-086` (`TST-MAP-086.1`–`TST-MAP-086.4`) verifying `REQ-MAP-086` across `ReturnNavigationRepositoryTest`, `ReturnCorridorSnapperTest`, `ForkNavigationRepositoryTest`, `ElevationAwareEtaCalculatorTest`, `ReturnNavigationHudContractTest`, `MetricFormatterContractTest`, `ExceptionHandlingHygieneTest`, and `TranslationParityTest`. |
+| `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `TST-MAP-086` (`TST-MAP-086.1`–`TST-MAP-086.4`) to `[Verified]` with method-level `@Tst` coverage (`86/86 PASS` across 9 targeted unit/contract/localization suites). |
