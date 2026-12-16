@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.216  
+**Version**: 1.0.218  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 161
+**Total Tests**: 162
 
 ---
 
@@ -2636,6 +2636,32 @@
 
 ---
 
+### TST-STB-053: **`ui/map/` Follow-Me Camera Hang/NaN, Null-Island/Antimeridian/0x0 Resilience, Native Bitmap/Cache Reclamation & Aftermath ViewModel State Safety Suite (`ATT-10234`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-053` (`REQ-STB-053.1`, `REQ-STB-053.2.1`, `REQ-STB-053.2.2`, `REQ-STB-053.3`, `REQ-STB-053.4`)
+- **Component**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`, `LapSegmentUtils.kt`, `MapInitialLocationResolver.kt`, `PathPreviewMap.kt`, `offline/OfflineOsmPreviewCanvas.kt`, `MapScreenWithTrack.kt`, `PolylineHeatmapTileProvider.kt`, `MapUtils.kt`, `WorkoutPhotoMapLayer.kt`, `WorkoutShareBottomSheet.kt`, `WorkoutPauseMapLayer.kt`, `RadarPassMarkerMath.kt`, `MapModels.kt`, `MapMemoryTrimHelper.kt`, `MapDetailLayout.kt`, `TrackOnMapAftermathViewModel.kt`
+- **Jira**: `ATT-10234`
+- **Test Description**:
+  1. *Follow-Me Camera `O(1)` Angle Wrapping, Non-Finite Sanitization & Cancellation (`TST-STB-053.1`, `FollowMeSmoothingTest.kt`, `FollowMeCameraTargetTest.kt`, `MapBehaviorsTest.kt`)*:
+     • Verify `stepFollowMeSmoothing` terminates immediately on `targetBearing = 1e20f` / `-1e20f` / `NaN` / `±Infinity` and `targetSpeed = NaN` / `±Infinity` with finite normalized bearing `[0, 360)`, finite speed `>= 0f`, and finite zoom; verify `calculateFollowMeTargetZoom` and `calculateFollowMeCameraTarget` never return `NaN`/`±Infinity`.
+     • Verify `CancellationException` propagates uncaught from `MapBehaviors` camera update helper / `LaunchedEffect` wrappers. Tag `@Tst("TST-STB-053.1")`.
+  2. *Null-Island, Antimeridian, Polar, `0x0` Layout, Heatmap & Utility Resilience (`TST-STB-053.2`, `MapBehaviorsTest.kt`, `LapSegmentUtilsTest.kt`, `MapInitialLocationResolverTest.kt`, `PathPreviewMapBoundsTest.kt`, `OfflineOsmPreviewCanvasComposeTest.kt`, `PolylineHeatmapTileProviderTest.kt`, `WorkoutPhotoMapLayerTest.kt`, `MapStabilityAndGeometryResilienceTest.kt`)*:
+     • Verify `§5.9` Null-Island `(0.0, 0.0)` / `(1e-6, 1e-6)` and `NaN`/`±Infinity` rejection across `MapBoundsController` bounds builder, `ScrubberController` antimeridian safe-viewport helper, `LapSegmentUtils`, `MapInitialLocationResolver`, `PathPreviewMap`, `OfflineOsmPreviewCanvas` path/marker preparation, `MapScreenWithTrack` bounds helpers, and `PolylineHeatmapTileProvider`; verify `ATrainingTrackerMap` pre-layout `0x0` `IllegalStateException` tolerance.
+     • Verify `PolylineHeatmapTileProvider` `try/finally` `bitmap.recycle()` and `Int`-overflow/`NaN`/antimeridian rasterization guards; verify `MapUtils` `.coerceAtLeast(1)` bitmap sizing, polar `calculateOrthogonalLine`, and capped `densifyPath` (`maxDistanceMeters <= 0` / huge gap); verify `WorkoutPhotoMapLayer` antimeridian `lerpLatLng` & circular-mean centroid across `±179.9°`. Tag `@Tst("TST-STB-053.2")`.
+  3. *Native-Heap Bitmap Reclamation, Density-Safe Caching & Bounded Cluster Cache (`TST-STB-053.3`, `WorkoutShareBottomSheetContractTest.kt`, `WorkoutPauseMapUiTest.kt`, `RadarPassMarkerMathTest.kt`, `MapModelsTest.kt`, `MapMemoryTrimHelperTest.kt`, `MapDetailLayoutSnapshotContractTest.kt`)*:
+     • Verify `WorkoutShareBottomSheet` recycles decoded photo after overlay composition, clears `isComposing = false` in `finally` on failure/cancellation, recycles overwritten/dismissed `composedBitmap` and `UriThumbnailGridItem` bitmaps on disposal without recycling actively rendered or in-flight shared bitmaps.
+     • Verify `WorkoutPausePillIconCache` and `RadarPassMarkerIconCache` recycle intermediate bitmaps in `try/finally` after `fromBitmap()`, and `RadarPassMarkerIconCache` rejects stale-density writes under concurrent density change.
+     • Verify `MapModels` `ClusterLatLngCache` enforces `<= 128` LRU cap and clears via `MapMemoryTrimHelper.trimMemory()` / `onLowMemory()`.
+     • Verify `MapDetailLayout.executeSnapshotCaptureAndShare` recycles captured bitmaps on success, failure, and cancellation, and propagates JVM `Error` instead of swallowing `Throwable`. Tag `@Tst("TST-STB-053.3")`.
+  4. *`TrackOnMapAftermathViewModel` Cancellation, Safe Decode, Atomic State & Index-Based Simplification (`TST-STB-053.4`, `TrackOnMapAftermathViewModelTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `CancellationException` and JVM `Error` propagate uncaught across all ViewModel coroutine paths; verify malformed `mapPolyline` / altitude / distance streams degrade cleanly without aborting Phases 3–8.
+     • Verify concurrent `climbs`/`knownLocations` emissions are never overwritten by `updateFtp`, `updateHrZones`, or error `isLoading = false` updates.
+     • Verify `simplifyPathPoints` on `> 800`-point tracks containing duplicate/stationary/out-and-back/closed-loop coordinates preserves exact telemetry `PathPoint`s and satisfies LoC budgets (`ArchitectureConformanceContractTest`). Tag `@Tst("TST-STB-053.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -2940,6 +2966,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.218` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `TST-STB-053` (`TST-STB-053.1`–`.4`, `@Tst`-linked across `MapStabilityAndGeometryResilienceTest`, `WorkoutShareBottomSheetContractTest`, `MapDetailLayoutSnapshotContractTest`, `TrackOnMapAftermathViewModelTest`) to `[Verified]` after `181/181` Tier-1 tests PASS (`19` suites), live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors), `Rule 8.5` PNG audit (`ATT-10234_emulator_map.png`), and `auto_gate.py` bundle PASS. |
+| `1.0.217` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Added `[Planned]` `TST-STB-053` (`TST-STB-053.1`–`.4`) covering Follow-Me camera `O(1)` wrapping/`NaN`/cancellation (`G-11`), Null-Island/antimeridian/`0x0`/polar/OOM/overflow map guards (`G-12`), native `Bitmap` lifecycle & bounded cluster cache reclamation (`G-13`), and `TrackOnMapAftermathViewModel` cancellation/decode/atomic-state/index-based simplification (`G-14`). |
 | `1.0.216` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `TST-STB-052` (`TST-STB-052.1`–`.4`, `@Tst`-linked across `TelemetryZoneMathTest`, `TelemetryMetricGraphZoneColorUiTest`, `ElevationSmoothingMathTest`, `ElevationProfileBoundsTest`, `TelemetryChartGesturesAndCacheTest`, `TelemetryChartNumericalResilienceTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TelemetryChartOrderAndSheetTest`) to `[Verified]` after `177/177` Tier-1 tests PASS (`18` suites), `Rule 8.5` PNG audit, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py` bundle PASS. |
 | `1.0.215` | 2026-12-16 | Lane 1 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Added `[Planned]` `TST-STB-052` (`TST-STB-052.1`–`.4`) covering `TelemetryMetricGraph` marginal zone bar alignment (`G-15`), `ElevationSmoothingMath`/`ElevationProfile` non-finite resilience (`G-16`), chart lookup/path/tick/loop/clamping hardening (`G-17`), and `MapDetailLayout`/`TelemetryChartsConfigSheet` threshold/context/draw/latch safety (`G-18`). |
 | `1.0.213` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `TST-PRO-169` (`TST-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |

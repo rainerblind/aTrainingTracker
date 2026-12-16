@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.content.Context
+import android.graphics.Bitmap
 import android.net.Uri
 import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.result.ActivityResultRegistry
@@ -27,6 +28,9 @@ import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContract
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -36,9 +40,13 @@ import androidx.core.app.ActivityOptionsCompat
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.helpers.PhotoTrackOverlayComposer
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import io.mockk.every
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
 import java.time.LocalDateTime
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -352,5 +360,77 @@ class WorkoutShareBottomSheetContractTest {
         assertNotNull("MapDetailLayoutKt must exist", mapLayoutClass)
         val tabbedClass = Class.forName("com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailTabbedContentKt")
         assertNotNull("WorkoutDetailTabbedContentKt must exist", tabbedClass)
+    }
+
+    @Tst("TST-STB-053.3")
+    @Test
+    fun testWorkoutShareBottomSheet_recyclesDecodedAndDismissedBitmaps() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val decodedPhoto = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val composedPreview = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+        val okUri = Uri.parse("file:///tmp/ok_photo.jpg")
+
+        mockkObject(PhotoTrackOverlayComposer)
+        try {
+            every { PhotoTrackOverlayComposer.decodeSampledBitmap(any(), okUri, any()) } returns decodedPhoto
+            every { PhotoTrackOverlayComposer.composeOverlay(any(), decodedPhoto, any()) } returns composedPreview
+
+            var showSheet by mutableStateOf(true)
+            composeTestRule.setContent {
+                ATrainingTrackerTheme {
+                    if (showSheet) {
+                        WorkoutShareBottomSheet(
+                            workoutData = sampleGpsWorkout(),
+                            onDismissRequest = { showSheet = false },
+                            onSelectMapSnapshot = {},
+                            initialPhotoUri = okUri
+                        )
+                    }
+                }
+            }
+
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) {
+                decodedPhoto.isRecycled && !composedPreview.isRecycled
+            }
+            composeTestRule.onNodeWithText(context.getString(R.string.share_cta_button)).assertIsDisplayed()
+            assertTrue("Decoded source photo must be recycled after composeOverlay", decodedPhoto.isRecycled)
+            assertFalse("Active composed preview bitmap must remain unrecycled while displayed", composedPreview.isRecycled)
+
+            // Dismiss sheet -> DisposableEffect must recycle composedPreview cleanly
+            composeTestRule.runOnIdle { showSheet = false }
+            composeTestRule.waitForIdle()
+            assertTrue("Composed preview bitmap must be recycled when sheet is dismissed", composedPreview.isRecycled)
+        } finally {
+            unmockkObject(PhotoTrackOverlayComposer)
+        }
+    }
+
+    @Tst("TST-STB-053.3")
+    @Test
+    fun testWorkoutShareBottomSheet_resetsIsComposingAndRecyclesPhotoOnComposeError() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val failingPhoto = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888)
+        val failUri = Uri.parse("file:///tmp/fail_photo.jpg")
+
+        mockkObject(PhotoTrackOverlayComposer)
+        try {
+            every { PhotoTrackOverlayComposer.decodeSampledBitmap(any(), failUri, any()) } returns failingPhoto
+            every { PhotoTrackOverlayComposer.composeOverlay(any(), failingPhoto, any()) } throws IllegalStateException("overlay failure")
+
+            composeTestRule.setContent {
+                ATrainingTrackerTheme {
+                    WorkoutShareBottomSheet(
+                        workoutData = sampleGpsWorkout(),
+                        onDismissRequest = {},
+                        onSelectMapSnapshot = {},
+                        initialPhotoUri = failUri
+                    )
+                }
+            }
+            composeTestRule.waitUntil(timeoutMillis = 5_000L) { failingPhoto.isRecycled }
+            composeTestRule.onNodeWithText(context.getString(R.string.share_option_map_snapshot)).assertIsDisplayed()
+        } finally {
+            unmockkObject(PhotoTrackOverlayComposer)
+        }
     }
 }

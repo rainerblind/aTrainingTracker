@@ -43,6 +43,14 @@ import java.util.Collections
 
 private const val MAX_SENSOR_MARKER_CACHE_SIZE = 64
 private const val COMPACT_DOT_ANTIALIAS_PADDING_DP = 1f
+private const val MAX_DENSIFIED_SEGMENT_POINTS = 500
+private const val MAX_DENSIFIED_TOTAL_POINTS = 50_000
+private const val MIN_DEGREE_METERS_EPSILON = 1e-6
+
+private fun safePositiveDensity(context: Context): Float {
+    val d = context.resources.displayMetrics.density
+    return if (d.isFinite() && d > 0f) d else 1f
+}
 
 private data class SensorMarkerCacheKey(
     val iconResId: Int,
@@ -90,8 +98,8 @@ fun createSensorMarkerBitmap(
     pinColor: Color,
     iconColor: Color = Color.White
 ): Bitmap {
-    val density = context.resources.displayMetrics.density
-    val size = (36 * density).toInt().coerceAtLeast(1)
+    val density = safePositiveDensity(context)
+    val size = (36 * density).toInt().coerceAtLeast(1).coerceAtLeast(1)
     val iconSize = (18 * density).toInt().coerceAtLeast(1)
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -193,8 +201,8 @@ fun createHeartPinMarker(
     pinColor: Color,
     heartColor: Color = Color.White
 ): BitmapDescriptor? {
-    val density = context.resources.displayMetrics.density
-    val size = (36 * density).toInt()
+    val density = safePositiveDensity(context)
+    val size = (36 * density).toInt().coerceAtLeast(1)
 
     val bitmap = Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -451,7 +459,7 @@ fun createWaypointBadgeMarker(
 fun bitmapDescriptorFromVectorInternal(context: Context, resId: Int, sizeDp: Int, tint: Color?): BitmapDescriptor? {
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate() ?: return null
     tint?.let { drawable.setTint(it.toArgb()) }
-    val px = (sizeDp * context.resources.displayMetrics.density).toInt()
+    val px = (sizeDp * safePositiveDensity(context)).toInt().coerceAtLeast(1)
     drawable.setBounds(0, 0, px, px)
     val bm = createBitmap(px, px, Bitmap.Config.ARGB_8888)
     drawable.draw(Canvas(bm))
@@ -474,8 +482,8 @@ fun vectorToBitmap(
     val drawable = ContextCompat.getDrawable(context, resId)?.mutate()
         ?: return runCatching { BitmapDescriptorFactory.defaultMarker() }.getOrNull()
 
-    val density = context.resources.displayMetrics.density
-    val sizePx = (sizeDp * density).toInt()
+    val density = safePositiveDensity(context)
+    val sizePx = (sizeDp * density).toInt().coerceAtLeast(1)
 
     val bitmap = createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -497,8 +505,9 @@ fun createTextMarkerBitmap(
     textSizeIn: Float,
     @DrawableRes iconResId: Int
 ): BitmapDescriptor? {
-    val density = context.resources.displayMetrics.density
-    val scaledTextSize = textSizeIn * density
+    val density = safePositiveDensity(context)
+    val safeTextSizeIn = if (textSizeIn.isFinite() && textSizeIn > 0f) textSizeIn else 12f
+    val scaledTextSize = safeTextSizeIn * density
 
     val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = android.graphics.Color.BLACK
@@ -506,7 +515,7 @@ fun createTextMarkerBitmap(
         typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
     }
 
-    val iconSize = (scaledTextSize * 1.2f).toInt()
+    val iconSize = (scaledTextSize * 1.2f).toInt().coerceAtLeast(1)
     val iconBitmap = iconResId.let { res ->
         ContextCompat.getDrawable(context, res)?.let { drawable ->
             val bm = Bitmap.createBitmap(iconSize, iconSize, Bitmap.Config.ARGB_8888)
@@ -520,10 +529,10 @@ fun createTextMarkerBitmap(
     val fullText = "$text $emoji"
     val textWidth = paint.measureText(fullText)
     val iconPadding = if (iconBitmap != null) 3f * density else 0f
-    val totalWidth = (iconSize.toFloat() + iconPadding + textWidth + 4f).toInt()
+    val totalWidth = (iconSize.toFloat() + iconPadding + textWidth + 4f).toInt().coerceAtLeast(1)
 
     val fontMetrics = paint.fontMetrics
-    val height = (fontMetrics.bottom - fontMetrics.top + 0.5f).toInt()
+    val height = (fontMetrics.bottom - fontMetrics.top + 0.5f).toInt().coerceAtLeast(1)
     val baseline = -fontMetrics.top
 
     val resultImage = Bitmap.createBitmap(totalWidth, height, Bitmap.Config.ARGB_8888)
@@ -557,27 +566,34 @@ fun createTextMarkerBitmap(
     return saveBitmapDescriptorFactoryFromBitmap(resultImage)
 }
 
+private const val ORTHO_HALF_LENGTH_METERS = 10
+private const val ORTHO_MIN_LENGTH_EPSILON = 1e-9
+private const val MAP_MAX_LAT_DEG = 90.0
+
+private fun LatLng.hasFiniteCoords(): Boolean = latitude.isFinite() && longitude.isFinite()
+
 fun calculateOrthogonalLine(point: LatLng, nextPoint: LatLng): List<LatLng> {
-    val halfLengthMeters = 10
-
-    val latDegreeInMeters = SegmentHelper.LatitudeDegreeInMeters(point)
-    val lonDegreeInMeters = SegmentHelper.LongitudeDegreeInMeters(point)
-
-    val deltaLatM = (nextPoint.latitude - point.latitude) * latDegreeInMeters
-    val deltaLonM = (nextPoint.longitude - point.longitude) * lonDegreeInMeters
-
+    val validInputs = point.hasFiniteCoords() && nextPoint.hasFiniteCoords()
+    val latDegM = if (validInputs) SegmentHelper.LatitudeDegreeInMeters(point) else Double.NaN
+    val lonDegM = if (validInputs) SegmentHelper.LongitudeDegreeInMeters(point) else Double.NaN
+    val hasValidScale = latDegM.isFinite() && lonDegM.isFinite() &&
+        latDegM > MIN_DEGREE_METERS_EPSILON && lonDegM > MIN_DEGREE_METERS_EPSILON
+    val deltaLatM = if (hasValidScale) (nextPoint.latitude - point.latitude) * latDegM else 0.0
+    val deltaLonM = if (hasValidScale) (nextPoint.longitude - point.longitude) * lonDegM else 0.0
     val length = Math.sqrt(deltaLatM * deltaLatM + deltaLonM * deltaLonM)
-    if (length == 0.0) return emptyList()
+    if (!hasValidScale || !length.isFinite() || length <= ORTHO_MIN_LENGTH_EPSILON) return emptyList()
 
-    val scaledDeltaLat = halfLengthMeters * deltaLatM / length
-    val scaledDeltaLon = halfLengthMeters * deltaLonM / length
-
-    return listOf(
-        LatLng(point.latitude + scaledDeltaLon / latDegreeInMeters,
-            point.longitude - scaledDeltaLat / lonDegreeInMeters),
-        LatLng(point.latitude - scaledDeltaLon / latDegreeInMeters,
-            point.longitude + scaledDeltaLat / lonDegreeInMeters)
+    val scaledDeltaLat = ORTHO_HALF_LENGTH_METERS * deltaLatM / length
+    val scaledDeltaLon = ORTHO_HALF_LENGTH_METERS * deltaLonM / length
+    val p1 = LatLng(
+        (point.latitude + scaledDeltaLon / latDegM).coerceIn(-MAP_MAX_LAT_DEG, MAP_MAX_LAT_DEG),
+        point.longitude - scaledDeltaLat / lonDegM
     )
+    val p2 = LatLng(
+        (point.latitude - scaledDeltaLon / latDegM).coerceIn(-MAP_MAX_LAT_DEG, MAP_MAX_LAT_DEG),
+        point.longitude + scaledDeltaLat / lonDegM
+    )
+    return if (p1.hasFiniteCoords() && p2.hasFiniteCoords()) listOf(p1, p2) else emptyList()
 }
 
 fun calculateBearing(start: LatLng, end: LatLng): Double {
@@ -609,25 +625,42 @@ fun saveBitmapDescriptorFactoryFromBitmap(bm: Bitmap): BitmapDescriptor? {
  * @return A new list of coordinates with interpolated intermediate points.
  */
 fun densifyPath(path: List<LatLng>, maxDistanceMeters: Double): List<LatLng> {
-    if (path.isEmpty()) return emptyList()
+    if (path.isEmpty() || !maxDistanceMeters.isFinite() || maxDistanceMeters <= 0.0) {
+        return path.take(MAX_DENSIFIED_TOTAL_POINTS)
+    }
     val result = mutableListOf<LatLng>()
-
-    for (i in 0 until path.size - 1) {
+    var i = 0
+    while (i < path.size - 1 && result.size < MAX_DENSIFIED_TOTAL_POINTS - 1) {
         val start = path[i]
         val end = path[i + 1]
-        result.add(start)
-
-        val distance = com.google.maps.android.SphericalUtil.computeDistanceBetween(start, end)
-        if (distance > maxDistanceMeters) {
-            val numSegments = (distance / maxDistanceMeters).toInt()
-            for (j in 1..numSegments) {
-                val fraction = j.toDouble() / (numSegments + 1)
-                result.add(com.google.maps.android.SphericalUtil.interpolate(start, end, fraction))
-            }
+        if (start.hasFiniteCoords()) {
+            result.add(start)
+            if (end.hasFiniteCoords()) appendDensifiedSegment(result, start, end, maxDistanceMeters)
         }
+        i++
     }
-    result.add(path.last())
+    val last = path.last()
+    if (last.hasFiniteCoords() && result.size < MAX_DENSIFIED_TOTAL_POINTS) {
+        result.add(last)
+    }
     return result
+}
+
+private fun appendDensifiedSegment(
+    result: MutableList<LatLng>, start: LatLng, end: LatLng, maxDistanceMeters: Double
+) {
+    val distance = com.google.maps.android.SphericalUtil.computeDistanceBetween(start, end)
+    if (!distance.isFinite() || distance <= maxDistanceMeters) return
+    val remainingBudget = (MAX_DENSIFIED_TOTAL_POINTS - 1 - result.size).coerceAtLeast(0)
+    val rawSegments = distance / maxDistanceMeters
+    val numSegments = if (rawSegments.isFinite()) {
+        rawSegments.toLong().coerceAtMost(MAX_DENSIFIED_SEGMENT_POINTS.toLong()).toInt()
+            .coerceAtMost(remainingBudget)
+    } else 0
+    for (j in 1..numSegments) {
+        val fraction = j.toDouble() / (numSegments + 1)
+        result.add(com.google.maps.android.SphericalUtil.interpolate(start, end, fraction))
+    }
 }
 
 /**

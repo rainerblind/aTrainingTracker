@@ -1423,19 +1423,25 @@ internal suspend fun executeSnapshotCaptureAndShare(
     onError: (Throwable) -> Unit,
     onFinally: () -> Unit
 ) {
+    var hBmp: android.graphics.Bitmap? = null
+    var eBmp: android.graphics.Bitmap? = null
+    var aBmp: android.graphics.Bitmap? = null
     try {
-        val hBmp = captureHeader()
-        val eBmp = captureElevation()
-        val aBmp = captureAnalytics()
+        hBmp = captureHeader()
+        eBmp = captureElevation()
+        aBmp = captureAnalytics()
         withContext(NonCancellable) {
             shareAction(hBmp, mapBitmap, eBmp, aBmp)
         }
     } catch (_: CancellationException) {
         // Ignored: coroutine scope left composition (e.g. ChooserActivity was presented).
         // Prevents false failure toasts when the share operation succeeded (REQ-REV-006.5.d / ATT-7316).
-    } catch (t: Throwable) {
-        onError(t)
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        onError(e)
     } finally {
+        listOfNotNull(hBmp, eBmp, aBmp, mapBitmap).forEach { bmp ->
+            if (!bmp.isRecycled) bmp.recycle()
+        }
         onFinally()
     }
 }

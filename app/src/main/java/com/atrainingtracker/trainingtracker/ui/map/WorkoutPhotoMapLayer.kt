@@ -292,10 +292,25 @@ private fun computeCumulativeDistances(points: List<PathPoint>): DoubleArray {
     return cum
 }
 
-private fun lerpLatLng(a: LatLng, b: LatLng, fraction: Double): LatLng = LatLng(
-    a.latitude + (b.latitude - a.latitude) * fraction,
-    a.longitude + (b.longitude - a.longitude) * fraction
-)
+private const val PHOTO_MAX_LAT_DEG = 90.0
+private const val PHOTO_HALF_CIRCLE_DEG = 180.0
+private const val PHOTO_FULL_CIRCLE_DEG = 360.0
+
+internal fun lerpLatLng(a: LatLng, b: LatLng, fraction: Double): LatLng {
+    val safeFraction = if (fraction.isFinite()) fraction.coerceIn(0.0, 1.0) else 0.0
+    val lat = (a.latitude + (b.latitude - a.latitude) * safeFraction).coerceIn(-PHOTO_MAX_LAT_DEG, PHOTO_MAX_LAT_DEG)
+    var dLng = b.longitude - a.longitude
+    if (dLng > PHOTO_HALF_CIRCLE_DEG) {
+        dLng -= PHOTO_FULL_CIRCLE_DEG
+    } else if (dLng < -PHOTO_HALF_CIRCLE_DEG) {
+        dLng += PHOTO_FULL_CIRCLE_DEG
+    }
+    val rawLng = a.longitude + dLng * safeFraction
+    val wrappedLng = ((rawLng + PHOTO_HALF_CIRCLE_DEG) % PHOTO_FULL_CIRCLE_DEG + PHOTO_FULL_CIRCLE_DEG) %
+        PHOTO_FULL_CIRCLE_DEG - PHOTO_HALF_CIRCLE_DEG
+    val lng = if (wrappedLng == -PHOTO_HALF_CIRCLE_DEG && rawLng > 0.0) PHOTO_HALF_CIRCLE_DEG else wrappedLng
+    return LatLng(lat, lng)
+}
 
 /**
  * Formats the compact count badge for grouped photo markers (`REQ-MAP-079.3`).
@@ -310,15 +325,23 @@ internal fun formatPhotoGroupBadge(count: Int): String? = when {
 private class MutablePhotoCluster(initial: ResolvedWorkoutPhotoLocation) {
     val members = mutableListOf(initial)
     private var sumLat = initial.position.latitude
-    private var sumLng = initial.position.longitude
+    private var sumSinLng = kotlin.math.sin(Math.toRadians(initial.position.longitude))
+    private var sumCosLng = kotlin.math.cos(Math.toRadians(initial.position.longitude))
 
-    val centroidLat: Double get() = sumLat / members.size.toDouble()
-    val centroidLng: Double get() = sumLng / members.size.toDouble()
+    val centroidLat: Double get() = (sumLat / members.size.toDouble()).coerceIn(-90.0, 90.0)
+    val centroidLng: Double
+        get() = if (kotlin.math.hypot(sumSinLng, sumCosLng) < 1e-12) {
+            members.first().position.longitude
+        } else {
+            Math.toDegrees(kotlin.math.atan2(sumSinLng, sumCosLng))
+        }
 
     fun add(item: ResolvedWorkoutPhotoLocation) {
         members.add(item)
         sumLat += item.position.latitude
-        sumLng += item.position.longitude
+        val lngRad = Math.toRadians(item.position.longitude)
+        sumSinLng += kotlin.math.sin(lngRad)
+        sumCosLng += kotlin.math.cos(lngRad)
     }
 
     fun toGroup(): WorkoutPhotoMarkerGroup {

@@ -57,6 +57,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -77,7 +78,10 @@ import com.atrainingtracker.trainingtracker.helpers.saveAndShare
 import com.atrainingtracker.trainingtracker.ui.aftermath.RadarTrafficSummaryFormatter
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.components.core.AppModalBottomSheet
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -109,24 +113,60 @@ fun WorkoutShareBottomSheet(
     var isComposing by remember { mutableStateOf(false) }
     var isSharing by remember { mutableStateOf(false) }
     var showAttachedPhotosTier by remember { mutableStateOf(false) }
+    var composeJob by remember { mutableStateOf<Job?>(null) }
+    val inFlightShareBitmaps = remember { mutableSetOf<Bitmap>() }
+    val pendingRecycleBitmaps = remember { mutableSetOf<Bitmap>() }
+
+    DisposableEffect(composedBitmap) {
+        val current = composedBitmap
+        onDispose {
+            if (current != null && !current.isRecycled) {
+                if (inFlightShareBitmaps.contains(current)) pendingRecycleBitmaps.add(current) else current.recycle()
+            }
+        }
+    }
 
     val composePhoto: (Uri) -> Unit = { uri ->
-        scope.launch {
+        composeJob?.cancel()
+        lateinit var launchedJob: Job
+        launchedJob = scope.launch {
             isComposing = true
-            val photo = withContext(Dispatchers.IO) {
-                PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri)
-            }
-            if (photo != null) {
-                val composed = withContext(Dispatchers.Default) {
-                    PhotoTrackOverlayComposer.composeOverlay(context, photo, workoutData)
+            try {
+                val photo = withContext(Dispatchers.IO) { PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri) }
+                if (photo != null) {
+                    var composed: Bitmap? = null
+                    try {
+                        composed = withContext(Dispatchers.Default) {
+                            PhotoTrackOverlayComposer.composeOverlay(context, photo, workoutData)
+                        }
+                    } finally {
+                        if (composed !== photo && !photo.isRecycled) photo.recycle()
+                    }
+                    try {
+                        ensureActive()
+                        composedBitmap = composed
+                        showAttachedPhotosTier = false
+                    } catch (e: CancellationException) {
+                        if (!composed.isRecycled) composed.recycle()
+                        throw e
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
+                    }
                 }
-                composedBitmap = composed
-                showAttachedPhotosTier = false
-            } else {
-                Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+                android.util.Log.e("WorkoutShareBottomSheet", "Failed to compose workout photo overlay", e)
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(context, R.string.share_error_photo_load, Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                if (composeJob === launchedJob) isComposing = false
             }
-            isComposing = false
         }
+        composeJob = launchedJob
     }
 
     LaunchedEffect(initialPhotoUri) {
@@ -176,7 +216,7 @@ fun WorkoutShareBottomSheet(
             ) {
                 CircularProgressIndicator()
             }
-        } else if (composedBitmap != null) {
+        } else if (composedBitmap?.isRecycled == false) {
             val bitmap = composedBitmap!!
             val aspect = (bitmap.width.toFloat() / bitmap.height.toFloat().coerceAtLeast(1f)).coerceIn(0.5f, 2.0f)
 
@@ -201,14 +241,30 @@ fun WorkoutShareBottomSheet(
                 // Primary Action: Share (Stacked full-width per Rule 73 / REQ-UI-447.5)
                 Button(
                     onClick = {
-                        val bitmapToShare = composedBitmap ?: return@Button
+                        val bitmapToShare = composedBitmap?.takeIf { !it.isRecycled } ?: return@Button
                         scope.launch {
                             isSharing = true
-                            val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let { com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository.getInstance(context).getRadarTrafficSummary(it) }
-                            val shareSummaryText = RadarTrafficSummaryFormatter.format(radarSummary, context)
-                            saveAndShare(context, bitmapToShare, "workout_photo_${workoutData.id}.png", shareSummaryText)
-                            isSharing = false
-                            onDismissRequest()
+                            inFlightShareBitmaps.add(bitmapToShare)
+                            var shouldDismiss = false
+                            try {
+                                val radarSummary = workoutData.radarTrafficSummary ?: workoutData.fileBaseName?.let {
+                                    withContext(Dispatchers.IO) {
+                                        val repo = com.atrainingtracker.trainingtracker.ui.aftermath
+                                            .WorkoutRepository.getInstance(context)
+                                        repo.getRadarTrafficSummary(it)
+                                    }
+                                }
+                                val summaryText = RadarTrafficSummaryFormatter.format(radarSummary, context)
+                                saveAndShare(context, bitmapToShare, "workout_photo_${workoutData.id}.png", summaryText)
+                                shouldDismiss = true
+                            } finally {
+                                inFlightShareBitmaps.remove(bitmapToShare)
+                                if (pendingRecycleBitmaps.remove(bitmapToShare) && !bitmapToShare.isRecycled) {
+                                    bitmapToShare.recycle()
+                                }
+                                isSharing = false
+                            }
+                            if (shouldDismiss) onDismissRequest()
                         }
                     },
                     enabled = !isSharing && !isComposing,
@@ -344,11 +400,24 @@ private fun UriThumbnailGridItem(
     var bitmap by remember(uri) { mutableStateOf<Bitmap?>(null) }
     var isLoading by remember(uri) { mutableStateOf(true) }
 
+    DisposableEffect(bitmap) {
+        val current = bitmap
+        onDispose { if (current != null && !current.isRecycled) current.recycle() }
+    }
     LaunchedEffect(uri) {
-        bitmap = withContext(Dispatchers.IO) {
-            PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri, maxDim = 240)
+        isLoading = true
+        var decoded: Bitmap? = null
+        try {
+            decoded = withContext(Dispatchers.IO) {
+                PhotoTrackOverlayComposer.decodeSampledBitmap(context, uri, maxDim = 240)
+            }
+            ensureActive()
+            bitmap = decoded
+            decoded = null
+        } finally {
+            if (decoded != null && !decoded.isRecycled) decoded.recycle()
+            isLoading = false
         }
-        isLoading = false
     }
 
     Card(
@@ -360,36 +429,25 @@ private fun UriThumbnailGridItem(
         shape = RoundedCornerShape(8.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-            if (bitmap != null) {
-                Image(
-                    bitmap = bitmap!!.asImageBitmap(),
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            val activeBitmap = bitmap?.takeIf { !it.isRecycled }
+            when {
+                activeBitmap != null -> Image(
+                    bitmap = activeBitmap.asImageBitmap(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize(),
                     contentScale = ContentScale.Crop
                 )
-            } else if (isLoading) {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator(
-                        modifier = Modifier.size(18.dp),
-                        strokeWidth = 2.dp
-                    )
-                }
-            } else {
-                Box(
-                    modifier = Modifier.fillMaxSize(),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AddPhotoAlternate,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
+                isLoading -> CircularProgressIndicator(
+                    modifier = Modifier.size(18.dp),
+                    strokeWidth = 2.dp
+                )
+                else -> Icon(
+                    imageVector = Icons.Default.AddPhotoAlternate,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(24.dp)
+                )
             }
         }
     }

@@ -54,6 +54,7 @@ import com.atrainingtracker.trainingtracker.database.AthleteMetricType
 import com.atrainingtracker.trainingtracker.database.WorkoutCluster
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutMmpBenchmarkQueries
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -145,11 +146,14 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
         // (e.g. toggling Exclude from PRs in Power Curve or Edit Workout) without setting isLoading = true
         // or unmounting HorizontalPager (Coding Standards §5.9).
         viewModelScope.launch(ioDispatcher) {
-            runCatching {
+            try {
                 workoutRepository.workoutMutationEvents.collect {
                     val activeId = _uiState.value.loadedWorkoutId ?: return@collect
                     refreshWorkoutMmpSnapshotInPlace(activeId)
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
             }
         }
     }
@@ -171,12 +175,14 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
     private suspend fun refreshWorkoutMmpSnapshotInPlace(workoutId: Long) {
         val refreshed = try {
             workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
-        } catch (_: Throwable) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
             return
         }
         withContext(Dispatchers.Main) {
-            if (_uiState.value.loadedWorkoutId == workoutId) {
-                _uiState.update { it.copy(workoutMmpSnapshot = refreshed) }
+            _uiState.update { current ->
+                if (current.loadedWorkoutId == workoutId) current.copy(workoutMmpSnapshot = refreshed) else current
             }
         }
     }
@@ -248,35 +254,49 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             // Decodes the thinned data already present in workoutData for instant UI feedback.
             // When updating the same workout and tracks are already present, bypass fast-track polyline overwrite
             if (workoutData.mapPolyline.isNotEmpty() && (!isSameWorkout || _uiState.value.tracks.isEmpty())) {
-                val latLngs = PolyUtil.decode(workoutData.mapPolyline)
-
-                // Decode elevation streams
-                val alts = if (workoutData.encodedAltitudes.isNotEmpty()) {
-                    NumericalEncodingUtils.decodeDoubles(workoutData.encodedAltitudes)
-                } else emptyList()
-
-                val dists = if (workoutData.encodedDistances.isNotEmpty()) {
-                    NumericalEncodingUtils.decodeDoubles(workoutData.encodedDistances)
-                } else emptyList()
-
-                // Map points directly since sampling is identical
-                val fastPath = latLngs.mapIndexed { index, latLng ->
-                    PathPoint(
-                        distance = dists.getOrElse(index) { 0.0 },
-                        latLng = latLng,
-                        altitude = alts.getOrNull(index)
-                    )
+                val latLngs = try {
+                    PolyUtil.decode(workoutData.mapPolyline)
+                } catch (_: Exception) {
+                    emptyList()
                 }
 
-                val fastTrack = MapTrack(
-                    id = workoutId,
-                    type = TrackType.BEST,
-                    bSportType = bSportType,
-                    path = fastPath
-                )
+                if (latLngs.isNotEmpty()) {
+                    // Decode elevation streams
+                    val alts = if (workoutData.encodedAltitudes.isNotEmpty()) {
+                        try {
+                            NumericalEncodingUtils.decodeDoubles(workoutData.encodedAltitudes)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } else emptyList()
 
-                withContext(Dispatchers.Main) {
-                    _uiState.update { it.copy(tracks = listOf(fastTrack)) }
+                    val dists = if (workoutData.encodedDistances.isNotEmpty()) {
+                        try {
+                            NumericalEncodingUtils.decodeDoubles(workoutData.encodedDistances)
+                        } catch (_: Exception) {
+                            emptyList()
+                        }
+                    } else emptyList()
+
+                    // Map points directly since sampling is identical
+                    val fastPath = latLngs.mapIndexed { index, latLng ->
+                        PathPoint(
+                            distance = dists.getOrElse(index) { 0.0 },
+                            latLng = latLng,
+                            altitude = alts.getOrNull(index)
+                        )
+                    }
+
+                    val fastTrack = MapTrack(
+                        id = workoutId,
+                        type = TrackType.BEST,
+                        bSportType = bSportType,
+                        path = fastPath
+                    )
+
+                    withContext(Dispatchers.Main) {
+                        _uiState.update { it.copy(tracks = listOf(fastTrack)) }
+                    }
                 }
             }
 
@@ -290,10 +310,8 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             // --- PHASE 4: High-Resolution Tracks (From Samples DB) ---
             // Load full fidelity data and simplify aggressively for map performance
             // ATT-4003 / REQ-DAT-033: Consolidate multi-pass scans into single projected query
-            val telemetry = try {
+            val telemetry = runCancellableOrNull {
                 workoutRepository.loadWorkoutDetailTelemetry(workoutId, bSportType)
-            } catch (_: Throwable) {
-                null
             }
 
             var preSimplificationBestPath: List<PathPoint>? = null
@@ -303,34 +321,19 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                     if (type == TrackType.BEST || preSimplificationBestPath == null) {
                         preSimplificationBestPath = fullPath
                     }
-                    // PERFORMANCE: Cap tracks at ~800 points for smooth UI interaction
+                    // PERFORMANCE: Cap tracks at ~800 points for smooth UI interaction using index-preserving DP
                     val simplifiedPath = if (fullPath.size > 800) {
-                        val latLngs = fullPath.map { it.latLng }
-                        
                         var tolerance = if (type == TrackType.BEST) 1.0 else 3.0
-                        var simplifiedLatLngs = PolyUtil.simplify(latLngs, tolerance)
-                        
+                        var simplified = simplifyPathPoints(fullPath, tolerance)
+
                         // Iteratively increase tolerance if path is still too large
                         var iterations = 0
-                        while (simplifiedLatLngs.size > 1000 && iterations < 6) {
+                        while (simplified.size > 1000 && iterations < 6) {
                             tolerance *= 2.0
-                            simplifiedLatLngs = PolyUtil.simplify(latLngs, tolerance)
+                            simplified = simplifyPathPoints(fullPath, tolerance)
                             iterations++
                         }
-                        
-                        // Reconstruction of PathPoints
-                        val result = ArrayList<PathPoint>(simplifiedLatLngs.size)
-                        var originalIdx = 0
-                        for (target in simplifiedLatLngs) {
-                            while (originalIdx < fullPath.size && fullPath[originalIdx].latLng != target) {
-                                originalIdx++
-                            }
-                            if (originalIdx < fullPath.size) {
-                                result.add(fullPath[originalIdx])
-                                originalIdx++
-                            }
-                        }
-                        result
+                        simplified
                     } else fullPath
 
                     MapTrack(
@@ -381,7 +384,9 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             } else {
                 val (telemetryPoints, tracklessOverlays) = try {
                     workoutRepository.loadTracklessWorkoutTelemetry(workoutId)
-                } catch (_: Throwable) {
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
                     workoutRepository.getWorkoutTelemetryPoints(workoutId) to emptyMap()
                 }
                 val effectiveHrvPath = when {
@@ -455,28 +460,18 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                 referenceTimestampMs = referenceTimestampMs
             )
             val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
-            val mmpSnapshot = try {
+            val mmpSnapshot = runCancellableOrNull {
                 workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
-            } catch (_: Throwable) {
-                null
             }
             val effectiveWeightKg = if (mmpSnapshot != null && Build.VERSION.SDK_INT != 0) {
-                try {
+                runCancellableOrNull {
                     val startMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L }
-                    val resolved = SettingsDataStoreJavaHelper.resolveEffectiveWeightKgAt(getApplication(), startMs).toDouble()
-                    if (resolved > 0.0) {
-                        resolved
-                    } else {
-                        SettingsDataStore.getInstance(getApplication()).athleteWeightKgFlow.firstOrNull()
-                            ?.toDouble()
-                            ?.takeIf { it > 0.0 }
-                    }
-                } catch (_: Throwable) {
-                    null
+                    val resolved = SettingsDataStoreJavaHelper
+                        .resolveEffectiveWeightKgAt(getApplication(), startMs).toDouble()
+                    if (resolved > 0.0) resolved else SettingsDataStore.getInstance(getApplication())
+                        .athleteWeightKgFlow.firstOrNull()?.toDouble()?.takeIf { it > 0.0 }
                 }
-            } else {
-                null
-            }
+            } else null
             withContext(Dispatchers.Main) {
                 _uiState.update { current ->
                     current.copy(
@@ -498,12 +493,12 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             if (workoutData.cardioPowerDynamics == null && workoutData.activeTimeSec >= PowerHrDynamicsCalculator.MIN_QUALIFYING_DURATION_SEC) {
                 workoutRepository.getOrComputeCardioPowerDynamics(workoutId)
             }
-            } catch (e: kotlinx.coroutines.CancellationException) {
+            } catch (e: CancellationException) {
                 throw e
-            } catch (_: Throwable) {
+            } catch (_: Exception) {
                 withContext(Dispatchers.Main) {
-                    if (_uiState.value.loadedWorkoutId == workoutId) {
-                        _uiState.value = _uiState.value.copy(isLoading = false)
+                    _uiState.update { current ->
+                        if (current.loadedWorkoutId == workoutId) current.copy(isLoading = false) else current
                     }
                 }
             }
@@ -542,7 +537,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             }
             if (thresholds != null) {
                 withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(powerThresholds = thresholds)
+                    _uiState.update { it.copy(powerThresholds = thresholds) }
                 }
             }
         }
@@ -613,7 +608,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
                     cutoffs = cutoffs
                 )
                 withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(hrThresholds = thresholds)
+                    _uiState.update { it.copy(hrThresholds = thresholds) }
                 }
             }
         }
@@ -661,4 +656,75 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
     /** Resolves [BSportType] for [sportId] (`REQ-UI-2786.3`). */
     fun getBSportType(sportId: Long): BSportType = clusterRepository.getBSportType(sportId)
 
+}
+
+private const val MAX_SIMPLIFIED_INITIAL_CAPACITY = 1024
+
+private inline fun <T> runCancellableOrNull(block: () -> T): T? = try {
+    block()
+} catch (e: CancellationException) {
+    throw e
+} catch (@Suppress("TooGenericExceptionCaught") _: Exception) {
+    null
+}
+
+private fun findFarthestVertex(
+    fullPath: List<PathPoint>,
+    startIdx: Int,
+    endIdx: Int
+): Pair<Int, Double> {
+    val startLatLng = fullPath[startIdx].latLng
+    val endLatLng = fullPath[endIdx].latLng
+    val isClosedSegment = startLatLng == endLatLng
+    var maxDist = -1.0
+    var maxIdx = -1
+    for (i in (startIdx + 1) until endIdx) {
+        val pt = fullPath[i].latLng
+        if (!pt.latitude.isFinite() || !pt.longitude.isFinite()) continue
+        val dist = if (isClosedSegment) {
+            com.google.maps.android.SphericalUtil.computeDistanceBetween(pt, startLatLng)
+        } else {
+            PolyUtil.distanceToLine(pt, startLatLng, endLatLng)
+        }
+        if (dist.isFinite() && dist > maxDist) {
+            maxDist = dist
+            maxIdx = i
+        }
+    }
+    return maxIdx to maxDist
+}
+
+/**
+ * Iterative index-based Ramer-Douglas-Peucker simplification preserving exact [PathPoint] telemetry
+ * across duplicate coordinates, stationary pauses, out-and-back tracks, and closed loops (`REQ-STB-053.4`).
+ */
+internal fun simplifyPathPoints(
+    fullPath: List<PathPoint>,
+    toleranceMeters: Double
+): List<PathPoint> {
+    if (fullPath.size <= 2 || !toleranceMeters.isFinite() || toleranceMeters <= 0.0) {
+        return fullPath
+    }
+    val keep = BooleanArray(fullPath.size)
+    keep[0] = true
+    keep[fullPath.lastIndex] = true
+    val stack = ArrayDeque<Pair<Int, Int>>()
+    stack.addLast(0 to fullPath.lastIndex)
+
+    while (stack.isNotEmpty()) {
+        val (startIdx, endIdx) = stack.removeLast()
+        if (endIdx - startIdx <= 1) continue
+        val (maxIdx, maxDist) = findFarthestVertex(fullPath, startIdx, endIdx)
+        if (maxIdx != -1 && maxDist > toleranceMeters) {
+            keep[maxIdx] = true
+            stack.addLast(startIdx to maxIdx)
+            stack.addLast(maxIdx to endIdx)
+        }
+    }
+
+    val result = ArrayList<PathPoint>(fullPath.size.coerceAtMost(MAX_SIMPLIFIED_INITIAL_CAPACITY))
+    for (i in fullPath.indices) {
+        if (keep[i]) result.add(fullPath[i])
+    }
+    return result
 }

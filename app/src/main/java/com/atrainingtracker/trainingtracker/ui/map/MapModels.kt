@@ -648,28 +648,61 @@ data class MapCluster(
     override val pattern: List<com.google.android.gms.maps.model.PatternItem>? get() = null
 }
 
-private val sClusterLatLngCache = java.util.concurrent.ConcurrentHashMap<String, List<LatLng>>()
+internal object ClusterLatLngCache {
+    internal const val MAX_ENTRIES = 128
+
+    private val cache = object : LinkedHashMap<String, List<LatLng>>(16, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<LatLng>>?): Boolean =
+            size > MAX_ENTRIES
+    }
+
+    @Synchronized
+    fun getOrPut(key: String, decoder: (String) -> List<LatLng>): List<LatLng> {
+        cache[key]?.let { return it }
+        val decoded = decoder(key)
+        if (decoded.isNotEmpty()) {
+            cache[key] = decoded
+        }
+        return decoded
+    }
+
+    @Synchronized
+    fun clear() {
+        cache.clear()
+    }
+
+    @androidx.annotation.VisibleForTesting
+    @Synchronized
+    fun size(): Int = cache.size
+}
+
+internal fun clearClusterLatLngCache() {
+    ClusterLatLngCache.clear()
+}
 
 /**
  * Extension function to convert a [WorkoutCluster] into a Map-ready Cluster ([MapCluster]).
  * Decodes the representative polyline (authoritative routePolyline or first previewPath)
- * with referential coordinate memoization per REQ-MAP-051.2.
+ * with referential coordinate memoization per REQ-MAP-051.2 and bounded LRU eviction (REQ-STB-053.3).
  */
 fun WorkoutCluster.toMapCluster(
-    cache: java.util.concurrent.ConcurrentMap<String, List<LatLng>> = sClusterLatLngCache,
+    cache: java.util.concurrent.ConcurrentMap<String, List<LatLng>>? = null,
     stats: WorkoutClusterStats? = null
 ): MapCluster? {
     val repPolyline = this.routePolyline?.takeIf { it.isNotEmpty() } ?: this.previewPaths.firstOrNull() ?: return null
-    val latLngList = cache.computeIfAbsent(repPolyline) { poly ->
+    val decodeSafe: (String) -> List<LatLng> = { poly ->
         try {
             PolyUtil.decode(poly)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
-    if (latLngList.isEmpty()) return null
-
-    return MapCluster(
+    val latLngList = if (cache != null) {
+        cache.computeIfAbsent(repPolyline, decodeSafe)
+    } else {
+        ClusterLatLngCache.getOrPut(repPolyline, decodeSafe)
+    }
+    return if (latLngList.isEmpty()) null else MapCluster(
         id = this.id,
         name = this.name,
         bSportType = this.bSportType,

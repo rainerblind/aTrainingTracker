@@ -187,7 +187,10 @@ internal object WorkoutPausePillIconCache {
         pauseType: WorkoutPauseType,
         durationLabel: String,
         isDark: Boolean,
-        isSelected: Boolean
+        isSelected: Boolean,
+        descriptorFactory: (Bitmap) -> BitmapDescriptor? = { bmp ->
+            runCatching { BitmapDescriptorFactory.fromBitmap(bmp) }.getOrNull()
+        }
     ): BitmapDescriptor? {
         val density = context.resources.displayMetrics.density.coerceAtLeast(1f)
         val key = CacheKey(
@@ -199,7 +202,11 @@ internal object WorkoutPausePillIconCache {
         )
         cache[key]?.let { return it }
         val bitmap = renderPillBitmap(density, pauseType, durationLabel, isDark, isSelected)
-        val descriptor = runCatching { BitmapDescriptorFactory.fromBitmap(bitmap) }.getOrNull()
+        val descriptor = try {
+            descriptorFactory(bitmap)
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
         if (descriptor != null) {
             cache[key] = descriptor
         }

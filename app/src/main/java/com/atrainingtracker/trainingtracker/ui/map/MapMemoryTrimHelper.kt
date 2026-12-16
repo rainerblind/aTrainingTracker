@@ -64,6 +64,7 @@ object MapMemoryTrimHelper {
         RadarPassMarkerIconCache.clear()
         WorkoutPausePillIconCache.clear()
         WorkoutPhotoMarkerIconCache.clear()
+        clearClusterLatLngCache()
         return true
     }
 
@@ -79,5 +80,6 @@ object MapMemoryTrimHelper {
         RadarPassMarkerIconCache.clear()
         WorkoutPausePillIconCache.clear()
         WorkoutPhotoMarkerIconCache.clear()
+        clearClusterLatLngCache()
     }
 }
