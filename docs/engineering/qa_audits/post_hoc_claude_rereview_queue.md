@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.13  
+**Version**: 1.0.14  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -161,7 +161,8 @@
 | P1 | `ATT-10541` | `47df2fc3` | 2026-12-15 | `severity-major` · Guard BANALService.onDestroy() FootPodCalibrationSessionCoordinator cleanup against null base context | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `69e7ed2a-da28-4205-a988-b5044352848f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10545` | `49d4456d` | 2026-12-15 | `severity-major` · Foot Pod multi-second saturation spikes (9.0 m/s) bypass Live EKF and ERTS outlier gating, causing 46 m overshoot and 7.83 m/s smoothed s... | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `c77bf091-97f5-43bb-8823-b06a02e40376`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10483` | `13d931ee` | 2026-12-15 | `severity-major` · Smartphone waist-belt GROUND_CONTACT_BALANCE never latches on gyro-equipped phones (Mode B unreachable under GAME_ROTATION_VECTOR, Mode A... | `anthropic_upstream_outage` (probe `38f6d048-33c0-4ac0-b0a1-8fdaf7724b27`, rev `0ac59690-6765-4f52-98ef-a42e3a2bbb19`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
-| P2 | `ATT-10579` | `Pending merge` | 2026-12-16 | `tier-a` · Use rear-frame trail-tangent heading in RadarPoseTrailBuffer to reject handlebar steering wobble at long range | `anthropic_upstream_outage` (probe `1e837dd2-b88a-4d04-a9a9-3443c4603cb8`, rev `630f2749-e590-458e-ac80-6680328e5a0a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10579` | `18601e98` | 2026-12-16 | `tier-a` · Use rear-frame trail-tangent heading in RadarPoseTrailBuffer to reject handlebar steering wobble at long range | `anthropic_upstream_outage` (probe `1e837dd2-b88a-4d04-a9a9-3443c4603cb8`, rev `630f2749-e590-458e-ac80-6680328e5a0a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10566` | `Pending merge` | 2026-12-16 | `severity-major` · Process-Escape: OfflineTelemetryReplayHarnessTest#tstFil085_4 fails on newly added 2026-12-12_135458.phone_raw.csv.gz (ERTS 9412.59 m vs... | `anthropic_upstream_outage` (probe `59ea0567-2165-491a-9912-34e8f200a50c`, rev `3dd65845-a9b4-489d-bf4b-6f9e5ccc4e88`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -182,3 +183,4 @@
 | `1.0.10` | 2026-12-15 | Schicht Coordinator (`ATT-10565`) | `ATT-10565` | Updated merged `ATT-10480` @ `22b86802` (`tier-a` `P1`, `anthropic_upstream_outage` Pass 2 `7fe51e18` via 60-min circuit-breaker probe `ab7f6cd2`). |
 | `1.0.12` | 2026-12-15 | Schicht Coordinator (`ATT-10569`) | `ATT-10569` | Updated merged SHAs for Schicht `2026-12-15_01_Früh` (`572`) `tier-a` controlled `anthropic_upstream_outage` fallbacks (`ATT-10546` @ `805a7680`, `ATT-10541` @ `47df2fc3`, `ATT-10545` @ `49d4456d`) and restored merged `ATT-10548` @ `a63fb34d` (`P2`, fresh 3-min parallel probe `fce48729`, Pass 2 rev `413b281a`). |
 | `1.0.13` | 2026-12-15 | Schicht Coordinator (`ATT-10577`) | `ATT-10577` | Recorded merged SHA for Schicht `2026-12-15_02_Spät` (`573`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10483` @ `13d931ee`, `P1`, fresh 3-min parallel probe `38f6d048` / `51d08f06`, rev `0ac59690`). |
+| `1.0.14` | 2026-12-16 | Schicht Coordinator (`ATT-10602`) | `ATT-10602` | Recorded merged SHA for Schicht `2026-12-15_03_Nacht` (`574`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10579` @ `18601e98`, `P2`, fresh 3-min parallel probe `1e837dd2` / `81d6e3bf`, rev `630f2749`) and queued `ATT-10566` (`Pending merge`, `P1`, fresh 3-min parallel probe `59ea0567` / `50e808ac`, rev `3dd65845`, frozen post-`05:00` for `2026-12-16_01_Früh` merge). |
