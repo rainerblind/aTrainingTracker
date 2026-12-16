@@ -742,4 +742,59 @@ class OfflineMapPeriodMutedThemeTest {
             return false
         }
     }
+
+    @Tst("TST-MAP-087.6")
+    @Test
+    fun mutedProviderReload_passesLastObservedMutedDarkModeIndependentlyOfStandardMode_tstMap087_6() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        val standardProvider = MapsforgeOfflineTileProvider(
+            tileSize = 256,
+            isMutedTheme = false,
+            engineFactory = { _, _, _, _ -> null }
+        )
+        val mutedProvider = MapsforgeOfflineTileProvider(
+            tileSize = 256,
+            isMutedTheme = true,
+            engineFactory = { _, _, _, _ -> null }
+        )
+        OfflineMapTileProviderManager.resetForTesting(
+            customProvider = standardProvider,
+            customMutedProvider = mutedProvider
+        )
+        try {
+            // Standard slot observes Light (isDark = false), while Muted slot observes Dark (isDark = true)
+            OfflineMapTileProviderManager.syncRenderTheme(
+                context = context,
+                isDark = false,
+                sdkInt = 0,
+                useMutedTheme = false
+            )
+            OfflineMapTileProviderManager.syncRenderTheme(
+                context = context,
+                isDark = true,
+                sdkInt = 0,
+                useMutedTheme = true
+            )
+
+            // Trigger reload(renderTheme = null) and runWithClosedHandles(): muted slot MUST stay Dark
+            OfflineMapTileProviderManager.reload(context = context, renderTheme = null, sdkInt = 0)
+            assertEquals(
+                OfflineMapThemeManager.resolvePeriodMutedTheme(context, isDark = true).themeKey,
+                OfflineMapTileProviderManager.getActiveThemeKey(useMutedTheme = true)
+            )
+            assertTrue(
+                "Muted provider reload MUST propagate lastObservedMutedDarkMode=true (not standard false)",
+                mutedProvider.activeIsDark
+            )
+            assertFalse(standardProvider.activeIsDark)
+
+            OfflineMapTileProviderManager.runWithClosedHandles(context = context, sdkInt = 0) { true }
+            assertTrue(
+                "runWithClosedHandles reload MUST preserve lastObservedMutedDarkMode=true on muted slot",
+                mutedProvider.activeIsDark
+            )
+        } finally {
+            OfflineMapTileProviderManager.resetForTesting()
+        }
+    }
 }

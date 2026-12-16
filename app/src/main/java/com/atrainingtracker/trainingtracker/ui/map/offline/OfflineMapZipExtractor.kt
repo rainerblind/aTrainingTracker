@@ -92,6 +92,7 @@ internal object OfflineMapZipExtractor {
     const val EXTRACT_TMP_EXTENSION: String = ".extract.tmp"
     const val MAX_ZIP_ENTRIES: Int = 64
     const val MAX_EXTRACTED_MAP_BYTES: Long = 4L * 1024L * 1024L * 1024L
+    const val MAX_SKIPPED_ENTRY_BYTES: Long = 16L * 1024L * 1024L
     const val MIN_RATIO_FLOOR_BYTES: Long = 64L * 1024L * 1024L
     const val MAX_COMPRESSION_RATIO: Long = 12L
 
@@ -110,6 +111,7 @@ internal object OfflineMapZipExtractor {
         val mapsDir: File,
         val extractTmp: File,
         val maxBytesAllowed: Long,
+        val maxSkippedBytesAllowed: Long,
         val availableBytesProvider: (File) -> Long,
         val isExplicitlyCancelled: () -> Boolean,
         val isStopped: () -> Boolean
@@ -187,7 +189,8 @@ internal object OfflineMapZipExtractor {
         availableBytesProvider: (File) -> Long = OfflineMapStorage::getAvailableBytes,
         maxExtractedBytesOverride: Long? = null,
         isExplicitlyCancelled: () -> Boolean = { false },
-        isStopped: () -> Boolean = { false }
+        isStopped: () -> Boolean = { false },
+        maxSkippedBytesOverride: Long? = null
     ): OfflineMapZipExtractionOutcome {
         val sanitized = OfflineMapStorage.sanitizeMapFileName(safeFileName)
         val extractTmp = extractTmpFileFor(mapsDir, sanitized)
@@ -196,10 +199,13 @@ internal object OfflineMapZipExtractor {
 
         val maxBytesAllowed = (maxExtractedBytesOverride ?: computeMaxAllowedExtractedBytes(zipFile.length()))
             .coerceIn(1L, MAX_EXTRACTED_MAP_BYTES)
+        val maxSkippedBytesAllowed = (maxSkippedBytesOverride ?: MAX_SKIPPED_ENTRY_BYTES)
+            .coerceIn(1L, MAX_SKIPPED_ENTRY_BYTES)
         val session = ExtractionSession(
             mapsDir = mapsDir,
             extractTmp = extractTmp,
             maxBytesAllowed = maxBytesAllowed,
+            maxSkippedBytesAllowed = maxSkippedBytesAllowed,
             availableBytesProvider = availableBytesProvider,
             isExplicitlyCancelled = isExplicitlyCancelled,
             isStopped = isStopped
@@ -241,41 +247,63 @@ internal object OfflineMapZipExtractor {
         session: ExtractionSession
     ): OfflineMapZipExtractionOutcome {
         var scannedEntries = 0
-        var extractedSuccess: OfflineMapZipExtractionOutcome.Success? = null
-        var terminalFailure: OfflineMapZipExtractionOutcome? = null
+        var remainingSkipBudget = session.maxSkippedBytesAllowed
+        var outcome: OfflineMapZipExtractionOutcome? = null
 
         ZipInputStream(BufferedInputStream(FileInputStream(zipFile), COPY_BUFFER_BYTES)).use { zis ->
             var entry = zis.nextEntry
-            while (entry != null && terminalFailure == null) {
+            while (entry != null && outcome == null) {
                 scannedEntries++
-                val stepFailure = evaluateEntry(
-                    entry = entry,
-                    scannedEntries = scannedEntries,
-                    alreadyExtracted = extractedSuccess != null,
-                    zis = zis,
-                    session = session
-                )
-                when (stepFailure) {
-                    is OfflineMapZipExtractionOutcome.Success -> {
-                        extractedSuccess = stepFailure
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                    null -> {
-                        zis.closeEntry()
-                        entry = zis.nextEntry
-                    }
-                    else -> {
-                        // Never call closeEntry() on abort/zip-bomb/cancel/stop: it drains the entry!
-                        terminalFailure = stepFailure
-                    }
+                // Stop immediately on Success or abort/cancel/stop without calling closeEntry()
+                outcome = evaluateEntry(entry, scannedEntries, alreadyExtracted = false, zis, session)
+                if (outcome == null) {
+                    val (skipped, skipAbort) = skipEntryBounded(entry, zis, session, remainingSkipBudget)
+                    remainingSkipBudget = (remainingSkipBudget - skipped).coerceAtLeast(0L)
+                    outcome = skipAbort
+                }
+                if (outcome == null) {
+                    zis.closeEntry()
+                    entry = zis.nextEntry
                 }
             }
         }
+        return outcome ?: OfflineMapZipExtractionOutcome.InvalidArchive("Archive contained no .map entry")
+    }
 
-        return terminalFailure
-            ?: extractedSuccess
-            ?: OfflineMapZipExtractionOutcome.InvalidArchive("Archive contained no .map entry")
+    @Throws(IOException::class)
+    private fun skipEntryBounded(
+        entry: ZipEntry,
+        zis: ZipInputStream,
+        session: ExtractionSession,
+        remainingSkipBudget: Long
+    ): Pair<Long, OfflineMapZipExtractionOutcome?> {
+        var skipped = 0L
+        var abort: OfflineMapZipExtractionOutcome? = when {
+            entry.isDirectory -> null
+            entry.size >= 0L && entry.size > remainingSkipBudget ->
+                OfflineMapZipExtractionOutcome.InvalidArchive("Skipped ZIP entry '${entry.name}' exceeds skip budget")
+            else -> null
+        }
+        val buffer = if (!entry.isDirectory && abort == null) ByteArray(COPY_BUFFER_BYTES) else null
+        var done = buffer == null
+        while (!done && abort == null) {
+            abort = checkSkipLoopCancelledOrStopped(session)
+            val read = if (abort == null) zis.read(buffer!!) else -1
+            done = abort == null && read < 0
+            if (abort == null && read > 0) {
+                skipped += read.toLong()
+                if (skipped > remainingSkipBudget) {
+                    abort = OfflineMapZipExtractionOutcome.InvalidArchive("Skipped ZIP entries exceeded budget")
+                }
+            }
+        }
+        return skipped to abort
+    }
+
+    private fun checkSkipLoopCancelledOrStopped(session: ExtractionSession): OfflineMapZipExtractionOutcome? = when {
+        session.isExplicitlyCancelled() -> OfflineMapZipExtractionOutcome.Cancelled
+        session.isStopped() -> OfflineMapZipExtractionOutcome.Stopped
+        else -> null
     }
 
     @Throws(IOException::class)
@@ -522,11 +550,13 @@ internal object OfflineMapZipExtractor {
                 "Downloaded file failed Mapsforge binary header validation"
             )
         } else if (!installed) {
+            // Transient atomic-install failure: delete only temp extract file (never the completed
+            // .part/.part.meta archive) and return retriable Interrupted so WorkManager retries install.
             if (sourceFile != files.partFile) deleteQuietly(sourceFile)
-            OfflineMapPartialDownloadStore.deletePartialArtifacts(files.partFile, files.metaFile)
-            OfflineMapDownloadOutcome.Failure(
+            OfflineMapDownloadOutcome.Interrupted(
                 OfflineMapDownloadWorker.ERR_IO_ERROR,
-                "Atomic move from ${sourceFile.name} to ${files.targetFile.name} failed"
+                "Atomic move from ${sourceFile.name} to ${files.targetFile.name} failed; preserved partial archive",
+                retriable = true
             )
         } else {
             if (sourceFile != files.partFile) deleteQuietly(sourceFile)

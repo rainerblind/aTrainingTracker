@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.map
 
 import android.util.Log
 import androidx.activity.compose.BackHandler
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import kotlinx.coroutines.CancellationException
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -343,13 +344,7 @@ internal fun MapScreenWithTrackContent(
     val initialBounds = remember(targetLocationId, uiState.knownLocations) {
         if (targetLocationId != null && targetLocationId > 0) {
             val loc = resolveKnownLocationById(viewModel, uiState.knownLocations, targetLocationId)
-            if (loc != null) {
-                val delta = 0.005 // ~500m window
-                LatLngBounds(
-                    LatLng(loc.latLng.latitude - delta, loc.latLng.longitude - delta),
-                    LatLng(loc.latLng.latitude + delta, loc.latLng.longitude + delta)
-                )
-            } else null
+            loc?.let { resolveKnownLocationInitialBounds(it.latLng) }
         } else null
     }
 
@@ -865,20 +860,13 @@ fun ClusterOnMapSheet(
     val enabledMarkerTypes by clustersViewModel.enabledMarkerTypes.collectAsStateWithLifecycle()
 
     val clusterBounds = remember(resolvedCluster, cluster.latLngs) {
-        if (resolvedCluster.minLat != null && resolvedCluster.maxLat != null && resolvedCluster.minLng != null && resolvedCluster.maxLng != null) {
-            LatLngBounds(
-                LatLng(resolvedCluster.minLat, resolvedCluster.minLng),
-                LatLng(resolvedCluster.maxLat, resolvedCluster.maxLng)
-            )
-        } else if (cluster.latLngs.isNotEmpty()) {
-            val builder = LatLngBounds.builder()
-            cluster.latLngs.forEach { builder.include(it) }
-            try {
-                builder.build()
-            } catch (e: Exception) {
-                null
-            }
-        } else null
+        resolveClusterMapBounds(
+            minLat = resolvedCluster.minLat,
+            minLng = resolvedCluster.minLng,
+            maxLat = resolvedCluster.maxLat,
+            maxLng = resolvedCluster.maxLng,
+            latLngs = cluster.latLngs
+        )
     }
 
     val startLabel = stringResource(R.string.start)
@@ -899,7 +887,9 @@ fun ClusterOnMapSheet(
     ) {
         val list = mutableListOf<LocationMarker>()
 
-        if (enabledMarkerTypes.contains(ClusterMarkerType.START)) {
+        if (enabledMarkerTypes.contains(ClusterMarkerType.START) &&
+            GeoUtils.isValidGpsCoordinate(resolvedCluster.startLat, resolvedCluster.startLng)
+        ) {
             list.add(
                 LocationMarker(
                     position = LatLng(resolvedCluster.startLat, resolvedCluster.startLng),
@@ -911,7 +901,9 @@ fun ClusterOnMapSheet(
             )
         }
 
-        if (enabledMarkerTypes.contains(ClusterMarkerType.END)) {
+        if (enabledMarkerTypes.contains(ClusterMarkerType.END) &&
+            GeoUtils.isValidGpsCoordinate(resolvedCluster.endLat, resolvedCluster.endLng)
+        ) {
             list.add(
                 LocationMarker(
                     position = LatLng(resolvedCluster.endLat, resolvedCluster.endLng),
@@ -923,7 +915,9 @@ fun ClusterOnMapSheet(
             )
         }
 
-        if (enabledMarkerTypes.contains(ClusterMarkerType.DISTANCE)) {
+        if (enabledMarkerTypes.contains(ClusterMarkerType.DISTANCE) &&
+            GeoUtils.isValidGpsCoordinate(resolvedCluster.maxDispLat, resolvedCluster.maxDispLng)
+        ) {
             list.add(
                 LocationMarker(
                     position = LatLng(resolvedCluster.maxDispLat, resolvedCluster.maxDispLng),
@@ -936,7 +930,9 @@ fun ClusterOnMapSheet(
         }
 
         if (enabledMarkerTypes.contains(ClusterMarkerType.ALTITUDE_MIN)) {
-            resolvedCluster.minAltLatLng?.let { minAltPos ->
+            resolvedCluster.minAltLatLng
+                ?.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+                ?.let { minAltPos ->
                 list.add(
                     LocationMarker(
                         position = minAltPos,
@@ -950,7 +946,9 @@ fun ClusterOnMapSheet(
         }
 
         if (enabledMarkerTypes.contains(ClusterMarkerType.ALTITUDE_MAX)) {
-            resolvedCluster.maxAltLatLng?.let { maxAltPos ->
+            resolvedCluster.maxAltLatLng
+                ?.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+                ?.let { maxAltPos ->
                 list.add(
                     LocationMarker(
                         position = maxAltPos,
@@ -1060,3 +1058,42 @@ fun ClusterOnMapSheet(
         modifier = modifier
     )
 }
+
+private const val DEFAULT_KNOWN_LOC_DELTA_DEG = 0.005
+private const val MAP_MAX_LAT_DEG = 90.0
+private const val MAP_HALF_CIRCLE_DEG = 180.0
+private const val MAP_FULL_CIRCLE_DEG = 360.0
+
+internal fun resolveKnownLocationInitialBounds(
+    latLng: LatLng,
+    delta: Double = DEFAULT_KNOWN_LOC_DELTA_DEG
+): LatLngBounds? {
+    if (!GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude)) return null
+    val safeDelta = if (delta.isFinite() && delta > 0.0) delta else DEFAULT_KNOWN_LOC_DELTA_DEG
+    val swLat = (latLng.latitude - safeDelta).coerceIn(-MAP_MAX_LAT_DEG, MAP_MAX_LAT_DEG)
+    val neLat = (latLng.latitude + safeDelta).coerceIn(swLat, MAP_MAX_LAT_DEG)
+    val swLng = (((latLng.longitude - safeDelta) + MAP_HALF_CIRCLE_DEG) % MAP_FULL_CIRCLE_DEG +
+        MAP_FULL_CIRCLE_DEG) % MAP_FULL_CIRCLE_DEG - MAP_HALF_CIRCLE_DEG
+    val neLng = (((latLng.longitude + safeDelta) + MAP_HALF_CIRCLE_DEG) % MAP_FULL_CIRCLE_DEG +
+        MAP_FULL_CIRCLE_DEG) % MAP_FULL_CIRCLE_DEG - MAP_HALF_CIRCLE_DEG
+    return LatLngBounds(LatLng(swLat, swLng), LatLng(neLat, neLng))
+}
+
+internal fun resolveClusterMapBounds(
+    minLat: Double?,
+    minLng: Double?,
+    maxLat: Double?,
+    maxLng: Double?,
+    latLngs: List<LatLng>
+): LatLngBounds? = buildValidatedBounds(minLat = minLat, minLng = minLng, maxLat = maxLat, maxLng = maxLng)
+    ?: run {
+        val builder = LatLngBounds.builder()
+        var validCount = 0
+        latLngs.forEach { pt ->
+            if (GeoUtils.isValidGpsCoordinate(pt.latitude, pt.longitude)) {
+                builder.include(pt)
+                validCount++
+            }
+        }
+        if (validCount == 0) null else runCatching { builder.build() }.getOrNull()
+    }

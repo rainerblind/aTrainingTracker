@@ -320,6 +320,89 @@ class OfflineMapZipExtractorTest {
         assertFalse(OfflineMapPartialDownloadStore.partFileFor(mapsDir, bayern.fileName).exists())
     }
 
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun finalizeDownloadedPart_preservesPartAndReturnsRetriableInterruptedOnTransientInstallFailure_tstMap087_3() {
+        val mapsDir = File(tempFolder.root, "maps_install_retry").apply { mkdirs() }
+        val bayern = OfflineMapCatalog.findById("de_bayern")!!
+        val mapBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(version = 4)
+        val zipBytes = buildZipBytes(mapOf("Freizeitkarte_BAYERN.map" to mapBytes))
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, bayern.fileName).apply { writeBytes(zipBytes) }
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, bayern.fileName)
+        val targetFile = File(mapsDir, bayern.fileName)
+        assertTrue(
+            OfflineMapPartialDownloadStore.writeMeta(
+                metaFile,
+                OfflineMapPartialMeta(bayern.downloadUrl, "\"etag-1\"", null, zipBytes.size.toLong())
+            )
+        )
+
+        val outcome = OfflineMapZipExtractor.finalizeDownloadedPart(
+            url = bayern.downloadUrl,
+            files = OfflineMapPartFiles(mapsDir, bayern.fileName, partFile, metaFile, targetFile),
+            callbacks = OfflineMapPartCallbacks(
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                onProgress = { _, _ -> },
+                isExplicitlyCancelled = { false },
+                isStopped = { false },
+                onAtomicInstall = { _, _ -> false }
+            )
+        )
+        assertTrue("Expected retriable Interrupted, got $outcome", outcome is OfflineMapDownloadOutcome.Interrupted)
+        assertTrue((outcome as OfflineMapDownloadOutcome.Interrupted).retriable)
+        assertTrue("Completed .part archive MUST be preserved on transient install failure", partFile.exists())
+        assertTrue(".part.meta sidecar MUST be preserved on transient install failure", metaFile.exists())
+        assertFalse("Temp .extract.tmp MUST be cleaned up", OfflineMapZipExtractor.extractTmpFileFor(mapsDir, bayern.fileName).exists())
+    }
+
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun zipExtractor_stopsAfterMapWithoutDrainingTrailingBombAndBoundsPreMapSkip_tstMap087_3() {
+        val mapsDir = File(tempFolder.root, "maps_zip_bounds").apply { mkdirs() }
+        val mapBytes = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(version = 4)
+
+        // 1. Trailing oversized entry after .map must NOT be drained or fail extraction
+        val trailingZip = File(tempFolder.root, "trailing_bomb.zip").apply {
+            writeBytes(
+                buildZipBytes(
+                    linkedMapOf(
+                        "Freizeitkarte_BAYERN.map" to mapBytes,
+                        "../trailing_not_scanned.bin" to ByteArray(512 * 1024)
+                    )
+                )
+            )
+        }
+        val trailingOutcome = OfflineMapZipExtractor.extractSingleMapToTemp(
+            zipFile = trailingZip,
+            mapsDir = mapsDir,
+            safeFileName = "bayern_trailing.map",
+            availableBytesProvider = { 512L * 1024L * 1024L }
+        )
+        assertTrue("Extraction must stop immediately after .map, got $trailingOutcome", trailingOutcome is OfflineMapZipExtractionOutcome.Success)
+        assertArrayEquals(mapBytes, (trailingOutcome as OfflineMapZipExtractionOutcome.Success).extractedFile.readBytes())
+
+        // 2. Pre-.map oversized junk entry exceeding skip budget must abort as InvalidArchive without draining
+        val preBombZip = File(tempFolder.root, "pre_bomb.zip").apply {
+            writeBytes(
+                buildZipBytes(
+                    linkedMapOf(
+                        "readme_bomb.txt" to ByteArray(128 * 1024),
+                        "Freizeitkarte_BAYERN.map" to mapBytes
+                    )
+                )
+            )
+        }
+        val preOutcome = OfflineMapZipExtractor.extractSingleMapToTemp(
+            zipFile = preBombZip,
+            mapsDir = mapsDir,
+            safeFileName = "bayern_pre.map",
+            availableBytesProvider = { 512L * 1024L * 1024L },
+            maxSkippedBytesOverride = 32L * 1024L
+        )
+        assertTrue("Oversized pre-.map skipped entry must abort as InvalidArchive, got $preOutcome", preOutcome is OfflineMapZipExtractionOutcome.InvalidArchive)
+        assertFalse(OfflineMapZipExtractor.extractTmpFileFor(mapsDir, "bayern_pre.map").exists())
+    }
+
     private fun buildZipBytes(entries: Map<String, ByteArray>): ByteArray {
         val baos = ByteArrayOutputStream()
         ZipOutputStream(baos).use { zos ->

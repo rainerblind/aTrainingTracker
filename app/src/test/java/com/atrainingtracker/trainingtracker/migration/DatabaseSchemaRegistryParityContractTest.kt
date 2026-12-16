@@ -132,10 +132,18 @@ class DatabaseSchemaRegistryParityContractTest {
 
     private fun discoverProductionSqliteOpenHelpers(): List<Class<out SQLiteOpenHelper>> {
         val root = getProjectRoot()
-        val classRoots = listOf(
-            File(root, "app/build/tmp/kotlin-classes/debug"),
-            File(root, "app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes")
+        val flavorRoots = listOf(
+            File(root, "app/build/tmp/kotlin-classes/playDebug"),
+            File(root, "app/build/intermediates/javac/playDebug/compilePlayDebugJavaWithJavac/classes"),
+            File(root, "app/build/tmp/kotlin-classes/opensourceDebug"),
+            File(root, "app/build/intermediates/javac/opensourceDebug/compileOpensourceDebugJavaWithJavac/classes")
         ).filter { it.isDirectory }
+        val classRoots = flavorRoots.ifEmpty {
+            listOf(
+                File(root, "app/build/tmp/kotlin-classes/debug"),
+                File(root, "app/build/intermediates/javac/debug/compileDebugJavaWithJavac/classes")
+            ).filter { it.isDirectory }
+        }
 
         assertTrue("Expected compiled debug class directories to exist", classRoots.isNotEmpty())
 

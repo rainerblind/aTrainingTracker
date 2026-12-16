@@ -64,6 +64,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.routes.WaypointType
 import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_COMPACT_DOT_DIAMETER_DP
 import com.atrainingtracker.trainingtracker.ui.map.PREVIEW_COMPACT_DOT_RING_WIDTH_DP
@@ -88,6 +89,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.util.Collections
 import kotlin.coroutines.coroutineContext
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /** Compose test tag identifying the zero-OpenGL Offline OSM preview surface (`REQ-MAP-078.4`). */
@@ -239,20 +241,20 @@ internal object OfflineOsmPreviewMarkerCache {
     fun size(): Int = cache.size
 }
 
-private data class PreparedPreviewPath(
+internal data class PreparedPreviewPath(
     val path: Path,
     val color: Color,
     val stroke: Stroke,
     val casingColor: Color? = null,
     val casingStroke: Stroke? = null
 )
-private data class PreparedCompactDot(
+internal data class PreparedCompactDot(
     val fillColor: Color,
     val ringColor: Color,
     val fillRadiusPx: Float,
     val outerRadiusPx: Float
 )
-private data class PreparedPreviewMarker(
+internal data class PreparedPreviewMarker(
     val offset: Offset,
     val bitmap: ImageBitmap?,
     val anchorBottomCenter: Boolean,
@@ -422,7 +424,7 @@ private fun preparePreviewMarkers(
     density: Float
 ): List<PreparedPreviewMarker> =
     if (viewport == null || markers.isEmpty()) emptyList()
-    else markers.map { buildPreparedMarker(viewport, it, context, density) }
+    else markers.mapNotNull { buildPreparedMarker(viewport, it, context, density) }
 
 private fun DrawScope.drawTileLayer(
     viewport: OfflineOsmPreviewViewport,
@@ -572,18 +574,42 @@ private suspend fun fetchOverlayTiles(
     return result
 }
 
-private fun buildPreparedPath(
+private const val PREVIEW_WRAP_VIEWPORT_FRACTION = 0.5f
+private const val PREVIEW_ANTIMERIDIAN_JUMP_DEG = 180.0
+
+private fun tracePreparedPath(
+    viewport: OfflineOsmPreviewViewport,
+    points: List<LatLng>,
+    path: Path
+): Boolean {
+    var prevPt: LatLng? = null
+    var prevOff: Offset? = null
+    var hasSegment = false
+    val wrapThresholdPx = viewport.widthPx.toFloat().coerceAtLeast(1f) * PREVIEW_WRAP_VIEWPORT_FRACTION
+    for (pt in points) {
+        val o = pt.takeIf { GeoUtils.isValidGpsCoordinate(it.latitude, it.longitude) }
+            ?.let { viewport.project(it) }?.takeIf { it.x.isFinite() && it.y.isFinite() }
+        if (o == null) {
+            prevPt = null; prevOff = null
+        } else {
+            val wraps = prevPt != null && prevOff != null &&
+                abs(pt.longitude - prevPt.longitude) > PREVIEW_ANTIMERIDIAN_JUMP_DEG &&
+                abs(o.x - prevOff.x) > wrapThresholdPx
+            if (prevPt == null || wraps) path.moveTo(o.x, o.y) else { path.lineTo(o.x, o.y); hasSegment = true }
+            prevPt = pt; prevOff = o
+        }
+    }
+    return hasSegment
+}
+
+internal fun buildPreparedPath(
     viewport: OfflineOsmPreviewViewport,
     poly: PreviewPolyline,
     density: Float,
     casingColor: Color
 ): PreparedPreviewPath? {
-    if (poly.points.size < MIN_POLYLINE_POINTS) return null
     val path = Path()
-    poly.points.forEachIndexed { idx, pt ->
-        val o = viewport.project(pt)
-        if (idx == 0) path.moveTo(o.x, o.y) else path.lineTo(o.x, o.y)
-    }
+    if (poly.points.size < MIN_POLYLINE_POINTS || !tracePreparedPath(viewport, poly.points, path)) return null
     val coreWidthPx = resolvePreviewPolylineCoreWidthPx(poly, density)
     val useRoundCaps = poly.roundCaps || poly.cased
     val stroke = if (useRoundCaps) Stroke(coreWidthPx, cap = StrokeCap.Round, join = StrokeJoin.Round)
@@ -604,13 +630,16 @@ private fun buildPreparedPath(
     )
 }
 
-private fun buildPreparedMarker(
+internal fun buildPreparedMarker(
     viewport: OfflineOsmPreviewViewport,
     marker: OfflineOsmPreviewMarker,
     context: Context,
     density: Float
-): PreparedPreviewMarker {
-    val offset = viewport.project(marker.position)
+): PreparedPreviewMarker? {
+    val offset = if (GeoUtils.isValidGpsCoordinate(marker.position.latitude, marker.position.longitude)) {
+        viewport.project(marker.position).takeIf { it.x.isFinite() && it.y.isFinite() }
+    } else null
+    if (offset == null) return null
     return when (marker) {
         is OfflineOsmPreviewMarker.SensorPin -> PreparedPreviewMarker(
             offset, OfflineOsmPreviewMarkerCache.getOrCreateSensorPin(

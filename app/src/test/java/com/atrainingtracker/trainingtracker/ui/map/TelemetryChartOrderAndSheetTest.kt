@@ -46,6 +46,7 @@ import com.atrainingtracker.trainingtracker.WorkoutDetailPreferences
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.settings.ProfileXAxisDomain
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionAvailability
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutDetailSectionType
@@ -597,6 +598,70 @@ class TelemetryChartOrderAndSheetTest {
         assertTrue(
             "Once DataStore confirms pendingOrder, subsequent external updates must sync into sheet",
             speedTopAfterExternalReset < hrTopAfterExternalReset
+        )
+    }
+
+    @Tst("TST-STB-052.4")
+    @Test
+    fun configSheet_externalOrderMismatchClearsPendingOrderWithoutPermanentLatch_tstStb052_4() {
+        val available = listOf(
+            TelemetryChartKind.SPEED_PACE,
+            TelemetryChartKind.SLOPE,
+            TelemetryChartKind.CADENCE,
+            TelemetryChartKind.POWER,
+            TelemetryChartKind.HEART_RATE
+        )
+        var externalOrder by mutableStateOf(DEFAULT_TELEMETRY_CHART_ORDER)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Surface {
+                    TelemetryChartsConfigSheetBody(
+                        availableKinds = available,
+                        chartOrder = externalOrder,
+                        hiddenCharts = emptySet(),
+                        isRunning = false,
+                        onToggleChartVisibility = {},
+                        // Simulate dropped/ignored persistence write
+                        onChartOrderChange = {},
+                        onResetOrder = {}
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // Drag HEART_RATE up so pendingOrder is set (but parent ignores callback)
+        composeTestRule.onNodeWithTag(TelemetryChartsConfigTestTags.dragHandle(TelemetryChartKind.HEART_RATE))
+            .performTouchInput {
+                val stepPx = with(composeTestRule.density) { 64.dp.toPx() }
+                down(center)
+                repeat(4) { moveBy(Offset(0f, -stepPx)) }
+                up()
+            }
+        composeTestRule.waitForIdle()
+
+        // An unrelated external chart order arrives (neither pendingOrder nor any emitted intermediate order)
+        val newExternalOrder = listOf(
+            TelemetryChartKind.POWER,
+            TelemetryChartKind.CADENCE,
+            TelemetryChartKind.SPEED_PACE,
+            TelemetryChartKind.SLOPE,
+            TelemetryChartKind.HEART_RATE
+        )
+        composeTestRule.runOnIdle {
+            externalOrder = newExternalOrder
+        }
+        composeTestRule.waitForIdle()
+
+        // Sheet MUST clear pendingOrder and reconcile to the new external order (POWER above HEART_RATE)
+        val powerTop = composeTestRule.onNodeWithTag(TelemetryChartsConfigTestTags.chartRow(TelemetryChartKind.POWER))
+            .getUnclippedBoundsInRoot().top
+        val hrTop = composeTestRule.onNodeWithTag(TelemetryChartsConfigTestTags.chartRow(TelemetryChartKind.HEART_RATE))
+            .getUnclippedBoundsInRoot().top
+        assertTrue(
+            "Mismatched external chartOrder must clear pendingOrder and place POWER ($powerTop) above HEART_RATE ($hrTop)",
+            powerTop < hrTop
         )
     }
 }

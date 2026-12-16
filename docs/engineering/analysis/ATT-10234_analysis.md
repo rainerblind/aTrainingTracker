@@ -1,0 +1,54 @@
+# Stage 1 Analysis: ATT-10234 — `ui/map/` Follow-Me Camera Hang/NaN, Null-Island/Antimeridian/0x0 Resilience, Bitmap/Cache Leaks & Aftermath ViewModel State Safety
+
+**Ticket**: [ATT-10234](https://rainerblind.atlassian.net/browse/ATT-10234) (`3 SP`, `Bug`, `severity-critical`, `tier-a`) | **Epic**: [ATT-235](https://rainerblind.atlassian.net/browse/ATT-235) | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-16_02_Spät` | **Branch**: `feature/ATT-10234` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-16
+
+---
+
+## 1. Problem Statement & Motivation
+KW50 Dual-Vendor Code Review of `ui/map/` (`ATT-10183`, `docs/engineering/code_reviews/2026-12-07_dual_vendor_code_review_ui_map.md`, base `dd3c4539`) identified 4 critical/major defect clusters (`G-11`–`G-14`) across 17 `ui/map/` files:
+1. **`G-11` [Critical]**: `MapBehaviors.stepFollowMeSmoothing` runs unbounded `while (diff < -180f)` / `while (diff > 180f)` loops (Main-Thread ANR on large finite floats like `1e20f`), non-finite `targetBearing`/`speedMps` poison `filteredBearing`/`activeZoom` with `NaN`, and 3 `LaunchedEffect` catch blocks swallow `CancellationException`.
+2. **`G-12` [Critical]**: Missing `§5.9` Null-Island `(0.0, 0.0)`, `NaN`/`±Infinity`, antimeridian, and `0x0` layout guards across 10 map bounds/projection/tile/bitmap/photo files, plus unguarded `bitmap.recycle()` and `Int` overflow in `PolylineHeatmapTileProvider`, polar `/0` and uncapped `densifyPath` OOM in `MapUtils`.
+3. **`G-13` [Major]**: Native-heap `Bitmap` & unbounded cache leaks in `WorkoutShareBottomSheet`, `WorkoutPausePillIconCache`, `RadarPassMarkerIconCache` (plus TOCTOU density race), `MapModels.sClusterLatLngCache` (omitted from `MapMemoryTrimHelper`), and `MapDetailLayout.executeSnapshotCaptureAndShare`.
+4. **`G-14` [Major]**: `TrackOnMapAftermathViewModel` swallows `CancellationException`/`Throwable`, leaves `PolyUtil.decode` unguarded, performs non-atomic `_uiState.value.copy(...)` mutations racing concurrent `climbs`/`knownLocations`, and drops vertices on duplicate coordinates via greedy `originalIdx` reconstruction.
+
+---
+
+## 2. Forensic Root Cause Analysis & Independent Peer Review (`ATT-3534`)
+Live verification against `sprint/2026-12-16_02_Spät` (`16fa2114`) confirmed all 4 clusters, mapped shifted line numbers (post-`ATT-10168`/`ATT-10235`), and uncovered sister hazards + Chesterton's Fence constraints:
+
+| Cluster | Live File & Verified Lines (`16fa2114`) | Confirmed Root Cause & Independent Peer-Review Findings |
+| :--- | :--- | :--- |
+| **`G-11`** | `MapBehaviors.kt:86,195,212-264,285-349,409-481` | `:305-306,314-315` `while` loops hang indefinitely on large finite floats (`1e20f - 360f == 1e20f`). `calculateFollowMeTargetZoom` (`:212-233`), `calculateFollowMeCameraTarget` (`:246-264`), `stepFollowMeSmoothing` (`:285-349`), and `followMeController` (`:412-479`) propagate `NaN`/`±Infinity` into `CameraPosition`. Catch blocks at `:86`, `:195`, `:474` swallow `CancellationException`. |
+| **`G-12`** | `MapBehaviors.kt:108-199,504-524`; `ATrainingTrackerMap.kt:535-544`; `LapSegmentUtils.kt:42-59,74-112,124-144`; `MapInitialLocationResolver.kt:94,108,122,128-132,161,169`; `PathPreviewMap.kt:162-204` (was `:137-156`); `offline/OfflineOsmPreviewCanvas.kt:575-647` (was `:427-437`); `MapScreenWithTrack.kt:343-354,867-925` (was `:330,840-854`); `PolylineHeatmapTileProvider.kt:91-106,156-250,303-308,367-471`; `MapUtils.kt:197,454,478,509-529,560-581,611-631`; `WorkoutPhotoMapLayer.kt:295-298,310-334` | `MapBoundsController` omits `GeoUtils.isValidGpsCoordinate` on `segments`/`routes`/`userPos`; `ScrubberController` breaks across antimeridian (`ne.lng < sw.lng`). `ATrainingTrackerMap:541-543` calls `map.moveCamera(newLatLngBounds)` unguarded before `0x0` layout. `LapSegmentUtils` allows `NaN` in `coerceAtLeast(0.0)`, `sliceLapSegment`, and Null-Island/polar overflow in `calculateLapBounds`. `MapInitialLocationResolver` checks exact `0.0` instead of `§5.9` `1e-5` epsilon (delegate to `GeoUtils`). `PathPreviewMap` admits `(0.0,0.0)` in `isValidCoordinate`/`buildValidatedBounds`. `OfflineOsmPreviewCanvas.buildPreparedPath`/markers omit `§5.9`/finite/antimeridian-jump breaks (keep `OfflineOsmPreviewProjection` pure for `(0,0)` Mercator tests). `MapScreenWithTrack` constructs unguarded `LatLngBounds` for `targetLocationId` & `ClusterOnMapSheet`. `PolylineHeatmapTileProvider` omits `§5.9` filter, `try/finally` around `bitmap.recycle()`, and pre-`toInt()` AABB clamping/antimeridian skip. `MapUtils` lacks `.coerceAtLeast(1)` on 4 bitmap factories, divides by `lonDegreeInMeters == 0` at poles, and has uncapped `densifyPath` OOM. `WorkoutPhotoMapLayer` linearly lerps/averages longitudes across `±180°`. |
+| **`G-13`** | `WorkoutShareBottomSheet.kt:108-136,202-240,339-396` (`TimeFilteredThumbnailGridItem` already excised in `ATT-10168`); `WorkoutPauseMapLayer.kt:201-206`; `RadarPassMarkerMath.kt:886-905`; `MapModels.kt:651-670` (was `:607`); `MapMemoryTrimHelper.kt:58-82`; `MapDetailLayout.kt:1412-1441` (was `:1419-1432`) | `WorkoutShareBottomSheet` never recycles decoded `photo`, overwritten/dismissed `composedBitmap`, or `UriThumbnailGridItem` bitmaps, and `composePhoto`/`Share` omit `try/finally` (stranding `isComposing=true`). `WorkoutPausePillIconCache` & `RadarPassMarkerIconCache` omit `try/finally` `bitmap.recycle()` after synchronous Binder-IPC `BitmapDescriptorFactory.fromBitmap()` (consistent with `WorkoutPhotoMapLayer:800-804`); `RadarPassMarkerIconCache` also has a TOCTOU density-change race. `sClusterLatLngCache` is unbounded `ConcurrentHashMap` missing from `MapMemoryTrimHelper`. `MapDetailLayout.executeSnapshotCaptureAndShare` leaks `hBmp`/`eBmp`/`aBmp`/`mapBitmap` on error/cancel/completion and catches `Throwable` instead of `Exception`. |
+| **`G-14`** | `TrackOnMapAftermathViewModel.kt:148,174,251-260,295,307-334,384,460,474,503-509,545,616` | Six `catch (_: Throwable)` / `runCatching` sites swallow `CancellationException`/`Error`. `:251-260` `PolyUtil.decode`/`decodeDoubles` unguarded (malformed polyline aborts Phases 3–8). `:506`, `:545`, `:616` use non-atomic `_uiState.value = _uiState.value.copy(...)` overwriting concurrent `climbs`/`knownLocations`. `:321-333` greedy `originalIdx` reconstruction drops vertices on duplicate/loop coords; replace with iterative index-based Douglas-Peucker preserving exact `PathPoint`s. |
+
+---
+
+## 3. Scope Boundaries & Complexity Assessment (`REQ-PRO-029`, `Rule 8.3`)
+* **Sizing & Tier**: `3 SP` (Fibonacci `<= 5 SP`, no split needed), `Bug`, `tier-a` (`severity-critical` Main-Thread ANR, crash, OOM, bitmap/cache leaks & state races in `ui/map/`).
+* **In-Scope**: Strictly remediate `G-11`–`G-14` across the 17 verified files with comprehensive unit + behavioral Compose UI tests.
+* **Out-of-Scope**: `G-01`–`G-10` (`ATT-10232`/`ATT-10233`), `G-15`–`G-18` (`ATT-10235`, merged), `G-19`–`G-27` (`ATT-10236`–`ATT-10238`). Zero `strings*.xml` edits (`0` UI string changes).
+
+---
+
+## 4. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`, §5.14)
+* **Target**: Net-new `REQ-STB-053` (`.1`–`.4`) / `TST-STB-053` in `docs/requirements/req_process_stability_part3.md` & `docs/tests/tst_process_stability_part2.md`.
+* **Preserved Existing Fences**: `REQ-MAP-049`/`050`/`052` (Follow-Me smoothing/hysteresis), `REQ-STB-027` (map memory trim & `WorkoutPhotoMapLayer:800-804` post-`fromBitmap` recycle), `REQ-MAP-051.2` (referential `toMapCluster` memoization), `REQ-REV-006.5` (`ATT-7316` `CancellationException` suppression of false share toasts), `REQ-MAP-069.3` (reactive `climbs`/`knownLocations`), `REQ-PER-038` (`ATT-10351` pre-simplification HRV preservation), and `OfflineOsmPreviewProjection` pure Mercator `(0.0, 0.0)` math.
+
+---
+
+## 5. Change-Request Impact Analysis (`REQ-PRO-064` / ASPICE SUP.10)
+* **Affected Requirements**: Adds `REQ-STB-053` (`.1`–`.4`) & `TST-STB-053` (`[Planned]`). **SYS.2/SYS.3 Impact (`REQ-PRO-131.4`)**: Derived (SW-only: `SYSREQ-TRK-008`, `SYSREQ-TRK-009`) — zero new sensors, RF protocols, HALs, permissions, FGS, or external APIs.
+* **Affected Architecture Elements**: 17 files in `ui/map/` (and `ui/map/offline/OfflineOsmPreviewCanvas.kt`). All 17 files are below the `1,500` LoC cap (highest: `MapDetailLayout.kt` at `1,441 / 1,500` LoC, `PathPreviewMap.kt` at `1,237 / 1,500`). Zero `docs/architecture/detailed_design/` core service/DB files affected.
+* **Verification Impact & Test Surface**: Targeted JVM + Robolectric Compose tests across `FollowMeSmoothingTest`, `FollowMeCameraTargetTest`, `MapBehaviorsTest`, `LapSegmentUtilsTest`, `MapInitialLocationResolverTest`, `PathPreviewMapBoundsTest`, `OfflineOsmPreviewCanvasComposeTest`, `PolylineHeatmapTileProviderTest`, `WorkoutPhotoMapLayerTest`, `WorkoutShareBottomSheetContractTest`, `WorkoutPauseMapUiTest`, `RadarPassMarkerMathTest`, `MapModelsTest`, `MapMemoryTrimHelperTest`, `MapDetailLayoutSnapshotContractTest`, `TrackOnMapAftermathViewModelTest`, plus new regression tests tagged `@Tst("TST-STB-053.*")`.
+* **Risk Assessment & Invariants**: **HIGH (`tier-a`)** — touches live Follow-Me camera loop, native `Bitmap` recycling, and aftermath ViewModel concurrency. Strict Code Lock (`Rule 4.1`) until Gate 3 `PASS`; `Bitmap.recycle()` in Compose strictly deferred to `DisposableEffect` / post-share `finally` so no active `ImageBitmap` is ever recycled while drawn; `0` public API removals; `0` string edits.
+
+---
+
+## 6. Architectural Strategy & High-Level Solution
+1. **`G-11`**: Replace `while` loops in `stepFollowMeSmoothing` with `O(1)` modulo angle wrapping (`Double` arithmetic), sanitize all non-finite bearing/speed/zoom/tilt inputs across `MapBehaviors.kt`, and rethrow `CancellationException` in all 3 `LaunchedEffect` catch blocks.
+2. **`G-12`**: Enforce `GeoUtils.isValidGpsCoordinate` (`§5.9`), finite/polar/antimeridian math, `0x0` layout catches, `try/finally` `bitmap.recycle()`, pre-`toInt()` AABB bounds, `.coerceAtLeast(1)` bitmap sizing, and capped `densifyPath` across all 10 files.
+3. **`G-13`**: Add safe `try/finally` + `DisposableEffect` (with in-flight share guard) bitmap recycling in `WorkoutShareBottomSheet`, `try/finally` `bitmap.recycle()` in `WorkoutPausePillIconCache`/`RadarPassMarkerIconCache` (with synchronized density re-check), bounded synchronized LRU `ClusterLatLngCache` (`<= 128`) registered in `MapMemoryTrimHelper`, and `try/finally` bitmap recycling + `catch (e: Exception)` in `MapDetailLayout.executeSnapshotCaptureAndShare`.
+4. **`G-14`**: Rethrow `CancellationException` and narrow `Throwable` -> `Exception` across all 6 `TrackOnMapAftermathViewModel` catch sites, guard `PolyUtil.decode`/`decodeDoubles`, convert all remaining `_uiState.value.copy()` to atomic `_uiState.update { ... }`, and replace greedy `originalIdx` reconstruction with iterative index-based Douglas-Peucker (`simplifyPathPoints`).

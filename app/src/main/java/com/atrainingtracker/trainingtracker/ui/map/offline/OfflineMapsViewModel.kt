@@ -28,6 +28,7 @@ import com.atrainingtracker.trainingtracker.elevation.OfflineDemStorage
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.ui.map.MapInitialLocationResolver
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -113,7 +114,13 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         MapInitialLocationResolver.resolveAuthenticLocationOrNull(app)
     },
     private val sportTypesRepositoryProvider: (Application) -> SportTypesRepository? = { app ->
-        runCatching { SportTypesRepository.getInstance(app) }.getOrNull()
+        try {
+            SportTypesRepository.getInstance(app)
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            null
+        }
     },
     private val sportTypesChangedFlow: Flow<Unit> = SportTypesRepository.sportTypesChanged
 ) : AndroidViewModel(application) {
@@ -338,7 +345,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
             val availableBytes = resolveAvailableStorageBytes(app)
             val authenticLocation = try {
                 authenticLocationProvider(app)
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
                 null
             }
             latestAuthenticLocation = authenticLocation
@@ -499,7 +508,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         locale = locale
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
                 // Fall back gracefully to cached/static snapshot
             } finally {
                 endCatalogRefresh()
@@ -593,14 +604,17 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         state = state.copy(
                             recommendedRegions = recommendation.regions,
                             recommendationSource = recommendation.source,
-                            prioritizedCountryIso = recommendation.prioritizedCountryIso,
-                            loadingCountryKeys = state.loadingCountryKeys - countryKey
+                            prioritizedCountryIso = recommendation.prioritizedCountryIso
                         ),
                         snapshot = snapshot,
                         locale = locale
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
+                // Keep cached/static snapshot on transient subfolder fetch failure
+            } finally {
                 _uiState.update { it.copy(loadingCountryKeys = it.loadingCountryKeys - countryKey) }
             }
         }
@@ -652,7 +666,9 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         locale = locale
                     )
                 }
-            } catch (_: Throwable) {
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (_: Exception) {
                 // Retryable after cooldown or manual refresh
             } finally {
                 searchPrefetchInFlight.set(false)
@@ -750,9 +766,11 @@ class OfflineMapsViewModel @JvmOverloads constructor(
         }
     }
 
-    private fun loadSportStyleEntries(app: Application): List<SportMapStyleEntry> =
-        runCatching {
-            val repo = sportTypesRepositoryProvider(app) ?: return@runCatching emptyList()
+    private fun loadSportStyleEntries(app: Application): List<SportMapStyleEntry> = try {
+        val repo = sportTypesRepositoryProvider(app)
+        if (repo == null) {
+            emptyList()
+        } else {
             repo.getAllSportTypeRows()
                 .filter { !it.isPlaceholder && it.uiName.isNotBlank() }
                 .map { row ->
@@ -764,7 +782,12 @@ class OfflineMapsViewModel @JvmOverloads constructor(
                         osmRenderTheme = OfflineMapRenderTheme.safeValueOfOrNull(row.osmRenderTheme)
                     )
                 }
-        }.getOrElse { emptyList() }
+        }
+    } catch (ce: CancellationException) {
+        throw ce
+    } catch (_: Exception) {
+        emptyList()
+    }
 
     /**
      * Persists the 3D hillshading toggle, invalidates mounted offline tile caches (`REQ-MAP-081.3`),

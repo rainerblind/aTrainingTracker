@@ -599,28 +599,45 @@ object RunningDynamicsChartMath {
     private fun quantileIndex(size: Int, fraction: Double): Int =
         floor(fraction * (size - 1)).toInt().coerceIn(0, size - 1)
 
+    private const val MAX_SNAP_GUARD_ITERATIONS = 16
+
     private fun snapPaddedBounds(
-        lo: Double,
-        hi: Double,
-        minPad: Double,
-        minSpan: Double,
-        step: Double,
-        hardFloor: Double
+        lo: Double, hi: Double, minPad: Double, minSpan: Double, step: Double, hardFloor: Double
     ): Pair<Double, Double> {
-        val rawSpan = (hi - lo).coerceAtLeast(0.0)
-        val pad = maxOf(minPad, rawSpan * RELATIVE_PADDING_FRACTION)
-        var boundMin = (lo - pad).coerceAtLeast(hardFloor)
-        var boundMax = hi + pad
+        val inputsValid = listOf(lo, hi, minPad, minSpan, step).all { it.isFinite() } && step > 0.0
+        if (!inputsValid) {
+            val safeFloor = if (hardFloor.isFinite()) hardFloor else 0.0
+            return safeFloor to (safeFloor + 1.0)
+        }
+        val rawSpan = (hi - lo).takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val pad = maxOf(minPad, (rawSpan * RELATIVE_PADDING_FRACTION).takeIf { it.isFinite() } ?: minPad)
+        var boundMin = ((lo - pad).takeIf { it.isFinite() } ?: lo).coerceAtLeast(hardFloor)
+        var boundMax = (hi + pad).takeIf { it.isFinite() } ?: hi
         if (boundMax - boundMin < minSpan) {
-            val mid = (boundMin + boundMax) / HALF_DIVISOR
+            val mid = boundMin + (boundMax - boundMin) / HALF_DIVISOR
             boundMin = (mid - minSpan / HALF_DIVISOR).coerceAtLeast(hardFloor)
-            boundMax = boundMin + minSpan
+            boundMax = (boundMin + minSpan).takeIf { it.isFinite() } ?: boundMax
         }
-        val snappedMin = (floor(boundMin / step) * step).coerceAtLeast(hardFloor)
-        var snappedMax = ceil(boundMax / step) * step
-        while (snappedMax - snappedMin < minSpan) {
-            snappedMax += step
+        val rawMin = (floor(boundMin / step) * step).takeIf { it.isFinite() } ?: boundMin
+        val snappedMin = rawMin.coerceAtLeast(hardFloor)
+        val initialMax = (ceil(boundMax / step) * step).takeIf { it.isFinite() } ?: boundMax
+        return snappedMin to ensureMinSnappedSpan(snappedMin, initialMax, minSpan, step)
+    }
+
+    private fun ensureMinSnappedSpan(snappedMin: Double, initialMax: Double, minSpan: Double, step: Double): Double {
+        var snappedMax = initialMax
+        var guard = 0
+        while (snappedMax - snappedMin < minSpan && guard < MAX_SNAP_GUARD_ITERATIONS) {
+            val next = snappedMax + step
+            if (!next.isFinite() || next <= snappedMax) break
+            snappedMax = next
+            guard++
         }
-        return if (snappedMax > snappedMin) snappedMin to snappedMax else snappedMin to (snappedMin + step)
+        return if (snappedMax.isFinite() && snappedMax > snappedMin) {
+            snappedMax
+        } else {
+            val fallback = snappedMin + maxOf(minSpan, step)
+            if (fallback.isFinite() && fallback > snappedMin) fallback else Math.nextUp(snappedMin)
+        }
     }
 }

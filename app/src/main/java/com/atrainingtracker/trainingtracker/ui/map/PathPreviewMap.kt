@@ -52,6 +52,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.map.offline.MapsforgeOfflineTileProvider
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineOsmPreviewCanvas
@@ -98,7 +99,6 @@ internal const val PREVIEW_CASING_EXTRA_WIDTH_DP = 2.75f
 internal const val PREVIEW_COMPACT_DOT_DIAMETER_DP = 7.5f
 internal const val PREVIEW_COMPACT_DOT_RING_WIDTH_DP = 1.75f
 
-private const val MAX_LATITUDE = 90.0
 private const val MAX_MERCATOR_LATITUDE = 85.05112878
 private const val MAX_LONGITUDE = 180.0
 private const val FULL_WORLD_LONGITUDE_SPAN = 360.0
@@ -159,19 +159,14 @@ internal fun resolvePreviewPolylineCoreWidthPx(poly: PreviewPolyline, density: F
 internal fun resolvePreviewPolylineCasingWidthPx(coreWidthPx: Float, density: Float): Float =
     coreWidthPx + PREVIEW_CASING_EXTRA_WIDTH_DP * density
 
-private fun isValidLatitude(lat: Double?): Boolean =
-    lat != null && lat.isFinite() && lat in -MAX_LATITUDE..MAX_LATITUDE
-
-private fun isValidLongitude(lng: Double?): Boolean =
-    lng != null && lng.isFinite() && lng in -MAX_LONGITUDE..MAX_LONGITUDE
-
 private fun isValidCoordinate(latLng: LatLng): Boolean =
-    isValidLatitude(latLng.latitude) && isValidLongitude(latLng.longitude)
+    GeoUtils.isValidGpsCoordinate(latLng.latitude, latLng.longitude)
 
 /**
  * Validates raw bounding-box coordinates and constructs a [LatLngBounds].
- * Rejects nulls, non-finite values, out-of-range coordinates, or inverted latitudes (`minLat > maxLat`).
- * Antimeridian wraps (`minLng > maxLng`) are preserved natively by [LatLngBounds].
+ * Rejects nulls, non-finite values, out-of-range coordinates, Null-Island corners (§5.9),
+ * or inverted latitudes (`minLat > maxLat`). Antimeridian wraps (`minLng > maxLng`) are
+ * preserved natively by [LatLngBounds].
  */
 internal fun buildValidatedBounds(
     minLat: Double?,
@@ -179,10 +174,8 @@ internal fun buildValidatedBounds(
     maxLat: Double?,
     maxLng: Double?
 ): LatLngBounds? {
-    val coordsValid = isValidLatitude(minLat) &&
-        isValidLatitude(maxLat) &&
-        isValidLongitude(minLng) &&
-        isValidLongitude(maxLng)
+    val coordsValid = GeoUtils.isValidGpsCoordinate(minLat, minLng) &&
+        GeoUtils.isValidGpsCoordinate(maxLat, maxLng)
     return if (coordsValid && minLat!! <= maxLat!!) {
         LatLngBounds(LatLng(minLat, minLng!!), LatLng(maxLat, maxLng!!))
     } else {

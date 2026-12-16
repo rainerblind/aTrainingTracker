@@ -177,39 +177,78 @@ object OfflineMapRepository {
     }
 
     /**
-     * Atomically replaces [targetFile] with [sourcePartFile].
-     *
-     * Attempts POSIX atomic `renameTo` first (preserving [targetFile] with zero crash window on
-     * Linux/Android filesystems), falling back to delete-then-rename or synced copy only if the
-     * underlying filesystem rejects overwriting rename.
+     * Atomically replaces [targetFile] with [sourcePartFile] without deleting a valid [targetFile]
+     * before a complete replacement is staged (`REQ-MAP-087.3`, `ATT-10232`).
      */
-    internal fun atomicReplaceFile(sourcePartFile: File, targetFile: File): Boolean {
-        if (!sourcePartFile.isFile) return false
-        // 1. POSIX atomic overwrite rename (zero data-loss window if rename succeeds)
-        if (sourcePartFile.renameTo(targetFile)) {
-            return true
-        }
-        // 2. Fallback for filesystems that disallow overwriting rename
-        if (targetFile.exists() && !targetFile.delete()) {
-            return false
-        }
-        if (sourcePartFile.renameTo(targetFile)) {
-            return true
-        }
+    internal fun atomicReplaceFile(sourcePartFile: File, targetFile: File): Boolean =
+        atomicReplaceFileInternal(sourcePartFile, targetFile)
+
+    internal fun atomicReplaceFileInternal(
+        sourcePartFile: File,
+        targetFile: File,
+        renameOp: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) },
+        copyOp: (File, File) -> Unit = ::copyAndSyncFile
+    ): Boolean = when {
+        !sourcePartFile.isFile -> false
+        isSameFilePath(sourcePartFile, targetFile) -> true
+        renameOp(sourcePartFile, targetFile) -> true
+        isSameParentDir(sourcePartFile, targetFile) && swapWithBackup(sourcePartFile, targetFile, renameOp) -> true
+        else -> copyStageAndSwap(sourcePartFile, targetFile, renameOp, copyOp)
+    }
+
+    private fun copyStageAndSwap(
+        sourcePartFile: File,
+        targetFile: File,
+        renameOp: (File, File) -> Boolean,
+        copyOp: (File, File) -> Unit
+    ): Boolean {
+        val stagedFile = File(targetFile.parentFile, "${targetFile.name}.replacing")
         return try {
-            FileInputStream(sourcePartFile).use { input ->
-                FileOutputStream(targetFile).use { output ->
-                    input.copyTo(output, COPY_BUFFER_BYTES)
-                    output.fd.sync()
-                }
-            }
-            sourcePartFile.delete()
-            targetFile.isFile
-        } catch (_: Throwable) {
-            targetFile.delete()
+            if (stagedFile.exists()) stagedFile.delete()
+            copyOp(sourcePartFile, stagedFile)
+            val replaced = renameOp(stagedFile, targetFile) || swapWithBackup(stagedFile, targetFile, renameOp)
+            if (replaced) sourcePartFile.delete()
+            replaced && targetFile.isFile
+        } catch (_: Exception) {
             false
+        } finally {
+            if (stagedFile.exists()) stagedFile.delete()
         }
     }
+
+    private fun swapWithBackup(
+        candidateFile: File,
+        targetFile: File,
+        renameOp: (File, File) -> Boolean
+    ): Boolean = if (!targetFile.exists()) {
+        renameOp(candidateFile, targetFile)
+    } else {
+        val backupFile = File(targetFile.parentFile, "${targetFile.name}.bak")
+        val cleared = !backupFile.exists() || backupFile.delete()
+        when {
+            !cleared || !renameOp(targetFile, backupFile) -> false
+            renameOp(candidateFile, targetFile) -> { backupFile.delete(); true }
+            else -> { renameOp(backupFile, targetFile); false }
+        }
+    }
+
+    private fun copyAndSyncFile(sourceFile: File, destFile: File) {
+        FileInputStream(sourceFile).use { input ->
+            FileOutputStream(destFile).use { output -> input.copyTo(output, COPY_BUFFER_BYTES); output.fd.sync() }
+        }
+    }
+
+    private fun isSameFilePath(first: File, second: File): Boolean =
+        canonicalOrAbsolutePath(first) == canonicalOrAbsolutePath(second)
+
+    private fun isSameParentDir(first: File, second: File): Boolean {
+        val a = first.parentFile
+        val b = second.parentFile
+        return a != null && b != null && canonicalOrAbsolutePath(a) == canonicalOrAbsolutePath(b)
+    }
+
+    private fun canonicalOrAbsolutePath(file: File): String =
+        try { file.canonicalPath } catch (_: Exception) { file.absolutePath }
 
     internal fun buildInstalledMapModel(
         file: File,

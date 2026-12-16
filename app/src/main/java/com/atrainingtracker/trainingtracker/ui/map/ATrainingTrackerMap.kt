@@ -525,6 +525,22 @@ private fun ATrainingTrackerMapCanvas(
     }
 }
 
+internal fun tryMoveExplicitBoundsOnMap(
+    bounds: com.google.android.gms.maps.model.LatLngBounds?,
+    paddingPx: Int,
+    moveCamera: (com.google.android.gms.maps.model.LatLngBounds, Int) -> Unit
+): Boolean {
+    val validBounds = validateBounds(bounds) ?: return false
+    return try {
+        moveCamera(validBounds, paddingPx.coerceAtLeast(0))
+        true
+    } catch (_: IllegalStateException) {
+        false
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+}
+
 @OptIn(MapsComposeExperimentalApi::class)
 @Composable
 @com.google.maps.android.compose.GoogleMapComposable
@@ -538,9 +554,11 @@ private fun MapSnapshotAndBoundsEffect(
             !state.isMapLoaded
         ) {
             val padding = (40 * context.resources.displayMetrics.density).toInt()
-            val update = com.google.android.gms.maps.CameraUpdateFactory
-                .newLatLngBounds(state.initialBounds, padding)
-            map.moveCamera(update)
+            tryMoveExplicitBoundsOnMap(state.initialBounds, padding) { validBounds, safePadding ->
+                val update = com.google.android.gms.maps.CameraUpdateFactory
+                    .newLatLngBounds(validBounds, safePadding)
+                map.moveCamera(update)
+            }
         }
         if (state.shouldTakeSnapshot) {
             map.snapshot { bitmap ->

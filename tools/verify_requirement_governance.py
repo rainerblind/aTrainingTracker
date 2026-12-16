@@ -192,47 +192,7 @@ LEGACY_UNGROUNDED_VERIFIED_REQS = frozenset({
     "REQ-TRK-034", "REQ-TRK-036", "REQ-TRK-037",
 })
 
-# Known legacy requirements lacking - **Description**: field in baseline (REQ-PRO-104.3)
-LEGACY_MISSING_DESCRIPTION_REQS = frozenset({
-    "REQ-UI-011", "REQ-UI-012",
-    "REQ-UI-021", "REQ-UI-048", "REQ-UI-051", "REQ-UI-058", "REQ-UI-059", "REQ-UI-060", "REQ-UI-061", "REQ-UI-102", "REQ-UI-103", "REQ-UI-104",
-    "REQ-UI-105", "REQ-UI-106", "REQ-UI-107", "REQ-UI-108", "REQ-UI-109", "REQ-UI-112", "REQ-UI-113", "REQ-UI-114", "REQ-UI-115", "REQ-UI-116",
-    "REQ-UI-117", "REQ-UI-118", "REQ-UI-119", "REQ-UI-120", "REQ-UI-121", "REQ-UI-122", "REQ-UI-123", "REQ-UI-124", "REQ-UI-125", "REQ-UI-126",
-    "REQ-UI-127", "REQ-UI-128", "REQ-UI-129", "REQ-UI-130", "REQ-UI-131", "REQ-UI-132", "REQ-UI-133", "REQ-UI-134", "REQ-UI-136", "REQ-UI-137",
-    "REQ-UI-138", "REQ-UI-139", "REQ-UI-140", "REQ-UI-141", "REQ-UI-142", "REQ-UI-143", "REQ-UI-144", "REQ-UI-145", "REQ-UI-146", "REQ-UI-147",
-    "REQ-UI-148", "REQ-UI-149", "REQ-UI-150", "REQ-UI-151", "REQ-UI-152", "REQ-UI-153", "REQ-UI-154", "REQ-UI-155", "REQ-UI-156", "REQ-UI-157",
-    "REQ-UI-158", "REQ-UI-159", "REQ-UI-160", "REQ-UI-161", "REQ-UI-162", "REQ-UI-163", "REQ-UI-164", "REQ-UI-165", "REQ-UI-167", "REQ-UI-168",
-    "REQ-UI-169", "REQ-UI-170", "REQ-UI-171", "REQ-UI-172", "REQ-UI-173", "REQ-UI-174", "REQ-UI-175", "REQ-UI-176", "REQ-UI-177", "REQ-UI-178",
-    "REQ-UI-179", "REQ-UI-180", "REQ-UI-181", "REQ-UI-182", "REQ-UI-183", "REQ-UI-184", "REQ-UI-185", "REQ-UI-186", "REQ-UI-187", "REQ-UI-188",
-    "REQ-UI-189", "REQ-UI-190", "REQ-UI-191", "REQ-UI-192", "REQ-UI-193", "REQ-UI-194", "REQ-UI-195", "REQ-UI-196", "REQ-UI-197", "REQ-UI-198",
-    "REQ-UI-199", "REQ-UI-200", "REQ-UI-201", "REQ-UI-202", "REQ-UI-203", "REQ-UI-204", "REQ-UI-205", "REQ-UI-206", "REQ-UI-207", "REQ-UI-208",
-    "REQ-UI-209", "REQ-UI-210", "REQ-UI-211", "REQ-UI-212", "REQ-UI-213", "REQ-UI-214", "REQ-UI-215", "REQ-UI-216", "REQ-UI-217", "REQ-UI-218",
-    "REQ-UI-219", "REQ-UI-220", "REQ-UI-221", "REQ-UI-222", "REQ-UI-223", "REQ-UI-224", "REQ-UI-225", "REQ-UI-226", "REQ-UI-227", "REQ-UI-228",
-    "REQ-UI-229", "REQ-UI-230", "REQ-UI-231", "REQ-UI-232", "REQ-UI-233", "REQ-UI-234", "REQ-UI-235", "REQ-UI-236", "REQ-UI-237", "REQ-UI-238",
-    "REQ-UI-239", "REQ-UI-240", "REQ-UI-241", "REQ-UI-242", "REQ-UI-243", "REQ-UI-244", "REQ-UI-245", "REQ-UI-246", "REQ-UI-247", "REQ-UI-248",
-    "REQ-UI-249", "REQ-UI-250", "REQ-UI-251", "REQ-UI-252", "REQ-UI-253", "REQ-UI-254", "REQ-UI-255", "REQ-UI-256", "REQ-UI-257", "REQ-UI-258",
-    "REQ-UI-259", "REQ-UI-260", "REQ-UI-261", "REQ-UI-262", "REQ-UI-263", "REQ-UI-264", "REQ-UI-265", "REQ-UI-266", "REQ-UI-267", "REQ-UI-268",
-    "REQ-UI-269", "REQ-UI-270", "REQ-UI-271", "REQ-UI-272", "REQ-UI-273", "REQ-UI-274", "REQ-UI-275", "REQ-UI-276", "REQ-UI-277", "REQ-UI-278",
-    "REQ-UI-279", "REQ-UI-280", "REQ-UI-281", "REQ-UI-282", "REQ-UI-283", "REQ-UI-284", "REQ-UI-285", "REQ-UI-286", "REQ-UI-287", "REQ-UI-288",
-    "REQ-UI-290", "REQ-UI-291", "REQ-UI-293", "REQ-UI-294", "REQ-UI-295", "REQ-UI-296", "REQ-UI-297", "REQ-UI-298", "REQ-UI-299", "REQ-UI-300",
-    "REQ-UI-301", "REQ-UI-302", "REQ-UI-303", "REQ-UI-304", "REQ-UI-305", "REQ-UI-306", "REQ-UI-307", "REQ-UI-308", "REQ-UI-309", "REQ-UI-310",
-    "REQ-UI-311", "REQ-UI-312", "REQ-UI-313", "REQ-UI-314", "REQ-UI-315", "REQ-UI-316", "REQ-UI-317", "REQ-UI-318", "REQ-UI-319", "REQ-UI-320",
-    "REQ-UI-321", "REQ-UI-322", "REQ-UI-323", "REQ-UI-324", "REQ-UI-325", "REQ-UI-326", "REQ-UI-327", "REQ-UI-328", "REQ-UI-329", "REQ-UI-330",
-    "REQ-UI-331", "REQ-UI-332", "REQ-UI-333", "REQ-UI-334", "REQ-UI-335", "REQ-UI-336", "REQ-UI-337", "REQ-UI-338", "REQ-UI-339", "REQ-UI-340",
-    "REQ-UI-341", "REQ-UI-342", "REQ-UI-343", "REQ-UI-344", "REQ-UI-345", "REQ-UI-346", "REQ-UI-347", "REQ-UI-348", "REQ-UI-349", "REQ-UI-350",
-    "REQ-UI-351", "REQ-UI-352", "REQ-UI-353", "REQ-UI-354", "REQ-UI-355", "REQ-UI-356", "REQ-UI-357", "REQ-UI-358", "REQ-UI-359", "REQ-UI-360",
-    "REQ-UI-361", "REQ-UI-362", "REQ-UI-363", "REQ-UI-364", "REQ-UI-365", "REQ-UI-366", "REQ-UI-367", "REQ-UI-368", "REQ-UI-369", "REQ-UI-370",
-    "REQ-UI-371", "REQ-UI-372", "REQ-UI-373", "REQ-UI-374", "REQ-UI-375", "REQ-UI-376", "REQ-UI-377", "REQ-UI-378", "REQ-UI-379", "REQ-UI-380",
-    "REQ-UI-381", "REQ-UI-382", "REQ-UI-383", "REQ-UI-384", "REQ-UI-385", "REQ-UI-386", "REQ-UI-387", "REQ-UI-388", "REQ-UI-389", "REQ-UI-390",
-    "REQ-UI-391", "REQ-UI-392", "REQ-UI-393", "REQ-UI-394", "REQ-UI-395", "REQ-UI-396", "REQ-UI-397", "REQ-UI-398", "REQ-UI-399", "REQ-UI-400",
-    "REQ-UI-401", "REQ-UI-402", "REQ-UI-403", "REQ-UI-404", "REQ-UI-405", "REQ-UI-406", "REQ-UI-407", "REQ-UI-408", "REQ-UI-409", "REQ-UI-410",
-    "REQ-UI-411", "REQ-UI-412", "REQ-UI-413", "REQ-UI-414", "REQ-UI-415", "REQ-UI-416", "REQ-UI-417", "REQ-UI-418", "REQ-UI-419", "REQ-UI-420",
-    "REQ-UI-421", "REQ-UI-422", "REQ-UI-423", "REQ-UI-424", "REQ-UI-425", "REQ-UI-426", "REQ-UI-427", "REQ-UI-428", "REQ-UI-429", "REQ-UI-430",
-    "REQ-UI-431", "REQ-UI-432", "REQ-UI-433", "REQ-UI-434", "REQ-UI-435", "REQ-UI-436", "REQ-UI-437", "REQ-UI-438", "REQ-UI-439", "REQ-UI-440",
-    "REQ-UI-441", "REQ-UI-442", "REQ-UI-443", "REQ-UI-444", "REQ-UI-445", "REQ-UI-446", "REQ-UI-447", "REQ-UI-448", "REQ-UI-455", "REQ-UI-456",
-    "REQ-UI-457", "REQ-UI-458", "REQ-UI-459", "REQ-UI-460", "REQ-UI-461", "REQ-UI-462", "REQ-UI-463", "REQ-UI-464", "REQ-UI-465", "REQ-UI-466",
-    "REQ-UI-467", "REQ-UI-468", "REQ-UI-469", "REQ-UI-470", "REQ-UI-471", "REQ-UI-508", "REQ-UI-509", "REQ-UI-521", "REQ-UI-522", "REQ-UI-523",
-})
+# All legacy missing-Description requirements backfilled and LEGACY_MISSING_DESCRIPTION_REQS removed in ATT-10447 (Wave 4 / REQ-PRO-161.5).
 
 
 
@@ -5400,14 +5360,14 @@ def verify_req_descriptions(
     fail_on_missing=True,
 ):
     """
-    Enforces that all requirements declare a non-empty - **Description**: field (REQ-PRO-104.3).
-    Tolerates 860 frozen legacy requirements in LEGACY_MISSING_DESCRIPTION_REQS ratchet baseline.
+    Enforces that all requirements declare a non-empty - **Description**: field (REQ-PRO-104.3 / REQ-PRO-161.5).
+    Zero legacy exemptions by default post-Wave 4 (ATT-10447); callers may supply an explicit `baseline` set in unit tests.
     Returns (success: bool, diagnostics: list[str], report: dict).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
     if baseline is None:
-        baseline = LEGACY_MISSING_DESCRIPTION_REQS
+        baseline = frozenset()
 
     req_dir = os.path.join(repo_root, "docs/requirements")
     req_pattern = re.compile(r"^###\s+(REQ-[A-Z0-9_-]+):")
@@ -5469,9 +5429,14 @@ def verify_req_descriptions(
             diagnostics.insert(0, f"WARNING: Requirement description governance detected {len(errors)} violation(s) (non-blocking).")
             return True, diagnostics, report
 
-    diagnostics.append(
-        f"PASS: 100% of non-baselined requirements declare Description fields ({len(missing_ids)} legacy REQs tolerated in baseline)."
-    )
+    if len(baseline) == 0:
+        diagnostics.append(
+            f"PASS: 100% of requirements ({total_reqs}) declare non-empty Description fields (0 legacy exemptions)."
+        )
+    else:
+        diagnostics.append(
+            f"PASS: 100% of non-baselined requirements declare Description fields ({len(missing_ids)} legacy REQs tolerated in baseline)."
+        )
     return True, diagnostics, report
 
 
@@ -5835,76 +5800,110 @@ def verify_requirement_quality(
     req_shards=None,
     weekly=False,
     codification_cutoff_ts=REQ_QUALITY_CODIFICATION_CUTOFF_TS,
+    check_all=False,
 ):
     """
-    Diff-scoped automated SWE.1 requirement-quality linter (REQ-PRO-161 / ATT-9522 / Finding C-08).
-    Evaluates rules Q1-Q5 strictly on newly added or modified requirements vs base_ref
-    (or an explicit `req_ids` collection), leaving untouched legacy requirements unaffected.
-    When `weekly=True` (REQ-PRO-164.2), scopes strictly to substantive requirement additions/edits
-    after `codification_cutoff_ts` and exempts metadata-only lines until Wave 4 (`ATT-10447`).
+    Automated SWE.1 requirement-quality linter (REQ-PRO-161 / ATT-9522 / ATT-10447, Finding C-08).
+    Evaluates rules Q1-Q5 across all living requirements when `check_all=True` (repo-wide mode),
+    or strictly on newly added/modified requirements vs `base_ref` (or an explicit `req_ids`
+    collection) when `check_all=False`.
+    When `weekly=True` and `check_all=False` (REQ-PRO-164.2), scopes to substantive edits after
+    `codification_cutoff_ts`.
     Returns (success: bool, diagnostics: list[str], report: dict).
     """
     if repo_root is None:
         repo_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
-    if req_ids is not None:
-        target_ids = sorted(set(req_ids))
-    else:
-        effective_diff = diff_text
-        if effective_diff is None:
-            effective_base = (
-                _resolve_weekly_req_quality_base(base_ref, repo_root, codification_cutoff_ts)
-                if weekly
-                else base_ref
-            )
-            effective_diff = get_git_diff(base_ref=effective_base, repo_root=repo_root)
-        modified_reqs, added_reqs, _, req_changed_lines, newly_added_headings = _scan_diff_requirements(
-            effective_diff, repo_root=repo_root
-        )
-        candidate_ids = sorted(modified_reqs | added_reqs)
-        if weekly:
-            target_ids = [
-                rid
-                for rid in candidate_ids
-                if not _is_weekly_metadata_only_req_edit(
-                    rid, req_changed_lines.get(rid, []), newly_added_headings
-                )
-            ]
-        else:
-            target_ids = candidate_ids
-
-    if not target_ids:
-        return (
-            True,
-            ["PASS: Zero newly added or modified requirements detected for requirement-quality check (REQ-PRO-161)."],
-            {"checked_reqs": [], "violations": [], "per_req": {}},
-        )
-
     req_dir = os.path.join(repo_root, "docs", "requirements")
-    target_set = set(target_ids)
     found_blocks = {}
+    scanned_shards = 0
 
-    if os.path.isdir(req_dir):
-        shard_files = req_shards if req_shards else sorted(os.listdir(req_dir))
-        heading_re = re.compile(r"^#{2,4}\s+(REQ-[A-Z0-9_-]+):")
-        for fn in shard_files:
-            if not fn.endswith(".md"):
-                continue
-            fp = os.path.join(req_dir, fn) if not os.path.isabs(fn) else fn
-            if not os.path.isfile(fp):
-                continue
-            with open(fp, "r", encoding="utf-8") as fh:
-                content = fh.read()
-            # Split cleanly on REQ headings or ## section headings so Change History / capability headers never bleed into a REQ block
-            chunks = re.split(r"\n(?=#{2,4}\s+)", content)
-            for chunk in chunks:
-                stripped = chunk.strip()
-                m = heading_re.match(stripped)
-                if not m:
+    if check_all:
+        target_ids = []
+        if os.path.isdir(req_dir):
+            shard_files = req_shards if req_shards else sorted(os.listdir(req_dir))
+            heading_re = re.compile(r"^#{2,4}\s+(REQ-[A-Z0-9_-]+):")
+            for fn in shard_files:
+                if not fn.endswith(".md"):
                     continue
-                rid = m.group(1)
-                if rid in target_set:
+                fp = os.path.join(req_dir, fn) if not os.path.isabs(fn) else fn
+                if not os.path.isfile(fp):
+                    continue
+                scanned_shards += 1
+                with open(fp, "r", encoding="utf-8") as fh:
+                    content = fh.read()
+                chunks = re.split(r"\n(?=#{2,4}\s+)", content)
+                for chunk in chunks:
+                    stripped = chunk.strip()
+                    m = heading_re.match(stripped)
+                    if not m:
+                        continue
+                    rid = m.group(1)
                     found_blocks[rid] = (fn, stripped)
+            target_ids = sorted(found_blocks.keys())
+        if not target_ids:
+            return (
+                True,
+                ["PASS: Full-repository requirement quality check (REQ-PRO-161 / Q1-Q5): 0 requirements found."],
+                {"checked_reqs": [], "violations": [], "per_req": {}, "mode": "all", "scanned_shards": scanned_shards},
+            )
+    else:
+        if req_ids is not None:
+            target_ids = sorted(set(req_ids))
+        else:
+            effective_diff = diff_text
+            if effective_diff is None:
+                effective_base = (
+                    _resolve_weekly_req_quality_base(base_ref, repo_root, codification_cutoff_ts)
+                    if weekly
+                    else base_ref
+                )
+                effective_diff = get_git_diff(base_ref=effective_base, repo_root=repo_root)
+            modified_reqs, added_reqs, _, req_changed_lines, newly_added_headings = _scan_diff_requirements(
+                effective_diff, repo_root=repo_root
+            )
+            candidate_ids = sorted(modified_reqs | added_reqs)
+            if weekly:
+                target_ids = [
+                    rid
+                    for rid in candidate_ids
+                    if not _is_weekly_metadata_only_req_edit(
+                        rid, req_changed_lines.get(rid, []), newly_added_headings
+                    )
+                ]
+            else:
+                target_ids = candidate_ids
+
+        if not target_ids:
+            return (
+                True,
+                ["PASS: Zero newly added or modified requirements detected for requirement-quality check (REQ-PRO-161)."],
+                {"checked_reqs": [], "violations": [], "per_req": {}, "mode": "diff", "scanned_shards": 0},
+            )
+
+        target_set = set(target_ids)
+        if os.path.isdir(req_dir):
+            shard_files = req_shards if req_shards else sorted(os.listdir(req_dir))
+            heading_re = re.compile(r"^#{2,4}\s+(REQ-[A-Z0-9_-]+):")
+            for fn in shard_files:
+                if not fn.endswith(".md"):
+                    continue
+                fp = os.path.join(req_dir, fn) if not os.path.isabs(fn) else fn
+                if not os.path.isfile(fp):
+                    continue
+                scanned_shards += 1
+                with open(fp, "r", encoding="utf-8") as fh:
+                    content = fh.read()
+                # Split cleanly on REQ headings or ## section headings so Change History / capability headers never bleed into a REQ block
+                chunks = re.split(r"\n(?=#{2,4}\s+)", content)
+                for chunk in chunks:
+                    stripped = chunk.strip()
+                    m = heading_re.match(stripped)
+                    if not m:
+                        continue
+                    rid = m.group(1)
+                    if rid in target_set:
+                        found_blocks[rid] = (fn, stripped)
 
     diagnostics = []
     all_errors = []
@@ -5926,20 +5925,35 @@ def verify_requirement_quality(
         "checked_reqs": sorted(per_req.keys()),
         "violations": all_errors,
         "per_req": per_req,
+        "mode": "all" if check_all else "diff",
+        "scanned_shards": scanned_shards,
     }
 
     if all_errors:
-        diagnostics.insert(
-            0,
-            f"ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with "
-            f"{len(all_errors)} violation(s) across {len(per_req)} touched requirement(s).",
-        )
+        if check_all:
+            diagnostics.insert(
+                0,
+                f"ERROR: Full-repository requirement quality check (REQ-PRO-161 / Q1-Q5) failed with "
+                f"{len(all_errors)} violation(s) across {len(per_req)} requirement(s) in {scanned_shards} shard(s).",
+            )
+        else:
+            diagnostics.insert(
+                0,
+                f"ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with "
+                f"{len(all_errors)} violation(s) across {len(per_req)} touched requirement(s).",
+            )
         return False, diagnostics, report
 
-    diagnostics.append(
-        f"PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for "
-        f"{len(per_req)} new/modified requirement(s)."
-    )
+    if check_all:
+        diagnostics.append(
+            f"PASS: Full-repository requirement quality check (REQ-PRO-161 / Q1-Q5) passed across all "
+            f"{len(per_req)} requirement(s) in {scanned_shards} shard(s)."
+        )
+    else:
+        diagnostics.append(
+            f"PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for "
+            f"{len(per_req)} new/modified requirement(s)."
+        )
     return True, diagnostics, report
 
 
@@ -11921,6 +11935,7 @@ def verify_governance(
             diff_text=diff_text,
             base_ref=base_ref,
             weekly=weekly,
+            check_all=(diff_text is None),
         )
         _record(qual_ok, qual_diag)
 
@@ -12096,7 +12111,10 @@ def summarize_governance_errors(diagnostics):
     has_granular_q = any(re.search(r"\bQ[1-5]\s+\[REQ-", m) for m in err_lines)
     counts = {}
     for line in err_lines:
-        if has_granular_q and line.startswith("ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with"):
+        if has_granular_q and (
+            line.startswith("ERROR: Requirement quality check (REQ-PRO-161 / Q1-Q5) failed with")
+            or line.startswith("ERROR: Full-repository requirement quality check (REQ-PRO-161 / Q1-Q5) failed with")
+        ):
             continue
         cls = _classify_governance_error(line)
         counts[cls] = counts.get(cls, 0) + 1
@@ -12139,7 +12157,7 @@ def main(argv=None):
     )
     parser.add_argument(
         "--base-ref",
-        default="develop",
+        default=None,
         help="Git base ref to diff against (default: develop).",
     )
     parser.add_argument(
@@ -12502,7 +12520,12 @@ def main(argv=None):
     parser.add_argument(
         "--check-req-quality",
         action="store_true",
-        help="Enforce SWE.1 requirement quality rules (Q1-Q5: status, description, single-SHALL atomicity, solution-free phrasing, verifiability, retirement lifecycle) on new/modified requirements vs --base-ref (REQ-PRO-161 / Finding C-08).",
+        help="Enforce SWE.1 requirement quality rules (Q1-Q5: status, description, single-SHALL atomicity, solution-free phrasing, verifiability, retirement lifecycle) repo-wide by default (or diff-scoped when --base-ref / --diff-file is supplied without --all) (REQ-PRO-161 / ATT-10447).",
+    )
+    parser.add_argument(
+        "--all",
+        action="store_true",
+        help="With --check-req-quality, enforce Q1-Q5 across all requirements in all docs/requirements/req_*.md shards (full-repository mode, ATT-10447).",
     )
     parser.add_argument(
         "--report-req-field-coverage",
@@ -12511,6 +12534,9 @@ def main(argv=None):
     )
 
     args = parser.parse_args(argv)
+    base_ref_explicit = args.base_ref is not None
+    if args.base_ref is None:
+        args.base_ref = "develop"
 
     if args.weekly:
         weekly_ref, weekly_desc = resolve_weekly_base_ref(repo_root=args.repo_root)
@@ -12603,11 +12629,13 @@ def main(argv=None):
         _record_check(ok, diag, err_only_on_error=True)
 
     if args.check_req_quality:
+        run_all_quality = bool(args.all) or (diff_content is None and not base_ref_explicit and not args.weekly)
         ok, diag, _ = verify_requirement_quality(
             repo_root=args.repo_root,
             diff_text=diff_content,
             base_ref=args.base_ref,
             weekly=args.weekly,
+            check_all=run_all_quality,
         )
         _record_check(ok, diag, err_only_on_error=True)
 

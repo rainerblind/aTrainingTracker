@@ -39,9 +39,13 @@ import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.common.util.concurrent.Futures
 import io.mockk.every
 import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -957,6 +961,67 @@ class OfflineDemDownloaderTest {
         } finally {
             OfflineMapDownloadWorker.resetForTesting(context)
         }
+    }
+
+    @Tst("TST-MAP-087.4", "TST-MAP-087.5")
+    @Test
+    fun skadiRedirectAllowlistAndCancellationErrorPropagation_tstMap087_4_and_5() {
+        assertTrue(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("elevation-tiles-prod.s3.amazonaws.com"))
+        assertTrue(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("elevation-tiles-prod.s3.us-east-1.amazonaws.com"))
+        assertTrue(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("elevation-tiles-prod.s3-eu-central-1.amazonaws.com"))
+        assertFalse(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("evil.s3.amazonaws.com"))
+        assertFalse(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("elevation-tiles-prod.s3.amazonaws.com.evil.com"))
+        assertFalse(OfflineDemTilePlanner.isTrustedSkadiRedirectHost("download.mapsforge.org"))
+        assertFalse(OfflineDemTilePlanner.isTrustedSkadiRedirectUrl("http", "elevation-tiles-prod.s3.amazonaws.com"))
+
+        // Untrusted 404 redirect hop is rejected as untrusted before 404 ocean classification
+        val evil404Response = Response.Builder()
+            .request(Request.Builder().url("https://evil.example/skadi/N48/N48E009.hgt.gz").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(404)
+            .message("Not Found")
+            .priorResponse(
+                Response.Builder()
+                    .request(Request.Builder().url("https://elevation-tiles-prod.s3.amazonaws.com/skadi/N48/N48E009.hgt.gz").build())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .build()
+            )
+            .build()
+        assertFalse(
+            OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(evil404Response) {
+                OfflineDemTilePlanner.isTrustedSkadiRedirectUrl(it.scheme, it.host)
+            }
+        )
+
+        // CancellationException and JVM Error propagate out of executeBatchCore
+        val demDir = tempFolder.newFolder("dem_cancel_prop")
+        var ceCaught = false
+        try {
+            OfflineDemDownloadWorker.executeBatchCore(
+                tileIds = listOf("N48E009"),
+                demDir = demDir,
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                streamOpener = { throw CancellationException("DEM batch cancelled") }
+            )
+        } catch (_: CancellationException) {
+            ceCaught = true
+        }
+        assertTrue("CancellationException MUST propagate from executeBatchCore", ceCaught)
+
+        var errCaught = false
+        try {
+            OfflineDemDownloadWorker.executeBatchCore(
+                tileIds = listOf("N48E009"),
+                demDir = demDir,
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                streamOpener = { throw AssertionError("Simulated fatal JVM Error") }
+            )
+        } catch (_: AssertionError) {
+            errCaught = true
+        }
+        assertTrue("JVM Error MUST propagate from executeBatchCore", errCaught)
     }
 
     private fun createTestDemWorker(tileIds: Array<String?>): OfflineDemDownloadWorker {

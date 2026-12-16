@@ -314,11 +314,54 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
     }
 
     /**
+     * Retrieves all workout-extracted climbs (`route_id IS NULL`) using metadata columns only
+     * without loading serialized 1-Hz polylines (`REQ-CLM-012.2`).
+     */
+    suspend fun getWorkoutClimbsMetadata(): List<Climb> = withContext(dbDispatcher) {
+        dbHelper.readableDatabase.query(
+            ClimbsDbHelper.TABLE_CLIMBS, CLEANUP_METADATA_COLUMNS,
+            "${ClimbsDbHelper.COLUMN_ROUTE_ID} IS NULL", null, null, null, "${ClimbsDbHelper.COLUMN_ID} ASC"
+        ).mapRows { cursorToClimb(it, includePolyline = false) }
+    }
+
+    /**
+     * Loads and deserializes the 1-Hz `pathPoints` polyline for a single climb ID (`REQ-CLM-012.2`).
+     */
+    suspend fun getClimbPathPoints(climbId: Long): List<PathPoint> = withContext(dbDispatcher) {
+        dbHelper.readableDatabase.query(
+            ClimbsDbHelper.TABLE_CLIMBS, POLYLINE_ONLY_COLUMN,
+            "${ClimbsDbHelper.COLUMN_ID} = ?", arrayOf(climbId.toString()), null, null, null
+        ).use { cursor ->
+            if (cursor.moveToFirst() && !cursor.isNull(0)) deserializePathPoints(cursor.getString(0)) else emptyList()
+        }
+    }
+
+    /**
      * Deletes a climb by ID.
      */
     suspend fun deleteClimb(id: Long): Int = withContext(dbDispatcher) {
         val db = dbHelper.writableDatabase
         db.delete(ClimbsDbHelper.TABLE_CLIMBS, "${ClimbsDbHelper.COLUMN_ID} = ?", arrayOf(id.toString()))
+    }
+
+    /**
+     * Deletes all climbs matching [ids] inside a single atomic SQLite transaction using bounded
+     * `IN (...)` chunks (`<= 500` parameters per statement) (`REQ-CLM-012.2`).
+     */
+    suspend fun deleteClimbsByIds(ids: Collection<Long>): Int = withContext(dbDispatcher) {
+        if (ids.isEmpty()) return@withContext 0
+        val uniqueIds = ids.distinct()
+        val db = dbHelper.writableDatabase
+        db.inTransaction {
+            var totalDeleted = 0
+            for (chunk in uniqueIds.chunked(DELETE_BATCH_CHUNK_SIZE)) {
+                val placeholders = chunk.joinToString(",") { "?" }
+                val args = Array(chunk.size) { idx -> chunk[idx].toString() }
+                val where = "${ClimbsDbHelper.COLUMN_ID} IN ($placeholders)"
+                totalDeleted += db.delete(ClimbsDbHelper.TABLE_CLIMBS, where, args)
+            }
+            totalDeleted
+        }
     }
 
     /**
@@ -567,7 +610,11 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
         return list
     }
 
-    private fun cursorToClimb(cursor: Cursor, maxOverviewPoints: Int? = null): Climb {
+    private fun cursorToClimb(
+        cursor: Cursor,
+        maxOverviewPoints: Int? = null,
+        includePolyline: Boolean = true
+    ): Climb {
         val id = cursor.getLong(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ID))
         val name = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_NAME))
         val routeIdIdx = cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ROUTE_ID)
@@ -581,12 +628,12 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
         val avgGrade = cursor.getDouble(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_AVG_GRADE))
         val maxGrade = cursor.getDouble(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_MAX_GRADE))
         val catStr = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_CATEGORY))
-        val pathPoly = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_PATH_POLYLINE))
-        val rawPoints = deserializePathPoints(pathPoly)
-        val effectivePoints = if (maxOverviewPoints != null) {
-            downsampleClimbPathForOverview(rawPoints, maxOverviewPoints)
+        val effectivePoints = if (!includePolyline) {
+            emptyList()
         } else {
-            rawPoints
+            val polyStr = cursor.getString(cursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_PATH_POLYLINE))
+            val rawPoints = deserializePathPoints(polyStr)
+            if (maxOverviewPoints != null) downsampleClimbPathForOverview(rawPoints, maxOverviewPoints) else rawPoints
         }
 
         return Climb(
@@ -608,6 +655,7 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
 
     companion object {
         const val DEFAULT_OVERVIEW_MAX_POINTS = 24
+        private const val DELETE_BATCH_CHUNK_SIZE = 500
 
         /**
          * Downsamples a climb's 1-Hz [points] to at most [maxPoints] vertices for overview caching
@@ -742,6 +790,21 @@ class ClimbsDatabaseManager @VisibleForTesting internal constructor(
             ClimbsDbHelper.COLUMN_END_LNG,
             ClimbsDbHelper.COLUMN_DISTANCE_M,
             ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M
+        )
+
+        internal val CLEANUP_METADATA_COLUMNS = arrayOf(
+            ClimbsDbHelper.COLUMN_ID,
+            ClimbsDbHelper.COLUMN_NAME,
+            ClimbsDbHelper.COLUMN_ROUTE_ID,
+            ClimbsDbHelper.COLUMN_START_LAT,
+            ClimbsDbHelper.COLUMN_START_LNG,
+            ClimbsDbHelper.COLUMN_END_LAT,
+            ClimbsDbHelper.COLUMN_END_LNG,
+            ClimbsDbHelper.COLUMN_DISTANCE_M,
+            ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M,
+            ClimbsDbHelper.COLUMN_AVG_GRADE,
+            ClimbsDbHelper.COLUMN_MAX_GRADE,
+            ClimbsDbHelper.COLUMN_CATEGORY
         )
 
         internal val POLYLINE_ONLY_COLUMN = arrayOf(ClimbsDbHelper.COLUMN_PATH_POLYLINE)

@@ -94,6 +94,9 @@ object ActivityCarriageBarMath {
         val distanceMeters: Double
     )
 
+    private fun sanitizeNonNegative(value: Double): Double =
+        if (value.isFinite()) value.coerceAtLeast(0.0) else 0.0
+
     /**
      * Projects [timeline] segments into the active horizontal domain `[0.0 .. totalSpan]` so
      * transitions align pixel-for-pixel with [ElevationProfile] and [TelemetryMetricGraph].
@@ -104,59 +107,77 @@ object ActivityCarriageBarMath {
         totalSpan: Double
     ): List<ProjectedCarriageSegment> {
         if (timeline.segments.isEmpty()) return emptyList()
-
-        if (isTimeDomain) {
-            val timelineDuration = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
-            val useDirectTimestamps = totalSpan <= 0.0 ||
-                (timeline.startSec == 0L && abs(timeline.endSec.toDouble() - totalSpan) <= 5.0)
-            val scale = if (useDirectTimestamps) 1.0 else totalSpan / timelineDuration
-            val origin = if (useDirectTimestamps) 0.0 else timeline.startSec.toDouble()
-            return timeline.segments.map { seg ->
-                val start = ((seg.startSec.toDouble() - origin) * scale).coerceAtLeast(0.0)
-                val end = ((seg.endSec.toDouble() - origin) * scale).coerceAtLeast(start)
-                ProjectedCarriageSegment(
-                    mode = seg.mode,
-                    startDomain = start,
-                    endDomain = end,
-                    durationSeconds = seg.durationSeconds,
-                    distanceMeters = seg.distanceMeters
-                )
-            }
+        val safeTotalSpan = sanitizeNonNegative(totalSpan)
+        return if (isTimeDomain) {
+            projectSegmentsToTimeDomain(timeline, safeTotalSpan)
         } else {
-            val timelineDist = timeline.totalDistanceMeters
-            if (timelineDist <= 0.0) {
-                // Fallback for stationary/zero-distance timelines: distribute proportionally by duration across totalSpan.
-                val effectiveSpan = totalSpan.coerceAtLeast(1.0)
-                val totalDur = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
-                var cursor = 0.0
-                return timeline.segments.map { seg ->
-                    val width = (seg.durationSeconds.toDouble() / totalDur) * effectiveSpan
-                    val start = cursor
-                    val end = cursor + width
-                    cursor = end
-                    ProjectedCarriageSegment(
-                        mode = seg.mode,
-                        startDomain = start,
-                        endDomain = end,
-                        durationSeconds = seg.durationSeconds,
-                        distanceMeters = seg.distanceMeters
-                    )
-                }
-            }
-            val scale = if (totalSpan > 0.0) totalSpan / timelineDist else 1.0
-            var cursorDist = 0.0
+            projectSegmentsToDistanceDomain(timeline, safeTotalSpan)
+        }
+    }
+
+    private fun projectSegmentsToTimeDomain(
+        timeline: ActivityCarriageTimeline,
+        safeTotalSpan: Double
+    ): List<ProjectedCarriageSegment> {
+        val timelineDuration = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
+        val useDirectTimestamps = safeTotalSpan <= 0.0 ||
+            (timeline.startSec == 0L && abs(timeline.endSec.toDouble() - safeTotalSpan) <= 5.0)
+        val scale = if (useDirectTimestamps) 1.0 else safeTotalSpan / timelineDuration
+        val origin = if (useDirectTimestamps) 0.0 else timeline.startSec.toDouble()
+        return timeline.segments.map { seg ->
+            val start = sanitizeNonNegative((seg.startSec.toDouble() - origin) * scale)
+            val rawEnd = (seg.endSec.toDouble() - origin) * scale
+            val end = if (rawEnd.isFinite()) rawEnd.coerceAtLeast(start) else start
+            ProjectedCarriageSegment(
+                mode = seg.mode,
+                startDomain = start,
+                endDomain = end,
+                durationSeconds = seg.durationSeconds,
+                distanceMeters = sanitizeNonNegative(seg.distanceMeters)
+            )
+        }
+    }
+
+    private fun projectSegmentsToDistanceDomain(
+        timeline: ActivityCarriageTimeline,
+        safeTotalSpan: Double
+    ): List<ProjectedCarriageSegment> {
+        val timelineDist = sanitizeNonNegative(timeline.totalDistanceMeters)
+        if (timelineDist <= 0.0) {
+            // Fallback for stationary/zero-distance timelines: distribute proportionally by duration across totalSpan.
+            val effectiveSpan = safeTotalSpan.coerceAtLeast(1.0)
+            val totalDur = timeline.totalDurationSeconds.toDouble().coerceAtLeast(1.0)
+            var cursor = 0.0
             return timeline.segments.map { seg ->
-                val start = cursorDist * scale
-                cursorDist += seg.distanceMeters.coerceAtLeast(0.0)
-                val end = (cursorDist * scale).coerceAtLeast(start)
+                val durRatio = seg.durationSeconds.toDouble().coerceAtLeast(0.0) / totalDur
+                val width = sanitizeNonNegative(durRatio * effectiveSpan)
+                val start = cursor
+                val end = cursor + width
+                cursor = end
                 ProjectedCarriageSegment(
                     mode = seg.mode,
                     startDomain = start,
                     endDomain = end,
                     durationSeconds = seg.durationSeconds,
-                    distanceMeters = seg.distanceMeters
+                    distanceMeters = sanitizeNonNegative(seg.distanceMeters)
                 )
             }
+        }
+        val scale = if (safeTotalSpan > 0.0) safeTotalSpan / timelineDist else 1.0
+        var cursorDist = 0.0
+        return timeline.segments.map { seg ->
+            val segDist = sanitizeNonNegative(seg.distanceMeters)
+            val start = sanitizeNonNegative(cursorDist * scale)
+            cursorDist += segDist
+            val rawEnd = cursorDist * scale
+            val end = if (rawEnd.isFinite()) rawEnd.coerceAtLeast(start) else start
+            ProjectedCarriageSegment(
+                mode = seg.mode,
+                startDomain = start,
+                endDomain = end,
+                durationSeconds = seg.durationSeconds,
+                distanceMeters = segDist
+            )
         }
     }
 
@@ -170,7 +191,7 @@ object ActivityCarriageBarMath {
         isTimeDomain: Boolean,
         isTrackless: Boolean
     ): Double? {
-        if (currentDistance == null || pathPoints.isEmpty()) return null
+        if (currentDistance == null || !currentDistance.isFinite() || pathPoints.isEmpty()) return null
         return if (isTimeDomain && !isTrackless) {
             TelemetryMetricUtils.findNearestPoint(
                 points = pathPoints,

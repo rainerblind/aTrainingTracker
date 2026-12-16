@@ -894,14 +894,28 @@ object RadarPassMarkerIconCache {
         }
         val clampedBucket = zoomBucket.coerceIn(0, RADAR_ZOOM_BUCKET_COUNT - 1)
         val key = RadarPassIconCacheKey(colorCategory, isLargeVehicle, clampedBucket)
-        val cached = cache[key]
-        return if (cached != null) {
-            cached
+        synchronized(this) {
+            if (cachedDensityDpi == densityDpi) {
+                cache[key]?.let { return it }
+            }
+        }
+        val sizeDp = resolveRadarPassIconSizeDp(clampedBucket)
+        val bitmap = renderRadarPassMarkerBitmap(context, colorCategory, isLargeVehicle, sizeDp)
+        val descriptor = try {
+            descriptorFactory(bitmap)
+        } finally {
+            if (!bitmap.isRecycled) bitmap.recycle()
+        }
+        return if (descriptor != null) {
+            synchronized(this) {
+                if (cachedDensityDpi == densityDpi) {
+                    cache.putIfAbsent(key, descriptor) ?: descriptor
+                } else {
+                    descriptor
+                }
+            }
         } else {
-            val sizeDp = resolveRadarPassIconSizeDp(clampedBucket)
-            val bitmap = renderRadarPassMarkerBitmap(context, colorCategory, isLargeVehicle, sizeDp)
-            val descriptor = descriptorFactory(bitmap)
-            if (descriptor != null) cache.putIfAbsent(key, descriptor) ?: descriptor else null
+            null
         }
     }
 

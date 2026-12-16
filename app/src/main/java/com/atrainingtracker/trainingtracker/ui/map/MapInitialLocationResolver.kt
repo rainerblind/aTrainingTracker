@@ -26,6 +26,7 @@ import androidx.core.content.ContextCompat
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
+import com.atrainingtracker.trainingtracker.routes.GeoUtils
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
 import com.google.android.gms.maps.model.LatLng
 
@@ -91,7 +92,7 @@ object MapInitialLocationResolver {
             if (home != null && isValidCoordinate(home.latLng)) {
                 return home.latLng
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
 
         // 4. Most visited known location
@@ -105,7 +106,7 @@ object MapInitialLocationResolver {
             if (mostVisited != null) {
                 return mostVisited.latLng
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
 
         // 5. Most recent workout start location
@@ -119,17 +120,14 @@ object MapInitialLocationResolver {
             if (lastStart != null) {
                 return lastStart
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
 
         return null
     }
 
-    fun isValidCoordinate(latitude: Double, longitude: Double): Boolean {
-        if (latitude.isNaN() || longitude.isNaN()) return false
-        if (latitude == 0.0 && longitude == 0.0) return false
-        return latitude in -90.0..90.0 && longitude in -180.0..180.0
-    }
+    fun isValidCoordinate(latitude: Double, longitude: Double): Boolean =
+        GeoUtils.isValidGpsCoordinate(latitude, longitude)
 
     fun isValidCoordinate(latLng: LatLng?): Boolean {
         if (latLng == null) return false
@@ -158,7 +156,7 @@ object MapInitialLocationResolver {
                 try {
                     if (lm.isProviderEnabled(provider)) {
                         val loc = lm.getLastKnownLocation(provider)
-                        if (loc != null && (loc.latitude != 0.0 || loc.longitude != 0.0)) {
+                        if (loc != null && isValidCoordinate(loc.latitude, loc.longitude)) {
                             return LatLng(loc.latitude, loc.longitude)
                         }
                     }
@@ -166,7 +164,7 @@ object MapInitialLocationResolver {
                 } catch (_: Exception) {
                 }
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
         }
         return null
     }

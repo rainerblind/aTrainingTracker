@@ -26,16 +26,21 @@ object ElevationProfileZoomMath {
     /**
      * Calculates the horizontal distance span displayed within the viewport.
      */
-    fun calculateVisibleDistance(totalDist: Double, zoomScale: Float): Double {
-        if (totalDist <= MIN_TRACK_DIST_FOR_ZOOM) return totalDist.coerceAtLeast(0.0)
-        val clampedScale = zoomScale.coerceIn(MIN_ZOOM, MAX_ZOOM)
-        return (totalDist / clampedScale).coerceAtLeast(1.0)
+    fun calculateVisibleDistance(totalDist: Double, zoomScale: Float): Double = when {
+        !totalDist.isFinite() || totalDist <= 0.0 -> 0.0
+        totalDist <= MIN_TRACK_DIST_FOR_ZOOM -> totalDist
+        else -> {
+            val clampedScale = if (zoomScale.isFinite()) zoomScale.coerceIn(MIN_ZOOM, MAX_ZOOM) else MIN_ZOOM
+            val visible = totalDist / clampedScale
+            if (visible.isFinite()) visible.coerceAtLeast(1.0) else totalDist
+        }
     }
 
     /**
      * Clamps the visible window start distance strictly within [0.0 .. (totalDist - visibleDist)].
      */
     fun clampStartDistance(totalDist: Double, visibleDist: Double, rawStartDist: Double): Double {
+        if (!totalDist.isFinite() || !visibleDist.isFinite() || !rawStartDist.isFinite()) return 0.0
         val maxStart = (totalDist - visibleDist).coerceAtLeast(0.0)
         return rawStartDist.coerceIn(0.0, maxStart)
     }
@@ -50,27 +55,41 @@ object ElevationProfileZoomMath {
         canvasWidth: Float,
         totalDist: Double
     ): Double {
-        if (canvasWidth <= 0f || totalDist <= MIN_TRACK_DIST_FOR_ZOOM) return currentStartDist
-        val distDelta = (panDeltaX / canvasWidth).toDouble() * visibleDist
-        return clampStartDistance(totalDist, visibleDist, currentStartDist - distDelta)
+        val safeStart = if (currentStartDist.isFinite()) currentStartDist else 0.0
+        val invalidCanvas = !canvasWidth.isFinite() || canvasWidth <= 0f
+        val invalidTrack = !totalDist.isFinite() || totalDist <= MIN_TRACK_DIST_FOR_ZOOM
+        return when {
+            invalidCanvas || invalidTrack -> safeStart
+            !visibleDist.isFinite() || !panDeltaX.isFinite() -> clampStartDistance(totalDist, visibleDist, safeStart)
+            else -> {
+                val distDelta = (panDeltaX / canvasWidth).toDouble() * visibleDist
+                clampStartDistance(totalDist, visibleDist, safeStart - distDelta)
+            }
+        }
     }
 
     /**
      * Maps an absolute route distance to pixel X position on canvas of width [canvasWidth].
      */
     fun distanceToCanvasX(dist: Double, startDist: Double, visibleDist: Double, canvasWidth: Float): Float {
-        if (visibleDist <= 0.0 || canvasWidth <= 0f) return 0f
-        return (((dist - startDist) / visibleDist) * canvasWidth).toFloat()
+        val domainValid = dist.isFinite() && startDist.isFinite() && visibleDist.isFinite()
+        val canvasValid = canvasWidth.isFinite() && visibleDist > 0.0 && canvasWidth > 0f
+        if (!domainValid || !canvasValid) return 0f
+        val x = (((dist - startDist) / visibleDist) * canvasWidth).toFloat()
+        return if (x.isFinite()) x else 0f
     }
 
     /**
      * Maps a pixel X coordinate on canvas back to absolute route distance in meters.
      */
     fun canvasXToDistance(canvasX: Float, startDist: Double, visibleDist: Double, canvasWidth: Float, totalDist: Double = startDist + visibleDist): Double {
-        val maxDist = if (totalDist >= startDist + visibleDist) totalDist else (startDist + visibleDist)
-        if (canvasWidth <= 0f) return startDist.coerceIn(0.0, maxDist)
-        val ratio = (canvasX / canvasWidth).toDouble().coerceIn(0.0, 1.0)
-        return (startDist + ratio * visibleDist).coerceIn(startDist, maxDist)
+        val safeStart = if (startDist.isFinite()) startDist.coerceAtLeast(0.0) else 0.0
+        val safeVisible = if (visibleDist.isFinite()) visibleDist.coerceAtLeast(0.0) else 0.0
+        val endDist = safeStart + safeVisible
+        val maxDist = if (totalDist.isFinite() && totalDist >= endDist) totalDist else endDist
+        if (!canvasWidth.isFinite() || canvasWidth <= 0f || !canvasX.isFinite()) return safeStart.coerceIn(0.0, maxDist)
+        val ratio = (canvasX / canvasWidth).toDouble().let { if (it.isFinite()) it.coerceIn(0.0, 1.0) else 0.0 }
+        return (safeStart + ratio * safeVisible).coerceIn(safeStart, maxDist)
     }
 
     /**
@@ -85,11 +104,17 @@ object ElevationProfileZoomMath {
         canvasWidth: Float,
         currentStartDist: Double
     ): Pair<Float, Double> {
-        if (totalDist <= MIN_TRACK_DIST_FOR_ZOOM) return Pair(1.0f, 0.0)
-        val newZoom = targetZoom.coerceIn(MIN_ZOOM, MAX_ZOOM)
-        val currentVisible = calculateVisibleDistance(totalDist, currentZoom)
-        val centroidRatio = if (canvasWidth > 0f) (centroidX / canvasWidth).toDouble().coerceIn(0.0, 1.0) else 0.5
-        val centroidDist = currentStartDist + centroidRatio * currentVisible
+        if (!totalDist.isFinite() || totalDist <= MIN_TRACK_DIST_FOR_ZOOM) return Pair(1.0f, 0.0)
+        val safeCurrentZoom = if (currentZoom.isFinite()) currentZoom.coerceIn(MIN_ZOOM, MAX_ZOOM) else MIN_ZOOM
+        val newZoom = if (targetZoom.isFinite()) targetZoom.coerceIn(MIN_ZOOM, MAX_ZOOM) else safeCurrentZoom
+        val safeStart = if (currentStartDist.isFinite()) currentStartDist else 0.0
+        val currentVisible = calculateVisibleDistance(totalDist, safeCurrentZoom)
+        val centroidRatio = if (canvasWidth.isFinite() && canvasWidth > 0f && centroidX.isFinite()) {
+            (centroidX / canvasWidth).toDouble().coerceIn(0.0, 1.0)
+        } else {
+            0.5
+        }
+        val centroidDist = safeStart + centroidRatio * currentVisible
         val newVisible = calculateVisibleDistance(totalDist, newZoom)
         val newStartDist = clampStartDistance(totalDist, newVisible, centroidDist - centroidRatio * newVisible)
         return Pair(newZoom, newStartDist)

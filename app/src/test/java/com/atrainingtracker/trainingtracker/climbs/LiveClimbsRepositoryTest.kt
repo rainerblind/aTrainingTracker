@@ -26,10 +26,13 @@ import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.SphericalUtil
 import io.mockk.*
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -549,5 +552,263 @@ class LiveClimbsRepositoryTest {
             1,
             maxConcurrent.get()
         )
+    }
+
+    @Test
+    @Tst("TST-CLM-012.3")
+    fun evaluateClimbProgress_zeroNegativeAndNaNDistance_returnsFiniteProgressAndNonNegativeRemaining() = runTest(testDispatcher) {
+        for (badDistance in listOf(0.0, -25.0, Double.NaN, Double.POSITIVE_INFINITY)) {
+            // 1. Empty path fallback
+            val emptyPathClimb = sampleClimb.copy(
+                id = 100L,
+                distanceMeters = badDistance,
+                elevationGainMeters = Double.NaN,
+                avgGradePercent = Double.NaN,
+                pathPoints = emptyList()
+            )
+            coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(emptyPathClimb)
+            repository.refreshClimbs(null)
+
+            repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+            repository.updateTracking(LatLng(47.005, 10.0), bearing = 0.0)
+            val emptyLive = repository.activeLiveClimb.value!!
+            assertTrue("Empty-path progress must be finite for dist=$badDistance", emptyLive.currentProgressFraction.isFinite())
+            assertTrue("Empty-path progress must be in [0,1]", emptyLive.currentProgressFraction in 0f..1f)
+            assertTrue(emptyLive.distanceToSummit.isFinite() && emptyLive.distanceToSummit >= 0.0)
+            assertTrue(emptyLive.remainingElevationGain.isFinite() && emptyLive.remainingElevationGain >= 0.0)
+
+            // 2. Multi-point polyline projection
+            val polyClimb = sampleClimb.copy(
+                id = 101L,
+                distanceMeters = badDistance,
+                elevationGainMeters = Double.NaN,
+                avgGradePercent = Double.NaN
+            )
+            coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(polyClimb)
+            repository.refreshClimbs(null)
+
+            repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+            repository.updateTracking(LatLng(47.005, 10.0), bearing = 0.0)
+            val polyLive = repository.activeLiveClimb.value!!
+            assertTrue("Polyline progress must be finite for dist=$badDistance", polyLive.currentProgressFraction.isFinite())
+            assertTrue("Polyline progress must be in [0,1]", polyLive.currentProgressFraction in 0f..1f)
+            assertTrue(polyLive.distanceToSummit.isFinite() && polyLive.distanceToSummit >= 0.0)
+            assertTrue(polyLive.remainingElevationGain.isFinite() && polyLive.remainingElevationGain >= 0.0)
+            assertTrue(polyLive.currentGradePercent.isFinite())
+        }
+    }
+
+    @Test
+    @Tst("TST-CLM-012.3")
+    fun updateTracking_rejectsNullIslandAndNonFiniteCoordinatesWithoutMutatingActiveClimb() = runTest(testDispatcher) {
+        repository.refreshClimbs(null)
+        repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+        repository.updateTracking(LatLng(47.005, 10.0), bearing = 0.0)
+        val before = repository.activeLiveClimb.value
+        assertNotNull(before)
+        assertEquals(LiveClimbStatus.ON_CLIMB, before!!.status)
+
+        val invalidLocations = listOf(
+            LatLng(0.0, 0.0),
+            LatLng(1e-6, -1e-6),
+            LatLng(Double.NaN, 10.0),
+            LatLng(47.0, Double.NaN),
+            LatLng(47.0, Double.POSITIVE_INFINITY),
+            LatLng(47.0, Double.NEGATIVE_INFINITY)
+        )
+        for (badLoc in invalidLocations) {
+            repository.updateTracking(badLoc, bearing = 0.0)
+            assertEquals("Invalid location $badLoc must not mutate active climb", before, repository.activeLiveClimb.value)
+        }
+    }
+
+    @Test
+    @Tst("TST-CLM-012.4")
+    fun approachingClimb_within35mOfSummit_neverJumpsDirectlyToFinished() = runTest(testDispatcher) {
+        // Loop climb whose summit (47.0008, 10.0) is ~89m north of start (47.0, 10.0)
+        val loopClimb = sampleClimb.copy(
+            id = 55L,
+            startLat = 47.0,
+            startLng = 10.0,
+            endLat = 47.0008,
+            endLng = 10.0,
+            distanceMeters = 600.0,
+            pathPoints = listOf(
+                PathPoint(0.0, LatLng(47.0, 10.0), 500.0),
+                PathPoint(300.0, LatLng(47.0004, 10.003), 530.0),
+                PathPoint(600.0, LatLng(47.0008, 10.0), 560.0)
+            )
+        )
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(loopClimb)
+        repository.refreshClimbs(null)
+
+        // 1. Approach 150m south of start -> APPROACHING
+        repository.updateTracking(LatLng(47.0 - 0.00135, 10.0), bearing = 0.0)
+        assertEquals(LiveClimbStatus.APPROACHING, repository.activeLiveClimb.value?.status)
+
+        // 2. Pass ~11m from summit while ~78m from start -> MUST remain APPROACHING (never jump to FINISHED!)
+        repository.updateTracking(LatLng(47.0007, 10.0), bearing = 0.0)
+        assertEquals(
+            "APPROACHING rider passing within 35m of summit must NOT jump directly to FINISHED",
+            LiveClimbStatus.APPROACHING,
+            repository.activeLiveClimb.value?.status
+        )
+
+        // 3. Cross start gate (<= 30m from start) -> ON_CLIMB
+        repository.updateTracking(LatLng(47.0001, 10.0), bearing = 0.0)
+        assertEquals(LiveClimbStatus.ON_CLIMB, repository.activeLiveClimb.value?.status)
+
+        // 4. Now reach summit from ON_CLIMB -> FINISHED
+        repository.updateTracking(LatLng(47.0008, 10.0), bearing = 0.0)
+        assertEquals(LiveClimbStatus.FINISHED, repository.activeLiveClimb.value?.status)
+    }
+
+    @Test
+    @Tst("TST-CLM-012.5")
+    fun routeSwitch_atomicSnapshotPreventsStaleRouteIndexBeforeRefreshCompletes() = runTest(testDispatcher) {
+        val climb2 = sampleClimb.copy(
+            id = 2L,
+            name = "Second Free-Ride Climb",
+            startLat = 48.0,
+            startLng = 11.0,
+            endLat = 48.01,
+            endLng = 11.0
+        )
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(sampleClimb, climb2)
+        repository.refreshClimbs(null)
+
+        // Suspend route-500 refresh while activeNavigatedRouteId switches to 500L
+        val routeGate = CompletableDeferred<List<Climb>>()
+        coEvery { mockClimbsDb.getClimbsForRoute(500L) } coAnswers { routeGate.await() }
+        activeNavigatedRouteIdFlow.value = 500L
+
+        // Tick fires BEFORE route-500 DB load completes -> candidates are still free-ride (routeId = null)
+        repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+        val liveDuringSwitch = repository.activeLiveClimb.value!!
+        assertNull("routeIndex must remain null while snapshot still holds free-ride climbs", liveDuringSwitch.routeIndex)
+        assertNull("totalRouteClimbs must remain null while snapshot still holds free-ride climbs", liveDuringSwitch.totalRouteClimbs)
+
+        // Complete route-500 load with 1 climb -> routeIndex / totalRouteClimbs now match route 500
+        val routeClimb = sampleClimb.copy(id = 500L, routeId = 500L)
+        routeGate.complete(listOf(routeClimb))
+        repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+        val liveAfterSwitch = repository.activeLiveClimb.value!!
+        assertEquals(1, liveAfterSwitch.routeIndex)
+        assertEquals(1, liveAfterSwitch.totalRouteClimbs)
+    }
+
+    @Test
+    @Tst("TST-CLM-012.5")
+    fun applyFormula_serializesWithRefreshAndPreservesCategoryAcrossUpdateTracking() = runTest(testDispatcher) {
+        // Climb where FIETS != STRAVA_GARMIN: dist=2000m, gain=160m, avgGrade=8%, summitAlt=1660m
+        // FIETS = 1.94 (CAT_4), STRAVA_GARMIN = 16000 (CAT_3)
+        val dualCategoryClimb = sampleClimb.copy(
+            id = 300L,
+            distanceMeters = 2000.0,
+            elevationGainMeters = 160.0,
+            avgGradePercent = 8.0,
+            category = ClimbCategory.CAT_4,
+            pathPoints = listOf(
+                PathPoint(0.0, LatLng(47.0, 10.0), 1500.0),
+                PathPoint(1000.0, LatLng(47.009, 10.0), 1580.0),
+                PathPoint(2000.0, LatLng(47.018, 10.0), 1660.0)
+            )
+        )
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(dualCategoryClimb)
+        coEvery { mockClimbsDb.getClimbById(300L) } returns dualCategoryClimb
+        repository.refreshClimbs(null)
+
+        repository.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+        assertEquals(ClimbCategory.CAT_4, repository.activeLiveClimb.value?.climb?.category)
+
+        // Concurrent refreshClimbs suspended on gate while applyFormula runs -> serialized via refreshMutex
+        val refreshGate = CompletableDeferred<List<Climb>>()
+        coEvery { mockClimbsDb.getAllClimbsOverview(any()) } coAnswers { refreshGate.await() }
+        val refreshJob = launch { repository.refreshClimbs(null) }
+        val formulaJob = launch { repository.applyFormula(ClimbScoringFormula.STRAVA_GARMIN) }
+
+        // Complete refresh -> applyFormula acquires mutex after refresh and updates to CAT_3
+        refreshGate.complete(listOf(dualCategoryClimb))
+        refreshJob.join()
+        formulaJob.join()
+        assertEquals(ClimbCategory.CAT_3, repository.activeLiveClimb.value?.climb?.category)
+        assertEquals(ClimbCategory.CAT_3, repository.allClimbs.value.single().category)
+        assertTrue(repository.allClimbs.value === repository.allStoredClimbs.value)
+
+        // Subsequent tracking ticks MUST NOT revert category back to CAT_4
+        repository.updateTracking(LatLng(47.009, 10.0), bearing = 0.0)
+        assertEquals(ClimbCategory.CAT_3, repository.activeLiveClimb.value?.climb?.category)
+    }
+
+    @Test
+    @Tst("TST-CLM-012.6")
+    fun finishedHold_usesNullableMonotonicClockAcrossNegativeAndZeroTimestamps() = runTest(testDispatcher) {
+        var fakeElapsedMs = -10_000L
+        val clockRepo = LiveClimbsRepository(
+            context = mockContext,
+            banalRepository = mockBanalRepo,
+            routesRepository = mockRoutesRepo,
+            climbsDb = mockClimbsDb,
+            scope = TestScope(testDispatcher),
+            elapsedRealtimeMsProvider = { fakeElapsedMs }
+        )
+        try {
+            clockRepo.refreshClimbs(null)
+            // Start at negative monotonic timestamp (-10_000L)
+            clockRepo.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+            assertEquals(LiveClimbStatus.ON_CLIMB, clockRepo.activeLiveClimb.value?.status)
+
+            // Finish at exact 0L monotonic timestamp (tests nullable Long? sentinel!)
+            fakeElapsedMs = 0L
+            clockRepo.updateTracking(LatLng(47.01, 10.0), bearing = 0.0)
+            assertEquals(LiveClimbStatus.FINISHED, clockRepo.activeLiveClimb.value?.status)
+
+            // At +4,999 ms -> still held in FINISHED
+            fakeElapsedMs = 4_999L
+            clockRepo.updateTracking(LatLng(47.02, 10.0), bearing = 0.0)
+            assertEquals(LiveClimbStatus.FINISHED, clockRepo.activeLiveClimb.value?.status)
+
+            // At +5,000 ms -> hold expires and clears to null
+            fakeElapsedMs = 5_000L
+            clockRepo.updateTracking(LatLng(47.02, 10.0), bearing = 0.0)
+            assertNull("FINISHED climb must clear at >= 5,000 ms monotonic elapsed time", clockRepo.activeLiveClimb.value)
+        } finally {
+            clockRepo.cancelScope()
+        }
+    }
+
+    @Test
+    @Tst("TST-CLM-012.6")
+    fun exceptionHygiene_propagatesJvmErrorAndCancellationInsteadOfSwallowingThrowable() = runTest(testDispatcher) {
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        every { mockTuning.tuningConfigFlow } returns MutableStateFlow(TuningConfig())
+        coEvery { mockTuning.getTuningConfig() } throws AssertionError("fatal-tuning-error")
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuning)
+
+        val errorRepo = LiveClimbsRepository(
+            context = mockContext,
+            banalRepository = mockBanalRepo,
+            routesRepository = mockRoutesRepo,
+            climbsDb = mockClimbsDb,
+            scope = TestScope(testDispatcher)
+        )
+        try {
+            try {
+                errorRepo.refreshClimbs(null)
+                fail("refreshClimbs must propagate JVM Error instead of swallowing Throwable")
+            } catch (_: AssertionError) {
+                // Expected
+            }
+
+            coEvery { mockTuning.getTuningConfig() } throws CancellationException("cancel-tuning")
+            try {
+                errorRepo.refreshClimbs(null)
+                fail("refreshClimbs must propagate CancellationException")
+            } catch (_: CancellationException) {
+                // Expected
+            }
+        } finally {
+            errorRepo.cancelScope()
+        }
     }
 }

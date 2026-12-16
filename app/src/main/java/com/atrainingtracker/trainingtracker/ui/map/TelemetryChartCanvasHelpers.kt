@@ -36,6 +36,9 @@ import kotlin.math.ceil
 /** Default opacity for unconditional marginal histogram background tracks (`Rule 69`, `REQ-UI-2789.1`). */
 internal const val MARGINAL_HISTOGRAM_BG_ALPHA = 0.15f
 
+private const val MAX_X_AXIS_TICKS = 512
+private const val MAX_ELEVATION_GRID_TICKS = 64
+
 /**
  * Clamped vertical geometry of a single marginal histogram bar on a chart canvas (`REQ-UI-2789.1`).
  */
@@ -179,6 +182,24 @@ internal inline fun <T> DrawScope.drawMarginalHistogramBars(
     }
 }
 
+private fun generateBoundedTicks(
+    firstTick: Double,
+    endExclusive: Double,
+    step: Double,
+    maxCount: Int
+): List<Double> {
+    if (!firstTick.isFinite() || !endExclusive.isFinite() || step <= 0.0) return emptyList()
+    val ticks = mutableListOf<Double>()
+    var current = firstTick
+    while (current < endExclusive && ticks.size < maxCount) {
+        ticks.add(current)
+        val next = current + step
+        if (!next.isFinite() || next <= current) break
+        current = next
+    }
+    return ticks
+}
+
 /**
  * Computes strictly interior X-axis tick values within `(startValue, startValue + visibleSpan)`
  * snapped to multiples of [step] (`REQ-UI-2789.2`).
@@ -188,20 +209,55 @@ internal fun computeXAxisTickValues(
     visibleSpan: Double,
     step: Double
 ): List<Double> {
-    if (step <= 0.0 || visibleSpan <= 0.0 || !step.isFinite() || !visibleSpan.isFinite() || !startValue.isFinite()) {
-        return emptyList()
-    }
+    val finiteInputs = startValue.isFinite() && visibleSpan.isFinite() && step.isFinite()
     val endValue = startValue + visibleSpan
-    var current = ceil(startValue / step) * step
-    if (current <= startValue) {
-        current += step
+    val validDomain = finiteInputs && step > 0.0 && visibleSpan > 0.0
+    return if (!validDomain || !endValue.isFinite()) {
+        emptyList()
+    } else {
+        val scaled = visibleSpan / MAX_X_AXIS_TICKS
+        val effectiveStep = if (visibleSpan / step > MAX_X_AXIS_TICKS && scaled.isFinite()) {
+            maxOf(step, scaled)
+        } else {
+            step
+        }
+        val snapped = ceil(startValue / effectiveStep) * effectiveStep
+        val firstTick = if (snapped <= startValue) snapped + effectiveStep else snapped
+        generateBoundedTicks(firstTick, endValue, effectiveStep, MAX_X_AXIS_TICKS)
     }
-    val values = mutableListOf<Double>()
-    while (current < endValue) {
-        values.add(current)
-        current += step
+}
+
+/**
+ * Computes bounded, strictly ascending altitude gridline values within `(minAlt, maxAlt)`
+ * in `Double` precision, scaling [altStep] upward when `range / altStep` exceeds [maxTicks]
+ * and halting on IEEE-754 stagnation (`REQ-STB-052.3.2`, `ATT-10235`).
+ */
+internal fun computeElevationGridAltitudes(
+    minAlt: Double,
+    maxAlt: Double,
+    altStep: Float,
+    maxTicks: Int = MAX_ELEVATION_GRID_TICKS
+): List<Double> {
+    val finiteBounds = minAlt.isFinite() && maxAlt.isFinite() && altStep.isFinite()
+    val range = maxAlt - minAlt
+    val validParams = finiteBounds && altStep > 0f && maxTicks > 0
+    return if (!validParams || !range.isFinite() || range <= 0.0) {
+        emptyList()
+    } else {
+        val baseStep = altStep.toDouble()
+        val minRequired = range / maxTicks.toDouble()
+        val effectiveStep = if (minRequired.isFinite() && baseStep < minRequired) {
+            ceil(minRequired / baseStep) * baseStep
+        } else {
+            baseStep
+        }
+        val firstTick = ceil(minAlt / effectiveStep) * effectiveStep
+        if (effectiveStep.isFinite() && effectiveStep > 0.0) {
+            generateBoundedTicks(firstTick, maxAlt, effectiveStep, maxTicks)
+        } else {
+            emptyList()
+        }
     }
-    return values
 }
 
 /**
@@ -254,19 +310,15 @@ internal fun DrawScope.drawXAxisTicks(
     if (step <= 0.0 || visibleSpan <= 0.0 || !step.isFinite() || !visibleSpan.isFinite() || !startValue.isFinite()) {
         return
     }
-    if (plotWidth <= 0f) return
+    if (!plotWidth.isFinite() || plotWidth <= 0f || !plotStartX.isFinite()) return
 
-    val endValue = startValue + visibleSpan
     val plotEndX = plotStartX + plotWidth
     var lastDrawnRightX = initialLastDrawnRightX
-    var current = ceil(startValue / step) * step
-    if (current <= startValue) {
-        current += step
-    }
+    val tickValues = computeXAxisTickValues(startValue, visibleSpan, step)
 
-    while (current < endValue) {
+    for (current in tickValues) {
         val tickX = plotStartX + ElevationProfileZoomMath.distanceToCanvasX(current, startValue, visibleSpan, plotWidth)
-        if (tickX in plotStartX..plotEndX) {
+        if (tickX.isFinite() && tickX in plotStartX..plotEndX) {
             onTickInBounds?.invoke(this, tickX)
             val label = formatLabel(current)
             val labelWidth = paint.measureText(label)
@@ -277,7 +329,6 @@ internal fun DrawScope.drawXAxisTicks(
                 lastDrawnRightX = labelRight
             }
         }
-        current += step
     }
 }
 

@@ -41,6 +41,7 @@ import com.atrainingtracker.banalservice.sensor.formater.SpeedFormatter
 import com.atrainingtracker.trainingtracker.MyHelper
 import com.atrainingtracker.trainingtracker.MyUnits
 import com.atrainingtracker.trainingtracker.TrainingApplication
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
@@ -732,5 +733,71 @@ class TelemetryChartGesturesAndCacheTest {
             1,
             geometry.overlayCurves.size
         )
+    }
+
+    @Tst("TST-STB-052.3")
+    @Test
+    fun cachedGeometryBuilders_filterNonFiniteSamplesGapsAndElevationRuns_tstStb052_3() {
+        val points = listOf(
+            PathPoint(distance = 0.0, latLng = com.google.android.gms.maps.model.LatLng(48.1, 11.5), timeSec = 0L, hr = 140),
+            PathPoint(distance = Double.NaN, latLng = com.google.android.gms.maps.model.LatLng(48.1, 11.5), timeSec = 10L, hr = 145),
+            PathPoint(distance = 100.0, latLng = com.google.android.gms.maps.model.LatLng(48.1, 11.5), timeSec = 20L, hr = 150),
+            PathPoint(distance = 200.0, latLng = com.google.android.gms.maps.model.LatLng(48.1, 11.5), timeSec = 30L, hr = 155)
+        )
+        val rawValues = listOf(140.0, Double.POSITIVE_INFINITY, Double.NaN, 155.0)
+        val geometry = buildCachedTelemetryCurveGeometry(
+            pathPoints = points,
+            rawValues = rawValues,
+            metricType = TelemetryMetricType.HEART_RATE,
+            isTimeDomain = false,
+            startDist = 0.0,
+            visibleSpan = 200.0,
+            dataMin = 120.0,
+            dataMax = 180.0,
+            startPaddingPx = 50f,
+            topPaddingPx = 10f,
+            chartWidthPx = 400f,
+            chartHeightPx = 150f,
+            densityPxPerDp = 2f,
+            accentColor = TTColor.Zone3,
+            useZoneColoredCurve = false,
+            zoneStrokeStops = emptyList(),
+            zoneFillStops = emptyList(),
+            effectiveHrThresholds = null,
+            effectivePowerThresholds = null,
+            dfaA1ThresholdT1 = 0.75f,
+            dfaA1ThresholdT2 = 0.50f,
+            isDarkSurface = false,
+            canRenderFreshModelOverlay = true,
+            effectiveShowFreshModel = true,
+            freshHrTrajectory = listOf(138.0, Double.NaN, Double.POSITIVE_INFINITY, 150.0),
+            activeOverlaySeries = emptyList(),
+            allOverlaySeries = emptyList(),
+            unit = MyUnits.METRIC,
+            paceCeilingMinKm = 15.0f
+        )
+        assertTrue(geometry.gapIntervals.all { it.startX.isFinite() && it.endX.isFinite() })
+        assertTrue(geometry.singleDots.all { it.center.x.isFinite() && it.center.y.isFinite() })
+
+        // Elevation curve builder skips non-finite altNorm segments without poisoning runs
+        val elevSegments = listOf(
+            ElevationSegment(0.0, 0L, 0.2f, 50.0, 10L, 0.4f, TTColor.Zone1),
+            ElevationSegment(50.0, 10L, Float.NaN, 100.0, 20L, 0.6f, TTColor.Zone1),
+            ElevationSegment(100.0, 20L, 0.6f, 150.0, 30L, 0.8f, TTColor.Zone2)
+        )
+        val elevGeom = buildCachedElevationCurveGeometry(
+            segments = elevSegments,
+            isTimeDomain = false,
+            currentStartDist = 0.0,
+            visibleSpan = 150.0,
+            minAlt = 500.0,
+            altRange = 100.0,
+            width = 300f,
+            height = 120f,
+            densityPxPerDp = 2f,
+            activeOverlaySeries = emptyList(),
+            allOverlaySeries = emptyList()
+        )
+        assertEquals("Non-finite middle segment must split runs cleanly into 2 finite runs", 2, elevGeom.runs.size)
     }
 }

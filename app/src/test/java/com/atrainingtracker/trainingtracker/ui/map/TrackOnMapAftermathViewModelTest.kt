@@ -849,4 +849,95 @@ class TrackOnMapAftermathViewModelTest {
         advanceUntilIdle()
         assertTrue(viewModel.uiState.value.singleSourceNames.isEmpty())
     }
+
+    @Tst("TST-STB-053.4")
+    @Test
+    fun loadAftermathData_toleratesMalformedPolylinePreservesConcurrentStateAndPropagatesCancellation() = runTest(testDispatcher) {
+        val climbsFlow = MutableStateFlow<List<Climb>>(emptyList())
+        val locationsFlow = MutableStateFlow<List<KnownLocationItem>>(emptyList())
+        val expectedMarkers = listOf(
+            LocationMarker(position = LatLng(48.137, 11.575), iconResId = 0, title = "Start")
+        )
+        coEvery { mockWorkoutRepo.getWorkoutMarkers(any()) } returns expectedMarkers
+
+        val viewModel = TrackOnMapAftermathViewModel(
+            application = mockApplication,
+            ioDispatcher = testDispatcher,
+            climbsFlowProvider = { climbsFlow },
+            knownLocationsFlowProvider = { locationsFlow }
+        )
+
+        // Malformed polyline & encoded streams must not abort Phases 3-8
+        val malformedWorkout = createWorkout(5001L).copy(
+            mapPolyline = "~~~truncated_malformed_polyline",
+            encodedAltitudes = "~~~bad",
+            encodedDistances = "~~~bad"
+        )
+        viewModel.loadAftermathData(malformedWorkout)
+        advanceUntilIdle()
+        assertEquals(expectedMarkers, viewModel.uiState.value.markers)
+        assertFalse(viewModel.uiState.value.isLoading)
+
+        // Verify CancellationException in loadWorkoutDetailTelemetry propagates (cancelling loadJob rather than falling back)
+        coEvery { mockWorkoutRepo.loadWorkoutDetailTelemetry(5002L, any()) } throws kotlinx.coroutines.CancellationException("cancelled mid-load")
+        viewModel.loadAftermathData(createWorkout(5002L))
+        advanceUntilIdle()
+        assertTrue("CancellationException must cancel loadJob instead of being swallowed", viewModel.currentLoadJob?.isCancelled == true)
+
+        // Verify atomic _uiState.update preserves concurrently hydrated climbs/knownLocations across updateFtp/updateHrZones
+        val hydratedClimb = Climb(
+            id = 91L, name = "Peak", routeId = 1L,
+            startLat = 48.1, startLng = 11.5, endLat = 48.2, endLng = 11.6,
+            distanceMeters = 500.0, elevationGainMeters = 40.0, avgGradePercent = 8.0, maxGradePercent = 12.0,
+            category = ClimbCategory.CAT_4
+        )
+        climbsFlow.value = listOf(hydratedClimb)
+        advanceUntilIdle()
+        val mockSettings = mockk<com.atrainingtracker.trainingtracker.settings.SettingsDataStore>(relaxed = true)
+        val mockMetrics = mockk<com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository>(relaxed = true)
+        mockkObject(com.atrainingtracker.trainingtracker.settings.SettingsDataStore.Companion)
+        every { com.atrainingtracker.trainingtracker.settings.SettingsDataStore.getInstance(any()) } returns mockSettings
+        mockkObject(com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.Companion)
+        every { com.atrainingtracker.trainingtracker.ui.athleteprofile.AthleteMetricsRepository.getInstance(any()) } returns mockMetrics
+        viewModel.updateFtp(290)
+        viewModel.updateHrZones(145, 172)
+        advanceUntilIdle()
+        assertEquals(listOf(hydratedClimb), viewModel.uiState.value.climbs)
+        assertNotNull(viewModel.uiState.value.powerThresholds)
+        assertNotNull(viewModel.uiState.value.hrThresholds)
+    }
+
+    @Tst("TST-STB-053.4")
+    @Test
+    fun simplifyPathPoints_preservesDuplicateOutAndBackClosedLoopVerticesAndGuardsNonPositiveTolerance() {
+        // Out-and-back / closed loop with > 800 points and stationary duplicate coordinates
+        val start = LatLng(48.1000, 11.5000)
+        val fullLoop = buildList {
+            // 100 stationary duplicate points at start
+            for (i in 0 until 100) add(PathPoint(distance = i * 0.1, latLng = start, altitude = 500.0 + i * 0.01, timeSec = i.toLong()))
+            // Outbound leg to turnaround (350 pts)
+            for (i in 1..350) {
+                val f = i / 350.0
+                add(PathPoint(distance = 10.0 + i * 10.0, latLng = LatLng(48.1000 + f * 0.02, 11.5000 + f * 0.02), altitude = 520.0 + i * 0.1, timeSec = (100 + i).toLong()))
+            }
+            // Return leg back to exact start coordinate (closed loop, 400 pts)
+            for (i in 1..400) {
+                val f = 1.0 - (i / 400.0)
+                add(PathPoint(distance = 3510.0 + i * 10.0, latLng = LatLng(48.1000 + f * 0.02, 11.5000 + f * 0.02), altitude = 555.0 - i * 0.1, timeSec = (450 + i).toLong()))
+            }
+        }
+        assertTrue(fullLoop.size > 800)
+        assertEquals(fullLoop.first().latLng, fullLoop.last().latLng)
+        val turnaroundPoint = fullLoop[449]
+
+        val simplified = simplifyPathPoints(fullLoop, toleranceMeters = 5.0)
+        assertTrue("Closed loop must split at farthest turnaround vertex (got ${simplified.size} pts)", simplified.size >= 3)
+        assertEquals("First point must keep index 0 distance", fullLoop.first().distance, simplified.first().distance, 1e-6)
+        assertEquals("Last point must keep final loop distance (not collide with index 0)", fullLoop.last().distance, simplified.last().distance, 1e-6)
+        assertTrue("Turnaround vertex with exact telemetry must be preserved", simplified.any { it == turnaroundPoint })
+
+        // Non-positive or NaN tolerance returns fullPath unchanged
+        assertEquals(fullLoop.size, simplifyPathPoints(fullLoop, 0.0).size)
+        assertEquals(fullLoop.size, simplifyPathPoints(fullLoop, Double.NaN).size)
+    }
 }

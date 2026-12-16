@@ -23,6 +23,7 @@ import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDefaults
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
@@ -33,6 +34,7 @@ import io.mockk.unmockkAll
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -545,5 +547,33 @@ class TelemetryZoneMathTest {
         assertEquals("0", TelemetryZoneMath.formatHrvRmssdAxisLabel(Double.NaN, Locale.US))
         assertEquals("0", TelemetryZoneMath.formatHrvRmssdAxisLabel(Double.POSITIVE_INFINITY, Locale.US))
         assertEquals("0", TelemetryZoneMath.formatHrvRmssdAxisLabel(Double.NEGATIVE_INFINITY, Locale.US))
+    }
+
+    @Tst("TST-STB-052.1")
+    @Test
+    fun testFindZoneBandForEntry_matchesByZoneIndexWhenLowerBandsFilteredOut_TST_STB_052_1() {
+        val hrThresholds = HeartRateZoneThresholds(130, 145, 160, 175)
+        val hrBands = TelemetryZoneMath.calculateHeartRateZoneBands(hrThresholds, dataMin = 140.0, dataMax = 185.0)
+        // Z1 (<=130) is filtered out; remaining bands are Z2..Z5
+        assertEquals(listOf(2, 3, 4, 5), hrBands.map { it.zoneIndex })
+        assertNull("Filtered-out Z1 must resolve to null instead of shifting to Z2", TelemetryZoneMath.findZoneBandForEntry(hrBands, 1))
+        for (z in 2..5) {
+            val matched = TelemetryZoneMath.findZoneBandForEntry(hrBands, z)
+            assertNotNull("Z$z band must resolve when in range", matched)
+            assertEquals(z, matched?.zoneIndex)
+        }
+
+        val pwrThresholds = PowerZoneThresholds(150, 200, 250, 300, 350, 420)
+        val pwrBands = TelemetryZoneMath.calculatePowerZoneBands(pwrThresholds, dataMin = 210.0, dataMax = 450.0)
+        assertEquals(listOf(3, 4, 5, 6, 7), pwrBands.map { it.zoneIndex })
+        assertNull(TelemetryZoneMath.findZoneBandForEntry(pwrBands, 1))
+        assertNull(TelemetryZoneMath.findZoneBandForEntry(pwrBands, 2))
+        assertEquals(7, TelemetryZoneMath.findZoneBandForEntry(pwrBands, 7)?.zoneIndex)
+
+        // Inverted 3-zone DFA a1 bands are emitted in [3, 2, 1] order
+        val dfaBands = TelemetryZoneMath.calculateHrvDfaA1ZoneBands(0.75f, 0.50f, dataMin = 0.30, dataMax = 1.10)
+        assertEquals(listOf(3, 2, 1), dfaBands.map { it.zoneIndex })
+        assertEquals(1, TelemetryZoneMath.findZoneBandForEntry(dfaBands, 1)?.zoneIndex)
+        assertEquals(3, TelemetryZoneMath.findZoneBandForEntry(dfaBands, 3)?.zoneIndex)
     }
 }

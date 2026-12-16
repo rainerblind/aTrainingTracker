@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
 import androidx.work.WorkInfo
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -42,32 +43,18 @@ data class QueuedOfflineMapDownload(
     val activatedAtMs: Long = enqueuedAtMs,
     val displayName: String = ""
 ) {
-    /**
-     * Timestamp (epoch ms) when this item became active and was scheduled in WorkManager.
-     * Falls back to [enqueuedAtMs] for legacy persisted entries without an explicit
-     * `activatedAtMs` field, and is never earlier than [enqueuedAtMs].
-     */
+    /** Epoch ms when this item became active (never earlier than [enqueuedAtMs]). */
     val effectiveActivatedAtMs: Long
         get() = if (activatedAtMs > 0L) maxOf(activatedAtMs, enqueuedAtMs) else enqueuedAtMs
 }
 
-/**
- * Immutable snapshot of the serialized regional offline-map download queue (`ATT-9773`).
- */
+/** Immutable snapshot of the serialized regional offline-map download queue (`ATT-9773`). */
 data class OfflineMapDownloadQueueSnapshot(
     val active: QueuedOfflineMapDownload? = null,
     val pending: List<QueuedOfflineMapDownload> = emptyList()
 )
 
-/**
- * Persistent, thread-safe 1-at-a-time FIFO queue coordinator for regional Mapsforge `.map`
- * downloads (`REQ-MAP-072.2`, `ATT-9773`).
- *
- * Ensures at most one [OfflineMapDownloadWorker] hits `download.mapsforge.org` at any time while
- * keeping per-region cancellation and failure handling strictly isolated (cancelling or failing the
- * active region promotes the next waiting FIFO region rather than cascading cancellation downstream
- * as raw `WorkManager` `APPEND_OR_REPLACE` chains do).
- */
+/** Persistent, thread-safe 1-at-a-time FIFO queue coordinator for [OfflineMapDownloadWorker] (`REQ-MAP-072.2`). */
 object OfflineMapDownloadQueue {
     const val PREFS_NAME = "offline_map_download_queue"
     private const val KEY_QUEUE_STATE_JSON = "queue_state_json"
@@ -94,16 +81,28 @@ object OfflineMapDownloadQueue {
     @Volatile
     private var hydratedFromDisk = false
 
+    private var claimGenerationCounter: Long = 0L
+    private var inFlightActiveClaim: ClaimedStart? = null
+
+    private data class ClaimedStart(val generation: Long, val item: QueuedOfflineMapDownload, val isPromotion: Boolean)
+
+    private sealed interface EnqueuePhase1Result {
+        data class Done(val outcome: EnqueueOutcome) : EnqueuePhase1Result
+        data class StartClaim(val claim: ClaimedStart) : EnqueuePhase1Result
+        data class QueuedWithPromote(
+            val queued: QueuedOfflineMapDownload,
+            val claim: ClaimedStart
+        ) : EnqueuePhase1Result
+    }
+
     @Volatile
     @VisibleForTesting
     internal var clockMs: () -> Long = { System.currentTimeMillis() }
 
     internal fun currentTimeMs(): Long = clockMs()
 
-    fun observeQueue(context: Context?): StateFlow<OfflineMapDownloadQueueSnapshot> {
-        ensureHydrated(context)
-        return _queueFlow.asStateFlow()
-    }
+    fun observeQueue(context: Context?): StateFlow<OfflineMapDownloadQueueSnapshot> =
+        _queueFlow.asStateFlow().also { ensureHydrated(context) }
 
     fun getSnapshot(context: Context?): OfflineMapDownloadQueueSnapshot {
         ensureHydrated(context)
@@ -114,38 +113,50 @@ object OfflineMapDownloadQueue {
         context: Context?,
         request: QueuedOfflineMapDownload,
         nowMs: Long = clockMs(),
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit = {},
         onStartNow: (QueuedOfflineMapDownload) -> String?
-    ): EnqueueOutcome = synchronized(this) {
-        ensureHydrated(context)
+    ): EnqueueOutcome = when (val phase1 = synchronized(this) { enqueuePhase1Locked(context, request, nowMs) }) {
+        is EnqueuePhase1Result.Done -> phase1.outcome
+        is EnqueuePhase1Result.StartClaim -> {
+            val started = finalizeClaimedStart(context, phase1.claim, onStartNow, onCancelOrphan)
+            if (started != null) EnqueueOutcome.Started(started) else EnqueueOutcome.Failed
+        }
+        is EnqueuePhase1Result.QueuedWithPromote -> {
+            finalizeClaimedStart(context, phase1.claim, onStartNow, onCancelOrphan)
+            EnqueueOutcome.Queued(phase1.queued)
+        }
+    }
+
+    private fun enqueuePhase1Locked(
+        context: Context?,
+        request: QueuedOfflineMapDownload,
+        nowMs: Long
+    ): EnqueuePhase1Result {
+        ensureHydratedLocked(context)
         val current = _queueFlow.value
-
-        if (current.active?.regionId == request.regionId) {
-            return@synchronized EnqueueOutcome.AlreadyTracked(current.active)
-        }
-        current.pending.firstOrNull { it.regionId == request.regionId }?.let { existing ->
-            return@synchronized EnqueueOutcome.AlreadyTracked(existing)
-        }
-
-        if (current.active == null) {
-            val activationTs = maxOf(request.enqueuedAtMs, nowMs)
-            val activating = request.copy(activatedAtMs = activationTs)
-            val workId = onStartNow(activating)
-            if (workId.isNullOrBlank()) {
-                return@synchronized EnqueueOutcome.Failed
+        val existingPending = current.pending.firstOrNull { it.regionId == request.regionId }
+        return when {
+            current.active?.regionId == request.regionId ->
+                EnqueuePhase1Result.Done(EnqueueOutcome.AlreadyTracked(current.active))
+            existingPending != null ->
+                EnqueuePhase1Result.Done(EnqueueOutcome.AlreadyTracked(existingPending))
+            current.active == null && current.pending.isEmpty() -> {
+                val activating = request.copy(workId = "", activatedAtMs = maxOf(request.enqueuedAtMs, nowMs))
+                val claim = ClaimedStart(++claimGenerationCounter, activating, isPromotion = false)
+                inFlightActiveClaim = claim
+                _queueFlow.value = OfflineMapDownloadQueueSnapshot(active = activating, pending = emptyList())
+                EnqueuePhase1Result.StartClaim(claim)
             }
-            val activeItem = activating.copy(workId = workId)
-            persistAndEmitLocked(
-                context,
-                OfflineMapDownloadQueueSnapshot(active = activeItem, pending = current.pending)
-            )
-            EnqueueOutcome.Started(activeItem)
-        } else {
-            val queuedItem = request.copy(workId = "", activatedAtMs = 0L)
-            persistAndEmitLocked(
-                context,
-                current.copy(pending = current.pending + queuedItem)
-            )
-            EnqueueOutcome.Queued(queuedItem)
+            current.active == null -> {
+                val queuedItem = request.copy(workId = "", activatedAtMs = 0L)
+                val claim = claimHeadPendingLocked(context, current.pending + queuedItem, nowMs)!!
+                EnqueuePhase1Result.QueuedWithPromote(queuedItem, claim)
+            }
+            else -> {
+                val queuedItem = request.copy(workId = "", activatedAtMs = 0L)
+                persistAndEmitLocked(context, current.copy(pending = current.pending + queuedItem))
+                EnqueuePhase1Result.Done(EnqueueOutcome.Queued(queuedItem))
+            }
         }
     }
 
@@ -154,32 +165,33 @@ object OfflineMapDownloadQueue {
         regionId: String,
         nowMs: Long = clockMs(),
         onCancelActive: (QueuedOfflineMapDownload) -> Unit = {},
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit = {},
         onStartNext: (QueuedOfflineMapDownload) -> String?
-    ): CancelOutcome = synchronized(this) {
-        ensureHydrated(context)
-        val current = _queueFlow.value
-
-        if (current.active?.regionId == regionId) {
-            val cancelled = current.active
+    ): CancelOutcome {
+        var cancelledActive: QueuedOfflineMapDownload? = null
+        val immediateOutcome: CancelOutcome? = synchronized(this) {
+            ensureHydratedLocked(context)
+            val current = _queueFlow.value
+            when {
+                current.active?.regionId == regionId -> {
+                    cancelledActive = current.active
+                    inFlightActiveClaim = null
+                    persistAndEmitLocked(context, OfflineMapDownloadQueueSnapshot(null, current.pending))
+                    null
+                }
+                else -> current.pending.firstOrNull { it.regionId == regionId }?.let { removed ->
+                    val updated = current.copy(pending = current.pending.filterNot { it.regionId == regionId })
+                    persistAndEmitLocked(context, updated)
+                    CancelOutcome.RemovedPending(removed)
+                } ?: CancelOutcome.NotInQueue
+            }
+        }
+        return immediateOutcome ?: run {
+            val cancelled = cancelledActive!!
             onCancelActive(cancelled)
-            val (promoted, remaining) = promoteNextLocked(current.pending, nowMs, onStartNext)
-            persistAndEmitLocked(
-                context,
-                OfflineMapDownloadQueueSnapshot(active = promoted, pending = remaining)
-            )
-            return@synchronized CancelOutcome.CancelledActive(cancelled, promoted)
+            val promoted = tryPromoteHeadPending(context, nowMs, onStartNext, onCancelOrphan)
+            CancelOutcome.CancelledActive(cancelled, promoted)
         }
-
-        val removed = current.pending.firstOrNull { it.regionId == regionId }
-        if (removed != null) {
-            persistAndEmitLocked(
-                context,
-                current.copy(pending = current.pending.filterNot { it.regionId == regionId })
-            )
-            return@synchronized CancelOutcome.RemovedPending(removed)
-        }
-
-        CancelOutcome.NotInQueue
     }
 
     internal fun completeActiveAndPromoteNext(
@@ -187,131 +199,211 @@ object OfflineMapDownloadQueue {
         regionId: String,
         workId: String?,
         nowMs: Long = clockMs(),
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit = {},
         onStartNext: (QueuedOfflineMapDownload) -> String?
-    ): QueuedOfflineMapDownload? = synchronized(this) {
-        ensureHydrated(context)
-        val current = _queueFlow.value
-        val active = current.active ?: return@synchronized null
-        if (active.regionId != regionId) return@synchronized null
-        if (!workId.isNullOrBlank() && active.workId.isNotBlank() && active.workId != workId) {
-            return@synchronized null
+    ): QueuedOfflineMapDownload? {
+        val claim: ClaimedStart? = synchronized(this) {
+            ensureHydratedLocked(context)
+            val current = _queueFlow.value
+            val active = current.active
+            val matches = active != null &&
+                active.regionId == regionId &&
+                (workId.isNullOrBlank() || active.workId.isBlank() || active.workId == workId)
+            if (!matches) {
+                null
+            } else {
+                inFlightActiveClaim = null
+                claimHeadPendingLocked(context, current.pending, nowMs)
+            }
         }
-
-        val (promoted, remaining) = promoteNextLocked(current.pending, nowMs, onStartNext)
-        persistAndEmitLocked(
-            context,
-            OfflineMapDownloadQueueSnapshot(active = promoted, pending = remaining)
-        )
-        promoted
+        return claim?.let { finalizeClaimedStart(context, it, onStartNext, onCancelOrphan) }
     }
 
-    /**
-     * Self-healing reconciliation when `WorkManager` marks the active `workId` finished
-     * (`SUCCEEDED`, `FAILED`, `CANCELLED`) outside an in-process `doWork()` `finally` block
-     * (e.g., OS process death or direct `WorkManager` cancellation), or when a pruned/missing
-     * `active.workId` ages past [MISSING_ACTIVE_WORK_GRACE_MS] from its activation timestamp
-     * (`activatedAtMs`) or is superseded by a newer `WorkInfo` for the same region (`ATT-9773`).
-     */
+    /** Self-heals finished/missing active items or promotes idle pending items (`ATT-9773`, `ATT-10232`). */
     internal fun reconcileWithWorkInfos(
         context: Context?,
         workInfos: List<WorkInfo>,
         nowMs: Long = clockMs(),
         onHealedActive: (QueuedOfflineMapDownload) -> Unit = {},
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit = {},
         onStartNext: (QueuedOfflineMapDownload) -> String?
-    ): Boolean = synchronized(this) {
-        ensureHydrated(context)
-        val current = _queueFlow.value
-        val active = current.active ?: return@synchronized false
-        if (active.workId.isBlank()) return@synchronized false
-
-        val activeTimestampMs = active.effectiveActivatedAtMs
-        val matching = workInfos.firstOrNull { it.id.toString() == active.workId }
-        val shouldHeal = when {
-            matching != null -> matching.state.isFinished
-            else -> {
-                val regionTag = OfflineMapDownloadWorker.regionTag(active.regionId)
-                val hasNewerWorkForRegion = workInfos.any { info ->
-                    info.tags.contains(regionTag) &&
-                        (info.tags
-                            .firstOrNull { it.startsWith(OfflineMapDownloadWorker.TIMESTAMP_TAG_PREFIX) }
-                            ?.removePrefix(OfflineMapDownloadWorker.TIMESTAMP_TAG_PREFIX)
-                            ?.toLongOrNull() ?: 0L) > activeTimestampMs
-                }
-                val pastGraceWindow = activeTimestampMs > 0L &&
-                    (nowMs - activeTimestampMs) >= MISSING_ACTIVE_WORK_GRACE_MS
-                hasNewerWorkForRegion || pastGraceWindow
+    ): Boolean {
+        var idleClaim: ClaimedStart? = null
+        var deadActive: QueuedOfflineMapDownload? = null
+        synchronized(this) {
+            ensureHydratedLocked(context)
+            val current = _queueFlow.value
+            val active = current.active
+            if (active == null && current.pending.isNotEmpty()) {
+                idleClaim = claimHeadPendingLocked(context, current.pending, nowMs)
+            } else if (active != null && shouldHealActiveLocked(active, workInfos, nowMs)) {
+                inFlightActiveClaim = null
+                persistAndEmitLocked(context, OfflineMapDownloadQueueSnapshot(null, current.pending))
+                deadActive = active
             }
         }
-        if (!shouldHeal) return@synchronized false
-
-        onHealedActive(active)
-        val (promoted, remaining) = promoteNextLocked(current.pending, nowMs, onStartNext)
-        persistAndEmitLocked(
-            context,
-            OfflineMapDownloadQueueSnapshot(active = promoted, pending = remaining)
-        )
-        true
+        return when {
+            idleClaim != null -> finalizeClaimedStart(context, idleClaim, onStartNext, onCancelOrphan) != null
+            deadActive != null -> {
+                onHealedActive(deadActive)
+                tryPromoteHeadPending(context, nowMs, onStartNext, onCancelOrphan)
+                true
+            }
+            else -> false
+        }
     }
 
-    private fun promoteNextLocked(
-        pendingList: List<QueuedOfflineMapDownload>,
+    private fun shouldHealActiveLocked(
+        active: QueuedOfflineMapDownload,
+        workInfos: List<WorkInfo>,
+        nowMs: Long
+    ): Boolean = if (active.workId.isBlank()) {
+        inFlightActiveClaim == null
+    } else {
+        val activeTs = active.effectiveActivatedAtMs
+        val matching = workInfos.firstOrNull { it.id.toString() == active.workId }
+        if (matching != null) {
+            matching.state.isFinished
+        } else {
+            val regionTag = OfflineMapDownloadWorker.regionTag(active.regionId)
+            val hasNewer = workInfos.any { info ->
+                info.tags.contains(regionTag) &&
+                    (info.tags.firstOrNull { it.startsWith(OfflineMapDownloadWorker.TIMESTAMP_TAG_PREFIX) }
+                        ?.removePrefix(OfflineMapDownloadWorker.TIMESTAMP_TAG_PREFIX)
+                        ?.toLongOrNull() ?: 0L) > activeTs
+            }
+            hasNewer || (activeTs > 0L && (nowMs - activeTs) >= MISSING_ACTIVE_WORK_GRACE_MS)
+        }
+    }
+
+    private fun tryPromoteHeadPending(
+        context: Context?,
         nowMs: Long,
-        onStartNext: (QueuedOfflineMapDownload) -> String?
-    ): Pair<QueuedOfflineMapDownload?, List<QueuedOfflineMapDownload>> {
-        for (idx in pendingList.indices) {
-            val candidate = pendingList[idx]
-            val activationTs = maxOf(candidate.enqueuedAtMs, nowMs)
-            val activating = candidate.copy(activatedAtMs = activationTs)
-            val workId = onStartNext(activating)
-            if (!workId.isNullOrBlank()) {
-                return activating.copy(workId = workId) to pendingList.drop(idx + 1)
+        onStartNext: (QueuedOfflineMapDownload) -> String?,
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit
+    ): QueuedOfflineMapDownload? {
+        val claim = synchronized(this) {
+            val current = _queueFlow.value
+            if (current.active != null || current.pending.isEmpty()) null
+            else claimHeadPendingLocked(context, current.pending, nowMs)
+        }
+        return claim?.let { finalizeClaimedStart(context, it, onStartNext, onCancelOrphan) }
+    }
+
+    private fun claimHeadPendingLocked(
+        context: Context?,
+        pendingList: List<QueuedOfflineMapDownload>,
+        nowMs: Long
+    ): ClaimedStart? = if (pendingList.isEmpty()) {
+        persistAndEmitLocked(context, OfflineMapDownloadQueueSnapshot(null, emptyList()))
+        null
+    } else {
+        val candidate = pendingList.first()
+        val activating = candidate.copy(workId = "", activatedAtMs = maxOf(candidate.enqueuedAtMs, nowMs))
+        val claim = ClaimedStart(++claimGenerationCounter, activating, isPromotion = true)
+        inFlightActiveClaim = claim
+        // Keep candidate at head of pending on disk until Phase 2 commits real workId
+        persistSnapshotToDiskLocked(context, OfflineMapDownloadQueueSnapshot(null, pendingList))
+        _queueFlow.value = OfflineMapDownloadQueueSnapshot(activating, pendingList.drop(1))
+        claim
+    }
+
+    @Suppress("TooGenericExceptionCaught")
+    private fun finalizeClaimedStart(
+        context: Context?,
+        claim: ClaimedStart,
+        onStart: (QueuedOfflineMapDownload) -> String?,
+        onCancelOrphan: (QueuedOfflineMapDownload) -> Unit
+    ): QueuedOfflineMapDownload? {
+        var startedWorkId: String? = null
+        var caughtError: Throwable? = null
+        try {
+            startedWorkId = onStart(claim.item)
+        } catch (t: Throwable) {
+            caughtError = t
+        }
+        var orphanToCancel: QueuedOfflineMapDownload? = null
+        val committed = synchronized(this) {
+            val current = _queueFlow.value
+            val stillOwnsClaim = inFlightActiveClaim?.generation == claim.generation &&
+                current.active?.regionId == claim.item.regionId &&
+                current.active.workId.isBlank()
+            if (stillOwnsClaim) {
+                inFlightActiveClaim = null
+                commitOrRestoreLocked(context, claim, startedWorkId, current.pending)
+            } else {
+                if (!startedWorkId.isNullOrBlank()) orphanToCancel = claim.item.copy(workId = startedWorkId)
+                null
             }
         }
-        return null to emptyList()
+        orphanToCancel?.let(onCancelOrphan)
+        if (caughtError is CancellationException || caughtError is Error) throw caughtError
+        return committed
+    }
+
+    private fun commitOrRestoreLocked(
+        context: Context?,
+        claim: ClaimedStart,
+        startedWorkId: String?,
+        currentPending: List<QueuedOfflineMapDownload>
+    ): QueuedOfflineMapDownload? = if (!startedWorkId.isNullOrBlank()) {
+        val activeItem = claim.item.copy(workId = startedWorkId)
+        persistAndEmitLocked(context, OfflineMapDownloadQueueSnapshot(activeItem, currentPending))
+        activeItem
+    } else {
+        val restoreHead = claim.isPromotion && currentPending.none { it.regionId == claim.item.regionId }
+        val restored = if (restoreHead) listOf(claim.item.copy(workId = "", activatedAtMs = 0L)) + currentPending
+        else currentPending
+        persistAndEmitLocked(context, OfflineMapDownloadQueueSnapshot(null, restored))
+        null
     }
 
     private fun ensureHydrated(context: Context?) {
+        if (!hydratedFromDisk && context != null) synchronized(this) { ensureHydratedLocked(context) }
+    }
+
+    private fun ensureHydratedLocked(context: Context?) {
         if (hydratedFromDisk || context == null) return
-        synchronized(this) {
-            if (hydratedFromDisk) return
-            val prefs = safePrefs(context) ?: return
-            val raw = try {
-                prefs.getString(KEY_QUEUE_STATE_JSON, null)
-            } catch (_: Throwable) {
-                null
-            }
-            _queueFlow.value = deserializeSnapshot(raw)
-            hydratedFromDisk = true
+        val prefs = safePrefs(context) ?: return
+        val raw = try { prefs.getString(KEY_QUEUE_STATE_JSON, null) } catch (_: Exception) { null }
+        _queueFlow.value = deserializeSnapshot(raw)
+        hydratedFromDisk = true
+    }
+
+    private fun persistSnapshotToDiskLocked(context: Context?, snapshot: OfflineMapDownloadQueueSnapshot) {
+        val diskSnapshot = sanitizeSnapshotForDiskLocked(snapshot)
+        safePrefs(context)?.let { prefs ->
+            try { prefs.edit().putString(KEY_QUEUE_STATE_JSON, serializeSnapshot(diskSnapshot)).apply() }
+            catch (_: Exception) { /* Defensive guard for mocked/JVM test contexts */ }
+        }
+        hydratedFromDisk = true
+    }
+
+    private fun sanitizeSnapshotForDiskLocked(
+        snapshot: OfflineMapDownloadQueueSnapshot
+    ): OfflineMapDownloadQueueSnapshot {
+        val active = snapshot.active
+        val claim = inFlightActiveClaim
+        return if (active == null || active.workId.isNotBlank()) {
+            snapshot
+        } else {
+            val restPending = snapshot.pending.filterNot { it.regionId == active.regionId }
+            val keepPromoted = claim != null && claim.isPromotion && claim.item.regionId == active.regionId
+            val diskPending = if (keepPromoted) listOf(active.copy(workId = "", activatedAtMs = 0L)) + restPending
+            else restPending
+            OfflineMapDownloadQueueSnapshot(active = null, pending = diskPending)
         }
     }
 
-    private fun persistAndEmitLocked(
-        context: Context?,
-        snapshot: OfflineMapDownloadQueueSnapshot
-    ) {
-        safePrefs(context)?.let { prefs ->
-            try {
-                prefs.edit().putString(KEY_QUEUE_STATE_JSON, serializeSnapshot(snapshot)).apply()
-            } catch (_: Throwable) {
-                // Defensive guard for mocked/JVM test contexts
-            }
-        }
-        hydratedFromDisk = true
+    private fun persistAndEmitLocked(context: Context?, snapshot: OfflineMapDownloadQueueSnapshot) {
+        persistSnapshotToDiskLocked(context, snapshot)
         _queueFlow.value = snapshot
     }
 
-    private fun serializeSnapshot(snapshot: OfflineMapDownloadQueueSnapshot): String {
-        val root = JSONObject()
-        if (snapshot.active != null) {
-            root.put("active", serializeItem(snapshot.active))
-        }
-        val pendingArray = JSONArray()
-        for (item in snapshot.pending) {
-            pendingArray.put(serializeItem(item))
-        }
-        root.put("pending", pendingArray)
-        return root.toString()
-    }
+    private fun serializeSnapshot(snapshot: OfflineMapDownloadQueueSnapshot): String = JSONObject().apply {
+        snapshot.active?.let { put("active", serializeItem(it)) }
+        put("pending", JSONArray().apply { snapshot.pending.forEach { put(serializeItem(it)) } })
+    }.toString()
 
     private fun deserializeSnapshot(raw: String?): OfflineMapDownloadQueueSnapshot {
         if (raw.isNullOrBlank()) return OfflineMapDownloadQueueSnapshot()
@@ -392,6 +484,8 @@ object OfflineMapDownloadQueue {
             }
             clockMs = { System.currentTimeMillis() }
             hydratedFromDisk = false
+            claimGenerationCounter = 0L
+            inFlightActiveClaim = null
             _queueFlow.value = OfflineMapDownloadQueueSnapshot()
         }
     }

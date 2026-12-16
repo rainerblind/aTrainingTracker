@@ -142,6 +142,7 @@ internal fun TelemetryChartsConfigSheetBody(
     val normalizedChartOrder = remember(chartOrder) { normalizeTelemetryChartOrder(chartOrder) }
     var localFullOrder by remember { mutableStateOf(normalizedChartOrder) }
     var pendingOrder by remember { mutableStateOf<List<TelemetryChartKind>?>(null) }
+    var pendingEmittedOrders by remember { mutableStateOf<Set<List<TelemetryChartKind>>>(emptySet()) }
     val orderedAvailableKinds = remember(availableKinds, localFullOrder) {
         orderAvailableTelemetryChartKinds(availableKinds, localFullOrder)
     }
@@ -157,6 +158,7 @@ internal fun TelemetryChartsConfigSheetBody(
                 from,
                 to
             )
+            pendingEmittedOrders = recordEmittedOrder(pendingOrder, pendingEmittedOrders, normalizedChartOrder, updated)
             localFullOrder = updated
             pendingOrder = updated
             onChartOrderChange(updated)
@@ -167,14 +169,42 @@ internal fun TelemetryChartsConfigSheetBody(
         normalizedChartOrder = normalizedChartOrder,
         isDragging = reorderDragState.draggingIndex != null,
         pendingOrder = pendingOrder,
-        onClearPendingOrder = { pendingOrder = null },
+        pendingEmittedOrders = pendingEmittedOrders,
+        onClearPendingOrder = { pendingOrder = null; pendingEmittedOrders = emptySet() },
         onSyncLocalOrder = { localFullOrder = it }
     )
 
-    Column(
-        modifier = modifier.fillMaxWidth().padding(vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
+    TelemetryChartsConfigListColumn(
+        orderedAvailableKinds, hiddenCharts, isRunning, reorderDragState, onToggleChartVisibility,
+        onResetClick = {
+            localFullOrder = DEFAULT_TELEMETRY_CHART_ORDER
+            val isDefault = normalizedChartOrder == DEFAULT_TELEMETRY_CHART_ORDER
+            pendingEmittedOrders = if (isDefault) {
+                emptySet()
+            } else {
+                recordEmittedOrder(
+                    pendingOrder, pendingEmittedOrders, normalizedChartOrder, DEFAULT_TELEMETRY_CHART_ORDER
+                )
+            }
+            pendingOrder = if (isDefault) null else DEFAULT_TELEMETRY_CHART_ORDER
+            onResetOrder()
+        },
+        modifier = modifier
+    )
+}
+
+private fun recordEmittedOrder(
+    pendingOrder: List<TelemetryChartKind>?, emitted: Set<List<TelemetryChartKind>>,
+    baseline: List<TelemetryChartKind>, next: List<TelemetryChartKind>
+): Set<List<TelemetryChartKind>> = (if (pendingOrder == null) setOf(baseline) else emitted).plusElement(next)
+
+@Composable
+private fun TelemetryChartsConfigListColumn(
+    orderedAvailableKinds: List<TelemetryChartKind>, hiddenCharts: Set<TelemetryChartKind>,
+    isRunning: Boolean, reorderDragState: com.atrainingtracker.trainingtracker.ui.aftermath.ReorderDragState,
+    onToggleChartVisibility: (TelemetryChartKind) -> Unit, onResetClick: () -> Unit, modifier: Modifier = Modifier
+) {
+    Column(modifier.fillMaxWidth().padding(vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(
             text = stringResource(R.string.charts_order_config_subtitle),
             style = MaterialTheme.typography.bodySmall,
@@ -188,15 +218,7 @@ internal fun TelemetryChartsConfigSheetBody(
             }
         }
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
-        TelemetryChartsConfigResetButton {
-            localFullOrder = DEFAULT_TELEMETRY_CHART_ORDER
-            pendingOrder = if (normalizedChartOrder == DEFAULT_TELEMETRY_CHART_ORDER) {
-                null
-            } else {
-                DEFAULT_TELEMETRY_CHART_ORDER
-            }
-            onResetOrder()
-        }
+        TelemetryChartsConfigResetButton(onClick = onResetClick)
         Spacer(modifier = Modifier.height(4.dp))
     }
 }
@@ -206,13 +228,14 @@ private fun SyncExternalChartOrder(
     normalizedChartOrder: List<TelemetryChartKind>,
     isDragging: Boolean,
     pendingOrder: List<TelemetryChartKind>?,
+    pendingEmittedOrders: Set<List<TelemetryChartKind>>,
     onClearPendingOrder: () -> Unit,
     onSyncLocalOrder: (List<TelemetryChartKind>) -> Unit
 ) {
-    LaunchedEffect(normalizedChartOrder, isDragging) {
+    LaunchedEffect(normalizedChartOrder, isDragging, pendingOrder) {
         if (isDragging) return@LaunchedEffect
         if (pendingOrder != null) {
-            if (normalizedChartOrder == pendingOrder) {
+            if (normalizedChartOrder == pendingOrder || normalizedChartOrder !in pendingEmittedOrders) {
                 onClearPendingOrder()
                 onSyncLocalOrder(normalizedChartOrder)
             }

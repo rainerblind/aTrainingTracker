@@ -194,24 +194,23 @@ fun interpolateScrubAltitude(
     path: List<PathPoint>,
     distanceMeters: Double
 ): Double? {
-    if (path.isEmpty()) return null
+    if (path.isEmpty() || !distanceMeters.isFinite()) return null
     val floorIdx = TelemetryChartSearch.findFloorIndex(
         points = path,
         targetValue = distanceMeters,
         isTimeDomain = false
-    ).coerceAtLeast(0)
+    ).coerceIn(0, path.lastIndex)
     val left = path[floorIdx]
     val right = path.getOrNull(floorIdx + 1)
-    return if (
-        right != null &&
-        right.distance > left.distance &&
-        left.altitude != null && left.altitude.isFinite() &&
-        right.altitude != null && right.altitude.isFinite()
-    ) {
-        val factor = ((distanceMeters - left.distance) / (right.distance - left.distance)).coerceIn(0.0, 1.0)
-        left.altitude + factor * (right.altitude - left.altitude)
+    val leftAlt = left.altitude?.takeIf { it.isFinite() }
+    val rightAlt = right?.altitude?.takeIf { it.isFinite() }
+    val rightDist = right?.distance?.takeIf { it.isFinite() && left.distance.isFinite() && it > left.distance }
+    return if (rightDist != null && leftAlt != null && rightAlt != null) {
+        val rawFactor = (distanceMeters - left.distance) / (rightDist - left.distance)
+        val factor = if (rawFactor.isFinite()) rawFactor.coerceIn(0.0, 1.0) else 0.0
+        (leftAlt + factor * (rightAlt - leftAlt)).takeIf { it.isFinite() } ?: leftAlt
     } else {
-        left.altitude?.takeIf { it.isFinite() } ?: right?.altitude?.takeIf { it.isFinite() }
+        leftAlt ?: rightAlt
     }
 }
 

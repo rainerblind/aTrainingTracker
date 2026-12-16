@@ -52,9 +52,12 @@ internal data class OfflineMapSubFileIndex(
      * returns `-1L` when outside this sub-file's tile grid.
      */
     fun blockNumberFor(lat: Double, lon: Double): Long {
+        if (!lat.isFinite() || !lon.isFinite()) return INVALID_BLOCK_NUMBER
         val zoom = baseZoomLevel.toByte()
-        val tileX = MercatorProjection.longitudeToTileX(lon, zoom).toLong()
-        val tileY = MercatorProjection.latitudeToTileY(lat, zoom).toLong()
+        val clampedLon = OfflineMapTileIndexReader.clampMercatorLongitude(lon)
+        val clampedLat = OfflineMapTileIndexReader.clampMercatorLatitude(lat)
+        val tileX = MercatorProjection.longitudeToTileX(clampedLon, zoom).toLong()
+        val tileY = MercatorProjection.latitudeToTileY(clampedLat, zoom).toLong()
         return blockNumberForTile(tileX, tileY)
     }
 
@@ -118,6 +121,16 @@ object OfflineMapTileIndexReader {
     private const val BLOCK_DEBUG_SIGNATURE_BYTES = 32
     private const val WAY_DEBUG_SIGNATURE_BYTES = 32
     private const val BYTES_PER_INDEX_ENTRY = 5L
+    private const val MIN_LONGITUDE_DEG = -180.0
+    private const val MAX_LONGITUDE_DEG = 180.0
+
+    /** Clamps finite WGS84 latitude strictly to Mapsforge's exact Web Mercator limits (`REQ-MAP-087.6`). */
+    internal fun clampMercatorLatitude(lat: Double): Double =
+        lat.coerceIn(MercatorProjection.LATITUDE_MIN, MercatorProjection.LATITUDE_MAX)
+
+    /** Clamps finite WGS84 longitude strictly to Mapsforge's exact Web Mercator limits (`REQ-MAP-087.6`). */
+    internal fun clampMercatorLongitude(lon: Double): Double =
+        lon.coerceIn(MIN_LONGITUDE_DEG, MAX_LONGITUDE_DEG)
     private const val INDEX_ENTRY_PAIR_BYTES = 10
     private const val INDEX_ENTRY_SINGLE_BYTES = 5
     private const val BITMASK_INDEX_OFFSET = 0x7FFFFFFFFFL
@@ -315,9 +328,9 @@ object OfflineMapTileIndexReader {
         val uncachedBlocks = LinkedHashSet<Long>()
         for (i in points.indices) {
             val pt = points[i]
-            val block = if (header.boundingBox.contains(pt.lat, pt.lon)) {
-                val txSub = MercatorProjection.longitudeToTileX(pt.lon, subZoom).toLong()
-                val tySub = MercatorProjection.latitudeToTileY(pt.lat, subZoom).toLong()
+            val block = if (pt.lat.isFinite() && pt.lon.isFinite() && header.boundingBox.contains(pt.lat, pt.lon)) {
+                val txSub = MercatorProjection.longitudeToTileX(clampMercatorLongitude(pt.lon), subZoom).toLong()
+                val tySub = MercatorProjection.latitudeToTileY(clampMercatorLatitude(pt.lat), subZoom).toLong()
                 pointTxSub[i] = txSub
                 pointTySub[i] = tySub
                 subFile.blockNumberForTile(txSub ushr SUB_TILE_GRID_SHIFT, tySub ushr SUB_TILE_GRID_SHIFT)
@@ -942,34 +955,42 @@ private object MapsforgeTileIndexHeaderDecoder {
             raw.zoomMin in 0..MAX_ZOOM_LEVEL &&
             raw.zoomMax in raw.zoomMin..MAX_ZOOM_LEVEL
         val validStart = raw.startAddr in MIN_REMAINING_HEADER_BYTES.toLong()..actualLength
-        val validBounds = validStart &&
-            raw.subFileSize > 0L &&
-            raw.subFileSize <= actualLength - raw.startAddr
-        if (!validZoom || !validBounds) return null
-
-        val subFileEnd = raw.startAddr + raw.subFileSize
-        val debugHeaderBytes = if (isDebugFile) INDEX_DEBUG_SIGNATURE_BYTES else 0L
-        val indexStart = raw.startAddr + debugHeaderBytes
-        val zByte = raw.baseZoom.toByte()
-        val sf = OfflineMapSubFileIndex(
-            baseZoomLevel = raw.baseZoom,
-            zoomLevelMin = raw.zoomMin,
-            zoomLevelMax = raw.zoomMax,
-            startAddress = raw.startAddr,
-            indexStartAddress = indexStart,
-            subFileSize = raw.subFileSize,
-            boundaryTileLeft = MercatorProjection.longitudeToTileX(bounds.minLon, zByte).toLong(),
-            boundaryTileRight = MercatorProjection.longitudeToTileX(bounds.maxLon, zByte).toLong(),
-            boundaryTileTop = MercatorProjection.latitudeToTileY(bounds.maxLat, zByte).toLong(),
-            boundaryTileBottom = MercatorProjection.latitudeToTileY(bounds.minLat, zByte).toLong()
-        )
-        val maxBlocksFit = if (sf.indexStartAddress <= subFileEnd) {
-            (subFileEnd - sf.indexStartAddress) / BYTES_PER_INDEX_ENTRY
+        val validBounds = validStart && raw.subFileSize > 0L &&
+            raw.subFileSize <= actualLength - raw.startAddr && hasFiniteBounds(bounds)
+        return if (!validZoom || !validBounds) {
+            null
         } else {
-            0L
+            val subFileEnd = raw.startAddr + raw.subFileSize
+            val indexStart = raw.startAddr + if (isDebugFile) INDEX_DEBUG_SIGNATURE_BYTES else 0L
+            val zByte = raw.baseZoom.toByte()
+            val minLon = OfflineMapTileIndexReader.clampMercatorLongitude(bounds.minLon)
+            val maxLon = OfflineMapTileIndexReader.clampMercatorLongitude(bounds.maxLon)
+            val maxLat = OfflineMapTileIndexReader.clampMercatorLatitude(bounds.maxLat)
+            val minLat = OfflineMapTileIndexReader.clampMercatorLatitude(bounds.minLat)
+            val sf = OfflineMapSubFileIndex(
+                baseZoomLevel = raw.baseZoom,
+                zoomLevelMin = raw.zoomMin,
+                zoomLevelMax = raw.zoomMax,
+                startAddress = raw.startAddr,
+                indexStartAddress = indexStart,
+                subFileSize = raw.subFileSize,
+                boundaryTileLeft = MercatorProjection.longitudeToTileX(minLon, zByte).toLong(),
+                boundaryTileRight = MercatorProjection.longitudeToTileX(maxLon, zByte).toLong(),
+                boundaryTileTop = MercatorProjection.latitudeToTileY(maxLat, zByte).toLong(),
+                boundaryTileBottom = MercatorProjection.latitudeToTileY(minLat, zByte).toLong()
+            )
+            val maxBlocksFit = if (sf.indexStartAddress <= subFileEnd) {
+                (subFileEnd - sf.indexStartAddress) / BYTES_PER_INDEX_ENTRY
+            } else {
+                0L
+            }
+            if (sf.numberOfBlocks in 1L..maxBlocksFit) sf else null
         }
-        return if (sf.numberOfBlocks in 1L..maxBlocksFit) sf else null
     }
+
+    private fun hasFiniteBounds(bounds: OfflineMapBounds): Boolean =
+        bounds.minLat.isFinite() && bounds.maxLat.isFinite() &&
+            bounds.minLon.isFinite() && bounds.maxLon.isFinite()
 
     fun selectCoverageSubFile(subFiles: List<OfflineMapSubFileIndex>): OfflineMapSubFileIndex? {
         var chosen: OfflineMapSubFileIndex? = null

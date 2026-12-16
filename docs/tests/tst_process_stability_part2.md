@@ -1,16 +1,16 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.214  
+**Version**: 1.0.218  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 160
+**Total Tests**: 162
 
 ---
 
@@ -2612,6 +2612,56 @@
 
 ---
 
+### TST-STB-052: **`ui/map/` Marginal Zone Bar Alignment, Non-Finite/Loop/OOM Chart Math Resilience & `MapDetailLayout` State Safety Suite (`ATT-10235`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-052` (`REQ-STB-052.1`, `REQ-STB-052.2`, `REQ-STB-052.3.1`, `REQ-STB-052.3.2`, `REQ-STB-052.3.3`, `REQ-STB-052.4`)
+- **Component**: `TelemetryMetricGraph.kt`, `ElevationSmoothingMath.kt`, `ElevationProfile.kt`, `TelemetryMetricUtils.kt`, `TelemetryChartCacheHelpers.kt`, `TelemetryZoneMath.kt`, `TelemetryChartCanvasHelpers.kt`, `RunningDynamicsChartMath.kt`, `ElevationProfileZoomMath.kt`, `MapDetailViewportMath.kt`, `FullScreenWorkoutScrubberModels.kt`, `ProfileDomainMath.kt`, `ActivityCarriageSyncBar.kt`, `MapDetailLayout.kt`, `TelemetryChartsConfigSheet.kt`
+- **Jira**: `ATT-10235`
+- **Test Description**:
+  1. *Marginal Zone Bar & Label `zoneIndex` Alignment (`TST-STB-052.1`, `TelemetryZoneMathTest.kt`, `TelemetryMetricGraphZoneColorUiTest.kt`)*:
+     • Verify `TelemetryZoneMath.findZoneBandForEntry(zoneBands, entry.zoneIndex)` resolves exact `band.zoneIndex == entry.zoneIndex` (and `null` for filtered-out `Z1`) when `dataMin > z1Max` on both 5-zone HR and 7-zone Power bands plus inverted 3-zone DFA a1 bands.
+     • Render `TelemetryMetricGraph` (Portrait) and `AlignedMarginalZoneDistribution` (Landscape) via Robolectric `createComposeRule()` with `dataMin > z1Max`, verify zero crashes, correct pixel/color vertical alignment for `Z2..Z5` (upper zones visible, `Z1` absent), and capture `Rule 8.5` PNG screenshots for visual inspection. Tag `@Tst("TST-STB-052.1")`.
+  2. *Elevation Smoothing & Bounds Non-Finite Resilience (`TST-STB-052.2`, `ElevationSmoothingMathTest.kt`, `ElevationProfileBoundsTest.kt`)*:
+     • Verify `ElevationSmoothingMath.smoothAltitudes` with `sigma <= 0.0` (`0.0`, `-5.0`, `NaN`, `Infinity`), `cutoff <= 0.0`, single-point `NaN`/`Infinity`, and `±Infinity` samples returns 100% finite altitudes (passthrough of sanitized values for `sigma <= 0`) and `calculateGrade` returns `0.0` on non-finite inputs.
+     • Verify `calculateElevationBounds` rejects `±Infinity`/`NaN` altitudes & min/max overrides (both empty-stream fallback and normal clamp paths) and `calculateElevationProfileHeight(NaN)` returns `70.dp`. Tag `@Tst("TST-STB-052.2")`.
+  3. *Chart Lookup, Skia Path Finiteness, Bounded Loops & Non-Finite Clamping (`TST-STB-052.3`, `TelemetryMetricUtilsTest.kt`, `TelemetryChartGesturesAndCacheTest.kt`, `TelemetryZoneMathTest.kt`, `TelemetryChartCanvasHelpersTest.kt`, `ElevationProfileBoundsTest.kt`, `RunningDynamicsTelemetryChartsTest.kt`, `ElevationProfileZoomMathTest.kt`, `MapDetailLayoutCrossDomainPanTest.kt`, `FullScreenWorkoutScrubberModelsTest.kt`, `ProfileDomainMathTest.kt`, `ActivityCarriageSyncBarUiTest.kt`)*:
+     • Verify `findNearestPoint`/`findNearestSourceValue` return safely without `IOOBE` on `NaN` targets and non-monotonic paths; verify `hasSpeedData`/`hasWPrimeBalData`/`hasHrv*Data` reject `NaN`/`±Infinity`; verify `buildCachedTelemetryCurveGeometry` & `buildCachedElevationCurveGeometry` emit zero non-finite points/paths.
+     • Verify `calculateNiceIntermediateTicks`, `computeXAxisTickValues`, `drawXAxisTicks`, `computeElevationGridAltitudes`, and `RunningDynamicsChartMath` (`snapPaddedBounds`) terminate rapidly with bounded tick counts on `1e16`/`Double.MAX_VALUE`/tiny-step/non-finite inputs.
+     • Verify `NaN`/`±Infinity` inputs to `ElevationProfileZoomMath`, `MapDetailViewportMath`, `FullScreenWorkoutScrubberModels.interpolateScrubAltitude`, `ProfileDomainMath`, `ActivityCarriageBarMath`, and `TelemetryZoneMath.mapTelemetryValueToY` always produce finite, clamped results. Tag `@Tst("TST-STB-052.3")`.
+  4. *`MapDetailLayout` Threshold Reactivity, Safe Cast, Pure Draw Pass & `TelemetryChartsConfigSheet` Reconciliation (`TST-STB-052.4`, `MapDetailLayoutOffscreenHeaderUiTest.kt`, `TelemetryChartOrderAndSheetTest.kt`)*:
+     • Render `MapDetailLayout` with `hrZoneThresholds = null` -> async non-null update (and `powerZoneThresholds`), verifying updated historical thresholds take effect without recreating the composable; verify photo loading inside a non-`Application` `ContextWrapper` degrades cleanly without `ClassCastException`; verify `showHeader = false` offscreen snapshot capture (`TST-REV-016`) succeeds with zero `MutableState` writes inside `drawWithContent`.
+     • Render `TelemetryChartsConfigSheetBody` with a no-op/mismatching `onChartOrderChange`, verify subsequent external `chartOrder` changes reconcile cleanly without permanent `pendingOrder` latching while preserving normal drag-reorder anti-flicker (`TST-REV-022`). Verify `ArchitectureConformanceContractTest` LoC ceilings. Tag `@Tst("TST-STB-052.4")`.
+
+---
+
+### TST-STB-053: **`ui/map/` Follow-Me Camera Hang/NaN, Null-Island/Antimeridian/0x0 Resilience, Native Bitmap/Cache Reclamation & Aftermath ViewModel State Safety Suite (`ATT-10234`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-053` (`REQ-STB-053.1`, `REQ-STB-053.2.1`, `REQ-STB-053.2.2`, `REQ-STB-053.3`, `REQ-STB-053.4`)
+- **Component**: `MapBehaviors.kt`, `ATrainingTrackerMap.kt`, `LapSegmentUtils.kt`, `MapInitialLocationResolver.kt`, `PathPreviewMap.kt`, `offline/OfflineOsmPreviewCanvas.kt`, `MapScreenWithTrack.kt`, `PolylineHeatmapTileProvider.kt`, `MapUtils.kt`, `WorkoutPhotoMapLayer.kt`, `WorkoutShareBottomSheet.kt`, `WorkoutPauseMapLayer.kt`, `RadarPassMarkerMath.kt`, `MapModels.kt`, `MapMemoryTrimHelper.kt`, `MapDetailLayout.kt`, `TrackOnMapAftermathViewModel.kt`
+- **Jira**: `ATT-10234`
+- **Test Description**:
+  1. *Follow-Me Camera `O(1)` Angle Wrapping, Non-Finite Sanitization & Cancellation (`TST-STB-053.1`, `FollowMeSmoothingTest.kt`, `FollowMeCameraTargetTest.kt`, `MapBehaviorsTest.kt`)*:
+     • Verify `stepFollowMeSmoothing` terminates immediately on `targetBearing = 1e20f` / `-1e20f` / `NaN` / `±Infinity` and `targetSpeed = NaN` / `±Infinity` with finite normalized bearing `[0, 360)`, finite speed `>= 0f`, and finite zoom; verify `calculateFollowMeTargetZoom` and `calculateFollowMeCameraTarget` never return `NaN`/`±Infinity`.
+     • Verify `CancellationException` propagates uncaught from `MapBehaviors` camera update helper / `LaunchedEffect` wrappers. Tag `@Tst("TST-STB-053.1")`.
+  2. *Null-Island, Antimeridian, Polar, `0x0` Layout, Heatmap & Utility Resilience (`TST-STB-053.2`, `MapBehaviorsTest.kt`, `LapSegmentUtilsTest.kt`, `MapInitialLocationResolverTest.kt`, `PathPreviewMapBoundsTest.kt`, `OfflineOsmPreviewCanvasComposeTest.kt`, `PolylineHeatmapTileProviderTest.kt`, `WorkoutPhotoMapLayerTest.kt`, `MapStabilityAndGeometryResilienceTest.kt`)*:
+     • Verify `§5.9` Null-Island `(0.0, 0.0)` / `(1e-6, 1e-6)` and `NaN`/`±Infinity` rejection across `MapBoundsController` bounds builder, `ScrubberController` antimeridian safe-viewport helper, `LapSegmentUtils`, `MapInitialLocationResolver`, `PathPreviewMap`, `OfflineOsmPreviewCanvas` path/marker preparation, `MapScreenWithTrack` bounds helpers, and `PolylineHeatmapTileProvider`; verify `ATrainingTrackerMap` pre-layout `0x0` `IllegalStateException` tolerance.
+     • Verify `PolylineHeatmapTileProvider` `try/finally` `bitmap.recycle()` and `Int`-overflow/`NaN`/antimeridian rasterization guards; verify `MapUtils` `.coerceAtLeast(1)` bitmap sizing, polar `calculateOrthogonalLine`, and capped `densifyPath` (`maxDistanceMeters <= 0` / huge gap); verify `WorkoutPhotoMapLayer` antimeridian `lerpLatLng` & circular-mean centroid across `±179.9°`. Tag `@Tst("TST-STB-053.2")`.
+  3. *Native-Heap Bitmap Reclamation, Density-Safe Caching & Bounded Cluster Cache (`TST-STB-053.3`, `WorkoutShareBottomSheetContractTest.kt`, `WorkoutPauseMapUiTest.kt`, `RadarPassMarkerMathTest.kt`, `MapModelsTest.kt`, `MapMemoryTrimHelperTest.kt`, `MapDetailLayoutSnapshotContractTest.kt`)*:
+     • Verify `WorkoutShareBottomSheet` recycles decoded photo after overlay composition, clears `isComposing = false` in `finally` on failure/cancellation, recycles overwritten/dismissed `composedBitmap` and `UriThumbnailGridItem` bitmaps on disposal without recycling actively rendered or in-flight shared bitmaps.
+     • Verify `WorkoutPausePillIconCache` and `RadarPassMarkerIconCache` recycle intermediate bitmaps in `try/finally` after `fromBitmap()`, and `RadarPassMarkerIconCache` rejects stale-density writes under concurrent density change.
+     • Verify `MapModels` `ClusterLatLngCache` enforces `<= 128` LRU cap and clears via `MapMemoryTrimHelper.trimMemory()` / `onLowMemory()`.
+     • Verify `MapDetailLayout.executeSnapshotCaptureAndShare` recycles captured bitmaps on success, failure, and cancellation, and propagates JVM `Error` instead of swallowing `Throwable`. Tag `@Tst("TST-STB-053.3")`.
+  4. *`TrackOnMapAftermathViewModel` Cancellation, Safe Decode, Atomic State & Index-Based Simplification (`TST-STB-053.4`, `TrackOnMapAftermathViewModelTest.kt`, `ArchitectureConformanceContractTest.kt`)*:
+     • Verify `CancellationException` and JVM `Error` propagate uncaught across all ViewModel coroutine paths; verify malformed `mapPolyline` / altitude / distance streams degrade cleanly without aborting Phases 3–8.
+     • Verify concurrent `climbs`/`knownLocations` emissions are never overwritten by `updateFtp`, `updateHrZones`, or error `isLoading = false` updates.
+     • Verify `simplifyPathPoints` on `> 800`-point tracks containing duplicate/stationary/out-and-back/closed-loop coordinates preserves exact telemetry `PathPoint`s and satisfies LoC budgets (`ArchitectureConformanceContractTest`). Tag `@Tst("TST-STB-053.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -2731,9 +2781,9 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.4`)
-- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
-- **Jira**: `ATT-9522`
+- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.5`)
+- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`, `docs/requirements/req_ui_design_system_part1.md`..`part6.md`
+- **Jira**: `ATT-9522`, `ATT-10447`
 - **Test Description**:
   1. *Requirement-Quality Standard & Q1–Q5 Rule Unit Tests (`TST-PRO-161.1`, `tools/test_verify_requirement_governance.py`)*:
      • Verify `docs/coding_standards.md` §5.14 documents Rules `Q1`–`Q5` and the retirement/supersession protocol.
@@ -2744,7 +2794,9 @@
   3. *`[Retired]` / `[Superseded]` Master-Index Parity & Audit Contract (`TST-PRO-161.3`, `tools/test_verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`)*:
      • Verify `verify_master_table_parity()`, `recalculate_master_index_tables()`, and `test_aspice_swe_audit.py` accept `[Retired]` and `[Superseded]` REQ headings deterministically without corrupting `Total | Verified | Implemented | Planned / Open` parity or creating dangling `@Req`/`TST-*`/`SYSREQ-*` links. Tag `@tst("TST-PRO-161.3")`.
   4. *Pilot Domain (`req_tracking_cockpit_part2.md`) End-to-End Verification (`TST-PRO-161.4`, `tools/test_verify_requirement_governance.py`, `tools/verify_requirement_governance.py`)*:
-     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, reduces `LEGACY_MISSING_DESCRIPTION_REQS` by `13` (`860 -> 847`), formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+  5. *Wave 4 Completion & Repo-Wide `Q1`–`Q5` Activation Verification (`TST-PRO-161.5`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `LEGACY_MISSING_DESCRIPTION_REQS` is completely removed from `tools/verify_requirement_governance.py`, `verify_req_descriptions(fail_on_missing=True)` reports `missing_count == 0` and `baseline_count == 0`, `verify_requirement_quality(check_all=True)` / CLI `--check-req-quality --all` / default `--check-req-quality` detect violations across untouched shards in temp repos while passing with `0` violations across all live `docs/requirements/req_*.md` shards (`1,601` REQs across `20` shards). Tag `@tst("TST-PRO-161.5")`.
 
 ---
 
@@ -2914,6 +2966,10 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.218` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `TST-STB-053` (`TST-STB-053.1`–`.4`, `@Tst`-linked across `MapStabilityAndGeometryResilienceTest`, `WorkoutShareBottomSheetContractTest`, `MapDetailLayoutSnapshotContractTest`, `TrackOnMapAftermathViewModelTest`) to `[Verified]` after `181/181` Tier-1 tests PASS (`19` suites), live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors), `Rule 8.5` PNG audit (`ATT-10234_emulator_map.png`), and `auto_gate.py` bundle PASS. |
+| `1.0.217` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Added `[Planned]` `TST-STB-053` (`TST-STB-053.1`–`.4`) covering Follow-Me camera `O(1)` wrapping/`NaN`/cancellation (`G-11`), Null-Island/antimeridian/`0x0`/polar/OOM/overflow map guards (`G-12`), native `Bitmap` lifecycle & bounded cluster cache reclamation (`G-13`), and `TrackOnMapAftermathViewModel` cancellation/decode/atomic-state/index-based simplification (`G-14`). |
+| `1.0.216` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `TST-STB-052` (`TST-STB-052.1`–`.4`, `@Tst`-linked across `TelemetryZoneMathTest`, `TelemetryMetricGraphZoneColorUiTest`, `ElevationSmoothingMathTest`, `ElevationProfileBoundsTest`, `TelemetryChartGesturesAndCacheTest`, `TelemetryChartNumericalResilienceTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TelemetryChartOrderAndSheetTest`) to `[Verified]` after `177/177` Tier-1 tests PASS (`18` suites), `Rule 8.5` PNG audit, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py` bundle PASS. |
+| `1.0.215` | 2026-12-16 | Lane 1 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Added `[Planned]` `TST-STB-052` (`TST-STB-052.1`–`.4`) covering `TelemetryMetricGraph` marginal zone bar alignment (`G-15`), `ElevationSmoothingMath`/`ElevationProfile` non-finite resilience (`G-16`), chart lookup/path/tick/loop/clamping hardening (`G-17`), and `MapDetailLayout`/`TelemetryChartsConfigSheet` threshold/context/draw/latch safety (`G-18`). |
 | `1.0.213` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `TST-PRO-169` (`TST-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
 | `1.0.212` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `TST-PRO-169` (`TST-PRO-169.1`–`.4`) covering `gradle.properties`/`gradlew`/`Rule 8.6` config parity, mocked `/proc` orphaned `KotlinCompileDaemon` reaping, `jstat -gcutil` Full-GC thrash detection + watchdog + fail-open handling, and unrelated host JVM immunity. |
 | `1.0.208` | 2026-12-14 | Lane 1 Author (`ATT-10563`, `--as agent1`) | `ATT-10563` | Updated `[Verified]` `TST-PRO-160` (`.2`–`.5`) covering the `0%`-quota zero-wait fast-path, `3-minute` parallel Sonnet+Opus outage probe, `60-minute` (`3600s`) circuit-breaker boundary vs. `> 60 min` stale-probe rejection in `tools/test_jira_util.py` and `tools/test_method_scorecard.py`. |
@@ -3132,3 +3188,4 @@
 | `1.0.210` | 2026-12-15 | Lane 1 Author (`ATT-10561`, `--as agent1`) | `ATT-10561` | Updated `[Verified]` `TST-PRO-147` (`.1`–`.2`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_method_scorecard.py`) verifying non-test Gradle wrapper / missing-class diagnostics are never logged to `flake_register.jsonl`, authentic JUnit/unittest tests still record cleanly, and `not_a_flake`/`closed` rows are excluded from open and repeat-offender scorecard counts. |
 | `1.0.211` | 2026-12-15 | Lane 1 Author (`ATT-10560`, `--as agent1`) | `ATT-10560` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.7` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10560HeldBlockedLaneOccupancy`) covering `human`-assigned and unresolved-`Blocks` held-ticket exclusion from `occupied_lanes`, Parent Epic retention in `active_epics`, resolved/outward-`blocks` counting, and end-to-end `pack_sprint_from_po_queue(..., max_lanes=3)`. |
 | `1.0.214` | 2026-12-16 | Lane 1 Author (`ATT-10525`, `--as agent1`) | `ATT-10525` | Updated `[Verified]` `TST-PRO-143.2` (`tools/test_baseline_manager.py`) covering `generate-beta-notes` filtering of `chore(release):`, `chore(ceremony1):`, generic `chore:`/`chore(...):`, `wip:`/`wip(...):`, `ATT-<N>: bump versionCode`, and `Merge` commits while retaining user-facing `ATT-<N>:` commits, deduplication, `<= 500`-char cap, and fallback line. |
+| `1.0.215` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Updated `[Verified]` `TST-PRO-161` adding `TST-PRO-161.5` (`@tst`-linked in `tools/test_verify_requirement_governance.py`) covering Wave 4 completion, `LEGACY_MISSING_DESCRIPTION_REQS` removal (`0` exemptions), and full-repository `Q1`–`Q5` activation (`--check-req-quality --all` / default repo-wide mode). |

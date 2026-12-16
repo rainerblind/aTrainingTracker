@@ -19,7 +19,9 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.graphics.Bitmap
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -168,5 +170,52 @@ class MapDetailLayoutSnapshotContractTest {
         assertNotNull("Non-cancellation exceptions must still be caught and routed to onError", errorCaught)
         assertTrue(errorCaught is IllegalStateException)
         assertTrue("onFinally must always execute", finallyInvoked)
+    }
+
+    @Tst("TST-STB-053.3")
+    @Test
+    fun testExecuteSnapshotCaptureAndShare_recyclesPartialBitmapsOnFailureAndPropagatesJvmError() = runBlocking {
+        val headerBmp = mockk<Bitmap>(relaxed = true)
+        val mapBmp = mockk<Bitmap>(relaxed = true)
+        var errorCaught: Throwable? = null
+        var finallyInvoked = false
+
+        executeSnapshotCaptureAndShare(
+            captureHeader = { headerBmp },
+            captureElevation = { throw IllegalStateException("elevation capture failed") },
+            captureAnalytics = { null },
+            mapBitmap = mapBmp,
+            shareAction = { _, _, _, _ -> },
+            onError = { errorCaught = it },
+            onFinally = { finallyInvoked = true }
+        )
+
+        assertNotNull(errorCaught)
+        assertTrue(finallyInvoked)
+        verify(atLeast = 1) { headerBmp.recycle() }
+        verify(atLeast = 1) { mapBmp.recycle() }
+
+        // JVM Error must propagate uncaught while still recycling captured bitmaps in finally
+        val headerBmp2 = mockk<Bitmap>(relaxed = true)
+        val mapBmp2 = mockk<Bitmap>(relaxed = true)
+        var onErrorCalledForJvmError = false
+        var jvmErrorPropagated = false
+        try {
+            executeSnapshotCaptureAndShare(
+                captureHeader = { headerBmp2 },
+                captureElevation = { throw AssertionError("fatal jvm error") },
+                captureAnalytics = { null },
+                mapBitmap = mapBmp2,
+                shareAction = { _, _, _, _ -> },
+                onError = { onErrorCalledForJvmError = true },
+                onFinally = {}
+            )
+        } catch (_: AssertionError) {
+            jvmErrorPropagated = true
+        }
+        assertTrue("JVM Error must propagate uncaught", jvmErrorPropagated)
+        assertEquals(false, onErrorCalledForJvmError)
+        verify(atLeast = 1) { headerBmp2.recycle() }
+        verify(atLeast = 1) { mapBmp2.recycle() }
     }
 }

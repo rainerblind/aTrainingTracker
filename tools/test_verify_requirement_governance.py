@@ -95,7 +95,6 @@ from tools.verify_requirement_governance import (
     verify_code_traceability_orphans,
     verify_shard_header_counts,
     verify_shard_sizes,
-    LEGACY_MISSING_DESCRIPTION_REQS,
     verify_req_descriptions,
     calculate_req_field_coverage,
     format_req_field_coverage,
@@ -7625,10 +7624,7 @@ class TestRequirementQualityGovernance(unittest.TestCase):
     @tst("TST-PRO-161.4")
     def test_tst_pro_161_4_pilot_domain_shard_is_feature_structured_and_zero_violations(self):
         """TST-PRO-161.4: Verify live pilot shard req_tracking_cockpit_part2.md passes Q1-Q5 with 0 violations and retired/superseded hygiene."""
-        from verify_requirement_governance import (
-            LEGACY_MISSING_DESCRIPTION_REQS,
-            verify_requirement_quality,
-        )
+        from verify_requirement_governance import verify_requirement_quality
 
         live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         pilot_path = os.path.join(live_root, "docs", "requirements", "req_tracking_cockpit_part2.md")
@@ -7662,13 +7658,80 @@ class TestRequirementQualityGovernance(unittest.TestCase):
         for sid in expected_superseded:
             self.assertEqual(rep["per_req"][sid]["status"], "Superseded", f"{sid} must be [Superseded]")
 
-        # All 13 previously missing-description pilot REQs burned down from LEGACY_MISSING_DESCRIPTION_REQS
-        for fixed_id in (
-            "REQ-CON-028", "REQ-CON-029", "REQ-CON-030", "REQ-CON-031", "REQ-CON-032",
-            "REQ-CON-033", "REQ-CON-034", "REQ-CON-035", "REQ-CON-043",
-            "REQ-TRK-062", "REQ-TRK-063", "REQ-TRK-064", "REQ-TRK-065",
-        ):
-            self.assertNotIn(fixed_id, LEGACY_MISSING_DESCRIPTION_REQS)
+        # Legacy missing-description exemption set is completely eliminated post-Wave 4 (ATT-10447)
+        import verify_requirement_governance as vrg_mod
+        self.assertFalse(hasattr(vrg_mod, "LEGACY_MISSING_DESCRIPTION_REQS"))
+
+    @tst("TST-PRO-161.5")
+    def test_tst_pro_161_5_repo_wide_q1_to_q5_activation_and_zero_legacy_exemptions(self):
+        """TST-PRO-161.5: Wave 4 completion removes LEGACY_MISSING_DESCRIPTION_REQS and activates repo-wide Q1-Q5 enforcement."""
+        import verify_requirement_governance as vrg_mod
+
+        # 1. LEGACY_MISSING_DESCRIPTION_REQS completely removed; live repo has 0 missing descriptions
+        self.assertFalse(hasattr(vrg_mod, "LEGACY_MISSING_DESCRIPTION_REQS"))
+        live_root = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+        desc_ok, desc_diag, desc_rep = vrg_mod.verify_req_descriptions(repo_root=live_root, fail_on_missing=True)
+        self.assertTrue(desc_ok, f"verify_req_descriptions failed: {desc_diag}")
+        self.assertEqual(desc_rep["missing_count"], 0)
+        self.assertEqual(desc_rep["baseline_count"], 0)
+
+        # 2. Synthetic repo: check_all=True and CLI --check-req-quality / --all catch violations in untouched shards
+        with tempfile.TemporaryDirectory() as tmpdir:
+            req_dir = os.path.join(tmpdir, "docs", "requirements")
+            os.makedirs(req_dir, exist_ok=True)
+            shard_path = os.path.join(req_dir, "req_untouched.md")
+            with open(shard_path, "w", encoding="utf-8") as fh:
+                fh.write(
+                    "# Untouched Shard\n\n"
+                    "### REQ-UI-901: Bad Untouched Requirement [Verified]\n"
+                    "- **Tests**: `TST-UI-901`\n"
+                    "- **Description**: The view SHALL use `StateFlow` and SHALL render fast enough.\n"
+                )
+            env = dict(os.environ)
+            env.update({
+                "GIT_AUTHOR_NAME": "Test",
+                "GIT_AUTHOR_EMAIL": "test@example.com",
+                "GIT_COMMITTER_NAME": "Test",
+                "GIT_COMMITTER_EMAIL": "test@example.com",
+            })
+            subprocess.run(["git", "init", "-b", "develop"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "add", "."], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+            subprocess.run(["git", "commit", "-m", "ATT-10447: baseline"], cwd=tmpdir, env=env, check=True, stdout=subprocess.DEVNULL)
+
+            # Full-repo check_all=True catches untouched Q2/Q3/Q4 violations even with clean working tree
+            ok_all, diag_all, rep_all = vrg_mod.verify_requirement_quality(repo_root=tmpdir, check_all=True)
+            self.assertFalse(ok_all)
+            self.assertEqual(rep_all["mode"], "all")
+            self.assertEqual(rep_all["checked_reqs"], ["REQ-UI-901"])
+            self.assertTrue(any("Q2 [REQ-UI-901]" in d for d in diag_all))
+            self.assertTrue(any("Q3 [REQ-UI-901]" in d for d in diag_all))
+            self.assertTrue(any("Q4 [REQ-UI-901]" in d for d in diag_all))
+
+            # CLI default --check-req-quality (no --base-ref) and --check-req-quality --all both fail on untouched violations
+            for cli_args in (
+                ["--repo-root", tmpdir, "--check-req-quality"],
+                ["--repo-root", tmpdir, "--check-req-quality", "--all"],
+            ):
+                out_buf, err_buf = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                    with self.assertRaises(SystemExit) as cm:
+                        governance_cli_main(cli_args)
+                self.assertEqual(cm.exception.code, 1, f"Expected exit 1 for {cli_args}, got {cm.exception.code}")
+                self.assertIn("Q2 [REQ-UI-901]", err_buf.getvalue())
+
+            # Diff-scoped CLI (--check-req-quality --base-ref HEAD) remains clean when no files changed
+            out_buf, err_buf = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(out_buf), contextlib.redirect_stderr(err_buf):
+                with self.assertRaises(SystemExit) as cm_diff:
+                    governance_cli_main(["--repo-root", tmpdir, "--check-req-quality", "--base-ref", "HEAD"])
+            self.assertEqual(cm_diff.exception.code, 0, f"stderr: {err_buf.getvalue()}")
+
+        # 3. Live repository passes full-repo Q1-Q5 across ALL shards with 0 violations
+        ok_live, diag_live, rep_live = vrg_mod.verify_requirement_quality(repo_root=live_root, check_all=True)
+        self.assertTrue(ok_live, f"Live repo Q1-Q5 failed: {diag_live[:10]}")
+        self.assertEqual(rep_live["violations"], [])
+        self.assertGreaterEqual(rep_live["scanned_shards"], 19)
+        self.assertGreaterEqual(len(rep_live["checked_reqs"]), 1550)
 
     @tst("TST-PRO-153.3")
     def test_verify_ticket_evidence_bundle_enforces_commit_or_integrated_commit_ancestry(self):

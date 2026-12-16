@@ -21,7 +21,11 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 import android.app.Application
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.Dispatchers
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -405,5 +409,62 @@ class OfflineMapDirectoryBrowserTest {
         )
         assertEquals(512, snapshot.regions.first { it.id == "de_bayern" }.approxSizeMb)
         assertEquals(1434, snapshot.regions.first { it.id == "eu_austria" }.approxSizeMb)
+    }
+
+    @Tst("TST-MAP-087.4")
+    @Test
+    fun redirectHostAllowlist_acceptsTrustedMirrorsAndRejectsUnlistedOrDowngradedHops_tstMap087_4() {
+        assertTrue(OfflineMapCatalog.isTrustedMapMirrorHost("download.mapsforge.org"))
+        assertTrue(OfflineMapCatalog.isTrustedMapMirrorHost("DOWNLOAD.FREIZEITKARTE-OSM.DE"))
+        assertFalse(OfflineMapCatalog.isTrustedMapMirrorHost("evil.example.com"))
+        assertFalse(OfflineMapCatalog.isTrustedMapMirrorHost("elevation-tiles-prod.s3.amazonaws.com"))
+        assertTrue(OfflineMapDirectoryBrowser.sharedHttpClient.followRedirects)
+        assertFalse(OfflineMapDirectoryBrowser.sharedHttpClient.followSslRedirects)
+        assertTrue(OfflineMapDirectoryBrowser.sharedHttpClient.networkInterceptors.isNotEmpty())
+
+        fun buildHopChain(vararg urls: String): Response {
+            var prior: Response? = null
+            for (idx in urls.indices) {
+                val isLast = idx == urls.lastIndex
+                prior = Response.Builder()
+                    .request(Request.Builder().url(urls[idx]).build())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(if (isLast) 200 else 302)
+                    .message(if (isLast) "OK" else "Found")
+                    .apply { if (prior != null) priorResponse(prior) }
+                    .build()
+            }
+            return prior!!
+        }
+
+        val trustedChain = buildHopChain(
+            "https://download.mapsforge.org/maps/v5/europe/",
+            "https://download.freizeitkarte-osm.de/android/latest/"
+        )
+        assertTrue(
+            OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(trustedChain) {
+                OfflineMapCatalog.isTrustedMapRedirectUrl(it.scheme, it.host)
+            }
+        )
+
+        val evilRedirectChain = buildHopChain(
+            "https://download.mapsforge.org/maps/v5/europe/",
+            "https://evil.example/index.html"
+        )
+        assertFalse(
+            OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(evilRedirectChain) {
+                OfflineMapCatalog.isTrustedMapRedirectUrl(it.scheme, it.host)
+            }
+        )
+
+        val httpDowngradeChain = buildHopChain(
+            "https://download.mapsforge.org/maps/v5/europe/",
+            "http://download.mapsforge.org/maps/v5/europe/"
+        )
+        assertFalse(
+            OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(httpDowngradeChain) {
+                OfflineMapCatalog.isTrustedMapRedirectUrl(it.scheme, it.host)
+            }
+        )
     }
 }

@@ -22,7 +22,6 @@ import android.app.Application
 import android.content.Context
 import android.content.SharedPreferences
 import android.database.sqlite.SQLiteException
-import android.location.Location
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
@@ -33,6 +32,7 @@ import com.atrainingtracker.trainingtracker.segments.SegmentsRepository
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.MapFragmentWithTrackViewModel
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.atrainingtracker.trainingtracker.ui.map.hydrateClimbForDetailSafely
@@ -63,9 +63,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
-import kotlin.math.cos
 import kotlin.math.sin
-import kotlin.math.sqrt
 
 /**
  * Robolectric & unit verification suite for bounded climb overview downsampling, extrema & switchback
@@ -213,18 +211,9 @@ class LiveClimbsBoundedOverviewTest {
         assertEquals("getClimbById() must preserve all 200 points", 200, fullById!!.pathPoints.size)
     }
 
-    private fun stubLocationAndHeading() {
-        mockkStatic(Location::class)
-        every { Location.distanceBetween(any(), any(), any(), any(), any()) } answers {
-            val lat1 = arg<Double>(0)
-            val lng1 = arg<Double>(1)
-            val lat2 = arg<Double>(2)
-            val lng2 = arg<Double>(3)
-            val out = arg<FloatArray>(4)
-            val dLat = (lat2 - lat1) * 111139.0
-            val dLng = (lng2 - lng1) * 111139.0 * cos(Math.toRadians(lat1))
-            out[0] = sqrt(dLat * dLat + dLng * dLng).toFloat()
-        }
+    private fun stubHeadingOnly() {
+        // Use Robolectric's native Location.distanceBetween (mockkStatic(Location::class) inside
+        // Robolectric corrupts Location.sBearingDistanceCache for sibling tests in the same fork).
         mockkStatic(SphericalUtil::class)
         every { SphericalUtil.computeHeading(any(), any()) } returns 0.0
     }
@@ -300,7 +289,7 @@ class LiveClimbsBoundedOverviewTest {
         every { mockTuning.tuningConfigFlow } returns MutableStateFlow(stravaConfig)
         coEvery { mockTuning.getTuningConfig() } returns stravaConfig
         TuningPreferencesDataStore.setInstanceForTesting(mockTuning)
-        stubLocationAndHeading()
+        stubHeadingOnly()
 
         try {
             val (overviewClimb, fullClimb, shortClimb) = buildLongAndShortClimbs()
@@ -353,7 +342,6 @@ class LiveClimbsBoundedOverviewTest {
             assertEquals(fullClimb.resolveCategory(ClimbScoringFormula.STRAVA_GARMIN), detailClimb.category)
             repo.cancelScope()
         } finally {
-            unmockkStatic(Location::class)
             unmockkStatic(SphericalUtil::class)
         }
     }
@@ -375,7 +363,7 @@ class LiveClimbsBoundedOverviewTest {
         every { mockTuning.tuningConfigFlow } returns MutableStateFlow(config)
         coEvery { mockTuning.getTuningConfig() } returns config
         TuningPreferencesDataStore.setInstanceForTesting(mockTuning)
-        stubLocationAndHeading()
+        stubHeadingOnly()
 
         try {
             val (overviewClimb, fullClimb, _) = buildLongAndShortClimbs()
@@ -409,7 +397,6 @@ class LiveClimbsBoundedOverviewTest {
             coVerify(exactly = 1) { mockClimbsDb.getClimbById(77L) }
             repo.cancelScope()
         } finally {
-            unmockkStatic(Location::class)
             unmockkStatic(SphericalUtil::class)
         }
     }
@@ -452,6 +439,82 @@ class LiveClimbsBoundedOverviewTest {
             fail("hydrateClimbForDetailSafely must rethrow CancellationException")
         } catch (_: CancellationException) {
             // Expected
+        }
+    }
+
+    @Test
+    @Tst("TST-CLM-012.5")
+    fun liveClimbsRepository_formulaChangeDuringInFlightHydrationPreservesCategoryAndSegmentIndex() = runTest {
+        val dispatcher = UnconfinedTestDispatcher(testScheduler)
+        val repoScope = TestScope(dispatcher)
+        val mockBanal = mockk<BANALServiceRepository>(relaxed = true)
+        val mockRoutes = mockk<RoutesRepository>(relaxed = true)
+        val mockClimbsDb = mockk<ClimbsDatabaseManager>(relaxed = true)
+        val mockTuning = mockk<TuningPreferencesDataStore>(relaxed = true)
+        val fietsConfig = TuningConfig(climbScoringFormula = ClimbScoringFormula.FIETS)
+
+        every { mockBanal.currentLocation } returns MutableStateFlow(null)
+        every { mockBanal.currentBearing } returns MutableStateFlow(0.0)
+        every { mockRoutes.activeNavigatedRouteId } returns MutableStateFlow(null)
+        every { mockTuning.tuningConfigFlow } returns MutableStateFlow(fietsConfig)
+        coEvery { mockTuning.getTuningConfig() } returns fietsConfig
+        TuningPreferencesDataStore.setInstanceForTesting(mockTuning)
+        stubHeadingOnly()
+
+        try {
+            val fullPoints = List(120) { i ->
+                PathPoint(i * 16.6667, LatLng(47.0 + i * 0.00015, 10.0), 1500.0 + i * 1.3445)
+            }
+            val overviewClimb = Climb(
+                id = 91L,
+                name = "Alpine Pass",
+                routeId = null,
+                startLat = fullPoints.first().latLng.latitude,
+                startLng = fullPoints.first().latLng.longitude,
+                endLat = fullPoints.last().latLng.latitude,
+                endLng = fullPoints.last().latLng.longitude,
+                distanceMeters = 2000.0,
+                elevationGainMeters = 160.0,
+                avgGradePercent = 8.0,
+                maxGradePercent = 10.0,
+                category = ClimbCategory.CAT_4,
+                pathPoints = ClimbsDatabaseManager.downsampleClimbPathForOverview(fullPoints, 24)
+            )
+            val fullClimb = overviewClimb.copy(category = ClimbCategory.CAT_4, pathPoints = fullPoints)
+            val hydrationGate = CompletableDeferred<Climb?>()
+            coEvery { mockClimbsDb.getAllClimbsOverview(any()) } returns listOf(overviewClimb)
+            coEvery { mockClimbsDb.getClimbById(91L) } coAnswers { hydrationGate.await() }
+
+            val repo = instantiateLiveClimbsRepo(mockBanal, mockRoutes, mockClimbsDb, repoScope)
+            repo.refreshClimbs(null)
+
+            // 1. Enter climb 91 while hydration is suspended
+            repo.updateTracking(LatLng(47.0, 10.0), bearing = 0.0)
+            assertEquals(ClimbCategory.CAT_4, repo.activeLiveClimb.value!!.climb.category)
+
+            // 2. User switches formula to STRAVA_GARMIN mid-flight while DB hydration is pending
+            repo.applyFormula(ClimbScoringFormula.STRAVA_GARMIN)
+            assertEquals(ClimbCategory.CAT_3, repo.activeLiveClimb.value!!.climb.category)
+
+            // 3. Hydration completes with stale CAT_4 -> mergeHydratedClimb must keep CAT_3 with 120 pts
+            hydrationGate.complete(fullClimb)
+            val hydrated = repo.activeLiveClimb.value!!
+            assertEquals(120, hydrated.climb.pathPoints.size)
+            assertEquals(ClimbCategory.CAT_3, hydrated.climb.category)
+
+            // 4. Advance along hydrated polyline so lastSegmentIndex > 0, then toggle formula -> lastSegmentIndex preserved
+            repo.updateTracking(LatLng(47.005, 10.0), bearing = 0.0)
+            val segBeforeFormula = repo.activeLiveClimb.value!!.lastSegmentIndex
+            assertNotNull("lastSegmentIndex must be populated on hydrated tick", segBeforeFormula)
+            assertTrue("lastSegmentIndex must advance > 0", segBeforeFormula!! > 0)
+
+            repo.applyFormula(ClimbScoringFormula.FIETS)
+            val afterFormula = repo.activeLiveClimb.value!!
+            assertEquals(ClimbCategory.CAT_4, afterFormula.climb.category)
+            assertEquals("applyFormula must NOT reset lastSegmentIndex", segBeforeFormula, afterFormula.lastSegmentIndex)
+            repo.cancelScope()
+        } finally {
+            unmockkStatic(SphericalUtil::class)
         }
     }
 }

@@ -190,6 +190,21 @@ object OfflineDemTilePlanner {
             canonicalizeTileId(tileId) == tileId
     }
 
+    private val SKADI_REDIRECT_HOST_REGEX =
+        Regex("^elevation-tiles-prod\\.s3(?:[.-][a-z]{2}-[a-z0-9-]+-\\d+)?\\.amazonaws\\.com$")
+
+    /** Returns `true` iff [host] stays inside the AWS Skadi bucket/regional S3 allowlist (`REQ-MAP-087.4`). */
+    @JvmStatic
+    fun isTrustedSkadiRedirectHost(host: String?): Boolean {
+        val normalized = host?.trim()?.lowercase(Locale.ROOT) ?: return false
+        return SKADI_REDIRECT_HOST_REGEX.matches(normalized)
+    }
+
+    /** Returns `true` iff [scheme]/[host] stays strictly HTTPS on an allowlisted Skadi S3 host (`REQ-MAP-087.4`). */
+    @JvmStatic
+    fun isTrustedSkadiRedirectUrl(scheme: String?, host: String?): Boolean =
+        scheme.equals("https", ignoreCase = true) && isTrustedSkadiRedirectHost(host)
+
     /**
      * Derives all canonical 1°×1° SRTM1 tile IDs overlapping [bounds], prioritized center-outward
      * when truncated at [maxTiles] so oversized continent packs never allocate unbounded grids.

@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map.offline
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -156,5 +157,44 @@ class OfflineMapPartialDownloadStoreTest {
         OfflineMapPartialDownloadStore.deletePartialArtifacts(mapsDir, "../escape.map")
         assertTrue("Path traversal must never touch parent directory", outside.exists())
         outside.delete()
+    }
+
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun writeMetaInternal_preservesExistingMetaOnFallbackFailureAndRecoversOnBakSwap_tstMap087_3() {
+        val dir = tempFolder.newFolder("meta_safe_replace")
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(dir, "germany.map")
+        val metaA = OfflineMapPartialMeta(
+            url = "https://download.mapsforge.org/maps/v5/europe/germany.map",
+            etag = "\"etag-a\"",
+            lastModified = null,
+            totalBytes = 100L
+        )
+        val metaB = metaA.copy(etag = "\"etag-b\"", totalBytes = 200L)
+        assertTrue(OfflineMapPartialDownloadStore.writeMeta(metaFile, metaA))
+
+        // 1. Direct rename fails AND replacement rename fails after moving to .bak -> restores metaA & cleans .tmp
+        val failResult = OfflineMapPartialDownloadStore.writeMetaInternal(metaFile, metaB) { src, dst ->
+            if (src.name.endsWith(".tmp")) false else src.renameTo(dst)
+        }
+        assertFalse(failResult)
+        assertEquals(metaA, OfflineMapPartialDownloadStore.readMeta(metaFile))
+        assertFalse(File(dir, "${metaFile.name}.tmp").exists())
+        assertFalse(File(dir, "${metaFile.name}.bak").exists())
+
+        // 2. Direct overwrite rename fails, but reversible .bak swap succeeds -> updates to metaB & cleans temps
+        var firstOverwriteAttempt = true
+        val swapResult = OfflineMapPartialDownloadStore.writeMetaInternal(metaFile, metaB) { src, dst ->
+            if (firstOverwriteAttempt && src.name.endsWith(".tmp") && dst == metaFile) {
+                firstOverwriteAttempt = false
+                false
+            } else {
+                src.renameTo(dst)
+            }
+        }
+        assertTrue(swapResult)
+        assertEquals(metaB, OfflineMapPartialDownloadStore.readMeta(metaFile))
+        assertFalse(File(dir, "${metaFile.name}.tmp").exists())
+        assertFalse(File(dir, "${metaFile.name}.bak").exists())
     }
 }

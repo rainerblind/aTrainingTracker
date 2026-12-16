@@ -174,10 +174,11 @@ object OfflineMapPreferences {
     @JvmStatic
     fun setBaseSource(context: Context?, source: MapBaseSource) {
         synchronized(this) {
+            ensureHydratedLocked(context)
             safePrefs(context)?.let { prefs ->
                 try {
                     prefs.edit().putString(KEY_MAP_BASE_SOURCE, source.name).apply()
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     // Defensive guard for mocked/JVM test contexts
                 }
             }
@@ -190,10 +191,11 @@ object OfflineMapPreferences {
     @JvmStatic
     fun setWifiOnlyDownloads(context: Context?, wifiOnly: Boolean) {
         synchronized(this) {
+            ensureHydratedLocked(context)
             safePrefs(context)?.let { prefs ->
                 try {
                     prefs.edit().putBoolean(KEY_DOWNLOAD_WIFI_ONLY, wifiOnly).apply()
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     // Defensive guard for mocked/JVM test contexts
                 }
             }
@@ -252,10 +254,11 @@ object OfflineMapPreferences {
     @JvmStatic
     fun setHillshadingEnabled(context: Context?, enabled: Boolean) {
         synchronized(this) {
+            ensureHydratedLocked(context)
             safePrefs(context)?.let { prefs ->
                 try {
                     prefs.edit().putBoolean(KEY_HILLSHADING_ENABLED, enabled).apply()
-                } catch (_: Throwable) {
+                } catch (_: Exception) {
                     // Defensive guard for mocked/JVM test contexts
                 }
             }

@@ -237,7 +237,7 @@ class StravaUploaderNamingTest {
 
         mockkObject(SegmentsRepository.Companion)
         every { SegmentsRepository.getInstance(any()) } returns mockSegmentsRepository
-        every { mockSegmentsRepository.updateSegmentPrTime(any(), any()) } answers {
+        io.mockk.coEvery { mockSegmentsRepository.updateSegmentPrTime(any(), any()) } answers {
             val segmentId = firstArg<Long>()
             val prTime = secondArg<Int>()
             val dbUpdated = mockSegmentsDbManager.updateSegmentPrTime(segmentId, prTime)

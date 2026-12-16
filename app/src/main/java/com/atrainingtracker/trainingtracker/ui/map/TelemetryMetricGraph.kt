@@ -808,7 +808,7 @@ fun TelemetryMetricGraph(
 
                     if (zoneDisplayMode == ZoneCardDisplayMode.FIVE_ZONES || zoneDisplayMode == ZoneCardDisplayMode.COLUMNS || zoneDisplayMode == ZoneCardDisplayMode.STACKED_BAR) {
                         for (entry in zoneDistribution.entries) {
-                            val band = zoneBands.getOrNull(entry.zoneIndex - 1)
+                            val band = TelemetryZoneMath.findZoneBandForEntry(zoneBands, entry.zoneIndex)
                             if (band != null) {
                                 val yTop = valueToY(band.maxVal)
                                 val yBottom = valueToY(band.minVal)
@@ -1592,7 +1592,7 @@ fun AlignedMarginalZoneDistribution(
             zoneDisplayMode == ZoneCardDisplayMode.STACKED_BAR
         ) {
             for (entry in zoneDistribution.entries) {
-                val band = zoneBands.getOrNull(entry.zoneIndex - 1)
+                val band = TelemetryZoneMath.findZoneBandForEntry(zoneBands, entry.zoneIndex)
                 if (band != null) {
                     val yTop = valueToY(band.maxVal)
                     val yBottom = valueToY(band.minVal)
