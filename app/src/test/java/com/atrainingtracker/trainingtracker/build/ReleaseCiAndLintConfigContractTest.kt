@@ -1435,4 +1435,55 @@ class ReleaseCiAndLintConfigContractTest {
             lintBlock.contains("checkReleaseBuilds = true")
         )
     }
+
+    /**
+     * Asserts that app/build.gradle configures `ndk { debugSymbolLevel = 'SYMBOL_TABLE' }` inside
+     * `android.buildTypes.release` (keeping `buildTypes.debug` untouched and preserving release signing,
+     * R8 minification, and resource shrinking) so release AABs package native debug symbol tables for
+     * Google Play Console (ATT-10524).
+     */
+    @Test
+    fun testBuildGradle_releaseNdkDebugSymbolLevelConfigured() {
+        val appBuildContent = findBuildGradleFile().readText()
+        val buildTypesBlock = Regex("""buildTypes\s*\{([\s\S]*?)\n\s{4}\}""")
+            .find(appBuildContent)?.groupValues?.get(1)
+            ?: throw AssertionError("app/build.gradle must declare android { buildTypes { ... } } block")
+
+        val debugBlock = Regex("""debug\s*\{([\s\S]*?)\n\s{8}\}""")
+            .find(buildTypesBlock)?.groupValues?.get(1)
+            ?: throw AssertionError("app/build.gradle must declare buildTypes.debug")
+        val releaseBlock = Regex("""release\s*\{([\s\S]*?)\n\s{8}\}""")
+            .find(buildTypesBlock)?.groupValues?.get(1)
+            ?: throw AssertionError("app/build.gradle must declare buildTypes.release")
+
+        assertFalse(
+            "buildTypes.debug must remain untouched without debugSymbolLevel (ATT-10524)",
+            debugBlock.contains("debugSymbolLevel")
+        )
+        val ndkBlock = Regex("""ndk\s*\{([\s\S]*?)\}""")
+            .find(releaseBlock)?.groupValues?.get(1)
+            ?: throw AssertionError("buildTypes.release must declare ndk { ... } block (ATT-10524)")
+        assertTrue(
+            "buildTypes.release ndk block must configure debugSymbolLevel = 'SYMBOL_TABLE' (ATT-10524)",
+            Regex("""debugSymbolLevel\s*=\s*['"]SYMBOL_TABLE['"]""").containsMatchIn(ndkBlock)
+        )
+        assertTrue(
+            "buildTypes.release must preserve minifyEnabled = true",
+            Regex("""minifyEnabled\s*=\s*true""").containsMatchIn(releaseBlock)
+        )
+        assertTrue(
+            "buildTypes.release must preserve shrinkResources = true",
+            Regex("""shrinkResources\s*=\s*true""").containsMatchIn(releaseBlock)
+        )
+        assertTrue(
+            "buildTypes.release must preserve signingConfig = signingConfigs.release",
+            Regex("""signingConfig\s*=\s*signingConfigs\.release""").containsMatchIn(releaseBlock)
+        )
+
+        val releaseWorkflowContent = findReleaseWorkflowFile().readText()
+        assertTrue(
+            "Release workflow must install ndk;28.2.13676358 via sdkmanager so AGP extracts native debug symbols in CI (ATT-10524)",
+            releaseWorkflowContent.contains("ndk;28.2.13676358")
+        )
+    }
 }

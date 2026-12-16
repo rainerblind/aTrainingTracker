@@ -135,6 +135,11 @@ android {
             shrinkResources = true
             proguardFiles = [getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro']
             signingConfig = signingConfigs.release
+            ndk {
+                // ATT-10524: Package native debug symbol tables into release AABs so Play Console
+                // receives symbolication metadata without Play Console native debug symbol warnings.
+                debugSymbolLevel = 'SYMBOL_TABLE'
+            }
         }
     }
     packagingOptions {
