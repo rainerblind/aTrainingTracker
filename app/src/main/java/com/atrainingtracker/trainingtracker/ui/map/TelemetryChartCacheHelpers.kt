@@ -269,22 +269,27 @@ internal fun buildCachedTelemetryCurveGeometry(
         val pt = pathPoints[i]
         val v = rawValues[i]
         val isArtifact = isHrvMetric && (pt.hrvArtifactRate != null && pt.hrvArtifactRate > 5.0)
-        val isValid = v != null && !isArtifact
+        val isValid = v != null && v.isFinite() && !isArtifact
 
         val xSpan = if (isTimeDomain) pt.timeSec.toDouble() else pt.distance
         val x = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(xSpan, startDist, visibleSpan, chartWidthPx)
+        val y = if (isValid && x.isFinite()) valueToY(v) else Float.NaN
 
-        if (isValid) {
-            val y = valueToY(v)
+        if (isValid && x.isFinite() && y.isFinite()) {
             if (inGap) {
-                gapIntervals.add(TelemetryGapInterval(gapStartX, x))
+                if (gapStartX.isFinite()) {
+                    gapIntervals.add(TelemetryGapInterval(gapStartX, x))
+                }
                 inGap = false
             }
             currentSegment.add(TelemetryPlotPoint(Offset(x, y), v))
         } else {
             if (!inGap) {
-                gapStartX = currentSegment.lastOrNull()?.offset?.x ?: x
-                inGap = true
+                val candidateStartX = currentSegment.lastOrNull()?.offset?.x ?: x
+                if (candidateStartX.isFinite()) {
+                    gapStartX = candidateStartX
+                    inGap = true
+                }
             }
             if (currentSegment.isNotEmpty()) {
                 rawSegments.add(currentSegment)
@@ -292,9 +297,10 @@ internal fun buildCachedTelemetryCurveGeometry(
             }
         }
     }
+    val hasFiniteGap = gapStartX.isFinite() && plotEndX.isFinite()
     if (currentSegment.isNotEmpty()) {
         rawSegments.add(currentSegment)
-    } else if (inGap && isHrvMetric) {
+    } else if (inGap && isHrvMetric && hasFiniteGap) {
         gapIntervals.add(TelemetryGapInterval(gapStartX, plotEndX))
     }
 
@@ -451,17 +457,23 @@ internal fun buildCachedTelemetryCurveGeometry(
             val xSpan = if (isTimeDomain) pt.timeSec.toDouble() else pt.distance
             val x = startPaddingPx + ElevationProfileZoomMath.distanceToCanvasX(xSpan, startDist, visibleSpan, chartWidthPx)
 
-            if (fr != null) {
+            if (fr != null && fr.isFinite() && x.isFinite()) {
                 val yFr = valueToY(fr)
+                if (!yFr.isFinite()) {
+                    if (driftActualPts.isNotEmpty()) flushDrift()
+                    continue
+                }
                 if (!freshStarted) {
                     builtFreshPath.moveTo(x, yFr)
                     freshStarted = true
                 } else {
                     builtFreshPath.lineTo(x, yFr)
                 }
-                if (act != null) {
+                if (act != null && act.isFinite()) {
                     val yAct = valueToY(act)
-                    if (act > fr) {
+                    if (!yAct.isFinite()) {
+                        if (driftActualPts.isNotEmpty()) flushDrift()
+                    } else if (act > fr) {
                         driftActualPts.add(Offset(x, yAct))
                         driftFreshPts.add(Offset(x, yFr))
                     } else if (driftActualPts.isNotEmpty()) {
@@ -502,7 +514,7 @@ internal fun buildCachedTelemetryCurveGeometry(
                 var hasAnyPoint = false
                 for (pt in series.points) {
                     val chartValue = resolveOverlayValueForChart(pt.value, metricType, unit, paceCeilingMinKm)
-                    if (chartValue == null) {
+                    if (chartValue == null || !chartValue.isFinite()) {
                         if (metricType == TelemetryMetricType.PACE) {
                             started = false
                         }
@@ -516,6 +528,10 @@ internal fun buildCachedTelemetryCurveGeometry(
                         chartWidthPx
                     )
                     val y = valueToY(chartValue)
+                    if (!x.isFinite() || !y.isFinite()) {
+                        started = false
+                        continue
+                    }
                     if (!started) {
                         path.moveTo(x, y)
                         started = true
@@ -611,6 +627,12 @@ internal fun buildCachedElevationCurveGeometry(
         val y1 = height - (seg.altNorm1 * height)
         val x2 = ElevationProfileZoomMath.distanceToCanvasX(v2, currentStartDist, visibleSpan, width)
         val y2 = height - (seg.altNorm2 * height)
+        val startFinite = x1.isFinite() && y1.isFinite() && height.isFinite()
+        val endFinite = x2.isFinite() && y2.isFinite()
+        if (!startFinite || !endFinite) {
+            flushRun()
+            continue
+        }
 
         val isContiguous = runColor == seg.color &&
             runFillPath != null &&
@@ -658,6 +680,10 @@ internal fun buildCachedElevationCurveGeometry(
                     val xSpan = if (isTimeDomain) pt.timeSec.toDouble() else pt.distance
                     val x = ElevationProfileZoomMath.distanceToCanvasX(xSpan, currentStartDist, visibleSpan, width)
                     val y = height - (((pt.value - minAlt) / altRange).toFloat() * height)
+                    if (!x.isFinite() || !y.isFinite()) {
+                        started = false
+                        continue
+                    }
                     if (!started) {
                         path.moveTo(x, y)
                         started = true

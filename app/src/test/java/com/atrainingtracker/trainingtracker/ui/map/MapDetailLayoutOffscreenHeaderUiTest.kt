@@ -19,25 +19,36 @@
 package com.atrainingtracker.trainingtracker.ui.map
 
 import android.app.Application
+import android.content.Context
+import android.content.ContextWrapper
+import android.graphics.Bitmap
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.Text
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -45,10 +56,18 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
+import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -58,6 +77,8 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import java.time.LocalDateTime
+import kotlin.math.abs
 
 /**
  * Behavioral Robolectric Compose UI verification for [MapDetailLayout] `showHeader = false`
@@ -325,5 +346,220 @@ class MapDetailLayoutOffscreenHeaderUiTest {
         }
         composeTestRule.waitForIdle()
         assertEquals("Offscreen header must never receive clicks even over transparent foreground", 0, headerClicks)
+    }
+
+    private fun bitmapContainsColorNear(bitmap: Bitmap, target: Color, tolerance: Int = 28): Boolean {
+        val targetArgb = target.toArgb()
+        val tr = android.graphics.Color.red(targetArgb)
+        val tg = android.graphics.Color.green(targetArgb)
+        val tb = android.graphics.Color.blue(targetArgb)
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                val px = bitmap.getPixel(x, y)
+                if (android.graphics.Color.alpha(px) < 180) continue
+                if (abs(android.graphics.Color.red(px) - tr) <= tolerance &&
+                    abs(android.graphics.Color.green(px) - tg) <= tolerance &&
+                    abs(android.graphics.Color.blue(px) - tb) <= tolerance
+                ) {
+                    return true
+                }
+            }
+        }
+        return false
+    }
+
+    private fun sampleWorkoutData(): WorkoutData {
+        val now = LocalDateTime.of(2026, 12, 16, 12, 0)
+        val start = LatLng(48.1371, 11.5754)
+        val end = LatLng(48.1390, 11.5774)
+        return WorkoutData(
+            id = 42L,
+            finished = true,
+            fileBaseName = "workout_42",
+            workoutName = "Sample Ride",
+            sportId = 1L,
+            sportName = BSportType.BIKE.name,
+            bSportType = BSportType.BIKE,
+            startTimeS = 1_700_000_000L,
+            formattedDate = "2026-12-16",
+            formattedTime = "12:00",
+            localDateTime = now,
+            equipmentName = null,
+            equipmentId = 0L,
+            commute = false,
+            trainer = false,
+            mapPolyline = "",
+            encodedAltitudes = "",
+            encodedDistances = "",
+            uploadToStrava = 0,
+            totalDistance = 240.0,
+            maxDisplacement = 200.0,
+            activeTimeSec = 72L,
+            totalTimeSec = 72L,
+            avgSpeedMps = 3.3,
+            ascentMeters = 10L,
+            descentMeters = 10L,
+            minAltitude = 500.0,
+            maxAltitude = 510.0,
+            maxAltitudeLatLng = start,
+            maxDisplacementLatLng = end,
+            startLatLng = start,
+            endLatLng = end,
+            description = null,
+            goal = null,
+            method = null,
+            stravaSportName = null,
+            stravaActivityData = null,
+            clusterId = 0L,
+            clusterName = null
+        )
+    }
+
+    @Tst("TST-STB-052.4")
+    @Test
+    fun asyncLoadedZoneThresholds_updateMapDetailLayoutAndConsecutiveSnapshotsRemainPure_tstStb052_4() {
+        var asyncHrThresholds by mutableStateOf<HeartRateZoneThresholds?>(null)
+        var asyncPowerThresholds by mutableStateOf<PowerZoneThresholds?>(null)
+        var triggerSnapshot by mutableStateOf(false)
+        var headerDrawCount = 0
+
+        // HR 142..152 bpm and Power 220..240 W sit below Z5 under default/null thresholds,
+        // then move cleanly into Z5 Dark Violet (TTColor.Zone5StrokeLight) once async thresholds arrive.
+        val pathWithPower = sampleRunningPath().mapIndexed { idx, pt ->
+            pt.copy(power = 220 + idx * 10)
+        }
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                MapDetailLayout(
+                    bSportType = BSportType.BIKE,
+                    zoomFocus = MapZoomFocus.FIT_PRIMARY,
+                    activeScrubPath = pathWithPower,
+                    showHeader = false,
+                    showMap = false,
+                    showElevationProfile = false,
+                    showTelemetryCharts = true,
+                    externalSnapshotTrigger = triggerSnapshot,
+                    hrZoneThresholds = asyncHrThresholds,
+                    powerZoneThresholds = asyncPowerThresholds,
+                    header = {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(100.dp)
+                                .drawWithContent {
+                                    headerDrawCount++
+                                    drawContent()
+                                }
+                        ) { Text("Header") }
+                    }
+                )
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val hrBeforeBmp = composeTestRule.onNodeWithTag("telemetry_chart_section_HEART_RATE")
+            .captureToImage().asAndroidBitmap()
+        val pwrBeforeBmp = composeTestRule.onNodeWithTag("telemetry_chart_section_POWER")
+            .captureToImage().asAndroidBitmap()
+        assertFalse(
+            "Before async HR thresholds arrive, 142..152 bpm must NOT render with Zone 5 violet stroke",
+            bitmapContainsColorNear(hrBeforeBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+        )
+        assertFalse(
+            "Before async Power thresholds arrive, 220..240 W must NOT render with Zone 5 violet stroke",
+            bitmapContainsColorNear(pwrBeforeBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+        )
+
+        // Async-loaded historical HR and Power zone thresholds arrive after initial composition
+        composeTestRule.runOnIdle {
+            asyncHrThresholds = HeartRateZoneThresholds(90, 100, 110, 120)
+            asyncPowerThresholds = PowerZoneThresholds(80, 110, 140, 180, 300, 360)
+        }
+        composeTestRule.waitForIdle()
+
+        val hrAfterBmp = composeTestRule.onNodeWithTag("telemetry_chart_section_HEART_RATE")
+            .captureToImage().asAndroidBitmap()
+        val pwrAfterBmp = composeTestRule.onNodeWithTag("telemetry_chart_section_POWER")
+            .captureToImage().asAndroidBitmap()
+        assertTrue(
+            "After async HR thresholds (z4Max=120) arrive, remember must recompute and render Zone 5 violet stroke",
+            bitmapContainsColorNear(hrAfterBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+        )
+        assertTrue(
+            "After async Power thresholds arrive, remember must recompute and render Zone 5 violet stroke",
+            bitmapContainsColorNear(pwrAfterBmp, TTColor.Zone5StrokeLight, tolerance = 28)
+        )
+
+        // Trigger consecutive offscreen snapshots without MutableState mutation during drawWithContent
+        triggerSnapshot = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().captureToImage()
+        composeTestRule.waitForIdle()
+        val firstCount = headerDrawCount
+        assertTrue("First snapshot must draw offscreen header", firstCount > 0)
+
+        triggerSnapshot = false
+        composeTestRule.waitForIdle()
+        triggerSnapshot = true
+        composeTestRule.waitForIdle()
+        composeTestRule.onRoot().captureToImage()
+        composeTestRule.waitForIdle()
+        assertTrue("Second consecutive snapshot must re-draw offscreen header cleanly", headerDrawCount > firstCount)
+    }
+
+    @Tst("TST-STB-052.4")
+    @Test
+    fun shareSheetWithNonApplicationContextWrapper_degradesPhotoLookupWithoutClassCastException_tstStb052_4() {
+        val baseContext = ApplicationProvider.getApplicationContext<Context>()
+
+        GoogleMapsAvailabilityGuard.resetForTesting()
+        GoogleMapsAvailabilityGuard.setReadyForTesting(false)
+        try {
+            composeTestRule.setContent {
+                val registryOwner = LocalActivityResultRegistryOwner.current
+                val hostContext = LocalContext.current
+                val wrappedContext = remember(hostContext) {
+                    object : ContextWrapper(hostContext) {
+                        override fun getApplicationContext(): Context = this
+                    }
+                }
+                assertFalse(
+                    "Wrapped applicationContext must NOT be an Application instance",
+                    wrappedContext.applicationContext is Application
+                )
+                ATrainingTrackerTheme(darkTheme = false, amoled = false, setWindowColors = false) {
+                    CompositionLocalProvider(
+                        LocalContext provides wrappedContext,
+                        LocalActivityResultRegistryOwner provides requireNotNull(registryOwner)
+                    ) {
+                        MapDetailLayout(
+                            bSportType = BSportType.BIKE,
+                            zoomFocus = MapZoomFocus.FIT_PRIMARY,
+                            activeScrubPath = sampleRunningPath(),
+                            showHeader = false,
+                            showMap = true,
+                            showElevationProfile = false,
+                            showTelemetryCharts = false,
+                            workoutData = sampleWorkoutData(),
+                            showFloatingShareButton = true,
+                            header = {}
+                        )
+                    }
+                }
+            }
+            composeTestRule.waitForIdle()
+
+            // Tapping Share sets showShareModeSheet = true, executing MapDetailLayout's produceState photo loader
+            composeTestRule.onNodeWithContentDescription(baseContext.getString(R.string.share))
+                .assertIsDisplayed()
+                .performClick()
+            composeTestRule.waitForIdle()
+
+            composeTestRule.onNodeWithText(baseContext.getString(R.string.share_workout_title))
+                .assertIsDisplayed()
+        } finally {
+            GoogleMapsAvailabilityGuard.resetForTesting()
+        }
     }
 }

@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.215  
+**Version**: 1.0.216  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 160
+**Total Tests**: 161
 
 ---
 
@@ -2612,6 +2612,30 @@
 
 ---
 
+### TST-STB-052: **`ui/map/` Marginal Zone Bar Alignment, Non-Finite/Loop/OOM Chart Math Resilience & `MapDetailLayout` State Safety Suite (`ATT-10235`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Requirement(s)**: `REQ-STB-052` (`REQ-STB-052.1`, `REQ-STB-052.2`, `REQ-STB-052.3.1`, `REQ-STB-052.3.2`, `REQ-STB-052.3.3`, `REQ-STB-052.4`)
+- **Component**: `TelemetryMetricGraph.kt`, `ElevationSmoothingMath.kt`, `ElevationProfile.kt`, `TelemetryMetricUtils.kt`, `TelemetryChartCacheHelpers.kt`, `TelemetryZoneMath.kt`, `TelemetryChartCanvasHelpers.kt`, `RunningDynamicsChartMath.kt`, `ElevationProfileZoomMath.kt`, `MapDetailViewportMath.kt`, `FullScreenWorkoutScrubberModels.kt`, `ProfileDomainMath.kt`, `ActivityCarriageSyncBar.kt`, `MapDetailLayout.kt`, `TelemetryChartsConfigSheet.kt`
+- **Jira**: `ATT-10235`
+- **Test Description**:
+  1. *Marginal Zone Bar & Label `zoneIndex` Alignment (`TST-STB-052.1`, `TelemetryZoneMathTest.kt`, `TelemetryMetricGraphZoneColorUiTest.kt`)*:
+     • Verify `TelemetryZoneMath.findZoneBandForEntry(zoneBands, entry.zoneIndex)` resolves exact `band.zoneIndex == entry.zoneIndex` (and `null` for filtered-out `Z1`) when `dataMin > z1Max` on both 5-zone HR and 7-zone Power bands plus inverted 3-zone DFA a1 bands.
+     • Render `TelemetryMetricGraph` (Portrait) and `AlignedMarginalZoneDistribution` (Landscape) via Robolectric `createComposeRule()` with `dataMin > z1Max`, verify zero crashes, correct pixel/color vertical alignment for `Z2..Z5` (upper zones visible, `Z1` absent), and capture `Rule 8.5` PNG screenshots for visual inspection. Tag `@Tst("TST-STB-052.1")`.
+  2. *Elevation Smoothing & Bounds Non-Finite Resilience (`TST-STB-052.2`, `ElevationSmoothingMathTest.kt`, `ElevationProfileBoundsTest.kt`)*:
+     • Verify `ElevationSmoothingMath.smoothAltitudes` with `sigma <= 0.0` (`0.0`, `-5.0`, `NaN`, `Infinity`), `cutoff <= 0.0`, single-point `NaN`/`Infinity`, and `±Infinity` samples returns 100% finite altitudes (passthrough of sanitized values for `sigma <= 0`) and `calculateGrade` returns `0.0` on non-finite inputs.
+     • Verify `calculateElevationBounds` rejects `±Infinity`/`NaN` altitudes & min/max overrides (both empty-stream fallback and normal clamp paths) and `calculateElevationProfileHeight(NaN)` returns `70.dp`. Tag `@Tst("TST-STB-052.2")`.
+  3. *Chart Lookup, Skia Path Finiteness, Bounded Loops & Non-Finite Clamping (`TST-STB-052.3`, `TelemetryMetricUtilsTest.kt`, `TelemetryChartGesturesAndCacheTest.kt`, `TelemetryZoneMathTest.kt`, `TelemetryChartCanvasHelpersTest.kt`, `ElevationProfileBoundsTest.kt`, `RunningDynamicsTelemetryChartsTest.kt`, `ElevationProfileZoomMathTest.kt`, `MapDetailLayoutCrossDomainPanTest.kt`, `FullScreenWorkoutScrubberModelsTest.kt`, `ProfileDomainMathTest.kt`, `ActivityCarriageSyncBarUiTest.kt`)*:
+     • Verify `findNearestPoint`/`findNearestSourceValue` return safely without `IOOBE` on `NaN` targets and non-monotonic paths; verify `hasSpeedData`/`hasWPrimeBalData`/`hasHrv*Data` reject `NaN`/`±Infinity`; verify `buildCachedTelemetryCurveGeometry` & `buildCachedElevationCurveGeometry` emit zero non-finite points/paths.
+     • Verify `calculateNiceIntermediateTicks`, `computeXAxisTickValues`, `drawXAxisTicks`, `computeElevationGridAltitudes`, and `RunningDynamicsChartMath` (`snapPaddedBounds`) terminate rapidly with bounded tick counts on `1e16`/`Double.MAX_VALUE`/tiny-step/non-finite inputs.
+     • Verify `NaN`/`±Infinity` inputs to `ElevationProfileZoomMath`, `MapDetailViewportMath`, `FullScreenWorkoutScrubberModels.interpolateScrubAltitude`, `ProfileDomainMath`, `ActivityCarriageBarMath`, and `TelemetryZoneMath.mapTelemetryValueToY` always produce finite, clamped results. Tag `@Tst("TST-STB-052.3")`.
+  4. *`MapDetailLayout` Threshold Reactivity, Safe Cast, Pure Draw Pass & `TelemetryChartsConfigSheet` Reconciliation (`TST-STB-052.4`, `MapDetailLayoutOffscreenHeaderUiTest.kt`, `TelemetryChartOrderAndSheetTest.kt`)*:
+     • Render `MapDetailLayout` with `hrZoneThresholds = null` -> async non-null update (and `powerZoneThresholds`), verifying updated historical thresholds take effect without recreating the composable; verify photo loading inside a non-`Application` `ContextWrapper` degrades cleanly without `ClassCastException`; verify `showHeader = false` offscreen snapshot capture (`TST-REV-016`) succeeds with zero `MutableState` writes inside `drawWithContent`.
+     • Render `TelemetryChartsConfigSheetBody` with a no-op/mismatching `onChartOrderChange`, verify subsequent external `chartOrder` changes reconcile cleanly without permanent `pendingOrder` latching while preserving normal drag-reorder anti-flicker (`TST-REV-022`). Verify `ArchitectureConformanceContractTest` LoC ceilings. Tag `@Tst("TST-STB-052.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -2916,6 +2940,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.216` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `TST-STB-052` (`TST-STB-052.1`–`.4`, `@Tst`-linked across `TelemetryZoneMathTest`, `TelemetryMetricGraphZoneColorUiTest`, `ElevationSmoothingMathTest`, `ElevationProfileBoundsTest`, `TelemetryChartGesturesAndCacheTest`, `TelemetryChartNumericalResilienceTest`, `MapDetailLayoutOffscreenHeaderUiTest`, `TelemetryChartOrderAndSheetTest`) to `[Verified]` after `177/177` Tier-1 tests PASS (`18` suites), `Rule 8.5` PNG audit, live `emulator-5554` smoke (`0` crashes), and `auto_gate.py` bundle PASS. |
+| `1.0.215` | 2026-12-16 | Lane 1 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Added `[Planned]` `TST-STB-052` (`TST-STB-052.1`–`.4`) covering `TelemetryMetricGraph` marginal zone bar alignment (`G-15`), `ElevationSmoothingMath`/`ElevationProfile` non-finite resilience (`G-16`), chart lookup/path/tick/loop/clamping hardening (`G-17`), and `MapDetailLayout`/`TelemetryChartsConfigSheet` threshold/context/draw/latch safety (`G-18`). |
 | `1.0.213` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Promoted `TST-PRO-169` (`TST-PRO-169.1`–`.4`, `@tst`-linked in `tools/test_parallel_sprint_lock.py`) to `[Verified]` after `test_parallel_sprint_lock.py` (`17/17`), `test_flock_serialization.py` (`33/33`), `test_jira_accounts.py` (`147/147`), `test_baseline_manager.py` (`38/38`), `verify_skills.py` (`12/12`), and `check_secrets_hygiene.py` PASS. |
 | `1.0.212` | 2026-12-15 | Lane 3 Author (`ATT-10578`, `--as agent1`) | `ATT-10578` | Added `[Planned]` `TST-PRO-169` (`TST-PRO-169.1`–`.4`) covering `gradle.properties`/`gradlew`/`Rule 8.6` config parity, mocked `/proc` orphaned `KotlinCompileDaemon` reaping, `jstat -gcutil` Full-GC thrash detection + watchdog + fail-open handling, and unrelated host JVM immunity. |
 | `1.0.208` | 2026-12-14 | Lane 1 Author (`ATT-10563`, `--as agent1`) | `ATT-10563` | Updated `[Verified]` `TST-PRO-160` (`.2`–`.5`) covering the `0%`-quota zero-wait fast-path, `3-minute` parallel Sonnet+Opus outage probe, `60-minute` (`3600s`) circuit-breaker boundary vs. `> 60 min` stale-probe rejection in `tools/test_jira_util.py` and `tools/test_method_scorecard.py`. |

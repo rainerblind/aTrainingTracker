@@ -124,6 +124,21 @@ data class ElevationBounds(
  * @param minSpanMeters Aesthetic minimum vertical span in meters centered around route midpoint.
  * @return [ElevationBounds] containing sanitized min, max, and range.
  */
+private fun sanitizeAltitudeOverride(
+    override: Double?,
+    streamBound: Double,
+    tolerance: Double,
+    isMax: Boolean
+): Double {
+    if (override == null) return streamBound
+    val outOfBounds = if (isMax) {
+        override > streamBound + tolerance || override < streamBound
+    } else {
+        override < streamBound - tolerance || override > streamBound
+    }
+    return if (outOfBounds) streamBound else override
+}
+
 fun calculateElevationBounds(
     pathPoints: List<PathPoint>,
     minAltitudeOverride: Double? = null,
@@ -131,10 +146,19 @@ fun calculateElevationBounds(
     outlierToleranceMeters: Double = 15.0,
     minSpanMeters: Double = 20.0
 ): ElevationBounds {
-    val nonNullPoints = pathPoints.filter { it.altitude != null && !it.altitude.isNaN() }
+    val safeTolerance = if (outlierToleranceMeters.isFinite() && outlierToleranceMeters >= 0.0) {
+        outlierToleranceMeters
+    } else {
+        15.0
+    }
+    val safeMinSpan = if (minSpanMeters.isFinite() && minSpanMeters > 0.0) minSpanMeters else 20.0
+    val finiteMinOverride = minAltitudeOverride?.takeIf { it.isFinite() }
+    val finiteMaxOverride = maxAltitudeOverride?.takeIf { it.isFinite() }
+    val nonNullPoints = pathPoints.filter { it.altitude != null && it.altitude.isFinite() }
     if (nonNullPoints.isEmpty()) {
-        val fallbackMin = minAltitudeOverride ?: 0.0
-        val fallbackMax = maxAltitudeOverride ?: (fallbackMin + minSpanMeters)
+        val fallbackMin = finiteMinOverride ?: 0.0
+        val rawFallbackMax = finiteMaxOverride ?: (fallbackMin + safeMinSpan)
+        val fallbackMax = if (rawFallbackMax >= fallbackMin) rawFallbackMax else fallbackMin + safeMinSpan
         val range = (fallbackMax - fallbackMin).coerceAtLeast(1.0)
         return ElevationBounds(fallbackMin, fallbackMax, range)
     }
@@ -157,32 +181,8 @@ fun calculateElevationBounds(
 
     val streamMin = validPoints.minOf { it.altitude!! }
     val streamMax = validPoints.maxOf { it.altitude!! }
-
-    // Sanitize min override:
-    // If override is an outlier (< streamMin - 15) OR higher than stream points (> streamMin),
-    // clamp to streamMin to guarantee that rendered points never drop below the chart baseline.
-    val sanitizedMin = if (minAltitudeOverride != null) {
-        if (minAltitudeOverride < streamMin - outlierToleranceMeters || minAltitudeOverride > streamMin) {
-            streamMin
-        } else {
-            minAltitudeOverride
-        }
-    } else {
-        streamMin
-    }
-
-    // Sanitize max override:
-    // If override is an outlier (> streamMax + 15) OR lower than stream points (< streamMax),
-    // clamp to streamMax to guarantee that rendered points never clip above the chart ceiling.
-    val sanitizedMax = if (maxAltitudeOverride != null) {
-        if (maxAltitudeOverride > streamMax + outlierToleranceMeters || maxAltitudeOverride < streamMax) {
-            streamMax
-        } else {
-            maxAltitudeOverride
-        }
-    } else {
-        streamMax
-    }
+    val sanitizedMin = sanitizeAltitudeOverride(finiteMinOverride, streamMin, safeTolerance, isMax = false)
+    val sanitizedMax = sanitizeAltitudeOverride(finiteMaxOverride, streamMax, safeTolerance, isMax = true)
 
     // Ensure valid order and envelope containment
     val effectiveMinRaw = minOf(sanitizedMin, streamMin)
@@ -190,12 +190,12 @@ fun calculateElevationBounds(
     val currentSpan = effectiveMaxRaw - effectiveMinRaw
 
     // Enforce aesthetic minimum vertical span centered on the route
-    return if (currentSpan < minSpanMeters) {
+    return if (!currentSpan.isFinite() || currentSpan < safeMinSpan) {
         val mid = (effectiveMinRaw + effectiveMaxRaw) / 2.0
-        val expandedMin = minOf(mid - (minSpanMeters / 2.0), streamMin)
-        val expandedMax = maxOf(mid + (minSpanMeters / 2.0), streamMax)
+        val expandedMin = minOf(mid - (safeMinSpan / 2.0), streamMin)
+        val expandedMax = maxOf(mid + (safeMinSpan / 2.0), streamMax)
         val span = expandedMax - expandedMin
-        ElevationBounds(expandedMin, expandedMax, span.coerceAtLeast(1.0))
+        ElevationBounds(expandedMin, expandedMax, if (span.isFinite()) span.coerceAtLeast(1.0) else safeMinSpan)
     } else {
         ElevationBounds(effectiveMinRaw, effectiveMaxRaw, currentSpan.coerceAtLeast(1.0))
     }
@@ -209,7 +209,8 @@ fun calculateElevationProfileHeight(range: Double): androidx.compose.ui.unit.Dp 
     val minH = 70f
     val maxH = 200f
     val threshold = 1000.0
-    val normalizedRange = (range.coerceIn(0.0, threshold) / threshold).toFloat()
+    val safeRange = if (range.isFinite()) range.coerceIn(0.0, threshold) else 0.0
+    val normalizedRange = (safeRange / threshold).toFloat()
     val curvedRange = normalizedRange.toDouble().pow(0.6).toFloat()
     val height = minH + curvedRange * (maxH - minH)
     return height.toInt().dp
@@ -827,9 +828,13 @@ fun ElevationProfile(
                             }
                         )
 
-                        var currentA = (ceil(cachedData.minAlt / cachedData.altStep) * cachedData.altStep).toFloat()
                         var lastY = -1000f
-                        while (currentA < cachedData.maxAlt) {
+                        val gridAltitudes = computeElevationGridAltitudes(
+                            cachedData.minAlt,
+                            cachedData.maxAlt,
+                            cachedData.altStep
+                        )
+                        for (currentA in gridAltitudes) {
                             val y = height - ((currentA - cachedData.minAlt) / cachedData.altRange).toFloat() * height
                             if (ElevationProfileZoomMath.shouldRenderYTickLabel(
                                     y = y,
@@ -841,12 +846,11 @@ fun ElevationProfile(
                             ) {
                                 canvas.nativeCanvas.drawLine(-10f, y, 0f, y, textPaint)
                                 drawLine(colorScheme.onSurfaceVariant.copy(alpha = TTAlpha.Ghost), Offset(0f, y), Offset(width, y), 1.dp.toPx())
-                                val altText = altitudeFormatter.format(currentA.toDouble())
+                                val altText = altitudeFormatter.format(currentA)
                                 val altWidth = textPaint.measureText(altText)
                                 canvas.nativeCanvas.drawText(altText, -altWidth - 10f, y + 10f, textPaint)
                                 lastY = y
                             }
-                            currentA += cachedData.altStep
                         }
 
                         // Render Summit Category Badges using hoisted Paint cache & precomputed summits (REQ-UI-274, REQ-UI-2793)

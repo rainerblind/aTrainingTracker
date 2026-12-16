@@ -34,10 +34,11 @@ object MapDetailViewportMath {
      * @return Clamped domain start value in `[0.0, totalSpan - totalSpan / zoomScale]`.
      */
     fun fractionToDomain(fraction: Double, totalSpan: Double, zoomScale: Float): Double {
-        if (totalSpan <= 0.0) return 0.0
-        val safeZoom = zoomScale.coerceAtLeast(1.0f)
+        if (!totalSpan.isFinite() || totalSpan <= 0.0 || !fraction.isFinite()) return 0.0
+        val safeZoom = if (zoomScale.isFinite()) zoomScale.coerceAtLeast(1.0f) else 1.0f
         val maxStart = (totalSpan - totalSpan / safeZoom).coerceAtLeast(0.0)
-        return (fraction * totalSpan).coerceIn(0.0, maxStart)
+        val raw = fraction * totalSpan
+        return if (raw.isFinite()) raw.coerceIn(0.0, maxStart) else 0.0
     }
 
     /**
@@ -50,10 +51,11 @@ object MapDetailViewportMath {
      * @return Clamped dimensionless start fraction.
      */
     fun domainToFraction(domainVal: Double, totalSpan: Double, zoomScale: Float): Double {
-        if (totalSpan <= 0.0) return 0.0
-        val safeZoom = zoomScale.coerceAtLeast(1.0f)
+        if (!totalSpan.isFinite() || totalSpan <= 0.0 || !domainVal.isFinite()) return 0.0
+        val safeZoom = if (zoomScale.isFinite()) zoomScale.coerceAtLeast(1.0f) else 1.0f
         val maxFraction = (1.0 - 1.0 / safeZoom).coerceAtLeast(0.0)
-        return (domainVal / totalSpan).coerceIn(0.0, maxFraction)
+        val raw = domainVal / totalSpan
+        return if (raw.isFinite()) raw.coerceIn(0.0, maxFraction) else 0.0
     }
 
     /**

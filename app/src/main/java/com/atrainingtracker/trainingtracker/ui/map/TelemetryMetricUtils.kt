@@ -57,39 +57,43 @@ object TelemetryMetricUtils {
         points: List<PathPoint>,
         targetValue: Double,
         isTimeDomain: Boolean = false
-    ): PathPoint? {
-        if (points.isEmpty()) return null
-        if (points.size == 1) return points[0]
+    ): PathPoint? = when {
+        points.isEmpty() || targetValue.isNaN() -> null
+        points.size == 1 -> points[0]
+        targetValue == Double.NEGATIVE_INFINITY -> points.first()
+        targetValue == Double.POSITIVE_INFINITY -> points.last()
+        isTimeDomain -> findNearestByTime(points, targetValue)
+        else -> findNearestByDistance(points, targetValue)
+    }
 
-        if (isTimeDomain) {
-            val target = targetValue.toLong()
-            if (target <= points.first().timeSec) return points.first()
-            if (target >= points.last().timeSec) return points.last()
+    private fun findNearestByTime(points: List<PathPoint>, targetValue: Double): PathPoint {
+        val target = targetValue.toLong()
+        val index = points.binarySearch { it.timeSec.compareTo(target) }
+        val insertionPoint = if (index >= 0) index else -(index + 1)
+        return when {
+            target <= points.first().timeSec || insertionPoint <= 0 -> points.first()
+            target >= points.last().timeSec || insertionPoint >= points.size -> points.last()
+            index >= 0 -> points[index]
+            else -> {
+                val left = points[insertionPoint - 1]
+                val right = points[insertionPoint]
+                if (abs(right.timeSec - targetValue) < abs(left.timeSec - targetValue)) right else left
+            }
+        }
+    }
 
-            val index = points.binarySearch { it.timeSec.compareTo(target) }
-            if (index >= 0) return points[index]
-
-            val insertionPoint = -(index + 1)
-            val leftPoint = points[insertionPoint - 1]
-            val rightPoint = points[insertionPoint]
-
-            val dLeft = abs(leftPoint.timeSec - targetValue)
-            val dRight = abs(rightPoint.timeSec - targetValue)
-            return if (dRight < dLeft) rightPoint else leftPoint
-        } else {
-            if (targetValue <= points.first().distance) return points.first()
-            if (targetValue >= points.last().distance) return points.last()
-
-            val index = points.binarySearch { it.distance.compareTo(targetValue) }
-            if (index >= 0) return points[index]
-
-            val insertionPoint = -(index + 1)
-            val leftPoint = points[insertionPoint - 1]
-            val rightPoint = points[insertionPoint]
-
-            val dLeft = abs(leftPoint.distance - targetValue)
-            val dRight = abs(rightPoint.distance - targetValue)
-            return if (dRight < dLeft) rightPoint else leftPoint
+    private fun findNearestByDistance(points: List<PathPoint>, targetValue: Double): PathPoint {
+        val index = points.binarySearch { it.distance.compareTo(targetValue) }
+        val insertionPoint = if (index >= 0) index else -(index + 1)
+        return when {
+            targetValue <= points.first().distance || insertionPoint <= 0 -> points.first()
+            targetValue >= points.last().distance || insertionPoint >= points.size -> points.last()
+            index >= 0 -> points[index]
+            else -> {
+                val left = points[insertionPoint - 1]
+                val right = points[insertionPoint]
+                if (abs(right.distance - targetValue) < abs(left.distance - targetValue)) right else left
+            }
         }
     }
 
@@ -100,12 +104,16 @@ object TelemetryMetricUtils {
         points: List<TelemetrySourcePoint>,
         targetValue: Double,
         isTimeDomain: Boolean = false
-    ): Double? {
-        if (points.isEmpty()) return null
-        val coordAt: (Int) -> Double = { idx ->
-            if (isTimeDomain) points[idx].timeSec.toDouble() else points[idx].distance
+    ): Double? = when {
+        points.isEmpty() || targetValue.isNaN() -> null
+        targetValue == Double.NEGATIVE_INFINITY -> points.first().value
+        targetValue == Double.POSITIVE_INFINITY -> points.last().value
+        else -> {
+            val coordAt: (Int) -> Double = { idx ->
+                if (isTimeDomain) points[idx].timeSec.toDouble() else points[idx].distance
+            }
+            points[nearestIndexByCoord(points.size, targetValue, coordAt)].value
         }
-        return points[nearestIndexByCoord(points.size, targetValue, coordAt)].value
     }
 
     private fun nearestIndexByCoord(
@@ -113,9 +121,12 @@ object TelemetryMetricUtils {
         targetValue: Double,
         coordAt: (Int) -> Double
     ): Int {
+        if (size <= 1 || targetValue.isNaN()) return 0
+        val firstCoord = coordAt(0)
+        val lastCoord = coordAt(size - 1)
         var result: Int? = when {
-            size <= 1 || targetValue <= coordAt(0) -> 0
-            targetValue >= coordAt(size - 1) -> size - 1
+            firstCoord.isFinite() && targetValue <= firstCoord -> 0
+            lastCoord.isFinite() && targetValue >= lastCoord -> size - 1
             else -> null
         }
         var low = 0
@@ -124,15 +135,23 @@ object TelemetryMetricUtils {
             val mid = (low + high) ushr 1
             val midVal = coordAt(mid)
             when {
+                !midVal.isFinite() -> result = mid
                 midVal < targetValue -> low = mid + 1
                 midVal > targetValue -> high = mid - 1
                 else -> result = mid
             }
         }
         return result ?: run {
-            val leftDiff = abs(coordAt(high) - targetValue)
-            val rightDiff = abs(coordAt(low) - targetValue)
-            if (rightDiff < leftDiff) low else high
+            val leftIdx = high.coerceIn(0, size - 1)
+            val rightIdx = low.coerceIn(0, size - 1)
+            val leftDiff = abs(coordAt(leftIdx) - targetValue)
+            val rightDiff = abs(coordAt(rightIdx) - targetValue)
+            when {
+                !leftDiff.isFinite() -> rightIdx
+                !rightDiff.isFinite() -> leftIdx
+                rightDiff < leftDiff -> rightIdx
+                else -> leftIdx
+            }
         }
     }
 
@@ -149,7 +168,7 @@ object TelemetryMetricUtils {
      */
     fun hasSpeedData(path: List<PathPoint>?): Boolean {
         if (path.isNullOrEmpty()) return false
-        return path.any { it.speedMps != null && it.speedMps > 0.0 }
+        return path.any { it.speedMps != null && it.speedMps.isFinite() && it.speedMps > 0.0 }
     }
 
     /**
@@ -206,7 +225,9 @@ object TelemetryMetricUtils {
      */
     fun hasWPrimeBalData(path: List<PathPoint>?): Boolean {
         if (path.isNullOrEmpty()) return false
-        return hasPowerData(path) && path.any { it.wPrimeBalKj != null && it.wPrimeBalKj >= 0.0 }
+        return hasPowerData(path) && path.any {
+            it.wPrimeBalKj != null && it.wPrimeBalKj.isFinite() && it.wPrimeBalKj >= 0.0
+        }
     }
 
     /**
@@ -214,7 +235,10 @@ object TelemetryMetricUtils {
      */
     fun hasHrvData(path: List<PathPoint>?): Boolean {
         if (path.isNullOrEmpty()) return false
-        return path.any { it.hrvDfaA1 != null || it.hrvRmssd != null }
+        return path.any {
+            (it.hrvDfaA1 != null && it.hrvDfaA1.isFinite()) ||
+                (it.hrvRmssd != null && it.hrvRmssd.isFinite() && it.hrvRmssd >= 0.0)
+        }
     }
 
     /**
@@ -222,7 +246,7 @@ object TelemetryMetricUtils {
      */
     fun hasHrvDfaA1Data(path: List<PathPoint>?): Boolean {
         if (path.isNullOrEmpty()) return false
-        return path.any { it.hrvDfaA1 != null }
+        return path.any { it.hrvDfaA1 != null && it.hrvDfaA1.isFinite() }
     }
 
     /**
@@ -230,7 +254,7 @@ object TelemetryMetricUtils {
      */
     fun hasHrvRmssdData(path: List<PathPoint>?): Boolean {
         if (path.isNullOrEmpty()) return false
-        return path.any { it.hrvRmssd != null }
+        return path.any { it.hrvRmssd != null && it.hrvRmssd.isFinite() && it.hrvRmssd >= 0.0 }
     }
 
     /**
@@ -530,7 +554,7 @@ object TelemetryMetricUtils {
         gctLeftLabel: String = "L",
         gctRightLabel: String = "R"
     ): String {
-        if (value == null) return "--"
+        if (value == null || !value.isFinite()) return "--"
         return when (metricType) {
             TelemetryMetricType.HEART_RATE -> formatHrValue(value, hrZoneThresholds)
             TelemetryMetricType.SPEED -> speedFormatter.formatUserUnitWithUnits(value, unit, locale)

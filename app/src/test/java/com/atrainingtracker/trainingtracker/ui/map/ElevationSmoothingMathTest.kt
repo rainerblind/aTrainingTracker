@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.map
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.LatLng
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -275,5 +276,45 @@ class ElevationSmoothingMathTest {
             "bounds.max was ${bounds.max}, expected <= 460.0m",
             bounds.max <= 460.0
         )
+    }
+
+    @Tst("TST-STB-052.2")
+    @Test
+    fun testSmoothAltitudesAndGrade_guardNonFiniteSigmaSubnormalUnderflowAndInfinity_TST_STB_052_2() {
+        val points = listOf(
+            createDummyPoint(0.0, 500.0),
+            createDummyPoint(25.0, Double.POSITIVE_INFINITY),
+            createDummyPoint(50.0, 520.0),
+            createDummyPoint(75.0, Double.NEGATIVE_INFINITY),
+            createDummyPoint(100.0, 540.0)
+        )
+
+        // sigma <= 0, subnormal underflow (1e-200), NaN, Infinity, cutoff <= 0 must never yield NaN
+        for (badSigma in listOf(0.0, -10.0, 1e-200, Double.NaN, Double.POSITIVE_INFINITY)) {
+            val res = ElevationSmoothingMath.smoothAltitudes(points, sigma = badSigma)
+            assertEquals(points.size, res.size)
+            assertTrue("sigma=$badSigma must yield 100% finite altitudes", res.all { it.isFinite() })
+            assertEquals(500.0, res[0], 1e-6)
+            assertEquals(510.0, res[1], 1e-6)
+            assertEquals(520.0, res[2], 1e-6)
+            assertEquals(530.0, res[3], 1e-6)
+            assertEquals(540.0, res[4], 1e-6)
+        }
+        val zeroCutoff = ElevationSmoothingMath.smoothAltitudes(points, sigma = 21.0, cutoff = 0.0)
+        assertTrue(zeroCutoff.all { it.isFinite() })
+
+        // Single-point non-finite altitude falls back to 0.0
+        assertEquals(0.0, ElevationSmoothingMath.smoothAltitudes(listOf(createDummyPoint(0.0, Double.NaN)))[0], 1e-6)
+        assertEquals(0.0, ElevationSmoothingMath.smoothAltitudes(listOf(createDummyPoint(0.0, Double.POSITIVE_INFINITY)))[0], 1e-6)
+
+        // Normal sigma smooths sanitized finite altitudes cleanly without Infinity poisoning
+        val normalSmoothed = ElevationSmoothingMath.smoothAltitudes(points, sigma = 21.0)
+        assertTrue(normalSmoothed.all { it.isFinite() && it in 495.0..545.0 })
+
+        // calculateGrade guards non-finite arguments and negative minDistDiff / zero distDiff
+        assertEquals(0.0, ElevationSmoothingMath.calculateGrade(0.0, 100.0, 0.0, 110.0, minDistDiff = -5.0), 1e-6)
+        assertEquals(0.0, ElevationSmoothingMath.calculateGrade(Double.NaN, 100.0, 10.0, 110.0), 1e-6)
+        assertEquals(0.0, ElevationSmoothingMath.calculateGrade(0.0, Double.POSITIVE_INFINITY, 10.0, 110.0), 1e-6)
+        assertEquals(0.0, ElevationSmoothingMath.calculateGrade(0.0, 100.0, 10.0, 110.0, minDistDiff = Double.NaN), 1e-6)
     }
 }

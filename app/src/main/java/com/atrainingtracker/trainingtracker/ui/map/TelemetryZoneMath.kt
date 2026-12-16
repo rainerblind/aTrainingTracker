@@ -79,7 +79,7 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (dataMax <= dataMin) return emptyList()
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
 
         val rawBands = listOf(
             Triple(1, dataMin, thresholds.z1Max.toDouble()),
@@ -115,7 +115,7 @@ object TelemetryZoneMath {
         dataMin: Double,
         dataMax: Double
     ): List<TelemetryZoneBand> {
-        if (dataMax <= dataMin) return emptyList()
+        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin) return emptyList()
 
         val rawBands = listOf(
             Triple(1, dataMin, thresholds.z1Max.toDouble()),
@@ -143,6 +143,16 @@ object TelemetryZoneMath {
             }
         }
     }
+
+    /**
+     * Resolves the visible [TelemetryZoneBand] matching [zoneIndex] strictly by `band.zoneIndex`
+     * rather than positional list offset, preventing marginal zone bars and labels from shifting
+     * when lower bands (`dataMin > z1Max`) are filtered out (`REQ-STB-052.1`, `ATT-10235`).
+     */
+    internal fun findZoneBandForEntry(
+        zoneBands: List<TelemetryZoneBand>,
+        zoneIndex: Int
+    ): TelemetryZoneBand? = zoneBands.firstOrNull { it.zoneIndex == zoneIndex }
 
     /**
      * Returns valid threshold boundary guidelines (Z1..Z4 for HR or custom list) that fall strictly
@@ -407,13 +417,25 @@ object TelemetryZoneMath {
         chartHeightPx: Float,
         isInverted: Boolean
     ): Float {
+        if (!topPaddingPx.isFinite() || !chartHeightPx.isFinite()) return 0f
+        val safeHeight = chartHeightPx.coerceAtLeast(0f)
         val rawRange = dataMax - dataMin
-        val valRange = if (rawRange.isFinite() && rawRange > 1e-6) rawRange else 1.0
-        val ratio = ((value - dataMin) / valRange).coerceIn(0.0, 1.0)
-        return if (isInverted) {
-            (topPaddingPx + ratio * chartHeightPx).toFloat()
+        val boundsFinite = dataMin.isFinite() && dataMax.isFinite()
+        val valRange = if (boundsFinite && rawRange.isFinite() && rawRange > 1e-6) {
+            rawRange
         } else {
-            (topPaddingPx + (1.0 - ratio) * chartHeightPx).toFloat()
+            1.0
+        }
+        val ratio = if (!dataMin.isFinite() || !dataMax.isFinite() || value.isNaN()) {
+            0.0
+        } else {
+            val rawRatio = (value - dataMin) / valRange
+            if (rawRatio.isNaN()) 0.0 else rawRatio.coerceIn(0.0, 1.0)
+        }
+        return if (isInverted) {
+            (topPaddingPx + ratio * safeHeight).toFloat()
+        } else {
+            (topPaddingPx + (1.0 - ratio) * safeHeight).toFloat()
         }
     }
 
@@ -706,6 +728,8 @@ object TelemetryZoneMath {
         else -> null
     }
 
+    private const val MAX_NICE_TICK_CAP = 64
+
     /**
      * Computes clean intermediate round-number Y-axis tick values strictly inside `(dataMin, dataMax)`
      * for unzoned `HEART_RATE` (10/20/25/50/100 bpm) and `POWER` (25/50/100/200/250/500 W) graphs,
@@ -717,33 +741,59 @@ object TelemetryZoneMath {
         dataMax: Double,
         maxTickCount: Int = 4
     ): List<Double> {
-        if (!dataMin.isFinite() || !dataMax.isFinite() || dataMax <= dataMin || maxTickCount <= 0) {
-            return emptyList()
-        }
         val candidateSteps = when (metricType) {
             TelemetryMetricType.HEART_RATE -> listOf(10.0, 20.0, 25.0, 50.0, 100.0)
             TelemetryMetricType.POWER -> listOf(25.0, 50.0, 100.0, 200.0, 250.0, 500.0)
-            else -> return emptyList()
+            else -> emptyList()
         }
-        val boundaryEps = 1e-6
+        val span = dataMax - dataMin
+        val boundsFinite = dataMin.isFinite() && dataMax.isFinite() && span.isFinite()
+        val valid = candidateSteps.isNotEmpty() && maxTickCount > 0 && boundsFinite
+        return if (!valid || span <= 0.0) {
+            emptyList()
+        } else {
+            val hardCap = maxTickCount.coerceAtMost(MAX_NICE_TICK_CAP)
+            candidateSteps.firstNotNullOfOrNull { step ->
+                buildNiceTicksForStep(dataMin, dataMax, span, step, hardCap)?.takeIf { it.size <= maxTickCount }
+            } ?: findScaledNiceTicks(dataMin, dataMax, span, candidateSteps.last(), maxTickCount, hardCap)
+        }
+    }
 
-        fun ticksForStep(step: Double): List<Double> {
+    private fun buildNiceTicksForStep(
+        dataMin: Double, dataMax: Double, span: Double, step: Double, hardCap: Int
+    ): List<Double>? {
+        val estimatedCount = span / step
+        val validStep = step.isFinite() && step > 0.0 && estimatedCount.isFinite()
+        return if (!validStep || estimatedCount > hardCap + 2.0) {
+            null
+        } else {
+            val boundaryEps = 1e-6
             val result = mutableListOf<Double>()
             var v = ceil((dataMin + boundaryEps) / step) * step
-            while (v < dataMax - boundaryEps) {
+            while (v < dataMax - boundaryEps && result.size <= hardCap) {
                 result.add(v)
-                v += step
+                val nextV = v + step
+                if (!nextV.isFinite() || nextV <= v) break
+                v = nextV
             }
-            return result
+            result
         }
+    }
 
-        for (step in candidateSteps) {
-            val ticks = ticksForStep(step)
-            if (ticks.size <= maxTickCount) {
-                return ticks
-            }
+    private fun findScaledNiceTicks(
+        dataMin: Double, dataMax: Double, span: Double, initialStep: Double, maxTickCount: Int, hardCap: Int
+    ): List<Double> {
+        var scaledStep = initialStep
+        var iterations = 0
+        while (iterations < MAX_NICE_TICK_CAP) {
+            val ticks = buildNiceTicksForStep(dataMin, dataMax, span, scaledStep, hardCap)
+            if (ticks != null && ticks.size <= maxTickCount) return ticks
+            val nextStep = scaledStep * 2.0
+            if (!nextStep.isFinite() || nextStep <= scaledStep) break
+            scaledStep = nextStep
+            iterations++
         }
-        return ticksForStep(candidateSteps.last())
+        return emptyList()
     }
 
     /**

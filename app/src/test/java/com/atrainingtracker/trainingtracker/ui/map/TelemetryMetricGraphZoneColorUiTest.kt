@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -42,8 +43,13 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.testing.GoldenScreenshotOutput
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.PowerZoneThresholds
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneCardDisplayMode
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneDistributionData
+import com.atrainingtracker.trainingtracker.ui.aftermath.zones.ZoneTimeEntry
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.AmoledDarkColorScheme
 import com.atrainingtracker.trainingtracker.ui.theme.DarkColorScheme
@@ -62,8 +68,6 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
-import java.io.File
-import java.io.FileOutputStream
 import kotlin.math.abs
 
 /**
@@ -83,12 +87,8 @@ class TelemetryMetricGraphZoneColorUiTest {
         val ORIGIN = LatLng(48.52, 9.05)
         const val SCREENSHOT_REL_PATH =
             "docs/engineering/test_evidence/tickets/ATT-9164/screenshots/att9164_zone_colored_graphs_light_dark.png"
-    }
-
-    private fun resolveScreenshotFile(): File {
-        val cwd = File(".").canonicalFile
-        val repoRoot = if (cwd.name == "app") cwd.parentFile else cwd
-        return File(repoRoot, SCREENSHOT_REL_PATH)
+        const val ATT10235_SCREENSHOT_REL_PATH =
+            "docs/engineering/test_evidence/tickets/ATT-10235/screenshots/att10235_marginal_zone_bar_alignment.png"
     }
 
     @Test
@@ -364,13 +364,12 @@ class TelemetryMetricGraphZoneColorUiTest {
         val unzonedLightBmp = composeTestRule.onNodeWithTag("light_hr_unzoned").captureToImage().asAndroidBitmap()
         assertTrue("Unzoned Light HR must fall back to CRIMSON accent", bitmapContainsColorNear(unzonedLightBmp, TelemetryGraphColor.CRIMSON.lightColor, tolerance = 20))
 
-        // Save Rule 8.5 PNG screenshot
+        // Save Rule 8.5 PNG via opt-in GoldenScreenshotOutput (ATT-9847: never mutates tracked PNGs by default)
         val compositeBmp = composeTestRule.onNodeWithTag("att9164_gallery_root").captureToImage().asAndroidBitmap()
-        val outFile = resolveScreenshotFile()
-        outFile.parentFile?.mkdirs()
-        FileOutputStream(outFile).use { fos ->
-            compositeBmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
-        }
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = compositeBmp,
+            trackedRelativePath = SCREENSHOT_REL_PATH
+        )
         assertTrue("Rule 8.5 screenshot must exist and be non-empty", outFile.exists() && outFile.length() > 10_000L)
     }
 
@@ -488,5 +487,112 @@ class TelemetryMetricGraphZoneColorUiTest {
             }
         }
         return false
+    }
+
+    @Tst("TST-STB-052.1")
+    @Test
+    fun marginalZoneBars_portraitAndLandscapeAlignByZoneIndexWhenDataMinExceedsZ1Max_tstStb052_1() {
+        val hrThresholds = HeartRateZoneThresholds(130, 145, 160, 175)
+        // All HR samples are strictly > z1Max (140..185 bpm), so Z1 is filtered out of zoneBands!
+        val hrPoints = (0..40).map { i ->
+            val hr = 140 + ((i * 45) / 40)
+            PathPoint(
+                distance = i * 50.0,
+                latLng = ORIGIN,
+                altitude = 320.0,
+                timeSec = i * 10L,
+                hr = hr
+            )
+        }
+        val zoneDistribution = ZoneDistributionData(
+            totalActiveTimeSec = 1000L,
+            entries = listOf(
+                ZoneTimeEntry(1, 0, 100L, 10f, TTColor.Zone1),
+                ZoneTimeEntry(2, 0, 200L, 20f, TTColor.Zone2),
+                ZoneTimeEntry(3, 0, 250L, 25f, TTColor.Zone3),
+                ZoneTimeEntry(4, 0, 250L, 25f, TTColor.Zone4),
+                ZoneTimeEntry(5, 0, 200L, 20f, TTColor.Zone5)
+            )
+        )
+        val filteredBands = TelemetryZoneMath.calculateHeartRateZoneBands(hrThresholds, 140.0, 185.0)
+        assertEquals(listOf(2, 3, 4, 5), filteredBands.map { it.zoneIndex })
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Column(
+                    modifier = Modifier
+                        .width(340.dp)
+                        .background(MaterialTheme.colorScheme.surface)
+                        .padding(12.dp)
+                        .testTag("att10235_marginal_alignment_card"),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Portrait HR (dataMin=140 > z1Max=130): Z2..Z5 aligned",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    TelemetryMetricGraph(
+                        pathPoints = hrPoints,
+                        metricType = TelemetryMetricType.HEART_RATE,
+                        currentDistance = 1000.0,
+                        onDistanceSelected = {},
+                        bSportType = BSportType.RUN,
+                        hrZoneThresholds = hrThresholds,
+                        zoneDistribution = zoneDistribution,
+                        zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                        enableGestures = false,
+                        modifier = Modifier.testTag("att10235_portrait_marginal")
+                    )
+                    HorizontalDivider()
+                    Text(
+                        text = "Landscape AlignedMarginalZoneDistribution (Z2..Z5)",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    AlignedMarginalZoneDistribution(
+                        zoneDistribution = zoneDistribution,
+                        zoneDisplayMode = ZoneCardDisplayMode.FIVE_ZONES,
+                        zoneBands = filteredBands,
+                        dataMin = 140.0,
+                        dataMax = 185.0,
+                        metricType = TelemetryMetricType.HEART_RATE,
+                        modifier = Modifier.testTag("att10235_landscape_marginal")
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val landscapeBmp = composeTestRule.onNodeWithTag("att10235_landscape_marginal")
+            .captureToImage()
+            .asAndroidBitmap()
+        // Z5 (top band) must be rendered and Z1 (Zone1) must NOT appear in the marginal strip
+        assertTrue(
+            "Landscape marginal bars must render upper Z5 (Zone5 red) when Z1 is filtered out",
+            bitmapContainsColorNear(landscapeBmp, TTColor.Zone5, tolerance = 45)
+        )
+        assertFalse(
+            "Filtered-out Z1 (Zone1 color) must NOT shift into Z2's vertical band",
+            bitmapContainsColorNear(landscapeBmp, TTColor.Zone1, tolerance = 25)
+        )
+
+        val portraitBmp = composeTestRule.onNodeWithTag("att10235_portrait_marginal")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue(
+            "Portrait marginal strip must render upper Z5 (Zone5) when Z1 is filtered out",
+            bitmapContainsColorNear(portraitBmp, TTColor.Zone5, tolerance = 45)
+        )
+
+        // Save Rule 8.5 PNG via opt-in GoldenScreenshotOutput (ATT-9847: never mutates tracked PNGs by default)
+        val cardBmp = composeTestRule.onNodeWithTag("att10235_marginal_alignment_card")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = cardBmp,
+            trackedRelativePath = ATT10235_SCREENSHOT_REL_PATH
+        )
+        assertTrue("Rule 8.5 PNG screenshot must exist", outFile.exists() && outFile.length() > 1_000L)
     }
 }

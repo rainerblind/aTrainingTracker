@@ -57,9 +57,9 @@ object ElevationSmoothingMath {
     ): DoubleArray {
         val n = pathPoints.size
         if (n == 0) return DoubleArray(0)
-        if (n == 1) return doubleArrayOf(pathPoints[0].altitude ?: 0.0)
+        if (n == 1) return doubleArrayOf(pathPoints[0].altitude?.takeIf { it.isFinite() } ?: 0.0)
 
-        val validAlts = pathPoints.mapNotNull { it.altitude }.filter { !it.isNaN() }
+        val validAlts = pathPoints.mapNotNull { it.altitude }.filter { it.isFinite() }
         if (validAlts.isEmpty()) {
             return DoubleArray(n) { 0.0 }
         }
@@ -76,10 +76,12 @@ object ElevationSmoothingMath {
 
         var lastValidIdx = -1
         for (idx in 0 until n) {
-            distances[idx] = pathPoints[idx].distance
-            val alt = pathPoints[idx].altitude
-            if (alt != null && !alt.isNaN() && !(isZeroAnOutlier && Math.abs(alt) < 1e-4)) {
-                val nonNullAlt = alt
+            val rawDist = pathPoints[idx].distance
+            distances[idx] = if (rawDist.isFinite()) rawDist else if (idx > 0) distances[idx - 1] else 0.0
+            val finiteAlt = pathPoints[idx].altitude?.takeIf { it.isFinite() }
+            val isOutlierZero = finiteAlt != null && isZeroAnOutlier && Math.abs(finiteAlt) < 1e-4
+            if (finiteAlt != null && !isOutlierZero) {
+                val nonNullAlt = finiteAlt
                 altitudes[idx] = nonNullAlt
                 if (lastValidIdx == -1) {
                     for (k in 0 until idx) {
@@ -92,11 +94,12 @@ object ElevationSmoothingMath {
                     val a1 = nonNullAlt
                     val dSpan = d1 - d0
                     for (k in (lastValidIdx + 1) until idx) {
-                        altitudes[k] = if (dSpan > 1e-6) {
+                        val interp = if (dSpan.isFinite() && dSpan > 1e-6) {
                             a0 + (a1 - a0) * ((distances[k] - d0) / dSpan)
                         } else {
                             a0
                         }
+                        altitudes[k] = if (interp.isFinite()) interp else a0
                     }
                 }
                 lastValidIdx = idx
@@ -113,8 +116,18 @@ object ElevationSmoothingMath {
             }
         }
 
+        val invalidSigma = !sigma.isFinite() || sigma <= 0.0
+        val invalidCutoff = !cutoff.isFinite() || cutoff <= 0.0
+        if (invalidSigma || invalidCutoff) {
+            return altitudes
+        }
+        val twoSigmaSq = 2.0 * sigma * sigma
+        val invTwoSigmaSq = 1.0 / twoSigmaSq
+        if (!invTwoSigmaSq.isFinite() || invTwoSigmaSq <= 0.0) {
+            return altitudes
+        }
+
         val result = DoubleArray(n)
-        val invTwoSigmaSq = 1.0 / (2.0 * sigma * sigma)
 
         var left = 0
         var right = 0
@@ -151,14 +164,15 @@ object ElevationSmoothingMath {
             }
 
             val det = s0 * s2 - s1 * s1
-            result[i] = if (det > 1e-9) {
+            val smoothed = if (det.isFinite() && det > 1e-9) {
                 // Local linear regression solution for intercept alpha (altitude at centerDist)
                 (t0 * s2 - t1 * s1) / det
-            } else if (s0 > 0.0) {
+            } else if (s0.isFinite() && s0 > 0.0) {
                 t0 / s0
             } else {
                 altitudes[i]
             }
+            result[i] = if (smoothed.isFinite()) smoothed else altitudes[i]
         }
 
         return result
@@ -175,9 +189,14 @@ object ElevationSmoothingMath {
         alt2: Double,
         minDistDiff: Double = 1.0
     ): Double {
+        val allFinite = listOf(dist1, alt1, dist2, alt2, minDistDiff).all { it.isFinite() }
+        if (!allFinite) {
+            return 0.0
+        }
         val distDiff = dist2 - dist1
-        return if (distDiff > minDistDiff) {
-            ((alt2 - alt1) / distDiff) * 100.0
+        return if (distDiff.isFinite() && distDiff > 0.0 && distDiff > minDistDiff) {
+            val grade = ((alt2 - alt1) / distDiff) * 100.0
+            if (grade.isFinite()) grade else 0.0
         } else {
             0.0
         }

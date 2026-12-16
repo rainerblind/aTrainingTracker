@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.96  
+**Version**: 1.0.98  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 43
+**Total Requirements**: 44
 
 ---
 
@@ -531,6 +531,33 @@
   • *Given* a forced DDL failure (e.g., missing/corrupt table or read-only/failing trigger) during `onUpgrade` in `WorkoutSummariesDbHelper`, `LapsDbHelper`, `RoutesDbHelper`, or `TrackingViewsDbHelper`, *When* `onUpgrade` executes via `SQLiteOpenHelper`, *Then* the exception propagates out of `onUpgrade`, rolling back the transaction and keeping `PRAGMA user_version` at `oldVersion`.
   • *Given* a `Routes.db` v3/v4 DB with routes/points, an `ActiveDevices.db` v1 DB with duplicate & unique `(workoutID, deviceDbId)` rows, and a `WorkoutSummaries.db` v8 DB, *When* upgraded to latest, *Then* all user routes/points survive with `cluster_id` `dflt_value = -1`, `ActiveDevices.db` v2 preserves unique links with `UNIQUE idx_active_devices_workout_device` (covering `workoutID` lookups) without `DROP TABLE`, and `WorkoutSummaries.db` contains zero `WorkoutNamePatterns` table with 100% `onCreate`/`onUpgrade` parity.
 - **Invariants**: `WorkoutSummariesDatabaseManager.java <= 3,148` LoC; `TrackingViewsDatabaseManager.java <= 2,631` LoC; `RoutesDatabaseManager.kt <= 1,500` LoC; `LapsDatabaseManager.java <= 1,500` LoC; `ActiveDevicesDbHelper.java <= 1,500` LoC; `DatabaseSchemaRegistry` references `ActiveDevicesDbHelper.DB_VERSION`; `detekt-baseline.xml` untouched; `0` UI/string edits.
+
+---
+
+### REQ-STB-052: `ui/map/` Marginal Zone Bar Alignment, Non-Finite/Loop/OOM Chart Math Resilience & `MapDetailLayout` State Safety (`ATT-10235`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-052`
+- **System Requirement(s)**: Derived (SW-only) — Hardens internal `ui/map/` chart rendering, numerical math utilities, and layout state safety (`SYSREQ-TRK-008`, `SYSREQ-TRK-009`) without altering external sensors, RF protocols, HALs, FGS, schemas, or UI strings.
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / Review
+- **Implementation**: `TelemetryMetricGraph.kt`, `ElevationSmoothingMath.kt`, `ElevationProfile.kt`, `TelemetryMetricUtils.kt`, `TelemetryChartCacheHelpers.kt`, `TelemetryZoneMath.kt`, `TelemetryChartCanvasHelpers.kt`, `RunningDynamicsChartMath.kt`, `ElevationProfileZoomMath.kt`, `MapDetailViewportMath.kt`, `FullScreenWorkoutScrubberModels.kt`, `ProfileDomainMath.kt`, `ActivityCarriageSyncBar.kt`, `MapDetailLayout.kt`, `TelemetryChartsConfigSheet.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: KW50 Dual-Vendor Code Review of `ui/map/` (`ATT-10183`, Findings `G-15`–`G-18`) identified portrait/landscape marginal zone bar index misalignment when `dataMin > z1Max`, `ElevationSmoothingMath` `sigma <= 0` / `±Infinity` `NaN` poisoning and `ElevationProfile` bounds clamp bypass, `TelemetryMetricUtils` `IndexOutOfBoundsException` / missing `.isFinite()` predicates / Skia `Path` `NaN` poisoning / unbounded tick & bound loops (OOM/infinite loop) / `NaN` clamping bypasses across 6 chart math utilities, and `MapDetailLayout` stale threshold caching, unsafe `Application` cast, draw-pass state mutation, and permanent `TelemetryChartsConfigSheet` pending-order latching.
+- **Description**:
+  1. *Marginal Zone Bar & Label `zoneIndex` Matching (`REQ-STB-052.1`)*: Portrait and landscape marginal zone bar and label renderings for telemetry graphs SHALL match each distribution entry to its visible zone band strictly by `zoneIndex` rather than positional list offset so filtered lower bands (`dataMin > z1Max`) never shift bars into wrong vertical bands or drop upper zones.
+  2. *Elevation Smoothing & Bounds Non-Finite Resilience (`REQ-STB-052.2`)*: Elevation smoothing, slope grade calculation, elevation bounds resolution, and adaptive profile height calculation SHALL reject non-finite (`NaN`, `±Infinity`) altitudes, overrides, and parameters, returning sanitized finite altitudes unchanged when `sigma <= 0` or `cutoff <= 0` and preserving finite minimum adaptive height (`>= 70.dp`) on non-finite ranges.
+  3. *Safe Chart Lookups & Finite Telemetry Curve Filtering (`REQ-STB-052.3.1`)*: Nearest-point/source lookups, telemetry data-presence predicates, and cached telemetry/elevation curve geometry builders SHALL handle `NaN` targets, non-monotonic coordinates, and non-finite samples without throwing `IndexOutOfBoundsException` or emitting non-finite coordinates into rendered chart paths.
+  4. *Bounded Chart Tick, Gridline & Axis-Bound Iteration (`REQ-STB-052.3.2`)*: Intermediate Y-axis tick generation, X-axis tick generation, elevation altitude gridline generation, and running-dynamics padded axis-bound snapping SHALL enforce finite arithmetic, strictly advancing step increments, and bounded iteration counts so extreme or non-finite values never cause `OutOfMemoryError` or infinite loops.
+  5. *Non-Finite Clamping Guards Across Chart Math Utilities (`REQ-STB-052.3.3`)*: Elevation zoom math, viewport fraction-domain mapping, full-screen scrub altitude interpolation, profile domain span calculation, activity carriage segment projection, and telemetry Y-axis value mapping SHALL sanitize non-finite inputs before range clamping so every returned numeric coordinate or span remains finite and within valid bounds.
+  6. *Threshold Reactivity, Safe Context Casting, Pure Draw Pass & Order Reconciliation (`REQ-STB-052.4`)*: `MapDetailLayout` and `TelemetryChartsConfigSheet` SHALL apply asynchronously updated heart-rate and power zone thresholds, resolve `Application` context safely without throwing `ClassCastException`, avoid mutating observable UI state during canvas drawing while preserving frame-aligned offscreen snapshot capture, and reconcile external chart-order updates without permanently latching mismatched pending orders.
+- **Requirement Archaeology & Chesterton's Fence Audit**: Net-new `REQ-STB-052` (`.1`–`.4`) remediating `ATT-10183` Findings `G-15`–`G-18` while preserving `REQ-UI-251`/`REQ-UI-431` (marginal bars & `Rule 69`/`70` histogram clamping), `REQ-UI-297` (Loess Gaussian smoothing & `ATT-5312` sea-level/inland 0m heuristic), `REQ-UI-2803` (cached curve geometry & `O(log N)` scrub parity), `REQ-REV-015` (offscreen snapshot header capture), and `REQ-REV-021` (drag-reorder anti-flicker persistence).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* an HR or Power graph with `dataMin > z1Max` so `Z1` (or `Z1..Z2`) is filtered out of `zoneBands`, *When* Portrait marginal bars or Landscape `AlignedMarginalZoneDistribution` renders, *Then* `Z1` is omitted, `Z2..Z5` (or `Z2..Z7`) bars and labels align 1:1 with their matching `band.zoneIndex`, and upper zones remain visible.
+  • *Given* `sigma <= 0.0`, `cutoff <= 0.0`, `NaN`, or `±Infinity` altitudes/overrides/ranges, *When* `ElevationSmoothingMath.smoothAltitudes`, `calculateGrade`, `calculateElevationBounds`, and `calculateElevationProfileHeight` execute, *Then* all outputs are finite, `sigma <= 0` returns sanitized finite altitudes without `NaN` poisoning, and `calculateElevationProfileHeight(NaN)` returns `70.dp`.
+  • *Given* `NaN` targets, non-monotonic points, `±Infinity` telemetry streams, or extreme `1e16`/`Double.MAX_VALUE` ranges, *When* `TelemetryMetricUtils`, `TelemetryChartCacheHelpers`, `TelemetryZoneMath`, `TelemetryChartCanvasHelpers`, `ElevationProfile`, `RunningDynamicsChartMath`, `ElevationProfileZoomMath`, `MapDetailViewportMath`, `FullScreenWorkoutScrubberModels`, `ProfileDomainMath`, and `ActivityCarriageBarMath` execute, *Then* zero `IndexOutOfBoundsException`, zero `OutOfMemoryError`, zero hangs, and zero non-finite coordinates/bounds occur.
+  • *Given* async-loaded `hrZoneThresholds`/`powerZoneThresholds`, a non-`Application` `ContextWrapper`, an offscreen snapshot trigger (`showHeader = false`), or a mismatched/no-op external chart-order update in `TelemetryChartsConfigSheet`, *When* composed and drawn, *Then* updated thresholds propagate immediately, photo loading degrades cleanly to an empty list, offscreen capture completes without draw-phase state writes, and external chart orders reconcile without permanent latching.
+- **Invariants**: Preserves all existing public signatures, normal finite chart rendering, `Rule 69`/`70` histogram continuity, `ATT-5312` altitude outlier filtering, `ATT-9168` offscreen header isolation, `ATT-9715` drag-reorder anti-flicker, and `0` UI string changes.
 
 ---
 
@@ -1321,3 +1348,5 @@
 | `1.0.91` | 2026-12-15 | Lane 1 Author (`ATT-10562`, `--as agent1`) | `ATT-10562` | Updated `[Verified]` `REQ-PRO-162` adding `REQ-PRO-162.5` (`tools/jira_util.py`, `tools/generate_test_evidence.py`, `tools/baseline_manager.py`) to enforce automatic `check_tier2_mode(...)` Merge-Safety fast-exit (`exit 0`, zero synthetic files, `--force`/`--release`/`--target weekly_*` bypasses) per `2026-KW50` PO Session RCA (`ATT-10246`, `C50-08`). |
 | `1.0.92` | 2026-12-15 | Lane 1 Author (`ATT-10561`, `--as agent1`) | `ATT-10561` | Updated `[Verified]` `REQ-PRO-147` (`.1`–`.3`) to filter non-test Gradle wrapper and missing-class gate diagnostics out of `flake_register.jsonl` recording (`tools/auto_gate.py`), mark historical wrapper rows `not_a_flake` in `docs/engineering/metrics/flake_register.jsonl`, and exclude `not_a_flake`/`closed` rows from open and repeat-offender counts in `tools/method_scorecard.py`. |
 | `1.0.96` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Added `REQ-PRO-161.5` recording Wave 4 completion (`req_ui_design_system_part1..6.md`), elimination of `LEGACY_MISSING_DESCRIPTION_REQS`, and full-repository `Q1`–`Q5` activation across all living requirement shards. |
+| `1.0.97` | 2026-12-16 | Lane 1 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Added `[Planned]` `REQ-STB-052` (`.1`–`.4`, `Q1`–`Q5` compliant) for `ui/map/` marginal zone bar `zoneIndex` alignment (`G-15`), `ElevationSmoothingMath`/`ElevationProfile` non-finite resilience (`G-16`), chart lookup/path/tick/loop/clamping hardening (`G-17`), and `MapDetailLayout`/`TelemetryChartsConfigSheet` threshold/context/draw/latch fixes (`G-18`). |
+| `1.0.98` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `REQ-STB-052` (`.1`, `.2`, `.3.1`–`.3.3`, `.4`) to `[Verified]` after `178/178` Tier-1 targeted unit/Compose/contract tests PASS across `18` suites (`@Tst("TST-STB-052.1"`–`.4")`), `15/15` LoC budgets verified, `Rule 8.5` PNG inspection (`att10235_marginal_zone_bar_alignment.png` `632x618`, `65 KB`), live `emulator-5554` smoke (`0` crashes), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10235/`. |

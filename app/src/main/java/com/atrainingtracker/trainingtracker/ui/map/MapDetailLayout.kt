@@ -22,6 +22,8 @@ import android.app.Application
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.net.Uri
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.channels.Channel
 import kotlin.math.abs
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
@@ -532,7 +534,8 @@ fun MapDetailLayout(
     val analyticsLayer = rememberGraphicsLayer()
 
     var isSharing by remember { mutableStateOf(false) }
-    var isHeaderLayerRecorded by remember { mutableStateOf(false) }
+    val headerLayerRecorded = remember { AtomicBoolean(false) }
+    val headerRecordedSignal = remember { Channel<Unit>(Channel.CONFLATED) }
     var readyToTakeMapSnapshot by remember { mutableStateOf(false) }
 
     LaunchedEffect(externalSnapshotTrigger) {
@@ -541,13 +544,17 @@ fun MapDetailLayout(
         }
     }
 
-    LaunchedEffect(isSharing, externalSnapshotTrigger, showHeader, isHeaderLayerRecorded) {
+    LaunchedEffect(isSharing, externalSnapshotTrigger, showHeader) {
         if (!isSharing) {
             readyToTakeMapSnapshot = false
             if (!externalSnapshotTrigger) {
-                isHeaderLayerRecorded = false
+                headerLayerRecorded.set(false)
+                headerRecordedSignal.tryReceive()
             }
-        } else if (showHeader || isHeaderLayerRecorded) {
+        } else {
+            if (!showHeader && !headerLayerRecorded.get()) {
+                headerRecordedSignal.receive()
+            }
             withFrameNanos { }
             readyToTakeMapSnapshot = true
         }
@@ -613,11 +620,11 @@ fun MapDetailLayout(
     val connection = remember { CollapsingAppBarNestedScrollConnection(0) }
     var headerHeightPx by remember { mutableIntStateOf(0) }
 
-    val hrThresholds = remember(bSportType, context) {
+    val hrThresholds = remember(hrZoneThresholds, bSportType, context) {
         hrZoneThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(context, bSportType)
     }
 
-    val powerThresholds = remember(context) {
+    val powerThresholds = remember(powerZoneThresholds, context) {
         powerZoneThresholds ?: TelemetryZoneMath.loadPowerThresholds(context)
     }
 
@@ -1158,8 +1165,8 @@ fun MapDetailLayout(
                             headerLayer.record {
                                 this@drawWithContent.drawContent()
                             }
-                            if (!isHeaderLayerRecorded) {
-                                isHeaderLayerRecorded = true
+                            if (headerLayerRecorded.compareAndSet(false, true)) {
+                                headerRecordedSignal.trySend(Unit)
                             }
                         }
                 ) {
@@ -1387,7 +1394,8 @@ fun MapDetailLayout(
     if (showShareModeSheet && workoutData != null) {
         val attachedPhotos by produceState<List<Uri>>(initialValue = emptyList(), workoutData.id) {
             value = withContext(Dispatchers.IO) {
-                WorkoutRepository.getInstance(context.applicationContext as Application)
+                val app = context.applicationContext as? Application ?: return@withContext emptyList()
+                WorkoutRepository.getInstance(app)
                     .getWorkoutPhotos(workoutData.id)
                     .map { it.uri }
             }

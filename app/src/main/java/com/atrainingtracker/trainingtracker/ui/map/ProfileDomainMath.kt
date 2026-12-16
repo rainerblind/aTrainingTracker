@@ -38,7 +38,7 @@ object ProfileDomainMath {
      * @return true if total distance <= 0.0 and elapsed time > 0.
      */
     fun isTracklessWorkout(totalDistance: Double, totalTimeSec: Long): Boolean {
-        return totalDistance <= 0.0 && totalTimeSec > 0L
+        return (!totalDistance.isFinite() || totalDistance <= 0.0) && totalTimeSec > 0L
     }
 
     /**
@@ -93,7 +93,7 @@ object ProfileDomainMath {
         return if (isTime) {
             totalTimeSec.toDouble().coerceAtLeast(0.0)
         } else {
-            totalDistance.coerceAtLeast(0.0)
+            if (totalDistance.isFinite()) totalDistance.coerceAtLeast(0.0) else 0.0
         }
     }
 }
