@@ -1115,6 +1115,7 @@ def compute_scorecard(
     query_jira=True,
     role="coordinator",
     filter_process_version=False,
+    today=None,
 ):
     week_label, start_date, end_date = parse_iso_week(iso_week)
     git_stats = collect_git_metrics(repo_root, ref, start_date, end_date)
@@ -1125,7 +1126,9 @@ def compute_scorecard(
         process_version=process_version if filter_process_version else None,
     )
     po_minutes = po_minutes_override if po_minutes_override is not None else read_po_minutes(po_sessions_path, week_label)
-    po_session_status, open_po_deviations = read_po_session_status_and_deviations(po_sessions_path, week_label)
+    po_session_status, open_po_deviations = read_po_session_status_and_deviations(
+        po_sessions_path, week_label, today=today
+    )
     flake_summary = summarize_flake_register(
         flake_register_path=flake_register_path,
         iso_week=week_label,

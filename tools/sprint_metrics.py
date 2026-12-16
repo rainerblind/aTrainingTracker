@@ -1199,7 +1199,10 @@ def parse_sprint_gate_metrics(
         if sa_metrics is not None:
             metrics["static_analysis"] = sa_metrics
 
-    open_po_devs = _read_open_po_deviations_for_metrics(repo_root=repo_root)
+    open_po_devs = _read_open_po_deviations_for_metrics(
+        repo_root=repo_root,
+        today=(ref_now.date() if now is not None else None),
+    )
     if open_po_devs:
         metrics["open_po_deviations"] = open_po_devs
 

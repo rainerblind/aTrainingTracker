@@ -1398,10 +1398,7 @@ class TestSprintMetrics(unittest.TestCase):
     @tst("TST-PRO-141.3")
     def test_tst_pro_141_3_metrics_surfaces_open_po_session_deviations(self):
         """TST-PRO-141.3 / ATT-9516: parse_sprint_gate_metrics & format_metrics_markdown surface NOT_PERFORMED PO sessions."""
-        import datetime
         import json
-        from unittest.mock import patch
-        import po_weekly_session
 
         with tempfile.TemporaryDirectory() as tmpdir:
             rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
@@ -1409,13 +1406,12 @@ class TestSprintMetrics(unittest.TestCase):
             with open(os.path.join(rev_dir, "po_sessions.jsonl"), "w", encoding="utf-8") as f:
                 f.write(json.dumps({"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
 
-            orig_collect = po_weekly_session.collect_open_review_deviations
-            with patch.object(
-                po_weekly_session,
-                "collect_open_review_deviations",
-                side_effect=lambda **kw: orig_collect(**{**kw, "today": datetime.date(2026, 11, 30)}),
-            ):
-                metrics = parse_sprint_gate_metrics([], {"id": 496, "name": "2026-11-30_02_Spät"}, repo_root=tmpdir)
+            metrics = parse_sprint_gate_metrics(
+                [],
+                {"id": 496, "name": "2026-11-30_02_Spät"},
+                now=datetime.datetime(2026, 11, 30, 12, 0, tzinfo=datetime.timezone.utc),
+                repo_root=tmpdir,
+            )
             self.assertEqual(len(metrics.get("open_po_deviations", [])), 1)
             md = format_metrics_markdown(metrics)
             self.assertIn("OPEN DEVIATION (2026-KW48)", md)
@@ -1425,8 +1421,6 @@ class TestSprintMetrics(unittest.TestCase):
     def test_tst_pro_141_3_metrics_handles_missing_week_deviation_md_and_dedup(self):
         """TST-PRO-141.3 / ATT-9516: sprint_metrics delegates open PO deviations to po_weekly_session (missing_prior_week, po_deviation_*.md, iso_week dedup)."""
         import json
-        from unittest.mock import patch
-        import po_weekly_session
 
         with tempfile.TemporaryDirectory() as tmpdir:
             rev_dir = os.path.join(tmpdir, "docs", "engineering", "reviews")
@@ -1438,13 +1432,12 @@ class TestSprintMetrics(unittest.TestCase):
             with open(os.path.join(rev_dir, "po_deviation_2026-KW45.md"), "w", encoding="utf-8") as f:
                 f.write("# PO Deviation 2026-KW45\n")
 
-            orig_collect = po_weekly_session.collect_open_review_deviations
-            with patch.object(
-                po_weekly_session,
-                "collect_open_review_deviations",
-                side_effect=lambda **kw: orig_collect(**{**kw, "today": datetime.date(2026, 11, 30)}),
-            ):
-                metrics = parse_sprint_gate_metrics([], {"id": 496, "name": "2026-11-30_02_Spät"}, repo_root=tmpdir)
+            metrics = parse_sprint_gate_metrics(
+                [],
+                {"id": 496, "name": "2026-11-30_02_Spät"},
+                now=datetime.datetime(2026, 11, 30, 12, 0, tzinfo=datetime.timezone.utc),
+                repo_root=tmpdir,
+            )
             by_w = {d["iso_week"]: d for d in metrics.get("open_po_deviations", [])}
             self.assertNotIn("2026-KW46", by_w)
             self.assertIn("2026-KW45", by_w)

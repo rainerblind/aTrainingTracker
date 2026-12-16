@@ -785,20 +785,14 @@ class TestMethodScorecard(unittest.TestCase):
             with open(jsonl, "w", encoding="utf-8") as f:
                 f.write(json.dumps({"iso_week": "2026-KW48", "status": "NOT_PERFORMED", "deviation": "PO session not performed"}) + "\n")
             fake_git = method_scorecard.parse_git_numstat_output("")
-            orig_read = method_scorecard.read_po_session_status_and_deviations
-            with (
-                patch("method_scorecard.collect_git_metrics", return_value=fake_git),
-                patch(
-                    "method_scorecard.read_po_session_status_and_deviations",
-                    side_effect=lambda *a, **kw: orig_read(*a, **{**kw, "today": dt.date(2026, 11, 30)}),
-                ),
-            ):
+            with patch("method_scorecard.collect_git_metrics", return_value=fake_git):
                 card = method_scorecard.compute_scorecard(
                     iso_week="2026-KW48",
                     baseline_path="/nonexistent/b.json",
                     process_metrics_path="/nonexistent/p.jsonl",
                     po_sessions_path=jsonl,
                     query_jira=False,
+                    today=dt.date(2026, 11, 30),
                 )
             self.assertEqual(card["po_session_status"], "NOT_PERFORMED")
             self.assertEqual(len(card["open_po_deviations"]), 1)
