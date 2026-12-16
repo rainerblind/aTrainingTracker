@@ -119,6 +119,8 @@ fun HrvThresholdSummaryCard(
     onCalibrateMader: ((pT1: Int?, pT2: Int?) -> Unit)? = null,
     selectedMode: HrvScatterIntensityMode? = null,
     onSelectMode: ((HrvScatterIntensityMode) -> Unit)? = null,
+    currentWorkoutId: Long = 0L,
+    currentTimestampMs: Long? = null,
     modifier: Modifier = Modifier
 ) {
     // Graceful omission for workouts without valid HRV data (REQ-PER-036.6)
@@ -201,7 +203,9 @@ fun HrvThresholdSummaryCard(
         configuredHrMax,
         hrZoneThresholds,
         recentSessions,
-        protocolType
+        protocolType,
+        currentWorkoutId,
+        currentTimestampMs
     ) {
         HrvZoneComparisonMath.computeComparison(
             hrvt1Watts = powerEstimate?.hrvt1?.intensity,
@@ -213,8 +217,10 @@ fun HrvThresholdSummaryCard(
             hrZoneThresholds = hrZoneThresholds,
             currentProtocol = protocolType,
             currentConfidence = powerEstimate?.overallConfidence ?: estimate.overallConfidence,
+            currentTimestampMs = currentTimestampMs ?: System.currentTimeMillis(),
             recentSessions = recentSessions,
-            currentHrConfidence = hrEstimate?.overallConfidence ?: estimate.overallConfidence
+            currentHrConfidence = hrEstimate?.overallConfidence ?: estimate.overallConfidence,
+            currentWorkoutId = currentWorkoutId
         )
     }
 

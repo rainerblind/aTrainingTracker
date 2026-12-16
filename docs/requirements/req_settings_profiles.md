@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.136  
+**Version**: 1.0.138  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -612,14 +612,14 @@
 
 **Invariants**: `AthleteMetricsDbHelper.DB_VERSION = 2` unchanged; bit-for-bit `85% HRR` fallback; zero `runBlocking` in hot paths; `SettingsDataStore <= 1,500`, `AthleteProfileScreen <= 1,975`, `WorkoutSummariesDatabaseManager <= 3,148` LoC; `9/9` locale parity in `strings_athlete_thresholds.xml`.
 
-### REQ-SET-136: Unified Expert-Gated Physiological Threshold Editor in Zones Tabs & Fitness Hub Separation (`ATT-9627`, refined `ATT-9767`, `ATT-9793`, `ATT-9807`) [Verified]
+### REQ-SET-136: Unified Expert-Gated Physiological Threshold Editor in Zones Tabs & Fitness Hub Separation (`ATT-9627`, refined `ATT-9767`, `ATT-9793`, `ATT-9807`, `ATT-10229`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-SET-136`
 - **System Requirement(s)**: `Derived (SW-only)` — Compose UI workflow and validation over existing `AthleteMetricsRepository` and `TuningPreferencesDataStore` (`REQ-SET-135`, `REQ-UI-373`, `REQ-UI-391`, `REQ-UI-399`, `REQ-UI-403`) without hardware, HAL, SQLite schema, or cloud API changes.
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `PhysiologicalThresholdsCard.kt`, `ZonesSettingsViewModel.kt`, `ZoneSettingsScreen.kt`, `ZoneCalculatorDialog.kt`, `ZoneCalculationMath.kt`, `ZoneValidator.kt`, `AthleteMetricsPlotMath.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `ATrainingTrackerApp.kt`
+- **Implementation**: `PhysiologicalThresholdsCard.kt`, `ZonesSettingsViewModel.kt`, `ZoneSettingsScreen.kt`, `ZoneCalculatorDialog.kt`, `ZoneCalculationMath.kt`, `ZoneValidator.kt`, `ZoneNumberParser.kt`, `LocaleNumberParser.kt`, `AthleteMetricsPlotMath.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`, `ATrainingTrackerApp.kt`
 - **Rationale**: Making the **Zones** tabs the single authoritative Expert-gated editor for HR and Power physiological thresholds eliminates scattered editing dialogs, prevents accidental silent overwrites of custom `Z1..Zn` cutoffs, presents thresholds in ascending left-to-right order matching the Zone Bar, keeps `LT1` / `LT2` labeling coherent without unrelated toggle gating, and lets **Fitness & Physiology** focus cleanly on Body metrics and longitudinal trend inspection.
 - **Description**:
   1. *Ascending HR Thresholds Card Layout (`REQ-SET-136.1`)*: `ZoneSettingsScreen.kt` (`HR Run`, `HR Bike`) SHALL render `PhysiologicalThresholdsCard` with strictly ascending left-to-right ordering (`[HR_REST_BPM | HR_MAX_*_BPM]`).
@@ -627,7 +627,7 @@
   3. *Coherent `LTHR` vs. `LTHR (LT2)` Labeling (`REQ-SET-136.3`)*: Whenever `LTHR` is shown without `AeT (LT1)` visible, `PhysiologicalThresholdsCard` SHALL label the field **"LTHR"** cleanly without displaying an orphaned `"LT2"` token.
   4. *Power (Bike) Thresholds Card Layout (`REQ-SET-136.4`)*: `Power (Bike)` SHALL expose `FTP`, optional `CP` + `W'` + estimator, and a decoupled collapsible **"Advanced Threshold: AeT (LT1)"** control placing `LT1_PWR_BIKE_WATTS` left of `FTP_WATTS` when expanded.
   5. *Inline Plain-Language Banner & Info Bottom Sheet (`REQ-SET-136.5`)*: Whenever `AeT (LT1)` is shown, `PhysiologicalThresholdsCard` SHALL display `thresholds_lt_info_banner`, while tapping `?` (`thresholds_info_button`) opens `ThresholdsInfoBottomSheet` explaining ascending threshold semantics cleanly without `"LT2"` text on Power Bike.
-  6. *Decoupled Validated Threshold Persistence (`REQ-SET-136.6`)*: Editing any threshold SHALL validate bounds and physiological order (`HRrest < LT1 < LTHR < HRmax`, `LT1_W < FTP`) via `AthleteMetricsRepository.addEntry()` without silently modifying custom `Z1..Zn` zone cutoffs.
+  6. *Decoupled Validated Threshold Persistence & Zone Boundary Consistency (`REQ-SET-136.6`, refined `ATT-10229`)*: Editing any threshold or zone cutoff SHALL parse grouped/decimal integer inputs cleanly (`"1,200"` -> `1200`, `"1.200"` -> `1200`, `"250,5"` -> `251`, `"1,234.5"` -> `1235`), enforce bounds and physiological order (`HRrest < LT1 < LTHR < HRmax`, `HRmax - HRrest >= 20 bpm`, `LT1_W < FTP`, and power stack `Z6 < 2500 W`), and persist thresholds without silently modifying custom `Z1..Zn` zone cutoffs.
   7. *Zone Recalculation Calculator Sheet (`REQ-SET-136.7`)*: `ZoneCalculatorDialog` SHALL pre-fill active tab thresholds, support Coggan 7-Zone Power plus 4 HR calculation models, confirm before overwriting custom zones, and snapshot `zone_history` on apply.
   8. *Fitness & Physiology Clean Hub Separation (`REQ-SET-136.8`)*: `AthleteProfileScreen` Tab 0 SHALL focus on Body Weight, grouped read-only threshold summaries, and Progression plots, replacing duplicate threshold creation editors with **"Edit in Zones"** deep navigation.
   9. *9-Language Localization Parity & Modularity (`REQ-SET-136.9`)*: All threshold labels, info text, and CTAs SHALL maintain 9/9 locale parity in `strings_athlete_thresholds.xml` with zero stress-locale wrapping defects while preserving UI modularity and contract tests.
@@ -3775,3 +3775,5 @@
 | `1.0.134` | 2026-12-16 | Lane 3 Author (`ATT-10539`, `--as agent1`) | `ATT-10539` | Promoted `REQ-SET-080` (`.2`/`.5`/`.6`) to `[Verified]` following clean rebase onto `sprint/2026-12-15_03_Nacht`, `49/49 PASS` across 7 targeted JVM/Compose/parity suites (`AutoPauseTabsScreenUiTest` `6/6`, `AutoPauseTabsScreenContractTest` `5/5`, `AutoPauseViewModelTest` `6/6`, `AutoPauseRetirementContractTest` `2/2`, `AutoPauseNavigationTest` `2/2`, `AdvancedTuningAccordionTest` `16/16`, `TranslationParityTest` `12/12`), `:app:assemblePlayDebug` PASS, 4 Robolectric (`de`/`en` Light/Dark/Enabled/Disabled) + 2 live `emulator-5554` PNGs (`<= 720px`, `<= 250 KB`) visually verified via `read_file` (`CRASHES_COUNT=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10539/`. |
 | `1.0.135` | 2026-12-16 | Lane 3 Author (`ATT-10564`, `--as agent1`) | `ATT-10564` | Refined and verified `REQ-SET-086` (`[Verified]`, `REQ-SET-086.5` and `REQ-PRO-161` Q1–Q5 atomicity alignment across `.1`–`.9`, `ATT-10246` PO Option 2): removed permanent free-tier promise (`forever` / `dauerhaft` / locale equivalents) from `supporter_core_invariant_body` (9 locales), `docs/store_presence/*.md` (9 locales), and `docs/guide/{en,de}/09-export-cloud-sync.md` while preserving `pioneer_thank_you_body` and `MAX_FREE_EXTERNAL_PAIRED_DEVICES = 1`; verified `50/50 PASS` (`SupporterCopyContractTest` `11/11`, `SupporterScreenLayoutUiTest` `17/17`, `PlayStoreListingContractTest` `10/10`, `TranslationParityTest` `12/12`), Robolectric PNGs visually inspected (`en` Dark, `de` Light, `pl` 130% Light), evidence bundle `docs/engineering/test_evidence/tickets/ATT-10564/`. |
 | `1.0.136` | 2026-12-16 | Lane 3 Author (`ATT-10446`, `--as agent1`) | `ATT-10446` | Restructured Settings & Profiles into 7 feature-capability sections + Section 8 Traceability Archive (Q1-Q5 compliance): backfilled all 93 missing `- **Description**:` fields, decomposed bundled multi-`SHALL` descriptions into atomic single-`SHALL` sub-requirements, scrubbed Q3/Q4 violations and duplicate status badge on `REQ-SET-082`, archived `REQ-SET-014` (`[Superseded]` by `REQ-SET-075`), and reconciled Rule 8.7 symbols to authentic live Compose/Kotlin sources. |
+| `1.0.137` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Refined `REQ-SET-136` (`[Planned]`, `REQ-SET-136.6`): aligned `ZoneNumberParser` -> `LocaleNumberParser` DRY integer parsing, `Z6 < 2500 W` power zone boundary, and `MIN_KARVONEN_RESERVE = 20 bpm` HR threshold validation. |
+| `1.0.138` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Promoted `REQ-SET-136` to `[Verified]` (`ZoneNumberParserTest` `5/5`, `LocaleNumberParserTest` `3/3`, `ZoneValidatorTest` `15/15`, `HrvZoneComparisonMathTest` `22/22`, `177/177` Stage 6 warm-worktree PASS). |

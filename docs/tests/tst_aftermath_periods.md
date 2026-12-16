@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.127  
+**Version**: 1.0.129  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -823,22 +823,23 @@
 
 
 ### TST-PER-045: **HRV Threshold Training Zone Comparison, Consensus Gating & Power Zone Update Suite** [Verified]
-- **Requirement(s)**: `REQ-PER-037` (`REQ-PER-037.1`..`REQ-PER-037.6`)
+- **Requirement(s)**: `REQ-PER-037` (`REQ-PER-037.1`..`REQ-PER-037.7`)
 - **Component**: `HrvZoneComparisonMathTest.kt`, `HrvThresholdSummaryCardTest.kt`, `TranslationParityTest`
-- **Jira**: `ATT-3555`, `ATT-7310`, `ATT-10311`
+- **Jira**: `ATT-3555`, `ATT-7310`, `ATT-10311`, `ATT-10229`
 - **Test Description**:
   1. *Power Zone Delta & Ceiling Calculation Test (`TST-PER-045.1`, `HrvZoneComparisonMathTest.kt`)*:
   • Verify `HrvZoneComparisonMath` computes $\Delta P_{\text{T1}} = P_{\text{HRVT1,ss}} - z2Max$ where $z2Max = \text{round}(0.75 \times FTP)$.
   • Verify $\Delta P_{\text{T2}} = P_{\text{HRVT2,ss}} - FTP$ against configured Functional Threshold Power.
-  • Verify delta fields evaluate to `null` gracefully when threshold estimates are absent or unestimated (`INSUFFICIENT_SPAN`).
+  • Verify delta fields evaluate to `null` gracefully when threshold estimates are absent, unestimated (`INSUFFICIENT_SPAN`), or configured FTP is outside `[50, 600]` W (`< 50 W` or `> 600 W`).
   2. *Informational Heart Rate Comparison & Non-Overwrite Invariant Test (`TST-PER-045.2`, `HrvZoneComparisonMathTest.kt`)*:
   • Verify $\Delta \text{HR}_{\text{T1}} = \text{HR}_{\text{HRVT1}} - z2Max$ and $\% HR_{\max} = \text{round}(100 \times \text{HR}_{\text{HRVT1}} / HR_{\max})$ calculation.
   • Verify $\Delta \text{HR}_{\text{T2}} = \text{HR}_{\text{HRVT2}} - z4Max$ and $\% HR_{\max}$ calculation.
   • Verify heart rate comparisons produce zero mutations or suggestions to overwrite $HR_{\max}$ or configured HR zones.
   3. *Multi-Session Consensus & Guided Test Gating Logic Test (`TST-PER-045.3`, `HrvZoneComparisonMathTest.kt`)*:
   • Verify consensus gate unlocks (`ConsensusGateStatus.UNLOCKED`) when session protocol is `GUIDED_STEP` or `GUIDED_RAMP` with `Confidence.HIGH`.
-  • Verify consensus gate unlocks when $M \ge 3$ recent sessions (within 30 days) with `HIGH` or `MEDIUM` confidence have $HRVT_2$ power values within $\pm 10\text{ W}$ ($\max(P) - \min(P) \le 10\text{ W}$).
-  • Verify consensus gate locks (`ConsensusGateStatus.LOCKED`) for single free workouts, sessions with `Confidence.LOW`, sessions $> 30$ days old, or sessions with spread $> 10\text{ W}$.
+  • Verify consensus gate unlocks when $M \ge 3$ distinct recent sessions (within 30 days of current workout timestamp) with `HIGH` or `MEDIUM` confidence have $HRVT_2$ power values within $\pm 10\text{ W}$ ($\max(P) - \min(P) \le 10\text{ W}$).
+  • Verify consensus gate locks (`ConsensusGateStatus.LOCKED`) for single free workouts, sessions with `Confidence.LOW`, sessions $> 30$ days old, sessions with spread $> 10\text{ W}$, or when `recentSessions` duplicates the current workout (`workoutId` match or `workoutId == 0L` timestamp match) leaving $< 3$ distinct sessions.
+  • Verify `computeComparison()` forwards `currentWorkoutId` and historical `currentTimestampMs` accurately.
   4. *Median FTP Consensus Aggregation Test (`TST-PER-045.4`, `HrvZoneComparisonMathTest.kt`)*:
   • Verify suggested FTP is computed as the statistical median of qualifying sessions (e.g. median of $\{278\text{ W}, 280\text{ W}, 284\text{ W}\} = 280\text{ W}$).
   5. *UI Rendering of Zone Comparison Section & Delta Badges (`TST-PER-045.5`, `HrvThresholdSummaryCardTest.kt`)*:
@@ -855,8 +856,8 @@
   • Verify $Z_3 = \text{round}((HRVT_1 + HRVT_2)/2.0)$ and $Z_1$ calculation with and without $HR_{\text{rest}}$.
   • Verify integer monotonicity $Z_1 < Z_2 < Z_3 < Z_4 < HR_{\max}$.
   9. *Heart Rate Consensus Gating & Median Aggregation Test (`TST-PER-045.9`, `HrvZoneComparisonMathTest.kt`)*:
-  • Verify consensus unlocks on `Confidence.HIGH` Guided Ramp/Step Test or $M \ge 3$ sessions within 30 days agreeing within $\le 6\text{ bpm}$.
-  • Verify consensus locks on spread $> 6\text{ bpm}$ or $< 3$ sessions.
+  • Verify consensus unlocks on `Confidence.HIGH` Guided Ramp/Step Test or $M \ge 3$ distinct sessions within 30 days of current workout timestamp agreeing within $\le 6\text{ bpm}$.
+  • Verify consensus locks on spread $> 6\text{ bpm}$, $< 3$ distinct sessions, or duplicate `currentWorkoutId`/timestamp sessions in `recentSessions`.
   • Verify median calculation for $HRVT_1$ and $HRVT_2$.
   10. *Summary Card HR Zone Update UI & Modal Confirmation Flow Contract Test (`TST-PER-045.10`, `HrvThresholdSummaryCardTest.kt`, `TrackOnMapAftermathViewModelTest.kt`)*:
   • Verify `HrvThresholdSummaryCard` renders "Update HR Zones" button with correct enabled/disabled status.
@@ -2091,3 +2092,5 @@
 | `1.0.125` | 2026-12-16 | Lane 1 Author (`ATT-10558`, `--as agent1`) | `ATT-10558` | Extended and verified (`[Verified]`) `TST-SPT-009` with verbatim method citations for exact per-cluster `workoutIds` capture (`SportingJourneyInsightsRepositoryTest`), `WorkoutFilterCriteria` exact-ID matching & JSON round-trip (`WorkoutFilterCriteriaClusterTest`), `WorkoutSummariesViewModel` reactive filtering & echo stability (`WorkoutSummariesViewModelFilterTest`), branching `1×` vs `> 1×` Polar Radar drill-down + filtered Workouts list M3 chip dismissal/Light/Dark/AMOLED/`de`/`pl` `130%` `360.dp` (`PolarRadarMultiWorkoutDrillDownUiTest`, `SportingJourneyPolarRadarUiTest`), `ActiveFilterChipsRowClearAllContractTest`, `SportingJourneyLocalizationContractTest`, `TranslationParityTest`, and `ThemeColorCentralizationAuditTest` — `70/70` PASS (`0` failed, `0` skipped, `:app:detekt` `0` issues), 6 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10558/`). |
 | `1.0.126` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Refined `TST-RAD-005` (`.2`, `[Planned]`, symmetric with `REQ-RAD-005` `v1.0.115`) for event-based `highThreatPassCount`, `0.0..4.0 m` plausible passing clearance filtering, and spike-resistant speed extrema in `computeRadarTrafficSummaryFromSamples()` (`N/A - 0 string changes`). |
 | `1.0.127` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Promoted `TST-RAD-005` (`.2`, symmetric with `REQ-RAD-005` `v1.0.116`) to `[Verified]` (`RadarTrafficSummaryCalculatorTest 3/3`, `RadarTrafficSummaryTest 6/6`, `WorkoutRepositoryTelemetryTest 24/24` within `153/153` Tier-1 PASS; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10551/`; `N/A - 0 string changes`). |
+| `1.0.128` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Refined `TST-PER-045` (`[Planned]`, `.1`/`.3`/`.9`, symmetric with `REQ-PER-037` `v1.0.118`): added `[50, 600]` W FTP range-check tests, duplicate `workoutId` / `workoutId == 0L` timestamp-fallback deduplication tests in `evaluateConsensusGate()` and `evaluateHrConsensusGate()`, and historical `currentTimestampMs` consensus windowing tests in `HrvZoneComparisonMathTest.kt`. |
+| `1.0.129` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Promoted `TST-PER-045` to `[Verified]` (`HrvZoneComparisonMathTest` `22/22`, `HrvThresholdSummaryCardTest` `12/12`, `HrvThresholdSummaryCardNonFiniteUiTest` `1/1`, `WorkoutRepositoryHrvConsensusTest` `3/3`, `TrackOnMapAftermathViewModelTest` `16/16` within `200/200` Tier-1 PASS; live `emulator-5554` `CRASH_LOG_LINES=0`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10229/`). |

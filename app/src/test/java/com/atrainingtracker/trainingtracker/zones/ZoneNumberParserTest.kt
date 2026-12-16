@@ -18,19 +18,21 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 /**
- * Unit tests for [ZoneNumberParser], verifying locale-aware input parsing,
- * space stripping, decimal truncation, and null-safety.
+ * Unit tests for [ZoneNumberParser], verifying delegation to [LocaleNumberParser],
+ * space/NBSP stripping, thousands-grouping vs decimal separators, rounding, and null-safety.
  *
- * Covers [TST-UI-336.5].
+ * Covers [TST-UI-336.5] and [TST-SET-136.2].
  */
 class ZoneNumberParserTest {
 
     @Test
+    @Tst("TST-UI-336.5")
     fun parseIntOrNull_standardDigits_parsesCorrectly() {
         assertEquals(250, ZoneNumberParser.parseIntOrNull("250"))
         assertEquals(50, ZoneNumberParser.parseIntOrNull("50"))
@@ -38,24 +40,56 @@ class ZoneNumberParserTest {
     }
 
     @Test
+    @Tst("TST-UI-336.5")
     fun parseIntOrNull_whitespaceAndNbsp_cleansAndParses() {
         assertEquals(250, ZoneNumberParser.parseIntOrNull(" 250 "))
         assertEquals(250, ZoneNumberParser.parseIntOrNull("\u00A0250\u00A0"))
         assertEquals(250, ZoneNumberParser.parseIntOrNull("2 5 0"))
+        assertEquals(1200, ZoneNumberParser.parseIntOrNull("1 200"))
+        assertEquals(1200, ZoneNumberParser.parseIntOrNull("1\u00A0200"))
+        assertEquals(1200, ZoneNumberParser.parseIntOrNull("1\u202F200"))
     }
 
     @Test
-    fun parseIntOrNull_decimalSeparators_truncatesToInteger() {
-        assertEquals(250, ZoneNumberParser.parseIntOrNull("250,5"))
-        assertEquals(250, ZoneNumberParser.parseIntOrNull("250.7"))
+    @Tst("TST-UI-336.5", "TST-SET-136.2")
+    fun parseIntOrNull_thousandsGroupingSeparators_parsesFullInteger() {
+        assertEquals(1200, ZoneNumberParser.parseIntOrNull("1,200"))
+        assertEquals(1200, ZoneNumberParser.parseIntOrNull("1.200"))
+        assertEquals(-1200, ZoneNumberParser.parseIntOrNull("-1,200"))
+        assertEquals(12345, ZoneNumberParser.parseIntOrNull("12,345"))
+        assertEquals(1234567, ZoneNumberParser.parseIntOrNull("1,234,567"))
+        assertEquals(1234567, ZoneNumberParser.parseIntOrNull("1.234.567"))
+        assertEquals(1235, ZoneNumberParser.parseIntOrNull("1,234.5"))
+        assertEquals(1235, ZoneNumberParser.parseIntOrNull("1.234,5"))
     }
 
     @Test
-    fun parseIntOrNull_invalidStrings_returnsNullSafely() {
+    @Tst("TST-UI-336.5", "TST-SET-136.2")
+    fun parseIntOrNull_decimalSeparators_roundsHalfUpToInteger() {
+        assertEquals(251, ZoneNumberParser.parseIntOrNull("250,5"))
+        assertEquals(251, ZoneNumberParser.parseIntOrNull("250.7"))
+        assertEquals(251, ZoneNumberParser.parseIntOrNull("250.9"))
+        assertEquals(250, ZoneNumberParser.parseIntOrNull("250.4"))
+        assertEquals(250, ZoneNumberParser.parseIntOrNull("250,4"))
+        assertEquals(0, ZoneNumberParser.parseIntOrNull("0.250"))
+        assertEquals(1, ZoneNumberParser.parseIntOrNull(",8"))
+    }
+
+    @Test
+    @Tst("TST-UI-336.5", "TST-SET-136.2")
+    fun parseIntOrNull_invalidAndOverflowStrings_returnsNullSafely() {
         assertNull(ZoneNumberParser.parseIntOrNull(""))
         assertNull(ZoneNumberParser.parseIntOrNull("   "))
         assertNull(ZoneNumberParser.parseIntOrNull("abc"))
         assertNull(ZoneNumberParser.parseIntOrNull("-"))
         assertNull(ZoneNumberParser.parseIntOrNull("!@#"))
+        assertNull(ZoneNumberParser.parseIntOrNull("1,2.3"))
+        assertNull(ZoneNumberParser.parseIntOrNull("1.2,3"))
+        assertNull(ZoneNumberParser.parseIntOrNull("1,2,3"))
+        assertNull(ZoneNumberParser.parseIntOrNull("1.2.3"))
+        assertNull(ZoneNumberParser.parseIntOrNull("NaN"))
+        assertNull(ZoneNumberParser.parseIntOrNull("Infinity"))
+        assertNull(ZoneNumberParser.parseIntOrNull("1e5"))
+        assertNull(ZoneNumberParser.parseIntOrNull("999999999999"))
     }
 }

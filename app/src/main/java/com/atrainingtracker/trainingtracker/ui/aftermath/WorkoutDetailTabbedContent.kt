@@ -1335,6 +1335,8 @@ private fun RenderWorkoutDetailCardSections(
                             onCalibrateMader = onCalibrateMader,
                             selectedMode = selectedHrvIntensityMode,
                             onSelectMode = { selectedHrvIntensityMode = it },
+                            currentWorkoutId = workoutData.id,
+                            currentTimestampMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L },
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 16.dp, vertical = 4.dp)

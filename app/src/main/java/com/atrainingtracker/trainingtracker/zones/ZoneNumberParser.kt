@@ -18,41 +18,22 @@
 
 package com.atrainingtracker.trainingtracker.zones
 
+import com.atrainingtracker.trainingtracker.util.LocaleNumberParser
+
 /**
- * Robust locale-aware integer number parser for training zone inputs.
+ * Locale-aware integer number parser for training zone inputs (`REQ-UI-373.9`, `REQ-SET-136.2`).
  *
- * Conforms to REQ-UI-373.9:
- * - Handles standard ASCII digits.
- * - Handles localized European decimal separators (comma vs period).
- * - Strips whitespace, non-breaking spaces (\u00A0), and grouping separators.
- * - Returns null on non-numeric or empty input without throwing exceptions.
+ * Delegates to canonical [LocaleNumberParser.parseRoundedIntOrNull] to handle standard ASCII digits,
+ * whitespace/non-breaking space stripping, thousands-grouping vs decimal separators, and rounding
+ * without duplicating parsing logic (`coding_standards.md` §1.1).
  */
 object ZoneNumberParser {
 
     /**
-     * Parses an integer from raw text input safely.
+     * Parses a rounded integer from raw text input safely.
      *
      * @param raw Input string from user text field.
-     * @return Parsed integer, or null if input is empty, blank, or invalid.
+     * @return Parsed and rounded integer, or null if input is empty, blank, invalid, or overflows [Int].
      */
-    fun parseIntOrNull(raw: String): Int? {
-        if (raw.isBlank()) return null
-
-        // Remove standard spaces, non-breaking spaces (\u00A0), and narrow NBSP (\u202F)
-        val cleaned = raw.replace(" ", "")
-            .replace("\u00A0", "")
-            .replace("\u202F", "")
-            .trim()
-
-        if (cleaned.isEmpty()) return null
-
-        // If user typed a decimal number (e.g. "250,5" or "250.5"), isolate the integer part
-        val integerPart = when {
-            cleaned.contains(",") -> cleaned.substringBefore(",")
-            cleaned.contains(".") -> cleaned.substringBefore(".")
-            else -> cleaned
-        }
-
-        return integerPart.toIntOrNull()
-    }
+    fun parseIntOrNull(raw: String): Int? = LocaleNumberParser.parseRoundedIntOrNull(raw)
 }

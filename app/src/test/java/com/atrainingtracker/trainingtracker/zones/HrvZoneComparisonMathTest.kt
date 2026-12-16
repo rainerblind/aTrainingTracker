@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.zones
 
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.ThresholdConfidence
 import com.atrainingtracker.trainingtracker.ui.aftermath.zones.HeartRateZoneThresholds
@@ -66,6 +67,42 @@ class HrvZoneComparisonMathTest {
         )
         assertNull(t1Delta)
         assertNull(t2Delta)
+    }
+
+    @Test
+    @Tst("TST-PER-045.1")
+    fun testComparePowerZones_outOfRangeFtp_returnsNullDeltas() {
+        val (lowT1, lowT2) = HrvZoneComparisonMath.comparePowerZones(
+            hrvt1Watts = 215.0,
+            hrvt2Watts = 285.0,
+            configuredFtp = 49
+        )
+        assertNull(lowT1)
+        assertNull(lowT2)
+
+        val (highT1, highT2) = HrvZoneComparisonMath.comparePowerZones(
+            hrvt1Watts = 215.0,
+            hrvt2Watts = 285.0,
+            configuredFtp = 601
+        )
+        assertNull(highT1)
+        assertNull(highT2)
+
+        val (minT1, minT2) = HrvZoneComparisonMath.comparePowerZones(
+            hrvt1Watts = 40.0,
+            hrvt2Watts = 52.0,
+            configuredFtp = 50
+        )
+        assertNotNull(minT1)
+        assertNotNull(minT2)
+
+        val (maxT1, maxT2) = HrvZoneComparisonMath.comparePowerZones(
+            hrvt1Watts = 450.0,
+            hrvt2Watts = 600.0,
+            configuredFtp = 600
+        )
+        assertNotNull(maxT1)
+        assertNotNull(maxT2)
     }
 
     @Test
@@ -415,5 +452,208 @@ class HrvZoneComparisonMathTest {
         assertEquals(R.string.hrv_hr_consensus_reason_spread_too_high, result.reasonResId)
         assertNull(result.suggestedHrvt1Bpm)
         assertNull(result.suggestedHrvt2Bpm)
+    }
+
+    @Test
+    @Tst("TST-PER-045.3")
+    fun testEvaluateConsensusGate_deduplicatesCurrentWorkoutByIdAndTimestampFallback() {
+        val now = 1_700_000_000_000L
+        val currentWorkoutId = 42L
+        val recentIncludingCurrent = listOf(
+            HrvSessionThreshold(
+                workoutId = currentWorkoutId,
+                timestampEpochMs = now - (1L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 280,
+                confidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 41L,
+                timestampEpochMs = now - (4L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 282,
+                confidence = ThresholdConfidence.HIGH
+            )
+        )
+
+        val lockedByWorkoutId = HrvZoneComparisonMath.evaluateConsensusGate(
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentHrvt2Watts = 280,
+            currentTimestampMs = now,
+            recentSessions = recentIncludingCurrent,
+            currentWorkoutId = currentWorkoutId
+        )
+        assertEquals(ConsensusGateStatus.LOCKED, lockedByWorkoutId.status)
+        assertEquals(R.string.hrv_consensus_reason_insufficient_sessions, lockedByWorkoutId.reasonResId)
+
+        val recentZeroIdSameTimestamp = listOf(
+            HrvSessionThreshold(
+                workoutId = 0L,
+                timestampEpochMs = now,
+                hrvt2Watts = 280,
+                confidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 41L,
+                timestampEpochMs = now - (4L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 282,
+                confidence = ThresholdConfidence.HIGH
+            )
+        )
+        val lockedByTimestampFallback = HrvZoneComparisonMath.evaluateConsensusGate(
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentHrvt2Watts = 280,
+            currentTimestampMs = now,
+            recentSessions = recentZeroIdSameTimestamp,
+            currentWorkoutId = 0L
+        )
+        assertEquals(ConsensusGateStatus.LOCKED, lockedByTimestampFallback.status)
+        assertEquals(R.string.hrv_consensus_reason_insufficient_sessions, lockedByTimestampFallback.reasonResId)
+
+        val recentWithDuplicateHistory = recentIncludingCurrent + listOf(
+            HrvSessionThreshold(
+                workoutId = 41L,
+                timestampEpochMs = now - (4L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 282,
+                confidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 40L,
+                timestampEpochMs = now - (8L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 284,
+                confidence = ThresholdConfidence.MEDIUM
+            )
+        )
+        val unlockedThreeDistinct = HrvZoneComparisonMath.evaluateConsensusGate(
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentHrvt2Watts = 280,
+            currentTimestampMs = now,
+            recentSessions = recentWithDuplicateHistory,
+            currentWorkoutId = currentWorkoutId
+        )
+        assertEquals(ConsensusGateStatus.UNLOCKED, unlockedThreeDistinct.status)
+        assertEquals(3, unlockedThreeDistinct.reasonParam)
+        assertEquals(282, unlockedThreeDistinct.suggestedFtp)
+    }
+
+    @Test
+    @Tst("TST-PER-045.9")
+    fun testEvaluateHrConsensusGate_deduplicatesCurrentWorkoutByIdAndTimestampFallback() {
+        val now = 1_700_000_000_000L
+        val currentWorkoutId = 77L
+        val recentIncludingCurrent = listOf(
+            HrvSessionThreshold(
+                workoutId = currentWorkoutId,
+                timestampEpochMs = now - (1L * 24 * 60 * 60 * 1000L),
+                hrvt1Bpm = 144,
+                hrvt2Bpm = 170,
+                hrConfidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 76L,
+                timestampEpochMs = now - (5L * 24 * 60 * 60 * 1000L),
+                hrvt1Bpm = 146,
+                hrvt2Bpm = 172,
+                hrConfidence = ThresholdConfidence.HIGH
+            )
+        )
+
+        val lockedByWorkoutId = HrvZoneComparisonMath.evaluateHrConsensusGate(
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentHrvt1Bpm = 144,
+            currentHrvt2Bpm = 170,
+            currentTimestampMs = now,
+            recentSessions = recentIncludingCurrent,
+            currentWorkoutId = currentWorkoutId
+        )
+        assertEquals(ConsensusGateStatus.LOCKED, lockedByWorkoutId.status)
+        assertEquals(R.string.hrv_hr_consensus_reason_insufficient_sessions, lockedByWorkoutId.reasonResId)
+
+        val lockedByTimestampFallback = HrvZoneComparisonMath.evaluateHrConsensusGate(
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentHrvt1Bpm = 144,
+            currentHrvt2Bpm = 170,
+            currentTimestampMs = now,
+            recentSessions = listOf(
+                HrvSessionThreshold(
+                    workoutId = 0L,
+                    timestampEpochMs = now,
+                    hrvt1Bpm = 144,
+                    hrvt2Bpm = 170,
+                    hrConfidence = ThresholdConfidence.HIGH
+                ),
+                HrvSessionThreshold(
+                    workoutId = 76L,
+                    timestampEpochMs = now - (5L * 24 * 60 * 60 * 1000L),
+                    hrvt1Bpm = 146,
+                    hrvt2Bpm = 172,
+                    hrConfidence = ThresholdConfidence.HIGH
+                )
+            ),
+            currentWorkoutId = 0L
+        )
+        assertEquals(ConsensusGateStatus.LOCKED, lockedByTimestampFallback.status)
+        assertEquals(R.string.hrv_hr_consensus_reason_insufficient_sessions, lockedByTimestampFallback.reasonResId)
+    }
+
+    @Test
+    @Tst("TST-PER-045.3", "TST-PER-045.9")
+    fun testComputeComparison_historicalTimestampAndCurrentWorkoutId_anchorsWindowAndDeduplicates() {
+        val historicalWorkoutTs = 1_650_000_000_000L // historical workout far older than System.currentTimeMillis()
+        val currentWorkoutId = 90L
+        val recentSessions = listOf(
+            HrvSessionThreshold(
+                workoutId = currentWorkoutId,
+                timestampEpochMs = historicalWorkoutTs,
+                hrvt2Watts = 280,
+                confidence = ThresholdConfidence.HIGH,
+                hrvt1Bpm = 145,
+                hrvt2Bpm = 170,
+                hrConfidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 89L,
+                timestampEpochMs = historicalWorkoutTs - (3L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 282,
+                confidence = ThresholdConfidence.HIGH,
+                hrvt1Bpm = 146,
+                hrvt2Bpm = 171,
+                hrConfidence = ThresholdConfidence.HIGH
+            ),
+            HrvSessionThreshold(
+                workoutId = 88L,
+                timestampEpochMs = historicalWorkoutTs - (10L * 24 * 60 * 60 * 1000L),
+                hrvt2Watts = 284,
+                confidence = ThresholdConfidence.MEDIUM,
+                hrvt1Bpm = 147,
+                hrvt2Bpm = 172,
+                hrConfidence = ThresholdConfidence.MEDIUM
+            )
+        )
+
+        val result = HrvZoneComparisonMath.computeComparison(
+            hrvt1Watts = 212.0,
+            hrvt2Watts = 280.0,
+            configuredFtp = 275,
+            hrvt1Bpm = 145.0,
+            hrvt2Bpm = 170.0,
+            configuredHrMax = 190,
+            currentProtocol = HrvProtocolType.FREE_WORKOUT,
+            currentConfidence = ThresholdConfidence.HIGH,
+            currentTimestampMs = historicalWorkoutTs,
+            recentSessions = recentSessions,
+            currentWorkoutId = currentWorkoutId
+        )
+
+        assertEquals(ConsensusGateStatus.UNLOCKED, result.consensusGate.status)
+        assertEquals(3, result.consensusGate.reasonParam)
+        assertEquals(282, result.consensusGate.suggestedFtp)
+        assertEquals(ConsensusGateStatus.UNLOCKED, result.hrConsensusGate.status)
+        assertEquals(3, result.hrConsensusGate.reasonParam)
+        assertEquals(146, result.hrConsensusGate.suggestedHrvt1Bpm)
+        assertEquals(171, result.hrConsensusGate.suggestedHrvt2Bpm)
     }
 }

@@ -1,7 +1,7 @@
 # Living Test Specification: UI Components & Design System (Part 2 of 3)
 
 **Document ID**: `DOC-TST-UI-P2`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1637,15 +1637,15 @@
   • Verify Karvonen delta constraint: $HR_{\max} - HR_{\text{rest}} < 20$ throws `IllegalArgumentException`.
   • Verify $HR_{\max} \notin [80, 240]$ and $HR_{\text{rest}} \notin [30, 120]$ throw `IllegalArgumentException`.
   3. *Two-Layer Monotonicity Validation & Step Increment (`ZoneValidatorTest.kt`)*:
-  • Verify `validatePowerZoneStack` passes strictly monotonic ascending stacks ($Z_n \ge Z_{n-1} + 1$) and throws `IllegalArgumentException` on inversions ($Z_i \ge Z_{i+1}$) or equal adjacent values ($Z_i == Z_{i+1}$) or values $> 2500\text{W}$ or $\le 0$.
+  • Verify `validatePowerZoneStack` passes strictly monotonic ascending stacks ($Z_n \ge Z_{n-1} + 1$, $Z_6 < 2500\text{ W}$) and throws `IllegalArgumentException` on inversions ($Z_i \ge Z_{i+1}$) or equal adjacent values ($Z_i == Z_{i+1}$) or values $\ge 2500\text{W}$ or $\le 0$.
   • Verify `validateHeartRateZoneStack` passes valid monotonic 4-cutoff stacks and throws `IllegalArgumentException` on inversions, equal values, or values $> 240\text{ bpm}$.
   4. *Single-Transaction ACID Atomicity, UI Lock & DataStore Baselines (`SettingsDataStoreBaselinesTest.kt`)*:
   • Verify saving calculated power zones persists FTP, timestamp, `pwr_bike_zones_customized = false`, and all 6 cutoffs in a single transaction.
   • Verify manual cutoff mutation flips `pwr_bike_zones_customized` to `true`.
   • Verify `SettingsDataStoreJavaHelper.getFtp(context)` retrieves stored FTP or null when unconfigured.
   • Verify non-destructive migration: existing legacy cutoffs retain custom flag `true` and null FTP.
-  5. *Locale-Aware Number Parsing (`ZoneNumberParserTest.kt`)*:
-  • Verify parsing integer strings with standard ASCII digits (`"250"` -> `250`), German/European comma decimal separators (`"250,5"` -> `250`), grouping separators and spaces (`"1 200"`, `"1.200"`), and invalid non-numeric strings returning null.
+  5. *Locale-Aware Number Parsing (`ZoneNumberParserTest.kt`, `LocaleNumberParserTest.kt`)*:
+  • Verify parsing integer strings with standard ASCII digits (`"250"` -> `250`), rounded decimal separators (`"250,5"` -> `251`, `"250.4"` -> `250`, `"250.9"` -> `251`), thousands-grouping separators and spaces (`"1 200"` -> `1200`, `"1,200"` -> `1200`, `"1.200"` -> `1200`, `"1,234.5"` -> `1235`), and invalid/overflow strings returning `null`.
   6. *Destructive Overwrite, Error Copy & Dialog Contract Verification (`ZoneCalculatorDialogContractTest.kt`)*:
   • Verify dialog initial state populates existing stored FTP or default 200W.
   • Verify `shouldShowOverwriteWarning` returns `true` if and only if `isCustomized == true`.
@@ -3199,3 +3199,4 @@
 | `1.0.16` | 2026-12-04 | Lane 2 Author (`ATT-10019`, `--as agent1`) | `ATT-10019` | Updated `TST-UI-279` (`[Verified]`) for PO-bounced two-layer X-Ray z-index sandwich rework: removed obsolete `SegmentOverlapMatcherTest`, expanded `RouteClimbSegmentLayeringContractTest` (`5/5` including Porter-Duff `SrcOver` anti-double-darkening pixel proof across 35px period) & `ATrainingTrackerMapOfflineModeTest` (`4/4`), updated `MapFragmentWithTrackViewModelTest` (`8/8`) & `TrackOnMapAftermathViewModelTest` (`14/14`) (`56/56 PASS` across 11 targeted suites + `:app:detekt` `0` issues), plus live `emulator-5554` Monaco Offline OSM Light & Dark partial-overlap and `50%` contextual screenshots verified at 2x magnification via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10019/screenshots/`, `Rule 8.5`). |
 | `1.0.17` | 2026-12-07 | Lane 3 Author (`ATT-10078`, `--as agent1`) | `ATT-10078` | Updated `TST-UI-279` (`[Verified]`) for Climb Two-Layer X-Ray z-index sandwich verification: `CLIMB_BASE_Z_INDEX = 4.5f` (`4.0f < 4.5f < 5.0f`), `CLIMB_Z_INDEX = 28.0f`, `CLIMB_DASH_PATTERN` (`[Dash(20f), Gap(20f)]`), `CLIMB_INVERSE_DASH_PATTERN` (`[Gap(20f), Dash(20f)]`), `resolveClimbHighlightStrokeStyle` anti-double-darkening proof, triple-overlap LCM `280px` visibility proof (`52/52 PASS` across 9 targeted suites + `:app:detekt` `0` issues), and 4 live `emulator-5554` Light & Dark screenshots inspected via `read_file` (`docs/engineering/test_evidence/tickets/ATT-10078/screenshots/`, `Rule 8.5`). |
 | `1.0.18` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Updated and verified `TST-UI-331` (`[Verified]`, `TST-UI-331.1`) for `CropWorkoutMathTest.kt`: verified `NaN`/`Infinity` finite sanitization in `zeroAnchorAndShiftCumulative`, `§5.9` Null-Island `(0.0, 0.0)` and non-finite/out-of-range rejection in `recalculateLineDistance`/`haversineDistanceMeters`, and negative/overflow clamping in `calculateRequiredStorageBytes`. |
+| `1.0.19` | 2026-12-16 | Lane 2 Author (`ATT-10229`, `--as agent1`) | `ATT-10229` | Updated `TST-UI-336` (`.3`, `.5`, linked to `REQ-UI-373` & `REQ-SET-136`): corrected `validatePowerZoneStack` boundary to `< 2500 W` (`>= 2500 W` throws) and `ZoneNumberParser` decimal rounding + thousands-grouping (`"1,200"`/`"1.200"`/`"250,5"`/`"1,234.5"`/`"250.9"`) via `LocaleNumberParser`. |

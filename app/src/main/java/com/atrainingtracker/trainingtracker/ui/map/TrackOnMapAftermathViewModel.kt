@@ -448,7 +448,12 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             val gradeDistribution = telemetry?.gradeZoneDistribution ?: workoutRepository.getGradeZoneDistribution(workoutId)
             val hrThresholds = telemetry?.hrThresholds ?: TelemetryZoneMath.loadHeartRateThresholds(getApplication(), bSportType)
             val powerThresholds = telemetry?.powerThresholds ?: TelemetryZoneMath.loadPowerThresholds(getApplication())
-            val recentHrvSessions = workoutRepository.getRecentHrvSessionThresholds(workoutId)
+            val referenceTimestampMs = workoutData.startTimeS.takeIf { it > 0L }?.let { it * 1000L }
+                ?: System.currentTimeMillis()
+            val recentHrvSessions = workoutRepository.getRecentHrvSessionThresholds(
+                currentWorkoutId = workoutId,
+                referenceTimestampMs = referenceTimestampMs
+            )
             val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
             val mmpSnapshot = try {
                 workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
