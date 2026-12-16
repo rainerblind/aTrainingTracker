@@ -161,6 +161,7 @@
 | P1 | `ATT-10541` | `47df2fc3` | 2026-12-15 | `severity-major` · Guard BANALService.onDestroy() FootPodCalibrationSessionCoordinator cleanup against null base context | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `69e7ed2a-da28-4205-a988-b5044352848f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10545` | `49d4456d` | 2026-12-15 | `severity-major` · Foot Pod multi-second saturation spikes (9.0 m/s) bypass Live EKF and ERTS outlier gating, causing 46 m overshoot and 7.83 m/s smoothed s... | `anthropic_upstream_outage` (probe `feffa46b-e598-4ce3-90d7-349650195bc7`, rev `c77bf091-97f5-43bb-8823-b06a02e40376`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10483` | `13d931ee` | 2026-12-15 | `severity-major` · Smartphone waist-belt GROUND_CONTACT_BALANCE never latches on gyro-equipped phones (Mode B unreachable under GAME_ROTATION_VECTOR, Mode A... | `anthropic_upstream_outage` (probe `38f6d048-33c0-4ac0-b0a1-8fdaf7724b27`, rev `0ac59690-6765-4f52-98ef-a42e3a2bbb19`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10579` | `Pending merge` | 2026-12-16 | `tier-a` · Use rear-frame trail-tangent heading in RadarPoseTrailBuffer to reject handlebar steering wobble at long range | `anthropic_upstream_outage` (probe `1e837dd2-b88a-4d04-a9a9-3443c4603cb8`, rev `630f2749-e590-458e-ac80-6680328e5a0a`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
