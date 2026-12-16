@@ -1537,7 +1537,7 @@ def _verify_stage_subtask_has_agent2_pass(issue_key, issue_summary, fields_data,
 def transition_issue(issue_key, status_name, role="agent1", inject_context=True, allow_epic_close=False, allow_retro_close=False, repo_root=None, bug_key=None):
     config = get_config()
     # Check if issue is a subtask, its current status, summary, labels, and parent
-    issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{STORY_POINTS_FIELD}"
+    issue_info_url = f"{config['JIRA_URL']}/rest/api/2/issue/{issue_key}?fields=issuetype,status,summary,parent,comment,labels,{RISK_TIER_FIELD_ID},{STORY_POINTS_FIELD}"
     issue_info = jira_request(issue_info_url, role=role)
     fields_data = issue_info.get("fields", {})
     is_subtask = fields_data.get("issuetype", {}).get("subtask", False)
@@ -1758,6 +1758,18 @@ def transition_issue(issue_key, status_name, role="agent1", inject_context=True,
             print(f"ERROR: Transition '{chosen_trans['name']}' to '{chosen_trans.get('to', {}).get('name')}' is strictly prohibited for AI agents on parent tickets.\n"
                   f"This transition is a Human Decision Gate reserved exclusively for the human user.", file=sys.stderr)
             sys.exit(1)
+
+    if not is_subtask and target_name in ("final review (agent)", "final review (human)"):
+        comments = issue_info.get("comments") or fields_data.get("comment", {}).get("comments", []) or []
+        _enforce_auto_gate_before_stage6(
+            issue_key,
+            fields_data,
+            comments,
+            action_label=f"move -> '{target_name}'",
+            config=config,
+            repo_root=repo_root,
+            exit_on_fail=True,
+        )
 
     if not is_subtask and target_name == "final review (human)" and _is_bug_issue(fields_data):
         _verify_bug_ready_for_human_review(issue_key, role=role)
@@ -2032,10 +2044,153 @@ def _resolve_bounce_stage_ids(norm_bounce_target):
     return ("1", "2", "3", "4", "5")
 
 
-def submit_tier_c(parent_key, text_or_file, role="agent1"):
+def _resolve_auto_gate_repo_root(repo_root=None, config=None):
+    """Resolve repo root for auto_gate evidence lookup, skipping real disk in mock-URL unit tests."""
+    if repo_root is not None:
+        return repo_root
+    jira_url = str((config or {}).get("JIRA_URL", "") or "")
+    if jira_url.startswith(("https://example.", "https://mock.")):
+        return None
+    return os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+
+
+def _has_non_fix_bug_resolution(fields_data):
+    """Return True if the issue carries a non-code bug resolution label (duplicate/rejected/cannot-reproduce)."""
+    labels = fields_data.get("labels") or [] if isinstance(fields_data, dict) else []
+    return any(str(lbl).strip().lower() in NON_FIX_RESOLUTION_LABELS for lbl in labels)
+
+
+def _evaluate_auto_gate_status(ticket_key, comments, repo_root=None):
     """
-    ATT-9542: Tier C Fast Lane submission.
-    Verifies the parent ticket carries label 'tier-c', posts a concise implementation/test/screenshot
+    Evaluate auto_gate readiness for a ticket from Jira [auto-gate:...] comments and
+    the local SHA-256 verified evidence bundle at docs/engineering/test_evidence/tickets/<KEY>/.
+    Returns (has_pass: bool, has_unresolved_fail: bool, reason: str).
+    """
+    auto_gate_marker_re = re.compile(
+        rf"\[auto-gate:{re.escape(ticket_key)}:[^\]\r\n]+:(PASS|FAIL)\]",
+        re.IGNORECASE,
+    )
+    latest_comment_verdict = None
+    latest_comment_dt = None
+    for c in (comments or []):
+        body = extract_text_from_comment_body((c or {}).get("body", ""))
+        if not body:
+            continue
+        if (
+            FINAL_REVIEW_PASS_RE.search(body)
+            or FINAL_REVIEW_BOUNCE_RE.search(body)
+            or FINAL_REVIEW_ESCALATED_TAG in body
+        ):
+            continue
+        matches = list(auto_gate_marker_re.finditer(body))
+        if matches:
+            latest_comment_verdict = matches[-1].group(1).upper()
+            latest_comment_dt = _parse_jira_timestamp_utc((c or {}).get("created"))
+
+    has_verified_bundle = False
+    bundle_verdict = None
+    bundle_dt = None
+    if repo_root:
+        has_verified_bundle = _has_verified_ticket_evidence_bundle(ticket_key, repo_root)
+        summary_path = os.path.join(
+            repo_root, "docs", "engineering", "test_evidence", "tickets", ticket_key, "evidence_summary.json"
+        )
+        if os.path.isfile(summary_path):
+            try:
+                with open(summary_path, "r", encoding="utf-8") as sf:
+                    summary_data = json.load(sf)
+                if isinstance(summary_data, dict):
+                    bundle_verdict = str(summary_data.get("verdict") or "").strip().upper() or None
+                    bundle_dt = _parse_jira_timestamp_utc(summary_data.get("run_started_utc"))
+            except Exception:
+                bundle_verdict = None
+
+    if latest_comment_verdict == "PASS":
+        if (
+            bundle_verdict == "FAIL"
+            and bundle_dt is not None
+            and latest_comment_dt is not None
+            and bundle_dt > latest_comment_dt
+        ):
+            return (
+                False,
+                True,
+                f"Latest local evidence bundle for {ticket_key} recorded FAIL after Jira auto-gate PASS.",
+            )
+        return True, False, f"Verified [auto-gate:{ticket_key}:...:PASS] in Jira comments."
+
+    if has_verified_bundle:
+        if (
+            latest_comment_verdict == "FAIL"
+            and latest_comment_dt is not None
+            and bundle_dt is not None
+            and latest_comment_dt > bundle_dt
+        ):
+            return (
+                False,
+                True,
+                f"Latest Jira auto-gate marker for {ticket_key} is FAIL (newer than local PASS evidence bundle).",
+            )
+        return True, False, f"Verified PASS evidence bundle at docs/engineering/test_evidence/tickets/{ticket_key}/."
+
+    if latest_comment_verdict == "FAIL" or bundle_verdict == "FAIL":
+        return (
+            False,
+            True,
+            f"Unresolved auto-gate FAIL on {ticket_key} with no passing auto-gate or verified PASS evidence bundle.",
+        )
+
+    return (
+        False,
+        False,
+        f"No [auto-gate:{ticket_key}:...:PASS] comment and no verified PASS evidence bundle found for {ticket_key}.",
+    )
+
+
+def _enforce_auto_gate_before_stage6(
+    ticket_key,
+    fields_data,
+    comments,
+    action_label,
+    config=None,
+    repo_root=None,
+    exit_on_fail=True,
+):
+    """
+    ATT-10568: Prevent tier-b/tier-c tickets (and any ticket with an unresolved auto-gate FAIL)
+    from entering Stage 6, passing Stage 6, or squash-merging onto sprint/* without passing
+    auto_gate / verified PASS evidence bundle.
+    """
+    if _has_non_fix_bug_resolution(fields_data):
+        return True, "Non-fix bug resolution exempted."
+
+    ticket_tier = extract_risk_tier(fields_data)
+    eff_repo_root = _resolve_auto_gate_repo_root(repo_root=repo_root, config=config)
+    has_pass, has_unresolved_fail, ag_reason = _evaluate_auto_gate_status(
+        ticket_key, comments, repo_root=eff_repo_root
+    )
+    require_pass = (action_label == "submit-tier-c") or (ticket_tier in ("tier-b", "tier-c"))
+    blocked = (require_pass and not has_pass) or has_unresolved_fail
+    if not blocked:
+        return True, ag_reason
+
+    tier_disp = ticket_tier or "unclassified"
+    msg = (
+        f"Blocked {action_label} for '{ticket_key}' ({tier_disp}) (ATT-10568): {ag_reason} "
+        f"Run 'python3 tools/auto_gate.py --ticket {ticket_key} --tier {ticket_tier or 'tier-c'} "
+        f"--base-ref <SPRINT_BRANCH> --write-bundle --advance-jira' and achieve a PASS verdict first."
+    )
+    if exit_on_fail:
+        print(f"Error: {msg}", file=sys.stderr)
+        sys.exit(1)
+    return False, msg
+
+
+def submit_tier_c(parent_key, text_or_file, role="agent1", repo_root=None):
+    """
+    ATT-9542 / ATT-10568: Tier C Fast Lane submission.
+    Verifies the parent ticket carries label 'tier-c' AND has a passing auto_gate
+    ([auto-gate:...:PASS] or verified PASS evidence bundle), posts a concise implementation/test/screenshot
     summary comment on the parent ticket without creating stage documents or Stages 1-5 subtasks,
     and moves the parent directly to 'Final Review (Agent)' (assigned to agent2) for 1x Stage 6 Flash review.
     """
@@ -2047,7 +2202,7 @@ def submit_tier_c(parent_key, text_or_file, role="agent1"):
         summary_text = text_or_file
 
     config = get_config()
-    parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,labels,{RISK_TIER_FIELD_ID}"
+    parent_url = f"{config['JIRA_URL']}/rest/api/2/issue/{parent_key}?fields=summary,status,labels,comment,{RISK_TIER_FIELD_ID}"
     parent_info = jira_request(parent_url, role=role)
     parent_fields = parent_info.get("fields") or {}
     tier = extract_risk_tier(parent_fields)
@@ -2059,12 +2214,26 @@ def submit_tier_c(parent_key, text_or_file, role="agent1"):
         )
         sys.exit(1)
 
+    comments = parent_info.get("comments") or parent_fields.get("comment", {}).get("comments", []) or []
+    _enforce_auto_gate_before_stage6(
+        parent_key,
+        parent_fields,
+        comments,
+        action_label="submit-tier-c",
+        config=config,
+        repo_root=repo_root,
+        exit_on_fail=True,
+    )
+
     add_comment(
         parent_key,
         f"*Tier C Fast Lane Submission (ATT-9542)* (tests + Stage 6 Flash review only; zero stage documents):\n\n{summary_text}",
         role=role,
     )
-    transition_issue(parent_key, "final review (agent)", role=role, inject_context=False)
+    trans_kwargs = {"role": role, "inject_context": False}
+    if repo_root is not None:
+        trans_kwargs["repo_root"] = repo_root
+    transition_issue(parent_key, "final review (agent)", **trans_kwargs)
     print(f"TIER_C_SUBMITTED: {parent_key} moved directly to 'Final Review (Agent)' for Stage 6 Flash review.")
     return parent_key
 
@@ -2897,30 +3066,46 @@ def get_stage6_provenance(ticket_key, role="agent2", config=None):
     return all_provs[-1] if all_provs else {}
 
 
-def verify_stage6_pass_verdict(ticket_key, role="agent2", config=None):
+def verify_stage6_pass_verdict(ticket_key, role="agent2", config=None, repo_root=None):
     """
-    ATT-9519 / Finding C-05:
+    ATT-9519 / Finding C-05 / ATT-10568:
     Verifies that a Jira parent ticket has an explicit [FINAL REVIEW (AGENT) — PASS]
-    verdict comment before squash-merge onto sprint/<SPRINT_NAME>.
+    verdict comment AND (for tier-b/tier-c or any ticket with an auto-gate record)
+    no unresolved auto-gate FAIL / missing auto-gate PASS before squash-merge onto sprint/<SPRINT_NAME>.
     Returns (has_pass: bool, message: str).
     """
     if config is None:
         config = get_config()
     base = config["JIRA_URL"].rstrip("/")
     issue_info = jira_request(
-        f"{base}/rest/api/2/issue/{ticket_key}?fields=comment,status",
+        f"{base}/rest/api/2/issue/{ticket_key}?fields=comment,status,labels,{RISK_TIER_FIELD_ID}",
         role=role,
     )
-    comments = (issue_info.get("fields") or {}).get("comment", {}).get("comments", []) or []
-    for c in reversed(comments):
-        body = extract_text_from_comment_body(c.get("body", ""))
-        if FINAL_REVIEW_PASS_RE.search(body):
-            return True, f"Verified Stage 6 PASS verdict record on {ticket_key}."
-    return (
-        False,
-        f"No [FINAL REVIEW (AGENT) — PASS] verdict comment found on {ticket_key} (ATT-9519 / Finding C-05). "
-        "Execute 'jira_util.py --as agent2 final-review-verdict <KEY> PASS @file' (or stdin '-') before --merge-ticket.",
+    fields_data = issue_info.get("fields") or {}
+    comments = fields_data.get("comment", {}).get("comments", []) or []
+    has_stage6_pass = any(
+        FINAL_REVIEW_PASS_RE.search(extract_text_from_comment_body(c.get("body", "")))
+        for c in reversed(comments)
     )
+    if not has_stage6_pass:
+        return (
+            False,
+            f"No [FINAL REVIEW (AGENT) — PASS] verdict comment found on {ticket_key} (ATT-9519 / Finding C-05). "
+            "Execute 'jira_util.py --as agent2 final-review-verdict <KEY> PASS @file' (or stdin '-') before --merge-ticket.",
+        )
+
+    gate_ok, gate_msg = _enforce_auto_gate_before_stage6(
+        ticket_key,
+        fields_data,
+        comments,
+        action_label="merge-ticket",
+        config=config,
+        repo_root=repo_root,
+        exit_on_fail=False,
+    )
+    if not gate_ok:
+        return False, gate_msg
+    return True, f"Verified Stage 6 PASS verdict record on {ticket_key}."
 
 
 def validate_gate_verdict_content(text):
@@ -3759,6 +3944,15 @@ def final_review_verdict(
             )
 
     if is_pass:
+        _enforce_auto_gate_before_stage6(
+            parent_key,
+            fields_data,
+            comments,
+            action_label="final-review-verdict PASS",
+            config=config,
+            repo_root=repo_root,
+            exit_on_fail=True,
+        )
         is_valid_structure, structure_errors = validate_stage6_review_structure(report_text)
         if not is_valid_structure:
             print(
@@ -3780,7 +3974,10 @@ def final_review_verdict(
         base_body = report_text if FINAL_REVIEW_PASS_TAG in report_text else f"{FINAL_REVIEW_PASS_TAG}\n\n{report_text}"
         comment_body = f"{provenance_line}{base_body}" if provenance_line else base_body
         add_comment(parent_key, comment_body, role=auditor_role)
-        transition_issue(parent_key, "final review (human)", role=auditor_role, inject_context=False)
+        trans_kwargs = {"role": auditor_role, "inject_context": False}
+        if repo_root is not None:
+            trans_kwargs["repo_root"] = repo_root
+        transition_issue(parent_key, "final review (human)", **trans_kwargs)
         assign_issue(parent_key, "human", role=auditor_role)
         _maybe_queue_same_vendor_fallback()
         print(f"FINAL_REVIEW_VERDICT: PASS recorded on {parent_key} by {auditor_role} (moved to Final Review (Human), assigned to human).")
@@ -10536,12 +10733,7 @@ def _evaluate_qa_gate_progression(ticket_tier, key, subtasks, parent_comments, r
     tier-b auto-gate/evidence-bundle + Stage 6 PASS,
     tier-c auto-gate/evidence-bundle + Stage 6 PASS) and legacy 5-subtask tickets.
     """
-    auto_gate_pass_re = re.compile(rf"\[auto-gate:{re.escape(key)}:[^\]\r\n]+:PASS\]")
-    has_auto_gate_pass = any(
-        auto_gate_pass_re.search(extract_text_from_comment_body(c.get("body", "")))
-        for c in parent_comments
-    )
-    has_auto_gate_or_bundle = has_auto_gate_pass or _has_verified_ticket_evidence_bundle(key, repo_root)
+    has_auto_gate_or_bundle, _, _ = _evaluate_auto_gate_status(key, parent_comments, repo_root=repo_root)
     has_stage6_pass = any(
         FINAL_REVIEW_PASS_RE.search(c_body) and _classify_qa_verdict_actor(c, body_text=c_body) == "agent2"
         for c in parent_comments

@@ -510,13 +510,26 @@ class TestRiskTiers(unittest.TestCase):
     @patch("jira_util.jira_request")
     @patch("jira_util.get_config")
     def test_submit_tier_c_fast_lane_and_rejects_non_tier_c(self, mock_cfg, mock_req, mock_comment, mock_trans):
-        """ATT-9542: submit-tier-c moves tier-c tickets directly to Final Review (Agent) and rejects tier-b/tier-a."""
+        """ATT-9542 / ATT-10568: submit-tier-c moves tier-c tickets with PASS auto_gate to Final Review (Agent) and rejects non-tier-c."""
         mock_cfg.return_value = self.mock_config
-        mock_req.return_value = {"fields": {"summary": "UI tweak", "status": {"name": "Zu erledigen"}, "labels": ["tier-c"]}}
+        mock_req.return_value = {
+            "fields": {
+                "summary": "UI tweak",
+                "status": {"name": "Zu erledigen"},
+                "labels": ["tier-c"],
+                "comment": {
+                    "comments": [
+                        {"body": "Marker: `[auto-gate:ATT-9558:abcd1234:PASS]`"}
+                    ]
+                },
+            }
+        }
         res = jira_util.submit_tier_c("ATT-9558", "Adjusted border width; Compose test + screenshot verified.")
         self.assertEqual(res, "ATT-9558")
         mock_comment.assert_called_once()
-        mock_trans.assert_called_once_with("ATT-9558", "final review (agent)", role="agent1", inject_context=False)
+        mock_trans.assert_called_once_with(
+            "ATT-9558", "final review (agent)", role="agent1", inject_context=False
+        )
 
         # Reject tier-b
         mock_req.return_value = {"fields": {"summary": "Normal feature", "status": {"name": "Zu erledigen"}, "labels": ["tier-b"]}}
@@ -1221,6 +1234,245 @@ class TestPostHocClaudeRereviewQueueAppending(unittest.TestCase):
                     metadata_resolver=lambda _cid: {},
                 )
             self.assertEqual(ctx.exception.code, 1)
+
+
+class TestATT10568AutoGateBypassGuard(unittest.TestCase):
+    """ATT-10568: Systemic countermeasure preventing tier-b/tier-c & failed-auto_gate Stage 6 / merge bypasses."""
+
+    VALID_REPORT = (
+        "* *Pros (Was ist gut/gelungen?)*:\n  - Clean fix and tests.\n"
+        "* *Cons / Auffälligkeiten / Defects Identified (Was ist kritisch/unvollständig?)*:\n  - None.\n"
+        "* *Würdest du das freigeben? (Freigabe-Empfehlung)*:\n  - JA — Freigabe empfohlen."
+    )
+
+    @staticmethod
+    def _write_bundle(root_dir, ticket_key, verdict="PASS", run_started_utc="2026-12-16T00:30:00+00:00"):
+        import hashlib
+
+        bundle_dir = os.path.join(root_dir, "docs", "engineering", "test_evidence", "tickets", ticket_key)
+        os.makedirs(bundle_dir, exist_ok=True)
+        summary_bytes = json.dumps(
+            {
+                "ticket_key": ticket_key,
+                "verdict": verdict,
+                "run_started_utc": run_started_utc,
+            }
+        ).encode("utf-8")
+        with open(os.path.join(bundle_dir, "evidence_summary.json"), "wb") as sf:
+            sf.write(summary_bytes)
+        manifest_data = {
+            "ticket_key": ticket_key,
+            "run_started_utc": run_started_utc,
+            "files": {
+                "evidence_summary.json": hashlib.sha256(summary_bytes).hexdigest(),
+            },
+        }
+        with open(os.path.join(bundle_dir, "manifest.json"), "w", encoding="utf-8") as mf:
+            json.dump(manifest_data, mf)
+
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_submit_tier_c_blocks_missing_or_failed_auto_gate_and_accepts_pass_or_bundle(
+        self, _mock_cfg, mock_req, mock_comment, mock_trans
+    ):
+        # 1. Missing auto_gate (comments=[]) -> rejected with exit(1)
+        mock_req.return_value = {
+            "fields": {"summary": "Tier C", "status": {"name": "Test"}, "labels": ["tier-c"], "comment": {"comments": []}}
+        }
+        err_missing = io.StringIO()
+        with patch("sys.stderr", err_missing):
+            with self.assertRaises(SystemExit) as cm_missing:
+                jira_util.submit_tier_c("ATT-99562", "Attempt without auto_gate")
+        self.assertEqual(cm_missing.exception.code, 1)
+        self.assertIn("ATT-10568", err_missing.getvalue())
+        mock_comment.assert_not_called()
+        mock_trans.assert_not_called()
+
+        # 2. ATT-10562 pattern: [auto-gate:...:FAIL] + FAIL bundle -> rejected
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_bundle(tmpdir, "ATT-99562", verdict="FAIL", run_started_utc="2026-12-15T00:40:30+00:00")
+            mock_req.return_value = {
+                "fields": {
+                    "summary": "Tier C",
+                    "status": {"name": "Test"},
+                    "labels": ["tier-c"],
+                    "comment": {
+                        "comments": [
+                            {
+                                "created": "2026-12-15T00:48:51.000+0100",
+                                "body": "Marker: `[auto-gate:ATT-99562:163c4016:FAIL]`",
+                            }
+                        ]
+                    },
+                }
+            }
+            err_fail = io.StringIO()
+            with patch("sys.stderr", err_fail):
+                with self.assertRaises(SystemExit) as cm_fail:
+                    jira_util.submit_tier_c("ATT-99562", "Bypass failed auto_gate", repo_root=tmpdir)
+            self.assertEqual(cm_fail.exception.code, 1)
+            self.assertIn("Unresolved auto-gate FAIL", err_fail.getvalue())
+
+            # 3. Subsequent PASS bundle newer than Jira FAIL comment -> accepted
+            self._write_bundle(tmpdir, "ATT-99562", verdict="PASS", run_started_utc="2026-12-15T01:05:00+00:00")
+            res = jira_util.submit_tier_c("ATT-99562", "Fixed and verified.", repo_root=tmpdir)
+            self.assertEqual(res, "ATT-99562")
+            mock_comment.assert_called_once()
+            mock_trans.assert_called_once_with(
+                "ATT-99562", "final review (agent)", role="agent1", inject_context=False, repo_root=tmpdir
+            )
+
+        # 4. Earlier Jira FAIL followed by newer Jira PASS comment -> accepted
+        mock_comment.reset_mock()
+        mock_trans.reset_mock()
+        mock_req.return_value = {
+            "fields": {
+                "summary": "Tier C",
+                "status": {"name": "Test"},
+                "labels": ["tier-c"],
+                "comment": {
+                    "comments": [
+                        {"body": "Marker: `[auto-gate:ATT-99562:163c4016:FAIL]`"},
+                        {"body": "Marker: `[auto-gate:ATT-99562:deadbeef:PASS]`"},
+                    ]
+                },
+            }
+        }
+        res2 = jira_util.submit_tier_c("ATT-99562", "Re-ran auto_gate and passed.")
+        self.assertEqual(res2, "ATT-99562")
+        mock_trans.assert_called_once()
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.transition_issue")
+    @patch("jira_util.add_comment")
+    @patch("jira_util.jira_request")
+    def test_final_review_verdict_pass_blocks_missing_or_failed_auto_gate_while_allowing_bounce(
+        self, mock_req, mock_comment, mock_trans, _mock_assign
+    ):
+        mock_cfg = {"JIRA_URL": "https://example.atlassian.net"}
+
+        # 1. tier-c with unresolved [auto-gate:...:FAIL] cannot PASS Stage 6
+        mock_req.return_value = {
+            "fields": {
+                "issuetype": {"subtask": False},
+                "status": {"name": "Final Review (Agent)"},
+                "labels": ["tier-c"],
+                "comment": {"comments": [{"body": "Marker: `[auto-gate:ATT-99562:163c4016:FAIL]`"}]},
+                "subtasks": [],
+            }
+        }
+        with self.assertRaises(SystemExit) as cm_pass_fail:
+            jira_util.final_review_verdict("ATT-99562", "PASS", self.VALID_REPORT, config=mock_cfg)
+        self.assertEqual(cm_pass_fail.exception.code, 1)
+        mock_comment.assert_not_called()
+
+        # 2. tier-b with zero auto_gate markers/bundle cannot PASS Stage 6
+        mock_req.return_value["fields"]["labels"] = ["tier-b"]
+        mock_req.return_value["fields"]["comment"]["comments"] = []
+        with self.assertRaises(SystemExit) as cm_b_missing:
+            jira_util.final_review_verdict("ATT-99563", "PASS", self.VALID_REPORT, config=mock_cfg)
+        self.assertEqual(cm_b_missing.exception.code, 1)
+
+        # 3. BOUNCE remains permitted even when auto_gate failed/missing
+        res_bounce = jira_util.final_review_verdict("ATT-99562", "BOUNCE", "Re-run auto_gate.", config=mock_cfg)
+        self.assertEqual(res_bounce, "BOUNCE_1")
+        mock_trans.assert_called_with("ATT-99562", "implementation", role="agent2", inject_context=False)
+
+        # 4. tier-a with unresolved [auto-gate:...:FAIL] also blocked from PASS
+        mock_comment.reset_mock()
+        mock_req.return_value["fields"]["labels"] = ["tier-a"]
+        mock_req.return_value["fields"]["comment"]["comments"] = [
+            {"body": "Marker: `[auto-gate:ATT-99564:163c4016:FAIL]`"}
+        ]
+        with self.assertRaises(SystemExit) as cm_a_fail:
+            jira_util.final_review_verdict(
+                "ATT-99564", "PASS", self.VALID_REPORT, config=mock_cfg,
+                vendor="anthropic", model="claude-sonnet-5-5-high",
+            )
+        self.assertEqual(cm_a_fail.exception.code, 1)
+        mock_comment.assert_not_called()
+
+        # 5. tier-c with [auto-gate:...:PASS] succeeds on Stage 6 PASS
+        mock_req.return_value["fields"]["labels"] = ["tier-c"]
+        mock_req.return_value["fields"]["comment"]["comments"] = [
+            {"body": "Marker: `[auto-gate:ATT-99562:deadbeef:PASS]`"}
+        ]
+        res_pass = jira_util.final_review_verdict("ATT-99562", "PASS", self.VALID_REPORT, config=mock_cfg)
+        self.assertEqual(res_pass, "PASS")
+
+    @patch("jira_util.jira_request")
+    def test_verify_stage6_pass_verdict_blocks_merge_without_passing_auto_gate(self, mock_req):
+        cfg = {"JIRA_URL": "https://example.atlassian.net"}
+        stage6_pass_comment = {"body": "[FINAL REVIEW (AGENT) — PASS]\nApproved."}
+
+        # 1. tier-c with Stage 6 PASS + auto-gate FAIL -> blocked from --merge-ticket
+        mock_req.return_value = {
+            "fields": {
+                "labels": ["tier-c"],
+                "comment": {
+                    "comments": [
+                        {"body": "Marker: `[auto-gate:ATT-99562:163c4016:FAIL]`"},
+                        stage6_pass_comment,
+                    ]
+                },
+            }
+        }
+        ok, msg = jira_util.verify_stage6_pass_verdict("ATT-99562", config=cfg)
+        self.assertFalse(ok)
+        self.assertIn("ATT-10568", msg)
+
+        # 2. tier-b with Stage 6 PASS + verified PASS evidence bundle on disk -> passes
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._write_bundle(tmpdir, "ATT-99565", verdict="PASS")
+            mock_req.return_value = {
+                "fields": {"labels": ["tier-b"], "comment": {"comments": [stage6_pass_comment]}}
+            }
+            ok_bundle, _ = jira_util.verify_stage6_pass_verdict("ATT-99565", config=cfg, repo_root=tmpdir)
+            self.assertTrue(ok_bundle)
+
+        # 3. Non-code bug resolution (resolution-duplicate) remains exempted
+        mock_req.return_value = {
+            "fields": {
+                "labels": ["tier-c", "resolution-duplicate"],
+                "comment": {"comments": [stage6_pass_comment]},
+            }
+        }
+        ok_dup, _ = jira_util.verify_stage6_pass_verdict("ATT-99566", config=cfg)
+        self.assertTrue(ok_dup)
+
+    @patch("jira_util.assign_issue")
+    @patch("jira_util.jira_request")
+    @patch("jira_util.get_config", return_value={"JIRA_URL": "https://example.atlassian.net"})
+    def test_transition_issue_blocks_direct_move_to_final_review_agent_without_auto_gate(
+        self, _mock_cfg, mock_req, _mock_assign
+    ):
+        mock_req.side_effect = [
+            {
+                "fields": {
+                    "issuetype": {"name": "Verbesserung", "subtask": False},
+                    "status": {"name": "Test"},
+                    "summary": "Tier-C bypass attempt via move",
+                    "parent": {},
+                    "labels": ["tier-c"],
+                    "comment": {"comments": [{"body": "Marker: `[auto-gate:ATT-99567:163c4016:FAIL]`"}]},
+                }
+            },
+            {"transitions": [{"id": "6", "name": "Final Review (Agent)", "to": {"name": "Final Review (Agent)"}}]},
+        ]
+        with self.assertRaises(SystemExit) as cm:
+            jira_util.transition_issue("ATT-99567", "final review (agent)", role="agent1", inject_context=False)
+        self.assertEqual(cm.exception.code, 1)
+
+    def test_qa_gate_progression_rejects_pass_superseded_by_newer_fail(self):
+        agent2_id = jira_util.ROLE_ACCOUNT_IDS["agent2"]
+        comments = [
+            {"body": "Marker: `[auto-gate:ATT-99568:11111111:PASS]`"},
+            {"body": "Marker: `[auto-gate:ATT-99568:22222222:FAIL]`"},
+            {"author": {"accountId": agent2_id}, "body": "[FINAL REVIEW (AGENT) — PASS]"},
+        ]
+        self.assertFalse(jira_util._evaluate_qa_gate_progression("tier-c", "ATT-99568", [], comments))
 
 
 if __name__ == "__main__":

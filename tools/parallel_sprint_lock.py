@@ -928,10 +928,11 @@ def _verify_stage6_verdict_or_raise(clean_key, main_wt, verify_stage6_verdict=No
     import jira_util
 
     cfg = _load_jira_config_if_worktree_missing(jira_util, current_wt or main_wt, main_wt, role="agent2")
+    eff_repo_root = current_wt or main_wt
     if cfg is not None:
-        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key, config=cfg)
+        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key, config=cfg, repo_root=eff_repo_root)
     else:
-        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key)
+        has_pass, msg = jira_util.verify_stage6_pass_verdict(clean_key, repo_root=eff_repo_root)
     if not has_pass:
         raise RuntimeError(msg)
     print(f"[merge-ticket] {msg}", file=sys.stderr)
