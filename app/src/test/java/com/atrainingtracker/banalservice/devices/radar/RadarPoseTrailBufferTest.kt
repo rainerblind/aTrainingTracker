@@ -580,4 +580,44 @@ class RadarPoseTrailBufferTest {
             assertTrue("Degenerate reversal fallback must stay finite and on-trail (< 0.25 m, was ${degProj!!.roadLateralMeters})", abs(degProj.roadLateralMeters) < 0.25f)
         }
     }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testQueryRecentTurnSnapshot_detectsSharpTurnAndRoundaboutWhileCancelingHandlebarWobble() {
+        // 1. 90-deg turn over 2.0 s in pocket carriage mode -> carriage-agnostic detection
+        val turnBuf = RadarPoseTrailBuffer()
+        val omega = (PI / 2.0) / 2.0 // ~0.785 rad/s
+        for (i in 0..40) {
+            val t = 1_000L + i * 50L
+            val h = omega * (i * 0.05)
+            turnBuf.recordPose(t, i * 0.3, i * 0.1, h, 5.0, omega, PhoneCarriageMode.BIKE_JERSEY_BACK)
+        }
+        val turnSnap = turnBuf.queryRecentTurnSnapshot(3_000L)
+        assertEquals(PI / 2.0, turnSnap.absHeadingDeltaRad, 0.05)
+        assertEquals(omega, turnSnap.absSustainedYawRateRadPs, 0.05)
+
+        // 2. Straight road with +-8 deg 1-Hz handlebar steering wobble -> cancels over 2.0 s window
+        val wobbleBuf = RadarPoseTrailBuffer()
+        val ampRad = Math.toRadians(8.0)
+        for (i in 0..40) {
+            val t = 10_000L + i * 50L
+            val sec = i * 0.05
+            val h = ampRad * kotlin.math.sin(2.0 * PI * sec)
+            val yaw = ampRad * 2.0 * PI * kotlin.math.cos(2.0 * PI * sec)
+            wobbleBuf.recordPose(t, sec * 8.0, 0.0, h, 8.0, yaw, PhoneCarriageMode.BIKE_HANDLEBAR)
+        }
+        val wobbleSnap = wobbleBuf.queryRecentTurnSnapshot(12_000L)
+        assertTrue("Handlebar wobble net heading delta must stay < 10 deg (was ${Math.toDegrees(wobbleSnap.absHeadingDeltaRad)})", wobbleSnap.absHeadingDeltaRad < Math.toRadians(10.0))
+        assertTrue("Handlebar wobble mean signed yaw rate must cancel < 0.10 rad/s (was ${wobbleSnap.absSustainedYawRateRadPs})", wobbleSnap.absSustainedYawRateRadPs < 0.10)
+
+        // 3. Stale (> 1.5 s) or slow (< 1.5 m/s) pose degrades cleanly to zero snapshot
+        val staleSnap = turnBuf.queryRecentTurnSnapshot(5_000L)
+        assertEquals(0.0, staleSnap.absHeadingDeltaRad, 1e-6)
+        assertEquals(0.0, staleSnap.absSustainedYawRateRadPs, 1e-6)
+
+        val slowBuf = RadarPoseTrailBuffer()
+        slowBuf.recordPose(1_000L, 0.0, 0.0, 0.0, 0.8, 0.6, PhoneCarriageMode.BIKE_HANDLEBAR)
+        slowBuf.recordPose(2_000L, 0.5, 0.5, 0.6, 0.8, 0.6, PhoneCarriageMode.BIKE_HANDLEBAR)
+        assertEquals(0.0, slowBuf.queryRecentTurnSnapshot(2_000L).absHeadingDeltaRad, 1e-6)
+    }
 }

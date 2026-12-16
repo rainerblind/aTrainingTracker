@@ -394,6 +394,120 @@ class RadarTrafficSummaryCardTest {
         captureLocaleVisualEvidence("en")
     }
 
+    /**
+     * ATT-10551: Computes [RadarTrafficSummary] end-to-end via [RadarTrafficSummaryCalculator]
+     * (rejecting simultaneous slow-car high-threat inflation, isolated 40.5 m/s spike, and stray 7.0 m
+     * lateral offset) and captures rendered `RadarTrafficSummaryCard` visual evidence (`de`, 360 dp).
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun testCard_rendersAtt10551FilteredSummaryAndCapturesEvidence() {
+        TrainingApplication.setUnitForTesting(MyUnits.METRIC)
+        val calc = RadarTrafficSummaryCalculator(closePassThresholdM = 1.5f)
+        repeat(10) {
+            calc.accept(WorkoutSampleRecord(speedMps = 8.0, radarThreatCount = 2, radarApproachSpeedMps = 8.0, radarVehicleCount = 0, radarPassingDistanceM = 7.0))
+        }
+        calc.accept(WorkoutSampleRecord(speedMps = 8.0, radarThreatCount = 1, radarApproachSpeedMps = 40.5, radarVehicleCount = 1))
+        calc.accept(WorkoutSampleRecord(speedMps = 8.0, radarThreatCount = 0, radarApproachSpeedMps = 0.0, radarVehicleCount = 1))
+        calc.accept(WorkoutSampleRecord(speedMps = 8.0, radarThreatCount = 1, radarApproachSpeedMps = 18.0, radarVehicleCount = 1))
+        calc.accept(WorkoutSampleRecord(speedMps = 8.0, radarThreatCount = 0, radarApproachSpeedMps = 0.0, radarVehicleCount = 2, radarPassingDistanceM = 1.4, radarLargeVehicleCount = 1))
+        val summary = calc.finish(totalDistanceM = 2_000.0, activeTimeSec = 360L)!!
+        assertEquals(2, summary.totalVehicles)
+        assertEquals(1, summary.highThreatPassCount)
+        assertEquals(18.0, summary.maxApproachSpeedMps, 0.001)
+        assertEquals(1.4, summary.minPassingDistanceM!!, 0.001)
+
+        val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val outDir = File("build/reports/att10551").apply { mkdirs() }
+        // Legacy unfiltered baseline on the same sample stream (ATT-10551 defect state):
+        // 10 ticks with threatCount == 2 inflated highThreatPassCount to 10; isolated 40.5 m/s glitch
+        // inflated maxApproachSpeedMps to 40.5 m/s (145.8 km/h) and maxVehicleSpeedMps to 48.5 m/s (174.6 km/h).
+        val legacyBeforeSummary = RadarTrafficSummary(
+            totalVehicles = 2,
+            vehiclesPerKm = 1.0,
+            vehiclesPerHour = 20.0,
+            maxApproachSpeedMps = 40.5,
+            maxVehicleSpeedMps = 48.5,
+            highThreatPassCount = 10,
+            closePassCount = 1,
+            minPassingDistanceM = 1.4,
+            heavyVehicleCount = 1
+        )
+        composeTestRule.setContent {
+            val ctxDe = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "de", 1.0f)
+            val ctxEn = StressLocaleComposeTestHelper.createLocalizedContext(baseContext, "en", 1.0f)
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                CompositionLocalProvider(
+                    LocalContext provides ctxDe,
+                    LocalConfiguration provides ctxDe.resources.configuration
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.width(360.dp).testTag("Att10551BeforeCardDe")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Vorher (ungefiltert) • DE • 360 dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                                RadarTrafficSummaryCard(summary = legacyBeforeSummary, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.width(360.dp).testTag("Att10551AfterCardDe")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "Nachher (ATT-10551) • DE • 360 dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                RadarTrafficSummaryCard(summary = summary, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+                CompositionLocalProvider(
+                    LocalContext provides ctxEn,
+                    LocalConfiguration provides ctxEn.resources.configuration
+                ) {
+                    ATrainingTrackerTheme(darkTheme = false) {
+                        Surface(
+                            color = MaterialTheme.colorScheme.background,
+                            modifier = Modifier.width(360.dp).testTag("Att10551AfterCardEn")
+                        ) {
+                            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = "After (ATT-10551) • EN • 360 dp",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.primary
+                                )
+                                RadarTrafficSummaryCard(summary = summary, modifier = Modifier.fillMaxWidth())
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val captures = listOf(
+            "Att10551BeforeCardDe" to "ATT-10551_before_unfiltered_de_360dp.png",
+            "Att10551AfterCardDe" to "ATT-10551_after_filtered_de_360dp.png",
+            "Att10551AfterCardEn" to "ATT-10551_after_filtered_en_light_360dp.png"
+        )
+        for ((tag, fileName) in captures) {
+            val bmp = composeTestRule.onNodeWithTag(tag).captureToImage().asAndroidBitmap()
+            val outFile = File(outDir, fileName)
+            FileOutputStream(outFile).use { bmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            assertTrue("Missing screenshot $fileName", outFile.exists() && outFile.length() > 0)
+        }
+    }
+
     private fun captureLocaleVisualEvidence(localeTag: String) {
         TrainingApplication.setUnitForTesting(MyUnits.METRIC)
         val baseContext = ApplicationProvider.getApplicationContext<android.content.Context>()

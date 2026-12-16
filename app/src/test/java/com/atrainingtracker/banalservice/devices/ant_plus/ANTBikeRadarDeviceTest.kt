@@ -557,19 +557,24 @@ class ANTBikeRadarDeviceTest {
      */
     @Test
     fun testTrackContinuity_acrossSlotShifts_retainsIdentityAndSinglePass() {
-        // Frame 1: Car A at 6.25m in slot 0, Car B at 15.625m in slot 1
-        // Threat byte: 0x01 | (0x01 << 2) = 0x05
-        // Side byte: 0x00
-        // Range 24-bit: 2 | (5 << 6) = 2 | 320 = 322 (0x42, 0x01, 0x00)
-        // Speed 16-bit: 4 | (4 << 4) = 0x44 (0x44, 0x00)
-        val frame1 = byteArrayOf(
-            0x30.toByte(),
-            0x05.toByte(),
-            0x00.toByte(),
-            0x42.toByte(), 0x01.toByte(), 0x00.toByte(),
-            0x44.toByte(), 0x00.toByte()
-        )
-        radarDevice.decodeBroadcastData(frame1)
+        var nowMs = 1_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+
+        fun makeTwoCarFrame(rA: Int, rB: Int): ByteArray {
+            val rangeBits = (rA and 0x3F) or ((rB and 0x3F) shl 6)
+            return byteArrayOf(
+                0x30.toByte(), 0x05.toByte(), 0x00.toByte(),
+                (rangeBits and 0xFF).toByte(), ((rangeBits ushr 8) and 0xFF).toByte(), ((rangeBits ushr 16) and 0xFF).toByte(),
+                0x44.toByte(), 0x00.toByte()
+            )
+        }
+
+        // 3 approaching frames: Car A closes 15.625 m (5) -> 9.375 m (3) -> 6.25 m (2); Car B closes 25.0 m (8) -> 18.75 m (6) -> 15.625 m (5)
+        radarDevice.decodeBroadcastData(makeTwoCarFrame(5, 8))
+        nowMs += 125L
+        radarDevice.decodeBroadcastData(makeTwoCarFrame(3, 6))
+        nowMs += 125L
+        radarDevice.decodeBroadcastData(makeTwoCarFrame(2, 5))
 
         val state1 = RadarStateRepository.getState()
         assertEquals(2, state1.targets.size)
@@ -581,52 +586,49 @@ class ANTBikeRadarDeviceTest {
         val carBTrackId = carB!!.targetId
         assertTrue(carATrackId != carBTrackId)
 
-        // Frame 2: Car A has passed and disappeared. Car B shifts to slot 0 at 12.5m (rawRange = 4)
-        // Threat byte: 0x01
-        // Side byte: 0x00
-        // Range 24-bit: 4 (0x04, 0x00, 0x00)
-        // Speed 16-bit: 4 (0x04, 0x00)
-        val frame2 = byteArrayOf(
-            0x30.toByte(),
-            0x01.toByte(),
-            0x00.toByte(),
+        // Frame 4: Car A has passed and disappeared. Car B shifts to slot 0 at 12.5 m (rawRange = 4)
+        nowMs += 125L
+        val frameAfterPass = byteArrayOf(
+            0x30.toByte(), 0x01.toByte(), 0x00.toByte(),
             0x04.toByte(), 0x00.toByte(), 0x00.toByte(),
             0x04.toByte(), 0x00.toByte()
         )
-        radarDevice.decodeBroadcastData(frame2)
+        radarDevice.decodeBroadcastData(frameAfterPass)
 
         val state2 = RadarStateRepository.getState()
         assertEquals(1, state2.targets.size)
         val remainingCar = state2.targets.first()
-        // Car B MUST retain its persistent track ID despite slot shift from slot 1 to slot 0
         assertEquals("Car B must retain its persistent trackId across slot shift", carBTrackId, remainingCar.targetId)
         assertEquals(12.5f, remainingCar.rangeMeters, 0.01f)
 
-        // RadarWindowAggregator must increment vehicle count strictly once (for Car A's pass)
+        // Advance past 1,200 ms disappearance grace window while Car B continues closing at 12.5 m -> Car A counted strictly once
+        nowMs += 1_250L
+        radarDevice.getWindowAggregator().sampleAndResetWindow(nowMs)
         assertEquals(1, radarDevice.getWindowAggregator().getVehicleCount())
     }
 
     /**
      * TST-CON-040.2: 0-Bin Target Ingestion and Lateral Latch Test.
-     * Given an ANT+ target frame with threatLevelBits > 0 and rawRange == 0,
+     * Given an ANT+ target closing into rawRange == 0 with threatLevelBits > 0,
      * When decoded by ANTBikeRadarDevice,
      * Then the vehicle is retained at 0.0m range and its lateral passing clearance is recorded.
      */
     @Test
     fun testZeroBinTargetIngestion_decodesAtZeroDistanceAndLatchesClearance() {
-        // Page 0x30 with rawRange = 0, threatLevel = 1 (APPROACHING), threatSide = 1 (RIGHT lane -> lateralOffset = 1.5m)
-        // Threat byte: 0x01
-        // Side byte: 0x01
-        // Range: 0x00, 0x00, 0x00 (0.0m)
-        // Speed: 0x03, 0x00 (rawSpeed = 3 -> 9.12 m/s)
-        val zeroBinPayload = byteArrayOf(
-            0x30.toByte(),
-            0x01.toByte(),
-            0x01.toByte(),
-            0x00.toByte(), 0x00.toByte(), 0x00.toByte(),
-            0x03.toByte(), 0x00.toByte()
+        var nowMs = 1_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+
+        fun makeSingleTargetFrame(rawRange: Int): ByteArray = byteArrayOf(
+            0x30.toByte(), 0x01.toByte(), 0x01.toByte(),
+            rawRange.toByte(), 0x00.toByte(), 0x00.toByte(),
+            0x03.toByte(), 0x00.toByte() // rawSpeed = 3 -> 9.12 m/s, side = 1 -> 1.5 m right
         )
-        radarDevice.decodeBroadcastData(zeroBinPayload)
+
+        radarDevice.decodeBroadcastData(makeSingleTargetFrame(4)) // 12.5 m
+        nowMs += 125L
+        radarDevice.decodeBroadcastData(makeSingleTargetFrame(2)) // 6.25 m
+        nowMs += 125L
+        radarDevice.decodeBroadcastData(makeSingleTargetFrame(0)) // 0.0 m (0-bin)
 
         val state = RadarStateRepository.getState()
         assertEquals(1, state.targets.size)
@@ -635,12 +637,12 @@ class ANTBikeRadarDeviceTest {
         assertEquals(1.5f, target.lateralOffsetMeters!!, 0.01f)
         assertEquals(ThreatLevel.APPROACHING, target.threatLevel)
 
-        // Next frame: road clears (target exits)
+        // Road clears and disappearance grace window elapses
+        nowMs += 125L
         val clearPayload = byteArrayOf(0x30.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
         radarDevice.decodeBroadcastData(clearPayload)
-
-        // Window snapshot must latch the passing distance of 1.5m
-        val snapshot = radarDevice.getWindowAggregator().sampleAndResetWindow()
+        nowMs += 1_250L
+        val snapshot = radarDevice.getWindowAggregator().sampleAndResetWindow(nowMs)
         assertNotNull("Passing distance must be latched for 0-bin target", snapshot.passingDistanceMeters)
         assertEquals(1.5, snapshot.passingDistanceMeters!!, 0.001)
         assertEquals(1, radarDevice.getWindowAggregator().getVehicleCount())

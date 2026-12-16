@@ -18,11 +18,13 @@
 
 package com.atrainingtracker.banalservice.devices.radar
 
-import android.os.SystemClock
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
 
 /**
  * Snapshot of 1 Hz aggregated radar telemetry suitable for scalar sensor publishing and DB sampling
- * (REQ-CON-028.5, REQ-CON-030.4).
+ * (`REQ-CON-028.5`, `REQ-CON-030.4`).
  */
 data class RadarLatchedSnapshot @JvmOverloads constructor(
     val threatCount: Int,
@@ -34,219 +36,351 @@ data class RadarLatchedSnapshot @JvmOverloads constructor(
 )
 
 /**
- * 1 Hz rolling window aggregator and vehicle overtaking counter with hysteresis (REQ-CON-028.5, REQ-CON-030.4).
+ * 1 Hz rolling window aggregator and vehicle overtaking state machine (`REQ-CON-028.5`, `REQ-CON-030.4`).
  *
- * Aggregates high-frequency (4–8 Hz) target frames into a 1,000 ms rolling latch window capturing
- * peak threat count, max approach speed, minimum closest distance, minimum lateral passing clearance,
- * and large vehicle count so transient sub-second passes are preserved for 1 Hz DB poll ticks.
- *
- * Adheres to Rule 1.8: Constructor state initialization parity with [resetSession].
+ * Aggregates high-rate (4–8 Hz) frames into a 1,000 ms rolling latch window capturing peak threat count,
+ * spike-filtered confirmed approach speed, minimum closest distance, bounded lateral passing clearance
+ * (`<= 8.0 m` longitudinal, `<= 4.0 m` lateral), and dropout-tolerant, turn/roundabout-guarded cumulative
+ * vehicle and large-vehicle counts. Adheres to Rule 1.8 constructor parity with [resetSession].
  */
-class RadarWindowAggregator @JvmOverloads constructor(
-    private val clock: () -> Long = { System.nanoTime() / 1_000_000L }
+class RadarWindowAggregator(
+    private val clock: () -> Long,
+    private val turnStateProvider: (Long) -> RiderTurnSnapshot
 ) {
-
+    @JvmOverloads
+    constructor(clock: () -> Long = { System.nanoTime() / NANOS_PER_MS }) : this(
+        clock = clock,
+        turnStateProvider = { nowMs -> RadarPoseTrailStore.buffer.queryRecentTurnSnapshot(nowMs) }
+    )
     private val lock = Any()
 
-    private data class TimedFrame(
-        val timestampMs: Long,
-        val targets: List<RadarTarget>
+    private data class TimedTargetObservation(
+        val targetId: Int,
+        val rangeMeters: Float,
+        val confirmedApproachSpeedMps: Float
     )
-    private val frameBuffer = ArrayDeque<TimedFrame>()
+    private data class TimedFrame(
+        val timestampMs: Long, val approachingCount: Int, val observations: List<TimedTargetObservation>
+    )
+    private data class RangeSample(val timestampMs: Long, val rangeMeters: Float)
+    private data class TrackedTargetInfo(
+        var firstRangeMeters: Float,
+        var minRangeMeters: Float,
+        var lastRangeMeters: Float,
+        var lastLateralOffsetMeters: Float?,
+        var lastSeenMs: Long,
+        var frameCount: Int = 0,
+        var absentSinceMs: Long? = null,
+        var exitTurnSnapshot: RiderTurnSnapshot = RiderTurnSnapshot(),
+        val recentSpeeds: ArrayDeque<Float> = ArrayDeque(SPEED_MEDIAN_WINDOW),
+        val rangeHistory: ArrayDeque<RangeSample> = ArrayDeque(MAX_RANGE_HISTORY_SAMPLES),
+        var peakConfirmedSpeedMps: Float = 0.0f,
+        var lastConfirmedSpeedMps: Float = 0.0f,
+        var closestPassingRangeMeters: Float = Float.POSITIVE_INFINITY,
+        var passingLateralAtClosestRange: Double? = null,
+        var vehicleSizeCategory: VehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+    )
 
+    private val frameBuffer = ArrayDeque<TimedFrame>()
+    private val activeTargetInfo = mutableMapOf<Int, TrackedTargetInfo>()
     private var cumulativeVehicleCount: Int = 0
     private var cumulativeLargeVehicleCount: Int = 0
     private var latchedPassingDistance: Double? = null
     private var latchedPassingDistanceTimestampMs: Long = 0L
-
-    // Target tracking for vehicle passing hysteresis and metadata
-    private data class TrackedTargetInfo(
-        var minRange: Float,
-        var minPassingLateral: Double? = null,
-        var vehicleSizeCategory: VehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
-    )
-    private val activeTargetInfo = mutableMapOf<Int, TrackedTargetInfo>()
+    private var latchedPassApproachSpeed: Double = 0.0
+    private var latchedPassApproachSpeedTimestampMs: Long = 0L
 
     var hasReceivedData: Boolean = false
         private set
 
-    init {
-        // Enforce Rule 1.8 constructor state initialization parity
-        resetSession()
-    }
+    init { resetSession() }
 
-    /**
-     * Resets all accumulators, vehicle count, and tracking hysteresis to baseline state.
-     */
+    /** Resets all accumulators, vehicle count, and tracking hysteresis to baseline state. */
     fun resetSession() {
         synchronized(lock) {
-            frameBuffer.clear()
-            cumulativeVehicleCount = 0
-            cumulativeLargeVehicleCount = 0
-            latchedPassingDistance = null
-            latchedPassingDistanceTimestampMs = 0L
-            activeTargetInfo.clear()
+            frameBuffer.clear(); activeTargetInfo.clear()
+            cumulativeVehicleCount = 0; cumulativeLargeVehicleCount = 0
+            latchedPassingDistance = null; latchedPassingDistanceTimestampMs = 0L
+            latchedPassApproachSpeed = 0.0; latchedPassApproachSpeedTimestampMs = 0L
             hasReceivedData = false
         }
     }
 
-    /**
-     * Consumes an incoming high-rate radar target frame (4–8 Hz).
-     */
+    /** Consumes an incoming high-rate radar target frame (4–8 Hz). */
     @JvmOverloads
-    fun onTargetsUpdated(
-        targets: List<RadarTarget>,
-        nowMs: Long = clock()
-    ) {
+    fun onTargetsUpdated(targets: List<RadarTarget>, nowMs: Long = clock()) {
         synchronized(lock) {
             hasReceivedData = true
-            pruneExpiredFrames(nowMs)
-            frameBuffer.addLast(TimedFrame(nowMs, targets))
+            pruneExpiredFramesLocked(nowMs)
+            val presentTrackIds = HashSet<Int>(targets.size)
+            val observations = ArrayList<TimedTargetObservation>(targets.size)
+            var approachingCount = 0
 
-            val approachingTargets = targets.filter { it.threatLevel != ThreatLevel.NONE }
-            for (target in approachingTargets) {
-                // Update hysteresis tracking for vehicle overtaking and lateral passing clearance
-                val info = activeTargetInfo.getOrPut(target.targetId) {
-                    TrackedTargetInfo(
-                        minRange = target.rangeMeters,
-                        minPassingLateral = if (target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS &&
-                            target.lateralOffsetMeters != null
-                        ) {
-                            Math.abs(target.lateralOffsetMeters.toDouble())
-                        } else null,
-                        vehicleSizeCategory = target.vehicleSizeCategory
-                    )
-                }
-                if (target.rangeMeters < info.minRange) {
-                    info.minRange = target.rangeMeters
-                }
-                if (target.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT) {
-                    info.vehicleSizeCategory = target.vehicleSizeCategory
-                }
-
-                // Track lateral passing clearance during close passing window (y <= 3.0m)
-                if (target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS &&
-                    target.lateralOffsetMeters != null
-                ) {
-                    val lat = Math.abs(target.lateralOffsetMeters.toDouble())
-                    if (info.minPassingLateral == null || lat < info.minPassingLateral!!) {
-                        info.minPassingLateral = lat
+            for (target in targets) {
+                if (target.threatLevel != ThreatLevel.NONE) {
+                    approachingCount++
+                    presentTrackIds.add(target.targetId)
+                    observations.add(updateApproachingTargetLocked(target, nowMs))
+                } else {
+                    val existing = activeTargetInfo[target.targetId]
+                    if (existing != null) {
+                        presentTrackIds.add(target.targetId)
+                        updateTrackedNonApproachingTargetLocked(existing, target, nowMs)
                     }
                 }
             }
-
-            // Detect vehicles that completed passing:
-            // A target was tracked closing to within PASSING_THRESHOLD_METERS (e.g. <= 18m)
-            // and is no longer present in the active targets list
-            val currentTargetIds = targets.map { it.targetId }.toSet()
-            val disappearedTargetIds = activeTargetInfo.keys.filterNot { currentTargetIds.contains(it) }
-
-            for (id in disappearedTargetIds) {
-                val info = activeTargetInfo[id]
-                if (info != null && info.minRange <= PASSING_THRESHOLD_METERS) {
-                    cumulativeVehicleCount++
-                    if (info.vehicleSizeCategory == VehicleSizeCategory.TRUCK_OR_BUS) {
-                        cumulativeLargeVehicleCount++
-                    }
-                    info.minPassingLateral?.let { lat ->
-                        if (latchedPassingDistance == null ||
-                            nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS ||
-                            lat < latchedPassingDistance!!
-                        ) {
-                            latchedPassingDistance = lat
-                            latchedPassingDistanceTimestampMs = nowMs
-                        }
-                    }
-                }
-                activeTargetInfo.remove(id)
-            }
+            frameBuffer.addLast(TimedFrame(nowMs, approachingCount, observations))
+            markAbsentTargetsLocked(presentTrackIds, nowMs)
+            finalizeExpiredAbsentTracksLocked(nowMs)
         }
     }
 
-    /**
-     * Samples and latches the current 1,000 ms rolling window metrics.
-     * Prunes expired frames older than [WINDOW_DURATION_MS] (1,000 ms).
-     */
+    /** Samples and latches the current 1,000 ms rolling window metrics, finalizing expired absent tracks. */
     @JvmOverloads
     fun sampleAndResetWindow(nowMs: Long = clock()): RadarLatchedSnapshot {
         synchronized(lock) {
-            pruneExpiredFrames(nowMs)
+            pruneExpiredFramesLocked(nowMs)
+            finalizeExpiredAbsentTracksLocked(nowMs)
 
-            var maxThreats = 0
-            var minDistance: Double? = null
-            var maxSpeed = 0.0
-            var minPassingDistance: Double? = null
+            var maxThreats = 0; var minDistance: Double? = null; var maxSpeed = 0.0
 
             for (frame in frameBuffer) {
-                val approaching = frame.targets.filter { it.threatLevel != ThreatLevel.NONE }
-                if (approaching.size > maxThreats) {
-                    maxThreats = approaching.size
-                }
-                for (target in approaching) {
-                    val dist = target.rangeMeters.toDouble()
-                    if (minDistance == null || dist < minDistance) {
-                        minDistance = dist
-                    }
-                    val speed = target.approachSpeedMps.toDouble()
-                    if (speed > maxSpeed) {
-                        maxSpeed = speed
-                    }
-                    if (target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS &&
-                        target.lateralOffsetMeters != null
-                    ) {
-                        val lat = Math.abs(target.lateralOffsetMeters.toDouble())
-                        if (minPassingDistance == null || lat < minPassingDistance) {
-                            minPassingDistance = lat
-                        }
-                    }
+                if (frame.approachingCount > maxThreats) maxThreats = frame.approachingCount
+                for (obs in frame.observations) {
+                    val dist = obs.rangeMeters.toDouble()
+                    if (dist.isFinite() && (minDistance == null || dist < minDistance)) minDistance = dist
+                    val speed = obs.confirmedApproachSpeedMps.toDouble()
+                    if (speed > maxSpeed) maxSpeed = speed
                 }
             }
 
-            // Decay latched passing distance strictly after 1,000 ms window (REQ-CON-040.3)
-            if (latchedPassingDistance != null && nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS) {
-                latchedPassingDistance = null
-            }
-
-            val effectivePassingDistance = minPassingDistance ?: latchedPassingDistance
-
+            expireLatchesLocked(nowMs)
             return RadarLatchedSnapshot(
                 threatCount = maxThreats,
                 closestDistanceMeters = minDistance,
-                approachSpeedMps = maxSpeed,
+                approachSpeedMps = max(maxSpeed, latchedPassApproachSpeed),
                 vehicleCount = cumulativeVehicleCount,
-                passingDistanceMeters = effectivePassingDistance,
+                passingDistanceMeters = latchedPassingDistance,
                 largeVehicleCount = cumulativeLargeVehicleCount
             )
         }
     }
 
-    fun getVehicleCount(): Int {
-        synchronized(lock) {
-            return cumulativeVehicleCount
+    private fun expireLatchesLocked(nowMs: Long) {
+        if (latchedPassingDistance != null && nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS) {
+            latchedPassingDistance = null
+        }
+        if (latchedPassApproachSpeed > 0.0 && nowMs - latchedPassApproachSpeedTimestampMs > WINDOW_DURATION_MS) {
+            latchedPassApproachSpeed = 0.0
         }
     }
 
-    fun getLargeVehicleCount(): Int {
-        synchronized(lock) {
-            return cumulativeLargeVehicleCount
+    fun getVehicleCount(): Int = synchronized(lock) { cumulativeVehicleCount }
+
+    fun getLargeVehicleCount(): Int = synchronized(lock) { cumulativeLargeVehicleCount }
+
+    private fun updateApproachingTargetLocked(target: RadarTarget, nowMs: Long): TimedTargetObservation {
+        var info = activeTargetInfo[target.targetId]
+        if (info != null && (target.rangeMeters - info.lastRangeMeters) > RANGE_JUMP_RESET_METERS) {
+            if (info.absentSinceMs == null) info.exitTurnSnapshot = turnStateProvider(nowMs)
+            evaluateAndCompletePassLocked(info, nowMs)
+            activeTargetInfo.remove(target.targetId)
+            info = null
+        }
+        val track = info ?: TrackedTargetInfo(
+            firstRangeMeters = target.rangeMeters, minRangeMeters = target.rangeMeters,
+            lastRangeMeters = target.rangeMeters, lastLateralOffsetMeters = target.lateralOffsetMeters,
+            lastSeenMs = nowMs, vehicleSizeCategory = target.vehicleSizeCategory
+        ).also { activeTargetInfo[target.targetId] = it }
+
+        track.absentSinceMs = null; track.exitTurnSnapshot = RiderTurnSnapshot()
+        track.frameCount++; track.lastSeenMs = nowMs; track.lastRangeMeters = target.rangeMeters
+        if (target.rangeMeters < track.minRangeMeters) track.minRangeMeters = target.rangeMeters
+        track.lastLateralOffsetMeters = target.lateralOffsetMeters
+        if (target.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT) {
+            track.vehicleSizeCategory = target.vehicleSizeCategory
+        }
+        appendRangeSample(track, nowMs, target.rangeMeters)
+        val confirmedSpeed = updateConfirmedSpeed(track, target.approachSpeedMps, target.rangeMeters, nowMs)
+        captureBoundedPassingLateral(track, target, confirmedSpeed)
+        return TimedTargetObservation(target.targetId, target.rangeMeters, confirmedSpeed)
+    }
+
+    private fun updateTrackedNonApproachingTargetLocked(track: TrackedTargetInfo, target: RadarTarget, nowMs: Long) {
+        track.absentSinceMs = null; track.exitTurnSnapshot = RiderTurnSnapshot()
+        track.lastSeenMs = nowMs; track.lastRangeMeters = target.rangeMeters
+        if (target.rangeMeters < track.minRangeMeters) track.minRangeMeters = target.rangeMeters
+        track.lastLateralOffsetMeters = target.lateralOffsetMeters
+        appendRangeSample(track, nowMs, target.rangeMeters)
+        pushSpeedAndRecompute(track, 0.0f)
+    }
+
+    private fun updateConfirmedSpeed(
+        track: TrackedTargetInfo, rawSpeedMps: Float, currentRangeMeters: Float, nowMs: Long
+    ): Float {
+        if (!rawSpeedMps.isFinite() || rawSpeedMps < 0.0f || rawSpeedMps > MAX_PLAUSIBLE_APPROACH_SPEED_MPS) {
+            return track.lastConfirmedSpeedMps
+        }
+        val effectiveSpeed = applyKinematicSanityCap(track, rawSpeedMps, currentRangeMeters, nowMs)
+        val confirmed = pushSpeedAndRecompute(track, effectiveSpeed)
+        if (confirmed > track.peakConfirmedSpeedMps) track.peakConfirmedSpeedMps = confirmed
+        return confirmed
+    }
+
+    private fun applyKinematicSanityCap(
+        track: TrackedTargetInfo, reportedSpeed: Float, currentRangeMeters: Float, nowMs: Long
+    ): Float {
+        val baseline = track.rangeHistory.firstOrNull {
+            (nowMs - it.timestampMs) in MIN_KINEMATIC_BASELINE_MS..MAX_KINEMATIC_BASELINE_MS
+        } ?: return reportedSpeed
+        val dtSec = (nowMs - baseline.timestampMs) / MS_PER_SECOND
+        val kinematicRate = ((baseline.rangeMeters - currentRangeMeters) / dtSec).coerceAtLeast(0.0)
+        val ceiling = max(kinematicRate * KINEMATIC_SPEED_FACTOR + KINEMATIC_SPEED_MARGIN_MPS, KINEMATIC_FLOOR_MPS)
+        return if (reportedSpeed > ceiling) kinematicRate.toFloat() else reportedSpeed
+    }
+
+    private fun pushSpeedAndRecompute(track: TrackedTargetInfo, speedMps: Float): Float {
+        if (track.recentSpeeds.size >= SPEED_MEDIAN_WINDOW) track.recentSpeeds.removeFirst()
+        track.recentSpeeds.addLast(speedMps)
+        val confirmed = when (track.recentSpeeds.size) {
+            0, 1 -> 0.0f
+            2 -> min(track.recentSpeeds[0], track.recentSpeeds[1])
+            else -> medianOfThree(track.recentSpeeds[0], track.recentSpeeds[1], track.recentSpeeds[2])
+        }
+        track.lastConfirmedSpeedMps = confirmed
+        return confirmed
+    }
+
+    private fun captureBoundedPassingLateral(
+        track: TrackedTargetInfo, target: RadarTarget, confirmedSpeed: Float
+    ) {
+        val lat = target.lateralOffsetMeters?.let { abs(it.toDouble()) }
+        val hasHistory = track.frameCount >= MIN_PASSING_CLEARANCE_FRAMES &&
+            confirmedSpeed >= MIN_PASS_CLOSING_SPEED_MPS
+        val withinRange = target.rangeMeters.isFinite() &&
+            target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS
+        val validLat = lat != null && lat.isFinite() && lat <= MAX_PLAUSIBLE_PASSING_LATERAL_METERS
+        if (!hasHistory || !withinRange || !validLat) return
+
+        val nonNullLat = lat
+        if (target.rangeMeters < track.closestPassingRangeMeters) {
+            track.closestPassingRangeMeters = target.rangeMeters
+            track.passingLateralAtClosestRange = nonNullLat
+        } else if (target.rangeMeters == track.closestPassingRangeMeters &&
+            (track.passingLateralAtClosestRange == null || nonNullLat < track.passingLateralAtClosestRange!!)
+        ) {
+            track.passingLateralAtClosestRange = nonNullLat
         }
     }
 
-    private fun pruneExpiredFrames(nowMs: Long) {
+    private fun markAbsentTargetsLocked(presentTrackIds: Set<Int>, nowMs: Long) {
+        var cachedTurn: RiderTurnSnapshot? = null
+        for ((id, info) in activeTargetInfo) {
+            if (id in presentTrackIds) continue
+            val turn = cachedTurn ?: turnStateProvider(nowMs).also { cachedTurn = it }
+            val absentAt = info.absentSinceMs
+            if (absentAt == null) {
+                info.absentSinceMs = nowMs; info.exitTurnSnapshot = turn
+            } else {
+                if (nowMs < absentAt) info.absentSinceMs = nowMs
+                info.exitTurnSnapshot = RiderTurnSnapshot(
+                    max(info.exitTurnSnapshot.absHeadingDeltaRad, turn.absHeadingDeltaRad),
+                    max(info.exitTurnSnapshot.absSustainedYawRateRadPs, turn.absSustainedYawRateRadPs)
+                )
+            }
+        }
+    }
+
+    private fun finalizeExpiredAbsentTracksLocked(nowMs: Long) {
+        val it = activeTargetInfo.entries.iterator()
+        while (it.hasNext()) {
+            val info = it.next().value
+            val absentAt = info.absentSinceMs
+            if (absentAt != null) {
+                if (nowMs < absentAt) {
+                    info.absentSinceMs = nowMs
+                } else if (nowMs - absentAt >= DISAPPEARANCE_GRACE_MS) {
+                    evaluateAndCompletePassLocked(info, nowMs)
+                    it.remove()
+                }
+            }
+        }
+    }
+
+    private fun evaluateAndCompletePassLocked(info: TrackedTargetInfo, nowMs: Long) {
+        val hasClosingTrack = info.frameCount >= MIN_PASS_TRACK_FRAMES &&
+            (info.firstRangeMeters - info.lastRangeMeters) >= MIN_NET_APPROACH_METERS
+        val exitedClose = info.lastConfirmedSpeedMps >= MIN_PASS_CLOSING_SPEED_MPS &&
+            info.lastRangeMeters <= PASSING_THRESHOLD_METERS
+        if (!hasClosingTrack || !exitedClose || isSuppressedByRiderTurn(info)) return
+
+        cumulativeVehicleCount++
+        if (info.vehicleSizeCategory == VehicleSizeCategory.TRUCK_OR_BUS) cumulativeLargeVehicleCount++
+        info.passingLateralAtClosestRange?.let { lat ->
+            if (latchedPassingDistance == null ||
+                nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS ||
+                lat < latchedPassingDistance!!
+            ) {
+                latchedPassingDistance = lat; latchedPassingDistanceTimestampMs = nowMs
+            }
+        }
+        val passSpeed = info.peakConfirmedSpeedMps.toDouble()
+        if (passSpeed > 0.0 && (nowMs - latchedPassApproachSpeedTimestampMs > WINDOW_DURATION_MS ||
+                passSpeed > latchedPassApproachSpeed)
+        ) {
+            latchedPassApproachSpeed = passSpeed; latchedPassApproachSpeedTimestampMs = nowMs
+        }
+    }
+
+    private fun isSuppressedByRiderTurn(info: TrackedTargetInfo): Boolean {
+        val turn = info.exitTurnSnapshot
+        val isSharpTurn = turn.absHeadingDeltaRad >= TURN_GUARD_MIN_HEADING_DELTA_RAD ||
+            turn.absSustainedYawRateRadPs >= TURN_GUARD_MIN_YAW_RATE_RADPS
+        if (!isSharpTurn) return false
+        val absLat = info.lastLateralOffsetMeters?.let { abs(it) } ?: 0.0f
+        val isWideEdgeExit = info.lastRangeMeters > TURN_GUARD_LATERAL_EDGE_RANGE_METERS &&
+            absLat > TURN_GUARD_LATERAL_EDGE_OFFSET_METERS
+        return info.lastRangeMeters > TURN_GUARD_CLOSE_BYPASS_RANGE_METERS || isWideEdgeExit
+    }
+
+    private fun appendRangeSample(track: TrackedTargetInfo, nowMs: Long, rangeMeters: Float) {
+        if (!rangeMeters.isFinite()) return
+        if (track.rangeHistory.size >= MAX_RANGE_HISTORY_SAMPLES) track.rangeHistory.removeFirst()
+        track.rangeHistory.addLast(RangeSample(nowMs, rangeMeters))
+    }
+
+    private fun pruneExpiredFramesLocked(nowMs: Long) {
         val cutoff = nowMs - WINDOW_DURATION_MS
-        while (frameBuffer.isNotEmpty() && frameBuffer.first().timestampMs < cutoff) {
-            frameBuffer.removeFirst()
-        }
+        while (frameBuffer.isNotEmpty() && frameBuffer.first().timestampMs < cutoff) frameBuffer.removeFirst()
     }
+
+    private fun medianOfThree(a: Float, b: Float, c: Float): Float = max(min(a, b), min(max(a, b), c))
 
     companion object {
-        /** Sliding window duration for metric latching (1,000 ms). */
-        const val WINDOW_DURATION_MS = 1000L
-
-        /** Distance threshold under which a closing vehicle is classified as an overtaken vehicle upon exit. */
-        const val PASSING_THRESHOLD_METERS = 18.0f
-
-        /** Longitudinal distance threshold under which lateral offset is latched as passing clearance. */
-        const val CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS = 3.0f
+        const val WINDOW_DURATION_MS = 1_000L
+        const val DISAPPEARANCE_GRACE_MS = 1_200L
+        const val PASSING_THRESHOLD_METERS = 10.0f
+        const val MIN_PASS_TRACK_FRAMES = 3
+        const val MIN_NET_APPROACH_METERS = 6.0f
+        const val MIN_PASS_CLOSING_SPEED_MPS = 1.5f
+        const val CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS = 8.0f
+        const val MAX_PLAUSIBLE_PASSING_LATERAL_METERS = 4.0
+        const val MAX_PLAUSIBLE_APPROACH_SPEED_MPS = 55.0f
+        const val RANGE_JUMP_RESET_METERS = 25.0f
+        val TURN_GUARD_MIN_HEADING_DELTA_RAD: Double = Math.toRadians(25.0)
+        const val TURN_GUARD_MIN_YAW_RATE_RADPS = 0.35
+        const val TURN_GUARD_CLOSE_BYPASS_RANGE_METERS = 5.5f
+        const val TURN_GUARD_LATERAL_EDGE_RANGE_METERS = 3.5f
+        const val TURN_GUARD_LATERAL_EDGE_OFFSET_METERS = 3.5f
+        private const val SPEED_MEDIAN_WINDOW = 3
+        private const val MIN_PASSING_CLEARANCE_FRAMES = 2
+        private const val MAX_RANGE_HISTORY_SAMPLES = 16
+        private const val MIN_KINEMATIC_BASELINE_MS = 400L
+        private const val MAX_KINEMATIC_BASELINE_MS = 2_000L
+        private const val KINEMATIC_SPEED_FACTOR = 2.0
+        private const val KINEMATIC_SPEED_MARGIN_MPS = 8.0
+        private const val KINEMATIC_FLOOR_MPS = 20.0
+        private const val NANOS_PER_MS = 1_000_000L
+        private const val MS_PER_SECOND = 1_000.0
     }
 }

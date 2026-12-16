@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.banalservice.devices.radar
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -28,15 +29,20 @@ import org.junit.Test
 
 /**
  * Unit test suite verifying 1,000 ms rolling window latching, Rule 1.8 constructor parity,
- * and passing vehicle counting hysteresis in RadarWindowAggregator (TST-CON-028.3, REQ-CON-028.5).
+ * dropout-tolerant & turn-guarded passing hysteresis, spike-resistant speed confirmation,
+ * and bounded lateral passing clearance in [RadarWindowAggregator] (`TST-CON-028.3`, `TST-CON-030.4`).
  */
 class RadarWindowAggregatorTest {
 
+    private var simTimeMs = 1_000L
+    private var simTurn = RiderTurnSnapshot()
     private lateinit var aggregator: RadarWindowAggregator
 
     @Before
     fun setUp() {
-        aggregator = RadarWindowAggregator()
+        simTimeMs = 1_000L
+        simTurn = RiderTurnSnapshot()
+        aggregator = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { simTurn })
     }
 
     @Test
@@ -50,7 +56,6 @@ class RadarWindowAggregatorTest {
         assertEquals(0.0, snapshot.approachSpeedMps, 0.001)
         assertEquals(0, snapshot.vehicleCount)
 
-        // After updating and resetting, state must match constructor baseline
         aggregator.onTargetsUpdated(listOf(RadarTarget(1, 30f, 6f, ThreatLevel.APPROACHING)))
         assertTrue(aggregator.hasReceivedData)
 
@@ -60,36 +65,30 @@ class RadarWindowAggregatorTest {
     }
 
     @Test
-    fun testWindowAggregator_latchesPeakSpeedAndMinDistanceOverWindow() {
-        var simulatedTime = 1000L
-        val agg = RadarWindowAggregator { simulatedTime }
+    fun testWindowAggregator_latchesConfirmedPeakSpeedAndMinDistanceOverWindow() {
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 70f, 5f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(
+                RadarTarget(1, 45f, 9f, ThreatLevel.APPROACHING),
+                RadarTarget(2, 85f, 4f, ThreatLevel.APPROACHING)
+            )
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(
+                RadarTarget(1, 30f, 9f, ThreatLevel.APPROACHING),
+                RadarTarget(2, 60f, 5f, ThreatLevel.APPROACHING)
+            )
+        )
 
-        // High-rate frame 1
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(1, 70f, 5f, ThreatLevel.APPROACHING)
-        ))
-
-        // High-rate frame 2 (closer, faster)
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(1, 45f, 9f, ThreatLevel.APPROACHING),
-            RadarTarget(2, 85f, 4f, ThreatLevel.APPROACHING)
-        ))
-
-        // High-rate frame 3 (closer, slower)
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(1, 30f, 7f, ThreatLevel.APPROACHING),
-            RadarTarget(2, 60f, 5f, ThreatLevel.APPROACHING)
-        ))
-
-        // 1 Hz sample tick
-        val tick1 = agg.sampleAndResetWindow()
+        val tick1 = aggregator.sampleAndResetWindow()
         assertEquals(2, tick1.threatCount)
         assertEquals(30.0, tick1.closestDistanceMeters!!, 0.001)
         assertEquals(9.0, tick1.approachSpeedMps, 0.001)
 
-        // Consecutive 1 Hz tick without incoming frames should reset window
-        simulatedTime += 1001L
-        val tick2 = agg.sampleAndResetWindow()
+        simTimeMs += 1_001L
+        val tick2 = aggregator.sampleAndResetWindow()
         assertEquals(0, tick2.threatCount)
         assertNull(tick2.closestDistanceMeters)
         assertEquals(0.0, tick2.approachSpeedMps, 0.001)
@@ -97,190 +96,305 @@ class RadarWindowAggregatorTest {
 
     @Test
     fun testRollingWindow_retainsBurstsAcrossSubSecondPacketsUntilOneSecondDecay() {
-        var currentTime = 1000L
-        val agg = RadarWindowAggregator { currentTime }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 10.0f, 14.5f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 4.2f, 14.5f, ThreatLevel.APPROACHING)))
+        val burstTs = simTimeMs
 
-        // Packet 1 at t = 1000ms: passing car at 4.2m, 14.5 m/s
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(1, 4.2f, 14.5f, ThreatLevel.APPROACHING)
-        ))
+        // Intermediate clear packet 125 ms later
+        simTimeMs = burstTs + 125L
+        aggregator.onTargetsUpdated(emptyList())
+        val snap125 = aggregator.sampleAndResetWindow()
+        assertEquals(1, snap125.threatCount)
+        assertEquals(4.2, snap125.closestDistanceMeters!!, 0.001)
+        assertEquals(14.5, snap125.approachSpeedMps, 0.001)
 
-        // Intermediate clear packet 2 at t = 1125ms (125ms later, 8 Hz rate)
-        currentTime = 1125L
-        agg.onTargetsUpdated(emptyList())
+        // 500 ms after burst
+        simTimeMs = burstTs + 500L
+        aggregator.onTargetsUpdated(emptyList())
+        val snap500 = aggregator.sampleAndResetWindow()
+        assertEquals(1, snap500.threatCount)
+        assertEquals(4.2, snap500.closestDistanceMeters!!, 0.001)
+        assertEquals(14.5, snap500.approachSpeedMps, 0.001)
 
-        // Sample at t = 1125ms: car metrics MUST be preserved by the 1,000 ms rolling window!
-        val snap1125 = agg.sampleAndResetWindow()
-        assertEquals("Peak threat count must be preserved across intermediate clear packet", 1, snap1125.threatCount)
-        assertEquals(4.2, snap1125.closestDistanceMeters!!, 0.001)
-        assertEquals(14.5, snap1125.approachSpeedMps, 0.001)
-
-        // Intermediate clear packet 3 at t = 1500ms (500ms after burst, 1 Hz DB poll tick)
-        currentTime = 1500L
-        agg.onTargetsUpdated(emptyList())
-        val snap1500 = agg.sampleAndResetWindow()
-        assertEquals("1 Hz DB poll at +500ms must still capture the passing vehicle", 1, snap1500.threatCount)
-        assertEquals(4.2, snap1500.closestDistanceMeters!!, 0.001)
-        assertEquals(14.5, snap1500.approachSpeedMps, 0.001)
-
-        // Road clear expires after full 1,000 ms window: at t = 2001ms
-        currentTime = 2001L
-        agg.onTargetsUpdated(emptyList())
-        val snap2001 = agg.sampleAndResetWindow()
-        assertEquals("Threat count must decay to 0 after 1,000 ms window expires", 0, snap2001.threatCount)
-        assertNull("Closest distance must transition to null after road clears", snap2001.closestDistanceMeters)
-        assertEquals("Approach speed must decay to 0.0 after road clears", 0.0, snap2001.approachSpeedMps, 0.001)
+        // Road clear expires after full 1,000 ms window (before 1,200 ms grace expiry)
+        simTimeMs = burstTs + 1_001L
+        aggregator.onTargetsUpdated(emptyList())
+        val snap1001 = aggregator.sampleAndResetWindow()
+        assertEquals(0, snap1001.threatCount)
+        assertNull(snap1001.closestDistanceMeters)
+        assertEquals(0.0, snap1001.approachSpeedMps, 0.001)
     }
 
     @Test
     fun testResetSession_clearsBufferedFramesImmediately() {
-        var currentTime = 1000L
-        val agg = RadarWindowAggregator { currentTime }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 20f, 10f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 15f, 10f, ThreatLevel.APPROACHING)))
+        assertEquals(1, aggregator.sampleAndResetWindow().threatCount)
 
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(1, 15f, 10f, ThreatLevel.APPROACHING)
-        ))
-        assertEquals(1, agg.sampleAndResetWindow().threatCount)
-
-        agg.resetSession()
-        val postReset = agg.sampleAndResetWindow()
+        aggregator.resetSession()
+        val postReset = aggregator.sampleAndResetWindow()
         assertEquals(0, postReset.threatCount)
         assertNull(postReset.closestDistanceMeters)
         assertEquals(0.0, postReset.approachSpeedMps, 0.001)
-        assertEquals(0, agg.getVehicleCount())
+        assertEquals(0, aggregator.getVehicleCount())
     }
 
     @Test
-    fun testVehicleCounter_incrementsOnPassingHysteresis() {
-        // Vehicle 1 approaches from 50m to 12m (<= 18m threshold)
-        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 50f, 8f, ThreatLevel.APPROACHING)))
-        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 25f, 8f, ThreatLevel.APPROACHING)))
-        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 10f, 8f, ThreatLevel.APPROACHING)))
+    @Tst("TST-CON-030.4")
+    fun testVehicleCounter_dropoutGraceWindowAndLastSeenPassQualification() {
+        // Vehicle 1 approaches from 80 m -> 5 m with 2-frame (250 ms) dropout mid-approach
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 80f, 10f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 40f, 10f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 12f, 10f, ThreatLevel.APPROACHING)))
+        // 2-frame dropout (250 ms < 1,200 ms grace window)
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        assertEquals("Dropout within grace window must not count prematurely", 0, aggregator.getVehicleCount())
 
-        assertEquals("Vehicle has not yet completed pass", 0, aggregator.getVehicleCount())
+        // Vehicle 1 reappears at 5 m and then exits cleanly
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(1, 5f, 10f, ThreatLevel.APPROACHING)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        assertEquals("Vehicle has not yet exceeded grace window", 0, aggregator.getVehicleCount())
 
-        // Vehicle 1 passes cyclist and disappears from active target list
+        // Advance past 1,200 ms disappearance grace window -> counted strictly ONCE
+        simTimeMs += 1_250L
+        val postPass = aggregator.sampleAndResetWindow()
+        assertEquals(1, aggregator.getVehicleCount())
+        assertEquals("Confirmed pass speed must be latched for 1,000 ms", 10.0, postPass.approachSpeedMps, 0.01)
+
+        // Vehicle 2 approaches to 14 m (> 10 m final-range ceiling) and turns off -> NOT counted
+        simTimeMs += 2_000L
+        for (r in floatArrayOf(60f, 35f, 14f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(2, r, 6f, ThreatLevel.APPROACHING)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Vehicle disappearing at 14 m (> 10 m) must not count", 1, aggregator.getVehicleCount())
+
+        // Vehicle 3 approaches closely (8 m -> 6 m -> 4 m, net 4 m < 6 m) -> NOT counted
+        for (r in floatArrayOf(8f, 6f, 4f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(3, r, 4f, ThreatLevel.APPROACHING)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Track with < 6 m net range closure must not count", 1, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testTurnOffRoundaboutSlowFollowerAndTrackedNoneTransition_rejectedWhileCloseAndStraightPassCounted() {
+        // (a) Car following 14 m -> 7.5 m while rider turns 90 deg -> suppressed by turn guard
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(35.0), absSustainedYawRateRadPs = 0.45)
+        for (r in floatArrayOf(20f, 14f, 10f, 7.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(10, r, 5f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        // Rider straightens out during grace window, but turn snapshot captured at exit must still suppress!
+        simTurn = RiderTurnSnapshot()
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Turn-off follower exiting at 7.5 m during 35 deg turn must be suppressed", 0, aggregator.getVehicleCount())
+
+        // (b) Slow roundabout followers (< 1.5 m/s) -> rejected
+        for (r in floatArrayOf(15f, 12f, 8f, 4f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(11, r, 1.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Slow < 1.5 m/s follower must not increment vehicle count", 0, aggregator.getVehicleCount())
+
+        // (c) Gate 3 Safeguard #1: Already-tracked approaching car slows to matching speed (ThreatLevel.NONE) in roundabout -> NOT counted
+        for (r in floatArrayOf(25f, 16f, 9f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(12, r, 6.0f, ThreatLevel.APPROACHING)))
+            simTimeMs += 125L
+        }
+        // Car matches rider speed (speedY == 0 -> ThreatLevel.NONE) for 3 frames then exits
+        for (r in floatArrayOf(9f, 9f, 9.2f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(12, r, 0.0f, ThreatLevel.NONE)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Tracked car slowing to ThreatLevel.NONE (0 m/s) before exit must not count", 0, aggregator.getVehicleCount())
+
+        // (d) Stationary / receding clutter (brand-new ThreatLevel.NONE within 18 m) -> NOT counted
+        for (r in floatArrayOf(15f, 10f, 5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(13, r, 0.0f, ThreatLevel.NONE)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Stationary/receding clutter must never increment vehicle count", 0, aggregator.getVehicleCount())
+
+        // (e) Straight-road genuine overtake exiting at 7.5 m -> COUNTED
+        simTurn = RiderTurnSnapshot()
+        for (r in floatArrayOf(30f, 20f, 12f, 7.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(14, r, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.4f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Genuine straight-road overtake exiting at 7.5 m must count", 1, aggregator.getVehicleCount())
+
+        // (f) Genuine close overtake (<= 5.5 m) during a turn -> COUNTED
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(35.0), absSustainedYawRateRadPs = 0.45)
+        for (r in floatArrayOf(25f, 15f, 8f, 3.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(15, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Genuine close <= 5.5 m overtake during a curve must still count", 2, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testSpeedSpikeFiltering_rejectsUncorroborated1FrameAndKinematicallyInconsistentGlitches() {
+        // 1. Standalone 1-frame 40.5 m/s ghost track -> rejected (0.0 m/s)
+        aggregator.onTargetsUpdated(listOf(RadarTarget(99, 50f, 40.5f, ThreatLevel.FAST_APPROACHING)))
+        assertEquals(0.0, aggregator.sampleAndResetWindow().approachSpeedMps, 0.001)
+        simTimeMs += 1_500L
         aggregator.onTargetsUpdated(emptyList())
 
-        assertEquals("Vehicle 1 pass completed", 1, aggregator.getVehicleCount())
+        // 2. Normal 10 m/s car with isolated 1-frame 40.5 m/s Doppler spike -> remains 10.0 m/s
+        val ranges = floatArrayOf(50f, 48.75f, 47.5f, 46.25f, 45.0f, 43.75f, 42.5f)
+        val speeds = floatArrayOf(10f, 10f, 40.5f, 10f, 10f, 40.5f, 40.5f) // last two also fail kinematic baseline (~10 m/s)
+        for (i in ranges.indices) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(20, ranges[i], speeds[i], ThreatLevel.APPROACHING)))
+            simTimeMs += 125L
+        }
+        val snap = aggregator.sampleAndResetWindow()
+        assertEquals("Isolated & kinematically inconsistent 40.5 m/s glitches must not poison speed", 10.0, snap.approachSpeedMps, 0.5)
+    }
 
-        // Vehicle 2 approaches to 40m but turns off / aborts (> 18m threshold)
-        aggregator.onTargetsUpdated(listOf(RadarTarget(2, 60f, 5f, ThreatLevel.APPROACHING)))
-        aggregator.onTargetsUpdated(listOf(RadarTarget(2, 40f, 4f, ThreatLevel.APPROACHING)))
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPassingDistanceAndLargeVehicleCount_boundedClearanceAndClosestRangeLatch() {
+        // 1. Stray target at 7.0 m lateral offset (> 4.0 m cap) must be ignored in both window and post-pass latch
+        for (r in floatArrayOf(30f, 15f, 5f)) {
+            aggregator.onTargetsUpdated(
+                listOf(RadarTarget(1, r, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = 7.0f, vehicleSizeCategory = VehicleSizeCategory.CAR))
+            )
+            simTimeMs += 125L
+        }
+        assertNull("Stray 7.0 m lateral offset must be ignored", aggregator.sampleAndResetWindow().passingDistanceMeters)
         aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_300L
+        assertNull(aggregator.sampleAndResetWindow().passingDistanceMeters)
+        assertEquals(1, aggregator.getVehicleCount())
 
-        assertEquals("Aborted approach must not increment vehicle count", 1, aggregator.getVehicleCount())
-    }
-
-    @Test
-    fun testPassingDistanceAndLargeVehicleCount_latchesLateralClearanceAndIncrementsLargeVehicleCount() {
-        var simulatedTime = 1000L
-        val agg = RadarWindowAggregator { simulatedTime }
-        assertEquals(0, agg.getLargeVehicleCount())
-
-        // 1. Large truck approaches and passes at 1.35m lateral clearance (y <= 3.0m)
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(
-                targetId = 1,
-                rangeMeters = 50f,
-                approachSpeedMps = 15f,
-                threatLevel = ThreatLevel.APPROACHING,
-                lateralOffsetMeters = -1.6f,
-                vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
-            )
-        ))
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(
-                targetId = 1,
-                rangeMeters = 2.5f,
-                approachSpeedMps = 15f,
-                threatLevel = ThreatLevel.APPROACHING,
-                lateralOffsetMeters = -1.4f,
-                vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
-            )
-        ))
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(
-                targetId = 1,
-                rangeMeters = 1.5f,
-                approachSpeedMps = 15f,
-                threatLevel = ThreatLevel.APPROACHING,
-                lateralOffsetMeters = -1.35f,
-                vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
-            )
-        ))
-
-        // 1 Hz sample tick must latch minimum passing clearance observed during pass (1.35m)
-        val tick1 = agg.sampleAndResetWindow()
-        assertEquals(1.35, tick1.passingDistanceMeters!!, 0.001)
-
-        // Target finishes passing and exits radar tracking field
-        agg.onTargetsUpdated(emptyList())
-        assertEquals(1, agg.getVehicleCount())
-        assertEquals(1, agg.getLargeVehicleCount())
-
-        // 2. Standard car approaches and passes at 2.1m lateral clearance
-        simulatedTime += 1500L
-        agg.onTargetsUpdated(listOf(
-            RadarTarget(
-                targetId = 2,
-                rangeMeters = 2.0f,
-                approachSpeedMps = 12f,
-                threatLevel = ThreatLevel.APPROACHING,
-                lateralOffsetMeters = -2.1f,
-                vehicleSizeCategory = VehicleSizeCategory.CAR
-            )
-        ))
-        val tick2 = agg.sampleAndResetWindow()
-        assertEquals(2.1, tick2.passingDistanceMeters!!, 0.001)
-
-        agg.onTargetsUpdated(emptyList())
-        assertEquals(2, agg.getVehicleCount())
-        assertEquals("Car must not increment large vehicle count", 1, agg.getLargeVehicleCount())
-    }
-
-    /**
-     * TST-CON-040.3: Rolling Window Latch Preservation Test.
-     * Verifies that latched passing clearance persists across sub-second frames and decays after 1,000 ms.
-     */
-    @Test
-    fun testRollingWindow_preservesLatchedPassingDistanceAcrossSubSecondSamplesUntilDecay() {
-        var currentTime = 1000L
-        val agg = RadarWindowAggregator { currentTime }
-
-        // Target 1 approaches with lateral clearance at t = 1000 ms
-        agg.onTargetsUpdated(
-            listOf(
-                RadarTarget(
-                    targetId = 1,
-                    rangeMeters = 2.0f,
-                    approachSpeedMps = 15f,
-                    threatLevel = ThreatLevel.APPROACHING,
-                    lateralOffsetMeters = 1.5f
-                )
-            ),
-            nowMs = currentTime
+        // 2. Large truck pulling out from 0.0 m behind at 8 m to -1.4 m at 5 m exit -> latches 1.4 m (not 0.0 m!) & increments large count
+        simTimeMs += 1_500L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(2, 40f, 15f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
         )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(2, 8.0f, 15f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(2, 5.0f, 15f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -1.4f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        val tickTruck = aggregator.sampleAndResetWindow()
+        assertNull("In-progress track must NOT emit passing clearance before qualified pass completion", tickTruck.passingDistanceMeters)
 
-        // Target exits at t = 1125 ms (completed pass)
-        currentTime = 1125L
-        agg.onTargetsUpdated(emptyList(), nowMs = currentTime)
-        assertEquals(1, agg.getVehicleCount())
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_200L
+        val postTruck = aggregator.sampleAndResetWindow()
+        assertEquals(2, aggregator.getVehicleCount())
+        assertEquals(1, aggregator.getLargeVehicleCount())
+        assertEquals(1.4, postTruck.passingDistanceMeters!!, 0.001)
 
-        // Sample at t = 1125 ms (immediate frame upon exit): passing clearance must be non-null
-        val snap1125 = agg.sampleAndResetWindow(nowMs = currentTime)
-        assertNotNull("Passing distance must be non-null immediately upon target exit", snap1125.passingDistanceMeters)
-        assertEquals(1.5, snap1125.passingDistanceMeters!!, 0.001)
+        // Latch decays strictly after 1,000 ms window (REQ-CON-032.22)
+        simTimeMs += 500L
+        assertEquals(1.4, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.001)
+        simTimeMs += 501L
+        assertNull("Latched passing distance must decay strictly after 1,000 ms", aggregator.sampleAndResetWindow().passingDistanceMeters)
+    }
 
-        // Sample at t = 1500 ms (intermediate 8 Hz / 1 Hz DB poll frame): must remain preserved!
-        currentTime = 1500L
-        val snap1500 = agg.sampleAndResetWindow(nowMs = currentTime)
-        assertNotNull("Passing distance must persist across intermediate sub-second frames", snap1500.passingDistanceMeters)
-        assertEquals(1.5, snap1500.passingDistanceMeters!!, 0.001)
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPassingDistance_deferredUntilQualifiedPass_guardsLatePulloutTurnSuppressedAndConvoy() {
+        // (a) Late-pullout car sampled on 1-Hz tick at 8.0 m / 0.0 m before pulling out to -1.6 m at 5.0 m
+        aggregator.onTargetsUpdated(listOf(RadarTarget(30, 30.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(30, 8.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        assertNull("Late-pullout car at 8.0 m / 0.0 m must not emit premature 0.0 m clearance", aggregator.sampleAndResetWindow().passingDistanceMeters)
 
-        // Road clear expires after full 1,000 ms window: at t = 2126 ms (> 1000 ms after exit at 1125 ms)
-        currentTime = 2126L
-        val snap2126 = agg.sampleAndResetWindow(nowMs = currentTime)
-        assertNull("Passing distance must decay to null after 1,000 ms window expires", snap2126.passingDistanceMeters)
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(30, 5.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapLatePullout = aggregator.sampleAndResetWindow()
+        assertEquals(1, aggregator.getVehicleCount())
+        assertEquals("Qualified late-pullout pass must latch final 1.6 m clearance (not 0.0 m)", 1.6, snapLatePullout.passingDistanceMeters!!, 0.001)
+
+        // Wait for latch decay before scenario (b)
+        simTimeMs += 1_100L
+        assertNull(aggregator.sampleAndResetWindow().passingDistanceMeters)
+
+        // (b) Turn-suppressed follower at 7.5 m / 0.0 m must never emit clearance during approach or after suppression
+        simTurn = RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(35.0), absSustainedYawRateRadPs = 0.45)
+        for (r in floatArrayOf(20.0f, 12.0f, 7.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(31, r, 6.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+            assertNull("Turn-suppressed follower must not emit premature clearance while approaching", aggregator.sampleAndResetWindow().passingDistanceMeters)
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertNull("Turn-suppressed follower must not emit clearance after grace expiry", aggregator.sampleAndResetWindow().passingDistanceMeters)
+        assertEquals("Turn-suppressed follower must not increment vehicle count", 1, aggregator.getVehicleCount())
+
+        // (c) 2-car convoy: Car 1 completes pass with 1.8 m latched clearance while Car 2 is directly behind at 7.5 m / 0.0 m
+        simTurn = RiderTurnSnapshot()
+        simTimeMs += 1_100L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(40, 30.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(40, 14.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.8f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(40, 4.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.8f)))
+        simTimeMs += 125L
+        // Car 1 exits while Car 2 approaches in the lane behind
+        aggregator.onTargetsUpdated(listOf(RadarTarget(41, 25.0f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 600L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(41, 14.0f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 650L
+        // Car 1's 1,200 ms grace expires now while Car 2 is directly behind at 7.5 m / 0.0 m
+        aggregator.onTargetsUpdated(listOf(RadarTarget(41, 7.5f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        val snapConvoy = aggregator.sampleAndResetWindow()
+        assertEquals(2, aggregator.getVehicleCount())
+        assertEquals("Car 2 in-progress at 7.5 m / 0.0 m must NOT override Car 1's 1.8 m latched clearance", 1.8, snapConvoy.passingDistanceMeters!!, 0.001)
+
+        // Car 2 then pulls out to -1.5 m at 3.5 m and completes its pass
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(41, 3.5f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapCar2 = aggregator.sampleAndResetWindow()
+        assertEquals(3, aggregator.getVehicleCount())
+        assertEquals("Car 2 qualified pass must latch 1.5 m clearance", 1.5, snapCar2.passingDistanceMeters!!, 0.001)
     }
 }

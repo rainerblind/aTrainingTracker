@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.114  
+**Version**: 1.0.116  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1146,25 +1146,37 @@
 **Invariants**: Zero out-of-span linear extrapolation; 60s decimation decorrelation; 100% 9-language localization parity; zero card rendering for non-HRV workouts.
 
 ### REQ-RAD-005: Workout Traffic Persistence, Session Totals & Aftermath Summary Card [Verified]
+- **Target Release**: `V5.0.0`
 - **Tests**: `TST-RAD-005`
 - **System Requirement(s)**: `SYSREQ-TRK-006`, `SYSREQ-TRK-007`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Implementation**: `WorkoutExportHeader.kt`, `WorkoutRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `RadarTrafficSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `strings.xml`
-- **Rationale**: Cyclists reviewing rides recorded with cycling rearview radar require post-workout traffic analytics detailing total vehicles passed, traffic density, and peak vehicle speeds. The system SHALL persist 1 Hz scalar radar samples, compute session traffic extrema, and render a dedicated Traffic Summary Card in Workout Details with 100% 9-language localization parity without requiring database schema migrations.
+- **Implementation**: `WorkoutExportHeader.kt`, `WorkoutRepository.kt`, `RadarTrafficSummaryCalculator.kt`, `WorkoutSummariesDatabaseManager.java`, `RadarTrafficSummaryCard.kt`, `WorkoutDetailTabbedContent.kt`, `strings.xml`
+- **Rationale**: Cyclists reviewing rides recorded with cycling rearview radar require accurate post-workout traffic analytics detailing total vehicles passed, traffic density, spike-resistant peak speeds, event-based high-threat passes, and plausible passing clearances rendered in Workout Details with 100% 9-language localization parity and zero SQLite schema migrations (`ATT-5088`, `ATT-10551`, Parent Epic `ATT-1286`).
 - **Description**:
-  1. *Sample Streaming & Persistence*: `WorkoutSampleRecord` in `WorkoutExportHeader.kt` and `WorkoutRepository.streamSamples()` SHALL expose latched 1 Hz radar metrics (`radarThreatCount: Int?`, `radarClosestDistanceM: Double?`, `radarApproachSpeedMps: Double?`, `radarVehicleCount: Int?`) populated from `WorkoutSamples.db` with zero SQLite schema migrations (`DB_VERSION` unchanged).
-  2. *Session Traffic Extrema*: The system SHALL aggregate session traffic extrema (`RadarTrafficSummary`): total vehicles passed, traffic density (vehicles/km and vehicles/hour), max approach speed, max absolute vehicle speed ($v_{\text{rider}} + v_{\text{approach}}$), and high-threat passes.
-  3. *Aftermath Traffic Summary Card*: `RadarTrafficSummaryCard.kt` SHALL render conditionally in `WorkoutDetailTabbedContent.kt` (`DETAILS`) when radar data is present. The card SHALL display key metrics (total vehicles, density per km/h, max closing speed, high-threat passes) localized across all 9 supported locales (EN, DE, ES, FR, IT, JA, NL, PL, PT). Non-radar workouts SHALL omit the card with zero layout shifts or performance overhead.
+  - **REQ-RAD-005.1** (*Sample Streaming & Zero-Migration Persistence*): `WorkoutSampleRecord` and `WorkoutRepository.streamSamples()` SHALL expose latched 1-Hz radar metrics (`radarThreatCount`, `radarClosestDistanceM`, `radarApproachSpeedMps`, `radarVehicleCount`, `radarPassingDistanceM`, `radarLargeVehicleCount`) from `WorkoutSamples.db` with zero SQLite schema migrations (`DB_VERSION` unchanged).
+  - **REQ-RAD-005.2.1** (*Session Totals, Density & Spike-Resistant Speeds*): Post-workout traffic aggregation (`RadarTrafficSummary`) SHALL compute total passed vehicles, traffic density (`vehiclesPerKm`, `vehiclesPerHour`), heavy-vehicle count, max approach speed, and max absolute vehicle speed ($v_{\text{rider}} + v_{\text{approach}}$) while rejecting non-finite, implausible (`> 55.0 m/s`), and isolated uncorroborated single-sample (`>= 35.0 m/s` flanked by `< 15.0 m/s`) speed spikes.
+  - **REQ-RAD-005.2.2** (*Event-Based High-Threat Pass Count*): Post-workout traffic aggregation SHALL compute `highThreatPassCount` by counting distinct `radarVehicleCount` overtaking increments associated with a fast closing speed (`radarApproachSpeedMps >= 15.0 m/s`, retaining approach speed across up to `4` clear samples for disappearance-grace alignment) rather than counting 1-Hz ticks with `radarThreatCount > 1`.
+  - **REQ-RAD-005.2.3** (*Plausible Passing Clearance & Close-Pass Counting*): Post-workout traffic aggregation SHALL restrict `minPassingDistanceM` and `closePassCount` (`< closePassThresholdM`) to finite plausible lateral passing clearances (`0.0 <= passingDistanceM <= 4.0 m`), ignoring stray `> 4.0 m` lateral samples.
+  - **REQ-RAD-005.3** (*Aftermath Traffic Summary Card & Non-Radar Omission*): `RadarTrafficSummaryCard` SHALL render in Workout Details strictly when radar pass data is present (`totalVehicles > 0`) localized across all 9 canonical locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) and omit the card with zero layout shift on non-radar workouts.
+
+### Requirement Archaeology & Chesterton's Fence Audit
+1. *Original Requirement ID & Target*: `REQ-RAD-005` (`docs/requirements/req_aftermath_periods.md`), targeting `WorkoutRepository.kt` (`computeRadarTrafficSummaryFromSamples`).
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-5088` (`624bea5e`) with `radarThreatCount > 1` as a proxy for `highThreatPassCount` and unfiltered sample extrema; extended with passing clearance and heavy vehicles in `ATT-5096` and metric/imperial speed formatting in `ATT-8440`.
+3. *Root Reason for Existing Formulation*: Early V1-only traffic summaries lacked per-pass event correlation and lateral plausibility bounds before RearVue 820 rides exposed simultaneous slow cars inflating `highThreatPassCount`, stray `7.0 m` lateral offsets, and `40.5 m/s` single-frame Doppler glitches.
+4. *Preservation of Core Invariants*: Preserves zero SQLite schema migrations, `RadarTrafficSummary` data model fields, `RadarTrafficSummaryCard` conditional rendering and 9-language localization parity, `WorkoutDataMapper.resolveRadarTrafficSummary`, and `RadarTrafficSummaryFormatter` Strava export compatibility.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* a workout recorded with active radar telemetry,
-• *When* the workout is opened in Workout Details,
-• *Then* `RadarTrafficSummaryCard` renders total vehicles, traffic density, and peak speeds in the active locale.
+• *Given* recorded samples with 2 slow cars (`8 m/s`) visible simultaneously for 10 s, 1 fast car (`18 m/s`) overtaking, and a stray `7.0 m` lateral sample alongside a real `1.4 m` overtake,
+• *When* `computeRadarTrafficSummaryFromSamples()` computes `RadarTrafficSummary`,
+• *Then* `highThreatPassCount == 1` (not `10`) and `minPassingDistanceM == 1.4` (not `7.0`).
+• *Given* recorded samples containing an isolated 1-tick `40.5 m/s` speed spike flanked by `< 15.0 m/s` ticks alongside genuine `10 m/s` approaching cars,
+• *When* `computeRadarTrafficSummaryFromSamples()` runs,
+• *Then* the isolated glitch is rejected and `maxApproachSpeedMps` reflects the genuine `10 m/s` speed.
 • *Given* a workout recorded without a radar sensor,
 • *When* opening Workout Details,
-• *Then* `RadarTrafficSummaryCard` is gracefully omitted without layout shift or error.
+• *Then* `RadarTrafficSummaryCard` is omitted without layout shift or error.
 
 **Invariants**: Zero SQLite schema migration; 100% 9-language localization parity; zero overhead or UI display for non-radar rides.
 
@@ -2874,3 +2886,5 @@
 | `1.0.112` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Added `[Planned]` `REQ-WKO-045` (`.1`–`.3`, `REQ-PRO-161` `Q1`–`Q5` compliant, refining `REQ-WKO-042.3` with Chesterton's Fence preserving `ErtsPostWorkoutRecomputer` / `REQ-FIL-045.1`) for cadence- and movement-aware retroactive pause filtering on sparse/smart-recorded GPX/FIT/TCX sample streams (`N/A - 0 string changes`). |
 | `1.0.113` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Promoted `REQ-WKO-045` (`.1`–`.3`) to `[Verified]` following implementation in `SampleGapPauseDetector.kt`, `24/24` targeted unit tests PASS (`WorkoutPauseModelsAndDetectorTest` `12/12`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseRepositoryTest` `6/6`, `0` compiler warnings on modified files), and `N/A - 0 string changes`. |
 | `1.0.114` | 2026-12-16 | Lane 1 Author (`ATT-10558`, `--as agent1`) | `ATT-10558` | Refined and verified (`[Verified]`) `REQ-SPT-007.5`: captured exact reverse-chronological per-cluster `workoutIds` (`SportingJourneyInsightModels`, `SportingJourneySpatialQueries`), added `workoutIds`/`workoutIdsLabel` filter dimension with JSON round-trip & single-line dismissible M3 chip (`WorkoutFilterCriteria`, `ActiveFilterChipsRow`, `RemovableFilterChip`), branched Polar Radar readout drill-down (`1×` single workout detail via `OpenInNew` vs `> 1×` filtered Workouts list via `FormatListBulleted` & `NavRoutes.workouts(pushed = true)` in `SportingJourneyPolarRadarCanvas`, `SportingJourneyHomeTurfSection`, `SportingJourneyScreen`, `ATrainingTrackerApp`), and 9-locale parity (`70/70` targeted/UI/ViewModel/parity/theme/contract PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, 6 `Rule 8.5` PNGs audited via `read_file`). |
+| `1.0.115` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Refined `REQ-RAD-005` (`.1`, `.2.1`–`.2.3`, `.3`, `[Planned]`, `REQ-PRO-161` `Q1`–`Q5` compliant, with Chesterton's Fence audit) for event-based `highThreatPassCount` (`radarApproachSpeedMps >= 15.0 m/s` per overtake increment), `0.0..4.0 m` plausible passing clearance filtering, and spike-resistant peak speed aggregation (`N/A - 0 string changes`). |
+| `1.0.116` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Promoted `REQ-RAD-005` (`.1`, `.2.1`–`.2.3`, `.3`) to `[Verified]` (`RadarTrafficSummaryCalculatorTest 3/3`, `RadarTrafficSummaryTest 6/6`, `WorkoutRepositoryTelemetryTest 24/24` within `153/153` Tier-1 PASS; `:app:detekt` `0` issues; `workout_repository.md` SWE.3 synced; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10551/`; `N/A - 0 string changes`). |

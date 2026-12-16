@@ -33,6 +33,9 @@ import kotlin.math.sqrt
 /** Result of projecting a 2D radar target into the rider's breadcrumb road frame (`REQ-TRK-105.1`). */
 data class RoadFrameProjection(val roadLateralMeters: Float, val yawRateRadPs: Double)
 
+/** Rider turn / roundabout maneuver summary over a recent pose window (`REQ-CON-030.4.2`). */
+data class RiderTurnSnapshot(val absHeadingDeltaRad: Double = 0.0, val absSustainedYawRateRadPs: Double = 0.0)
+
 /**
  * Pure-JVM, leaf-locked ring buffer of recent timestamped ENU rider poses fed by `ATT-Fused`
  * (`REQ-TRK-105.1`, `ATT-10548`): `160`-slot spatial polyline (`>= 2.0 m`) + `64`-slot recent poses
@@ -57,6 +60,7 @@ class RadarPoseTrailBuffer {
         private const val MIN_CURVATURE_EXTRAP_RAD = 0.015; private const val FULL_CURVATURE_EXTRAP_RAD = 0.035
         private const val MIN_SHARP_CURVE_BEND_RAD = 0.045; private const val FULL_SHARP_CURVE_BEND_RAD = 0.105
         const val STEER_EXCURSION_DEADBAND_RAD = 0.035; const val STEER_EXCURSION_TAU_SEC = 0.50
+        const val DEFAULT_TURN_WINDOW_MS = 2_000L; const val MIN_TURN_WINDOW_SPAN_MS = 300L
         private const val MIN_ARC_DENOM_METERS = 1e-9
 
         /** Zero-safe minmod limiter: `0.0` on opposing signs, else smaller magnitude with common sign. */
@@ -160,6 +164,40 @@ class RadarPoseTrailBuffer {
             latestSpeed >= MIN_PROJECTION_SPEED_MPS
         if (eligible) abs(latestYawRate) else 0.0
     }
+
+    /** Queries net `|Δheading|` and signed mean `|yawRate|` over `windowMs` (`REQ-CON-030.4.2`). */
+    @JvmOverloads
+    fun queryRecentTurnSnapshot(nowMs: Long, windowMs: Long = DEFAULT_TURN_WINDOW_MS): RiderTurnSnapshot =
+        synchronized(trailLock) {
+            val ageMs = nowMs - latestTs
+            val freshPose = hasPose && poseSize >= 2 && ageMs in -MAX_OUT_OF_ORDER_SKEW_MS..MAX_POSE_STALENESS_MS
+            if (!freshPose || latestSpeed < MIN_PROJECTION_SPEED_MPS || windowMs <= 0L) {
+                return@synchronized RiderTurnSnapshot()
+            }
+            val cutoffTs = latestTs - windowMs
+            var oldestHeading = latestHeading; var oldestTs = latestTs
+            var weightedYawSum = 0.0; var totalDtSec = 0.0
+            var nextTs = latestTs; var nextYaw = latestYawRate; var nextHeading = latestHeading
+            for (i in poseSize - 1 downTo 0) {
+                val idx = (poseHead + i) % RECENT_POSE_CAPACITY
+                val ts = poseTs[idx]; val yaw = poseYawRate[idx]; val h = poseHeading[idx]
+                if (ts < nextTs) {
+                    val segStart = max(ts, cutoffTs); val dtSec = (nextTs - segStart) / 1_000.0
+                    val frac = ((segStart - ts).toDouble() / (nextTs - ts).toDouble()).coerceIn(0.0, 1.0)
+                    val dh = UnicycleOdometryEkf.normalizeAngle(nextHeading - h)
+                    oldestHeading = UnicycleOdometryEkf.normalizeAngle(h + frac * dh)
+                    oldestTs = segStart; weightedYawSum += 0.5 * (yaw + frac * (nextYaw - yaw) + nextYaw) * dtSec
+                    totalDtSec += dtSec; nextTs = ts; nextYaw = yaw; nextHeading = h
+                }
+                if (ts <= cutoffTs) break
+            }
+            if ((latestTs - oldestTs) < MIN_TURN_WINDOW_SPAN_MS || totalDtSec <= 0.0) {
+                return@synchronized RiderTurnSnapshot()
+            }
+            val d = abs(UnicycleOdometryEkf.normalizeAngle(latestHeading - oldestHeading))
+            val w = abs(weightedYawSum / totalDtSec)
+            RiderTurnSnapshot(if (d.isFinite()) d else 0.0, if (w.isFinite()) w else 0.0)
+        }
 
     /**
      * Projects a 2D radar target (`rangeMeters > 0`, `lateralOffsetMeters` negative = left, positive = right)

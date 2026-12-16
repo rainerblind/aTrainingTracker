@@ -48,6 +48,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource;
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository;
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel;
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory;
@@ -80,6 +81,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     public static final long STALE_TRACK_TIMEOUT_MS = 2000L;
     public static final long STALE_TRACK_MOVING_MS = 800L;
     public static final long STALE_TRACK_PARKED_MS = 5000L;
+    public static final long V1_SPEED_HOLD_MS = 1000L;
     public static final long V2_SILENCE_TIMEOUT_MS = 1500L;
     public static final long MODEL_NUMBER_READ_TIMEOUT_MS = 3000L;
 
@@ -88,12 +90,18 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         public final float approachSpeedMps;
         public final ThreatLevel threatLevel;
         public final long timestampMs;
+        public final long lastRangeChangeMs;
+        public final boolean hasRangeTransition;
 
         public TrackState(float rangeMeters, float approachSpeedMps, ThreatLevel threatLevel, long timestampMs) {
-            this.rangeMeters = rangeMeters;
-            this.approachSpeedMps = approachSpeedMps;
-            this.threatLevel = threatLevel;
-            this.timestampMs = timestampMs;
+            this(rangeMeters, approachSpeedMps, threatLevel, timestampMs, timestampMs, false);
+        }
+
+        public TrackState(float rangeMeters, float approachSpeedMps, ThreatLevel threatLevel,
+                long timestampMs, long lastRangeChangeMs, boolean hasRangeTransition) {
+            this.rangeMeters = rangeMeters; this.approachSpeedMps = approachSpeedMps;
+            this.threatLevel = threatLevel; this.timestampMs = timestampMs;
+            this.lastRangeChangeMs = lastRangeChangeMs; this.hasRangeTransition = hasRangeTransition;
         }
     }
 
@@ -665,12 +673,36 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 setV2BondingRequiredState(false);
             }
             byte[] payload = characteristic.getValue();
+            if (isV2StatusFrame(payload)) {
+                RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, Collections.emptyList());
+                handleV2StatusFrame();
+                return;
+            }
             List<RadarTarget> targets = parseV2ThreatPacket(payload);
             RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, targets);
             if (targets != null) { processTargets(targets); }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1.equals(characteristic.getUuid())) {
             byte[] payload = characteristic.getValue();
             processV1Notification(payload);
+        }
+    }
+
+    private void handleV2StatusFrame() {
+        long nowMs = SystemClock.elapsedRealtime();
+        pruneStaleTracks(nowMs);
+        if (mHandler != null) {
+            mHandler.removeCallbacks(mWatchdogRunnable);
+            mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
+        }
+        if (RadarStateRepository.getThreatState(RadarSource.BLE).getConnectionState() != RadarConnectionState.CONNECTED) {
+            publishBleState(RadarConnectionState.CONNECTED, ThreatLevel.NONE, Collections.emptyList());
+        }
+        if (mWatchdogStarved) {
+            mWatchdogStarved = false;
+            recoverV2BondingAfterWatchdogIfNeeded();
+        }
+        if (mIsLightControlSupported) {
+            syncLightControlSupported();
         }
     }
 
@@ -1152,76 +1184,54 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     @Nullable
     public static List<RadarTarget> parseV1ThreatPacket(
-            @Nullable byte[] payload,
-            @Nullable java.util.Map<Integer, TrackState> trackHistory,
-            long nowMs
-    ) {
-        if (payload == null || payload.length < 1) {
-            return null;
-        }
-
-        byte header = payload[0];
-        if ((header & 0x0F) != 0x02) {
-            return null;
-        }
-
-        // 1-byte clear frame / heartbeat
-        if (payload.length == 1) {
-            return Collections.emptyList();
-        }
-
+            @Nullable byte[] payload, @Nullable java.util.Map<Integer, TrackState> trackHistory, long nowMs) {
+        if (payload == null || payload.length < 1 || (payload[0] & 0x0F) != 0x02) return null;
+        if (payload.length == 1) return Collections.emptyList(); // 1-byte clear frame / heartbeat
         int targetPayloadLen = payload.length - 1;
-        if (targetPayloadLen % 3 != 0) {
-            return null; // Malformed or non-threat packet
-        }
+        if (targetPayloadLen % 3 != 0) return null;
 
         int numTriplets = targetPayloadLen / 3;
         List<RadarTarget> targets = new ArrayList<>(numTriplets);
-
         for (int i = 0; i < numTriplets; i++) {
             int offset = 1 + i * 3;
             int vid = payload[offset] & 0xFF;
             int dist = payload[offset + 1] & 0xFF;
-
-            // Real hardware frame: bit 7 (0x80) indicates valid vehicle.
-            // Filter out vid < 0x80, vid == 0xFD, and dist == 0xFF.
-            if ((vid & 0x80) == 0 || vid == 0xFD || dist == 0xFF) {
-                continue;
-            }
+            if ((vid & 0x80) == 0 || vid == 0xFD || dist == 0xFF) continue;
             int trackId = vid & 0x7F;
             float rangeMeters = (float) dist;
             float approachSpeedMps = 0.0f;
-            ThreatLevel threatLevel;
+            ThreatLevel threatLevel = ThreatLevel.APPROACHING;
 
             if (trackHistory != null) {
                 synchronized (trackHistory) {
                     TrackState prev = trackHistory.get(trackId);
-                    if (prev != null) {
-                        long dtMs = nowMs - prev.timestampMs;
-                        if (dtMs > 0 && dtMs <= STALE_TRACK_TIMEOUT_MS) {
-                            float dt = dtMs / 1000.0f;
-                            float dr = prev.rangeMeters - rangeMeters;
-                            if (dt > 0.001f && dr > 0.0f) {
-                                approachSpeedMps = dr / dt;
-                            } else if (dt > 0.001f) {
-                                approachSpeedMps = 0.0f;
+                    long nextRangeChangeMs = nowMs;
+                    boolean nextHasRangeTransition = false;
+                    if (prev != null && nowMs > prev.timestampMs && nowMs - prev.timestampMs <= STALE_TRACK_TIMEOUT_MS) {
+                        long dtRangeMs = nowMs - prev.lastRangeChangeMs;
+                        float dr = prev.rangeMeters - rangeMeters;
+                        if (dr > 0.0f) {
+                            if (dtRangeMs > 1L && dtRangeMs <= STALE_TRACK_TIMEOUT_MS
+                                    && (prev.hasRangeTransition || dr >= 2.0f || dtRangeMs >= 250L)) {
+                                approachSpeedMps = dr / (dtRangeMs / 1000.0f);
                             }
+                            nextHasRangeTransition = true;
+                        } else if (dr == 0.0f) {
+                            // Carry closing speed across identical-integer sub-second frames (< 1,000 ms), decaying at >= 1,000 ms.
+                            nextRangeChangeMs = prev.lastRangeChangeMs;
+                            nextHasRangeTransition = prev.hasRangeTransition;
+                            approachSpeedMps = (dtRangeMs > 0 && dtRangeMs < V1_SPEED_HOLD_MS) ? prev.approachSpeedMps : 0.0f;
+                        } else {
+                            nextHasRangeTransition = true;
                         }
                     }
-                    if (approachSpeedMps >= 15.0f) {
-                        threatLevel = ThreatLevel.FAST_APPROACHING;
-                    } else {
-                        threatLevel = ThreatLevel.APPROACHING;
-                    }
-                    trackHistory.put(trackId, new TrackState(rangeMeters, approachSpeedMps, threatLevel, nowMs));
+                    if (approachSpeedMps >= 15.0f) threatLevel = ThreatLevel.FAST_APPROACHING;
+                    trackHistory.put(trackId, new TrackState(
+                            rangeMeters, approachSpeedMps, threatLevel, nowMs, nextRangeChangeMs, nextHasRangeTransition));
                 }
-            } else {
-                threatLevel = ThreatLevel.APPROACHING;
             }
-
             targets.add(new RadarTarget(trackId, rangeMeters, approachSpeedMps, threatLevel));
         }
-
         return targets;
     }
 
@@ -1239,144 +1249,20 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     }
 
     /**
-     * Demuxes and parses a Garmin Varia BLE V2 high-resolution packet (characteristic 6a4e3204, REQ-CON-030.3).
-     *
-     * Wire formats:
-     * - Authentic RearVue 820:
-     *   - len == 2: 2-byte idle heartbeat (02 00, 02 90, or bit 0 set); resets watchdog, prunes stale tracks.
-     *   - len == 5 or 6 (bit 2 0x0004 set in LE header): device status frame; resets watchdog.
-     *   - len >= 11 && (len - 2) % 9 == 0: 2-byte header + N * 9-byte target structs.
-     *     - offset + 0: targetId (uint8)
-     *     - offset + 1: targetClass (LARGE=36 -> TRUCK_OR_BUS, MODERATE=23|26 -> CAR, FAINT=13|16 -> UNKNOWN_OR_LIGHT, 4 -> UNKNOWN_OR_LIGHT)
-     *     - offset + 2..4: 24-bit LE packed range word (bits 0..10 signed lateralX * 0.1m, bits 11..23 signed rangeY * 0.1m)
-     *     - offset + 5: lengthMeters (uint8 * 0.25f)
-     *     - offset + 6: widthMeters (uint8 * 0.25f)
-     *     - offset + 7: speedY (int8 * 0.5f m/s longitudinal closing speed; negative=approaching -> approachSpeedMps = -speedY)
-     *     - offset + 8: speedX (int8 * 0.5f m/s lateral speed; 0x80 = unknown sentinel)
+     * Returns true when [payload] is an authentic RearVue 820 5/6-byte V2 device-status frame
+     * (header bit 2 `0x0004` set, `REQ-CON-030.3.2`).
+     */
+    public static boolean isV2StatusFrame(@Nullable byte[] payload) {
+        return RadarV2PacketDecoder.isV2StatusFrame(payload);
+    }
+
+    /**
+     * Demuxes and parses a Garmin Varia BLE V2 high-resolution packet (characteristic `6a4e3204`,
+     * `REQ-CON-030.3.1`–`REQ-CON-030.3.3`), delegating pure wire decoding to [RadarV2PacketDecoder].
      */
     @Nullable
     public static List<RadarTarget> parseV2ThreatPacket(@Nullable byte[] payload) {
-        if (payload == null || payload.length < 2) {
-            return null;
-        }
-
-        int header = (payload[0] & 0xFF) | ((payload[1] & 0xFF) << 8);
-
-        // Authentic RearVue 820: 2-byte idle heartbeat (e.g. 02 00, 02 90, or bit 0 set)
-        if (payload.length == 2) {
-            if ((header & 0x0001) != 0 || payload[0] == 0x02) {
-                return Collections.emptyList();
-            }
-            return null;
-        }
-
-        // Authentic RearVue 820: 5/6-byte device status frame (bit 2 0x0004 set)
-        if ((header & 0x0004) != 0 && (payload.length == 5 || payload.length == 6)) {
-            return Collections.emptyList();
-        }
-
-        // Authentic RearVue 820: 2 + 9*N multi-target frame
-        if (payload.length >= 11 && (payload.length - 2) % 9 == 0) {
-            int numTargets = (payload.length - 2) / 9;
-            List<RadarTarget> targets = new ArrayList<>(numTargets);
-
-            for (int i = 0; i < numTargets; i++) {
-                int offset = 2 + i * 9;
-                int targetId = payload[offset] & 0xFF;
-
-                int targetClass = payload[offset + 1] & 0xFF;
-                VehicleSizeCategory sizeCategory;
-                switch (targetClass) {
-                    case 36: // 0x24: LARGE
-                        sizeCategory = VehicleSizeCategory.TRUCK_OR_BUS;
-                        break;
-                    case 23: // 0x17: MODERATE
-                    case 26: // 0x1A: MODERATE
-                        sizeCategory = VehicleSizeCategory.CAR;
-                        break;
-                    case 13: // 0x0D: FAINT
-                    case 16: // 0x10: FAINT
-                    case 4:  // UNKNOWN
-                    default:
-                        sizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT;
-                        break;
-                }
-
-                // 24-bit little-endian packed range word
-                int b0 = payload[offset + 2] & 0xFF;
-                int b1 = payload[offset + 3] & 0xFF;
-                int b2 = payload[offset + 4] & 0xFF;
-                int packed = b0 | (b1 << 8) | (b2 << 16);
-
-                // Bits 0..10: 11-bit signed lateral X offset (* 0.1m, positive = right)
-                int rangeXBits = packed & 0x7FF;
-                if ((rangeXBits & 0x400) != 0) {
-                    rangeXBits -= 0x800;
-                }
-                float lateralOffsetMeters = rangeXBits * 0.1f;
-
-                // Bits 11..23: 13-bit signed longitudinal Y range (* 0.1m, positive = behind rider)
-                int rangeYBits = (packed >> 11) & 0x1FFF;
-                if ((rangeYBits & 0x1000) != 0) {
-                    rangeYBits -= 0x2000;
-                }
-                float rangeMeters = rangeYBits * 0.1f;
-
-                float lengthMeters = (payload[offset + 5] & 0xFF) * 0.25f;
-                float widthMeters = (payload[offset + 6] & 0xFF) * 0.25f;
-
-                // Speed Y: signed int8 * 0.5 m/s longitudinal closing speed (negative = approaching)
-                byte rawSpeedY = payload[offset + 7];
-                float speedYMps = rawSpeedY * 0.5f;
-                float approachSpeedMps = -speedYMps;
-                if (approachSpeedMps < 0.0f) {
-                    approachSpeedMps = 0.0f;
-                }
-
-                // Speed X: signed int8 * 0.5 m/s lateral speed (0x80 = unknown sentinel)
-                byte rawSpeedX = payload[offset + 8];
-                Float speedXMps = null;
-                if ((rawSpeedX & 0xFF) != 0x80) {
-                    speedXMps = rawSpeedX * 0.5f;
-                }
-
-                ThreatLevel threatLevel;
-                if (approachSpeedMps >= 15.0f) {
-                    threatLevel = ThreatLevel.FAST_APPROACHING;
-                } else if (rangeMeters > 0.0f) {
-                    threatLevel = ThreatLevel.APPROACHING;
-                } else {
-                    threatLevel = ThreatLevel.NONE;
-                }
-
-                LaneState laneState;
-                float absLat = Math.abs(lateralOffsetMeters);
-                if (absLat < 1.0f) {
-                    laneState = LaneState.IN_RIDER_LANE;
-                } else if (absLat <= 2.2f) {
-                    laneState = LaneState.CHANGING_LANE;
-                } else {
-                    laneState = LaneState.PASSING_LANE;
-                }
-
-                targets.add(new RadarTarget(
-                        targetId,
-                        rangeMeters,
-                        approachSpeedMps,
-                        threatLevel,
-                        lateralOffsetMeters,
-                        approachSpeedMps,
-                        speedXMps,
-                        widthMeters,
-                        lengthMeters,
-                        sizeCategory,
-                        laneState
-                ));
-            }
-            return targets;
-        }
-
-        return null;
+        return RadarV2PacketDecoder.parseV2ThreatPacket(payload);
     }
 
     public Runnable getV2SilenceRunnableForTesting() {

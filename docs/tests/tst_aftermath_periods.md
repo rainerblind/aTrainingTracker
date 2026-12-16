@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.125  
+**Version**: 1.0.127  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -799,14 +799,14 @@
   • Verify `FlowRow` confidence row maintains `>= 8.dp` clearance between confidence badge and `N: ...` stats across `en`, `de`, `pl` at `360.dp @ 1.3x` via `StressLocaleComposeTestHelper`, and verify `values-de` renders `"Frischefenster"` and `values-pl` renders `"świeże okno 10–60 min"`.
 
 ### TST-RAD-005: **Workout Traffic Persistence, Summary Model & Card Rendering Contract Test** [Verified]
-- **Requirement(s)**: `REQ-RAD-005`
-- **Component**: `WorkoutExportHeader.kt`, `WorkoutRepository.kt`, `RadarTrafficSummaryCard.kt`, `RadarTrafficSummaryTest.kt`, `TranslationParityTest.kt`
-- **Jira**: `ATT-5088`
+- **Requirement(s)**: `REQ-RAD-005` (`REQ-RAD-005.1`, `REQ-RAD-005.2.1`..`.2.3`, `REQ-RAD-005.3`)
+- **Component**: `WorkoutExportHeader.kt`, `WorkoutRepository.kt`, `RadarTrafficSummaryCalculator.kt`, `RadarTrafficSummaryCalculatorTest.kt`, `RadarTrafficSummaryCard.kt`, `RadarTrafficSummaryTest.kt`, `WorkoutRepositoryTelemetryTest.kt`, `TranslationParityTest.kt`
+- **Jira**: `ATT-5088`, `ATT-10551`
 - **Test Description**:
-  1. *Sample Streaming & Persistence Contract Test*: Verify `WorkoutSampleRecord` parses latched radar metrics (`radarThreatCount`, `radarClosestDistanceM`, `radarApproachSpeedMps`, `radarVehicleCount`) with zero SQLite schema migrations.
-  2. *Traffic Extrema & Summary Derivation Unit Test*: Verify `RadarTrafficSummary` evaluates total vehicles, density (veh/km, veh/h), max approach speed, and max absolute vehicle speed ($v_{\text{rider}} + v_{\text{approach}}$).
-  3. *Summary Card Rendering & Non-Radar Omission Contract Test*: Verify `RadarTrafficSummaryCard` renders under `WorkoutDetailTabbedContent.kt` (`DETAILS`) when radar data is present and is gracefully omitted for non-radar rides.
-  4. *9-Language Localization Parity Audit*: Verify 100% translation parity across all 9 supported locales in `strings.xml` for all traffic summary card string keys.
+  1. *Sample Streaming & Persistence Contract Test (`TST-RAD-005.1`)*: Verify `WorkoutSampleRecord` parses latched radar metrics (`radarThreatCount`, `radarClosestDistanceM`, `radarApproachSpeedMps`, `radarVehicleCount`, `radarPassingDistanceM`, `radarLargeVehicleCount`) with zero SQLite schema migrations.
+  2. *Event-Based High-Threat Pass, Clearance Plausibility & Spike-Resistant Speed Summary Tests (`TST-RAD-005.2`, `RadarTrafficSummaryCalculatorTest.kt`, `RadarTrafficSummaryTest.kt`, `WorkoutRepositoryTelemetryTest.kt`)*: Verify `computeRadarTrafficSummaryFromSamples()` and `RadarTrafficSummaryCalculator` compute total vehicles, density (`veh/km`, `veh/h`), `highThreatPassCount` strictly per `radarVehicleCount` overtake with `radarApproachSpeedMps >= 15.0 m/s` (2 simultaneous slow `8 m/s` cars for 10 s -> `0`; 1 fast `18 m/s` overtake including grace-window lag -> `1`), filter `minPassingDistanceM` and `closePassCount` strictly to `0.0..4.0 m` (ignoring stray `7.0 m` while capturing `1.4 m`), and reject non-finite, `> 55.0 m/s`, and isolated uncorroborated `>= 35.0 m/s` single-tick/boundary speed spikes while preserving genuine `10 m/s` and sustained `>= 35.0 m/s` speeds (`testComputeRadarTrafficSummaryFromSamples_countsHighThreatEventsFiltersSpikesAndBoundsClearance`).
+  3. *Summary Card Rendering & Non-Radar Omission Contract Test (`TST-RAD-005.3`)*: Verify `RadarTrafficSummaryCard` renders under `WorkoutDetailTabbedContent.kt` (`DETAILS`) when radar data is present and is omitted for non-radar rides.
+  4. *9-Language Localization Parity Audit (`TST-RAD-005.4`)*: Verify 100% translation parity across all 9 supported locales in `strings.xml` for all traffic summary card string keys.
 
 
 
@@ -2089,3 +2089,5 @@
 | `1.0.123` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Added `[Planned]` `TST-WKO-045` (`.1`–`.3`, symmetric with `REQ-WKO-045`) covering smart-recorded `7–9 s` continuous GPX suppression (`0` false pauses), `120 s` stationary break detection (`1` pause), `1-Hz` `6–15 s` pause preservation, explicit clock-split precedence, missing-coords/0-1 sample edge cases, and `< 5 m` GPS jitter discrimination (`N/A - 0 string changes`). |
 | `1.0.124` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Promoted `TST-WKO-045` (`.1`–`.3`) to `[Verified]` with verbatim `TestClass#testMethod` citations across `WorkoutPauseModelsAndDetectorTest` (`12/12`), `WorkoutPauseStatisticsTest` (`6/6`), and `WorkoutPauseRepositoryTest` (`6/6`) — `24/24` PASS (`0` fail, `0` skip, `0` new warnings). |
 | `1.0.125` | 2026-12-16 | Lane 1 Author (`ATT-10558`, `--as agent1`) | `ATT-10558` | Extended and verified (`[Verified]`) `TST-SPT-009` with verbatim method citations for exact per-cluster `workoutIds` capture (`SportingJourneyInsightsRepositoryTest`), `WorkoutFilterCriteria` exact-ID matching & JSON round-trip (`WorkoutFilterCriteriaClusterTest`), `WorkoutSummariesViewModel` reactive filtering & echo stability (`WorkoutSummariesViewModelFilterTest`), branching `1×` vs `> 1×` Polar Radar drill-down + filtered Workouts list M3 chip dismissal/Light/Dark/AMOLED/`de`/`pl` `130%` `360.dp` (`PolarRadarMultiWorkoutDrillDownUiTest`, `SportingJourneyPolarRadarUiTest`), `ActiveFilterChipsRowClearAllContractTest`, `SportingJourneyLocalizationContractTest`, `TranslationParityTest`, and `ThemeColorCentralizationAuditTest` — `70/70` PASS (`0` failed, `0` skipped, `:app:detekt` `0` issues), 6 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10558/`). |
+| `1.0.126` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Refined `TST-RAD-005` (`.2`, `[Planned]`, symmetric with `REQ-RAD-005` `v1.0.115`) for event-based `highThreatPassCount`, `0.0..4.0 m` plausible passing clearance filtering, and spike-resistant speed extrema in `computeRadarTrafficSummaryFromSamples()` (`N/A - 0 string changes`). |
+| `1.0.127` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Promoted `TST-RAD-005` (`.2`, symmetric with `REQ-RAD-005` `v1.0.116`) to `[Verified]` (`RadarTrafficSummaryCalculatorTest 3/3`, `RadarTrafficSummaryTest 6/6`, `WorkoutRepositoryTelemetryTest 24/24` within `153/153` Tier-1 PASS; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10551/`; `N/A - 0 string changes`). |
