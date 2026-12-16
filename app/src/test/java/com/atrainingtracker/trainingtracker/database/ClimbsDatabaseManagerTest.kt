@@ -549,6 +549,120 @@ class ClimbsDatabaseManagerTest {
         }
     }
 
+    @Test
+    @Tst("TST-CLM-012.2")
+    fun getWorkoutClimbsMetadata_queriesOnlyRouteNullWithoutPolylineColumn() = runBlocking {
+        val mockCursor = mockk<Cursor>(relaxed = true)
+        var read = false
+        every { mockCursor.moveToNext() } answers { if (!read) { read = true; true } else false }
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ID) } returns 0
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_NAME) } returns 1
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ROUTE_ID) } returns 2
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LAT) } returns 3
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_START_LNG) } returns 4
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LAT) } returns 5
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_END_LNG) } returns 6
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_DISTANCE_M) } returns 7
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_ELEVATION_GAIN_M) } returns 8
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_AVG_GRADE) } returns 9
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_MAX_GRADE) } returns 10
+        every { mockCursor.getColumnIndexOrThrow(ClimbsDbHelper.COLUMN_CATEGORY) } returns 11
+
+        every { mockCursor.getLong(0) } returns 77L
+        every { mockCursor.getString(1) } returns "Climb 1.0 km @ 6.0%"
+        every { mockCursor.isNull(2) } returns true
+        every { mockCursor.getDouble(3) } returns 48.0
+        every { mockCursor.getDouble(4) } returns 11.0
+        every { mockCursor.getDouble(5) } returns 48.01
+        every { mockCursor.getDouble(6) } returns 11.0
+        every { mockCursor.getDouble(7) } returns 1000.0
+        every { mockCursor.getDouble(8) } returns 60.0
+        every { mockCursor.getDouble(9) } returns 6.0
+        every { mockCursor.getDouble(10) } returns 9.0
+        every { mockCursor.getString(11) } returns "CAT_4"
+
+        every {
+            mockDb.query(
+                ClimbsDbHelper.TABLE_CLIMBS,
+                ClimbsDatabaseManager.CLEANUP_METADATA_COLUMNS,
+                "${ClimbsDbHelper.COLUMN_ROUTE_ID} IS NULL",
+                null,
+                null,
+                null,
+                "${ClimbsDbHelper.COLUMN_ID} ASC"
+            )
+        } returns mockCursor
+
+        assertFalse(
+            "CLEANUP_METADATA_COLUMNS must exclude path_polyline",
+            ClimbsDatabaseManager.CLEANUP_METADATA_COLUMNS.contains(ClimbsDbHelper.COLUMN_PATH_POLYLINE)
+        )
+        assertEquals(12, ClimbsDatabaseManager.CLEANUP_METADATA_COLUMNS.size)
+
+        val rows = manager.getWorkoutClimbsMetadata()
+        assertEquals(1, rows.size)
+        assertEquals(77L, rows.single().id)
+        assertEquals("Climb 1.0 km @ 6.0%", rows.single().name)
+        assertTrue(rows.single().pathPoints.isEmpty())
+    }
+
+    @Test
+    @Tst("TST-CLM-012.2")
+    fun getClimbPathPoints_loadsSingleRowPolyline() = runBlocking {
+        val poly = ClimbsDatabaseManager.serializePathPoints(
+            listOf(
+                PathPoint(0.0, LatLng(48.0, 11.0), 500.0),
+                PathPoint(500.0, LatLng(48.005, 11.0), 540.0)
+            )
+        )
+        val cursor = mockk<Cursor>(relaxed = true)
+        every { cursor.moveToFirst() } returns true
+        every { cursor.isNull(0) } returns false
+        every { cursor.getString(0) } returns poly
+        every {
+            mockDb.query(
+                ClimbsDbHelper.TABLE_CLIMBS,
+                ClimbsDatabaseManager.POLYLINE_ONLY_COLUMN,
+                "${ClimbsDbHelper.COLUMN_ID} = ?",
+                match { it.contentEquals(arrayOf("77")) },
+                null,
+                null,
+                null
+            )
+        } returns cursor
+
+        val pts = manager.getClimbPathPoints(77L)
+        assertEquals(2, pts.size)
+        assertEquals(540.0, pts[1].altitude!!, 0.01)
+    }
+
+    @Test
+    @Tst("TST-CLM-012.2")
+    fun deleteClimbsByIds_deduplicatesChunksAt500InSingleTransactionAndHandlesEmpty() = runBlocking {
+        assertEquals(0, manager.deleteClimbsByIds(emptyList()))
+        verify(exactly = 0) { mockDb.beginTransaction() }
+
+        every { mockDb.beginTransaction() } just Runs
+        every { mockDb.setTransactionSuccessful() } just Runs
+        every { mockDb.endTransaction() } just Runs
+        val argSizes = mutableListOf<Int>()
+        every { mockDb.delete(ClimbsDbHelper.TABLE_CLIMBS, any(), any()) } answers {
+            val args = arg<Array<String>>(2)
+            argSizes.add(args.size)
+            args.size
+        }
+
+        // 605 unique IDs + 5 duplicates -> 2 chunks (500 + 105) inside 1 transaction
+        val ids = (1L..605L).toList() + listOf(1L, 2L, 3L, 4L, 5L)
+        val deleted = manager.deleteClimbsByIds(ids)
+
+        assertEquals(605, deleted)
+        assertEquals(listOf(500, 105), argSizes)
+        verify(exactly = 1) { mockDb.beginTransaction() }
+        verify(exactly = 1) { mockDb.setTransactionSuccessful() }
+        verify(exactly = 1) { mockDb.endTransaction() }
+    }
+
     private fun createMetadataCursor(rows: List<Array<Any?>>): Cursor {
         val cursor = mockk<Cursor>(relaxed = true)
         var idx = -1

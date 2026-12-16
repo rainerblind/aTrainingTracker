@@ -1,7 +1,7 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.73  
+**Version**: 1.0.75  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 88
+**Total Tests**: 89
 
 ---
 
@@ -1641,6 +1641,22 @@
   5. *`CancellationException` & `Error` Propagation (`TST-MAP-087.5`, `OfflineMapRepositoryAndWorkerTest.kt`, `OfflineDemDownloaderTest.kt`, `OfflineMapsScreenUiTest.kt`)*: Verify `OfflineMapDownloadWorker.executeDownloadCoreWithRange`, `OfflineDemDownloadWorker.executeBatchCore`, and `OfflineMapsViewModel` (`syncRemoteCatalogInBackground`, `loadCountrySubfolder`, `prefetchSubfoldersForSearch`, `refresh`, `loadSportStyleEntries`) rethrow `CancellationException` (after local cleanup/loading-flag reset) and propagate `Error` without swallowing.
   6. *Mapsforge FD Cleanup, Muted Dark-Mode Reload, Polar Mercator Clamp & Transient Theme Cache Recovery (`TST-MAP-087.6`, `MapsforgeOfflineTileProviderTest.kt`, `OfflineMapPeriodMutedThemeTest.kt`, `OfflineMapTileIndexReaderTest.kt`, `OfflineMapSportThemeResolutionTest.kt`)*: Verify `MapsforgeVectorTileEngine.open` closes `MultiMapDataStore` and partial resources when theme/graphic/hillshading init throws before `DatabaseRenderer`; verify `OfflineMapTileProviderManager` passes `lastObservedMutedDarkMode` on both initial muted load and `reload()`/`runWithClosedHandles()`; verify `OfflineMapTileIndexReader` clamps polar latitudes (`±89.5°`, `±90.0°`) and rejects `NaN` across `blockNumberFor`, `evaluatePointsCovered`, and `buildValidatedSubFile` without throwing `IllegalArgumentException`; verify `OfflineMapThemeResolver.loadAndCacheSportEntry` does not cache fallback `(null, UNKNOWN)` after a transient `SportTypesRepository` exception and resolves correctly once recovered.
 
+### TST-CLM-012: **Climb Ingestion DEM FIETS Calibration, Memory-Bounded Cleanup & Live Climb State-Machine/Concurrency Hardening Verification Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-CLM-012` (`REQ-CLM-012.1`..`REQ-CLM-012.6`)
+- **Component**: `WorkoutClimbIngestionCoordinator.kt`, `ClimbsDatabaseManager.kt`, `ClimbDetector.kt`, `LiveClimbsRepository.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/WorkoutClimbIngestionCoordinatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/LiveClimbsRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/climbs/LiveClimbsBoundedOverviewTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/database/ClimbsDatabaseManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutClimbIngestionTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutHistoricalClimbBackfillTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/util/CoroutineSafetyAndCancellationTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-10250` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *DEM-Calibrated FIETS Categorization & Title Regeneration (`TST-CLM-012.1`, `WorkoutClimbIngestionCoordinatorTest.kt`, `WorkoutClimbIngestionTest.kt`)*: Verify DEM-calibrated workout climbs assign `ClimbCategory.fromFietsIndex(distanceMeters, demGain, endDem)` (including high-altitude `> 1000 m` bonus divergence from legacy `fromScore`) and regenerate `Climb.name` matching `ClimbDetector.formatClimbName` with calibrated `demAvgGrade` instead of stale barometric grade, while rejecting DEM drift (`demGain < 15 m`, `demAvgGrade < 2.2%`, or barometric over-report) and retaining climbs on DEM cache miss.
+  2. *Memory-Bounded Corrupted-Climb Cleanup, Single-Transaction Batch Deletion & Error Isolation (`TST-CLM-012.2`, `WorkoutClimbIngestionCoordinatorTest.kt`, `ClimbsDatabaseManagerTest.kt`, `WorkoutHistoricalClimbBackfillTest.kt`, `CoroutineSafetyAndCancellationTest.kt`)*: Verify `cleanupCorruptedWorkoutClimbs()` queries `getWorkoutClimbsMetadata()` (never `getAllClimbs()`), lazily fetches single-row `getClimbPathPoints(id)` strictly for metadata-plausible workout climbs, deletes all corrupted IDs via one atomic `deleteClimbsByIds()` transaction (including `> 500` ID chunking), preserves route climbs (`routeId != null`), leaves `prefKey` unset on transient DB `Exception`, and rethrows `CancellationException` and `Error` across both `cleanupCorruptedWorkoutClimbs` and `deduplicateHistoricalClimbs`.
+  3. *Zero-Distance `NaN` Guard & Null-Island / Non-Finite Coordinate Rejection (`TST-CLM-012.3`, `LiveClimbsRepositoryTest.kt`)*: Verify `evaluateClimbProgress()` with `distanceMeters <= 0.0` or `NaN` (on both empty-path and polyline-projected climbs) produces finite `currentProgressFraction` in `[0.0f, 1.0f]` and finite non-negative `distanceToSummit`/`remainingElevationGain`, and verify `updateTracking()` ignores `(0.0, 0.0)` Null-Island, `(1e-6, -1e-6)`, `NaN`, and out-of-range coordinates without altering `_activeLiveClimb`.
+  4. *Strict `APPROACHING` Before `FINISHED` State Machine (`TST-CLM-012.4`, `LiveClimbsRepositoryTest.kt`)*: Verify an athlete in `APPROACHING` status passing within `<= 35 m` of the summit (loop or short climb) NEVER transitions directly to `FINISHED`, transitions cleanly to `ON_CLIMB` upon crossing the `<= 30 m` start gate, abandons (`null`) past `250 m`, and reaches `FINISHED` strictly from `ON_CLIMB`.
+  5. *Atomic `(routeId, climbs)` Snapshot, Serialized `applyFormula`/`refreshClimbs` & Hydration Category Preservation (`TST-CLM-012.5`, `LiveClimbsRepositoryTest.kt`, `LiveClimbsBoundedOverviewTest.kt`)*: Verify switching `activeNavigatedRouteId` before `refreshClimbs(newRouteId)` completes never stamps mismatched `routeIndex`/`totalRouteClimbs` from stale candidates; verify concurrent `applyFormula()` and `refreshClimbs()` serialize via `refreshMutex` preserving free-ride `allClimbs === allStoredClimbs` reference sharing; verify concurrent `applyFormula()` during `updateTracking()` or in-flight 1-Hz hydration never reverts the active climb's updated category or spuriously clears `lastSegmentIndex`.
+  6. *Monotonic 5-Second `FINISHED` Hold & `Exception`-Only Catch Hygiene (`TST-CLM-012.6`, `LiveClimbsRepositoryTest.kt`, `LiveClimbsBoundedOverviewTest.kt`, `ArchitectureConformanceContractTest.kt`)*: Verify injectable monotonic clock keeps `FINISHED` active at `+4,999 ms` and clears at `>= +5,000 ms` independently of climb-start time and wall-clock jumps, plain-JVM `SDK_INT == 0` default clock operates without mocking `SystemClock`, and `LiveClimbsRepository` propagates `CancellationException` and JVM `Error` rather than swallowing `Throwable`.
+
 ---
 
 ## Change History
@@ -1717,3 +1733,5 @@
 | `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `TST-MAP-086` (`TST-MAP-086.1`–`TST-MAP-086.4`) to `[Verified]` with method-level `@Tst` coverage (`86/86 PASS` across 9 targeted unit/contract/localization suites). |
 | `1.0.72` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Added `[Planned]` `TST-MAP-087` (`TST-MAP-087.1`–`TST-MAP-087.6`) verifying `REQ-MAP-087` across all 6 KW50 `ui/map/offline/` defect clusters (`G-01`–`G-06`) and `ArchitectureConformanceContractTest`. |
 | `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `TST-MAP-087` (`TST-MAP-087.1`–`TST-MAP-087.6`) to `[Verified]` with method-level `@Tst` coverage (`160/160 PASS` across 12 targeted unit/contract suites). |
+| `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `TST-CLM-012` (`TST-CLM-012.1`–`TST-CLM-012.6`) verifying `REQ-CLM-012` across `WorkoutClimbIngestionCoordinatorTest`, `LiveClimbsRepositoryTest`, `LiveClimbsBoundedOverviewTest`, `ClimbsDatabaseManagerTest`, `WorkoutClimbIngestionTest`, `WorkoutHistoricalClimbBackfillTest`, `CoroutineSafetyAndCancellationTest`, and `ArchitectureConformanceContractTest`. |
+| `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `TST-CLM-012` (`TST-CLM-012.1`–`TST-CLM-012.6`) to `[Verified]` with method-level `@Tst` coverage (`90/90 PASS` across 9 targeted unit/contract suites). |

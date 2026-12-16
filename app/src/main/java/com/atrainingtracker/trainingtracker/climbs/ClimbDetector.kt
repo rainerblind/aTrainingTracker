@@ -190,10 +190,7 @@ object ClimbDetector {
         val maxGrade = calculateMaxGrade(climbPoints)
         val summitAlt = points[peakIdx].altitude
         val category = ClimbCategory.fromFietsIndex(dist, gain, summitAlt)
-        val appContext = context ?: TrainingApplication.getAppContext()
-        val climbTitle = appContext?.getString(R.string.climb_title) ?: "Climb"
-        val formattedDistance = DistanceFormatter().format_with_units(dist)
-        val name = "$climbTitle $formattedDistance @ ${String.format(Locale.getDefault(), "%.1f%%", avgGrade)}"
+        val name = formatClimbName(dist, avgGrade, context)
 
         return Climb(
             name = name,
@@ -209,6 +206,22 @@ object ClimbDetector {
             category = category,
             pathPoints = climbPoints
         )
+    }
+
+    /**
+     * Formats the localized climb title from distance and average gradient (`REQ-CLM-012.1`).
+     */
+    internal fun formatClimbName(
+        distanceMeters: Double,
+        avgGradePercent: Double,
+        context: Context? = null
+    ): String {
+        val appContext = context ?: TrainingApplication.getAppContext()
+        val climbTitle = appContext?.getString(R.string.climb_title)?.takeIf { it.isNotBlank() } ?: "Climb"
+        val safeDistance = if (distanceMeters.isFinite() && distanceMeters > 0.0) distanceMeters else 0.0
+        val safeGrade = if (avgGradePercent.isFinite()) avgGradePercent else 0.0
+        val formattedDistance = DistanceFormatter().format_with_units(safeDistance)
+        return "$climbTitle $formattedDistance @ ${String.format(Locale.getDefault(), "%.1f%%", safeGrade)}"
     }
 
     private fun localGradeForward(points: List<PathPoint>, fromIdx: Int, maxIdx: Int): Double {

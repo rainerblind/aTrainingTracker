@@ -1,0 +1,49 @@
+# Stage 2 Requirement & Test Specification: ATT-10250 — LiveClimbsRepository & WorkoutClimbIngestionCoordinator Hardening
+
+**Ticket**: [ATT-10250](https://atrainingtracker.atlassian.net/browse/ATT-10250) | **Parent Epic**: [ATT-2565](https://atrainingtracker.atlassian.net/browse/ATT-2565) | **Target Release**: `V5.0.0` | **Risk Tier**: `tier-a`  
+**Reserved IDs**: `REQ-CLM-012` (`.1`–`.6`), `TST-CLM-012` (`.1`–`.6`) | **Localization Parity**: `N/A - 0 string changes`  
+**Author**: AI Agent 1 (Lane 3 Author) | **Date**: 2026-12-16
+
+---
+
+## 1. Formal Requirement Specification (`REQ-CLM-012`)
+- **Title**: Climb Ingestion DEM FIETS Calibration, Memory-Bounded Cleanup & Live Climb State-Machine/Concurrency Hardening (`ATT-10250`) `[Planned]`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
+- **Priority**: Critical | **Type**: Non-Functional | **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutClimbIngestionCoordinator.kt`, `ClimbsDatabaseManager.kt`, `ClimbDetector.kt`, `LiveClimbsRepository.kt`
+
+### Normative Clauses (`REQ-PRO-161` Q1–Q5 Compliant)
+1. **DEM-Calibrated FIETS Categorization & Title Parity (`REQ-CLM-012.1`, `G-11`)**: When DEM ground-truth validation adjusts a workout climb's elevation gain and average gradient, `WorkoutClimbIngestionCoordinator` SHALL assign the climb category using the default FIETS index (`distanceMeters`, calibrated DEM gain, and DEM summit altitude) and regenerate `Climb.name` from the calibrated distance and average gradient matching `ClimbDetector` formatting.
+2. **Memory-Bounded Corrupted-Climb Cleanup, Atomic Batch Deletion & Error Isolation (`REQ-CLM-012.2`, `G-11`)**: During historical corrupted-climb cleanup and deduplication, `WorkoutClimbIngestionCoordinator` and `ClimbsDatabaseManager` SHALL inspect workout climb metadata (`routeId == null`) and evaluate per-climb polylines one climb at a time without loading all full-resolution polylines simultaneously, delete all identified corrupted rows in a single atomic transaction, and leave the completion flag unset while rethrowing coroutine cancellation or fatal JVM errors if persistence fails.
+3. **Finite Progress Bounds & Coordinate Validation (`REQ-CLM-012.3`, `G-12`)**: `LiveClimbsRepository` SHALL reject non-finite or Null-Island (`|lat| < 1e-5` and `|lng| < 1e-5`) tracking coordinates without mutating live climb state and return finite `[0.0, 1.0]` progress and non-negative remaining distance and elevation values whenever climb distance is zero, negative, or non-finite.
+4. **Strict Approach-Before-Summit State Progression (`REQ-CLM-012.4`, `G-12`)**: While an active climb is in `APPROACHING` status, `LiveClimbsRepository` SHALL evaluate start-gate entry and approach abandonment before summit completion so approaching riders never transition directly from `APPROACHING` to `FINISHED` without first entering `ON_CLIMB`.
+5. **Atomic Candidate-Route Snapshots, Serialized Formula Refresh & Hydration Preservation (`REQ-CLM-012.5`, `G-12`)**: `LiveClimbsRepository` SHALL publish candidate climbs paired atomically with their owning route identifier so route climb indices (`routeIndex` of `totalRouteClimbs`) never reflect a mismatched route during route transitions, serialize scoring-formula updates with database refreshes, and preserve concurrent formula category updates and full-resolution polyline hydration across live tracking updates.
+6. **Monotonic Finish-Hold Timing & Exception Hygiene (`REQ-CLM-012.6`, `G-12`)**: `LiveClimbsRepository` SHALL measure the 5-second `FINISHED` display hold using a monotonic elapsed-time clock separate from climb-start timestamps so wall-clock jumps cannot prematurely clear or indefinitely freeze finished climb banners, while propagating coroutine cancellation and fatal JVM errors instead of catching `Throwable`.
+
+### Chesterton's Fence (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: Net-new `REQ-CLM-012`, hardening invariants of `REQ-CLM-008`, `REQ-CLM-009`, `REQ-CLM-010`, `REQ-CLM-011`, `REQ-MAP-027`, `REQ-STB-021`, `REQ-STB-028.3`, and `REQ-STB-038.4`.
+2. **Historical Origin & Commit Trace**: `07744f1a` (`ATT-9018`), `d940faed` (`ATT-9827`), `e7ece674` (`ATT-10154`).
+3. **Root Reason for Existing Formulation**: Incremental feature work kept legacy `fromScore`, eager `getAllClimbs()` cleanup, wall-clock `System.currentTimeMillis()`, and broad `Throwable` catches for JVM test tolerance while layering `FIETS` scoring and 24-pt overview downsampling.
+4. **Preservation of Core Invariants**: Retains free-ride `allClimbs === allStoredClimbs` reference sharing (`TST-STB-021.2`), `getAllClimbsOverview()` 24-pt cap & lazy 1-Hz active hydration (`TST-STB-028.3`), `50 m` ingest / `100 m` cleanup dedup thresholds, 1-Hz vertical discontinuity detection accuracy, `Climbs.db` schema v1, and `0` string/UI changes.
+
+---
+
+## 2. Acceptance Criteria (Given-When-Then)
+- **AC-1 (`G-11` / `REQ-CLM-012.1`)**: *Given* a workout climb whose barometric gain is calibrated by cached DEM elevations (`startDem`, `endDem`), *When* `WorkoutClimbIngestionCoordinator.extractAndPersistClimbs` validates and persists it, *Then* `category == ClimbCategory.fromFietsIndex(distanceMeters, demGain, endDem)` and `name` matches `ClimbDetector.formatClimbName(distanceMeters, demAvgGrade, context)`.
+- **AC-2 (`G-11` / `REQ-CLM-012.2`)**: *Given* stored workout (`routeId == null`) and route (`routeId != null`) climbs including corrupted grades, DEM mismatches, and 1-Hz step jumps, *When* `cleanupCorruptedWorkoutClimbs` executes, *Then* `getAllClimbs()` is never called, single-row `getClimbPathPoints` runs only for metadata-plausible workout climbs, corrupted IDs delete in one atomic `deleteClimbsByIds` transaction, and DB `Exception` leaves `prefKey` unset while `CancellationException`/`Error` propagate.
+- **AC-3 (`G-12` / `REQ-CLM-012.3`)**: *Given* an active climb with `distanceMeters <= 0.0` or `NaN` (empty or multi-point path) OR a tracking tick at `(0.0, 0.0)` / `NaN` / out-of-range coordinates, *When* `updateTracking` executes, *Then* invalid locations are ignored without mutating state and progress stays finite in `[0.0f, 1.0f]` with non-negative distance/gain.
+- **AC-4 (`G-12` / `REQ-CLM-012.4`)**: *Given* an active climb in `APPROACHING` status whose approach road passes within `<= 35 m` of the summit, *When* `updateTracking` evaluates that coordinate, *Then* status never jumps to `FINISHED` and only enters `ON_CLIMB` at `<= 30 m` from start (or clears past `250 m`).
+- **AC-5 (`G-12` / `REQ-CLM-012.5`)**: *Given* `activeNavigatedRouteId` changing before `refreshClimbs(newRouteId)` completes, OR concurrent `applyFormula()` / `refreshClimbs()` / 1-Hz hydration / `updateTracking()` calls, *When* executed, *Then* `routeIndex`/`totalRouteClimbs` match the candidate list's owning route atomically, free-ride reference sharing holds, and updated categories & hydrated polylines are never reverted.
+- **AC-6 (`G-12` / `REQ-CLM-012.6`)**: *Given* a climb entering `FINISHED` at monotonic time `T0`, *When* tracking ticks arrive at `T0 + 4,999 ms` vs `T0 + 5,000 ms` (even across simulated wall-clock shifts) or when `CancellationException`/`Error` is thrown by `tuningDataStore`/`climbsDb`, *Then* `FINISHED` holds until `>= 5,000 ms` monotonic elapsed time and cancellation/`Error` propagate without being swallowed.
+
+---
+
+## 3. Test Specification & Traceability Matrix (`TST-CLM-012`)
+| Test ID | Target Suite (`app/src/test/.../`) | Verification Scope (`@Tst("TST-CLM-012.<k>")` Regression Methods) | Maps To |
+| :--- | :--- | :--- | :--- |
+| `TST-CLM-012.1` | `climbs/WorkoutClimbIngestionCoordinatorTest.kt`, `ui/aftermath/WorkoutClimbIngestionTest.kt` | DEM-calibrated `fromFietsIndex(dist, demGain, endDem)` (incl. `> 1000 m` altitude bonus) & `ClimbDetector.formatClimbName` title parity; DEM drift rejection & DEM cache-miss retention; constant usage parity. | `REQ-CLM-012.1` |
+| `TST-CLM-012.2` | `climbs/WorkoutClimbIngestionCoordinatorTest.kt`, `database/ClimbsDatabaseManagerTest.kt`, `ui/aftermath/WorkoutHistoricalClimbBackfillTest.kt`, `util/CoroutineSafetyAndCancellationTest.kt` | Metadata-only `getWorkoutClimbsMetadata()` + lazy per-row `getClimbPathPoints(id)` (0 `getAllClimbs()` calls); single-transaction chunked `deleteClimbsByIds()` (`> 500` IDs); route climb preservation; DB `Exception` keeps `prefKey` unset; `CancellationException`/`Error` propagation in cleanup & dedup. | `REQ-CLM-012.2` |
+| `TST-CLM-012.3` | `climbs/LiveClimbsRepositoryTest.kt` | `distanceMeters = 0.0 / -5.0 / NaN` on empty & multi-point paths -> finite `[0f, 1f]` progress & non-negative remaining metrics; `(0.0, 0.0)`, `(1e-6, -1e-6)`, `NaN`, `±91°` locations ignored without mutating `_activeLiveClimb`. | `REQ-CLM-012.3` |
+| `TST-CLM-012.4` | `climbs/LiveClimbsRepositoryTest.kt` | Loop/short climb in `APPROACHING` within `<= 35 m` of summit stays `APPROACHING` (never `FINISHED`), transitions `APPROACHING -> ON_CLIMB` at start gate (`<= 30 m`), and `ON_CLIMB -> FINISHED` at summit gate. | `REQ-CLM-012.4` |
+| `TST-CLM-012.5` | `climbs/LiveClimbsRepositoryTest.kt`, `climbs/LiveClimbsBoundedOverviewTest.kt` | Route-switch snapshot atomicity (no stale `"Climb X of N"` during pending `refreshClimbs`); concurrent `applyFormula()` + `refreshClimbs()` serialization & free-ride `===` sharing; concurrent `applyFormula()` + `updateTracking()` + in-flight hydration preserving updated category & `lastSegmentIndex`. | `REQ-CLM-012.5` |
+| `TST-CLM-012.6` | `climbs/LiveClimbsRepositoryTest.kt`, `climbs/LiveClimbsBoundedOverviewTest.kt`, `build/ArchitectureConformanceContractTest.kt` | Injectable monotonic clock (`+4,999 ms` held, `+5,000 ms` cleared, independent of `ON_CLIMB` start); `SDK_INT == 0` plain-JVM clock safety; `CancellationException`/`Error` propagation (no `Throwable` catches); LoC budget contract. | `REQ-CLM-012.6` |

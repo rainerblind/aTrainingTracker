@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.73  
+**Version**: 1.0.75  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 93
+**Total Requirements**: 94
 
 ---
 
@@ -1289,6 +1289,26 @@
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* 10 rides up the same local mountain pass producing near-overlapping climb polylines, *When* deduplication executes, *Then* `Climbs.db` and `MapFragmentWithTrackViewModel` display one representative ascent cleanly.
 
+### REQ-CLM-012: Climb Ingestion DEM FIETS Calibration, Memory-Bounded Cleanup & Live Climb State-Machine/Concurrency Hardening [Verified]
+- **Tests**: `TST-CLM-012`
+- **System Requirement(s)**: `SYSREQ-TRK-008`, `SYSREQ-DEX-008`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `WorkoutClimbIngestionCoordinator.kt`, `ClimbsDatabaseManager.kt`, `ClimbDetector.kt`, `LiveClimbsRepository.kt`
+- **Rationale**: Remediates KW50 `segments & climbs` Critical findings `G-11` and `G-12` (`ATT-10184` / `ATT-10250`), preventing legacy Strava/Garmin category drift, stale pre-DEM climb titles, OOM polyline loading during historical cleanup, `NaN` progress leaks, direct `APPROACHING -> FINISHED` jumps, concurrent formula/route-index races, wall-clock finish-hold corruption, and swallowed JVM errors.
+- **Description**:
+  1. *DEM-Calibrated FIETS Categorization & Title Parity (`REQ-CLM-012.1`)*: When DEM ground-truth validation adjusts a workout climb's elevation gain and average gradient, `WorkoutClimbIngestionCoordinator` SHALL assign the climb category using the default FIETS index (`distanceMeters`, calibrated DEM gain, and DEM summit altitude) and regenerate `Climb.name` from the calibrated distance and average gradient matching `ClimbDetector` formatting.
+  2. *Memory-Bounded Corrupted-Climb Cleanup, Atomic Batch Deletion & Error Isolation (`REQ-CLM-012.2`)*: During historical corrupted-climb cleanup and deduplication, `WorkoutClimbIngestionCoordinator` and `ClimbsDatabaseManager` SHALL inspect workout climb metadata (`routeId == null`) and evaluate per-climb polylines one climb at a time without loading all full-resolution polylines simultaneously, delete all identified corrupted rows in a single atomic transaction, and leave the completion flag unset while rethrowing coroutine cancellation or fatal JVM errors if persistence fails.
+  3. *Finite Progress Bounds & Coordinate Validation (`REQ-CLM-012.3`)*: `LiveClimbsRepository` SHALL reject non-finite or Null-Island (`|lat| < 1e-5` and `|lng| < 1e-5`) tracking coordinates without mutating live climb state and return finite `[0.0, 1.0]` progress and non-negative remaining distance and elevation values whenever climb distance is zero, negative, or non-finite.
+  4. *Strict Approach-Before-Summit State Progression (`REQ-CLM-012.4`)*: While an active climb is in `APPROACHING` status, `LiveClimbsRepository` SHALL evaluate start-gate entry and approach abandonment before summit completion so approaching riders never transition directly from `APPROACHING` to `FINISHED` without first entering `ON_CLIMB`.
+  5. *Atomic Candidate-Route Snapshots, Serialized Formula Refresh & Hydration Preservation (`REQ-CLM-012.5`)*: `LiveClimbsRepository` SHALL publish candidate climbs paired atomically with their owning route identifier so route climb indices (`routeIndex` of `totalRouteClimbs`) never reflect a mismatched route during route transitions, serialize scoring-formula updates with database refreshes, and preserve concurrent formula category updates and full-resolution polyline hydration across live tracking updates.
+  6. *Monotonic Finish-Hold Timing & Exception Hygiene (`REQ-CLM-012.6`)*: `LiveClimbsRepository` SHALL measure the 5-second `FINISHED` display hold using a monotonic elapsed-time clock separate from climb-start timestamps so wall-clock jumps cannot prematurely clear or indefinitely freeze finished climb banners, while propagating coroutine cancellation and fatal JVM errors instead of catching `Throwable`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* a workout climb adjusted by DEM ground truth, *When* `WorkoutClimbIngestionCoordinator.extractAndPersistClimbs` persists it, *Then* `category` equals `ClimbCategory.fromFietsIndex(distanceMeters, demGain, endDem)` and `name` reflects the calibrated DEM average grade.
+  - *Given* historical workout and route climbs in `Climbs.db` including corrupted spikes, *When* `cleanupCorruptedWorkoutClimbs` executes, *Then* all full polylines are never loaded at once, corrupted rows delete in one atomic transaction, and DB exceptions leave the migration flag unset.
+  - *Given* zero/non-finite climb distance, Null-Island coordinates, an approaching rider near a loop summit, concurrent route/formula/hydration updates, or wall-clock jumps during the `FINISHED` hold, *When* `LiveClimbsRepository` processes tracking ticks, *Then* progress stays finite in `[0.0, 1.0]`, Null-Island is ignored, `APPROACHING` never jumps to `FINISHED`, route indices/categories remain consistent, and the `FINISHED` hold clears deterministically after `5,000 ms` of monotonic elapsed time.
+
 ### REQ-MAP-034: Designated Home-Base Selection for Return Navigation & Substring Disambiguation [Verified]
 - **Tests**: `TST-MAP-036`
 - **System Requirement(s)**: `SYSREQ-TRK-009`
@@ -1431,3 +1451,5 @@
 | `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) to `[Verified]` following `86/86` Tier-1 targeted unit/contract/localization test PASS and automated gate verification. |
 | `1.0.72` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Added `[Planned]` `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) hardening offline map preferences hydration, chunked HTTP-200 size validation, non-destructive replacement/install/ZIP/queue safety, per-hop redirect host allowlisting, cancellation/error propagation, and Mapsforge FD/muted-dark/polar/theme-cache resilience (`ATT-10183` `G-01`–`G-06`). |
 | `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) to `[Verified]` following `160/160` Tier-1 targeted unit/contract test PASS across 12 suites and `auto_gate.py` (`tier-a`) verification. |
+| `1.0.74` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Added `[Planned]` `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) hardening `WorkoutClimbIngestionCoordinator`, `ClimbsDatabaseManager`, `ClimbDetector`, and `LiveClimbsRepository` against KW50 `ATT-10184` Critical findings `G-11`–`G-12`. |
+| `1.0.75` | 2026-12-16 | Lane 3 Author (`ATT-10250`, `--as agent1`) | `ATT-10250` | Promoted `REQ-CLM-012` (`REQ-CLM-012.1`–`REQ-CLM-012.6`) to `[Verified]` following `90/90` Tier-1 targeted unit/contract test PASS across 9 suites and `auto_gate.py` (`tier-a`) verification. |

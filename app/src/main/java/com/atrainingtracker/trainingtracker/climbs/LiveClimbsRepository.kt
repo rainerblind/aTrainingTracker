@@ -20,38 +20,62 @@ package com.atrainingtracker.trainingtracker.climbs
 
 import android.content.Context
 import android.location.Location
-import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import android.os.Build
+import android.os.SystemClock
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
+import com.atrainingtracker.trainingtracker.geo.PolylineProgressTracker
+import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.ui.map.PathPoint
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
 import com.google.maps.android.SphericalUtil
-import com.atrainingtracker.trainingtracker.geo.PolylineProgressTracker
-import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.flow.*
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlin.math.abs
 
 /**
- * Repository orchestrating real-time detection, tracking, and telemetry for climbs (REQ-MAP-027).
- * Supports both Route Context (ordered climbs along active route) and Free Riding (any nearby climb).
+ * Repository orchestrating real-time detection, tracking, and telemetry for climbs
+ * (`REQ-MAP-027`, `REQ-CLM-008`, `REQ-CLM-012`).
  */
-class LiveClimbsRepository private constructor(
+class LiveClimbsRepository @VisibleForTesting internal constructor(
     private val context: Context,
     private val banalRepository: BANALServiceRepository = BANALServiceRepository.getInstance(context),
     private val routesRepository: RoutesRepository = RoutesRepository.getInstance(context),
     private val climbsDb: ClimbsDatabaseManager = ClimbsDatabaseManager.getInstance(context),
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default),
+    private val elapsedRealtimeMsProvider: () -> Long = defaultElapsedRealtimeMsProvider
 ) {
 
+    @VisibleForTesting
+    internal constructor(
+        context: Context,
+        banalRepository: BANALServiceRepository,
+        routesRepository: RoutesRepository,
+        climbsDb: ClimbsDatabaseManager,
+        scope: CoroutineScope
+    ) : this(context, banalRepository, routesRepository, climbsDb, scope, defaultElapsedRealtimeMsProvider)
+
+    private data class CandidateClimbsSnapshot(val routeId: Long?, val climbs: List<Climb>)
+
+    @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private val tuningDataStore: TuningPreferencesDataStore? = try {
         TuningPreferencesDataStore.getInstance(context)
-    } catch (_: Throwable) {
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
         null
     }
 
@@ -64,74 +88,58 @@ class LiveClimbsRepository private constructor(
     private val _allStoredClimbs = MutableStateFlow<List<Climb>>(emptyList())
     val allStoredClimbs: StateFlow<List<Climb>> = _allStoredClimbs.asStateFlow()
 
+    private val _candidateSnapshot = MutableStateFlow(CandidateClimbsSnapshot(routeId = null, climbs = emptyList()))
     private val refreshMutex = Mutex()
-    private var activeClimbStartTimeMs: Long = 0L
 
-    @Volatile
-    private var hydratedClimbId: Long? = null
-
-    @Volatile
-    private var inFlightHydrationId: Long? = null
+    @Volatile private var activeFormula: ClimbScoringFormula = ClimbScoringFormula.FIETS
+    @Volatile private var activeClimbStartElapsedMs: Long? = null
+    @Volatile private var finishedHoldStartElapsedMs: Long? = null
+    @Volatile private var hydratedClimbId: Long? = null
+    @Volatile private var inFlightHydrationId: Long? = null
 
     init {
-        // 1. Observe active navigated route changes to refresh climb list
         scope.launch {
-            routesRepository.activeNavigatedRouteId.collect { activeRouteId ->
-                refreshClimbs(activeRouteId)
-            }
+            routesRepository.activeNavigatedRouteId.collect { activeRouteId -> refreshClimbs(activeRouteId) }
         }
-
-        // 2. Observe location updates
         scope.launch {
             banalRepository.currentLocation.collect { location ->
-                if (location != null) {
-                    val bearing = banalRepository.currentBearing.value
-                    updateTracking(location, bearing)
-                }
+                if (location != null) updateTracking(location, banalRepository.currentBearing.value)
             }
         }
-
-        // 3. Observe climb categorization formula changes to dynamically re-categorize climbs (REQ-CLM-010.2)
         if (tuningDataStore != null) {
             scope.launch {
+                @Suppress("TooGenericExceptionCaught", "SwallowedException")
                 try {
                     tuningDataStore.tuningConfigFlow
                         .map { it.climbScoringFormula }
                         .distinctUntilChanged()
-                        .collect { formula ->
-                            applyFormula(formula)
-                        }
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    throw e
-                } catch (_: Throwable) {
-                    // Ignore in headless / test environments
+                        .collect { formula -> applyFormula(formula) }
+                } catch (e: Exception) {
+                    e.rethrowIfCancellation()
                 }
             }
         }
     }
 
     /**
-     * Dynamically re-categorizes stored and live climbs according to [formula] (REQ-CLM-010.2, REQ-STB-021.2).
+     * Dynamically re-categorizes stored, candidate, and live climbs according to [formula],
+     * serialized against [refreshClimbs] via [refreshMutex] (`REQ-CLM-010.2`, `REQ-CLM-012.5`).
      */
-    fun applyFormula(formula: ClimbScoringFormula) {
+    suspend fun applyFormula(formula: ClimbScoringFormula) = refreshMutex.withLock {
+        activeFormula = formula
         val oldStored = _allStoredClimbs.value
         val newStored = oldStored.withResolvedCategory(formula)
         _allStoredClimbs.value = newStored
 
-        val oldAll = _allClimbs.value
-        _allClimbs.value = if (oldAll === oldStored) {
+        val oldSnapshot = _candidateSnapshot.value
+        val newCandidates = if (oldSnapshot.routeId == null && oldSnapshot.climbs === oldStored) {
             newStored
         } else {
-            oldAll.withResolvedCategory(formula)
+            oldSnapshot.climbs.withResolvedCategory(formula)
         }
-
-        val active = _activeLiveClimb.value
-        if (active != null) {
-            val resolved = active.climb.resolveCategory(formula)
-            if (resolved != active.climb.category) {
-                setActiveLiveClimb(active.copy(climb = active.climb.copy(category = resolved)))
-            }
-        }
+        _candidateSnapshot.value = oldSnapshot.copy(climbs = newCandidates)
+        _allClimbs.value = newCandidates
+        _activeLiveClimb.update { current -> current?.withResolvedCategory(formula) }
     }
 
     /**
@@ -140,47 +148,59 @@ class LiveClimbsRepository private constructor(
      */
     suspend fun getFullClimbById(id: Long): Climb? {
         val full = climbsDb.getClimbById(id) ?: return null
-        val formula = currentFormula()
-        val resolved = full.resolveCategory(formula)
+        val resolved = full.resolveCategory(currentFormula())
         return if (resolved == full.category) full else full.copy(category = resolved)
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
     private suspend fun currentFormula(): ClimbScoringFormula = try {
-        tuningDataStore?.getTuningConfig()?.climbScoringFormula ?: ClimbScoringFormula.FIETS
-    } catch (ce: CancellationException) {
-        throw ce
-    } catch (_: Throwable) {
-        ClimbScoringFormula.FIETS
+        tuningDataStore?.getTuningConfig()?.climbScoringFormula ?: activeFormula
+    } catch (e: Exception) {
+        e.rethrowIfCancellation()
+        activeFormula
     }
 
     private fun setActiveLiveClimb(newValue: LiveClimbData?) {
         var clearedOrSwitched = false
         _activeLiveClimb.update { previous ->
-            val previousId = previous?.climb?.id
             val nextId = newValue?.climb?.id
-            clearedOrSwitched = (nextId == null || nextId != previousId)
+            clearedOrSwitched = (nextId == null || nextId != previous?.climb?.id)
+            val formula = activeFormula
             when {
                 newValue == null -> null
-                previous != null &&
-                    previous.climb.id == newValue.climb.id &&
-                    previous.climb.pathPoints.size > newValue.climb.pathPoints.size ->
-                    newValue.copy(climb = previous.climb, lastSegmentIndex = null)
-                else -> newValue
+                previous != null && previous.climb.id == newValue.climb.id &&
+                    previous.climb.pathPoints.size > newValue.climb.pathPoints.size -> {
+                    val resolved = previous.climb.resolveCategory(formula)
+                    val hydrated = if (resolved == previous.climb.category) {
+                        previous.climb
+                    } else {
+                        previous.climb.copy(category = resolved)
+                    }
+                    newValue.copy(climb = hydrated, lastSegmentIndex = null)
+                }
+                else -> newValue.withResolvedCategory(formula)
             }
         }
         if (clearedOrSwitched) {
             hydratedClimbId = null
             inFlightHydrationId = null
+            if (newValue == null || newValue.status != LiveClimbStatus.FINISHED) finishedHoldStartElapsedMs = null
+            if (newValue == null) activeClimbStartElapsedMs = null
         }
     }
 
-    private fun mergeHydratedClimb(current: LiveClimbData, fullClimb: Climb?): LiveClimbData = when {
-        fullClimb != null && fullClimb.pathPoints.size > current.climb.pathPoints.size ->
-            current.copy(climb = fullClimb, lastSegmentIndex = null)
-        fullClimb != null && fullClimb.category != current.climb.category ->
-            current.copy(climb = current.climb.copy(category = fullClimb.category))
-        else -> current
+    private fun mergeHydratedClimb(current: LiveClimbData, fullClimb: Climb?): LiveClimbData {
+        val formula = activeFormula
+        if (fullClimb == null) return current.withResolvedCategory(formula)
+        val resolved = fullClimb.resolveCategory(formula)
+        val resolvedFull = if (resolved == fullClimb.category) fullClimb else fullClimb.copy(category = resolved)
+        return when {
+            resolvedFull.pathPoints.size > current.climb.pathPoints.size ->
+                current.copy(climb = resolvedFull, lastSegmentIndex = null)
+            resolvedFull.category != current.climb.category ->
+                current.copy(climb = current.climb.copy(category = resolvedFull.category))
+            else -> current
+        }
     }
 
     @Suppress("TooGenericExceptionCaught", "SwallowedException")
@@ -200,17 +220,11 @@ class LiveClimbsRepository private constructor(
                         mergeHydratedClimb(current, fullClimb)
                     }
                 }
-                if (applied) {
-                    hydratedClimbId = climbId
-                }
-            } catch (ce: CancellationException) {
-                throw ce
-            } catch (_: Throwable) {
-                // Retain bounded overview climb on transient DB error
+                if (applied) hydratedClimbId = climbId
+            } catch (e: Exception) {
+                e.rethrowIfCancellation()
             } finally {
-                if (inFlightHydrationId == climbId) {
-                    inFlightHydrationId = null
-                }
+                if (inFlightHydrationId == climbId) inFlightHydrationId = null
             }
         }
     }
@@ -224,6 +238,7 @@ class LiveClimbsRepository private constructor(
 
     suspend fun refreshClimbs(activeRouteId: Long?) = refreshMutex.withLock {
         val formula = currentFormula()
+        activeFormula = formula
 
         val stored = climbsDb.getAllClimbsOverview().withResolvedCategory(formula)
         val deduplicatedStored = ClimbDeduplicator.deduplicateForDisplay(stored)
@@ -234,30 +249,36 @@ class LiveClimbsRepository private constructor(
         } else {
             deduplicatedStored
         }
+        _candidateSnapshot.value = CandidateClimbsSnapshot(routeId = activeRouteId, climbs = list)
         _allClimbs.value = list
 
-        val active = _activeLiveClimb.value
-        if (active != null) {
-            if (list.none { it.id == active.climb.id }) {
-                setActiveLiveClimb(null)
-            } else {
-                val resolved = active.climb.resolveCategory(formula)
-                if (resolved != active.climb.category) {
-                    setActiveLiveClimb(active.copy(climb = active.climb.copy(category = resolved)))
+        var cleared = false
+        _activeLiveClimb.update { current ->
+            cleared = false
+            when {
+                current == null -> null
+                list.none { it.id == current.climb.id } -> {
+                    cleared = true
+                    null
                 }
+                else -> current.withResolvedCategory(formula)
             }
+        }
+        if (cleared) {
+            hydratedClimbId = null
+            inFlightHydrationId = null
+            finishedHoldStartElapsedMs = null
+            activeClimbStartElapsedMs = null
         }
     }
 
+    private fun LiveClimbData.withResolvedCategory(formula: ClimbScoringFormula): LiveClimbData {
+        val resolved = climb.resolveCategory(formula)
+        return if (resolved == climb.category) this else copy(climb = climb.copy(category = resolved))
+    }
+
     private fun List<Climb>.withResolvedCategory(formula: ClimbScoringFormula): List<Climb> {
-        var needsUpdate = false
-        for (climb in this) {
-            if (climb.resolveCategory(formula) != climb.category) {
-                needsUpdate = true
-                break
-            }
-        }
-        if (!needsUpdate) return this
+        if (none { it.resolveCategory(formula) != it.category }) return this
         return map { climb ->
             val resolved = climb.resolveCategory(formula)
             if (resolved == climb.category) climb else climb.copy(category = resolved)
@@ -268,83 +289,48 @@ class LiveClimbsRepository private constructor(
      * Updates live climb tracking telemetry based on athlete's current [location] and optional [bearing].
      */
     fun updateTracking(location: LatLng, bearing: Double? = null) {
-        val candidates = _allClimbs.value
-        if (candidates.isEmpty()) {
+        if (!isValidLocation(location)) return
+
+        val snapshot = _candidateSnapshot.value
+        if (snapshot.climbs.isEmpty()) {
             setActiveLiveClimb(null)
             return
         }
 
         val currentLive = _activeLiveClimb.value
-
-        // If currently on a climb or finishing, continue tracking that climb
-        if (currentLive != null && (currentLive.status == LiveClimbStatus.ON_CLIMB || currentLive.status == LiveClimbStatus.APPROACHING)) {
+        if (currentLive != null &&
+            (currentLive.status == LiveClimbStatus.ON_CLIMB || currentLive.status == LiveClimbStatus.APPROACHING)
+        ) {
             val updated = evaluateClimbProgress(currentLive, location)
             setActiveLiveClimb(updated)
-            if (updated != null && (updated.status == LiveClimbStatus.ON_CLIMB || updated.status == LiveClimbStatus.APPROACHING)) {
+            if (updated != null &&
+                (updated.status == LiveClimbStatus.ON_CLIMB || updated.status == LiveClimbStatus.APPROACHING)
+            ) {
                 maybeHydrateActiveClimb(updated.climb.id)
             }
             return
         }
 
-        // If finished, hold for 5 seconds before clearing
         if (currentLive != null && currentLive.status == LiveClimbStatus.FINISHED) {
-            if (System.currentTimeMillis() - activeClimbStartTimeMs > 5000L) {
+            val holdStart = finishedHoldStartElapsedMs
+            if (holdStart == null || elapsedRealtimeMsProvider() - holdStart >= FINISHED_HOLD_DURATION_MS) {
+                finishedHoldStartElapsedMs = null
                 setActiveLiveClimb(null)
             } else {
                 return
             }
         }
 
-        // When stationary or indoors without a valid movement vector, do not match new approaching climbs
-        if (bearing == null) {
+        val validBearing = bearing?.takeIf { it.isFinite() }
+        if (validBearing == null) {
             setActiveLiveClimb(null)
             return
         }
 
-        // Otherwise scan candidates for approaching or starting climb
-        val results = FloatArray(1)
-        var bestCandidate: LiveClimbData? = null
-        var minDistanceToStart = Double.MAX_VALUE
-
-        val activeRouteId = routesRepository.activeNavigatedRouteId.value
-        val totalRouteClimbs = if (activeRouteId != null) candidates.size else null
-
-        for ((index, climb) in candidates.withIndex()) {
-            Location.distanceBetween(location.latitude, location.longitude, climb.startLat, climb.startLng, results)
-            val distToStart = results[0].toDouble()
-
-            if (distToStart <= CLIMB_APPROACH_THRESHOLD_METERS) {
-                // Check heading alignment to initial climb segment
-                val initialBearing = if (climb.pathPoints.size >= 2) {
-                    SphericalUtil.computeHeading(climb.pathPoints[0].latLng, climb.pathPoints[1].latLng)
-                } else {
-                    SphericalUtil.computeHeading(climb.startLatLng, climb.endLatLng)
-                }
-
-                val bearingDiff = getBearingDifference(bearing, initialBearing)
-                if (bearingDiff <= 45.0) {
-                    if (distToStart < minDistanceToStart) {
-                        minDistanceToStart = distToStart
-                        bestCandidate = LiveClimbData(
-                            climb = climb,
-                            status = if (distToStart <= CLIMB_START_GATE_THRESHOLD_METERS) LiveClimbStatus.ON_CLIMB else LiveClimbStatus.APPROACHING,
-                            distanceToStart = if (distToStart <= CLIMB_START_GATE_THRESHOLD_METERS) 0.0 else distToStart,
-                            distanceToSummit = climb.distanceMeters,
-                            remainingElevationGain = climb.elevationGainMeters,
-                            currentGradePercent = climb.avgGradePercent,
-                            currentProgressFraction = 0f,
-                            routeIndex = if (activeRouteId != null) index + 1 else null,
-                            totalRouteClimbs = totalRouteClimbs,
-                            lastSegmentIndex = if (distToStart <= CLIMB_START_GATE_THRESHOLD_METERS) 0 else null
-                        )
-                    }
-                }
-            }
-        }
-
+        val bestCandidate = findBestCandidateClimb(location, validBearing, snapshot)
         if (bestCandidate != null) {
             if (bestCandidate.status == LiveClimbStatus.ON_CLIMB) {
-                activeClimbStartTimeMs = System.currentTimeMillis()
+                activeClimbStartElapsedMs = elapsedRealtimeMsProvider()
             }
             setActiveLiveClimb(bestCandidate)
             maybeHydrateActiveClimb(bestCandidate.climb.id)
@@ -353,95 +339,171 @@ class LiveClimbsRepository private constructor(
         }
     }
 
-    private fun evaluateClimbProgress(
+    private fun findBestCandidateClimb(
+        location: LatLng,
+        bearing: Double,
+        snapshot: CandidateClimbsSnapshot
+    ): LiveClimbData? {
+        val activeRouteId = snapshot.routeId
+        val totalRouteClimbs = if (activeRouteId != null) snapshot.climbs.size else null
+        val results = FloatArray(1)
+        var bestCandidate: LiveClimbData? = null
+        var minDistanceToStart = Double.MAX_VALUE
+
+        for ((index, climb) in snapshot.climbs.withIndex()) {
+            val distToStart = measureDistanceMeters(location, climb.startLat, climb.startLng, results)
+            if (distToStart == null || distToStart > CLIMB_APPROACH_THRESHOLD_METERS) continue
+            if (isAlignedWithClimbStart(climb, bearing) && distToStart < minDistanceToStart) {
+                minDistanceToStart = distToStart
+                bestCandidate = buildCandidateClimb(climb, distToStart, index, activeRouteId, totalRouteClimbs)
+            }
+        }
+        return bestCandidate
+    }
+
+    private fun measureDistanceMeters(loc: LatLng, targetLat: Double, targetLng: Double, results: FloatArray): Double? {
+        Location.distanceBetween(loc.latitude, loc.longitude, targetLat, targetLng, results)
+        return results[0].toDouble().takeIf { it.isFinite() }
+    }
+
+    private fun isAlignedWithClimbStart(climb: Climb, bearing: Double): Boolean {
+        val initialBearing = if (climb.pathPoints.size >= 2) {
+            SphericalUtil.computeHeading(climb.pathPoints[0].latLng, climb.pathPoints[1].latLng)
+        } else {
+            SphericalUtil.computeHeading(climb.startLatLng, climb.endLatLng)
+        }
+        if (!initialBearing.isFinite()) return false
+        val diff = getBearingDifference(bearing, initialBearing)
+        return diff.isFinite() && diff <= MAX_APPROACH_BEARING_DIFF_DEG
+    }
+
+    private fun buildCandidateClimb(
+        climb: Climb,
+        distToStart: Double,
+        index: Int,
+        activeRouteId: Long?,
+        totalRouteClimbs: Int?
+    ): LiveClimbData {
+        val started = distToStart <= CLIMB_START_GATE_THRESHOLD_METERS
+        return LiveClimbData(
+            climb = climb,
+            status = if (started) LiveClimbStatus.ON_CLIMB else LiveClimbStatus.APPROACHING,
+            distanceToStart = if (started) 0.0 else distToStart,
+            distanceToSummit = safeNonNegative(climb.distanceMeters),
+            remainingElevationGain = safeNonNegative(climb.elevationGainMeters),
+            currentGradePercent = safeFinite(climb.avgGradePercent),
+            currentProgressFraction = 0f,
+            routeIndex = if (activeRouteId != null) index + 1 else null,
+            totalRouteClimbs = totalRouteClimbs,
+            lastSegmentIndex = if (started) 0 else null
+        )
+    }
+
+    private fun evaluateClimbProgress(current: LiveClimbData, location: LatLng): LiveClimbData? {
+        val results = FloatArray(1)
+        // Evaluate APPROACHING strictly before summit completion (REQ-CLM-012.4)
+        return if (current.status == LiveClimbStatus.APPROACHING) {
+            evaluateApproachingProgress(current, location, results)
+        } else {
+            evaluateOnClimbProgress(current, location, results)
+        }
+    }
+
+    private fun evaluateOnClimbProgress(
         current: LiveClimbData,
+        location: LatLng,
+        results: FloatArray
+    ): LiveClimbData? {
+        val climb = current.climb
+        val distToSummit = measureDistanceMeters(location, climb.endLat, climb.endLng, results)
+        val path = climb.pathPoints
+        val finished = distToSummit != null && distToSummit <= CLIMB_SUMMIT_GATE_THRESHOLD_METERS
+        return when {
+            finished -> {
+                finishedHoldStartElapsedMs = elapsedRealtimeMsProvider()
+                current.copy(
+                    status = LiveClimbStatus.FINISHED, distanceToSummit = 0.0,
+                    remainingElevationGain = 0.0, currentProgressFraction = 1.0f, lastSegmentIndex = null
+                )
+            }
+            path.isEmpty() -> evaluateEmptyPathProgress(current, distToSummit ?: Double.NaN)
+            path.size < 2 -> evaluateSinglePointPathProgress(current, path.first(), location, results)
+            else -> evaluatePolylineProgress(current, path, location)
+        }
+    }
+
+    private fun evaluateApproachingProgress(
+        current: LiveClimbData,
+        location: LatLng,
+        results: FloatArray
+    ): LiveClimbData? {
+        val climb = current.climb
+        val distToStart = measureDistanceMeters(location, climb.startLat, climb.startLng, results) ?: return current
+        return when {
+            distToStart <= CLIMB_START_GATE_THRESHOLD_METERS -> {
+                activeClimbStartElapsedMs = elapsedRealtimeMsProvider()
+                current.copy(status = LiveClimbStatus.ON_CLIMB, distanceToStart = 0.0, lastSegmentIndex = 0)
+            }
+            distToStart > CLIMB_APPROACH_THRESHOLD_METERS -> null
+            else -> current.copy(distanceToStart = distToStart)
+        }
+    }
+
+    private fun evaluateEmptyPathProgress(current: LiveClimbData, distToSummit: Double): LiveClimbData {
+        val climb = current.climb
+        val safeTotalDist = safeNonNegative(climb.distanceMeters)
+        val safeDistToSummit = safeNonNegative(distToSummit)
+        val progress = safeProgressFraction(safeTotalDist - safeDistToSummit, safeTotalDist)
+        val remGain = safeNonNegative(safeNonNegative(climb.elevationGainMeters) * (1.0 - progress.toDouble()))
+        return current.copy(
+            distanceToSummit = safeDistToSummit,
+            remainingElevationGain = remGain,
+            currentProgressFraction = progress
+        )
+    }
+
+    private fun evaluateSinglePointPathProgress(
+        current: LiveClimbData,
+        anchor: PathPoint,
+        location: LatLng,
+        results: FloatArray
+    ): LiveClimbData? {
+        val dist = measureDistanceMeters(location, anchor.latLng.latitude, anchor.latLng.longitude, results)
+        if (dist == null || dist > CLIMB_OFF_ROUTE_THRESHOLD_METERS) return null
+        return current.copy(
+            distanceToSummit = safeNonNegative(current.climb.distanceMeters),
+            remainingElevationGain = 0.0,
+            currentGradePercent = safeFinite(current.climb.avgGradePercent),
+            currentProgressFraction = 0f
+        )
+    }
+
+    private fun evaluatePolylineProgress(
+        current: LiveClimbData,
+        path: List<PathPoint>,
         location: LatLng
     ): LiveClimbData? {
         val climb = current.climb
-        val results = FloatArray(1)
-
-        // Check distance to summit
-        Location.distanceBetween(location.latitude, location.longitude, climb.endLat, climb.endLng, results)
-        val distToSummit = results[0].toDouble()
-
-        if (distToSummit <= CLIMB_SUMMIT_GATE_THRESHOLD_METERS) {
-            // Summit reached!
-            activeClimbStartTimeMs = System.currentTimeMillis()
-            return current.copy(
-                status = LiveClimbStatus.FINISHED,
-                distanceToSummit = 0.0,
-                remainingElevationGain = 0.0,
-                currentProgressFraction = 1.0f,
-                lastSegmentIndex = null
-            )
-        }
-
-        // Distance to start
-        Location.distanceBetween(location.latitude, location.longitude, climb.startLat, climb.startLng, results)
-        val distToStart = results[0].toDouble()
-
-        // If approaching and now crosses start gate
-        if (current.status == LiveClimbStatus.APPROACHING) {
-            if (distToStart <= CLIMB_START_GATE_THRESHOLD_METERS) {
-                activeClimbStartTimeMs = System.currentTimeMillis()
-                return current.copy(
-                    status = LiveClimbStatus.ON_CLIMB,
-                    distanceToStart = 0.0,
-                    lastSegmentIndex = 0
-                )
-            } else if (distToStart > CLIMB_APPROACH_THRESHOLD_METERS) {
-                // Moved away
-                return null
-            }
-            return current.copy(distanceToStart = distToStart)
-        }
-
-        // Currently ON_CLIMB: estimate progress and remaining ascent
-        val path = climb.pathPoints
-        if (path.isEmpty()) {
-            val progress = ((climb.distanceMeters - distToSummit) / climb.distanceMeters).coerceIn(0.0, 1.0).toFloat()
-            val remGain = (climb.elevationGainMeters * (1.0f - progress)).coerceAtLeast(0.0)
-            return current.copy(
-                distanceToSummit = distToSummit,
-                remainingElevationGain = remGain,
-                currentProgressFraction = progress
-            )
-        }
-
-        // Fallback for single-point or empty path
-        if (path.size < 2) {
-            val p0 = path.firstOrNull() ?: return null
-            Location.distanceBetween(location.latitude, location.longitude, p0.latLng.latitude, p0.latLng.longitude, results)
-            if (results[0].toDouble() > CLIMB_OFF_ROUTE_THRESHOLD_METERS) {
-                return null
-            }
-            return current.copy(
-                distanceToSummit = climb.distanceMeters.coerceAtLeast(0.0),
-                remainingElevationGain = 0.0,
-                currentGradePercent = climb.avgGradePercent,
-                currentProgressFraction = 0f
-            )
-        }
-
-        // Project rider coordinate orthogonally onto polyline segments via unified engine (REQ-GEO-001, REQ-NAV-056)
         val projection = PolylineProgressTracker.projectLocation(
             path = path,
             location = location,
             lastSegmentIndex = current.lastSegmentIndex
-        ) ?: return null
+        )
+        val isOnClimb = projection != null &&
+            projection.crossTrackDistanceMeters.isFinite() &&
+            projection.crossTrackDistanceMeters <= CLIMB_OFF_ROUTE_THRESHOLD_METERS
+        if (!isOnClimb) return null
 
-        // Off-climb check using perpendicular cross-track distance
-        if (projection.crossTrackDistanceMeters > CLIMB_OFF_ROUTE_THRESHOLD_METERS) {
-            return null
-        }
-
-        val completedDist = projection.alongTrackDistance
-        val remainingDist = (climb.distanceMeters - completedDist).coerceAtLeast(0.0)
-        val currentAlt = projection.interpolatedAltitude ?: path.first().altitude ?: 0.0
-        val summitAlt = path.last().altitude ?: currentAlt
-        val remainingGain = (summitAlt - currentAlt).coerceAtLeast(0.0)
-        val progressFraction = (completedDist / climb.distanceMeters).coerceIn(0.0, 1.0).toFloat()
-        val grade = projection.instantaneousGradePercent ?: climb.avgGradePercent
+        val safeTotalDist = safeNonNegative(climb.distanceMeters)
+        val completedDist = safeNonNegative(projection.alongTrackDistance)
+        val remainingDist = safeNonNegative(safeTotalDist - completedDist)
+        val currentAlt = projection.interpolatedAltitude?.takeIf { it.isFinite() }
+            ?: path.first().altitude?.takeIf { it.isFinite() }
+            ?: 0.0
+        val summitAlt = path.last().altitude?.takeIf { it.isFinite() } ?: currentAlt
+        val remainingGain = safeNonNegative(summitAlt - currentAlt)
+        val progressFraction = safeProgressFraction(completedDist, safeTotalDist)
+        val grade = projection.instantaneousGradePercent?.takeIf { it.isFinite() } ?: safeFinite(climb.avgGradePercent)
 
         return current.copy(
             distanceToSummit = remainingDist,
@@ -452,9 +514,8 @@ class LiveClimbsRepository private constructor(
         )
     }
 
-    private fun getBearingDifference(b1: Double, b2: Double): Double {
-        return PolylineProgressTracker.getBearingDifference(b1, b2)
-    }
+    private fun getBearingDifference(b1: Double, b2: Double): Double =
+        PolylineProgressTracker.getBearingDifference(b1, b2)
 
     fun cancelScope() {
         scope.cancel()
@@ -465,15 +526,46 @@ class LiveClimbsRepository private constructor(
         const val CLIMB_START_GATE_THRESHOLD_METERS = 30.0
         const val CLIMB_SUMMIT_GATE_THRESHOLD_METERS = 35.0
         const val CLIMB_OFF_ROUTE_THRESHOLD_METERS = 100.0
+        internal const val FINISHED_HOLD_DURATION_MS = 5_000L
 
-        @Volatile
-        private var instance: LiveClimbsRepository? = null
+        private const val MAX_APPROACH_BEARING_DIFF_DEG = 45.0
+        private const val MIN_LATITUDE = -90.0
+        private const val MAX_LATITUDE = 90.0
+        private const val MIN_LONGITUDE = -180.0
+        private const val MAX_LONGITUDE = 180.0
+        private const val NULL_ISLAND_EPSILON = 1e-5
+        private const val NANOS_PER_MS = 1_000_000L
 
-        fun getInstance(context: Context): LiveClimbsRepository {
-            return instance ?: synchronized(this) {
+        internal val defaultElapsedRealtimeMsProvider: () -> Long = {
+            if (Build.VERSION.SDK_INT != 0) SystemClock.elapsedRealtime() else System.nanoTime() / NANOS_PER_MS
+        }
+
+        internal fun isValidLocation(location: LatLng): Boolean {
+            val lat = location.latitude
+            val lng = location.longitude
+            val finiteAndInRange = lat.isFinite() && lng.isFinite() &&
+                lat in MIN_LATITUDE..MAX_LATITUDE && lng in MIN_LONGITUDE..MAX_LONGITUDE
+            val isNullIsland = abs(lat) < NULL_ISLAND_EPSILON && abs(lng) < NULL_ISLAND_EPSILON
+            return finiteAndInRange && !isNullIsland
+        }
+
+        internal fun safeProgressFraction(completedMeters: Double, totalMeters: Double): Float =
+            if (!totalMeters.isFinite() || totalMeters <= 0.0 || !completedMeters.isFinite()) {
+                0f
+            } else {
+                (completedMeters / totalMeters).coerceIn(0.0, 1.0).toFloat()
+            }
+
+        private fun safeNonNegative(value: Double): Double = if (value.isFinite() && value > 0.0) value else 0.0
+        private fun safeFinite(value: Double, fallback: Double = 0.0): Double =
+            if (value.isFinite()) value else fallback
+
+        @Volatile private var instance: LiveClimbsRepository? = null
+
+        fun getInstance(context: Context): LiveClimbsRepository =
+            instance ?: synchronized(this) {
                 instance ?: LiveClimbsRepository(context.applicationContext).also { instance = it }
             }
-        }
 
         fun resetForTesting(newInstance: LiveClimbsRepository? = null) {
             instance?.cancelScope()

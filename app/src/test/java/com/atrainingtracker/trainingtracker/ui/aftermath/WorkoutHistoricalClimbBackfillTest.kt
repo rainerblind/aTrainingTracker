@@ -32,6 +32,7 @@ import androidx.core.content.ContextCompat
 import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import androidx.preference.PreferenceManager
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.database.ClimbsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
@@ -228,15 +229,16 @@ class WorkoutHistoricalClimbBackfillTest {
     }
 
     @Test
+    @Tst("TST-CLM-012.2")
     fun testCleanupCorruptedWorkoutClimbs_purgesCorruptedEntriesAndSetsFlag() = runBlocking {
-        // REQ-CLM-009.3 / TST-CLM-009.3
+        // REQ-CLM-009.3 / REQ-CLM-012.2 / TST-CLM-009.3 / TST-CLM-012.2
         every { mockPrefs.getBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, false) } returns false
 
-        // 4 climbs in DB:
-        // 1. Corrupted workout climb (routeId = null, avgGrade = 104.6%) -> must be deleted
-        // 2. Corrupted workout climb (routeId = null, single-step jump deltaAlt = 60m) -> must be deleted
-        // 3. Valid route climb (routeId = 200L) -> must NOT be deleted
-        // 4. Valid workout climb (routeId = null, 6% grade) -> must NOT be deleted
+        // 4 climbs:
+        // 1. Corrupted workout climb (routeId = null, avgGrade = 104.6%) -> deleted via metadata
+        // 2. Corrupted workout climb (routeId = null, single-step jump deltaAlt = 60m) -> deleted via lazy polyline
+        // 3. Valid route climb (routeId = 200L) -> excluded (defensive routeId != null guard)
+        // 4. Valid workout climb (routeId = null, 6% grade) -> retained
         val corruptedClimb1 = com.atrainingtracker.trainingtracker.climbs.Climb(
             id = 101L,
             name = "Corrupted 104.6%",
@@ -263,12 +265,7 @@ class WorkoutHistoricalClimbBackfillTest {
             elevationGainMeters = 60.0,
             avgGradePercent = 7.5,
             maxGradePercent = 12.0,
-            category = com.atrainingtracker.trainingtracker.climbs.ClimbCategory.CAT_4,
-            pathPoints = listOf(
-                PathPoint(distance = 0.0, latLng = LatLng(48.65, 9.05), altitude = 200.0),
-                PathPoint(distance = 50.0, latLng = LatLng(48.651, 9.05), altitude = 260.0), // +60m jump!
-                PathPoint(distance = 800.0, latLng = LatLng(48.66, 9.05), altitude = 260.0)
-            )
+            category = com.atrainingtracker.trainingtracker.climbs.ClimbCategory.CAT_4
         )
         val validRouteClimb = com.atrainingtracker.trainingtracker.climbs.Climb(
             id = 103L,
@@ -299,17 +296,24 @@ class WorkoutHistoricalClimbBackfillTest {
             category = com.atrainingtracker.trainingtracker.climbs.ClimbCategory.CAT_4
         )
 
-        coEvery { mockClimbsDb.getAllClimbs() } returns listOf(corruptedClimb1, corruptedClimb2, validRouteClimb, validWorkoutClimb)
-        coEvery { mockClimbsDb.deleteClimb(any()) } returns 1
+        coEvery { mockClimbsDb.getWorkoutClimbsMetadata() } returns listOf(
+            corruptedClimb1, corruptedClimb2, validRouteClimb, validWorkoutClimb
+        )
+        coEvery { mockClimbsDb.getClimbPathPoints(102L) } returns listOf(
+            PathPoint(distance = 0.0, latLng = LatLng(48.65, 9.05), altitude = 200.0),
+            PathPoint(distance = 50.0, latLng = LatLng(48.651, 9.05), altitude = 260.0), // +60m jump!
+            PathPoint(distance = 800.0, latLng = LatLng(48.66, 9.05), altitude = 260.0)
+        )
+        coEvery { mockClimbsDb.getClimbPathPoints(104L) } returns emptyList()
+        coEvery { mockClimbsDb.deleteClimbsByIds(any()) } returns 2
         coEvery { mockLiveClimbsRepo.refreshClimbs() } returns Unit
 
         val purgedCount = repository.cleanupCorruptedWorkoutClimbs()
 
         assertEquals("Should purge exactly 2 corrupted climbs", 2, purgedCount)
-        coVerify(exactly = 1) { mockClimbsDb.deleteClimb(101L) }
-        coVerify(exactly = 1) { mockClimbsDb.deleteClimb(102L) }
-        coVerify(exactly = 0) { mockClimbsDb.deleteClimb(103L) }
-        coVerify(exactly = 0) { mockClimbsDb.deleteClimb(104L) }
+        coVerify(exactly = 0) { mockClimbsDb.getAllClimbs() }
+        coVerify(exactly = 0) { mockClimbsDb.deleteClimb(any()) }
+        coVerify(exactly = 1) { mockClimbsDb.deleteClimbsByIds(match { it.toList() == listOf(101L, 102L) }) }
         verify(exactly = 1) {
             mockEditor.putBoolean(WorkoutRepository.PREF_CLIMBS_WORKOUT_CLEANUP_V2, true)
             mockEditor.apply()
