@@ -23,12 +23,16 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import io.mockk.verifyOrder
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -172,5 +176,61 @@ class RadarAudioSynthesizerTest {
         }
 
         synthesizer.close()
+    }
+
+    @Test
+    @Tst("TST-TRK-063.2")
+    fun createAndValidateStaticTrack_uninitializedWriteFailureOrThrow_releasesHandleAndDegradesSafely_tstTrk063_2() {
+        val pcm = RadarAudioSynthesizer.synthesizeLaneChangeTickPcm()
+        val synthesizer = RadarAudioSynthesizer(audioTrackFactory = { null })
+
+        // 1. STATE_UNINITIALIZED -> releases native handle immediately, never calls write(), returns null
+        val uninitializedTrack = mockk<AudioTrack>(relaxed = true)
+        every { uninitializedTrack.state } returns AudioTrack.STATE_UNINITIALIZED
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> uninitializedTrack })
+        verify(exactly = 1) { uninitializedTrack.release() }
+        verify(exactly = 0) { uninitializedTrack.write(any<ByteArray>(), any(), any()) }
+
+        // 2. Negative write() error code -> releases native handle and returns null
+        val writeFailedTrack = mockk<AudioTrack>(relaxed = true)
+        every { writeFailedTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { writeFailedTrack.write(any<ByteArray>(), any(), any()) } returns AudioTrack.ERROR_INVALID_OPERATION
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> writeFailedTrack })
+        verify(exactly = 1) { writeFailedTrack.release() }
+
+        // 3. write() throws exception -> catch block still releases native handle and returns null
+        val throwingTrack = mockk<AudioTrack>(relaxed = true)
+        every { throwingTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { throwingTrack.write(any<ByteArray>(), any(), any()) } throws IllegalStateException("dead audio server")
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> throwingTrack })
+        verify(exactly = 1) { throwingTrack.release() }
+
+        // 4. STATE_INITIALIZED + non-negative write -> returns track without releasing
+        val validTrack = mockk<AudioTrack>(relaxed = true)
+        every { validTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { validTrack.write(any<ByteArray>(), any(), any()) } returns pcm.size
+        assertSame(validTrack, synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> validTrack })
+        verify(exactly = 0) { validTrack.release() }
+
+        // 5. Null tracks degrade safely without crashing
+        synthesizer.playApproach()
+        synthesizer.playFastThreat()
+        synthesizer.playAllClear()
+        synthesizer.playDisconnect()
+        synthesizer.playLaneChangeTick()
+        synthesizer.close()
+
+        // 6. Non-finite volume/gain/pitch inputs are guarded before AudioTrack setters
+        val mockTrack = mockk<AudioTrack>(relaxed = true)
+        val guardedSynth = RadarAudioSynthesizer(audioTrackFactory = { mockTrack })
+        guardedSynth.playApproach(Float.NaN, RadarAudioRoute.SYSTEM_DEFAULT, Float.NaN, Float.POSITIVE_INFINITY, Float.NaN)
+        verify { mockTrack.setVolume(match { it.isFinite() && it in 0.0f..1.0f }) }
+        guardedSynth.close()
+
+        // 7. No Context field retained on RadarAudioSynthesizer (prevents Activity leaks)
+        assertFalse(
+            "RadarAudioSynthesizer must not store a Context field",
+            RadarAudioSynthesizer::class.java.declaredFields.any { android.content.Context::class.java.isAssignableFrom(it.type) }
+        )
     }
 }

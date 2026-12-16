@@ -11,15 +11,21 @@
 package com.atrainingtracker.trainingtracker.ui.settings.radar
 
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Surface
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.SemanticsNodeInteraction
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.assertIsOn
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.isToggleable
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -27,15 +33,18 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.audio.radar.RadarAlertManager
+import com.atrainingtracker.trainingtracker.audio.radar.RadarAudioPreviewType
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarFullScreenMarkerStyle
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import io.mockk.Runs
 import io.mockk.coEvery
@@ -46,7 +55,11 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import io.mockk.verify
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Runnable
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlin.coroutines.CoroutineContext
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
@@ -59,7 +72,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import java.io.File
+import java.io.FileOutputStream
 import javax.xml.parsers.DocumentBuilderFactory
 
 /**
@@ -115,16 +130,24 @@ class RadarSettingsSectionTest {
     }
 
     private fun renderSection(
-        initialConfig: TuningConfig = TuningConfig()
+        initialConfig: TuningConfig = TuningConfig(),
+        previewDispatcher: CoroutineDispatcher? = null
     ) {
         configFlow.value = initialConfig
         composeTestRule.setContent {
             ATrainingTrackerTheme(darkTheme = false) {
                 Surface {
                     Column(modifier = Modifier.verticalScroll(rememberScrollState())) {
-                        RadarSettingsSection(
-                            tuningDataStore = mockDataStore
-                        )
+                        if (previewDispatcher != null) {
+                            RadarSettingsSection(
+                                tuningDataStore = mockDataStore,
+                                previewDispatcher = previewDispatcher
+                            )
+                        } else {
+                            RadarSettingsSection(
+                                tuningDataStore = mockDataStore
+                            )
+                        }
                     }
                 }
             }
@@ -453,5 +476,82 @@ class RadarSettingsSectionTest {
             assertTrue("Legacy 'Vollbild' must not remain in $loc", !smart.contains("Vollbild", ignoreCase = true))
             assertTrue("Legacy 'Full Screen' must not remain in $loc", !smart.contains("Full Screen", ignoreCase = true))
         }
+    }
+
+    /**
+     * TST-TRK-065.4 / REQ-TRK-065.5.5 (ATT-10218): Verifies Settings audio preview chips dispatch
+     * off the UI thread via previewDispatcher and pass applicationContext into playAudioPreview().
+     */
+    @Test
+    @Tst("TST-TRK-065.4")
+    fun audioPreviewChips_dispatchViaPreviewDispatcherWithApplicationContext_tstTrk065_4() {
+        every { RadarAlertManager.playAudioPreview(any(), any(), any()) } just Runs
+        var dispatchCount = 0
+        val trackingDispatcher = object : CoroutineDispatcher() {
+            override fun dispatch(context: CoroutineContext, block: Runnable) {
+                dispatchCount++
+                block.run()
+            }
+        }
+
+        renderSection(previewDispatcher = trackingDispatcher)
+
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_centered))
+            .performScrollTo()
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+
+        assertTrue("Preview tap must dispatch via background previewDispatcher", dispatchCount >= 1)
+        verify(exactly = 1) {
+            RadarAlertManager.playAudioPreview(
+                eq(context.applicationContext),
+                eq(RadarAudioPreviewType.CENTERED),
+                any()
+            )
+        }
+    }
+
+    /**
+     * Rule 8.5 / TST-TRK-065.4 (ATT-10218): Captures German 360dp visual verification PNG of
+     * RadarSettingsSection audio preview controls (confirming zero layout/wrapping regression).
+     */
+    @Test
+    @Tst("TST-TRK-065.4")
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    @Config(sdk = [34], qualifiers = "de-rDE-w360dp-h2200dp-xhdpi")
+    fun audioPreviewSection_de360dpRendersUnclippedAndCapturesPng_rule85_tstTrk065_4() {
+        configFlow.value = TuningConfig(radarSpatialAudioEnabled = true)
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(
+                    modifier = Modifier
+                        .width(360.dp)
+                        .testTag("Att10218RadarSettingsDeRoot")
+                ) {
+                    Column(modifier = Modifier.padding(12.dp)) {
+                        RadarSettingsSection(tuningDataStore = mockDataStore)
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_title)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_centered)).assertIsDisplayed()
+        composeTestRule.onNodeWithText(context.getString(R.string.radar_preview_lane_change)).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10218RadarSettingsDeRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered bitmap must be non-empty", bmp.width > 0 && bmp.height > 0)
+        val repoRoot = if (File("..", "docs/engineering/test_evidence").exists()) File("..") else File(".")
+        val outFile = File(repoRoot, "docs/engineering/test_evidence/tickets/ATT-10218/screenshots/att10218_radar_settings_de.png")
+        if (!outFile.exists() || System.getProperty("att.capture.screenshots") == "true") {
+            outFile.parentFile?.mkdirs()
+            FileOutputStream(outFile).use { out ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+            }
+        }
+        assertTrue("Captured PNG must exist and be non-empty", outFile.exists() && outFile.length() > 1000L)
     }
 }

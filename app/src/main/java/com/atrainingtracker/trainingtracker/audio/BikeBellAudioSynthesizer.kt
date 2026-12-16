@@ -27,6 +27,7 @@ import android.media.AudioTrack
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 
 /**
  * Pure Kotlin in-memory acoustic synthesizer generating metallic brass bicycle bell audio (REQ-UI-421.4).
@@ -42,7 +43,7 @@ import android.util.Log
  * All public operations are thread-safe ([synchronized]), and resources are cleanly released via [close].
  */
 class BikeBellAudioSynthesizer(
-    private val context: Context? = null,
+    context: Context? = null,
     audioManager: AudioManager? = null,
     audioTrackFactory: ((pcmData: ByteArray) -> AudioTrack?)? = null,
     handler: Handler? = null
@@ -108,6 +109,7 @@ class BikeBellAudioSynthesizer(
 
         // Roll strike decay & O(N) phasor synthesis constants (REQ-UI-421.4, REQ-STB-033.1)
         private const val DOUBLE_STRIKE_GAIN: Double = 0.95
+        private const val DEFAULT_RING_VOLUME: Float = 0.35f
         private const val ROLL_GAIN: Double = 0.85
         private const val PILOT_AMPLITUDE: Double = 0.0001
         private const val PILOT_FREQ_HZ: Double = 20.0
@@ -408,8 +410,9 @@ class BikeBellAudioSynthesizer(
         val am = audioManager ?: return
         try {
             if (savedAlarmVolume == null && !isVolumeBoosted) {
-                val currentVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
                 val maxVolume = am.getStreamMaxVolume(AudioManager.STREAM_ALARM)
+                if (maxVolume <= 0) return
+                val currentVolume = am.getStreamVolume(AudioManager.STREAM_ALARM)
                 if (currentVolume < maxVolume) {
                     savedAlarmVolume = currentVolume
                     am.setStreamVolume(AudioManager.STREAM_ALARM, maxVolume, 0)
@@ -454,6 +457,15 @@ class BikeBellAudioSynthesizer(
     }
 
     private fun createStaticTrack(pcmData: ByteArray): AudioTrack? {
+        return createAndValidateStaticTrack(pcmData)
+    }
+
+    @VisibleForTesting
+    internal fun createAndValidateStaticTrack(
+        pcmData: ByteArray,
+        trackCreator: (AudioAttributes, AudioFormat, Int) -> AudioTrack = ::instantiateStaticTrack
+    ): AudioTrack? {
+        var track: AudioTrack? = null
         return try {
             val attributes = createAudioAttributes()
             val format = AudioFormat.Builder()
@@ -461,19 +473,47 @@ class BikeBellAudioSynthesizer(
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build()
-            val track = AudioTrack(
-                attributes,
-                format,
-                pcmData.size,
-                AudioTrack.MODE_STATIC,
-                AudioManager.AUDIO_SESSION_ID_GENERATE
-            )
-            track.write(pcmData, 0, pcmData.size)
-            track
+            track = trackCreator(attributes, format, pcmData.size)
+            validateLoadedStaticTrack(track, pcmData)
         } catch (t: Throwable) {
+            runCatching { track?.release() }
             Log.w(TAG, "AudioTrack instantiation failed: ${t.message}")
             null
         }
+    }
+
+    private fun validateLoadedStaticTrack(track: AudioTrack, pcmData: ByteArray): AudioTrack? {
+        val valid = if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.w(TAG, "AudioTrack entered STATE_UNINITIALIZED; releasing handle")
+            false
+        } else {
+            val written = track.write(pcmData, 0, pcmData.size)
+            if (written < 0) {
+                Log.w(TAG, "AudioTrack.write failed with code $written; releasing handle")
+                false
+            } else {
+                true
+            }
+        }
+        if (!valid) {
+            runCatching { track.release() }
+            return null
+        }
+        return track
+    }
+
+    private fun instantiateStaticTrack(
+        attributes: AudioAttributes,
+        format: AudioFormat,
+        bufferSizeBytes: Int
+    ): AudioTrack {
+        return AudioTrack(
+            attributes,
+            format,
+            bufferSizeBytes,
+            AudioTrack.MODE_STATIC,
+            AudioManager.AUDIO_SESSION_ID_GENERATE
+        )
     }
 
     /**
@@ -494,7 +534,7 @@ class BikeBellAudioSynthesizer(
                 handler?.removeCallbacks(restoreRunnable)
                 handler?.postDelayed(restoreRunnable, RING_RESTORE_DELAY_MS)
 
-                val clamped = volume.coerceIn(0.0f, 1.0f)
+                val clamped = if (volume.isFinite()) volume.coerceIn(0.0f, 1.0f) else DEFAULT_RING_VOLUME
                 track.setVolume(clamped)
                 track.pause()
                 track.playbackHeadPosition = 0
@@ -520,7 +560,7 @@ class BikeBellAudioSynthesizer(
                 boostAlarmVolumeLocked()
                 handler?.removeCallbacks(restoreRunnable)
 
-                val clamped = volume.coerceIn(0.0f, 1.0f)
+                val clamped = if (volume.isFinite()) volume.coerceIn(0.0f, 1.0f) else 1.0f
                 track.setVolume(clamped)
                 track.pause()
                 track.playbackHeadPosition = 0

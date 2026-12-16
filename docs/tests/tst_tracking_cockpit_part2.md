@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.266  
+**Version**: 1.0.268  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -62,32 +62,34 @@
 
 ### TST-TRK-063: **Radar Audio Chime and Haptic Alert Engine Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-063` (`REQ-TRK-063.1`..`REQ-TRK-063.7`)
-- **Component**: `RadarAlertManager.kt`, `RadarAudioSynthesizer.kt`, `TrackerService.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5086`, `ATT-6709`, `ATT-6705`
+- **Component**: `RadarAlertManager.kt`, `RadarAudioFocusBoostController.kt`, `RadarAudioSynthesizer.kt`, `BikeBellAudioSynthesizer.kt`, `TrackerService.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
+- **Jira**: `ATT-5086`, `ATT-6709`, `ATT-6705`, `ATT-10218`
 - **Test Description**:
   1. *Threat Transition & Debounce Unit Tests (`TST-TRK-063.1`, `RadarAlertManagerTest.kt`)*:
   • Verify audio chime and vibration triggers on `NONE -> APPROACHING`, escalation to `FAST_APPROACHING`, all-clear `-> NONE`, and disconnect `-> DISCONNECTED_ERROR`. Verify debouncing prevents repeated chimes on continuous 8 Hz range telemetry.
   • Verify `FAST_APPROACHING` escalation occurring within `< 800 ms` of initial approach is NOT debounced, immediately triggers the fast-threat chime and vibration, and debounced non-escalating frames do not mutate `lastThreatLevel`.
   • Verify `FAST_APPROACHING` escalation selects the target with highest approach speed to drive alert pitch and spatial panning when multiple targets exist.
   • Verify monotonic time source resilience against backward and forward wall-clock jumps for alert debouncing and cooldowns (`ATT-7580`).
-  2. *PCM Audio Synthesis & MODE_STATIC Replay Tests (`TST-TRK-063.2`, `RadarAudioSynthesizerTest.kt`)*:
+  2. *PCM Audio Synthesis, `STATE_UNINITIALIZED` Cleanup & MODE_STATIC Replay Tests (`TST-TRK-063.2`, `RadarAudioSynthesizerTest.kt`, `BikeBellAudioSynthesizerTest.kt`)*:
   • Verify multi-tone PCM wave generation (non-empty byte arrays, 16-bit signed PCM within [-1.0, 1.0]), `USAGE_MEDIA` AudioAttributes, and warm `MODE_STATIC` replay (`pause()`, `playbackHeadPosition = 0`, `play()`).
-  3. *Independent Volume Boost & Safe Restoration Tests (`TST-TRK-063.3`, `RadarAlertManagerTest.kt`)*:
+  • Verify static track creation in both `RadarAudioSynthesizer` and `BikeBellAudioSynthesizer` checks `AudioTrack.STATE_INITIALIZED` and non-negative `write()` status, immediately calling `track.release()` and storing `null` on failure without invoking `play()`/`setLoopPoints()`, and guards non-finite volume/gain/pitch inputs (`ATT-10218`, `RadarAudioSynthesizerTest#createAndValidateStaticTrack_uninitializedWriteFailureOrThrow_releasesHandleAndDegradesSafely_tstTrk063_2`, `BikeBellAudioSynthesizerTest#createAndValidateStaticTrack_uninitializedWriteFailureOrThrow_releasesHandleAndDegradesSafely_tstTrk063_2`, `@Tst("TST-TRK-063.2")`).
+  3. *Independent Volume Boost, `maxVol == 0` Guard & Safe Restoration Tests (`TST-TRK-063.3`, `RadarAlertManagerTest.kt`)*:
   • Verify saving everyday stream volume, boosting hardware volume during chime playback with `flags = 0`, and guaranteed auto-restoration in `finally`, on `stop()`, and service `onDestroy()`.
   • Verify speaker boost activates when audio routes to `SYSTEM_DEFAULT` and no external wired/Bluetooth headphones are connected (`isHeadphonesOrBluetoothConnected() == false`).
   • Verify `stop()` removes pending `restoreRunnable` callbacks on the handler.
+  • Verify `maxVol <= 0` safely skips speaker boost without throwing `IllegalArgumentException` or setting `isVolumeBoosted` (`ATT-10218`, `RadarAlertManagerTest#speakerBoost_whenMaxVolumeZero_skipsBoostWithoutThrowing_tstTrk063_3`, `@Tst("TST-TRK-063.3")`).
   4. *Transient Audio Ducking Tests (`TST-TRK-063.4`, `RadarAlertManagerTest.kt`)*:
   • Verify `AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK` request before playback and immediate abandonment on chime completion.
   5. *Audio Device Routing Tests (`TST-TRK-063.5`, `RadarAudioSynthesizerTest.kt`)*:
   • Verify `AudioTrack.setPreferredDevice()` sets `TYPE_BUILTIN_SPEAKER` when forced, and `null` for system default / connected headphones.
-  6. *TuningPreferencesDataStore Alert Preferences & Reactive Caching Tests (`TST-TRK-063.6`, `TuningPreferencesDataStoreTest.kt`, `RadarAlertManagerTest.kt`)*:
+  6. *TuningPreferencesDataStore Alert Preferences, Reactive Caching, `CancellationException` & Lock-Free IPC Tests (`TST-TRK-063.6`, `TuningPreferencesDataStoreTest.kt`, `RadarAlertManagerTest.kt`)*:
   • Verify defaults and DataStore persistence for alert mode, volume, speaker boost, audio route, and haptic vibration.
-  • Verify `RadarAlertManager` collects `tuningConfigFlow` reactively and caches configuration without per-frame DataStore queries on 8 Hz telemetry.
+  • Verify `RadarAlertManager` collects `tuningConfigFlow` reactively without per-frame DataStore queries, rethrows `CancellationException` on cancellation without swallowing it, and executes `AudioManager`/`Vibrator` IPC outside `stateLock` without deadlocking concurrent `restoreRunnable`/`stop()` (`ATT-10218`, `RadarAlertManagerTest#configCollector_rethrowsCancellation_andAlertIpcRunsOutsideStateLockWithEpochGuard_tstTrk063_6`, `@Tst("TST-TRK-063.6")`).
   7. *9-Language Localization Parity & Compact Segmented Controls (`TST-TRK-063.7`, `TranslationParityTest.kt`)*:
   • Verify 100% key and format parity across `strings_radar.xml` in all 9 supported locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`).
   • Verify compact phrasing and single-line rendering enforcement on `SegmentedButton` labels across all 9 locales, asserting non-ellipsized fit on standard screen widths.
   8. *Clean-Room Targeted Test Suite Execution (`TST-TRK-063.8`)*:
-  • Execute targeted package tests (`com.atrainingtracker.trainingtracker.audio.radar.*`, `com.atrainingtracker.trainingtracker.settings.*`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
+  • Execute targeted package tests (`com.atrainingtracker.trainingtracker.audio.*`, `com.atrainingtracker.trainingtracker.ui.settings.radar.*`, `com.atrainingtracker.trainingtracker.build.*`) asserting 100% pass rate.
 
 ### TST-CON-030: **Garmin Varia BLE V2 High-Resolution Radar Stream Test Suite** [Verified]
 - **Requirement(s)**: `REQ-CON-030` (`REQ-CON-030.1`..`REQ-CON-030.8`)
@@ -517,20 +519,21 @@
 
 ### TST-TRK-065: **3D Stereo Panning & Approach-Speed Pitch Modulation Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-065` (`REQ-TRK-065.1`..`REQ-TRK-065.6`)
-- **Component**: `RadarSpatialAudioMath.kt`, `RadarAlertManager.kt`, `RadarAudioSynthesizer.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5120`, `ATT-6709`
+- **Component**: `RadarSpatialAudioMath.kt`, `RadarAlertManager.kt`, `RadarAudioFocusBoostController.kt`, `RadarAudioSynthesizer.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
+- **Jira**: `ATT-5120`, `ATT-6709`, `ATT-10218`
 - **Test Description**:
-  1. *Stereo Lateral Gain Computation Tests (`TST-TRK-065.1`, `RadarSpatialAudioMathTest.kt`)*:
+  1. *Stereo Lateral Gain Computation & Finite Input Guard Tests (`TST-TRK-065.1`, `RadarSpatialAudioMathTest.kt`)*:
   • Verify stereo gain calculation `(leftGain, rightGain)` for in-lane ($|x| < 1.0\text{ m}$), safe passing ($|x| \ge 1.5\text{ m}$), intermediate linear interpolation, and traffic orientation (RHT vs. LHT).
-  • Verify stereo gains collapse to centered `(1.0, 1.0)` on `SYSTEM_DEFAULT` when `hasHeadphones` is false.
-  2. *Speed-to-Pitch Linear Mapping Tests (`TST-TRK-065.2`, `RadarSpatialAudioMathTest.kt`)*:
-  • Verify linear mapping from approach velocity ($3.0\text{--}30.0\text{ m/s}$) to pitch factors ($0.95x\text{--}1.35x$) and boundary clamping.
-  3. *Lane-Change Confirmation Spatial Cue Tests (`TST-TRK-065.3`, `RadarAlertManagerTest.kt`)*:
+  • Verify stereo gains collapse to centered `(1.0, 1.0)` on `SYSTEM_DEFAULT` when `hasHeadphones` is false and on non-finite (`NaN`, `+Infinity`, `-Infinity`) offsets (`ATT-10218`, `RadarSpatialAudioMathTest#computeStereoGains_nonFiniteOffsets_returnCenteredStereo_tstTrk065_1`, `@Tst("TST-TRK-065.1")`).
+  2. *Speed-to-Pitch Linear Mapping & Finite Guard Tests (`TST-TRK-065.2`, `RadarSpatialAudioMathTest.kt`)*:
+  • Verify linear mapping from approach velocity ($3.0\text{--}30.0\text{ m/s}$) to pitch factors ($0.95x\text{--}1.35x$), boundary clamping, and neutral `1.0f` return on `NaN`, `+Infinity`, and `-Infinity` (`ATT-10218`, `RadarSpatialAudioMathTest#computeSpeedPitch_nonFiniteSpeeds_returnNeutralPitch_tstTrk065_2`, `@Tst("TST-TRK-065.2")`).
+  3. *Lane-Change Confirmation Spatial Cue, Restore-Preservation & Finite Offset Tests (`TST-TRK-065.3`, `RadarAlertManagerTest.kt`, `RadarSpatialAudioMathTest.kt`)*:
   • Verify spatial tick chime emission when tracked target transitions from in-lane to safe passing lane and suppression when disabled.
-  • Verify multi-car convoy per-target `LaneTrackState` tracking with spatial hysteresis and 3,000 ms per-target cooldown, asserting departed targets are pruned.
-  4. *Speaker Fallback & Lifecycle Invariant Tests (`TST-TRK-065.4`, `RadarAlertManagerTest.kt`, `RadarAudioSynthesizerTest.kt`)*:
+  • Verify multi-car convoy per-target `LaneTrackState` tracking with spatial hysteresis and 3,000 ms per-target cooldown, asserting departed targets are pruned, 350 ms `restoreRunnable` execution preserves `laneTrackStates` (never wiping active cooldown/hysteresis state), and `isLaneChangeToSafePassing()` returns `false` on `NaN`/`±Infinity` (`ATT-10218`, `RadarAlertManagerTest#restoreRunnable_350msAfterChime_preservesLaneTrackStatesAndCooldown_tstTrk065_3`, `RadarSpatialAudioMathTest#isLaneChangeToSafePassing_nonFiniteOffsets_returnFalse_tstTrk065_3`, `@Tst("TST-TRK-065.3")`).
+  4. *Speaker Fallback, Standalone Preview Focus/Boost/ApplicationContext & Off-Main Synthesis Tests (`TST-TRK-065.4`, `RadarAlertManagerTest.kt`, `RadarAudioSynthesizerTest.kt`, `RadarSettingsSectionTest.kt`)*:
   • Verify stereo gains collapse to centered `(1.0, 1.0)` when audio route is `FORCE_SPEAKER` or `SYSTEM_DEFAULT` without headphones.
-  • Verify `releasePreviewSynthesizer()` closes and unsets active `AudioTrack`s without leakage.
+  • Verify standalone `playAudioPreview()` (when `activeInstance == null`) resolves `context.applicationContext` (never retaining an `Activity`), applies transient audio focus ducking and speaker volume boost/restore parity, and `releasePreviewSynthesizer()` restores preview volume/focus and closes tracks cleanly (`ATT-10218`, `RadarAlertManagerTest#playAudioPreview_standaloneUsesAppContextFocusBoostRestoreAndHandlesDisposalRace_tstTrk065_4`, `@Tst("TST-TRK-065.4")`).
+  • Verify `RadarSettingsSection` preview chips dispatch `playAudioPreview()` onto the background preview dispatcher rather than synthesizing on the Main thread (`ATT-10218`, `RadarSettingsSectionTest#audioPreviewChips_dispatchViaPreviewDispatcherWithApplicationContext_tstTrk065_4`, `RadarSettingsSectionTest#audioPreviewSection_de360dpRendersUnclippedAndCapturesPng_rule85_tstTrk065_4`, `@Tst("TST-TRK-065.4")`).
   5. *Preferences Persistence & DataStore Parity Tests (`TST-TRK-065.5`, `TuningConfigTest.kt`)*:
   • Verify DataStore keys, default values, and serialization for `radarSpatialAudioEnabled`, `radarSpeedPitchModulation`, `radarTrafficOrientation`, and `radarLaneChangeTickEnabled`.
   6. *9-Language Localization Parity Test (`TST-TRK-065.6`, `TranslationParityTest.kt`)*:
@@ -3981,3 +3984,5 @@
 | `1.0.264` | 2026-12-15 | Lane 1 Author (`ATT-10550`, `--as agent1`) | `ATT-10550` | Promoted `TST-TRK-062`, `TST-TRK-089` & `TST-TRK-098` to `[Verified]` (`102/102` Tier-1 targeted & contract PASS across `6` suites: `RadarEdgeOverlayTest 55/55`, `RadarTopDownVehicleMarkerTest 11/11`, `RadarLightQuickSwitchSheetTest 13/13`, `TrackingTabsRadarSmartOverlayUiTest 4/4`, `TrackingTabsFallbackAndPurityUiTest 3/3`, `ArchitectureConformanceContractTest 16/16`; `RadarEdgeOverlay.kt 1,210/1,500`, `RadarOverlayMath.kt 444/1,500`, `RadarOverlaySessionState.kt 315/1,500`, `RadarTopDownVehicleMarker.kt 721/1,500`; live `emulator-5554` `APP_PID=12315` `CRASH_LINES=0`; `Rule 8.5` 4 PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10550/`; `N/A - 0 string changes`). |
 | `1.0.265` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Refined `TST-CON-030` (`.3`, `.4`, `[Planned]`, symmetric with `REQ-CON-030` `v1.0.142`) covering non-destructive V2 status frames, header/`0x80`/clutter guards, `1,200 ms` grace window, last-seen pass kinematics, rider turn/roundabout guard, spike-resistant speed confirmation, and `<= 8.0 m` / `<= 4.0 m` passing clearance bounds (`N/A - 0 string changes`). |
 | `1.0.266` | 2026-12-16 | Lane 1 Author (`ATT-10551`, `--as agent1`) | `ATT-10551` | Promoted `TST-CON-030` (`.3`, `.4`, symmetric with `REQ-CON-030` `v1.0.143`) to `[Verified]` (`153/153` Tier-1 PASS across `9` suites incl. `RadarV2PacketDecoderTest 3/3`, `BTLERadarDeviceTest 76/76`, `RadarPoseTrailBufferTest 5/5`, `RadarWindowAggregatorTest 8/8`, `RadarLateralStabilizerTest 3/3`, `ANTBikeRadarDeviceTest 25/25`, `RadarTrafficSummaryCalculatorTest 3/3`, `RadarTrafficSummaryTest 6/6`, `WorkoutRepositoryTelemetryTest 24/24`; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10551/`; `N/A - 0 string changes`). |
+| `1.0.267` | 2026-12-16 | Lane 2 Author (`ATT-10218`, `--as agent1`) | `ATT-10218` | Refined `TST-TRK-063` (`.2`, `.3`, `.6`) and `TST-TRK-065` (`.1`–`.4`) (`[Planned]`, symmetric with `REQ-TRK-063`/`REQ-TRK-065` `v1.0.144`) adding `@Tst` unit/Compose verification for `AudioTrack.STATE_UNINITIALIZED` handle release, `maxVol == 0` boost guard, `CancellationException` rethrow & lock-free IPC, 350 ms `restoreRunnable` `laneTrackStates` preservation, finite spatial math guards, and off-Main `applicationContext` Settings preview with focus/boost parity (`N/A - 0 string changes`). |
+| `1.0.268` | 2026-12-16 | Lane 2 Author (`ATT-10218`, `--as agent1`) | `ATT-10218` | Promoted `TST-TRK-063` (`.2`, `.3`, `.6`) and `TST-TRK-065` (`.1`–`.4`, symmetric with `REQ-TRK-063`/`REQ-TRK-065` `v1.0.145`) to `[Verified]` with verbatim `@Tst` method citations (`100/100` Tier-1 targeted & contract PASS across `6` suites: `RadarAlertManagerTest 39/39`, `RadarAudioSynthesizerTest 8/8`, `RadarSpatialAudioMathTest 10/10`, `BikeBellAudioSynthesizerTest 15/15`, `RadarSettingsSectionTest 12/12`, `ArchitectureConformanceContractTest 16/16`; `:app:detekt` `0` issues; static baselines clean; `Rule 8.5` PNG `att10218_radar_settings_de.png` `84 KB` inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10218/`; `N/A - 0 string changes`). |

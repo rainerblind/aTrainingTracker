@@ -56,6 +56,8 @@ import com.atrainingtracker.trainingtracker.ui.settings.tuning.SubordinateTuning
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSegmentedButtonRow
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningSliderItem
 import com.atrainingtracker.trainingtracker.ui.settings.tuning.TuningToggleItem
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -63,18 +65,26 @@ import kotlin.math.roundToInt
  * Settings composable for cycling radar edge overlay, audio/haptic alerts, brake light, and Strava summary (REQ-TRK-062.5).
  */
 @OptIn(ExperimentalLayoutApi::class)
-@Suppress("LongMethod")
+@Suppress("LongMethod", "CyclomaticComplexMethod")
 @Composable
 fun RadarSettingsSection(
     modifier: Modifier = Modifier,
-    tuningDataStore: TuningPreferencesDataStore? = null
+    tuningDataStore: TuningPreferencesDataStore? = null,
+    previewDispatcher: CoroutineDispatcher = Dispatchers.Default
 ) {
     val context = LocalContext.current
+    val appContext = remember(context) { context.applicationContext ?: context }
     val actualDataStore = remember(tuningDataStore, context) {
         tuningDataStore ?: TuningPreferencesDataStore.getInstance(context)
     }
     val tuningConfig by actualDataStore.tuningConfigFlow.collectAsState(initial = actualDataStore.getTuningConfig())
     val coroutineScope = rememberCoroutineScope()
+    val launchPreview: (RadarAudioPreviewType) -> Unit = { type ->
+        val configSnapshot = tuningConfig
+        coroutineScope.launch(previewDispatcher) {
+            RadarAlertManager.playAudioPreview(appContext, type, configSnapshot)
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -368,73 +378,7 @@ fun RadarSettingsSection(
         )
 
         // Interactive Audio Preview Section (REQ-TRK-065.5)
-        Text(
-            text = stringResource(R.string.radar_preview_title),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            AssistChip(
-                onClick = {
-                    RadarAlertManager.playAudioPreview(context, RadarAudioPreviewType.CENTERED, tuningConfig)
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.radar_preview_centered),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
-            AssistChip(
-                onClick = {
-                    RadarAlertManager.playAudioPreview(context, RadarAudioPreviewType.PASSING, tuningConfig)
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.radar_preview_passing),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
-            AssistChip(
-                onClick = {
-                    RadarAlertManager.playAudioPreview(context, RadarAudioPreviewType.SLOW, tuningConfig)
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.radar_preview_slow),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
-            AssistChip(
-                onClick = {
-                    RadarAlertManager.playAudioPreview(context, RadarAudioPreviewType.FAST, tuningConfig)
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.radar_preview_fast),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
-            AssistChip(
-                onClick = {
-                    RadarAlertManager.playAudioPreview(context, RadarAudioPreviewType.LANE_CHANGE, tuningConfig)
-                },
-                label = {
-                    Text(
-                        text = stringResource(R.string.radar_preview_lane_change),
-                        style = MaterialTheme.typography.labelMedium
-                    )
-                }
-            )
-        }
+        RadarAudioPreviewChips(onPreview = launchPreview)
 
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
@@ -500,5 +444,39 @@ fun RadarSettingsSection(
             },
             summary = stringResource(R.string.radar_strava_summary_desc)
         )
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun RadarAudioPreviewChips(onPreview: (RadarAudioPreviewType) -> Unit) {
+    Text(
+        text = stringResource(R.string.radar_preview_title),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    val previewItems = listOf(
+        RadarAudioPreviewType.CENTERED to R.string.radar_preview_centered,
+        RadarAudioPreviewType.PASSING to R.string.radar_preview_passing,
+        RadarAudioPreviewType.SLOW to R.string.radar_preview_slow,
+        RadarAudioPreviewType.FAST to R.string.radar_preview_fast,
+        RadarAudioPreviewType.LANE_CHANGE to R.string.radar_preview_lane_change
+    )
+    FlowRow(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        for ((type, labelRes) in previewItems) {
+            AssistChip(
+                onClick = { onPreview(type) },
+                label = {
+                    Text(
+                        text = stringResource(labelRes),
+                        style = MaterialTheme.typography.labelMedium
+                    )
+                }
+            )
+        }
     }
 }

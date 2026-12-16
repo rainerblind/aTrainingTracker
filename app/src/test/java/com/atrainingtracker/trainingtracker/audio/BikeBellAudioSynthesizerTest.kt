@@ -23,6 +23,7 @@ import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.os.Handler
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.launch
@@ -558,5 +559,59 @@ class BikeBellAudioSynthesizerTest {
         BikeBellAudioSynthesizer.synthesizeRollPcm(48000)
         val elapsedMs = (System.nanoTime() - startNs) / 1_000_000L
         assertTrue("Combined 48 kHz synthesis took ${elapsedMs}ms (must be < 500ms)", elapsedMs < 500L)
+    }
+
+    @Test
+    @Tst("TST-TRK-063.2")
+    fun createAndValidateStaticTrack_uninitializedWriteFailureOrThrow_releasesHandleAndDegradesSafely_tstTrk063_2() {
+        val pcm = ByteArray(64)
+        val mockAudioManager = mockk<AudioManager>(relaxed = true)
+        every { mockAudioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM) } returns 0
+        val synthesizer = BikeBellAudioSynthesizer(
+            audioManager = mockAudioManager,
+            audioTrackFactory = { null }
+        )
+
+        // 1. STATE_UNINITIALIZED -> releases native handle immediately, never calls write(), returns null
+        val uninitializedTrack = mockk<AudioTrack>(relaxed = true)
+        every { uninitializedTrack.state } returns AudioTrack.STATE_UNINITIALIZED
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> uninitializedTrack })
+        verify(exactly = 1) { uninitializedTrack.release() }
+        verify(exactly = 0) { uninitializedTrack.write(any<ByteArray>(), any(), any()) }
+
+        // 2. Negative write() error -> releases native handle and returns null
+        val writeFailedTrack = mockk<AudioTrack>(relaxed = true)
+        every { writeFailedTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { writeFailedTrack.write(any<ByteArray>(), any(), any()) } returns AudioTrack.ERROR_DEAD_OBJECT
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> writeFailedTrack })
+        verify(exactly = 1) { writeFailedTrack.release() }
+
+        // 3. write() throws exception -> catch block still releases handle and returns null
+        val throwingTrack = mockk<AudioTrack>(relaxed = true)
+        every { throwingTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { throwingTrack.write(any<ByteArray>(), any(), any()) } throws IllegalStateException("hal failure")
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> throwingTrack })
+        verify(exactly = 1) { throwingTrack.release() }
+
+        // 4. Null tracks degrade safely on ring/startRoll/stopRoll and maxVol == 0 skips boost
+        synthesizer.ring(Float.NaN)
+        synthesizer.startRoll(Float.NaN)
+        synthesizer.stopRoll()
+        verify(exactly = 0) { mockAudioManager.setStreamVolume(any(), any(), any()) }
+        synthesizer.close()
+
+        // 5. Non-finite volume inputs fall back cleanly before AudioTrack.setVolume
+        val mockTrack = mockk<AudioTrack>(relaxed = true)
+        val guardedBell = BikeBellAudioSynthesizer(audioTrackFactory = { mockTrack })
+        guardedBell.ring(Float.NaN)
+        guardedBell.startRoll(Float.NaN)
+        verify(atLeast = 2) { mockTrack.setVolume(match { it.isFinite() && it in 0.0f..1.0f }) }
+        guardedBell.close()
+
+        // 6. No Context field retained on BikeBellAudioSynthesizer
+        assertFalse(
+            "BikeBellAudioSynthesizer must not store a Context field",
+            BikeBellAudioSynthesizer::class.java.declaredFields.any { android.content.Context::class.java.isAssignableFrom(it.type) }
+        )
     }
 }
