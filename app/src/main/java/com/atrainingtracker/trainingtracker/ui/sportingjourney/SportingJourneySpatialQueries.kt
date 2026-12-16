@@ -494,7 +494,8 @@ internal object SportingJourneySpatialQueries {
                         bearingDeg = bearingDeg,
                         zone = zone,
                         label = bucket.resolveRepresentativeLabel(),
-                        latestWorkoutId = bucket.latestWorkoutId
+                        latestWorkoutId = bucket.latestWorkoutId,
+                        workoutIds = bucket.workoutIds
                     )
                 )
             }
@@ -538,8 +539,10 @@ private class MutableFootprintCluster(first: WorkoutSpatialEnvelope) {
     private var sumLat: Double = first.centerLat
     private var sumLng: Double = first.centerLng
     val latestWorkoutId: Long = first.workoutId
+    private val _workoutIds = LinkedHashSet<Long>().apply { add(first.workoutId) }
     private val nameCounts = LinkedHashMap<String, Int>()
 
+    val workoutIds: List<Long> get() = _workoutIds.toList()
     val centroidLat: Double get() = sumLat / workoutCount.toDouble()
     val centroidLng: Double get() = sumLng / workoutCount.toDouble()
 
@@ -551,6 +554,7 @@ private class MutableFootprintCluster(first: WorkoutSpatialEnvelope) {
         workoutCount++
         sumLat += env.centerLat
         sumLng += env.centerLng
+        _workoutIds.add(env.workoutId)
         recordName(env.workoutName)
     }
 

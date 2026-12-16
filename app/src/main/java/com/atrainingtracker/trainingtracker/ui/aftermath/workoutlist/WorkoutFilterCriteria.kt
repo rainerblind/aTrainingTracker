@@ -25,6 +25,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.util.safeEnumValueOfOrNull
 import com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutData
 import com.google.android.gms.maps.model.LatLng
+import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -63,7 +64,9 @@ data class WorkoutFilterCriteria(
     val clusterId: Long? = null,
     val clusterName: String? = null,
     val source: WorkoutSource? = null,
-    val bSportType: BSportType? = null
+    val bSportType: BSportType? = null,
+    val workoutIds: Set<Long>? = null,
+    val workoutIdsLabel: String? = null
 ) {
     /**
      * Total count of distinct active filter dimensions.
@@ -87,6 +90,7 @@ data class WorkoutFilterCriteria(
             if (startLocationLat != null && startLocationLng != null) count++
             if (clusterId != null) count++
             if (source != null) count++
+            if (!workoutIds.isNullOrEmpty()) count++
             return count
         }
 
@@ -228,6 +232,11 @@ data class WorkoutFilterCriteria(
             return false
         }
 
+        // Explicit workout IDs filter (Polar Radar multi-workout bubble drill-down, ATT-10558)
+        if (!workoutIds.isNullOrEmpty() && workout.id !in workoutIds) {
+            return false
+        }
+
         return true
     }
 
@@ -264,6 +273,12 @@ data class WorkoutFilterCriteria(
         clusterName?.let { json.put("clusterName", it) }
         source?.let { json.put("source", it.name) }
         bSportType?.let { json.put("bSportType", it.name) }
+        workoutIds?.takeIf { it.isNotEmpty() }?.let { ids ->
+            val arr = JSONArray()
+            ids.forEach { arr.put(it) }
+            json.put("workoutIds", arr)
+            workoutIdsLabel?.trim()?.takeIf { it.isNotEmpty() }?.let { json.put("workoutIdsLabel", it) }
+        }
         return json.toString()
     }
 
@@ -278,6 +293,19 @@ data class WorkoutFilterCriteria(
             if (jsonStr.isNullOrBlank()) return WorkoutFilterCriteria()
             return try {
                 val json = JSONObject(jsonStr)
+                val parsedWorkoutIds = json.optJSONArray("workoutIds")?.let { arr ->
+                    buildSet {
+                        for (i in 0 until arr.length()) {
+                            val id = arr.optLong(i, -1L)
+                            if (id > 0L) add(id)
+                        }
+                    }.takeIf { it.isNotEmpty() }
+                }
+                val parsedWorkoutIdsLabel = if (parsedWorkoutIds != null && json.has("workoutIdsLabel")) {
+                    json.optString("workoutIdsLabel").trim().takeIf { it.isNotEmpty() }
+                } else {
+                    null
+                }
                 WorkoutFilterCriteria(
                     query = json.optString("query", ""),
                     year = if (json.has("year")) json.optInt("year") else null,
@@ -308,7 +336,9 @@ data class WorkoutFilterCriteria(
                     } else null,
                     bSportType = if (json.has("bSportType")) {
                         safeEnumValueOfOrNull<BSportType>(json.optString("bSportType").trim().uppercase(), "WorkoutFilterCriteria")
-                    } else null
+                    } else null,
+                    workoutIds = parsedWorkoutIds,
+                    workoutIdsLabel = parsedWorkoutIdsLabel
                 )
             } catch (e: Exception) {
                 WorkoutFilterCriteria()

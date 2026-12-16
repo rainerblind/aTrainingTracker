@@ -118,6 +118,7 @@ object HrvZoneComparisonMath {
 
     const val MAX_CONSENSUS_SPREAD_WATTS = 10
     const val MAX_HR_CONSENSUS_SPREAD_BPM = 6
+    const val MIN_GUIDED_HR_SPREAD_BPM = 5
     const val MIN_CONSENSUS_SESSIONS = 3
     const val CONSENSUS_WINDOW_MS = 30L * 24 * 60 * 60 * 1000L // 30 days
 
@@ -134,7 +135,7 @@ object HrvZoneComparisonMath {
         hrvt2Watts: Double?,
         configuredFtp: Int?
     ): Pair<PowerZoneDelta?, PowerZoneDelta?> {
-        if (configuredFtp == null || configuredFtp <= 0) {
+        if (configuredFtp == null || configuredFtp !in ZoneCalculationMath.MIN_FTP..ZoneCalculationMath.MAX_FTP) {
             return Pair(null, null)
         }
 
@@ -228,6 +229,7 @@ object HrvZoneComparisonMath {
      * @param currentHrvt2Watts Estimated HRVT2 power for current workout.
      * @param currentTimestampMs Timestamp of current workout in epoch milliseconds.
      * @param recentSessions Historical sessions within observation range.
+     * @param currentWorkoutId Workout ID of the current workout (when > 0L) used to prevent double-counting.
      * @return [ConsensusGateResult] describing lock state, localized reason, and suggested FTP.
      */
     fun evaluateConsensusGate(
@@ -235,34 +237,41 @@ object HrvZoneComparisonMath {
         currentConfidence: ThresholdConfidence,
         currentHrvt2Watts: Int?,
         currentTimestampMs: Long = System.currentTimeMillis(),
-        recentSessions: List<HrvSessionThreshold> = emptyList()
+        recentSessions: List<HrvSessionThreshold> = emptyList(),
+        currentWorkoutId: Long = 0L
     ): ConsensusGateResult {
-        if (currentHrvt2Watts == null || currentHrvt2Watts <= 0) {
-            return ConsensusGateResult(
+        val isGuidedProtocol = currentProtocol == HrvProtocolType.GUIDED_STEP ||
+            currentProtocol == HrvProtocolType.GUIDED_RAMP
+        val isGuidedHigh = isGuidedProtocol && currentConfidence == ThresholdConfidence.HIGH
+        return when {
+            currentHrvt2Watts == null || currentHrvt2Watts <= 0 -> ConsensusGateResult(
                 status = ConsensusGateStatus.LOCKED,
                 reasonResId = R.string.hrv_consensus_reason_insufficient_sessions
             )
-        }
-
-        // Condition A: High-confidence Guided Step or Ramp Test (ATT-4969)
-        val isGuidedTest = currentProtocol == HrvProtocolType.GUIDED_STEP || currentProtocol == HrvProtocolType.GUIDED_RAMP
-        if (isGuidedTest && currentConfidence == ThresholdConfidence.HIGH) {
-            return ConsensusGateResult(
+            isGuidedHigh -> ConsensusGateResult(
                 status = ConsensusGateStatus.UNLOCKED,
                 reasonResId = R.string.hrv_consensus_reason_guided_high,
                 suggestedFtp = currentHrvt2Watts
             )
+            else -> evaluateMultiSessionPowerConsensus(
+                currentSession = HrvSessionThreshold(
+                    workoutId = currentWorkoutId,
+                    timestampEpochMs = currentTimestampMs,
+                    hrvt2Watts = currentHrvt2Watts,
+                    confidence = currentConfidence
+                ),
+                currentTimestampMs = currentTimestampMs,
+                recentSessions = recentSessions
+            )
         }
+    }
 
-        // Condition B: Multi-Session Consensus (M >= 3 sessions within 30 days agreeing within +/-10 W)
-        val currentSession = HrvSessionThreshold(
-            timestampEpochMs = currentTimestampMs,
-            hrvt2Watts = currentHrvt2Watts,
-            confidence = currentConfidence
-        )
-        val allCandidateSessions = (recentSessions + currentSession)
-
-        val qualifyingSessions = allCandidateSessions.filter { session ->
+    private fun evaluateMultiSessionPowerConsensus(
+        currentSession: HrvSessionThreshold,
+        currentTimestampMs: Long,
+        recentSessions: List<HrvSessionThreshold>
+    ): ConsensusGateResult {
+        val qualifyingSessions = mergeAndDeduplicateSessions(currentSession, recentSessions).filter { session ->
             val withinWindow = (currentTimestampMs - session.timestampEpochMs) in 0..CONSENSUS_WINDOW_MS
             val validWatts = session.hrvt2Watts != null && session.hrvt2Watts > 0
             val validConfidence = session.confidence == ThresholdConfidence.HIGH || session.confidence == ThresholdConfidence.MEDIUM
@@ -276,20 +285,18 @@ object HrvZoneComparisonMath {
             )
         }
 
-        val wattsList = qualifyingSessions.map { it.hrvt2Watts!! }
+        val wattsList = qualifyingSessions.mapNotNull { it.hrvt2Watts }
         val minWatts = wattsList.minOrNull() ?: 0
         val maxWatts = wattsList.maxOrNull() ?: 0
-
-        if (maxWatts - minWatts <= MAX_CONSENSUS_SPREAD_WATTS) {
-            val suggestedFtp = calculateMedian(wattsList)
-            return ConsensusGateResult(
+        return if (maxWatts - minWatts <= MAX_CONSENSUS_SPREAD_WATTS) {
+            ConsensusGateResult(
                 status = ConsensusGateStatus.UNLOCKED,
                 reasonResId = R.string.hrv_consensus_reason_multi_session,
                 reasonParam = qualifyingSessions.size,
-                suggestedFtp = suggestedFtp
+                suggestedFtp = calculateMedian(wattsList)
             )
         } else {
-            return ConsensusGateResult(
+            ConsensusGateResult(
                 status = ConsensusGateStatus.LOCKED,
                 reasonResId = R.string.hrv_consensus_reason_spread_too_high
             )
@@ -320,6 +327,7 @@ object HrvZoneComparisonMath {
      * @param currentHrvt2Bpm Estimated HRVT2 heart rate for current workout.
      * @param currentTimestampMs Timestamp of current workout in epoch milliseconds.
      * @param recentSessions Historical sessions within observation range.
+     * @param currentWorkoutId Workout ID of the current workout (when > 0L) used to prevent double-counting.
      * @return [HrConsensusGateResult] describing lock state, localized reason, and suggested HRVT1 / HRVT2 anchors.
      */
     fun evaluateHrConsensusGate(
@@ -328,39 +336,48 @@ object HrvZoneComparisonMath {
         currentHrvt1Bpm: Int?,
         currentHrvt2Bpm: Int?,
         currentTimestampMs: Long = System.currentTimeMillis(),
-        recentSessions: List<HrvSessionThreshold> = emptyList()
+        recentSessions: List<HrvSessionThreshold> = emptyList(),
+        currentWorkoutId: Long = 0L
     ): HrConsensusGateResult {
-        if (currentHrvt1Bpm == null || currentHrvt2Bpm == null || currentHrvt1Bpm <= 0 || currentHrvt2Bpm <= currentHrvt1Bpm) {
-            return HrConsensusGateResult(
+        val validCurrentHr = isValidHrPair(currentHrvt1Bpm, currentHrvt2Bpm)
+        val isGuidedHigh = validCurrentHr &&
+            (currentProtocol == HrvProtocolType.GUIDED_STEP || currentProtocol == HrvProtocolType.GUIDED_RAMP) &&
+            currentConfidence == ThresholdConfidence.HIGH &&
+            (currentHrvt2Bpm!! >= currentHrvt1Bpm!! + MIN_GUIDED_HR_SPREAD_BPM)
+        return when {
+            !validCurrentHr -> HrConsensusGateResult(
                 status = ConsensusGateStatus.LOCKED,
                 reasonResId = R.string.hrv_hr_consensus_reason_insufficient_sessions
             )
-        }
-
-        // Condition A: High-confidence Guided Step or Ramp Test (ATT-4969)
-        val isGuidedTest = currentProtocol == HrvProtocolType.GUIDED_STEP || currentProtocol == HrvProtocolType.GUIDED_RAMP
-        if (isGuidedTest && currentConfidence == ThresholdConfidence.HIGH && (currentHrvt2Bpm >= currentHrvt1Bpm + 5)) {
-            return HrConsensusGateResult(
+            isGuidedHigh -> HrConsensusGateResult(
                 status = ConsensusGateStatus.UNLOCKED,
                 reasonResId = R.string.hrv_hr_consensus_reason_guided_high,
                 suggestedHrvt1Bpm = currentHrvt1Bpm,
                 suggestedHrvt2Bpm = currentHrvt2Bpm
             )
+            else -> evaluateMultiSessionHrConsensus(
+                currentSession = HrvSessionThreshold(
+                    workoutId = currentWorkoutId,
+                    timestampEpochMs = currentTimestampMs,
+                    hrvt1Bpm = currentHrvt1Bpm,
+                    hrvt2Bpm = currentHrvt2Bpm,
+                    hrConfidence = currentConfidence,
+                    confidence = currentConfidence
+                ),
+                currentTimestampMs = currentTimestampMs,
+                recentSessions = recentSessions
+            )
         }
+    }
 
-        // Condition B: Multi-Session Consensus (M >= 3 sessions within 30 days agreeing within <= 6 bpm)
-        val currentSession = HrvSessionThreshold(
-            timestampEpochMs = currentTimestampMs,
-            hrvt1Bpm = currentHrvt1Bpm,
-            hrvt2Bpm = currentHrvt2Bpm,
-            hrConfidence = currentConfidence,
-            confidence = currentConfidence
-        )
-        val allCandidateSessions = (recentSessions + currentSession)
-
-        val qualifyingSessions = allCandidateSessions.filter { session ->
+    private fun evaluateMultiSessionHrConsensus(
+        currentSession: HrvSessionThreshold,
+        currentTimestampMs: Long,
+        recentSessions: List<HrvSessionThreshold>
+    ): HrConsensusGateResult {
+        val qualifyingSessions = mergeAndDeduplicateSessions(currentSession, recentSessions).filter { session ->
             val withinWindow = (currentTimestampMs - session.timestampEpochMs) in 0..CONSENSUS_WINDOW_MS
-            val validBpm = session.hrvt1Bpm != null && session.hrvt2Bpm != null && session.hrvt1Bpm > 0 && session.hrvt2Bpm > session.hrvt1Bpm
+            val validBpm = isValidHrPair(session.hrvt1Bpm, session.hrvt2Bpm)
             val validConfidence = session.hrConfidence == ThresholdConfidence.HIGH || session.hrConfidence == ThresholdConfidence.MEDIUM
             withinWindow && validBpm && validConfidence
         }
@@ -372,28 +389,63 @@ object HrvZoneComparisonMath {
             )
         }
 
-        val t1List = qualifyingSessions.map { it.hrvt1Bpm!! }
-        val t2List = qualifyingSessions.map { it.hrvt2Bpm!! }
-
+        val t1List = qualifyingSessions.mapNotNull { it.hrvt1Bpm }
+        val t2List = qualifyingSessions.mapNotNull { it.hrvt2Bpm }
         val spreadT1 = (t1List.maxOrNull() ?: 0) - (t1List.minOrNull() ?: 0)
         val spreadT2 = (t2List.maxOrNull() ?: 0) - (t2List.minOrNull() ?: 0)
 
-        if (spreadT1 <= MAX_HR_CONSENSUS_SPREAD_BPM && spreadT2 <= MAX_HR_CONSENSUS_SPREAD_BPM) {
-            val suggestedT1 = calculateMedian(t1List)
-            val suggestedT2 = calculateMedian(t2List)
-            return HrConsensusGateResult(
+        return if (spreadT1 <= MAX_HR_CONSENSUS_SPREAD_BPM && spreadT2 <= MAX_HR_CONSENSUS_SPREAD_BPM) {
+            HrConsensusGateResult(
                 status = ConsensusGateStatus.UNLOCKED,
                 reasonResId = R.string.hrv_hr_consensus_reason_multi_session,
                 reasonParam = qualifyingSessions.size,
-                suggestedHrvt1Bpm = suggestedT1,
-                suggestedHrvt2Bpm = suggestedT2
+                suggestedHrvt1Bpm = calculateMedian(t1List),
+                suggestedHrvt2Bpm = calculateMedian(t2List)
             )
         } else {
-            return HrConsensusGateResult(
+            HrConsensusGateResult(
                 status = ConsensusGateStatus.LOCKED,
                 reasonResId = R.string.hrv_hr_consensus_reason_spread_too_high
             )
         }
+    }
+
+    private fun isValidHrPair(t1Bpm: Int?, t2Bpm: Int?): Boolean =
+        t1Bpm != null && t2Bpm != null && t1Bpm > 0 && t2Bpm > t1Bpm
+
+    /**
+     * Merges [recentSessions] with [currentSession], excluding any duplicate of the current workout
+     * (by positive `workoutId`, or by `timestampEpochMs` fallback when either `workoutId <= 0L`) and
+     * deduplicating historical entries by canonical session key.
+     */
+    private fun mergeAndDeduplicateSessions(
+        currentSession: HrvSessionThreshold,
+        recentSessions: List<HrvSessionThreshold>
+    ): List<HrvSessionThreshold> {
+        val currentId = currentSession.workoutId
+        val currentTs = currentSession.timestampEpochMs
+        val seenKeys = HashSet<String>(recentSessions.size + 1)
+        val merged = ArrayList<HrvSessionThreshold>(recentSessions.size + 1)
+
+        for (session in recentSessions) {
+            val matchesCurrent = if (currentId > 0L && session.workoutId > 0L) {
+                session.workoutId == currentId
+            } else {
+                session.timestampEpochMs == currentTs
+            }
+            if (matchesCurrent) continue
+
+            val key = if (session.workoutId > 0L) {
+                "id:${session.workoutId}"
+            } else {
+                "ts:${session.timestampEpochMs}"
+            }
+            if (seenKeys.add(key)) {
+                merged.add(session)
+            }
+        }
+        merged.add(currentSession)
+        return merged
     }
 
     /**
@@ -411,7 +463,8 @@ object HrvZoneComparisonMath {
         currentConfidence: ThresholdConfidence = ThresholdConfidence.LOW,
         currentTimestampMs: Long = System.currentTimeMillis(),
         recentSessions: List<HrvSessionThreshold> = emptyList(),
-        currentHrConfidence: ThresholdConfidence = currentConfidence
+        currentHrConfidence: ThresholdConfidence = currentConfidence,
+        currentWorkoutId: Long = 0L
     ): HrvZoneComparisonResult {
         val (powerT1, powerT2) = comparePowerZones(hrvt1Watts, hrvt2Watts, configuredFtp)
         val (hrT1, hrT2) = compareHeartRateZones(hrvt1Bpm, hrvt2Bpm, configuredHrMax, hrZoneThresholds)
@@ -421,7 +474,8 @@ object HrvZoneComparisonMath {
             currentConfidence = currentConfidence,
             currentHrvt2Watts = hrvt2Watts?.takeIf { it.isFinite() }?.roundToInt(),
             currentTimestampMs = currentTimestampMs,
-            recentSessions = recentSessions
+            recentSessions = recentSessions,
+            currentWorkoutId = currentWorkoutId
         )
 
         val hrConsensusGate = evaluateHrConsensusGate(
@@ -430,7 +484,8 @@ object HrvZoneComparisonMath {
             currentHrvt1Bpm = hrvt1Bpm?.takeIf { it.isFinite() }?.roundToInt(),
             currentHrvt2Bpm = hrvt2Bpm?.takeIf { it.isFinite() }?.roundToInt(),
             currentTimestampMs = currentTimestampMs,
-            recentSessions = recentSessions
+            recentSessions = recentSessions,
+            currentWorkoutId = currentWorkoutId
         )
 
         return HrvZoneComparisonResult(

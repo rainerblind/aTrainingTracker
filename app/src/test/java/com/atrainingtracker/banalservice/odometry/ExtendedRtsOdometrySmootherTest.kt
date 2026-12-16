@@ -2339,4 +2339,134 @@ class ExtendedRtsOdometrySmootherTest {
             abs(totalDist - expectedDist) <= 15.0
         )
     }
+
+    // REQ-FIL-090.2 / TST-FIL-090.2: Bounded (<= 60 s) bracketed running/cycling canopy gaps (20 < acc <= 50 m)
+    // reconcile within <= 2% of smoothed 5-s Haversine while > 60 s, post-stationary, open-ended, walking,
+    // discontinuity-bordered, and external-speed gaps remain strictly excluded.
+    @Test
+    @Tst("TST-FIL-090.2")
+    fun testBoundedBracketedCanopyGapReconciliationAndExclusionMatrix_tstFil090_2() {
+        val baseLat = 48.62
+        val baseLon = 9.05
+        val baseTs = 1_760_500_000_000L
+
+        // 1. Positive: 200 s RUN_WAIST_HIP with 45% bracketed 25..42 m canopy gaps (15..35 s <= 60 s) & -12% Doppler
+        val trueSpeed = 2.30
+        val canopySamples = (0 until 200).map { t ->
+            val inCanopyGap = (t in 20..54) || (t in 80..109) || (t in 135..159) // 35s + 30s + 25s = 90s (45%)
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * trueSpeed, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = trueSpeed * 0.88,
+                bearingDeg = 90.0,
+                accuracyMeters = if (inCanopyGap) 32.0 else 8.0,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val canopySmoothed = ExtendedRtsOdometrySmoother.smoothSamples(canopySamples)
+        val canopyDist = canopySmoothed.sumOf { it.deltaDistanceMeters }
+        var canopyHav5 = 0.0
+        var idx = 5
+        while (idx < canopySmoothed.size) {
+            canopyHav5 += haversineMeters(
+                canopySmoothed[idx - 5].latitude, canopySmoothed[idx - 5].longitude,
+                canopySmoothed[idx].latitude, canopySmoothed[idx].longitude
+            )
+            idx += 5
+        }
+        val canopyRelErr = abs(canopyDist - canopyHav5) / canopyHav5
+        assertTrue(
+            "Bounded bracketed canopy run ($canopyDist m) must reconcile within <= 2% of 5-s Haversine ($canopyHav5 m, err=${canopyRelErr * 100}%)",
+            canopyRelErr <= 0.02
+        )
+
+        // 2. Negative A: > 60 s unanchored canopy gap (70 s) must NOT be bridged (keeps decoupled biased Doppler inside gap)
+        val longGapSamples = (0 until 130).map { t ->
+            val inLongGap = t in 25..94 // 70 s gap -> bracket span 71 s > 60 s
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 2.5, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 300_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.0,
+                bearingDeg = 90.0,
+                accuracyMeters = if (inLongGap) 35.0 else 6.0,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val longGapSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(longGapSamples)
+        val longGapMidSpeed = (40..80).map { longGapSmoothed[it].speedMps }.average()
+        assertTrue(
+            "> 60 s unanchored gap must stay on decoupled Doppler (~2.0 m/s, not reconciled to 2.5 m/s; was $longGapMidSpeed)",
+            longGapMidSpeed < 2.20
+        )
+
+        // 3. Negative B: Open-ended trailing acc=35 m tail (no right anchor) stays unreconciled
+        val openTailSamples = (0 until 60).map { t ->
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 2.6, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 500_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.0,
+                bearingDeg = 90.0,
+                accuracyMeters = if (t >= 30) 35.0 else 6.0,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = PhoneCarriageMode.RUN_WAIST_HIP
+            )
+        }
+        val openTailSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(openTailSamples)
+        val openTailMean = (35..58).map { openTailSmoothed[it].speedMps }.average()
+        assertTrue(
+            "Open-ended trailing unanchored tail must stay unreconciled (~2.0 m/s; was $openTailMean)",
+            openTailMean < 2.20
+        )
+
+        // 4. Negative C: Bracketed WALKING_TRANSITION acc=35 m gap must NOT be bridged
+        val walkGapSamples = (0 until 80).map { t ->
+            val inGap = t in 25..49
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 1.5, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 600_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 1.15,
+                bearingDeg = 90.0,
+                accuracyMeters = if (inGap) 35.0 else 6.0,
+                worldYawRateRadPerSec = 0.0,
+                carriageMode = PhoneCarriageMode.WALKING_TRANSITION
+            )
+        }
+        val walkGapSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(walkGapSamples)
+        val walkGapMean = (30..45).map { walkGapSmoothed[it].speedMps }.average()
+        assertTrue(
+            "WALKING_TRANSITION acc=35 m gap must remain unreconciled (~1.15 m/s; was $walkGapMean)",
+            walkGapMean < 1.30
+        )
+
+        // 5. Negative D: External wheel-governed canopy gap stays strictly anchored to wheel speed (2.5 m/s, not 3.1 m/s GNSS)
+        val wheelGapSamples = (0 until 80).map { t ->
+            val inGap = t in 25..49
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(t * 3.1, 0.0, baseLat, baseLon)
+            RawOdometrySample(
+                timestampMs = baseTs + 700_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = 2.5,
+                bearingDeg = 90.0,
+                accuracyMeters = if (inGap) 35.0 else 6.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = 2.5,
+                wheelDistanceM = t * 2.5,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val wheelGapSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(wheelGapSamples)
+        val wheelGapMean = (30..45).map { wheelGapSmoothed[it].speedMps }.average()
+        assertEquals("Wheel-governed canopy gap must remain locked to wheel speed 2.5 m/s", 2.5, wheelGapMean, 0.10)
+    }
 }

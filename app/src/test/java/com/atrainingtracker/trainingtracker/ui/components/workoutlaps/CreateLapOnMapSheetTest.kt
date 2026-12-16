@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.components.workoutlaps
 
 import com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.aftermath.LapData
 import com.atrainingtracker.trainingtracker.ui.aftermath.crop.CropSamplePoint
 import com.google.android.gms.maps.model.LatLng
@@ -134,6 +135,7 @@ class CreateLapOnMapSheetTest {
     }
 
     @Test
+    @Tst("TST-UI-449.3")
     fun testCreateLapValidationAndPreviewLogic() {
         // Build mock samples
         val samples = listOf(
@@ -156,16 +158,16 @@ class CreateLapOnMapSheetTest {
         // but duration2S = 0 and distance2M = 0 -> invalid
         assertFalse("Split at end must be invalid due to zero duration second lap", endVal.isValid)
 
-        // Split index at index 2 must be valid
+        // Split index at index 2 must be valid and conserve full 900s / 3000m across both halves
         val midVal = LapSplitAndMoveCalculator.validateSplit(samples, 2, existingLaps)
         assertTrue("Split at midpoint must be valid", midVal.isValid)
 
-        // Preview calculation verification
+        // Preview calculation verification: Part 1 [0 -> 2] = 600s / 2000m, Part 2 [2 -> 3] = 300s / 1000m
         val lapBefore = midVal.previewLapBefore
         assertNotNull("Preview lap before must exist", lapBefore)
         assertEquals(1, lapBefore!!.lapNr)
-        assertEquals(300, lapBefore.timeTotalS)
-        assertEquals(1000.0, lapBefore.distanceTotalM, 0.001)
+        assertEquals(600, lapBefore.timeTotalS)
+        assertEquals(2000.0, lapBefore.distanceTotalM, 0.001)
 
         val lapAfter = midVal.previewLapAfter
         assertNotNull("Preview lap after must exist", lapAfter)

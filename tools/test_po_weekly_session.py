@@ -479,6 +479,8 @@ class TestPoWeeklySessionAppendOnlyLedger(unittest.TestCase):
     @tst("TST-PRO-165.3")
     def test_tst_pro_165_3_latest_row_per_week_baseline_and_deviation_resolution(self):
         """TST-PRO-165.3 / ATT-10506: get_last_approved_baseline_sha and collect_open_review_deviations resolve latest row per iso_week."""
+        import datetime as dt
+
         with tempfile.TemporaryDirectory() as tmp:
             git_env, sha1 = self._init_git_repo(tmp)
             with open(os.path.join(tmp, "README.md"), "w", encoding="utf-8") as fh:
@@ -496,7 +498,11 @@ class TestPoWeeklySessionAppendOnlyLedger(unittest.TestCase):
             self.assertEqual(len(po_weekly_session.load_po_sessions(jsonl)), 3)
             self.assertEqual(po_weekly_session.get_last_approved_baseline_sha(jsonl), sha2)
             self.assertEqual(method_scorecard.read_po_minutes(jsonl, "2026-KW50"), 35.0)
-            devs = po_weekly_session.collect_open_review_deviations(po_sessions_path=jsonl, reviews_dir=reviews)
+            devs = po_weekly_session.collect_open_review_deviations(
+                po_sessions_path=jsonl,
+                reviews_dir=reviews,
+                today=dt.date(2026, 12, 14),  # 2026-KW51: 2026-KW50 is APPROVED with zero missing prior weeks
+            )
             self.assertEqual(devs, [])
 
 

@@ -19,12 +19,16 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import android.content.Context
-import com.atrainingtracker.banalservice.BSportType
+import android.os.Build
+import android.util.Log
 import com.atrainingtracker.trainingtracker.database.KnownLocationsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
+import com.atrainingtracker.trainingtracker.util.rethrowIfCancellation
 import com.google.android.gms.maps.model.LatLng
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -34,18 +38,27 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Coordinates return navigation, "Take Me Home" destination resolution,
- * corridor snapping, and dynamic elevation-aware ETA calculation (REQ-MAP-029 / ATT-1953).
+ * corridor snapping, and dynamic elevation-aware ETA calculation
+ * (REQ-MAP-029, REQ-MAP-039, REQ-MAP-086.1).
  */
 class ReturnNavigationRepository internal constructor(
     private val context: Context,
     private val routesRepository: RoutesRepository,
     private val banalRepository: BANALServiceRepository,
-    private val knownLocationsManager: KnownLocationsDatabaseManager = KnownLocationsDatabaseManager.getInstance(context),
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private val knownLocationsManager: KnownLocationsDatabaseManager =
+        KnownLocationsDatabaseManager.getInstance(context),
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+    private val computationDispatcher: CoroutineDispatcher = Dispatchers.Default,
+    private val scope: CoroutineScope = CoroutineScope(
+        SupervisorJob() + computationDispatcher + createExceptionHandler()
+    )
 ) {
+
+    private val stateLock = Any()
 
     private val _navigationState = MutableStateFlow(ReturnNavigationState())
     val navigationState: StateFlow<ReturnNavigationState> = _navigationState.asStateFlow()
@@ -53,147 +66,196 @@ class ReturnNavigationRepository internal constructor(
     private var isTakeMeHomeMode: Boolean = false
     private var isReverseReturn: Boolean = false
     private var isDismissed: Boolean = false
+    private var stateGeneration: Long = 0L
 
     private var cachedHomeDestination: HomeDestination? = null
     private var currentActiveRoute: RouteWithPath? = null
     private var allSavedRoutes: List<RouteWithPath> = emptyList()
 
+    private data class NavigationSnapshot(
+        val generation: Long,
+        val takeMeHomeMode: Boolean,
+        val reverseReturn: Boolean,
+        val homeDestination: HomeDestination?,
+        val activeRoute: RouteWithPath?,
+        val savedRoutes: List<RouteWithPath>
+    )
+
     init {
-        // 1. Observe active navigated route & all saved routes
-        scope.launch {
+        scope.launch(computationDispatcher) {
             combine(
                 routesRepository.activeNavigatedRouteId,
                 routesRepository.allRoutes
             ) { activeId, allRoutes ->
-                allSavedRoutes = allRoutes
-                allRoutes.find { it.summary.id == activeId }
-            }.collect { activeRoute ->
-                currentActiveRoute = activeRoute
-                if (activeRoute == null) {
-                    isReverseReturn = false
+                Pair(allRoutes, allRoutes.find { it.summary.id == activeId })
+            }.collect { (allRoutes, activeRoute) ->
+                val generation = synchronized(stateLock) {
+                    allSavedRoutes = allRoutes
+                    currentActiveRoute = activeRoute
+                    if (activeRoute == null) isReverseReturn = false
+                    stateGeneration
                 }
-                recalculateNavigationMetrics()
+                recalculateNavigationMetrics(expectedGeneration = generation)
             }
         }
-
-        // 2. Observe athlete location updates
-        scope.launch {
+        scope.launch(computationDispatcher) {
             banalRepository.currentLocation.collect { latLng ->
                 if (latLng != null) {
-                    recalculateNavigationMetrics(currentLocation = latLng)
+                    val generation = synchronized(stateLock) { stateGeneration }
+                    recalculateNavigationMetrics(currentLocation = latLng, expectedGeneration = generation)
                 }
             }
         }
     }
 
-    /**
-     * Activates "Take Me Home" mode, resolving the athlete's home destination
-     * and calculating return route corridor.
-     */
+    /** Activates "Take Me Home" asynchronously off Main, loading Home on [ioDispatcher]. */
     fun startTakeMeHome() {
-        isTakeMeHomeMode = true
-        isDismissed = false
-        cachedHomeDestination = HomeLocationResolver.resolveHomeLocation(knownLocationsManager)
-        recalculateNavigationMetrics()
+        val generation = synchronized(stateLock) {
+            isTakeMeHomeMode = true
+            isDismissed = false
+            ++stateGeneration
+        }
+        scope.launch(computationDispatcher) {
+            val resolvedHome = loadHomeDestinationOffMain()
+            val shouldRecalculate = synchronized(stateLock) {
+                if (stateGeneration != generation || !isTakeMeHomeMode) {
+                    false
+                } else {
+                    cachedHomeDestination = resolvedHome
+                    true
+                }
+            }
+            if (shouldRecalculate) recalculateNavigationMetrics(expectedGeneration = generation)
+        }
     }
 
-    /**
-     * Deactivates "Take Me Home" mode and resets lifecycle state (REQ-MAP-039).
-     */
+    /** Deactivates "Take Me Home" mode and resets lifecycle state atomically (REQ-MAP-039). */
     fun stopTakeMeHome() {
-        isTakeMeHomeMode = false
-        isReverseReturn = false
-        isDismissed = false
-        _navigationState.value = ReturnNavigationState(isActive = false)
+        synchronized(stateLock) {
+            isTakeMeHomeMode = false
+            isReverseReturn = false
+            isDismissed = false
+            stateGeneration++
+            _navigationState.value = ReturnNavigationState(isActive = false)
+        }
     }
 
-    /**
-     * Toggles or sets reverse return along the currently navigated route.
-     */
+    /** Toggles or sets reverse return along the currently navigated route off Main. */
     fun setReverseReturn(reverse: Boolean) {
-        isReverseReturn = reverse
-        recalculateNavigationMetrics()
+        val generation = synchronized(stateLock) {
+            isReverseReturn = reverse
+            ++stateGeneration
+        }
+        scope.launch(computationDispatcher) {
+            recalculateNavigationMetrics(expectedGeneration = generation)
+        }
     }
 
-    /**
-     * Dismisses the HUD banner for the current tracking session.
-     */
+    /** Dismisses the HUD banner for the current tracking session without cancelling return mode. */
     fun dismissHud() {
-        isDismissed = true
-        _navigationState.value = _navigationState.value.copy(isDismissed = true)
+        synchronized(stateLock) {
+            isDismissed = true
+            _navigationState.value = _navigationState.value.copy(isDismissed = true)
+        }
     }
 
-    /**
-     * Restores the HUD banner visibility.
-     */
+    /** Restores the HUD banner visibility. */
     fun restoreHud() {
-        isDismissed = false
-        _navigationState.value = _navigationState.value.copy(isDismissed = false)
+        synchronized(stateLock) {
+            isDismissed = false
+            _navigationState.value = _navigationState.value.copy(isDismissed = false)
+        }
     }
 
-    @Synchronized
-    private fun recalculateNavigationMetrics(
-        currentLocation: LatLng? = banalRepository.currentLocation.value
+    private suspend fun recalculateNavigationMetrics(
+        currentLocation: LatLng? = banalRepository.currentLocation.value,
+        expectedGeneration: Long? = null
     ) {
-        if (currentLocation == null) {
-            _navigationState.value = ReturnNavigationState()
-            return
+        val snapshot = synchronized(stateLock) {
+            NavigationSnapshot(
+                generation = stateGeneration,
+                takeMeHomeMode = isTakeMeHomeMode,
+                reverseReturn = isReverseReturn,
+                homeDestination = cachedHomeDestination,
+                activeRoute = currentActiveRoute,
+                savedRoutes = allSavedRoutes
+            )
         }
+        if (expectedGeneration != null && snapshot.generation != expectedGeneration) return
 
-        if (cachedHomeDestination == null) {
-            cachedHomeDestination = HomeLocationResolver.resolveHomeLocation(knownLocationsManager)
+        // Short-circuit inactive mode BEFORE any lazy home-location SQLite lookup (REQ-MAP-039, REQ-MAP-086.1)
+        if (!snapshot.takeMeHomeMode || currentLocation == null) {
+            publishStateIfCurrent(snapshot.generation, ReturnNavigationState(isActive = false))
+        } else {
+            val resolvedHome = snapshot.homeDestination ?: loadHomeDestinationOffMain().also { loaded ->
+                synchronized(stateLock) {
+                    if (stateGeneration == snapshot.generation && isTakeMeHomeMode) {
+                        cachedHomeDestination = loaded
+                    }
+                }
+            }
+            val activeRoute = snapshot.activeRoute?.takeIf { it.path.isNotEmpty() }
+            val liveAltitude = banalRepository.currentAltitude.value?.takeIf { it.isFinite() }
+            val snap = ReturnCorridorSnapper.snapToCorridor(
+                currentLat = currentLocation.latitude,
+                currentLng = currentLocation.longitude,
+                currentAltitude = liveAltitude,
+                activeRoute = activeRoute,
+                homeDestination = resolvedHome,
+                savedRoutes = snapshot.savedRoutes,
+                forceReverseReturn = snapshot.reverseReturn,
+                context = context
+            )
+            if (snap == null) {
+                publishStateIfCurrent(snapshot.generation, ReturnNavigationState(isActive = false))
+            } else {
+                val eta = ElevationAwareEtaCalculator.calculateEta(
+                    remainingDistanceMeters = snap.remainingDistanceMeters,
+                    remainingClimbMeters = snap.remainingClimbMeters,
+                    currentSpeedMps = banalRepository.currentSpeed.value,
+                    sportType = banalRepository.bSportType.value,
+                    context = context
+                )
+                publishActiveStateIfCurrent(snapshot.generation, snap, eta)
+            }
         }
+    }
 
-        val activeRoute = currentActiveRoute
-        val hasActiveRoute = activeRoute != null && activeRoute.path.isNotEmpty()
-
-        // Active ONLY if athlete explicitly requested "Take Me Home" (REQ-MAP-039 / ATT-2938)
-        val isActive = isTakeMeHomeMode
-
-        if (!isActive) {
-            _navigationState.value = ReturnNavigationState(isActive = false)
-            return
+    private fun publishStateIfCurrent(expectedGeneration: Long, state: ReturnNavigationState) {
+        synchronized(stateLock) {
+            if (stateGeneration == expectedGeneration) _navigationState.value = state
         }
+    }
 
-        val snap = ReturnCorridorSnapper.snapToCorridor(
-            currentLat = currentLocation.latitude,
-            currentLng = currentLocation.longitude,
-            currentAltitude = 0.0,
-            activeRoute = if (hasActiveRoute) activeRoute else null,
-            homeDestination = if (isTakeMeHomeMode) cachedHomeDestination else null,
-            savedRoutes = allSavedRoutes,
-            forceReverseReturn = isReverseReturn
-        )
-
-        if (snap == null) {
-            _navigationState.value = ReturnNavigationState(isActive = false)
-            return
+    private fun publishActiveStateIfCurrent(expectedGeneration: Long, snap: CorridorSnapResult, eta: EtaResult) {
+        synchronized(stateLock) {
+            if (stateGeneration != expectedGeneration || !isTakeMeHomeMode) return
+            _navigationState.value = ReturnNavigationState(
+                isActive = true,
+                destinationName = snap.destinationName,
+                isHomeDestination = snap.isHomeDestination,
+                remainingDistanceMeters = snap.remainingDistanceMeters,
+                remainingElevationGainMeters = snap.remainingClimbMeters,
+                durationSeconds = eta.durationSeconds,
+                formattedDuration = eta.formattedDuration,
+                formattedClockTime = eta.formattedClockTime,
+                isReverseReturn = snap.isReverseReturn,
+                isTakeMeHomeMode = isTakeMeHomeMode,
+                snappedRouteId = snap.snappedRouteId,
+                isDismissed = isDismissed
+            )
         }
+    }
 
-        val currentSpeed = banalRepository.currentSpeed.value
-        val sportType = banalRepository.bSportType.value
-
-        val eta = ElevationAwareEtaCalculator.calculateEta(
-            remainingDistanceMeters = snap.remainingDistanceMeters,
-            remainingClimbMeters = snap.remainingClimbMeters,
-            currentSpeedMps = currentSpeed,
-            sportType = sportType
-        )
-
-        _navigationState.value = ReturnNavigationState(
-            isActive = true,
-            destinationName = snap.destinationName,
-            isHomeDestination = snap.isHomeDestination,
-            remainingDistanceMeters = snap.remainingDistanceMeters,
-            remainingElevationGainMeters = snap.remainingClimbMeters,
-            durationSeconds = eta.durationSeconds,
-            formattedDuration = eta.formattedDuration,
-            formattedClockTime = eta.formattedClockTime,
-            isReverseReturn = snap.isReverseReturn,
-            isTakeMeHomeMode = isTakeMeHomeMode,
-            snappedRouteId = snap.snappedRouteId,
-            isDismissed = isDismissed
-        )
+    @Suppress("TooGenericExceptionCaught")
+    private suspend fun loadHomeDestinationOffMain(): HomeDestination? = withContext(ioDispatcher) {
+        try {
+            HomeLocationResolver.resolveHomeLocation(knownLocationsManager)
+        } catch (e: Exception) {
+            e.rethrowIfCancellation()
+            if (Build.VERSION.SDK_INT != 0) Log.w(TAG, "Failed to resolve home location: ${e.message}")
+            null
+        }
     }
 
     fun release() {
@@ -201,22 +263,34 @@ class ReturnNavigationRepository internal constructor(
     }
 
     companion object {
+        private const val TAG = "ReturnNavigationRepo"
+
         @Volatile
         private var instance: ReturnNavigationRepository? = null
 
+        private fun createExceptionHandler(): CoroutineExceptionHandler =
+            CoroutineExceptionHandler { _, throwable ->
+                if (Build.VERSION.SDK_INT != 0) {
+                    Log.e(TAG, "Uncaught coroutine exception in ReturnNavigationRepository", throwable)
+                }
+            }
+
         fun getInstance(context: Context): ReturnNavigationRepository {
             return instance ?: synchronized(this) {
+                val appContext = context.applicationContext
                 instance ?: ReturnNavigationRepository(
-                    context = context.applicationContext,
-                    routesRepository = RoutesRepository.getInstance(context.applicationContext),
-                    banalRepository = BANALServiceRepository.getInstance(context.applicationContext)
+                    context = appContext,
+                    routesRepository = RoutesRepository.getInstance(appContext),
+                    banalRepository = BANALServiceRepository.getInstance(appContext)
                 ).also { instance = it }
             }
         }
 
         fun resetForTesting(newInstance: ReturnNavigationRepository? = null) {
-            instance?.release()
-            instance = newInstance
+            synchronized(this) {
+                instance?.release()
+                instance = newInstance
+            }
         }
     }
 }

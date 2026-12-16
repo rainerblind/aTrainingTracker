@@ -1,5 +1,7 @@
 # aTrainingTracker User Guide (English)
 
+[Deutsch](../de/index.md) | [English](../en/index.md) | [Español](../es/index.md) | [Français](../fr/index.md) | [Italiano](../it/index.md) | [日本語](../ja/index.md) | [Nederlands](../nl/index.md) | [Polski](../pl/index.md) | [Português](../pt/index.md)
+
 Welcome to the official **aTrainingTracker** User Guide. This comprehensive reference walks you through all features, configuration options, and sports science metrics offered by the application.
 
 ---
@@ -43,4 +45,4 @@ Welcome to the official **aTrainingTracker** User Guide. This comprehensive refe
 
 ---
 
-[Back to Landing Page](../../index.md) | [Deutsche Version](../de/index.md)
+[Back to Landing Page](../../index.md)

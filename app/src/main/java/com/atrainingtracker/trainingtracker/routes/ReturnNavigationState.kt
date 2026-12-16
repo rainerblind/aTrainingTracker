@@ -22,7 +22,8 @@ import com.atrainingtracker.banalservice.sensor.formater.AltitudeFormatter
 import com.atrainingtracker.banalservice.sensor.formater.DistanceFormatter
 
 /**
- * State representing return navigation and dynamic elevation-aware arrival metrics (REQ-MAP-029).
+ * State representing return navigation and dynamic elevation-aware arrival metrics
+ * (REQ-MAP-029, REQ-MAP-086.2).
  */
 data class ReturnNavigationState(
     val isActive: Boolean = false,
@@ -39,11 +40,17 @@ data class ReturnNavigationState(
     val isDismissed: Boolean = false
 ) {
     val formattedRemainingDistance: String
-        get() = DistanceFormatter().format_with_units(remainingDistanceMeters)
+        get() = distanceFormatter.format_with_units(remainingDistanceMeters)
 
     val formattedRemainingClimb: String
-        get() = "+${AltitudeFormatter().format_with_units(remainingElevationGainMeters)}"
+        get() = "+${altitudeFormatter.format_with_units(remainingElevationGainMeters)}"
 
     val hasRemainingMetrics: Boolean
         get() = isActive && remainingDistanceMeters > 0.0 && !isDismissed
+
+    companion object {
+        // Stateless, thread-safe formatters shared across reads to avoid per-recomposition allocations.
+        private val distanceFormatter = DistanceFormatter()
+        private val altitudeFormatter = AltitudeFormatter()
+    }
 }

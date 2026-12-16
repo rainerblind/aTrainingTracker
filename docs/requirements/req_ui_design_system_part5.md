@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 5 of 6)
 
 **Document ID**: `DOC-REQ-UI-P5`  
-**Version**: 1.0.44  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.45  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `ui_design_system_part5`  
 **Prefixes**: `UI`, `UNT`  
@@ -726,88 +726,48 @@
 
 ### REQ-UI-449: Interactive Map Lap Creation & Splitting in Workout Aftermath [Verified]
 - **Tests**: `TST-UI-449`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-- **Implementation**: `CreateLapOnMapSheet.kt`, `LapEditorMath.kt`, `PathPreviewMap.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `WorkoutLaps.kt`
-- **Rationale**: When an athlete forgets to trigger a lap split during an activity, the system SHALL allow retroactively creating and splitting a lap at any selected sample point along the recorded GPS polyline in Aftermath (`TrackOnMapScreen` / `WorkoutDetails`), calculating accurate split metrics and updating both telemetry sample records and lap summaries in an atomic SQLite transaction without altering total session metrics (ATT-907, ATT-5480):
+- **Implementation**: `CreateLapOnMapSheet.kt`, `LapSplitAndMoveCalculator.kt`, `PathPreviewMap.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `WorkoutLaps.kt`
+- **Rationale**: Athletes who forget to trigger a lap split during an activity need retroactive map-based lap splitting that preserves exact total duration and distance across the split boundary, keeps every shifted lap's custom name and description attached to its original lap, and avoids leaking sample row IDs into lap `workoutId` fields (`ATT-907`, `ATT-5480`, `ATT-10226`).
 - **Description**:
-  1. *Entry Points & Scrub Pre-Seeding (`REQ-UI-449.1`)*: In `WorkoutLaps.kt` / `LapSplitVisualizerCard`, `MapDetailLayout.kt` (scrubbing overlay action bar), and `CreateLapOnMapSheet.kt`, the system SHALL provide an interactive "Create / Split Lap on Map" (*Runde auf Karte teilen*) action using dedicated scissors vector drawable `R.drawable.ic_lap_split_scissors`. When triggered from an active map or chart scrubbing position, the selected split position SHALL be pre-seeded to the current scrub point index.
-  2. *Interactive Split Bottom Sheet & Canonical Blue Polyline (`REQ-UI-449.2`, `CreateLapOnMapSheet.kt`)*: The editor SHALL be hosted in `AppModalBottomSheet` (per `ATT-5399`), rendering:
-     - The complete workout GPS track instantiated via `MapTrack` with `type = TrackType.BEST` (rendering canonical blue `TTColor.TrackBest` polyline) with existing lap boundary pins.
-     - A movable "New Lap Split Pin" draggable along the route or selectable via a precision sample/distance slider, rendered in `PathPreviewMap` via parameterized `apexIconRes = R.drawable.ic_lap_split_scissors` (dedicated scissors icon instead of the Max Line Distance ruler icon `R.drawable.ic_distance`).
-     - Live metric preview cards for both resulting split laps (Lap $k$ before split and Lap $k+1$ after split: active duration, distance, and average speed/pace calculated via `LapEditorMath`).
-     - Split Boundary Validation: The split index $s$ SHALL be strictly constrained between the start and end of the target lap ($start_k < s \le end_k$) so neither resulting split lap has duration $\le 0$ or distance $\le 0.0$ (enforcing zero phantom laps per `REQ-TRK-002`).
-  3. *Atomic Multi-Database Transaction (`REQ-UI-449.3`, `WorkoutRepository.splitLapAtSample`)*:
-     - In `WorkoutSamples.db`, `WorkoutSamplesDatabaseManager.splitLapAtSampleRow` SHALL execute an atomic update incrementing `LAP_NR = LAP_NR + 1` for all samples with `_id >= splitRowId` in the workout table.
-     - In `Laps.db`, updated lap summaries for Lap $k$ and Lap $k+1$ (plus subsequent renumbered laps) SHALL be recalculated and persisted via `LapsDatabaseManager.replaceCroppedLaps` in a single SQLite transaction.
-     - Export caches SHALL be invalidated and reactive `WorkoutData` emitted so `WorkoutLaps`, `LapSplitVisualizerCard`, and map markers refresh immediately without reloading the screen.
-  4. *Synergistic Foundation for ATT-908 & ATT-5480 (`REQ-UI-449.4`)*: Domain calculations (`LapEditorMath.calculateSplitLapsPreview`), `PathPreviewMap` parameterization (`apexIconRes`), and sheet components SHALL be architected synergistically with boundary moving and map visualization standards.
-  5. *9-Language Localization Parity (`REQ-UI-449.5`)*: All user-facing strings SHALL maintain 100% parity across all 9 supported locales without inline decorative Unicode emojis.
+  1. *Entry Points & Scrub Pre-Seeding (`REQ-UI-449.1`)*: The Aftermath lap and map surfaces SHALL provide an interactive "Create / Split Lap on Map" action with the dedicated scissors icon and pre-seed the split index to the active scrub position when launched while scrubbing.
+  2. *Interactive Split Bottom Sheet & Canonical Blue Polyline (`REQ-UI-449.2`)*: The split editor SHALL display the full workout GPS track in the canonical blue track style with a movable scissors split pin, precision sample scrubber, and live preview cards showing duration, distance, and average speed or pace for both resulting split laps.
+  3. *Boundary-Interval Conservation, `startIndex + 1` Eligibility & Valid `workoutId` (`REQ-UI-449.3`)*: Split validation and lap recalculation SHALL compute Part 1 from the target lap's start sample to the split boundary sample and Part 2 from the split boundary sample to the subsequent lap's start sample (or final sample for the last lap) so `duration1 + duration2 == originalDuration` and `distance1 + distance2 == originalDistance`, allowing valid splits at `startIndex + 1` while rejecting empty phantom laps (`duration <= 0 && distance <= 0.0`) and never substituting a sample row ID for `workoutId` (defaulting to `0L` when no workout ID is available).
+  4. *Post-Split Custom Lap Metadata Preservation (`REQ-UI-449.4`)*: Post-split lap recalculation SHALL accept the split lap number (`splitLapNr`) so laps `<= splitLapNr` keep their original custom name and description, the newly created second half (`splitLapNr + 1`) starts with empty (`null`) name and description, and every shifted subsequent lap (`> splitLapNr + 1`) retains the custom name and description of its original unshifted lap (`lapNr - 1`).
+  5. *Atomic Multi-Database Persistence & Cache Refresh (`REQ-UI-449.5`)*: Confirming a split SHALL atomically increment subsequent sample lap numbers, persist the recalculated contiguous `1..K` lap summaries, invalidate cached exports, and refresh in-memory workout state without altering workout totals.
+  6. *9-Language Localization Parity (`REQ-UI-449.6`)*: All lap-splitting user-facing strings SHALL maintain complete parity across all 9 supported locales without decorative inline Unicode emojis.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-449` (amended by `ATT-5480`), extending `REQ-TRK-002` (Lap lifecycle & phantom lap elimination), `REQ-UI-368` (Workout cropping & sample pruning), and `REQ-UI-204` (Lap split visualizer). Targets `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `CreateLapOnMapSheet.kt`, `PathPreviewMap.kt`, and lap action buttons.
-2. *Historical Origin & Commit Trace*: Sprint 2026-45.6 (`ATT-907`, commit `f1663727`, map lap creation), Sprint 2026-44.1 (`ATT-896`, zero phantom laps), Sprint 2026-42.3 (`ATT-3274`, transactional sample pruning), and Sprint 2026-45.7 (`ATT-5480`).
-3. *Root Reason for Existing Formulation*: Laps were historically recorded exclusively during live tracking to avoid post-hoc data desynchronization between samples and lap summaries. In ATT-907, `CreateLapOnMapSheet` initially reused `TrackType.GPS` (green) and `PathPreviewMap`'s hardcoded `ic_distance` (ruler) apex marker from route analysis. Amending introduces canonical blue `TrackType.BEST` and dedicated scissors iconography (`ic_lap_split_scissors`).
-4. *Preservation of Core Invariants*: Resulting laps MUST NOT be phantom (duration $> 0$ or distance $> 0.0$); sequential $1 \dots K$ lap numbering strictly maintained; total workout summary metrics, polyline, and extrema remain immutable; `PathPreviewMap` backward compatibility preserved via default `apexIconRes = R.drawable.ic_distance`.
+1. *Original Requirement ID & Target*: `REQ-UI-449` (originating in `ATT-907`, amended by `ATT-5480` and `ATT-10226`), extending `REQ-TRK-002` (zero phantom laps) and `REQ-UI-368`. Targets `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `CreateLapOnMapSheet.kt`, `PathPreviewMap.kt`.
+2. *Historical Origin & Commit Trace*: `f1663727` (`ATT-907`), `ATT-5480` (scissors icon & canonical blue polyline), and `ATT-10226` (KW50 Finding `G-05`).
+3. *Root Reason for Existing Formulation*: Initial split math closed Part 1 at `splitSampleIndex - 1` (dropping interval `(splitSampleIndex - 1) -> splitSampleIndex` and rejecting splits at `startIndex + 1`), matched post-split metadata against post-increment `lapNr` (shifting custom names/descriptions off by one), and fell back to `samples.first().rowId` as `workoutId`.
+4. *Preservation of Core Invariants*: Zero phantom laps (`REQ-TRK-002`), sequential `1..K` contiguous lap numbering, immutable workout total duration/distance/polyline/extrema, `TrackType.BEST` blue polyline & scissors icon, and `PathPreviewMap` default `apexIconRes` compatibility remain unchanged.
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete viewing a workout with recorded samples in `TrackOnMapScreen` or `WorkoutDetails`,
-• *When* the athlete triggers "Create Lap on Map" (or scrubs to a point and taps the split lap action),
-• *Then* `CreateLapOnMapSheet` opens with the canonical blue track map (`TrackType.BEST`), existing lap markers, the movable split pin displaying the dedicated scissors icon (`ic_lap_split_scissors`), and live preview metrics for Lap $k$ and Lap $k+1$.
-• *When* the split pin or slider is adjusted,
-• *Then* the preview metrics for Lap $k$ and Lap $k+1$ update reactively in real time.
-• *When* the athlete confirms the split,
-• *Then* `WorkoutRepository.splitLapAtSample` executes atomically, `LAP_NR` is incremented for subsequent samples in `WorkoutSamples.db`, `Laps.db` is updated via `replaceCroppedLaps`, and the UI reflects the new lap split immediately.
-• *Given* an attempt to place a split pin at an invalid boundary ($s \le start_k$ or $s > end_k$),
-• *Then* confirmation is disabled and the boundary is clamped.
-• *Given* lap creation and split entry buttons across `WorkoutLaps`, `LapSplitVisualizer`, and `MapDetailLayout`,
-• *When* rendered,
-• *Then* each action button displays the dedicated scissors vector drawable `R.drawable.ic_lap_split_scissors`.
-
-**Invariants**: Zero phantom laps (`REQ-TRK-002`), sequential $1 \dots K$ contiguous lap sequence, immutable workout total duration/distance, 9-locale parity without inline emojis, 100% clean-room test pass rate.
+**Invariants**: Zero phantom laps (`REQ-TRK-002`), telescoping boundary-interval conservation, post-split custom metadata integrity, non-`rowId` `workoutId` resolution, sequential `1..K` lap numbering, immutable workout totals, 9-locale parity, and zero SQLite schema changes.
 
 ### REQ-UI-450: Interactive Map Lap Boundary Moving in Workout Aftermath [Verified]
 - **Tests**: `TST-UI-450`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `MoveLapBoundaryOnMapSheet.kt`, `LapSplitAndMoveCalculator.kt`, `PathPreviewMap.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapEditBottomSheet.kt`, `WorkoutLaps.kt`, `TrackOnMapScreen.kt`
-- **Rationale**: When an athlete triggers a lap split too early or too late, or when auto-lap boundaries split mid-segment, the system SHALL allow retroactively shifting the boundary between any two adjacent recorded laps ($k$ and $k+1$) along the GPS track in Aftermath, updating sample records in an atomic range transaction and recalculating both lap summaries without altering total session metrics or affecting any other laps (ATT-908, ATT-5483, ATT-5480):
+- **Rationale**: Retroactively moving the boundary between adjacent laps $k$ and $k+1$ requires exact boundary-interval conservation across both affected laps without dropping the transition interval or leaking sample row IDs into `workoutId` (`ATT-908`, `ATT-5483`, `ATT-5480`, `ATT-10226`).
 - **Description**:
-  1. *Entry Points & Boundary Pre-Seeding (`REQ-UI-450.1`)*: In `LapEditBottomSheet.kt` (for lap $k < K$) invoked from either `WorkoutSummary.kt` or Workout Details (`TrackOnMapScreen.kt` / `WorkoutDetailTabbedContent.kt`) and `WorkoutLaps.kt` / `LapSplitVisualizerCard` (boundary edit action between adjacent laps), the system SHALL provide an interactive "Move Boundary on Map" (*Rundengrenze auf Karte verschieben*) action using dedicated shift-boundary vector drawable `R.drawable.ic_lap_move_boundary`. When triggered from `LapEditBottomSheet` in Workout Details, the edit sheet is dismissed and `MoveLapBoundaryOnMapSheet` opens pre-seeded at the current boundary index between Lap $k$ and Lap $k+1$ as a modal overlay on `TrackOnMapScreen`.
-  2. *Interactive Boundary Move Bottom Sheet & Canonical Blue Polyline (`REQ-UI-450.2`, `MoveLapBoundaryOnMapSheet.kt`)*: The editor SHALL be hosted in `AppModalBottomSheet` (per `ATT-5399`), rendering:
-     - The workout GPS track with the active two-lap sub-segment highlighted, instantiated via `MapTrack` with `type = TrackType.BEST` (rendering canonical blue `TTColor.TrackBest` polyline) and start/stop pins.
-     - A movable boundary pin draggable or adjustable via a precision slider, rendered in `PathPreviewMap` via parameterized `apexIconRes = R.drawable.ic_lap_move_boundary` (dedicated shift boundary icon instead of the Max Line Distance ruler icon `R.drawable.ic_distance`).
-     - Live metric preview cards for both affected adjacent laps (Lap $k$ and Lap $k+1$: duration, distance, and average speed/pace calculated via `LapSplitAndMoveCalculator`).
-     - Boundary Clamping & Zero-Phantom Invariant: The new boundary index $s_{\text{new}}$ SHALL be strictly clamped to the range $[startIndex(k) + 1, endIndex(k+1) - 1]$. Neither Lap $k$ nor Lap $k+1$ can collapse into a zero-duration or zero-distance phantom lap (`REQ-TRK-002`).
-  3. *Atomic Multi-Database Transaction (`REQ-UI-450.3`, `WorkoutRepository.moveLapBoundary`)*:
-     - In `WorkoutSamples.db`, `WorkoutSamplesDatabaseManager.updateLapNumberForSampleRange` SHALL execute an atomic update assigning the shifted sample range $[s_{\text{min}}, s_{\text{max}}]$ to the appropriate target `LAP_NR` ($k$ if shifting boundary forward/right, $k+1$ if shifting boundary backward/left).
-     - In `Laps.db`, updated lap summaries for Lap $k$ and Lap $k+1$ SHALL be recalculated from samples and persisted via `LapsDatabaseManager.replaceCroppedLaps` in a single SQLite transaction, leaving all other laps ($1 \dots k-1$ and $k+2 \dots K$) untouched.
-     - Export caches SHALL be invalidated and reactive `WorkoutData` emitted to refresh UI immediately.
-  4. *9-Language Localization Parity (`REQ-UI-450.4`)*: All user-facing strings SHALL maintain 100% parity across all 9 supported locales without inline decorative Unicode emojis.
+  1. *Entry Points & Boundary Pre-Seeding (`REQ-UI-450.1`)*: For any workout with at least 2 laps, Aftermath lap controls SHALL expose a "Move Boundary on Map" action with the dedicated shift-boundary icon that opens the boundary editor pre-seeded at the current junction between Lap $k$ and Lap $k+1$.
+  2. *Interactive Boundary Move Bottom Sheet & Canonical Blue Polyline (`REQ-UI-450.2`)*: The boundary editor SHALL display the workout GPS track in the canonical blue track style with a movable shift-boundary pin, precision sample scrubber, and live preview cards showing duration, distance, and average speed or pace for Lap $k$ and Lap $k+1$.
+  3. *Clamping, Boundary-Interval Conservation & Valid `workoutId` (`REQ-UI-450.3`)*: Boundary move validation SHALL clamp the candidate boundary index within `[startIndex(k) + 1, endIndex(k+1) - 1]`, compute Lap $k$ from `startIndex(k)` to the clamped boundary sample and Lap $k+1$ from the clamped boundary sample to the start of Lap $k+2$ (or `endIndex(k+1)` for the final lap) so combined duration and distance remain conserved, reject zero-duration/zero-distance phantom laps, and never substitute a sample row ID for `workoutId`.
+  4. *Atomic Multi-Database Persistence & Isolation (`REQ-UI-450.4`)*: Confirming a boundary move SHALL atomically reassign only the shifted sample range between Lap $k$ and Lap $k+1$, persist updated summaries for only those two adjacent laps while leaving all non-adjacent laps untouched, invalidate export caches, and refresh in-memory workout state.
+  5. *9-Language Localization Parity (`REQ-UI-450.5`)*: All boundary-moving user-facing strings SHALL maintain complete parity across all 9 supported locales without decorative inline Unicode emojis.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-450` (amended by `ATT-5483` and `ATT-5480`), extending `REQ-UI-449` (ATT-907), `REQ-TRK-002` (Lap lifecycle & phantom lap elimination), and `REQ-UI-142` (Edit lap details). Targets `WorkoutRepository.kt`, `LapSplitAndMoveCalculator.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapEditBottomSheet.kt`, `MoveLapBoundaryOnMapSheet.kt`, `PathPreviewMap.kt`, and lap action buttons.
-2. *Historical Origin & Commit Trace*: Sprint 2026-45.6 (`ATT-907`, map lap creation; `ATT-908`, boundary moving), Sprint 2026-44.1 (`ATT-896`, zero phantom laps), `ATT-5483`, and Sprint 2026-45.7 (`ATT-5480`).
-3. *Root Reason for Existing Formulation*: Lap boundaries were historically immutable after tracking to prevent sample/summary desynchronization. In ATT-908, `MoveLapBoundaryOnMapSheet` initially reused `TrackType.GPS` (green) and `PathPreviewMap`'s hardcoded `ic_distance` (ruler) apex marker. Amending introduces canonical blue `TrackType.BEST` and dedicated shift-boundary iconography (`ic_lap_move_boundary`).
-4. *Preservation of Core Invariants*: No phantom laps: both Lap $k$ and Lap $k+1$ maintain duration $> 0$ and distance $> 0.0$; contiguous $1 \dots K$ lap numbering strictly preserved; total workout duration, distance, polyline, and extrema remain immutable; Rule 47 modal overlay preserved; `PathPreviewMap` backward compatibility preserved via default `apexIconRes = R.drawable.ic_distance`.
+1. *Original Requirement ID & Target*: `REQ-UI-450` (originating in `ATT-908`, amended by `ATT-5483`, `ATT-5480`, and `ATT-10226`), extending `REQ-UI-449`, `REQ-TRK-002`, and `REQ-UI-142`. Targets `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `MoveLapBoundaryOnMapSheet.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`.
+2. *Historical Origin & Commit Trace*: `2f4a555a` (`ATT-908`), `ATT-5483`, `ATT-5480`, and `ATT-10226` (KW50 Finding `G-05`).
+3. *Root Reason for Existing Formulation*: Initial `validateBoundaryMove` closed Lap $k$ at `clampedIndex - 1` (dropping the boundary interval `(clampedIndex - 1) -> clampedIndex` and invalidating `clampedIndex == startK + 1`), closed non-final Lap $k+1$ at `endKPlus1` instead of `endKPlus1 + 1`, and fell back to `samples.first().rowId` as `workoutId`.
+4. *Preservation of Core Invariants*: Zero phantom laps (`REQ-TRK-002`), clamping range `[startIndex(k) + 1, endIndex(k+1) - 1]`, non-adjacent lap immutability, contiguous `1..K` numbering, immutable workout totals, canonical blue polyline & shift-boundary icon, and 9-locale parity remain unchanged.
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an aftermath workout with $\ge 2$ laps,
-• *When* the athlete taps "Move Boundary on Map" for Lap $k$,
-• *Then* `MoveLapBoundaryOnMapSheet` opens showing the adjacent route segment in canonical blue (`TrackType.BEST`), the movable boundary pin displaying the dedicated shift boundary icon (`ic_lap_move_boundary`), and live preview cards for Lap $k$ and Lap $k+1$.
-• *When* the athlete adjusts the boundary slider or pin,
-• *Then* the preview metrics for Lap $k$ and Lap $k+1$ update reactively in real time.
-• *Given* an attempt to drag the boundary pin to $s \le startIndex(k)$ or $s \ge endIndex(k+1)$,
-• *Then* the pin is strictly clamped within $[startIndex(k) + 1, endIndex(k+1) - 1]$ and confirmation is preserved for valid interior points.
-• *When* the athlete confirms the boundary move,
-• *Then* `WorkoutRepository.moveLapBoundary` executes atomically, updating sample rows in `WorkoutSamples.db` and replacing both lap summaries in `Laps.db`, and the UI immediately displays the updated lap boundaries.
-• *Given* lap boundary move entry buttons across `WorkoutLaps`, `LapEditBottomSheet`, `LapSplitVisualizer`, and `MoveLapBoundaryOnMapSheet`,
-• *When* rendered,
-• *Then* each action button displays the dedicated shift boundary vector drawable `R.drawable.ic_lap_move_boundary`.
-
-**Invariants**: Zero phantom laps (`REQ-TRK-002`), strictly interior boundary clamping $[startIndex(k) + 1, endIndex(k+1) - 1]$, contiguous $1 \dots K$ lap sequence, immutable workout total duration/distance, 9-locale parity without inline emojis, 100% clean-room test pass rate.
+**Invariants**: Zero phantom laps (`REQ-TRK-002`), boundary-interval conservation across adjacent laps, non-`rowId` `workoutId` resolution, interior clamping `[startIndex(k) + 1, endIndex(k+1) - 1]`, contiguous `1..K` numbering, immutable workout totals, and zero SQLite schema changes.
 
 ### REQ-UI-451: Tracking Cockpit SensorStatus Top Bar 16 dp Screen Edge Offset, 32 dp Touch Targets and 9-Icon Radar Integration [Verified]
 - **Tests**: `TST-UI-451`
@@ -978,59 +938,26 @@
 
 ### REQ-UI-454: Interactive Aftermath Lap Deletion & Adjacent Lap Merging [Verified]
 - **Tests**: `TST-UI-454`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `LapEditBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`
-- **Rationale**: When an athlete records unwanted or accidental lap splits, or needs to consolidate adjacent interval segments after tracking in Aftermath, the system SHALL allow deleting a lap boundary and merging adjacent laps whenever $N \ge 2$ laps exist, recomputing combined lap metrics and atomically updating sample records and lap summaries without altering total session metrics.
+- **Rationale**: Consolidating accidental or unwanted lap splits in Aftermath requires merging any valid adjacent lap pair `(removedBoundaryLapNr, removedBoundaryLapNr + 1)` — including non-contiguous legacy lap numbers such as `[2, 3]` — while preserving custom metadata, recomputing metrics when updated samples are supplied, and renumbering resulting laps contiguously `1..N-1` (`ATT-5482`, `ATT-10226`).
 - **Description**:
-  1. *UI Entry Point & Boundary Direction Selection (`REQ-UI-454.1`)*:
-     - In `LapEditBottomSheet.kt` and Aftermath Laps (`WorkoutLaps`), when `totalLaps >= 2`, the system SHALL provide a "Delete Lap / Merge Lap" (*Runde löschen / zusammenführen*) action.
-     - When clicked, an interactive confirmation dialog (`DeleteLapConfirmationDialog.kt`) SHALL open.
-     - **Boundary Direction Selection (Option A)**:
-       - For the first lap ($k = 1$), the system SHALL merge Lap 1 with Lap 2 (removing boundary 1).
-       - For the last lap ($k = N$), the system SHALL merge Lap $N-1$ with Lap $N$ (removing boundary $N-1$).
-       - For interior laps ($1 < k < N$), the system SHALL provide a Material 3 `SingleChoiceSegmentedButtonRow` (per `docs/design_guidelines.md` Section 1.1) allowing the athlete to toggle between:
-         - Merging with previous lap: **Lap $k-1$ + Lap $k$** (removing boundary $k-1$)
-         - Merging with next lap: **Lap $k$ + Lap $k+1$** (removing boundary $k$)
-  2. *Interactive Combined Lap Metric Preview (`REQ-UI-454.2`)*:
-     - The confirmation dialog SHALL display live combined metrics preview for the resulting merged lap: active duration, total distance, and average speed/pace calculated via `LapSplitAndMoveCalculator.calculateMergePreview`.
-     - Non-empty custom lap names and descriptions from the merged laps SHALL be cleanly preserved and concatenated.
-  3. *Atomic Multi-Database Transaction (`REQ-UI-454.3`, `WorkoutRepository.deleteLap`)*:
-     - In `WorkoutSamples.db`, `WorkoutSamplesDatabaseManager.decrementLapNumbersAbove` SHALL execute an atomic update `UPDATE <table> SET LAP_NR = LAP_NR - 1 WHERE LAP_NR > ?` with `boundaryLapNr`, reassigning samples so that subsequent lap numbers decrement by 1 and remain strictly contiguous $1 \dots N-1$.
-     - In `Laps.db`, updated lap summaries SHALL be recalculated from samples/merged lap data and persisted atomically via `LapsDatabaseManager.replaceCroppedLaps` in a single SQLite transaction.
-     - Export caches SHALL be invalidated and reactive `WorkoutData` emitted so `WorkoutLaps`, `LapEditBottomSheet`, and map markers refresh immediately without screen reloads.
-  4. *Invariants & Guards (`REQ-UI-454.4`)*:
-     - Zero phantom laps (`REQ-TRK-002`): Resulting merged lap duration $> 0$ and distance $\ge 0.0$.
-     - Minimum 1 lap: Deletion action SHALL be strictly disabled when total laps $N < 2$.
-     - Session totals immutability: Workout total duration, distance, polyline, and extrema remain 100% immutable.
-  5. *9-Language Localization Parity (`REQ-UI-454.5`)*:
-     - All user-facing strings (`delete_lap_action`, `delete_lap_dialog_title`, `delete_lap_confirm`, `delete_lap_merge_with_previous`, `delete_lap_merge_with_next`, `delete_lap_preview_title`, `delete_lap_warning_description`, `delete_lap_direction_label`) SHALL maintain 100% parity across all 9 supported locales (`values`, `de`, `es`, `fr`, `it`, `ja`, `nl`, `pl`, `pt`) with zero decorative inline Unicode emojis.
+  1. *UI Entry Point & Boundary Direction Selection (`REQ-UI-454.1`)*: When a workout has at least 2 laps, Aftermath lap controls SHALL expose a "Delete / Merge Lap" action opening a confirmation dialog that fixes the adjacent merge target for first and last laps and offers a single-choice segmented toggle between previous and next lap for interior laps.
+  2. *Interactive Combined Lap Metric Preview (`REQ-UI-454.2`)*: The merge confirmation dialog SHALL display live combined duration, distance, and average speed or pace for the merged lap while preserving and concatenating non-empty custom lap names and descriptions.
+  3. *Non-Contiguous Adjacent-Pair Merge Guard & Sample Recalculation (`REQ-UI-454.3`)*: Merge validation and recalculation SHALL accept any positive boundary number whose adjacent pair `(removedBoundaryLapNr, removedBoundaryLapNr + 1)` exists in the lap list (regardless of whether lap numbers start at `1` or contain gaps), recompute merged lap duration, distance, and average speed from `updatedSamples` using boundary-interval conservation when non-empty matching samples are provided (falling back to summed lap metrics otherwise), and renumber the resulting `N - 1` laps contiguously `1..N-1`.
+  4. *Atomic Multi-Database Persistence & Cache Refresh (`REQ-UI-454.4`)*: Confirming a lap merge SHALL atomically decrement sample lap numbers above the removed boundary, persist the recalculated `1..N-1` lap summaries, invalidate cached exports, and refresh in-memory workout data without altering workout totals.
+  5. *Minimum-Lap & Zero-Phantom Guard (`REQ-UI-454.5`)*: Lap deletion SHALL be rejected whenever total laps are fewer than 2 or the requested adjacent lap pair does not exist, ensuring no phantom laps are created and session totals remain immutable.
+  6. *9-Language Localization Parity (`REQ-UI-454.6`)*: All lap-deletion user-facing strings SHALL maintain complete parity across all 9 supported locales without decorative inline Unicode emojis.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-454`, extending `REQ-UI-449` (ATT-907, Map Lap Creation), `REQ-UI-450` (ATT-908, Lap Boundary Moving), `REQ-TRK-002` (Lap lifecycle & zero phantom laps), and `REQ-UI-142` (Lap details editing). Targets `WorkoutRepository.kt`, `LapSplitAndMoveCalculator.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, and `LapEditBottomSheet.kt`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-45.6 (`ATT-907`, `ATT-908`), Sprint 2026-44.1 (`ATT-896`, zero phantom laps), and Sprint 2026-42.3 (`ATT-3274`, transactional sample pruning).
-3. *Root Reason for Existing Formulation*: Lap boundaries were historically immutable post-workout to prevent database desynchronization. ATT-907 added splitting and ATT-908 boundary shifting; deleting/merging closes the lifecycle gap by allowing boundary removal.
-4. *Preservation of Core Invariants*: No phantom laps: merged lap duration $> 0$ and distance $\ge 0.0$; contiguous $1 \dots N-1$ lap numbering strictly preserved; total workout duration, distance, polyline, and extrema remain immutable; Rule 47 modal overlay preserved.
+1. *Original Requirement ID & Target*: `REQ-UI-454` (originating in `ATT-5482`, amended by `ATT-10226`), extending `REQ-UI-449`, `REQ-UI-450`, `REQ-TRK-002`, and `REQ-UI-142`. Targets `LapSplitAndMoveCalculator.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `LapEditBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`.
+2. *Historical Origin & Commit Trace*: `25aa20ab` (`ATT-5482`), `f1663727` (`ATT-907`), `2f4a555a` (`ATT-908`), and `ATT-10226` (KW50 Finding `G-05`).
+3. *Root Reason for Existing Formulation*: Initial `recalculateLapsAfterMerge` and `WorkoutRepository.deleteLap` guarded `removedBoundaryLapNr >= existingLaps.size`, falsely rejecting valid adjacent pairs on non-contiguous lap sequences such as `[2, 3]`, and left `updatedSamples` unused.
+4. *Preservation of Core Invariants*: Minimum 1 retained lap, zero phantom laps (`REQ-TRK-002`), contiguous `1..N-1` output numbering, combined custom names/descriptions, immutable workout totals, Material 3 `SingleChoiceSegmentedButtonRow`, and 9-locale parity remain unchanged.
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a workout with $N \ge 2$ laps,
-• *When* an athlete opens `LapEditBottomSheet` for Lap $k$,
-• *Then* the "Delete / Merge Lap" action button is visible and enabled.
-• *Given* an interior lap $1 < k < N$,
-• *When* the user triggers "Delete / Merge Lap",
-• *Then* the confirmation dialog displays a `SingleChoiceSegmentedButtonRow` offering toggling between merging with Lap $k-1$ and merging with Lap $k+1$, along with a live preview of the combined lap duration, distance, and pace/speed.
-• *Given* the first lap ($k = 1$) or the last lap ($k = N$),
-• *When* the user triggers "Delete / Merge Lap",
-• *Then* the confirmation dialog preselects and fixes the valid adjacent boundary ($1+2$ for $k=1$, $N-1+N$ for $k=N$) without showing ambiguous toggles.
-• *Given* the user confirms deletion of boundary $B$,
-• *When* `WorkoutRepository.deleteLap` executes,
-• *Then* samples with `LAP_NR > B` are decremented by 1 in `WorkoutSamples.db`, updated lap summaries $1 \dots N-1$ are written to `Laps.db` via `replaceCroppedLaps`, reactive `WorkoutData` emits the updated lap list, and overall workout totals remain unchanged.
-• *Given* the 9 supported application locales,
-• *When* `TranslationParityTest` executes,
-• *Then* all `delete_lap_*` string resources exist across all 9 locale directories with matching format specifiers and zero decorative emojis.
-
-**Invariants**: Zero phantom laps (`REQ-TRK-002`), contiguous $1 \dots N-1$ lap numbering, atomic SQLite rollback, session totals invariance, and 100% test pass rate across targeted test suites.
+**Invariants**: Minimum 1 retained lap, zero phantom laps (`REQ-TRK-002`), non-contiguous adjacent-pair acceptance, contiguous `1..N-1` output numbering, immutable workout totals, and zero SQLite schema changes.
 
 ### REQ-UI-455: Zero-Permission Direct Android System Photo Picker for Workout Photos [Verified]
 - **Tests**: `TST-UI-455`, `TST-LOC-001`
@@ -2475,3 +2402,4 @@
 | `1.0.42` | 2026-12-09 | Lane 3 Author (`ATT-10333`, `--as agent1`) | `ATT-10333` | Refined and verified `REQ-UI-466` (`REQ-UI-466.1`–`.4`, `[Verified]`): fixed `KnownLocationsViewModel` to re-sync `minStarts` whenever Expert Settings `knownLocationsMinStarts` changes (preserving strict `starts >= N` default and unrelated saves), preserved `configuredMinStarts` in `KnownLocationsFilterBottomSheet` presets, added M3 Switch toggle *"Always show manually added locations"* (`KnownLocationVisibilityPolicy.isManualLocation`), removable chip, badge count, and 9-locale `strings_filters.xml` parity (`128/128` PASS across 18 suites incl. `KnownLocationsFilterUiTest` `5/5`, `TranslationParityTest` `12/12`, `MapFragmentWithTrackViewModelTest` `9/9`; `en` & `de` `360dp` Light/Dark PNGs verified via `read_file`). |
 | `1.0.43` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Refined `REQ-UI-466.1` (`[Planned]`): removed `hitCount == 0` / `effectiveStarts == 0` proxy from `KnownLocationVisibilityPolicy.isManualLocation` so strictly `ElevationSource.MANUAL_USER` counts as manual on Main Map and *Lieblingsorte*, hiding non-manual 0-start locations (including `REQ-UI-186` Route anchors) unless focused via *"Show on Map"*, and preserving non-`MANUAL_USER` source on name/radius-only edits (`EditKnownLocationDialog.kt`). |
 | `1.0.44` | 2026-12-14 | Lane 1 Author (`ATT-10487`, `--as agent1`) | `ATT-10487` | Promoted `REQ-UI-466` to `[Verified]` after Stage 4–5 implementation & verification (`139/139` PASS across 15 targeted unit & Compose UI suites incl. `KnownLocationsFilterCriteriaTest` `8/8`, `KnownLocationsViewModelTest` `22/22`, `KnownLocationsFilterUiTest` `5/5`, `EditKnownLocationDialogTest` `9/9`, `EditKnownLocationSheetComposeTest` `4/4`, `MapFragmentWithTrackViewModelTest` `9/9`; `:app:detekt` `0` findings; `0` compiler warnings on modified files). |
+| `1.0.45` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Refined and verified `REQ-UI-449`, `REQ-UI-450`, and `REQ-UI-454` (`[Verified]`, `REQ-PRO-161` `Q1`–`Q5` compliant, Chesterton's Fence updated): added explicit `splitLapNr` post-split custom metadata preservation, telescoping boundary-interval duration/distance conservation across splits & boundary moves (enabling `startIndex + 1` splits), non-`rowId` `workoutId` fallback, and non-contiguous adjacent-pair merge guard + `updatedSamples` recalculation (`0` UI/string changes). |

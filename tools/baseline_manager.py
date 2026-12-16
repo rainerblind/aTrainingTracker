@@ -30,7 +30,10 @@ DEFAULT_MAX_ARCHIVED_APKS = 10
 DEFAULT_MAX_ARCHIVED_BETA_BUNDLES = 10
 _ARCHIVE_APK_FILENAME_RE = re.compile(r"^aTrainingTracker-.+\.apk$")
 _BETA_BUMP_COMMIT_RE = re.compile(r"^(?:chore\((?:beta|baseline)\)|ATT-\d+):\s*bump\s+versionCode\b", re.IGNORECASE)
-_BETA_NOISE_COMMIT_RE = re.compile(r"^(?:chore\((?:ceremony2|baseline|beta)\):|ATT-\d+:\s*bump\s+versionCode\b|Merge\b)", re.IGNORECASE)
+_BETA_NOISE_COMMIT_RE = re.compile(
+    r"^(?:(?:chore|wip)(?:\s*\([^)\r\n]*\))?\s*!?:|ATT-\d+:\s*bump\s+versionCode\b|Merge\b)",
+    re.IGNORECASE,
+)
 _BETA_SIG_ENTRY_RE = re.compile(r"^META-INF/ATRAININ\.(RSA|SF)$", re.IGNORECASE)
 _VERSION_CODE_RE = re.compile(r"(versionCode\s*=\s*)(\d+)")
 TIER2_MODE_MERGE_SAFETY = "merge-safety"

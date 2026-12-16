@@ -995,6 +995,99 @@ class TestWeeklyBetaReleaseHelpers(unittest.TestCase):
             self.assertIn("more change", rep_cap["notes"])
             self.assertEqual(os.listdir(out_dir), ["whatsnew-en-US"])
 
+    def test_generate_beta_release_notes_filters_all_chore_and_wip_variants(self):
+        from baseline_manager import create_annotated_tag, generate_beta_release_notes
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            self._init_beta_repo(tmpdir)
+            create_annotated_tag("beta/2026-12-08_01_Frueh", target_ref="HEAD", message="prior", repo_root=tmpdir)
+            out_dir = os.path.join(tmpdir, "whatsnew")
+
+            noise_commits = [
+                "chore(release): finish V5.0.0 release",
+                "chore(ceremony1): record 2026-12-16_01_Früh risk register review (ATT-10605)",
+                "chore(ceremony2): record 2026-12-15_03_Nacht metrics, gates, QA audit, retro, and risk review (ATT-10602)",
+                "chore(baseline): record manifest for sprint/2026-12-15_03_Nacht",
+                "chore(beta): bump versionCode to 274",
+                "chore(stage6): queue ATT-10579 in post_hoc_claude_rereview_queue.md",
+                "chore(qa): record merged SHA 13d931ee for ATT-10483",
+                "chore: sync formatting",
+                "chore!: drop legacy helper",
+                "wip: temporary snapshot",
+                "wip(lane1): checkpoint before rebase",
+                "WIP(ATT-10525): work in progress",
+                "ATT-10162: bump versionCode to 276 for beta/2026-12-07_02_Spaet",
+                "Merge branch 'sprint/2026-12-15_03_Nacht' into develop",
+            ]
+            for idx, msg in enumerate(noise_commits):
+                p = os.path.join(tmpdir, f"noise_{idx}.txt")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(str(idx))
+                subprocess.check_call(["git", "add", p], cwd=tmpdir, stdout=subprocess.DEVNULL)
+                subprocess.check_call(["git", "commit", "-m", msg], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            # Noise-only history since prior beta/* tag -> maintenance fallback
+            ok_noise_only, rep_noise_only, _ = generate_beta_release_notes(
+                schicht_name="2026-12-16_01_Früh",
+                release_date="2026-12-16",
+                since_tag="beta/2026-12-08_01_Frueh",
+                out_dir=out_dir,
+                repo_root=tmpdir,
+            )
+            self.assertTrue(ok_noise_only)
+            self.assertEqual(rep_noise_only["included_count"], 0)
+            self.assertEqual(rep_noise_only["omitted_count"], 0)
+            self.assertLessEqual(rep_noise_only["char_count"], 500)
+            self.assertIn("Maintenance, stability, and test improvements.", rep_noise_only["notes"])
+
+            # Add user-facing ATT-* commits (including duplicate and subject containing "chore")
+            user_commits = [
+                "ATT-10558: Open filtered Workouts list from Radar bubbles",
+                "ATT-10558: Open filtered Workouts list from Radar bubbles",
+                "ATT-10525: Fix chore checklist alignment in settings",
+                "ATT-10559: Fix sparse GPX pause detection",
+            ]
+            for idx, msg in enumerate(user_commits):
+                p = os.path.join(tmpdir, f"feat_{idx}.txt")
+                with open(p, "w", encoding="utf-8") as f:
+                    f.write(str(idx))
+                subprocess.check_call(["git", "add", p], cwd=tmpdir, stdout=subprocess.DEVNULL)
+                subprocess.check_call(["git", "commit", "-m", msg], cwd=tmpdir, env=_git_env(), stdout=subprocess.DEVNULL)
+
+            ok_mixed, rep_mixed, _ = generate_beta_release_notes(
+                schicht_name="2026-12-16_01_Früh",
+                release_date="2026-12-16",
+                since_tag="beta/2026-12-08_01_Frueh",
+                out_dir=out_dir,
+                max_chars=500,
+                repo_root=tmpdir,
+            )
+            self.assertTrue(ok_mixed)
+            self.assertLessEqual(len(rep_mixed["notes"]), 500)
+            self.assertEqual(rep_mixed["included_count"], 3)
+            self.assertEqual(rep_mixed["omitted_count"], 0)
+            for forbidden in (
+                "chore(release)",
+                "chore(ceremony1)",
+                "chore(ceremony2)",
+                "chore(baseline)",
+                "chore(beta)",
+                "chore(stage6)",
+                "chore(qa)",
+                "chore: sync",
+                "chore!: drop",
+                "wip: temporary",
+                "wip(lane1)",
+                "WIP(ATT-10525)",
+                "bump versionCode",
+                "Merge branch",
+            ):
+                self.assertNotIn(forbidden, rep_mixed["notes"])
+            self.assertIn("ATT-10558: Open filtered Workouts list from Radar bubbles", rep_mixed["notes"])
+            self.assertIn("ATT-10525: Fix chore checklist alignment in settings", rep_mixed["notes"])
+            self.assertIn("ATT-10559: Fix sparse GPX pause detection", rep_mixed["notes"])
+            self.assertEqual(rep_mixed["notes"].count("ATT-10558:"), 1)
+
     def test_cli_beta_subcommands_roundtrip(self):
         from baseline_manager import main as bm_main
 

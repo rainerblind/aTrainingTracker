@@ -26,6 +26,7 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import com.atrainingtracker.trainingtracker.database.LapsDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -158,5 +159,41 @@ class WorkoutRepositoryLapDeleteTest {
         // Boundary 2 is invalid (only 2 laps, so boundary can only be 1)
         val resTwo = repository.deleteLap(workoutId, removedBoundaryLapNr = 2L)
         assertTrue(resTwo.isFailure)
+    }
+
+    @Test
+    @Tst("TST-UI-454.2")
+    fun `deleteLap supports merging non-contiguous adjacent lap numbers such as 2 and 3`() = runBlocking {
+        val workoutId = 102L
+        val baseFileName = "workout_102"
+
+        every { mockSummariesDb.getBaseFileName(workoutId) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val nonContiguousLaps = listOf(
+            LapData(id = 2L, workoutId = workoutId, lapNr = 2L, timeTotalS = 150, distanceTotalM = 750.0, speedAverageMps = 5.0, name = "Climb"),
+            LapData(id = 3L, workoutId = workoutId, lapNr = 3L, timeTotalS = 250, distanceTotalM = 1250.0, speedAverageMps = 5.0, name = "Flat")
+        )
+
+        val repoSpy = spyk(repository)
+        coEvery { repoSpy.reloadWorkoutData(workoutId) } just Runs
+
+        every { mockLapsDb.getLaps(workoutId) } returns nonContiguousLaps
+        every { mockSamplesDb.decrementLapNumbersAbove(baseFileName, 2L) } returns 10
+        every { mockLapsDb.replaceCroppedLaps(workoutId, any()) } just Runs
+
+        val result = repoSpy.deleteLap(workoutId, removedBoundaryLapNr = 2L)
+
+        assertTrue(result.isSuccess)
+        val newLaps = result.getOrNull()!!
+        assertEquals(1, newLaps.size)
+        assertEquals(1L, newLaps[0].lapNr)
+        assertEquals(400, newLaps[0].timeTotalS)
+        assertEquals(2000.0, newLaps[0].distanceTotalM, 1e-4)
+        assertEquals("Climb / Flat", newLaps[0].name)
+
+        verify { mockSamplesDb.decrementLapNumbersAbove(baseFileName, 2L) }
+        verify { mockLapsDb.replaceCroppedLaps(workoutId, any()) }
+        coVerify { repoSpy.reloadWorkoutData(workoutId) }
     }
 }

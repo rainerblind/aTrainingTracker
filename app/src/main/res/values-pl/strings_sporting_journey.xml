@@ -221,6 +221,10 @@
     <string name="sporting_journey_radar_cluster_meta">%1$d× · %2$s %3$s</string>
     <string name="sporting_journey_radar_prev_cd">Poprzedni cel</string>
     <string name="sporting_journey_radar_next_cd">Następny cel</string>
+    <string name="sporting_journey_radar_open_workout_cd">Otwórz trening</string>
+    <string name="sporting_journey_radar_open_workouts_cd">Pokaż %1$d treningów</string>
+    <string name="sporting_journey_radar_filter_chip_named">%1$s (%2$d)</string>
+    <string name="sporting_journey_radar_filter_chip_unnamed">Radar polarny (%1$d)</string>
     <string name="sporting_journey_radar_spectrum_label">Spektrum dystansu</string>
     <string name="sporting_journey_zone_home_turf">Okolica</string>
     <string name="sporting_journey_zone_region">Region</string>

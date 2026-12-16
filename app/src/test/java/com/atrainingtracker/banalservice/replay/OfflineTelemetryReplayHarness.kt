@@ -58,6 +58,7 @@ import com.atrainingtracker.banalservice.odometry.VehicleDrivingDetector
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingEvent
 import com.atrainingtracker.banalservice.odometry.VehicleDrivingTelemetry
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker
+import com.atrainingtracker.banalservice.odometry.WorldYawRateLatchIntegrator
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -199,7 +200,8 @@ object OfflineTelemetryReplayHarness {
         var hasRotVec = false
         val rotVec = FloatArray(4)
         var lastGyroMs = Long.MIN_VALUE
-        var lastWorldYawRate = 0.0
+        val yawLatchIntegrator = WorldYawRateLatchIntegrator()
+        var latchedWorldYawRate = 0.0
         var sportHint = SportContextHint.UNKNOWN
         var resolvedStateSport = BSportType.UNKNOWN
         var cadenceSportHint = SportContextHint.UNKNOWN
@@ -536,7 +538,7 @@ object OfflineTelemetryReplayHarness {
                         speedMps = if (gnssFresh) lastGnssSpeed else null,
                         bearingDeg = if (gnssFresh) lastGnssBearing else null,
                         accuracyMeters = if (gnssFresh) lastGnssAcc else null,
-                        worldYawRateRadPerSec = lastWorldYawRate,
+                        worldYawRateRadPerSec = latchedWorldYawRate,
                         wheelSpeedMps = wheelSpeedEmit,
                         carriageMode = currentMode,
                         wheelStoppedConfirmed = wheelEvalEmit.isWheelConfirmedStationary
@@ -680,6 +682,11 @@ object OfflineTelemetryReplayHarness {
             }
         }
 
+        fun resolveYawWindowSec(tMs: Long): Double = if (currentMode == PhoneCarriageMode.RUN_BICEP_ARM) {
+            val fStep = classifier.currentStepFrequencyHz(tMs)
+            if (fStep != null && fStep > 1.5) (2.0 / fStep).coerceIn(1.0, 2.0) else currentMode.profile.yawWindowSec
+        } else currentMode.profile.yawWindowSec
+
         fun noteMotion(tMs: Long) {
             if (firstDetectedMotionMs == null && odometryEkf.speedMps >= config.motionSpeedThresholdMps) {
                 firstDetectedMotionMs = tMs
@@ -738,7 +745,6 @@ object OfflineTelemetryReplayHarness {
                                 r.v0, r.v1, r.v2, rawYaw, gyroDt, tMs, currentMode, pdrQuat
                             )
                             val rawMag = sqrt(r.v0 * r.v0 + r.v1 * r.v1 + r.v2 * r.v2)
-                            lastWorldYawRate = yawRate
                             classifier.ingestGyro(rotYaw, rawMag, tMs)
                             sportDiscriminator.onGyroSample(rawMag, tMs)
                             phoneCadenceEstimator.onGyroSample(r.v0, r.v1, r.v2, tMs, currentMode, cadenceSportHint)
@@ -750,6 +756,12 @@ object OfflineTelemetryReplayHarness {
                             if (lastGyroMs != Long.MIN_VALUE && tMs > lastGyroMs) {
                                 val dt = (tMs - lastGyroMs) / 1000.0
                                 if (dt in 0.001..0.5) {
+                                    val isGlance = currentMode.profile.enableGlanceGating &&
+                                        classifier.isGlanceActive(tMs) && abs(yawRate) > 0.35
+                                    if (!isGlance) {
+                                        yawLatchIntegrator.recordSample(yawRate, dt, resolveYawWindowSec(tMs), tMs)
+                                            ?.let { latchedWorldYawRate = it }
+                                    }
                                     val isVeh = vehicleDrivingDetector.isVehicleDrivingCurrentlyActive
                                     val pocketStatGyro = pocketWalkingPdr.isStationaryPinningActive(
                                         tMs, currentMode, wheelStateGyro.isAnyWheelFreshlyMoving, isVeh
@@ -1084,6 +1096,10 @@ object OfflineTelemetryReplayHarness {
                                         odometryEkf.speedMps, tMs, isStatGnss, wheelSuppresses6B, isPaused = false
                                     )
                                     ekfTotalDistanceM += kinematicDistanceIntegrator.consumePendingDistance(tMs)
+                                    if (blackoutFb == null) {
+                                        yawLatchIntegrator.latchForLocationEpoch(resolveYawWindowSec(tMs), tMs)
+                                            ?.let { latchedWorldYawRate = it }
+                                    }
                                 }
                                 noteMotion(tMs)
                             }

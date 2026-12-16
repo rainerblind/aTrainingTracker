@@ -221,6 +221,10 @@
     <string name="sporting_journey_radar_cluster_meta">%1$d× · %2$s %3$s</string>
     <string name="sporting_journey_radar_prev_cd">Vorige bestemming</string>
     <string name="sporting_journey_radar_next_cd">Volgende bestemming</string>
+    <string name="sporting_journey_radar_open_workout_cd">Training openen</string>
+    <string name="sporting_journey_radar_open_workouts_cd">%1$d trainingen weergeven</string>
+    <string name="sporting_journey_radar_filter_chip_named">%1$s (%2$d)</string>
+    <string name="sporting_journey_radar_filter_chip_unnamed">Polair radar (%1$d)</string>
     <string name="sporting_journey_radar_spectrum_label">Afstandsspectrum</string>
     <string name="sporting_journey_zone_home_turf">Thuisregio</string>
     <string name="sporting_journey_zone_region">Regio</string>

@@ -41,8 +41,10 @@ import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
@@ -63,6 +65,7 @@ import org.robolectric.annotation.Config
 class WorkoutHistoricalClimbBackfillTest {
 
     private val testDispatcher = StandardTestDispatcher()
+    private val unconfinedIoDispatcher = UnconfinedTestDispatcher()
     private val mockApplication = mockk<Application>(relaxed = true)
     private val mockSummariesDb = mockk<WorkoutSummariesDatabaseManager>(relaxed = true)
     private val mockSamplesDb = mockk<WorkoutSamplesDatabaseManager>(relaxed = true)
@@ -120,13 +123,20 @@ class WorkoutHistoricalClimbBackfillTest {
         ClimbsDatabaseManager.resetForTesting(mockClimbsDb)
         LiveClimbsRepository.resetForTesting(mockLiveClimbsRepo)
 
-        val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
-        constructor.isAccessible = true
-        repository = spyk(constructor.newInstance(mockApplication))
+        // Inject unconfinedIoDispatcher so init's triggerHistoricalClimbBackfillIfPending() completes
+        // synchronously during setUp() while all 3 flags are true instead of racing on Dispatchers.IO.
+        repository = spyk(
+            WorkoutRepository(
+                context = mockApplication,
+                ioDispatcher = unconfinedIoDispatcher,
+                defaultDispatcher = unconfinedIoDispatcher
+            )
+        )
     }
 
     @After
     fun tearDown() {
+        repository.cancel()
         ArchTaskExecutor.getInstance().setDelegate(null)
         Dispatchers.resetMain()
         WorkoutRepository.resetForTesting(null)

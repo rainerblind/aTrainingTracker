@@ -205,4 +205,44 @@ class RadarSpatialAudioMathTest {
         assertEquals(1.0f, nanGains.first, 0.001f)
         assertEquals(1.0f, nanGains.second, 0.001f)
     }
+
+    @Test
+    @Tst("TST-TRK-065.1")
+    fun computeStereoGains_nonFiniteOffsets_returnCenteredStereo_tstTrk065_1() {
+        for (nonFinite in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            for (orientation in RadarTrafficOrientation.values()) {
+                val gains = RadarSpatialAudioMath.computeStereoGains(
+                    lateralOffsetMeters = nonFinite,
+                    trafficOrientation = orientation,
+                    isSpatialAudioEnabled = true,
+                    route = RadarAudioRoute.SYSTEM_DEFAULT,
+                    hasHeadphones = true,
+                    laneState = LaneState.PASSING_LANE
+                )
+                assertEquals("Expected centered left gain for $nonFinite", 1.0f, gains.first, 0.001f)
+                assertEquals("Expected centered right gain for $nonFinite", 1.0f, gains.second, 0.001f)
+            }
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-065.2")
+    fun computeSpeedPitch_nonFiniteSpeeds_returnNeutralPitch_tstTrk065_2() {
+        for (nonFinite in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            val pitch = RadarSpatialAudioMath.computeSpeedPitch(nonFinite, isSpeedPitchEnabled = true)
+            assertTrue("Pitch must be finite for $nonFinite", pitch.isFinite())
+            assertEquals("Expected neutral 1.0f pitch for $nonFinite", 1.0f, pitch, 0.001f)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-065.3")
+    fun isLaneChangeToSafePassing_nonFiniteOffsets_returnFalse_tstTrk065_3() {
+        for (nonFinite in listOf(Float.NaN, Float.POSITIVE_INFINITY, Float.NEGATIVE_INFINITY)) {
+            assertFalse(RadarSpatialAudioMath.isLaneChangeToSafePassing(0.0f, nonFinite, RadarTrafficOrientation.RIGHT_HAND))
+            assertFalse(RadarSpatialAudioMath.isLaneChangeToSafePassing(0.0f, nonFinite, RadarTrafficOrientation.LEFT_HAND))
+            assertFalse(RadarSpatialAudioMath.isLaneChangeToSafePassing(nonFinite, -2.0f, RadarTrafficOrientation.RIGHT_HAND))
+            assertFalse(RadarSpatialAudioMath.isLaneChangeToSafePassing(nonFinite, 2.0f, RadarTrafficOrientation.LEFT_HAND))
+        }
+    }
 }

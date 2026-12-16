@@ -2395,7 +2395,7 @@
     <string name="supporter_period_year">jaar</string>
     <string name="supporter_price_per_period">%1$s / %2$s</string>
     <string name="supporter_core_invariant_title" formatted="false">100% Gratis kernfuncties</string>
-    <string name="supporter_core_invariant_body" formatted="false">Trainingsregistratie, kaartweergave, alle smartphonesensoren (GPS, ATT-Fused, barometer), 1 externe sensor (BLE/ANT+) en offline GPX/TCX/FIT-export blijven voor altijd 100% gratis en reclamevrij. Elke bijdrage als supporter ontgrendelt een onbeperkt aantal externe sensoren en gaat rechtstreeks naar de doorlopende ontwikkeling, het onderhoud en de verbetering van aTrainingTracker — bedankt dat je helpt de app verder te brengen!</string>
+    <string name="supporter_core_invariant_body" formatted="false">Trainingsregistratie, kaartweergave, alle smartphonesensoren (GPS, ATT-Fused, barometer), 1 externe sensor (BLE/ANT+) en offline GPX/TCX/FIT-export zijn 100% gratis en reclamevrij. Elke bijdrage als supporter ontgrendelt een onbeperkt aantal externe sensoren en gaat rechtstreeks naar de doorlopende ontwikkeling, het onderhoud en de verbetering van aTrainingTracker — bedankt dat je helpt de app verder te brengen!</string>
     <string name="swap_dialog_title">Externe sensorlimiet (1/1 plaats bezet)</string>
     <string name="swap_dialog_select_device_to_unpair">Selecteer externe sensor om te ontkoppelen:</string>
     <string name="swap_dialog_message">In de basisversie blijven alle smartphonesensors gratis en kan 1 externe sensor (BLE/ANT+) tegelijk gekoppeld zijn. Om \'%1$s\' te koppelen, ontkoppel een bestaande externe sensor — of steun de continue ontwikkeling van de app om onbeperkt externe sensors te ontgrendelen.</string>

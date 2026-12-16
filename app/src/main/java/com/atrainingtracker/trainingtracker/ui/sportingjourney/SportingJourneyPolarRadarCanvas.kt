@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.FormatListBulleted
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
@@ -204,7 +205,10 @@ internal fun FootprintPolarRadarSection(
     isImperial: Boolean,
     locale: Locale,
     palette: TTColor.SportingJourneyPalette,
-    onWorkoutClick: (Long) -> Unit
+    onWorkoutClick: (Long) -> Unit,
+    onFootprintWorkoutsClick: (List<Long>, String?) -> Unit = { ids, _ ->
+        ids.firstOrNull()?.let(onWorkoutClick)
+    }
 ) {
     if (!footprint.hasRadarData) return
 
@@ -251,7 +255,8 @@ internal fun FootprintPolarRadarSection(
             onStep = { delta ->
                 selectedClusterId = computeSteppedClusterId(navigableClusters, selectedClusterId, delta)
             },
-            onWorkoutClick = onWorkoutClick
+            onWorkoutClick = onWorkoutClick,
+            onFootprintWorkoutsClick = onFootprintWorkoutsClick
         )
         HeimrevierSpectrumSection(
             clusters = clusters,
@@ -419,7 +424,8 @@ private fun PolarRadarReadoutBar(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette,
     onStep: (Int) -> Unit,
-    onWorkoutClick: (Long) -> Unit
+    onWorkoutClick: (Long) -> Unit,
+    onFootprintWorkoutsClick: (List<Long>, String?) -> Unit
 ) {
     val canStep = navigableClusters.isNotEmpty()
     val borderColor = selectedCluster?.let { resolveZoneColor(it.zone, palette) } ?: palette.cardBorder
@@ -454,6 +460,7 @@ private fun PolarRadarReadoutBar(
                 locale = locale,
                 palette = palette,
                 onWorkoutClick = onWorkoutClick,
+                onFootprintWorkoutsClick = onFootprintWorkoutsClick,
                 modifier = Modifier.weight(1f)
             )
             IconButton(
@@ -481,6 +488,7 @@ private fun RadarReadoutContent(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette,
     onWorkoutClick: (Long) -> Unit,
+    onFootprintWorkoutsClick: (List<Long>, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val unnamedLabel = stringResource(R.string.sporting_journey_radar_unnamed_destination)
@@ -492,6 +500,7 @@ private fun RadarReadoutContent(
             locale = locale,
             palette = palette,
             onWorkoutClick = onWorkoutClick,
+            onFootprintWorkoutsClick = onFootprintWorkoutsClick,
             modifier = modifier
         )
     } else {
@@ -513,18 +522,26 @@ private fun SelectedClusterReadout(
     locale: Locale,
     palette: TTColor.SportingJourneyPalette,
     onWorkoutClick: (Long) -> Unit,
+    onFootprintWorkoutsClick: (List<Long>, String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val displayLabel = cluster.label.ifBlank { unnamedLabel }
-    val distText = formatRadarDistance(cluster.distanceKm, isImperial, locale)
-    val compassText = localizedCompassSector(
-        SportingJourneyPolarRadarMath.bearingToCompassSector(cluster.bearingDeg)
-    )
-    val zoneColor = resolveZoneColor(cluster.zone, palette)
+    val isMulti = cluster.isMultiWorkout
+    val actionIcon = if (isMulti) Icons.AutoMirrored.Filled.FormatListBulleted else Icons.AutoMirrored.Filled.OpenInNew
+    val actionCd = if (isMulti) {
+        stringResource(R.string.sporting_journey_radar_open_workouts_cd, cluster.workoutCount)
+    } else {
+        stringResource(R.string.sporting_journey_radar_open_workout_cd)
+    }
     Row(
         modifier = modifier
             .clip(RoundedCornerShape(RADAR_SURFACE_RADIUS_DP.dp))
-            .clickable { onWorkoutClick(cluster.latestWorkoutId) }
+            .clickable {
+                if (isMulti) {
+                    onFootprintWorkoutsClick(cluster.effectiveWorkoutIds, cluster.label.ifBlank { null })
+                } else {
+                    onWorkoutClick(cluster.latestWorkoutId)
+                }
+            }
             .padding(horizontal = 4.dp, vertical = 6.dp)
             .testTag("sporting_journey_radar_readout"),
         verticalAlignment = Alignment.CenterVertically,
@@ -534,36 +551,58 @@ private fun SelectedClusterReadout(
             modifier = Modifier
                 .size(SPECTRUM_BAR_HEIGHT_DP.dp)
                 .clip(CircleShape)
-                .background(zoneColor)
+                .background(resolveZoneColor(cluster.zone, palette))
         )
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = displayLabel,
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            Text(
-                text = stringResource(
-                    R.string.sporting_journey_radar_cluster_meta,
-                    cluster.workoutCount,
-                    distText,
-                    compassText
-                ),
-                style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                softWrap = false,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+        SelectedClusterReadoutLabels(
+            cluster = cluster,
+            unnamedLabel = unnamedLabel,
+            isImperial = isImperial,
+            locale = locale,
+            modifier = Modifier.weight(1f)
+        )
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
-            contentDescription = null,
+            imageVector = actionIcon,
+            contentDescription = actionCd,
             tint = palette.accent,
             modifier = Modifier.size(RADAR_RING_LABEL_MIN_RADIUS_DP.dp)
+        )
+    }
+}
+
+@Composable
+private fun SelectedClusterReadoutLabels(
+    cluster: SportingFootprintCluster,
+    unnamedLabel: String,
+    isImperial: Boolean,
+    locale: Locale,
+    modifier: Modifier = Modifier
+) {
+    val displayLabel = cluster.label.ifBlank { unnamedLabel }
+    val distText = formatRadarDistance(cluster.distanceKm, isImperial, locale)
+    val compassText = localizedCompassSector(
+        SportingJourneyPolarRadarMath.bearingToCompassSector(cluster.bearingDeg)
+    )
+    Column(modifier = modifier) {
+        Text(
+            text = displayLabel,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = stringResource(
+                R.string.sporting_journey_radar_cluster_meta,
+                cluster.workoutCount,
+                distText,
+                compassText
+            ),
+            style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }

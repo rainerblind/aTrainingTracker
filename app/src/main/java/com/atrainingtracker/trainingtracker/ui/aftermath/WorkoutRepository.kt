@@ -922,7 +922,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     }
 
     /**
-     * Computes post-workout cycling radar traffic statistics from recorded sample points (REQ-RAD-005, REQ-TRK-073.4).
+     * Computes post-workout radar traffic stats from recorded sample points (`REQ-RAD-005`, `REQ-TRK-073.4`).
      */
     fun computeRadarTrafficSummaryFromSamples(
         fileBaseName: String,
@@ -930,80 +930,14 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
         activeTimeSec: Long,
         closePassThresholdM: Float = 1.5f
     ): RadarTrafficSummary? {
-        var hasRadar = false
-        var maxVehicles = 0
-        var maxApproachSpeed = 0.0
-        var maxAbsoluteSpeed = 0.0
-        var highThreatCount = 0
-        var minPassingDist: Double? = null
-        var closePasses = 0
-        var maxLargeVehicles = 0
-        var prevVehicles = 0
-        var currentOvertakeMinPassDist: Double? = null
-
+        val calculator = RadarTrafficSummaryCalculator(closePassThresholdM)
         try {
-            streamSamples(fileBaseName) { sample ->
-                if (sample.radarVehicleCount != null || sample.radarThreatCount != null || sample.radarPassingDistanceM != null) {
-                    hasRadar = true
-                }
-                sample.radarPassingDistanceM?.let { passDist ->
-                    if (minPassingDist == null || passDist < minPassingDist!!) {
-                        minPassingDist = passDist
-                    }
-                    if (currentOvertakeMinPassDist == null || passDist < currentOvertakeMinPassDist!!) {
-                        currentOvertakeMinPassDist = passDist
-                    }
-                }
-                sample.radarVehicleCount?.let { count ->
-                    if (count > prevVehicles) {
-                        if (currentOvertakeMinPassDist != null && currentOvertakeMinPassDist!! < closePassThresholdM) {
-                            closePasses++
-                        }
-                        currentOvertakeMinPassDist = null
-                        prevVehicles = count
-                    }
-                    if (count > maxVehicles) maxVehicles = count
-                }
-                sample.radarLargeVehicleCount?.let { count ->
-                    if (count > maxLargeVehicles) maxLargeVehicles = count
-                }
-                sample.radarApproachSpeedMps?.let { appSpd ->
-                    if (appSpd > maxApproachSpeed) maxApproachSpeed = appSpd
-                    sample.speedMps?.let { riderSpd ->
-                        val absSpd = riderSpd + appSpd
-                        if (absSpd > maxAbsoluteSpeed) maxAbsoluteSpeed = absSpd
-                    }
-                }
-                if (sample.radarThreatCount != null && sample.radarThreatCount > 1) {
-                    highThreatCount++
-                }
-            }
-            if (currentOvertakeMinPassDist != null && currentOvertakeMinPassDist!! < closePassThresholdM) {
-                closePasses++
-            }
+            streamSamples(fileBaseName) { sample -> calculator.accept(sample) }
         } catch (e: Exception) {
             Log.w(TAG, "computeRadarTrafficSummaryFromSamples failed for $fileBaseName", e)
             return null
         }
-
-        if (!hasRadar || maxVehicles <= 0) return null
-
-        val distanceKm = totalDistanceM / 1000.0
-        val vehiclesPerKm = if (distanceKm > 0.0) maxVehicles / distanceKm else 0.0
-        val durationHours = activeTimeSec / 3600.0
-        val vehiclesPerHour = if (durationHours > 0.0) maxVehicles / durationHours else 0.0
-
-        return RadarTrafficSummary(
-            totalVehicles = maxVehicles,
-            vehiclesPerKm = vehiclesPerKm,
-            vehiclesPerHour = vehiclesPerHour,
-            maxApproachSpeedMps = maxApproachSpeed,
-            maxVehicleSpeedMps = if (maxAbsoluteSpeed > 0.0) maxAbsoluteSpeed else maxApproachSpeed,
-            highThreatPassCount = highThreatCount,
-            closePassCount = closePasses,
-            minPassingDistanceM = minPassingDist,
-            heavyVehicleCount = maxLargeVehicles
-        )
+        return calculator.finish(totalDistanceM, activeTimeSec)
     }
 
     /**
@@ -4135,7 +4069,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             val validation = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.validateSplit(
                 samples = samples,
                 splitSampleIndex = splitSampleIndex,
-                existingLaps = existingLaps
+                existingLaps = existingLaps,
+                workoutId = workoutId
             )
             if (!validation.isValid) {
                 return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid split point"))
@@ -4155,7 +4090,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             val newLaps = com.atrainingtracker.trainingtracker.domain.laps.LapSplitAndMoveCalculator.recalculateLapsAfterSplit(
                 workoutId = workoutId,
                 existingLaps = existingLaps,
-                updatedSamples = updatedSamples
+                updatedSamples = updatedSamples,
+                splitLapNr = splitPoint.lapNr
             )
 
             // 4. Persist updated laps to Laps.db atomically
@@ -4213,7 +4149,8 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                 samples = samples,
                 boundaryLapNr = boundaryLapNr,
                 newBoundaryIndex = newBoundarySampleIndex,
-                existingLaps = existingLaps
+                existingLaps = existingLaps,
+                workoutId = workoutId
             )
             if (!validation.isValid) {
                 return@withContext Result.failure(IllegalArgumentException(validation.errorMessage ?: "Invalid boundary position"))
@@ -4297,7 +4234,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             if (existingLaps.size < 2) {
                 return@withContext Result.failure(IllegalStateException("Cannot delete lap: workout must have at least 2 laps"))
             }
-            if (removedBoundaryLapNr < 1L || removedBoundaryLapNr >= existingLaps.size.toLong()) {
+            val hasAdjacentPair = existingLaps.any { it.lapNr == removedBoundaryLapNr } &&
+                existingLaps.any { it.lapNr == removedBoundaryLapNr + 1L }
+            if (removedBoundaryLapNr < 1L || !hasAdjacentPair) {
                 return@withContext Result.failure(IllegalArgumentException("Invalid boundary lap number $removedBoundaryLapNr for ${existingLaps.size} laps"))
             }
 

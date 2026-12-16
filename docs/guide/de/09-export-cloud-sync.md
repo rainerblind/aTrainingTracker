@@ -1,5 +1,7 @@
 # Kapitel 9: Datensouveränität, Export & Cloud-Synchronisation
 
+[Deutsch](../de/09-export-cloud-sync.md) | [English](../en/09-export-cloud-sync.md) | [Español](../es/09-export-cloud-sync.md) | [Français](../fr/09-export-cloud-sync.md) | [Italiano](../it/09-export-cloud-sync.md) | [日本語](../ja/09-export-cloud-sync.md) | [Nederlands](../nl/09-export-cloud-sync.md) | [Polski](../pl/09-export-cloud-sync.md) | [Português](../pt/09-export-cloud-sync.md)
+
 <a id="local-sqlite-data-ownership"></a>
 
 <table>
@@ -12,7 +14,7 @@
 
 - **Kein Account-Zwang**: Du musst kein Benutzerkonto registrieren, keine E-Mail-Adresse angeben und kein Passwort merken.
 - **Vollständige lokale Speicherung**: Sämtliche Trainingseinheiten, Trackpunkte, Sensorkalibrierungen und Ausrüstungsdaten verbleiben in einer standardkonformen SQLite-Datenbank auf deinem Smartphone.
-- **Transparentes Free-Core- & Supporter-Modell**: Trainingsaufzeichnung, Karten, alle internen Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer BLE-/ANT+-Sensor sowie Offline-Exporte (GPX/TCX/FIT) bleiben dauerhaft 100 % kostenlos und werbefrei. Optionale *Pay-What-You-Want*-Supporter-Tarife schalten unbegrenzt viele externe Sensoren frei und finanzieren die Weiterentwicklung.
+- **Transparentes Free-Core- & Supporter-Modell**: Trainingsaufzeichnung, Karten, alle internen Smartphone-Sensoren (GPS, ATT-Fused, Barometer), 1 externer BLE-/ANT+-Sensor sowie Offline-Exporte (GPX/TCX/FIT) sind 100 % kostenlos und werbefrei. Optionale *Pay-What-You-Want*-Supporter-Tarife schalten unbegrenzt viele externe Sensoren frei und finanzieren die Weiterentwicklung.
 - **Import bestehender Trainings**: Über **Import & Backup** importierst du historische Aktivitäten (`.fit`, `.tcx`, `.gpx`, Strava-Bulk-Archive) sowie vollständige `.attbackup`-Sicherungen direkt in deine lokale Datenbank.
 
 </td>

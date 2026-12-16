@@ -1,5 +1,7 @@
 # Chapter 9: Data Sovereignty, Export & Cloud Sync
 
+[Deutsch](../de/09-export-cloud-sync.md) | [English](../en/09-export-cloud-sync.md) | [Español](../es/09-export-cloud-sync.md) | [Français](../fr/09-export-cloud-sync.md) | [Italiano](../it/09-export-cloud-sync.md) | [日本語](../ja/09-export-cloud-sync.md) | [Nederlands](../nl/09-export-cloud-sync.md) | [Polski](../pl/09-export-cloud-sync.md) | [Português](../pt/09-export-cloud-sync.md)
+
 <a id="local-sqlite-data-ownership"></a>
 
 <table>
@@ -12,7 +14,7 @@
 
 - **Zero Mandatory Accounts**: No registration, no email address submission, and no cloud account requirement.
 - **Local Database Architecture**: Every workout point, sensor calibration parameter, and gear item is stored inside a standard SQLite database directly on your smartphone.
-- **Transparent Free Core & Supporter Model**: Workout recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports remain 100% free and ad-free forever. Optional Pay-What-You-Want Supporter plans unlock unlimited external sensors and directly fund ongoing development.
+- **Transparent Free Core & Supporter Model**: Workout recording, maps, all smartphone sensors (GPS, ATT-Fused, barometer), 1 external BLE/ANT+ sensor, and offline GPX/TCX/FIT exports are 100% free and ad-free. Optional Pay-What-You-Want Supporter plans unlock unlimited external sensors and directly fund ongoing development.
 - **Historic Workout Import**: Easily import existing `.fit`, `.tcx`, `.gpx`, Strava bulk archives, and full `.attbackup` archives via **Import & Backup** to build your comprehensive local history.
 
 </td>

@@ -46,7 +46,9 @@ def _read_repo_file(rel_path: str) -> str:
 
 
 class TestOnlineUserGuideContract(unittest.TestCase):
-    """TST-PRO-033 / REQ-PRO-033: Online User Guide YAML, chapters, images, and anchors."""
+    """TST-PRO-033 / REQ-PRO-033: Online User Guide YAML, 9-locale parity, images, layout, and anchors."""
+
+    LOCALES = ("de", "en", "es", "fr", "it", "ja", "nl", "pl", "pt")
 
     EXPECTED_CHAPTERS = (
         "01-quick-start.md",
@@ -73,22 +75,31 @@ class TestOnlineUserGuideContract(unittest.TestCase):
         ):
             self.assertIn(exclusion, content, f"docs/_config.yml must exclude '{exclusion}'")
 
-    def test_landing_page_and_chapters_exist_for_both_locales(self):
+    def test_landing_page_and_chapters_exist_for_all_locales(self):
         index_content = _read_repo_file("docs/index.md")
-        for tok in ("guide/de/", "guide/en/", "01-quick-start.md", "09-export-cloud-sync.md"):
-            self.assertIn(tok, index_content)
-        self.assertTrue(os.path.isfile(_repo_path("docs/guide/de/index.md")))
-        self.assertTrue(os.path.isfile(_repo_path("docs/guide/en/index.md")))
-        for chapter in self.EXPECTED_CHAPTERS:
-            for locale in ("de", "en"):
-                fp = _repo_path(f"docs/guide/{locale}/{chapter}")
+        for loc in self.LOCALES:
+            self.assertIn(f"guide/{loc}/", index_content)
+            for chapter in self.EXPECTED_CHAPTERS:
+                self.assertIn(f"guide/{loc}/{chapter}", index_content)
+            idx_fp = _repo_path(f"docs/guide/{loc}/index.md")
+            self.assertTrue(os.path.isfile(idx_fp) and os.path.getsize(idx_fp) > 100, f"Missing/empty: {idx_fp}")
+            for chapter in self.EXPECTED_CHAPTERS:
+                fp = _repo_path(f"docs/guide/{loc}/{chapter}")
                 self.assertTrue(os.path.isfile(fp) and os.path.getsize(fp) > 100, f"Missing/empty: {fp}")
 
-    def test_image_references_and_sizes(self):
+    def test_image_references_layout_and_sizes(self):
         guide_dir = _repo_path("docs/guide")
         md_re = re.compile(r"!\[.*?\]\((.*?)\)")
         html_re = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\']', re.IGNORECASE)
+        alt_re = re.compile(r'<img\s+[^>]*alt=["\']([^"\']+)["\']', re.IGNORECASE)
+        caption_re = re.compile(r"<sub><em>([^<]+)</em></sub>", re.IGNORECASE)
         checked = 0
+
+        for loc in self.LOCALES:
+            loc_dir = os.path.join(guide_dir, loc)
+            local_imgs = [f for f in os.listdir(loc_dir) if f.lower().endswith((".png", ".jpg", ".jpeg", ".webp"))]
+            self.assertEqual([], local_imgs, f"Locale folder {loc} must share ../img/ and not duplicate images: {local_imgs}")
+
         for root, _, files in os.walk(guide_dir):
             for fn in sorted(files):
                 if not fn.endswith(".md"):
@@ -96,14 +107,24 @@ class TestOnlineUserGuideContract(unittest.TestCase):
                 fp = os.path.join(root, fn)
                 with open(fp, "r", encoding="utf-8") as fh:
                     text = fh.read()
-                for ref in md_re.findall(text) + html_re.findall(text):
+                refs = md_re.findall(text) + html_re.findall(text)
+                for ref in refs:
+                    self.assertTrue(ref.startswith("../img/"), f"Image '{ref}' in {fp} must reference shared ../img/")
                     resolved = os.path.realpath(os.path.join(root, ref))
                     self.assertTrue(
                         os.path.isfile(resolved) and os.path.getsize(resolved) > 0,
                         f"Missing image '{ref}' referenced in {fn}: {resolved}",
                     )
                     checked += 1
-        self.assertGreaterEqual(checked, 20)
+                if fn != "index.md":
+                    img_count = len(html_re.findall(text))
+                    self.assertGreaterEqual(img_count, 2, f"Expected >= 2 screenshots in {fp}")
+                    self.assertIn('width="240"', text, f"Missing width=\"240\" 2-column layout in {fp}")
+                    self.assertIn('<td width="65%" valign="top" markdown="1">', text, f"Missing 65% column in {fp}")
+                    self.assertIn('<td width="35%" valign="top" align="center">', text, f"Missing 35% column in {fp}")
+                    self.assertEqual(img_count, len(alt_re.findall(text)), f"Every <img> in {fp} must have non-empty alt")
+                    self.assertEqual(img_count, len(caption_re.findall(text)), f"Every <img> in {fp} must have <sub><em>caption</em></sub>")
+        self.assertGreaterEqual(checked, 90)
 
         img_dir = _repo_path("docs/guide/img")
         imgs = [f for f in os.listdir(img_dir) if f.endswith((".png", ".jpg")) and os.path.isfile(os.path.join(img_dir, f))]
@@ -111,13 +132,29 @@ class TestOnlineUserGuideContract(unittest.TestCase):
         oversized = [f for f in imgs if os.path.getsize(os.path.join(img_dir, f)) > 1_000_000]
         self.assertEqual([], oversized, f"Oversized guide images (>1MB): {oversized}")
 
-    def test_anchor_parity_du_pronouns_and_no_hallucinations(self):
+    def test_anchor_parity_switchers_du_pronouns_and_no_hallucinations(self):
         anchor_re = re.compile(r'<a id="(.*?)"></a>')
+        img_src_re = re.compile(r'<img\s+[^>]*src=["\']([^"\']+)["\']', re.IGNORECASE)
         for chapter in self.EXPECTED_CHAPTERS:
-            de_anchors = set(anchor_re.findall(_read_repo_file(f"docs/guide/de/{chapter}")))
-            en_anchors = set(anchor_re.findall(_read_repo_file(f"docs/guide/en/{chapter}")))
-            self.assertGreaterEqual(len(de_anchors), 2)
-            self.assertEqual(de_anchors, en_anchors, f"Anchor mismatch in {chapter}")
+            de_text = _read_repo_file(f"docs/guide/de/{chapter}")
+            de_anchors = anchor_re.findall(de_text)
+            de_imgs = img_src_re.findall(de_text)
+            self.assertGreaterEqual(len(set(de_anchors)), 2)
+            for loc in self.LOCALES:
+                loc_text = _read_repo_file(f"docs/guide/{loc}/{chapter}")
+                self.assertEqual(de_anchors, anchor_re.findall(loc_text), f"Anchor mismatch in {loc}/{chapter}")
+                self.assertEqual(de_imgs, img_src_re.findall(loc_text), f"Screenshot list mismatch in {loc}/{chapter}")
+
+        all_files = ("index.md",) + self.EXPECTED_CHAPTERS
+        for loc in self.LOCALES:
+            for fn in all_files:
+                loc_text = _read_repo_file(f"docs/guide/{loc}/{fn}")
+                for target_loc in self.LOCALES:
+                    self.assertIn(
+                        f"../{target_loc}/{fn}",
+                        loc_text,
+                        f"Missing 9-language switcher link '../{target_loc}/{fn}' in {loc}/{fn}",
+                    )
 
         formal_re = re.compile(r"\b(Sie|Ihnen|Ihre|Ihrem|Ihren|Ihres)\b")
         violations = []
@@ -141,6 +178,10 @@ class TestOnlineUserGuideContract(unittest.TestCase):
             "1x/2x/3x",
             "Eigengewicht des Fahrrads",
             "bike tare weight",
+            "Normalized Power",
+            "Intensity Factor",
+            "Training Stress Score",
+            "Performance Management Chart",
         )
         for root, _, files in os.walk(_repo_path("docs/guide")):
             for fn in sorted(files):
@@ -149,7 +190,15 @@ class TestOnlineUserGuideContract(unittest.TestCase):
                 with open(os.path.join(root, fn), "r", encoding="utf-8") as fh:
                     text_lower = fh.read().lower()
                 for term in forbidden:
-                    self.assertNotIn(term.lower(), text_lower, f"Forbidden term '{term}' in {fn}")
+                    self.assertNotIn(term.lower(), text_lower, f"Forbidden term '{term}' in {root}/{fn}")
+
+        # ATT-10564 / REQ-SET-086.5: No permanent free-tier promise in docs/index.md or chapter 09 across all 9 locales
+        free_promise_files = ["docs/index.md"] + [f"docs/guide/{loc}/09-export-cloud-sync.md" for loc in self.LOCALES]
+        permanent_free_terms = ("forever", "dauerhaft", "para siempre", "pour toujours", "per sempre", "永遠", "voor altijd", "na zawsze", "para sempre")
+        for rel in free_promise_files:
+            content_lower = _read_repo_file(rel).lower()
+            for term in permanent_free_terms:
+                self.assertNotIn(term.lower(), content_lower, f"Permanent free-tier term '{term}' in {rel}")
 
 
 class TestHoechstmassContracts(unittest.TestCase):

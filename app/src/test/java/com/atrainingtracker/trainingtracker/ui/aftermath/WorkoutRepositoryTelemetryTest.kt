@@ -32,7 +32,10 @@ import com.atrainingtracker.trainingtracker.ui.map.TelemetryMetricType
 import com.atrainingtracker.trainingtracker.ui.map.TrackType
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import org.junit.After
 import org.junit.Assert.*
 import org.junit.Before
@@ -80,13 +83,18 @@ class WorkoutRepositoryTelemetryTest {
         every { WorkoutSamplesDatabaseManager.getInstance(any()) } returns mockSamplesDb
         every { mockSamplesDb.database } returns mockSqliteDb
 
-        val constructor = WorkoutRepository::class.java.getDeclaredConstructor(Application::class.java)
-        constructor.isAccessible = true
-        repository = constructor.newInstance(mockApplication)
+        @OptIn(ExperimentalCoroutinesApi::class)
+        val unconfined = UnconfinedTestDispatcher()
+        repository = WorkoutRepository(
+            context = mockApplication,
+            ioDispatcher = unconfined,
+            defaultDispatcher = unconfined
+        )
     }
 
     @After
     fun tearDown() {
+        repository.cancel()
         WorkoutRepository.resetForTesting(null)
         unmockkAll()
     }
@@ -1039,5 +1047,54 @@ class WorkoutRepositoryTelemetryTest {
         val legacyTelemetry = repository.loadWorkoutDetailTelemetry(10581L, com.atrainingtracker.banalservice.BSportType.RUN)
         assertTrue(legacyTelemetry.singleSourceNames.isEmpty())
         assertTrue(legacyTelemetry.multiSensorOverlays.isEmpty())
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-RAD-005.2")
+    fun testComputeRadarTrafficSummaryFromSamples_countsHighThreatEventsFiltersSpikesAndBoundsClearance() {
+        val baseFileName = "2026-12-15_radar_summary"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        val cols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.SPEED_mps.name,
+            SensorType.RADAR_THREAT_COUNT.name,
+            SensorType.RADAR_APPROACH_SPEED_mps.name,
+            SensorType.RADAR_VEHICLE_COUNT.name,
+            SensorType.RADAR_PASSING_DISTANCE_m.name,
+            SensorType.RADAR_LARGE_VEHICLE_COUNT.name
+        )
+        val rows = mutableListOf<List<Any?>>()
+        var t = 1L
+        // 10 s of 2 simultaneous slow cars (8 m/s) + stray 7.0 m lateral offset
+        repeat(10) {
+            rows.add(listOf(t++, 8.0, 2, 8.0, 0, 7.0, 0))
+        }
+        // Isolated 1-tick 40.5 m/s glitch flanked by < 15 m/s neighbors (8.0 and 0.0)
+        rows.add(listOf(t++, 8.0, 1, 40.5, 1, null, 0))
+        rows.add(listOf(t++, 8.0, 0, 0.0, 1, null, 0))
+        // Genuine fast overtake (18 m/s) at 1.4 m lateral clearance (truck)
+        rows.add(listOf(t++, 8.0, 1, 18.0, 1, null, 0))
+        rows.add(listOf(t++, 8.0, 0, 0.0, 2, 1.4, 1))
+
+        every { mockSqliteDb.query(tableName, null, null, null, null, null, null) } returns
+            MockCursorFactory.create(cols, rows)
+
+        val summary = repository.computeRadarTrafficSummaryFromSamples(
+            fileBaseName = baseFileName,
+            totalDistanceM = 2_000.0,
+            activeTimeSec = 360L,
+            closePassThresholdM = 1.5f
+        )
+        assertNotNull(summary)
+        summary!!
+        assertEquals(2, summary.totalVehicles)
+        assertEquals(1, summary.highThreatPassCount)
+        assertEquals(18.0, summary.maxApproachSpeedMps, 0.001)
+        assertEquals(26.0, summary.maxVehicleSpeedMps, 0.001)
+        assertEquals(1.4, summary.minPassingDistanceM!!, 0.001)
+        assertEquals(1, summary.closePassCount)
+        assertEquals(1, summary.heavyVehicleCount)
     }
 }

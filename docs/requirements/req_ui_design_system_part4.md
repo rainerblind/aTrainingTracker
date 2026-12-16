@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 4 of 5)
 
 **Document ID**: `DOC-REQ-UI-P4`  
-**Version**: 1.0.9  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.10  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `ui_design_system_part4`  
 **Prefixes**: `UI`, `UNT`  
@@ -574,70 +574,29 @@
 
 ### REQ-UI-368: Interactive Start/End Workout Cropping with Destructive Sample Pruning and Full Metric Recalculation [Verified]
 - **Tests**: `TST-UI-331`, `TST-UI-392`
-- **Priority**: Medium
+- **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit
-• Straight-line displacement `LINE_DISTANCE_m` SHALL be recalculated row-by-row from `newStartLatLng` via Haversine distance (or anchored to `0.0` for GPS-less indoor activities).
-• Verify post-op checksum: `remainingRows == expectedRetainedRowCount && deletedRows == expectedDeletedRowCount && remainingRows >= 2`.
-5. *Deterministic Lap Metadata Mapping (`LapsDatabaseManager`)*:
-• Laps outside the retained window are pruned. Each retained lap $k \in \{1 \dots K\}$ strictly preserves the exact user-authored `NAME` and `DESCRIPTION` from its original parent lap without truncation or heuristic merging.
-• Boundary laps $1$ and $K$ have their start time, total time, total distance, and average speed recalculated strictly from their retained samples.
-• `LAP_NR` is re-indexed sequentially `1..K` in both `Laps.TABLE` and `WorkoutSamples` in lockstep.
-6. *Sanitized Non-Linear Extrema & Sparse Telemetry Handling*:
-• Telemetry aggregation (`CropWorkoutMath`) SHALL filter invalid or non-finite values (`Double.isFinite(v)`).
-• Non-linear sensor extrema (`HR`, `POWER`, `CADENCE`, `SPEED_mps`, `ALTITUDE`, `TEMPERATURE`) in `ExtremumValues` SHALL be strictly re-derived (`MIN`, `MAX`, `AVG`, `START`, `END`) from retained samples.
-• If a sensor stream contains zero valid readings in the cropped window, its extrema fields SHALL be set to `0.0`, signaling `hasSensorData = false` to UI consumers.
-7. *Synchronous Export Invalidation, Cloud Sync & Failure Recovery*:
-• Active export tasks for `fileBaseName` SHALL be cancelled and cached `.tcx`, `.fit`, `.gpx`, `.csv`, `.json` files deleted synchronously pre-commit.
-• Cloud sync status in `SyncStatusDatabaseManager` / `ExportStatusDatabaseManager` SHALL be marked `PENDING_UPDATE` / `WAITING`.
-• Fresh export jobs SHALL be enqueued post-commit via `WorkManager.enqueueUniqueWork("export_" + fileBaseName, ExistingWorkPolicy.REPLACE, exportRequest)`.
-• If `WorkManager` enqueue fails, `ExportStatus` SHALL be set to `ERROR`, and a "Force Re-Export" button SHALL be displayed in the UI.
-• `WorkoutRepository` SHALL invalidate its in-memory cache and re-fetch `WorkoutData` directly from SQLite post-commit under `cropMutex`.
-8. *9-Language Localization Parity*:
-• All UI strings, button labels, and dialog messages SHALL maintain 100% parity across EN, DE, ES, FR, IT, JA, NL, PL, PT.
+- **Implementation**: `CropWorkoutScreen.kt`, `CropWorkoutMath.kt`, `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `WorkoutSummariesDatabaseManager.java`, `ExportManager.java`, `GeoUtils.kt`
+- **Rationale**: Athletes occasionally record unwanted leading GPS clusters or trailing car rides; interactive start/end workout cropping enables permanent sample trimming with finite, Null-Island-safe cumulative and geodesic recalculation, lap metadata preservation, and synchronous export refresh (`ATT-3274`, `ATT-10226`).
+- **Description**:
+  1. *Interactive Dual-Range Scrubber & Coupled Previews (`REQ-UI-368.1`)*: For completed activities with at least 2 recorded samples, the workout cropping interface SHALL present a dual-handle range selector with coupled solid-retained versus dimmed-trimmed map polyline rendering, an elevation profile preview, RTL-safe scaling up to `2.0x`, and live previews of trimmed offsets, new distance, and new duration.
+  2. *Hard Boundary Pre-Condition Guard & Destructive Confirmation (`REQ-UI-368.2`)*: The crop action SHALL remain disabled whenever handle separation is below the minimum step, retained duration is below `1.0` second, or a crop operation is already active, and tapping it when enabled displays an irreversible destructive confirmation warning reminding athletes that Save as Route preserves the untrimmed path.
+  3. *Pre-Flight Storage Headroom & Ephemeral Recovery Backup (`REQ-UI-368.3`)*: Before mutating persisted samples, the system SHALL verify available storage against `max(50 MB, 5 * max(0, dbFileSizeBytes))` with 64-bit multiplication overflow protection and create an ephemeral recovery backup that is purged upon completion.
+  4. *Finite Zero-Anchored Cumulative Shifting & Post-Op Checksum (`REQ-UI-368.4`)*: During sample pruning, the system SHALL zero-anchor cumulative monotonic streams at the new start index, clamp shifted deltas below `0.0` or `EPSILON = 1e-6` to `0.0`, sanitize any non-finite (`NaN`/`Infinity`) baseline or sample value to finite `0.0` (never persisting non-finite values), and verify retained and deleted row counts before committing.
+  5. *Null-Island-Safe Straight-Line Displacement Recalculation (`REQ-UI-368.5`)*: Straight-line Haversine displacement from the new start coordinate SHALL reject `null`, non-finite (`NaN`/`Infinity`), out-of-WGS-84-range, and Null-Island (`|lat| < 1e-5 && |lng| < 1e-5`) coordinates, anchoring invalid start coordinates to all `0.0` and invalid sample coordinates to `0.0`.
+  6. *Deterministic Lap Metadata Mapping (`REQ-UI-368.6`)*: Cropping SHALL prune laps outside the retained window, recalculate boundary lap start time, duration, distance, and average speed from retained samples, preserve original user-authored lap names and descriptions, and re-index lap numbers contiguously from `1..K` across samples and lap summaries.
+  7. *Sanitized Non-Linear Sensor Extrema (`REQ-UI-368.7`)*: Instantaneous sensor extrema (`MIN`, `MAX`, `AVG`, `START`, `END`) SHALL be re-derived strictly from finite retained readings, falling back to `0.0` with `hasData = false` when no valid readings exist in the retained window.
+  8. *Synchronous Export Invalidation & Cache Refresh (`REQ-UI-368.8`)*: Cropping SHALL synchronously invalidate cached export artifacts pre-commit, schedule fresh export generation post-commit (flagging export error with a Force Re-Export action on scheduling failure), and refresh in-memory workout data from persistence.
+  9. *9-Language Localization Parity (`REQ-UI-368.9`)*: All workout cropping user-facing strings SHALL maintain complete parity across EN, DE, ES, FR, IT, JA, NL, PL, and PT.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement (`REQ-UI-368`). Targets `CropWorkoutScreen.kt`, `CropWorkoutMath.kt`, `EditWorkoutScreen.kt`, `EditWorkoutViewModel.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `WorkoutSummariesDatabaseManager.java`, `ExportManager.java`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-3274`, Sprint `2026-42.4`, Epic `ATT-3267`.
-3. *Root Reason for Existing Formulation*: Athletes occasionally record unwanted leading GPS clusters or trailing car rides; currently no in-app trimming tool exists, causing corrupted summary metrics and exports.
-4. *Preservation of Core Invariants*: Rollback atomicity, irreversible destructive confirmation dialog, zero-anchoring with `EPSILON = 1e-6`, lap metadata preservation, synchronous export invalidation, and 9-language translation parity MUST NOT be broken.
+1. *Original Requirement ID & Target*: `REQ-UI-368` (originating in `ATT-3274`, amended by `ATT-10226`). Targets `CropWorkoutMath.kt`, `CropWorkoutScreen.kt`, `WorkoutRepository.kt`, `WorkoutSamplesDatabaseManager.java`, `LapsDatabaseManager.java`, `WorkoutSummariesDatabaseManager.java`, `ExportManager.java`.
+2. *Historical Origin & Commit Trace*: `6ac6e7aa` (`ATT-3274`, Sprint `2026-42.4`, Epic `ATT-3267`), `980d9564` (`ATT-6035`, `GeoUtils` consolidation), `9788c5a2` (`ATT-10153`), and `ATT-10226` (KW50 Finding `G-05`).
+3. *Root Reason for Existing Formulation*: Initial `CropWorkoutMath` guarded `recalculateExtrema` with `Double.isFinite`, but omitted finite guards in `zeroAnchorAndShiftCumulative`, omitted `§5.9` Null-Island `(0.0, 0.0)` and finite checks in `recalculateLineDistance`/`haversineDistanceMeters`, and omitted negative/overflow clamping in `calculateRequiredStorageBytes`; legacy shard splitting also displaced its `- **Description**:` header.
+4. *Preservation of Core Invariants*: Atomic rollback safety, post-op checksum verification, irreversible confirmation dialog, `EPSILON = 1e-6` clamping, `50 MB` / `5x` storage headroom floor, lap metadata preservation, synchronous export invalidation, and 9-language translation parity remain unchanged.
 
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a finished workout with $\ge 2$ samples opened in `CropWorkoutScreen`,
-• *When* the athlete adjusts the start or end handles on the `RangeSlider`,
-• *Then* the map polyline highlights the retained range while dimming trimmed segments, the elevation profile updates, and live preview values for trimmed offsets, new distance, and new duration update continuously.
-• *Given* a selection where duration $< 1.0\text{ s}$ or fewer than 2 points,
-• *When* rendered in `CropWorkoutScreen`,
-• *Then* the "Crop" action button is visually disabled and cannot be tapped.
-• *Given* a valid crop range with "Crop" tapped,
-• *When* the confirmation dialog appears,
-• *Then* it warns that sample deletion is permanent and irreversible.
-• *Given* confirmation granted,
-• *When* the crop transaction executes,
-• *Then* leading/trailing samples are pruned, cumulative metrics are zero-anchored at `startRowId` with `EPSILON = 1e-6` clamping, `LINE_DISTANCE_m` is recalculated row-by-row, laps are re-indexed with user notes preserved, summary extrema are strictly re-derived, and cached export files are replaced.
-• *Given* an ongoing crop transaction,
-• *When* the user presses the system back button,
-• *Then* navigation is blocked by `BackHandler(enabled = isCroppingInProgress)` until the transaction completes.
-
-**Invariants**: SQLite rollback journal safety, post-op checksum assert, `isCroppingInProgress` UI lock, universal `EPSILON = 1e-6` clamping, and 100% clean-room test pass rate MUST NOT be broken.
-- **Implementation**: v'
-- **Rationale**: The system SHALL provide an interactive workout cropping subview (`CropWorkoutScreen.kt`) with synchronized map polyline and elevation profile range scrubbing, allowing athletes to permanently trim unwanted leading and trailing samples from a recorded workout, and SHALL atomically prune SQLite samples, re-index laps while preserving user-authored notes, re-derive all summary aggregates and sensor extrema with universal floating-point clamping, and synchronously invalidate and replace export artifacts (ATT-3274, complementing `REQ-UI-015`, `REQ-UI-016`, `REQ-TRK-001`, and `REQ-TRK-002`):
-1. *Interactive Dual-Range Scrubber & Synchronized Previews (`CropWorkoutScreen.kt`)*:
-• Accessible via an action button ("Track zuschneiden" / "Crop workout") in `EditWorkoutScreen.kt` (`EditWorkoutDialog`) for completed activities with $\ge 2$ samples.
-• Dual-handle `RangeSlider` with minimum handle separation (`endIndex - startIndex >= minIndexStep`, corresponding to $\ge 1\text{ s}$).
-• Track Map preview (`PathPreviewMap.kt`): The retained segment (`[startIndex..endIndex]`) SHALL render as a solid primary polyline; trimmed leading and trailing segments SHALL render as dimmed, dashed polylines (`Dash(15f), Gap(15f)`).
-• Elevation Profile preview (`ElevationProfile.kt`): Renders with adaptive canvas height (`calculateElevationProfileHeight(range)`), highlighting the retained interval.
-• Live Metric Previews: Dynamic live preview of trimmed start offset, trimmed end offset, new total distance (`DistanceFormatter`), and new total duration (`DateUtils.formatElapsedTime`).
-• RTL & Font Scaling: All layout arrangements use RTL-safe start/end primitives and support up to `2.0x` font scaling.
-2. *Hard Boundary Pre-Condition Guard & Destructive Confirmation (`Coding Standards Sec 1.4`)*:
-• The "Crop" action button SHALL be disabled unless `(endIndex - startIndex >= minIndexStep) && (croppedDurationSec >= 1.0) && (endTimestampMs - startTimestampMs >= 1000L) && !isCroppingInProgress`.
-• Tapping "Crop" SHALL display an explicit `AlertDialog` warning that samples outside the selected window will be permanently deleted, the operation is irreversible, and reminding athletes they can use *Save as Route* beforehand to preserve the untrimmed path.
-3. *Pre-Flight Storage Verification & Ephemeral Recovery Backup*:
-• `WorkoutRepository` SHALL verify internal storage availability via `StatFs` ($\ge 10\text{ MB}$).
-• `WorkoutRepository` SHALL write an ephemeral versioned JSON snapshot to `context.cacheDir/workout_crop_backup_<workoutId>_<timestamp>.json` inside a `try ... finally` block, purging it upon successful transaction completion.
-4. *Native SQLite Rollback Transactions & Universal Cumulative Clamping*:
-• Prune samples outside `[startRowId, endRowId]` in `WorkoutSamplesDatabaseManager`.
-• Cumulative monotonic columns (`DISTANCE_m`, `TIME_TOTAL`, `TIME_ACTIVE`, `ASCENT`, `DESCENT`, `CALORIES`) SHALL be shifted by subtracting baseline values at `startRowId`. The new start row (`_id == startRowId`) is zero-anchored (`0.0` / `0`), and for subsequent rows, shifted values with $
+**Invariants**: Atomic rollback safety, post-op checksum assertion, `isCroppingInProgress` UI lock (`BackHandler`), `EPSILON = 1e-6` clamping, `§5.9` Null-Island filtering via `GeoUtils.isValidGpsCoordinate`, zero SQLite schema migrations, and zero UI/string regressions.
 
 ### REQ-UI-369: [REVERTED - Architectural Fence] Prohibition of Static BottomSheetScaffold Bottom Inset Padding on Cockpit ElevationProfile Surface [Verified]
 - **Tests**: `TST-UI-332`
@@ -3403,3 +3362,4 @@ $$x_{\text{needle}} = \frac{(K - 1) + \text{fraction}_{\text{top}}}{K}$$
 | `1.0.7` | 2026-12-01 | Lane 3 Author (`ATT-9981`, `--as agent1`) | `ATT-9981` | Amended `REQ-UI-408.5` (`[Verified]`): decoupled tab renaming and structural edits in `WorkoutDetailTabsConfigSheet.kt` from asynchronous DataStore round-trips via `WorkoutDetailTabsDraftState` (synchronous local draft, echo-aware sync filtering delayed/out-of-order emissions, `250 ms` debounce + atomic commit/trim flush on IME `Done`, focus loss, tab switch, structural edits, dismiss, and disposal, plus reset epoch for same-tab-ID defaults), verified by `WorkoutDetailTabsConfigRenameUiTest` (`7/7`), adjacent tab suites (`39/39`), `:app:detekt` (`0` issues), and live `emulator-5554` EN+DE interactive verification (`Rule 8.5`). |
 | `1.0.8` | 2026-12-02 | Lane 1 Author (`ATT-9862`, `--as agent1`) | `ATT-9862` | Cross-referenced `ATT-9862` (`REQ-MAP-072.4` / `REQ-UI-513.2`) in `REQ-UI-397.4` (`[Verified]`): collapsible `Settings` group auto-expands cleanly when `R.id.drawer_offline_maps` is selected. |
 | `1.0.9` | 2026-12-07 | Lane 3 Author (`ATT-10123`, `--as agent1`) | `ATT-10123` | Corrective version bump & Change History entry for `ATT-9938` (`334ce444`), which refined `[Verified]` `REQ-UI-356` (cold-launch, pre-start & in-ride low sensor battery alert snackbars) without bumping `1.0.8` (`REQ-PRO-120.2`, KW49 audit `C49-02`). |
+| `1.0.10` | 2026-12-16 | Lane 1 Author (`ATT-10226`, `--as agent1`) | `ATT-10226` | Refined and verified `REQ-UI-368` (`.1`–`.9`, `[Verified]`, `REQ-PRO-161` `Q1`–`Q5` compliant, Chesterton's Fence updated): added finite-value sanitization (`NaN`/`Infinity` -> `0.0`) in `CropWorkoutMath.zeroAnchorAndShiftCumulative`, `§5.9` Null-Island `(0.0, 0.0)` and finite/WGS-84 coordinate validation in `recalculateLineDistance`/`haversineDistanceMeters`, and non-negative/overflow-safe clamping in `calculateRequiredStorageBytes` (`0` UI/string changes). |

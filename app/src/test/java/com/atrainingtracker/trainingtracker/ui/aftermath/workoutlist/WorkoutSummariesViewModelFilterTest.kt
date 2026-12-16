@@ -552,4 +552,47 @@ class WorkoutSummariesViewModelFilterTest {
 
         assertNull("CancellationException must not be swallowed into saveRouteStatus=false", viewModel.saveRouteStatus.value)
     }
+
+    @Test
+    @Tst("TST-SPT-009")
+    fun testWorkoutsFlow_filteredByPolarRadarWorkoutIdsAndClearedCleanly() = runTest(testDispatcher) {
+        val dataStoreFlow = MutableSharedFlow<WorkoutFilterCriteria>(extraBufferCapacity = 16)
+        val mockPref = mockk<MyPreferenceManager>(relaxed = true)
+        every { mockPref.workoutFilterCriteriaFlow } returns dataStoreFlow
+        coEvery { mockPref.setWorkoutFilterCriteria(any()) } coAnswers {
+            val written = firstArg<WorkoutFilterCriteria>()
+            dataStoreFlow.emit(WorkoutFilterCriteria.fromJson(written.toJson()))
+        }
+        every { mockPref.isCompactViewFlow } returns flowOf(false)
+        MyPreferenceManager.setInstanceForTesting(mockPref)
+
+        val w1 = createWorkout(101L, "Home Commute", 10L, "Road Cycling", BSportType.BIKE, 2025, 18_000.0, 2400L)
+        val w2 = createWorkout(202L, "Sella Ronda 1", 10L, "Road Cycling", BSportType.BIKE, 2025, 58_000.0, 10800L)
+        val w3 = createWorkout(303L, "Lake Run", 20L, "Running", BSportType.RUN, 2025, 12_000.0, 3200L)
+        val w4 = createWorkout(404L, "Sella Ronda 2", 10L, "Road Cycling", BSportType.BIKE, 2026, 61_000.0, 11400L)
+        allWorkoutsFlow.value = listOf(w1, w2, w3, w4)
+
+        val viewModel = WorkoutSummariesViewModel(mockApplication, testDispatcher)
+        backgroundScope.launch(UnconfinedTestDispatcher(testScheduler)) {
+            viewModel.workouts.collect()
+        }
+        advanceUntilIdle()
+        assertEquals(4, viewModel.workouts.value.size)
+
+        val radarCriteria = WorkoutFilterCriteria(
+            workoutIds = setOf(202L, 404L),
+            workoutIdsLabel = "Sella Ronda Epic"
+        )
+        viewModel.setFilterCriteria(radarCriteria)
+        advanceUntilIdle()
+
+        assertEquals(listOf(404L, 202L), viewModel.workouts.value.map { it.id })
+        assertEquals(radarCriteria, viewModel.filterCriteria.value)
+
+        // Removing the Polar Radar chip restores all workouts
+        viewModel.updateFilterCriteria { it.copy(workoutIds = null, workoutIdsLabel = null) }
+        advanceUntilIdle()
+        assertEquals(4, viewModel.workouts.value.size)
+        assertTrue(viewModel.filterCriteria.value.isEmpty)
+    }
 }

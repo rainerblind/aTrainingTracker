@@ -79,4 +79,18 @@ class LocaleNumberParserTest {
             assertNull("Expected null for invalid input '$raw'", LocaleNumberParser.parseFiniteDoubleOrNull(raw))
         }
     }
+
+    @Test
+    @Tst("TST-SET-136.2", "TST-UI-336.5")
+    fun parseRoundedIntOrNull_handlesGroupingSeparatorsDecimalsAndRejectsInvalid_tstSet136_2() {
+        assertEquals(1200, LocaleNumberParser.parseRoundedIntOrNull("1,200"))
+        assertEquals(1200, LocaleNumberParser.parseRoundedIntOrNull("1.200"))
+        assertEquals(251, LocaleNumberParser.parseRoundedIntOrNull("250,5"))
+        assertEquals(251, LocaleNumberParser.parseRoundedIntOrNull("250.9"))
+        assertEquals(1235, LocaleNumberParser.parseRoundedIntOrNull("1,234.5"))
+        assertEquals(1235, LocaleNumberParser.parseRoundedIntOrNull("1.234,5"))
+        assertNull(LocaleNumberParser.parseRoundedIntOrNull("1,2.3"))
+        assertNull(LocaleNumberParser.parseRoundedIntOrNull("999999999999"))
+        assertNull(LocaleNumberParser.parseRoundedIntOrNull("٥١٢"))
+    }
 }

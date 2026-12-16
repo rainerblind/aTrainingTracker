@@ -895,10 +895,27 @@ fun ATrainingTrackerApp(
                         }
                     )
                 ) {
+                    val summariesViewModel: WorkoutSummariesViewModel = viewModel(activity)
                     com.atrainingtracker.trainingtracker.ui.sportingjourney.SportingJourneyScreen(
                         onNavigateBack = { navController.popBackStack() },
                         onNavigateToWorkout = { workoutId ->
+                            summariesViewModel.clearFilterCriteria()
                             navController.navigate(NavRoutes.workouts(pushed = true, workoutId = workoutId))
+                        },
+                        onNavigateToFootprintWorkouts = { workoutIds, label ->
+                            val validIds = workoutIds.filter { it > 0L }.toSet()
+                            if (validIds.size == 1) {
+                                summariesViewModel.clearFilterCriteria()
+                                navController.navigate(NavRoutes.workouts(pushed = true, workoutId = validIds.first()))
+                            } else if (validIds.isNotEmpty()) {
+                                summariesViewModel.setFilterCriteria(
+                                    WorkoutFilterCriteria(
+                                        workoutIds = validIds,
+                                        workoutIdsLabel = label?.trim()?.takeIf { it.isNotEmpty() }
+                                    )
+                                )
+                                navController.navigate(NavRoutes.workouts(pushed = true))
+                            }
                         },
                         onNavigateToRacesAndEpics = {
                             navController.navigate(NavRoutes.RACES_EPICS)

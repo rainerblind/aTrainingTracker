@@ -18,12 +18,19 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
+import android.content.Context
+import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.BSportType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
+import io.mockk.every
+import io.mockk.mockk
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.ZoneId
+import java.util.Locale
 
 class ElevationAwareEtaCalculatorTest {
 
@@ -113,5 +120,109 @@ class ElevationAwareEtaCalculatorTest {
         assertEquals("~5 min", ElevationAwareEtaCalculator.formatDuration(300.0))
         assertEquals("~1 h", ElevationAwareEtaCalculator.formatDuration(3600.0))
         assertEquals("~1 h 15 min", ElevationAwareEtaCalculator.formatDuration(4500.0))
+    }
+
+    @Test
+    @Tst("TST-MAP-086.4")
+    fun calculateClimb_outOfBoundsAndTerminalReverseIndex_handledSafely() {
+        val path = listOf(
+            PathPoint(0.0, LatLng(48.0, 9.0), 300.0),
+            PathPoint(100.0, LatLng(48.01, 9.0), 400.0),
+            PathPoint(200.0, LatLng(48.02, 9.0), 350.0)
+        )
+
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateClimbAlongPath(path, -1, 0.0), 0.01)
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateClimbAlongPath(path, path.size, 0.0), 0.01)
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(path, -1, 0.0), 0.01)
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(path, path.size, 0.0), 0.01)
+
+        // Terminal vertex endIndex == path.size - 1 remains valid and climbs 350 -> 400 (+50 m)
+        assertEquals(50.0, ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(path, path.size - 1, 0.0), 0.01)
+        // NaN tFraction degrades safely to 0.0
+        assertEquals(100.0, ElevationAwareEtaCalculator.calculateClimbAlongPath(path, 0, Double.NaN), 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.4")
+    fun calculateClimb_hysteresisSuppressesSubTwoMeterGpsJitter() {
+        val jitteryPath = (0..10).map { i ->
+            val alt = if (i % 2 == 0) 300.0 else 301.2
+            PathPoint(i * 50.0, LatLng(48.0 + i * 0.0005, 9.0), alt)
+        }
+
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateClimbAlongPath(jitteryPath, 0, 0.0), 0.01)
+        assertEquals(0.0, ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(jitteryPath, jitteryPath.lastIndex, 0.0), 0.01)
+    }
+
+    @Test
+    @Tst("TST-MAP-086.4")
+    fun calculateEtaAndFormatDuration_nonFiniteAndOverflowInputs_neverThrow() {
+        val nanEta = ElevationAwareEtaCalculator.calculateEta(
+            remainingDistanceMeters = Double.NaN,
+            remainingClimbMeters = Double.POSITIVE_INFINITY,
+            currentSpeedMps = Double.NaN,
+            currentTimeMillis = 1_700_000_000_000L,
+            zoneId = ZoneId.of("UTC")
+        )
+        assertEquals(0.0, nanEta.remainingDistanceMeters, 0.01)
+        assertEquals(0.0, nanEta.remainingElevationGainMeters, 0.01)
+        assertEquals(0.0, nanEta.durationSeconds, 0.01)
+        assertEquals("< 1 min", nanEta.formattedDuration)
+
+        val infEta = ElevationAwareEtaCalculator.calculateEta(
+            remainingDistanceMeters = Double.POSITIVE_INFINITY,
+            remainingClimbMeters = Double.NEGATIVE_INFINITY,
+            currentSpeedMps = Double.POSITIVE_INFINITY,
+            currentTimeMillis = Long.MAX_VALUE - 500L,
+            zoneId = ZoneId.of("UTC")
+        )
+        assertTrue(infEta.durationSeconds.isFinite())
+        assertTrue(infEta.formattedClockTime.isNotBlank())
+
+        assertEquals("< 1 min", ElevationAwareEtaCalculator.formatDuration(Double.NaN))
+        assertEquals("< 1 min", ElevationAwareEtaCalculator.formatDuration(Double.NEGATIVE_INFINITY))
+        assertEquals("< 1 min", ElevationAwareEtaCalculator.formatDuration(Double.POSITIVE_INFINITY))
+    }
+
+    @Test
+    @Tst("TST-MAP-086.4")
+    fun calculateEta_honors12hAnd24hClockPreferenceAndLocalizedDuration() {
+        // 2026-06-15T14:00:00Z + 30 min = 14:30 UTC (2:30 PM in 12h US)
+        val baseMillis = 1_781_532_000_000L
+        val utc = ZoneId.of("UTC")
+
+        val eta24 = ElevationAwareEtaCalculator.calculateEta(
+            remainingDistanceMeters = 10_000.0,
+            remainingClimbMeters = 0.0,
+            sportType = BSportType.BIKE,
+            currentTimeMillis = baseMillis,
+            is24HourFormat = true,
+            zoneId = utc,
+            locale = Locale.US
+        )
+        assertEquals("14:30", eta24.formattedClockTime)
+
+        val eta12 = ElevationAwareEtaCalculator.calculateEta(
+            remainingDistanceMeters = 10_000.0,
+            remainingClimbMeters = 0.0,
+            sportType = BSportType.BIKE,
+            currentTimeMillis = baseMillis,
+            is24HourFormat = false,
+            zoneId = utc,
+            locale = Locale.US
+        )
+        assertTrue("12h clock must format 2:30 PM, got '${eta12.formattedClockTime}'", eta12.formattedClockTime.startsWith("2:30"))
+        assertTrue("12h clock must include PM marker, got '${eta12.formattedClockTime}'", eta12.formattedClockTime.contains("PM"))
+
+        val germanContext = mockk<Context>()
+        every { germanContext.getString(R.string.nav_eta_less_than_min) } returns "< 1 Min."
+        every { germanContext.getString(R.string.nav_eta_minutes, 30L) } returns "~30 Min."
+        every { germanContext.getString(R.string.nav_eta_hours, 1L) } returns "~1 Std."
+        every { germanContext.getString(R.string.nav_eta_hours_minutes, 1L, 15L) } returns "~1 Std. 15 Min."
+
+        assertEquals("< 1 Min.", ElevationAwareEtaCalculator.formatDuration(10.0, germanContext))
+        assertEquals("~30 Min.", ElevationAwareEtaCalculator.formatDuration(1800.0, germanContext))
+        assertEquals("~1 Std.", ElevationAwareEtaCalculator.formatDuration(3600.0, germanContext))
+        assertEquals("~1 Std. 15 Min.", ElevationAwareEtaCalculator.formatDuration(4500.0, germanContext))
     }
 }

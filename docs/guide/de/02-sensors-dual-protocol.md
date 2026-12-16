@@ -1,5 +1,7 @@
 # Kapitel 2: Sensoren, Geräte & Dual-Protokoll-Hardware (BLE & ANT+)
 
+[Deutsch](../de/02-sensors-dual-protocol.md) | [English](../en/02-sensors-dual-protocol.md) | [Español](../es/02-sensors-dual-protocol.md) | [Français](../fr/02-sensors-dual-protocol.md) | [Italiano](../it/02-sensors-dual-protocol.md) | [日本語](../ja/02-sensors-dual-protocol.md) | [Nederlands](../nl/02-sensors-dual-protocol.md) | [Polski](../pl/02-sensors-dual-protocol.md) | [Português](../pt/02-sensors-dual-protocol.md)
+
 <a id="sensor-pairing-bluetooth-ant"></a>
 
 <table>

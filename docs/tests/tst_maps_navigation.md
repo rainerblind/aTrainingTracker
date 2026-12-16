@@ -1,16 +1,16 @@
 # Living Test Specification: Maps, Polylines & Navigation
 
 **Document ID**: `DOC-TST-MAPS`  
-**Version**: 1.0.67  
-**Status**: Approved  
+**Version**: 1.0.71  
+**Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `maps_navigation`  
 **Prefixes**: `GEO`, `MAP`, `NAV`, `ROU`  
 **Scope**: Map rendering, polylines, navigation overlays, GPX track follow-me, and routing.  
-**Total Tests**: 86
+**Total Tests**: 87
 
 ---
 
@@ -243,9 +243,10 @@
   • Execute `./gradlew testDebugUnitTest` verifying 100% pass rate with zero regressions.
 
 ### TST-MAP-028: **Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points Verification** [Verified]
-- **Requirement(s)**: `REQ-MAP-026`
-- **Component**: **Support Waypoints, POIs (Benches, Water, Summits) and TCX Course Points Verification**
-- **Jira**: ``ATT-58``
+- **Requirement(s)**: `REQ-MAP-026` (`REQ-MAP-026.1`..`REQ-MAP-026.3`)
+- **Component**: `GpxRouteImporter.kt`, `TcxCourseParser.kt`, `WaypointDistanceCalculator.kt`, `RoutesDatabaseManager.kt`, `RouteWaypoint.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/routes/WaypointDistanceCalculatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/GpxRouteImporterWaypointTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/TcxCourseParserTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/database/RoutesDatabaseManagerWaypointTest.kt`
+- **Jira**: `ATT-58`, `ATT-10223`
 - **Test Description**:
   1. *GPX Waypoint Extraction & Classification Unit Tests (`GpxRouteImporterWaypointTest.kt`)*:
   • Verify that `<wpt>` elements in GPX are extracted with latitude, longitude, elevation, name, and description.
@@ -253,9 +254,9 @@
   2. *TCX Course & Course Point Extraction Unit Tests (`TcxCourseParserTest.kt`)*:
   • Verify TCX XML parsing of `<Course>`, `<Trackpoint>`, and `<CoursePoint>`.
   • Verify mapping of TCX `PointType` (`Left`, `Right`, `Straight`, `Water`, `Food`, `Summit`, `Danger`) to `WaypointType`.
-  3. *Distance Along Route Projection Unit Tests (`WaypointDistanceCalculatorTest.kt`)*:
-  • Verify perpendicular projection of waypoints onto polyline segments.
-  • Verify calculated `distance_from_start` is monotonic and within $[0, \text{totalDistance}]$.
+  3. *Distance Along Route Projection & Finite/Non-Negative Clamping Unit Tests (`TST-MAP-028.3`, `WaypointDistanceCalculatorTest.kt`)*:
+  • Verify perpendicular projection of waypoints onto polyline segments and monotonic sorting within `[0, totalDistance]`.
+  • Verify negative `totalDist` (`-5.0`), `NaN` `totalDist`/`originDist`, and `Infinity` bounds do not throw `IllegalArgumentException` and yield finite non-negative `distanceFromStart` values (`REQ-MAP-026.3`).
   4. *Database Schema v10 & Cascade Deletion Tests (`RoutesDatabaseManagerWaypointTest.kt`)*:
   • Verify `RoutesDbHelper` upgrades from v9 to v10 creating `route_waypoints` table.
   • Verify inserting and querying waypoints by route ID.
@@ -292,29 +293,27 @@
   • Execute `./gradlew testDebugUnitTest` verifying 100% pass rate with zero regressions.
 
 ### TST-MAP-030: **Visual & Auditory Turn-by-Turn Navigation Prompts, Battery Saver Wake-Up & Off-Route Alerts Verification** [Verified]
-- **Requirement(s)**: `REQ-MAP-028`
-- **Component**: **Visual & Auditory Turn-by-Turn Navigation Prompts, Battery Saver Wake-Up & Off-Route Alerts Verification**
-- **Jira**: ``ATT-1450``
+- **Requirement(s)**: `REQ-MAP-028` (`REQ-MAP-028.1`..`REQ-MAP-028.7`)
+- **Component**: `TurnByTurnNavigationEngine.kt`, `PolylineProgressTracker.kt`, `TurnByTurnNavigationRepository.kt`, `NavigationAudioAlertManager.kt`, `TurnCueDetector.kt`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/routes/TurnByTurnNavigationEngineTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/TurnAlertTriggersTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/NavigationAudioAlertManagerTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/TurnCueDetectorTest.kt`
+- **Jira**: `ATT-1450`, `ATT-10223`
 - **Test Description**:
-  1. *Geometric Turn Detection Unit Tests (`TurnCueDetectorTest.kt`)*:
-  • Verify turn detection for sharp, regular, and slight turns ($\ge 30^\circ$) across polyline segments.
-  • Verify suppression of minor heading noise ($\le 10^\circ$).
-  • Verify accurate and monotonic `distanceFromStart` calculation.
-  2. *Turn-by-Turn Navigation Engine State Lifecycle Tests (`TurnByTurnNavigationEngineTest.kt`)*:
-  • Verify transition to `APPROACHING` when distance to next cue $\le 150\text{m}$.
-  • Verify transition to `TURN_NOW` when distance $\le 25\text{m}$.
-  • Verify cue passing and auto-progression to next cue when $> 20\text{m}$ past turn vertex.
-  • Verify `OFF_ROUTE` transition when cross-track error $> 50\text{m}$ for 3 consecutive fixes, and recovery back to `ON_ROUTE` when $\le 30\text{m}$.
-  3. *Battery Saver Wake-Up & Audio Alert Triggers Tests (`TurnAlertTriggersTest.kt`)*:
-  • Verify `BatterySaverController.onWakeupEvent()` called upon `APPROACHING` and `OFF_ROUTE`.
-  • Verify distinct audio chime dispatch for approach, immediate turn, off-route, and route recovery.
-  4. *Cockpit HUD Banner UI Contract & Priority Tests*:
-  • Verify `TurnPromptBanner` displays directional arrow, remaining distance, and street name.
-  • Verify off-route warning display with distance back to route.
-  5. *9-Language Localization Audit (`TranslationParityTest.kt`)*:
-  • Verify all new turn cue and off-route strings exist across EN, DE, ES, FR, IT, JA, NL, PL, PT.
-  6. *Clean-Room Full Suite Regression Execution*:
-  • Execute `./gradlew testDebugUnitTest` verifying 100% pass rate with zero regressions.
+  1. *Geometric Turn Detection, Neutral/Non-Finite Classification & Antimeridian Wrapping (`TST-MAP-030.1`, `TurnCueDetectorTest.kt`)*:
+  • Verify turn detection for sharp, regular, and slight turns across polyline segments, noise suppression, and monotonic `distanceFromStart`.
+  • Verify `classifyTurn(0f)`, `classifyTurn(-0f)`, `classifyTurn(Float.NaN)`, `classifyTurn(Float.POSITIVE_INFINITY)`, `classifyTurn(Float.NEGATIVE_INFINITY)`, sub-threshold deltas (`±10f`), and `0f` with `thresholdSlightDeg = 0f` all return `TurnDirection.STRAIGHT` (`REQ-MAP-028.7`).
+  • Verify `interpolateLongitude` and `detectGeometricCues` across `±180°` antimeridian segments wrap continuously in `[-180, 180]` without Prime-Meridian distortion (`REQ-MAP-028.7`).
+  2. *Windowed Out-and-Back Projection, Rejoin Reset, Safe Clamping & Scaled Hysteresis (`TST-MAP-030.2`, `TurnByTurnNavigationEngineTest.kt`)*:
+  • Verify `APPROACHING`, `TURN_NOW` (`<= 25 m`), cue passing (`> 20 m`), 3-fix off-route debounce, and default `50 m -> 30 m` recovery.
+  • Verify stateful `lastSegmentIndex` windowing prevents outbound-to-return jumps on overlapping out-and-back/loop routes (even across isolated 1–2 fix GPS glitches), resets on `setActiveRoute()` and off-route rejoin, and handles negative/`NaN` `totalDist` and non-finite coordinates without throwing (`REQ-MAP-028.4`).
+  • Verify scaled recovery hysteresis (`0.6 × offRouteCorridorThresholdMeters`) at `20 m` (`12 m` recovery), `50 m` (`30 m`), and `100 m` (`60 m`), plus `consecutiveOffRouteFixes` reset on any in-corridor fix `(0.6T, T]` preventing isolated glitches from triggering false off-route alarms (`REQ-MAP-028.4`).
+  3. *Repository Concurrency, Fault Containment & Consecutive Cue-ID Transition Alerts (`TST-MAP-030.3`, `TurnAlertTriggersTest.kt`)*:
+  • Verify distinct approach, turn-now, off-route, back-on-route chimes, mute flag, and auto-selected vs manual route off-route behavior.
+  • Verify passing Cue 1 directly into Cue 2 already within countdown (`<= 100 m`) or execution (`<= 25 m`) range fires `playApproachAlert()` and `playTurnNowAlert()` on cue-ID transitions without duplicating on steady same-cue ticks (`REQ-MAP-028.5`).
+  • Verify multi-threaded concurrent config/route/location emissions remain race-free and uncaught collector exceptions are contained by `CoroutineExceptionHandler` without crashing sibling collectors (`REQ-MAP-028.5`).
+  4. *Outdoor-Audible Audio Stream (`§3.4`) & Thread-Safe `ToneGenerator` Lifecycle (`TST-MAP-030.4`, `NavigationAudioAlertManagerTest.kt`)*:
+  • Verify default `NavigationAudioAlertManager` routes `ToneGenerator` through `AudioManager.STREAM_MUSIC` (never `STREAM_NOTIFICATION`), handles null/failing `ToneGenerator` safely on JVM (`§5.1`), suppresses post-release playback, and withstands concurrent `play*()` + `release()` stress without exceptions (`REQ-MAP-028.6`).
+  5. *Cockpit HUD Banner, Battery Saver Wake-Up & Regression Suites*:
+  • Verify `GeoMathTest`, `ArchitectureConformanceContractTest`, and `SystemArchitectureDesignContractTest` remain 100% green with zero regressions.
 
 ### TST-MAP-031: **"Take Me Home" Return Navigation, Remaining Distance & Elevation-Aware ETA HUD Verification** [Verified]
 - **Requirement(s)**: `REQ-MAP-029`
@@ -1612,6 +1611,20 @@
   3. *Bounded Multi-Theme `RenderThemeFuture` LRU Cap Across 4+ Themes (`TST-MAP-085.3`, `OfflineOsmPreviewSportThemeTest.kt`, `MapsforgeOfflineTileProviderTest.kt`)*: Verify `BoundedRenderThemePool` and `MapsforgeOfflineTileProvider` cap concurrently retained secondary render themes at `<= 3` (standard) and `<= 2` (low-RAM) across 5+ distinct themes during simulated rapid mixed-sport scrolling, release evicted handles via `decrementRefCount()` without freeing an actively borrowed in-flight render, reuse the primary theme without consuming a secondary slot, and trigger zero `provider.reload()` ping-pong.
   4. *`MapMemoryTrimHelper` Eviction & Live `emulator-5554` Visual Verification (`TST-MAP-085.4`, `MapMemoryTrimHelperTest.kt`, `OfflineOsmPreviewSportThemeTest.kt`)*: Verify `MapMemoryTrimHelper.trimMemory(TRIM_MEMORY_RUNNING_LOW / UI_HIDDEN)` and `onLowMemory()` evict `OfflineOsmPreviewTileCache`, `MapsforgeOfflineTileProvider` PNG LRU, and all secondary retained preview render themes cleanly (while ignoring `TRIM_MEMORY_RUNNING_MODERATE` and keeping live `.map` handles intact), and inspect Robolectric mixed-sport comparison PNG + live `emulator-5554` workout/route preview screenshots via `read_file` (`Rule 8.5`, `CRASH_COUNT=0`).
 
+### TST-MAP-086: **Return & Fork Navigation Concurrency Safety, Live-Altitude Geodesic ETA, Per-Fork Dismissal Reset & Localized Bounds-Safe ETA Formatting Verification Suite** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MAP-086` (`REQ-MAP-086.1`..`REQ-MAP-086.4`)
+- **Component**: `ReturnNavigationRepository.kt`, `ReturnCorridorSnapper.kt`, `ReturnNavigationState.kt`, `ForkNavigationRepository.kt`, `ElevationAwareEtaCalculator.kt`, `values*/strings_return_nav.xml`
+- **Code**: `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ReturnNavigationRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ReturnCorridorSnapperTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ForkNavigationRepositoryTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/routes/ElevationAwareEtaCalculatorTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/routes/ReturnNavigationHudContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/ui/util/MetricFormatterContractTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/build/ExceptionHandlingHygieneTest.kt`, `app/src/test/java/com/atrainingtracker/trainingtracker/localization/TranslationParityTest.kt`
+- **Jira**: `ATT-10225` | **Target Release**: `V5.0.0`
+- **Test Description**:
+  1. *Off-Main-Thread `ReturnNavigationRepository`, Live Altitude & Concurrency Safety (`TST-MAP-086.1`, `ReturnNavigationRepositoryTest.kt`)*: Verify `startTakeMeHome()` and `setReverseReturn()` dispatch SQLite home lookup onto the injected I/O dispatcher and snapping off Main; verify downhill geodesic fallback (`currentAltitude = 800 m`, `home = 300 m`) yields `0.0 m` climb, unavailable/`null` live altitude yields `0.0 m` climb, uphill (`250 m -> 350 m`) yields `+100 m` climb; verify `stopTakeMeHome()` generation fencing prevents stale in-flight DB results from re-activating HUD; verify `CoroutineExceptionHandler` contains unexpected collector exceptions and concurrent state mutations remain consistent.
+  2. *`ReturnCorridorSnapper` `AndroidGeoDistance`, Bounds Guards, Localized Reverse Label & `ReturnNavigationState` Formatter Reuse (`TST-MAP-086.2`, `ReturnCorridorSnapperTest.kt`, `ReturnNavigationHudContractTest.kt`, `MetricFormatterContractTest.kt`, `TranslationParityTest.kt`)*: Verify plain-JVM `snapToCorridor` / `snapActiveRoute` execute via `AndroidGeoDistance` without mocking `android.location.Location`; verify negative and `NaN` `totalDist` never throw `IllegalArgumentException`; verify reverse start destination resolves `nav_route_start_destination` via Context with graceful fallback on null/blank mock; verify `ReturnNavigationState` reuses shared stateless `DistanceFormatter`/`AltitudeFormatter` instances while preserving Metric/Imperial parity and 9-locale `TranslationParityTest`.
+  3. *`ForkNavigationRepository` Per-Fork/Per-Session Dismissal Reset, Live Filter Wiring, Singleton Guard & Monotonic Clock (`TST-MAP-086.3`, `ForkNavigationRepositoryTest.kt`, `ExceptionHandlingHygieneTest.kt`)*: Verify `dismissPrompt()` suppresses re-emission only for the dismissed fork and clears automatically upon leaving the fork, approaching a distinct second fork, `currentTrack` session reset, or explicit `resetSession()`; verify live `currentLocation` collector passes trailing `~350 m` `recentHistory` and `bSportType` (filtering wrong-sport routes while allowing mid-ride route joins); verify `getInstance(routesRepository)` does not poison `getInstance(context)` with a null `banalRepository`; verify monotonic throttling survives backward clock jumps and concurrent updates/exceptions remain safe.
+  4. *`ElevationAwareEtaCalculator` Bounds/Finite Safety, `GeoMath` Hysteresis & Localized 12h/24h Formatting (`TST-MAP-086.4`, `ElevationAwareEtaCalculatorTest.kt`, `TranslationParityTest.kt`)*: Verify `calculateClimbAlongPath(path, -1)` and `calculateReverseClimbAlongPath(path, path.size)` return `0.0` without OOB crash; verify `NaN`/`±Infinity` inputs in `calculateEta` and `formatDuration` never throw or overflow epoch `Long`; verify `GeoMath.calculateElevationGain` `2.0 m` hysteresis suppresses `±1.0 m` GPS altitude jitter in forward and reverse climb; verify 12h vs 24h clock formatting via reusable `DateTimeFormatter` and 9-locale duration strings (`nav_eta_*`).
+
 ---
 
 ## Change History
@@ -1682,3 +1695,7 @@
 | `1.0.65` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Added `[Planned]` `TST-MAP-085` (`TST-MAP-085.1`..`TST-MAP-085.4`) specifying verification suite for `REQ-MAP-085` (`OfflineOsmPreviewSportThemeTest`, `OfflineOsmPreviewProjectionAndCacheTest`, `OfflineOsmPreviewCanvasComposeTest`, `MapMemoryTrimHelperTest`, `PeriodAndKnownLocationOfflineOsmPreviewTest`, `OfflineMapSportThemeResolutionTest`, `MapsforgeOfflineTileProviderTest`, and live `emulator-5554` preview verification). |
 | `1.0.66` | 2026-12-12 | Lane 3 Author (`ATT-10055`, `--as agent1`) | `ATT-10055` | Promoted `TST-MAP-085` (`TST-MAP-085.1`..`TST-MAP-085.4`) to `[Verified]` with method-level `@Tst` coverage (`66/66 PASS` across 10 suites: `OfflineOsmPreviewSportThemeTest` `4/4`, `OfflineOsmPreviewProjectionAndCacheTest` `7/7`, `OfflineOsmPreviewCanvasComposeTest` `10/10`, `MapsforgeOfflineTileProviderTest` `18/18`, `OfflineMapSportThemeResolutionTest` `5/5`, `PeriodAndKnownLocationOfflineOsmPreviewTest` `6/6`, `MapMemoryTrimHelperTest` `3/3`, `PathPreviewMapOfflineInvariantTest` `1/1`, `PathPreviewMapBoundsTest` `10/10`, `WorkoutSummaryMapMemoizationTest` `2/2`; 3 live `emulator-5554` real `monaco.map` mixed-sport Light & Dark screenshots inspected via `read_file`, `CRASH_COUNT=0`). |
 | `1.0.67` | 2026-12-12 | Lane 3 Author (`ATT-10457`, `--as agent1`) | `ATT-10457` | Extended & verified (`[Verified]`) `TST-MAP-083` (`TST-MAP-083.1`, `TST-MAP-083.5`) for `ATT-10457`: added `knownLocationsScreen_offlineOsmThumbnail_appliesMutedTilesAcrossLightDarkAndAmoled` (`@Tst("TST-MAP-083.1", "TST-MAP-083.5", "TST-MAP-078.7")`) in `PeriodAndKnownLocationOfflineOsmPreviewTest` (`7/7 PASS`) and updated muted standard-provider assertion in `OfflineMapPeriodMutedThemeTest` (`5/5 PASS`) — `56/56 PASS` across 7 targeted suites (`PathPreviewRouteVisibilityTest` `6/6`, `OfflineOsmPreviewCanvasComposeTest` `10/10`, `KnownLocationCardComposeUiTest` `4/4`, `KnownLocationCardLayoutTest` `10/10`, `KnownLocationsScreenTest` `14/14`) + `de` Light/Dark/AMOLED BEFORE vs AFTER visual gallery inspected via `read_file` (`Rule 8.5`). |
+| `1.0.68` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Updated `TST-MAP-030` (`TST-MAP-030.1`..`TST-MAP-030.4`, `[Planned]`) and `TST-MAP-028` (`TST-MAP-028.3`, `[Planned]`) with `- **Code**:` pointers and deterministic unit test specifications covering windowed projection, scaled `0.6 × threshold` hysteresis, safe distance clamping, multi-collector concurrency & `CoroutineExceptionHandler`, cue-ID transition alerts, `AudioManager.STREAM_MUSIC` + thread-safe `ToneGenerator` lifecycle, and `TurnCueDetector` `0f`/`NaN` + antimeridian wrapping. |
+| `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `TST-MAP-030` (`TST-MAP-030.1`..`TST-MAP-030.4`) and `TST-MAP-028` (`TST-MAP-028.3`) to `[Verified]` with method-level `@Tst` coverage across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, and `WaypointDistanceCalculatorTest`, backed by `docs/engineering/test_evidence/tickets/ATT-10223/` (`auto_gate.py --tier tier-a` PASS). |
+| `1.0.70` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Added `[Planned]` `TST-MAP-086` (`TST-MAP-086.1`–`TST-MAP-086.4`) verifying `REQ-MAP-086` across `ReturnNavigationRepositoryTest`, `ReturnCorridorSnapperTest`, `ForkNavigationRepositoryTest`, `ElevationAwareEtaCalculatorTest`, `ReturnNavigationHudContractTest`, `MetricFormatterContractTest`, `ExceptionHandlingHygieneTest`, and `TranslationParityTest`. |
+| `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `TST-MAP-086` (`TST-MAP-086.1`–`TST-MAP-086.4`) to `[Verified]` with method-level `@Tst` coverage (`86/86 PASS` across 9 targeted unit/contract/localization suites). |

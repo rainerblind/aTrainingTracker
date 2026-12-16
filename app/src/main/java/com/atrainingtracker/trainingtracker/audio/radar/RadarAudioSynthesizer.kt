@@ -25,6 +25,7 @@ import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.AudioTrack
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import kotlin.math.PI
 import kotlin.math.cos
@@ -43,7 +44,7 @@ import kotlin.math.sin
  * without switching [AudioManager] into telephony communication mode (REQ-TRK-063.5).
  */
 class RadarAudioSynthesizer(
-    private val context: Context? = null,
+    context: Context? = null,
     audioManager: AudioManager? = null,
     private val audioTrackFactory: ((pcmData: ByteArray) -> AudioTrack?)? = null
 ) : AutoCloseable {
@@ -78,6 +79,7 @@ class RadarAudioSynthesizer(
         )
 
         const val TAU_ATTACK: Double = 0.002 // 2 ms attack smoothing
+        private const val DEFAULT_FALLBACK_VOLUME: Float = 0.9f
 
         /**
          * Synthesizes 16-bit mono PCM bytes for the double ascending Approach chime.
@@ -276,25 +278,62 @@ class RadarAudioSynthesizer(
     }
 
     private fun createStaticTrack(pcmData: ByteArray): AudioTrack? {
+        return createAndValidateStaticTrack(pcmData)
+    }
+
+    @VisibleForTesting
+    internal fun createAndValidateStaticTrack(
+        pcmData: ByteArray,
+        trackCreator: (AudioAttributes, AudioFormat, Int) -> AudioTrack = ::instantiateStaticTrack
+    ): AudioTrack? {
+        var track: AudioTrack? = null
         return try {
             val format = AudioFormat.Builder()
                 .setSampleRate(SAMPLE_RATE)
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                 .build()
-            val track = AudioTrack(
-                audioAttributes,
-                format,
-                pcmData.size,
-                AudioTrack.MODE_STATIC,
-                AudioManager.AUDIO_SESSION_ID_GENERATE
-            )
-            track.write(pcmData, 0, pcmData.size)
-            track
+            track = trackCreator(audioAttributes, format, pcmData.size)
+            validateLoadedStaticTrack(track, pcmData)
         } catch (t: Throwable) {
+            runCatching { track?.release() }
             Log.w(TAG, "AudioTrack instantiation failed: ${t.message}")
             null
         }
+    }
+
+    private fun validateLoadedStaticTrack(track: AudioTrack, pcmData: ByteArray): AudioTrack? {
+        val valid = if (track.state != AudioTrack.STATE_INITIALIZED) {
+            Log.w(TAG, "AudioTrack entered STATE_UNINITIALIZED; releasing handle")
+            false
+        } else {
+            val written = track.write(pcmData, 0, pcmData.size)
+            if (written < 0) {
+                Log.w(TAG, "AudioTrack.write failed with code $written; releasing handle")
+                false
+            } else {
+                true
+            }
+        }
+        if (!valid) {
+            runCatching { track.release() }
+            return null
+        }
+        return track
+    }
+
+    private fun instantiateStaticTrack(
+        attributes: AudioAttributes,
+        format: AudioFormat,
+        bufferSizeBytes: Int
+    ): AudioTrack {
+        return AudioTrack(
+            attributes,
+            format,
+            bufferSizeBytes,
+            AudioTrack.MODE_STATIC,
+            AudioManager.AUDIO_SESSION_ID_GENERATE
+        )
     }
 
     /**
@@ -344,9 +383,11 @@ class RadarAudioSynthesizer(
             if (isClosed || track == null) return
             try {
                 applyAudioRoute(track, route)
-                val clamped = volume.coerceIn(0.0f, 1.0f)
-                val finalLeft = (clamped * leftGain.coerceIn(0.0f, 1.0f)).coerceIn(0.0f, 1.0f)
-                val finalRight = (clamped * rightGain.coerceIn(0.0f, 1.0f)).coerceIn(0.0f, 1.0f)
+                val clamped = if (volume.isFinite()) volume.coerceIn(0.0f, 1.0f) else DEFAULT_FALLBACK_VOLUME
+                val safeLeft = if (leftGain.isFinite()) leftGain.coerceIn(0.0f, 1.0f) else 1.0f
+                val safeRight = if (rightGain.isFinite()) rightGain.coerceIn(0.0f, 1.0f) else 1.0f
+                val finalLeft = (clamped * safeLeft).coerceIn(0.0f, 1.0f)
+                val finalRight = (clamped * safeRight).coerceIn(0.0f, 1.0f)
                 if (finalLeft == finalRight) {
                     track.setVolume(finalLeft)
                 } else {
@@ -354,7 +395,7 @@ class RadarAudioSynthesizer(
                     track.setStereoVolume(finalLeft, finalRight)
                 }
 
-                val clampedPitch = pitch.coerceIn(0.5f, 2.0f)
+                val clampedPitch = if (pitch.isFinite()) pitch.coerceIn(0.5f, 2.0f) else 1.0f
                 try {
                     val params = track.playbackParams
                     if (params != null && (clampedPitch != 1.0f || params.pitch != 1.0f || params.speed != 1.0f)) {

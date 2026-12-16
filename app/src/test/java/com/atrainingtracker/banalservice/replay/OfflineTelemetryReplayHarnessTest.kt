@@ -57,7 +57,7 @@ import kotlin.math.sin
  * Intentionally runs on plain JVM without Robolectric to enforce zero Android runtime dependency.
  */
 // Linked test specs: TST-EXP-046, TST-EXP-047, TST-EXP-052, TST-FIL-046, TST-FIL-047, TST-FIL-049,
-// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079, TST-FIL-085, TST-FIL-087
+// TST-FIL-050, TST-FIL-054, TST-FIL-056, TST-FIL-057, TST-FIL-059, TST-FIL-061, TST-FIL-068, TST-FIL-073, TST-FIL-074, TST-FIL-077, TST-FIL-079, TST-FIL-085, TST-FIL-087, TST-FIL-090
 class OfflineTelemetryReplayHarnessTest {
 
     @get:Rule
@@ -4262,6 +4262,71 @@ class OfflineTelemetryReplayHarnessTest {
             val res46 = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f46, config = ReplayConfig(enableErtsSmoothing = false)))
             val pub46 = res46.series.count { it.phoneGctBalancePct != null }
             assertEquals("Handheld #46 must emit 0 GCTB samples", 0, pub46)
+        }
+    }
+
+    // REQ-FIL-090.3 / TST-FIL-090.3 (ATT-10566): Always-on synthetic 50-Hz hip-belt 1.34 Hz +/-2.2 rad/s
+    // stride-periodic torso yaw sway (matching 2026-12-12_135458 beat aliasing) + conditional archived
+    // 2026-12-12_135458, 2026-12-14_164520, and #47 (2026-12-02_190618) ERTS distance verification.
+    @Tst("TST-FIL-090.3")
+    @Test
+    fun replay_strideBeatYawAntiAliasingAndCanopyBridgedCorpus_tstFil090_3() {
+        // 1. Always-on synthetic 180 s straight hip-belt run with 50-Hz +/-2.2 rad/s yaw sway at 1.34 Hz
+        //    (80.4 spm) + canopy acc=10..14 m & -12% Doppler bias: anti-aliased yaw latch prevents ERTS snaking.
+        val baseEpochMs = 1_797_300_000_000L
+        val lat0 = 48.5600
+        val lon0 = 9.0500
+        val degPerMeterLat = 1.0 / 111_132.0
+        val trueSpeed = 2.20
+        val synRows = ArrayList<PhoneRawTelemetryRow>(30_000)
+        synRows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 4.0, BSportType.RUN.ordinal.toDouble(), PhoneCarriageMode.RUN_WAIST_HIP.code.toDouble())
+        )
+        for (sec in 0 until 180) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val acc = if (sec < 10) 5.0 else if (sec in 50..75) 30.0 else 11.5
+            val lat = lat0 + (sec * trueSpeed) * degPerMeterLat
+            synRows.add(
+                PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, 450.0, trueSpeed * 0.88, 0.0, acc)
+            )
+            for (k in 0 until 50) {
+                val sNs = tNs + k * 20_000_000L
+                val sMs = epochMs + k * 20L
+                val tSec = sec + k * 0.02
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                // 1.34 Hz +/-2.2 rad/s world-Z pelvic sway beats strongly against 1 Hz sampling without integration
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.GYRO, 0.15, 0.05, 2.2 * sin(2.0 * PI * 1.34 * tSec)))
+                synRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ACC, 0.2, 0.2, 9.81 + 5.0 * sin(2.0 * PI * 2.68 * tSec)))
+            }
+        }
+        val synRes = OfflineTelemetryReplayHarness.replayParsed(synRows, emptyList())
+        val trueDist = 179 * trueSpeed
+        val synErts = synRes.scorecard.ertsTotalDistanceM ?: 0.0
+        assertTrue(
+            "Synthetic 1.34 Hz +/-2.2 rad/s stride-sway ERTS distance ($synErts m) must track truth ($trueDist m) within <= 3% without snaking",
+            kotlin.math.abs(synErts - trueDist) / trueDist <= 0.03
+        )
+
+        // 2. Conditional archived Pixel 10 forest runs verifying anti-aliased replay + bridged canopy reconciliation
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-12_135458.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10566_135458: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
+            assertTrue("2026-12-12_135458 ERTS distance must land in 8800..9150 m (was $ertsDist m)", ertsDist in 8_800.0..9_150.0)
+        }
+        File(corpusDir, "2026-12-14_164520.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10566_164520: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
+            assertTrue("2026-12-14_164520 ERTS distance must land in 8600..9300 m (was $ertsDist m)", ertsDist in 8_600.0..9_300.0)
+        }
+        File(corpusDir, "2026-12-02_190618.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val ertsDist = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10566_47: live=${"%.1f".format(Locale.US, res.scorecard.ekfTotalDistanceM)} erts=${"%.1f".format(Locale.US, ertsDist)}")
+            assertTrue("#47 ERTS distance must land in 5060..5560 m (was $ertsDist m)", ertsDist in 5_060.0..5_560.0)
         }
     }
 }

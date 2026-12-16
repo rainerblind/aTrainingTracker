@@ -99,7 +99,7 @@ object RadarSpatialAudioMath {
         approachSpeedMps: Float?,
         isSpeedPitchEnabled: Boolean = true
     ): Float {
-        if (!isSpeedPitchEnabled || approachSpeedMps == null) {
+        if (!isSpeedPitchEnabled || approachSpeedMps == null || !approachSpeedMps.isFinite()) {
             return 1.0f
         }
 
@@ -116,11 +116,13 @@ object RadarSpatialAudioMath {
         currentOffsetMeters: Float?,
         trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND
     ): Boolean {
-        if (previousOffsetMeters == null || currentOffsetMeters == null) return false
-        val wasInLane = abs(previousOffsetMeters) < IN_LANE_THRESHOLD_METERS
+        val prev = previousOffsetMeters?.takeIf { it.isFinite() }
+        val curr = currentOffsetMeters?.takeIf { it.isFinite() }
+        if (prev == null || curr == null) return false
+        val wasInLane = abs(prev) < IN_LANE_THRESHOLD_METERS
         val isNowPassing = when (trafficOrientation) {
-            RadarTrafficOrientation.RIGHT_HAND -> currentOffsetMeters <= -PASSING_LANE_THRESHOLD_METERS
-            RadarTrafficOrientation.LEFT_HAND -> currentOffsetMeters >= PASSING_LANE_THRESHOLD_METERS
+            RadarTrafficOrientation.RIGHT_HAND -> curr <= -PASSING_LANE_THRESHOLD_METERS
+            RadarTrafficOrientation.LEFT_HAND -> curr >= PASSING_LANE_THRESHOLD_METERS
         }
         return wasInLane && isNowPassing
     }

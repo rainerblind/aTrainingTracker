@@ -456,14 +456,16 @@ class BTLERadarDeviceTest {
         every { android.os.SystemClock.elapsedRealtime() } answers { currentTimeMs }
         radarDevice.setWindowAggregatorForTesting(RadarWindowAggregator(clock = { currentTimeMs }))
 
-        // Approaching target at 15m
+        // Approaching target at 15m (2 consecutive frames for 2-of-3 confirmed speed under REQ-CON-030.4.3)
+        radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 16f, 5f, ThreatLevel.APPROACHING)))
+        currentTimeMs = 2000L
         radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 15f, 5f, ThreatLevel.APPROACHING)))
         assertEquals(15.0, radarDevice.getSensor(SensorType.RADAR_CLOSEST_DISTANCE_m).value)
         assertEquals(1, radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value)
         assertEquals(5.0, radarDevice.getSensor(SensorType.RADAR_APPROACH_SPEED_mps).value)
 
         // Road clears and 1,000 ms rolling window expires
-        currentTimeMs = 2001L
+        currentTimeMs = 3001L
         radarDevice.processTargetsForTesting(emptyList())
 
         assertNull("Closest distance sensor must transition to null on clear road",
@@ -477,9 +479,15 @@ class BTLERadarDeviceTest {
         var currentTimeMs = 1000L
         every { android.os.SystemClock.elapsedRealtime() } answers { currentTimeMs }
 
-        // Vehicle approaches and passes (closing to <= 18m and disappearing)
-        radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 12f, 8f, ThreatLevel.APPROACHING)))
-        currentTimeMs = 2000L
+        // Vehicle approaches and passes (>= 3 frames, >= 6 m net approach, <= 10 m exit, >= 1,200 ms grace)
+        radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 20f, 8f, ThreatLevel.APPROACHING)))
+        currentTimeMs = 1250L
+        radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 14f, 8f, ThreatLevel.APPROACHING)))
+        currentTimeMs = 1500L
+        radarDevice.processTargetsForTesting(listOf(RadarTarget(1, 8f, 8f, ThreatLevel.APPROACHING)))
+        currentTimeMs = 1750L
+        radarDevice.processTargetsForTesting(emptyList())
+        currentTimeMs = 3000L
         radarDevice.processTargetsForTesting(emptyList())
         assertEquals(1, radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT).value)
 
@@ -840,7 +848,7 @@ class BTLERadarDeviceTest {
         assertNotNull(targets)
         assertEquals(2, targets!!.size)
 
-        // Target 0: Car at range 9.7m behind rider, lateral offset -1.1m (left), length 4.0m, width 1.75m, speed 0 m/s
+        // Target 0: Car at range 9.7m behind rider, lateral offset -1.1m (left), length 4.0m, width 1.75m, speed 0 m/s -> NONE (ATT-10551)
         val t0 = targets[0]
         assertEquals(156, t0.targetId)
         assertEquals(VehicleSizeCategory.CAR, t0.vehicleSizeCategory)
@@ -849,7 +857,7 @@ class BTLERadarDeviceTest {
         assertEquals(4.0f, t0.vehicleLengthMeters!!, 0.001f)
         assertEquals(1.75f, t0.vehicleWidthMeters!!, 0.001f)
         assertEquals(0.0f, t0.approachSpeedMps, 0.001f)
-        assertEquals(ThreatLevel.APPROACHING, t0.threatLevel)
+        assertEquals(ThreatLevel.NONE, t0.threatLevel)
         assertEquals(LaneState.CHANGING_LANE, t0.laneState)
 
         // Target 1: Bus/Truck at range 29.7m behind rider, lateral offset 5.9m (right), length 15.0m, width 2.25m, closing speed 1.5 m/s
@@ -879,12 +887,52 @@ class BTLERadarDeviceTest {
     }
 
     @Test
-    fun testParseV2ThreatPacket_demuxesDeviceStatusFrames() {
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-030.3")
+    fun testParseV2ThreatPacket_demuxesDeviceStatusFramesWithoutWipingTargets() {
         // Status frame: bit 2 (0x0004) set in header (06 88 05 00 00 1d)
         val statusFrame = byteArrayOf(0x06, 0x88.toByte(), 0x05, 0x00, 0x00, 0x1d)
-        val targets = BTLERadarDevice.parseV2ThreatPacket(statusFrame)
-        assertNotNull(targets)
-        assertTrue(targets!!.isEmpty())
+        assertTrue(BTLERadarDevice.isV2StatusFrame(statusFrame))
+        assertNull("Status frame must return null from parseV2ThreatPacket", BTLERadarDevice.parseV2ThreatPacket(statusFrame))
+
+        // End-to-end: interleaved 5/6-byte status frames during a single vehicle approach must NOT wipe active targets or double-count
+        var nowMs = 5_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val agg = RadarWindowAggregator(clock = { nowMs }, turnStateProvider = { com.atrainingtracker.banalservice.devices.radar.RiderTurnSnapshot() })
+        radarDevice.setWindowAggregatorForTesting(agg)
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        val v2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { v2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+
+        val ranges = floatArrayOf(80f, 55f, 30f, 15f, 8f, 5f)
+        for (r in ranges) {
+            every { v2Char.value } returns byteArrayOf(0x02, 0x38) + encodeRearVueV2Target(7, 26, r, -1.5f, 4.5f, 1.9f, 10.0f)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            nowMs += 125L
+            // Interleave 6-byte device status frame mid-approach
+            every { v2Char.value } returns statusFrame
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            assertEquals("Active target must survive V2 status frame", 1, RadarStateRepository.getState().targets.size)
+            assertEquals("Interleaved status frame must not prematurely count pass", 0, agg.getVehicleCount())
+            nowMs += 125L
+        }
+        // Vehicle completes pass and authentic 2-byte idle heartbeat clears road across > 1,200 ms grace window
+        every { v2Char.value } returns byteArrayOf(0x02, 0x00)
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+        nowMs += 1_250L
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+        assertEquals("Single vehicle with interleaved status frames must be counted strictly once", 1, agg.getVehicleCount())
+
+        // Watchdog recovery via status frame restores CONNECTED & syncs light control support
+        val lightField = BTLERadarDevice::class.java.getDeclaredField("mIsLightControlSupported").apply { isAccessible = true }
+        lightField.setBoolean(radarDevice, true)
+        radarDevice.watchdogRunnableForTesting.run()
+        assertEquals(RadarConnectionState.DISCONNECTED_ERROR, RadarStateRepository.getState().connectionState)
+        every { v2Char.value } returns statusFrame
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+        assertEquals(RadarConnectionState.CONNECTED, RadarStateRepository.getState().connectionState)
+        assertTrue(RadarStateRepository.getState().isLightControlSupported)
     }
 
     @Test
@@ -2572,7 +2620,7 @@ class BTLERadarDeviceTest {
             // 1. BLE V2 multi-target frame (2 + 9*1 bytes): targetId=5, class=23 (CAR), latX=-1.5m (-15), rangeY=40.0m (400), len=4.0m (16), wid=2.0m (8), speedY=-10.0m/s (-20), speedX=1.0m/s (2)
             val packed = ((-15) and 0x7FF) or ((400 and 0x1FFF) shl 11)
             val v2Payload = byteArrayOf(
-                0x00, 0x00,
+                0x02, 0x38,
                 0x05, 0x17,
                 (packed and 0xFF).toByte(),
                 ((packed ushr 8) and 0xFF).toByte(),
@@ -2693,7 +2741,7 @@ class BTLERadarDeviceTest {
             fun buildV2Payload(targetId: Int, latDm: Int, rangeDm: Int): ByteArray {
                 val packed = (latDm and 0x7FF) or ((rangeDm and 0x1FFF) shl 11)
                 return byteArrayOf(
-                    0x00, 0x00,
+                    0x02, 0x38,
                     targetId.toByte(), 0x17,
                     (packed and 0xFF).toByte(),
                     ((packed ushr 8) and 0xFF).toByte(),
@@ -2729,21 +2777,27 @@ class BTLERadarDeviceTest {
             )
             assertEquals(LaneState.IN_RIDER_LANE, stateGlitch.targets[0].laneState)
 
-            // 3. Close pass <= 3.0 m (targetId=6 at 2.5 m, raw lateral -1.6 m after prior 0.0 m at 5.0 m):
+            // 3. Close pass <= 8.0 m (targetId=6: 12.0 m -> 5.0 m -> 2.5 m with raw lateral -1.6 m at closest pass):
             //    RadarWindowAggregator MUST latch raw zero-lag RADAR_PASSING_DISTANCE_m (~1.6 m), NOT lagged filtered value!
+            nowMs += 166L
+            every { v2Char.value } returns buildV2Payload(6, 0, 120)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
             nowMs += 166L
             every { v2Char.value } returns buildV2Payload(6, 0, 50)
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
             nowMs += 166L
             every { v2Char.value } returns buildV2Payload(6, -16, 25)
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
-            // Trigger 1 Hz window latch at >= 1000 ms later with authentic RearVue 2-byte idle clear frame (0x02, 0x00)
-            nowMs += 1_050L
+            // Trigger disappearance grace expiry + 1 Hz window latch with authentic RearVue 2-byte idle clear frames (0x02, 0x00)
+            nowMs += 166L
+            every { v2Char.value } returns byteArrayOf(0x02, 0x00)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
+            nowMs += com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator.DISAPPEARANCE_GRACE_MS + 100L
             every { v2Char.value } returns byteArrayOf(0x02, 0x00)
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, v2Char)
             val passingSensor = radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m)
             val latchedPassing = (passingSensor?.value as? Number)?.toDouble()
-            assertNotNull("Close pass <= 3.0 m must latch RADAR_PASSING_DISTANCE_m", latchedPassing)
+            assertNotNull("Close pass <= 8.0 m must latch RADAR_PASSING_DISTANCE_m upon qualified pass completion", latchedPassing)
             assertEquals("RADAR_PASSING_DISTANCE_m must use raw zero-lag 1.6 m offset", 1.6, latchedPassing!!, 0.08)
 
             // 4. Verify lifecycle resets clear RadarLateralStabilizer state cleanly (fallbackToV1, watchdog, accumulators, disconnect)
@@ -2785,5 +2839,86 @@ class BTLERadarDeviceTest {
             RadarRawTelemetryRecorder.resetClockProvidersForTest()
             tempDir.deleteRecursively()
         }
+    }
+
+    /**
+     * ATT-10551 Bounce 1/5 Defect 2: Verifies BLE V1 (`6a4e3203`) sub-second closing-speed carry
+     * across 1-meter integer-quantized frames at 8 Hz (125 ms):
+     * (a) 3.0 m/s overtake counts (`vehicleCount == 1`) with confirmed speed ~3.0 m/s instead of
+     *     dropping to 0.0 m/s under `medianOfThree`,
+     * (b) stalled target (`>= 1,000 ms` at constant integer range) decays speed to 0.0 m/s and
+     *     does NOT count (`vehicleCount == 0`), and
+     * (c) receding (`dr < 0`) immediately zeros closing speed.
+     */
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-030.4")
+    fun testBleV1_subSecondSpeedCarryCounts3MpsPassAndDecaysStalledTarget() {
+        var nowMs = 10_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+
+        fun v1ThreatPacket(seqNibble: Int, trackId: Int, distMeters: Int): ByteArray = byteArrayOf(
+            ((seqNibble shl 4) or 0x02).toByte(),
+            (0x80 or (trackId and 0x7F)).toByte(),
+            (distMeters and 0xFF).toByte(),
+            0x01
+        )
+
+        // (a) 3.0 m/s overtake at 8 Hz (125 ms/frame): 20.0 m -> 4.0 m (~5.3 s, 1 m integer drop every 2-3 frames)
+        var seq = 0
+        var trueRange = 20.0
+        while (trueRange >= 4.0) {
+            val intDist = kotlin.math.floor(trueRange).toInt()
+            radarDevice.processV1NotificationForTesting(v1ThreatPacket(seq++ and 0x0F, trackId = 1, distMeters = intDist))
+            nowMs += 125L
+            trueRange -= 3.0 * 0.125 // 0.375 m per 125 ms frame
+        }
+        // Clear road (1-byte V1 heartbeat) + advance past 1,200 ms disappearance grace window
+        radarDevice.processV1NotificationForTesting(byteArrayOf(0x02))
+        nowMs += com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator.DISAPPEARANCE_GRACE_MS + 100L
+        radarDevice.processV1NotificationForTesting(byteArrayOf(0x12))
+
+        val passCount = (radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT)?.value as? Number)?.toInt() ?: 0
+        val passSpeed = (radarDevice.getSensor(SensorType.RADAR_APPROACH_SPEED_mps)?.value as? Number)?.toDouble() ?: 0.0
+        assertEquals("3.0 m/s 8 Hz BLE V1 overtake must be counted exactly once", 1, passCount)
+        assertTrue("3.0 m/s 8 Hz BLE V1 confirmed speed must be near 3.0 m/s (was $passSpeed)", passSpeed in 2.4..4.2)
+
+        // (b) Stalled V1 target: approaches 18 m -> 8 m, then holds constant 8 m for 1,500 ms (> 1,000 ms) before clearing
+        nowMs += 2_000L
+        radarDevice.onAccumulatorsResetForTesting()
+        var stallRange = 18.0
+        while (stallRange > 8.0) {
+            radarDevice.processV1NotificationForTesting(v1ThreatPacket(seq++ and 0x0F, trackId = 2, distMeters = kotlin.math.floor(stallRange).toInt()))
+            nowMs += 125L
+            stallRange -= 0.5
+        }
+        repeat(13) { // 13 * 125 ms = 1,625 ms stalled at 8 m (> V1_SPEED_HOLD_MS = 1,000 ms)
+            radarDevice.processV1NotificationForTesting(v1ThreatPacket(seq++ and 0x0F, trackId = 2, distMeters = 8))
+            nowMs += 125L
+        }
+        // Speed must have decayed to 0.0 m/s after >= 1,000 ms without a drop
+        val stalledTargets = BTLERadarDevice.parseV1ThreatPacket(
+            v1ThreatPacket(seq++ and 0x0F, trackId = 2, distMeters = 8),
+            radarDevice.trackHistoryForTesting,
+            nowMs
+        )
+        assertEquals("Stalled > 1,000 ms V1 target must decay to 0.0 m/s", 0.0f, stalledTargets!![0].approachSpeedMps, 0.001f)
+
+        radarDevice.processV1NotificationForTesting(byteArrayOf(0x22))
+        nowMs += com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator.DISAPPEARANCE_GRACE_MS + 100L
+        radarDevice.processV1NotificationForTesting(byteArrayOf(0x32))
+        val stalledCount = (radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT)?.value as? Number)?.toInt() ?: -1
+        val stalledSpeed = (radarDevice.getSensor(SensorType.RADAR_APPROACH_SPEED_mps)?.value as? Number)?.toDouble() ?: -1.0
+        assertEquals("Stalled > 1,000 ms V1 target must NOT count as an overtake", 0, stalledCount)
+        assertEquals("Stalled > 1,000 ms V1 target must report 0.0 m/s after window decay", 0.0, stalledSpeed, 0.001)
+
+        // (c) Receding V1 target (dr < 0) must immediately zero carried speed
+        val history = mutableMapOf<Int, BTLERadarDevice.TrackState>()
+        BTLERadarDevice.parseV1ThreatPacket(v1ThreatPacket(0, 3, 20), history, 1_000L)
+        val closing = BTLERadarDevice.parseV1ThreatPacket(v1ThreatPacket(1, 3, 19), history, 1_250L)
+        assertEquals(4.0f, closing!![0].approachSpeedMps, 0.01f)
+        val carried = BTLERadarDevice.parseV1ThreatPacket(v1ThreatPacket(2, 3, 19), history, 1_375L)
+        assertEquals(4.0f, carried!![0].approachSpeedMps, 0.01f)
+        val receding = BTLERadarDevice.parseV1ThreatPacket(v1ThreatPacket(3, 3, 20), history, 1_500L)
+        assertEquals("Receding V1 target (dr < 0) must immediately zero speed", 0.0f, receding!![0].approachSpeedMps, 0.001f)
     }
 }

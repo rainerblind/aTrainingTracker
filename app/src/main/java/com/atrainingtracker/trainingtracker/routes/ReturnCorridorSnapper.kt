@@ -18,7 +18,8 @@
 
 package com.atrainingtracker.trainingtracker.routes
 
-import android.location.Location
+import android.content.Context
+import com.atrainingtracker.R
 import com.atrainingtracker.trainingtracker.database.RouteWithPath
 import com.atrainingtracker.trainingtracker.geo.GeoMath
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
@@ -40,7 +41,7 @@ data class CorridorSnapResult(
 
 /**
  * Evaluates athlete GPS coordinates against the active route, candidate saved routes,
- * or direct geodesic home vector to compute remaining return metrics (REQ-MAP-029).
+ * or direct geodesic home vector to compute remaining return metrics (REQ-MAP-029, REQ-MAP-086.2).
  */
 object ReturnCorridorSnapper {
 
@@ -48,160 +49,100 @@ object ReturnCorridorSnapper {
     const val MAX_CORRIDOR_MATCH_RADIUS_METERS = 200.0
 
     /**
-     * Calculates the return navigation state given athlete coordinates,
-     * optional active route, home destination, candidate saved routes,
-     * and whether reverse return is forced.
+     * Calculates the return navigation state given athlete coordinates, optional live altitude,
+     * active route, home destination, candidate saved routes, reverse return flag, and optional
+     * [context] for localized destination labels.
      */
     @JvmStatic
+    @JvmOverloads
+    @Suppress("LongParameterList")
     fun snapToCorridor(
         currentLat: Double,
         currentLng: Double,
-        currentAltitude: Double = 0.0,
+        currentAltitude: Double? = null,
         activeRoute: RouteWithPath? = null,
         homeDestination: HomeDestination? = null,
         savedRoutes: List<RouteWithPath> = emptyList(),
-        forceReverseReturn: Boolean = false
+        forceReverseReturn: Boolean = false,
+        context: Context? = null
     ): CorridorSnapResult? {
-        // Case 1: Active route is present
-        if (activeRoute != null && activeRoute.path.isNotEmpty()) {
-            return snapActiveRoute(
+        if (!currentLat.isFinite() || !currentLng.isFinite()) return null
+
+        val activeSnap = activeRoute?.takeIf { it.path.isNotEmpty() }?.let {
+            snapActiveRoute(
                 currentLat = currentLat,
                 currentLng = currentLng,
-                route = activeRoute,
+                route = it,
                 isReverseReturn = forceReverseReturn,
-                homeDestination = homeDestination
-            )
-        }
-
-        // Case 2: Candidate saved routes ending or starting near Home (<= 500m)
-        if (homeDestination != null && savedRoutes.isNotEmpty()) {
-            val matchingRoute = findBestCandidateRouteToHome(
-                currentLat = currentLat,
-                currentLng = currentLng,
                 homeDestination = homeDestination,
-                savedRoutes = savedRoutes
+                context = context
             )
-            if (matchingRoute != null) {
-                return matchingRoute
+        }
+        return activeSnap ?: homeDestination?.let { home ->
+            val candidateSnap = if (savedRoutes.isNotEmpty()) {
+                findBestCandidateRouteToHome(currentLat, currentLng, home, savedRoutes, context)
+            } else {
+                null
             }
+            candidateSnap ?: snapGeodesicToHome(currentLat, currentLng, currentAltitude, home)
         }
-
-        // Case 3: Direct geodesic fallback to Home destination
-        if (homeDestination != null) {
-            val results = FloatArray(1)
-            Location.distanceBetween(
-                currentLat,
-                currentLng,
-                homeDestination.latLng.latitude,
-                homeDestination.latLng.longitude,
-                results
-            )
-            val dist = results[0].toDouble()
-            val climb = (homeDestination.altitude - currentAltitude).coerceAtLeast(0.0)
-
-            return CorridorSnapResult(
-                destinationName = homeDestination.name,
-                isHomeDestination = true,
-                remainingDistanceMeters = dist,
-                remainingClimbMeters = climb,
-                isReverseReturn = false,
-                snappedRouteId = null,
-                crossTrackDistanceMeters = 0.0
-            )
-        }
-
-        return null
     }
 
     /**
      * Snaps current location to route path and computes remaining distance & climb.
      */
     @JvmStatic
+    @JvmOverloads
+    @Suppress("LongParameterList")
     fun snapActiveRoute(
         currentLat: Double,
         currentLng: Double,
         route: RouteWithPath,
         isReverseReturn: Boolean,
-        homeDestination: HomeDestination? = null
+        homeDestination: HomeDestination? = null,
+        context: Context? = null
     ): CorridorSnapResult {
         val path = route.path
-        if (path.isEmpty()) {
+        val projection = if (path.isNotEmpty()) GeoMath.projectOntoPolyline(path, currentLat, currentLng) else null
+        if (projection == null) {
             return CorridorSnapResult(
                 destinationName = route.summary.name,
                 isHomeDestination = false,
                 remainingDistanceMeters = 0.0,
                 remainingClimbMeters = 0.0,
-                snappedRouteId = route.summary.id
+                isReverseReturn = if (path.isNotEmpty()) isReverseReturn else false,
+                snappedRouteId = route.summary.id,
+                crossTrackDistanceMeters = if (path.isNotEmpty()) Double.POSITIVE_INFINITY else 0.0,
+                path = path
             )
         }
 
-        val projection = GeoMath.projectOntoPolyline(path, currentLat, currentLng) ?: return CorridorSnapResult(
-            destinationName = route.summary.name,
-            isHomeDestination = false,
-            remainingDistanceMeters = 0.0,
-            remainingClimbMeters = 0.0,
-            isReverseReturn = isReverseReturn,
-            snappedRouteId = route.summary.id,
-            crossTrackDistanceMeters = Double.POSITIVE_INFINITY,
-            path = path
-        )
-        val minDistanceToSegment = projection.crossTrackDistanceMeters
-        val bestSegmentIndex = projection.segmentIndex
-        val bestT = projection.t
-        val bestDistanceAlongRoute = path.first().distance + projection.alongTrackDistance
-
         val totalDist = path.last().distance
-        val currentDistAlongRoute = bestDistanceAlongRoute.coerceIn(0.0, totalDist)
-
-        val remainingDist: Double
-        val remainingClimb: Double
-        val destName: String
-        val isHome: Boolean
-
-        if (isReverseReturn) {
-            remainingDist = currentDistAlongRoute
-            remainingClimb = ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(path, bestSegmentIndex, bestT)
-
-            val startLoc = path.first().latLng
-            val distToHome = if (homeDestination != null) {
-                val res = FloatArray(1)
-                Location.distanceBetween(
-                    startLoc.latitude, startLoc.longitude,
-                    homeDestination.latLng.latitude, homeDestination.latLng.longitude,
-                    res
-                )
-                res[0].toDouble()
-            } else Double.MAX_VALUE
-
-            if (distToHome <= MAX_HOME_SEARCH_RADIUS_METERS && homeDestination != null) {
-                destName = homeDestination.name
-                isHome = true
-            } else {
-                destName = "${route.summary.name} (Start)"
-                isHome = false
-            }
+        val safeTotalDist = if (totalDist.isFinite()) totalDist.coerceAtLeast(0.0) else 0.0
+        val rawAlongRoute = path.first().distance + projection.alongTrackDistance
+        val currentDistAlongRoute = if (rawAlongRoute.isFinite()) {
+            rawAlongRoute.coerceIn(0.0, safeTotalDist)
         } else {
-            remainingDist = (totalDist - currentDistAlongRoute).coerceAtLeast(0.0)
-            remainingClimb = ElevationAwareEtaCalculator.calculateClimbAlongPath(path, bestSegmentIndex, bestT)
+            0.0
+        }
 
-            val endLoc = path.last().latLng
-            val distToHome = if (homeDestination != null) {
-                val res = FloatArray(1)
-                Location.distanceBetween(
-                    endLoc.latitude, endLoc.longitude,
-                    homeDestination.latLng.latitude, homeDestination.latLng.longitude,
-                    res
-                )
-                res[0].toDouble()
-            } else Double.MAX_VALUE
+        val remainingDist = if (isReverseReturn) {
+            currentDistAlongRoute
+        } else {
+            (safeTotalDist - currentDistAlongRoute).coerceAtLeast(0.0)
+        }
+        val remainingClimb = if (isReverseReturn) {
+            ElevationAwareEtaCalculator.calculateReverseClimbAlongPath(path, projection.segmentIndex, projection.t)
+        } else {
+            ElevationAwareEtaCalculator.calculateClimbAlongPath(path, projection.segmentIndex, projection.t)
+        }
 
-            if (distToHome <= MAX_HOME_SEARCH_RADIUS_METERS && homeDestination != null) {
-                destName = homeDestination.name
-                isHome = true
-            } else {
-                destName = route.summary.name
-                isHome = false
-            }
+        val targetEndpoint = if (isReverseReturn) path.first().latLng else path.last().latLng
+        val isHome = isNearHome(targetEndpoint.latitude, targetEndpoint.longitude, homeDestination)
+        val destName = when {
+            isHome && homeDestination != null -> homeDestination.name
+            isReverseReturn -> formatReverseStartDestination(route.summary.name, context)
+            else -> route.summary.name
         }
 
         return CorridorSnapResult(
@@ -211,9 +152,43 @@ object ReturnCorridorSnapper {
             remainingClimbMeters = remainingClimb,
             isReverseReturn = isReverseReturn,
             snappedRouteId = route.summary.id,
-            crossTrackDistanceMeters = minDistanceToSegment,
-            nearestSegmentIndex = bestSegmentIndex,
+            crossTrackDistanceMeters = projection.crossTrackDistanceMeters,
+            nearestSegmentIndex = projection.segmentIndex,
             path = path
+        )
+    }
+
+    private fun snapGeodesicToHome(
+        currentLat: Double,
+        currentLng: Double,
+        currentAltitude: Double?,
+        homeDestination: HomeDestination
+    ): CorridorSnapResult {
+        val homeLat = homeDestination.latLng.latitude
+        val homeLng = homeDestination.latLng.longitude
+        val rawDist = if (homeLat.isFinite() && homeLng.isFinite()) {
+            AndroidGeoDistance.ellipsoidalDistanceMeters(currentLat, currentLng, homeLat, homeLng)
+        } else {
+            0.0
+        }
+        val dist = if (rawDist.isFinite()) rawDist.coerceAtLeast(0.0) else 0.0
+        val climb = if (currentAltitude != null &&
+            currentAltitude.isFinite() &&
+            homeDestination.altitude.isFinite()
+        ) {
+            (homeDestination.altitude - currentAltitude).coerceAtLeast(0.0)
+        } else {
+            0.0
+        }
+
+        return CorridorSnapResult(
+            destinationName = homeDestination.name,
+            isHomeDestination = true,
+            remainingDistanceMeters = dist,
+            remainingClimbMeters = climb,
+            isReverseReturn = false,
+            snappedRouteId = null,
+            crossTrackDistanceMeters = 0.0
         )
     }
 
@@ -221,7 +196,8 @@ object ReturnCorridorSnapper {
         currentLat: Double,
         currentLng: Double,
         homeDestination: HomeDestination,
-        savedRoutes: List<RouteWithPath>
+        savedRoutes: List<RouteWithPath>,
+        context: Context?
     ): CorridorSnapResult? {
         var bestResult: CorridorSnapResult? = null
         var minCrossTrack = Double.MAX_VALUE
@@ -229,23 +205,15 @@ object ReturnCorridorSnapper {
         for (candidate in savedRoutes) {
             if (candidate.path.size < 2) continue
 
-            // 1. Candidate ending near home
             val endPoint = candidate.path.last().latLng
-            val resEnd = FloatArray(1)
-            Location.distanceBetween(
-                endPoint.latitude, endPoint.longitude,
-                homeDestination.latLng.latitude, homeDestination.latLng.longitude,
-                resEnd
-            )
-            val distEndToHome = resEnd[0].toDouble()
-
-            if (distEndToHome <= MAX_HOME_SEARCH_RADIUS_METERS) {
+            if (isNearHome(endPoint.latitude, endPoint.longitude, homeDestination)) {
                 val snap = snapActiveRoute(
                     currentLat = currentLat,
                     currentLng = currentLng,
                     route = candidate,
                     isReverseReturn = false,
-                    homeDestination = homeDestination
+                    homeDestination = homeDestination,
+                    context = context
                 )
                 if (snap.crossTrackDistanceMeters <= MAX_CORRIDOR_MATCH_RADIUS_METERS &&
                     snap.crossTrackDistanceMeters < minCrossTrack
@@ -255,23 +223,15 @@ object ReturnCorridorSnapper {
                 }
             }
 
-            // 2. Candidate starting near home (can be reversed)
             val startPoint = candidate.path.first().latLng
-            val resStart = FloatArray(1)
-            Location.distanceBetween(
-                startPoint.latitude, startPoint.longitude,
-                homeDestination.latLng.latitude, homeDestination.latLng.longitude,
-                resStart
-            )
-            val distStartToHome = resStart[0].toDouble()
-
-            if (distStartToHome <= MAX_HOME_SEARCH_RADIUS_METERS) {
+            if (isNearHome(startPoint.latitude, startPoint.longitude, homeDestination)) {
                 val snap = snapActiveRoute(
                     currentLat = currentLat,
                     currentLng = currentLng,
                     route = candidate,
                     isReverseReturn = true,
-                    homeDestination = homeDestination
+                    homeDestination = homeDestination,
+                    context = context
                 )
                 if (snap.crossTrackDistanceMeters <= MAX_CORRIDOR_MATCH_RADIUS_METERS &&
                     snap.crossTrackDistanceMeters < minCrossTrack
@@ -283,5 +243,30 @@ object ReturnCorridorSnapper {
         }
 
         return bestResult
+    }
+
+    private fun isNearHome(lat: Double, lng: Double, homeDestination: HomeDestination?): Boolean {
+        val home = homeDestination?.takeIf { lat.isFinite() && lng.isFinite() } ?: return false
+        val homeLat = home.latLng.latitude
+        val homeLng = home.latLng.longitude
+        val dist = if (homeLat.isFinite() && homeLng.isFinite()) {
+            AndroidGeoDistance.ellipsoidalDistanceMeters(lat, lng, homeLat, homeLng)
+        } else {
+            Double.NaN
+        }
+        return dist.isFinite() && dist <= MAX_HOME_SEARCH_RADIUS_METERS
+    }
+
+    private fun formatReverseStartDestination(routeName: String, context: Context?): String {
+        val localized = if (context != null) {
+            try {
+                context.getString(R.string.nav_route_start_destination, routeName).takeIf { it.isNotBlank() }
+            } catch (_: RuntimeException) {
+                null
+            }
+        } else {
+            null
+        }
+        return localized ?: "$routeName (Start)"
     }
 }

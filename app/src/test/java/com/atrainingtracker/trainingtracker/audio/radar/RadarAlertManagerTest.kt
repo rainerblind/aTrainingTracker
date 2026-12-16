@@ -19,6 +19,8 @@
 package com.atrainingtracker.trainingtracker.audio.radar
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFocusRequest
 import android.media.AudioManager
 import android.os.Handler
 import android.os.VibrationEffect
@@ -35,17 +37,21 @@ import com.atrainingtracker.trainingtracker.settings.RadarAudioAlertMode
 import com.atrainingtracker.trainingtracker.settings.RadarAudioRoute
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
 import io.mockk.verify
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceUntilIdle
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -94,7 +100,7 @@ class RadarAlertManagerTest {
     @After
     fun tearDown() {
         RadarAlertManager.activeInstance = null
-        RadarAlertManager.releasePreviewSynthesizer()
+        RadarAlertManager.resetPreviewTestHooks()
         RadarSnoozeController.reset()
         RadarStateRepository.reset()
     }
@@ -1150,5 +1156,236 @@ class RadarAlertManagerTest {
         verify(atLeast = 1) { mockSynthesizer.playFastThreat(any(), any(), eq(1.0f), eq(1.0f), any()) }
 
         manager.release()
+    }
+
+    @Test
+    @Tst("TST-TRK-065.3")
+    fun restoreRunnable_350msAfterChime_preservesLaneTrackStatesAndCooldown_tstTrk065_3() {
+        val runnableSlot = slot<Runnable>()
+        every { mockHandler.postDelayed(capture(runnableSlot), any()) } returns true
+        val manager = createManager()
+
+        val inLane = RadarTarget(7, 30f, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)
+        val passing = inLane.copy(lateralOffsetMeters = -2.0f)
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(inLane)))
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(passing)))
+        verify(exactly = 1) { mockSynthesizer.playLaneChangeTick(any(), any(), eq(1.0f), any()) }
+        assertTrue("Restore runnable must be scheduled after chime", runnableSlot.isCaptured)
+
+        // Simulate 350ms post-chime restore firing while target 7 is still active
+        mockCurrentTimeMs += RadarAlertManager.CHIME_DURATION_MS
+        runnableSlot.captured.run()
+        assertEquals("restoreRunnable must NOT wipe active laneTrackStates", 1, manager.laneTrackStateCount())
+
+        // Lateral jitter within 3000ms cooldown must NOT trigger a duplicate tick
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(
+            RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(inLane.copy(lateralOffsetMeters = -0.5f)))
+        )
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(
+            RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(inLane.copy(lateralOffsetMeters = -2.0f)))
+        )
+        verify(exactly = 1) { mockSynthesizer.playLaneChangeTick(any(), any(), any(), any()) }
+
+        // Target departure prunes state via retainAll; stop() clears any remaining entries
+        mockCurrentTimeMs += 200L
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.NONE, emptyList()))
+        assertEquals(0, manager.laneTrackStateCount())
+
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING, listOf(inLane)))
+        assertEquals(1, manager.laneTrackStateCount())
+        manager.stop()
+        assertEquals(0, manager.laneTrackStateCount())
+
+        manager.release()
+    }
+
+    @Test
+    @Tst("TST-TRK-063.3")
+    fun speakerBoost_whenMaxVolumeZero_skipsBoostWithoutThrowing_tstTrk063_3() {
+        every { mockAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 0
+        currentConfig = currentConfig.copy(
+            radarAudioRoute = RadarAudioRoute.FORCE_SPEAKER,
+            radarSpeakerBoost = true,
+            radarAlertVolume = 90
+        )
+        val manager = createManager()
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.NONE))
+        mockCurrentTimeMs += 1000L
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING))
+
+        verify(exactly = 1) { mockSynthesizer.playApproach(any(), any()) }
+        verify(exactly = 0) { mockAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
+
+        val controller = RadarAudioFocusBoostController(mockAudioManager, mockHandler)
+        val attrs = RadarAudioSynthesizer.createAudioAttributes()
+        assertTrue(controller.prepareAndScheduleRestore(controller.currentEpoch(), attrs, true, 90))
+        assertFalse("Boost flag must remain false when maxVol == 0", controller.isBoostedForTest())
+        verify(exactly = 0) { mockAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) }
+
+        manager.release()
+    }
+
+    @Test
+    @Tst("TST-TRK-063.6")
+    fun configCollector_rethrowsCancellation_andAlertIpcRunsOutsideStateLockWithEpochGuard_tstTrk063_6() {
+        // 1. CancellationException thrown by tuningConfigFlow must propagate so configJob ends cancelled (not swallowed)
+        every { mockDataStore.tuningConfigFlow } returns flow {
+            emit(currentConfig)
+            throw CancellationException("structured cancel")
+        }
+        val cancelScope = TestScope()
+        val cancelMgr = RadarAlertManager(
+            context = mockContext,
+            tuningDataStore = mockDataStore,
+            audioSynthesizer = mockSynthesizer,
+            audioManager = mockAudioManager,
+            vibrator = mockVibrator,
+            handler = mockHandler,
+            coroutineScope = cancelScope,
+            timeProvider = { mockCurrentTimeMs }
+        )
+        cancelScope.advanceUntilIdle()
+        assertTrue(
+            "configJob must be cancelled when CancellationException is thrown (not swallowed)",
+            cancelMgr.isConfigJobCancelled()
+        )
+        cancelMgr.release()
+
+        // 2. Binder IPC (Vibrator, AudioManager, AudioTrack) runs strictly outside stateLock
+        val configFlow = MutableStateFlow(
+            currentConfig.copy(
+                radarAudioRoute = RadarAudioRoute.FORCE_SPEAKER,
+                radarSpeakerBoost = true,
+                radarHapticAlert = true
+            )
+        )
+        every { mockDataStore.tuningConfigFlow } returns configFlow
+        every { mockDataStore.getTuningConfig() } answers { configFlow.value }
+
+        val manager = createManager()
+        var lockHeldInVibrate = true
+        var lockHeldInAudioManager = true
+        var lockHeldInSynthesizer = true
+        every { mockVibrator.vibrate(any<VibrationEffect>()) } answers {
+            lockHeldInVibrate = manager.isStateLockHeld()
+        }
+        every { mockAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, any(), any()) } answers {
+            lockHeldInAudioManager = manager.isStateLockHeld()
+        }
+        every { mockSynthesizer.playApproach(any(), any()) } answers {
+            lockHeldInSynthesizer = manager.isStateLockHeld()
+        }
+
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.NONE))
+        mockCurrentTimeMs += 1000L
+        manager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING))
+
+        assertFalse("stateLock must NOT be held during Vibrator IPC", lockHeldInVibrate)
+        assertFalse("stateLock must NOT be held during AudioManager IPC", lockHeldInAudioManager)
+        assertFalse("stateLock must NOT be held during AudioTrack playback", lockHeldInSynthesizer)
+
+        // 3. Epoch guard suppresses racing boost/chime when stop() runs mid-dispatch (e.g. during vibrate)
+        val raceAudioManager = mockk<AudioManager>(relaxed = true)
+        every { raceAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) } returns 3
+        every { raceAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 15
+        val raceSynth = mockk<RadarAudioSynthesizer>(relaxed = true)
+        val raceVibrator = mockk<Vibrator>(relaxed = true)
+        lateinit var raceManager: RadarAlertManager
+        every { raceVibrator.vibrate(any<VibrationEffect>()) } answers {
+            raceManager.stop()
+        }
+        raceManager = RadarAlertManager(
+            context = mockContext,
+            tuningDataStore = mockDataStore,
+            audioSynthesizer = raceSynth,
+            audioManager = raceAudioManager,
+            vibrator = raceVibrator,
+            handler = mockHandler,
+            coroutineScope = testScope,
+            timeProvider = { mockCurrentTimeMs }
+        )
+        raceManager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.NONE))
+        mockCurrentTimeMs += 1000L
+        raceManager.onRadarStateUpdated(RadarState(RadarConnectionState.CONNECTED, ThreatLevel.APPROACHING))
+        verify(exactly = 0) { raceAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 14, any()) }
+        verify(exactly = 0) { raceSynth.playApproach(any(), any()) }
+        raceManager.release()
+
+        manager.release()
+    }
+
+    @Test
+    @Tst("TST-TRK-065.4")
+    fun playAudioPreview_standaloneUsesAppContextFocusBoostRestoreAndHandlesDisposalRace_tstTrk065_4() {
+        val mockActivityContext = mockk<Context>(relaxed = true)
+        val mockAppContext = mockk<Context>(relaxed = true)
+        every { mockActivityContext.applicationContext } returns mockAppContext
+
+        val previewAudioManager = mockk<AudioManager>(relaxed = true)
+        every { previewAudioManager.getStreamVolume(AudioManager.STREAM_MUSIC) } returns 3
+        every { previewAudioManager.getStreamMaxVolume(AudioManager.STREAM_MUSIC) } returns 15
+        every { previewAudioManager.requestAudioFocus(any<AudioFocusRequest>()) } returns AudioManager.AUDIOFOCUS_REQUEST_GRANTED
+
+        val previewHandler = mockk<Handler>(relaxed = true)
+        val previewRestoreSlot = slot<Runnable>()
+        every { previewHandler.postDelayed(capture(previewRestoreSlot), any()) } returns true
+
+        val previewSynth = mockk<RadarAudioSynthesizer>(relaxed = true)
+        every { previewSynth.audioAttributes } returns RadarAudioSynthesizer.createAudioAttributes()
+        every { previewSynth.isHeadphonesOrBluetoothConnected() } returns false
+
+        var capturedSynthCtx: Context? = null
+        var capturedAmCtx: Context? = null
+        RadarAlertManager.previewAudioManagerProvider = { ctx ->
+            capturedAmCtx = ctx
+            previewAudioManager
+        }
+        RadarAlertManager.previewSynthesizerFactory = { ctx, _ ->
+            capturedSynthCtx = ctx
+            previewSynth
+        }
+        RadarAlertManager.previewHandlerProvider = { previewHandler }
+
+        val previewConfig = TuningConfig(
+            radarAudioRoute = RadarAudioRoute.FORCE_SPEAKER,
+            radarSpeakerBoost = true,
+            radarAlertVolume = 90
+        )
+
+        // 1. Standalone preview (activeInstance == null) binds strictly to applicationContext and boosts + ducks
+        RadarAlertManager.activeInstance = null
+        RadarAlertManager.playAudioPreview(mockActivityContext, RadarAudioPreviewType.CENTERED, previewConfig)
+
+        assertSame("Synthesizer must receive applicationContext, never Activity", mockAppContext, capturedSynthCtx)
+        assertSame("AudioManager lookup must receive applicationContext", mockAppContext, capturedAmCtx)
+        verify(exactly = 1) { previewAudioManager.requestAudioFocus(any<AudioFocusRequest>()) }
+        verify(exactly = 1) { previewAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 14, 0) }
+        verify(exactly = 1) { previewSynth.playApproach(any(), eq(RadarAudioRoute.FORCE_SPEAKER)) }
+        assertTrue("Preview restore runnable must be scheduled", previewRestoreSlot.isCaptured)
+
+        // 2. Executing 350ms restore runnable restores volume and abandons audio focus
+        previewRestoreSlot.captured.run()
+        verify(exactly = 1) { previewAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0) }
+        verify(exactly = 1) { previewAudioManager.abandonAudioFocusRequest(any()) }
+
+        // 3. releasePreviewSynthesizer() mid-boost immediately restores volume, abandons focus, and closes synth
+        RadarAlertManager.playAudioPreview(mockActivityContext, RadarAudioPreviewType.FAST, previewConfig)
+        RadarAlertManager.releasePreviewSynthesizer()
+        verify(exactly = 2) { previewAudioManager.setStreamVolume(AudioManager.STREAM_MUSIC, 3, 0) }
+        verify(exactly = 1) { previewSynth.close() }
+
+        // 4. previewGeneration disposal race: releasePreviewSynthesizer() during synthesis closes stale synth & skips playback
+        val racedSynth = mockk<RadarAudioSynthesizer>(relaxed = true)
+        every { racedSynth.audioAttributes } returns RadarAudioSynthesizer.createAudioAttributes()
+        RadarAlertManager.previewSynthesizerFactory = { _, _ ->
+            RadarAlertManager.releasePreviewSynthesizer()
+            racedSynth
+        }
+        RadarAlertManager.playAudioPreview(mockActivityContext, RadarAudioPreviewType.CENTERED, previewConfig)
+        verify(exactly = 1) { racedSynth.close() }
+        verify(exactly = 0) { racedSynth.playApproach(any(), any()) }
     }
 }
