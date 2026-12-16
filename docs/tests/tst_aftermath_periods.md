@@ -1,7 +1,7 @@
 # Living Test Specification: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-TST-PERIODS`  
-**Version**: 1.0.122  
+**Version**: 1.0.124  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Tests**: 100
+**Total Tests**: 101
 
 ---
 
@@ -1839,6 +1839,28 @@
 
 ---
 
+### TST-WKO-045: **Cadence- and Movement-Aware Retroactive Pause Filtering Verification Suite** (`ATT-10559`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Requirement(s)**: `REQ-WKO-045` (`REQ-WKO-045.1`–`REQ-WKO-045.3`)
+- **Component**: `SampleGapPauseDetector.kt`, `WorkoutPauseModelsAndDetectorTest.kt`, `WorkoutPauseRepositoryTest.kt`
+- **Jira**: `ATT-10559`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Verification Evidence**:
+  - `WorkoutPauseModelsAndDetectorTest` (`12/12` PASS, incl. `testSampleGapPauseDetector_smartRecordedGpxContinuousRun7To9s_emitsZeroPauses_TST_WKO_045_1`, `testSampleGapPauseDetector_smartRecordedGpx5sCadence_emitsZeroPauses_TST_WKO_045_1`, `testSampleGapPauseDetector_smartRecordedGpxWith120sWaterBreak_emitsSingle120sPause_TST_WKO_045_1`, `testSampleGapPauseDetector_smartRecordedHaversineFallbackWhenDistanceNull_TST_WKO_045_1`, `testSampleGapPauseDetector_standard1HzGenuine6To15sPause_detectedCleanly_TST_WKO_045_2`, `testSampleGapPauseDetector_explicitClockSplitAlwaysDetectedOnSparseCadence_TST_WKO_045_2`, `testSampleGapPauseDetector_edgeCasesZeroOneSamplesMissingCoordsAndStationaryJitter_TST_WKO_045_3`)
+  - `WorkoutPauseStatisticsTest` (`6/6` PASS) & `WorkoutPauseRepositoryTest` (`6/6` PASS, incl. `testGetPausesForWorkout_sparseGpxFallbackSuppresses7To9sIntervalsAndKeepsWaterBreak_TST_WKO_045_1`) — `24/24` PASS (`0` failures, `0` skipped)
+- **Test Description**:
+  1. *Smart-Recorded Sparse GPX Stream & Genuine Stationary Break (`TST-WKO-045.1` — `WorkoutPauseModelsAndDetectorTest`, `WorkoutPauseRepositoryTest`)*:
+     • Verify a smart-recorded `7–9 s` GPX stream with continuous running movement (`~3 m/s`, `21–27 m` per interval, `timeTotalSec == null` and equal `timeTotalSec == timeActiveSec`) yields `0` false pauses; verify a `7–9 s` stream with one `120 s` stationary water break (`0–5 m` displacement) emits strictly `1` `UNKNOWN` pause (`durationSec = 120`, exact raw wall-clock bounds), including repository fallback in `WorkoutPauseRepositoryTest` and geodesic Haversine fallback when `distanceM` is null.
+  2. *1-Hz Pause Regression Parity & Explicit Clock-Split Precedence (`TST-WKO-045.2` — `WorkoutPauseModelsAndDetectorTest`)*:
+     • Verify standard 1-Hz recordings with genuine `6–15 s` stationary or missing-coordinate gaps still detect pauses cleanly (`REQ-WKO-042.3`); verify explicit clock-split gaps (`deltaTotal - deltaActive > 0`) are always detected regardless of nominal cadence or movement.
+  3. *Edge Cases & GPS Jitter Discrimination (`TST-WKO-045.3` — `WorkoutPauseModelsAndDetectorTest`)*:
+     • Verify `0` and `1` samples return empty, missing coordinates/distance sanitize to `null` coordinates without crash, and `< 5 m` stationary GPS jitter over `7 s` emits a pause on a 1-Hz recording while returning `0` pauses on a `7–9 s` sparse recording.
+
+---
+
 ### TST-HRV-055: **Morning Check Bedtime & Wake-up Sleep Input, Smart Defaults, Health Connect Prefill & SQLite v4 Migration Suite** (`ATT-9971`, `ATT-10003`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-HRV-055` (`REQ-HRV-055.1`–`REQ-HRV-055.5`)
@@ -2064,3 +2086,5 @@
 | `1.0.120` | 2026-12-14 | Lane 3 Author (`ATT-10484`, `--as agent1`) | `ATT-10484` | Refined and verified (`[Verified]`) `TST-PER-052` (added `TST-PER-052.6` and registered `WorkoutMultiSourceSampleDiscoveryTest.kt`, `SingleSourceAttributionUiTest.kt`, and `TrackOnMapAftermathViewModelTest.kt` in `Component:`) with verbatim `@Tst("TST-PER-052.6")` method citations across `WorkoutMultiSourceSampleDiscoveryTest` (`4/4`), `WorkoutRepositoryTelemetryTest` (`22/22`, incl. trackless non-GPS table), `SingleSourceAttributionUiTest` (`6/6`, incl. visible `SPEED_PACE` `PACE -> SPEED` attribution), `TelemetryMetricGraphMultiSourceUiTest` (`2/2`), `AftermathExtendedTelemetryChartsTest` (`6/6`), `ChartHeaderInlineAlignmentUiTest` (`5/5`), `ElevationProfileOverlayTest` (`5/5`), `TrackOnMapAftermathViewModelTest` (`16/16`, incl. trackless propagation & `!isSameWorkout` reset), `TranslationParityTest` (`12/12`), and `ArchitectureConformanceContractTest` (`16/16`) — `94/94` PASS (`0` fail, `0` err, `0` skip), live `emulator-5554` (`APP_PID=6426`, `CRASH_LOG_LEN=0`), 3 `Rule 8.5` PNGs audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10484/`). |
 | `1.0.121` | 2026-12-15 | Lane 3 Author (`ATT-10520`, `--as agent1`) | `ATT-10520` | Extended and verified (`[Verified]`) `TST-PER-041.4` with 5 `@Tst("TST-PER-041")` methods in `AthleteProfileViewModelHrvTest` (`18/18` PASS) verifying `PowerPhysiologyCalculator.resolveWorkoutTrainingLoad()` parity, `0.0` load for non-power/HR/RPE walks, sport-specific `hrTSS`, RPE-only `calculateRpeTss`, exact day-by-day `pmcSummaryFlow` parity, and reactive threshold recomputation (`FTP`/`HR_REST`/`HR_MAX`/`LTHR`) alongside `PowerPhysiologyCalculatorTest` (`22/22`) and dependent `AthleteProfile*` / reflection / navigation suites, `:app:detekt` `0` issues, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10520/`. |
 | `1.0.122` | 2026-12-15 | Lane 2 Author (`ATT-10581`, `--as agent1`) | `ATT-10581` | Extended and verified (`[Verified]`) `TST-PER-052.6` with `@Tst("TST-PER-052.6")` methods for `HRV_DFA_A1` & `HRV_RMSSD` across `WorkoutMultiSourceSampleDiscoveryTest` (`5/5`), `WorkoutRepositoryTelemetryTest` (`23/23`), and `SingleSourceAttributionUiTest` (`10/10`) — `38/38` PASS (`0` fail, `0` skip), compressed `Rule 8.5` PNG (`720x552`, `66 KB`) audited via `read_file`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10581/`). |
+| `1.0.123` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Added `[Planned]` `TST-WKO-045` (`.1`–`.3`, symmetric with `REQ-WKO-045`) covering smart-recorded `7–9 s` continuous GPX suppression (`0` false pauses), `120 s` stationary break detection (`1` pause), `1-Hz` `6–15 s` pause preservation, explicit clock-split precedence, missing-coords/0-1 sample edge cases, and `< 5 m` GPS jitter discrimination (`N/A - 0 string changes`). |
+| `1.0.124` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Promoted `TST-WKO-045` (`.1`–`.3`) to `[Verified]` with verbatim `TestClass#testMethod` citations across `WorkoutPauseModelsAndDetectorTest` (`12/12`), `WorkoutPauseStatisticsTest` (`6/6`), and `WorkoutPauseRepositoryTest` (`6/6`) — `24/24` PASS (`0` fail, `0` skip, `0` new warnings). |

@@ -1,7 +1,7 @@
 # Living Requirements: Post-Workout Analytics & Periods
 
 **Document ID**: `DOC-REQ-PERIODS`  
-**Version**: 1.0.111  
+**Version**: 1.0.113  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `aftermath_periods`  
 **Prefixes**: `PER`, `PERF`, `RAD`, `SPT`  
 **Scope**: Post-workout analytics, period statistics, zone distributions, graphs and visual scrubbers.  
-**Total Requirements**: 91
+**Total Requirements**: 92
 
 ---
 
@@ -2600,6 +2600,34 @@
 
 ---
 
+### REQ-WKO-045: Cadence- and Movement-Aware Retroactive Pause Filtering for Sparse and Smart-Recorded Sample Streams (`ATT-10559`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-WKO-045`
+- **System Requirement(s)**: Derived (SW-only) refining `REQ-WKO-042.3` under `SYSREQ-TRK-001` and `SYSREQ-TRK-006` (retroactive pause filtering for sparse GPX/FIT/TCX sample streams without external hardware, RF, or SQLite schema changes)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SampleGapPauseDetector.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Smart-recorded and sparse GPX/FIT/TCX imports often record trackpoints at `7–9 s` intervals without `TIME_TOTAL`/`TIME_ACTIVE`; applying a fixed 1-Hz `> 5–6 s` threshold flags every continuous moving interval as a pause (`ATT-10559`), while ERTS 1-Hz segmentation (`REQ-FIL-045.1`) must remain untouched.
+- **Description**:
+  1. *Explicit Clock-Split Pause Preservation (`REQ-WKO-045.1`)*: Whenever consecutive samples carry valid `timeTotalSec` and `timeActiveSec` readings whose difference `deltaTotal - deltaActive` is strictly positive (`>= 1 s`) on a flagged gap, retroactive pause detection SHALL emit an `UNKNOWN` pause with duration `deltaTotal - deltaActive` regardless of nominal sampling cadence or spatial displacement.
+  2. *Sparse Cadence & Continuous-Movement Filtering (`REQ-WKO-045.2`)*: When explicit clock-split divergence is absent (`timeTotalSec`/`timeActiveSec` missing or equal), retroactive pause detection SHALL suppress false pause markers on normal sparse/smart-recorded sampling intervals (`nominalCadenceSec >= 3.0 s` with raw interval `< max(5.0 s, 3.0 * nominalCadenceSec)`) and on intervals exhibiting continuous moving speed (`impliedSpeedMps >= 0.8 m/s` from cumulative distance or geodesic Haversine fallback), while continuing to detect genuine stationary or missing-coordinate `>= 6 s` pauses on 1-Hz streams and genuine stationary breaks (`>= max(5.0 s, 3.0 * nominalCadenceSec)`) on sparse streams.
+  3. *Raw Wall-Clock Pause Bounds (`REQ-WKO-045.3`)*: When both endpoints of a non-clock-split genuine pause carry strictly increasing `wallTimestampMs`, retroactive pause detection SHALL compute pause start, end, and whole-second duration from the raw wall timestamps rather than compacted 1-Hz timestamps, returning an empty list for fewer than two samples and `null` coordinates when neither endpoint carries a valid non-Null-Island GPS fix.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a smart-recorded GPX sample stream with `7–9 s` intervals and continuous running movement (`~3 m/s`, `21–27 m` per interval) and absent/equal `timeTotalSec`/`timeActiveSec`, *When* retroactive pause detection runs, *Then* `0` false pauses are emitted.
+  • *Given* a smart-recorded GPX stream (`7–9 s` nominal cadence) containing one `120 s` stationary water break (`0–5 m` displacement), *When* retroactive pause detection runs, *Then* strictly `1` `UNKNOWN` pause (`durationSec = 120`) is emitted.
+  • *Given* a standard 1-Hz recording containing a genuine `6–15 s` stationary or missing-coordinate pause gap, *When* retroactive pause detection runs, *Then* the pause is detected cleanly without regression on `REQ-WKO-042.3`.
+  • *Given* consecutive samples with explicit clock-split `deltaTotal - deltaActive > 0`, *When* retroactive pause detection runs on either 1-Hz or sparse cadence, *Then* the pause is always detected with `durationSec = deltaTotal - deltaActive`.
+  • *Given* `0` or `1` samples, stationary GPS jitter (`< 5 m` over `7 s` on 1-Hz vs. sparse cadence), or missing coordinates/distance, *When* retroactive pause detection runs, *Then* `0`/`1` returns empty, 1-Hz stationary jitter detects a pause while sparse `7 s` cadence jitter does not, and missing coordinates sanitize safely to `null`.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  1. *Original Requirement ID & Target*: Net-new `REQ-WKO-045` refining `REQ-WKO-042.3` (`SampleGapPauseDetector.kt`) alongside `REQ-FIL-045.1` (`ErtsPostWorkoutRecomputer.kt`).
+  2. *Historical Origin & Commit Trace*: `ATT-9895` (`c33c2601`) added `SampleGapPauseDetector` delegating directly to `ErtsPostWorkoutRecomputer.reconstructTimingWithPauses()` (`ATT-9242`) for DRY pause-gap detection.
+  3. *Root Reason for Existing Formulation*: `ErtsPostWorkoutRecomputer` partitions 1-Hz EKF/RTS smoothing at `> 5–6 s` gaps so Kalman covariance does not drift during dropouts or stops.
+  4. *Preservation of Core Invariants*: Leaves `ErtsPostWorkoutRecomputer.kt` and `REQ-FIL-045.1`–`.3` untouched; preserves `WorkoutPauseRepository` explicit-over-retroactive precedence (`REQ-WKO-042.3`), zero DB/Cursor getters, and 1-Hz pause detection.
+
+---
+
 ### REQ-HRV-055: Morning Check Sleep Duration Input via Bedtime & Wake-up Time with Smart Defaults & SQLite v4 Persistence (`ATT-9971`, refined in `ATT-10003`) [Verified]
 - **System Requirement(s)**: Derived (SW-only) extending `SYSREQ-TRK-012` (morning HRV sleep bedtime/wake-up capture & SQLite v4 persistence)
 - **Target Release**: `V5.0.0`
@@ -2843,3 +2871,5 @@
 | `1.0.109` | 2026-12-14 | Lane 1 Author (`ATT-10473`, `--as agent1`) | `ATT-10473` | Refined and verified (`[Verified]`) `REQ-SPT-007.5`: replaced 120-point linear scatter footprint with all-workout distance-adaptive clustering (`SportingJourneySpatialQueries`, zero dropped outliers across `2,500+` local + `9,420 km` trip), Home/median-centroid anchor, true max-radius header pill, square 1:1 logarithmic Polar Compass Canvas (`SportingJourneyPolarRadarCanvas`, `SportingJourneyPolarRadarMath`), `◀`/`▶` stepper readout (`OpenInNew` workout drill-down), *Heimrevier-Spektrum* bar + interactive 2×2 zone chips (hiding empty outer zones, zero wrapping at `360.dp @ 130%`), *Lieblingsstrecke* `NavRoutes.locations(clusterId)` cluster navigation (`SportingJourneyScreen`, `ATrainingTrackerApp`), and 9-locale parity (`65/65` targeted/UI/parity/theme/architecture PASS, `:app:detekt` `0` issues, `0` Kotlin warnings on touched files, 5 `Rule 8.5` PNGs audited via `read_file`). |
 | `1.0.110` | 2026-12-14 | Lane 3 Author (`ATT-10484`, `--as agent1`) | `ATT-10484` | Refined and verified (`[Verified]`) `REQ-PER-044` (added `REQ-PER-044.6` and aligned `.1`–`.5` with `REQ-PRO-161` Q1–Q5 atomicity) to display a compact non-interactive single-source sensor attribution pill (`SingleSourceAttributionPill` + `LocalSingleSourceNames` in `TelemetryOverlayComponents.kt`, `FlowRow` in `ChartHeaderRow`, read by `TelemetryMetricGraph.kt`/`ElevationProfile.kt`, provided by all 5 Aftermath detail hosts) when exactly 1 named source exists (`WorkoutMultiSourceSampleDiscovery.resolveSingleSourceName`/`discoverSingleSourceNames`/`resolveSingleSourceNames`) while preserving `0`-source omission and `>= 2`-source interactive overlays (`94/94` PASS across 10 targeted suites, 9/9 locales, all 4 LoC ceilings intact, live `emulator-5554` `APP_PID=6426` `CRASH_LOG_LEN=0`, 3 `Rule 8.5` PNGs audited via `read_file`). |
 | `1.0.111` | 2026-12-15 | Lane 2 Author (`ATT-10581`, `--as agent1`) | `ATT-10581` | Extended and verified (`[Verified]`) `REQ-PER-044` (`.2`, `.3`, `.6`) for `HRV_DFA_A1` and `HRV_RMSSD` single-source attribution (`[● Polar H10]`) and multi-source overlay discovery (`OVERLAY_SENSOR_MAPPINGS` + `TelemetryChartStack` `overlaySeries`/`unit` forwarding; `38/38` PASS across `WorkoutMultiSourceSampleDiscoveryTest` `5/5`, `WorkoutRepositoryTelemetryTest` `23/23`, `SingleSourceAttributionUiTest` `10/10`; `Rule 8.5` PNG audited via `read_file`). |
+| `1.0.112` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Added `[Planned]` `REQ-WKO-045` (`.1`–`.3`, `REQ-PRO-161` `Q1`–`Q5` compliant, refining `REQ-WKO-042.3` with Chesterton's Fence preserving `ErtsPostWorkoutRecomputer` / `REQ-FIL-045.1`) for cadence- and movement-aware retroactive pause filtering on sparse/smart-recorded GPX/FIT/TCX sample streams (`N/A - 0 string changes`). |
+| `1.0.113` | 2026-12-16 | Lane 3 Author (`ATT-10559`, `--as agent1`) | `ATT-10559` | Promoted `REQ-WKO-045` (`.1`–`.3`) to `[Verified]` following implementation in `SampleGapPauseDetector.kt`, `24/24` targeted unit tests PASS (`WorkoutPauseModelsAndDetectorTest` `12/12`, `WorkoutPauseStatisticsTest` `6/6`, `WorkoutPauseRepositoryTest` `6/6`, `0` compiler warnings on modified files), and `N/A - 0 string changes`. |
