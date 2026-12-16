@@ -6,6 +6,7 @@ Regression unit tests for tools/jira_util.py weekly Schicht rollup ISO-week rout
 import io
 import json
 import os
+import re
 import subprocess
 import sys
 import tempfile
@@ -2246,32 +2247,59 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
             self.assertIn(domain, mock_create.call_args.kwargs["summary"])
             self.assertIn(f"`{domain}` ({target_path})", mock_create.call_args.kwargs["description"])
 
+            # Once the first UNREVIEWED slice rotates to PENDING/AUDITED, exact rotation advances to segments & climbs
+            with open(matrix_file, "w", encoding="utf-8") as f:
+                f.write(
+                    "| Subsystem Domain | Target Path(s) | Last Audited Date | Audited Commit SHA | Gemini Model | Claude Model | Status | Active / Next Target |\n"
+                    "| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |\n"
+                    "| `tracker/` | `app/src/main/java/com/atrainingtracker/trainingtracker/tracker/` | 2026-11-30 | `597e2032` | Gemini 4 Neon High | Claude Sonnet 5.5 High | `AUDITED` | - |\n"
+                    "| `exporter, cloud & onlinecommunities` | `app/src/main/java/com/atrainingtracker/trainingtracker/exporter/`, `app/src/main/java/com/atrainingtracker/trainingtracker/cloud/`, `app/src/main/java/com/atrainingtracker/trainingtracker/onlinecommunities/` | 2026-12-06 | `3241b367` | Gemini 4 Neon High | PENDING / EXTERNAL HANDOFF REQUIRED | `PENDING / EXTERNAL HANDOFF REQUIRED` | - |\n"
+                    "| `segments & climbs` | `app/src/main/java/com/atrainingtracker/trainingtracker/segments/`, `app/src/main/java/com/atrainingtracker/trainingtracker/climbs/` | - | - | - | - | `UNREVIEWED` | `NEXT` |\n"
+                )
+            rotated_domain, rotated_path, rotated_status = jira_util.get_next_review_subsystem(matrix_path=matrix_file)
+            self.assertEqual(rotated_domain, "segments & climbs")
+            self.assertEqual(rotated_status, "UNREVIEWED")
+            self.assertEqual(
+                jira_util.parse_coverage_matrix_paths(rotated_path),
+                [
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/segments/",
+                    "app/src/main/java/com/atrainingtracker/trainingtracker/climbs/",
+                ],
+            )
+
     @tst("TST-PRO-095.2")
     def test_live_coverage_matrix_full_package_coverage_and_no_overlaps(self):
         matrix_path = os.path.join(REPO_ROOT, "docs", "engineering", "code_reviews", "coverage_matrix.md")
         rows = jira_util.parse_coverage_matrix_rows(matrix_path=matrix_path, repo_root=REPO_ROOT)
         self.assertGreaterEqual(len(rows), 15)
 
+        by_domain = {r["domain"]: r for r in rows}
         next_domain, next_path, next_status = jira_util.get_next_review_subsystem(
             matrix_path=matrix_path, repo_root=REPO_ROOT
         )
+        self.assertIsInstance(next_domain, str)
+        self.assertTrue(next_domain.strip(), "get_next_review_subsystem() returned empty domain")
+        self.assertIn(next_domain, by_domain, f"Returned domain {next_domain!r} not present in live matrix")
+        self.assertTrue(next_path.strip(), "get_next_review_subsystem() returned empty target_path")
+        self.assertNotIn("`", next_path)
+        self.assertEqual(next_path, by_domain[next_domain]["target_path"])
+
+        # Priority invariant: UNREVIEWED -> oldest AUDITED_GEMINI_ONLY / PENDING* -> oldest AUDITED
         unreviewed_rows = [r for r in rows if r["status"] == "UNREVIEWED"]
         incomplete_rows = [
             r for r in rows
-            if r["status"] == "AUDITED_GEMINI_ONLY" or r["status"].startswith("PENDING")
+            if jira_util.is_claude_completion_eligible_status(r["status"])
         ]
         if unreviewed_rows:
             expected_row = unreviewed_rows[0]
         elif incomplete_rows:
-            expected_row = min(incomplete_rows, key=lambda r: r["last_date"])
+            expected_row = min(incomplete_rows, key=lambda r: jira_util._parse_review_date_for_sort(r["last_date"]))
         else:
             audited_rows = [r for r in rows if r["status"] == "AUDITED"] or rows
-            expected_row = min(audited_rows, key=lambda r: r["last_date"])
+            expected_row = min(audited_rows, key=lambda r: jira_util._parse_review_date_for_sort(r["last_date"]))
         self.assertEqual(next_domain, expected_row["domain"])
         self.assertEqual(next_status, expected_row["status"])
-        self.assertNotIn("`", next_path)
 
-        by_domain = {r["domain"]: r for r in rows}
         for required_domain in (
             "tracker/",
             "banalservice/",
@@ -2288,16 +2316,24 @@ class TestAtt10094CoverageMatrixConsolidation(unittest.TestCase):
         ):
             self.assertIn(required_domain, by_domain, f"Missing matrix row: {required_domain}")
 
-        # Preserve historical audit status/date/SHA metadata
-        self.assertEqual(by_domain["tracker/"]["status"], "AUDITED")
-        self.assertEqual(by_domain["tracker/"]["last_date"], "2026-11-30")
-        self.assertEqual(by_domain["tracker/"]["last_sha"], "597e2032")
-        self.assertEqual(by_domain["banalservice/"]["status"], "AUDITED")
-        self.assertEqual(by_domain["banalservice/"]["last_sha"], "8bc972cf")
-        self.assertEqual(by_domain["database/"]["status"], "AUDITED_GEMINI_ONLY")
-        self.assertEqual(by_domain["repositories/"]["status"], "AUDITED_GEMINI_ONLY")
-        self.assertEqual(by_domain["ui/tracking/"]["status"], "AUDITED_GEMINI_ONLY")
-        self.assertEqual(by_domain["ui/aftermath/"]["status"], "AUDITED_GEMINI_ONLY")
+        # Verify structural metadata invariants on all live matrix rows without pinning mutable live state
+        for row in rows:
+            if row["status"] != "UNREVIEWED":
+                self.assertRegex(
+                    row["last_date"],
+                    r"^\d{4}-\d{2}-\d{2}$",
+                    f"Row {row['domain']} missing ISO Last Audited Date: {row['last_date']!r}",
+                )
+                self.assertRegex(
+                    row["last_sha"],
+                    r"^[0-9a-fA-F]{7,40}$",
+                    f"Row {row['domain']} missing Audited Commit SHA: {row['last_sha']!r}",
+                )
+                self.assertNotIn(row["gemini_model"], ("", "-"))
+                self.assertNotIn(row["claude_model"], ("", "-"))
+                if row["status"] == "AUDITED":
+                    self.assertFalse(row["claude_model"].startswith("SKIPPED"))
+                    self.assertFalse(row["claude_model"].startswith("PENDING"))
 
         # S-04: Exact non-overlapping ui/ subdirectories
         self.assertEqual(
