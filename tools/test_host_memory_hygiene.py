@@ -58,6 +58,14 @@ def _create_fake_proc(proc_dir: str, processes: list[dict], mem_available_kib: i
             fh.writelines(status_lines)
 
 
+def _parse_governance_version(gov_text: str) -> tuple[int, int, int]:
+    """Parse the **Version**: X.Y.Z semver header from aspice_governance.md."""
+    ver_match = re.search(r"^\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)\b", gov_text, re.MULTILINE)
+    if ver_match is None:
+        raise ValueError("Missing **Version**: X.Y.Z header in aspice_governance.md")
+    return tuple(int(part) for part in ver_match.groups())
+
+
 def _write_state(path: str, payload: object) -> None:
     with open(path, "w", encoding="utf-8") as fh:
         if isinstance(payload, str):
@@ -754,9 +762,8 @@ class TestHostMemoryHygiene(unittest.TestCase):
 
         with open(os.path.join(REPO_ROOT, ".agents", "rules", "aspice_governance.md"), "r", encoding="utf-8") as fh:
             gov = fh.read()
-        ver_match = re.search(r"\*\*Version\*\*:\s*(\d+)\.(\d+)\.(\d+)", gov)
-        self.assertIsNotNone(ver_match, "Missing **Version**: X.Y.Z header in aspice_governance.md")
-        ver_tuple = tuple(int(part) for part in ver_match.groups())
+        ver_tuple = _parse_governance_version(gov)
+        self.assertGreaterEqual(ver_tuple, (1, 0, 41), f"Expected aspice_governance.md >= 1.0.41, got {ver_tuple}")
         self.assertGreaterEqual(ver_tuple, (1, 0, 44), f"Expected aspice_governance.md >= 1.0.44, got {ver_tuple}")
         self.assertIn("host_memory_hygiene.py", gov)
         self.assertIn("ATT-10350", gov)
@@ -765,6 +772,34 @@ class TestHostMemoryHygiene(unittest.TestCase):
             inv = fh.read()
         self.assertIn("host_memory_hygiene.py", inv)
         self.assertIn("2026-12-06/07", inv)
+
+    @tst("TST-PRO-150.5")
+    def test_governance_semver_parsing_and_minimum_version_edges(self):
+        """Verify numeric semver tuple comparison >= (1, 0, 41) handles future releases and rejects older/invalid headers."""
+        min_version = (1, 0, 41)
+        for ver_str, expected in (
+            ("1.0.41", (1, 0, 41)),
+            ("1.0.42", (1, 0, 42)),
+            ("1.0.53", (1, 0, 53)),
+            ("1.0.100", (1, 0, 100)),
+            ("1.1.0", (1, 1, 0)),
+            ("2.0.0", (2, 0, 0)),
+        ):
+            parsed = _parse_governance_version(f"# Header\n\n**Version**: {ver_str}  \n")
+            self.assertEqual(expected, parsed)
+            self.assertGreaterEqual(parsed, min_version)
+
+        for old_ver_str, expected in (
+            ("1.0.40", (1, 0, 40)),
+            ("1.0.9", (1, 0, 9)),
+            ("0.9.99", (0, 9, 99)),
+        ):
+            parsed = _parse_governance_version(f"# Header\n\n**Version**: {old_ver_str}  \n")
+            self.assertEqual(expected, parsed)
+            self.assertLess(parsed, min_version)
+
+        with self.assertRaises(ValueError):
+            _parse_governance_version("# Header without version\n")
 
     def test_att_10517_origin_develop_lag_threshold_warning_and_fail_open_jira_alert(self):
         """ATT-10517 AC2: Emit origin/develop lag warning + deduplicated PO alert only when ahead > 50, always exiting 0."""
