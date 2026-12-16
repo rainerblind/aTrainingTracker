@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.25  
+**Version**: 1.0.27  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 9
+**Total Tests**: 10
 
 ---
 
@@ -197,6 +197,22 @@
 
 ---
 
+### TST-FIL-090: **Anti-Aliased 1-Hz World Yaw-Rate Latch Replay Parity & Bounded RTS-Bridged Canopy-Gap Reconciliation Verification Suite (`ATT-10566`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10566` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-090` (`REQ-FIL-090.1`–`REQ-FIL-090.3`)
+- **Component**: `WorldYawRateLatchIntegrator.kt`, `AttFusedCarriageCoordinator.kt`, `ExtendedRtsOdometrySmoother.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-090.*")`)**:
+  - `WorldYawRateLatchIntegratorTest#testStrideBeatAntiAliasingExactIntervalOutageFallbackAndNonFiniteGuards_tstFil090_1`
+  - `WorldYawRateLatchIntegratorTest#testNonFiniteWindowAndInvalidSampleGuardsPreserveRingEviction_tstFil090_1`
+  - `ExtendedRtsOdometrySmootherTest#testBoundedBracketedCanopyGapReconciliationAndExclusionMatrix_tstFil090_2`
+  - `OfflineTelemetryReplayHarnessTest#replay_strideBeatYawAntiAliasingAndCanopyBridgedCorpus_tstFil090_3`
+- **Test Description**:
+  1. *Shared Pure-Kotlin 512-Slot Ring & Exact Interval Yaw-Rate Latch Parity (`TST-FIL-090.1` — `WorldYawRateLatchIntegratorTest`, `AttFusedDeviceTest`)*: Verify 50-Hz `1.34 Hz` `±2.0 rad/s` stride-periodic torso yaw is anti-aliased to `RMS < 0.20 rad/s` under `1.25 s` `RUN_WAIST_HIP` windowing while `<= 1.05 s` (`BIKE_HANDLEBAR`) preserves exact zero-lag `intervalYawRad / intervalDurationSec`, pre-GNSS ring emission, `1,500 ms` GNSS-outage bucket fallback, `0.05 s` minimum latch duration, non-finite `targetWindowSec` eviction preservation, non-finite/non-positive `dt` guards, `reset()`, and full `REQ-FIL-069` parity across `AttFusedDeviceTest`.
+  2. *Bounded (`<= 60 s`) RTS-Bridged Canopy-Gap Reconciliation & Exclusion Matrix (`TST-FIL-090.2` — `ExtendedRtsOdometrySmootherTest`)*: Verify moving `RUN_WAIST_HIP` segments with `45%` bracketed `25–45 m` canopy gaps (`10–45 s <= 60 s`) and `-12%` Doppler reconcile within `<= 2.0%` of smoothed 5-s Haversine while strictly excluding gaps `> 60 s`, post-stationary gaps (`TST-FIL-077.1`), discontinuity-bordered gaps, open-ended leading/trailing tails, `WALKING_TRANSITION` coarse multipath, and wheel/foot-pod segments, keeping direct `smoothSnapshots()` unchanged.
+  3. *Synthetic Stride-Beat Aliasing & Real-Ride Multi-Session Corpus Verification + Contracts (`TST-FIL-090.3` — `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Verify always-on synthetic 50-Hz hip-belt `1.34 Hz` `±2.2 rad/s` stride-sway canopy replay stays snaking-free within `<= 3%` of ground truth; verify archived `2026-12-12_135458` lands in `8,800..9,150 m` (fixing `9,412.59 m`), `#47` (`2026-12-02_190618`) in `5,060..5,560 m`, `2026-12-07_173436` in `7,156..7,656 m`, `2026-12-14_164520` in `8,950 ± 350 m`, `#31` in `1,767..2,067 m`, `2026-11-30_060556` Corner 1, and `2026-12-11_164256` (`0.0 m` outage standstill); verify LoC ceilings, `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0`), and synced `fusion_ekf.md` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -227,3 +243,5 @@
 | `1.0.23` | 2026-12-15 | Lane 2 Author (`ATT-10483`, `--as agent1`) | `ATT-10483` | Promoted `TST-FIL-089` (`.1`–`.3`) to `[Verified]` with `4` passing `@Tst("TST-FIL-089.*")` methods (`59/59 PASS` across 7 targeted unit/corpus/contract suites: `2026-12-12_135458` `cov=84.4%` / `bias=+0.14%` / `MAE=0.94%` / `leaks=0`, `2026-12-14_164520` `cov=66.7%` / `bias=+0.35%`, `#9` `cov=73.4%` / `bias=-0.61%`, `#8` `cov=95.1%` / `bias=-0.66%` / `MAE=0.79%` / `r=0.633`, `#47` `mean=50.62%`, `#55` `1.94% < 5%`, `#46` `0` leaks) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10483/manifest.json`; `N/A - 0 string changes`). |
 | `1.0.24` | 2026-12-15 | Lane 1 Author (`ATT-10579`, `--as agent1`) | `ATT-10579` | Refined `TST-TRK-105` (`.1`, `.2`, `[Implemented]`) with 2 planned `@Tst` methods covering rear-frame trail-tangent handlebar wobble rejection (`±3–8°` `1–2 Hz`, `24.8°` excursion at `80–125 m`), end-to-end straightaway chatter vs `L2`-only, sharp `R = 20–50 m` curve preservation, `tau`-tip anchoring across `±π`, and short-trail/degenerate-chord fallback (`N/A - 0 string changes`). |
 | `1.0.25` | 2026-12-16 | Lane 1 Author (`ATT-10579`, `--as agent1`) | `ATT-10579` | Promoted `TST-TRK-105` (`.1`–`.4`) to `[Verified]` with both new `@Tst("TST-TRK-105.1")` / `@Tst("TST-TRK-105.2")` methods green (`133/133 PASS` across 6 targeted suites: `RadarPoseTrailBufferTest` `4/4`, `RadarLateralStabilizerTest` `3/3`, `BTLERadarDeviceTest` `76/76`, `AttFusedDeviceTest` `31/31`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `:app:detekt` `0`; `0` new Kotlin warnings) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10579/`; `N/A - 0 string changes`). |
+| `1.0.26` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Added `[Planned]` `TST-FIL-090` (`.1`–`.3`, symmetric with `REQ-FIL-090`, `4` planned `@Tst("TST-FIL-090.*")` methods + existing `TST-FIL-085`/`069`/`077` corpus & contract suites) for shared pure-Kotlin anti-aliased 1-Hz world yaw-rate latch replay parity and bounded (`<= 60 s`) RTS-bridged canopy-gap trajectory reconciliation (`N/A - 0 string changes`). |
+| `1.0.27` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Promoted `TST-FIL-090` (`.1`–`.3`) to `[Verified]` with grounded `WorldYawRateLatchIntegrator.kt` and `4` passing `@Tst("TST-FIL-090.*")` methods across `WorldYawRateLatchIntegratorTest`, `ExtendedRtsOdometrySmootherTest`, and `OfflineTelemetryReplayHarnessTest` (`2026-12-12_135458`: `erts=8,971.8 m` / `live=8,897.2 m`; `2026-12-14_164520`: `erts=8,993.8 m` / `live=8,903.7 m`; `#47`: `erts=5,337.0 m` / `live=5,412.0 m`; `173436`: `erts=7,616.3 m` / `live=7,613.8 m`; `#31`: `erts=1,990.3 m` / `live=1,949.6 m`; `:app:detekt` `0`), plus `AttFusedDeviceTest` and contract suites, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10566/`; `N/A - 0 string changes`). |

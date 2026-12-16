@@ -115,6 +115,7 @@ object ExtendedRtsOdometrySmoother {
     private const val MAX_DOPPLER_GNSS_ACCURACY_METERS = 50.0 // Live ReplayConfig.gnssMaxAccuracyM (REQ-FIL-077.1)
     private const val MAX_TRAJECTORY_SPEED_RATIO = 1.5
     private const val RECONCILIATION_DEADBAND_RATIO = 0.01
+    private const val MAX_BRIDGED_CANOPY_GAP_MS = 60_000L
 
     private fun validAccuracy(s: RawOdometrySample): Double? = s.accuracyMeters?.takeIf { it.isFinite() && it > 0.0 }
 
@@ -414,6 +415,50 @@ object ExtendedRtsOdometrySmoother {
             for (j in 0 until STATE_DIM) ctx.smoothedCovs[k][i][j] = pCurrPost[i][j] + s.cDeltaCovCt[i][j]
         }
         symmetrize5x5(ctx.smoothedCovs[k])
+    }
+
+    private fun isCanopyBlocked(stat: BooleanArray, disc: BooleanArray, wheel: BooleanArray, idx: Int): Boolean =
+        stat[idx] || disc[idx] || wheel[idx]
+    private fun isCanopySpanValid(leftTs: Long, rightTs: Long): Boolean {
+        val noOverflow = leftTs > Long.MAX_VALUE - MAX_BRIDGED_CANOPY_GAP_MS
+        return rightTs > leftTs && (noOverflow || rightTs <= leftTs + MAX_BRIDGED_CANOPY_GAP_MS)
+    }
+    private fun isCanopyInteriorEligible(sample: RawOdometrySample, gatedSpeed: Double, blocked: Boolean): Boolean {
+        val movingSport = sample.carriageMode.isRunningMode() || sample.carriageMode.isCyclingMode()
+        return !blocked && movingSport && gatedSpeed.isFinite() && isDopplerSpeedTrusted(sample)
+    }
+    private fun hasValidCanopyBrackets(
+        samples: List<RawOdometrySample>, stat: BooleanArray, disc: BooleanArray, wheel: BooleanArray,
+        left: Int, right: Int
+    ): Boolean {
+        if (left < 0 || right >= samples.size) return false
+        val clear = !isCanopyBlocked(stat, disc, wheel, left) && !isCanopyBlocked(stat, disc, wheel, right)
+        return clear && isCanopySpanValid(samples[left].timestampMs, samples[right].timestampMs)
+    }
+
+    /** Extends reconciliation across bounded (`<= 60 s`) bracketed running/cycling canopy gaps (`REQ-FIL-090.2`). */
+    private fun expandBracketedCanopyAnchorMask(
+        effectiveSamples: List<RawOdometrySample>, stationaryMask: BooleanArray, discontinuityMask: BooleanArray,
+        wheelSpeedActiveMask: BooleanArray, gatedSpeeds: DoubleArray, gnssAnchoredMask: BooleanArray
+    ): BooleanArray {
+        val n = effectiveSamples.size; val expanded = gnssAnchoredMask.copyOf(); var idx = 0
+        while (idx < n) {
+            if (gnssAnchoredMask[idx]) { idx++; continue }
+            val gStart = idx
+            while (idx < n && !gnssAnchoredMask[idx]) idx++
+            val gEnd = idx - 1
+            val bracketOk = hasValidCanopyBrackets(
+                effectiveSamples, stationaryMask, discontinuityMask, wheelSpeedActiveMask, gStart - 1, gEnd + 1
+            )
+            if (bracketOk && (gStart..gEnd).all { j ->
+                    val blocked = isCanopyBlocked(stationaryMask, discontinuityMask, wheelSpeedActiveMask, j)
+                    isCanopyInteriorEligible(effectiveSamples[j], gatedSpeeds[j], blocked)
+                }
+            ) {
+                for (j in gStart..gEnd) expanded[j] = true
+            }
+        }
+        return expanded
     }
 
     private fun isStepPairFlagged(mask: BooleanArray?, k: Int): Boolean = maskFlag(mask, k) || maskFlag(mask, k - 1)
@@ -863,12 +908,15 @@ object ExtendedRtsOdometrySmoother {
         val maxSpeedEnvelope = computeTransitionSpeedEnvelope(
             effectiveSamples, stationaryMask, discontinuityMask, gatedSpeeds
         )
+        val reconcileAnchorMask = expandBracketedCanopyAnchorMask(
+            effectiveSamples, stationaryMask, discontinuityMask, wheelSpeedActiveMask, gatedSpeeds, gnssAnchoredMask
+        )
         return smoothSnapshotsInternal(
             snapshots, refLat, refLon,
             RtsBackwardMasks(
                 stationaryMask, discontinuityMask, maxSpeedEnvelope,
                 pauseGap = null, wheelActive = wheelSpeedActiveMask,
-                velocityDecoupled = hasDirectSpeed, gnssAnchored = gnssAnchoredMask
+                velocityDecoupled = hasDirectSpeed, gnssAnchored = reconcileAnchorMask
             )
         )
     }
