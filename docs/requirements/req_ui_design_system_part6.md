@@ -1,11 +1,11 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.55  
-**Status**: Approved  
-**Approver**: Rainer Blind (PO)  
+**Version**: 1.0.56  
+**Status**: Reviewed  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
-**Working-Tip-State**: Clean  
+**Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
@@ -13,6 +13,9 @@
 **Total Requirements**: 55
 
 ---
+
+## 1. Athlete Profile, PMC, Zones & Advanced Analytics UI
+*AthleteProfileScreen, PMC range selectors, cardio/power charts, HRV, and workout analytics cards.*
 
 ### REQ-UI-495: AthleteProfileScreen Filter Pill Layout, Decimal Localization, PMC Card Heights & Time-Range Selector [Verified]
 - **Tests**: `TST-UI-495`
@@ -53,371 +56,6 @@
 
 **Invariants**: `Constraints.Infinity` crash prevention per Design Guideline 5.14 via `IntrinsicSize.Min`; complete historical EWMA integrity for CTL/ATL/TSB (slicing post-EWMA); metric input parsing supports both `,` and `.`; 9-language localization parity preserved; 100% test pass rate.
 
-### REQ-UI-496: Navigation Drawer Header Height Compactness & Vertical Clearance Guard [Verified]
-- **Tests**: `TST-UI-496`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `AppNavigationDrawer.kt` (`DrawerHeader`)
-- **Rationale**: In `AppNavigationDrawer.kt`, visual audits (`audit_02_drawer.png`) revealed that the bottom-most navigation entry `Info & Unterstützung` (`drawer__info_support`) is vertically clipped on standard portrait mobile screens, forcing users to scroll the drawer to read the final support/privacy rows. Meanwhile, `DrawerHeader()` allocated an oversized `92.dp + statusBarHeight`, leaving a wide empty band of plain sky above the app branding. Reducing the net header height by 16dp (from `92.dp` to `76.dp`) trims the unneeded top sky while keeping the bottom landscape motif intact (ATT-5839). However, placing the branding row with `bottom = 6.dp` positioned the app icon and blue title directly on top of the dark forest treeline; elevating the branding row into the upper sky area (`bottom = 24.dp`) ensures optimal text contrast against the light sky while keeping the treeline and meadow clear below (ATT-6216).
-- **Description**:
-1. *Compact Header Height Bounding (`REQ-UI-496.1`)*:
-   • In `AppNavigationDrawer.kt`, `DrawerHeader()` SHALL specify a total height of `76.dp + statusBarHeight` (reduced from `92.dp + statusBarHeight`).
-2. *Bottom Landscape Motif Preservation (`REQ-UI-496.2`)*:
-   • The background image `R.drawable.menu_header_background` SHALL remain anchored at `Alignment.BottomCenter` with `ContentScale.FillWidth`, preserving 100% of the meadow, trees, hills, and road landscape motif at the bottom edge while trimming only the empty blue sky at the top.
-3. *Branding Row Sky Placement & Rule 72 Icon Invariant (`REQ-UI-496.3`)*:
-   • The branding row containing the app launcher icon and title SHALL apply `padding(start = 16.dp, end = 16.dp, top = statusBarHeight, bottom = 24.dp)` with `verticalAlignment = Alignment.CenterVertically`, elevating the icon and title into the open sky area above the dark forest treeline.
-   • The Cervélo P3C launcher icon slot SHALL preserve its `46.dp` size and `1.81f` adaptive icon safe-zone scale factor per Rule 72 (`REQ-UI-445.4`), remaining single-line alongside the title without clipping.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-UI-445.4` (*Navigation Drawer Header Recognition & 9-Locale Tier Naming*) and `REQ-UI-159` (*Navigation Drawer*).
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-1083` (legacy header), refined in `ATT-5371` / `ATT-5397` / `ATT-5496` (Cervélo P3C launcher branding), and adjusted in `ATT-5839` (commit `d22358e188150d59fccc929b78015a33d5a365de`) and `ATT-6216`.
-3. *Root Reason for Existing Formulation*: `ATT-5839` specified `bottom = 6.dp` with naive vertical centering within the 76dp net height band, which unintentionally pushed the branding row down into the dark treeline at the bottom of the 4:3 background image.
-4. *Preservation of Core Invariants*: `Alignment.BottomCenter` landscape anchoring, single-line branding layout, `46.dp` icon size, `1.81f` safe-zone scaling, `76.dp + statusBarHeight` overall height bounding (preserving *Info & Unterstützung* clearance), dynamic status bar handling, and 9-language localization parity MUST remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the Navigation Drawer on a standard portrait mobile screen,
-• *When* the drawer is opened,
-• *Then* `DrawerHeader` renders with net height `76.dp` below `statusBarHeight`, and all navigation groups down to and including `Info & Unterstützung` are fully visible without bottom vertical clipping.
-• *Given* `DrawerHeader` with `R.drawable.menu_header_background`,
-• *When* the header is drawn,
-• *Then* `alignment = Alignment.BottomCenter` anchors the bottom landscape artwork (trees, hills, meadow) at the bottom edge, trimming only top sky.
-• *Given* the Navigation Drawer opened in `AppNavigationDrawer`,
-• *When* `DrawerHeader` renders the branding row,
-• *Then* the launcher icon and title are positioned vertically in the open sky area above the dark forest treeline with `bottom = 24.dp` padding, providing clear text contrast against the light sky background.
-• *Given* any supporter tier icon,
-• *When* rendered in `DrawerHeader`,
-• *Then* the launcher icon retains `46.dp` size and `1.81f` scaling without mid-row distortion.
-
-**Invariants**: `Alignment.BottomCenter` preserved; `46.dp` / `1.81f` icon scaling preserved; edge-to-edge status bar padding preserved; *Info & Unterstützung* vertical clearance preserved; 100% test pass rate.
-
-### REQ-UI-497: EditWorkoutScreen Hint Localization, Punctuation Normalization, Label Capitalization & Strava Row Layout Parity [Verified]
-- **Tests**: `TST-UI-497`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `EditWorkoutScreen.kt`, `strings.xml` (all 9 locales)
-- **Rationale**: In `EditWorkoutScreen.kt`, visual audits (`audit_04_einheiten.png`) revealed untranslated lowercase placeholders (`description`, `goal`, `method` in `values-de`), a trailing colon on `R.string.Sport` clashing with borderless floating labels, uncapitalized `stravaUpload` ("hochladen zu Strava"), and a Strava row layout bug where the logo placed before the checkbox turns solid grey (`■`) when disabled due to `tint = Color.Gray` and shifts the checkbox out of vertical alignment with sibling options (`Commute`, `Race`).
-- **Description**:
-1. *Workout Hint Localization & Capitalization (`REQ-UI-497.1`)*:
-   • In `res/values-de/strings.xml`, `hint_workout_description`, `hint_workout_goal`, and `hint_workout_method` SHALL be localized to `Beschreibung`, `Ziel`, and `Methode`.
-   • Across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT), initial letters of workout hint strings SHALL be capitalized to match Title/Sentence Case conventions.
-2. *Sport Punctuation Normalization & Strava Upload Label Capitalization (`REQ-UI-497.2`)*:
-   • `R.string.Sport` SHALL NOT contain trailing colons across any of the 9 locales (e.g. `Sport`, `Deporte`, `スポーツ`, `Desporto`), providing clean container labels in `EditWorkoutScreen`, `ManualClusterScreen`, and `WorkoutClusterHeatmapScreen`.
-   • `R.string.stravaUpload` SHALL be capitalized across all 9 locales (e.g. German: `Zu Strava hochladen`, English: `Upload to Strava`).
-3. *Strava Row Layout Ordering & Disabled Alpha (`REQ-UI-497.3`)*:
-   • In `EditWorkoutScreen.kt`, the Strava row SHALL place `Checkbox` first (left-aligned with `commute` and `race`), followed by Strava logo `Icon` (`size = 18.dp`, `tint = Color.Unspecified`, `Modifier.alpha(if (stravaMappingAvailable) 1f else 0.38f)`), `Spacer(width = 8.dp)`, and label `Text`.
-   • When Strava mapping is unavailable (`!stravaMappingAvailable`), the logo SHALL be dimmed via alpha without masking raster pixels into a solid square (`■`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-LOC-001` (*9-Language Localization Parity*), `REQ-UI-122` (*Translation Coverage*), and `REQ-UI-239` (*Workout Metadata & Checkbox Presentation*).
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-2005` (workout metadata fields) and updated in `ATT-4801` (Strava upload integration).
-3. *Root Reason for Existing Formulation*: Placeholder strings were left untranslated during rapid prototyping; trailing colon on `Sport:` was inherited from legacy pre-Compose layouts; `tint = Color.Gray` was applied generically without accounting for multi-color raster drawables.
-4. *Preservation of Core Invariants*: Strava upload state binding (`uploadToStrava`), enablement guard (`stravaMappingAvailable`), and dropdown functionality across all screens consuming `R.string.Sport` MUST remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the Edit Workout screen in German locale (`de`),
-• *When* the workout metadata fields render,
-• *Then* hint labels display `Beschreibung`, `Ziel`, and `Methode` with proper capitalization.
-• *Given* `R.string.Sport` and `R.string.stravaUpload` in any of the 9 locales,
-• *When* rendered,
-• *Then* `Sport` contains no trailing colon and `stravaUpload` begins with a capital letter.
-• *Given* the Strava upload option in `EditWorkoutScreen`,
-• *When* rendered,
-• *Then* `Checkbox` is the first element in the row (aligned with `Commute` and `Race`), followed by the Strava icon.
-• *Given* Strava mapping is unavailable (`!stravaMappingAvailable`),
-• *When* the Strava row renders,
-• *Then* the logo is dimmed via `0.38f` alpha with the white chevron visible, and zero solid grey squares (`■`) appear.
-
-**Invariants**: Strava upload enablement strictly tied to `stravaMappingAvailable`; 9-language localization parity preserved; 100% test pass rate.
-
-### REQ-UI-498: WorkoutDetailTabbedContent Header Click Decoupling & MapDetailLayout Sheet Chrome Suppression [Verified]
-- **Tests**: `TST-UI-498`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, `TrackOnMapScreen.kt`
-- **Rationale**: In `WorkoutDetailTabbedContent.kt`, clicking anywhere on the header card surface inadvertently triggered the Edit Workout dialog (`Trainingseinheit überarbeiten`), creating accidental triggers when inspecting details or switching tabs. In addition, `MapDetailLayout` conflated `!useStatusBarsPadding` with bottom-sheet presentation, rendering an orphan bottom-sheet drag handle pill (`—`) and rounded top corners in full-screen tabbed layouts (`audit_05_under_edit.png`):
-- **Description**:
-1. *WorkoutDetailTabbedContent Header Click Decoupling (`REQ-UI-498.1`)*:
-   • In `WorkoutDetailTabbedContent.kt`, `WorkoutHeader` SHALL receive `onClicked = null`, disabling whole-card click navigation and reserving edit actions strictly to the dedicated Edit pencil icon button (`onEditWorkout`).
-2. *MapDetailLayout Bottom-Sheet Chrome Decoupling (`REQ-UI-498.2`)*:
-   • `MapDetailLayout` SHALL accept `isBottomSheet: Boolean = !useStatusBarsPadding`.
-   • The drag handle pill (`MinimumDragHandle()`) and rounded top sheet shape (`BottomSheetDesign.SheetShape`) SHALL be rendered strictly when `isBottomSheet == true`.
-   • When `isBottomSheet == false`, the drag handle SHALL be suppressed and the surface container SHALL use flat top corners (`RectangleShape`).
-3. *Full-Screen Tabbed Content Chrome Suppression (`REQ-UI-498.3`)*:
-   • In `WorkoutDetailTabbedContent.kt` (overview, map/charts, and full tabs) and `TrackOnMapScreen.kt`, `MapDetailLayout` invocations SHALL explicitly pass `isBottomSheet = false`, ensuring no drag handle pill or rounded sheet corners appear beneath tab bars.
-4. *Preservation of System Invariants (`REQ-UI-498.4`)*:
-   • Modal bottom-sheet callers (`MapScreenWithTrack.kt:763`, `LiveSegmentSheet.kt:49`) SHALL preserve visible drag handles and `BottomSheetDesign.SheetShape` per Rule 74 (`isBottomSheet = true`).
-   • `ATT-5851` floating controls status bar offset (`floatingControlsTopOffsetPx`) calculation SHALL remain strictly tied to `useStatusBarsPadding` and unaffected by `isBottomSheet`.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-UI-408` (*Multi-Tab Workout Details*), `REQ-UI-148` & `Rule 74` (*Bottom Sheet Drag Handle Contract*), and `REQ-UI-491` (*MapDetailLayout Status Bar Inset Clearance*). Targets `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, and `TrackOnMapScreen.kt`.
-2. *Historical Origin & Commit Trace*: `WorkoutHeader` click binding inherited from `WorkoutSummariesWithMapCard` in `ATT-4081`; `MapDetailLayout` drag handle and sheet shape heuristic (`!useStatusBarsPadding`) introduced in `ATT-5485` and refined in `ATT-5851`.
-3. *Root Reason for Existing Formulation*: `WorkoutHeader` originally supported whole-card click for list drill-down; `MapDetailLayout` assumed any layout not needing status bar padding was a modal/peek bottom sheet.
-4. *Preservation of Core Invariants*: Dedicated edit pencil icon continues opening `EditWorkoutScreen`; modal bottom sheets in `MapScreenWithTrack` retain Rule 74 drag handles; `ATT-5851` floating controls clearance is 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete viewing Workout Details in `WorkoutDetailTabbedContent`,
-• *When* tapping anywhere on the `WorkoutHeader` card surface,
-• *Then* no Edit Workout dialog opens.
-• *Given* an athlete viewing Workout Details,
-• *When* tapping the dedicated Edit pencil icon button on `WorkoutHeader`,
-• *Then* `EditWorkoutScreen` opens as expected.
-• *Given* full-screen tabbed layouts in `WorkoutDetailTabbedContent` or `TrackOnMapScreen`,
-• *When* rendered,
-• *Then* no drag handle pill (`—`) appears below the tab bar, and the sheet surface uses flat top corners.
-• *Given* modal bottom sheets in `MapScreenWithTrack`,
-• *When* rendered,
-• *Then* the Rule 74 drag handle pill is visible and top corners are rounded per `BottomSheetDesign.SheetShape`.
-
-**Invariants**: Dedicated edit pencil button functional; Rule 74 bottom sheet drag handles preserved; ATT-5851 floating controls clearance intact; 100% test pass rate.
-
-### REQ-UI-499: WorkoutSummary & WorkoutSectionType: Reorderable WorkoutDetails & Photos-First Card Ordering [Verified]
-- **Tests**: `TST-UI-499`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `MyPreferenceManager.kt`, `WorkoutSummary.kt`, `WorkoutMasksAndCardsSection.kt`, `TrackOnMapScreen.kt`
-- **Rationale**: In the Workout Summary list card (`WorkoutSummary.kt`), `WorkoutDetails` (*Zeit aktiv / Distanz / Höhenmeter*) was previously hardcoded above the dynamic section loop alongside `WorkoutHeader`. This prevented athletes from placing Photos (`PHOTOS`) or other sections directly below `WorkoutHeader` and above `WorkoutDetails`. The system SHALL unify `WorkoutSectionType` with `WorkoutDetailSectionType`, making `WorkoutDetails` an independent, reorderable section in `WorkoutSectionType` while keeping `WorkoutHeader` as the sole permanent top identity anchor (ATT-6213):
-- **Description**:
-1. *Section Domain Model Unification (`REQ-UI-499.1`)*:
-   • `WorkoutSectionType` SHALL define enum constant `DETAILS(R.string.workout_detail_section_details)`.
-   • In `WorkoutDetailTabConfig.kt`, `WorkoutDetailSectionType.toWorkoutSectionTypeOrNull()` SHALL map `WorkoutDetailSectionType.DETAILS` to `WorkoutSectionType.DETAILS`.
-   • `WorkoutSectionType.toWorkoutDetailSectionType()` SHALL map `WorkoutSectionType.DETAILS` to `WorkoutDetailSectionType.DETAILS`.
-   • `WorkoutSectionType.DEFAULT_ORDER` SHALL contain 12 elements with `DETAILS` at index 0: `[DETAILS, DESCRIPTION, EXTREMA, PHOTOS, MAP, ELEVATION, CHARTS, ZONES, GRADE_DISTRIBUTION, LAPS, EXPORT_STATUS, STRAVA]`.
-2. *Backwards-Compatible Preference Migration (`REQ-UI-499.2`)*:
-   • In `WorkoutSectionType.fromSerializedString(serialized: String?)`, if the deserialized list does not contain `DETAILS`:
-     - If the first element is `PHOTOS` (`parsed.firstOrNull() == WorkoutSectionType.PHOTOS`), `DETAILS` SHALL be inserted at index 1 (preserving `PHOTOS` above `DETAILS`).
-     - Otherwise, `DETAILS` SHALL be inserted at index 0 (preserving the classic layout where details precede all secondary sections).
-3. *Visibility Preference Persistence (`REQ-UI-499.3`)*:
-   • `WorkoutCardSectionPreferences` SHALL include `val showDetails: Boolean = true`.
-   • `MyPreferenceManager` SHALL persist `WORKOUT_CARD_SHOW_DETAILS` to DataStore (defaulting to `true`).
-4. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.4`)*:
-   • In `WorkoutSummary.kt`, `WorkoutHeader` SHALL remain permanently anchored at the top of the card.
-   • The hardcoded `WorkoutDetails(...)` invocation above `workoutSectionsOrder.forEach` SHALL be removed.
-   • `WorkoutDetails(...)` SHALL be rendered dynamically within `workoutSectionsOrder.forEach` under branch `WorkoutSectionType.DETAILS`, gated by `preferences.showDetails`.
-   • Exactly one `HorizontalDivider` SHALL separate `WorkoutHeader` from the first visible section; sections rendering first SHALL NOT produce duplicate consecutive dividers.
-5. *Settings Matrix Feature Row & Modularity (`REQ-UI-499.5`)*:
-   • `WorkoutMasksAndCardsSection.kt` SHALL map `WorkoutSectionType.DETAILS` to `MatrixFeatureRow` with localized title `R.string.workout_detail_section_details` and checkbox bound to `showDetails`.
-   • `WorkoutMasksAndCardsSection.kt` SHALL remain strictly under 400 lines of code.
-6. *Exhaustive Caller Handling (`REQ-UI-499.6`)*:
-   • In `TrackOnMapScreen.kt`, `WorkoutSectionType.DETAILS` SHALL be handled in `preMapSections` and `postMapSections` `when` blocks to ensure exhaustive enum coverage without runtime exception.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines and amends `REQ-UI-255` (*Customizable Section Reordering for Workout Summaries and Details*) and `REQ-UI-210` (*Workout Card Section Visibility Matrix*). Targets `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `MyPreferenceManager.kt`, `WorkoutSummary.kt`, `WorkoutMasksAndCardsSection.kt`, and `TrackOnMapScreen.kt`.
-2. *Historical Origin & Commit Trace*: Sprint 2026-40.11 (`ATT-1714`, commit `56375eeb7c13`) established `WorkoutHeader` and `WorkoutDetails` as mandatory non-configurable anchors; `ATT-2176` added dynamic reordering for secondary sections but kept `WorkoutDetails` pinned above the loop; `ATT-5474` added `PHOTOS` to `WorkoutSectionType`.
-3. *Root Reason for Existing Formulation*: Core summary metrics (`WorkoutDetails`) were originally viewed as inseparable from workout identity and required to be immediately visible at the top of every card.
-4. *Preservation of Core Invariants*: `WorkoutHeader` remains permanently and non-configurably anchored at the top of every summary card. `showDetails` defaults to `true` and `DETAILS` defaults to index 0, ensuring 100% visual layout preservation for existing installs while unlocking user reordering (e.g. photos above details).
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a workout with attached photos and `workoutSectionsOrder` where `PHOTOS` precedes `DETAILS`,
-• *When* `WorkoutSummary` renders the workout card,
-• *Then* `WorkoutHeader` appears at the top, followed immediately by `WorkoutPhotoStrip` (`PHOTOS`), and `WorkoutDetails` renders below the photos.
-• *Given* the Workout Card configuration in `WorkoutMasksAndCardsSection`,
-• *When* the user inspects the reorderable section list,
-• *Then* `DETAILS` (`R.string.workout_detail_section_details`) appears with a visibility checkbox (`showDetails`) and drag handle, allowing drag-and-drop reordering.
-• *Given* a legacy serialized order string without `DETAILS` where `PHOTOS` was placed at index 0,
-• *When* `WorkoutSectionType.fromSerializedString` deserializes the string,
-• *Then* `DETAILS` is inserted at index 1, preserving `PHOTOS` at index 0 above `DETAILS`.
-• *Given* a legacy serialized order string without `DETAILS` where `DESCRIPTION` or other sections were at index 0,
-• *When* `WorkoutSectionType.fromSerializedString` deserializes the string,
-• *Then* `DETAILS` is inserted at index 0, maintaining the details-first layout.
-
-**Invariants**: `WorkoutHeader` permanently anchored at top; backward-compatible preference migration; `WorkoutMasksAndCardsSection.kt` < 400 lines; 100% 9-language localization parity; 100% clean-room test suite pass rate.
-
-### REQ-UI-500: MapDetailLayout Unified Top-End Floating Actions Stacking & Adaptive Layers Button Placement [Verified]
-- **Tests**: `TST-UI-500`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`
-- **Rationale**: In `MapDetailLayout.kt`, the floating Share FAB was previously placed as an independent `Surface` at `Alignment.TopEnd` with `padding(16.dp)`, while callers with secondary actions (`TrackOnMapScreen.kt` and `RouteOnMapScreen.kt`) independently positioned their Layers buttons via hardcoded `padding(top = 76.dp, end = 16.dp)` inside `overlay`. When ATT-5809 suppressed the floating Share button for workouts (`showFloatingShareButton = workoutData == null`), a 60dp empty gap was left above the Layers button on `TrackOnMapScreen.kt`. The system SHALL unify top-end floating action stacking in `MapDetailLayout`, enabling the Layers button to adaptively dock at `top = 16.dp` when the Share button is absent, and naturally stack at `top = 76.dp` when the Share button is present, without hardcoded offsets in caller screens (ATT-6214):
-- **Description**:
-1. *MapDetailLayout Unified Top-End Actions Slot (`REQ-UI-500.1`)*:
-   • `MapDetailLayout` SHALL accept a parameter `topEndActions: @Composable (ColumnScope.() -> Unit)? = null`.
-   • Inside the floating controls `Box(Modifier.fillMaxSize().padding(top = controlsTopOffsetDp))`, all top-end actions SHALL be rendered within a single `Column`:
-     ```kotlin
-     Column(
-         modifier = Modifier
-             .align(Alignment.TopEnd)
-             .padding(16.dp),
-         verticalArrangement = Arrangement.spacedBy(16.dp),
-         horizontalAlignment = Alignment.End
-     ) {
-         if (showFloatingShareButton) {
-             // Share button Surface (44.dp)
-         }
-         topEndActions?.invoke(this)
-     }
-     ```
-2. *WorkoutDetailTabbedContent Top-End Actions Forwarding (`REQ-UI-500.2`)*:
-   • `WorkoutDetailTabbedContent` SHALL accept parameter `mapTopEndActions: @Composable (ColumnScope.() -> Unit)? = null` (defaulting to `null`) and forward it directly to `MapDetailLayout.topEndActions` across both single-pane and split-pane configurations.
-3. *TrackOnMapScreen Adaptive Layers Placement (`REQ-UI-500.3`)*:
-   • In `TrackOnMapScreen.kt` (single-pane and split-pane layouts), the technical tracks Layers button SHALL be migrated from `mapOverlay` to `mapTopEndActions` without caller-side `align(Alignment.TopEnd)` or hardcoded `padding(top = 76.dp, end = 16.dp)`.
-   • When viewing a workout map (`showFloatingShareButton == false`), the Layers button SHALL dock at `top = 16.dp` (plus `controlsTopOffsetDp` status bar inset).
-4. *RouteOnMapScreen Top-End Action Migration (`REQ-UI-500.4`)*:
-   • In `RouteOnMapScreen.kt`, the route overlay Layers button SHALL be passed via `topEndActions` to `MapDetailLayout` without hardcoded `padding(top = 76.dp, end = 16.dp)`.
-   • When the route Share button is visible (`showFloatingShareButton == true`), the Layers button SHALL automatically stack 16dp below the 44dp Share button, maintaining `top = 76.dp` layout parity with zero hardcoding.
-5. *Preservation of System Invariants (`REQ-UI-500.5`)*:
-   • REQ-UI-491 status bar inset clearance (`controlsTopOffsetDp`) SHALL govern the top offset of both the Share button and all `topEndActions`.
-   • 44dp touch target sizing, `CircleShape`, 6dp shadow elevation, `TTAlpha.Overlay` surface styling, and dropdown menu functionality MUST remain strictly preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-UI-308` (Clause 2, *Route Map Layers Menu UI & Ergonomic Parity*) and complements `REQ-UI-491` (*Status Bar Clearance for Floating Map Controls*). Targets `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, and `RouteOnMapScreen.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-2763` (`REQ-UI-308`, hardcoded `76.dp` in `RouteOnMapScreen`), `ATT-5809` (suppressed floating Share FAB for workouts), and `ATT-5851` (`REQ-UI-491`, `controlsTopOffsetDp`).
-3. *Root Reason for Existing Formulation*: `top = 76.dp` was originally hardcoded in individual caller screens as a static offset (`16.dp top + 44.dp share + 16.dp space = 76.dp`) before `showFloatingShareButton` became dynamic in ATT-5809.
-4. *Preservation of Core Invariants*: Status bar inset clearance (`controlsTopOffsetDp`), 44dp button sizes, layer dropdown toggle logic, permanent route polyline anchoring, and 100% test pass rate remain strictly preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `TrackOnMapScreen` displaying a workout track where `showFloatingShareButton == false`,
-• *When* the map canvas is rendered,
-• *Then* the technical tracks Layers button docks at `top = 16.dp` (plus `controlsTopOffsetDp`), leaving zero empty gap above it.
-• *Given* `RouteOnMapScreen` displaying a route where `showFloatingShareButton == true`,
-• *When* the map canvas is rendered,
-• *Then* the Share button renders at `top = 16.dp` and the route Layers button stacks directly below it at `top = 76.dp` via `Arrangement.spacedBy(16.dp)`.
-• *Given* `MapDetailLayout` with both Share button and `topEndActions`,
-• *When* system status bars are present,
-• *Then* both Share and `topEndActions` are padded by `controlsTopOffsetDp`, preserving REQ-UI-491 status bar clearance.
-
-**Invariants**: `controlsTopOffsetDp` status bar clearance; 44dp button touch targets; `CircleShape` with `TTAlpha.Overlay`; dropdown menus interactive; 100% test pass rate.
-
-### REQ-UI-501: SupporterScreen & SupporterComponents: Tier Hierarchy & Lower Tier De-Emphasis [Verified]
-- **Tests**: `TST-UI-501`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterComponents.kt`, `SupporterScreen.kt`, `SupporterTier.kt`, `res/values*/strings_monetization.xml`, `SupporterPlanCardHierarchyTest.kt`
-- **Rationale**: In `SupporterScreen.kt` and `SupporterComponents.kt` (`SupporterPlanCard`), lower tiers (Bronze) currently render a filled primary `Button` ("Fördern") when a higher tier (Silver/Gold/Diamond) is active, causing visual competition. Furthermore, the "Empfehlung" badge on Silver is rendered unconditionally, cluttering the view for existing Silver/Gold/Diamond athletes.
-- **Description**:
-  1. *Effective Tier Parameter & Visual Plan Hierarchy (`REQ-UI-501.1`)*:
-     - `SupporterPlanCard` in `SupporterComponents.kt` SHALL accept `effectiveTier: SupporterTier` (passed from `SupporterScreen.kt`). Based on `plan.tier.rank` vs `effectiveTier.rank`, cards SHALL render in one of three mutually exclusive visual states:
-       a. *Lower Tier / Downgrade* (`effectiveTier.isPro && effectiveTier != SupporterTier.PIONEER && plan.tier.rank < effectiveTier.rank`): standard `surface` container, thin `0.5.dp` `outlineVariant` border, slightly muted typography, suppressed recommendation badge, and subtle `OutlinedButton` labeled "Wechseln" / "Switch" (`R.string.supporter_plan_button_switch`).
-       b. *Current Active Tier* (`plan.tier == effectiveTier`): highlighted `1.5.dp` `primary` border, subtle container tint (`MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)`), suppressed recommendation badge, and disabled `OutlinedButton` labeled "Aktiv" / "Active" (`R.string.supporter_plan_button_active`).
-       c. *Higher Tier / Upgrade* (or `effectiveTier in (FREE, PIONEER)`): filled primary `Button` labeled "Fördern" / "Support" (`R.string.supporter_plan_button_support`).
-  2. *Conditional Recommendation Badge Suppression (`REQ-UI-501.2`)*:
-     - The "Empfehlung" badge (`R.string.supporter_recommended_badge`) and recommendation container highlight on `silver-yearly` (`plan.isRecommended == true`) SHALL be rendered strictly when `effectiveTier.rank < SupporterTier.SILVER.rank` (Free, Pioneer, Bronze).
-     - For athletes with `effectiveTier.rank >= SupporterTier.SILVER.rank` (Silver, Gold, Diamond), the badge and recommendation highlight SHALL be suppressed.
-  3. *Domain-Partitioned 9-Language Localization Parity (`REQ-UI-501.3`)*:
-     - `supporter_plan_button_switch` SHALL be partitioned into domain resource `strings_monetization.xml` across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with 100% translation parity.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-SET-086` / `REQ-UI-445.4` (`SupporterPlanCard` presentation). Targets `SupporterComponents.kt`, `SupporterScreen.kt`, and `strings_monetization.xml`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-5371` (`REQ-SET-086.4`), `ATT-5496` (`REQ-UI-445.4`, 44dp tier emblems).
-3. *Root Reason for Existing Formulation*: Recommendation highlights were created to guide prospective subscribers. Suppressing them once Silver is attained preserves conversion intent while eliminating noise. Downgrades remain possible via subtle "Wechseln" without competing with upgrades.
-4. *Preservation of Core Invariants*: Full-color 44dp emblems remain visible on all cards; existing purchase action handlers and Google Play subscription linking remain unaffected; 100% test pass rate.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an active Silver supporter (`effectiveTier == SupporterTier.SILVER`),
-• *When* opening `SupporterScreen`,
-• *Then* Bronze cards render subtle `OutlinedButton` ("Wechseln") with surface container, Silver renders disabled `OutlinedButton` ("Aktiv") without "Empfehlung" badge, and Gold/Diamond render primary `Button` ("Fördern").
-• *Given* an active Gold or Diamond supporter,
-• *When* opening `SupporterScreen`,
-• *Then* Silver renders subtle `OutlinedButton` ("Wechseln") without "Empfehlung" badge or primary highlight.
-• *Given* a Free or Pioneer athlete,
-• *When* opening `SupporterScreen`,
-• *Then* Silver renders the "Empfehlung" badge and container highlight, and all non-current plans render primary `Button` ("Fördern").
-
-**Invariants**: Full-color 44dp tier emblems (`REQ-UI-445.4`); single-line buttons without text wrapping (`Rule 38`); 9-locale translation parity; 100% test pass rate.
-
-### REQ-UI-502: SupporterScreen: Neutral Pioneer Early Adopter Recognition Copy [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-502`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `res/values*/strings.xml`, `SupporterComponents.kt`, `SupporterCopyContractTest.kt`
-- **Rationale**: In `SupporterComponents.kt` (`PioneerStatusBanner`), `R.string.pioneer_thank_you_body` specifically referenced "the early ANT+ days" across all 9 locales. Early adopters who used Bluetooth LE, GPS, or internal phone sensors before V5.0.0 were alienated by ANT+-specific phrasing. The copy SHALL express neutral, appreciative gratitude for tracking workouts with an earlier version of the app.
-- **Description**:
-  1. *Neutral Pioneer Gratitude Copy (`REQ-UI-502.1`)*:
-     - `pioneer_thank_you_body` SHALL express appreciation for recording workouts with an earlier version of `aTrainingTracker` and state that unlimited sensors and all future features are permanently unlocked for the athlete.
-     - The copy SHALL contain zero references to "ANT+" across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-  2. *Prohibition of Decorative Inline Emojis (`REQ-UI-502.2`)*:
-     - Pursuant to `ATT-5400`, `pioneer_thank_you_body` SHALL NOT contain decorative inline Unicode emojis.
-  3. *9-Language Localization Parity (`REQ-UI-502.3`)*:
-     - The updated string SHALL maintain 100% localization parity across all 9 supported application locales without format specifiers (`%s`, `%d`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-SET-085.3` / `REQ-UI-445.3` (`PioneerStatusBanner` copy). Targets `res/values*/strings.xml` and `SupporterComponents.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-5371` (commit `31da409a`), which extracted `pioneer_thank_you_body` and added dynamic since-year formatting.
-3. *Root Reason for Existing Formulation*: Early copy colloquially assumed early adopters used ANT+ because of the app's historical origin. However, many athletes tracked with BLE/GPS in early versions.
-4. *Preservation of Core Invariants*: Lifetime Pro privileges (`isProActive() == true`), unlimited sensor pairing, dynamic `pioneerSinceYear` badge, 36dp vector emblem, and 9-locale parity remain 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete with Pioneer status opening `SupporterScreen`,
-• *When* `PioneerStatusBanner` is displayed,
-• *Then* `pioneer_thank_you_body` expresses appreciation for recording workouts with an earlier version of `aTrainingTracker` and contains zero references to "ANT+" and zero decorative emojis across all 9 supported locales.
-• *Given* the localization parity test suite (`TST-LOC-001` / `TST-UI-502.2`),
-• *When* executed,
-• *Then* all 9 locales pass with 100% translation parity and zero format specifier errors.
-
-**Invariants**: Lifetime Pro privileges (`isProActive() == true`); dynamic since-year badge formatting; 36dp tier emblem; zero format specifier mismatches; 100% test pass rate.
-
-### REQ-UI-503: DisplaySettingsDialog: Descriptive Subtitles and Capitalized Titles for Top Display Toggles [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-503`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `DisplaySettingsDialog.kt`, `res/values*/strings.xml`, `DisplaySettingsTest.kt`
-- **Rationale**: In `DisplaySettingsDialog.kt`, the top three display option toggles (`forcePortrait`, `keepScreenOn`, and `noUnlocking`) historically lacked explanatory subtitle descriptions, while legacy title strings started with lowercase letters in multiple locales. The system SHALL display clear, localized subtitle descriptions for all four top display toggles and ensure consistent title capitalization across all 9 supported locales.
-- **Description**:
-  1. *Descriptive Subtitle Wiring (`REQ-UI-503.1`)*:
-     - `DisplaySettingsDialog.kt` SHALL supply descriptive subtitles to the top three `DisplayOptionToggle` instances via `forcePortraitSummary`, `prefsKeepScreenOnSummary`, and `prefsNoUnlockingSummary`.
-     - Subtitles SHALL explain vertical portrait orientation lock, active tracking wake-lock retention, and lock-screen overlay access.
-  2. *Consistent Title Capitalization (`REQ-UI-503.2`)*:
-     - `prefsKeepScreenOnTitle` and `prefsNoUnlockingTitle` SHALL begin with a capital letter across all supported locales (e.g., EN: *"Keep screen on"*, *"Keep screen unlocked"*).
-  3. *9-Language Localization Parity (`REQ-UI-503.3`)*:
-     - All 3 summary strings SHALL be defined across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with 100% parity, zero format specifiers, and zero decorative emojis (`ATT-5400`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-UI-149.1` (`DisplaySettingsDialog` presentation). Targets `DisplaySettingsDialog.kt` and `res/values*/strings.xml`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-1016` (commit `3aa0845a`) and `ATT-3549` (commit `f9d7842e`).
-3. *Root Reason for Existing Formulation*: Direct initial port of legacy XML preference entries where summaries were omitted and titles had lowercase casing in older Android versions.
-4. *Preservation of Core Invariants*: Preference keys (`DEFAULT_DISPLAY_OPTIONS`), SharedPreferences storage, boolean getters in `TrainingApplication`, and Material 3 `DisplayOptionToggle` structure remain 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete opens `DisplaySettingsDialog`,
-• *When* inspecting the top four display option switches,
-• *Then* all four toggles (`forcePortrait`, `keepScreenOn`, `noUnlocking`, `volumeKeysSwitchCockpitTabs`) render a capitalized title and a helpful, localized subtitle description.
-• *Given* the localization parity test suite (`TST-LOC-001` / `TST-UI-503.2`),
-• *When* executed,
-• *Then* all 9 locales pass with 100% parity and zero format specifier errors.
-
-**Invariants**: SharedPreferences key string set `DEFAULT_DISPLAY_OPTIONS`; `TrainingApplication` display getters; Material 3 typography and token hierarchy; zero format specifiers; 100% test pass rate.
-
-### REQ-UI-504: SupporterPlanCard: Compact Action Button Content Padding & Title Row Overflow Protection [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-504`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterComponents.kt`, `SupporterPlanCardHierarchyTest.kt`
-- **Rationale**: In `SupporterComponents.kt` (`SupporterPlanCard`), `OutlinedButton` and `Button` inherit default Material 3 horizontal padding (`24.dp`), causing `"Wechseln"` (~108dp) to consume excessive horizontal space. On compact viewports, the German compound title *"Bronze-Unterstützer"* wraps before its trailing letter (*"Bronze-Unterstütze"* / *"r"*), producing an awkward single-letter orphan line. The system SHALL apply compact horizontal button padding (`16.dp`) and enforce single-line title truncation with ellipsis.
-- **Description**:
-  1. *Compact Action Button Padding (`REQ-UI-504.1`)*:
-     - In `SupporterComponents.kt` (`SupporterPlanCard`), all action button composables (`OutlinedButton` for `CURRENT_TIER` and `LOWER_TIER`, `Button` for `UPGRADE_TIER`) SHALL declare explicit `contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)` instead of inheriting default Material 3 padding (`24.dp`), reclaiming 16dp of horizontal width for the card title row.
-  2. *Single-Line Title Row & Overflow Ellipsis Safeguard (`REQ-UI-504.2`)*:
-     - In `SupporterComponents.kt` (`SupporterPlanCard`), the plan tier title `Text` composable SHALL enforce `maxLines = 1` and `overflow = TextOverflow.Ellipsis`, preventing awkward single-letter orphan line wrapping on compound tier names across compact viewports.
-  3. *Preservation of Visual Hierarchy & Accessibility (`REQ-UI-504.3`)*:
-     - Single-line button text without wrapping (`Rule 38`), 44dp tier emblems (`REQ-UI-445.4`), tier hierarchy state resolution (`REQ-UI-501`), click targets, and 9-language localization parity SHALL remain 100% preserved.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Amends `REQ-UI-501.1` (`SupporterPlanCard` presentation). Targets `SupporterComponents.kt`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-6286` (commit `7d72425c`), which introduced `PlanCardHierarchyState.LOWER_TIER` with `"Wechseln"` `OutlinedButton`.
-3. *Root Reason for Existing Formulation*: Default M3 button padding was retained during initial hierarchy implementation without verifying compound German string width budgets.
-4. *Preservation of Core Invariants*: Full-color 44dp emblems, hierarchy states, click handlers, and 100% unit test pass rate remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `SupporterPlanCard` rendered in German for Bronze with an active Silver subscription,
-• *When* inspecting the card title and `"Wechseln"` button,
-• *Then* the button uses `16.dp` horizontal padding and the title *"Bronze-Unterstützer"* renders without single-letter line wrapping.
-• *Given* `SupporterPlanCard` across all hierarchy states (`CURRENT_TIER`, `LOWER_TIER`, `UPGRADE_TIER`),
-• *When* rendered on compact displays,
-• *Then* all action buttons maintain `PaddingValues(horizontal = 16.dp, vertical = 8.dp)` and card titles truncate with `TextOverflow.Ellipsis` if horizontal space is exhausted.
-
-**Invariants**: 44dp emblem size; single-line button text (`Rule 38`); visual hierarchy states (`REQ-UI-501`); 100% unit test pass rate.
-
 ### REQ-UI-505: WorkoutClusterSplitSheet Embedded Color-Coded Map Preview & List Context Menu Split Exclusion [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-505`
@@ -427,19 +65,18 @@
 - **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterSplitSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/PathPreviewMap.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterComponents.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersList.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersTabsScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClusterHeatmapScreen.kt`
 - **Rationale**: When opening `WorkoutClusterSplitSheet` (`AppModalBottomSheet`) from `WorkoutClusterHeatmapScreen`, the background heatmap is largely obscured by the modal sheet and darkened scrim; therefore `WorkoutClusterSplitSheet` SHALL embed an interactive, color-coded `PathPreviewMap` directly above the corridor sensitivity slider (`ATT-6318`). Furthermore (`ATT-8464`), exposing *"Split Favorite Route…"* (`R.string.cluster_split_action`) inside the `WorkoutClustersScreen` list-level long-click context menu alongside *"Merge"* and *"Delete"* is semantically mismatched; route splitting SHALL be scoped exclusively to the cluster detail/heatmap view (`WorkoutClusterHeatmapScreen.kt`, `REQ-SET-096.1`).
 - **Description**:
-  1. *Embedded Color-Coded Map Preview (`REQ-UI-505.1`)*:
-     - In `WorkoutClusterSplitSheet.kt`, directly above the corridor sensitivity slider (`cluster_split_corridor_threshold`), the sheet SHALL render an embedded map preview (`PathPreviewMap`) hosted within a rounded surface (`RoundedCornerShape(12.dp)` with height `200.dp`).
-     - The embedded map SHALL render all detected corridor variants (`splitVariantPaths`) in their corresponding group colors (`getVariantColor(index)`) matching the numbered variant badges (1, 2, 3...) in the sheet.
-     - The embedded map SHALL automatically fit camera bounds to the cluster's bounding box (`cluster.bounds`) or encompass all detected variant polylines with appropriate map padding (`20.dp`).
-  2. *Live Sensitivity Modulation & Dynamic Map Synchronization (`REQ-UI-505.2`)*:
-     - Adjusting the corridor sensitivity slider SHALL dynamically recalculate variant groupings and update the embedded map preview in real time, visually reflecting the redistribution of member workout polylines across primary and secondary corridors.
-  3. *Multi-Path Support in PathPreviewMap (`REQ-UI-505.3`)*:
-     - `PathPreviewMap.kt` SHALL support rendering multiple polyline paths via `paths: List<MappablePath> = emptyList()` alongside the existing single `path: MappablePath? = null` parameter, computing unified bounding box coordinates across all supplied paths while preserving `liteMode(true)` touch isolation and backward compatibility for all single-path callers.
-  4. *List-Level Context Menu Split Exclusion (`REQ-UI-505.4` — Amended by `ATT-8464`)*:
-     - In `WorkoutClusterComponents.kt` (`ClusterItem`), the long-click `DropdownMenu` SHALL NOT expose `R.string.cluster_split_action` or `Icons.Default.CallSplit`, and `ClusterItem` SHALL NOT declare `onSplitRequest`, retaining exclusively Merge (`onMergeRequest`, `R.string.cluster_menu_merge`) and Delete (`onDeleteRequest`, `R.string.delete`).
-     - `WorkoutClustersList.kt`, `WorkoutClustersTabsScreen.kt`, and `WorkoutClustersScreen.kt` SHALL NOT forward `onSplitRequest`, maintain `clusterToSplit` state, or instantiate `WorkoutClusterSplitSheet`.
-  5. *Preservation of Invariants & Scope Boundaries (`REQ-UI-505.5`)*:
-     - Invariants: `WorkoutClusterHeatmapScreen.kt` (`CallSplit` header button for `hitCount >= 2`, `REQ-SET-096.1`), `WorkoutClusterSplitSheet`, and `WorkoutClustersViewModel.openSplitPreview()` SHALL remain fully functional; `R.string.cluster_split_action` SHALL remain present in all 9 locales; `WorkoutClusterEngine.kt` clustering heuristics SHALL NOT be modified; single-path `PathPreviewMap` callers (`CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`, `CropWorkoutScreen`, `WorkoutSummary`) SHALL remain 100% backward-compatible.
+  1. *Embedded Color-Coded Map Preview (`REQ-UI-505.1`)*: In `WorkoutClusterSplitSheet.kt`, directly above the corridor sensitivity slider (`cluster_split_corridor_threshold`), the sheet SHALL render an embedded map preview (`PathPreviewMap`) hosted within a rounded surface (`RoundedCornerShape(12.dp)` with height `200.dp`).
+  2. *Embedded Color-Coded Map Preview (`REQ-UI-505.2`)*: The embedded map SHALL render all detected corridor variants (`splitVariantPaths`) in their corresponding group colors (`getVariantColor(index)`) matching the numbered variant badges (1, 2, 3...) in the sheet.
+  3. *Embedded Color-Coded Map Preview (`REQ-UI-505.3`)*: The embedded map SHALL automatically fit camera bounds to the cluster's bounding box (`cluster.bounds`) or encompass all detected variant polylines with appropriate map padding (`20.dp`).
+  4. *Live Sensitivity Modulation & Dynamic Map Synchronization (`REQ-UI-505.4`)*: Adjusting the corridor sensitivity slider SHALL dynamically recalculate variant groupings and update the embedded map preview in real time, visually reflecting the redistribution of member workout polylines across primary and secondary corridors.
+  5. *Multi-Path Support in PathPreviewMap (`REQ-UI-505.5`)*: `PathPreviewMap.kt` SHALL support rendering multiple polyline paths via `paths: List<MappablePath> = emptyList()` alongside the existing single `path: MappablePath? = null` parameter, computing unified bounding box coordinates across all supplied paths while preserving `liteMode(true)` touch isolation and backward compatibility for all single-path callers.
+  6. *List-Level Context Menu Split Exclusion (`REQ-UI-505.6`)*: In `WorkoutClusterComponents.kt` (`ClusterItem`), the long-click `DropdownMenu` SHALL NOT expose `R.string.cluster_split_action` or `Icons.Default.CallSplit`.
+  7. *List-Level Context Menu Split Exclusion (`REQ-UI-505.7`)*: `ClusterItem` SHALL NOT declare `onSplitRequest`, retaining exclusively Merge (`onMergeRequest`, `R.string.cluster_menu_merge`) and Delete (`onDeleteRequest`, `R.string.delete`).
+  8. *List-Level Context Menu Split Exclusion (`REQ-UI-505.8`)*: `WorkoutClustersList.kt`, `WorkoutClustersTabsScreen.kt`, and `WorkoutClustersScreen.kt` SHALL NOT forward `onSplitRequest`, maintain `clusterToSplit` state, or instantiate `WorkoutClusterSplitSheet`.
+  9. *Preservation of Invariants & Scope Boundaries (`REQ-UI-505.9`)*: Invariants: `WorkoutClusterHeatmapScreen.kt` (`CallSplit` header button for `hitCount >= 2`, `REQ-SET-096.1`), `WorkoutClusterSplitSheet`, and `WorkoutClustersViewModel.openSplitPreview()` SHALL remain fully functional.
+  10. *Preservation of Invariants & Scope Boundaries (`REQ-UI-505.10`)*: `R.string.cluster_split_action` SHALL remain present in all 9 locales.
+  11. *Preservation of Invariants & Scope Boundaries (`REQ-UI-505.11`)*: `WorkoutClusterEngine.kt` clustering heuristics SHALL NOT be modified.
+  12. *Preservation of Invariants & Scope Boundaries (`REQ-UI-505.12`)*: Single-path `PathPreviewMap` callers (`CreateLapOnMapSheet`, `MoveLapBoundaryOnMapSheet`, `CropWorkoutScreen`, `WorkoutSummary`) SHALL remain 100% backward-compatible.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Amends `REQ-UI-505` (`REQ-UI-505.4`, introduced in `ATT-6318`) targeting `WorkoutClusterComponents.kt`, `WorkoutClustersList.kt`, `WorkoutClustersTabsScreen.kt`, and `WorkoutClustersScreen.kt`.
@@ -463,80 +100,6 @@
 
 **Invariants**: `WorkoutClusterHeatmapScreen` `CallSplit` (`REQ-SET-096.1`) and `WorkoutClusterSplitSheet` preserved; `R.string.cluster_split_action` preserved across all 9 locales; `WorkoutClusterEngine.kt` unmodified; `liteMode(true)` touch isolation preserved; single-path `PathPreviewMap` callers backward-compatible; 100% unit test pass rate.
 
-### REQ-UI-506: Decoupled Compose UI State Models (WorkoutLaps, WorkoutSummaryCard, WorkoutExtrema) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-506`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/WorkoutLaps.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapRowUiState.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutSummaryCompact.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutCardUiState.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutextrema/WorkoutExtrema.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutextrema/ExtremaUiState.kt`
-- **Rationale**: Several core Jetpack Compose composables (`WorkoutLaps.kt`, `WorkoutSummaryCompact.kt`, `WorkoutExtrema.kt`) directly invoke metric formatters and perform math/aggregations inside rendering loops during composition. To eliminate redundant formatting on recomposition, enable pure JVM unit testing without Robolectric harnesses, and simplify `@Preview` authoring, the system SHALL decouple these composables via dedicated, immutable UI state models and pure transformation functions.
-- **Description**:
-  1. *LapRowUiState & WorkoutLaps Decoupling (`REQ-UI-506.1`)*:
-     - The system SHALL introduce an immutable `LapRowUiState` data class encapsulating pre-formatted display strings (`displayName`, `description`, `timeFormatted`, `distanceFormatted`, `speedPaceFormatted`, `badgeEmoji`, `badgeDescription`) and an optional click callback.
-     - `WorkoutLapsHelper` SHALL expose a pure function `buildLapRowUiStates(...)` calculating fastest (`🐇`) and slowest (`🦔`) badges and formatting time, distance, and speed/pace strings outside composition.
-     - `WorkoutLaps.kt` SHALL render rows from `List<LapRowUiState>` without performing metric formatting or min/max calculations inside the composable row loop.
-  2. *WorkoutCardUiState & WorkoutSummaryCompact Decoupling (`REQ-UI-506.2`)*:
-     - The system SHALL introduce an immutable `WorkoutCardUiState` data class encapsulating pre-formatted card metadata (`workoutName`, `sportIconResId`, `sportEquipmentText`, `formattedDateTime`, `activeTimeFormatted`, `distanceFormatted`, `speedPaceFormatted`, `ascentFormatted`, `isFinished`, `contentAlpha`).
-     - A pure mapper function `WorkoutCardUiState.from(...)` SHALL transform `WorkoutData` and formatters into `WorkoutCardUiState`.
-     - `WorkoutSummaryCompact.kt` SHALL support rendering directly from `WorkoutCardUiState`.
-  3. *ExtremaUiState & WorkoutExtrema Decoupling (`REQ-UI-506.3`)*:
-     - The system SHALL introduce immutable `ExtremaRowUiState` and `ExtremaUiState` representing pre-computed extrema display strings (`label`, `min`, `avg`, `max`, `unit`, `iconResId`, bold flags), decoupling null-coalescing and fallback `"-"` logic from `WorkoutExtrema.kt`.
-     - A pure transformation function `ExtremaUiState.from(ExtremaData)` SHALL produce the decoupled state.
-  4. *Composable Signature & Backward Compatibility (`REQ-UI-506.4`)*:
-     - `WorkoutLaps`, `WorkoutSummaryCompact`, and `WorkoutExtrema` SHALL maintain backward-compatible overloads accepting existing domain models so all existing screen callers compile and operate without disruption.
-  5. *Tooling Previews & Pure JVM Testability (`REQ-UI-506.5`)*:
-     - Target composables SHALL provide Jetpack Compose `@Preview` definitions instantiated with static UI state objects without requiring mocked `LocalMetricFormatter` instances. Pure JVM unit tests SHALL assert 100% of the UI state mapping logic.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a list of `LapData` with distinct average speeds,
-• *When* transformed via `WorkoutLapsHelper.buildLapRowUiStates(...)`,
-• *Then* the fastest lap receives `"🐇"`, the slowest receives `"🦔"`, and all pace, speed, time, and distance strings match canonical formatter outputs.
-• *Given* a `WorkoutData` instance,
-• *When* transformed via `WorkoutCardUiState.from(...)`,
-• *Then* active time, total distance, speed/pace, and elevation ascent are pre-formatted, and sport icon and equipment text are resolved without calling formatters inside `@Composable`.
-• *Given* an `ExtremaData` instance containing null min or max values,
-• *When* converted via `ExtremaUiState.from(...)`,
-• *Then* missing values resolve to `"-"` in the state model rather than within the composable layout.
-
-**Invariants**: 100% visual and functional parity; zero regression across all 9 supported languages; zero breaking changes to existing callers; all contract tests green.
-
-### REQ-UI-507: Repository-Only UI Database Access Layer (Phase A: UI & ViewModel Cleanup) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-507`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/MainActivityWithNavigation.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/importbackup/ImportBackupTabsScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/devices/DeviceDataRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/sporttypes/SportTypesRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/trackingviews/TrackingViewsRepository.kt`
-- **Rationale**: Direct instantiation of SQLite database manager singletons (`*DatabaseManager.getInstance()`) inside UI screens, Composables, and ViewModels violates Clean Architecture (SWE.2) and couples presentation layers to raw database operations. The system SHALL eliminate all direct database manager references from `MainActivityWithNavigation.kt`, `ImportBackupTabsScreen.kt`, `EquipmentViewModel.kt`, and `ControlTrackingViewModel.kt` by routing all database operations through domain repositories (`WorkoutRepository`, `DeviceDataRepository`, `SportTypesRepository`, `TrackingViewsRepository`).
-- **Description**:
-  1. *MainActivityWithNavigation Database Decoupling (`REQ-UI-507.1`)*:
-     - In `MainActivityWithNavigation.kt`, all direct references to `DevicesDatabaseManager`, `TrackingViewsDatabaseManager`, and `WorkoutSummariesDatabaseManager` SHALL be replaced with calls to `DeviceDataRepository`, `TrackingViewsRepository`, and `WorkoutRepository`.
-     - Low-battery alerts, filter generation, and unfinished workout detection/recovery flows SHALL execute via repository delegates on `Dispatchers.IO`.
-  2. *ImportBackupTabsScreen Database Decoupling (`REQ-UI-507.2`)*:
-     - In `ImportBackupTabsScreen.kt`, all direct calls to `SportTypeDatabaseManager` for resolving sport names, UI names, and default sport types SHALL route through `SportTypesRepository` delegates.
-  3. *EquipmentViewModel Repository Encapsulation (`REQ-UI-507.3`)*:
-     - `EquipmentViewModel.kt` SHALL consume `SportTypesRepository`, `DeviceDataRepository`, and `WorkoutRepository` directly.
-     - Direct construction of `SportTypeDatabaseManager`, `DevicesDatabaseManager`, and `WorkoutSummariesDatabaseManager` SHALL be removed, while preserving secondary constructor overloads for backward compatibility with existing unit test harnesses.
-  4. *ControlTrackingViewModel Database Decoupling (`REQ-UI-507.4`)*:
-     - In `ControlTrackingViewModel.kt`, cold-start sensor state seeding and unfinished workout verification SHALL route through `DeviceDataRepository` and `WorkoutRepository` instead of instantiating `DevicesDatabaseManager` and `WorkoutSummariesDatabaseManager`.
-  5. *Domain Repository Query Delegates & Invariant Preservation (`REQ-UI-507.5`)*:
-     - `WorkoutRepository`, `DeviceDataRepository`, `SportTypesRepository`, and `TrackingViewsRepository` SHALL expose the necessary query and mutation delegates.
-     - SQLite schema stability, thread dispatching (`Dispatchers.IO`), battery alert thresholds, and sensor tracking lifecycles SHALL remain 100% preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `MainActivityWithNavigation`, `ImportBackupTabsScreen`, `EquipmentViewModel`, and `ControlTrackingViewModel`,
-• *When* auditing source code and AST references,
-• *Then* zero occurrences of `*DatabaseManager.getInstance()` exist across all four target presentation files.
-• *Given* an unfinished workout in the database,
-• *When* `MainActivityWithNavigation` resumes or `ControlTrackingViewModel` initializes,
-• *Then* unfinished workout status is detected via `WorkoutRepository` and the recovery prompt operates identically to the legacy flow.
-• *Given* paired sensors with low battery,
-• *When* `MainActivityWithNavigation` checks device states,
-• *Then* battery warnings are evaluated via `DeviceDataRepository` and notifications trigger without regression.
-
-**Invariants**: Phase A scope bounded strictly to UI & ViewModels; zero modifications to Phase B (`ATT-6426`) or Phase C (`ATT-6427`) components; 100% unit test pass rate.
-
 ### REQ-UI-508: Filter Chips & Sheets Imperial Unit Parity & Consistent Rounding [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-508`, `TST-UI-509`
@@ -544,25 +107,24 @@
 - **Type**: Functional
 - **Verification Method**: Unit
 - **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/FilterFormattingUtils.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/ActiveFilterChipsRow.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ActiveClusterFilterChipsRow.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/ActiveRouteFilterChipsRow.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt`
-- **Rationale**: Filter chips across Workouts, Clusters, and Routes hardcode metric units (`km`, `m`) and unconditional division by `1000.0`, resulting in inaccurate labels (e.g., 10 mi displays as "16.09344 km") and floating-point precision artifacts when Imperial units (`TrainingApplication.getUnit() == MyUnits.IMPERIAL`) are configured. Furthermore, Cluster and Route filter bottom sheets hardcode metric presets and labels. The system SHALL introduce centralized filter unit formatting utilities (`FilterFormattingUtils.kt`), provide imperial unit conversion and consistent rounding (max 1 decimal for distance without trailing `.0`; integer for elevation) across all three active filter chip rows, and support imperial presets and text inputs in `ClusterFilterBottomSheet` and `RouteFilterBottomSheet` with 9-language localization parity in `strings_filters.xml` (ATT-6168, refining `REQ-UI-157`, `REQ-UI-187`, and `REQ-UI-425`):
-1. *Centralized Filter Formatting Utilities (`REQ-UI-508.1`)*:
-• `FilterFormattingUtils.kt` SHALL provide `formatFilterDistanceChip(...)` and `formatFilterElevationChip(...)` to format interval, min-only, and max-only filter chips using unit-aware string resources (`km`/`mi` and `m`/`ft`).
-• Distance input strings SHALL be formatted to at most 1 decimal place, stripping redundant `.0` for integers (e.g. `10`, `12.5`). Elevation input strings SHALL be formatted as rounded integers.
-• Reusable preset lists (`getDistancePresets(isImperial)` and `getElevationPresets(isImperial)`) SHALL provide standard athletic interval thresholds for both metric and imperial units.
-2. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.2`)*:
-• In `ActiveFilterChipsRow.kt`, `ActiveClusterFilterChipsRow.kt`, and `ActiveRouteFilterChipsRow.kt`, distance and elevation filter chip labels SHALL evaluate `TrainingApplication.getUnit() == MyUnits.IMPERIAL`.
-• When imperial is active: distance meters SHALL be converted to miles (`meters / 1609.344`) and formatted with `"mi"`; elevation gain meters SHALL be converted to feet (`meters * 3.28084`) and formatted with `"ft"`.
-• When metric is active: distance meters SHALL be converted to kilometers (`meters / 1000.0`) and formatted with `"km"`; elevation gain meters SHALL be formatted with `"m"`.
-3. *Cluster & Route Bottom Sheet Imperial Presets and Inputs (`REQ-UI-508.3`)*:
-• In `ClusterFilterBottomSheet.kt` and `RouteFilterBottomSheet.kt`, distance and elevation filter chip presets and text field labels SHALL dynamically reflect metric or imperial units based on `TrainingApplication.getUnit()`.
-• User-entered imperial distance (`mi`) and elevation (`ft`) values SHALL be converted to raw meters when updating `ClusterFilterCriteria` and `RouteFilterCriteria` drafts (`meters = miles * 1609.344`, `meters = feet / 3.28084`), preserving raw SI meter storage in domain models.
-4. *Domain-Partitioned 9-Language Localization Parity (`REQ-UI-508.4`)*:
-• Imperial filter format strings (intervals, min-only, max-only, and unit labels) SHALL be defined in `strings_filters.xml` across all 9 canonical locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) per Rule 9 (`REQ-PRO-041.3`).
-5. *Preservation of Domain Invariants (`REQ-UI-508.5`)*:
-• `WorkoutFilterCriteria`, `ClusterFilterCriteria`, and `RouteFilterCriteria` data classes SHALL continue storing distance and elevation thresholds strictly in raw SI meters (`minDistanceMeters`, `maxDistanceMeters`, `minElevationGainMeters`, `maxElevationGainMeters`).
-• Database queries, repository filtering pipelines, and sorting algorithms SHALL remain 100% untouched.
+- **Rationale**: Filter chips across Workouts, Clusters, and Routes hardcode metric units (`km`, `m`) and unconditional division by `1000.0`, resulting in inaccurate labels (e.g., 10 mi displays as "16.09344 km") and floating-point precision artifacts when Imperial units (`TrainingApplication.getUnit() == MyUnits.IMPERIAL`) are configured. Furthermore, Cluster and Route filter bottom sheets hardcode metric presets and labels. The system SHALL introduce centralized filter unit formatting utilities (`FilterFormattingUtils.kt`), provide imperial unit conversion and consistent rounding (max 1 decimal for distance without trailing `.0`; integer for elevation) across all three active filter chip rows, and support imperial presets and text inputs in `ClusterFilterBottomSheet` and `RouteFilterBottomSheet` with 9-language localization parity in `strings_filters.xml` (ATT-6168, refining `REQ-UI-157`, `REQ-UI-187`, and `REQ-UI-425`).
+- **Description**:
+  1. *Centralized Filter Formatting Utilities (`REQ-UI-508.1`)*: `FilterFormattingUtils.kt` SHALL provide `formatFilterDistanceChip(...)` and `formatFilterElevationChip(...)` to format interval, min-only, and max-only filter chips using unit-aware string resources (`km`/`mi` and `m`/`ft`).
+  2. *Centralized Filter Formatting Utilities (`REQ-UI-508.2`)*: Distance input strings SHALL be formatted to at most 1 decimal place, stripping redundant `.0` for integers (e.g. `10`, `12.5`).
+  3. *Centralized Filter Formatting Utilities (`REQ-UI-508.3`)*: Elevation input strings SHALL be formatted as rounded integers.
+  4. *Centralized Filter Formatting Utilities (`REQ-UI-508.4`)*: Reusable preset lists (`getDistancePresets(isImperial)` and `getElevationPresets(isImperial)`) SHALL provide standard athletic interval thresholds for both metric and imperial units.
+  5. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.5`)*: In `ActiveFilterChipsRow.kt`, `ActiveClusterFilterChipsRow.kt`, and `ActiveRouteFilterChipsRow.kt`, distance and elevation filter chip labels SHALL evaluate `TrainingApplication.getUnit() == MyUnits.IMPERIAL`.
+  6. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.6`)*: When imperial is active: distance meters SHALL be converted to miles (`meters / 1609.344`) and formatted with `"mi"`.
+  7. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.7`)*: Elevation gain meters SHALL be converted to feet (`meters * 3.28084`) and formatted with `"ft"`.
+  8. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.8`)*: When metric is active: distance meters SHALL be converted to kilometers (`meters / 1000.0`) and formatted with `"km"`.
+  9. *Active Filter Chips Imperial Unit Parity (`REQ-UI-508.9`)*: Elevation gain meters SHALL be formatted with `"m"`.
+  10. *Cluster & Route Bottom Sheet Imperial Presets and Inputs (`REQ-UI-508.10`)*: In `ClusterFilterBottomSheet.kt` and `RouteFilterBottomSheet.kt`, distance and elevation filter chip presets and text field labels SHALL dynamically reflect metric or imperial units based on `TrainingApplication.getUnit()`.
+  11. *Cluster & Route Bottom Sheet Imperial Presets and Inputs (`REQ-UI-508.11`)*: User-entered imperial distance (`mi`) and elevation (`ft`) values SHALL be converted to raw meters when updating `ClusterFilterCriteria` and `RouteFilterCriteria` drafts (`meters = miles * 1609.344`, `meters = feet / 3.28084`), preserving raw SI meter storage in domain models.
+  12. *Domain-Partitioned 9-Language Localization Parity (`REQ-UI-508.12`)*: Imperial filter format strings (intervals, min-only, max-only, and unit labels) SHALL be defined in `strings_filters.xml` across all 9 canonical locales (`values`, `values-de`, `values-es`, `values-fr`, `values-it`, `values-ja`, `values-nl`, `values-pl`, `values-pt`) per Rule 9 (`REQ-PRO-041.3`).
+  13. *Preservation of Domain Invariants (`REQ-UI-508.13`)*: `WorkoutFilterCriteria`, `ClusterFilterCriteria`, and `RouteFilterCriteria` data classes SHALL continue storing distance and elevation thresholds strictly in raw SI meters (`minDistanceMeters`, `maxDistanceMeters`, `minElevationGainMeters`, `maxElevationGainMeters`).
+  14. *Preservation of Domain Invariants (`REQ-UI-508.14`)*: Database queries, repository filtering pipelines, and sorting algorithms SHALL remain 100% untouched.
 
-### Requirement Archaeology & Chesterton's Fence Audit:
+**Requirement Archaeology & Chesterton's Fence Audit:**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-508`, refining `REQ-UI-157` (*Workout Filter*), `REQ-UI-187` (*Cluster Filter*), and `REQ-UI-425` (*Elevation Gain Filter*). Targets `ActiveFilterChipsRow.kt`, `ActiveClusterFilterChipsRow.kt`, `ActiveRouteFilterChipsRow.kt`, `ClusterFilterBottomSheet.kt`, `RouteFilterBottomSheet.kt`, and `FilterFormattingUtils.kt`.
 2. *Historical Origin & Commit Trace*: Sprint 2026-40.4 (`ATT-1276`, commit `69e4f1a2`), where filter chips were initially introduced with metric-only strings.
 3. *Root Reason for Existing Formulation*: Metric was the original baseline; imperial units were added incrementally to `WorkoutFilterBottomSheet` but chips and secondary filter sheets retained legacy hardcoded `/ 1000.0` metric formatting.
@@ -583,7 +145,6 @@
 • *Then* the criteria stores the converted meter equivalent (~8,851.39 m) in `minDistanceMeters`.
 
 **Invariants**: Raw SI meter storage in filter criteria; 100% 9-language translation parity in `strings_filters.xml`; metric formatting parity preserved for metric users; 100% clean-room test pass rate.
-
 ### REQ-UI-509: Shared Filter UI Components, Draft State & Functional Chip Transformers [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-509`
@@ -592,23 +153,21 @@
 - **Verification Method**: Unit
 - **Tickets**: `ATT-6043`, `ATT-10326`
 - **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/FilterSearchField.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/NumericIntervalFilterSection.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/common/filters/StartLocationFilterSection.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/ClusterFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/routes/RouteFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/segments/segmentlist/SegmentFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/knownlocations/KnownLocationsFilterBottomSheet.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/ActiveFilterChipsRow.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutTabsScreen.kt`
-- **Rationale**: Across 5 filter bottom sheets and 5 active filter chip rows, search input (`OutlinedTextField`), distance/elevation numeric intervals (~75 lines each), and "Start at" favorite locations (~65 lines) are duplicated. Furthermore, `WorkoutFilterBottomSheet` maintains 27 loose `mutableStateOf` variables, and `ActiveFilterChipsRow` exposes 19 individual callbacks. The system SHALL extract reusable filter primitives (`FilterSearchField`, `NumericIntervalFilterSection`, `StartLocationFilterSection`), migrate sheets to an immutable `draft` state with intermediate text buffers, and migrate `ActiveFilterChipsRow` to functional criteria transformers (`onUpdateCriteria`):
-1. *Reusable Filter Input Primitives (`REQ-UI-509.1`)*:
-• `FilterSearchField.kt` in `ui/common/filters/` SHALL provide a standardized `OutlinedTextField` parameterized by `query`, `onQueryChange`, and `label`, with leading search icon and single-tap clear icon (`Icons.Default.Close`) when non-blank.
-• `NumericIntervalFilterSection.kt` in `ui/common/filters/` SHALL provide a reusable numeric interval filtering component rendering section title, athletic preset chips (`FlowRow`), and min/max inputs with unit indicator, preserving raw metric thresholds and calling back with updated min/max bounds and text buffers.
-• `StartLocationFilterSection.kt` in `ui/common/filters/` SHALL provide a reusable favorite location selector rendering `KnownLocationItem` chips, filtering infrequent locations against the shared `TuningPreferencesDataStore.knownLocationsMinStarts` threshold (`hitCount < N`, default `5`, overridable via optional `minStartsThreshold` parameter for deterministic testing) while always preserving any currently selected chip, and providing a toggle chip (`R.string.filter_locations_show_all` / formatted `R.string.filter_locations_show_frequent` with `%1$d`) to show all locations (`ATT-10326`).
-2. *Filter Bottom Sheet Immutable Draft State Architecture (`REQ-UI-509.2`)*:
-• All 5 filter bottom sheets (`WorkoutFilterBottomSheet`, `ClusterFilterBottomSheet`, `RouteFilterBottomSheet`, `SegmentFilterBottomSheet`, `KnownLocationsFilterBottomSheet`) SHALL replace loose per-field `mutableStateOf` variables with an immutable `draft` criteria state (`var draft by remember(criteria) { mutableStateOf(criteria) }`).
-• Decoupled text buffers (`minDistanceText`, `maxDistanceText`, etc.) SHALL be maintained alongside the `draft` state to preserve intermediate text typing (e.g. `"1."`, `""`) without premature numeric parsing collapse or re-key reset during recomposition.
-• `onClearAll` SHALL reset `draft` to a fresh default instance and clear text buffers; `onApply` SHALL emit the finalized criteria.
-3. *Functional Transformer Architecture for Active Filter Chips (`REQ-UI-509.3`)*:
-• `ActiveFilterChipsRow.kt` SHALL consume a functional transformer callback `onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit` instead of 19 individual removal lambdas, delegating chip removals directly to `WorkoutSummariesViewModel.updateFilterCriteria`.
-• Dead unused alias callbacks (`onRemoveMinDistance`, `onRemoveMinDuration`, `onRemoveMinElevation`) SHALL be eliminated across `ActiveFilterChipsRow`, `ActiveClusterFilterChipsRow`, and `ActiveRouteFilterChipsRow`.
-4. *Preservation of Filter Contracts & Interaction Invariants (`REQ-UI-509.4`)*:
-• `ActiveFilterChipsRowClearAllContractTest.kt` invariants (`if (criteria.isEmpty) return`, `onClick = onClearAll`, and `Modifier.padding(start = 4.dp)` on the clear chip) SHALL remain 100% intact and verified across all chip rows.
-• Visual layout, padding, typography, animations, and Imperial unit parity (`REQ-UI-508`) across all 5 filter bottom sheets and chip rows SHALL remain visually indistinguishable.
+- **Rationale**: Across 5 filter bottom sheets and 5 active filter chip rows, search input (`OutlinedTextField`), distance/elevation numeric intervals (~75 lines each), and "Start at" favorite locations (~65 lines) are duplicated. Furthermore, `WorkoutFilterBottomSheet` maintains 27 loose `mutableStateOf` variables, and `ActiveFilterChipsRow` exposes 19 individual callbacks. The system SHALL extract reusable filter primitives (`FilterSearchField`, `NumericIntervalFilterSection`, `StartLocationFilterSection`), migrate sheets to an immutable `draft` state with intermediate text buffers, and migrate `ActiveFilterChipsRow` to functional criteria transformers (`onUpdateCriteria`) (ATT-10326).
+- **Description**:
+  1. *Reusable Filter Input Primitives (`REQ-UI-509.1`)*: `FilterSearchField.kt` in `ui/common/filters/` SHALL provide a standardized `OutlinedTextField` parameterized by `query`, `onQueryChange`, and `label`, with leading search icon and single-tap clear icon (`Icons.Default.Close`) when non-blank.
+  2. *Reusable Filter Input Primitives (`REQ-UI-509.2`)*: `NumericIntervalFilterSection.kt` in `ui/common/filters/` SHALL provide a reusable numeric interval filtering component rendering section title, athletic preset chips (`FlowRow`), and min/max inputs with unit indicator, preserving raw metric thresholds and calling back with updated min/max bounds and text buffers.
+  3. *Reusable Filter Input Primitives (`REQ-UI-509.3`)*: `StartLocationFilterSection.kt` in `ui/common/filters/` SHALL provide a reusable favorite location selector rendering `KnownLocationItem` chips, filtering infrequent locations against the shared `TuningPreferencesDataStore.knownLocationsMinStarts` threshold (`hitCount < N`, default `5`, overridable via optional `minStartsThreshold` parameter for deterministic testing) while always preserving any currently selected chip, and providing a toggle chip (`R.string.filter_locations_show_all` / formatted `R.string.filter_locations_show_frequent` with `%1$d`) to show all locations (`ATT-10326`).
+  4. *Filter Bottom Sheet Immutable Draft State Architecture (`REQ-UI-509.4`)*: All 5 filter bottom sheets (`WorkoutFilterBottomSheet`, `ClusterFilterBottomSheet`, `RouteFilterBottomSheet`, `SegmentFilterBottomSheet`, `KnownLocationsFilterBottomSheet`) SHALL replace loose per-field `mutableStateOf` variables with an immutable `draft` criteria state (`var draft by remember(criteria) { mutableStateOf(criteria) }`).
+  5. *Filter Bottom Sheet Immutable Draft State Architecture (`REQ-UI-509.5`)*: Decoupled text buffers (`minDistanceText`, `maxDistanceText`, and related items) SHALL be maintained alongside the `draft` state to preserve intermediate text typing (e.g. `"1."`, `""`) without premature numeric parsing collapse or re-key reset during recomposition.
+  6. *Filter Bottom Sheet Immutable Draft State Architecture (`REQ-UI-509.6`)*: `onClearAll` SHALL reset `draft` to a fresh default instance and clear text buffers.
+  7. *Filter Bottom Sheet Immutable Draft State Architecture (`REQ-UI-509.7`)*: `onApply` SHALL emit the finalized criteria.
+  8. *Functional Transformer Architecture for Active Filter Chips (`REQ-UI-509.8`)*: `ActiveFilterChipsRow.kt` SHALL consume a functional transformer callback `onUpdateCriteria: ((WorkoutFilterCriteria) -> WorkoutFilterCriteria) -> Unit` instead of 19 individual removal lambdas, delegating chip removals directly to `WorkoutSummariesViewModel.updateFilterCriteria`.
+  9. *Functional Transformer Architecture for Active Filter Chips (`REQ-UI-509.9`)*: Dead unused alias callbacks (`onRemoveMinDistance`, `onRemoveMinDuration`, `onRemoveMinElevation`) SHALL be eliminated across `ActiveFilterChipsRow`, `ActiveClusterFilterChipsRow`, and `ActiveRouteFilterChipsRow`.
+  10. *Preservation of Filter Contracts & Interaction Invariants (`REQ-UI-509.10`)*: `ActiveFilterChipsRowClearAllContractTest.kt` invariants (`if (criteria.isEmpty) return`, `onClick = onClearAll`, and explicit layout padding on the clear chip) SHALL remain 100% intact and verified across all chip rows.
+  11. *Preservation of Filter Contracts & Interaction Invariants (`REQ-UI-509.11`)*: Visual layout, padding, typography, animations, and Imperial unit parity (`REQ-UI-508`) across all 5 filter bottom sheets and chip rows SHALL remain visually indistinguishable.
 
-### Requirement Archaeology & Chesterton's Fence Audit:
+**Requirement Archaeology & Chesterton's Fence Audit:**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-509`, refining `REQ-UI-157` (*Workout Filter*), `REQ-UI-187` (*Cluster Filter*), `REQ-UI-425` (*Elevation Filter*), `REQ-UI-466` (*Known Locations Filter*), `REQ-UI-468` (*Clear All Contract*), and `REQ-UI-508` (*Imperial Unit Parity*). Targets `FilterSearchField.kt`, `NumericIntervalFilterSection.kt`, `StartLocationFilterSection.kt`, bottom sheets, and chip rows.
 2. *Historical Origin & Commit Trace*: Sprints 2026-40.4 (`ATT-1276`), 2026-42.2 (`ATT-1593`), 2026-45.12 (`ATT-5888`), and 2026-46.1 (`ATT-6168`).
 3. *Root Reason for Existing Formulation*: Sheets and chip rows were built iteratively per list screen prior to ViewModel transformer unification; state and callbacks grew organically without shared input primitives.
@@ -629,7 +188,6 @@
 • *Then* `onUpdateCriteria` receives `{ it.copy(query = "") }`.
 
 **Invariants**: Decoupled text buffers preserved for in-progress typing; `ActiveFilterChipsRowClearAllContractTest` 100% compliant; Imperial unit parity (`REQ-UI-508`) preserved; 100% clean-room test pass rate.
-
 ### REQ-UI-510: Package-Wide Presentation & UI Layer Repository Encapsulation (Phase A Hardening) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-510`
@@ -639,20 +197,10 @@
 - **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/clusters/WorkoutClustersViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/trackingtabs/TrackingTabsViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/athleteprofile/AthleteProfileViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/strava/StravaActivitySection.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/export/ExportStatusDataProvider.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutDataMapper.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/MapInitialLocationResolver.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/migration/ImportBackupTabsScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/activities/MainActivityWithNavigation.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/editworkout/EditWorkoutViewModel.kt`
 - **Rationale**: Phase A (`ATT-432`) eliminated direct database manager instantiations in four initial presentation entry points, but residual call sites remained across `ui/` and `activities/`. To enforce clean architecture (SWE.2) and prevent database coupling leaks in the presentation layer, all remaining UI and activity call sites SHALL interact exclusively with domain repositories, and `RepositoryUiCleanlinessContractTest` SHALL be expanded into a recursive package-wide architectural guard.
 - **Description**:
-  1. *Presentation Layer DatabaseManager Sweep (`REQ-UI-510.1`)*:
-     - `WorkoutClustersViewModel.kt`, `TrackingTabsViewModel.kt`, `AthleteProfileViewModel.kt`, `StravaActivitySection.kt`, `ExportStatusDataProvider.kt`, `WorkoutDataMapper.kt`, `MapInitialLocationResolver.kt`, `ImportBackupTabsScreen.kt`, `MainActivityWithNavigation.kt`, and `EditWorkoutViewModel.kt` SHALL route all database queries and mutations through domain repositories (`KnownLocationsRepository`, `WorkoutRepository`, `SegmentsRepository`, `ExportStatusRepository`, `EquipmentRepository`, `DeviceDataRepository`, `SportTypesRepository`), completely eliminating direct calls to `*DatabaseManager.getInstance(...)` and `*DbHelper.getInstance(...)`.
-  2. *Domain Repository Presentation Delegation (`REQ-UI-510.2`)*:
-     - Domain repositories SHALL expose all necessary query and mutation delegates:
-       - `KnownLocationsRepository`: `upsertLocationByGeofence`, `updateLocation`, `getMyLocation`
-       - `WorkoutRepository`: `getWorkoutTrainingLoadRecords`, `getCardioPowerDynamicsFitnessTrendSamples`
-       - `SegmentsRepository`: `allSegmentSummaries`
-       - `ExportStatusRepository`: `getExportRows`
-       - `EquipmentRepository`: `equipmentItems`
-       - `DeviceDataRepository`: `getActiveDeviceIdsForWorkout`
-       - `SportTypesRepository`: default sports and sport resolution
-  3. *Package-Wide AST Presentation Cleanliness Contract (`REQ-UI-510.3`)*:
-     - `RepositoryUiCleanlinessContractTest` SHALL recursively inspect all source files under `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` and `app/src/main/java/com/atrainingtracker/trainingtracker/activities/` (excluding `*Repository.kt` and `MapFragmentWithTrackViewModel.kt` reserved for `ATT-6692`).
-     - Zero occurrences of `\b\w*(DatabaseManager|DbHelper)\.getInstance\(` SHALL exist across all scanned presentation classes.
+  1. *Presentation Layer DatabaseManager Sweep (`REQ-UI-510.1`)*: `WorkoutClustersViewModel.kt`, `TrackingTabsViewModel.kt`, `AthleteProfileViewModel.kt`, `StravaActivitySection.kt`, `ExportStatusDataProvider.kt`, `WorkoutDataMapper.kt`, `MapInitialLocationResolver.kt`, `ImportBackupTabsScreen.kt`, `MainActivityWithNavigation.kt`, and `EditWorkoutViewModel.kt` SHALL route all database queries and mutations through domain repositories (`KnownLocationsRepository`, `WorkoutRepository`, `SegmentsRepository`, `ExportStatusRepository`, `EquipmentRepository`, `DeviceDataRepository`, `SportTypesRepository`), completely eliminating direct calls to `*DatabaseManager.getInstance(...)` and `*DbHelper.getInstance(...)`.
+  2. *Domain Repository Presentation Delegation (`REQ-UI-510.2`)*: Domain repositories SHALL expose all necessary query and mutation delegates: `KnownLocationsRepository`: `upsertLocationByGeofence`, `updateLocation`, `getMyLocation`; `WorkoutRepository`: `getWorkoutTrainingLoadRecords`, `getCardioPowerDynamicsFitnessTrendSamples`; `SegmentsRepository`: `allSegmentSummaries`; `ExportStatusRepository`: `getExportRows`; `EquipmentRepository`: `equipmentItems`; `DeviceDataRepository`: `getActiveDeviceIdsForWorkout`; `SportTypesRepository`: default sports and sport resolution.
+  3. *Package-Wide AST Presentation Cleanliness Contract (`REQ-UI-510.3`)*: `RepositoryUiCleanlinessContractTest` SHALL recursively inspect all source files under `app/src/main/java/com/atrainingtracker/trainingtracker/ui/` and `app/src/main/java/com/atrainingtracker/trainingtracker/activities/` (excluding `*Repository.kt` and `MapFragmentWithTrackViewModel.kt` reserved for `ATT-6692`).
+  4. *Package-Wide AST Presentation Cleanliness Contract (`REQ-UI-510.4`)*: Zero direct `*DatabaseManager.getInstance(...)` or `*DbHelper.getInstance(...)` invocations SHALL exist across all scanned presentation classes.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* presentation layer files across `ui/` and `activities/`,
@@ -664,35 +212,6 @@
 
 **Invariants**: Zero SQLite schema alterations; all repository I/O dispatched off main thread; 100% test pass rate across UI and ViewModel tests.
 
-### REQ-UI-511: EquipmentViewModel & Repositories Domain DTO Decoupling and Constructor Modernization [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-511`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `EquipmentViewModel.kt`, `EquipmentRepository.kt`, `DeviceDataRepository.kt`, `SportTypesRepository.kt`, `WorkoutRepository.kt`
-- **Rationale**: Repositories must not leak inner `*DatabaseManager` DTOs (`NameAndBatteryPercentage`, `SimpleSensorInfo`, `SimpleSportTypeInfo`, `Stats`) into the UI layer. `EquipmentViewModel` must not bypass domain repositories or retain deprecated constructor parameters and legacy delegation shims (`docs/coding_standards.md` §1.12, §2.5, §5.9).
-- **Description**:
-  1. *Domain DTO Return Types (`REQ-UI-511.1`)*:
-     - `DeviceDataRepository`, `SportTypesRepository`, and `WorkoutRepository` SHALL replace leaky `*DatabaseManager` inner DTOs with strongly typed domain models (`CriticalBatteryDevice`, `SimpleSensorInfo`, `SimpleSportTypeInfo`, `WorkoutStatsSummary`).
-  2. *EquipmentRepository Encapsulation (`REQ-UI-511.2`)*:
-     - `EquipmentRepository` SHALL encapsulate equipment CRUD and sport-to-equipment associations, eliminating direct UI dependencies on `EquipmentDbHelper` and `SportTypeEquipmentLinkManager`.
-  3. *EquipmentViewModel Constructor Modernization (`REQ-UI-511.3`)*:
-     - `EquipmentViewModel` SHALL accept domain repositories directly (`EquipmentRepository`, `SportTypesRepository`, `DeviceDataRepository`, `WorkoutRepository`).
-     - The 3 `@Deprecated` database manager parameters (`dbSportHelper`, `dbDevicesHelper`, `dbSummariesManager`) and all 7 `resolve*()` delegation fallbacks SHALL be retired.
-  4. *Clean Architecture Contract (`REQ-UI-511.4`)*:
-     - `RepositoryUiCleanlinessContractTest` SHALL verify zero leaky DatabaseManager DTOs or manager imports in `EquipmentViewModel` and UI callers.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* domain repositories `DeviceDataRepository`, `SportTypesRepository`, and `WorkoutRepository`,
-• *When* queried for battery levels, sensors, sport types, or equipment stats,
-• *Then* they return pure domain models with zero leaky `*DatabaseManager` inner DTOs.
-• *Given* `EquipmentViewModel`,
-• *When* constructed and observed,
-• *Then* it operates exclusively via domain repositories without deprecated database manager parameters or resolve shims.
-
-**Invariants**: Zero functional or numerical regression across equipment screens; thread safety on `Dispatchers.IO` preserved; 100% test pass rate across equipment test harnesses.
-
 ### REQ-UI-512: Mounting RadarSettingsSection as TuningAccordionSection in AdvancedTuningScreen and AdvancedTuningDialog [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-512`
@@ -702,18 +221,12 @@
 - **Implementation**: `AdvancedTuningAccordion.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
 - **Rationale**: `RadarSettingsSection.kt` provides settings for cycling radar edge overlay, audio/haptic alerts, brake light, and Strava summary (`ATT-8672` retired the built-in traffic simulator). The system SHALL mount `RadarSettingsSection` as a collapsible `TuningAccordionSection` under Block 2 ("Sensoren & GPS") in `AdvancedTuningScreen.kt`, backed by a dynamic summary subtitle in `AdvancedTuningAccordion.kt` and 100% 9-language localization parity.
 - **Description**:
-  1. *TuningSection Enum Extension (`REQ-UI-512.1`)*:
-     - `TuningSection` in `AdvancedTuningAccordion.kt` SHALL include `CYCLING_RADAR`, positioned in athletic sequence within Block 2 ("Sensoren & GPS") following `SENSORS_GPS`.
-  2. *Dynamic Subtitle Formatter (`REQ-UI-512.2`)*:
-     - `TuningSubtitleFormatter` SHALL provide `formatCyclingRadarSubtitle(...)` reflecting a concise summary of screen edge side, audio alert mode, and tail light default mode.
-  3. *Accordion Mounting & Collapsed Default (`REQ-UI-512.3`)*:
-     - `AdvancedTuningScreen.kt` SHALL mount `RadarSettingsSection` wrapped in `TuningAccordionSection` using icon `Icons.Default.Sensors`, title `R.string.tuning_cat_cycling_radar`, and the dynamic subtitle, defaulting to initially collapsed (`expandedSections = emptySet()`) per Design Guidelines §3.
-  4. *Visual Alignment & Padding Hygiene (`REQ-UI-512.4`)*:
-     - Inner containers in `RadarSettingsSection.kt` SHALL avoid nested `ElevatedCard`s inside `TuningAccordionSection` (`ATT-7536`).
-  5. *Modularity Constraint (`REQ-UI-512.5`)*:
-     - All source files in `com.atrainingtracker.trainingtracker.ui.settings.tuning.*` SHALL strictly maintain $< 400$ lines of code (`AdvancedTuningModularityTest`).
-  6. *9-Language Parity (`REQ-UI-512.6`)*:
-     - `tuning_cat_cycling_radar` SHALL be localized across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+  1. *TuningSection Enum Extension (`REQ-UI-512.1`)*: `TuningSection` in `AdvancedTuningAccordion.kt` SHALL include `CYCLING_RADAR`, positioned in athletic sequence within Block 2 ("Sensoren & GPS") following `SENSORS_GPS`.
+  2. *Dynamic Subtitle Formatter (`REQ-UI-512.2`)*: `TuningSubtitleFormatter` SHALL provide `formatCyclingRadarSubtitle(...)` reflecting a concise summary of screen edge side, audio alert mode, and tail light default mode.
+  3. *Accordion Mounting & Collapsed Default (`REQ-UI-512.3`)*: `AdvancedTuningScreen.kt` SHALL mount `RadarSettingsSection` wrapped in `TuningAccordionSection` using icon `Icons.Default.Sensors`, title `R.string.tuning_cat_cycling_radar`, and the dynamic subtitle, defaulting to initially collapsed (`expandedSections = emptySet()`) per Design Guidelines §3.
+  4. *Visual Alignment & Padding Hygiene (`REQ-UI-512.4`)*: Inner containers in `RadarSettingsSection.kt` SHALL avoid nested `ElevatedCard`s inside `TuningAccordionSection` (`ATT-7536`).
+  5. *Modularity Constraint (`REQ-UI-512.5`)*: Settings components in `com.atrainingtracker.trainingtracker.ui.settings.tuning.*` SHALL remain modularly decomposed into dedicated category and control composables without monolithic coupling.
+  6. *9-Language Parity (`REQ-UI-512.6`)*: `tuning_cat_cycling_radar` SHALL be localized across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* default advanced tuning configuration,
@@ -787,25 +300,21 @@
 - **Implementation**: `app/src/main/res/drawable/bike_radar.xml`, `app/src/main/res/drawable/bt_bike_radar.xml`, `UIHelper.java`, `DeviceData.kt`, `VectorAssetResolutionContractTest.kt`
 - **Rationale**: When `DeviceType.BIKE_RADAR` devices are discovered or paired over ANT+ or Bluetooth LE, they currently fall back to generic protocol icons (`ant_logo` or `logo_protocol_bluetooth`). The system SHALL provide dedicated, mathematically constructed vector drawables (`bike_radar.xml` and `bt_bike_radar.xml`) following the established design language of the sensor badge family (REQ-UI-375, REQ-UI-442), wire them into `UIHelper` and `DeviceData`, and enforce Rule 37 geometric constraints.
 - **Description**:
-  1. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.1` — Rule 37)*:
-     - `app/src/main/res/drawable/bike_radar.xml` SHALL define a `48dp x 48dp` vector drawable with `96x96` viewport.
-     - Background badge SHALL be `#000000` rounded rectangle with corner radius $r=10.0$ (`M 10,0 L 86,0 A 10,10 0 0,1 96,10 ...`).
-     - Foreground SHALL render standard white silhouette cyclist matching `bike_pwr.xml`.
-     - Radar emission motif SHALL render concentric analytical arcs radiating backward behind the cyclist's saddle/seatpost with origin $(36.0, 26.0)$, radii $[8.0, 14.0, 20.0]$, spanning from $+50^\circ$ up (angle $230^\circ$) to $-25^\circ$ down (angle $155^\circ$), maintaining $\ge 3.0$ units visual separation from the rear wheel ($y_{\text{wheel}} \ge 39.0$), cyclist back/saddle, and card border, with all arc endpoints staying cleanly above the rear wheel ($y \le 35.0$).
-     - Bottom abbreviation label SHALL render bold uppercase `RDR` centered at $y \in [75.5, 90.5]$ with `android:fillType="evenOdd"` for punch-out transparency on glyph `D` and `R`.
-  2. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.2` — Rule 37)*:
-     - `app/src/main/res/drawable/bt_bike_radar.xml` SHALL define a `48dp x 48dp` vector drawable with `144x144` viewport.
-     - Background badge SHALL be full-bleed `#0A3D91` rounded rectangle ($r=22.0$) spanning `0..144` (`M 22,0 L 122,0 A 22,22 0 0,1 144,22 ...`).
-     - Cyclist motif SHALL be horizontally centered using `<group android:translateX="18.18">` matching canonical `bt_bike_pwr.xml`, containing the unmodified clean cyclist silhouette (18 paths) with zero saddle emission overlays.
-     - Top-left quadrant ($x \approx 12..44, y \approx 17..36$) SHALL embed canonical radar wave mini-icon group `mini_icon_radar` with zero geometric collisions against the cyclist silhouette or viewport boundaries.
-     - The radar mini-icon SHALL comprise a single circular source dot (constructed with true diameter chord $\Delta x = 2r$ or equivalent single-center circle geometry, precluding double-circle / 'snowman' rendering) and concentric radar wave arcs radiating rearward (left-facing) toward oncoming traffic, maintaining uniform radial band thickness and zero pinched crescent artifacts.
-     - Bottom abbreviation label SHALL render bold uppercase `RDR` centered at $y \in [113.25, 135.75]$ with `android:fillType="evenOdd"`.
-  3. *Protocol Icon Resolution (`REQ-UI-514.3`)*:
-     - `UIHelper.getIconId(DeviceType.BIKE_RADAR, Protocol.ANT_PLUS)` and `DeviceData.getIconId(DeviceType.BIKE_RADAR, Protocol.ANT_PLUS)` SHALL return `R.drawable.bike_radar`.
-     - `UIHelper.getIconId(DeviceType.BIKE_RADAR, Protocol.BLUETOOTH_LE)` and `DeviceData.getIconId(DeviceType.BIKE_RADAR, Protocol.BLUETOOTH_LE)` SHALL return `R.drawable.bt_bike_radar`.
-  4. *Rule 37 Vector Quality & Contract Test Coverage (`REQ-UI-514.4`)*:
-     - All `<path>` elements in both radar drawables MUST contain $\le 45$ `L` commands and use analytical curve commands (`A`, `C`, or `Q`).
-     - `VectorAssetResolutionContractTest.kt` SHALL include `bike_radar` and `bt_bike_radar` in DOM validity, color token, Rule 37 complexity, geometric bounding-box non-overlap, and resolution tests.
+  1. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.1`)*: `app/src/main/res/drawable/bike_radar.xml` SHALL define a `48dp x 48dp` vector drawable with `96x96` viewport.
+  2. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.2`)*: Background badge SHALL be `#000000` rounded rectangle with corner radius $r=10.0$ (`M 10,0 L 86,0 A 10,10 0 0,1 96,10 ...`).
+  3. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.3`)*: Foreground SHALL render standard white silhouette cyclist matching `bike_pwr.xml`.
+  4. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.4`)*: Radar emission motif SHALL render concentric analytical arcs radiating backward behind the cyclist's saddle/seatpost with origin $(36.0, 26.0)$, radii $[8.0, 14.0, 20.0]$, spanning from $+50^\circ$ up (angle $230^\circ$) to $-25^\circ$ down (angle $155^\circ$), maintaining $\ge 3.0$ units visual separation from the rear wheel ($y_{\text{wheel}} \ge 39.0$), cyclist back/saddle, and card border, with all arc endpoints staying cleanly above the rear wheel ($y \le 35.0$).
+  5. *ANT+ Radar Badge Geometry & Typography (`REQ-UI-514.5`)*: Bottom abbreviation label SHALL render bold uppercase `RDR` centered at $y \in [75.5, 90.5]$ with `android:fillType="evenOdd"` for punch-out transparency on glyph `D` and `R`.
+  6. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.6`)*: `app/src/main/res/drawable/bt_bike_radar.xml` SHALL define a `48dp x 48dp` vector drawable with `144x144` viewport.
+  7. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.7`)*: Background badge SHALL be full-bleed `#0A3D91` rounded rectangle ($r=22.0$) spanning `0..144` (`M 22,0 L 122,0 A 22,22 0 0,1 144,22 ...`).
+  8. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.8`)*: Cyclist motif SHALL be horizontally centered using `<group android:translateX="18.18">` matching canonical `bt_bike_pwr.xml`, containing the unmodified clean cyclist silhouette (18 paths) with zero saddle emission overlays.
+  9. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.9`)*: Top-left quadrant ($x \approx 12..44, y \approx 17..36$) SHALL embed canonical radar wave mini-icon group `mini_icon_radar` with zero geometric collisions against the cyclist silhouette or viewport boundaries.
+  10. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.10`)*: The radar mini-icon SHALL comprise a single circular source dot (constructed with true diameter chord $\Delta x = 2r$ or equivalent single-center circle geometry, precluding double-circle / 'snowman' rendering) and concentric radar wave arcs radiating rearward (left-facing) toward oncoming traffic, maintaining uniform radial band thickness and zero pinched crescent artifacts.
+  11. *Bluetooth LE Radar Badge Geometry & Typography (`REQ-UI-514.11`)*: Bottom abbreviation label SHALL render bold uppercase `RDR` centered at $y \in [113.25, 135.75]$ with `android:fillType="evenOdd"`.
+  12. *Protocol Icon Resolution (`REQ-UI-514.12`)*: `UIHelper.getIconId(DeviceType.BIKE_RADAR, Protocol.ANT_PLUS)` and `DeviceData.getIconId(DeviceType.BIKE_RADAR, Protocol.ANT_PLUS)` SHALL return `R.drawable.bike_radar`.
+  13. *Protocol Icon Resolution (`REQ-UI-514.13`)*: `UIHelper.getIconId(DeviceType.BIKE_RADAR, Protocol.BLUETOOTH_LE)` and `DeviceData.getIconId(DeviceType.BIKE_RADAR, Protocol.BLUETOOTH_LE)` SHALL return `R.drawable.bt_bike_radar`.
+  14. *Rule 37 Vector Quality & Contract Test Coverage (`REQ-UI-514.14`)*: All `<path>` elements in both radar drawables MUST contain $\le 45$ `L` commands and use analytical curve commands (`A`, `C`, or `Q`).
+  15. *Rule 37 Vector Quality & Contract Test Coverage (`REQ-UI-514.15`)*: `VectorAssetResolutionContractTest.kt` SHALL include `bike_radar` and `bt_bike_radar` in DOM validity, color token, Rule 37 complexity, geometric bounding-box non-overlap, and resolution tests.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Amends `REQ-UI-375` (*Mathematical VectorDrawable Migration*, `ATT-2859`) and `REQ-UI-442` (*Full-Bleed Badge Geometry & Uppercase Labels for Bluetooth LE Sensor Drawables*, `ATT-4956`, `ATT-5201`). Targets `app/src/main/res/drawable/bike_radar.xml`, `app/src/main/res/drawable/bt_bike_radar.xml`, `UIHelper.java`, `DeviceData.kt`, and `VectorAssetResolutionContractTest.kt`.
@@ -825,6 +334,1077 @@
 • *Then* both files parse as valid `<vector>` DOMs, satisfy Rule 37 ($\le 45$ `L` commands per path, analytical curves), conform to color tokens (`#000000` / `#0A3D91`), and render bold `RDR` labels with `evenOdd`.
 
 **Invariants**: Pure UI asset and mapping addition; zero changes to sensor drivers, database schemas, or tracking engine; 100% test pass rate across vector contract tests.
+
+### REQ-UI-517: Standardize Root-Drawer Hamburger Menu vs Pushed Back Arrow Contract and Training and Maps Screen Headers [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-517`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `MainActivityWithNavigation.kt`, `WorkoutTabsScreen.kt`, `PeriodsTabsScreen.kt`, `SegmentsTabsScreen.kt`, `RouteTabbedScreen.kt`, `WorkoutClustersTabsScreen.kt`, `KnownLocationsScreen.kt`
+- **Rationale**: In `ATrainingTrackerApp.kt`, drawer swipe-to-open is intentionally restricted to a narrow 40 dp left-edge interceptor (`REQ-UI-161`). However, only 6 of 18 drawer destinations render a Hamburger Menu icon (`Icons.Default.Menu`), leaving primary top-level views (`Workouts`, `Periods`, `Segments`, `Routes`, `Lieblingsorte`) without any visible navigation button. Furthermore, opening filtered Workouts from `Periods` or `Equipment` calls `navigateToDrawerItem`, resetting the backstack to `START_TRACKING` and preventing system Back from returning to the caller. The system SHALL distinguish Drawer-root destinations from pushed contextual destinations and establish a consistent leading navigation contract across all Training and Maps views.
+- **Description**:
+  1. *Deterministic Route Contract (`REQ-UI-517.1`)*: `NavRoutes.WORKOUTS` and `NavRoutes.LOCATIONS` SHALL support an optional query parameter `pushed: Boolean = false` (`ARG_PUSHED = "pushed"`).
+  2. *Deterministic Route Contract (`REQ-UI-517.2`)*: Helper builders `NavRoutes.workouts(pushed: Boolean = false)` and `NavRoutes.locations(clusterId: Long? = null, pushed: Boolean = false)` SHALL construct type-safe route strings.
+  3. *Pushed Destination Backstack & Interceptor Contract (`REQ-UI-517.3`)*: When a destination is pushed (`isPushed == true`), the root 40 dp left-edge drawer interceptor in `ATrainingTrackerApp.kt` SHALL be deactivated.
+  4. *Pushed Destination Backstack & Interceptor Contract (`REQ-UI-517.4`)*: Pushed screens SHALL display `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` contentDescription.
+  5. *Pushed Destination Backstack & Interceptor Contract (`REQ-UI-517.5`)*: Tapping the back button or pressing system Back SHALL pop back to the origin caller and clear contextual filter criteria (`WorkoutFilterCriteria`, `ClusterFilterCriteria`).
+  6. *Pushed Destination Backstack & Interceptor Contract (`REQ-UI-517.6`)*: `MainActivityWithNavigation.startWorkoutSummaryListFromPeriod()` and `navigateToFilteredWorkouts()` SHALL push `NavRoutes.workouts(pushed = true)` onto `navController`.
+  7. *Root Destination Drawer Contract (`REQ-UI-517.7`)*: When opened as a top-level drawer destination (`isPushed == false`), screens SHALL display `Icons.Default.Menu` with `R.string.navigation_drawer_open` contentDescription.
+  8. *Root Destination Drawer Contract (`REQ-UI-517.8`)*: Tapping it SHALL open `AppNavigationDrawer` via `drawerController.openDrawer()`.
+  9. *Root Destination Drawer Contract (`REQ-UI-517.9`)*: The 40 dp left-edge drawer interceptor SHALL remain active when `isPushed == false`.
+  10. *Collapsible Header Leading-Icon Alignment (`REQ-UI-517.10`)*: Headers in `WorkoutTabsScreen`, `PeriodsTabsScreen`, `SegmentsTabsScreen`, `RouteTabbedScreen`, `WorkoutClustersTabsScreen`, and `KnownLocationsScreen` SHALL standardize leading `IconButton` placement (48 dp target, `start = 4.dp`), tint (`MaterialTheme.colorScheme.onPrimaryContainer`), and `titleLarge` text spacing, ensuring zero horizontal or vertical title jump when navigating between drawer destinations.
+  11. *Sub-View Drill-Down Integrity (`REQ-UI-517.11`)*: In-screen detail views (`TrackOnMapScreen`, `EditWorkoutScreen`, `PeriodMapScreen`, `RouteOnMapScreen`, `WorkoutClusterHeatmapScreen`) SHALL retain `Icons.AutoMirrored.Filled.ArrowBack` and return to their parent list when tapped.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the athlete selects Workouts, Periods, Segments, Routes, or Lieblingsorte from `AppNavigationDrawer`,
+• *When* the destination screen renders at its top level,
+• *Then* the header SHALL display the Hamburger Menu button (`Icons.Default.Menu`) and tapping it SHALL open `AppNavigationDrawer`.
+• *Given* the athlete opens Workouts from Periods, Start Locations, Equipment, or Sport Types (or opens Lieblingsorte from Start Locations),
+• *When* the destination renders,
+• *Then* the header SHALL display `Icons.AutoMirrored.Filled.ArrowBack` and tapping it or pressing system Back SHALL pop back to the caller screen and clear contextual filter criteria.
+• *Given* the athlete switches between any of the top-level Training and Maps tabbed views,
+• *When* observing the header title and leading icon,
+• *Then* there SHALL be zero horizontal or vertical title shift.
+
+**Invariants**: All 21 navigation drawer destinations in `NavRoutes` preserved; `REQ-UI-161` 40 dp threshold preserved for root screens; `REQ-UI-162` LIFO back handling hierarchy preserved.
+
+### REQ-UI-518: Standardize Context-Aware Hamburger Menu vs Back Arrow Contract Across Secondary Drawer Groups (Sensors, Equipment, Backup, Sport Types, Zones, Settings, Support) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-518`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `EquipmentTabsScreen.kt`, `ImportBackupTabsScreen.kt`, `SportTypesTabsScreen.kt`, `ZonesSettingsActivity.kt`, `AdvancedTuningScreen.kt`, `SupporterScreen.kt`, `TipsGuideScreen.kt`
+- **Rationale**: Completing Part 1 (`ATT-7313`), this requirement standardizes the context-aware Hamburger Menu vs Back Arrow navigation contract across all remaining secondary drawer destinations (`My Stuff`, `Online Communities`, `Settings`, `Info & Support`). Previously, four tabbed screens lacked a leading navigation button entirely, three top-level screens unconditionally displayed Back Arrow even when opened from the drawer, and Training Zones unconditionally displayed Hamburger Menu even when pushed above My Sensors via onboarding pairing banners.
+- **Description**:
+  1. *Tabbed Secondary Headers Contract (`REQ-UI-518.1`)*: `DevicesTabbedScreen.kt`, `EquipmentTabsScreen.kt` (for `EQUIPMENT`, `BIKES`, and `SHOES`), `ImportBackupTabsScreen.kt`, and `SportTypesTabsScreen.kt` SHALL add a leading navigation `IconButton` to the `primaryContainer` header row.
+  2. *Tabbed Secondary Headers Contract (`REQ-UI-518.2`)*: When opened as a root destination from `AppNavigationDrawer`, the button SHALL render `Icons.Default.Menu` with `R.string.navigation_drawer_open` accessibility description and open the drawer on click.
+  3. *Tabbed Secondary Headers Contract (`REQ-UI-518.3`)*: When pushed above another destination, the button SHALL render `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` accessibility description and navigate back on click.
+  4. *Tabbed Secondary Headers Contract (`REQ-UI-518.4`)*: The header row SHALL maintain `padding(start = 4.dp, end = 16.dp)`, `IconButton` size 48 dp, tint `MaterialTheme.colorScheme.onPrimaryContainer`, and 4 dp start padding on the title text, enforcing a consistent 56 dp start offset without visual jumps across tab switches.
+  5. *Training Zones Context-Aware Navigation (`REQ-UI-518.5`)*: In `ZonesSettingsActivity.kt` / `ATrainingTrackerApp.kt`, `ZoneSettingsScreen` SHALL display `Icons.Default.Menu` with localized `R.string.navigation_drawer_open` description when opened directly from `drawer_training_zones`.
+  6. *Training Zones Context-Aware Navigation (`REQ-UI-518.6`)*: When pushed above `My Sensors` via pairing onboarding banners (`onNavigateToZones` with `promptReason != null` or `pushed == true`), `ZoneSettingsScreen` SHALL display `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` description.
+  7. *Training Zones Context-Aware Navigation (`REQ-UI-518.7`)*: Tapping it SHALL pop back to the origin caller.
+  8. *Settings & Support TopAppBar Navigation Contract (`REQ-UI-518.8`)*: `AdvancedTuningScreen.kt`, `SupporterScreen.kt`, and `TipsGuideScreen.kt` SHALL accept an optional `onOpenDrawer: (() -> Unit)? = null` callback alongside `onNavigateBack`.
+  9. *Settings & Support TopAppBar Navigation Contract (`REQ-UI-518.9`)*: When opened as root drawer destinations from `AppNavigationDrawer`, they SHALL render `Icons.Default.Menu` (`R.string.navigation_drawer_open`).
+  10. *Settings & Support TopAppBar Navigation Contract (`REQ-UI-518.10`)*: When pushed above another view, they SHALL render `Icons.AutoMirrored.Filled.ArrowBack` (`R.string.back` / `R.string.cancel`).
+  11. *Settings & Support TopAppBar Navigation Contract (`REQ-UI-518.11`)*: `AdvancedTuningScreen`'s bottom `Save / Cancel` bar SHALL remain fully functional in both drawer-root and pushed modes.
+  12. *Pushed Destination Interceptor Suppression (`REQ-UI-518.12`)*: When any of the secondary screens are pushed (`isCurrentScreenPushed == true`), the root 40 dp left-edge drawer interceptor in `ATrainingTrackerApp.kt` SHALL be deactivated to prevent gesture conflicts with child views and system predictive back.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the athlete opens `My Sensors`, `Equipment`, `Import & Backup`, `Sport Types`, `Training Zones`, `Advanced Tuning`, `Supporter`, or `Tips & Guide` from `AppNavigationDrawer`,
+• *When* the destination screen renders at its top level,
+• *Then* the header SHALL display `Icons.Default.Menu` and tapping it SHALL open `AppNavigationDrawer`.
+• *Given* the athlete navigates to `Training Zones` from `My Sensors` via a sensor pairing banner, or navigates to `Supporter` from `My Sensors` / `Equipment`, or navigates to `Advanced Tuning` from `Display Settings` / `WorkoutClustersScreen`,
+• *When* the target screen renders above the origin caller,
+• *Then* the header SHALL display `Icons.AutoMirrored.Filled.ArrowBack` and tapping it SHALL pop back to the origin caller.
+• *Given* all newly added Hamburger and Back `IconButton` controls across `:app` and `:banalservice`,
+• *When* inspected in any of the 9 supported locales,
+• *Then* every button SHALL provide localized `contentDescription` (`navigation_drawer_open` or `back` / `cancel`) and align to the 56 dp title baseline.
+
+**Invariants**: All 21 navigation drawer destinations in `NavRoutes` preserved; `REQ-UI-161` 40 dp threshold preserved for root screens; `REQ-UI-162` LIFO back handling hierarchy preserved; zero regressions on existing deep links.
+
+### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-9798) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`, `ATT-9798`
+- **Tests**: `TST-UI-525`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `TuningPreferencesDataStore.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`
+- **Rationale**: Following `REQ-UI-513`, athletes performing waking morning HRV check-ins require an immediate 1-tap shortcut on the Start screen (`ControlTrackingScreen`) without navigating nested menus. To prevent cockpit clutter during active tracking and avoid irrelevant prompts for athletes without heart rate sensors, after today's reading has been taken, or past morning hours, the launcher must be strictly conditional and user-configurable.
+- **Description**:
+  1. *Tuning Preferences Configuration (`REQ-UI-525.1`)*: `TuningPreferencesDataStore.kt` and `TuningConfig.kt` SHALL provide `showMorningCheckOnStartScreen: Boolean` (default `true`) and `morningCheckCutoffHour: Int` (`DEFAULT_MORNING_CHECK_CUTOFF_HOUR = 8` [08:00 AM], `MIN_MORNING_CHECK_CUTOFF_HOUR = 6`, `MAX_MORNING_CHECK_CUTOFF_HOUR = 11`, valid range `6..11`; persisted values `> 11` is required to safely clamp to `11` via `.coerceIn(6, 11)`) (`ATT-7740`).
+  2. *Tuning Preferences Configuration (`REQ-UI-525.2`)*: These preferences SHALL be surfaced under the Morning Checks & Wellness accordion section (`MorningCheckSection.kt`, `TuningSection.MORNING_CHECK`) in `AdvancedTuningScreen.kt` and `AdvancedTuningDialog.kt` with slider range `6f..11f` (`steps = 4`), localized titles/summaries, 2-digit zero-padded hours (`%02d:00`), and Stage 4 Compose PNG screenshot verification (`Rule 8.5`).
+  3. *Tuning Preferences Configuration (`REQ-UI-525.3`)*: The cutoff hour slider (`morningCheckCutoffHour`) SHALL be visible whenever `showMorningCheckOnStartScreen == true || enableMorningSleepAndWellness == true` (`ATT-8469`).
+  4. *Paired Heart Rate Sensor Check (`REQ-UI-525.4`)*: `DevicesDatabaseManager.java` SHALL provide `hasPairedHeartRateDevices(): Boolean` which queries SQLite `DEVICES` table for `PAIRED > 0 AND DEVICE_TYPE = 'HRM'`.
+  5. *Paired Heart Rate Sensor Check (`REQ-UI-525.5`)*: `DeviceDataRepository.kt` SHALL expose `hasPairedHeartRateDevices(): Boolean` forwarding this query.
+  6. *Today's Morning Check & Tracked Workout Completion Check (`REQ-UI-525.6`)*: `HrvReadinessDatabaseManager.kt` SHALL provide `hasCompletedMorningCheck(dateIso: String): Boolean` which queries SQLite `hrv_readiness.db` for the existence of any entry matching `dateIso`.
+  7. *Today's Morning Check & Tracked Workout Completion Check (`REQ-UI-525.7`)*: `HrvReadinessRepository.kt` SHALL expose `hasCompletedMorningCheck(dateIso: String): Boolean` and emit a bounded reactive signal observable event stream whenever an HRV or standalone wellness entry is inserted, updated, deleted, or re-pinned (`ATT-9798`).
+  8. *Today's Morning Check & Tracked Workout Completion Check (`REQ-UI-525.8`)*: `WorkoutSummariesDatabaseManager.java` and `WorkoutRepository.kt` SHALL expose `hasWorkoutOnDate(localDate: LocalDate): Boolean` (plus `ZoneId`-parameterized DB overload) checking whether any finished workout (`FINISHED = 1`, UTC `TIME_START` mapped to local `[startOfDay, nextDay)` epoch seconds) exists in `WorkoutSummaries.db` for `localDate` (`ATT-9798`).
+  9. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.9`)*: `ControlTrackingViewModel.kt` SHALL expose observable UI state (refreshed on `init`, `workoutRepository.workoutMutationEvents`, `TrackingMode` completion `TRACKING`/`PAUSED -> READY`/`IDLE`, and `refreshMorningCheckStatus()`) and observable UI state which evaluates to `true` iff ALL of the following conditions hold: 1. Tracking state is `TrackingMode.READY` (not `RECORDING`, `PAUSED`, or `STOPPED`). 2. Start-screen morning check is active: either `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR pure morning sleep & wellness is enabled (`enableMorningSleepAndWellness == true`) (`ATT-8469`). 3. Local system time is before cutoff hour (`LocalTime.now().hour < morningCheckCutoffHour`). 4. No morning HRV check entry exists for today's local date (`!hasCompletedMorningCheck(LocalDate.now().toString())`). 5. No finished workout exists for today's local calendar day (`!hasTrackedWorkoutToday`) (`ATT-9798`).
+  10. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.10`)*: `ControlTrackingViewModel.kt` SHALL collect `hrvReadinessRepository.readinessMutationEvents` and `workoutRepository.workoutMutationEvents` for immediate reactive hiding on HRV/wellness save or workout completion and immediate restoration if today's sole check or workout is deleted while still before cutoff (`ATT-9798`).
+  11. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.11`)*: `ControlTrackingViewModel.kt` SHALL combine a monotonic evaluation token (`_morningCheckEvaluationToken`, incremented on every `refreshMorningCheckStatus()` call on `ON_RESUME` / Start-tab return so mutable observable state equality `false == false` never conflates away time re-evaluation) with a foreground-only hourly boundary ticker (`morningCheckBoundaryTicks()` using clamped next-hour delay `[1_000 ms, 3_600_000 ms]` and refreshing both `hasCompletedMorningCheck` and `hasWorkoutOnDate` on midnight rollover).
+  12. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.12`)*: `TrackingTabsScreen.kt` SHALL collect `isMorningHrvCheckVisible` via `collectAsStateWithLifecycle()` and refresh on both `ON_RESUME` and returning to Start tab `page == 0` in `ScreenMode.TRACKING` (`ATT-9764`, `ATT-9798`).
+  13. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.13`)*: In `ControlTrackingScreen.kt` / `TrackingTabsScreen.kt`, when `isMorningHrvCheckVisible == true`, `bottomContent` SHALL render a prominent "Morgendlicher Check" CTA button styled with `RoundedCornerShape(8.dp)`, `Icons.Default.Favorite` (or Heart icon), and localized text `R.string.hrv_morning_check_start_button`.
+  14. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.14`)*: Clicking the CTA button SHALL trigger `onNavigateToMorningHrv` navigating to `NavRoutes.MORNING_HRV`.
+  15. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.15`)*: Once a morning check entry (either chest-strap HRV reading or standalone sleep & wellness entry via `saveStandaloneWellness()`) is saved for today and the athlete navigates back to the Start screen, the button SHALL immediately auto-hide for the remainder of the calendar day.
+  16. *9-Language Localization Parity (`REQ-UI-525.16`)*: All newly introduced string keys (`hrv_morning_check_start_button`, `pref_show_morning_check_title`, `pref_show_morning_check_summary`, `pref_morning_check_cutoff_title`, `pref_morning_check_cutoff_summary`) SHALL be localized across all 9 supported Android resource directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete with at least one paired HRM sensor opens `ControlTrackingScreen` in `TrackingMode.READY` before cutoff hour (default 08:00 AM) on a day with no morning check recorded,
+• *When* the screen renders,
+• *Then* the "Morgendlicher Check" CTA button is visible in `bottomContent` and tapping it navigates to `NavRoutes.MORNING_HRV`.
+• *Given* an athlete with `enableMorningSleepAndWellness == true` and zero paired HRM sensors opens `ControlTrackingScreen` in `TrackingMode.READY` before cutoff hour on a day with no morning check recorded,
+• *When* the screen renders,
+• *Then* the "Morgendlicher Check" CTA button is visible in `bottomContent` and tapping it navigates to `NavRoutes.MORNING_HRV`.
+• *Given* the athlete completes and saves today's morning check (HRV check or standalone wellness via `saveStandaloneWellness()`), or a finished workout exists/completes for today's local calendar day, or the local time passes cutoff hour, or both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are disabled,
+• *When* `ControlTrackingScreen` renders, resumes, or receives reactive `readinessMutationEvents` / `workoutMutationEvents`,
+• *Then* the CTA button is hidden immediately without requiring an Activity restart; if today's sole check or workout is deleted while still before cutoff, the button reappears reactively (`ATT-9798`).
+• *Given* workouts and morning checks exist only for prior local dates before cutoff hour in `TrackingMode.READY`,
+• *When* `ControlTrackingScreen` renders,
+• *Then* the CTA button remains visible (`ATT-9798`).
+• *Given* the athlete opens `MorningCheckSection`,
+• *When* `enableMorningSleepAndWellness == true` and `showMorningCheckOnStartScreen == false`,
+• *Then* the cutoff hour slider (`morningCheckCutoffHour`) is visible and interactive.
+• *Given* the athlete starts a workout (`TrackingMode.RECORDING`),
+• *When* the cockpit renders,
+• *Then* the CTA button is hidden.
+• *Given* any of the 9 supported locales,
+• *When* viewing the button or tuning settings,
+• *Then* all titles and summaries are localized with 100% parity and no placeholder text.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: `REQ-UI-525` (`REQ-UI-525.1`, `REQ-UI-525.4`), targeting `TuningPreferencesDataStore.kt`, `TuningConfig.kt`, `MorningCheckSection.kt`, `ControlTrackingViewModel.kt`.
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`), refined in `ATT-9764` (Sprint `2026-11-27_01_Früh`), and refined in `ATT-9798` (Sprint `2026-11-27_03_Nacht`).
+3. *Root Reason for Existing Formulation*: Originally, morning check was exclusively linked to chest-strap HRV measurements, gating button visibility strictly on `showMorningCheckOnStartScreen && hasPairedHeartRateDevices`, and hiding the cutoff slider if `showMorningCheckOnStartScreen` was disabled.
+4. *Preservation of Core Invariants*: Invariants `TrackingMode == READY`, cutoff hour ceiling `6..11` (default `8`), daily single-completion auto-hide, zero DB schema migration, and strict architectural layering (`RepositoryUiCleanlinessContractTest` zero `*DatabaseManager` in `ui/`) remain strictly preserved.
+
+**Invariants**: Zero database migrations on `devices.db` or `hrv_readiness.db`; zero modifications to existing morning check scoring, baseline corridors, or workout tracking lifecycle; zero background alarms or wake locks.
+### REQ-UI-526: Global Physiological Typography Standardization for DFA α1 and α1 [Verified]
+- **Target Release**: `V5.0.0`
+- **Tickets**: `ATT-7521`
+- **Tests**: `TST-UI-526`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `strings_hrv.xml` (all 9 locales), `SensorType.java`, `ZonesSettingsActivity.kt`
+- **Rationale**: Detrended Fluctuation Analysis alpha-1 nomenclature was historically inconsistent across the application due to early ASCII representations (`DFA a1` / `a1`) in `strings_hrv.xml`, subscript Greek notations (`α₁`) in `ZonesSettingsActivity.kt` range badges, and standard Greek notations (`DFA α1`, `Δα1`) in newer durability and ramp test components. Standardizing globally on the authentic Greek letter α (`DFA α1` and `α1`) ensures professional, consistent physiological typography across all user-facing screens and all 9 supported locales while strictly maintaining internal enum and preference key stability.
+- **Description**:
+  1. *9-Locale String Resource Typography Parity (`REQ-UI-526.1`)*: All user-facing string definitions in `app/src/main/res/values*/strings_hrv.xml` referencing Detrended Fluctuation Analysis alpha-1 SHALL use the authentic Greek letter α (`DFA α1` and `α1`) across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+  2. *9-Locale String Resource Typography Parity (`REQ-UI-526.2`)*: This SHALL include `hrv_dfa_a1` (`DFA α1`), `hrv_dfa_a1_short` (`α1`), `tab_hrv_dfa_a1` (`HRV (DFA α1)` / `VFC (DFA α1)`), `hrv_test_live_a1` (`Live α1: %1$.2f` / localized counterparts), and all related threshold, tuning, and guided test descriptions.
+  3. *Zone Settings Dynamic Range Badge Alignment (`REQ-UI-526.3`)*: In `ZonesSettingsActivity.kt`, dynamic zone range badge strings SHALL use standard `α1` (`"α1 > %.2f"`, `"%.2f ≤ α1 ≤ %.2f"`, `"α1 < %.2f"`) instead of subscript `α₁`, aligning with app-wide typography.
+  4. *Sensor Type Presentation Integrity (`REQ-UI-526.4`)*: `SensorType.HRV_DFA_A1` SHALL resolve its user-facing full label and short title from `R.string.hrv_dfa_a1` (`DFA α1`) and `R.string.hrv_dfa_a1_short` (`α1`).
+  5. *Internal Symbol, Preference Key, and Test Tag Invariance (`REQ-UI-526.5`)*: Enum names (`SensorType.HRV_DFA_A1`), resource identifiers (`R.string.hrv_dfa_a1`, `R.string.hrv_dfa_a1_short`, `R.string.tab_hrv_dfa_a1`), DataStore preference keys (`tuning_dfa_a1_threshold_t1`, `tuning_dfa_a1_threshold_t2`, `hrv_dfa_a1_zone_*`), and UI test tags (`hrv_test_live_a1`, `hrv_alpha1_scatter_card`) SHALL remain strictly unchanged to preserve backward compatibility, schema stability, and test harness invariants.
+  6. *Localization Parity & Specifier Safety (`REQ-UI-526.6`)*: 100% key and format specifier parity SHALL be preserved across all 9 localized resource files with zero missing keys and zero AAPT2 formatting errors.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the application running under any of the 9 supported locales,
+• *When* the user views any screen referencing Detrended Fluctuation Analysis alpha-1 (sensor telemetry fields, Training Zones tab title, range badges, workout details cards/charts, guided ramp test, or advanced tuning),
+• *Then* the metric is consistently displayed using Greek letter α (`DFA α1` or `α1`) with zero occurrences of ASCII `DFA a1` or subscript `α₁`.
+• *Given* `SensorType.HRV_DFA_A1`,
+• *When* querying `fullNameId` and `shortNameId`,
+• *Then* they resolve to `R.string.hrv_dfa_a1` and `R.string.hrv_dfa_a1_short` which contain `DFA α1` and `α1` respectively.
+• *Given* `ZonesSettingsActivity.kt` range badges,
+• *When* rendered for Aerobic, Transition, and Anaerobic zones,
+• *Then* badge strings display `"α1 > %.2f"`, `"%.2f ≤ α1 ≤ %.2f"`, and `"α1 < %.2f"`.
+• *Given* DataStore keys and SQLite schema,
+• *When* reading or writing preferences,
+• *Then* all keys and database columns remain 100% invariant.
+
+**Invariants**: Resource IDs, DataStore preference keys, enum constants, and SQLite tables remain unchanged; zero changes to mathematical DSP calculation or threshold invariant $T_1 \ge T_2 + 0.05f$.
+
+### REQ-UI-527: Dedicated HRV Tab in Workout Details, Wire Migration & Telemetry-Gated Zone Comparison [Verified]
+- **Target Release**: `V5.0.0`
+- **Tickets**: `ATT-7756`
+- **Tests**: `TST-UI-527`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `WorkoutDetailTabConfig.kt`, `WorkoutSectionType.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `HrvThresholdSummaryCard.kt`, `strings.xml` (all 9 locales)
+- **Rationale**: Post-workout HRV analytics (`HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, `HrvDurabilityCard`) were previously colocated within the Training Zones section (`WorkoutDetailSectionType.ZONES`), cluttering the standard HR and Power distribution cards. Furthermore, `HrvThresholdSummaryCard` rendered Coggan Power headers, FTP comparison deltas, consensus status rows, and zone update buttons whenever `configuredFtp > 0` even when the workout contained no power telemetry. The system SHALL extract a dedicated `HRV` section (`WorkoutDetailSectionType.HRV`, `WorkoutSectionType.HRV`, and `WorkoutDetailTabPreset.HRV`), define a canonical 5-tab default layout, auto-migrate legacy persisted tab configurations, dynamically auto-hide the HRV tab when no HRV data exists, and gate Power and HR zone comparison blocks strictly on actual telemetry availability (ATT-7756, Parent Epic ATT-3539, status: Planned, refining `REQ-UI-408`, `REQ-PER-036.5`, and `REQ-PER-037.4`):
+- **Description**:
+  1. *Dedicated HRV Section & Canonical 5-Tab Default Layout (`REQ-UI-527.1`)*: `WorkoutDetailSectionType` and `WorkoutSectionType` SHALL define `HRV(R.string.settings_workout_card_hrv)`.
+  2. *Dedicated HRV Section & Canonical 5-Tab Default Layout (`REQ-UI-527.2`)*: `WorkoutDetailTabPreset` SHALL define `HRV(R.string.workout_detail_tab_hrv)`.
+  3. *Dedicated HRV Section & Canonical 5-Tab Default Layout (`REQ-UI-527.3`)*: `WorkoutDetailTabConfig.DEFAULT_TABS` SHALL define 5 default tabs in canonical order: 1. `tab_overview` (`OVERVIEW`: `[RPE_AND_FEEL, DETAILS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`) 2. `tab_map_graphs` (`MAP_AND_GRAPHS`: `[MAP, ELEVATION, CHARTS]`) 3. `tab_zones` (`ZONES`: `[ZONES, GRADE_DISTRIBUTION]`) 4. `tab_hrv` (`HRV`: `[HRV]`) 5. `tab_laps_segments` (`LAPS_AND_SEGMENTS`: `[LAPS, STRAVA]`).
+  4. *Automatic Wire Migration & Backward Compatibility (`REQ-UI-527.4`)*: In `WorkoutDetailTabConfig.deserializeTabs`, if `WorkoutDetailSectionType.HRV` is not present in ANY tab of a valid non-empty tab list, the system SHALL automatically insert a new tab `tab_hrv` (`preset = WorkoutDetailTabPreset.HRV`, `sections = listOf(WorkoutDetailSectionType.HRV)`) directly after `tab_zones` (or before `tab_laps_segments`), guaranteeing existing user configurations seamlessly surface the new HRV tab without data loss.
+  5. *Dynamic Availability & Empty Tab Auto-Hiding (`REQ-UI-527.5`)*: `WorkoutDetailSectionAvailability` SHALL expose `val hasHrv: Boolean = false`, mapped to `WorkoutDetailSectionType.HRV -> hasHrv` in `isSectionActive`.
+  6. *Dynamic Availability & Empty Tab Auto-Hiding (`REQ-UI-527.6`)*: `TrackOnMapScreen.kt` SHALL compute `hasHrvData = TelemetryMetricUtils.hasHrvData(activeScrubPath)` and pass it into `WorkoutDetailSectionAvailability.fromWorkoutState`.
+  7. *Dynamic Availability & Empty Tab Auto-Hiding (`REQ-UI-527.7`)*: For workouts lacking HRV telemetry (`hasHrvData == false`), `filterVisibleWorkoutDetailTabs` SHALL automatically hide `tab_hrv` with zero layout shifts.
+  8. *HRV Card Migration from ZONES to HRV (`REQ-UI-527.8`)*: In `WorkoutDetailTabbedContent.kt`, `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, and `HrvDurabilityCard` SHALL be rendered under `WorkoutDetailSectionType.HRV` preserving their relative order (`1. HrvAlpha1ScatterCard` -> `2. HrvThresholdSummaryCard` -> `3. HrvDurabilityCard`).
+  9. *HRV Card Migration from ZONES to HRV (`REQ-UI-527.9`)*: Those three HRV cards SHALL be completely removed from `WorkoutDetailSectionType.ZONES`.
+  10. *Telemetry-Gated Power & HR Zone Comparison in HrvThresholdSummaryCard (`REQ-UI-527.10`)*: In `HrvThresholdSummaryCard.kt`, power comparison (`showPowerComparison = hasPower && configuredFtp != null && configuredFtp > 0`) SHALL gate the Coggan Power header, configured FTP text, power delta chips (`hrv_power_delta_t1`, `hrv_power_delta_t2`), power consensus badge (`hrv_consensus_badge`), and "Leistungszonen aktualisieren" button (`hrv_btn_update_power_zones`).
+  11. *Telemetry-Gated Power & HR Zone Comparison in HrvThresholdSummaryCard (`REQ-UI-527.11`)*: Heart rate comparison (`showHrComparison = hasHr && configuredHrMax != null && configuredHrMax > 0`) SHALL gate the HR header, HR delta chips, HR consensus badge, and "HF-Zonen aktualisieren" button.
+  12. *Telemetry-Gated Power & HR Zone Comparison in HrvThresholdSummaryCard (`REQ-UI-527.12`)*: The entire `hrv_zone_comparison_section` SHALL be rendered only when `showPowerComparison || showHrComparison`.
+  13. *Telemetry-Gated Power & HR Zone Comparison in HrvThresholdSummaryCard (`REQ-UI-527.13`)*: If neither applies (e.g. workout has no power data and no HR max is configured), the comparison section and its divider SHALL be completely omitted.
+  14. *9-Language Localization Parity (`REQ-UI-527.14`)*: String resources `workout_detail_tab_hrv` and `settings_workout_card_hrv` SHALL exist across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a workout with valid HRV telemetry (`hasHrvData == true`) and default tab preferences,
+• *When* the user views Workout Details,
+• *Then* a dedicated HRV tab appears at tab index 3 (between Zones and Laps & Segments) containing `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, and `HrvDurabilityCard`, and the Zones tab contains only HR/Power/Grade distribution cards.
+• *Given* a workout recorded without HRV telemetry (`hasHrvData == false`),
+• *When* the user views Workout Details,
+• *Then* `filterVisibleWorkoutDetailTabs` suppresses the HRV tab entirely.
+• *Given* a legacy serialized tabs string omitting `HRV`,
+• *When* `deserializeTabs` parses the payload,
+• *Then* `tab_hrv` is automatically inserted directly following `tab_zones`.
+• *Given* a workout with HRV and HR data but no power meter (`hasPower == false`),
+• *When* viewing `HrvThresholdSummaryCard`,
+• *Then* the Power zone comparison header, FTP label, power deltas, power consensus badge, and power zone update button are omitted while the HR zone comparison remains visible.
+• *Given* a workout with HRV but neither power nor configured HR max,
+• *When* viewing `HrvThresholdSummaryCard`,
+• *Then* the entire `hrv_zone_comparison_section` is omitted.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: `REQ-UI-408.1` (Default Tab Archetype), `REQ-PER-036.5` (Threshold Card Host), `REQ-PER-037.4` (Zone Comparison Section), amended by `ATT-7756`.
+2. *Historical Origin & Commit Trace*: `ATT-3920` (Sprint 2026-44.1, 4-tab model), `ATT-3554` (Sprint 2026-46.4, HRV cards placed under `ZONES`), `ATT-3555` (Sprint 2026-46.5, zone comparison section).
+3. *Root Reason for Existing Formulation*: When the multi-tab layout was created in `ATT-3920`, HRV analytics did not yet exist. In `ATT-3554`, the 3 HRV cards were temporarily colocated in `tab_zones` because an HRV tab did not exist. In `ATT-3555`, zone comparison assumed power was available if `configuredFtp > 0`.
+4. *Preservation of Core Invariants*: Wire backward compatibility in `deserializeTabs` via auto-migration; map-at-index-0 invariant; empty tab auto-hiding; 100% 9-language localization parity.
+
+**Invariants**: Map remains pinned at index 0 in any tab where present; zero layout shifts on non-HRV workouts; existing user tab configurations migrate without data loss; 100% 9-language localization parity.
+
+### REQ-UI-529: Borg CR10 RPE 7-Zone Physiological Palette, Discrete Slider Stop-Dot Uniformity & Dedicated Non-Occluding Header [Verified]
+- **Tests**: `TST-UI-529`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `Color.kt`, `WorkoutRpeFeelSection.kt`
+- **Rationale**: In `WorkoutRpeFeelSection.kt`, the initial Borg CR10 slider prototype from ATT-7515 mapped RPE 1–10 to only 5 zones, leaving Zone 6 (#8B5A2B) and Zone 7 (#000000) unused and inverting Zone 1 and Zone 2. Furthermore, the redundant row of 10 number boxes beneath the slider wasted vertical space, the Compose Material 3 slider track stop indicator erroneously painted tick 10 in the active track color when dragging at lower values, and sharing a single row between section title, dynamic value, and Clear button caused line wrapping and finger occlusion during right-handed interaction. Mapping RPE 1–10 to all 7 physiological zones with OLED dark theme high-contrast protection, removing the redundant number boxes, ensuring uniform track stop-dot rendering, and elevating the dynamic RPE descriptor to a dedicated full-width line establishes ergonomic, accessible, and sports-scientifically accurate workout perception editing (ATT-7743, Parent Epic ATT-68, refining `REQ-WKO-037.1` and `REQ-WKO-038`).
+- **Description**:
+  1. *Borg CR10 7-Zone Physiological Color Mapping (`REQ-UI-529.1`)*: `TTColor.rpeColor(rpe: Int): Color` in `Color.kt` SHALL map all 10 Borg CR10 exertion scores strictly to `TTColor.Zone1..Zone7`: `1, 2` $\rightarrow$ `TTColor.Zone1` (Chartreuse `#7FFF00`, Active Recovery); `3, 4` $\rightarrow$ `TTColor.Zone2` (Green `#008000`, Endurance); `5, 6` $\rightarrow$ `TTColor.Zone3` (Orange `#FFA500`, Tempo / Sweet Spot); `7` $\rightarrow$ `TTColor.Zone4` (Red `#FF0000`, Threshold); `8` $\rightarrow$ `TTColor.Zone5` (Dark Violet `#9400D3`, VO2max); `9` $\rightarrow$ `TTColor.Zone6` (Warm Earthy Brown `#8B5A2B`, Anaerobic Capacity); `10` $\rightarrow$ `TTColor.Zone7` (Pure Black `#000000`, Neuromuscular / Max).
+  2. *Borg CR10 7-Zone Physiological Color Mapping (`REQ-UI-529.2`)*: Values out of range ($< 1$) SHALL default to `TTColor.Zone1`.
+  3. *Borg CR10 7-Zone Physiological Color Mapping (`REQ-UI-529.3`)*: Values $> 10$ SHALL default to `TTColor.Zone7`.
+  4. *Dark Theme High-Contrast Accessibility for RPE 10 / Zone 7 (`REQ-UI-529.4`)*: When `rpe == 10` (or `TTColor.rpeColor(rpe) == TTColor.Zone7`), the dynamic RPE score and Borg descriptor text in `RpeFeelEditorControls` SHALL be rendered using `MaterialTheme.colorScheme.onSurface` (achieving $\ge 12:1$ contrast against dark surfaces and $\ge 14:1$ on light surfaces) rather than invisible pure black text.
+  5. *Dark Theme High-Contrast Accessibility for RPE 10 / Zone 7 (`REQ-UI-529.5`)*: In `WorkoutRpeFeelSection` badge row, when `rpe == 10`, the badge surface border and inner indicator dot SHALL render an outline border (`0.5.dp` to `1.dp`, `MaterialTheme.colorScheme.outlineVariant`) guaranteeing visibility against OLED black backgrounds.
+  6. *Dark Theme High-Contrast Accessibility for RPE 10 / Zone 7 (`REQ-UI-529.6`)*: In `RpeFeelEditorControls` slider, when `rpe == 10`, the slider thumb SHALL render a subtle border (`1.dp`, `MaterialTheme.colorScheme.outline`) ensuring distinct visual edge separation against dark backgrounds.
+  7. *Removal of Redundant 1–10 Number Boxes (`REQ-UI-529.7`)*: `RpeFeelEditorControls` in `WorkoutRpeFeelSection.kt` SHALL omit the secondary 10-box button row beneath the slider, relying solely on the discrete Material 3 `Slider` (1f..10f, `steps = 8`) for RPE selection, thereby freeing substantial vertical screen space in `EditWorkoutScreen`.
+  8. *Slider Track Stop-Dot Uniformity (`REQ-UI-529.8`)*: In `RpeFeelEditorControls`, the Material 3 `Slider` SHALL supply `track = { sliderState -> SliderDefaults.Track(sliderState = sliderState, colors = colors, drawStopIndicator = null) }` (or equivalent), preventing `SliderDefaults.Track` from hardcoding the active track color at the rightmost inactive stop tick (position 10) when the slider thumb is set to values $< 10$.
+  9. *Dedicated Non-Wrapping, Non-Occluding Dynamic RPE Header (`REQ-UI-529.9`)*: `RpeFeelEditorControls` SHALL decouple the section title and dynamic RPE readout: *Title Row*: Standard full-width `Row` (`Arrangement.SpaceBetween`) containing `workout_rpe_title` ("Belastungsempfinden (RPE 1–10)") on the start and the Clear action (`Icons.Default.Clear`, `WorkoutRpeFeelTestTags.RPE_CLEAR`) on the end when `rpe != null`.
+  10. *Dedicated Non-Wrapping, Non-Occluding Dynamic RPE Header (`REQ-UI-529.10`)*: *Dynamic Readout Line*: Dedicated full-width line positioned immediately above the `Slider`. When `rpe != null`, it SHALL display the full formatted anchor descriptor (`stringResource(getRpeAnchorStringRes(rpe))`) in bold typography, ensuring zero line-wrapping across all 9 localized string sets (including German "6 — Schwer bis sehr schwer") and zero occlusion by the athlete's dragging finger.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete selecting RPE ratings 1 through 10 in `EditWorkoutScreen`,
+• *When* the rating is evaluated in `TTColor.rpeColor`,
+• *Then* scores 1–2 map to Zone1, 3–4 to Zone2, 5–6 to Zone3, 7 to Zone4, 8 to Zone5, 9 to Zone6, and 10 to Zone7.
+• *Given* the app running in Dark Theme with RPE set to 10 (`Maximal`),
+• *When* viewing the editor readout or workout badge,
+• *Then* the text is rendered with `onSurface` and the badge/thumb features an `outlineVariant` border with $\ge 3.0:1$ non-text contrast against the dark background.
+• *Given* `EditWorkoutScreen` opened with the RPE editor active,
+• *When* inspecting the component hierarchy,
+• *Then* the slider provides discrete steps 1..10, the redundant 10-box button row is absent, and setting RPE to 7 renders inactive ticks 8, 9, and 10 in identical inactive tick color without a red stop dot.
+• *Given* RPE set to 6 on a 360dp portrait device in German locale,
+• *When* the dynamic readout renders,
+• *Then* "6 — Schwer bis sehr schwer" renders on a single line without wrapping and remains visible above the slider during dragging.
+
+**Invariants**: `rpe` (1..10) nullable database persistence (`DB_VERSION = 30`) preserved; Foster sRPE calculation preserved; Feel (1..5) M3 cards and sentiment icons preserved; 100% 9-language localization parity preserved.
+
+### REQ-UI-530: Centralized Light/Dark Telemetry Color Palette, Metric Defaults & Global Graph Color Persistence [Verified]
+- **Tests**: `TST-UI-530`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `Color.kt`, `TelemetryGraphColorPreferences.kt`, `TelemetryMetricGraph.kt`
+- **Rationale**: Currently, `TelemetryMetricGraph.kt` hardcodes raw `TTColor.Zone1..5` and `TTColor.WPrimeBalGreen` tokens that lack Light/Dark/AMOLED adaptation (e.g., `Zone1` fails contrast on light surfaces, `Zone5` is dim on dark/AMOLED backgrounds, and `WPrimeBalGreen` has only 2.53:1 contrast on white). Furthermore, users have no global preference mechanism to configure metric graph colors consistently across Workout Detail and Cockpit sparklines. Establishing a centralized 8-color Light/Dark palette with WCAG 2.1 compliance ($\ge 3.0:1$), canonical metric defaults, a downgrade-safe SharedPreferences store, and reactive graph integration ensures accessibility, aesthetic uniformity, and user personalization (ATT-7759, Parent Epic ATT-5908, refining `REQ-UI-206`).
+- **Description**:
+  1. *Centralized Fixed Telemetry Graph Color Palette (`REQ-UI-530.1`)*: `ui/theme/Color.kt` SHALL define `TelemetryGraphColor` featuring 8 Light/Dark-aware color tokens (`CRIMSON`, `VIOLET`, `EMERALD`, `AMBER`, `TEAL`, `MAGENTA`, `CYAN`, `CORAL`) plus `THEME_DEFAULT` (`MaterialTheme.colorScheme.primary`).
+  2. *Centralized Fixed Telemetry Graph Color Palette (`REQ-UI-530.2`)*: Every palette token SHALL satisfy WCAG 2.1 non-text contrast ($\ge 3.0:1$) against Light (`#FFFFFF`), Dark (`#16161A`), and AMOLED (`#000000`) surfaces.
+  3. *Centralized Fixed Telemetry Graph Color Palette (`REQ-UI-530.3`)*: `TelemetryGraphColor.resolveColor(colorScheme: ColorScheme, isDarkTheme: Boolean): Color` SHALL resolve `colorScheme.primary` for `THEME_DEFAULT`, and the respective high-contrast light or dark hex variant for the 8 palette tokens.
+  4. *Canonical Metric Default Color Assignments (`REQ-UI-530.4`)*: Default telemetry graph colors SHALL be assigned canonically: Heart Rate $\rightarrow$ `TelemetryGraphColor.CRIMSON`; Power $\rightarrow$ `TelemetryGraphColor.VIOLET`; W'bal $\rightarrow$ `TelemetryGraphColor.EMERALD` (Light `#059669`, Dark `#10B981`); HRV DFA $\alpha_1$ $\rightarrow$ `TelemetryGraphColor.AMBER`; HRV rMSSD $\rightarrow$ `TelemetryGraphColor.TEAL`; Speed, Pace, and cockpit-only sensor types (Cadence, Altitude, Grade, Temperature) $\rightarrow$ `TelemetryGraphColor.THEME_DEFAULT`.
+  5. *Global Preference Store & Safe Deserialization (`REQ-UI-530.5`)*: A global preference store (`TelemetryGraphColorPreferences`) in `com.atrainingtracker.trainingtracker.settings` SHALL persist user-selected graph colors per metric family using `SharedPreferences`.
+  6. *Global Preference Store & Safe Deserialization (`REQ-UI-530.6`)*: The preference store SHALL provide `getGraphColor(metricType: TelemetryMetricType): TelemetryGraphColor`, `setGraphColor(metricType: TelemetryMetricType, color: TelemetryGraphColor)`, `resetGraphColor(metricType: TelemetryMetricType)`, and `resetAllGraphColors()`.
+  7. *Global Preference Store & Safe Deserialization (`REQ-UI-530.7`)*: Sensor-based overloads SHALL support mapping `SensorType` families to their corresponding preference keys.
+  8. *Global Preference Store & Safe Deserialization (`REQ-UI-530.8`)*: Deserialization of persisted enum names SHALL use safe deserialization (`safeEnumValueOf` or safe lookup) falling back gracefully to canonical metric defaults upon invalid or unknown tokens (`REQ-ARC-001`).
+  9. *TelemetryMetricGraph Integration & Reactive Theme Luminance Adaptation (`REQ-UI-530.9`)*: `TelemetryMetricGraph.kt` SHALL resolve `accentColor` via `TelemetryGraphColorPreferences` using the active surface luminance (`TTColor.relativeLuminance(colorScheme.surface) < 0.5f`) to ensure proper high-contrast rendering under `CockpitThemeMode.ALWAYS_DARK` and AMOLED surfaces.
+  10. *TelemetryMetricGraph Integration & Reactive Theme Luminance Adaptation (`REQ-UI-530.10`)*: Graph geometry (paddings `50.dp`/`25.dp`/`24.dp`), zone background bands, scrubbing markers, and histogram calculations SHALL remain preserved and unregressed.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a fresh installation with no custom graph color overrides,
+• *When* the athlete views Workout Detail charts (`TelemetryMetricGraph`),
+• *Then* Heart Rate, Power, W'bal, HRV DFA α1, and HRV rMSSD render in Crimson, Violet, Emerald, Amber, and Teal respectively, while Speed and Pace render in `MaterialTheme.colorScheme.primary`.
+• *Given* any color in the fixed 8-color telemetry palette,
+• *When* rendered in Light, Dark, or AMOLED mode,
+• *Then* the resolved color achieves $\ge 3.0:1$ non-text contrast against the underlying surface and satisfies `ThemeColorCentralizationAuditTest`.
+• *Given* the global graph color preference for Heart Rate is updated to Cyan,
+• *When* the athlete opens a workout in Workout Detail,
+• *Then* the Heart Rate `TelemetryMetricGraph` renders using the Cyan palette token.
+• *Given* an invalid or corrupt color string persisted in SharedPreferences,
+• *When* `TelemetryGraphColorPreferences` reads the preference,
+• *Then* it safely recovers and returns the canonical metric default without crashing.
+
+**Invariants**: `TTColor.Zone1..7` and `TTColor.WPrimeBalGreen` tokens unaltered; zero `Color(0x...)` outside `Color.kt`; graph layout dimensions (`50.dp`/`25.dp`/`24.dp`) preserved; 100% 9-language localization parity.
+
+### REQ-UI-2783: ZoneDisplayOptions Relocation to Sensor Tile Long-Press, Tracking Tabs Config & W'bal Parity [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2783`, `TST-TRK-087`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `ZoneDisplayOptionsControls.kt`, `SettingsDataStore.kt`, `EditSensorFieldDialog.kt`, `EditSensorFieldViewModel.kt`, `SensorGridScreen.kt`, `TrackingTabGridContent.kt`, `ZoneSettingsScreen.kt`, `ZonesSettingsViewModel.kt`, `TrackingViewModel.kt`, `TrackingSparklineResolver.kt`, `SensorFieldView.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, `CockpitTypographySection.kt`, `values*/strings_athlete_thresholds.xml`
+- **Rationale**: Per Ceremony 2 PO Rejection (`2026-11-17T15:59`), configuring `ZoneDisplayOptions` (`showBackground`, `showLeftBar`, `showRightBar`, `showTextColor`, `showGauge`) inside Expert Settings (`AdvancedTuningScreen` / `AdvancedTuningDialog` / `CockpitTypographySection`) was rejected as the wrong UX surface (`ATT-8498`). Relocating these controls directly to (1) long-pressing a sensor tile (`EditSensorFieldDialog`) and (2) tracking tabs configuration (`ScreenMode.CONFIGURATION` in `TrackingTabsScreen` / `SensorGridScreen`) places zone visualization where athletes edit tiles and cockpit layouts, while preserving shared `ZoneDisplayOptionsControls` reuse with `ZonesSettingsActivity`. In `ATT-9727`, `SensorType.W_PRIME_BAL` is added as a first-class 5th `ZoneProfileTarget` backed by `SettingsDataStore.wPrimeDisplayOptions` (`w_prime_zone_show_*`), atomic 5-profile `saveAllZoneDisplayOptions`, and CP-gated controls in the `Power (Bike)` Zones Settings tab so W'bal achieves full visual parity with HR and Power tiles.
+- **Description**:
+  1. *Removal from Expert Settings (`REQ-UI-2783.1`)*: Removal from Expert Settings, Dual Placement in Sensor Tile Editor & Tracking Tabs Configuration, and W'bal Zone Display Options Parity (`ATT-9727`): `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, and `CockpitTypographySection.kt` SHALL NOT contain `ZoneDisplayOptions` controls, `ZoneDisplayOptionsDraft` state/persistence/reset wiring, or zone-color/gauge overrides in `PreviewCockpitTile`.
+  2. *Removal from Expert Settings (`REQ-UI-2783.2`)*: `CockpitZoneDisplaySubsection.kt` and `AdvancedTuningZoneDisplayTest.kt` SHALL be deleted (eliminating the `file.readLines()` `src/main` violation under `REQ-PRO-049.1`).
+  3. *Removal from Expert Settings (`REQ-UI-2783.3`)*: `AdvancedTuningSectionsScreenshotTest.kt` SHALL remove `testCaptureCockpitZoneDisplayScreenshot_LightAndDark`.
+  4. *Removal from Expert Settings (`REQ-UI-2783.4`)*: `CockpitTypographySection.kt` SHALL restore its pre-`81af2506` inline `ExposedDropdownMenuBox` selectors while remaining modular per `REQ-UI-277.3` and satisfy `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, and `TuningDesignGuidelinesContractTest`.
+  5. *Sensor Tile Long-Press Placement (`REQ-UI-2783.5`)*: When editing or adding a sensor tile in `EditSensorFieldDialog` (opened on tile long-press in `TRACKING` or tap in `CONFIGURATION`), `(selectedSensorType, sportType)` SHALL map 1:1 with `TrackingViewModel.resolveDisplayOptions` (`(HR, RUN) -> HR_RUN`, `(HR, BIKE) -> HR_BIKE`, `(POWER, BIKE) -> PWR_BIKE`, `(HRV_DFA_A1, *) -> HRV_DFA_A1`, `(W_PRIME_BAL, *) -> W_PRIME_BAL`).
+  6. *Sensor Tile Long-Press Placement (`REQ-UI-2783.6`)*: For those 5 zone-capable pairs, Group 3 of `EditSensorFieldDialog` SHALL render `ZoneDisplayOptionsToggleList` (`showGaugeToggle = target == HRV_DFA_A1`, `showThresholdMarkersToggle = target !in setOf(HRV_DFA_A1, W_PRIME_BAL)`) + `zone_display_apply_all` without nested `verticalScroll` (`AppModalBottomSheet` scroll safety), hydrating from `SettingsDataStore`, persisting ONLY on **Save** (`saveChanges()`), and discarding on **Cancel**.
+  7. *Sensor Tile Long-Press Placement (`REQ-UI-2783.7`)*: Non-zone sensors (and `HR`/`POWER` in unmapped sports) MUST omit the Zone Display section.
+  8. *Tracking Tabs Configuration, Power Bike Zones W'bal Section & Shared Invariants (`REQ-UI-2783.8`)*: Within `ScreenMode.CONFIGURATION` (`TrackingTabsScreen` / `SensorGridScreen`), athletes SHALL have access to profile-scoped `ZoneDisplayOptions` controls (`SingleChoiceSegmentedButtonRow` across `HR_RUN`, `HR_BIKE`, `PWR_BIKE`, `HRV_DFA_A1`, and `W_PRIME_BAL` when `enableCriticalPowerModel == true`, pre-selected from `ActivityType`, `ZoneDisplayOptionsToggleList`, and `zone_display_apply_all`), persisting immediately to `SettingsDataStore` (matching `SpatialCockpitToggleCard` semantics).
+  9. *Tracking Tabs Configuration, Power Bike Zones W'bal Section & Shared Invariants (`REQ-UI-2783.9`)*: Inside `ZoneSettingsScreen` (`Power (Bike)` tab), when `tuningConfig.enableCriticalPowerModel == true`, `WPrimeZoneDisplaySection` SHALL expose the 4 visual cue toggles (*Background*, *Left Bar*, *Right Bar*, *Text Color*, omitting obsolete global gauge toggle and HR/Power threshold markers), *"Apply to all"* atomic 5-profile sync, and an interactive 5-zone W'bal live preview tile (`90/65/35/18/5%`), backed by `SettingsDataStore` keys `w_prime_zone_show_background` (`true`), `w_prime_zone_show_left_bar` (`true`), `w_prime_zone_show_right_bar` (`true`), `w_prime_zone_show_text_color` (`false`), and atomic 5-profile `saveAllZoneDisplayOptions(...)` (preserving `hrv.showGauge` and HR/Power `showThresholdMarkers`).
+  10. *Tracking Tabs Configuration, Power Bike Zones W'bal Section & Shared Invariants (`REQ-UI-2783.10`)*: Shared `ZoneDisplayOptionsControls` in `ui/settings/` SHALL serve `ZoneSettingsScreen`, `EditSensorFieldDialog`, and `SensorGridScreen` cleanly while preserving 4-toggle parity (`REQ-TRK-046.4`, `REQ-TRK-087`), zone thresholds, and 100% 9-locale parity (`values`..`values-pt`) across `zone_display_*`, `w_prime_zone_display_title`, and profile labels (`tab_hr_run`, `tab_hr_bike`, `tab_pwr_bike`, `tab_hrv_dfa_a1`, `w_prime_bal_short`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: `REQ-UI-2783` (originally `ATT-8498` Expert Settings integration, extended in `ATT-9727` for `W_PRIME_BAL`), refining `REQ-UI-172` (*Zone Display Options*), `REQ-UI-262.5`, `REQ-UI-277.3`, `REQ-UI-376`, `REQ-UI-416`, `REQ-TRK-061.4`, and `REQ-PRO-049.1`.
+2. *Historical Origin & Commit Trace*: `ATT-1390` (`e3966ebf`) introduced `ZoneDisplayOptions` in `ZonesSettingsActivity.kt`; `ATT-8498` (`81af2506`) placed them in `CockpitTypographySection.kt`, which failed Ceremony 2 PO Review (`2026-11-17T15:59`); `ATT-9726` aligned W'bal onto the 5-zone `TTColor.Zone1..Zone5` scale; `ATT-9727` adds W'bal `ZoneDisplayOptions` parity.
+3. *Root Reason for Existing Formulation*: Prior to `ATT-9726`, `W_PRIME_BAL` lacked a 5-zone color palette, so `ZoneDisplayOptions` only covered `HR_RUN`, `HR_BIKE`, `PWR_BIKE`, and `HRV_DFA_A1`.
+4. *Preservation of Core Invariants*: `CockpitTypographySection.kt < 400` LOC (`REQ-UI-277.3`), `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, `TuningDesignGuidelinesContractTest`, `HrvDfaA1SettingsContractTest`, progressive disclosure (`enableCriticalPowerModel`), `hrv.showGauge` & HR/Power `showThresholdMarkers` preservation, zero `src/main` test reads (`REQ-PRO-049.1`), zone threshold integrity in `SettingsDataStore`, and 9-locale parity remain preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* Expert Settings (`AdvancedTuningScreen` / `AdvancedTuningDialog` -> **Cockpit & Kacheln**), *When* expanded, *Then* zero `ZoneDisplayOptions` controls or zone preview overrides appear and `CockpitTypographySection.kt < 400` LOC.
+• *Given* a zone-capable sensor tile (`HR` in Run/Bike, `POWER` in Bike, `HRV_DFA_A1`, or `W_PRIME_BAL`) opened via long-press (`EditSensorFieldDialog`), *When* toggles or `zone_display_apply_all` are modified and **Cancel** is tapped, changes discard; *When* **Save** is tapped, changes persist in `SettingsDataStore` without altering thresholds; *Given* a non-zone tile (e.g. `SPEED`), the Zone Display section is hidden.
+• *Given* `TrackingTabsScreen` in `ScreenMode.CONFIGURATION` or `ZoneSettingsScreen` (`Power (Bike)` tab with Critical Power enabled), *When* an athlete toggles `W_PRIME_BAL` display cues or taps `zone_display_apply_all`, *Then* `SettingsDataStore` atomically synchronizes all 5 profiles (preserving `HRV.showGauge` and HR/Power `showThresholdMarkers`) and `TrackingViewModel` reflects the update immediately.
+• *Given* all 9 locale `strings*.xml` files and Light/Dark/AMOLED themes (`Rule 8.5`), *When* contract, localization, unit/UI, and screenshot tests execute, *Then* `TranslationParityTest`, `ZoneDisplayLocalizationTest`, `SourceTextReadingAuditContractTest`, and Light/Dark/AMOLED PNG verification pass with zero `src/main` reads.
+
+**Invariants**: Zero `ZoneDisplayOptions` UI/state in `AdvancedTuning*`/`CockpitTypographySection`; `CockpitTypographySection < 400` LOC; `ZonesSettingsActivity` & `HrvDfaA1SettingsContractTest` preserved; zero `src/main` reads in new/modified tests (`REQ-PRO-049.1`); zone thresholds untouched; 9-locale parity maintained.
+
+### REQ-UI-2784: RadarTrafficSummaryCard Canonical Speed Unit Formatting (`Rule 36`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2784`
+- **System Requirement(s)**: `SYSREQ-TRK-006`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `RadarTrafficSummaryCard.kt`, `MetricFormatterContext.kt`, `SpeedFormatter.kt`, `WorkoutDetailTabbedContent.kt`
+- **Rationale**: `RadarTrafficSummaryCard.kt` (`L131`, `L138`) hardcoded `String.format(locale, "%.1f km/h", ... * 3.6)` for `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps`, showing `km/h` to Imperial (`MyUnits.IMPERIAL`) athletes in violation of `Rule 36` (Single Source of Truth). Delegating speed formatting to `LocalMetricFormatter.current.speed.format_with_units(...)` aligns `RadarTrafficSummaryCard` with sibling aftermath cards (`TrackOnMapScreen.kt`, `WorkoutSummaryCompact.kt`) (`ATT-8440`, refining `REQ-RAD-005`):
+- **Description**:
+  1. *Canonical Speed Formatting (`REQ-UI-2784.1`)*:
+     - `RadarTrafficSummaryCard.kt` SHALL format `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps` using `LocalMetricFormatter.current.speed.format_with_units(...)` (`SpeedFormatter.kt` via `MetricFormatterContext.kt`), emitting `km/h` (`* 3.6`) under `MyUnits.METRIC` and `mile/h` (`* 2.23693629` via `MyHelper.mps2userUnit`) under `MyUnits.IMPERIAL`.
+  2. *Scope & Guard Preservation (`REQ-UI-2784.2`)*:
+     - `RadarTrafficSummaryCard` SHALL preserve its early-return guard `if (summary == null || summary.totalVehicles <= 0) return`, `locale` formatting on `vehiclesPerKm` / `vehiclesPerHour` (`L110`, `L117`), `minPassingDistanceM` (`L157`), and `WorkoutDetailTabbedContent.kt:932` integration; `RadarTrafficSummaryFormatter.kt` (`REQ-RAD-007`) remains untouched.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Net-new `REQ-UI-2784` refining `REQ-RAD-005` (`ATT-5088`) and enforcing `Rule 36`; targets `RadarTrafficSummaryCard.kt:131,138`.
+2. *Historical Origin & Commit Trace*: Commit `624bea5e` (`ATT-5088`) introduced `RadarTrafficSummaryCard.kt`; commit `6a694bb1` added `LocalConfiguration.current.locales[0]`.
+3. *Root Reason for Existing Formulation*: Initial implementation hardcoded `* 3.6` and `"km/h"` prior to `LocalMetricFormatter.current.speed` alignment.
+4. *Preservation of Core Invariants*: Preserves null/zero-vehicle early return (`L56`), non-speed density/clearance formatting (`L110`, `L117`, `L157`), `Locale.getDefault()` in `SpeedFormatter`, and `RadarTrafficSummaryFormatter.kt` untouched.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `RadarTrafficSummary` with `totalVehicles > 0`, `maxApproachSpeedMps = 10.0`, `maxVehicleSpeedMps = 20.0`,
+  - *When* `TrainingApplication.getUnit()` is `MyUnits.METRIC`, *Then* `RadarTrafficSummaryCard` displays `36.0 km/h` (or `36,0 km/h`) and `72.0 km/h` (or `72,0 km/h`).
+  - *When* `TrainingApplication.getUnit()` is `MyUnits.IMPERIAL`, *Then* `RadarTrafficSummaryCard` displays `22.4 mile/h` (or `22,4 mile/h`) and `44.7 mile/h` (or `44,7 mile/h`).
+• *Given* `summary == null` or `summary.totalVehicles <= 0`, *When* `RadarTrafficSummaryCard` composes, *Then* nothing is rendered.
+
+**Invariants**: Zero SQLite/DTO changes; `TrainingApplication.setUnitForTesting(null)` cleanup in tests; Light/Dark theme readability preserved; `ANT-Android-SDKs` untouched.
+
+### REQ-UI-2786: Workout Detail Header Action Icon Uniformity, Global-vs-Unit Grouping & Universal Cluster Swap Visibility [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2786`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `WorkoutHeader.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutClusterRepository.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `values*/strings_workout_header.xml`
+- **Rationale**: On-device Sprint Review of `ATT-7754` revealed three Workout Detail top-right header defects (`ATT-8097`, refining `REQ-UI-408.5`, `REQ-UI-447`, and `REQ-SET-059.4`): (1) `SwapHoriz` (`⇄`) in `WorkoutClustersScreen.kt:186-193` rendered black (`LocalContentColor.current`) at `48.dp` instead of `MaterialTheme.colorScheme.primary` at `32.dp`; (2) `[⇄][Tune][Edit][Share]` placed global tab-layout config (`Tune`) inside per-workout actions without visual or tooltip distinction; and (3) omitting `headerActions` in `WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, and `PeriodMapScreen` hid `⇄` outside Lieblingsstrecken, while indoor/non-GPS workouts lacked a `startLatLng == null` fallback.
+- **Description**:
+  1. *Uniform Action Icon Tint & Sizing (`REQ-UI-2786.1`)*: All Workout Detail header action icons (`Tune`, `SwapHoriz`, `Edit`, `Share`) SHALL render with `tint = MaterialTheme.colorScheme.primary` and `Modifier.size(32.dp)` inside `WorkoutHeader.kt` (retaining `MaterialTheme.colorScheme.error` at `32.dp` for diagnostic `WarningAmber`).
+  2. *Global-vs-Per-Workout Ordering, Visual Grouping, Tooltips & `actionSpacerWidth` (`REQ-UI-2786.2`)*: `WorkoutHeader` SHALL expose optional `onOpenTabsConfig: (() -> Unit)? = null` and `onChangeCluster: (() -> Unit)? = null` slots rendered left-to-right as `[Tune]` (Global/Persistent Display Configuration) before `[⇄] [Edit] [Share]` (Per-Workout Actions, with `WarningAmber` if present).
+  3. *Global-vs-Per-Workout Ordering, Visual Grouping, Tooltips & `actionSpacerWidth` (`REQ-UI-2786.3`)*: `[Tune]` SHALL be visually distinguished from the per-workout action group via a subtle tonal pill container (`MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint)`, `RoundedCornerShape(8.dp)`) and a `16.dp` `VerticalDivider` (`outlineVariant`) before `[⇄] [Edit] [Share]`, keeping compact `360–411 dp` width without horizontal text labels.
+  4. *Global-vs-Per-Workout Ordering, Visual Grouping, Tooltips & `actionSpacerWidth` (`REQ-UI-2786.4`)*: Each action button SHALL wrap `TooltipBox` + `PlainTooltip` with localized 9-language strings (`values*/strings_workout_header.xml`: `workout_header_tabs_config_tooltip`, `workout_header_change_cluster_tooltip`, `workout_header_edit_tooltip`, `workout_header_share_tooltip`) clarifying global display layout vs. single-workout scope, alongside descriptive TalkBack `contentDescription`s.
+  5. *Global-vs-Per-Workout Ordering, Visual Grouping, Tooltips & `actionSpacerWidth` (`REQ-UI-2786.5`)*: `WorkoutHeader` `actionSpacerWidth` MUST sum every rendered header action (`onOpenTabsConfig` including pill/divider clearance, `onChangeCluster`, `WarningAmber`, `menuEnabled`, `onEditWorkout`, `onShareWorkout`) so long titles never collide with the action strip on `360–411 dp` screens.
+  6. *Universal `⇄` Cluster-Change Visibility & Non-GPS Fallback (`REQ-UI-2786.6`)*: `TrackOnMapScreen.kt` SHALL centrally wire `onChangeCluster` into `WorkoutDetailTabbedContent` -> `WorkoutHeader` across all 5 callers (`WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, `PeriodMapScreen`, `WorkoutClustersScreen`, `WorkoutClusterHeatmapScreen`), defaulting to a built-in `WorkoutClusterSelectionDialog` backed by `TrackOnMapAftermathViewModel` / `WorkoutClusterRepository` when no caller override is supplied (and migrating `WorkoutClustersScreen` & `WorkoutClusterHeatmapScreen` from ad-hoc `headerActions` to `onChangeCluster`).
+  7. *Universal `⇄` Cluster-Change Visibility & Non-GPS Fallback (`REQ-UI-2786.7`)*: For non-GPS/indoor workouts (`startLatLng == null || endLatLng == null || maxDisplacementLatLng == null`), candidate scoring SHALL fall back to all clusters from `WorkoutClusterRepository`, routing cluster selection via `assignClusterToWorkout` (`forceIdentity = true`, avoiding `moveWorkoutToCluster`'s early return) with `onCreateNew` hidden (`null`).
+  8. *Universal `⇄` Cluster-Change Visibility & Non-GPS Fallback (`REQ-UI-2786.8`)*: `onUnassign` SHALL remain available whenever `clusterId > 0`.
+  9. *Architectural & Test Invariants (`REQ-UI-2786.9`)*: New cluster selection and assignment orchestration SHALL reside in `WorkoutClusterRepository.kt` / `TrackOnMapAftermathViewModel.kt`, keeping `ArchitectureConformanceContractTest` (`IF-SWE`) clean (zero `*DatabaseManager`/`*DbHelper` in UI). `WorkoutSummary` list cards (`menuEnabled = true`, `onOpenTabsConfig = null`, `onChangeCluster = null`), `snapshotHeader` (`MapDetailLayout`), `WorkoutDetailHeaderClickContractTest` (`onClicked = null`), `WorkoutHeaderLandscapeTest` (`REQ-UI-433.2`), and `WorkoutClusterSelectionDialog`'s public signature remain preserved.
+  10. *Architectural & Test Invariants (`REQ-UI-2786.10`)*: New Robolectric `createComposeRule()` UI tests MUST read `0` `src/main` files (`REQ-PRO-049.1`).
+  11. *Architectural & Test Invariants (`REQ-UI-2786.11`)*: Stage 5 SHALL capture and inspect Light/Dark `@Preview` PNG `docs/engineering/walkthroughs/img/ATT-8097_header_actions_preview.png` (`Rule 8.5`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-UI-408.5` (`WorkoutDetailTabbedContent.kt`), `REQ-UI-447` (`WorkoutHeader.kt`), and `REQ-SET-059.4` (`WorkoutClustersScreen.kt` / `WorkoutClusterHeatmapScreen.kt`) via net-new `REQ-UI-2786`.
+2. *Historical Origin & Commit Trace*: `ea5fa705` (`ATT-3920`, `Tune` in `WorkoutDetailTabbedContent`), `ab9bebee` (`ATT-5809`, `Share` & `actionSpacerWidth` in `WorkoutHeader`), and `949078cd` (`ATT-7754`, `onUnassign` & peek refresh).
+3. *Root Reason for Existing Formulation*: `headerActions` was used as an ad-hoc slot for cluster screens while `WorkoutHeader` decoupled `Edit`/`Share`, unintentionally omitting `⇄` on `Trainingsliste` and `Perioden`, rendering `Tune` after `headerActions`, and leaving `WorkoutClustersScreen`'s icon untinted.
+4. *Preservation of Core Invariants*: Preserves `WorkoutSummary` overflow menu, clean `snapshotHeader`, `WorkoutDetailHeaderClickContractTest`, `WorkoutHeaderLandscapeTest` (`REQ-UI-433.2`), `WorkoutClusterSelectionDialog` binary compatibility, and `WorkoutRepository.kt` untouched (`5,117` LoC).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `TrackOnMapScreen` opened from any of the 5 entry points (`WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, `PeriodMapScreen`, `WorkoutClustersScreen`, `WorkoutClusterHeatmapScreen`), *When* `WorkoutHeader` renders in Light or Dark theme, *Then* all action icons (`Tune`, `⇄`, `Edit`, `Share`) use `MaterialTheme.colorScheme.primary` at `32.dp`, ordered `[Tune]` (tonal pill + `VerticalDivider`) before `[⇄] [Edit] [Share]`, with `actionSpacerWidth` preventing title overlap at `360–411 dp`.
+• *Given* an indoor/non-GPS workout (`startLatLng == null`), *When* the athlete taps `⇄`, *Then* `WorkoutClusterSelectionDialog` lists available clusters with `onCreateNew` hidden (`null`) and selecting a cluster invokes `assignClusterToWorkout` cleanly without early return.
+• *Given* all 9 locale `strings_workout_header.xml` files, *When* `TranslationParityTest` and `SourceTextReadingAuditContractTest` run, *Then* 100% 9-locale parity and `0` new `src/main` test reads pass.
+
+**Invariants**: `WorkoutRepository.kt` untouched (`<= 5,117` LoC); `IF-SWE` / `ArchitectureConformanceContractTest` clean; `WorkoutSummary` & `snapshotHeader` free of `Tune`/`⇄`; `WarningAmber` retains `error` tint; `REQ-UI-433.2` landscape single-row layout preserved; 9-locale parity; `0` new `src/main` test reads.
+
+### REQ-UI-2788: Adequate Cockpit Sparkline Canvas Height, Compact X-Axis Leading & Flexible Value+Graph Layout (`ATT-8995`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2788`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `SensorSparklineView.kt`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`
+- **Localization Parity**: `N/A - no new or modified UI strings` (`0` edits to `res/values*/strings*.xml`)
+- **Rationale**: After `ATT-6695` (`ef243477`) added the X-axis time label row (`-T`, `-T/2`, `Now`) below `Canvas(Modifier.weight(1f))`, `resolveSparklineHeight(..., isGraphOnly = false)` (`26/34/44/52.dp`) combined with inherited `16.sp` M3 `labelSmall` leading and `2 * 3.dp = 6.dp` Canvas vertical padding squeezed `NORMAL` Value+Graph curves into `~12.dp` net drawing height, while rigid `.height(...)` in `SensorFieldView.kt:505-507` wasted surplus tile height (`ATT-8995`).
+- **Description**:
+  1. *Sparkline Minimum Heights & Compact X-Axis Leading (`REQ-UI-2788.1`)*: `resolveSparklineHeight(viewSize, isGraphOnly)` in `SensorSparklineView.kt` SHALL return `46.dp` (`<= SMALL`), `52.dp` (`NORMAL`), `60.dp` (`LARGE`), and `68.dp` (`>= XLARGE`) when `isGraphOnly == false` (guaranteeing `>= 28.dp` net Canvas curve amplitude at `NORMAL` and `>= 34.dp` measured Canvas height), while keeping `isGraphOnly == true` strictly monotonically taller (`48.dp`, `56.dp`, `68.dp`, `84.dp`) so toggling off Value never shrinks the sparkline.
+  2. *Sparkline Minimum Heights & Compact X-Axis Leading (`REQ-UI-2788.2`)*: The X-axis label `Text`s (`SensorSparklineView.kt:362-379`) SHALL apply `lineHeight = 12.sp` paired with `PlatformTextStyle(includeFontPadding = false)` to reclaim dead font leading without clipping `10.sp` labels.
+  3. *Sparkline Minimum Heights & Compact X-Axis Leading (`REQ-UI-2788.3`)*: The sparkline `Canvas` SHALL expose a stable `testTag("sensor_sparkline_canvas")` for exact measured-height verification.
+  4. *Flexible Value+Graph Vertical Expansion & Fixed-Card Safety (`REQ-UI-2788.4`)*: In `SensorFieldView.kt:504-508`, Value+Graph mode (`showValue == true && showGraph == true`) SHALL apply `Modifier.heightIn(min = resolveSparklineHeight(fieldState.viewSize, isGraphOnly = false)).weight(1f).padding(horizontal = 4.dp)` instead of rigid `.height(...)`, expanding cleanly in `IntrinsicSize.Min` rows (`SensorGridScreen.kt:749,1122`), claiming surplus vertical space alongside taller neighbors in multi-column rows, and shrinking gracefully inside externally height-constrained cards (`116.dp`/`132.dp`) without clipping primary Value text or X-axis labels.
+  5. *WYSIWYG Preview Parity & Invariants (`REQ-UI-2788.5`)*: `EditSensorFieldDialog.kt:526` SHALL size its sparkline preview container to `52.dp` (matching `ViewSize.NORMAL` Value+Graph). `0` edits to `strings*.xml`, `docs/tests/tst_tracking_cockpit.md`, or protected monoliths; `0` Compose snapshot-state mutations (`Rule 66`).
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-TRK-059.5`, `REQ-TRK-059.9`, `REQ-TRK-059.10`, and `REQ-UI-438` via net-new `REQ-UI-2788`.
+  2. *Historical Origin & Commit Trace*: `ATT-1294` created `SensorSparklineView`; `ATT-6695` (`ef243477`) added `-T / -T/2 / Now` X-axis labels; `ATT-6689` (`82e21ca5`) added `heightIn(min = ...).weight(1f)` for Graph-only `IntrinsicSize.Min` collapse immunity.
+  3. *Root Reason for Existing Formulation*: `ATT-6695` underestimated inherited `16.sp` M3 `labelSmall` leading + `6.dp` Canvas padding and kept rigid `.height(...)` for Value+Graph.
+  4. *Preservation of Core Invariants*: Preserves `0px` collapse immunity in `IntrinsicSize.Min` rows (`REQ-TRK-059.10`), X-axis `-T / -T/2 / Now` legibility & 9-locale parity, Dynamic Zone gradient & DFA alpha 1 inverted polarity (`REQ-TRK-082`, `ATT-8436`), placeholder mode (`REQ-TRK-059.11`), and `SensorGridScreen` 50% map-split scroll cap (`REQ-UI-358`).
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a `ViewSize.NORMAL` `SensorFieldView` tile with `showValue = true` and `showGraph = true` inside a `Row(Modifier.height(IntrinsicSize.Min))`, *When* composed and measured via `createComposeRule()`, *Then* the `sensor_sparkline_canvas` node measures `>= 34.dp` (`>= 28.dp` net curve amplitude after `6.dp` padding) and all `-T`, `-T/2`, and `Now` X-axis labels remain fully visible without clipping.
+  • *Given* a multi-column `Row(Modifier.height(IntrinsicSize.Min))` containing a `NORMAL` Value+Graph tile beside a taller `XLARGE` neighbor, *When* composed, *Then* the Value+Graph sparkline expands vertically beyond its `52.dp` minimum to claim surplus tile height.
+  • *Given* externally height-constrained `132.dp` (`NORMAL`) and `116.dp` (`SMALL`) tiles (Light & Dark/AMOLED), *When* composed, *Then* primary Value text and X-axis labels remain unclipped and readable (`Rule 8.5` PNG verified).
+
+### REQ-UI-2791: PMC Chart Box-to-Curve Visual Mapping, Zero-Baseline CTL Area Fill, Rounded Y-Axis Ticks & Unclipped Readiness Badges (`ATT-9357`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2791`
+- **System Requirement(s)**: Derived (SW-only — Compose UI presentation refinement of `REQ-UI-401.3` / `REQ-UI-495`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PerformanceManagementChartCard.kt`, `AthleteProfileScreen.kt`, `AthleteMetricsPlotMath.kt`
+- **Localization Parity**: `N/A - 0 new strings (reuses existing ATT-5678 trademark-free 9-locale athlete_profile_pmc_* strings)`
+- **Rationale**: Physical Pixel 10 inspection (`ATT-9357`, `pixel10_screen.png`) of **Fitness & Physiologie -> Fitness & Ermüdung** revealed that `Form (Balance)`'s border used `PmcOptimalBlue` instead of its amber curve color `PmcTsbAmber` while Row 2 non-plotted KPIs (`ACWR`, `7T-Steigerung`) collided with `PmcAtlMagenta`/`PmcCtlBlue`, `Optimaler Aufbau` clipped to `Optimaler Auf...`, the blue CTL area fill shaded negative territory down to `-26`, Y-axis ticks rendered raw `30 / 2 / -26` with an adjacent duplicate zero line, and `ACWR` used `Locale.getDefault()` instead of `currentLocale`. Additionally, `AthleteProfileScreen.kt` sat at its exact `1,975 / 1,975` LoC monolith ceiling (`ArchitectureConformanceContractTest.kt:125`).
+- **Description**:
+  1. *Unambiguous Box-to-Curve Mapping, Uniform Colored Borders & Legend (`REQ-UI-2791.1`)*: Row 1 plotted KPI cards in `PerformanceManagementChartCard` (`Fitness (42d)` -> `TTColor.PmcCtlBlue`, `Ermüdung (7d)` -> `TTColor.PmcAtlMagenta`, `Form (Balance)` -> `TTColor.PmcTsbAmber`) SHALL anchor their uniform all-around card borders (`1.5.dp` `BorderStroke` at `0.85f` alpha, without any thick top-only accent bar — `ATT-9558`) strictly to their exact chart curve colors.
+  2. *Unambiguous Box-to-Curve Mapping, Uniform Colored Borders & Legend (`REQ-UI-2791.2`)*: Styling `Form (Balance)`'s semantic readiness zone text (`TsbReadinessZone`: `PmcFreshGreen`, `onSurfaceVariant`, `PmcOptimalBlue`, `error`) independently on its status line so readiness semantics MUST NEVER hijack the curve identity border.
+  3. *Unambiguous Box-to-Curve Mapping, Uniform Colored Borders & Legend (`REQ-UI-2791.3`)*: Row 2 non-plotted derived KPIs (`ACWR`, `7T-Steigerung`) SHALL use thin neutral card borders (`1.dp`, `MaterialTheme.colorScheme.outlineVariant` at `0.55f` alpha) to preserve clear visual distinction and prevent color collision with `PmcCtlBlue` and `PmcAtlMagenta`, keeping semantic status coloring strictly on their status text/badge.
+  4. *Unambiguous Box-to-Curve Mapping, Uniform Colored Borders & Legend (`REQ-UI-2791.4`)*: `PerformanceManagementChartCard` SHALL render a compact horizontal curve legend pairing each curve swatch (`PmcCtlBlue`, `PmcAtlMagenta`, `PmcTsbAmber`) with the existing `ATT-5678` trademark-free 9-locale labels (`athlete_profile_pmc_ctl_label`, `athlete_profile_pmc_atl_label`, `athlete_profile_pmc_tsb_label`).
+  5. *Unclipped Multi-Line Readiness Badge & Uniform Row Heights (`REQ-UI-2791.5`)*: `PmcStatBadge` SHALL allow its readiness/status `badgeText` to wrap cleanly up to `2` lines (`maxLines = 2`, `softWrap = true`, `overflow = TextOverflow.Ellipsis`) so multi-word localized readiness labels (specifically DE `Optimaler Aufbau`, ES `Sobrecarga óptima`, FR `Surcharge optimale`, IT `Sovraccarico ottimale`) render without ellipsis clipping on 3-column mobile viewports (`360–412 dp`), while maintaining uniform aligned card heights via `Modifier.height(IntrinsicSize.Min)` and `Modifier.fillMaxHeight()` (`REQ-UI-495`).
+  6. *CTL Area Fill Clamped to Zero Baseline `zeroY` (`REQ-UI-2791.6`)*: `PerformanceManagementChartCanvas` SHALL compute the clamped zero baseline `zeroY = (topPad + plotH * (1f - ((0.0 - yMin) / yRange).toFloat())).coerceIn(topPad, topPad + plotH)` (`topPad + plotH` only when `yMin >= 0`).
+  7. *CTL Area Fill Clamped to Zero Baseline `zeroY` (`REQ-UI-2791.7`)*: `PerformanceManagementChartCanvas` SHALL anchor both the CTL `fillPath` closing edge and its vertical gradient `endY = zeroY`, producing zero pale-blue CTL shading below `0` whenever `CTL = 0` and `yMin < 0`.
+  8. *Clean Rounded Y-Axis Bounds & Explicit `0` Tick (`REQ-UI-2791.8`)*: `AthleteMetricsPlotMath` SHALL provide a pure deterministic helper (`computePmcYAxisScale`) returning rounded Y-axis bounds and clean human-readable tick increments (`5, 10, 15, 20, 25, 50, ...` scaled by powers of 10) that explicitly include `0` whenever data spans or touches zero, rendering `0` once as an emphasized labeled gridline and eliminating arbitrary ticks (`30 / 2 / -26`) and adjacent duplicate zero lines.
+  9. *`currentLocale` Decimal Formatting Parity for `ACWR` (`REQ-UI-2791.9`)*: `PerformanceManagementChartCard` SHALL format `pmcSummary.currentAcwr` using `currentLocale` (`LocalConfiguration.current.locales[0]`, `"%.2f"`) matching CTL/ATL/TSB formatting (`0` `Locale.US` or `Locale.getDefault()` drift in `PerformanceManagementChartCard`).
+  10. *Modular Component Extraction & Behavioral Isolation (`REQ-UI-2791.10`)*: `PerformanceManagementChartCard`, `PmcStatBadge`, and `PerformanceManagementChartCanvas` SHALL be encapsulated in sibling `PerformanceManagementChartCard.kt`, preserving Banister/Coggan `TSB_t = CTL_{t-1} - ATL_{t-1}` calculation in `PowerPhysiologyCalculator.kt`, `ACWR` `CTL >= 15` / Tier-4 `sRPE` gating (`ATT-9360`), and reuse of existing `ATT-5678` 9-locale strings.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* **Fitness & Physiologie -> Fitness & Ermüdung** with populated PMC data (including `TsbReadinessZone.OPTIMAL_OVERLOAD`), *When* `PerformanceManagementChartCard` renders, *Then* Row 1 cards (`Fitness (42d)`, `Ermüdung (7d)`, `Form (Balance)`) display uniform colored all-around borders (`1.5.dp`, no top-only bar) matching `PmcCtlBlue`, `PmcAtlMagenta`, and `PmcTsbAmber` alongside a compact 3-curve legend, while `ACWR` and `7T-Steigerung` use thin neutral borders with semantic status text only.
+  • *Given* a German (`de-DE`) mobile viewport (`360 dp`) with `Form (Balance)` in `OPTIMAL_OVERLOAD` (`Optimaler Aufbau`), *When* rendered, *Then* `Optimaler Aufbau` displays completely without ellipsis truncation (`hasVisualOverflow == false`), `ACWR` formats with a comma decimal separator via `currentLocale`, and all Row 1 cards maintain equal aligned heights.
+  • *Given* a PMC series containing `CTL = 0` days alongside negative `TSB` values (e.g. `-21` to `+25`), *When* `PerformanceManagementChartCanvas` draws the chart, *Then* Y-axis ticks use clean rounded multiples explicitly including a single labeled `0` line (no duplicate zero line) and the CTL blue area fill closes at `zeroY` leaving negative territory unshaded.
+  • *Given* Light and Dark/AMOLED rendered Compose screenshots (`Rule 8.5`), *When* inspected via `read_file`, *Then* all curves, swatches, legend, Y-axis ticks, and localized badges render cleanly with zero clipping, overlap, or theme contrast regressions.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-401` (`REQ-UI-401.3`/`.4`) and `REQ-UI-495` (`TST-UI-364`, `TST-UI-495`) targeting `AthleteProfileScreen.kt`, `PerformanceManagementChartCard.kt`, and `AthleteMetricsPlotMath.kt`.
+  2. *Historical Origin & Commit Trace*: `ATT-3859` introduced PMC UI; `ATT-5678` replaced proprietary Peaksware trademarks across all 9 locales; `ATT-4927` (`REQ-UI-495`) added `IntrinsicSize.Min` uniform heights & dedicated `selectedPmcTimeRange`.
+  3. *Root Reason for Existing Formulation*: Original `PmcStatBadge` shared one `accentColor` for both border and status text and anchored CTL fill to `topPad + plotH`, assuming positive series without sparse zero-CTL / negative-TSB onset periods.
+  4. *Preservation of Core Invariants*: Preserves Banister/Coggan `TSB_t = CTL_{t-1} - ATL_{t-1}` (`PowerPhysiologyCalculator.kt` untouched), `ATT-9360` out-of-scope isolation, `ATT-5678` trademark-free 9-locale strings (`0` new keys), `IntrinsicSize.Min` + `fillMaxHeight()` uniform heights, `CompactSelectorPill` time-range selector, `AthleteProfileScreen.kt` within `(1500, 1975]` LoC, and `HrvRampTestScreenTest` `AthleteProfileScreenKt` symbol.
+
+### REQ-UI-2792: PMC ACWR Low-CTL Building-Base Card Presentation & 9-Locale Trademark-Free Parity (`ATT-9360`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2792`
+- **System Requirement(s)**: Derived (SW-only — Compose UI & 9-locale string refinement of `REQ-UI-401.1`/`.3`/`.4` & `REQ-UI-2791`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PerformanceManagementChartCard.kt`, `values*/strings.xml`
+- **Localization Parity**: `9/9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) — athlete_profile_pmc_acwr_building_base`
+- **Rationale**: When `PowerPhysiologyCalculator` gates `ACWR` below `MIN_CTL_FOR_ACWR = 15.0` (`REQ-WKO-039.1`), athletes with active workout history must see a calm, informative neutral hint (*Building base* / *Aufbauphase*) alongside `'—'` rather than a blank sub-label or false red *Risikobereich* alarm (`ATT-9360`).
+- **Description**:
+  1. *Neutral Building-Base ACWR Presentation (`REQ-UI-2792.1`)*: In `PerformanceManagementChartCard.kt`, when `pmcSummary.currentAcwr == null && (pmcSummary.dailyPoints.isNotEmpty() || pmcPlotPoints.isNotEmpty())`, the Row 2 ACWR `PmcStatBadge` SHALL remain visible, display `"—"` as `valueText`, display `stringResource(R.string.athlete_profile_pmc_acwr_building_base)` as `badgeText`, and style neutrally with `MaterialTheme.colorScheme.onSurfaceVariant` text and neutral `MaterialTheme.colorScheme.outlineVariant` border (is required to NEVER display red `error` or *Risikobereich* styling).
+  2. *Neutral Building-Base ACWR Presentation (`REQ-UI-2792.2`)*: When both `pmcSummary.dailyPoints` and `pmcPlotPoints` are empty, `valueText` SHALL be `"—"`.
+  3. *Neutral Building-Base ACWR Presentation (`REQ-UI-2792.3`)*: `badgeText` SHALL be `null`.
+  4. *Neutral Building-Base ACWR Presentation (`REQ-UI-2792.4`)*: When `pmcSummary.currentAcwr != null` (`CTL >= 15.0`), `currentLocale` `"%.2f"` formatting and semantic `AcwrZone` text coloring (`REQ-UI-2791.1`/`.5`) SHALL remain intact.
+  5. *9-Locale Trademark-Free String Parity (`REQ-UI-2792.5`)*: `athlete_profile_pmc_acwr_building_base` SHALL be defined and non-blank across all 9 supported locales in `app/src/main/res/values*/strings.xml` (`EN`: `Building base`, `DE`: `Aufbauphase`, `ES`: `Creando base`, `FR`: `Construction de base`, `IT`: `Costruzione base`, `JA`: `ベース構築中`, `NL`: `Basis opbouwen`, `PL`: `Budowanie bazy`, `PT`: `Construção de base`), with 100% parity verified by `TranslationParityTest` and `AthleteProfileContractAndLocalizationTest` (18 `athlete_profile_pmc_*` keys).
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `pmcSummary.currentAcwr == null` with populated workout history (`pmcSummary.dailyPoints.isNotEmpty() || pmcPlotPoints.isNotEmpty()`, `CTL < 15.0`), *When* `PerformanceManagementChartCard` renders, *Then* the ACWR card displays `"—"` and localized `athlete_profile_pmc_acwr_building_base` (DE: `Aufbauphase`, EN: `Building base`) in neutral styling without red warning text or truncation.
+  • *Given* completely empty PMC history (`dailyPoints.isEmpty() && pmcPlotPoints.isEmpty()`), *When* `PerformanceManagementChartCard` renders, *Then* the ACWR card displays `"—"` with no building-base hint (`badgeText == null`).
+  • *Given* all 9 supported locale `strings.xml` files, *When* `TranslationParityTest` and `AthleteProfileContractAndLocalizationTest` run, *Then* `athlete_profile_pmc_acwr_building_base` passes with 100% 9-locale parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`).
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-401` (`REQ-UI-401.1`/`.3`/`.4`) and `REQ-UI-2791` targeting `PerformanceManagementChartCard.kt` and `values*/strings.xml`.
+  2. *Historical Origin & Commit Trace*: `ATT-3859` (`dc62bb3c`) introduced PMC ACWR card & 17 `athlete_profile_pmc_*` strings; `ATT-5678` made PMC labels trademark-free; `ATT-9357` extracted `PerformanceManagementChartCard.kt` with neutral Row 2 borders and `currentLocale` formatting.
+  3. *Root Reason for Existing Formulation*: Previously `currentAcwrZone == null` unconditionally mapped to `acwrZoneText = null` because `acwr` was only `null` when `ctl <= 0.01` (empty history).
+  4. *Preservation of Core Invariants*: Preserves `ATT-9357` Row 1 curve swatches/legend, Row 2 neutral `outlineVariant` borders, `IntrinsicSize.Min` uniform row heights, `currentLocale` formatting, `AthleteProfileScreen.kt` (`1,596/1,975` LoC untouched), and `ATT-5678` trademark-free 9-locale strings.
+
+### REQ-UI-2793: ElevationProfile Canvas Hoisting, MapState Decoupling & Shared Base OkHttpClient (`ATT-6037`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2793`
+- **System Requirement(s)**: Derived (SW-only — Compose draw-pass & recomposition performance refinement of `REQ-UI-326`, `REQ-MAP-051`, `REQ-MAP-052`, plus app-wide HTTP connection-pool sharing)
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `ElevationProfile.kt`, `ElevationProfileDrawHelpers.kt`, `MapScreenWithTrack.kt`, `MapContentScope.kt`, `ATrainingTrackerMap.kt`, `TrackingViewModel.kt`, `SensorGridScreen.kt`, `TrackingElevationProfileSection.kt`, `TrackingTabGridContent.kt`, `AppHttpClient.kt`, `StravaHelper.kt`, `StravaAuthRepository.kt`, `StravaDataPurgeManager.kt`, `StravaUploader.kt`, `SegmentsRepository.kt`, `RoutesRepository.kt`, `ElevationService.kt`, `GoogleDriveClient.kt`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Eliminates per-frame `Paint`/`Path`/`PathEffect` and $O(n)$ summit-scan allocations in `ElevationProfile`, stops `MapScreenWithTrack`, `ATrainingTrackerMap`/`MapContentScopeImpl`, and `SensorGridScreen` from recomposing on 1-Hz GPS updates via unremembered `MutableStateFlow` / composition-time `mutableStateListOf` mutation / `_uiState` copy-back, and shares OkHttp's `ConnectionPool` and `Dispatcher` app-wide without regressing service-specific timeouts or test injections (`ATT-6037`).
+- **Description**:
+  1. *ElevationProfile Canvas Allocation Hoisting & Coalesced Color Runs (`REQ-UI-2793.1`)*: `ElevationProfile.kt` and `ElevationProfileDrawHelpers.kt` SHALL precompute per-climb summit and span bounds via `remember(climbs)` (`precomputeClimbDrawData`), hoist a 6-category `ClimbCategory` `Paint` cache via `remember(density, colorScheme)` (`buildClimbBadgePaintCache`), hoist a single reusable `Path` (`remember { Path() }`) and `PathEffect`, and draw visible fill polygons coalesced per contiguous color run (`drawElevationSegmentsCoalesced`) followed by crisp top stroke segments.
+  2. *ElevationProfile Canvas Allocation Hoisting & Coalesced Color Runs (`REQ-UI-2793.2`)*: `MapScreenWithTrack.kt` SHALL forward `viewModel.currentLocation` directly to `ATrainingTrackerMap` without collecting `currentLocation` at top level or instantiating a fresh mutable observable state per recomposition.
+  3. *ElevationProfile Canvas Allocation Hoisting & Coalesced Color Runs (`REQ-UI-2793.3`)*: `MapContentScopeImpl` (`MapContentScope.kt`) SHALL back its synchronously collected DSL lists with plain `mutableListOf` (`Rule 66`), return a monotonic `contentRevision: Long` from `collect()` passed into `Render(currentZoom, contentRevision)` (preventing Compose Strong Skipping from freezing layer updates at constant zoom), and pass `scope.markers.toList()` to `MapBoundsController`.
+  4. *True `mapState` Decoupling in `TrackingViewModel` & `SensorGridScreen` (`REQ-UI-2793.4`)*: `TrackingViewModel.observeMapState()` SHALL update strictly `_mapState.value` without copying 12 map fields back into `_uiState`.
+  5. *True `mapState` Decoupling in `TrackingViewModel` & `SensorGridScreen` (`REQ-UI-2793.5`)*: `loadSensorFieldStates()` SHALL NOT pull volatile `_mapState.value` fields into `TrackingScreenState`.
+  6. *True `mapState` Decoupling in `TrackingViewModel` & `SensorGridScreen` (`REQ-UI-2793.6`)*: `TrackingTabGridContent` SHALL pass `mapStateFlow = viewModel.mapState` to `SensorGridScreen` without collecting it at the parent scope.
+  7. *True `mapState` Decoupling in `TrackingViewModel` & `SensorGridScreen` (`REQ-UI-2793.7`)*: `SensorGridScreen` SHALL collect `mapStateFlow` strictly inside `TrackingMapContainer` (`collectAsStateWithLifecycle`) and collect `currentLocationFlow` plus distinct `activeNavigatedRoute` strictly inside `TrackingElevationProfileSection` when `showElevationProfile == true`, preserving `TrackingScreenState` backward-compatible defaults (`REQ-UI-326`) and modular separation between `SensorGridScreen.kt` and its map/elevation child containers.
+  8. *App-Wide Shared Base `OkHttpClient` (`REQ-UI-2793.8`)*: `AppHttpClient` (`com.atrainingtracker.trainingtracker.util`) SHALL provide a singleton `shared: OkHttpClient` and `newBuilder(): OkHttpClient.Builder`.
+  9. *App-Wide Shared Base `OkHttpClient` (`REQ-UI-2793.9`)*: All 9 default production HTTP sites (`StravaAuthRepository`, `StravaDataPurgeManager`, `StravaUploader`, `SegmentsRepository` ×3, `RoutesRepository` ×3) SHALL use `AppHttpClient.shared`.
+  10. *App-Wide Shared Base `OkHttpClient` (`REQ-UI-2793.10`)*: All 3 custom-timeout sites (`StravaHelper` 15/15/20 s, `ElevationService` 5/5/5 s, `GoogleDriveClient` 30/60/60 s) SHALL derive via `AppHttpClient.newBuilder()` sharing the base `ConnectionPool` and `Dispatcher` while preserving custom timeouts and test constructor/setter injections.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `ElevationProfile` with climbs and 600 segments across 3 contiguous slope-color bands, *When* redrawing during zoom/pan/scrubbing, *Then* `precomputeClimbDrawData` and `buildClimbBadgePaintCache` avoid per-frame scans/`Paint` allocations, `drawElevationSegmentsCoalesced` reuses one `Path` emitting 3 coalesced fills, and `MapScreenWithTrack` does not recompose on `currentLocation` emissions.
+  • *Given* `TrackingViewModel` and `SensorGridScreen` with active `mapStateFlow` and `currentLocationFlow`, *When* 1-Hz GPS speed, bearing, track, or location ticks emit, *Then* `viewModel.mapState` updates immediately while `viewModel.uiState` remains referentially unchanged (`===`) and `SensorGridScreen` sensor tiles incur zero host recompositions.
+  • *Given* all production default and custom-timeout HTTP clients, *When* instantiated with default parameters, *Then* all clients share `AppHttpClient.shared`'s `ConnectionPool` and `Dispatcher` while preserving custom timeouts (`StravaHelper`, `ElevationService`, `GoogleDriveClient`) and test injections (`StravaHelper.httpClient`, `ElevationService`, `GoogleDriveClient`, `StravaUploader`).
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-326` (*Tracking Map Recomposition Boundary Isolation*, `ATT-2944`), `REQ-MAP-051`, and `REQ-MAP-052` targeting `ElevationProfile.kt`, `MapScreenWithTrack.kt`, `TrackingViewModel.kt`, `SensorGridScreen.kt`, `TrackingTabGridContent.kt`, and all production `OkHttpClient` sites.
+  2. *Historical Origin & Commit Trace*: `ATT-2944` introduced `_mapState` but retained `_uiState` copy-back for legacy readers; `ATT-3775` added speed/bearing assertions on `uiState`; `ATT-6033` Round 1–3 code reviews verified all 12 `OkHttpClient` sites and timeout/injection fences.
+  3. *Root Reason for Existing Formulation*: Copy-back kept `SensorGridScreen` working prior to migrating it to `mapStateFlow`; individual repositories instantiated `OkHttpClient()` locally before a shared app-level base client existed.
+  4. *Preservation of Core Invariants*: Preserves `TrackingScreenState` defaults (`TrackingMapIsolationContractTest`, `InterfaceSignatureDriftContractTest`), `SensorGridScreen.kt <= 1,953` LoC & `ElevationProfile.kt <= 1,500` LoC (`ArchitectureConformanceContractTest`), `Rule 66` `SegmentIndexHolder`, custom HTTP timeouts, test injections, and 0 string modifications.
+
+### REQ-UI-2802: Legacy UI & Package Decommissioning Part 2 — Deprecated Screens, Modular Zone Settings, Dead Branches, OpenCSV & Frozen Pebble Subsystem [Verified]
+- **Tests**: `TST-UI-2802`
+- **Tickets**: `ATT-8130`
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `ZoneSettingsScreen.kt`, `HrvDfaA1SettingsSection.kt`, `ZonePreviewComponents.kt`, `ZonesSettingsViewModel.kt`, `TrackOnMapScreen.kt`, `HrvRampTestScreen.kt`, `HrvRampTestViewModel.kt`, `HrvRampTestConfig.kt`, `TrainingApplication.java`, `MyHelper.java`, `BTLERadarDevice.java`, `CSVFileWriter.java`, `Rfc4180CsvWriter.kt`, `DatabaseSchemaRegistry.kt`, `AndroidManifest.xml`, `app/build.gradle`, `app/proguard-rules.pro`
+- **Rationale**: Duplicate deprecated screens (`AdvancedTuningDialog` missing `SwimmingSection`), unregistered `ZonesSettingsActivity`, dead legacy branches (`TrackOnMapScreen` non-tab branch, `HrvRampTestScreen` `PreFlightSensorCard`), forwarding shims, synthetic non-protocol radar test decoders, vendored 2005 JDBC-tainted `opencsv`, and the discontinued Pebble smartwatch subsystem (`PebbleView.db`, `pebblekit:4.0.1`, `ConfigViews*`) created feature drift and continuous build/schema maintenance burden (~2,500+ LoC).
+- **Description**:
+  1. *Unified Tuning, Modular Zones & Dead UI Branch Removal (`REQ-UI-2802.1`)*: `SettingsBottomSheetType.ADVANCED_TUNING`, `AdvancedTuningDialog.kt`, and `ClusterTuningScreen.kt` SHALL be physically removed so all expert-settings entry points route strictly to `AdvancedTuningScreen` (including `SwimmingSection`).
+  2. *Unified Tuning, Modular Zones & Dead UI Branch Removal (`REQ-UI-2802.2`)*: Unregistered `class ZonesSettingsActivity` SHALL be removed.
+  3. *Unified Tuning, Modular Zones & Dead UI Branch Removal (`REQ-UI-2802.3`)*: Compose zone screens + `ZonesSettingsViewModel` SHALL reside modularly under `ui/settings/zones/` (`ZoneSettingsScreen.kt`, `HrvDfaA1SettingsSection.kt`, `ZonePreviewComponents.kt`, `ZonesSettingsViewModel.kt`) sharing a single deduplicated `ZoneLivePreviewTileCard`.
+  4. *Unified Tuning, Modular Zones & Dead UI Branch Removal (`REQ-UI-2802.4`)*: The unreachable non-tab `else` branch in `TrackOnMapScreen.kt` and unreachable `PreFlightSensorCard` / `HrvTestPhase.PRE_FLIGHT` in `HrvRampTest*` SHALL be deleted while preserving inline `CONFIG`-phase `evaluatePreFlightQuality`.
+  5. *Dead Helpers, Shims & Hardware-Authentic Radar Decoding (`REQ-UI-2802.5`)*: `TrackOnMapHelper.java` (+ `TrainingApplication.trackOnMapHelper`), `ui/util/Event.kt`, `DynamicalPowerHrEngine.kt` (updating `docs/architecture.md`), `MyHelper.formatRank()`, `ui/components/FastScrollbar.kt` (redirecting callers to `ui.components.core.FastScrollableBox`), and `ui/components/BottomSheetUtils.kt` SHALL be removed.
+  6. *Dead Helpers, Shims & Hardware-Authentic Radar Decoding (`REQ-UI-2802.6`)*: Invented synthetic V1 (`0x00`) and V2 (`0x01`, `1 + 8*N`) test decoders SHALL be removed from `BTLERadarDevice.java` so production parsing exclusively accepts authentic Garmin Varia V1 (`(header & 0x0F) == 0x02`) and RearVue 820 V2 (`2-byte heartbeat`, `5/6-byte status`, `2 + 9*N`) frames.
+  7. *OpenCSV Replacement & Frozen Pebble Subsystem Excision (`REQ-UI-2802.7`)*: Vendored `au/com/bytecode/opencsv/*` (+ `package.html`) SHALL be replaced in `CSVFileWriter.java` by minimal internal `Rfc4180CsvWriter.kt` preserving exact RFC-4180 comma/quote/newline/null parity and deleted.
+  8. *OpenCSV Replacement & Frozen Pebble Subsystem Excision (`REQ-UI-2802.8`)*: Frozen `smartwatch/pebble/*`, `PebbleDatabaseManager` (`PebbleView.db` entry in `DatabaseSchemaRegistry`), `ConfigViewsActivityClassic`, `ConfigViewsFragment`, `ConfigViewFragment`, `com.getpebble:pebblekit:4.0.1`, `AndroidManifest.xml` Pebble activity/services, `proguard-rules.pro` PebbleKit rules, `TrainingApplication` Pebble hooks, 3 orphaned XML layouts (`pebble_config_list_5.xml`, `main_activity_without_navigation.xml`, `tabbed_config_views.xml`), and `icon_pebble.png` SHALL be physically removed, with PebbleKit moved to Domain 5 (`PERMANENTLY DECOMMISSIONED`) in `docs/system/system_context.md` and removed from active `SYS-EL-04`/`SYS-IF-04` in `docs/system/system_architecture.md`.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `app/src/main`, `AndroidManifest.xml`, `app/build.gradle`, and `app/proguard-rules.pro`, *When* compiling and running unit/contract tests, *Then* all 23 excised classes/packages, 3 orphaned XML layouts, `pebblekit:4.0.1`, and synthetic radar `0x00`/`0x01` decoders are absent while `AdvancedTuningScreen`, `ZoneSettingsScreen` (`ui/settings/zones/`), `TrackOnMapScreen`, `HrvRampTestScreen`, `Rfc4180CsvWriter`, and authentic Varia V1/V2 radar decoding compile and test green.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Consolidates `REQ-UI-262`, `REQ-UI-357`, `REQ-UI-384`, `REQ-UI-441`, `REQ-TRK-061.4`, `REQ-TRK-072`, `REQ-CON-028.4`, `REQ-BLD-001`, `REQ-BLD-003`, `REQ-MIG-057`, `REQ-PRO-053`, `REQ-ARC-003`.
+  2. *Preservation of Core Invariants*: Preserves all 12 `AdvancedTuningScreen` sections incl. `SwimmingSection`, `ZoneSettingsScreen` 4-tab layout & `ZoneCalculatorDialog`, inline `CONFIG`-phase `evaluatePreFlightQuality`, `CSVFileWriter` RFC-4180 wire format & cancellation, authentic Garmin Varia V1/V2 BLE parsing, `DatabaseSchemaRegistry` 21-DB + `TrackingViews.db` parity, `res/layout/` 6 active XMLs, and 9-locale `strings*.xml` parity (`0` string changes).
+
+### REQ-UI-2803: Unified Telemetry Chart Gesture/Cache Engine, MapDetailLayout Viewport Deduplication & Tab-Isolated AthleteProfileViewModel Flows (`ATT-8134`) [Verified]
+- **Tests**: `TST-UI-2803`
+- **Tickets**: `ATT-8134`
+- **System Requirement(s)**: Derived (SW-only — post-workout telemetry chart gesture/cache consolidation, `MapDetailLayout` viewport deduplication, and `AthleteProfileViewModel` tab-flow isolation refining `REQ-UI-192`, `REQ-UI-206`, `REQ-UI-226`, `REQ-UI-232`, `REQ-UI-234`, `REQ-UI-260`, `REQ-UI-261`, `REQ-UI-513.4`, `REQ-UI-2789`, `REQ-UI-2793`, `REQ-UI-2795`, `REQ-REV-015`, `REQ-STB-020.4`)
+- **Priority**: Medium
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `TelemetryChartGestures.kt`, `TelemetryChartCacheHelpers.kt`, `ElevationProfile.kt`, `TelemetryMetricGraph.kt`, `TelemetryMetricUtils.kt`, `TelemetryOverlayComponents.kt`, `TelemetryChartCanvasHelpers.kt`, `SpeedFormatter.kt`, `PaceFormatter.kt`, `MapDetailLayout.kt`, `TelemetryChartStack.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`
+- **Rationale**: Eliminates gesture feature drift between `ElevationProfile` and `TelemetryMetricGraph`, removes 60-Hz per-frame curve `Path`/`Brush`/`PathEffect` allocations and speed/pace unit conversion round-trips, collapses duplicated `MapDetailLayout` viewports/`GlobalTelemetryZoomToolbar` calls while fixing `isTimeDomain` inconsistency, and isolates `AthleteProfileViewModel` tab flows so non-PMC chip clicks never recompute Banister PMC while `_hrMaxBpm` updates reactively (`ATT-8134`).
+- **Description**:
+  1. *Shared Chart Gesture Modifier, `drawWithCache` & Single-Pass Unit Formatting (`REQ-UI-2803.1`)*: `TelemetryChartGestures.kt` SHALL provide `Modifier.telemetryChartGestures` shared by `ElevationProfile` and `TelemetryMetricGraph` supporting 2-finger centroid-anchored pinch-zoom + pan, `ChartGestureDisambiguator` slope disambiguation, drag/tap scrub, double-tap zoom reset (`350 ms`), and O(log N) binary search preserving `FLOOR` (`ElevationProfile`) vs `NEAREST` + trackless (`TelemetryMetricGraph`) semantics.
+  2. *Shared Chart Gesture Modifier, `drawWithCache` & Single-Pass Unit Formatting (`REQ-UI-2803.2`)*: `TelemetryMetricGraph` and `ElevationProfile` SHALL cache viewport-downsampled curve `Path`/`Brush`/`PathEffect` geometry via `Modifier.drawWithCache` keyed strictly on non-scrub inputs so 60-Hz `currentDistance` scrubbing performs zero curve path rebuilds while preserving HRV artifact gap breaks and zoom-edge anchors.
+  3. *Shared Chart Gesture Modifier, `drawWithCache` & Single-Pass Unit Formatting (`REQ-UI-2803.3`)*: `SpeedFormatter.formatUserUnitWithUnits`, `PaceFormatter.formatPaceMinutesWithUnits`, `TelemetryMetricUtils.formatValue`, and `TelemetryOverlayComponents.formatPrimaryActiveValueText` SHALL format extracted display values directly without `m/s -> userUnit -> m/s -> userUnit` or `min/unit -> sec/m -> min/unit` round-trips.
+  4. *`MapDetailLayout` & `TelemetryChartStack` Deduplication and Domain Consistency (`REQ-UI-2803.4`)*: `MapDetailLayout.kt` SHALL bundle layout/analytics/callback parameters into cohesive state/config models (preserving backward-compatible call sites), unify the 4 lower-viewport blocks and 8 `GlobalTelemetryZoomToolbar` calls through `MapDetailLowerViewport` and `MapDetailZoomToolbar`, and resolve `isTimeDomain` strictly via `ProfileDomainMath.isEffectiveTimeDomain` across `ElevationProfile`, `ActivityCarriageSyncBar`, `TelemetryChartStack`, and `ScrubbingTelemetryBadge` while preserving `ATT-9168` (`REQ-REV-015`) on-demand offscreen snapshot header isolation.
+  5. *`MapDetailLayout` & `TelemetryChartStack` Deduplication and Domain Consistency (`REQ-UI-2803.5`)*: `TelemetryChartStack.kt` SHALL deduplicate repeated metric-chart invocations via a shared `TelemetryChartViewport` helper while preserving all 8 `TelemetryChartKind` sections, overlays, zone distributions, and `testTag`s.
+  6. *Tab-Isolated `AthleteProfileViewModel` Flows, Reactive `_hrMaxBpm` & Deduplicated Time-Range Callback (`REQ-UI-2803.6`)*: `AthleteProfileViewModel.kt` SHALL split the 14-flow cross-tab `combine` into 4 independent tab-specific observable UI states (`bodyUiState`, `pmcUiState`, `hrvUiState`, `cardioUiState`) assembled without recomputation into `uiState`, keeping Banister PMC calculation (`PowerPhysiologyCalculator.computePerformanceManagementChart`) subscribed strictly to `_workoutLoadSamples`, distinct `(latestFtp, latestHrRest)`, and reactive `_hrMaxBpm` (`Rule 39`) so unrelated tab chip clicks never recompute PMC while `_hrMaxBpm` changes propagate reactively.
+  7. *Tab-Isolated `AthleteProfileViewModel` Flows, Reactive `_hrMaxBpm` & Deduplicated Time-Range Callback (`REQ-UI-2803.7`)*: `AthleteProfileScreen.kt` SHALL invoke `onSelectTimeRange(range)` once per time-range selection without redundant double mutation alongside `onSelectPmcTimeRange`/`onSelectCardioTimeRange`, preserving `REQ-UI-513.4` coordinated time ranges and Java-compatible overloaded entry points reflection compatibility.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `ElevationProfile` and `TelemetryMetricGraph`, *When* the user pinch-zooms, double-taps, or scrubs at 60 Hz, *Then* both charts share `Modifier.telemetryChartGestures` with O(log N) search and `drawWithCache` cached curve paths, and `TelemetryMetricUtils` formats speed/pace in one conversion pass.
+  • *Given* `MapDetailLayout` in portrait and landscape, *When* toggling distance/time domains or zooming, *Then* all charts receive consistent `ProfileDomainMath.isEffectiveTimeDomain`, zoom controls route through one shared `MapDetailZoomToolbar` helper, and `ATT-9168` snapshot behavior remains intact.
+  • *Given* `AthleteProfileViewModel` with loaded workouts, *When* toggling a non-PMC filter chip or updating `_hrMaxBpm`, *Then* Banister PMC is not recomputed on unrelated chip clicks while `_hrMaxBpm` changes reactively update `pmcUiState`/`uiState`.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-192`, `REQ-UI-206`, `REQ-UI-226`, `REQ-UI-232`, `REQ-UI-234`, `REQ-UI-260`, `REQ-UI-261`, `REQ-UI-513.4`, `REQ-REV-015`, `REQ-STB-020.4`.
+  2. *Preservation of Core Invariants*: Preserves `Rule 64` horizontal plot alignment (`50.dp` start / `72:28` landscape), `Rule 69/70` marginal histograms, `ATT-6037` climb badge Paint/Path hoisting, `ATT-9168` offscreen snapshot isolation, `REQ-UI-513.4` synchronized tab time ranges & tab ordering, `REQ-STB-020.4` unfinished-workout SQL deduplication, and `0` string resource changes.
+
+### REQ-UI-2805: Summary-Section-to-Detail-Tab Dynamic Navigation Resilient to Tab Customization (`ATT-8721`) [Verified]
+- **Tests**: `TST-UI-2805`
+- **Tickets**: `ATT-8721`
+- **System Requirement(s)**: Derived (SW UI navigation refining `REQ-UI-408` and `REQ-UI-499`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutLaps.kt`, `WorkoutSummary.kt`, `WorkoutList.kt`, `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Tapping any summary section inside `WorkoutSummary` previously invoked parameterless `onMapClick()`, and `WorkoutDetailTabbedContent` unconditionally initialized `HorizontalPager` at tab index `0`. Because athletes can rename, reorder, and delete Workout Details tabs (`REQ-UI-408`), navigation must resolve the target tab dynamically by `WorkoutDetailSectionType` membership rather than hardcoded indices or titles.
+- **Description**:
+  1. *Section Identity Propagation (`REQ-UI-2805.1`)*: `WorkoutSummary`, `WorkoutList`, and `WorkoutTabsScreen` SHALL propagate tapped `WorkoutSectionType` via optional `onSectionClick: ((WorkoutSectionType) -> Unit)? = null` across summary sections (`RPE_AND_FEEL`, `DETAILS`, `DESCRIPTION`, `EXTREMA`, `LAPS`, `MAP`, `ELEVATION`, `CHARTS`, `ZONES`, `GRADE_DISTRIBUTION`), mapped via `WorkoutSectionType.toWorkoutDetailSectionType()` into `initialSection: WorkoutDetailSectionType? = null` on `TrackOnMapScreen` and `WorkoutDetailTabbedContent`.
+  2. *Membership-Based Tab Resolution & Safe Fallbacks (`REQ-UI-2805.2`)*: `WorkoutDetailTabConfig.resolveTabIndexForSectionOrNull` and `resolveTabIndexForSection` SHALL locate the first active tab in `visibleTabs` whose `normalizedSections` contains `initialSection` (when `availability.isSectionActive(initialSection)` is `true`), ignoring tab titles, presets, and original default indices, and falling back safely to tab `0` if the section's tab was deleted or the section is unavailable for the workout.
+  3. *Async Hydration & Intra-Tab / Single-Page Section Scrolling (`REQ-UI-2805.3`)*: `TrackOnMapScreen` and `WorkoutDetailTabbedContent` SHALL await persisted DataStore tab configuration (`workoutDetailTabsOrderFlow` collected with `initial = null`) and `TrackOnMapAftermathViewModel` loading (`AftermathMapUIState.isLoading`) before finalizing/discarding `initialSection`, jump to the resolved tab, and scroll to the target section inside multi-section tabs or single-page mode (`visibleTabs.size == 1`) across both pure `Column` and `MapDetailLayout` (`lowerScrollState`).
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a workout summary card and customized Workout Details tabs (renamed, reordered, or custom-grouped), *When* the athlete taps a summary section (e.g. `ZONES`, `EXTREMA`, `ELEVATION`, `CHARTS`, `LAPS`, `MAP`), *Then* Workout Details opens directly on the visible tab whose `normalizedSections` contains that `WorkoutDetailSectionType`.
+  • *Given* a workout where the tab containing `initialSection` was deleted or the section is unavailable, *When* Workout Details opens, *Then* it falls back safely to tab `0` without crashing or out-of-bounds pager errors.
+  • *Given* single-page mode (`visibleTabs.size == 1`) or a multi-section tab, *When* Workout Details opens for a tapped `initialSection`, *Then* the page scrolls smoothly to bring that section into view.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-408` (*Multi-Tab Workout Details*, `ATT-3920`) and `REQ-UI-499` (*Reorderable WorkoutSummary*, `ATT-6213`).
+  2. *Preservation of Core Invariants*: `WorkoutHeader` click (`initialSection = null` -> tab `0`), `WorkoutSummaryCompact` click, `pendingAutoShare` snapshot capture, `WorkoutLaps` per-row/split/move actions, `StravaHelper.openActivity`, `ExportStatus` inline toggle, `WorkoutPhotoStrip` preview/add, `HorizontalPager` gesture isolation (`REQ-UI-408.4`), and pinned `InterfaceSignatureDriftContractTest` signatures remain 100% preserved.
+
+### REQ-UI-2807: Unified Canonical Red Destructive Confirmation Buttons Across All Dialogs (`ATT-9799`, `ATT-9809`) [Verified]
+- **Tests**: `TST-UI-2807`
+- **Tickets**: `ATT-9799`, `ATT-9809`
+- **System Requirement(s)**: Derived (SW UI design system refining `REQ-UI-150`, `REQ-UI-129`, and `REQ-UI-061`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `AppDialogActions.kt`, `DeleteConfirmationDialog.kt`, `DeleteOldWorkoutsDialog.kt`, `DevicesTabbedScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`, `ZoneHistoryDialog.kt`, `OfflineMapsScreen.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `CropWorkoutScreen.kt`, `StravaSettingsDialog.kt`, `WorkoutDiagnosticBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ClusterTuningSection.kt`, `docs/design_guidelines.md`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Destructive confirmation dialogs across the application previously rendered inconsistently: `DeleteConfirmationDialog` (including *Delete old workouts* step 2 in `WorkoutTabsScreen.kt:192`), `DeleteOldWorkoutsDialog`, and `DevicesTabbedScreen` rendered primary-blue `TextButton`s, while other dialogs split between ad-hoc borderless red `TextButton`s and inline filled red `Button`s. Following Pixel 10 PO review (`ATT-9809`), `AppDialogActions.DestructiveConfirmButton` renders as a borderless red `TextButton` rather than a solid filled red pill so irreversible actions remain unmistakably marked in semantic error red without drawing excessive visual prominence (especially in Dark/AMOLED mode).
+- **Description**:
+  1. *Canonical Destructive Action Component (`REQ-UI-2807.1`)*: `AppDialogActions` SHALL expose `DestructiveConfirmButton(onClick, modifier, text, enabled, maxLines)` rendering a borderless Material 3 `TextButton` with `ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)` (transparent container, red `error` text, standard muted disabled content color when `enabled = false`) and overflow-safe `Text`.
+  2. *Canonical Destructive Action Component (`REQ-UI-2807.2`)*: This standard SHALL be documented in `docs/design_guidelines.md` (§5.3, `v1.0.5`).
+  3. *App-Wide Destructive Dialog Unification (`REQ-UI-2807.3`)*: `DeleteConfirmationDialog` (covering `WorkoutTabsScreen.kt:192` *Delete old workouts*, `WorkoutDeleteDialog`, `SportTypesTabsScreen`, `AthleteProfileScreen`, `EquipmentTabsScreen`, `KnownLocationsScreen`, `RouteItem`) and all 13 remaining direct destructive confirmation `AlertDialog`s (`DeleteOldWorkoutsDialog`, `DevicesTabbedScreen`, `WorkoutClusterHeatmapScreen`, `WorkoutClustersScreen`, `ZoneHistoryDialog`, `OfflineMapsScreen`, `WorkoutPhotoPreviewBottomSheet`, `DeleteLapConfirmationDialog`, `CropWorkoutScreen`, `StravaSettingsDialog`, `WorkoutDiagnosticBottomSheet`, `ImportBackupTabsScreen`, `ClusterTuningSection`) SHALL delegate their destructive confirm CTA to `AppDialogActions.DestructiveConfirmButton`, pair it with a neutral borderless `TextButton` cancel CTA, and declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`.
+  4. *Static Regression Guardrail (`REQ-UI-2807.4`)*: `GlobalDeleteContextMenuAuditTest` SHALL scan every `.kt` file under `app/src/main/java/` and verify that every destructive confirmation `AlertDialog` delegates its `confirmButton` to `AppDialogActions.DestructiveConfirmButton` and declares `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative and positive self-tests.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* any destructive confirmation dialog in the app (including *Delete old workouts* step 1 & step 2 in `WorkoutTabsScreen.kt`), *When* opened in Light, Dark, or AMOLED theme (in `en` or `de`), *Then* the destructive confirmation button renders as a borderless red `TextButton` with `MaterialTheme.colorScheme.error` text, zero solid red container fill, muted disabled styling when `enabled = false`, and zero text clipping/wrapping regressions.
+  • *Given* a synthetic `AlertDialog` using a primary-blue `TextButton` or ad-hoc red `TextButton` for deletion, *When* `GlobalDeleteContextMenuAuditTest` runs, *Then* the audit deterministically fails with the offending file and line number.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-150` (`ATT-1034`, `AppDialogActions`), `REQ-UI-129` (`ATT-704`, two-step bulk workout deletion), and `REQ-UI-061` (global delete standards).
+  2. *Preservation of Core Invariants*: `AppDialogActions.SaveCancel`/`Confirm`/`CancelOnly` signatures, `DeleteConfirmationDialog` 4-arg compatibility, `BottomSheetVisualContractTest` `surface`/`0.dp` tokens, existing `testTag`s, two-step bulk delete input validation, and `SourceTextReadingAuditContractTest` guard ceiling (`<= 22`) remain 100% preserved.
+
+### REQ-UI-2809: `ui/aftermath/` Design Guideline, 9-Language Localization, Canonical Unit Formatter, >=48dp Touch Target & Theme Centralization Remediation (`ATT-10156`) [Verified]
+- **Tests**: `TST-UI-2809`
+- **Tickets**: `ATT-10156`
+- **System Requirement(s)**: Derived (SW UI design system, accessibility & localization compliance refining `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111`, `REQ-UI-368`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `TimeFormatter.kt`, `Color.kt`, `HrvThresholdSummaryCard.kt`, `SwimWorkoutAdjustCard.kt`, `PeriodBarGraph.kt`, `RaceHistoryEvaluator.kt`, `CropWorkoutScreen.kt`, `WorkoutFilterBottomSheet.kt`, `WorkoutRpeFeelSection.kt`, `LapSplitVisualizer.kt`, `WorkoutMmpCurveCard.kt`, `CardioPowerDynamicsCard.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `WorkoutPhotoStrip.kt`, `RaceHistoryEvaluationView.kt`, `StandaloneRaceCard.kt`, `PeriodsTabsScreen.kt`, `WorkoutTimePhotoPickerSheet.kt`, `InteractivePeriodMap.kt`, `PeriodSummaryCard.kt`, `TelemetryHistogramChart.kt`, `PeriodList.kt`, `strings_hrv.xml` (9 locales), `strings_swimming.xml` (9 locales)
+- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — hrv_zone_comparison_adjustment_ramp, hrv_zone_comparison_adjustment_step, hrv_zone_comparison_adjustment_free, swim_adjust_lengths_decrease_cd, swim_adjust_lengths_increase_cd)`
+- **Rationale**: Code & Architecture Review `ATT-10090` (finding `G-08`) identified hardcoded English strings and raw `+/-` content descriptions, inline manual unit math/formatting in `PeriodBarGraph` and `RaceHistoryEvaluator`, 18 sub-`48.dp` `IconButton`/`FilledTonalIconButton` touch targets across 11 `ui/aftermath/` files, a solid red-filled Crop sheet CTA without single-line protection, HRV confirmation `AlertDialog`s missing canonical `containerColor`/`tonalElevation`, raw `Color.White`/`Color.Black` literals (including an invisible white highlight stroke on Light Mode histogram cards), and raw `MaterialTheme` wrappers in `@Preview` composables.
+- **Description**:
+  1. *9-Language Localization & Canonical Unit Formatting (`REQ-UI-2809.1`)*: `HrvThresholdSummaryCard` SHALL localize the ramp/step/free adjustment labels (`hrv_zone_comparison_adjustment_*`).
+  2. *9-Language Localization & Canonical Unit Formatting (`REQ-UI-2809.2`)*: `SwimWorkoutAdjustCard` SHALL localize decrement/increment lap content descriptions (`swim_adjust_lengths_decrease_cd`, `swim_adjust_lengths_increase_cd`) across all 9 locales.
+  3. *9-Language Localization & Canonical Unit Formatting (`REQ-UI-2809.3`)*: `PeriodBarGraph.formatMetricValue` and `RaceHistoryEvaluator.formatOfficialDistance` SHALL delegate all distance, ascent, and compact duration math/formatting to canonical `DistanceFormatter`, `AltitudeFormatter`, and `TimeFormatter` helpers strictly honoring `MyUnits.IMPERIAL`/`METRIC` and `Locale.getDefault()`.
+  4. *Accessible `>= 48.dp` Touch Targets Across `ui/aftermath/` (`REQ-UI-2809.4`)*: All 18 cited `IconButton` / `FilledTonalIconButton` sites across `WorkoutFilterBottomSheet`, `WorkoutRpeFeelSection`, `LapSplitVisualizer`, `WorkoutMmpCurveCard`, `CardioPowerDynamicsCard`, `FullScreenWorkoutMapScrubberPanel`, `WorkoutPhotoStrip`, `SwimWorkoutAdjustCard`, `RaceHistoryEvaluationView`, `StandaloneRaceCard`, and `PeriodsTabsScreen` SHALL provide `>= 48.dp × 48.dp` interactive touch targets while preserving compact visual icon surfaces and zero clipping/wrapping at 130% 360dp.
+  5. *M3 Dialogs, Crop CTA, Theme Token Centralization & Previews (`REQ-UI-2809.5`)*: `CropWorkoutScreen`'s sheet action bar destructive CTA SHALL replace solid red `Button(containerColor = error)` with M3 outlined destructive styling (`OutlinedButton` with `error` content/border) and `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`.
+  6. *M3 Dialogs, Crop CTA, Theme Token Centralization & Previews (`REQ-UI-2809.6`)*: Both `HrvThresholdSummaryCard` confirmation `AlertDialog`s SHALL declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`.
+  7. *Theme Token Centralization (`REQ-UI-2809.7`)*: Raw `Color.White`/`Color.Black` in `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, and `TelemetryHistogramChart` SHALL be replaced with centralized `TTColor` / `MaterialTheme.colorScheme` tokens.
+  8. *Themed Compose Previews (`REQ-UI-2809.8`)*: `@Preview` composables in `SwimWorkoutAdjustCard`, `PeriodList`, and `PeriodSummaryCard` SHALL wrap their preview content in `ATrainingTrackerTheme`.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* any of the 9 supported locales and either `MyUnits.METRIC` or `MyUnits.IMPERIAL`, *When* formatting period bar metrics, race official distances, HRV confirmation dialogs, or Swim adjust controls, *Then* zero hardcoded English strings or inline unit conversions remain and `TranslationParityTest` passes 100%.
+  • *Given* the 11 `ui/aftermath/` screens rendered at `360.dp` width (including `de`/`pl` at 130% font scale), *When* measuring interactive icon button bounds, *Then* all 18 cited controls measure `>= 48.dp` in both width and height with zero text clipping or mid-word wrapping.
+  • *Given* Light, Dark, and AMOLED themes, *When* inspecting `CropWorkoutScreen`, `HrvThresholdSummaryCard` confirmation dialogs, `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, `TelemetryHistogramChart`, and updated `@Preview`s, *Then* zero raw `Color.White`/`Color.Black` literals remain, `ThemeColorCentralizationAuditTest` passes, and visual contrast complies with `docs/design_guidelines.md §5.3–§5.4`.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111.3`, and `REQ-UI-368`.
+  2. *Preservation of Core Invariants*: Exact `PeriodBarGraph` compact label outputs (`TST-PER-029`, `TST-PER-036`), `RaceHistoryEvaluator` official distance outputs (`TST-REV-021`, `TST-REV-027.3`), `PeriodsTabsScreen` `start = 4.dp` header alignment (`REQ-UI-513`), `CropWorkoutScreen` non-nested scroll safety (`REQ-UI-368`), and `ThemeColorCentralizationAuditTest` zero-hex-outside-`Color.kt` invariants remain 100% preserved.
+
+### REQ-UI-2810: `ui/tracking/` Destructive Tab-Delete Guard, 9-Language Localization, M3 Sheets/Insets, Theme Token Centralization & >=48dp Touch Target Remediation (`ATT-10151`) [Verified]
+- **Tests**: `TST-UI-2810`
+- **Tickets**: `ATT-10151`
+- **System Requirement(s)**: Derived (SW cockpit UI design system, destructive action safety, localization & accessibility compliance refining `REQ-UI-381`, `REQ-UI-2807`, `REQ-UI-183`, `REQ-PRI-003`, `REQ-PRI-005`, `REQ-UI-411`, `REQ-TRK-062`, `REQ-TRK-064`, `REQ-TRK-098`, `REQ-UI-421`, `REQ-CON-043`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `TrackingTabConfigHeader.kt`, `TrackingTabsViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingTabsScreen.kt`, `SensorGridScreen.kt`, `ConfigureFilterDialog.kt`, `LocationCalibrationBadge.kt`, `AltitudeFormatter.kt`, `EditSensorFieldDialog.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `RadarStatusBadgePill.kt`, `SensorStatus.kt`, `PermissionRationaleSheet.kt`, `ControlTrackingButton.kt`, `ResearchButton.kt`, `SportTypeSelector.kt`, `SensorSourceDialog.kt`, `PedalPowerBalanceBar.kt`, `BikeBellButton.kt`, `LapButton.kt`, `RadarLightButton.kt`, `BatteryOptimizationWarningBanner.kt`, `SensorFieldView.kt`, `Color.kt`, `strings_cockpit.xml` (9 locales), `strings_filters.xml` (9 locales), `strings_radar.xml` (9 locales)
+- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — cockpit_loading_tabs, delete_tab_dialog_title, delete_tab_dialog_message, cockpit_weight_unit_kg, cockpit_weight_unit_lbs, cockpit_ftp_baseline_format, filter_unit_sec, filter_unit_min, filter_unit_samples, radar_distance_meters_short)`
+- **Rationale**: Code & Architecture Review `ATT-10091` (finding `G-08`) identified unconfirmed destructive tab deletion without a last-tab guard, hardcoded unlocalized strings/unit math/contentDescriptions across `ui/tracking/`, M3 component & bottom-sheet/inset/overflow violations (`ElevationProfileScope` binary `FilterChip`s, `EditSectionDividerDialog`, `PermissionRationaleSheet`, `SensorGridScreen` scroll insets, `NonRecordingStatusBanner`), raw `Color.White`/`Gray`/`LightGray`/`Black` and legacy `colorResource(R.color.lap_button_disabled_*)` literals, and sub-`48.dp` touch targets across 4 cockpit files.
+- **Description**:
+  1. *Destructive Tab-Delete Confirmation & Last-Tab Guard (`REQ-UI-2810.1`)*: `TrackingTabConfigHeader` SHALL disable the Delete Tab `IconButton` when `tabCount <= 1` and gate deletion behind a canonical `AlertDialog` (`containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`) with `AppDialogActions.DestructiveConfirmButton`.
+  2. *Destructive Tab-Delete Confirmation & Last-Tab Guard (`REQ-UI-2810.2`)*: `TrackingTabsViewModel.onDeleteTab` and `TrackingViewsDatabaseManager.deleteTabView` SHALL refuse to delete the last remaining tab for an `ActivityType`.
+  3. *Destructive Tab-Delete Confirmation & Last-Tab Guard (`REQ-UI-2810.3`)*: `deleteTabView` SHALL execute its lookup, last-tab count guard, cascading deletes, and `layoutNr` shift atomically inside a SQLite transaction (`beginTransaction()` / `setTransactionSuccessful()` / `endTransaction()`).
+  4. *9-Language Localization, Canonical Formatters & Content Descriptions (`REQ-UI-2810.4`)*: All cited strings (`"Loading tabs..."`, `"Presets"`, filter units `"sec"`/`"min"`/`"samples"`, weight/FTP strings, radar `"${distanceMeters}m"`) SHALL be localized across all 9 locales with zero emojis.
+  5. *9-Language Localization, Canonical Formatters & Content Descriptions (`REQ-UI-2810.5`)*: `SensorGridScreen` elevation lookahead chips (`500m..10km`) and `LocationCalibrationBadge` SHALL route through canonical `DistanceFormatter` / `AltitudeFormatter` (`LocalMetricFormatter`).
+  6. *9-Language Localization, Canonical Formatters & Content Descriptions (`REQ-UI-2810.6`)*: `SensorStatus` SHALL use localized `navigation_drawer_open` and `type.fullNameId` contentDescriptions.
+  7. *M3 Components, Bottom Sheets, Insets & `Rule 8.5` Overflow (`REQ-UI-2810.7`)*: `SensorGridScreen` SHALL replace binary `ElevationProfileScope` `FilterChip`s with `SingleChoiceSegmentedButtonRow(icon = {})`, migrate `EditSectionDividerDialog` to `AppModalBottomSheet` + `AppDialogActions.DestructiveConfirmButton`, add `navigationBarsPadding()` to scrollable sensor grids, and protect `NonRecordingStatusBanner` title/action overflow (`weight(1f, fill = false)` + `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`).
+  8. *M3 Components, Bottom Sheets, Insets & `Rule 8.5` Overflow (`REQ-UI-2810.8`)*: `PermissionRationaleSheet` SHALL migrate to `AppModalBottomSheet` with `navigationBarsPadding()` and Rule 73 full-width stacked single-line action buttons.
+  9. *Theme Color Centralization & `>= 48.dp` Touch Targets (`REQ-UI-2810.9`)*: Raw `Color.White`/`Gray`/`LightGray`/`Black` across the 7 cited files and legacy `colorResource(R.color.lap_button_disabled_*)` across `BikeBellButton`, `LapButton`, and `RadarLightButton` SHALL be replaced with centralized `TTColor` / `MaterialTheme.colorScheme` tokens.
+  10. *Theme Color Centralization & `>= 48.dp` Touch Targets (`REQ-UI-2810.10`)*: Interactive touch targets in `BatteryOptimizationWarningBanner`, `SensorFieldView`, `RadarStatusBadgePill`, and `EditSensorFieldDialog` color swatches SHALL measure `>= 48.dp × 48.dp`.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* a cockpit `ActivityType` with `tabCount == 1` vs `tabCount >= 2`, *When* tapping Delete Tab or invoking `deleteTabView`, *Then* deletion is disabled/blocked when `tabCount == 1`, and requires confirmation via `AppDialogActions.DestructiveConfirmButton` when `tabCount >= 2`.
+  • *Given* any of the 9 supported locales and Metric/Imperial units, *When* rendering cited `ui/tracking/` composables, *Then* zero hardcoded English labels, inline `/ 0.3048` math, raw `SensorType.name`, or `null` drawer contentDescriptions remain and `TranslationParityTest` passes 100%.
+  • *Given* Light, Dark, and AMOLED themes and `360.dp` `130%` German stress viewports, *When* rendering `EditSectionDividerDialog`, `PermissionRationaleSheet`, `NonRecordingStatusBanner`, `ElevationProfileScope` switcher, and the 4 remediated touch-target components, *Then* zero raw color literals or legacy disabled `colorResource` calls remain, zero overflow/wrapping occurs, and all cited touch targets measure `>= 48.dp × 48.dp`.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2807`, `REQ-UI-183`, `REQ-PRI-003`, `REQ-PRI-005`, `REQ-UI-411`, `REQ-TRK-062`, `REQ-TRK-064`, `REQ-TRK-098`, `REQ-UI-421`, and `REQ-CON-043`.
+  2. *Preservation of Core Invariants*: `EditSensorFieldViewModel` canonical unit keys (`"sec"`, `"min"`, `"samples"`), `RadarTopDownVehicleMarker` compact distance labels, `GlobalDeleteContextMenuAuditTest` canonical destructive `AlertDialog` contract, `ThemeColorCentralizationAuditTest` 0-hex invariant, and file LoC ceilings remain strictly preserved.
+
+---
+
+## 2. Workouts, Equipment, Navigation Drawer & Settings Screens
+*EditWorkoutScreen, workout lists/filters, equipment linking, drawer header compactness, and settings dialogs.*
+
+### REQ-UI-496: Navigation Drawer Header Height Compactness & Vertical Clearance Guard [Verified]
+- **Tests**: `TST-UI-496`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `AppNavigationDrawer.kt` (`DrawerHeader`)
+- **Rationale**: In `AppNavigationDrawer.kt`, visual audits (`audit_02_drawer.png`) revealed that the bottom-most navigation entry `Info & Unterstützung` (`drawer__info_support`) is vertically clipped on standard portrait mobile screens, forcing users to scroll the drawer to read the final support/privacy rows. Meanwhile, `DrawerHeader()` allocated an oversized `92.dp + statusBarHeight`, leaving a wide empty band of plain sky above the app branding. Reducing the net header height by 16dp (from `92.dp` to `76.dp`) trims the unneeded top sky while keeping the bottom landscape motif intact (ATT-5839). However, placing the branding row with `bottom = 6.dp` positioned the app icon and blue title directly on top of the dark forest treeline; elevating the branding row into the upper sky area (`bottom = 24.dp`) ensures optimal text contrast against the light sky while keeping the treeline and meadow clear below (ATT-6216).
+- **Description**:
+  1. *Compact Header Height Bounding (`REQ-UI-496.1`)*: In `AppNavigationDrawer.kt`, `DrawerHeader()` SHALL specify a total height of `76.dp + statusBarHeight` (reduced from `92.dp + statusBarHeight`).
+  2. *Bottom Landscape Motif Preservation (`REQ-UI-496.2`)*: The background image `R.drawable.menu_header_background` SHALL remain anchored at `Alignment.BottomCenter` with `ContentScale.FillWidth`, preserving 100% of the meadow, trees, hills, and road landscape motif at the bottom edge while trimming only the empty blue sky at the top.
+  3. *Branding Row Sky Placement & Rule 72 Icon Invariant (`REQ-UI-496.3`)*: The branding row containing the app launcher icon and title SHALL apply `padding(start = 16.dp, end = 16.dp, top = statusBarHeight, bottom = 24.dp)` with `verticalAlignment = Alignment.CenterVertically`, elevating the icon and title into the open sky area above the dark forest treeline.
+  4. *Branding Row Sky Placement & Rule 72 Icon Invariant (`REQ-UI-496.4`)*: The Cervélo P3C launcher icon slot SHALL preserve its `46.dp` size and `1.81f` adaptive icon safe-zone scale factor per Rule 72 (`REQ-UI-445.4`), remaining single-line alongside the title without clipping.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-UI-445.4` (*Navigation Drawer Header Recognition & 9-Locale Tier Naming*) and `REQ-UI-159` (*Navigation Drawer*).
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-1083` (legacy header), refined in `ATT-5371` / `ATT-5397` / `ATT-5496` (Cervélo P3C launcher branding), and adjusted in `ATT-5839` (commit `d22358e188150d59fccc929b78015a33d5a365de`) and `ATT-6216`.
+3. *Root Reason for Existing Formulation*: `ATT-5839` specified `bottom = 6.dp` with naive vertical centering within the 76dp net height band, which unintentionally pushed the branding row down into the dark treeline at the bottom of the 4:3 background image.
+4. *Preservation of Core Invariants*: `Alignment.BottomCenter` landscape anchoring, single-line branding layout, `46.dp` icon size, `1.81f` safe-zone scaling, `76.dp + statusBarHeight` overall height bounding (preserving *Info & Unterstützung* clearance), dynamic status bar handling, and 9-language localization parity MUST remain strictly preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the Navigation Drawer on a standard portrait mobile screen,
+• *When* the drawer is opened,
+• *Then* `DrawerHeader` renders with net height `76.dp` below `statusBarHeight`, and all navigation groups down to and including `Info & Unterstützung` are fully visible without bottom vertical clipping.
+• *Given* `DrawerHeader` with `R.drawable.menu_header_background`,
+• *When* the header is drawn,
+• *Then* `alignment = Alignment.BottomCenter` anchors the bottom landscape artwork (trees, hills, meadow) at the bottom edge, trimming only top sky.
+• *Given* the Navigation Drawer opened in `AppNavigationDrawer`,
+• *When* `DrawerHeader` renders the branding row,
+• *Then* the launcher icon and title are positioned vertically in the open sky area above the dark forest treeline with `bottom = 24.dp` padding, providing clear text contrast against the light sky background.
+• *Given* any supporter tier icon,
+• *When* rendered in `DrawerHeader`,
+• *Then* the launcher icon retains `46.dp` size and `1.81f` scaling without mid-row distortion.
+
+**Invariants**: `Alignment.BottomCenter` preserved; `46.dp` / `1.81f` icon scaling preserved; edge-to-edge status bar padding preserved; *Info & Unterstützung* vertical clearance preserved; 100% test pass rate.
+
+### REQ-UI-497: EditWorkoutScreen Hint Localization, Punctuation Normalization, Label Capitalization & Strava Row Layout Parity [Verified]
+- **Tests**: `TST-UI-497`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `EditWorkoutScreen.kt`, `strings.xml` (all 9 locales)
+- **Rationale**: In `EditWorkoutScreen.kt`, visual audits (`audit_04_einheiten.png`) revealed untranslated lowercase placeholders (`description`, `goal`, `method` in `values-de`), a trailing colon on `R.string.Sport` clashing with borderless floating labels, uncapitalized `stravaUpload` ("hochladen zu Strava"), and a Strava row layout bug where the logo placed before the checkbox turns solid grey (`■`) when disabled due to `tint = Color.Gray` and shifts the checkbox out of vertical alignment with sibling options (`Commute`, `Race`).
+- **Description**:
+  1. *Workout Hint Localization & Capitalization (`REQ-UI-497.1`)*: In `res/values-de/strings.xml`, `hint_workout_description`, `hint_workout_goal`, and `hint_workout_method` SHALL be localized to `Beschreibung`, `Ziel`, and `Methode`.
+  2. *Workout Hint Localization & Capitalization (`REQ-UI-497.2`)*: Across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT), initial letters of workout hint strings SHALL be capitalized to match Title/Sentence Case conventions.
+  3. *Sport Punctuation Normalization & Strava Upload Label Capitalization (`REQ-UI-497.3`)*: `R.string.Sport` SHALL NOT contain trailing colons across any of the 9 locales (e.g. `Sport`, `Deporte`, `スポーツ`, `Desporto`), providing clean container labels in `EditWorkoutScreen`, `ManualClusterScreen`, and `WorkoutClusterHeatmapScreen`.
+  4. *Sport Punctuation Normalization & Strava Upload Label Capitalization (`REQ-UI-497.4`)*: `R.string.stravaUpload` SHALL be capitalized across all 9 locales (e.g. German: `Zu Strava hochladen`, English: `Upload to Strava`).
+  5. *Strava Row Layout Ordering & Disabled Alpha (`REQ-UI-497.5`)*: In `EditWorkoutScreen.kt`, the Strava row SHALL place `Checkbox` first (left-aligned with `commute` and `race`), followed by Strava logo `Icon` (`size = 18.dp`, `tint = Color.Unspecified`, `Modifier.alpha(if (stravaMappingAvailable) 1f else 0.38f)`), `Spacer(width = 8.dp)`, and label `Text`.
+  6. *Strava Row Layout Ordering & Disabled Alpha (`REQ-UI-497.6`)*: When Strava mapping is unavailable (`!stravaMappingAvailable`), the logo SHALL be dimmed via alpha without masking raster pixels into a solid square (`■`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-LOC-001` (*9-Language Localization Parity*), `REQ-UI-122` (*Translation Coverage*), and `REQ-UI-239` (*Workout Metadata & Checkbox Presentation*).
+2. *Historical Origin & Commit Trace*: Introduced in `ATT-2005` (workout metadata fields) and updated in `ATT-4801` (Strava upload integration).
+3. *Root Reason for Existing Formulation*: Placeholder strings were left untranslated during rapid prototyping; trailing colon on `Sport:` was inherited from legacy pre-Compose layouts; `tint = Color.Gray` was applied generically without accounting for multi-color raster drawables.
+4. *Preservation of Core Invariants*: Strava upload state binding (`uploadToStrava`), enablement guard (`stravaMappingAvailable`), and dropdown functionality across all screens consuming `R.string.Sport` MUST remain strictly preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the Edit Workout screen in German locale (`de`),
+• *When* the workout metadata fields render,
+• *Then* hint labels display `Beschreibung`, `Ziel`, and `Methode` with proper capitalization.
+• *Given* `R.string.Sport` and `R.string.stravaUpload` in any of the 9 locales,
+• *When* rendered,
+• *Then* `Sport` contains no trailing colon and `stravaUpload` begins with a capital letter.
+• *Given* the Strava upload option in `EditWorkoutScreen`,
+• *When* rendered,
+• *Then* `Checkbox` is the first element in the row (aligned with `Commute` and `Race`), followed by the Strava icon.
+• *Given* Strava mapping is unavailable (`!stravaMappingAvailable`),
+• *When* the Strava row renders,
+• *Then* the logo is dimmed via `0.38f` alpha with the white chevron visible, and zero solid grey squares (`■`) appear.
+
+**Invariants**: Strava upload enablement strictly tied to `stravaMappingAvailable`; 9-language localization parity preserved; 100% test pass rate.
+
+### REQ-UI-498: WorkoutDetailTabbedContent Header Click Decoupling & MapDetailLayout Sheet Chrome Suppression [Verified]
+- **Tests**: `TST-UI-498`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, `TrackOnMapScreen.kt`
+- **Rationale**: In `WorkoutDetailTabbedContent.kt`, clicking anywhere on the header card surface inadvertently triggered the Edit Workout dialog (`Trainingseinheit überarbeiten`), creating accidental triggers when inspecting details or switching tabs. In addition, `MapDetailLayout` conflated `!useStatusBarsPadding` with bottom-sheet presentation, rendering an orphan bottom-sheet drag handle pill (`—`) and rounded top corners in full-screen tabbed layouts (`audit_05_under_edit.png`):
+- **Description**:
+  1. *WorkoutDetailTabbedContent Header Click Decoupling (`REQ-UI-498.1`)*: In `WorkoutDetailTabbedContent.kt`, `WorkoutHeader` SHALL receive `onClicked = null`, disabling whole-card click navigation and reserving edit actions strictly to the dedicated Edit pencil icon button (`onEditWorkout`).
+  2. *MapDetailLayout Bottom-Sheet Chrome Decoupling (`REQ-UI-498.2`)*: `MapDetailLayout` SHALL accept `isBottomSheet: Boolean = !useStatusBarsPadding`.
+  3. *MapDetailLayout Bottom-Sheet Chrome Decoupling (`REQ-UI-498.3`)*: The drag handle pill (`MinimumDragHandle()`) and rounded top sheet shape (`BottomSheetDesign.SheetShape`) SHALL be rendered strictly when `isBottomSheet == true`.
+  4. *MapDetailLayout Bottom-Sheet Chrome Decoupling (`REQ-UI-498.4`)*: When `isBottomSheet == false`, the drag handle SHALL be suppressed.
+  5. *MapDetailLayout Bottom-Sheet Chrome Decoupling (`REQ-UI-498.5`)*: The surface container SHALL use flat top corners (`RectangleShape`).
+  6. *Full-Screen Tabbed Content Chrome Suppression (`REQ-UI-498.6`)*: In `WorkoutDetailTabbedContent.kt` (overview, map/charts, and full tabs) and `TrackOnMapScreen.kt`, `MapDetailLayout` invocations SHALL explicitly pass `isBottomSheet = false`, ensuring no drag handle pill or rounded sheet corners appear beneath tab bars.
+  7. *Preservation of System Invariants (`REQ-UI-498.7`)*: Modal bottom-sheet callers (`MapScreenWithTrack.kt:763`, `LiveSegmentSheet.kt:49`) SHALL preserve visible drag handles and `BottomSheetDesign.SheetShape` per Rule 74 (`isBottomSheet = true`).
+  8. *Preservation of System Invariants (`REQ-UI-498.8`)*: `ATT-5851` floating controls status bar offset (`floatingControlsTopOffsetPx`) calculation SHALL remain strictly tied to `useStatusBarsPadding` and unaffected by `isBottomSheet`.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-UI-408` (*Multi-Tab Workout Details*), `REQ-UI-148` & `Rule 74` (*Bottom Sheet Drag Handle Contract*), and `REQ-UI-491` (*MapDetailLayout Status Bar Inset Clearance*). Targets `WorkoutDetailTabbedContent.kt`, `MapDetailLayout.kt`, and `TrackOnMapScreen.kt`.
+2. *Historical Origin & Commit Trace*: `WorkoutHeader` click binding inherited from `WorkoutSummariesWithMapCard` in `ATT-4081`; `MapDetailLayout` drag handle and sheet shape heuristic (`!useStatusBarsPadding`) introduced in `ATT-5485` and refined in `ATT-5851`.
+3. *Root Reason for Existing Formulation*: `WorkoutHeader` originally supported whole-card click for list drill-down; `MapDetailLayout` assumed any layout not needing status bar padding was a modal/peek bottom sheet.
+4. *Preservation of Core Invariants*: Dedicated edit pencil icon continues opening `EditWorkoutScreen`; modal bottom sheets in `MapScreenWithTrack` retain Rule 74 drag handles; `ATT-5851` floating controls clearance is 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete viewing Workout Details in `WorkoutDetailTabbedContent`,
+• *When* tapping anywhere on the `WorkoutHeader` card surface,
+• *Then* no Edit Workout dialog opens.
+• *Given* an athlete viewing Workout Details,
+• *When* tapping the dedicated Edit pencil icon button on `WorkoutHeader`,
+• *Then* `EditWorkoutScreen` opens as expected.
+• *Given* full-screen tabbed layouts in `WorkoutDetailTabbedContent` or `TrackOnMapScreen`,
+• *When* rendered,
+• *Then* no drag handle pill (`—`) appears below the tab bar, and the sheet surface uses flat top corners.
+• *Given* modal bottom sheets in `MapScreenWithTrack`,
+• *When* rendered,
+• *Then* the Rule 74 drag handle pill is visible and top corners are rounded per `BottomSheetDesign.SheetShape`.
+
+**Invariants**: Dedicated edit pencil button functional; Rule 74 bottom sheet drag handles preserved; ATT-5851 floating controls clearance intact; 100% test pass rate.
+
+### REQ-UI-499: WorkoutSummary & WorkoutSectionType: Reorderable WorkoutDetails & Photos-First Card Ordering [Verified]
+- **Tests**: `TST-UI-499`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `MyPreferenceManager.kt`, `WorkoutSummary.kt`, `WorkoutMasksAndCardsSection.kt`, `TrackOnMapScreen.kt`
+- **Rationale**: In the Workout Summary list card (`WorkoutSummary.kt`), `WorkoutDetails` (*Zeit aktiv / Distanz / Höhenmeter*) was previously hardcoded above the dynamic section loop alongside `WorkoutHeader`. This prevented athletes from placing Photos (`PHOTOS`) or other sections directly below `WorkoutHeader` and above `WorkoutDetails`. The system SHALL unify `WorkoutSectionType` with `WorkoutDetailSectionType`, making `WorkoutDetails` an independent, reorderable section in `WorkoutSectionType` while keeping `WorkoutHeader` as the sole permanent top identity anchor (ATT-6213):
+- **Description**:
+  1. *Section Domain Model Unification (`REQ-UI-499.1`)*: `WorkoutSectionType` SHALL define enum constant `DETAILS(R.string.workout_detail_section_details)`.
+  2. *Section Domain Model Unification (`REQ-UI-499.2`)*: In `WorkoutDetailTabConfig.kt`, `WorkoutDetailSectionType.toWorkoutSectionTypeOrNull()` SHALL map `WorkoutDetailSectionType.DETAILS` to `WorkoutSectionType.DETAILS`.
+  3. *Section Domain Model Unification (`REQ-UI-499.3`)*: `WorkoutSectionType.toWorkoutDetailSectionType()` SHALL map `WorkoutSectionType.DETAILS` to `WorkoutDetailSectionType.DETAILS`.
+  4. *Section Domain Model Unification (`REQ-UI-499.4`)*: `WorkoutSectionType.DEFAULT_ORDER` SHALL contain 12 elements with `DETAILS` at index 0: `[DETAILS, DESCRIPTION, EXTREMA, PHOTOS, MAP, ELEVATION, CHARTS, ZONES, GRADE_DISTRIBUTION, LAPS, EXPORT_STATUS, STRAVA]`. In `WorkoutSectionType.fromSerializedString(serialized: String?)`, if the deserialized list does not contain `DETAILS`, legacy preference migration inserts `DETAILS` deterministically.
+  5. *Backwards-Compatible Preference Migration (`REQ-UI-499.5`)*: When the deserialized list omits `DETAILS`, if the first element is `PHOTOS` (`parsed.firstOrNull() == WorkoutSectionType.PHOTOS`), `DETAILS` SHALL be inserted at index 1 (preserving `PHOTOS` above `DETAILS`).
+  6. *Backwards-Compatible Preference Migration (`REQ-UI-499.6`)*: Otherwise, `DETAILS` SHALL be inserted at index 0 (preserving the classic layout where details precede all secondary sections).
+  7. *Visibility Preference Persistence (`REQ-UI-499.7`)*: `WorkoutCardSectionPreferences` SHALL include `val showDetails: Boolean = true`.
+  8. *Visibility Preference Persistence (`REQ-UI-499.8`)*: `MyPreferenceManager` SHALL persist `WORKOUT_CARD_SHOW_DETAILS` to DataStore (defaulting to `true`).
+  9. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.9`)*: In `WorkoutSummary.kt`, `WorkoutHeader` SHALL remain permanently anchored at the top of the card.
+  10. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.10`)*: The hardcoded `WorkoutDetails(...)` invocation above `workoutSectionsOrder.forEach` SHALL be removed.
+  11. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.11`)*: `WorkoutDetails(...)` SHALL be rendered dynamically within `workoutSectionsOrder.forEach` under branch `WorkoutSectionType.DETAILS`, gated by `preferences.showDetails`.
+  12. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.12`)*: Exactly one `HorizontalDivider` SHALL separate `WorkoutHeader` from the first visible section.
+  13. *Dynamic Section Loop & Divider Execution (`REQ-UI-499.13`)*: Sections rendering first SHALL NOT produce duplicate consecutive dividers.
+  14. *Settings Matrix Feature Row & Modularity (`REQ-UI-499.14`)*: `WorkoutMasksAndCardsSection.kt` SHALL map `WorkoutSectionType.DETAILS` to `MatrixFeatureRow` with localized title `R.string.workout_detail_section_details` and checkbox bound to `showDetails`.
+  15. *Settings Matrix Feature Row & Modularity (`REQ-UI-499.15`)*: `WorkoutMasksAndCardsSection.kt` SHALL keep its section matrix and details toggle decomposed into focused modular composables (`REQ-UI-262`).
+  16. *Exhaustive Caller Handling (`REQ-UI-499.16`)*: In `TrackOnMapScreen.kt`, `WorkoutSectionType.DETAILS` SHALL be handled in `preMapSections` and `postMapSections` `when` blocks to ensure exhaustive enum coverage without runtime exception.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines and amends `REQ-UI-255` (*Customizable Section Reordering for Workout Summaries and Details*) and `REQ-UI-210` (*Workout Card Section Visibility Matrix*). Targets `WorkoutSectionType.kt`, `WorkoutDetailTabConfig.kt`, `MyPreferenceManager.kt`, `WorkoutSummary.kt`, `WorkoutMasksAndCardsSection.kt`, and `TrackOnMapScreen.kt`.
+2. *Historical Origin & Commit Trace*: Sprint 2026-40.11 (`ATT-1714`, commit `56375eeb7c13`) established `WorkoutHeader` and `WorkoutDetails` as mandatory non-configurable anchors; `ATT-2176` added dynamic reordering for secondary sections but kept `WorkoutDetails` pinned above the loop; `ATT-5474` added `PHOTOS` to `WorkoutSectionType`.
+3. *Root Reason for Existing Formulation*: Core summary metrics (`WorkoutDetails`) were originally viewed as inseparable from workout identity and required to be immediately visible at the top of every card.
+4. *Preservation of Core Invariants*: `WorkoutHeader` remains permanently and non-configurably anchored at the top of every summary card. `showDetails` defaults to `true` and `DETAILS` defaults to index 0, ensuring 100% visual layout preservation for existing installs while unlocking user reordering (e.g. photos above details).
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a workout with attached photos and `workoutSectionsOrder` where `PHOTOS` precedes `DETAILS`,
+• *When* `WorkoutSummary` renders the workout card,
+• *Then* `WorkoutHeader` appears at the top, followed immediately by `WorkoutPhotoStrip` (`PHOTOS`), and `WorkoutDetails` renders below the photos.
+• *Given* the Workout Card configuration in `WorkoutMasksAndCardsSection`,
+• *When* the user inspects the reorderable section list,
+• *Then* `DETAILS` (`R.string.workout_detail_section_details`) appears with a visibility checkbox (`showDetails`) and drag handle, allowing drag-and-drop reordering.
+• *Given* a legacy serialized order string without `DETAILS` where `PHOTOS` was placed at index 0,
+• *When* `WorkoutSectionType.fromSerializedString` deserializes the string,
+• *Then* `DETAILS` is inserted at index 1, preserving `PHOTOS` at index 0 above `DETAILS`.
+• *Given* a legacy serialized order string without `DETAILS` where `DESCRIPTION` or other sections were at index 0,
+• *When* `WorkoutSectionType.fromSerializedString` deserializes the string,
+• *Then* `DETAILS` is inserted at index 0, maintaining the details-first layout.
+
+**Invariants**: `WorkoutHeader` permanently anchored at top; backward-compatible preference migration; `WorkoutMasksAndCardsSection.kt` < 400 lines; 100% 9-language localization parity; 100% clean-room test suite pass rate.
+
+### REQ-UI-500: MapDetailLayout Unified Top-End Floating Actions Stacking & Adaptive Layers Button Placement [Verified]
+- **Tests**: `TST-UI-500`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `RouteOnMapScreen.kt`
+- **Rationale**: In `MapDetailLayout.kt`, the floating Share FAB was previously placed as an independent `Surface` at `Alignment.TopEnd` with `padding(16.dp)`, while callers with secondary actions (`TrackOnMapScreen.kt` and `RouteOnMapScreen.kt`) independently positioned their Layers buttons via hardcoded `padding(top = 76.dp, end = 16.dp)` inside `overlay`. When ATT-5809 suppressed the floating Share button for workouts (`showFloatingShareButton = workoutData == null`), a 60dp empty gap was left above the Layers button on `TrackOnMapScreen.kt`. The system SHALL unify top-end floating action stacking in `MapDetailLayout`, enabling the Layers button to adaptively dock at `top = 16.dp` when the Share button is absent, and naturally stack at `top = 76.dp` when the Share button is present, without hardcoded offsets in caller screens (ATT-6214):
+- **Description**:
+  1. *MapDetailLayout Unified Top-End Actions Slot (`REQ-UI-500.1`)*: `MapDetailLayout` SHALL accept a parameter `topEndActions: @Composable (ColumnScope.() -> Unit)? = null`.
+  2. *MapDetailLayout Unified Top-End Actions Slot (`REQ-UI-500.2`)*: Inside the floating controls `Box(Modifier.fillMaxSize().padding(top = controlsTopOffsetDp))`, all top-end actions SHALL be rendered within a single `Column`: ```kotlin Column( modifier = Modifier .align(Alignment.TopEnd) .padding(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp), horizontalAlignment = Alignment.End ) { if (showFloatingShareButton) { // Share button Surface (44.dp) } topEndActions?.invoke(this) } ```.
+  3. *WorkoutDetailTabbedContent Top-End Actions Forwarding (`REQ-UI-500.3`)*: `WorkoutDetailTabbedContent` SHALL accept parameter `mapTopEndActions: @Composable (ColumnScope.() -> Unit)? = null` (defaulting to `null`) and forward it directly to `MapDetailLayout.topEndActions` across both single-pane and split-pane configurations.
+  4. *TrackOnMapScreen Adaptive Layers Placement (`REQ-UI-500.4`)*: In `TrackOnMapScreen.kt` (single-pane and split-pane layouts), the technical tracks Layers button SHALL be migrated from `mapOverlay` to `mapTopEndActions` without caller-side `align(Alignment.TopEnd)` or hardcoded `padding(top = 76.dp, end = 16.dp)`.
+  5. *TrackOnMapScreen Adaptive Layers Placement (`REQ-UI-500.5`)*: When viewing a workout map (`showFloatingShareButton == false`), the Layers button SHALL dock at `top = 16.dp` (plus `controlsTopOffsetDp` status bar inset).
+  6. *RouteOnMapScreen Top-End Action Migration (`REQ-UI-500.6`)*: In `RouteOnMapScreen.kt`, the route overlay Layers button SHALL be passed via `topEndActions` to `MapDetailLayout` without hardcoded `padding(top = 76.dp, end = 16.dp)`.
+  7. *RouteOnMapScreen Top-End Action Migration (`REQ-UI-500.7`)*: When the route Share button is visible (`showFloatingShareButton == true`), the Layers button SHALL automatically stack 16dp below the 44dp Share button, maintaining `top = 76.dp` layout parity with zero hardcoding.
+  8. *Preservation of System Invariants (`REQ-UI-500.8`)*: REQ-UI-491 status bar inset clearance (`controlsTopOffsetDp`) SHALL govern the top offset of both the Share button and all `topEndActions`.
+  9. *Preservation of System Invariants (`REQ-UI-500.9`)*: 44dp touch target sizing, `CircleShape`, 6dp shadow elevation, `TTAlpha.Overlay` surface styling, and dropdown menu functionality MUST remain strictly preserved.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-UI-308` (Clause 2, *Route Map Layers Menu UI & Ergonomic Parity*) and complements `REQ-UI-491` (*Status Bar Clearance for Floating Map Controls*). Targets `MapDetailLayout.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, and `RouteOnMapScreen.kt`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-2763` (`REQ-UI-308`, hardcoded `76.dp` in `RouteOnMapScreen`), `ATT-5809` (suppressed floating Share FAB for workouts), and `ATT-5851` (`REQ-UI-491`, `controlsTopOffsetDp`).
+3. *Root Reason for Existing Formulation*: `top = 76.dp` was originally hardcoded in individual caller screens as a static offset (`16.dp top + 44.dp share + 16.dp space = 76.dp`) before `showFloatingShareButton` became dynamic in ATT-5809.
+4. *Preservation of Core Invariants*: Status bar inset clearance (`controlsTopOffsetDp`), 44dp button sizes, layer dropdown toggle logic, permanent route polyline anchoring, and 100% test pass rate remain strictly preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `TrackOnMapScreen` displaying a workout track where `showFloatingShareButton == false`,
+• *When* the map canvas is rendered,
+• *Then* the technical tracks Layers button docks at `top = 16.dp` (plus `controlsTopOffsetDp`), leaving zero empty gap above it.
+• *Given* `RouteOnMapScreen` displaying a route where `showFloatingShareButton == true`,
+• *When* the map canvas is rendered,
+• *Then* the Share button renders at `top = 16.dp` and the route Layers button stacks directly below it at `top = 76.dp` via `Arrangement.spacedBy(16.dp)`.
+• *Given* `MapDetailLayout` with both Share button and `topEndActions`,
+• *When* system status bars are present,
+• *Then* both Share and `topEndActions` are padded by `controlsTopOffsetDp`, preserving REQ-UI-491 status bar clearance.
+
+**Invariants**: `controlsTopOffsetDp` status bar clearance; 44dp button touch targets; `CircleShape` with `TTAlpha.Overlay`; dropdown menus interactive; 100% test pass rate.
+
+### REQ-UI-501: SupporterScreen & SupporterComponents: Tier Hierarchy & Lower Tier De-Emphasis [Verified]
+- **Tests**: `TST-UI-501`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterComponents.kt`, `SupporterScreen.kt`, `SupporterTier.kt`, `res/values*/strings_monetization.xml`, `SupporterPlanCardHierarchyTest.kt`
+- **Rationale**: In `SupporterScreen.kt` and `SupporterComponents.kt` (`SupporterPlanCard`), lower tiers (Bronze) currently render a filled primary `Button` ("Fördern") when a higher tier (Silver/Gold/Diamond) is active, causing visual competition. Furthermore, the "Empfehlung" badge on Silver is rendered unconditionally, cluttering the view for existing Silver/Gold/Diamond athletes.
+- **Description**:
+  1. *Effective Tier Parameter & Visual Plan Hierarchy (`REQ-UI-501.1`)*: `SupporterPlanCard` in `SupporterComponents.kt` SHALL accept `effectiveTier: SupporterTier` (passed from `SupporterScreen.kt`).
+  2. *Effective Tier Parameter & Visual Plan Hierarchy (`REQ-UI-501.2`)*: Based on `plan.tier.rank` vs `effectiveTier.rank`, cards SHALL render in one of three mutually exclusive visual states: a. *Lower Tier / Downgrade* (`effectiveTier.isPro && effectiveTier != SupporterTier.PIONEER && plan.tier.rank < effectiveTier.rank`): standard `surface` container, thin `0.5.dp` `outlineVariant` border, slightly muted typography, suppressed recommendation badge, and subtle `OutlinedButton` labeled "Wechseln" / "Switch" (`R.string.supporter_plan_button_switch`). b. *Current Active Tier* (`plan.tier == effectiveTier`): highlighted `1.5.dp` `primary` border, subtle container tint (`MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.15f)`), suppressed recommendation badge, and disabled `OutlinedButton` labeled "Aktiv" / "Active" (`R.string.supporter_plan_button_active`). c. *Higher Tier / Upgrade* (or `effectiveTier in (FREE, PIONEER)`): filled primary `Button` labeled "Fördern" / "Support" (`R.string.supporter_plan_button_support`).
+  3. *Conditional Recommendation Badge Suppression (`REQ-UI-501.3`)*: The "Empfehlung" badge (`R.string.supporter_recommended_badge`) and recommendation container highlight on `silver-yearly` (`plan.isRecommended == true`) SHALL be rendered strictly when `effectiveTier.rank < SupporterTier.SILVER.rank` (Free, Pioneer, Bronze).
+  4. *Conditional Recommendation Badge Suppression (`REQ-UI-501.4`)*: For athletes with `effectiveTier.rank >= SupporterTier.SILVER.rank` (Silver, Gold, Diamond), the badge and recommendation highlight SHALL be suppressed.
+  5. *Domain-Partitioned 9-Language Localization Parity (`REQ-UI-501.5`)*: `supporter_plan_button_switch` SHALL be partitioned into domain resource `strings_monetization.xml` across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with 100% translation parity.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-SET-086` / `REQ-UI-445.4` (`SupporterPlanCard` presentation). Targets `SupporterComponents.kt`, `SupporterScreen.kt`, and `strings_monetization.xml`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-5371` (`REQ-SET-086.4`), `ATT-5496` (`REQ-UI-445.4`, 44dp tier emblems).
+3. *Root Reason for Existing Formulation*: Recommendation highlights were created to guide prospective subscribers. Suppressing them once Silver is attained preserves conversion intent while eliminating noise. Downgrades remain possible via subtle "Wechseln" without competing with upgrades.
+4. *Preservation of Core Invariants*: Full-color 44dp emblems remain visible on all cards; existing purchase action handlers and Google Play subscription linking remain unaffected; 100% test pass rate.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an active Silver supporter (`effectiveTier == SupporterTier.SILVER`),
+• *When* opening `SupporterScreen`,
+• *Then* Bronze cards render subtle `OutlinedButton` ("Wechseln") with surface container, Silver renders disabled `OutlinedButton` ("Aktiv") without "Empfehlung" badge, and Gold/Diamond render primary `Button` ("Fördern").
+• *Given* an active Gold or Diamond supporter,
+• *When* opening `SupporterScreen`,
+• *Then* Silver renders subtle `OutlinedButton` ("Wechseln") without "Empfehlung" badge or primary highlight.
+• *Given* a Free or Pioneer athlete,
+• *When* opening `SupporterScreen`,
+• *Then* Silver renders the "Empfehlung" badge and container highlight, and all non-current plans render primary `Button` ("Fördern").
+
+**Invariants**: Full-color 44dp tier emblems (`REQ-UI-445.4`); single-line buttons without text wrapping (`Rule 38`); 9-locale translation parity; 100% test pass rate.
+
+### REQ-UI-502: SupporterScreen: Neutral Pioneer Early Adopter Recognition Copy [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-502`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `res/values*/strings.xml`, `SupporterComponents.kt`, `SupporterCopyContractTest.kt`
+- **Rationale**: In `SupporterComponents.kt` (`PioneerStatusBanner`), `R.string.pioneer_thank_you_body` specifically referenced "the early ANT+ days" across all 9 locales. Early adopters who used Bluetooth LE, GPS, or internal phone sensors before V5.0.0 were alienated by ANT+-specific phrasing. The copy SHALL express neutral, appreciative gratitude for tracking workouts with an earlier version of the app.
+- **Description**:
+  1. *Neutral Pioneer Gratitude Copy (`REQ-UI-502.1`)*: `pioneer_thank_you_body` SHALL express appreciation for recording workouts with an earlier version of `aTrainingTracker` and state that unlimited sensors and all future features are permanently unlocked for the athlete.
+  2. *Neutral Pioneer Gratitude Copy (`REQ-UI-502.2`)*: The copy SHALL contain zero references to "ANT+" across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+  3. *Prohibition of Decorative Inline Emojis (`REQ-UI-502.3`)*: Pursuant to `ATT-5400`, `pioneer_thank_you_body` SHALL NOT contain decorative inline Unicode emojis.
+  4. *9-Language Localization Parity (`REQ-UI-502.4`)*: The updated string SHALL maintain 100% localization parity across all 9 supported application locales without format specifiers (`%s`, `%d`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-SET-085.3` / `REQ-UI-445.3` (`PioneerStatusBanner` copy). Targets `res/values*/strings.xml` and `SupporterComponents.kt`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-5371` (commit `31da409a`), which extracted `pioneer_thank_you_body` and added dynamic since-year formatting.
+3. *Root Reason for Existing Formulation*: Early copy colloquially assumed early adopters used ANT+ because of the app's historical origin. However, many athletes tracked with BLE/GPS in early versions.
+4. *Preservation of Core Invariants*: Lifetime Pro privileges (`isProActive() == true`), unlimited sensor pairing, dynamic `pioneerSinceYear` badge, 36dp vector emblem, and 9-locale parity remain 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* an athlete with Pioneer status opening `SupporterScreen`,
+• *When* `PioneerStatusBanner` is displayed,
+• *Then* `pioneer_thank_you_body` expresses appreciation for recording workouts with an earlier version of `aTrainingTracker` and contains zero references to "ANT+" and zero decorative emojis across all 9 supported locales.
+• *Given* the localization parity test suite (`TST-LOC-001` / `TST-UI-502.2`),
+• *When* executed,
+• *Then* all 9 locales pass with 100% translation parity and zero format specifier errors.
+
+**Invariants**: Lifetime Pro privileges (`isProActive() == true`); dynamic since-year badge formatting; 36dp tier emblem; zero format specifier mismatches; 100% test pass rate.
+
+### REQ-UI-503: DisplaySettingsDialog: Descriptive Subtitles and Capitalized Titles for Top Display Toggles [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-503`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `DisplaySettingsDialog.kt`, `res/values*/strings.xml`, `DisplaySettingsTest.kt`
+- **Rationale**: In `DisplaySettingsDialog.kt`, the top three display option toggles (`forcePortrait`, `keepScreenOn`, and `noUnlocking`) historically lacked explanatory subtitle descriptions, while legacy title strings started with lowercase letters in multiple locales. The system SHALL display clear, localized subtitle descriptions for all four top display toggles and ensure consistent title capitalization across all 9 supported locales.
+- **Description**:
+  1. *Descriptive Subtitle Wiring (`REQ-UI-503.1`)*: `DisplaySettingsDialog.kt` SHALL supply descriptive subtitles to the top three `DisplayOptionToggle` instances via `forcePortraitSummary`, `prefsKeepScreenOnSummary`, and `prefsNoUnlockingSummary`.
+  2. *Descriptive Subtitle Wiring (`REQ-UI-503.2`)*: Subtitles SHALL explain vertical portrait orientation lock, active tracking wake-lock retention, and lock-screen overlay access.
+  3. *Consistent Title Capitalization (`REQ-UI-503.3`)*: `prefsKeepScreenOnTitle` and `prefsNoUnlockingTitle` SHALL begin with a capital letter across all supported locales (e.g., EN: *"Keep screen on"*, *"Keep screen unlocked"*).
+  4. *9-Language Localization Parity (`REQ-UI-503.4`)*: All 3 summary strings SHALL be defined across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with 100% parity, zero format specifiers, and zero decorative emojis (`ATT-5400`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-UI-149.1` (`DisplaySettingsDialog` presentation). Targets `DisplaySettingsDialog.kt` and `res/values*/strings.xml`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-1016` (commit `3aa0845a`) and `ATT-3549` (commit `f9d7842e`).
+3. *Root Reason for Existing Formulation*: Direct initial port of legacy XML preference entries where summaries were omitted and titles had lowercase casing in older Android versions.
+4. *Preservation of Core Invariants*: Preference keys (`DEFAULT_DISPLAY_OPTIONS`), SharedPreferences storage, boolean getters in `TrainingApplication`, and Material 3 `DisplayOptionToggle` structure remain 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* the athlete opens `DisplaySettingsDialog`,
+• *When* inspecting the top four display option switches,
+• *Then* all four toggles (`forcePortrait`, `keepScreenOn`, `noUnlocking`, `volumeKeysSwitchCockpitTabs`) render a capitalized title and a helpful, localized subtitle description.
+• *Given* the localization parity test suite (`TST-LOC-001` / `TST-UI-503.2`),
+• *When* executed,
+• *Then* all 9 locales pass with 100% parity and zero format specifier errors.
+
+**Invariants**: SharedPreferences key string set `DEFAULT_DISPLAY_OPTIONS`; `TrainingApplication` display getters; Material 3 typography and token hierarchy; zero format specifiers; 100% test pass rate.
+
+### REQ-UI-504: SupporterPlanCard: Compact Action Button Content Padding & Title Row Overflow Protection [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-504`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/supporter/SupporterComponents.kt`, `SupporterPlanCardHierarchyTest.kt`
+- **Rationale**: In `SupporterComponents.kt` (`SupporterPlanCard`), `OutlinedButton` and `Button` inherit default Material 3 horizontal padding (`24.dp`), causing `"Wechseln"` (~108dp) to consume excessive horizontal space. On compact viewports, the German compound title *"Bronze-Unterstützer"* wraps before its trailing letter (*"Bronze-Unterstütze"* / *"r"*), producing an awkward single-letter orphan line. The system SHALL apply compact horizontal button padding (`16.dp`) and enforce single-line title truncation with ellipsis.
+- **Description**:
+  1. *Compact Action Button Padding (`REQ-UI-504.1`)*:
+     - In `SupporterComponents.kt` (`SupporterPlanCard`), all action button composables (`OutlinedButton` for `CURRENT_TIER` and `LOWER_TIER`, `Button` for `UPGRADE_TIER`) SHALL declare explicit `contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)` instead of inheriting default Material 3 padding (`24.dp`), reclaiming 16dp of horizontal width for the card title row.
+  2. *Single-Line Title Row & Overflow Ellipsis Safeguard (`REQ-UI-504.2`)*:
+     - In `SupporterComponents.kt` (`SupporterPlanCard`), the plan tier title `Text` composable SHALL enforce `maxLines = 1` and `overflow = TextOverflow.Ellipsis`, preventing awkward single-letter orphan line wrapping on compound tier names across compact viewports.
+  3. *Preservation of Visual Hierarchy & Accessibility (`REQ-UI-504.3`)*:
+     - Single-line button text without wrapping (`Rule 38`), 44dp tier emblems (`REQ-UI-445.4`), tier hierarchy state resolution (`REQ-UI-501`), click targets, and 9-language localization parity SHALL remain 100% preserved.
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Amends `REQ-UI-501.1` (`SupporterPlanCard` presentation). Targets `SupporterComponents.kt`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-6286` (commit `7d72425c`), which introduced `PlanCardHierarchyState.LOWER_TIER` with `"Wechseln"` `OutlinedButton`.
+3. *Root Reason for Existing Formulation*: Default M3 button padding was retained during initial hierarchy implementation without verifying compound German string width budgets.
+4. *Preservation of Core Invariants*: Full-color 44dp emblems, hierarchy states, click handlers, and 100% unit test pass rate remain preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `SupporterPlanCard` rendered in German for Bronze with an active Silver subscription,
+• *When* inspecting the card title and `"Wechseln"` button,
+• *Then* the button uses `16.dp` horizontal padding and the title *"Bronze-Unterstützer"* renders without single-letter line wrapping.
+• *Given* `SupporterPlanCard` across all hierarchy states (`CURRENT_TIER`, `LOWER_TIER`, `UPGRADE_TIER`),
+• *When* rendered on compact displays,
+• *Then* all action buttons maintain `PaddingValues(horizontal = 16.dp, vertical = 8.dp)` and card titles truncate with `TextOverflow.Ellipsis` if horizontal space is exhausted.
+
+**Invariants**: 44dp emblem size; single-line button text (`Rule 38`); visual hierarchy states (`REQ-UI-501`); 100% unit test pass rate.
+
+### REQ-UI-506: Decoupled Compose UI State Models (WorkoutLaps, WorkoutSummaryCard, WorkoutExtrema) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-506`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/WorkoutLaps.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutlaps/LapRowUiState.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutSummaryCompact.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/workoutlist/WorkoutCardUiState.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutextrema/WorkoutExtrema.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/components/workoutextrema/ExtremaUiState.kt`
+- **Rationale**: Several core Jetpack Compose composables (`WorkoutLaps.kt`, `WorkoutSummaryCompact.kt`, `WorkoutExtrema.kt`) directly invoke metric formatters and perform math/aggregations inside rendering loops during composition. To eliminate redundant formatting on recomposition, enable pure JVM unit testing without Robolectric harnesses, and simplify `@Preview` authoring, the system SHALL decouple these composables via dedicated, immutable UI state models and pure transformation functions.
+- **Description**:
+  1. *LapRowUiState & WorkoutLaps Decoupling (`REQ-UI-506.1`)*: The system SHALL introduce an immutable `LapRowUiState` data class encapsulating pre-formatted display strings (`displayName`, `description`, `timeFormatted`, `distanceFormatted`, `speedPaceFormatted`, `badgeEmoji`, `badgeDescription`) and an optional click callback.
+  2. *LapRowUiState & WorkoutLaps Decoupling (`REQ-UI-506.2`)*: `WorkoutLapsHelper` SHALL expose a pure function `buildLapRowUiStates(...)` calculating fastest (`🐇`) and slowest (`🦔`) badges and formatting time, distance, and speed/pace strings outside composition.
+  3. *LapRowUiState & WorkoutLaps Decoupling (`REQ-UI-506.3`)*: `WorkoutLaps.kt` SHALL render rows from `List<LapRowUiState>` without performing metric formatting or min/max calculations inside the composable row loop.
+  4. *WorkoutCardUiState & WorkoutSummaryCompact Decoupling (`REQ-UI-506.4`)*: The system SHALL introduce an immutable `WorkoutCardUiState` data class encapsulating pre-formatted card metadata (`workoutName`, `sportIconResId`, `sportEquipmentText`, `formattedDateTime`, `activeTimeFormatted`, `distanceFormatted`, `speedPaceFormatted`, `ascentFormatted`, `isFinished`, `contentAlpha`).
+  5. *WorkoutCardUiState & WorkoutSummaryCompact Decoupling (`REQ-UI-506.5`)*: A pure mapper function `WorkoutCardUiState.from(...)` SHALL transform `WorkoutData` and formatters into `WorkoutCardUiState`.
+  6. *WorkoutCardUiState & WorkoutSummaryCompact Decoupling (`REQ-UI-506.6`)*: `WorkoutSummaryCompact.kt` SHALL support rendering directly from `WorkoutCardUiState`.
+  7. *ExtremaUiState & WorkoutExtrema Decoupling (`REQ-UI-506.7`)*: The system SHALL introduce immutable `ExtremaRowUiState` and `ExtremaUiState` representing pre-computed extrema display strings (`label`, `min`, `avg`, `max`, `unit`, `iconResId`, bold flags), decoupling null-coalescing and fallback `"-"` logic from `WorkoutExtrema.kt`.
+  8. *ExtremaUiState & WorkoutExtrema Decoupling (`REQ-UI-506.8`)*: A pure transformation function `ExtremaUiState.from(ExtremaData)` SHALL produce the decoupled state.
+  9. *Composable Signature & Backward Compatibility (`REQ-UI-506.9`)*: `WorkoutLaps`, `WorkoutSummaryCompact`, and `WorkoutExtrema` SHALL maintain backward-compatible overloads accepting existing domain models so all existing screen callers compile and operate without disruption.
+  10. *Tooling Previews & Pure JVM Testability (`REQ-UI-506.10`)*: Target composables SHALL provide Jetpack Compose `@Preview` definitions instantiated with static UI state objects without requiring mocked `LocalMetricFormatter` instances.
+  11. *Tooling Previews & Pure JVM Testability (`REQ-UI-506.11`)*: Pure JVM unit tests SHALL assert 100% of the UI state mapping logic.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a list of `LapData` with distinct average speeds,
+• *When* transformed via `WorkoutLapsHelper.buildLapRowUiStates(...)`,
+• *Then* the fastest lap receives `"🐇"`, the slowest receives `"🦔"`, and all pace, speed, time, and distance strings match canonical formatter outputs.
+• *Given* a `WorkoutData` instance,
+• *When* transformed via `WorkoutCardUiState.from(...)`,
+• *Then* active time, total distance, speed/pace, and elevation ascent are pre-formatted, and sport icon and equipment text are resolved without calling formatters inside `@Composable`.
+• *Given* an `ExtremaData` instance containing null min or max values,
+• *When* converted via `ExtremaUiState.from(...)`,
+• *Then* missing values resolve to `"-"` in the state model rather than within the composable layout.
+
+**Invariants**: 100% visual and functional parity; zero regression across all 9 supported languages; zero breaking changes to existing callers; all contract tests green.
+
+### REQ-UI-507: Repository-Only UI Database Access Layer (Phase A: UI & ViewModel Cleanup) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-507`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `app/src/main/java/com/atrainingtracker/trainingtracker/MainActivityWithNavigation.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/settings/importbackup/ImportBackupTabsScreen.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/equipment/EquipmentViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/tracking/controltracking/ControlTrackingViewModel.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/ui/aftermath/WorkoutRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/devices/DeviceDataRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/sporttypes/SportTypesRepository.kt`, `app/src/main/java/com/atrainingtracker/trainingtracker/trackingviews/TrackingViewsRepository.kt`
+- **Rationale**: Direct instantiation of SQLite database manager singletons (`*DatabaseManager.getInstance()`) inside UI screens, Composables, and ViewModels violates Clean Architecture (SWE.2) and couples presentation layers to raw database operations. The system SHALL eliminate all direct database manager references from `MainActivityWithNavigation.kt`, `ImportBackupTabsScreen.kt`, `EquipmentViewModel.kt`, and `ControlTrackingViewModel.kt` by routing all database operations through domain repositories (`WorkoutRepository`, `DeviceDataRepository`, `SportTypesRepository`, `TrackingViewsRepository`).
+- **Description**:
+  1. *MainActivityWithNavigation Database Decoupling (`REQ-UI-507.1`)*: In `MainActivityWithNavigation.kt`, all direct references to `DevicesDatabaseManager`, `TrackingViewsDatabaseManager`, and `WorkoutSummariesDatabaseManager` SHALL be replaced with calls to `DeviceDataRepository`, `TrackingViewsRepository`, and `WorkoutRepository`.
+  2. *MainActivityWithNavigation Database Decoupling (`REQ-UI-507.2`)*: Low-battery alerts, filter generation, and unfinished workout detection/recovery flows SHALL execute via repository delegates on background I/O execution.
+  3. *ImportBackupTabsScreen Database Decoupling (`REQ-UI-507.3`)*: In `ImportBackupTabsScreen.kt`, all direct calls to `SportTypeDatabaseManager` for resolving sport names, UI names, and default sport types SHALL route through `SportTypesRepository` delegates.
+  4. *EquipmentViewModel Repository Encapsulation (`REQ-UI-507.4`)*: `EquipmentViewModel.kt` SHALL consume `SportTypesRepository`, `DeviceDataRepository`, and `WorkoutRepository` directly.
+  5. *EquipmentViewModel Repository Encapsulation (`REQ-UI-507.5`)*: Direct construction of `SportTypeDatabaseManager`, `DevicesDatabaseManager`, and `WorkoutSummariesDatabaseManager` SHALL be removed, while preserving secondary constructor overloads for backward compatibility with existing unit test harnesses.
+  6. *ControlTrackingViewModel Database Decoupling (`REQ-UI-507.6`)*: In `ControlTrackingViewModel.kt`, cold-start sensor state seeding and unfinished workout verification SHALL route through `DeviceDataRepository` and `WorkoutRepository` instead of instantiating `DevicesDatabaseManager` and `WorkoutSummariesDatabaseManager`.
+  7. *Domain Repository Query Delegates & Invariant Preservation (`REQ-UI-507.7`)*: `WorkoutRepository`, `DeviceDataRepository`, `SportTypesRepository`, and `TrackingViewsRepository` SHALL expose the necessary query and mutation delegates.
+  8. *Domain Repository Query Delegates & Invariant Preservation (`REQ-UI-507.8`)*: SQLite schema stability, thread dispatching (background I/O execution), battery alert thresholds, and sensor tracking lifecycles SHALL remain 100% preserved.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `MainActivityWithNavigation`, `ImportBackupTabsScreen`, `EquipmentViewModel`, and `ControlTrackingViewModel`,
+• *When* auditing source code and AST references,
+• *Then* zero occurrences of `*DatabaseManager.getInstance()` exist across all four target presentation files.
+• *Given* an unfinished workout in the database,
+• *When* `MainActivityWithNavigation` resumes or `ControlTrackingViewModel` initializes,
+• *Then* unfinished workout status is detected via `WorkoutRepository` and the recovery prompt operates identically to the legacy flow.
+• *Given* paired sensors with low battery,
+• *When* `MainActivityWithNavigation` checks device states,
+• *Then* battery warnings are evaluated via `DeviceDataRepository` and notifications trigger without regression.
+
+**Invariants**: Phase A scope bounded strictly to UI & ViewModels; zero modifications to Phase B (`ATT-6426`) or Phase C (`ATT-6427`) components; 100% unit test pass rate.
+
+### REQ-UI-511: EquipmentViewModel & Repositories Domain DTO Decoupling and Constructor Modernization [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-511`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `EquipmentViewModel.kt`, `EquipmentRepository.kt`, `DeviceDataRepository.kt`, `SportTypesRepository.kt`, `WorkoutRepository.kt`
+- **Rationale**: Repositories must not leak inner `*DatabaseManager` DTOs (`NameAndBatteryPercentage`, `SimpleSensorInfo`, `SimpleSportTypeInfo`, `Stats`) into the UI layer. `EquipmentViewModel` must not bypass domain repositories or retain deprecated constructor parameters and legacy delegation shims (`docs/coding_standards.md` §1.12, §2.5, §5.9).
+- **Description**:
+  1. *Domain DTO Return Types (`REQ-UI-511.1`)*: `DeviceDataRepository`, `SportTypesRepository`, and `WorkoutRepository` SHALL replace leaky `*DatabaseManager` inner DTOs with strongly typed domain models (`CriticalBatteryDevice`, `SimpleSensorInfo`, `SimpleSportTypeInfo`, `WorkoutStatsSummary`).
+  2. *EquipmentRepository Encapsulation (`REQ-UI-511.2`)*: `EquipmentRepository` SHALL encapsulate equipment CRUD and sport-to-equipment associations, eliminating direct UI dependencies on `EquipmentDbHelper` and `SportTypeEquipmentLinkManager`.
+  3. *EquipmentViewModel Constructor Modernization (`REQ-UI-511.3`)*: `EquipmentViewModel` SHALL accept domain repositories directly (`EquipmentRepository`, `SportTypesRepository`, `DeviceDataRepository`, `WorkoutRepository`).
+  4. *EquipmentViewModel Constructor Modernization (`REQ-UI-511.4`)*: The 3 `@Deprecated` database manager parameters (`dbSportHelper`, `dbDevicesHelper`, `dbSummariesManager`) and all 7 `resolve*()` delegation fallbacks SHALL be retired.
+  5. *Clean Architecture Contract (`REQ-UI-511.5`)*: `RepositoryUiCleanlinessContractTest` SHALL verify zero leaky DatabaseManager DTOs or manager imports in `EquipmentViewModel` and UI callers.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* domain repositories `DeviceDataRepository`, `SportTypesRepository`, and `WorkoutRepository`,
+• *When* queried for battery levels, sensors, sport types, or equipment stats,
+• *Then* they return pure domain models with zero leaky `*DatabaseManager` inner DTOs.
+• *Given* `EquipmentViewModel`,
+• *When* constructed and observed,
+• *Then* it operates exclusively via domain repositories without deprecated database manager parameters or resolve shims.
+
+**Invariants**: Zero functional or numerical regression across equipment screens; thread safety on `Dispatchers.IO` preserved; 100% test pass rate across equipment test harnesses.
 
 ### REQ-UI-515: Concise Display Settings Toggle Subtitles and Cockpit Theme Description [Verified]
 - **Target Release**: `V5.0.0`
@@ -872,15 +1452,11 @@
 - **Implementation**: `SupporterComponents.kt`, `values*/strings.xml` (all 9 locales), `SupporterCopyContractTest.kt`
 - **Rationale**: In `ATT-6290` (`REQ-UI-505`), `pioneer_thank_you_body` on `PioneerStatusBanner` (`SupporterScreen.kt`) was updated to confirm permanent feature and sensor unlock for Pioneer athletes. However, displaying the Supporter subscription plan cards (`Bronze`, `Silver`, `Gold`) directly beneath this banner without explanation causes user confusion as to why plans are shown when their app is already unlocked. The system SHALL append a respectful transition sentence inviting voluntary financial support for ongoing development to `pioneer_thank_you_body` across all 9 supported locales.
 - **Description**:
-  1. *Voluntary Support Transition Sentence (`REQ-UI-516.1`)*:
-     - `pioneer_thank_you_body` SHALL append a polite, non-coercive transition sentence clarifying that voluntary financial contributions for ongoing development remain welcome despite all features being unlocked.
-  2. *9-Language Localization Parity (`REQ-UI-516.2`)*:
-     - The updated copy SHALL be localized across all 9 supported language directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-  3. *Hygiene & Quality Standards (`REQ-UI-516.3`)*:
-     - Pursuant to `ATT-5400`, `pioneer_thank_you_body` SHALL NOT contain decorative inline Unicode emojis.
-     - The copy SHALL NOT contain formatting specifiers (`%s`, `%d`) or references to "ANT+".
-  4. *Contract Test Validation (`REQ-UI-516.4`)*:
-     - `SupporterCopyContractTest.kt` SHALL validate that `pioneer_thank_you_body` exists in all 9 locales, contains zero emojis/specifiers/"ANT+", and matches the exact German and English canonical copy.
+  1. *Voluntary Support Transition Sentence (`REQ-UI-516.1`)*: `pioneer_thank_you_body` SHALL append a polite, non-coercive transition sentence clarifying that voluntary financial contributions for ongoing development remain welcome despite all features being unlocked.
+  2. *9-Language Localization Parity (`REQ-UI-516.2`)*: The updated copy SHALL be localized across all 9 supported language directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
+  3. *Hygiene & Quality Standards (`REQ-UI-516.3`)*: Pursuant to `ATT-5400`, `pioneer_thank_you_body` SHALL NOT contain decorative inline Unicode emojis.
+  4. *Hygiene & Quality Standards (`REQ-UI-516.4`)*: The copy SHALL NOT contain formatting specifiers (`%s`, `%d`) or references to "ANT+".
+  5. *Contract Test Validation (`REQ-UI-516.5`)*: `SupporterCopyContractTest.kt` SHALL validate that `pioneer_thank_you_body` exists in all 9 locales, contains zero emojis/specifiers/"ANT+", and matches the exact German and English canonical copy.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Amends `REQ-UI-505` (*Supporter Screen Pioneer Thank You Banner Copy Parity*, `ATT-6290`). Targets `app/src/main/res/values*/strings.xml` and `SupporterCopyContractTest.kt`.
@@ -898,272 +1474,6 @@
 
 **Invariants**: Zero changes to Pioneer entitlement detection or subscription billing logic; 9-language localization parity with zero emojis.
 
-### REQ-UI-517: Standardize Root-Drawer Hamburger Menu vs Pushed Back Arrow Contract and Training and Maps Screen Headers [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-517`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `MainActivityWithNavigation.kt`, `WorkoutTabsScreen.kt`, `PeriodsTabsScreen.kt`, `SegmentsTabsScreen.kt`, `RouteTabbedScreen.kt`, `WorkoutClustersTabsScreen.kt`, `KnownLocationsScreen.kt`
-- **Rationale**: In `ATrainingTrackerApp.kt`, drawer swipe-to-open is intentionally restricted to a narrow 40 dp left-edge interceptor (`REQ-UI-161`). However, only 6 of 18 drawer destinations render a Hamburger Menu icon (`Icons.Default.Menu`), leaving primary top-level views (`Workouts`, `Periods`, `Segments`, `Routes`, `Lieblingsorte`) without any visible navigation button. Furthermore, opening filtered Workouts from `Periods` or `Equipment` calls `navigateToDrawerItem`, resetting the backstack to `START_TRACKING` and preventing system Back from returning to the caller. The system SHALL distinguish Drawer-root destinations from pushed contextual destinations and establish a consistent leading navigation contract across all Training and Maps views.
-- **Description**:
-  1. *Deterministic Route Contract (`REQ-UI-517.1`)*:
-     - `NavRoutes.WORKOUTS` and `NavRoutes.LOCATIONS` SHALL support an optional query parameter `pushed: Boolean = false` (`ARG_PUSHED = "pushed"`).
-     - Helper builders `NavRoutes.workouts(pushed: Boolean = false)` and `NavRoutes.locations(clusterId: Long? = null, pushed: Boolean = false)` SHALL construct type-safe route strings.
-  2. *Pushed Destination Backstack & Interceptor Contract (`REQ-UI-517.2`)*:
-     - When a destination is pushed (`isPushed == true`), the root 40 dp left-edge drawer interceptor in `ATrainingTrackerApp.kt` SHALL be deactivated.
-     - Pushed screens SHALL display `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` contentDescription. Tapping the back button or pressing system Back SHALL pop back to the origin caller and clear contextual filter criteria (`WorkoutFilterCriteria`, `ClusterFilterCriteria`).
-     - `MainActivityWithNavigation.startWorkoutSummaryListFromPeriod()` and `navigateToFilteredWorkouts()` SHALL push `NavRoutes.workouts(pushed = true)` onto `navController`.
-  3. *Root Destination Drawer Contract (`REQ-UI-517.3`)*:
-     - When opened as a top-level drawer destination (`isPushed == false`), screens SHALL display `Icons.Default.Menu` with `R.string.navigation_drawer_open` contentDescription, and tapping it SHALL open `AppNavigationDrawer` via `drawerController.openDrawer()`.
-     - The 40 dp left-edge drawer interceptor SHALL remain active when `isPushed == false`.
-  4. *Collapsible Header Leading-Icon Alignment (`REQ-UI-517.4`)*:
-     - Headers in `WorkoutTabsScreen`, `PeriodsTabsScreen`, `SegmentsTabsScreen`, `RouteTabbedScreen`, `WorkoutClustersTabsScreen`, and `KnownLocationsScreen` SHALL standardize leading `IconButton` placement (48 dp target, `start = 4.dp`), tint (`MaterialTheme.colorScheme.onPrimaryContainer`), and `titleLarge` text spacing, ensuring zero horizontal or vertical title jump when navigating between drawer destinations.
-  5. *Sub-View Drill-Down Integrity (`REQ-UI-517.5`)*:
-     - In-screen detail views (`TrackOnMapScreen`, `EditWorkoutScreen`, `PeriodMapScreen`, `RouteOnMapScreen`, `WorkoutClusterHeatmapScreen`) SHALL retain `Icons.AutoMirrored.Filled.ArrowBack` and return to their parent list when tapped.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete selects Workouts, Periods, Segments, Routes, or Lieblingsorte from `AppNavigationDrawer`,
-• *When* the destination screen renders at its top level,
-• *Then* the header SHALL display the Hamburger Menu button (`Icons.Default.Menu`) and tapping it SHALL open `AppNavigationDrawer`.
-• *Given* the athlete opens Workouts from Periods, Start Locations, Equipment, or Sport Types (or opens Lieblingsorte from Start Locations),
-• *When* the destination renders,
-• *Then* the header SHALL display `Icons.AutoMirrored.Filled.ArrowBack` and tapping it or pressing system Back SHALL pop back to the caller screen and clear contextual filter criteria.
-• *Given* the athlete switches between any of the top-level Training and Maps tabbed views,
-• *When* observing the header title and leading icon,
-• *Then* there SHALL be zero horizontal or vertical title shift.
-
-**Invariants**: All 21 navigation drawer destinations in `NavRoutes` preserved; `REQ-UI-161` 40 dp threshold preserved for root screens; `REQ-UI-162` LIFO back handling hierarchy preserved.
-
-### REQ-UI-518: Standardize Context-Aware Hamburger Menu vs Back Arrow Contract Across Secondary Drawer Groups (Sensors, Equipment, Backup, Sport Types, Zones, Settings, Support) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-518`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `DevicesTabbedScreen.kt`, `EquipmentTabsScreen.kt`, `ImportBackupTabsScreen.kt`, `SportTypesTabsScreen.kt`, `ZonesSettingsActivity.kt`, `AdvancedTuningScreen.kt`, `SupporterScreen.kt`, `TipsGuideScreen.kt`
-- **Rationale**: Completing Part 1 (`ATT-7313`), this requirement standardizes the context-aware Hamburger Menu vs Back Arrow navigation contract across all remaining secondary drawer destinations (`My Stuff`, `Online Communities`, `Settings`, `Info & Support`). Previously, four tabbed screens lacked a leading navigation button entirely, three top-level screens unconditionally displayed Back Arrow even when opened from the drawer, and Training Zones unconditionally displayed Hamburger Menu even when pushed above My Sensors via onboarding pairing banners.
-- **Description**:
-  1. *Tabbed Secondary Headers Contract (`REQ-UI-518.1`)*:
-     - `DevicesTabbedScreen.kt`, `EquipmentTabsScreen.kt` (for `EQUIPMENT`, `BIKES`, and `SHOES`), `ImportBackupTabsScreen.kt`, and `SportTypesTabsScreen.kt` SHALL add a leading navigation `IconButton` to the `primaryContainer` header row.
-     - When opened as a root destination from `AppNavigationDrawer`, the button SHALL render `Icons.Default.Menu` with `R.string.navigation_drawer_open` accessibility description and open the drawer on click.
-     - When pushed above another destination, the button SHALL render `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` accessibility description and navigate back on click.
-     - The header row SHALL maintain `padding(start = 4.dp, end = 16.dp)`, `IconButton` size 48 dp, tint `MaterialTheme.colorScheme.onPrimaryContainer`, and 4 dp start padding on the title text, enforcing a consistent 56 dp start offset without visual jumps across tab switches.
-  2. *Training Zones Context-Aware Navigation (`REQ-UI-518.2`)*:
-     - In `ZonesSettingsActivity.kt` / `ATrainingTrackerApp.kt`, `ZoneSettingsScreen` SHALL display `Icons.Default.Menu` with localized `R.string.navigation_drawer_open` description when opened directly from `drawer_training_zones`.
-     - When pushed above `My Sensors` via pairing onboarding banners (`onNavigateToZones` with `promptReason != null` or `pushed == true`), `ZoneSettingsScreen` SHALL display `Icons.AutoMirrored.Filled.ArrowBack` with `R.string.back` description, and tapping it SHALL pop back to the origin caller.
-  3. *Settings & Support TopAppBar Navigation Contract (`REQ-UI-518.3`)*:
-     - `AdvancedTuningScreen.kt`, `SupporterScreen.kt`, and `TipsGuideScreen.kt` SHALL accept an optional `onOpenDrawer: (() -> Unit)? = null` callback alongside `onNavigateBack`.
-     - When opened as root drawer destinations from `AppNavigationDrawer`, they SHALL render `Icons.Default.Menu` (`R.string.navigation_drawer_open`).
-     - When pushed above another view, they SHALL render `Icons.AutoMirrored.Filled.ArrowBack` (`R.string.back` / `R.string.cancel`).
-     - `AdvancedTuningScreen`'s bottom `Save / Cancel` bar SHALL remain fully functional in both drawer-root and pushed modes.
-  4. *Pushed Destination Interceptor Suppression (`REQ-UI-518.4`)*:
-     - When any of the secondary screens are pushed (`isCurrentScreenPushed == true`), the root 40 dp left-edge drawer interceptor in `ATrainingTrackerApp.kt` SHALL be deactivated to prevent gesture conflicts with child views and system predictive back.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete opens `My Sensors`, `Equipment`, `Import & Backup`, `Sport Types`, `Training Zones`, `Advanced Tuning`, `Supporter`, or `Tips & Guide` from `AppNavigationDrawer`,
-• *When* the destination screen renders at its top level,
-• *Then* the header SHALL display `Icons.Default.Menu` and tapping it SHALL open `AppNavigationDrawer`.
-• *Given* the athlete navigates to `Training Zones` from `My Sensors` via a sensor pairing banner, or navigates to `Supporter` from `My Sensors` / `Equipment`, or navigates to `Advanced Tuning` from `Display Settings` / `WorkoutClustersScreen`,
-• *When* the target screen renders above the origin caller,
-• *Then* the header SHALL display `Icons.AutoMirrored.Filled.ArrowBack` and tapping it SHALL pop back to the origin caller.
-• *Given* all newly added Hamburger and Back `IconButton` controls across `:app` and `:banalservice`,
-• *When* inspected in any of the 9 supported locales,
-• *Then* every button SHALL provide localized `contentDescription` (`navigation_drawer_open` or `back` / `cancel`) and align to the 56 dp title baseline.
-
-**Invariants**: All 21 navigation drawer destinations in `NavRoutes` preserved; `REQ-UI-161` 40 dp threshold preserved for root screens; `REQ-UI-162` LIFO back handling hierarchy preserved; zero regressions on existing deep links.
-
-### REQ-UI-524: Official Google Drive and Health Connect Brand Vector Fidelity [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-524`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `app/src/main/res/drawable/ic_google_drive.xml`, `app/src/main/res/drawable/ic_health_connect.xml`
-- **Rationale**: Defective third-party brand icons in the navigation drawer and backup/health settings undermine visual professionalism. Replacing `ic_google_drive.xml` with the official 2020+ 6-segment vector and `ic_health_connect.xml` with the official interlocking dual-loop vector restores authentic brand visual fidelity while ensuring high-contrast rendering across Light and Dark themes.
-- **Description**:
-  1. *Official Google Drive Brand Vector (`REQ-UI-524.1`)*:
-     - `app/src/main/res/drawable/ic_google_drive.xml` SHALL render the official 2020+ Google Drive triangle vector consisting of 6 distinct color paths (`#0066DA`, `#00AC47`, `#EA4335`, `#00832D`, `#2684FC`, `#FFBA00`), centered in a square 87.3x87.3 viewport (`translateY="4.65"`), eliminating broken polygonal gaps and unaligned segments.
-  2. *Official Android Health Connect Brand Vector (`REQ-UI-524.2`)*:
-     - `app/src/main/res/drawable/ic_health_connect.xml` SHALL render the official Google Health Connect dual interlocking loop brand geometry: left loop in Dark Teal (`#003144`), right loop in Google Blue (`#4285F4`), and upper-right circular node in Google Blue (`#4285F4`).
-     - In both Light and Dark themes, the icon SHALL maintain clear contrast and legibility without disappearing on dark backgrounds.
-  3. *Un-tinted Brand Icon Integration (`REQ-UI-524.3`)*:
-     - Both icons SHALL retain `tintIcon = false` in `AppNavigationDrawer.kt` and `Color.Unspecified` in Compose screens, displaying authentic multi-color brand palettes.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `res/drawable/ic_google_drive.xml` rendered in the Navigation Drawer and Import/Backup screens,
-• *When* displayed,
-• *Then* it renders the official 6-segment Google Drive vector with a horizontal blue base and continuous segment boundaries.
-• *Given* `res/drawable/ic_health_connect.xml` rendered in the Navigation Drawer and Health Connect dialog,
-• *When* displayed in either Light or Dark mode,
-• *Then* it renders the official interlocking dual-loop heart with upper-right blue dot with high contrast.
-
-**Invariants**: Resource IDs `R.drawable.ic_google_drive` and `R.drawable.ic_health_connect` remain stable; zero changes to OAuth or Health Connect API logic.
-
-### REQ-UI-525: Configurable Morning HRV Check Launch Button on Start Tracking Screen (ATT-9798) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7532`, `ATT-7740`, `ATT-8469`, `ATT-9764`, `ATT-9798`
-- **Tests**: `TST-UI-525`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `TuningPreferencesDataStore.kt`, `DevicesDatabaseManager.java`, `DeviceDataRepository.kt`, `HrvReadinessDatabaseManager.kt`, `HrvReadinessRepository.kt`, `WorkoutSummariesDatabaseManager.java`, `WorkoutRepository.kt`, `ControlTrackingViewModel.kt`, `TrackingTabsScreen.kt`, `ControlTrackingScreen.kt`, `MorningCheckSection.kt`, `AdvancedTuningScreen.kt`
-- **Rationale**: Following `REQ-UI-513`, athletes performing waking morning HRV check-ins require an immediate 1-tap shortcut on the Start screen (`ControlTrackingScreen`) without navigating nested menus. To prevent cockpit clutter during active tracking and avoid irrelevant prompts for athletes without heart rate sensors, after today's reading has been taken, or past morning hours, the launcher must be strictly conditional and user-configurable.
-- **Description**:
-  1. *Tuning Preferences Configuration (`REQ-UI-525.1`)*:
-     - `TuningPreferencesDataStore.kt` and `TuningConfig.kt` SHALL provide `showMorningCheckOnStartScreen: Boolean` (default `true`) and `morningCheckCutoffHour: Int` (`DEFAULT_MORNING_CHECK_CUTOFF_HOUR = 8` [08:00 AM], `MIN_MORNING_CHECK_CUTOFF_HOUR = 6`, `MAX_MORNING_CHECK_CUTOFF_HOUR = 11`, valid range `6..11`; persisted values `> 11` SHALL safely clamp to `11` via `.coerceIn(6, 11)`) (`ATT-7740`).
-     - These preferences SHALL be surfaced under the Morning Checks & Wellness accordion section (`MorningCheckSection.kt`, `TuningSection.MORNING_CHECK`) in `AdvancedTuningScreen.kt` and `AdvancedTuningDialog.kt` with slider range `6f..11f` (`steps = 4`), localized titles/summaries, 2-digit zero-padded hours (`%02d:00`), and Stage 4 Compose PNG screenshot verification (`Rule 8.5`). The cutoff hour slider (`morningCheckCutoffHour`) SHALL be visible whenever `showMorningCheckOnStartScreen == true || enableMorningSleepAndWellness == true` (`ATT-8469`).
-  2. *Paired Heart Rate Sensor Check (`REQ-UI-525.2`)*:
-     - `DevicesDatabaseManager.java` SHALL provide `hasPairedHeartRateDevices(): Boolean` which queries SQLite `DEVICES` table for `PAIRED > 0 AND DEVICE_TYPE = 'HRM'`.
-     - `DeviceDataRepository.kt` SHALL expose `hasPairedHeartRateDevices(): Boolean` forwarding this query.
-  3. *Today's Morning Check & Tracked Workout Completion Check (`REQ-UI-525.3`)*:
-     - `HrvReadinessDatabaseManager.kt` SHALL provide `hasCompletedMorningCheck(dateIso: String): Boolean` which queries SQLite `hrv_readiness.db` for the existence of any entry matching `dateIso`.
-     - `HrvReadinessRepository.kt` SHALL expose `hasCompletedMorningCheck(dateIso: String): Boolean` and emit a bounded reactive signal `readinessMutationEvents: SharedFlow<Unit>` whenever an HRV or standalone wellness entry is inserted, updated, deleted, or re-pinned (`ATT-9798`).
-     - `WorkoutSummariesDatabaseManager.java` and `WorkoutRepository.kt` SHALL expose `hasWorkoutOnDate(localDate: LocalDate): Boolean` (plus `ZoneId`-parameterized DB overload) checking whether any finished workout (`FINISHED = 1`, UTC `TIME_START` mapped to local `[startOfDay, nextDay)` epoch seconds) exists in `WorkoutSummaries.db` for `localDate` (`ATT-9798`).
-  4. *Reactive Visibility & Navigation Contract on Start Tracking Screen (`REQ-UI-525.4`)*:
-     - `ControlTrackingViewModel.kt` SHALL expose `hasTrackedWorkoutToday: StateFlow<Boolean>` (refreshed on `init`, `workoutRepository.workoutMutationEvents`, `TrackingMode` completion `TRACKING`/`PAUSED -> READY`/`IDLE`, and `refreshMorningCheckStatus()`) and `isMorningHrvCheckVisible: StateFlow<Boolean>` which evaluates to `true` iff ALL of the following conditions hold:
-       1. Tracking state is `TrackingMode.READY` (not `RECORDING`, `PAUSED`, or `STOPPED`).
-       2. Start-screen morning check is active: either `(showMorningCheckOnStartScreen == true && hasPairedHeartRateDevices == true)` OR pure morning sleep & wellness is enabled (`enableMorningSleepAndWellness == true`) (`ATT-8469`).
-       3. Local system time is before cutoff hour (`LocalTime.now().hour < morningCheckCutoffHour`).
-       4. No morning HRV check entry exists for today's local date (`!hasCompletedMorningCheck(LocalDate.now().toString())`).
-       5. No finished workout exists for today's local calendar day (`!hasTrackedWorkoutToday`) (`ATT-9798`).
-     - `ControlTrackingViewModel.kt` SHALL collect `hrvReadinessRepository.readinessMutationEvents` and `workoutRepository.workoutMutationEvents` for immediate reactive hiding on HRV/wellness save or workout completion and immediate restoration if today's sole check or workout is deleted while still before cutoff (`ATT-9798`).
-     - `ControlTrackingViewModel.kt` SHALL combine a monotonic evaluation token (`_morningCheckEvaluationToken`, incremented on every `refreshMorningCheckStatus()` call on `ON_RESUME` / Start-tab return so `MutableStateFlow` equality `false == false` never conflates away time re-evaluation) with a foreground-only hourly boundary ticker (`morningCheckBoundaryTicks()` using clamped next-hour delay `[1_000 ms, 3_600_000 ms]` and refreshing both `hasCompletedMorningCheck` and `hasWorkoutOnDate` on midnight rollover), while `TrackingTabsScreen.kt` SHALL collect `isMorningHrvCheckVisible` via `collectAsStateWithLifecycle()` and refresh on both `ON_RESUME` and returning to Start tab `page == 0` in `ScreenMode.TRACKING` (`ATT-9764`, `ATT-9798`).
-     - In `ControlTrackingScreen.kt` / `TrackingTabsScreen.kt`, when `isMorningHrvCheckVisible == true`, `bottomContent` SHALL render a prominent "Morgendlicher Check" CTA button styled with `RoundedCornerShape(8.dp)`, `Icons.Default.Favorite` (or Heart icon), and localized text `R.string.hrv_morning_check_start_button`.
-     - Clicking the CTA button SHALL trigger `onNavigateToMorningHrv` navigating to `NavRoutes.MORNING_HRV`.
-     - Once a morning check entry (either chest-strap HRV reading or standalone sleep & wellness entry via `saveStandaloneWellness()`) is saved for today and the athlete navigates back to the Start screen, the button SHALL immediately auto-hide for the remainder of the calendar day.
-  5. *9-Language Localization Parity (`REQ-UI-525.5`)*:
-     - All newly introduced string keys (`hrv_morning_check_start_button`, `pref_show_morning_check_title`, `pref_show_morning_check_summary`, `pref_morning_check_cutoff_title`, `pref_morning_check_cutoff_summary`) SHALL be localized across all 9 supported Android resource directories (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete with at least one paired HRM sensor opens `ControlTrackingScreen` in `TrackingMode.READY` before cutoff hour (default 08:00 AM) on a day with no morning check recorded,
-• *When* the screen renders,
-• *Then* the "Morgendlicher Check" CTA button is visible in `bottomContent` and tapping it navigates to `NavRoutes.MORNING_HRV`.
-• *Given* an athlete with `enableMorningSleepAndWellness == true` and zero paired HRM sensors opens `ControlTrackingScreen` in `TrackingMode.READY` before cutoff hour on a day with no morning check recorded,
-• *When* the screen renders,
-• *Then* the "Morgendlicher Check" CTA button is visible in `bottomContent` and tapping it navigates to `NavRoutes.MORNING_HRV`.
-• *Given* the athlete completes and saves today's morning check (HRV check or standalone wellness via `saveStandaloneWellness()`), or a finished workout exists/completes for today's local calendar day, or the local time passes cutoff hour, or both `showMorningCheckOnStartScreen` and `enableMorningSleepAndWellness` are disabled,
-• *When* `ControlTrackingScreen` renders, resumes, or receives reactive `readinessMutationEvents` / `workoutMutationEvents`,
-• *Then* the CTA button is hidden immediately without requiring an Activity restart; if today's sole check or workout is deleted while still before cutoff, the button reappears reactively (`ATT-9798`).
-• *Given* workouts and morning checks exist only for prior local dates before cutoff hour in `TrackingMode.READY`,
-• *When* `ControlTrackingScreen` renders,
-• *Then* the CTA button remains visible (`ATT-9798`).
-• *Given* the athlete opens `MorningCheckSection`,
-• *When* `enableMorningSleepAndWellness == true` and `showMorningCheckOnStartScreen == false`,
-• *Then* the cutoff hour slider (`morningCheckCutoffHour`) is visible and interactive.
-• *Given* the athlete starts a workout (`TrackingMode.RECORDING`),
-• *When* the cockpit renders,
-• *Then* the CTA button is hidden.
-• *Given* any of the 9 supported locales,
-• *When* viewing the button or tuning settings,
-• *Then* all titles and summaries are localized with 100% parity and no placeholder text.
-
-#### Requirement Archaeology & Chesterton's Fence Audit
-1. *Original Requirement ID & Target*: `REQ-UI-525` (`REQ-UI-525.1`, `REQ-UI-525.4`), targeting `TuningPreferencesDataStore.kt`, `TuningConfig.kt`, `MorningCheckSection.kt`, `ControlTrackingViewModel.kt`.
-2. *Historical Origin & Commit Trace*: Introduced in `ATT-7532` (commit `647ef674d06`), extended to `23:00` in `ATT-7740` (`6267d2c0`), relocated to `MorningCheckSection.kt` in `ATT-8117` (`f628f0a6`), amended in `ATT-7740` (Sprint `2026-47.1`), refined in `ATT-8469` (Sprint `2026-11-16_03_Nacht`), refined in `ATT-9764` (Sprint `2026-11-27_01_Früh`), and refined in `ATT-9798` (Sprint `2026-11-27_03_Nacht`).
-3. *Root Reason for Existing Formulation*: Originally, morning check was exclusively linked to chest-strap HRV measurements, gating button visibility strictly on `showMorningCheckOnStartScreen && hasPairedHeartRateDevices`, and hiding the cutoff slider if `showMorningCheckOnStartScreen` was disabled.
-4. *Preservation of Core Invariants*: Invariants `TrackingMode == READY`, cutoff hour ceiling `6..11` (default `8`), daily single-completion auto-hide, zero DB schema migration, and strict architectural layering (`RepositoryUiCleanlinessContractTest` zero `*DatabaseManager` in `ui/`) remain strictly preserved.
-
-**Invariants**: Zero database migrations on `devices.db` or `hrv_readiness.db`; zero modifications to existing morning check scoring, baseline corridors, or workout tracking lifecycle; zero background alarms or wake locks.
-
-### REQ-UI-526: Global Physiological Typography Standardization for DFA α1 and α1 [Verified]
-- **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7521`
-- **Tests**: `TST-UI-526`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `strings_hrv.xml` (all 9 locales), `SensorType.java`, `ZonesSettingsActivity.kt`
-- **Rationale**: Detrended Fluctuation Analysis alpha-1 nomenclature was historically inconsistent across the application due to early ASCII representations (`DFA a1` / `a1`) in `strings_hrv.xml`, subscript Greek notations (`α₁`) in `ZonesSettingsActivity.kt` range badges, and standard Greek notations (`DFA α1`, `Δα1`) in newer durability and ramp test components. Standardizing globally on the authentic Greek letter α (`DFA α1` and `α1`) ensures professional, consistent physiological typography across all user-facing screens and all 9 supported locales while strictly maintaining internal enum and preference key stability.
-- **Description**:
-  1. *9-Locale String Resource Typography Parity (`REQ-UI-526.1`)*:
-     - All user-facing string definitions in `app/src/main/res/values*/strings_hrv.xml` referencing Detrended Fluctuation Analysis alpha-1 SHALL use the authentic Greek letter α (`DFA α1` and `α1`) across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-     - This SHALL include `hrv_dfa_a1` (`DFA α1`), `hrv_dfa_a1_short` (`α1`), `tab_hrv_dfa_a1` (`HRV (DFA α1)` / `VFC (DFA α1)`), `hrv_test_live_a1` (`Live α1: %1$.2f` / localized counterparts), and all related threshold, tuning, and guided test descriptions.
-  2. *Zone Settings Dynamic Range Badge Alignment (`REQ-UI-526.2`)*:
-     - In `ZonesSettingsActivity.kt`, dynamic zone range badge strings SHALL use standard `α1` (`"α1 > %.2f"`, `"%.2f ≤ α1 ≤ %.2f"`, `"α1 < %.2f"`) instead of subscript `α₁`, aligning with app-wide typography.
-  3. *Sensor Type Presentation Integrity (`REQ-UI-526.3`)*:
-     - `SensorType.HRV_DFA_A1` SHALL resolve its user-facing full label and short title from `R.string.hrv_dfa_a1` (`DFA α1`) and `R.string.hrv_dfa_a1_short` (`α1`).
-  4. *Internal Symbol, Preference Key, and Test Tag Invariance (`REQ-UI-526.4`)*:
-     - Enum names (`SensorType.HRV_DFA_A1`), resource identifiers (`R.string.hrv_dfa_a1`, `R.string.hrv_dfa_a1_short`, `R.string.tab_hrv_dfa_a1`), DataStore preference keys (`tuning_dfa_a1_threshold_t1`, `tuning_dfa_a1_threshold_t2`, `hrv_dfa_a1_zone_*`), and UI test tags (`hrv_test_live_a1`, `hrv_alpha1_scatter_card`) SHALL remain strictly unchanged to preserve backward compatibility, schema stability, and test harness invariants.
-  5. *Localization Parity & Specifier Safety (`REQ-UI-526.5`)*:
-     - 100% key and format specifier parity SHALL be preserved across all 9 localized resource files with zero missing keys and zero AAPT2 formatting errors.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* the application running under any of the 9 supported locales,
-• *When* the user views any screen referencing Detrended Fluctuation Analysis alpha-1 (sensor telemetry fields, Training Zones tab title, range badges, workout details cards/charts, guided ramp test, or advanced tuning),
-• *Then* the metric is consistently displayed using Greek letter α (`DFA α1` or `α1`) with zero occurrences of ASCII `DFA a1` or subscript `α₁`.
-• *Given* `SensorType.HRV_DFA_A1`,
-• *When* querying `fullNameId` and `shortNameId`,
-• *Then* they resolve to `R.string.hrv_dfa_a1` and `R.string.hrv_dfa_a1_short` which contain `DFA α1` and `α1` respectively.
-• *Given* `ZonesSettingsActivity.kt` range badges,
-• *When* rendered for Aerobic, Transition, and Anaerobic zones,
-• *Then* badge strings display `"α1 > %.2f"`, `"%.2f ≤ α1 ≤ %.2f"`, and `"α1 < %.2f"`.
-• *Given* DataStore keys and SQLite schema,
-• *When* reading or writing preferences,
-• *Then* all keys and database columns remain 100% invariant.
-
-**Invariants**: Resource IDs, DataStore preference keys, enum constants, and SQLite tables remain unchanged; zero changes to mathematical DSP calculation or threshold invariant $T_1 \ge T_2 + 0.05f$.
-
-### REQ-UI-527: Dedicated HRV Tab in Workout Details, Wire Migration & Telemetry-Gated Zone Comparison [Verified]
-- **Target Release**: `V5.0.0`
-- **Tickets**: `ATT-7756`
-- **Tests**: `TST-UI-527`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `WorkoutDetailTabConfig.kt`, `WorkoutSectionType.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `HrvThresholdSummaryCard.kt`, `strings.xml` (all 9 locales)
-- **Rationale**: Post-workout HRV analytics (`HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, `HrvDurabilityCard`) were previously colocated within the Training Zones section (`WorkoutDetailSectionType.ZONES`), cluttering the standard HR and Power distribution cards. Furthermore, `HrvThresholdSummaryCard` rendered Coggan Power headers, FTP comparison deltas, consensus status rows, and zone update buttons whenever `configuredFtp > 0` even when the workout contained no power telemetry. The system SHALL extract a dedicated `HRV` section (`WorkoutDetailSectionType.HRV`, `WorkoutSectionType.HRV`, and `WorkoutDetailTabPreset.HRV`), define a canonical 5-tab default layout, auto-migrate legacy persisted tab configurations, dynamically auto-hide the HRV tab when no HRV data exists, and gate Power and HR zone comparison blocks strictly on actual telemetry availability (ATT-7756, Parent Epic ATT-3539, status: Planned, refining `REQ-UI-408`, `REQ-PER-036.5`, and `REQ-PER-037.4`):
-- **Description**:
-  1. *Dedicated HRV Section & Canonical 5-Tab Default Layout (`REQ-UI-527.1`)*:
-     - `WorkoutDetailSectionType` and `WorkoutSectionType` SHALL define `HRV(R.string.settings_workout_card_hrv)`.
-     - `WorkoutDetailTabPreset` SHALL define `HRV(R.string.workout_detail_tab_hrv)`.
-     - `WorkoutDetailTabConfig.DEFAULT_TABS` SHALL define 5 default tabs in canonical order:
-       1. `tab_overview` (`OVERVIEW`: `[RPE_AND_FEEL, DETAILS, PHOTOS, DESCRIPTION, EXTREMA, EXPORT_STATUS]`)
-       2. `tab_map_graphs` (`MAP_AND_GRAPHS`: `[MAP, ELEVATION, CHARTS]`)
-       3. `tab_zones` (`ZONES`: `[ZONES, GRADE_DISTRIBUTION]`)
-       4. `tab_hrv` (`HRV`: `[HRV]`)
-       5. `tab_laps_segments` (`LAPS_AND_SEGMENTS`: `[LAPS, STRAVA]`)
-  2. *Automatic Wire Migration & Backward Compatibility (`REQ-UI-527.2`)*:
-     - In `WorkoutDetailTabConfig.deserializeTabs`, if `WorkoutDetailSectionType.HRV` is not present in ANY tab of a valid non-empty tab list, the system SHALL automatically insert a new tab `tab_hrv` (`preset = WorkoutDetailTabPreset.HRV`, `sections = listOf(WorkoutDetailSectionType.HRV)`) directly after `tab_zones` (or before `tab_laps_segments`), guaranteeing existing user configurations seamlessly surface the new HRV tab without data loss.
-  3. *Dynamic Availability & Empty Tab Auto-Hiding (`REQ-UI-527.3`)*:
-     - `WorkoutDetailSectionAvailability` SHALL expose `val hasHrv: Boolean = false`, mapped to `WorkoutDetailSectionType.HRV -> hasHrv` in `isSectionActive`.
-     - `TrackOnMapScreen.kt` SHALL compute `hasHrvData = TelemetryMetricUtils.hasHrvData(activeScrubPath)` and pass it into `WorkoutDetailSectionAvailability.fromWorkoutState`.
-     - For workouts lacking HRV telemetry (`hasHrvData == false`), `filterVisibleWorkoutDetailTabs` SHALL automatically hide `tab_hrv` with zero layout shifts.
-  4. *HRV Card Migration from ZONES to HRV (`REQ-UI-527.4`)*:
-     - In `WorkoutDetailTabbedContent.kt`, `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, and `HrvDurabilityCard` SHALL be rendered under `WorkoutDetailSectionType.HRV` preserving their relative order (`1. HrvAlpha1ScatterCard` -> `2. HrvThresholdSummaryCard` -> `3. HrvDurabilityCard`).
-     - Those three HRV cards SHALL be completely removed from `WorkoutDetailSectionType.ZONES`.
-  5. *Telemetry-Gated Power & HR Zone Comparison in HrvThresholdSummaryCard (`REQ-UI-527.5`)*:
-     - In `HrvThresholdSummaryCard.kt`, power comparison (`showPowerComparison = hasPower && configuredFtp != null && configuredFtp > 0`) SHALL gate the Coggan Power header, configured FTP text, power delta chips (`hrv_power_delta_t1`, `hrv_power_delta_t2`), power consensus badge (`hrv_consensus_badge`), and "Leistungszonen aktualisieren" button (`hrv_btn_update_power_zones`).
-     - Heart rate comparison (`showHrComparison = hasHr && configuredHrMax != null && configuredHrMax > 0`) SHALL gate the HR header, HR delta chips, HR consensus badge, and "HF-Zonen aktualisieren" button.
-     - The entire `hrv_zone_comparison_section` SHALL be rendered only when `showPowerComparison || showHrComparison`. If neither applies (e.g. workout has no power data and no HR max is configured), the comparison section and its divider SHALL be completely omitted.
-  6. *9-Language Localization Parity (`REQ-UI-527.6`)*:
-     - String resources `workout_detail_tab_hrv` and `settings_workout_card_hrv` SHALL exist across all 9 supported application locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a workout with valid HRV telemetry (`hasHrvData == true`) and default tab preferences,
-• *When* the user views Workout Details,
-• *Then* a dedicated HRV tab appears at tab index 3 (between Zones and Laps & Segments) containing `HrvAlpha1ScatterCard`, `HrvThresholdSummaryCard`, and `HrvDurabilityCard`, and the Zones tab contains only HR/Power/Grade distribution cards.
-• *Given* a workout recorded without HRV telemetry (`hasHrvData == false`),
-• *When* the user views Workout Details,
-• *Then* `filterVisibleWorkoutDetailTabs` suppresses the HRV tab entirely.
-• *Given* a legacy serialized tabs string omitting `HRV`,
-• *When* `deserializeTabs` parses the payload,
-• *Then* `tab_hrv` is automatically inserted directly following `tab_zones`.
-• *Given* a workout with HRV and HR data but no power meter (`hasPower == false`),
-• *When* viewing `HrvThresholdSummaryCard`,
-• *Then* the Power zone comparison header, FTP label, power deltas, power consensus badge, and power zone update button are omitted while the HR zone comparison remains visible.
-• *Given* a workout with HRV but neither power nor configured HR max,
-• *When* viewing `HrvThresholdSummaryCard`,
-• *Then* the entire `hrv_zone_comparison_section` is omitted.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-UI-408.1` (Default Tab Archetype), `REQ-PER-036.5` (Threshold Card Host), `REQ-PER-037.4` (Zone Comparison Section), amended by `ATT-7756`.
-2. *Historical Origin & Commit Trace*: `ATT-3920` (Sprint 2026-44.1, 4-tab model), `ATT-3554` (Sprint 2026-46.4, HRV cards placed under `ZONES`), `ATT-3555` (Sprint 2026-46.5, zone comparison section).
-3. *Root Reason for Existing Formulation*: When the multi-tab layout was created in `ATT-3920`, HRV analytics did not yet exist. In `ATT-3554`, the 3 HRV cards were temporarily colocated in `tab_zones` because an HRV tab did not exist. In `ATT-3555`, zone comparison assumed power was available if `configuredFtp > 0`.
-4. *Preservation of Core Invariants*: Wire backward compatibility in `deserializeTabs` via auto-migration; map-at-index-0 invariant; empty tab auto-hiding; 100% 9-language localization parity.
-
-**Invariants**: Map remains pinned at index 0 in any tab where present; zero layout shifts on non-HRV workouts; existing user tab configurations migrate without data loss; 100% 9-language localization parity.
-
 ### REQ-UI-528: Multi-Dimensional Sensor List Sorting (Alphabetical, First Seen, Last Usage, Battery Level) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tickets**: `ATT-7663`
@@ -1174,24 +1484,14 @@
 - **Implementation**: `DeviceSortOrder.kt`, `DeviceListViewModel.kt`, `DevicesTabbedViewModel.kt`, `DevicesTabbedScreen.kt`, `strings_devices.xml` (all 9 locales)
 - **Rationale**: Athletes managing multiple wireless sensors (ANT+ and Bluetooth LE) need quick, intuitive ways to locate newly paired sensors, review recently active sensors, or check battery levels before workouts. Providing a top app bar Sort dropdown with checkmark indicators matching Routes and Known Locations patterns enhances navigation without disrupting existing scan discovery pinning or alphabetical stability (ATT-7663, Parent Epic ATT-5910, extending `REQ-UI-334`).
 - **Description**:
-  1. *DeviceSortOrder Domain Enumeration (`REQ-UI-528.1`)*:
-     - The system SHALL define `DeviceSortOrder` enum in `com.atrainingtracker.banalservice.ui.devices.devicelist` with values: `ALPHABETICAL` (Default), `FIRST_SEEN`, `LAST_USAGE`, and `BATTERY_LEVEL`, each mapped to a localized string resource ID (`labelResId`).
-  2. *Multi-Tier Deterministic Sorting Pipeline (`REQ-UI-528.2`)*:
-     - `DeviceListViewModel.getFilteredDevices` SHALL accept a `sortOrder: DeviceSortOrder` parameter (defaulting to `DeviceSortOrder.ALPHABETICAL`).
-     - *Primary Scan Recency Tier*: All newly discovered sensors (`isNewlyDiscovered == true`) SHALL remain pinned at the very top of the list in reverse discovery order (`newlyFoundDevicesIds.indexOf(it.id)` descending), strictly preserving `REQ-UI-334`.
-     - *Secondary User-Selected Tier*:
-       - `ALPHABETICAL`: Case-insensitive `deviceName` ascending (`A–Z`), tie-broken by `id` ascending.
-       - `FIRST_SEEN`: Database row ID (`id`) descending (newest added/discovered first).
-       - `LAST_USAGE`: Currently connected devices (`isConnected == true`) first, followed by disconnected devices ordered by parsed `lastSeen` timestamp descending (most recently active first, treating null or unparseable timestamps as 0L), tie-broken by `deviceName` (`A–Z`) and `id` ascending.
-       - `BATTERY_LEVEL`: Known battery percentage (`batteryPercentage >= 0`) ascending (lowest battery first), followed by unknown battery (`batteryPercentage < 0`), tie-broken by `deviceName` (`A–Z`) and `id` ascending.
-  3. *Top App Bar Sort Action Button & Dropdown Menu (`REQ-UI-528.3`)*:
-     - In `DevicesTabbedScreen.kt`, the top app bar SHALL display a Sort `IconButton` with `Icons.AutoMirrored.Filled.Sort` right next to `FilterActionButton` when the active tab is a sensor list tab (`pagerState.currentPage in 0..2`).
-     - Tapping the button SHALL open a `DropdownMenu` listing all 4 sort options, displaying a `Check` leading icon next to the currently active sort order.
-     - The Sort button SHALL be hidden on Equipment Matrix tabs (`pagerState.currentPage in 3..4`).
-  4. *ViewModel State & Process Death Persistence (`REQ-UI-528.4`)*:
-     - `DevicesTabbedViewModel` SHALL expose `sortOrder: StateFlow<DeviceSortOrder>` initialized from `SavedStateHandle[KEY_SORT_ORDER]`, surviving configuration changes and process restoration *(refined by `REQ-UI-2806` / `ATT-8101` for durable `SettingsDataStore` persistence across full app restarts)*.
-  5. *100% 9-Language Localization Parity (`REQ-UI-528.5`)*:
-     - All 4 sort order labels (`devices_sort_alphabetical`, `devices_sort_first_seen`, `devices_sort_last_usage`, `devices_sort_battery_level`) and menu title/description SHALL be localized across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) with zero missing entries and zero empty strings.
+  1. *DeviceSortOrder Domain Enumeration (`REQ-UI-528.1`)*: The system SHALL define `DeviceSortOrder` enum in `com.atrainingtracker.banalservice.ui.devices.devicelist` with values: `ALPHABETICAL` (Default), `FIRST_SEEN`, `LAST_USAGE`, and `BATTERY_LEVEL`, each mapped to a localized string resource ID (`labelResId`).
+  2. *Multi-Tier Deterministic Sorting Pipeline (`REQ-UI-528.2`)*: `DeviceListViewModel.getFilteredDevices` SHALL accept a `sortOrder: DeviceSortOrder` parameter (defaulting to `DeviceSortOrder.ALPHABETICAL`).
+  3. *Multi-Tier Deterministic Sorting Pipeline (`REQ-UI-528.3`)*: *Primary Scan Recency Tier*: All newly discovered sensors (`isNewlyDiscovered == true`) SHALL remain pinned at the very top of the list in reverse discovery order (`newlyFoundDevicesIds.indexOf(it.id)` descending), strictly preserving `REQ-UI-334`. *Secondary User-Selected Tier*:; `ALPHABETICAL`: Case-insensitive `deviceName` ascending (`A–Z`), tie-broken by `id` ascending.; `FIRST_SEEN`: Database row ID (`id`) descending (newest added/discovered first).; `LAST_USAGE`: Currently connected devices (`isConnected == true`) first, followed by disconnected devices ordered by parsed `lastSeen` timestamp descending (most recently active first, treating null or unparseable timestamps as 0L), tie-broken by `deviceName` (`A–Z`) and `id` ascending.; `BATTERY_LEVEL`: Known battery percentage (`batteryPercentage >= 0`) ascending (lowest battery first), followed by unknown battery (`batteryPercentage < 0`), tie-broken by `deviceName` (`A–Z`) and `id` ascending.
+  4. *Top App Bar Sort Action Button & Dropdown Menu (`REQ-UI-528.4`)*: In `DevicesTabbedScreen.kt`, the top app bar SHALL display a Sort `IconButton` with `Icons.AutoMirrored.Filled.Sort` right next to `FilterActionButton` when the active tab is a sensor list tab (`pagerState.currentPage in 0..2`).
+  5. *Top App Bar Sort Action Button & Dropdown Menu (`REQ-UI-528.5`)*: Tapping the button SHALL open a `DropdownMenu` listing all 4 sort options, displaying a `Check` leading icon next to the currently active sort order.
+  6. *Top App Bar Sort Action Button & Dropdown Menu (`REQ-UI-528.6`)*: The Sort button SHALL be hidden on Equipment Matrix tabs (`pagerState.currentPage in 3..4`).
+  7. *ViewModel State & Process Death Persistence (`REQ-UI-528.7`)*: `DevicesTabbedViewModel` SHALL expose observable UI state initialized from `SavedStateHandle[KEY_SORT_ORDER]`, surviving configuration changes and process restoration *(refined by `REQ-UI-2806` / `ATT-8101` for durable `SettingsDataStore` persistence across full app restarts)*.
+  8. *100% 9-Language Localization Parity (`REQ-UI-528.8`)*: All 4 sort order labels (`devices_sort_alphabetical`, `devices_sort_first_seen`, `devices_sort_last_usage`, `devices_sort_battery_level`) and menu title/description SHALL be localized across all 9 supported application locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) with zero missing entries and zero empty strings.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* the athlete opens "My Sensors" (`DevicesTabbedScreen`),
@@ -1206,98 +1506,6 @@
 
 **Invariants**: Zero changes to `devices.db` SQLite schema; `isNewlyDiscovered` top-of-list recency pinning (`REQ-UI-334`) preserved; stable alphabetical default with zero connection jumping preserved; 100% 9-language localization parity.
 
-### REQ-UI-529: Borg CR10 RPE 7-Zone Physiological Palette, Discrete Slider Stop-Dot Uniformity & Dedicated Non-Occluding Header [Verified]
-- **Tests**: `TST-UI-529`
-- **Priority**: High
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `Color.kt`, `WorkoutRpeFeelSection.kt`
-- **Rationale**: In `WorkoutRpeFeelSection.kt`, the initial Borg CR10 slider prototype from ATT-7515 mapped RPE 1–10 to only 5 zones, leaving Zone 6 (#8B5A2B) and Zone 7 (#000000) unused and inverting Zone 1 and Zone 2. Furthermore, the redundant row of 10 number boxes beneath the slider wasted vertical space, the Compose Material 3 slider track stop indicator erroneously painted tick 10 in the active track color when dragging at lower values, and sharing a single row between section title, dynamic value, and Clear button caused line wrapping and finger occlusion during right-handed interaction. Mapping RPE 1–10 to all 7 physiological zones with OLED dark theme high-contrast protection, removing the redundant number boxes, ensuring uniform track stop-dot rendering, and elevating the dynamic RPE descriptor to a dedicated full-width line establishes ergonomic, accessible, and sports-scientifically accurate workout perception editing (ATT-7743, Parent Epic ATT-68, refining `REQ-WKO-037.1` and `REQ-WKO-038`).
-- **Description**:
-  1. *Borg CR10 7-Zone Physiological Color Mapping (`REQ-UI-529.1`)*:
-     - `TTColor.rpeColor(rpe: Int): Color` in `Color.kt` SHALL map all 10 Borg CR10 exertion scores strictly to `TTColor.Zone1..Zone7`:
-       - `1, 2` $\rightarrow$ `TTColor.Zone1` (Chartreuse `#7FFF00`, Active Recovery)
-       - `3, 4` $\rightarrow$ `TTColor.Zone2` (Green `#008000`, Endurance)
-       - `5, 6` $\rightarrow$ `TTColor.Zone3` (Orange `#FFA500`, Tempo / Sweet Spot)
-       - `7` $\rightarrow$ `TTColor.Zone4` (Red `#FF0000`, Threshold)
-       - `8` $\rightarrow$ `TTColor.Zone5` (Dark Violet `#9400D3`, VO2max)
-       - `9` $\rightarrow$ `TTColor.Zone6` (Warm Earthy Brown `#8B5A2B`, Anaerobic Capacity)
-       - `10` $\rightarrow$ `TTColor.Zone7` (Pure Black `#000000`, Neuromuscular / Max)
-       - Values out of range ($< 1$) SHALL default to `TTColor.Zone1`; values $> 10$ SHALL default to `TTColor.Zone7`.
-  2. *Dark Theme High-Contrast Accessibility for RPE 10 / Zone 7 (`REQ-UI-529.2`)*:
-     - When `rpe == 10` (or `TTColor.rpeColor(rpe) == TTColor.Zone7`), the dynamic RPE score and Borg descriptor text in `RpeFeelEditorControls` SHALL be rendered using `MaterialTheme.colorScheme.onSurface` (achieving $\ge 12:1$ contrast against dark surfaces and $\ge 14:1$ on light surfaces) rather than invisible pure black text.
-     - In `WorkoutRpeFeelSection` badge row, when `rpe == 10`, the badge surface border and inner indicator dot SHALL render an outline border (`0.5.dp` to `1.dp`, `MaterialTheme.colorScheme.outlineVariant`) guaranteeing visibility against OLED black backgrounds.
-     - In `RpeFeelEditorControls` slider, when `rpe == 10`, the slider thumb SHALL render a subtle border (`1.dp`, `MaterialTheme.colorScheme.outline`) ensuring distinct visual edge separation against dark backgrounds.
-  3. *Removal of Redundant 1–10 Number Boxes (`REQ-UI-529.3`)*:
-     - `RpeFeelEditorControls` in `WorkoutRpeFeelSection.kt` SHALL omit the secondary 10-box button row beneath the slider, relying solely on the discrete Material 3 `Slider` (1f..10f, `steps = 8`) for RPE selection, thereby freeing substantial vertical screen space in `EditWorkoutScreen`.
-  4. *Slider Track Stop-Dot Uniformity (`REQ-UI-529.4`)*:
-     - In `RpeFeelEditorControls`, the Material 3 `Slider` SHALL supply `track = { sliderState -> SliderDefaults.Track(sliderState = sliderState, colors = colors, drawStopIndicator = null) }` (or equivalent), preventing `SliderDefaults.Track` from hardcoding the active track color at the rightmost inactive stop tick (position 10) when the slider thumb is set to values $< 10$.
-  5. *Dedicated Non-Wrapping, Non-Occluding Dynamic RPE Header (`REQ-UI-529.5`)*:
-     - `RpeFeelEditorControls` SHALL decouple the section title and dynamic RPE readout:
-       - *Title Row*: Standard `Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween)` containing `workout_rpe_title` ("Belastungsempfinden (RPE 1–10)") on the start and the Clear action (`Icons.Default.Clear`, `WorkoutRpeFeelTestTags.RPE_CLEAR`) on the end when `rpe != null`.
-       - *Dynamic Readout Line*: Dedicated full-width line positioned immediately above the `Slider`. When `rpe != null`, it SHALL display the full formatted anchor descriptor (`stringResource(getRpeAnchorStringRes(rpe))`) in bold typography, ensuring zero line-wrapping across all 9 localized string sets (including German "6 — Schwer bis sehr schwer") and zero occlusion by the athlete's dragging finger.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* an athlete selecting RPE ratings 1 through 10 in `EditWorkoutScreen`,
-• *When* the rating is evaluated in `TTColor.rpeColor`,
-• *Then* scores 1–2 map to Zone1, 3–4 to Zone2, 5–6 to Zone3, 7 to Zone4, 8 to Zone5, 9 to Zone6, and 10 to Zone7.
-• *Given* the app running in Dark Theme with RPE set to 10 (`Maximal`),
-• *When* viewing the editor readout or workout badge,
-• *Then* the text is rendered with `onSurface` and the badge/thumb features an `outlineVariant` border with $\ge 3.0:1$ non-text contrast against the dark background.
-• *Given* `EditWorkoutScreen` opened with the RPE editor active,
-• *When* inspecting the component hierarchy,
-• *Then* the slider provides discrete steps 1..10, the redundant 10-box button row is absent, and setting RPE to 7 renders inactive ticks 8, 9, and 10 in identical inactive tick color without a red stop dot.
-• *Given* RPE set to 6 on a 360dp portrait device in German locale,
-• *When* the dynamic readout renders,
-• *Then* "6 — Schwer bis sehr schwer" renders on a single line without wrapping and remains visible above the slider during dragging.
-
-**Invariants**: `rpe` (1..10) nullable database persistence (`DB_VERSION = 30`) preserved; Foster sRPE calculation preserved; Feel (1..5) M3 cards and sentiment icons preserved; 100% 9-language localization parity preserved.
-
-### REQ-UI-530: Centralized Light/Dark Telemetry Color Palette, Metric Defaults & Global Graph Color Persistence [Verified]
-- **Tests**: `TST-UI-530`
-- **Priority**: High
-- **Type**: Functional
-- **Verification Method**: Unit, Review
-- **Implementation**: `Color.kt`, `TelemetryGraphColorPreferences.kt`, `TelemetryMetricGraph.kt`
-- **Rationale**: Currently, `TelemetryMetricGraph.kt` hardcodes raw `TTColor.Zone1..5` and `TTColor.WPrimeBalGreen` tokens that lack Light/Dark/AMOLED adaptation (e.g., `Zone1` fails contrast on light surfaces, `Zone5` is dim on dark/AMOLED backgrounds, and `WPrimeBalGreen` has only 2.53:1 contrast on white). Furthermore, users have no global preference mechanism to configure metric graph colors consistently across Workout Detail and Cockpit sparklines. Establishing a centralized 8-color Light/Dark palette with WCAG 2.1 compliance ($\ge 3.0:1$), canonical metric defaults, a downgrade-safe SharedPreferences store, and reactive graph integration ensures accessibility, aesthetic uniformity, and user personalization (ATT-7759, Parent Epic ATT-5908, refining `REQ-UI-206`).
-- **Description**:
-  1. *Centralized Fixed Telemetry Graph Color Palette (`REQ-UI-530.1`)*:
-     - `ui/theme/Color.kt` SHALL define `TelemetryGraphColor` featuring 8 Light/Dark-aware color tokens (`CRIMSON`, `VIOLET`, `EMERALD`, `AMBER`, `TEAL`, `MAGENTA`, `CYAN`, `CORAL`) plus `THEME_DEFAULT` (`MaterialTheme.colorScheme.primary`).
-     - Every palette token SHALL satisfy WCAG 2.1 non-text contrast ($\ge 3.0:1$) against Light (`#FFFFFF`), Dark (`#16161A`), and AMOLED (`#000000`) surfaces.
-     - `TelemetryGraphColor.resolveColor(colorScheme: ColorScheme, isDarkTheme: Boolean): Color` SHALL resolve `colorScheme.primary` for `THEME_DEFAULT`, and the respective high-contrast light or dark hex variant for the 8 palette tokens.
-  2. *Canonical Metric Default Color Assignments (`REQ-UI-530.2`)*:
-     - Default telemetry graph colors SHALL be assigned canonically:
-       - Heart Rate $\rightarrow$ `TelemetryGraphColor.CRIMSON`
-       - Power $\rightarrow$ `TelemetryGraphColor.VIOLET`
-       - W'bal $\rightarrow$ `TelemetryGraphColor.EMERALD` (Light `#059669`, Dark `#10B981`)
-       - HRV DFA $\alpha_1$ $\rightarrow$ `TelemetryGraphColor.AMBER`
-       - HRV rMSSD $\rightarrow$ `TelemetryGraphColor.TEAL`
-       - Speed, Pace, and cockpit-only sensor types (Cadence, Altitude, Grade, Temperature) $\rightarrow$ `TelemetryGraphColor.THEME_DEFAULT`
-  3. *Global Preference Store & Safe Deserialization (`REQ-UI-530.3`)*:
-     - A global preference store (`TelemetryGraphColorPreferences`) in `com.atrainingtracker.trainingtracker.settings` SHALL persist user-selected graph colors per metric family using `SharedPreferences`.
-     - The preference store SHALL provide `getGraphColor(metricType: TelemetryMetricType): TelemetryGraphColor`, `setGraphColor(metricType: TelemetryMetricType, color: TelemetryGraphColor)`, `resetGraphColor(metricType: TelemetryMetricType)`, and `resetAllGraphColors()`.
-     - Sensor-based overloads SHALL support mapping `SensorType` families to their corresponding preference keys.
-     - Deserialization of persisted enum names SHALL use safe deserialization (`safeEnumValueOf` or safe lookup) falling back gracefully to canonical metric defaults upon invalid or unknown tokens (`REQ-ARC-001`).
-  4. *TelemetryMetricGraph Integration & Reactive Theme Luminance Adaptation (`REQ-UI-530.4`)*:
-     - `TelemetryMetricGraph.kt` SHALL resolve `accentColor` via `TelemetryGraphColorPreferences` using the active surface luminance (`TTColor.relativeLuminance(colorScheme.surface) < 0.5f`) to ensure proper high-contrast rendering under `CockpitThemeMode.ALWAYS_DARK` and AMOLED surfaces.
-     - Graph geometry (paddings `50.dp`/`25.dp`/`24.dp`), zone background bands, scrubbing markers, and histogram calculations SHALL remain preserved and unregressed.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* a fresh installation with no custom graph color overrides,
-• *When* the athlete views Workout Detail charts (`TelemetryMetricGraph`),
-• *Then* Heart Rate, Power, W'bal, HRV DFA α1, and HRV rMSSD render in Crimson, Violet, Emerald, Amber, and Teal respectively, while Speed and Pace render in `MaterialTheme.colorScheme.primary`.
-• *Given* any color in the fixed 8-color telemetry palette,
-• *When* rendered in Light, Dark, or AMOLED mode,
-• *Then* the resolved color achieves $\ge 3.0:1$ non-text contrast against the underlying surface and satisfies `ThemeColorCentralizationAuditTest`.
-• *Given* the global graph color preference for Heart Rate is updated to Cyan,
-• *When* the athlete opens a workout in Workout Detail,
-• *Then* the Heart Rate `TelemetryMetricGraph` renders using the Cyan palette token.
-• *Given* an invalid or corrupt color string persisted in SharedPreferences,
-• *When* `TelemetryGraphColorPreferences` reads the preference,
-• *Then* it safely recovers and returns the canonical metric default without crashing.
-
-**Invariants**: `TTColor.Zone1..7` and `TTColor.WPrimeBalGreen` tokens unaltered; zero `Color(0x...)` outside `Color.kt`; graph layout dimensions (`50.dp`/`25.dp`/`24.dp`) preserved; 100% 9-language localization parity.
-
 ### REQ-UI-2781: Conditional Section Dividers in SensorSourceDialog [Verified]
 - **Tests**: `TST-UI-2781`
 - **Priority**: Medium
@@ -1305,17 +1513,13 @@
 - **Verification Method**: Unit
 - **Implementation**: `SensorSourceDialog.kt`
 - **Rationale**: In `SensorSourceDialog`, horizontal dividers (`HorizontalDivider`) separate distinct operational tiers (Altitude Calibration, Source Device, Active Backups, and Not Connected). Dividers SHALL only be rendered between two rendered content sections. When a section is not preceded by any rendered section (such as when `sourceDevice == null` and `activeBackups.isEmpty()`), no leading divider SHALL be rendered at the top of the dialog body. When a section has no subsequent section rendered, no trailing divider SHALL be emitted.
-- **Description**: Conditional Section Dividers in `SensorSourceDialog`.
-
-1. *Sequential Section Guarding (`REQ-UI-2781.1`)*:
-• In `SensorSourceDialog.kt`, section rendering SHALL maintain a sequential preceding-section guard (`hasPrecedingSection`).
-• The Altitude Calibration section (`sensorType == SensorType.ALTITUDE && onCalibrateAltitude != null`) SHALL NOT emit a trailing `HorizontalDivider` unconditionally.
-• The Source Device section (`sourceDevice != null`), Active Backups section (`activeBackups.isNotEmpty()`), and Not Connected section (`notConnected.isNotEmpty()`) SHALL emit a `HorizontalDivider` preceding their header if and only if a prior section has rendered content.
-• If no preceding section was rendered (e.g. for disconnected sensors where `sourceDevice == null` and `activeBackups.isEmpty()`), the Not Connected section SHALL NOT render a leading `HorizontalDivider`.
-
-2. *Duplicate Divider Elimination (`REQ-UI-2781.2`)*:
-• Under no permutation of sensor availability or calibration settings SHALL two `HorizontalDivider` elements be rendered adjacent to each other.
-• If only the Altitude Calibration card is rendered without any subsequent device blocks, no trailing `HorizontalDivider` SHALL be displayed above the dialog confirmation actions.
+- **Description**:
+  1. *Sequential Section Guarding (`REQ-UI-2781.1`)*: Conditional Section Dividers in `SensorSourceDialog`: In `SensorSourceDialog.kt`, section rendering SHALL maintain a sequential preceding-section guard (`hasPrecedingSection`).
+  2. *Sequential Section Guarding (`REQ-UI-2781.2`)*: The Altitude Calibration section (`sensorType == SensorType.ALTITUDE && onCalibrateAltitude != null`) SHALL NOT emit a trailing `HorizontalDivider` unconditionally.
+  3. *Sequential Section Guarding (`REQ-UI-2781.3`)*: The Source Device section (`sourceDevice != null`), Active Backups section (`activeBackups.isNotEmpty()`), and Not Connected section (`notConnected.isNotEmpty()`) SHALL emit a `HorizontalDivider` preceding their header if and only if a prior section has rendered content.
+  4. *Sequential Section Guarding (`REQ-UI-2781.4`)*: If no preceding section was rendered (e.g. for disconnected sensors where `sourceDevice == null` and `activeBackups.isEmpty()`), the Not Connected section SHALL NOT render a leading `HorizontalDivider`.
+  5. *Duplicate Divider Elimination (`REQ-UI-2781.5`)*: Under no permutation of sensor availability or calibration settings SHALL two `HorizontalDivider` elements be rendered adjacent to each other.
+  6. *Duplicate Divider Elimination (`REQ-UI-2781.6`)*: If only the Altitude Calibration card is rendered without any subsequent device blocks, no trailing `HorizontalDivider` SHALL be displayed above the dialog confirmation actions.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-2781`, extending `REQ-UI-049` (*Sensor Source Dialog*) and `REQ-UI-268` (*Canonical Priority Sorting in SensorSourceDialog*), targeting `SensorSourceDialog.kt`.
@@ -1344,17 +1548,11 @@
 - **Verification Method**: Unit
 - **Implementation**: `EditSensorFieldDialog.kt`
 - **Rationale**: In `EditSensorFieldDialog.kt`, incremental feature additions interleaved data-source, tile-geometry, and visual-presentation controls so that enabling the live Sparkline graph pushed `Relative Breite` and `Filter / Glättung` below the fold, separating `Quelle` from `Filter / Glättung` and `Textgröße` from `Relative Breite` (`ATT-8462`). Regrouping the dialog body into three cohesive vertical tiers improves scannability and keeps high-frequency data and geometry controls above the visual graph editor.
-- **Description**: Logical 3-Group Vertical Ordering in `EditSensorFieldDialog`.
-
-1. *Group 1 — Messdaten (Data & Signal) (`REQ-UI-2782.1`)*:
-• `EditSensorFieldDialog.kt` SHALL render Group 1 in strict top-to-bottom order: `SensorTypeSelectorSection` -> `Spinner` (*Quelle*, omitted when `deviceList.size == 1 && deviceList[0].first == -1L`) -> `OutlinedButton` (*Filter / Glättung*, rendered strictly when `uiState.selectedSensorType?.filteringPossible == true`).
-
-2. *Group 2 — Kachel-Geometrie (Tile Geometry) (`REQ-UI-2782.2`)*:
-• Immediately below Group 1, `EditSensorFieldDialog.kt` SHALL render Group 2 in strict top-to-bottom order: `Spinner` (*Textgröße*) -> *Relative Breite* (`1x`, `2x`, `3x` `FilterChip` row, rendered strictly when `uiState.isMultiFieldRow == true`).
-
-3. *Group 3 — Visuelle Darstellung & Metrik-Hinweise (`REQ-UI-2782.3`)*:
-• Immediately below Group 2, `EditSensorFieldDialog.kt` SHALL render Group 3 in strict top-to-bottom order: *Anzeigeelemente* (`FilterChip`s *Wert* / *Balken* / *Graph*, gated by `uiState.isBarSupported || uiState.isGraphSupported`) -> expanded Graph options (`uiState.isGraphSupported && uiState.showGraph`: Sparkline Time Horizon `Slider`, Graph Color Editor chips/swatches/`SingleChoiceSegmentedButtonRow`, and Live `SensorSparklineView` preview) -> metric-specific guidance blocks (`POWER_TO_WEIGHT` weight button + `AthleteWeightDialog`, `INTENSITY_FACTOR`/`TSS` FTP `Surface`, and `isHrvMetric` info button + `HrvInfoBottomSheet`).
-• All existing `EditSensorFieldViewModel` callbacks, conditional visibility guards, `ConfigureFilterDialog` overlay wiring, `AppModalBottomSheet(scrollable = true)` scroll safety, and 9-locale string parity MUST remain preserved without adding new string keys or altering ViewModel/DB state.
+- **Description**:
+  1. *Group 1 — Messdaten (Data & Signal) (`REQ-UI-2782.1`)*: Logical 3-Group Vertical Ordering in `EditSensorFieldDialog`: `EditSensorFieldDialog.kt` SHALL render Group 1 in strict top-to-bottom order: `SensorTypeSelectorSection` -> `Spinner` (*Quelle*, omitted when `deviceList.size == 1 && deviceList[0].first == -1L`) -> `OutlinedButton` (*Filter / Glättung*, rendered strictly when `uiState.selectedSensorType?.filteringPossible == true`).
+  2. *Group 2 — Kachel-Geometrie (Tile Geometry) (`REQ-UI-2782.2`)*: Immediately below Group 1, `EditSensorFieldDialog.kt` SHALL render Group 2 in strict top-to-bottom order: `Spinner` (*Textgröße*) -> *Relative Breite* (`1x`, `2x`, `3x` `FilterChip` row, rendered strictly when `uiState.isMultiFieldRow == true`).
+  3. *Group 3 — Visuelle Darstellung & Metrik-Hinweise (`REQ-UI-2782.3`)*: Immediately below Group 2, `EditSensorFieldDialog.kt` SHALL render Group 3 in strict top-to-bottom order: *Anzeigeelemente* (`FilterChip`s *Wert* / *Balken* / *Graph*, gated by `uiState.isBarSupported || uiState.isGraphSupported`) -> expanded Graph options (`uiState.isGraphSupported && uiState.showGraph`: Sparkline Time Horizon `Slider`, Graph Color Editor chips/swatches/`SingleChoiceSegmentedButtonRow`, and Live `SensorSparklineView` preview) -> metric-specific guidance blocks (`POWER_TO_WEIGHT` weight button + `AthleteWeightDialog`, `INTENSITY_FACTOR`/`TSS` FTP `Surface`, and `isHrvMetric` info button + `HrvInfoBottomSheet`).
+  4. *Group 3 — Visuelle Darstellung & Metrik-Hinweise (`REQ-UI-2782.4`)*: All existing `EditSensorFieldViewModel` callbacks, conditional visibility guards, `ConfigureFilterDialog` overlay wiring, `AppModalBottomSheet(scrollable = true)` scroll safety, and 9-locale string parity MUST remain preserved without adding new string keys or altering ViewModel/DB state.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
 1. *Original Requirement ID & Target*: Net-new requirement `REQ-UI-2782`, complementing `REQ-UI-471.3` (*Field Configuration Dialog Polish*), `REQ-UI-437.3` (*Relative Width Cardinality Gating*), `REQ-UI-395` (*Categorized Sensor Picker*), `REQ-TRK-059.3/.11` (*Display Elements, Slider & Sparkline Preview*), and `REQ-TRK-081.3` (*Graph Color Editor*), targeting `EditSensorFieldDialog.kt`.
@@ -1375,139 +1573,6 @@
 
 **Invariants**: Zero `EditSensorFieldViewModel` / DB schema / repository signature changes; all conditional guards and callbacks preserved; `AppModalBottomSheet` scroll safety preserved; 9-locale parity unchanged.
 
-### REQ-UI-2783: ZoneDisplayOptions Relocation to Sensor Tile Long-Press, Tracking Tabs Config & W'bal Parity [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2783`, `TST-TRK-087`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `ZoneDisplayOptionsControls.kt`, `SettingsDataStore.kt`, `EditSensorFieldDialog.kt`, `EditSensorFieldViewModel.kt`, `SensorGridScreen.kt`, `TrackingTabGridContent.kt`, `ZoneSettingsScreen.kt`, `ZonesSettingsViewModel.kt`, `TrackingViewModel.kt`, `TrackingSparklineResolver.kt`, `SensorFieldView.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, `CockpitTypographySection.kt`, `values*/strings_athlete_thresholds.xml`
-- **Rationale**: Per Ceremony 2 PO Rejection (`2026-11-17T15:59`), configuring `ZoneDisplayOptions` (`showBackground`, `showLeftBar`, `showRightBar`, `showTextColor`, `showGauge`) inside Expert Settings (`AdvancedTuningScreen` / `AdvancedTuningDialog` / `CockpitTypographySection`) was rejected as the wrong UX surface (`ATT-8498`). Relocating these controls directly to (1) long-pressing a sensor tile (`EditSensorFieldDialog`) and (2) tracking tabs configuration (`ScreenMode.CONFIGURATION` in `TrackingTabsScreen` / `SensorGridScreen`) places zone visualization where athletes edit tiles and cockpit layouts, while preserving shared `ZoneDisplayOptionsControls` reuse with `ZonesSettingsActivity`. In `ATT-9727`, `SensorType.W_PRIME_BAL` is added as a first-class 5th `ZoneProfileTarget` backed by `SettingsDataStore.wPrimeDisplayOptions` (`w_prime_zone_show_*`), atomic 5-profile `saveAllZoneDisplayOptions`, and CP-gated controls in the `Power (Bike)` Zones Settings tab so W'bal achieves full visual parity with HR and Power tiles.
-- **Description**: Removal from Expert Settings, Dual Placement in Sensor Tile Editor & Tracking Tabs Configuration, and W'bal Zone Display Options Parity (`ATT-9727`).
-
-1. *Removal from Expert Settings (`REQ-UI-2783.1`)*:
-• `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`, and `CockpitTypographySection.kt` SHALL NOT contain `ZoneDisplayOptions` controls, `ZoneDisplayOptionsDraft` state/persistence/reset wiring, or zone-color/gauge overrides in `PreviewCockpitTile`.
-• `CockpitZoneDisplaySubsection.kt` and `AdvancedTuningZoneDisplayTest.kt` SHALL be deleted (eliminating the `file.readLines()` `src/main` violation under `REQ-PRO-049.1`), and `AdvancedTuningSectionsScreenshotTest.kt` SHALL remove `testCaptureCockpitZoneDisplayScreenshot_LightAndDark`. `CockpitTypographySection.kt` MUST restore its pre-`81af2506` inline `ExposedDropdownMenuBox` selectors (`< 400` LOC per `REQ-UI-277.3`) and satisfy `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, and `TuningDesignGuidelinesContractTest`.
-
-2. *Sensor Tile Long-Press Placement (`EditSensorFieldDialog` / `EditSensorFieldViewModel`, `REQ-UI-2783.2`)*:
-• When editing or adding a sensor tile in `EditSensorFieldDialog` (opened on tile long-press in `TRACKING` or tap in `CONFIGURATION`), `(selectedSensorType, sportType)` SHALL map 1:1 with `TrackingViewModel.resolveDisplayOptions` (`(HR, RUN) -> HR_RUN`, `(HR, BIKE) -> HR_BIKE`, `(POWER, BIKE) -> PWR_BIKE`, `(HRV_DFA_A1, *) -> HRV_DFA_A1`, `(W_PRIME_BAL, *) -> W_PRIME_BAL`).
-• For those 5 zone-capable pairs, Group 3 of `EditSensorFieldDialog` SHALL render `ZoneDisplayOptionsToggleList` (`showGaugeToggle = target == HRV_DFA_A1`, `showThresholdMarkersToggle = target !in setOf(HRV_DFA_A1, W_PRIME_BAL)`) + `zone_display_apply_all` without nested `verticalScroll` (`AppModalBottomSheet` scroll safety), hydrating from `SettingsDataStore`, persisting ONLY on **Save** (`saveChanges()`), and discarding on **Cancel**. Non-zone sensors (and `HR`/`POWER` in unmapped sports) MUST omit the Zone Display section.
-
-3. *Tracking Tabs Configuration, Power Bike Zones W'bal Section & Shared Invariants (`REQ-UI-2783.3`, `ATT-9727`)*:
-• Within `ScreenMode.CONFIGURATION` (`TrackingTabsScreen` / `SensorGridScreen`), athletes SHALL have access to profile-scoped `ZoneDisplayOptions` controls (`SingleChoiceSegmentedButtonRow` across `HR_RUN`, `HR_BIKE`, `PWR_BIKE`, `HRV_DFA_A1`, and `W_PRIME_BAL` when `enableCriticalPowerModel == true`, pre-selected from `ActivityType`, `ZoneDisplayOptionsToggleList`, and `zone_display_apply_all`), persisting immediately to `SettingsDataStore` (matching `SpatialCockpitToggleCard` semantics).
-• Inside `ZoneSettingsScreen` (`Power (Bike)` tab), when `tuningConfig.enableCriticalPowerModel == true`, `WPrimeZoneDisplaySection` SHALL expose the 4 visual cue toggles (*Background*, *Left Bar*, *Right Bar*, *Text Color*, omitting obsolete global gauge toggle and HR/Power threshold markers), *"Apply to all"* atomic 5-profile sync, and an interactive 5-zone W'bal live preview tile (`90/65/35/18/5%`), backed by `SettingsDataStore` keys `w_prime_zone_show_background` (`true`), `w_prime_zone_show_left_bar` (`true`), `w_prime_zone_show_right_bar` (`true`), `w_prime_zone_show_text_color` (`false`), and atomic 5-profile `saveAllZoneDisplayOptions(...)` (preserving `hrv.showGauge` and HR/Power `showThresholdMarkers`).
-• Shared `ZoneDisplayOptionsControls` in `ui/settings/` SHALL serve `ZoneSettingsScreen`, `EditSensorFieldDialog`, and `SensorGridScreen` cleanly while preserving 4-toggle parity (`REQ-TRK-046.4`, `REQ-TRK-087`), zone thresholds, and 100% 9-locale parity (`values`..`values-pt`) across `zone_display_*`, `w_prime_zone_display_title`, and profile labels (`tab_hr_run`, `tab_hr_bike`, `tab_pwr_bike`, `tab_hrv_dfa_a1`, `w_prime_bal_short`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: `REQ-UI-2783` (originally `ATT-8498` Expert Settings integration, extended in `ATT-9727` for `W_PRIME_BAL`), refining `REQ-UI-172` (*Zone Display Options*), `REQ-UI-262.5`, `REQ-UI-277.3`, `REQ-UI-376`, `REQ-UI-416`, `REQ-TRK-061.4`, and `REQ-PRO-049.1`.
-2. *Historical Origin & Commit Trace*: `ATT-1390` (`e3966ebf`) introduced `ZoneDisplayOptions` in `ZonesSettingsActivity.kt`; `ATT-8498` (`81af2506`) placed them in `CockpitTypographySection.kt`, which failed Ceremony 2 PO Review (`2026-11-17T15:59`); `ATT-9726` aligned W'bal onto the 5-zone `TTColor.Zone1..Zone5` scale; `ATT-9727` adds W'bal `ZoneDisplayOptions` parity.
-3. *Root Reason for Existing Formulation*: Prior to `ATT-9726`, `W_PRIME_BAL` lacked a 5-zone color palette, so `ZoneDisplayOptions` only covered `HR_RUN`, `HR_BIKE`, `PWR_BIKE`, and `HRV_DFA_A1`.
-4. *Preservation of Core Invariants*: `CockpitTypographySection.kt < 400` LOC (`REQ-UI-277.3`), `CockpitPreviewTileContractTest`, `AdvancedTuningModularityTest`, `TuningDesignGuidelinesContractTest`, `HrvDfaA1SettingsContractTest`, progressive disclosure (`enableCriticalPowerModel`), `hrv.showGauge` & HR/Power `showThresholdMarkers` preservation, zero `src/main` test reads (`REQ-PRO-049.1`), zone threshold integrity in `SettingsDataStore`, and 9-locale parity remain preserved.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* Expert Settings (`AdvancedTuningScreen` / `AdvancedTuningDialog` -> **Cockpit & Kacheln**), *When* expanded, *Then* zero `ZoneDisplayOptions` controls or zone preview overrides appear and `CockpitTypographySection.kt < 400` LOC.
-• *Given* a zone-capable sensor tile (`HR` in Run/Bike, `POWER` in Bike, `HRV_DFA_A1`, or `W_PRIME_BAL`) opened via long-press (`EditSensorFieldDialog`), *When* toggles or `zone_display_apply_all` are modified and **Cancel** is tapped, changes discard; *When* **Save** is tapped, changes persist in `SettingsDataStore` without altering thresholds; *Given* a non-zone tile (e.g. `SPEED`), the Zone Display section is hidden.
-• *Given* `TrackingTabsScreen` in `ScreenMode.CONFIGURATION` or `ZoneSettingsScreen` (`Power (Bike)` tab with Critical Power enabled), *When* an athlete toggles `W_PRIME_BAL` display cues or taps `zone_display_apply_all`, *Then* `SettingsDataStore` atomically synchronizes all 5 profiles (preserving `HRV.showGauge` and HR/Power `showThresholdMarkers`) and `TrackingViewModel` reflects the update immediately.
-• *Given* all 9 locale `strings*.xml` files and Light/Dark/AMOLED themes (`Rule 8.5`), *When* contract, localization, unit/UI, and screenshot tests execute, *Then* `TranslationParityTest`, `ZoneDisplayLocalizationTest`, `SourceTextReadingAuditContractTest`, and Light/Dark/AMOLED PNG verification pass with zero `src/main` reads.
-
-**Invariants**: Zero `ZoneDisplayOptions` UI/state in `AdvancedTuning*`/`CockpitTypographySection`; `CockpitTypographySection < 400` LOC; `ZonesSettingsActivity` & `HrvDfaA1SettingsContractTest` preserved; zero `src/main` reads in new/modified tests (`REQ-PRO-049.1`); zone thresholds untouched; 9-locale parity maintained.
-
-### REQ-UI-2784: RadarTrafficSummaryCard Canonical Speed Unit Formatting (`Rule 36`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2784`
-- **System Requirement(s)**: `SYSREQ-TRK-006`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit
-- **Implementation**: `RadarTrafficSummaryCard.kt`, `MetricFormatterContext.kt`, `SpeedFormatter.kt`, `WorkoutDetailTabbedContent.kt`
-- **Rationale**: `RadarTrafficSummaryCard.kt` (`L131`, `L138`) hardcoded `String.format(locale, "%.1f km/h", ... * 3.6)` for `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps`, showing `km/h` to Imperial (`MyUnits.IMPERIAL`) athletes in violation of `Rule 36` (Single Source of Truth). Delegating speed formatting to `LocalMetricFormatter.current.speed.format_with_units(...)` aligns `RadarTrafficSummaryCard` with sibling aftermath cards (`TrackOnMapScreen.kt`, `WorkoutSummaryCompact.kt`) (`ATT-8440`, refining `REQ-RAD-005`):
-- **Description**:
-  1. *Canonical Speed Formatting (`REQ-UI-2784.1`)*:
-     - `RadarTrafficSummaryCard.kt` SHALL format `summary.maxApproachSpeedMps` and `summary.maxVehicleSpeedMps` using `LocalMetricFormatter.current.speed.format_with_units(...)` (`SpeedFormatter.kt` via `MetricFormatterContext.kt`), emitting `km/h` (`* 3.6`) under `MyUnits.METRIC` and `mile/h` (`* 2.23693629` via `MyHelper.mps2userUnit`) under `MyUnits.IMPERIAL`.
-  2. *Scope & Guard Preservation (`REQ-UI-2784.2`)*:
-     - `RadarTrafficSummaryCard` SHALL preserve its early-return guard `if (summary == null || summary.totalVehicles <= 0) return`, `locale` formatting on `vehiclesPerKm` / `vehiclesPerHour` (`L110`, `L117`), `minPassingDistanceM` (`L157`), and `WorkoutDetailTabbedContent.kt:932` integration; `RadarTrafficSummaryFormatter.kt` (`REQ-RAD-007`) remains untouched.
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new `REQ-UI-2784` refining `REQ-RAD-005` (`ATT-5088`) and enforcing `Rule 36`; targets `RadarTrafficSummaryCard.kt:131,138`.
-2. *Historical Origin & Commit Trace*: Commit `624bea5e` (`ATT-5088`) introduced `RadarTrafficSummaryCard.kt`; commit `6a694bb1` added `LocalConfiguration.current.locales[0]`.
-3. *Root Reason for Existing Formulation*: Initial implementation hardcoded `* 3.6` and `"km/h"` prior to `LocalMetricFormatter.current.speed` alignment.
-4. *Preservation of Core Invariants*: Preserves null/zero-vehicle early return (`L56`), non-speed density/clearance formatting (`L110`, `L117`, `L157`), `Locale.getDefault()` in `SpeedFormatter`, and `RadarTrafficSummaryFormatter.kt` untouched.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `RadarTrafficSummary` with `totalVehicles > 0`, `maxApproachSpeedMps = 10.0`, `maxVehicleSpeedMps = 20.0`,
-  - *When* `TrainingApplication.getUnit()` is `MyUnits.METRIC`, *Then* `RadarTrafficSummaryCard` displays `36.0 km/h` (or `36,0 km/h`) and `72.0 km/h` (or `72,0 km/h`).
-  - *When* `TrainingApplication.getUnit()` is `MyUnits.IMPERIAL`, *Then* `RadarTrafficSummaryCard` displays `22.4 mile/h` (or `22,4 mile/h`) and `44.7 mile/h` (or `44,7 mile/h`).
-• *Given* `summary == null` or `summary.totalVehicles <= 0`, *When* `RadarTrafficSummaryCard` composes, *Then* nothing is rendered.
-
-**Invariants**: Zero SQLite/DTO changes; `TrainingApplication.setUnitForTesting(null)` cleanup in tests; Light/Dark theme readability preserved; `ANT-Android-SDKs` untouched.
-
-### REQ-UI-2785: Enlarged Lieblingsorte Card Preview Map (175x120 dp), Zoom Calibration & 360dp Overflow Protection [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2785`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `KnownLocationsScreen.kt`, `KnownLocationZoomMath.kt`
-- **Rationale**: In `KnownLocationsScreen.kt`, `KnownLocationThumbnailMap` rendered at `116.dp × 80.dp` (`L673`), leaving excess whitespace beside the metadata column while cramping the centered heart marker, geofence circle, and Google watermark. Enlarging the preview to `175.dp × 120.dp` and calibrating `KnownLocationZoomMath.calculateThumbnailZoom` to `120.0 dp` improves neighborhood & geofence legibility while protecting the `109.dp` metadata column on `360.dp` viewports (`ATT-8749`).
-- **Description**:
-  1. *Enlarged Preview Map & Spacer (`REQ-UI-2785.1`)*:
-     - `KnownLocationThumbnailMap` (`KnownLocationsScreen.kt`) SHALL render at `Modifier.size(width = 175.dp, height = 120.dp)` with KDoc updated accordingly, and the `Spacer` separating the left metadata `Column` from `KnownLocationThumbnailMap` SHALL be reduced from `16.dp` to `12.dp` (preserving `RoundedCornerShape(12.dp)`, `liteMode(true)`, `location_map_preview_${item.id}` testTag, `createCenteredHeartGlyphMarker`, `LocalInspectionMode` canvas `size.minDimension * 0.35f`, `IntrinsicSize.Min` bottom alignment, and click/long-press callbacks).
-  2. *Calibrated Zoom Math (`REQ-UI-2785.2`)*:
-     - `KnownLocationZoomMath` SHALL define `const val DEFAULT_THUMBNAIL_HEIGHT_DP: Double = 120.0` and expose `thumbnailHeightDp: Double = DEFAULT_THUMBNAIL_HEIGHT_DP` on `calculateThumbnailZoom(radiusMeters, latitude, thumbnailHeightDp)` (`+log2(1.5) ≈ +0.585` zoom levels over `80.0 dp`, keeping `MIN_ZOOM = 9.7f` and `MAX_ZOOM = 11.7f` without introducing a Detekt `MagicNumber`).
-  3. *Narrow `360.dp` Column Overflow Protection (`REQ-UI-2785.3`)*:
-     - Inside the `296.dp` card inner width on `360.dp` screens (`109.dp` left `weight(1f)` metadata `Column` beside `175.dp` map + `12.dp` `Spacer`), Altitude `Text` MUST set `maxLines = 1` and `overflow = TextOverflow.Ellipsis`, and the `SportStartsItem` row MUST guard against horizontal crowding/clipping (via wrapping `FlowRow` or compact spacing) even with 3 multi-digit sport counts at `130%` font scale.
-  4. *Localization & Test Hygiene (`REQ-UI-2785.4`)*:
-     - `Localization Parity: N/A - no UI strings` (`values*/strings*.xml` untouched); new behavioral `createComposeRule()` UI tests MUST execute with `0` new `src/main` file reads (`REQ-PRO-049.1`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-UI-217`, `REQ-UI-224`, `REQ-UI-244`, `REQ-UI-465.3`, `REQ-UI-469.4`, and `REQ-UI-470.1` on `KnownLocationsScreen.kt` and `KnownLocationZoomMath.kt`.
-2. *Historical Origin & Commit Trace*: `b24a3c20` (`ATT-1813`, `80dp`), `d7b00bf8` (`ATT-1878`, `80.0`), `e29c614b` (`ATT-2051`, `100dp`), `4c095473` (`ATT-5825`, `116x80 dp`), and `ce73d561` (`ATT-5884`, `9.7f..11.7f`).
-3. *Root Reason for Existing Formulation*: `116×80 dp` minimized card height when badges wrapped; `80.0` in `KnownLocationZoomMath` matched the `80 dp` map height prior to enlargement.
-4. *Preservation of Core Invariants*: `RoundedCornerShape(12.dp)`, `liteMode(true)`, `createCenteredHeartGlyphMarker` (`anchor = Offset(0.5f, 0.5f)`), `LocalInspectionMode` canvas, `IntrinsicSize.Min` alignment, `MIN_ZOOM = 9.7f`/`MAX_ZOOM = 11.7f`, test tags, and 1-tap drill-down/edit/long-press callbacks remain intact.
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `KnownLocationCard` rendered at `360.dp` viewport width with 3 multi-digit `SportStartsItem` counts and long altitude text at 130% font scale, *When* composed in Light/Dark theme, *Then* `location_map_preview_<id>` measures `175.dp × 120.dp` and left-column metadata renders without horizontal clipping or overlap.
-• *Given* `KnownLocationZoomMath.calculateThumbnailZoom(radiusMeters, 48.137)`, *When* called with default `DEFAULT_THUMBNAIL_HEIGHT_DP = 120.0`, *Then* `500m` clamps to `11.7f`, `1000m` evaluates `~11.10f`, `1500m` evaluates `~10.51f`, and `2000m` evaluates `~10.10f` within `[9.7f, 11.7f]`.
-
-**Invariants**: `WorkoutClusterComponents.kt` (`110×75 dp`), `EditKnownLocationDialog.kt`, `MIN_ZOOM`/`MAX_ZOOM`, and geofence marker geometry remain unchanged; zero `strings*.xml` edits; zero new `src/main` test reads (`REQ-PRO-049.1`).
-
-### REQ-UI-2786: Workout Detail Header Action Icon Uniformity, Global-vs-Unit Grouping & Universal Cluster Swap Visibility [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2786`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `WorkoutHeader.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutClusterRepository.kt`, `WorkoutClustersScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `values*/strings_workout_header.xml`
-- **Rationale**: On-device Sprint Review of `ATT-7754` revealed three Workout Detail top-right header defects (`ATT-8097`, refining `REQ-UI-408.5`, `REQ-UI-447`, and `REQ-SET-059.4`): (1) `SwapHoriz` (`⇄`) in `WorkoutClustersScreen.kt:186-193` rendered black (`LocalContentColor.current`) at `48.dp` instead of `MaterialTheme.colorScheme.primary` at `32.dp`; (2) `[⇄][Tune][Edit][Share]` placed global tab-layout config (`Tune`) inside per-workout actions without visual or tooltip distinction; and (3) omitting `headerActions` in `WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, and `PeriodMapScreen` hid `⇄` outside Lieblingsstrecken, while indoor/non-GPS workouts lacked a `startLatLng == null` fallback.
-- **Description**:
-  1. *Uniform Action Icon Tint & Sizing (`REQ-UI-2786.1`)*:
-     - All Workout Detail header action icons (`Tune`, `SwapHoriz`, `Edit`, `Share`) SHALL render with `tint = MaterialTheme.colorScheme.primary` and `Modifier.size(32.dp)` inside `WorkoutHeader.kt` (retaining `MaterialTheme.colorScheme.error` at `32.dp` for diagnostic `WarningAmber`).
-  2. *Global-vs-Per-Workout Ordering, Visual Grouping, Tooltips & `actionSpacerWidth` (`REQ-UI-2786.2`)*:
-     - `WorkoutHeader` SHALL expose optional `onOpenTabsConfig: (() -> Unit)? = null` and `onChangeCluster: (() -> Unit)? = null` slots rendered left-to-right as `[Tune]` (Global/Persistent Display Configuration) before `[⇄] [Edit] [Share]` (Per-Workout Actions, with `WarningAmber` if present).
-     - `[Tune]` SHALL be visually distinguished from the per-workout action group via a subtle tonal pill container (`MaterialTheme.colorScheme.primary.copy(alpha = TTAlpha.Faint)`, `RoundedCornerShape(8.dp)`) and a `16.dp` `VerticalDivider` (`outlineVariant`) before `[⇄] [Edit] [Share]`, keeping compact `360–411 dp` width without horizontal text labels.
-     - Each action button SHALL wrap `TooltipBox` + `PlainTooltip` with localized 9-language strings (`values*/strings_workout_header.xml`: `workout_header_tabs_config_tooltip`, `workout_header_change_cluster_tooltip`, `workout_header_edit_tooltip`, `workout_header_share_tooltip`) clarifying global display layout vs. single-workout scope, alongside descriptive TalkBack `contentDescription`s.
-     - `WorkoutHeader` `actionSpacerWidth` MUST sum every rendered header action (`onOpenTabsConfig` including pill/divider clearance, `onChangeCluster`, `WarningAmber`, `menuEnabled`, `onEditWorkout`, `onShareWorkout`) so long titles never collide with the action strip on `360–411 dp` screens.
-  3. *Universal `⇄` Cluster-Change Visibility & Non-GPS Fallback (`REQ-UI-2786.3`)*:
-     - `TrackOnMapScreen.kt` SHALL centrally wire `onChangeCluster` into `WorkoutDetailTabbedContent` -> `WorkoutHeader` across all 5 callers (`WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, `PeriodMapScreen`, `WorkoutClustersScreen`, `WorkoutClusterHeatmapScreen`), defaulting to a built-in `WorkoutClusterSelectionDialog` backed by `TrackOnMapAftermathViewModel` / `WorkoutClusterRepository` when no caller override is supplied (and migrating `WorkoutClustersScreen` & `WorkoutClusterHeatmapScreen` from ad-hoc `headerActions` to `onChangeCluster`).
-     - For non-GPS/indoor workouts (`startLatLng == null || endLatLng == null || maxDisplacementLatLng == null`), candidate scoring SHALL fall back to all clusters from `WorkoutClusterRepository`, selecting a cluster SHALL route via `assignClusterToWorkout` (`forceIdentity = true`, avoiding `moveWorkoutToCluster`'s early return), `onCreateNew` MUST be hidden (`null`), and `onUnassign` SHALL remain available whenever `clusterId > 0`.
-  4. *Architectural & Test Invariants (`REQ-UI-2786.4`)*:
-     - `WorkoutRepository.kt` MUST remain untouched (`<= 5,117` LoC God-class safety); new cluster selection/assignment orchestration belongs in `WorkoutClusterRepository.kt` / `TrackOnMapAftermathViewModel.kt`, keeping `ArchitectureConformanceContractTest` (`IF-SWE`) clean (zero `*DatabaseManager`/`*DbHelper` in UI).
-     - `WorkoutSummary` list cards (`menuEnabled = true`, `onOpenTabsConfig = null`, `onChangeCluster = null`), `snapshotHeader` (`MapDetailLayout`), `WorkoutDetailHeaderClickContractTest` (`onClicked = null`), `WorkoutHeaderLandscapeTest` (`REQ-UI-433.2`), and `WorkoutClusterSelectionDialog`'s public signature remain preserved.
-     - New Robolectric `createComposeRule()` UI tests MUST read `0` `src/main` files (`REQ-PRO-049.1`), and Stage 5 SHALL capture and inspect Light/Dark `@Preview` PNG `docs/engineering/walkthroughs/img/ATT-8097_header_actions_preview.png` (`Rule 8.5`).
-
-**Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Refines `REQ-UI-408.5` (`WorkoutDetailTabbedContent.kt`), `REQ-UI-447` (`WorkoutHeader.kt`), and `REQ-SET-059.4` (`WorkoutClustersScreen.kt` / `WorkoutClusterHeatmapScreen.kt`) via net-new `REQ-UI-2786`.
-2. *Historical Origin & Commit Trace*: `ea5fa705` (`ATT-3920`, `Tune` in `WorkoutDetailTabbedContent`), `ab9bebee` (`ATT-5809`, `Share` & `actionSpacerWidth` in `WorkoutHeader`), and `949078cd` (`ATT-7754`, `onUnassign` & peek refresh).
-3. *Root Reason for Existing Formulation*: `headerActions` was used as an ad-hoc slot for cluster screens while `WorkoutHeader` decoupled `Edit`/`Share`, unintentionally omitting `⇄` on `Trainingsliste` and `Perioden`, rendering `Tune` after `headerActions`, and leaving `WorkoutClustersScreen`'s icon untinted.
-4. *Preservation of Core Invariants*: Preserves `WorkoutSummary` overflow menu, clean `snapshotHeader`, `WorkoutDetailHeaderClickContractTest`, `WorkoutHeaderLandscapeTest` (`REQ-UI-433.2`), `WorkoutClusterSelectionDialog` binary compatibility, and `WorkoutRepository.kt` untouched (`5,117` LoC).
-
-**Acceptance Criteria (Given-When-Then)**:
-• *Given* `TrackOnMapScreen` opened from any of the 5 entry points (`WorkoutSummariesTabbedScreen`, `WorkoutSummariesListFragment`, `PeriodMapScreen`, `WorkoutClustersScreen`, `WorkoutClusterHeatmapScreen`), *When* `WorkoutHeader` renders in Light or Dark theme, *Then* all action icons (`Tune`, `⇄`, `Edit`, `Share`) use `MaterialTheme.colorScheme.primary` at `32.dp`, ordered `[Tune]` (tonal pill + `VerticalDivider`) before `[⇄] [Edit] [Share]`, with `actionSpacerWidth` preventing title overlap at `360–411 dp`.
-• *Given* an indoor/non-GPS workout (`startLatLng == null`), *When* the athlete taps `⇄`, *Then* `WorkoutClusterSelectionDialog` lists available clusters with `onCreateNew` hidden (`null`) and selecting a cluster invokes `assignClusterToWorkout` cleanly without early return.
-• *Given* all 9 locale `strings_workout_header.xml` files, *When* `TranslationParityTest` and `SourceTextReadingAuditContractTest` run, *Then* 100% 9-locale parity and `0` new `src/main` test reads pass.
-
-**Invariants**: `WorkoutRepository.kt` untouched (`<= 5,117` LoC); `IF-SWE` / `ArchitectureConformanceContractTest` clean; `WorkoutSummary` & `snapshotHeader` free of `Tune`/`⇄`; `WarningAmber` retains `error` tint; `REQ-UI-433.2` landscape single-row layout preserved; 9-locale parity; `0` new `src/main` test reads.
-
 ### REQ-UI-2787: Persist Unchecked Workout Details Sections (v3 Schema), Decouple Summary Toggles, Reserve Custom Header Actions & Tab-Driven Settings [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-UI-2787`
@@ -1517,11 +1582,12 @@
 - **Implementation**: `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `WorkoutHeader.kt`, `WorkoutMasksAndCardsSection.kt`, `AdvancedTuningAccordion.kt`, `AdvancedTuningScreen.kt`, `AdvancedTuningDialog.kt`
 - **Localization Parity**: `tuning_summary_matrix_tabs_format` across all 9 locales (`values*/strings_workout_details.xml`)
 - **Rationale**: In `WorkoutDetailTabConfig.deserializeTabs` (`ATT-5654`, `ATT-7320`, `ATT-7756`), `GRADE_DISTRIBUTION`, `RPE_AND_FEEL`, and `HRV` auto-migrations run unconditionally even on `"v2|"` payloads, reverting user removals; `WorkoutDetailTabbedContent` forwards summary-card `show*InWorkoutSummary` flags into full Workout Details (`ATT-4369`); `WorkoutHeader.actionSpacerWidth` omits custom `actions()` width; and `AdvancedTuningAccordion` / `WorkoutMasksAndCardsSection` read ignored `WorkoutDetailPreferences` booleans instead of `detailTabs` (`ATT-4043`, `REQ-UI-414`).
-- **Description**: The system SHALL persist removed Workout Details sections/tabs, isolate summary toggles to summary list cards, dynamically reserve header action width, and drive settings subtitles/selectors from configured detail tabs:
+- **Description**:
   1. *`v3|` Schema Persistence & Pre-`v3` Legacy Migration (`REQ-UI-2787.1`)*: `WorkoutDetailTabConfig` SHALL bump `SCHEMA_PREFIX` from `"v2|"` to `"v3|"` and gate legacy auto-migrations (`GRADE_DISTRIBUTION`, `RPE_AND_FEEL`, `HRV`) strictly on `!raw.startsWith("v3|")` (alongside `isV1` for `PHOTOS`) so unchecked sections (`RPE_AND_FEEL`, `GRADE_DISTRIBUTION`, `PHOTOS`) and deleted `tab_hrv` remain absent after `serializeTabs` $\rightarrow$ `deserializeTabs`, while all `"v1|"` and `"v2|"` upgrade migrations remain intact (`WorkoutDetailTabsTest`).
   2. *Workout Details Decoupling from Summary Card Toggles (`REQ-UI-2787.2`)*: `WorkoutDetailTabbedContent` (`RenderWorkoutDetailCardSections`) SHALL pass `true` for `showCogganPowerInWorkoutSummary`, `showAerobicEfficiencyInWorkoutSummary`, and `showCriticalPowerInWorkoutSummary` into `WorkoutDetails(...)` (matching `CardioPowerDynamicsCard` decoupling), keeping Coggan NP/IF/TSS, Aerobic Efficiency/Decoupling, and Critical Power/W'bal visible in Workout Details whenever their `enable*` toggles are active, while `WorkoutSummary.kt` retains `show*InWorkoutSummary` gating for compact list cards.
   3. *Dynamic `WorkoutHeader` Custom `actions()` Width Reservation (`REQ-UI-2787.3`)*: `WorkoutHeader` SHALL preserve Frame-0 `actionSpacerWidth` (`ATT-8097`) AND dynamically measure `actionButtonsContent()` width via `Modifier.onSizeChanged` (`maxOf` reservation) so custom `actions()` content and scaled icons never collide with 2-line portrait titles.
-  4. *Tab-Driven Settings Subtitle, Zone Selector Gating & `< 400` LoC Ceiling (`REQ-UI-2787.4`)*: `WorkoutMasksAndCardsSection` SHALL gate Details `ZoneDisplayModeSelector` on `detailTabs.any { tab -> tab.sections.any { it == WorkoutDetailSectionType.ZONES || it == WorkoutDetailSectionType.GRADE_DISTRIBUTION } }` rather than stale `workoutDetailPrefs.showZoneAnalysis`, while staying strictly `< 400` lines (`REQ-UI-414.5`, extracting a helper composable if needed). `TuningSubtitleFormatter.formatWorkoutMatrixSubtitle` SHALL retain its 3-arg `(cardPrefs, detailPrefs, context)` signature for `AdvancedTuningAccordionTest` / `AdvancedTuningAftermathContractTest` compatibility and support `detailTabs` (`AdvancedTuningScreen`, `AdvancedTuningDialog`) using 9-locale `tuning_summary_matrix_tabs_format`.
+  4. *Tab-Driven Settings Zone Selector Gating & Modularity (`REQ-UI-2787.4`)*: `WorkoutMasksAndCardsSection` SHALL gate Details `ZoneDisplayModeSelector` on `detailTabs.any { tab -> tab.sections.any { it == WorkoutDetailSectionType.ZONES || it == WorkoutDetailSectionType.GRADE_DISTRIBUTION } }` rather than stale `workoutDetailPrefs.showZoneAnalysis`, keeping the composable modular per `REQ-UI-414.5`.
+  5. *Tab-Driven Settings Subtitle Compatibility (`REQ-UI-2787.5`)*: `TuningSubtitleFormatter.formatWorkoutMatrixSubtitle` SHALL retain its 3-arg `(cardPrefs, detailPrefs, context)` signature for `AdvancedTuningAccordionTest` / `AdvancedTuningAftermathContractTest` compatibility and support `detailTabs` (`AdvancedTuningScreen`, `AdvancedTuningDialog`) using 9-locale `tuning_summary_matrix_tabs_format`.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* default `v3` Workout Detail tabs, *When* the athlete unchecks `RPE_AND_FEEL` or `GRADE_DISTRIBUTION` or deletes `tab_hrv` in `WorkoutDetailTabsConfigSheet` and reopens Workout Details, *Then* the unchecked sections and deleted tab remain absent after `serializeTabs` $\rightarrow$ `deserializeTabs`, while `"v1|"` / `"v2|"` legacy migrations continue adding them once.
@@ -1529,31 +1595,6 @@
 • *Given* a 2-line portrait title in `WorkoutHeader` with `onOpenTabsConfig` and/or custom `actions()` content, and modified `detailTabs` in Expert Settings, *When* `WorkoutHeader`, `WorkoutMasksAndCardsSection`, and `AdvancedTuningAccordion` render, *Then* the title never overlaps the action buttons, the accordion subtitle reflects active configured `detailTabs`, `ZoneDisplayModeSelector` tracks `ZONES`/`GRADE_DISTRIBUTION` tab presence, and `WorkoutMasksAndCardsSection.kt` stays `< 400` LoC.
 
 **Invariants**: Legacy `"v1|"` / `"v2|"` migration tests pass; `WorkoutSummary` list card summary toggles remain functional; `WorkoutHeader` Frame-0 bounds (`ATT-8097`) preserved; `WorkoutMasksAndCardsSection.kt < 400` LoC; `formatWorkoutMatrixSubtitle` 3-arg contract preserved; `WorkoutRepository.kt` untouched; 9-locale parity; `0` new `src/main` reads in tests; Compose UI tests use `createComposeRule()`.
-
-### REQ-UI-2788: Adequate Cockpit Sparkline Canvas Height, Compact X-Axis Leading & Flexible Value+Graph Layout (`ATT-8995`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2788`
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `SensorSparklineView.kt`, `SensorFieldView.kt`, `EditSensorFieldDialog.kt`
-- **Localization Parity**: `N/A - no new or modified UI strings` (`0` edits to `res/values*/strings*.xml`)
-- **Rationale**: After `ATT-6695` (`ef243477`) added the X-axis time label row (`-T`, `-T/2`, `Now`) below `Canvas(Modifier.weight(1f))`, `resolveSparklineHeight(..., isGraphOnly = false)` (`26/34/44/52.dp`) combined with inherited `16.sp` M3 `labelSmall` leading and `2 * 3.dp = 6.dp` Canvas vertical padding squeezed `NORMAL` Value+Graph curves into `~12.dp` net drawing height, while rigid `.height(...)` in `SensorFieldView.kt:505-507` wasted surplus tile height (`ATT-8995`).
-- **Description**:
-  1. *Sparkline Minimum Heights & Compact X-Axis Leading (`REQ-UI-2788.1`)*: `resolveSparklineHeight(viewSize, isGraphOnly)` in `SensorSparklineView.kt` SHALL return `46.dp` (`<= SMALL`), `52.dp` (`NORMAL`), `60.dp` (`LARGE`), and `68.dp` (`>= XLARGE`) when `isGraphOnly == false` (guaranteeing `>= 28.dp` net Canvas curve amplitude at `NORMAL` and `>= 34.dp` measured Canvas height), while keeping `isGraphOnly == true` strictly monotonically taller (`48.dp`, `56.dp`, `68.dp`, `84.dp`) so toggling off Value never shrinks the sparkline. The X-axis label `Text`s (`SensorSparklineView.kt:362-379`) SHALL apply `lineHeight = 12.sp` paired with `PlatformTextStyle(includeFontPadding = false)` to reclaim dead font leading without clipping `10.sp` labels, and the sparkline `Canvas` SHALL expose a stable `testTag("sensor_sparkline_canvas")` for exact measured-height verification.
-  2. *Flexible Value+Graph Vertical Expansion & Fixed-Card Safety (`REQ-UI-2788.2`)*: In `SensorFieldView.kt:504-508`, Value+Graph mode (`showValue == true && showGraph == true`) SHALL apply `Modifier.heightIn(min = resolveSparklineHeight(fieldState.viewSize, isGraphOnly = false)).weight(1f).padding(horizontal = 4.dp)` instead of rigid `.height(...)`, expanding cleanly in `IntrinsicSize.Min` rows (`SensorGridScreen.kt:749,1122`), claiming surplus vertical space alongside taller neighbors in multi-column rows, and shrinking gracefully inside externally height-constrained cards (`116.dp`/`132.dp`) without clipping primary Value text or X-axis labels.
-  3. *WYSIWYG Preview Parity & Invariants (`REQ-UI-2788.3`)*: `EditSensorFieldDialog.kt:526` SHALL size its sparkline preview container to `52.dp` (matching `ViewSize.NORMAL` Value+Graph). `0` edits to `strings*.xml`, `docs/tests/tst_tracking_cockpit.md`, or protected monoliths; `0` Compose snapshot-state mutations (`Rule 66`).
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-TRK-059.5`, `REQ-TRK-059.9`, `REQ-TRK-059.10`, and `REQ-UI-438` via net-new `REQ-UI-2788`.
-  2. *Historical Origin & Commit Trace*: `ATT-1294` created `SensorSparklineView`; `ATT-6695` (`ef243477`) added `-T / -T/2 / Now` X-axis labels; `ATT-6689` (`82e21ca5`) added `heightIn(min = ...).weight(1f)` for Graph-only `IntrinsicSize.Min` collapse immunity.
-  3. *Root Reason for Existing Formulation*: `ATT-6695` underestimated inherited `16.sp` M3 `labelSmall` leading + `6.dp` Canvas padding and kept rigid `.height(...)` for Value+Graph.
-  4. *Preservation of Core Invariants*: Preserves `0px` collapse immunity in `IntrinsicSize.Min` rows (`REQ-TRK-059.10`), X-axis `-T / -T/2 / Now` legibility & 9-locale parity, Dynamic Zone gradient & DFA alpha 1 inverted polarity (`REQ-TRK-082`, `ATT-8436`), placeholder mode (`REQ-TRK-059.11`), and `SensorGridScreen` 50% map-split scroll cap (`REQ-UI-358`).
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* a `ViewSize.NORMAL` `SensorFieldView` tile with `showValue = true` and `showGraph = true` inside a `Row(Modifier.height(IntrinsicSize.Min))`, *When* composed and measured via `createComposeRule()`, *Then* the `sensor_sparkline_canvas` node measures `>= 34.dp` (`>= 28.dp` net curve amplitude after `6.dp` padding) and all `-T`, `-T/2`, and `Now` X-axis labels remain fully visible without clipping.
-  • *Given* a multi-column `Row(Modifier.height(IntrinsicSize.Min))` containing a `NORMAL` Value+Graph tile beside a taller `XLARGE` neighbor, *When* composed, *Then* the Value+Graph sparkline expands vertically beyond its `52.dp` minimum to claim surplus tile height.
-  • *Given* externally height-constrained `132.dp` (`NORMAL`) and `116.dp` (`SMALL`) tiles (Light & Dark/AMOLED), *When* composed, *Then* primary Value text and X-axis labels remain unclipped and readable (`Rule 8.5` PNG verified).
-
----
 
 ### REQ-UI-2790: Type-Safe Sealed UI State Models for `ImportBackupTabsScreen` & `MapScreenWithTrack` (`ATT-6040`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -1565,19 +1606,16 @@
 - **Localization Parity**: `N/A - no new or modified UI strings` (`0` edits to `res/values*/strings*.xml`)
 - **Rationale**: `ImportBackupTabsScreen.kt` (`1,513` LoC) manages mutually exclusive restore, cloud-info, and pre-import tuning popups via `18` scattered `remember` booleans/nullables (`4` identical restore `AlertDialog`s, `3` cloud info `AlertDialog`s, `5` active + `1` dead `pendingSingleLegacyUri` `PreImportTuningBottomSheet` blocks), while `MapScreenWithTrack.kt` (`865` LoC) clears `5` mutually exclusive `rememberSaveable` IDs manually across `8` sites with a latent priority mismatch between `sheetPeekHeight` and `sheetContent`.
 - **Description**:
-  1. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.1`)*:
-     - `ImportBackupTabsScreen` SHALL model the `4` destructive full-restore confirmation `AlertDialog`s via a `sealed interface PendingRestoreSource` (`LocalFile(uri)`, `AutomaticLocalBackup`, `Dropbox`, `GoogleDrive`) rendered by one parameterized `AlertDialog`.
-     - `ImportBackupTabsScreen` SHALL model the `3` cloud informational `AlertDialog`s via a `sealed interface CloudInfoDialog` (`DropboxDisconnected`, `GoogleDriveDisconnected`, `NoCloudConnected`) rendered by one parameterized `AlertDialog`, updating `isDropboxConnected` and `isGoogleDriveConnected` `remember` keys to observe that state (`REQ-MIG-036.13`).
-     - `ImportBackupTabsScreen` SHALL model the `5` active `PreImportTuningBottomSheet` triggers via a `sealed interface PendingImportSource` (`DropboxBulk(format)`, `LegacyFiles(uris, format)`, `FitFiles(uris)`, `StravaArchive(uri)`, `Directory(uri, format)`), preserving `showStravaUploadOption = false` on `StravaArchive`, single-file `importLegacyFile` vs multi-file `importWorkoutFiles` dispatch on `LegacyFiles`, and pre-picker SAF launcher format holders (`pendingSingleLegacyFormat`, `pendingDirectoryFormat`) for async `rememberLauncherForActivityResult` callbacks (`REQ-UI-293`, `REQ-UI-362`).
-     - Dead `pendingSingleLegacyUri` state and its unreachable `PreImportTuningBottomSheet` branch SHALL be removed.
-     - Once `ImportBackupTabsScreen.kt` shrinks `<= 1,500` LoC, `ArchitectureConformanceContractTest.MAX_MONOLITH_FILE_LOC_BASELINE` MUST remove `ImportBackupTabsScreen.kt` (`REQ-PRO-129.2`).
-  2. *Sealed `MapPeekSelection` with `Saver` & Unified Header Measurement in `MapScreenWithTrack.kt` (`REQ-UI-2790.2`)*:
-     - `MapScreenWithTrack` SHALL replace the `5` mutually exclusive `rememberSaveable` selection IDs (`selectedSegmentId`, `selectedRouteId`, `selectedClusterId`, `selectedClimbId`, `selectedLocationId`) and `8` manual multi-null reset blocks with a single `sealed interface MapPeekSelection` (`Segment(id)`, `Route(id)`, `Cluster(id)`, `Location(id)`, `Climb(id)`) stored via `rememberSaveable(stateSaver = MapPeekSelection.Saver)`.
-     - `MapPeekSelection.Saver` SHALL losslessly round-trip `null` and all `5` variants across configuration changes/process death while `LaunchedEffect(targetLocationId)` continues selecting `MapPeekSelection.Location(targetLocationId)` when `targetLocationId != null && targetLocationId > 0`.
-     - `MapScreenWithTrack` SHALL distinguish sheet-backed selections (`Segment`, `Route`, `Cluster`, `Location`) from `Climb` so `Climb` keeps `BottomSheetScaffold` hidden (`0.dp` peek) and renders modal `ClimbDetailSheet` *(superseded for `Climb` by `REQ-UI-2794` / `ATT-9553`, which promotes `Climb` to `isSheetBacked = true` via `ClimbOnMapScreen`)*, while sheet-backed selections dispatch `sheetPeekHeight` and `sheetContent` from a single exhaustive `when (peekSelection)` without priority mismatch.
-     - `MapScreenWithTrack` SHALL replace `3` separate `measured*HeaderHeight` states with a single `measuredHeaderHeight` keyed via `remember(peekSelection)` (`REQ-UI-221`) while preserving `editingLocation`/`previewRadius` coexistence with `Location`, location-peek expansion lock (`confirmValueChange` rejecting `SheetValue.Expanded` & `sheetSwipeEnabled = false`, `REQ-UI-238`), and `BackHandler`.
-  3. *Preserved Signatures & Invariants (`REQ-UI-2790.3`)*:
-     - Public signatures of `ImportBackupTabsScreen`, `PreImportTuningBottomSheet`, and `MapScreenWithTrack` MUST remain unchanged; `showMappingDialog` (`MappingRequired` flow) and `activeInteraction` (`ClusterNamingDialog`) remain intact; `0` `strings*.xml` edits and `0` visual/behavioral regressions.
+  1. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.1`)*: `ImportBackupTabsScreen` SHALL model the `4` destructive full-restore confirmation `AlertDialog`s via a `sealed interface PendingRestoreSource` (`LocalFile(uri)`, `AutomaticLocalBackup`, `Dropbox`, `GoogleDrive`) rendered by one parameterized `AlertDialog`.
+  2. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.2`)*: `ImportBackupTabsScreen` SHALL model the `3` cloud informational `AlertDialog`s via a `sealed interface CloudInfoDialog` (`DropboxDisconnected`, `GoogleDriveDisconnected`, `NoCloudConnected`) rendered by one parameterized `AlertDialog`, updating `isDropboxConnected` and `isGoogleDriveConnected` `remember` keys to observe that state (`REQ-MIG-036.13`).
+  3. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.3`)*: `ImportBackupTabsScreen` SHALL model the `5` active `PreImportTuningBottomSheet` triggers via a `sealed interface PendingImportSource` (`DropboxBulk(format)`, `LegacyFiles(uris, format)`, `FitFiles(uris)`, `StravaArchive(uri)`, `Directory(uri, format)`), preserving `showStravaUploadOption = false` on `StravaArchive`, single-file `importLegacyFile` vs multi-file `importWorkoutFiles` dispatch on `LegacyFiles`, and pre-picker SAF launcher format holders (`pendingSingleLegacyFormat`, `pendingDirectoryFormat`) for async `rememberLauncherForActivityResult` callbacks (`REQ-UI-293`, `REQ-UI-362`).
+  4. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.4`)*: Dead `pendingSingleLegacyUri` state and its unreachable `PreImportTuningBottomSheet` branch SHALL be removed.
+  5. *Sealed Dialog & Pre-Import States in `ImportBackupTabsScreen.kt` (`REQ-UI-2790.5`)*: Once `ImportBackupTabsScreen.kt` is decomposed into cohesive modular components, `ImportBackupTabsScreen.kt` SHALL be removed from the monolith exemption baseline (`REQ-PRO-129.2`).
+  6. *Sealed `MapPeekSelection` with `Saver` & Unified Header Measurement in `MapScreenWithTrack.kt` (`REQ-UI-2790.6`)*: `MapScreenWithTrack` SHALL replace the `5` mutually exclusive configuration-change-preserving state selection IDs (`selectedSegmentId`, `selectedRouteId`, `selectedClusterId`, `selectedClimbId`, `selectedLocationId`) and `8` manual multi-null reset blocks with a single `sealed interface MapPeekSelection` (`Segment(id)`, `Route(id)`, `Cluster(id)`, `Location(id)`, `Climb(id)`) stored via configuration-change-preserving state.
+  7. *Sealed `MapPeekSelection` with `Saver` & Unified Header Measurement in `MapScreenWithTrack.kt` (`REQ-UI-2790.7`)*: `MapPeekSelection.Saver` SHALL losslessly round-trip `null` and all `5` variants across configuration changes/process death while lifecycle-bound side effect continues selecting `MapPeekSelection.Location(targetLocationId)` when `targetLocationId != null && targetLocationId > 0`.
+  8. *Sealed `MapPeekSelection` with `Saver` & Unified Header Measurement in `MapScreenWithTrack.kt` (`REQ-UI-2790.8`)*: `MapScreenWithTrack` SHALL distinguish sheet-backed selections (`Segment`, `Route`, `Cluster`, `Location`) from `Climb` so `Climb` keeps `BottomSheetScaffold` hidden (`0.dp` peek) and renders modal `ClimbDetailSheet` *(superseded for `Climb` by `REQ-UI-2794` / `ATT-9553`, which promotes `Climb` to `isSheetBacked = true` via `ClimbOnMapScreen`)*, while sheet-backed selections dispatch `sheetPeekHeight` and `sheetContent` from a single exhaustive `when (peekSelection)` without priority mismatch.
+  9. *Sealed `MapPeekSelection` with `Saver` & Unified Header Measurement in `MapScreenWithTrack.kt` (`REQ-UI-2790.9`)*: `MapScreenWithTrack` SHALL replace `3` separate `measured*HeaderHeight` states with a single `measuredHeaderHeight` keyed via `remember(peekSelection)` (`REQ-UI-221`) while preserving `editingLocation`/`previewRadius` coexistence with `Location`, location-peek expansion lock (`confirmValueChange` rejecting `SheetValue.Expanded` & `sheetSwipeEnabled = false`, `REQ-UI-238`), and `BackHandler`.
+  10. *Preserved Signatures & Invariants (`REQ-UI-2790.10`)*: Public signatures of `ImportBackupTabsScreen`, `PreImportTuningBottomSheet`, and `MapScreenWithTrack` MUST remain unchanged; `showMappingDialog` (`MappingRequired` flow) and `activeInteraction` (`ClusterNamingDialog`) remain intact; `0` `strings*.xml` edits and `0` visual/behavioral regressions.
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* `ImportBackupTabsScreen`, *When* local/auto/Dropbox/GoogleDrive restore, disconnected/no-cloud notice, or FIT/TCX/GPX/folder/Dropbox/Strava pre-import tuning is triggered, *Then* exactly one `AlertDialog` or `PreImportTuningBottomSheet` renders from `PendingRestoreSource`/`CloudInfoDialog`/`PendingImportSource` with `showStravaUploadOption = false` for Strava, `pendingSingleLegacyUri` absent, `isDropboxConnected`/`isGoogleDriveConnected` keys refreshing, and `ImportBackupTabsScreen.kt <= 1,500` LoC.
@@ -1585,128 +1623,6 @@
 • *Given* behavioral Compose (`createComposeRule()`) and `MapPeekSelection.Saver` unit tests plus existing migration/map/build contract suites, *When* executed, *Then* 100% pass with `0` reflection-only UI stubs (`REQ-PRO-132`) and `0` `src/main` test reads (`REQ-PRO-049.1`).
 
 **Invariants**: Public composable signatures preserved; `REQ-MIG-036.13`, `REQ-UI-221`, `REQ-UI-238`, `REQ-UI-293`, `REQ-UI-322`, `REQ-UI-362`, `REQ-MAP-059` contracts intact; `ImportBackupTabsScreen.kt` ratcheted out of `MAX_MONOLITH_FILE_LOC_BASELINE`; `0` `strings*.xml` edits; `0` Compose snapshot writes during composition (`Rule 66`).
-
----
-
-### REQ-UI-2791: PMC Chart Box-to-Curve Visual Mapping, Zero-Baseline CTL Area Fill, Rounded Y-Axis Ticks & Unclipped Readiness Badges (`ATT-9357`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2791`
-- **System Requirement(s)**: Derived (SW-only — Compose UI presentation refinement of `REQ-UI-401.3` / `REQ-UI-495`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `PerformanceManagementChartCard.kt`, `AthleteProfileScreen.kt`, `AthleteMetricsPlotMath.kt`
-- **Localization Parity**: `N/A - 0 new strings (reuses existing ATT-5678 trademark-free 9-locale athlete_profile_pmc_* strings)`
-- **Rationale**: Physical Pixel 10 inspection (`ATT-9357`, `pixel10_screen.png`) of **Fitness & Physiologie -> Fitness & Ermüdung** revealed that `Form (Balance)`'s border used `PmcOptimalBlue` instead of its amber curve color `PmcTsbAmber` while Row 2 non-plotted KPIs (`ACWR`, `7T-Steigerung`) collided with `PmcAtlMagenta`/`PmcCtlBlue`, `Optimaler Aufbau` clipped to `Optimaler Auf...`, the blue CTL area fill shaded negative territory down to `-26`, Y-axis ticks rendered raw `30 / 2 / -26` with an adjacent duplicate zero line, and `ACWR` used `Locale.getDefault()` instead of `currentLocale`. Additionally, `AthleteProfileScreen.kt` sat at its exact `1,975 / 1,975` LoC monolith ceiling (`ArchitectureConformanceContractTest.kt:125`).
-- **Description**:
-  1. *Unambiguous Box-to-Curve Mapping, Uniform Colored Borders & Legend (`REQ-UI-2791.1`, refined by `ATT-9558`)*:
-     - Row 1 plotted KPI cards in `PerformanceManagementChartCard` (`Fitness (42d)` -> `TTColor.PmcCtlBlue`, `Ermüdung (7d)` -> `TTColor.PmcAtlMagenta`, `Form (Balance)` -> `TTColor.PmcTsbAmber`) SHALL anchor their uniform all-around card borders (`1.5.dp` `BorderStroke` at `0.85f` alpha, without any thick top-only accent bar — `ATT-9558`) strictly to their exact chart curve colors, while styling `Form (Balance)`'s semantic readiness zone text (`TsbReadinessZone`: `PmcFreshGreen`, `onSurfaceVariant`, `PmcOptimalBlue`, `error`) independently on its status line so readiness semantics MUST NEVER hijack the curve identity border.
-     - Row 2 non-plotted derived KPIs (`ACWR`, `7T-Steigerung`) SHALL use thin neutral card borders (`1.dp`, `MaterialTheme.colorScheme.outlineVariant` at `0.55f` alpha) to preserve clear visual distinction and prevent color collision with `PmcCtlBlue` and `PmcAtlMagenta`, keeping semantic status coloring strictly on their status text/badge.
-     - `PerformanceManagementChartCard` SHALL render a compact horizontal curve legend pairing each curve swatch (`PmcCtlBlue`, `PmcAtlMagenta`, `PmcTsbAmber`) with the existing `ATT-5678` trademark-free 9-locale labels (`athlete_profile_pmc_ctl_label`, `athlete_profile_pmc_atl_label`, `athlete_profile_pmc_tsb_label`).
-  2. *Unclipped Multi-Line Readiness Badge & Uniform Row Heights (`REQ-UI-2791.2`)*:
-     - `PmcStatBadge` SHALL allow its readiness/status `badgeText` to wrap cleanly up to `2` lines (`maxLines = 2`, `softWrap = true`, `overflow = TextOverflow.Ellipsis`) so multi-word localized readiness labels (specifically DE `Optimaler Aufbau`, ES `Sobrecarga óptima`, FR `Surcharge optimale`, IT `Sovraccarico ottimale`) render without ellipsis clipping on 3-column mobile viewports (`360–412 dp`), while maintaining uniform aligned card heights via `Modifier.height(IntrinsicSize.Min)` and `Modifier.fillMaxHeight()` (`REQ-UI-495`).
-  3. *CTL Area Fill Clamped to Zero Baseline `zeroY` (`REQ-UI-2791.3`)*:
-     - `PerformanceManagementChartCanvas` SHALL compute the clamped zero baseline `zeroY = (topPad + plotH * (1f - ((0.0 - yMin) / yRange).toFloat())).coerceIn(topPad, topPad + plotH)` (`topPad + plotH` only when `yMin >= 0`) and SHALL anchor both the CTL `fillPath` closing edge and its vertical gradient `endY = zeroY`, producing zero pale-blue CTL shading below `0` whenever `CTL = 0` and `yMin < 0`.
-  4. *Clean Rounded Y-Axis Bounds & Explicit `0` Tick (`REQ-UI-2791.4`)*:
-     - `AthleteMetricsPlotMath` SHALL provide a pure deterministic helper (`computePmcYAxisScale`) returning rounded Y-axis bounds and clean human-readable tick increments (`5, 10, 15, 20, 25, 50, ...` scaled by powers of 10) that explicitly include `0` whenever data spans or touches zero, rendering `0` once as an emphasized labeled gridline and eliminating arbitrary ticks (`30 / 2 / -26`) and adjacent duplicate zero lines.
-  5. *`currentLocale` Decimal Formatting Parity for `ACWR` (`REQ-UI-2791.5`)*:
-     - `PerformanceManagementChartCard` SHALL format `pmcSummary.currentAcwr` using `currentLocale` (`LocalConfiguration.current.locales[0]`, `"%.2f"`) matching CTL/ATL/TSB formatting (`0` `Locale.US` or `Locale.getDefault()` drift in `PerformanceManagementChartCard`).
-  6. *Modular Extraction & Monolith Ceiling Compliance (`REQ-UI-2791.6`)*:
-     - `PerformanceManagementChartCard`, `PmcStatBadge`, and `PerformanceManagementChartCanvas` SHALL be extracted into sibling `PerformanceManagementChartCard.kt` (`<= 1,500` LoC), keeping `AthleteProfileScreen.kt` cleanly within `(1500, 1975]` LoC (`ArchitectureConformanceContractTest.kt:125, :517`) with Banister/Coggan `TSB_t = CTL_{t-1} - ATL_{t-1}` (`PowerPhysiologyCalculator.kt`) and `ATT-9360` (`ACWR` `CTL >= 15` gate / Tier-4 `sRPE`) untouched and `0` new string keys.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* **Fitness & Physiologie -> Fitness & Ermüdung** with populated PMC data (including `TsbReadinessZone.OPTIMAL_OVERLOAD`), *When* `PerformanceManagementChartCard` renders, *Then* Row 1 cards (`Fitness (42d)`, `Ermüdung (7d)`, `Form (Balance)`) display uniform colored all-around borders (`1.5.dp`, no top-only bar) matching `PmcCtlBlue`, `PmcAtlMagenta`, and `PmcTsbAmber` alongside a compact 3-curve legend, while `ACWR` and `7T-Steigerung` use thin neutral borders with semantic status text only.
-  • *Given* a German (`de-DE`) mobile viewport (`360 dp`) with `Form (Balance)` in `OPTIMAL_OVERLOAD` (`Optimaler Aufbau`), *When* rendered, *Then* `Optimaler Aufbau` displays completely without ellipsis truncation (`hasVisualOverflow == false`), `ACWR` formats with a comma decimal separator via `currentLocale`, and all Row 1 cards maintain equal aligned heights.
-  • *Given* a PMC series containing `CTL = 0` days alongside negative `TSB` values (e.g. `-21` to `+25`), *When* `PerformanceManagementChartCanvas` draws the chart, *Then* Y-axis ticks use clean rounded multiples explicitly including a single labeled `0` line (no duplicate zero line) and the CTL blue area fill closes at `zeroY` leaving negative territory unshaded.
-  • *Given* Light and Dark/AMOLED rendered Compose screenshots (`Rule 8.5`), *When* inspected via `read_file`, *Then* all curves, swatches, legend, Y-axis ticks, and localized badges render cleanly with zero clipping, overlap, or theme contrast regressions.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-401` (`REQ-UI-401.3`/`.4`) and `REQ-UI-495` (`TST-UI-364`, `TST-UI-495`) targeting `AthleteProfileScreen.kt`, `PerformanceManagementChartCard.kt`, and `AthleteMetricsPlotMath.kt`.
-  2. *Historical Origin & Commit Trace*: `ATT-3859` introduced PMC UI; `ATT-5678` replaced proprietary Peaksware trademarks across all 9 locales; `ATT-4927` (`REQ-UI-495`) added `IntrinsicSize.Min` uniform heights & dedicated `selectedPmcTimeRange`.
-  3. *Root Reason for Existing Formulation*: Original `PmcStatBadge` shared one `accentColor` for both border and status text and anchored CTL fill to `topPad + plotH`, assuming positive series without sparse zero-CTL / negative-TSB onset periods.
-  4. *Preservation of Core Invariants*: Preserves Banister/Coggan `TSB_t = CTL_{t-1} - ATL_{t-1}` (`PowerPhysiologyCalculator.kt` untouched), `ATT-9360` out-of-scope isolation, `ATT-5678` trademark-free 9-locale strings (`0` new keys), `IntrinsicSize.Min` + `fillMaxHeight()` uniform heights, `CompactSelectorPill` time-range selector, `AthleteProfileScreen.kt` within `(1500, 1975]` LoC, and `HrvRampTestScreenTest` `AthleteProfileScreenKt` symbol.
-
----
-
-### REQ-UI-2792: PMC ACWR Low-CTL Building-Base Card Presentation & 9-Locale Trademark-Free Parity (`ATT-9360`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2792`
-- **System Requirement(s)**: Derived (SW-only — Compose UI & 9-locale string refinement of `REQ-UI-401.1`/`.3`/`.4` & `REQ-UI-2791`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `PerformanceManagementChartCard.kt`, `values*/strings.xml`
-- **Localization Parity**: `9/9 locales (EN, DE, ES, FR, IT, JA, NL, PL, PT) — athlete_profile_pmc_acwr_building_base`
-- **Rationale**: When `PowerPhysiologyCalculator` gates `ACWR` below `MIN_CTL_FOR_ACWR = 15.0` (`REQ-WKO-039.1`), athletes with active workout history must see a calm, informative neutral hint (*Building base* / *Aufbauphase*) alongside `'—'` rather than a blank sub-label or false red *Risikobereich* alarm (`ATT-9360`).
-- **Description**:
-  1. *Neutral Building-Base ACWR Presentation (`REQ-UI-2792.1`)*: In `PerformanceManagementChartCard.kt`, when `pmcSummary.currentAcwr == null && (pmcSummary.dailyPoints.isNotEmpty() || pmcPlotPoints.isNotEmpty())`, the Row 2 ACWR `PmcStatBadge` SHALL remain visible, display `"—"` as `valueText`, display `stringResource(R.string.athlete_profile_pmc_acwr_building_base)` as `badgeText`, and style neutrally with `MaterialTheme.colorScheme.onSurfaceVariant` text and neutral `MaterialTheme.colorScheme.outlineVariant` border (MUST NEVER display red `error` or *Risikobereich* styling). When both `pmcSummary.dailyPoints` and `pmcPlotPoints` are empty, `valueText` SHALL be `"—"` and `badgeText` SHALL be `null`. When `pmcSummary.currentAcwr != null` (`CTL >= 15.0`), `currentLocale` `"%.2f"` formatting and semantic `AcwrZone` text coloring (`REQ-UI-2791.1`/`.5`) SHALL remain intact.
-  2. *9-Locale Trademark-Free String Parity (`REQ-UI-2792.2`)*: `athlete_profile_pmc_acwr_building_base` SHALL be defined and non-blank across all 9 supported locales in `app/src/main/res/values*/strings.xml` (`EN`: `Building base`, `DE`: `Aufbauphase`, `ES`: `Creando base`, `FR`: `Construction de base`, `IT`: `Costruzione base`, `JA`: `ベース構築中`, `NL`: `Basis opbouwen`, `PL`: `Budowanie bazy`, `PT`: `Construção de base`), with 100% parity verified by `TranslationParityTest` and `AthleteProfileContractAndLocalizationTest` (18 `athlete_profile_pmc_*` keys).
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `pmcSummary.currentAcwr == null` with populated workout history (`pmcSummary.dailyPoints.isNotEmpty() || pmcPlotPoints.isNotEmpty()`, `CTL < 15.0`), *When* `PerformanceManagementChartCard` renders, *Then* the ACWR card displays `"—"` and localized `athlete_profile_pmc_acwr_building_base` (DE: `Aufbauphase`, EN: `Building base`) in neutral styling without red warning text or truncation.
-  • *Given* completely empty PMC history (`dailyPoints.isEmpty() && pmcPlotPoints.isEmpty()`), *When* `PerformanceManagementChartCard` renders, *Then* the ACWR card displays `"—"` with no building-base hint (`badgeText == null`).
-  • *Given* all 9 supported locale `strings.xml` files, *When* `TranslationParityTest` and `AthleteProfileContractAndLocalizationTest` run, *Then* `athlete_profile_pmc_acwr_building_base` passes with 100% 9-locale parity (`EN, DE, ES, FR, IT, JA, NL, PL, PT`).
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-401` (`REQ-UI-401.1`/`.3`/`.4`) and `REQ-UI-2791` targeting `PerformanceManagementChartCard.kt` and `values*/strings.xml`.
-  2. *Historical Origin & Commit Trace*: `ATT-3859` (`dc62bb3c`) introduced PMC ACWR card & 17 `athlete_profile_pmc_*` strings; `ATT-5678` made PMC labels trademark-free; `ATT-9357` extracted `PerformanceManagementChartCard.kt` with neutral Row 2 borders and `currentLocale` formatting.
-  3. *Root Reason for Existing Formulation*: Previously `currentAcwrZone == null` unconditionally mapped to `acwrZoneText = null` because `acwr` was only `null` when `ctl <= 0.01` (empty history).
-  4. *Preservation of Core Invariants*: Preserves `ATT-9357` Row 1 curve swatches/legend, Row 2 neutral `outlineVariant` borders, `IntrinsicSize.Min` uniform row heights, `currentLocale` formatting, `AthleteProfileScreen.kt` (`1,596/1,975` LoC untouched), and `ATT-5678` trademark-free 9-locale strings.
-
-### REQ-UI-2793: ElevationProfile Canvas Hoisting, MapState Decoupling & Shared Base OkHttpClient (`ATT-6037`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2793`
-- **System Requirement(s)**: Derived (SW-only — Compose draw-pass & recomposition performance refinement of `REQ-UI-326`, `REQ-MAP-051`, `REQ-MAP-052`, plus app-wide HTTP connection-pool sharing)
-- **Priority**: Medium
-- **Type**: Non-Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `ElevationProfile.kt`, `ElevationProfileDrawHelpers.kt`, `MapScreenWithTrack.kt`, `MapContentScope.kt`, `ATrainingTrackerMap.kt`, `TrackingViewModel.kt`, `SensorGridScreen.kt`, `TrackingElevationProfileSection.kt`, `TrackingTabGridContent.kt`, `AppHttpClient.kt`, `StravaHelper.kt`, `StravaAuthRepository.kt`, `StravaDataPurgeManager.kt`, `StravaUploader.kt`, `SegmentsRepository.kt`, `RoutesRepository.kt`, `ElevationService.kt`, `GoogleDriveClient.kt`
-- **Localization Parity**: `N/A - 0 new or modified UI strings`
-- **Rationale**: Eliminates per-frame `Paint`/`Path`/`PathEffect` and $O(n)$ summit-scan allocations in `ElevationProfile`, stops `MapScreenWithTrack`, `ATrainingTrackerMap`/`MapContentScopeImpl`, and `SensorGridScreen` from recomposing on 1-Hz GPS updates via unremembered `MutableStateFlow` / composition-time `mutableStateListOf` mutation / `_uiState` copy-back, and shares OkHttp's `ConnectionPool` and `Dispatcher` app-wide without regressing service-specific timeouts or test injections (`ATT-6037`).
-- **Description**:
-  1. *ElevationProfile Canvas Allocation Hoisting & Coalesced Color Runs (`REQ-UI-2793.1`)*: `ElevationProfile.kt` and `ElevationProfileDrawHelpers.kt` SHALL precompute per-climb summit and span bounds via `remember(climbs)` (`precomputeClimbDrawData`), hoist a 6-category `ClimbCategory` `Paint` cache via `remember(density, colorScheme)` (`buildClimbBadgePaintCache`), hoist a single reusable `Path` (`remember { Path() }`) and `PathEffect`, and draw visible fill polygons coalesced per contiguous color run (`drawElevationSegmentsCoalesced`) followed by crisp top stroke segments. `MapScreenWithTrack.kt` SHALL forward `viewModel.currentLocation` directly to `ATrainingTrackerMap` without collecting `currentLocation` at top level or instantiating a fresh `MutableStateFlow` per recomposition, and `MapContentScopeImpl` (`MapContentScope.kt`) SHALL back its synchronously collected DSL lists with plain `mutableListOf` (`Rule 66`), return a monotonic `contentRevision: Long` from `collect()` passed into `Render(currentZoom, contentRevision)` (preventing Compose Strong Skipping from freezing layer updates at constant zoom), and pass `scope.markers.toList()` to `MapBoundsController`.
-  2. *True `mapState` Decoupling in `TrackingViewModel` & `SensorGridScreen` (`REQ-UI-2793.2`)*: `TrackingViewModel.observeMapState()` SHALL update strictly `_mapState.value` without copying 12 map fields back into `_uiState`, and `loadSensorFieldStates()` SHALL NOT pull volatile `_mapState.value` fields into `TrackingScreenState`. `TrackingTabGridContent` SHALL pass `mapStateFlow = viewModel.mapState` to `SensorGridScreen` without collecting it at the parent scope. `SensorGridScreen` SHALL collect `mapStateFlow` strictly inside `TrackingMapContainer` (`collectAsStateWithLifecycle`) and collect `currentLocationFlow` plus distinct `activeNavigatedRoute` strictly inside `TrackingElevationProfileSection` when `showElevationProfile == true`, preserving `TrackingScreenState` backward-compatible defaults (`REQ-UI-326`) and `SensorGridScreen.kt <= 1,953` LoC.
-  3. *App-Wide Shared Base `OkHttpClient` (`REQ-UI-2793.3`)*: `AppHttpClient` (`com.atrainingtracker.trainingtracker.util`) SHALL provide a singleton `shared: OkHttpClient` and `newBuilder(): OkHttpClient.Builder`. All 9 default production HTTP sites (`StravaAuthRepository`, `StravaDataPurgeManager`, `StravaUploader`, `SegmentsRepository` ×3, `RoutesRepository` ×3) SHALL use `AppHttpClient.shared`, and all 3 custom-timeout sites (`StravaHelper` 15/15/20 s, `ElevationService` 5/5/5 s, `GoogleDriveClient` 30/60/60 s) SHALL derive via `AppHttpClient.newBuilder()` sharing the base `ConnectionPool` and `Dispatcher` while preserving custom timeouts and test constructor/setter injections.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `ElevationProfile` with climbs and 600 segments across 3 contiguous slope-color bands, *When* redrawing during zoom/pan/scrubbing, *Then* `precomputeClimbDrawData` and `buildClimbBadgePaintCache` avoid per-frame scans/`Paint` allocations, `drawElevationSegmentsCoalesced` reuses one `Path` emitting 3 coalesced fills, and `MapScreenWithTrack` does not recompose on `currentLocation` emissions.
-  • *Given* `TrackingViewModel` and `SensorGridScreen` with active `mapStateFlow` and `currentLocationFlow`, *When* 1-Hz GPS speed, bearing, track, or location ticks emit, *Then* `viewModel.mapState` updates immediately while `viewModel.uiState` remains referentially unchanged (`===`) and `SensorGridScreen` sensor tiles incur zero host recompositions.
-  • *Given* all production default and custom-timeout HTTP clients, *When* instantiated with default parameters, *Then* all clients share `AppHttpClient.shared`'s `ConnectionPool` and `Dispatcher` while preserving custom timeouts (`StravaHelper`, `ElevationService`, `GoogleDriveClient`) and test injections (`StravaHelper.httpClient`, `ElevationService`, `GoogleDriveClient`, `StravaUploader`).
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-326` (*Tracking Map Recomposition Boundary Isolation*, `ATT-2944`), `REQ-MAP-051`, and `REQ-MAP-052` targeting `ElevationProfile.kt`, `MapScreenWithTrack.kt`, `TrackingViewModel.kt`, `SensorGridScreen.kt`, `TrackingTabGridContent.kt`, and all production `OkHttpClient` sites.
-  2. *Historical Origin & Commit Trace*: `ATT-2944` introduced `_mapState` but retained `_uiState` copy-back for legacy readers; `ATT-3775` added speed/bearing assertions on `uiState`; `ATT-6033` Round 1–3 code reviews verified all 12 `OkHttpClient` sites and timeout/injection fences.
-  3. *Root Reason for Existing Formulation*: Copy-back kept `SensorGridScreen` working prior to migrating it to `mapStateFlow`; individual repositories instantiated `OkHttpClient()` locally before a shared app-level base client existed.
-  4. *Preservation of Core Invariants*: Preserves `TrackingScreenState` defaults (`TrackingMapIsolationContractTest`, `InterfaceSignatureDriftContractTest`), `SensorGridScreen.kt <= 1,953` LoC & `ElevationProfile.kt <= 1,500` LoC (`ArchitectureConformanceContractTest`), `Rule 66` `SegmentIndexHolder`, custom HTTP timeouts, test injections, and 0 string modifications.
-
----
-
-### REQ-UI-2794: MapScreenWithTrack Compact Sheet-Backed Climb Peek Header (`ATT-9553`) [Verified]
-- **Target Release**: `V5.0.0`
-- **Tests**: `TST-UI-2794`
-- **System Requirement(s)**: Derived (SW-only — Compose bottom-sheet UX refinement of `REQ-UI-221`, `REQ-UI-333`, `REQ-MAP-064.4`, and `REQ-UI-2790.2`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, Integration
-- **Implementation**: `MapScreenWithTrack.kt`, `BottomSheetDesign.kt`, `MapPeekSelectionSaverAndUiComposeTest.kt`, `BottomSheetVisualContractTest.kt`
-- **Localization Parity**: `N/A - 0 new or modified UI strings`
-- **Rationale**: Observed during PO acceptance review of `ATT-6040` on Pixel 10 (`sprint/2026-11-21_01_Früh`): tapping a Climb overlay on `MapScreenWithTrack` immediately opened `ClimbDetailSheet` as a fullscreen modal sheet (`EntityDetailSheetScaffold` with `skipPartiallyExpanded = true`) because `MapPeekSelection.Climb` overrode `isSheetBacked = false`, breaking visual and interaction parity with Routes (`RouteOnMapScreen`) and Segments (`SegmentOnMapScreen`).
-- **Description**:
-  1. *Sheet-Backed `MapPeekSelection.Climb` & Standardized Peek Token (`REQ-UI-2794.1`)*:
-     - `MapPeekSelection.Climb` in `MapScreenWithTrack.kt` SHALL inherit `isSheetBacked = true` identically to `Segment`, `Route`, `Cluster`, and `Location` (`MapPeekSelection.Saver` round-trip and `StateRestorationTester` survival preserved for all 5 variants).
-     - `BottomSheetDesign` (`BottomSheetDesign.kt`) SHALL declare `PeekHeightClimb: Dp = 192.dp` as the calibrated baseline framing `ClimbHeader` and the 3-row `ClimbDetails` until dynamic header measurement completes (`REQ-UI-221`).
-     - `MapScreenWithTrack` SHALL compute `sheetPeekHeight` for `MapPeekSelection.Climb` as `(measuredHeaderHeight ?: BottomSheetDesign.PeekHeightClimb) + navBarHeight` when the selected climb exists in `uiState.climbs` (falling back to `0.dp` if absent/layer-hidden) and SHALL render `key(selection.id) { ClimbOnMapScreen(climb = selectedClimb, bSportType = uiState.bSportType, modifier = Modifier.fillMaxSize(), useStatusBarsPadding = false, onHeaderHeightMeasured = { measuredHeaderHeight = it }) }` inside `BottomSheetScaffold`'s `sheetContent` instead of launching the fullscreen modal `ClimbDetailSheet`.
-  2. *On-Demand Expansion, Swipe-to-Hide & Back Dismissal (`REQ-UI-2794.2`)*:
-     - Tapping a Climb on `MapScreenWithTrack` SHALL open `BottomSheetScaffold` strictly to `SheetValue.PartiallyExpanded` showing only the compact peek header (`MinimumDragHandle`, `ClimbHeader`, `ClimbDetails`) while keeping the map canvas and top navigation/layer controls unobstructed.
-     - Swiping up SHALL expand the sheet to `SheetValue.Expanded`, revealing the full `ClimbOnMapScreen` (focused climb map with start/summit markers, floating Share button, zoom/scrub toolbar, and normalized `ElevationProfile`).
-     - Manually swiping/hiding the bottom sheet to `SheetValue.Hidden`, tapping the background map (`onMapClick`), or pressing the system Back button (`BackHandler`) SHALL clear `peekSelection = null` cleanly so `BackHandler` releases and the same Climb can be re-selected immediately.
-  3. *Preserved Signatures & Modal `ClimbDetailSheet` Reuse (`REQ-UI-2794.3`)*:
-     - Public 5-parameter signature of `MapScreenWithTrack` SHALL remain unchanged (`InterfaceSignatureDriftContractTest`), `MapScreenWithTrack.kt` SHALL stay `<= 1,500` LoC (`ArchitectureConformanceContractTest`), and `ClimbDetailSheet` (`ClimbDetailSheet.kt`) SHALL remain intact for modal climb popups from `RouteOnMapScreen`.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `MapScreenWithTrack` with `GeneralMapLayer.CLIMBS` enabled and a Climb selected (`MapPeekSelection.Climb`), *When* the screen renders, *Then* `BottomSheetScaffold` rests at `SheetValue.PartiallyExpanded` (NOT fullscreen), `measuredHeaderHeight` reports the compact header height (`100..280 dp`), the Climb title/category/metrics render in the lower portion of the viewport, and zero modal `EntityDetailSheetScaffold` close button exists.
-  • *Given* a peeked Climb on `MapScreenWithTrack`, *When* the user expands the sheet to `SheetValue.Expanded`, *Then* the header moves to the top of the viewport and full `ClimbOnMapScreen` details (focused climb map, Share action, and `ElevationProfile`) become visible.
-  • *Given* a peeked or expanded Climb on `MapScreenWithTrack`, *When* the user hides/swipes the sheet to `SheetValue.Hidden`, taps the map, or presses Back, *Then* `MapPeekSelection.Climb` is cleared to `null` and the Climb header unmounts cleanly while remaining on `MapScreenWithTrack`.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-2790.2` (`ATT-6040`), `REQ-MAP-064.4`, `REQ-UI-221`, and `REQ-UI-333`, targeting `MapScreenWithTrack.kt` and `BottomSheetDesign.kt`.
-  2. *Historical Origin & Commit Trace*: `REQ-MAP-064.4` wired `ClimbDetailSheet` directly on `MapScreenWithTrack`; `ATT-6040` (`REQ-UI-2790.2`) consolidated the 5 map selection IDs into `MapPeekSelection` while intentionally preserving the pre-existing `isSheetBacked = false` modal behavior for `Climb`.
-  3. *Root Reason for Existing Formulation*: `ClimbDetailSheet` existed earlier for `RouteOnMapScreen` and was initially reused on `MapScreenWithTrack` before `ClimbOnMapScreen` already supported `onHeaderHeightMeasured` and `useStatusBarsPadding = false`.
-  4. *Preservation of Core Invariants*: Preserves `ClimbDetailSheet` for `RouteOnMapScreen` (`ClimbDetailSheetContractTest`), `LiveClimbSheet` default `Expanded` cockpit presentation (`docs/design_guidelines.md §5.8`), `MapScreenWithTrack` public signature, `Location` expansion lock (`REQ-UI-238`), `MapScreenWithTrack.kt <= 1,500` LoC, `Rule 66` zero composition-time snapshot writes, and `0` string edits.
-
----
 
 ### REQ-UI-2801: Legacy UI Decommissioning Part 1 — Removal of Unreferenced Fragments, SettingsDialogFragment Wrappers & Pure Compose Dialog Hosting (`ATT-8129`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -1719,72 +1635,18 @@
 - **Localization Parity**: `N/A - 0 new or modified UI strings` (reuses existing 9-locale keys `gps_disabled_on_device`, `gps_goto_settings`, `Cancel`, `unfinished_workout_title*`, `start_new_workout`, `resume_workout`).
 - **Rationale**: Top-level and settings navigation in `ATrainingTrackerApp.kt` runs entirely on Jetpack Compose `NavHost` and native `ModalBottomSheet`, leaving 27 dead `*Fragment`/`*SettingsDialogFragment`/hybrid `DialogFragment` bridge files (`-2,431` LoC) and double-window `DialogFragment` wrappers around pure Compose dialogs (`EditDeviceFragmentFactory`, `StartOrResumeDialog`, `GPSDisabledDialog.java`).
 - **Description**:
-  1. *Excision of Unreferenced Screen Fragments, SettingsDialogFragments & Hybrid Bridges (`REQ-UI-2801.1`)*:
-     - Production sources under `app/src/main/java` SHALL physically remove all 13 unreferenced screen `*Fragment` classes (`PeriodsFragment`, `EquipmentFragment`, `RoutesFragment`, `WorkoutClustersFragment`, `TrackingTabsFragment`, `BackupRestoreFragment`, `StarredSegmentsFragment`, `DevicesTabbedContainerFragment`, `SportTypeListFragment`, `MapFragmentWithTrack`, `WorkoutSummariesTabbedFragment`, `ZoneSettingsFragment`, `WorkoutSummariesListFragment`), all 9 orphaned `*SettingsDialogFragment` subclasses (`Display`, `Dropbox`, `Export`, `GoogleDrive`, `Search`, `Strava`, `Units`, `ActivityTypeSelection`, `AdvancedTuning`), `AppBottomSheetDialogFragment`, `ActivityTypeSelectionHelper`, `EditDeviceFragmentFactory` / `ComposableEditDeviceDialogFragment`, `StartOrResumeInterface`, `GPSDisabledDialog.java`, and the `StartOrResumeDialog` `DialogFragment` class wrapper.
-  2. *`MainActivityWithNavigation` Cleanup (`REQ-UI-2801.2`)*:
-     - `MainActivityWithNavigation.kt` SHALL remove all dead Fragment/`SettingsDialogFragment` imports, dead legacy fields (`mFragment`, `mDrawerLayout`, `mStartAndNotResume`, `mAlreadyTriedToRequestDropboxToken`), dead `onSaveInstanceState` `putFragment`, and the `StartOrResumeInterface` supertype while preserving `showStartOrResumeDialog()`, `chooseStart()`, `chooseResume()`, `SelectedFragment`, `@JvmField` extras, `hardwareKeyInterceptor`, and `OnPreferenceStartScreenCallback`.
-  3. *Pure Compose State-Driven Dialog Hosting (`REQ-UI-2801.3`)*:
-     - `TrackingTabsScreen.kt` SHALL host `EditDeviceDialog` directly as a pure Compose sibling overlay driven by `rememberSaveable` `editingDeviceId` (zero `DialogFragment` double window) for both `TabNavigationEvent.EditDevice` and `ControlNavigation.ToEditDevice`.
-     - `MainActivityWithNavigation.kt` + `ATrainingTrackerApp.kt` (and `TrackingTabsScreen.kt` for `ControlNavigation.ShowRecoveryDialog`) SHALL host `StartOrResumeAlertDialog` and `GPSDisabledAlertDialog` directly as pure Compose dialogs driven by Compose state without `FragmentManager` or `DialogFragment`.
+  1. *Excision of Unreferenced Screen Fragments, SettingsDialogFragments & Hybrid Bridges (`REQ-UI-2801.1`)*: Production sources under `app/src/main/java` SHALL physically remove all 13 unreferenced screen `*Fragment` classes (`PeriodsFragment`, `EquipmentFragment`, `RoutesFragment`, `WorkoutClustersFragment`, `TrackingTabsFragment`, `BackupRestoreFragment`, `StarredSegmentsFragment`, `DevicesTabbedContainerFragment`, `SportTypeListFragment`, `MapFragmentWithTrack`, `WorkoutSummariesTabbedFragment`, `ZoneSettingsFragment`, `WorkoutSummariesListFragment`), all 9 orphaned `*SettingsDialogFragment` subclasses (`Display`, `Dropbox`, `Export`, `GoogleDrive`, `Search`, `Strava`, `Units`, `ActivityTypeSelection`, `AdvancedTuning`), `AppBottomSheetDialogFragment`, `ActivityTypeSelectionHelper`, `EditDeviceFragmentFactory` / `ComposableEditDeviceDialogFragment`, `StartOrResumeInterface`, `GPSDisabledDialog.java`, and the `StartOrResumeDialog` `DialogFragment` class wrapper.
+  2. *`MainActivityWithNavigation` Cleanup (`REQ-UI-2801.2`)*: `MainActivityWithNavigation.kt` SHALL remove all dead Fragment/`SettingsDialogFragment` imports, dead legacy fields (`mFragment`, `mDrawerLayout`, `mStartAndNotResume`, `mAlreadyTriedToRequestDropboxToken`), dead `onSaveInstanceState` `putFragment`, and the `StartOrResumeInterface` supertype while preserving `showStartOrResumeDialog()`, `chooseStart()`, `chooseResume()`, `SelectedFragment`, `@JvmField` extras, `hardwareKeyInterceptor`, and `OnPreferenceStartScreenCallback`.
+  3. *Pure Compose State-Driven Dialog Hosting (`REQ-UI-2801.3`)*: `TrackingTabsScreen.kt` SHALL host `EditDeviceDialog` directly as a pure Compose sibling overlay driven by configuration-change-preserving state `editingDeviceId` (zero `DialogFragment` double window) for both `TabNavigationEvent.EditDevice` and `ControlNavigation.ToEditDevice`.
+  4. *Pure Compose State-Driven Dialog Hosting (`REQ-UI-2801.4`)*: `MainActivityWithNavigation.kt` + `ATrainingTrackerApp.kt` (and `TrackingTabsScreen.kt` for `ControlNavigation.ShowRecoveryDialog`) SHALL host `StartOrResumeAlertDialog` and `GPSDisabledAlertDialog` directly as pure Compose dialogs driven by Compose state without `FragmentManager` or `DialogFragment`.
+
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `app/src/main/java`, *When* building and running unit/contract tests, *Then* all 27 excised files and the `StartOrResumeDialog` `DialogFragment` wrapper are absent from disk and classpath and `MainActivityWithNavigation` declares zero `mFragment`/`mDrawerLayout` fields or `StartOrResumeInterface` supertype.
   • *Given* `TrackingTabsScreen` and `ATrainingTrackerApp`, *When* editing a device, recovering an unfinished workout, or warning about disabled GPS, *Then* `EditDeviceDialog`, `StartOrResumeAlertDialog`, and `GPSDisabledAlertDialog` render directly as pure Compose dialogs with full callback parity and zero `DialogFragment` bridge.
+
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Consolidates `REQ-UI-149`, `REQ-UI-329`, `REQ-STB-012`, `REQ-PER-008`, `REQ-UI-2799` across `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `TrackingTabsScreen.kt`, `StartOrResumeDialog.kt`, and `GPSDisabledAlertDialog.kt`.
   2. *Preservation of Core Invariants*: Preserves `StartOrResumeDialogContent` forensic diagnosis UI & 9-locale parity, `GPSDisabledAlertDialog` `ACTION_LOCATION_SOURCE_SETTINGS` non-cancelable alert behavior, `EditDeviceDialog` rotation-safe draft staging (`ATT-8125`), `res/layout/` 9 active XMLs (`DeadCodeEliminationContractTest`), `ADR-001` `<= 120` `.java` bound, `SYSREQ-TRK-013` code grounding, and Pebble/classic fragments (`ATT-8130`).
-
-### REQ-UI-2802: Legacy UI & Package Decommissioning Part 2 — Deprecated Screens, Modular Zone Settings, Dead Branches, OpenCSV & Frozen Pebble Subsystem [Verified]
-- **Tests**: `TST-UI-2802`
-- **Tickets**: `ATT-8130`
-- **Priority**: Medium
-- **Type**: Non-Functional
-- **Verification Method**: Unit
-- **Implementation**: `NavRoutes.kt`, `ATrainingTrackerApp.kt`, `ZoneSettingsScreen.kt`, `HrvDfaA1SettingsSection.kt`, `ZonePreviewComponents.kt`, `ZonesSettingsViewModel.kt`, `TrackOnMapScreen.kt`, `HrvRampTestScreen.kt`, `HrvRampTestViewModel.kt`, `HrvRampTestConfig.kt`, `TrainingApplication.java`, `MyHelper.java`, `BTLERadarDevice.java`, `CSVFileWriter.java`, `Rfc4180CsvWriter.kt`, `DatabaseSchemaRegistry.kt`, `AndroidManifest.xml`, `app/build.gradle`, `app/proguard-rules.pro`
-- **Rationale**: Duplicate deprecated screens (`AdvancedTuningDialog` missing `SwimmingSection`), unregistered `ZonesSettingsActivity`, dead legacy branches (`TrackOnMapScreen` non-tab branch, `HrvRampTestScreen` `PreFlightSensorCard`), forwarding shims, synthetic non-protocol radar test decoders, vendored 2005 JDBC-tainted `opencsv`, and the discontinued Pebble smartwatch subsystem (`PebbleView.db`, `pebblekit:4.0.1`, `ConfigViews*`) created feature drift and continuous build/schema maintenance burden (~2,500+ LoC).
-- **Description**:
-  1. *Unified Tuning, Modular Zones & Dead UI Branch Removal (`REQ-UI-2802.1`)*:
-     - `SettingsBottomSheetType.ADVANCED_TUNING`, `AdvancedTuningDialog.kt`, and `ClusterTuningScreen.kt` SHALL be physically removed so all expert-settings entry points route strictly to `AdvancedTuningScreen` (including `SwimmingSection`).
-     - Unregistered `class ZonesSettingsActivity` SHALL be removed and Compose zone screens + `ZonesSettingsViewModel` SHALL reside modularly under `ui/settings/zones/` (`ZoneSettingsScreen.kt`, `HrvDfaA1SettingsSection.kt`, `ZonePreviewComponents.kt`, `ZonesSettingsViewModel.kt`) sharing a single deduplicated `ZoneLivePreviewTileCard`.
-     - The unreachable non-tab `else` branch in `TrackOnMapScreen.kt` and unreachable `PreFlightSensorCard` / `HrvTestPhase.PRE_FLIGHT` in `HrvRampTest*` SHALL be deleted while preserving inline `CONFIG`-phase `evaluatePreFlightQuality`.
-  2. *Dead Helpers, Shims & Hardware-Authentic Radar Decoding (`REQ-UI-2802.2`)*:
-     - `TrackOnMapHelper.java` (+ `TrainingApplication.trackOnMapHelper`), `ui/util/Event.kt`, `DynamicalPowerHrEngine.kt` (updating `docs/architecture.md`), `MyHelper.formatRank()`, `ui/components/FastScrollbar.kt` (redirecting callers to `ui.components.core.FastScrollableBox`), and `ui/components/BottomSheetUtils.kt` SHALL be removed.
-     - Invented synthetic V1 (`0x00`) and V2 (`0x01`, `1 + 8*N`) test decoders SHALL be removed from `BTLERadarDevice.java` so production parsing exclusively accepts authentic Garmin Varia V1 (`(header & 0x0F) == 0x02`) and RearVue 820 V2 (`2-byte heartbeat`, `5/6-byte status`, `2 + 9*N`) frames.
-  3. *OpenCSV Replacement & Frozen Pebble Subsystem Excision (`REQ-UI-2802.3`)*:
-     - Vendored `au/com/bytecode/opencsv/*` (+ `package.html`) SHALL be replaced in `CSVFileWriter.java` by minimal internal `Rfc4180CsvWriter.kt` preserving exact RFC-4180 comma/quote/newline/null parity and deleted.
-     - Frozen `smartwatch/pebble/*`, `PebbleDatabaseManager` (`PebbleView.db` entry in `DatabaseSchemaRegistry`), `ConfigViewsActivityClassic`, `ConfigViewsFragment`, `ConfigViewFragment`, `com.getpebble:pebblekit:4.0.1`, `AndroidManifest.xml` Pebble activity/services, `proguard-rules.pro` PebbleKit rules, `TrainingApplication` Pebble hooks, 3 orphaned XML layouts (`pebble_config_list_5.xml`, `main_activity_without_navigation.xml`, `tabbed_config_views.xml`), and `icon_pebble.png` SHALL be physically removed, with PebbleKit moved to Domain 5 (`PERMANENTLY DECOMMISSIONED`) in `docs/system/system_context.md` and removed from active `SYS-EL-04`/`SYS-IF-04` in `docs/system/system_architecture.md`.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `app/src/main`, `AndroidManifest.xml`, `app/build.gradle`, and `app/proguard-rules.pro`, *When* compiling and running unit/contract tests, *Then* all 23 excised classes/packages, 3 orphaned XML layouts, `pebblekit:4.0.1`, and synthetic radar `0x00`/`0x01` decoders are absent while `AdvancedTuningScreen`, `ZoneSettingsScreen` (`ui/settings/zones/`), `TrackOnMapScreen`, `HrvRampTestScreen`, `Rfc4180CsvWriter`, and authentic Varia V1/V2 radar decoding compile and test green.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Consolidates `REQ-UI-262`, `REQ-UI-357`, `REQ-UI-384`, `REQ-UI-441`, `REQ-TRK-061.4`, `REQ-TRK-072`, `REQ-CON-028.4`, `REQ-BLD-001`, `REQ-BLD-003`, `REQ-MIG-057`, `REQ-PRO-053`, `REQ-ARC-003`.
-  2. *Preservation of Core Invariants*: Preserves all 12 `AdvancedTuningScreen` sections incl. `SwimmingSection`, `ZoneSettingsScreen` 4-tab layout & `ZoneCalculatorDialog`, inline `CONFIG`-phase `evaluatePreFlightQuality`, `CSVFileWriter` RFC-4180 wire format & cancellation, authentic Garmin Varia V1/V2 BLE parsing, `DatabaseSchemaRegistry` 21-DB + `TrackingViews.db` parity, `res/layout/` 6 active XMLs, and 9-locale `strings*.xml` parity (`0` string changes).
-
-### REQ-UI-2803: Unified Telemetry Chart Gesture/Cache Engine, MapDetailLayout Viewport Deduplication & Tab-Isolated AthleteProfileViewModel Flows (`ATT-8134`) [Verified]
-- **Tests**: `TST-UI-2803`
-- **Tickets**: `ATT-8134`
-- **System Requirement(s)**: Derived (SW-only — post-workout telemetry chart gesture/cache consolidation, `MapDetailLayout` viewport deduplication, and `AthleteProfileViewModel` tab-flow isolation refining `REQ-UI-192`, `REQ-UI-206`, `REQ-UI-226`, `REQ-UI-232`, `REQ-UI-234`, `REQ-UI-260`, `REQ-UI-261`, `REQ-UI-513.4`, `REQ-UI-2789`, `REQ-UI-2793`, `REQ-UI-2795`, `REQ-REV-015`, `REQ-STB-020.4`)
-- **Priority**: Medium
-- **Type**: Non-Functional
-- **Verification Method**: Unit
-- **Implementation**: `TelemetryChartGestures.kt`, `TelemetryChartCacheHelpers.kt`, `ElevationProfile.kt`, `TelemetryMetricGraph.kt`, `TelemetryMetricUtils.kt`, `TelemetryOverlayComponents.kt`, `TelemetryChartCanvasHelpers.kt`, `SpeedFormatter.kt`, `PaceFormatter.kt`, `MapDetailLayout.kt`, `TelemetryChartStack.kt`, `AthleteProfileViewModel.kt`, `AthleteProfileScreen.kt`
-- **Rationale**: Eliminates gesture feature drift between `ElevationProfile` and `TelemetryMetricGraph`, removes 60-Hz per-frame curve `Path`/`Brush`/`PathEffect` allocations and speed/pace unit conversion round-trips, collapses duplicated `MapDetailLayout` viewports/`GlobalTelemetryZoomToolbar` calls while fixing `isTimeDomain` inconsistency, and isolates `AthleteProfileViewModel` tab flows so non-PMC chip clicks never recompute Banister PMC while `_hrMaxBpm` updates reactively (`ATT-8134`).
-- **Description**:
-  1. *Shared Chart Gesture Modifier, `drawWithCache` & Single-Pass Unit Formatting (`REQ-UI-2803.1`)*:
-     - `TelemetryChartGestures.kt` SHALL provide `Modifier.telemetryChartGestures` shared by `ElevationProfile` and `TelemetryMetricGraph` supporting 2-finger centroid-anchored pinch-zoom + pan, `ChartGestureDisambiguator` slope disambiguation, drag/tap scrub, double-tap zoom reset (`350 ms`), and O(log N) binary search preserving `FLOOR` (`ElevationProfile`) vs `NEAREST` + trackless (`TelemetryMetricGraph`) semantics.
-     - `TelemetryMetricGraph` and `ElevationProfile` SHALL cache viewport-downsampled curve `Path`/`Brush`/`PathEffect` geometry via `Modifier.drawWithCache` keyed strictly on non-scrub inputs so 60-Hz `currentDistance` scrubbing performs zero curve path rebuilds while preserving HRV artifact gap breaks and zoom-edge anchors.
-     - `SpeedFormatter.formatUserUnitWithUnits`, `PaceFormatter.formatPaceMinutesWithUnits`, `TelemetryMetricUtils.formatValue`, and `TelemetryOverlayComponents.formatPrimaryActiveValueText` SHALL format extracted display values directly without `m/s -> userUnit -> m/s -> userUnit` or `min/unit -> sec/m -> min/unit` round-trips.
-  2. *`MapDetailLayout` & `TelemetryChartStack` Deduplication and Domain Consistency (`REQ-UI-2803.2`)*:
-     - `MapDetailLayout.kt` SHALL bundle layout/analytics/callback parameters into cohesive state/config models (preserving backward-compatible call sites), unify the 4 lower-viewport blocks and 8 `GlobalTelemetryZoomToolbar` calls through `MapDetailLowerViewport` and `MapDetailZoomToolbar`, and resolve `isTimeDomain` strictly via `ProfileDomainMath.isEffectiveTimeDomain` across `ElevationProfile`, `ActivityCarriageSyncBar`, `TelemetryChartStack`, and `ScrubbingTelemetryBadge` while preserving `ATT-9168` (`REQ-REV-015`) on-demand offscreen snapshot header isolation.
-     - `TelemetryChartStack.kt` SHALL deduplicate repeated metric-chart invocations via a shared `TelemetryChartViewport` helper while preserving all 8 `TelemetryChartKind` sections, overlays, zone distributions, and `testTag`s.
-  3. *Tab-Isolated `AthleteProfileViewModel` Flows, Reactive `_hrMaxBpm` & Deduplicated Time-Range Callback (`REQ-UI-2803.3`)*:
-     - `AthleteProfileViewModel.kt` SHALL split the 14-flow cross-tab `combine` into 4 independent tab-specific `StateFlow`s (`bodyUiState`, `pmcUiState`, `hrvUiState`, `cardioUiState`) assembled without recomputation into `uiState`, keeping Banister PMC calculation (`PowerPhysiologyCalculator.computePerformanceManagementChart`) subscribed strictly to `_workoutLoadSamples`, distinct `(latestFtp, latestHrRest)`, and reactive `_hrMaxBpm` (`Rule 39`) so unrelated tab chip clicks never recompute PMC while `_hrMaxBpm` changes propagate reactively.
-     - `AthleteProfileScreen.kt` SHALL invoke `onSelectTimeRange(range)` once per time-range selection without redundant double mutation alongside `onSelectPmcTimeRange`/`onSelectCardioTimeRange`, preserving `REQ-UI-513.4` synchronized time ranges and `@JvmOverloads` reflection compatibility.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* `ElevationProfile` and `TelemetryMetricGraph`, *When* the user pinch-zooms, double-taps, or scrubs at 60 Hz, *Then* both charts share `Modifier.telemetryChartGestures` with O(log N) search and `drawWithCache` cached curve paths, and `TelemetryMetricUtils` formats speed/pace in one conversion pass.
-  • *Given* `MapDetailLayout` in portrait and landscape, *When* toggling distance/time domains or zooming, *Then* all charts receive consistent `ProfileDomainMath.isEffectiveTimeDomain`, zoom controls route through one shared `MapDetailZoomToolbar` helper, and `ATT-9168` snapshot behavior remains intact.
-  • *Given* `AthleteProfileViewModel` with loaded workouts, *When* toggling a non-PMC filter chip or updating `_hrMaxBpm`, *Then* Banister PMC is not recomputed on unrelated chip clicks while `_hrMaxBpm` changes reactively update `pmcUiState`/`uiState`.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-192`, `REQ-UI-206`, `REQ-UI-226`, `REQ-UI-232`, `REQ-UI-234`, `REQ-UI-260`, `REQ-UI-261`, `REQ-UI-513.4`, `REQ-REV-015`, `REQ-STB-020.4`.
-  2. *Preservation of Core Invariants*: Preserves `Rule 64` horizontal plot alignment (`50.dp` start / `72:28` landscape), `Rule 69/70` marginal histograms, `ATT-6037` climb badge Paint/Path hoisting, `ATT-9168` offscreen snapshot isolation, `REQ-UI-513.4` synchronized tab time ranges & tab ordering, `REQ-STB-020.4` unfinished-workout SQL deduplication, and `0` string resource changes.
 
 ### REQ-UI-2804: Health- and Modality-Aware HR Sensor Ordering in `SensorSourceDialog` (`ATT-9610`) [Verified]
 - **Tests**: `TST-UI-2804`
@@ -1798,39 +1660,22 @@
 - **Rationale**: In `SensorSourceDialog.kt`, all Heart Rate monitors share `DeviceType.HRM`, so `MySensorManager.getPriorityRank(SensorType.HR, DeviceType.HRM)` returned the same rank (`0`) for every HRM and fell back to alphabetical `deviceName` ordering for **Active Backups** and **Not Connected** devices instead of matching the `PrimaryHrSensorArbitrator` priority hierarchy introduced in `ATT-9345` (`REQ-SET-126.3`).
 - **Description**:
   1. *Shared `PrimaryHrSensorArbitrator` Modality & Health Resolution (`REQ-UI-2804.1`)*: `PrimaryHrSensorArbitrator` SHALL provide a shared persisted-metadata `resolveModality(protocol, deviceType, deviceName, manufacturer, macAddress, context)` overload reusing `PolarOfflineGattCoordinator.isPolarVeritySenseDevice` (for `Protocol.BLUETOOTH_LE`), `HrModality.ANT_PLUS` (for `Protocol.ANT_PLUS`), and `HrModality.OTHER` otherwise, and expose `resolveHealthTier(...)` for live `MySensor<*>` snapshot evaluation.
-  2. *DTO Propagation Without Breaking Existing Callers (`REQ-UI-2804.2`)*: `RawDeviceDataProvider` / `DeviceRawData` SHALL carry `btAddress: String? = null` (safe when mock cursors omit `BT_ADDRESS`); `DeviceUiData` (`raw2UiDeviceData`) SHALL carry defaulted `btAddress: String? = null` and `hrModality: HrModality? = null` resolved via `PrimaryHrSensorArbitrator`; `BANALServiceRepository` SHALL populate defaulted `hrHealthTier: HrHealthTier? = null` and `hrModality: HrModality? = null` on `DeviceTelemetry` for active `SensorType.HR` devices while preserving all pinned `BANALServiceRepository` JVM signatures.
-  3. *HR Active Backups & Not Connected Ordering (`REQ-UI-2804.3`)*: When `sensorType == SensorType.HR`, `SensorSourceDialog` SHALL order **Active Backups** by `(healthTier [HEALTHY < DEGRADED < STALE_OR_NULL], modalityTier [ECG < ANT+ < Optical PPG < Other], deviceName, deviceId)` and **Not Connected** by `(modalityTier [ECG < ANT+ < Optical PPG < Other], deviceName, deviceId)` using persisted protocol/capability metadata. Non-HR sensor types SHALL continue ordering via `MySensorManager.getPriorityRank(sensorType, deviceType)` $\to$ `deviceName` $\to$ `deviceId`.
+  2. *DTO Propagation Without Breaking Existing Callers (`REQ-UI-2804.2`)*: `RawDeviceDataProvider` / `DeviceRawData` SHALL carry `btAddress: String? = null` (safe when mock cursors omit `BT_ADDRESS`).
+  3. *DTO Propagation Without Breaking Existing Callers (`REQ-UI-2804.3`)*: `DeviceUiData` (`raw2UiDeviceData`) SHALL carry defaulted `btAddress: String? = null` and `hrModality: HrModality? = null` resolved via `PrimaryHrSensorArbitrator`.
+  4. *DTO Propagation Without Breaking Existing Callers (`REQ-UI-2804.4`)*: `BANALServiceRepository` SHALL populate defaulted `hrHealthTier: HrHealthTier? = null` and `hrModality: HrModality? = null` on `DeviceTelemetry` for active `SensorType.HR` devices while preserving all pinned `BANALServiceRepository` JVM signatures.
+  5. *HR Active Backups & Not Connected Ordering (`REQ-UI-2804.5`)*: When `sensorType == SensorType.HR`, `SensorSourceDialog` SHALL order **Active Backups** by `(healthTier [HEALTHY < DEGRADED < STALE_OR_NULL], modalityTier [ECG < ANT+ < Optical PPG < Other], deviceName, deviceId)` and **Not Connected** by `(modalityTier [ECG < ANT+ < Optical PPG < Other], deviceName, deviceId)` using persisted protocol/capability metadata.
+  6. *HR Active Backups & Not Connected Ordering (`REQ-UI-2804.6`)*: Non-HR sensor types SHALL continue ordering via `MySensorManager.getPriorityRank(sensorType, deviceType)` $\to$ `deviceName` $\to$ `deviceId`.
+
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `SensorSourceDialog` opened for `SensorType.HR` with multiple active backup HR sensors (e.g., healthy ECG `"Polar H10"`, healthy ANT+, healthy Optical PPG `"Armband Optical"`, degraded ECG, and stale/null ECG), *When* **Active Backups** renders, *Then* `HEALTHY` sensors precede `DEGRADED`, which precede `STALE_OR_NULL`, and ties within a health tier order by `ECG < ANT+ < Optical PPG < Other`, then `deviceName`, then `deviceId`.
   • *Given* disconnected paired HR devices including a BLE Optical PPG sensor renamed `"Armband Optical"` (persisted via `PolarOfflineCapabilityStore`), an ANT+ HRM, and a BLE ECG `"Polar H10"`, *When* **Not Connected** renders for `SensorType.HR`, *Then* `"Polar H10"` (ECG) precedes ANT+, which precedes `"Armband Optical"` (Optical PPG), overriding alphabetical order.
   • *Given* any non-HR `SensorType` (`LATITUDE`, `SPEED_mps`, `ALTITUDE`, `POWER`, `RADAR_THREAT_COUNT`), *When* `SensorSourceDialog` renders, *Then* sorting uses `MySensorManager.getPriorityRank(sensorType, deviceType)` unchanged.
+
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Refines `REQ-UI-268.5` (`ATT-4375`) and extends `REQ-SET-126.3` (`ATT-9345`) onto `SensorSourceDialog.kt`, `BANALServiceRepository.kt`, `DeviceData.kt`, `RawDeviceDataProvider.kt`, and `PrimaryHrSensorArbitrator.kt`.
   2. *Historical Origin & Commit Trace*: `REQ-UI-268.5` (`ATT-4375`, `MySensorManager.getPriorityRank` sorting in `SensorSourceDialog`), `REQ-SET-126.3` (`ATT-9345`, `PrimaryHrSensorArbitrator`).
   3. *Root Reason for Existing Formulation*: Prior to `ATT-9345`, all HRMs were treated with uniform rank `0` under `DeviceType.HRM`.
   4. *Preservation of Core Invariants*: Non-HR sensor sorting (`REQ-UI-268.5`), conditional dividers (`REQ-UI-2781`), truthful connection status (`REQ-UI-268`), `PolarOfflineCapabilityStore` rename-suppression / non-Polar GATT rules (`REQ-CON-049.4`), and pinned `BANALServiceRepository` JVM signatures remain 100% preserved.
-
-### REQ-UI-2805: Summary-Section-to-Detail-Tab Dynamic Navigation Resilient to Tab Customization (`ATT-8721`) [Verified]
-- **Tests**: `TST-UI-2805`
-- **Tickets**: `ATT-8721`
-- **System Requirement(s)**: Derived (SW UI navigation refining `REQ-UI-408` and `REQ-UI-499`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `WorkoutDetailTabConfig.kt`, `WorkoutDetailTabbedContent.kt`, `TrackOnMapScreen.kt`, `MapDetailLayout.kt`, `TrackOnMapAftermathViewModel.kt`, `WorkoutLaps.kt`, `WorkoutSummary.kt`, `WorkoutList.kt`, `WorkoutTabsScreen.kt`, `WorkoutSummariesTabbedScreen.kt`, `WorkoutClustersScreen.kt`
-- **Localization Parity**: `N/A - 0 new or modified UI strings`
-- **Rationale**: Tapping any summary section inside `WorkoutSummary` previously invoked parameterless `onMapClick()`, and `WorkoutDetailTabbedContent` unconditionally initialized `HorizontalPager` at tab index `0`. Because athletes can rename, reorder, and delete Workout Details tabs (`REQ-UI-408`), navigation must resolve the target tab dynamically by `WorkoutDetailSectionType` membership rather than hardcoded indices or titles.
-- **Description**:
-  1. *Section Identity Propagation (`REQ-UI-2805.1`)*: `WorkoutSummary`, `WorkoutList`, and `WorkoutTabsScreen` SHALL propagate tapped `WorkoutSectionType` via optional `onSectionClick: ((WorkoutSectionType) -> Unit)? = null` across summary sections (`RPE_AND_FEEL`, `DETAILS`, `DESCRIPTION`, `EXTREMA`, `LAPS`, `MAP`, `ELEVATION`, `CHARTS`, `ZONES`, `GRADE_DISTRIBUTION`), mapped via `WorkoutSectionType.toWorkoutDetailSectionType()` into `initialSection: WorkoutDetailSectionType? = null` on `TrackOnMapScreen` and `WorkoutDetailTabbedContent`.
-  2. *Membership-Based Tab Resolution & Safe Fallbacks (`REQ-UI-2805.2`)*: `WorkoutDetailTabConfig.resolveTabIndexForSectionOrNull` and `resolveTabIndexForSection` SHALL locate the first active tab in `visibleTabs` whose `normalizedSections` contains `initialSection` (when `availability.isSectionActive(initialSection)` is `true`), ignoring tab titles, presets, and original default indices, and falling back safely to tab `0` if the section's tab was deleted or the section is unavailable for the workout.
-  3. *Async Hydration & Intra-Tab / Single-Page Section Scrolling (`REQ-UI-2805.3`)*: `TrackOnMapScreen` and `WorkoutDetailTabbedContent` SHALL await persisted DataStore tab configuration (`workoutDetailTabsOrderFlow` collected with `initial = null`) and `TrackOnMapAftermathViewModel` loading (`AftermathMapUIState.isLoading`) before finalizing/discarding `initialSection`, jump to the resolved tab, and scroll to the target section inside multi-section tabs or single-page mode (`visibleTabs.size == 1`) across both pure `Column` and `MapDetailLayout` (`lowerScrollState`).
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* a workout summary card and customized Workout Details tabs (renamed, reordered, or custom-grouped), *When* the athlete taps a summary section (e.g. `ZONES`, `EXTREMA`, `ELEVATION`, `CHARTS`, `LAPS`, `MAP`), *Then* Workout Details opens directly on the visible tab whose `normalizedSections` contains that `WorkoutDetailSectionType`.
-  • *Given* a workout where the tab containing `initialSection` was deleted or the section is unavailable, *When* Workout Details opens, *Then* it falls back safely to tab `0` without crashing or out-of-bounds pager errors.
-  • *Given* single-page mode (`visibleTabs.size == 1`) or a multi-section tab, *When* Workout Details opens for a tapped `initialSection`, *Then* the page scrolls smoothly to bring that section into view.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-408` (*Multi-Tab Workout Details*, `ATT-3920`) and `REQ-UI-499` (*Reorderable WorkoutSummary*, `ATT-6213`).
-  2. *Preservation of Core Invariants*: `WorkoutHeader` click (`initialSection = null` -> tab `0`), `WorkoutSummaryCompact` click, `pendingAutoShare` snapshot capture, `WorkoutLaps` per-row/split/move actions, `StravaHelper.openActivity`, `ExportStatus` inline toggle, `WorkoutPhotoStrip` preview/add, `HorizontalPager` gesture isolation (`REQ-UI-408.4`), and pinned `InterfaceSignatureDriftContractTest` signatures remain 100% preserved.
 
 ### REQ-UI-2806: Durable Cross-Restart Persistence of Sensor List Sort Order (`DeviceSortOrder`) (`ATT-8101`) [Verified]
 - **Tests**: `TST-UI-2806`
@@ -1844,37 +1689,20 @@
 - **Rationale**: In `DevicesTabbedViewModel.kt` (`ATT-7663`), `sortOrder` was stored solely in `SavedStateHandle[KEY_SORT_ORDER]`, so the athlete's chosen sensor sorting (`FIRST_SEEN`, `LAST_USAGE`, `BATTERY_LEVEL`) was lost upon normal app termination and cold restart, reverting to `ALPHABETICAL`. Persisting `DeviceSortOrder` in `SettingsDataStore` while preserving `SavedStateHandle` reactivity ensures the selected sort order survives full app restarts without `runBlocking` main-thread stalls or state flicker (`ATT-8101`, Parent Epic `ATT-5910`, refining `REQ-UI-528.4`).
 - **Description**:
   1. *Durable `SettingsDataStore` Sort Order Key & Safe Fallback (`REQ-UI-2806.1`)*: `SettingsDataStore` SHALL define `KEY_DEVICE_SORT_ORDER = stringPreferencesKey("device_sort_order")`, expose non-blocking `deviceSortOrderFlow: Flow<DeviceSortOrder>` resolving persisted tokens via `safeEnumValueOfOrNull<DeviceSortOrder>` with safe fallback to `DeviceSortOrder.ALPHABETICAL` when unset or invalid (and `.catch { emit(emptyPreferences()) }`), and provide `suspend fun setDeviceSortOrder(order: DeviceSortOrder)` to persist updates atomically without `runBlocking`.
-  2. *`DevicesTabbedViewModel` Restart Hydration & Flicker-Free Reactivity (`REQ-UI-2806.2`)*: `DevicesTabbedViewModel` SHALL synchronously honor any valid `SavedStateHandle[KEY_SORT_ORDER]` on initialization; when `SavedStateHandle` has no valid selection (cold app restart), `init` SHALL asynchronously hydrate `_sortOrder` and `savedStateHandle[KEY_SORT_ORDER]` from `settingsDataStore.deviceSortOrderFlow` on `viewModelScope` without overwriting an active `setSortOrder(...)` call or `SavedStateHandle` override. `setSortOrder(order)` SHALL update `_sortOrder` and `savedStateHandle` synchronously and persist to `SettingsDataStore` asynchronously via `viewModelScope.launch`.
+  2. *`DevicesTabbedViewModel` Restart Hydration & Flicker-Free Reactivity (`REQ-UI-2806.2`)*: `DevicesTabbedViewModel` SHALL synchronously honor any valid `SavedStateHandle[KEY_SORT_ORDER]` on initialization.
+  3. *`DevicesTabbedViewModel` Restart Hydration & Flicker-Free Reactivity (`REQ-UI-2806.3`)*: When `SavedStateHandle` has no valid selection (cold app restart), `init` SHALL asynchronously hydrate `_sortOrder` and `savedStateHandle[KEY_SORT_ORDER]` from `settingsDataStore.deviceSortOrderFlow` on `viewModelScope` without overwriting an active `setSortOrder(...)` call or `SavedStateHandle` override.
+  4. *`DevicesTabbedViewModel` Restart Hydration & Flicker-Free Reactivity (`REQ-UI-2806.4`)*: `setSortOrder(order)` SHALL update `_sortOrder` and `savedStateHandle` synchronously and persist to `SettingsDataStore` asynchronously via `viewModelScope.launch`.
+
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* the athlete selects a non-default sensor sort order (e.g., `BATTERY_LEVEL`, `LAST_USAGE`, or `FIRST_SEEN`) on `DevicesTabbedScreen`, *When* the app is terminated and cold-restarted (new `DevicesTabbedViewModel` with an empty `SavedStateHandle`), *Then* `DevicesTabbedViewModel.sortOrder` hydrates to the persisted `DeviceSortOrder` and does not revert to `ALPHABETICAL`.
   • *Given* a missing or corrupted/unknown `device_sort_order` string in `SettingsDataStore`, *When* `deviceSortOrderFlow` or `DevicesTabbedViewModel` initializes, *Then* `sortOrder` resolves safely to `DeviceSortOrder.ALPHABETICAL` without throwing exceptions.
   • *Given* an explicit valid `SavedStateHandle[KEY_SORT_ORDER]` or an immediate `setSortOrder(...)` call before async hydration finishes, *When* DataStore emits, *Then* the explicit selection is preserved without flickering back to `ALPHABETICAL`.
+
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Refines `REQ-UI-528.4` (`ATT-7663`, *ViewModel State & Process Death Persistence*).
   2. *Historical Origin & Commit Trace*: Introduced in `ATT-7663` (`DevicesTabbedViewModel.kt` using `SavedStateHandle[KEY_SORT_ORDER]`).
   3. *Root Reason for Existing Formulation*: `SavedStateHandle` handled configuration changes and process-death restoration, omitting cross-restart disk persistence.
   4. *Preservation of Core Invariants*: `SavedStateHandle` config-change/process-death survival, `isNewlyDiscovered` recency pinning (`REQ-UI-334`), `DeviceSortOrder` comparator determinism (`REQ-UI-528.2`), `SettingsDataStore` non-blocking hot-path invariant (`REQ-SET-079`, zero `runBlocking`), and `DevicesTabbedViewModel` `@JvmOverloads` constructor compatibility (`Rule 3.5`) remain 100% preserved.
-
-### REQ-UI-2807: Unified Canonical Red Destructive Confirmation Buttons Across All Dialogs (`ATT-9799`, `ATT-9809`) [Verified]
-- **Tests**: `TST-UI-2807`
-- **Tickets**: `ATT-9799`, `ATT-9809`
-- **System Requirement(s)**: Derived (SW UI design system refining `REQ-UI-150`, `REQ-UI-129`, and `REQ-UI-061`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `AppDialogActions.kt`, `DeleteConfirmationDialog.kt`, `DeleteOldWorkoutsDialog.kt`, `DevicesTabbedScreen.kt`, `WorkoutClusterHeatmapScreen.kt`, `WorkoutClustersScreen.kt`, `ZoneHistoryDialog.kt`, `OfflineMapsScreen.kt`, `WorkoutPhotoPreviewBottomSheet.kt`, `DeleteLapConfirmationDialog.kt`, `CropWorkoutScreen.kt`, `StravaSettingsDialog.kt`, `WorkoutDiagnosticBottomSheet.kt`, `ImportBackupTabsScreen.kt`, `ClusterTuningSection.kt`, `docs/design_guidelines.md`
-- **Localization Parity**: `N/A - 0 new or modified UI strings`
-- **Rationale**: Destructive confirmation dialogs across the application previously rendered inconsistently: `DeleteConfirmationDialog` (including *Delete old workouts* step 2 in `WorkoutTabsScreen.kt:192`), `DeleteOldWorkoutsDialog`, and `DevicesTabbedScreen` rendered primary-blue `TextButton`s, while other dialogs split between ad-hoc borderless red `TextButton`s and inline filled red `Button`s. Following Pixel 10 PO review (`ATT-9809`), `AppDialogActions.DestructiveConfirmButton` renders as a borderless red `TextButton` rather than a solid filled red pill so irreversible actions remain unmistakably marked in semantic error red without drawing excessive visual prominence (especially in Dark/AMOLED mode).
-- **Description**:
-  1. *Canonical Destructive Action Component (`REQ-UI-2807.1`)*: `AppDialogActions` SHALL expose `DestructiveConfirmButton(onClick, modifier, text, enabled, maxLines)` rendering a borderless Material 3 `TextButton` with `ButtonDefaults.textButtonColors(contentColor = MaterialTheme.colorScheme.error)` (transparent container, red `error` text, standard muted disabled content color when `enabled = false`) and overflow-safe `Text`. This standard SHALL be documented in `docs/design_guidelines.md` (§5.3, `v1.0.5`).
-  2. *App-Wide Destructive Dialog Unification (`REQ-UI-2807.2`)*: `DeleteConfirmationDialog` (covering `WorkoutTabsScreen.kt:192` *Delete old workouts*, `WorkoutDeleteDialog`, `SportTypesTabsScreen`, `AthleteProfileScreen`, `EquipmentTabsScreen`, `KnownLocationsScreen`, `RouteItem`) and all 13 remaining direct destructive confirmation `AlertDialog`s (`DeleteOldWorkoutsDialog`, `DevicesTabbedScreen`, `WorkoutClusterHeatmapScreen`, `WorkoutClustersScreen`, `ZoneHistoryDialog`, `OfflineMapsScreen`, `WorkoutPhotoPreviewBottomSheet`, `DeleteLapConfirmationDialog`, `CropWorkoutScreen`, `StravaSettingsDialog`, `WorkoutDiagnosticBottomSheet`, `ImportBackupTabsScreen`, `ClusterTuningSection`) SHALL delegate their destructive confirm CTA to `AppDialogActions.DestructiveConfirmButton`, pair it with a neutral borderless `TextButton` cancel CTA, and declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`.
-  3. *Static Regression Guardrail (`REQ-UI-2807.3`)*: `GlobalDeleteContextMenuAuditTest` SHALL scan every `.kt` file under `app/src/main/java/` and verify that every destructive confirmation `AlertDialog` delegates its `confirmButton` to `AppDialogActions.DestructiveConfirmButton` and declares `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`, with deterministic negative and positive self-tests.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* any destructive confirmation dialog in the app (including *Delete old workouts* step 1 & step 2 in `WorkoutTabsScreen.kt`), *When* opened in Light, Dark, or AMOLED theme (in `en` or `de`), *Then* the destructive confirmation button renders as a borderless red `TextButton` with `MaterialTheme.colorScheme.error` text, zero solid red container fill, muted disabled styling when `enabled = false`, and zero text clipping/wrapping regressions.
-  • *Given* a synthetic `AlertDialog` using a primary-blue `TextButton` or ad-hoc red `TextButton` for deletion, *When* `GlobalDeleteContextMenuAuditTest` runs, *Then* the audit deterministically fails with the offending file and line number.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-150` (`ATT-1034`, `AppDialogActions`), `REQ-UI-129` (`ATT-704`, two-step bulk workout deletion), and `REQ-UI-061` (global delete standards).
-  2. *Preservation of Core Invariants*: `AppDialogActions.SaveCancel`/`Confirm`/`CancelOnly` signatures, `DeleteConfirmationDialog` 4-arg compatibility, `BottomSheetVisualContractTest` `surface`/`0.dp` tokens, existing `testTag`s, two-step bulk delete input validation, and `SourceTextReadingAuditContractTest` guard ceiling (`<= 22`) remain 100% preserved.
 
 ### REQ-UI-2808: Remove Equipment Linking from Built-In Smartphone Devices and Heart Rate Sensors (`ATT-10039`) [Verified]
 - **Tests**: `TST-UI-2808`
@@ -1887,60 +1715,20 @@
 - **Localization Parity**: `N/A - 0 new or modified UI strings`
 - **Rationale**: Built-in Smartphone sensors (`Protocol.SMARTPHONE`: `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)`) travel with the athlete across all bikes, shoes, and sports, and Heart Rate monitors (`DeviceType.HRM`) are worn on the athlete's body rather than mounted to a specific bike or shoe. Exposing `Ausrüstung verknüpfen` (`EquipmentSection`) in `EditDeviceDialog` and listing `HRM` / Smartphone devices in `EquipmentSensorMatrixScreen` / `EquipmentSportSensorMatrix` / `EditEquipmentDialog` clutters the UI with invalid equipment assignments.
 - **Description**:
-  1. *Canonical Eligibility Predicate & UI Suppression (`REQ-UI-2808.1`)*: `DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)` SHALL return `false` for all `Protocol.SMARTPHONE` devices and `DeviceType.HRM` sensors, and `true` for bike-mounted (`BIKE_*`), run-mounted (`RUN_SPEED`, including footpod profiles of multi-profile straps), and universally mounted (`ENVIRONMENT`) sensors. `EditDeviceDialog` SHALL hide `EquipmentSection` (`EquipmentSectionContent`) whenever `supportsEquipmentLinking` returns `false`.
-  2. *Stale-Link Suppression & Write Guards (`REQ-UI-2808.2`)*: `RawDeviceDataProvider` and `EquipmentViewModel.loadEquipment` SHALL ignore any stale legacy equipment links or predicted sport types for excluded devices without crashing, and `EditDeviceViewModel` (`onEquipmentChanged`, `saveChanges`), `DeviceDataRepository.updateDevice`, and `EquipmentViewModel.setSensorLink` / `setWheelSensorLink` SHALL reject staging or persisting new equipment links for excluded devices (while permitting `isLinked = false` stale unlinks).
-  3. *Matrix & Equipment Dialog Exclusion (`REQ-UI-2808.3`)*: `DevicesDatabaseManager.isSharedSensor` SHALL return `true` solely for `DeviceType.ENVIRONMENT` (`false` for `DeviceType.HRM`), `DevicesDatabaseManager.getSensorsForSportType` SHALL exclude `Protocol.SMARTPHONE` and `DeviceType.HRM`, and `EquipmentSensorMatrixScreen`, `EquipmentSportSensorMatrix`, `EquipmentViewModel`, and `EditEquipmentDialog` SHALL omit Smartphone and `HRM` sensors from bike and shoe linking views while preserving `getAllRemoteSensors()`.
+  1. *Canonical Eligibility Predicate & UI Suppression (`REQ-UI-2808.1`)*: `DeviceDataRepository.supportsEquipmentLinking(protocol, deviceType)` SHALL return `false` for all `Protocol.SMARTPHONE` devices and `DeviceType.HRM` sensors, and `true` for bike-mounted (`BIKE_*`), run-mounted (`RUN_SPEED`, including footpod profiles of multi-profile straps), and universally mounted (`ENVIRONMENT`) sensors.
+  2. *Canonical Eligibility Predicate & UI Suppression (`REQ-UI-2808.2`)*: `EditDeviceDialog` SHALL hide `EquipmentSection` (`EquipmentSectionContent`) whenever `supportsEquipmentLinking` returns `false`.
+  3. *Stale-Link Suppression (`REQ-UI-2808.3`)*: `RawDeviceDataProvider` and `EquipmentViewModel.loadEquipment` SHALL ignore any stale legacy equipment links or predicted sport types for excluded devices without crashing.
+  4. *Write Guards Against Excluded Device Linking (`REQ-UI-2808.4`)*: `EditDeviceViewModel` (`onEquipmentChanged`, `saveChanges`), `DeviceDataRepository.updateDevice`, and `EquipmentViewModel.setSensorLink` / `setWheelSensorLink` SHALL reject staging or persisting new equipment links for excluded devices while permitting `isLinked = false` stale unlinks.
+  5. *Shared-Sensor Classification & Sport Filtering (`REQ-UI-2808.5`)*: `DevicesDatabaseManager.isSharedSensor` SHALL return `true` solely for `DeviceType.ENVIRONMENT` (`false` for `DeviceType.HRM`), with `DevicesDatabaseManager.getSensorsForSportType` excluding `Protocol.SMARTPHONE` and `DeviceType.HRM`.
+  6. *Matrix & Equipment Dialog Exclusion (`REQ-UI-2808.6`)*: `EquipmentSensorMatrixScreen`, `EquipmentSportSensorMatrix`, `EquipmentViewModel`, and `EditEquipmentDialog` SHALL omit Smartphone and `HRM` sensors from bike and shoe linking views while preserving `getAllRemoteSensors()`.
+
 - **Acceptance Criteria (Given-When-Then)**:
   • *Given* `ATT Fused`, `Google Location (Fused)`, `Phone GPS (Satellite)` (`Protocol.SMARTPHONE`), or any `DeviceType.HRM` sensor, *When* opening `EditDeviceDialog`, viewing `DeviceItem`, inspecting `EquipmentSensorMatrixScreen` / `EquipmentSportSensorMatrix`, or opening `EditEquipmentDialog`, *Then* equipment linking is absent, stale DB links are ignored without crashing, and link writes are rejected.
   • *Given* `BIKE_SPEED`, `BIKE_POWER`, `RUN_SPEED` (including a multi-profile strap's footpod row), or `ENVIRONMENT`, *When* opening `EditDeviceDialog` or the Bikes/Shoes matrix tabs, *Then* equipment linking and `WheelPosition` selection remain available.
+
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Refines `REQ-UI-256` (`ATT-2126`, `ATT-2382`), `REQ-UI-283` (`ATT-2464`), `REQ-UI-284` (`ATT-2465`), and `REQ-SEN-031` (`ATT-7751`).
   2. *Preservation of Core Invariants*: `BIKE_*` wheel-position tracking (`REQ-SEN-029`, `REQ-SEN-031`, `REQ-SEN-035`), `RUN_SPEED` shoe linking, `ENVIRONMENT` shared linking, `DevicesDatabaseManager.getAllRemoteSensors()`, `EquipmentSensorOrdering` comparator, and `EquipmentAndSportTypeDiscoveryManager.kt` remain intact.
-
-### REQ-UI-2809: `ui/aftermath/` Design Guideline, 9-Language Localization, Canonical Unit Formatter, >=48dp Touch Target & Theme Centralization Remediation (`ATT-10156`) [Verified]
-- **Tests**: `TST-UI-2809`
-- **Tickets**: `ATT-10156`
-- **System Requirement(s)**: Derived (SW UI design system, accessibility & localization compliance refining `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111`, `REQ-UI-368`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `DistanceFormatter.kt`, `AltitudeFormatter.kt`, `TimeFormatter.kt`, `Color.kt`, `HrvThresholdSummaryCard.kt`, `SwimWorkoutAdjustCard.kt`, `PeriodBarGraph.kt`, `RaceHistoryEvaluator.kt`, `CropWorkoutScreen.kt`, `WorkoutFilterBottomSheet.kt`, `WorkoutRpeFeelSection.kt`, `LapSplitVisualizer.kt`, `WorkoutMmpCurveCard.kt`, `CardioPowerDynamicsCard.kt`, `FullScreenWorkoutMapScrubberPanel.kt`, `WorkoutPhotoStrip.kt`, `RaceHistoryEvaluationView.kt`, `StandaloneRaceCard.kt`, `PeriodsTabsScreen.kt`, `WorkoutTimePhotoPickerSheet.kt`, `InteractivePeriodMap.kt`, `PeriodSummaryCard.kt`, `TelemetryHistogramChart.kt`, `PeriodList.kt`, `strings_hrv.xml` (9 locales), `strings_swimming.xml` (9 locales)
-- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — hrv_zone_comparison_adjustment_ramp, hrv_zone_comparison_adjustment_step, hrv_zone_comparison_adjustment_free, swim_adjust_lengths_decrease_cd, swim_adjust_lengths_increase_cd)`
-- **Rationale**: Code & Architecture Review `ATT-10090` (finding `G-08`) identified hardcoded English strings and raw `+/-` content descriptions, inline manual unit math/formatting in `PeriodBarGraph` and `RaceHistoryEvaluator`, 18 sub-`48.dp` `IconButton`/`FilledTonalIconButton` touch targets across 11 `ui/aftermath/` files, a solid red-filled Crop sheet CTA without single-line protection, HRV confirmation `AlertDialog`s missing canonical `containerColor`/`tonalElevation`, raw `Color.White`/`Color.Black` literals (including an invisible white highlight stroke on Light Mode histogram cards), and raw `MaterialTheme` wrappers in `@Preview` composables.
-- **Description**:
-  1. *9-Language Localization & Canonical Unit Formatting (`REQ-UI-2809.1`)*: `HrvThresholdSummaryCard` SHALL localize the ramp/step/free adjustment labels (`hrv_zone_comparison_adjustment_*`) and `SwimWorkoutAdjustCard` SHALL localize decrement/increment lap content descriptions (`swim_adjust_lengths_decrease_cd`, `swim_adjust_lengths_increase_cd`) across all 9 locales. `PeriodBarGraph.formatMetricValue` and `RaceHistoryEvaluator.formatOfficialDistance` SHALL delegate all distance, ascent, and compact duration math/formatting to canonical `DistanceFormatter`, `AltitudeFormatter`, and `TimeFormatter` helpers strictly honoring `MyUnits.IMPERIAL`/`METRIC` and `Locale.getDefault()`.
-  2. *Accessible `>= 48.dp` Touch Targets Across `ui/aftermath/` (`REQ-UI-2809.2`)*: All 18 cited `IconButton` / `FilledTonalIconButton` sites across `WorkoutFilterBottomSheet`, `WorkoutRpeFeelSection`, `LapSplitVisualizer`, `WorkoutMmpCurveCard`, `CardioPowerDynamicsCard`, `FullScreenWorkoutMapScrubberPanel`, `WorkoutPhotoStrip`, `SwimWorkoutAdjustCard`, `RaceHistoryEvaluationView`, `StandaloneRaceCard`, and `PeriodsTabsScreen` SHALL provide `>= 48.dp × 48.dp` interactive touch targets while preserving compact visual icon surfaces and zero clipping/wrapping at 130% 360dp.
-  3. *M3 Dialogs, Crop CTA, Theme Token Centralization & Previews (`REQ-UI-2809.3`)*: `CropWorkoutScreen`'s sheet action bar destructive CTA SHALL replace solid red `Button(containerColor = error)` with M3 outlined destructive styling (`OutlinedButton` with `error` content/border) and `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`. Both `HrvThresholdSummaryCard` confirmation `AlertDialog`s SHALL declare `containerColor = MaterialTheme.colorScheme.surface` and `tonalElevation = 0.dp`. Raw `Color.White`/`Color.Black` in `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, and `TelemetryHistogramChart` SHALL be replaced with centralized `TTColor` / `MaterialTheme.colorScheme` tokens, and `@Preview` composables in `SwimWorkoutAdjustCard`, `PeriodList`, and `PeriodSummaryCard` SHALL wrap in `ATrainingTrackerTheme`.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* any of the 9 supported locales and either `MyUnits.METRIC` or `MyUnits.IMPERIAL`, *When* formatting period bar metrics, race official distances, HRV confirmation dialogs, or Swim adjust controls, *Then* zero hardcoded English strings or inline unit conversions remain and `TranslationParityTest` passes 100%.
-  • *Given* the 11 `ui/aftermath/` screens rendered at `360.dp` width (including `de`/`pl` at 130% font scale), *When* measuring interactive icon button bounds, *Then* all 18 cited controls measure `>= 48.dp` in both width and height with zero text clipping or mid-word wrapping.
-  • *Given* Light, Dark, and AMOLED themes, *When* inspecting `CropWorkoutScreen`, `HrvThresholdSummaryCard` confirmation dialogs, `WorkoutTimePhotoPickerSheet`, `InteractivePeriodMap`, `PeriodSummaryCard`, `TelemetryHistogramChart`, and updated `@Preview`s, *Then* zero raw `Color.White`/`Color.Black` literals remain, `ThemeColorCentralizationAuditTest` passes, and visual contrast complies with `docs/design_guidelines.md §5.3–§5.4`.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2803`, `REQ-UI-2807`, `REQ-PER-018`, `REQ-PER-037`, `REQ-REV-020`, `REQ-SET-111.3`, and `REQ-UI-368`.
-  2. *Preservation of Core Invariants*: Exact `PeriodBarGraph` compact label outputs (`TST-PER-029`, `TST-PER-036`), `RaceHistoryEvaluator` official distance outputs (`TST-REV-021`, `TST-REV-027.3`), `PeriodsTabsScreen` `start = 4.dp` header alignment (`REQ-UI-513`), `CropWorkoutScreen` non-nested scroll safety (`REQ-UI-368`), and `ThemeColorCentralizationAuditTest` zero-hex-outside-`Color.kt` invariants remain 100% preserved.
-
-### REQ-UI-2810: `ui/tracking/` Destructive Tab-Delete Guard, 9-Language Localization, M3 Sheets/Insets, Theme Token Centralization & >=48dp Touch Target Remediation (`ATT-10151`) [Verified]
-- **Tests**: `TST-UI-2810`
-- **Tickets**: `ATT-10151`
-- **System Requirement(s)**: Derived (SW cockpit UI design system, destructive action safety, localization & accessibility compliance refining `REQ-UI-381`, `REQ-UI-2807`, `REQ-UI-183`, `REQ-PRI-003`, `REQ-PRI-005`, `REQ-UI-411`, `REQ-TRK-062`, `REQ-TRK-064`, `REQ-TRK-098`, `REQ-UI-421`, `REQ-CON-043`)
-- **Priority**: Medium
-- **Type**: Functional
-- **Verification Method**: Unit, On-Device Manual
-- **Implementation**: `TrackingTabConfigHeader.kt`, `TrackingTabsViewModel.kt`, `TrackingViewsDatabaseManager.java`, `TrackingTabsScreen.kt`, `SensorGridScreen.kt`, `ConfigureFilterDialog.kt`, `LocationCalibrationBadge.kt`, `AltitudeFormatter.kt`, `EditSensorFieldDialog.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`, `RadarStatusBadgePill.kt`, `SensorStatus.kt`, `PermissionRationaleSheet.kt`, `ControlTrackingButton.kt`, `ResearchButton.kt`, `SportTypeSelector.kt`, `SensorSourceDialog.kt`, `PedalPowerBalanceBar.kt`, `BikeBellButton.kt`, `LapButton.kt`, `RadarLightButton.kt`, `BatteryOptimizationWarningBanner.kt`, `SensorFieldView.kt`, `Color.kt`, `strings_cockpit.xml` (9 locales), `strings_filters.xml` (9 locales), `strings_radar.xml` (9 locales)
-- **Localization Parity**: `Complete (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — cockpit_loading_tabs, delete_tab_dialog_title, delete_tab_dialog_message, cockpit_weight_unit_kg, cockpit_weight_unit_lbs, cockpit_ftp_baseline_format, filter_unit_sec, filter_unit_min, filter_unit_samples, radar_distance_meters_short)`
-- **Rationale**: Code & Architecture Review `ATT-10091` (finding `G-08`) identified unconfirmed destructive tab deletion without a last-tab guard, hardcoded unlocalized strings/unit math/contentDescriptions across `ui/tracking/`, M3 component & bottom-sheet/inset/overflow violations (`ElevationProfileScope` binary `FilterChip`s, `EditSectionDividerDialog`, `PermissionRationaleSheet`, `SensorGridScreen` scroll insets, `NonRecordingStatusBanner`), raw `Color.White`/`Gray`/`LightGray`/`Black` and legacy `colorResource(R.color.lap_button_disabled_*)` literals, and sub-`48.dp` touch targets across 4 cockpit files.
-- **Description**:
-  1. *Destructive Tab-Delete Confirmation & Last-Tab Guard (`REQ-UI-2810.1`)*: `TrackingTabConfigHeader` SHALL disable the Delete Tab `IconButton` when `tabCount <= 1` and gate deletion behind a canonical `AlertDialog` (`containerColor = MaterialTheme.colorScheme.surface`, `tonalElevation = 0.dp`) with `AppDialogActions.DestructiveConfirmButton`. `TrackingTabsViewModel.onDeleteTab` and `TrackingViewsDatabaseManager.deleteTabView` SHALL refuse to delete the last remaining tab for an `ActivityType`, and `deleteTabView` SHALL execute its lookup, last-tab count guard, cascading deletes, and `layoutNr` shift atomically inside a SQLite transaction (`beginTransaction()` / `setTransactionSuccessful()` / `endTransaction()`).
-  2. *9-Language Localization, Canonical Formatters & Content Descriptions (`REQ-UI-2810.2`)*: All cited strings (`"Loading tabs..."`, `"Presets"`, filter units `"sec"`/`"min"`/`"samples"`, weight/FTP strings, radar `"${distanceMeters}m"`) SHALL be localized across all 9 locales with zero emojis; `SensorGridScreen` elevation lookahead chips (`500m..10km`) and `LocationCalibrationBadge` SHALL route through canonical `DistanceFormatter` / `AltitudeFormatter` (`LocalMetricFormatter`); `SensorStatus` SHALL use localized `navigation_drawer_open` and `type.fullNameId` contentDescriptions.
-  3. *M3 Components, Bottom Sheets, Insets & `Rule 8.5` Overflow (`REQ-UI-2810.3`)*: `SensorGridScreen` SHALL replace binary `ElevationProfileScope` `FilterChip`s with `SingleChoiceSegmentedButtonRow(icon = {})`, migrate `EditSectionDividerDialog` to `AppModalBottomSheet` + `AppDialogActions.DestructiveConfirmButton`, add `navigationBarsPadding()` to scrollable sensor grids, and protect `NonRecordingStatusBanner` title/action overflow (`weight(1f, fill = false)` + `maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis`). `PermissionRationaleSheet` SHALL migrate to `AppModalBottomSheet` with `navigationBarsPadding()` and Rule 73 full-width stacked single-line action buttons.
-  4. *Theme Color Centralization & `>= 48.dp` Touch Targets (`REQ-UI-2810.4`)*: Raw `Color.White`/`Gray`/`LightGray`/`Black` across the 7 cited files and legacy `colorResource(R.color.lap_button_disabled_*)` across `BikeBellButton`, `LapButton`, and `RadarLightButton` SHALL be replaced with centralized `TTColor` / `MaterialTheme.colorScheme` tokens. Interactive touch targets in `BatteryOptimizationWarningBanner`, `SensorFieldView`, `RadarStatusBadgePill`, and `EditSensorFieldDialog` color swatches SHALL measure `>= 48.dp × 48.dp`.
-- **Acceptance Criteria (Given-When-Then)**:
-  • *Given* a cockpit `ActivityType` with `tabCount == 1` vs `tabCount >= 2`, *When* tapping Delete Tab or invoking `deleteTabView`, *Then* deletion is disabled/blocked when `tabCount == 1`, and requires confirmation via `AppDialogActions.DestructiveConfirmButton` when `tabCount >= 2`.
-  • *Given* any of the 9 supported locales and Metric/Imperial units, *When* rendering cited `ui/tracking/` composables, *Then* zero hardcoded English labels, inline `/ 0.3048` math, raw `SensorType.name`, or `null` drawer contentDescriptions remain and `TranslationParityTest` passes 100%.
-  • *Given* Light, Dark, and AMOLED themes and `360.dp` `130%` German stress viewports, *When* rendering `EditSectionDividerDialog`, `PermissionRationaleSheet`, `NonRecordingStatusBanner`, `ElevationProfileScope` switcher, and the 4 remediated touch-target components, *Then* zero raw color literals or legacy disabled `colorResource` calls remain, zero overflow/wrapping occurs, and all cited touch targets measure `>= 48.dp × 48.dp`.
-- **Requirement Archaeology & Chesterton's Fence Audit**:
-  1. *Original Requirement ID & Target*: Refines `REQ-UI-381`, `REQ-UI-2807`, `REQ-UI-183`, `REQ-PRI-003`, `REQ-PRI-005`, `REQ-UI-411`, `REQ-TRK-062`, `REQ-TRK-064`, `REQ-TRK-098`, `REQ-UI-421`, and `REQ-CON-043`.
-  2. *Preservation of Core Invariants*: `EditSensorFieldViewModel` canonical unit keys (`"sec"`, `"min"`, `"samples"`), `RadarTopDownVehicleMarker` compact distance labels, `GlobalDeleteContextMenuAuditTest` canonical destructive `AlertDialog` contract, `ThemeColorCentralizationAuditTest` 0-hex invariant, and file LoC ceilings remain strictly preserved.
 
 ### REQ-UI-2811: Open Source `S1` Smaragd Emblem, Adaptive Launcher Icon, Cross-Surface Recognition, Open Source `SupporterScreen` UX & Google Play Payments Policy Guardrail (`ATT-10384`) [Verified]
 - **Target Release**: `V5.0.0`
@@ -1963,6 +1751,105 @@
 - **Requirement Archaeology & Chesterton's Fence Audit**:
   1. *Original Requirement ID & Target*: Extends `REQ-UI-445` (6 Variant C adaptive launcher icons & badges) and `REQ-SET-086` (`SupporterScreen` Play Billing cards).
   2. *Preservation of Core Invariants*: Authentic Cervélo P3C/stopwatch brand colors, `33.0..34.5dp` safe-zone bounds, `AppIconAdaptiveContractTest`, `SupporterBadgeContractTest`, `SupporterCopyContractTest`, `ThemeColorCentralizationAuditTest`, and Play Payments Policy isolation remain 100% preserved.
+
+---
+
+## 3. Tracking Cockpit, Maps, Routes & Interactive Overlays
+*Live tracking layout, map/route/segment/climb views, and spatial overlays.*
+
+### REQ-UI-2785: Enlarged Lieblingsorte Card Preview Map (175x120 dp), Zoom Calibration & 360dp Overflow Protection [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2785`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `KnownLocationsScreen.kt`, `KnownLocationZoomMath.kt`
+- **Rationale**: In `KnownLocationsScreen.kt`, `KnownLocationThumbnailMap` rendered at `116.dp × 80.dp` (`L673`), leaving excess whitespace beside the metadata column while cramping the centered heart marker, geofence circle, and Google watermark. Enlarging the preview to `175.dp × 120.dp` and calibrating `KnownLocationZoomMath.calculateThumbnailZoom` to `120.0 dp` improves neighborhood & geofence legibility while protecting the `109.dp` metadata column on `360.dp` viewports (`ATT-8749`).
+- **Description**:
+  1. *Enlarged Preview Map & Spacer (`REQ-UI-2785.1`)*: `KnownLocationThumbnailMap` (`KnownLocationsScreen.kt`) SHALL render at `Modifier.size(width = 175.dp, height = 120.dp)` with KDoc updated accordingly.
+  2. *Enlarged Preview Map & Spacer (`REQ-UI-2785.2`)*: The `Spacer` separating the left metadata `Column` from `KnownLocationThumbnailMap` SHALL be reduced from `16.dp` to `12.dp` (preserving `RoundedCornerShape(12.dp)`, `liteMode(true)`, `location_map_preview_${item.id}` testTag, `createCenteredHeartGlyphMarker`, `LocalInspectionMode` canvas `size.minDimension * 0.35f`, `IntrinsicSize.Min` bottom alignment, and click/long-press callbacks).
+  3. *Calibrated Zoom Math (`REQ-UI-2785.3`)*: `KnownLocationZoomMath` SHALL define `const val DEFAULT_THUMBNAIL_HEIGHT_DP: Double = 120.0` and expose `thumbnailHeightDp: Double = DEFAULT_THUMBNAIL_HEIGHT_DP` on `calculateThumbnailZoom(radiusMeters, latitude, thumbnailHeightDp)` (`+log2(1.5) ≈ +0.585` zoom levels over `80.0 dp`, keeping `MIN_ZOOM = 9.7f` and `MAX_ZOOM = 11.7f` without introducing a Detekt `MagicNumber`).
+  4. *Narrow `360.dp` Column Overflow Protection (`REQ-UI-2785.4`)*: Inside the `296.dp` card inner width on `360.dp` screens (`109.dp` left `weight(1f)` metadata `Column` beside `175.dp` map + `12.dp` `Spacer`), Altitude `Text` MUST set `maxLines = 1` and `overflow = TextOverflow.Ellipsis`.
+  5. *Narrow `360.dp` Column Overflow Protection (`REQ-UI-2785.5`)*: The `SportStartsItem` row MUST guard against horizontal crowding/clipping (via wrapping `FlowRow` or compact spacing) even with 3 multi-digit sport counts at `130%` font scale.
+  6. *Localization & Test Hygiene (`REQ-UI-2785.6`)*: `Localization Parity: N/A - no UI strings` (`values*/strings*.xml` untouched); new behavioral `createComposeRule()` UI tests MUST execute with `0` new `src/main` file reads (`REQ-PRO-049.1`).
+
+**Requirement Archaeology & Chesterton's Fence Audit**:
+1. *Original Requirement ID & Target*: Refines `REQ-UI-217`, `REQ-UI-224`, `REQ-UI-244`, `REQ-UI-465.3`, `REQ-UI-469.4`, and `REQ-UI-470.1` on `KnownLocationsScreen.kt` and `KnownLocationZoomMath.kt`.
+2. *Historical Origin & Commit Trace*: `b24a3c20` (`ATT-1813`, `80dp`), `d7b00bf8` (`ATT-1878`, `80.0`), `e29c614b` (`ATT-2051`, `100dp`), `4c095473` (`ATT-5825`, `116x80 dp`), and `ce73d561` (`ATT-5884`, `9.7f..11.7f`).
+3. *Root Reason for Existing Formulation*: `116×80 dp` minimized card height when badges wrapped; `80.0` in `KnownLocationZoomMath` matched the `80 dp` map height prior to enlargement.
+4. *Preservation of Core Invariants*: `RoundedCornerShape(12.dp)`, `liteMode(true)`, `createCenteredHeartGlyphMarker` (`anchor = Offset(0.5f, 0.5f)`), `LocalInspectionMode` canvas, `IntrinsicSize.Min` alignment, `MIN_ZOOM = 9.7f`/`MAX_ZOOM = 11.7f`, test tags, and 1-tap drill-down/edit/long-press callbacks remain intact.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `KnownLocationCard` rendered at `360.dp` viewport width with 3 multi-digit `SportStartsItem` counts and long altitude text at 130% font scale, *When* composed in Light/Dark theme, *Then* `location_map_preview_<id>` measures `175.dp × 120.dp` and left-column metadata renders without horizontal clipping or overlap.
+• *Given* `KnownLocationZoomMath.calculateThumbnailZoom(radiusMeters, 48.137)`, *When* called with default `DEFAULT_THUMBNAIL_HEIGHT_DP = 120.0`, *Then* `500m` clamps to `11.7f`, `1000m` evaluates `~11.10f`, `1500m` evaluates `~10.51f`, and `2000m` evaluates `~10.10f` within `[9.7f, 11.7f]`.
+
+**Invariants**: `WorkoutClusterComponents.kt` (`110×75 dp`), `EditKnownLocationDialog.kt`, `MIN_ZOOM`/`MAX_ZOOM`, and geofence marker geometry remain unchanged; zero `strings*.xml` edits; zero new `src/main` test reads (`REQ-PRO-049.1`).
+
+### REQ-UI-2794: MapScreenWithTrack Compact Sheet-Backed Climb Peek Header (`ATT-9553`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2794`
+- **System Requirement(s)**: Derived (SW-only — Compose bottom-sheet UX refinement of `REQ-UI-221`, `REQ-UI-333`, `REQ-MAP-064.4`, and `REQ-UI-2790.2`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `MapScreenWithTrack.kt`, `BottomSheetDesign.kt`, `MapPeekSelectionSaverAndUiComposeTest.kt`, `BottomSheetVisualContractTest.kt`
+- **Localization Parity**: `N/A - 0 new or modified UI strings`
+- **Rationale**: Observed during PO acceptance review of `ATT-6040` on Pixel 10 (`sprint/2026-11-21_01_Früh`): tapping a Climb overlay on `MapScreenWithTrack` immediately opened `ClimbDetailSheet` as a fullscreen modal sheet (`EntityDetailSheetScaffold` with `skipPartiallyExpanded = true`) because `MapPeekSelection.Climb` overrode `isSheetBacked = false`, breaking visual and interaction parity with Routes (`RouteOnMapScreen`) and Segments (`SegmentOnMapScreen`).
+- **Description**:
+  1. *Sheet-Backed `MapPeekSelection.Climb` & Standardized Peek Token (`REQ-UI-2794.1`)*: `MapPeekSelection.Climb` in `MapScreenWithTrack.kt` SHALL inherit `isSheetBacked = true` identically to `Segment`, `Route`, `Cluster`, and `Location` (`MapPeekSelection.Saver` round-trip and `StateRestorationTester` survival preserved for all 5 variants).
+  2. *Sheet-Backed `MapPeekSelection.Climb` & Standardized Peek Token (`REQ-UI-2794.2`)*: `BottomSheetDesign` (`BottomSheetDesign.kt`) SHALL declare `PeekHeightClimb: Dp = 192.dp` as the calibrated baseline framing `ClimbHeader` and the 3-row `ClimbDetails` until dynamic header measurement completes (`REQ-UI-221`).
+  3. *Sheet-Backed `MapPeekSelection.Climb` & Standardized Peek Token (`REQ-UI-2794.3`)*: `MapScreenWithTrack` SHALL compute `sheetPeekHeight` for `MapPeekSelection.Climb` as `(measuredHeaderHeight ?: BottomSheetDesign.PeekHeightClimb) + navBarHeight` when the selected climb exists in `uiState.climbs` (falling back to `0.dp` if absent/layer-hidden).
+  4. *Sheet-Backed `MapPeekSelection.Climb` & Standardized Peek Token (`REQ-UI-2794.4`)*: `MapScreenWithTrack` SHALL render `key(selection.id) { ClimbOnMapScreen(climb = selectedClimb, bSportType = uiState.bSportType, modifier = Modifier.fillMaxSize(), useStatusBarsPadding = false, onHeaderHeightMeasured = { measuredHeaderHeight = it }) }` inside `BottomSheetScaffold`'s `sheetContent` instead of launching the fullscreen modal `ClimbDetailSheet`.
+  5. *On-Demand Expansion, Swipe-to-Hide & Back Dismissal (`REQ-UI-2794.5`)*: Tapping a Climb on `MapScreenWithTrack` SHALL open `BottomSheetScaffold` strictly to `SheetValue.PartiallyExpanded` showing only the compact peek header (`MinimumDragHandle`, `ClimbHeader`, `ClimbDetails`) while keeping the map canvas and top navigation/layer controls unobstructed.
+  6. *On-Demand Expansion, Swipe-to-Hide & Back Dismissal (`REQ-UI-2794.6`)*: Swiping up SHALL expand the sheet to `SheetValue.Expanded`, revealing the full `ClimbOnMapScreen` (focused climb map with start/summit markers, floating Share button, zoom/scrub toolbar, and normalized `ElevationProfile`).
+  7. *On-Demand Expansion, Swipe-to-Hide & Back Dismissal (`REQ-UI-2794.7`)*: Manually swiping/hiding the bottom sheet to `SheetValue.Hidden`, tapping the background map (`onMapClick`), or pressing the system Back button (`BackHandler`) SHALL clear `peekSelection = null` cleanly so `BackHandler` releases and the same Climb can be re-selected immediately.
+  8. *Preserved Signatures & Modal `ClimbDetailSheet` Reuse (`REQ-UI-2794.8`)*: The public 5-parameter signature of `MapScreenWithTrack` SHALL remain unchanged (`InterfaceSignatureDriftContractTest`) while keeping `MapScreenWithTrack.kt` modular within `ArchitectureConformanceContractTest` boundaries.
+  9. *Preserved Signatures & Modal `ClimbDetailSheet` Reuse (`REQ-UI-2794.9`)*: `ClimbDetailSheet` (`ClimbDetailSheet.kt`) SHALL remain intact for modal climb popups from `RouteOnMapScreen`.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* `MapScreenWithTrack` with `GeneralMapLayer.CLIMBS` enabled and a Climb selected (`MapPeekSelection.Climb`), *When* the screen renders, *Then* `BottomSheetScaffold` rests at `SheetValue.PartiallyExpanded` (NOT fullscreen), `measuredHeaderHeight` reports the compact header height (`100..280 dp`), the Climb title/category/metrics render in the lower portion of the viewport, and zero modal `EntityDetailSheetScaffold` close button exists.
+  • *Given* a peeked Climb on `MapScreenWithTrack`, *When* the user expands the sheet to `SheetValue.Expanded`, *Then* the header moves to the top of the viewport and full `ClimbOnMapScreen` details (focused climb map, Share action, and `ElevationProfile`) become visible.
+  • *Given* a peeked or expanded Climb on `MapScreenWithTrack`, *When* the user hides/swipes the sheet to `SheetValue.Hidden`, taps the map, or presses Back, *Then* `MapPeekSelection.Climb` is cleared to `null` and the Climb header unmounts cleanly while remaining on `MapScreenWithTrack`.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-2790.2` (`ATT-6040`), `REQ-MAP-064.4`, `REQ-UI-221`, and `REQ-UI-333`, targeting `MapScreenWithTrack.kt` and `BottomSheetDesign.kt`.
+  2. *Historical Origin & Commit Trace*: `REQ-MAP-064.4` wired `ClimbDetailSheet` directly on `MapScreenWithTrack`; `ATT-6040` (`REQ-UI-2790.2`) consolidated the 5 map selection IDs into `MapPeekSelection` while intentionally preserving the pre-existing `isSheetBacked = false` modal behavior for `Climb`.
+  3. *Root Reason for Existing Formulation*: `ClimbDetailSheet` existed earlier for `RouteOnMapScreen` and was initially reused on `MapScreenWithTrack` before `ClimbOnMapScreen` already supported `onHeaderHeightMeasured` and `useStatusBarsPadding = false`.
+  4. *Preservation of Core Invariants*: Preserves `ClimbDetailSheet` for `RouteOnMapScreen` (`ClimbDetailSheetContractTest`), `LiveClimbSheet` default `Expanded` cockpit presentation (`docs/design_guidelines.md §5.8`), `MapScreenWithTrack` public signature, `Location` expansion lock (`REQ-UI-238`), `MapScreenWithTrack.kt <= 1,500` LoC, `Rule 66` zero composition-time snapshot writes, and `0` string edits.
+
+---
+
+## 4. Legacy UI Decommissioning, Modular Architecture & System Hygiene
+*Legacy Fragment/Activity/Dialog decommissioning, modular UI refactoring, and design-system architecture contracts.*
+
+### REQ-UI-524: Official Google Drive and Health Connect Brand Vector Fidelity [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-524`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `app/src/main/res/drawable/ic_google_drive.xml`, `app/src/main/res/drawable/ic_health_connect.xml`
+- **Rationale**: Defective third-party brand icons in the navigation drawer and backup/health settings undermine visual professionalism. Replacing `ic_google_drive.xml` with the official 2020+ 6-segment vector and `ic_health_connect.xml` with the official interlocking dual-loop vector restores authentic brand visual fidelity while ensuring high-contrast rendering across Light and Dark themes.
+- **Description**:
+  1. *Official Google Drive Brand Vector (`REQ-UI-524.1`)*: `app/src/main/res/drawable/ic_google_drive.xml` SHALL render the official 2020+ Google Drive triangle vector consisting of 6 distinct color paths (`#0066DA`, `#00AC47`, `#EA4335`, `#00832D`, `#2684FC`, `#FFBA00`), centered in a square 87.3x87.3 viewport (`translateY="4.65"`), eliminating broken polygonal gaps and unaligned segments.
+  2. *Official Android Health Connect Brand Vector (`REQ-UI-524.2`)*: `app/src/main/res/drawable/ic_health_connect.xml` SHALL render the official Google Health Connect dual interlocking loop brand geometry: left loop in Dark Teal (`#003144`), right loop in Google Blue (`#4285F4`), and upper-right circular node in Google Blue (`#4285F4`).
+  3. *Official Android Health Connect Brand Vector (`REQ-UI-524.3`)*: In both Light and Dark themes, the icon SHALL maintain clear contrast and legibility without disappearing on dark backgrounds.
+  4. *Un-tinted Brand Icon Integration (`REQ-UI-524.4`)*: Both icons SHALL retain `tintIcon = false` in `AppNavigationDrawer.kt` and `Color.Unspecified` in Compose screens, displaying authentic multi-color brand palettes.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `res/drawable/ic_google_drive.xml` rendered in the Navigation Drawer and Import/Backup screens,
+• *When* displayed,
+• *Then* it renders the official 6-segment Google Drive vector with a horizontal blue base and continuous segment boundaries.
+• *Given* `res/drawable/ic_health_connect.xml` rendered in the Navigation Drawer and Health Connect dialog,
+• *When* displayed in either Light or Dark mode,
+• *Then* it renders the official interlocking dual-loop heart with upper-right blue dot with high contrast.
+
+**Invariants**: Resource IDs `R.drawable.ic_google_drive` and `R.drawable.ic_health_connect` remain stable; zero changes to OAuth or Health Connect API logic.
+
+---
+
+## 5. Retired & Superseded Requirements (Traceability Archive)
+*No retired or superseded requirements currently archived in this shard; future retired/superseded IDs SHALL be archived here per `REQ-PRO-161.3`.*
 
 ---
 
@@ -2020,3 +1907,4 @@
 | `1.0.53` | 2026-12-11 | Lane 3 Author (`ATT-10431`, `--as agent1`) | `ATT-10431` | Refined `REQ-UI-495.4` and `REQ-UI-513.4` (`[Verified]`): reordered Fitness & Physiology tabs (`resolveFitnessHubTabs`) to daily-workflow priority `[PMC (if enabled), HRV & Readiness, Wellness, Body & Thresholds, Power Curve (MMP, if benchmarks), Cardio-Power (if enabled)]`, changed default `selectedPmcTimeRange` from `SIX_MONTHS` to `THREE_MONTHS` (90 days) while preserving all 5 range pills and `ALL` defaults for Body & Cardio-Power, and aligned touched clauses with `REQ-PRO-161` Q1–Q5 rules. |
 | `1.0.54` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `REQ-UI-2811` (`[Planned]`, `.1`–`.3`) for PO-approved `S1` Smaragd 24dp emblem & adaptive launcher icon, cross-surface `OPEN_SOURCE` recognition (`SensorStatus`, `AppNavigationDrawer`, `ShareUtils`, `SportingJourney*`, `FirstJubileeCelebrationDialog`), Open Source `SupporterScreen` hero card + GitHub Sponsors CTA, strict Google Play Payments Policy guardrail, and 9-locale parity (`Rule 8.7`: new drawable/mipmap filenames deferred until Stage 4). |
 | `1.0.55` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-UI-2811` (`.1`–`.3`) to `[Verified]` and grounded `ic_supporter_emblem_open_source.xml`, `ic_launcher_foreground_open_source.xml`, and `ic_launcher_open_source{,_round}.xml` (`343/343 PASS` on `:app:testDebugUnitTest`, `TranslationParityTest` 9/9 locales PASS, `ThemeColorCentralizationAuditTest` PASS, 9 Robolectric + live `emulator-5554` PNGs inspected via `read_file` with `CRASH_LOGCAT_COUNT=0`). |
+| `1.0.56` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 55 requirements into 4 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), and removed `Q3`/`Q4` leakage. |

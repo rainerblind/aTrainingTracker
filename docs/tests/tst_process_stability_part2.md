@@ -1,9 +1,9 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.214  
+**Version**: 1.0.215  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
@@ -2731,9 +2731,9 @@
 - **Priority**: High
 - **Type**: Non-Functional
 - **Verification Method**: Unit / Review
-- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.4`)
-- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`
-- **Jira**: `ATT-9522`
+- **Requirement(s)**: `REQ-PRO-161` (`REQ-PRO-161.1`–`REQ-PRO-161.5`)
+- **Component**: `docs/coding_standards.md`, `tools/verify_requirement_governance.py`, `tools/auto_gate.py`, `tools/test_verify_requirement_governance.py`, `tools/test_auto_gate.py`, `tools/test_aspice_swe_audit.py`, `docs/requirements/req_tracking_cockpit_part2.md`, `docs/requirements/req_ui_design_system_part1.md`..`part6.md`
+- **Jira**: `ATT-9522`, `ATT-10447`
 - **Test Description**:
   1. *Requirement-Quality Standard & Q1–Q5 Rule Unit Tests (`TST-PRO-161.1`, `tools/test_verify_requirement_governance.py`)*:
      • Verify `docs/coding_standards.md` §5.14 documents Rules `Q1`–`Q5` and the retirement/supersession protocol.
@@ -2744,7 +2744,9 @@
   3. *`[Retired]` / `[Superseded]` Master-Index Parity & Audit Contract (`TST-PRO-161.3`, `tools/test_verify_requirement_governance.py`, `tools/test_aspice_swe_audit.py`)*:
      • Verify `verify_master_table_parity()`, `recalculate_master_index_tables()`, and `test_aspice_swe_audit.py` accept `[Retired]` and `[Superseded]` REQ headings deterministically without corrupting `Total | Verified | Implemented | Planned / Open` parity or creating dangling `@Req`/`TST-*`/`SYSREQ-*` links. Tag `@tst("TST-PRO-161.3")`.
   4. *Pilot Domain (`req_tracking_cockpit_part2.md`) End-to-End Verification (`TST-PRO-161.4`, `tools/test_verify_requirement_governance.py`, `tools/verify_requirement_governance.py`)*:
-     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, reduces `LEGACY_MISSING_DESCRIPTION_REQS` by `13` (`860 -> 847`), formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+     • Verify `docs/requirements/req_tracking_cockpit_part2.md` passes `verify_requirement_quality()` on all `50` restructured REQs with `0` violations, formally marks `REQ-CON-029` `[Retired]` and consolidated bug-fix deltas `[Superseded]` with traceable pointers, stays `<= 4,000` lines, and passes full `verify_requirement_governance.py` with `0` broken `@Req`/`TST-*`/`SYSREQ-*` references. Tag `@tst("TST-PRO-161.4")`.
+  5. *Wave 4 Completion & Repo-Wide `Q1`–`Q5` Activation Verification (`TST-PRO-161.5`, `tools/test_verify_requirement_governance.py`)*:
+     • Verify `LEGACY_MISSING_DESCRIPTION_REQS` is completely removed from `tools/verify_requirement_governance.py`, `verify_req_descriptions(fail_on_missing=True)` reports `missing_count == 0` and `baseline_count == 0`, `verify_requirement_quality(check_all=True)` / CLI `--check-req-quality --all` / default `--check-req-quality` detect violations across untouched shards in temp repos while passing with `0` violations across all live `docs/requirements/req_*.md` shards (`1,601` REQs across `20` shards). Tag `@tst("TST-PRO-161.5")`.
 
 ---
 
@@ -3132,3 +3134,4 @@
 | `1.0.210` | 2026-12-15 | Lane 1 Author (`ATT-10561`, `--as agent1`) | `ATT-10561` | Updated `[Verified]` `TST-PRO-147` (`.1`–`.2`, `@tst`-linked in `tools/test_auto_gate.py` and `tools/test_method_scorecard.py`) verifying non-test Gradle wrapper / missing-class diagnostics are never logged to `flake_register.jsonl`, authentic JUnit/unittest tests still record cleanly, and `not_a_flake`/`closed` rows are excluded from open and repeat-offender scorecard counts. |
 | `1.0.211` | 2026-12-15 | Lane 1 Author (`ATT-10560`, `--as agent1`) | `ATT-10560` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.7` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10560HeldBlockedLaneOccupancy`) covering `human`-assigned and unresolved-`Blocks` held-ticket exclusion from `occupied_lanes`, Parent Epic retention in `active_epics`, resolved/outward-`blocks` counting, and end-to-end `pack_sprint_from_po_queue(..., max_lanes=3)`. |
 | `1.0.214` | 2026-12-16 | Lane 1 Author (`ATT-10525`, `--as agent1`) | `ATT-10525` | Updated `[Verified]` `TST-PRO-143.2` (`tools/test_baseline_manager.py`) covering `generate-beta-notes` filtering of `chore(release):`, `chore(ceremony1):`, generic `chore:`/`chore(...):`, `wip:`/`wip(...):`, `ATT-<N>: bump versionCode`, and `Merge` commits while retaining user-facing `ATT-<N>:` commits, deduplication, `<= 500`-char cap, and fallback line. |
+| `1.0.215` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Updated `[Verified]` `TST-PRO-161` adding `TST-PRO-161.5` (`@tst`-linked in `tools/test_verify_requirement_governance.py`) covering Wave 4 completion, `LEGACY_MISSING_DESCRIPTION_REQS` removal (`0` exemptions), and full-repository `Q1`–`Q5` activation (`--check-req-quality --all` / default repo-wide mode). |
