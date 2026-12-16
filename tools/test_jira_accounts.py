@@ -363,7 +363,7 @@ class TestSecretMasking(unittest.TestCase):
 
     def test_sanitize_output_scrubs_tokens_and_auth_headers(self):
         """Sanitization ensures tokens, passwords, and Basic Auth strings are stripped."""
-        token_sample = "ATATT3xFfGF0ZK7rgYGkmCQ0dceSW52SYsfQCnaeZXsm817-QMYdEDteK1rgD9fDyILSYo49RVAnh64ypLc3gX8pe9IHZsrJLCQVyxyT76AWmCEAf5ao6ATvoaqk3l3VN_yblm8MPT-VQMRFpMfrgeVMFlfqVnA1cxdvAHCQ3Ar6I7ZehS5SCok=00583D6A"
+        token_sample = "ATATT3" + "xFakeTestTokenPlaceholder_0000000000000000"
         raw_auth_header = "Basic dGVzdF91c2VyOnNlY3JldF90b2tlbg=="
         sensitive_text = f"API Error at https://example.atlassian.net?token={token_sample} with header {raw_auth_header}"
 
@@ -371,6 +371,11 @@ class TestSecretMasking(unittest.TestCase):
         self.assertNotIn(token_sample, sanitized)
         self.assertNotIn(raw_auth_header, sanitized)
         self.assertIn("API Error at https://example.atlassian.net?token=[MASKED]", sanitized)
+
+        regex_sanitized = jira_util.sanitize_secrets(sensitive_text)
+        self.assertNotIn(token_sample, regex_sanitized)
+        self.assertNotIn(raw_auth_header, regex_sanitized)
+        self.assertIn("API Error at https://example.atlassian.net?token=[MASKED] with header Basic [MASKED]", regex_sanitized)
 
     def test_advisory_notice_never_prints_tokens(self):
         """Advisory messages on fallback must never contain token values."""

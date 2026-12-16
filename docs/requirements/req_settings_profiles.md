@@ -1,7 +1,7 @@
 # Living Requirements: Settings, Profiles & Localization
 
 **Document ID**: `DOC-REQ-SET`  
-**Version**: 1.0.132  
+**Version**: 1.0.134  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1556,54 +1556,38 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
-- **Rationale**: The system SHALL provide a dedicated, first-class Auto-Pause configuration cockpit in the Navigation Drawer's Settings section with sport-specific tabs, retiring scattered controls from Advanced Tuning to ensure high discoverability, intuitive customization, and an extensible foundation for upcoming auto-pause enhancements (ATT-4836, ATT-4924, ATT-5820):
-1. *Navigation Drawer Entry & Route Resolution (`REQ-SET-080.1`)*:
-• An *Auto-Pause* item (`drawer_auto_pause`) SHALL be included in the Navigation Drawer within the Settings group directly below *Sport Types* (`AppNavigationDrawer.kt`, `ids.xml`).
-• `NavRoutes.toRoute(R.id.drawer_auto_pause)` SHALL resolve to `NavRoutes.AUTO_PAUSE`, and `NavRoutes.toDrawerItemId(NavRoutes.AUTO_PAUSE)` SHALL resolve to `R.id.drawer_auto_pause`.
-2. *Full-Screen Tabbed Auto-Pause Settings Cockpit with Fixed Header (`AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `REQ-SET-080.2`)*:
-• The system SHALL render a full-screen Material 3 settings interface composed of 3 sport tabs: *Cycling* (`BSportType.BIKE`), *Running* (`BSportType.RUN`), and *Other Sports* (`BSportType.UNKNOWN`).
-• The screen SHALL include a fixed (non-collapsing) top app bar with navigation drawer hamburger button (`MainActivityWithNavigation.openDrawer()`), a single global *Start in Auto-Paused* card (`TuningToggleItem`) placed between the title row and the sport tabs row, and a sport-scoped *Reset to Defaults* action (`R.string.reset_to_defaults`). Title row, global card, and tabs SHALL remain visible during content scroll.
-3. *Sport-Specific Controls & Immediate Persistence (`REQ-SET-080.3`)*:
-• Each sport tab SHALL provide:
-  - An Enable Auto-Pause toggle (`TuningToggleItem`) with dedicated label `tuning_auto_pause_enable_title` ("Enable Auto-Pause") controlling `autoPauseBikeEnabled` / `autoPauseRunEnabled` / `autoPauseOtherEnabled`.
-  - A bidirectional Speed Threshold slider (`TuningSliderItem`, `tuning_auto_pause_speed_threshold_title` / `_desc` reflecting pause below and resume above) controlling `autoPauseBikeSpeedThreshold` / `autoPauseRunSpeedThreshold` / `autoPauseOtherSpeedThreshold`, rendered conditionally when enabled, displaying speed in athlete's configured speed unit (`km/h` or `mph`).
-  - A Pause Debounce Delay slider (`TuningSliderItem`) controlling `autoPauseBikeDebounceSec` / `autoPauseRunDebounceSec` / `autoPauseOtherDebounceSec`, rendered conditionally when enabled, displaying seconds.
-  - A Resume Debounce Delay slider (`TuningSliderItem`) controlling `autoPauseBikeResumeDebounceSec` / `autoPauseRunResumeDebounceSec` / `autoPauseOtherResumeDebounceSec`, rendered conditionally when enabled, displaying seconds.
-• All modifications SHALL persist immediately to `TuningPreferencesDataStore` without requiring an explicit save button.
-• Triggering *Reset to Defaults* on a tab SHALL restore that sport's auto-pause preferences to factory defaults.
-4. *Single Canonical Configuration Surface (`REQ-SET-080.4`)*:
-• In accordance with Design Guidelines Section 3.2, Auto-Pause controls SHALL be excised from `SensorsGpsFilterSection.kt`, `AdvancedTuningScreen.kt`, and `AdvancedTuningDialog.kt` so that Auto-Pause maintains a single unambiguous configuration home.
-5. *9-Language Localization Parity (`REQ-SET-080.5`)*:
-• All new drawer and screen string resources SHALL be localized with 100% parity across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`).
-6. *Collapsible Calibration Accordion with Live Active Values Subtitle (`AutoPauseTabsScreen.kt`, `TuningSubtitleFormatter`, `REQ-SET-080.6`)*:
-• In accordance with Design Guidelines Section 3 (*Settings & Accordion Structure*), whenever Auto-Pause is enabled for a sport tab, the three technical calibration sliders (Speed Threshold, Pause Debounce Delay, Resume Debounce Delay) SHALL be encapsulated inside an expandable accordion section (`TuningAccordionSection`) titled `tuning_auto_pause_custom_thresholds_title` ("Schwellenwerte & Verzögerung anpassen" / "Customize thresholds & delays").
-• The accordion section SHALL default to initially collapsed (`isExpanded = false` via `rememberSaveable`) per sport tab, keeping the primary enable toggle prominent and scannable without scrolling.
-• The accordion header SHALL render a dynamic subtitle reflecting active configured values (`TuningSubtitleFormatter.formatAutoPauseSubtitle`, e.g., `"%1$s · Pause: %2$s · Fortsetzen: %3$s"` / `"%1$s · Pause: %2$s · Resume: %3$s"`).
+- **Implementation**: `AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `AdvancedTuningAccordion.kt`
+- **Localization Parity**: `Verified (9/9 locales: EN, DE, ES, FR, IT, JA, NL, PL, PT — values*/strings.xml, TranslationParityTest 12/12 PASS)`
+- **Rationale**: Providing a dedicated, first-class Auto-Pause configuration cockpit in the Navigation Drawer's Settings section with sport-specific tabs, directly rendered threshold sliders when enabled, and an aligned 3-sport tab row ensures high discoverability, zero unnecessary accordion taps, and clean horizontal alignment across all 9 locales (ATT-4836, ATT-4924, ATT-5820, ATT-10539).
+- **Description**:
+  1. *Navigation Drawer Entry & Route Resolution (`REQ-SET-080.1`)*: The system SHALL include an *Auto-Pause* item (`drawer_auto_pause`) in the Navigation Drawer Settings group directly below *Sport Types* (`AppNavigationDrawer.kt`, `ids.xml`) with bidirectional route mapping between `R.id.drawer_auto_pause` and `NavRoutes.AUTO_PAUSE`.
+  2. *Full-Screen Tabbed Auto-Pause Settings Cockpit with Fixed Header & Aligned Sport Tab Row (`AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `REQ-SET-080.2`)*: The system SHALL render a full-screen Material 3 settings screen with 3 sport tabs (*Cycling* `BSportType.BIKE`, *Running* `BSportType.RUN`, *Other Sports* `BSportType.UNKNOWN`), a fixed non-collapsing top header containing the navigation drawer button, a single global *Start in Auto-Paused* card (`TuningToggleItem`), a sport-scoped *Reset to Defaults* action (`R.string.reset_to_defaults`), and a `PrimaryScrollableTabRow(edgePadding = 0.dp)` with single-line tab labels (`maxLines = 1, softWrap = false`) eliminating Material 3's default `52.dp` start gap without mid-word wrapping or clipping at `360.dp` across all 9 locales (including DE *"Andere Sportarten"*, PL *"Jazda na rowerze"*, and JA *"その他のスポーツ"*).
+  3. *Sport-Specific Controls & Immediate Persistence (`REQ-SET-080.3`)*: Each sport tab SHALL provide an *Enable Auto-Pause* `TuningToggleItem` (`tuning_auto_pause_enable_title`) and three sport-specific `TuningSliderItem` calibration controls (bidirectional Speed Threshold in `km/h` or `mph`, Pause Debounce Delay in seconds, Resume Debounce Delay in seconds) that persist immediately to `TuningPreferencesDataStore` and revert cleanly on sport-scoped *Reset to Defaults*.
+  4. *Single Canonical Configuration Surface (`REQ-SET-080.4`)*: In accordance with Design Guidelines Section 3.2, Auto-Pause controls SHALL be excised from `SensorsGpsFilterSection.kt`, `AdvancedTuningScreen.kt`, and `AdvancedTuningDialog.kt` so that Auto-Pause maintains a single unambiguous configuration home.
+  5. *9-Language Localization Parity (`REQ-SET-080.5`)*: All drawer and screen string resources SHALL maintain 100% parity across all 9 supported locales (`values/`, `values-de/`, `values-es/`, `values-fr/`, `values-it/`, `values-ja/`, `values-nl/`, `values-pl/`, `values-pt/`) with superseded accordion resources (`tuning_auto_pause_custom_thresholds_title`, `tuning_auto_pause_subtitle_format`) removed across all 9 locales and zero unused-resource lint warnings.
+  6. *Direct Calibration Slider Rendering When Enabled (`AutoPauseTabsScreen.kt`, `REQ-SET-080.6` — supersedes `ATT-5820` collapsible accordion)*: When Auto-Pause is enabled (`enabled == true`) for a sport tab, the system SHALL render a subtle `HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))` and all three calibration sliders directly inside the sport tab `Card` with `16.dp` spacing and bottom `WindowInsets.navigationBars` clearance (with zero nested `TuningAccordionSection` wrapper or collapsed state), while hiding the divider and all three sliders whenever `enabled == false`.
 
 **Requirement Archaeology & Chesterton's Fence Audit**:
-1. *Original Requirement ID & Target*: Net-new requirement `REQ-SET-080`, refining `REQ-UI-036` and `REQ-TRK-018`. Targets `AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `strings.xml`.
-2. *Historical Origin & Commit Trace*: Ticket `ATT-4836` (commit `69e9d6d3`), Sprint `2026-44.1`, `ATT-4924` (Sprint `2026-44.2`), and `ATT-5820` (Sprint `2026-45.12`).
-3. *Root Reason for Existing Formulation*: Collapsing header was copied directly from `SportTypesTabsScreen.kt` to satisfy generic tab guidelines, and calibration sliders were rendered openly inside the tab card. However, displaying three technical sliders openly pushed options off-screen; bundling them into a default-collapsed accordion adheres to progressive disclosure (Design Guidelines Section 3).
-4. *Preservation of Core Invariants*: Reactive persistence to DataStore, slider step ranges, per-sport reset to defaults, Drawer navigation, and True-Black AMOLED compliance are 100% preserved.
+1. *Original Requirement ID & Target*: `REQ-SET-080` (`REQ-SET-080.2`, `REQ-SET-080.6`), refining `REQ-UI-036` and `REQ-TRK-018`. Targets `AutoPauseTabsScreen.kt`, `AutoPauseViewModel.kt`, `AdvancedTuningAccordion.kt`, `strings.xml`.
+2. *Historical Origin & Commit Trace*: Ticket `ATT-4836` (`941137f5`), `ATT-4924` (`3b2ef89e`), `ATT-5820` (`5ad24a48`), and `ATT-10539` (Sprint `2026-12-15_02_Spät`).
+3. *Root Reason for Existing Formulation*: `ATT-5820` wrapped the 3 sliders in a default-collapsed `TuningAccordionSection` following generic Expert Settings progressive-disclosure guidance, and `PrimaryScrollableTabRow` inherited Material 3's default `52.dp` start edge padding. On a dedicated single-purpose sport tab containing only 1 toggle + 3 sliders, collapsing the sliders left ~60% of the viewport empty and added an unnecessary tap, while `52.dp` start padding shifted the 3-tab row awkwardly right.
+4. *Preservation of Core Invariants*: Fixed header with global *Start in Auto-Paused* card (`REQ-SET-080.2`), single canonical configuration surface (`REQ-SET-080.4`), reactive DataStore persistence, slider value ranges/steps, hidden sliders when disabled, per-sport Reset-to-Defaults, `AutoPauseManager` state-machine logic, Drawer navigation, Light/Dark/AMOLED M3 tokens, and 9/9 localization parity are 100% preserved.
 
 **Acceptance Criteria (Given-When-Then)**:
-• *Given* the athlete opens the Auto-Pause settings screen,
+• *Given* the athlete opens *Settings -> Auto-Pause* and views the screen header,
 • *When* the screen renders,
-• *Then* a fixed header containing the title row, a single global *Start in Auto-Paused* card, and the sport tabs row is visible and does not collapse on scroll.
-• *Given* any sport tab with Auto-Pause enabled,
-• *When* inspecting the content card,
-• *Then* the calibration sliders are encapsulated inside an accordion section titled "Schwellenwerte & Verzögerung anpassen" (`tuning_auto_pause_custom_thresholds_title`), defaulting to collapsed (`isExpanded = false`).
-• *Given* the collapsed accordion header,
-• *When* inspecting its subtitle,
-• *Then* it displays the active speed threshold, pause debounce delay, and resume debounce delay formatted with units.
-• *Given* the collapsed accordion section,
-• *When* the athlete taps the accordion header,
-• *Then* it smoothly expands to reveal the three calibration sliders.
+• *Then* a fixed header containing the title row, the single global *Start in Auto-Paused* card, and the 3-sport tab row (`edgePadding = 0.dp`, zero `52.dp` left gap, zero mid-word wrapping/clipping across narrow `360.dp` stress locales) is visible and does not collapse on scroll.
+• *Given* any sport tab (*Cycling*, *Running*, *Other Sports*) with Auto-Pause enabled (`enabled == true`),
+• *When* the tab renders,
+• *Then* the 3 calibration sliders (Speed Threshold, Pause Debounce Delay, Resume Debounce Delay) are immediately visible directly inside the sport tab card below the enable toggle and divider without needing to expand a nested accordion.
+• *Given* any sport tab with Auto-Pause disabled (`enabled == false`),
+• *When* the tab renders,
+• *Then* the 3 calibration sliders are hidden and only the enable toggle is shown.
 • *Given* the athlete triggers *Reset to Defaults*,
-• *When* confirmed,
-• *Then* the active sport's auto-pause settings revert to default values and the accordion subtitle updates reactively.
+• *When* triggered on a sport tab,
+• *Then* the active sport's auto-pause settings revert to default values and the directly rendered sliders update reactively.
 
-**Invariants**: Backward compatibility of `TuningPreferencesDataStore` keys and default values, `TrackerService` auto-pause calculation integrity, 100% 9-language translation parity.
+**Invariants**: Backward compatibility of `TuningPreferencesDataStore` keys and default values, `TrackerService` / `AutoPauseManager` calculation integrity, zero nested accordion wrapper, and 100% 9-language translation parity with zero unused resources.
 
 
 ### REQ-SET-081: Strict Preservation of Unclustered Status on Workout Edits & Explicit Cluster Management Gating [Verified]
@@ -3914,3 +3898,5 @@ f. When all required/un-dismissed steps are satisfied: the system SHALL execute 
 | `1.0.130` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-SET-151` (`.1`–`.4`) to `[Verified]` and grounded `app/src/opensource/AndroidManifest.xml` following Stage 4/5 verification (`343/343 PASS` on `:app:testDebugUnitTest`, `79/79 PASS` on `:app:testOpensourceDebugUnitTest`, side-by-side `com.atrainingtracker.debug` + `com.atrainingtracker.opensource.debug` live install on `emulator-5554` with `0` `INSTALL_FAILED_CONFLICTING_PROVIDER` & `CRASH_LOGCAT_COUNT=0`, 9/9 locales verified). |
 | `1.0.131` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Added `REQ-SET-152` (`[Planned]`, `.1`–`.4`) for Expert Settings Running Dynamics section (`Step Length` & `Vertical Oscillation` ON by default, 3 advanced metrics OFF), inline summaries, `(i)` educational bottom sheet, reactive 4-surface display-only gating, and 9-locale `strings_running_dynamics.xml` parity. |
 | `1.0.132` | 2026-12-14 | Lane 1 Author (`ATT-10486`, `--as agent1`) | `ATT-10486` | Promoted `REQ-SET-152` (`.1`–`.4`) to `[Verified]` following Stage 4/5 construction, clean rebase onto `sprint/2026-12-14_02_Spät` (`8b2ff536`), `127/127 PASS` across 15 targeted unit/Compose/contract/localization suites (incl. `RunningDynamicsSettingsAndGatingTest` `8/8`, `TuningDesignGuidelinesContractTest` `5/5`, `TranslationParityTest` `12/12`), `Rule 8.5` EN/DE `360.dp`/`1.3x` Light/Dark + live `emulator-5554` verification (`CRASHES_COUNT=0`, `FATAL_COUNT=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10486/`. |
+| `1.0.133` | 2026-12-15 | Lane 3 Author (`ATT-10539`, `--as agent1`) | `ATT-10539` | Refined `REQ-SET-080` (`[Planned]`, `.2`/`.5`/`.6`): superseded `ATT-5820` collapsible accordion with direct 3-slider rendering below `HorizontalDivider` when `enabled == true` (hidden when `enabled == false`), aligned 3-sport tab row (`PrimaryScrollableTabRow(edgePadding = 0.dp)` + single-line labels), bottom navigation bar inset clearance, and 9-locale cleanup of `tuning_auto_pause_custom_thresholds_title` & `tuning_auto_pause_subtitle_format`. |
+| `1.0.134` | 2026-12-16 | Lane 3 Author (`ATT-10539`, `--as agent1`) | `ATT-10539` | Promoted `REQ-SET-080` (`.2`/`.5`/`.6`) to `[Verified]` following clean rebase onto `sprint/2026-12-15_03_Nacht`, `49/49 PASS` across 7 targeted JVM/Compose/parity suites (`AutoPauseTabsScreenUiTest` `6/6`, `AutoPauseTabsScreenContractTest` `5/5`, `AutoPauseViewModelTest` `6/6`, `AutoPauseRetirementContractTest` `2/2`, `AutoPauseNavigationTest` `2/2`, `AdvancedTuningAccordionTest` `16/16`, `TranslationParityTest` `12/12`), `:app:assemblePlayDebug` PASS, 4 Robolectric (`de`/`en` Light/Dark/Enabled/Disabled) + 2 live `emulator-5554` PNGs (`<= 720px`, `<= 250 KB`) visually verified via `read_file` (`CRASHES_COUNT=0`), and evidence bundle `docs/engineering/test_evidence/tickets/ATT-10539/`. |

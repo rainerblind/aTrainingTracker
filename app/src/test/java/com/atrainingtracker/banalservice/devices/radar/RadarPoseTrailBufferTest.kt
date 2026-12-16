@@ -153,30 +153,28 @@ class RadarPoseTrailBufferTest {
             assertTrue("S-bend projection must stay < 0.30 m (was ${projected!!.roadLateralMeters})", abs(projected.roadLateralMeters) < 0.30f)
         }
 
-        // 3. 4.5-degree handlebar weave at 50 m behind (~3.9 m raw sweep -> < 0.30 m projected)
+        // 3. Physical 4.5-degree curved bike weave at 60 m behind (~4.1 m raw sweep -> < 0.30 m projected)
         run {
-            val buffer = RadarPoseTrailBuffer()
-            val speed = 8.0
-            val dtMs = 20L
-            var ts = 30_000L
-            var east = 0.0
-            var arc = 0.0
-            for (i in 0..500) { // 80 m straight
-                buffer.recordPose(ts, east, 0.0, 0.0, speed, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
-                east += speed * (dtMs / 1000.0)
-                arc += speed * (dtMs / 1000.0)
-                ts += dtMs
+            val buffer = RadarPoseTrailBuffer(); val speed = 8.0; val dtMs = 20L; val dtSec = 0.02
+            var ts = 30_000L; var east = 0.0; var north = 0.0; var heading = 0.0; var arc = 0.0
+            val poses = ArrayList<SimPose>(564)
+            // 74 m straight followed by a smooth 16 m curve turning the rear frame to +4.5 degrees
+            val turnOmega = (Math.toRadians(4.5) / 16.0) * speed
+            for (i in 0..563) {
+                val omega = if (arc < 74.0) 0.0 else turnOmega
+                poses.add(SimPose(ts, east, north, UnicycleOdometryEkf.normalizeAngle(heading), speed, omega, arc))
+                buffer.recordPose(ts, east, north, heading, speed, omega, PhoneCarriageMode.BIKE_HANDLEBAR)
+                val midH = heading + 0.5 * omega * dtSec
+                east += speed * dtSec * cos(midH); north += speed * dtSec * sin(midH)
+                heading += omega * dtSec; arc += speed * dtSec; ts += dtMs
             }
-            // Rider instantaneously weaves heading by +4.5 degrees while still on centerline
-            val weaveRad = Math.toRadians(4.5)
-            buffer.recordPose(ts, east, 0.0, weaveRad, speed, 0.6, PhoneCarriageMode.BIKE_HANDLEBAR)
-            val riderPose = SimPose(ts, east, 0.0, weaveRad, speed, 0.6, arc)
-            val carE = east - 50.0
-            val (rawRange, rawLat) = worldToRadarBody(riderPose, carE, 0.0)
-            assertTrue("4.5-deg weave at 50 m must induce ~3.9 m raw lateral sweep (was $rawLat)", abs(rawLat) > 3.5f)
-            val projected = buffer.projectTargetToRoadFrame(rawRange, rawLat, ts, latencyOffsetMs = 0L)
+            val riderPose = poses.last()
+            val carPose = poses.minBy { abs((riderPose.arcLengthM - it.arcLengthM) - 60.0) }
+            val (rawRange, rawLat) = worldToRadarBody(riderPose, carPose.eastM, carPose.northM)
+            assertTrue("Physical 4.5-deg frame weave at 60 m must induce > 3.5 m raw sweep (was $rawLat)", abs(rawLat) > 3.5f)
+            val projected = buffer.projectTargetToRoadFrame(rawRange, rawLat, riderPose.tsMs, latencyOffsetMs = 0L)
             assertNotNull(projected)
-            assertTrue("Weave-compensated road lateral must stay < 0.30 m (was ${projected!!.roadLateralMeters})", abs(projected.roadLateralMeters) < 0.30f)
+            assertTrue("Physical weave road lateral must stay < 0.30 m (was ${projected!!.roadLateralMeters})", abs(projected.roadLateralMeters) < 0.30f)
         }
 
         // 4. Latency tau (0..500 ms) interpolation across ±pi heading wrap-around
@@ -430,5 +428,156 @@ class RadarPoseTrailBufferTest {
         val cornerProj = buffer.projectTargetToRoadFrame(cornerRange, cornerLat, cornerRider.tsMs, latencyOffsetMs = 0L)
         assertNotNull("Interior vertex outside corner must preserve C^0 projection (not falsely rejected)", cornerProj)
         assertEquals(sqrt(2.0).toFloat(), cornerProj!!.roadLateralMeters, 0.25f)
+    }
+
+    @Test
+    @Tst("TST-TRK-105.1")
+    fun projectTargetToRoadFrame_rearFrameTrailTangentRejectsHandlebarWobbleAndPreservesSharpCurves_tstTrk105_1() {
+        // 1. G2 zero-safe sign preservation in computeEffectiveYawRate() + minmod unit checks
+        val wobble8DegRad = Math.toRadians(8.0)
+        val peakZeroOmega = RadarPoseTrailBuffer.computeEffectiveYawRate(0.0, wobble8DegRad, 0.0)
+        assertTrue("Peak wobble (poseYaw=0, steer=8 deg) must produce > 0.20 rad/s (was $peakZeroOmega)", peakZeroOmega > 0.20)
+        val negYaw = RadarPoseTrailBuffer.computeEffectiveYawRate(-0.10, wobble8DegRad, 0.0)
+        assertTrue("Negative poseYaw must preserve negative sign (was $negYaw)", negYaw < -0.20)
+        assertEquals("Steer <= 2.0 deg deadband must add 0.0 yaw penalty", 0.0, RadarPoseTrailBuffer.computeEffectiveYawRate(0.0, Math.toRadians(1.9), 0.0), 1e-9)
+        assertEquals("Non-finite input must yield 0.0", 0.0, RadarPoseTrailBuffer.computeEffectiveYawRate(Double.NaN, 0.0, 0.0), 1e-9)
+        assertEquals(0.0, RadarPoseTrailBuffer.minmod(0.2, -0.1), 1e-9)
+        assertEquals(0.1, RadarPoseTrailBuffer.minmod(0.2, 0.1), 1e-9)
+        assertEquals(-0.1, RadarPoseTrailBuffer.minmod(-0.2, -0.1), 1e-9)
+
+        // 2. Straightaway handlebar balance wobble (±3..8 deg 1..2 Hz + 24.8 deg peak) at r = 80..125 m
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            val speed = 7.0
+            var ts = 10_000L
+            for (k in 0..1000) { // 140 m straight with tiny +/-0.05 m EKF ripple and continuous handlebar wobble
+                val tSec = k * 0.02
+                val e = speed * tSec
+                val n = 0.05 * sin(2.0 * PI * 1.5 * tSec)
+                val hb = Math.toRadians(6.0 * sin(2.0 * PI * 1.5 * tSec))
+                val om = Math.toRadians(6.0) * 2.0 * PI * 1.5 * cos(2.0 * PI * 1.5 * tSec)
+                buffer.recordPose(ts, e, n, hb, speed, om, PhoneCarriageMode.BIKE_HANDLEBAR)
+                ts += 20L
+            }
+            // Peak 24.8 deg handlebar excursion with zero instantaneous gyro rate (peak of swing)
+            val ePeak = speed * 1001 * 0.02
+            buffer.recordPose(ts, ePeak, 0.0, Math.toRadians(24.8), speed, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            val proj100 = buffer.projectTargetToRoadFrame(100f, 0f, ts, latencyOffsetMs = 0L)
+            assertNotNull("Straightaway 100 m wobble projection must succeed", proj100)
+            assertTrue("24.8 deg handlebar spike at 100 m must stay < 0.80 m (was ${proj100!!.roadLateralMeters})", abs(proj100.roadLateralMeters) < 0.80f)
+            assertTrue("Peak wobble (poseYaw=0) must expose elevated effective yaw > 0.60 rad/s (was ${proj100.yawRateRadPs})", abs(proj100.yawRateRadPs) > 0.60)
+            // Pure dead-straight trail + 24.8 deg spike -> near 0.0 m
+            buffer.clear()
+            var tPure = 20_000L
+            for (i in 0..80) {
+                buffer.recordPose(tPure, i * 2.0, 0.0, if (i == 80) Math.toRadians(24.8) else 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+                tPure += 250L
+            }
+            val pureProj = buffer.projectTargetToRoadFrame(125f, 0f, tPure - 250L, latencyOffsetMs = 0L)
+            assertNotNull(pureProj)
+            assertTrue("Pure straight trail + 24.8 deg handlebar spike at 125 m must project < 0.05 m (was ${pureProj!!.roadLateralMeters})", abs(pureProj.roadLateralMeters) < 0.05f)
+        }
+
+        // 3. Sharp R = 20 m & R = 30 m constant curves + R = 20 m curve entry/exit + ring wrap (> 160 crumbs) across ±pi
+        for (radius in listOf(20.0, 30.0)) {
+            val buffer = RadarPoseTrailBuffer()
+            val poses = generateCircleArc(radiusM = radius, speedMps = 6.0, totalDistanceM = 360.0, initialHeadingRad = PI - 1.0)
+            for (p in poses) {
+                buffer.recordPose(p.tsMs, p.eastM, p.northM, p.headingRad, p.speedMps, p.yawRateRadPs, PhoneCarriageMode.BIKE_HANDLEBAR)
+            }
+            assertEquals("360 m arc must wrap 160-slot breadcrumb ring", RadarPoseTrailBuffer.BREADCRUMB_CAPACITY, buffer.breadcrumbCountForTest())
+            val now = poses.last()
+            val car = poses.minBy { abs((now.arcLengthM - it.arcLengthM) - 30.0) }
+            val (rawR, rawL) = worldToRadarBody(now, car.eastM, car.northM)
+            val proj = buffer.projectTargetToRoadFrame(rawR, rawL, now.tsMs, latencyOffsetMs = 0L)
+            assertNotNull("Wrapped R=$radius curve projection must succeed", proj)
+            assertTrue("Wrapped R=$radius curve must stay < 0.30 m (was ${proj!!.roadLateralMeters})", abs(proj.roadLateralMeters) < 0.30f)
+        }
+        // R = 20 m curve exit back to straight -> converges cleanly (< 0.30 m)
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            val speed = 6.0; val dt = 0.02; var e = 0.0; var n = 0.0; var h = 0.0; var arc = 0.0; var ts = 45_000L
+            val exitPoses = ArrayList<SimPose>(751)
+            for (k in 0..750) { // 40 m R=20 m left curve, then 50 m straight
+                val om = if (arc < 40.0) speed / 20.0 else 0.0
+                exitPoses.add(SimPose(ts, e, n, UnicycleOdometryEkf.normalizeAngle(h), speed, om, arc))
+                buffer.recordPose(ts, e, n, h, speed, om, PhoneCarriageMode.BIKE_HANDLEBAR)
+                val hm = h + 0.5 * om * dt
+                e += speed * cos(hm) * dt; n += speed * sin(hm) * dt; h += om * dt; arc += speed * dt; ts += 20L
+            }
+            val now = exitPoses.last(); val car = exitPoses.minBy { abs((now.arcLengthM - it.arcLengthM) - 35.0) }
+            val (rR, rL) = worldToRadarBody(now, car.eastM, car.northM)
+            val exitProj = buffer.projectTargetToRoadFrame(rR, rL, now.tsMs, latencyOffsetMs = 0L)
+            assertNotNull(exitProj)
+            assertTrue("R=20 m curve exit must stay < 0.30 m (was ${exitProj!!.roadLateralMeters})", abs(exitProj.roadLateralMeters) < 0.30f)
+        }
+
+        // 4. G3 strict tau-tip polyline isolation: post-tau abrupt turn MUST NOT contaminate tau-delayed projection
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            var ts = 50_000L; var e = 0.0; var n = 0.0
+            for (i in 0..400) { // 64 m straight East at 8 m/s
+                buffer.recordPose(ts, e, n, 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+                e += 0.16; ts += 20L
+            }
+            val preTurnTs = ts - 20L
+            // Abrupt 45 deg left turn over the final 300 ms (post-tau!)
+            val turnRad = Math.toRadians(45.0)
+            for (i in 1..15) {
+                e += 0.16 * cos(turnRad); n += 0.16 * sin(turnRad)
+                buffer.recordPose(ts, e, n, turnRad, 8.0, 2.5, PhoneCarriageMode.BIKE_HANDLEBAR)
+                ts += 20L
+            }
+            val nowTs = ts - 20L
+            val projTau = buffer.projectTargetToRoadFrame(40f, 0f, nowTs, latencyOffsetMs = nowTs - preTurnTs)
+            assertNotNull("tau-tip projection before abrupt post-tau turn must succeed", projTau)
+            assertTrue("tau-tip isolation must reject post-tau turn contamination (< 0.25 m, was ${projTau!!.roadLateralMeters})", abs(projTau.roadLateralMeters) < 0.25f)
+        }
+
+        // 5. G1 short-trail tiers (< 2 m, 2..8 m, 8..16 m) & degenerate-loop fallback (never Tier 2 -> Tier 3)
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            // Bootstrap (< 2 m span): uses pose.headingRad cleanly
+            val bootBuf = RadarPoseTrailBuffer()
+            bootBuf.recordPose(65_000L, 0.0, 0.0, 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            bootBuf.recordPose(65_180L, 1.44, 0.0, 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            val bootProj = bootBuf.projectTargetToRoadFrame(1.0f, 0f, 65_180L, latencyOffsetMs = 0L)
+            assertNotNull("Bootstrap (< 2 m span) must project via pose.headingRad", bootProj)
+            assertTrue("Bootstrap projection must stay < 0.10 m (was ${bootProj!!.roadLateralMeters})", abs(bootProj.roadLateralMeters) < 0.10f)
+
+            // Tier 3 (2..8 m span): 6 m straight trail with +10 deg handlebar wobble -> chord rejects wobble!
+            for (i in 0..15) {
+                buffer.recordPose(70_000L + i * 50L, i * 0.4, 0.0, Math.toRadians(10.0), 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            }
+            val tier3Proj = buffer.projectTargetToRoadFrame(4f, 0f, 70_750L, latencyOffsetMs = 0L)
+            assertNotNull(tier3Proj)
+            assertTrue("Tier 3 (6 m span) single chord must reject +10 deg handlebar wobble (< 0.10 m, was ${tier3Proj!!.roadLateralMeters})", abs(tier3Proj.roadLateralMeters) < 0.10f)
+
+            // Tier 2 (8..16 m span): 12 m R=30 m curve -> 2-chord osculating stays < 0.30 m
+            buffer.clear()
+            val medPoses = generateCircleArc(radiusM = 30.0, speedMps = 6.0, totalDistanceM = 12.0, startTsMs = 80_000L)
+            for (p in medPoses) buffer.recordPose(p.tsMs, p.eastM, p.northM, p.headingRad, p.speedMps, p.yawRateRadPs, PhoneCarriageMode.BIKE_HANDLEBAR)
+            val mNow = medPoses.last()
+            val mCar = medPoses.minBy { abs((mNow.arcLengthM - it.arcLengthM) - 8.0) }
+            val (mR, mL) = worldToRadarBody(mNow, mCar.eastM, mCar.northM)
+            val tier2Proj = buffer.projectTargetToRoadFrame(mR, mL, mNow.tsMs, latencyOffsetMs = 0L)
+            assertNotNull(tier2Proj)
+            assertTrue("Tier 2 (12 m span) R=30 m curve must stay < 0.30 m (was ${tier2Proj!!.roadLateralMeters})", abs(tier2Proj.roadLateralMeters) < 0.30f)
+
+            // G1 Degenerate > 90-deg reversal in last 4 m (span >= 16 m): must fall back to pose.headingRad (NOT Tier 3!)
+            buffer.clear()
+            var tDeg = 90_000L
+            for (i in 0..20) { // 40 m East (heading = 0)
+                buffer.recordPose(tDeg, i * 2.0, 0.0, 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+                tDeg += 250L
+            }
+            // Instant 180-deg reversal back West for 4 m (|dpsiShort| = pi > pi/2!), pose heading = PI (West)
+            buffer.recordPose(tDeg, 38.0, 0.0, PI, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            buffer.recordPose(tDeg + 250L, 36.0, 0.0, PI, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+            // With fallback to pose.headingRad=PI, target behind rider (d=4 m, x=0) projects to E = 36 - 4*(-1) = 40 m -> on trail (0 m)
+            val degProj = buffer.projectTargetToRoadFrame(4f, 0f, tDeg + 250L, latencyOffsetMs = 0L)
+            assertNotNull("Degenerate >90 deg Tier-2 failure must safely fall back to pose.headingRad", degProj)
+            assertTrue("Degenerate reversal fallback must stay finite and on-trail (< 0.25 m, was ${degProj!!.roadLateralMeters})", abs(degProj.roadLateralMeters) < 0.25f)
+        }
     }
 }

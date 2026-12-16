@@ -184,4 +184,66 @@ class WorkoutMultiSourceSampleDiscoveryTest {
         assertEquals("Polar H10", singleNames[TelemetryMetricType.HEART_RATE])
         assertEquals("Polar H10", singleNames[TelemetryMetricType.GROUND_CONTACT_BALANCE])
     }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvDfaA1AndRmssd_coverZeroOneMultiAndSingleActiveFallback() {
+        // AC #3: Canonical-only HRV columns -> 0 named sources, no fabricated attribution
+        val canonicalOnly = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.HRV_DFA_A1.name,
+            SensorType.HRV_RMSSD.name
+        )
+        assertNull(WorkoutMultiSourceSampleDiscovery.resolveSingleSourceName(canonicalOnly, SensorType.HRV_DFA_A1))
+        assertNull(WorkoutMultiSourceSampleDiscovery.resolveSingleSourceName(canonicalOnly, SensorType.HRV_RMSSD))
+        assertTrue(WorkoutMultiSourceSampleDiscovery.discoverSingleSourceNames(canonicalOnly).isEmpty())
+        assertTrue(WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(canonicalOnly).isEmpty())
+
+        // AC #1: Single named source per HRV metric -> resolved display name
+        val singleHrvCols = listOf(
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)"
+        )
+        val singleNames = WorkoutMultiSourceSampleDiscovery.discoverSingleSourceNames(singleHrvCols)
+        assertEquals("Polar H10", singleNames[TelemetryMetricType.HRV_DFA_A1])
+        assertEquals("Polar H10", singleNames[TelemetryMetricType.HRV_RMSSD])
+        assertTrue(WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(singleHrvCols).isEmpty())
+
+        // AC #2 & fallback: 2 named HRV sources -> overlay discovery for DFA a1, 1-active fallback for rMSSD
+        val dualHrvCols = listOf(
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            "${SensorType.HRV_DFA_A1.name} (Polar Verity Sense)",
+            "${SensorType.HRV_RMSSD.name} (Polar H10)",
+            "${SensorType.HRV_RMSSD.name} (Polar Verity Sense)"
+        )
+        val overlayCols = WorkoutMultiSourceSampleDiscovery.discoverMultiSourceOverlayColumns(dualHrvCols)
+        assertEquals(2, overlayCols[TelemetryMetricType.HRV_DFA_A1]?.size)
+        assertEquals(2, overlayCols[TelemetryMetricType.HRV_RMSSD]?.size)
+
+        val cursor = MockCursorFactory.create(
+            dualHrvCols,
+            listOf(
+                listOf(0.82, 0.85, 44.0, null),
+                listOf(0.76, 0.79, 46.0, 0.0)
+            )
+        )
+        val colIndexMap = WorkoutMultiSourceSampleDiscovery.buildColumnIndexMap(cursor)
+        val accumulators = WorkoutMultiSourceSampleDiscovery.createOverlayAccumulators(overlayCols, colIndexMap)
+        var idx = 0L
+        while (cursor.moveToNext()) {
+            accumulators.forEach { it.record(cursor, idx * 10.0, idx) }
+            idx++
+        }
+
+        val grouped = WorkoutMultiSourceSampleDiscovery.buildOverlaySeriesByMetric(accumulators)
+        val multiOverlays = WorkoutMultiSourceSampleDiscovery.selectMultiSourceOverlays(grouped)
+        val resolvedSingle = WorkoutMultiSourceSampleDiscovery.resolveSingleSourceNames(dualHrvCols, grouped)
+
+        assertEquals(2, multiOverlays[TelemetryMetricType.HRV_DFA_A1]?.size)
+        assertFalse(multiOverlays.containsKey(TelemetryMetricType.HRV_RMSSD))
+        assertFalse(resolvedSingle.containsKey(TelemetryMetricType.HRV_DFA_A1))
+        assertEquals("Polar H10", resolvedSingle[TelemetryMetricType.HRV_RMSSD])
+    }
 }

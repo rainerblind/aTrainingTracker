@@ -396,6 +396,8 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.HRV_DFA_A1,
                             heading = stringResource(R.string.hrv_dfa_a1),
                             showTopSpacer = showTopSpacer,
+                            unit = unit,
+                            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_DFA_A1].orEmpty(),
                             valueFormatter = { pt -> pt.hrvDfaA1?.let { String.format(currentLocale, "%.2f", it) } },
                             dfaA1ThresholdT1 = tuningConfig.dfaA1ThresholdT1,
                             dfaA1ThresholdT2 = tuningConfig.dfaA1ThresholdT2
@@ -405,6 +407,8 @@ fun TelemetryChartStack(
                             metricType = TelemetryMetricType.HRV_RMSSD,
                             heading = stringResource(R.string.hrv_rmssd),
                             showTopSpacer = showTopSpacer,
+                            unit = unit,
+                            overlaySeries = multiSensorOverlays[TelemetryMetricType.HRV_RMSSD].orEmpty(),
                             valueFormatter = { pt -> pt.hrvRmssd?.let { String.format(currentLocale, "%.1f ms", it) } }
                         )
                         TelemetryChartKind.VERTICAL_OSCILLATION -> StandardScalarChartSection(

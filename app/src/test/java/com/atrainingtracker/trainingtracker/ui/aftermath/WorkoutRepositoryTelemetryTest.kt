@@ -964,4 +964,80 @@ class WorkoutRepositoryTelemetryTest {
         assertFalse(telemetry.singleSourceNames.containsKey(TelemetryMetricType.CADENCE))
         assertTrue(telemetry.multiSensorOverlays.isEmpty())
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-PER-052.6")
+    fun testLoadWorkoutDetailTelemetry_populatesHrvSingleSourceMultiSourceAndOmitsCanonicalOnly() = runBlocking {
+        val baseFileName = "2026-12-15_190000_hrv"
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        every { mockSummariesDb.getBaseFileName(10581L) } returns baseFileName
+        every { mockSamplesDb.existsTable(baseFileName) } returns true
+
+        // Single-source HRV_DFA_A1 + HRV_RMSSD
+        val singleCols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)"
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), singleCols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                singleCols,
+                listOf(
+                    listOf(0L, 0.81, 0.81, 45.0, 45.0),
+                    listOf(5L, 0.78, 0.78, 43.0, 43.0)
+                )
+            )
+        val singleTelemetry = repository.loadWorkoutDetailTelemetry(10581L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertEquals("Polar H10", singleTelemetry.singleSourceNames[TelemetryMetricType.HRV_DFA_A1])
+        assertEquals("Polar H10", singleTelemetry.singleSourceNames[TelemetryMetricType.HRV_RMSSD])
+        assertTrue(singleTelemetry.multiSensorOverlays.isEmpty())
+
+        // Multi-source HRV_DFA_A1 (2 sources) + single-source HRV_RMSSD
+        val dualCols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.HRV_DFA_A1.name,
+            "${SensorType.HRV_DFA_A1.name} (Polar H10)",
+            "${SensorType.HRV_DFA_A1.name} (Polar Verity Sense)",
+            SensorType.HRV_RMSSD.name,
+            "${SensorType.HRV_RMSSD.name} (Polar H10)"
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), dualCols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                dualCols,
+                listOf(
+                    listOf(0L, 0.81, 0.81, 0.84, 45.0, 45.0),
+                    listOf(5L, 0.78, 0.78, 0.82, 43.0, 43.0)
+                )
+            )
+        val dualTelemetry = repository.loadWorkoutDetailTelemetry(10581L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertFalse(dualTelemetry.singleSourceNames.containsKey(TelemetryMetricType.HRV_DFA_A1))
+        assertEquals(2, dualTelemetry.multiSensorOverlays[TelemetryMetricType.HRV_DFA_A1]?.size)
+        assertEquals("Polar H10", dualTelemetry.singleSourceNames[TelemetryMetricType.HRV_RMSSD])
+
+        // Canonical-only legacy HRV (0 named columns) -> zero attribution pills
+        val legacyCols = listOf(
+            SensorType.TIME_ACTIVE.name,
+            SensorType.HRV_DFA_A1.name,
+            SensorType.HRV_RMSSD.name
+        )
+        every { mockSqliteDb.rawQuery(match { it.contains("PRAGMA table_info") }, null) } returns
+            MockCursorFactory.create(listOf("name"), legacyCols.map { listOf(it) })
+        every { mockSqliteDb.query(tableName, any(), null, null, null, null, null) } returns
+            MockCursorFactory.create(
+                legacyCols,
+                listOf(
+                    listOf(0L, 0.81, 45.0),
+                    listOf(5L, 0.78, 43.0)
+                )
+            )
+        val legacyTelemetry = repository.loadWorkoutDetailTelemetry(10581L, com.atrainingtracker.banalservice.BSportType.RUN)
+        assertTrue(legacyTelemetry.singleSourceNames.isEmpty())
+        assertTrue(legacyTelemetry.multiSensorOverlays.isEmpty())
+    }
 }

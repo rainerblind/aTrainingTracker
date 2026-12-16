@@ -48,7 +48,9 @@ object WorkoutMultiSourceSampleDiscovery {
         SensorType.STEP_LENGTH to TelemetryMetricType.STEP_LENGTH,
         SensorType.VERTICAL_RATIO to TelemetryMetricType.VERTICAL_RATIO,
         SensorType.GROUND_CONTACT_BALANCE to TelemetryMetricType.GROUND_CONTACT_BALANCE,
-        SensorType.TEMPERATURE to TelemetryMetricType.TEMPERATURE
+        SensorType.TEMPERATURE to TelemetryMetricType.TEMPERATURE,
+        SensorType.HRV_DFA_A1 to TelemetryMetricType.HRV_DFA_A1,
+        SensorType.HRV_RMSSD to TelemetryMetricType.HRV_RMSSD
     )
 
     private val SOURCE_DISPLAY_ALIASES: Map<String, String> = mapOf(
@@ -190,8 +192,8 @@ object WorkoutMultiSourceSampleDiscovery {
 
     /**
      * Maps overlay-eligible metrics (`ALTITUDE`, `SPEED_mps`, `SLOPE`, `HR`, `POWER`, `CADENCE`,
-     * Running Dynamics, `TEMPERATURE`) that have at least 2 distinct source columns
-     * (`REQ-PER-042.1`, `REQ-PER-044.2`).
+     * Running Dynamics, `TEMPERATURE`, `HRV_DFA_A1`, `HRV_RMSSD`) that have at least 2 distinct
+     * source columns (`REQ-PER-042.1`, `REQ-PER-044.2`).
      */
     fun discoverMultiSourceOverlayColumns(
         existingColumns: Collection<String>
@@ -220,7 +222,8 @@ object WorkoutMultiSourceSampleDiscovery {
      * Validates a scalar sample according to [metricType] semantics (`REQ-PER-044.2`, `REQ-REV-028.1`):
      * `ALTITUDE`, `SLOPE`, and `TEMPERATURE` permit negative/zero readings (`isFinite()`);
      * `SPEED` and `POWER` permit `0.0`; `GROUND_CONTACT_BALANCE` requires `(0.0, 100.0]`;
-     * `HR`, `CADENCE`, and the remaining Running Dynamics channels retain strict `> 0.0` dropout filtering.
+     * `HR`, `CADENCE`, `HRV_DFA_A1`, `HRV_RMSSD`, and the remaining Running Dynamics channels retain
+     * strict `> 0.0` dropout filtering.
      */
     fun isValidOverlaySample(metricType: TelemetryMetricType, raw: Double): Boolean {
         if (!raw.isFinite()) return false

@@ -492,4 +492,264 @@ class SingleSourceAttributionUiTest {
         )
         assertTrue("Expected non-empty DE 130% screenshot: ${outFile.absolutePath}", outFile.length() > 1_000L)
     }
+
+    private fun buildSampleHrvRunPath(): List<PathPoint> {
+        val origin = LatLng(48.137, 11.575)
+        return (0..24).map { i ->
+            val progress = i / 24.0
+            PathPoint(
+                distance = i * 100.0,
+                latLng = LatLng(origin.latitude + progress * 0.01, origin.longitude + progress * 0.01),
+                timeSec = i * 30L,
+                altitude = 510.0 + kotlin.math.sin(progress * Math.PI) * 18.0,
+                hr = 145 + (i % 6),
+                hrvDfaA1 = 0.88 - progress * 0.28,
+                hrvRmssd = 46.0 - progress * 10.0,
+                hrvArtifactRate = 0.5
+            )
+        }
+    }
+
+    private fun buildMultiSourceHrvOverlays(path: List<PathPoint>): Map<TelemetryMetricType, List<TelemetrySourceSeries>> =
+        mapOf(
+            TelemetryMetricType.HRV_DFA_A1 to listOf(
+                TelemetrySourceSeries(
+                    metricType = TelemetryMetricType.HRV_DFA_A1,
+                    sourceName = "Polar H10",
+                    columnName = "HRV_DFA_A1 (Polar H10)",
+                    points = path.map { TelemetrySourcePoint(it.distance, it.timeSec, it.hrvDfaA1 ?: 0.8) },
+                    meanValue = 0.74
+                ),
+                TelemetrySourceSeries(
+                    metricType = TelemetryMetricType.HRV_DFA_A1,
+                    sourceName = "Polar Verity Sense",
+                    columnName = "HRV_DFA_A1 (Polar Verity Sense)",
+                    points = path.map { TelemetrySourcePoint(it.distance, it.timeSec, (it.hrvDfaA1 ?: 0.8) + 0.06) },
+                    meanValue = 0.80
+                )
+            ),
+            TelemetryMetricType.HRV_RMSSD to listOf(
+                TelemetrySourceSeries(
+                    metricType = TelemetryMetricType.HRV_RMSSD,
+                    sourceName = "Polar H10",
+                    columnName = "HRV_RMSSD (Polar H10)",
+                    points = path.map { TelemetrySourcePoint(it.distance, it.timeSec, it.hrvRmssd ?: 40.0) },
+                    meanValue = 41.0
+                ),
+                TelemetrySourceSeries(
+                    metricType = TelemetryMetricType.HRV_RMSSD,
+                    sourceName = "Polar Verity Sense",
+                    columnName = "HRV_RMSSD (Polar Verity Sense)",
+                    points = path.map { TelemetrySourcePoint(it.distance, it.timeSec, (it.hrvRmssd ?: 40.0) + 5.0) },
+                    meanValue = 46.0
+                )
+            )
+        )
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvCharts_singleSourceRendersPills_andCanonicalOnlyOmitsPills() {
+        val path = buildSampleHrvRunPath()
+        val singleSources = mapOf(
+            TelemetryMetricType.HRV_DFA_A1 to "Polar H10",
+            TelemetryMetricType.HRV_RMSSD to "Polar H10"
+        )
+        val hrvOnlyHidden = setOf(TelemetryChartKind.SPEED_PACE, TelemetryChartKind.HEART_RATE)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
+                    Surface {
+                        TelemetryChartStack(
+                            path = path,
+                            bSportType = BSportType.RUN,
+                            tuningConfig = TuningConfig(),
+                            selectedDistance = null,
+                            onDistanceSelected = {},
+                            activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
+                            isTrackless = false,
+                            zoomScale = 1.0f,
+                            startDist = 0.0,
+                            isPanMode = false,
+                            onZoomChanged = { _, _ -> },
+                            chartModifier = Modifier.fillMaxWidth(),
+                            showVisibilitySelector = false,
+                            hiddenCharts = hrvOnlyHidden,
+                            multiSensorOverlays = emptyMap()
+                        )
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        // AC #1: Single-source HRV_DFA_A1 and HRV_RMSSD render non-interactive [● Polar H10] pills
+        for (metric in listOf(TelemetryMetricType.HRV_DFA_A1, TelemetryMetricType.HRV_RMSSD)) {
+            composeTestRule.onNodeWithTag("single_source_attribution_${metric.name}")
+                .assertIsDisplayed()
+                .assertContentDescriptionEquals("Data source: Polar H10")
+                .assert(SemanticsMatcher.keyNotDefined(SemanticsActions.OnClick))
+            composeTestRule.onNodeWithTag("multi_source_layers_button_${metric.name}").assertDoesNotExist()
+        }
+    }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvCharts_multiSourceSupportsLayersOverlays_andCanonicalOnlyEmitsZeroPills() {
+        val path = buildSampleHrvRunPath()
+        val multiOverlays = buildMultiSourceHrvOverlays(path)
+        val hrvOnlyHidden = setOf(TelemetryChartKind.SPEED_PACE, TelemetryChartKind.HEART_RATE)
+
+        // AC #2: >= 2 HRV sources -> Layers toggle & mean legend without single-source pill
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    TelemetryChartStack(
+                        path = path,
+                        bSportType = BSportType.RUN,
+                        tuningConfig = TuningConfig(),
+                        selectedDistance = null,
+                        onDistanceSelected = {},
+                        activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
+                        isTrackless = false,
+                        zoomScale = 1.0f,
+                        startDist = 0.0,
+                        isPanMode = false,
+                        onZoomChanged = { _, _ -> },
+                        chartModifier = Modifier.fillMaxWidth(),
+                        showVisibilitySelector = false,
+                        hiddenCharts = hrvOnlyHidden,
+                        multiSensorOverlays = multiOverlays
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("single_source_attribution_HRV_DFA_A1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("single_source_attribution_HRV_RMSSD").assertDoesNotExist()
+
+        composeTestRule.onNodeWithTag("multi_source_layers_button_HRV_DFA_A1")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Polar Verity Sense (Ø 0.80)").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            hasTestTag("multi_source_mean_legend_HRV_DFA_A1") and
+                hasAnyDescendant(hasText("Polar Verity Sense", substring = true))
+        ).assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("multi_source_layers_button_HRV_RMSSD")
+            .assertIsDisplayed()
+            .performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("Polar Verity Sense (Ø 46.0 ms)").performClick()
+        composeTestRule.waitForIdle()
+        composeTestRule.onNode(
+            hasTestTag("multi_source_mean_legend_HRV_RMSSD") and
+                hasAnyDescendant(hasText("Polar Verity Sense", substring = true))
+        ).assertIsDisplayed()
+    }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun hrvCharts_canonicalOnlyLegacyWorkout_omitsAttributionPills() {
+        val path = buildSampleHrvRunPath()
+        val hrvOnlyHidden = setOf(TelemetryChartKind.SPEED_PACE, TelemetryChartKind.HEART_RATE)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface {
+                    TelemetryChartStack(
+                        path = path,
+                        bSportType = BSportType.RUN,
+                        tuningConfig = TuningConfig(),
+                        selectedDistance = null,
+                        onDistanceSelected = {},
+                        activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
+                        isTrackless = false,
+                        zoomScale = 1.0f,
+                        startDist = 0.0,
+                        isPanMode = false,
+                        onZoomChanged = { _, _ -> },
+                        chartModifier = Modifier.fillMaxWidth(),
+                        showVisibilitySelector = false,
+                        hiddenCharts = hrvOnlyHidden,
+                        multiSensorOverlays = emptyMap()
+                    )
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("single_source_attribution_HRV_DFA_A1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("single_source_attribution_HRV_RMSSD").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("multi_source_layers_button_HRV_DFA_A1").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("multi_source_layers_button_HRV_RMSSD").assertDoesNotExist()
+        composeTestRule.onNodeWithText("Unknown", substring = true, ignoreCase = true).assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-PER-052.6")
+    fun captureHrvSingleSourceEn360dpScreenshot() {
+        val path = buildSampleHrvRunPath()
+        val singleSources = mapOf(
+            TelemetryMetricType.HRV_DFA_A1 to "Polar H10",
+            TelemetryMetricType.HRV_RMSSD to "Polar H10"
+        )
+        val hrvOnlyHidden = setOf(TelemetryChartKind.SPEED_PACE, TelemetryChartKind.HEART_RATE)
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                CompositionLocalProvider(LocalSingleSourceNames provides singleSources) {
+                    Surface {
+                        Column(
+                            modifier = Modifier
+                                .width(360.dp)
+                                .padding(vertical = 8.dp)
+                                .testTag("hrv_single_source_capture_root")
+                        ) {
+                            TelemetryChartStack(
+                                path = path,
+                                bSportType = BSportType.RUN,
+                                tuningConfig = TuningConfig(),
+                                selectedDistance = null,
+                                onDistanceSelected = {},
+                                activeTelemetryDomain = ProfileXAxisDomain.DISTANCE,
+                                isTrackless = false,
+                                zoomScale = 1.0f,
+                                startDist = 0.0,
+                                isPanMode = false,
+                                onZoomChanged = { _, _ -> },
+                                chartModifier = Modifier.fillMaxWidth(),
+                                showVisibilitySelector = false,
+                                hiddenCharts = hrvOnlyHidden,
+                                multiSensorOverlays = emptyMap()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+
+        val rootBounds = composeTestRule.onNodeWithTag("hrv_single_source_capture_root").getUnclippedBoundsInRoot()
+        for (metric in listOf(TelemetryMetricType.HRV_DFA_A1, TelemetryMetricType.HRV_RMSSD)) {
+            val pillBounds = composeTestRule.onNodeWithTag("single_source_attribution_${metric.name}")
+                .assertIsDisplayed()
+                .getUnclippedBoundsInRoot()
+            assertTrue(
+                "HRV pill ${metric.name} must stay inside 360dp viewport (pill.right=${pillBounds.right}, root.right=${rootBounds.right})",
+                pillBounds.right <= rootBounds.right + 0.5.dp
+            )
+        }
+
+        val bmp = composeTestRule.onNodeWithTag("hrv_single_source_capture_root").captureToImage().asAndroidBitmap()
+        val outFile = GoldenScreenshotOutput.saveBitmapPng(
+            bitmap = bmp,
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10581/screenshots/01_hrv_single_source_en_360dp.png"
+        )
+        assertTrue("Expected non-empty HRV screenshot: ${outFile.absolutePath}", outFile.length() > 1_000L)
+    }
 }

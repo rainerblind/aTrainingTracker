@@ -20,9 +20,13 @@ package com.atrainingtracker.banalservice.devices.radar
 
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.sin
 import kotlin.math.sqrt
 
@@ -37,28 +41,42 @@ data class RoadFrameProjection(val roadLateralMeters: Float, val yawRateRadPs: D
 @Suppress("MagicNumber")
 class RadarPoseTrailBuffer {
     companion object {
-        const val BREADCRUMB_CAPACITY: Int = 160
-        const val RECENT_POSE_CAPACITY: Int = 64
-        const val MIN_BREADCRUMB_SPACING_METERS: Double = 2.0
-        const val MIN_TIP_SEGMENT_METERS: Double = 0.1
-        const val MIN_RECENT_POSE_INTERVAL_MS: Long = 40L
-        const val DEFAULT_LATENCY_OFFSET_MS: Long = 150L
-        const val MAX_LATENCY_OFFSET_MS: Long = 500L
-        const val MIN_PROJECTION_SPEED_MPS: Double = 1.5
-        const val MAX_POSE_STALENESS_MS: Long = 1_500L
-        const val MAX_OUT_OF_ORDER_SKEW_MS: Long = 2_000L
-        const val MAX_POSE_GAP_MS: Long = 5_000L
-        const val MAX_POSITION_JUMP_METERS: Double = 50.0
-        const val MAX_PROJECTED_LATERAL_METERS: Double = 20.0
-        const val MAX_YAW_RATE_RADPS: Double = 5.0
-        private const val SEARCH_BACK_FACTOR: Double = 0.30
-        private const val SEARCH_BACK_MIN_M: Double = 12.0
-        private const val SEARCH_BACK_MAX_M: Double = 35.0
-        private const val SEARCH_FWD_FACTOR: Double = 0.20
-        private const val SEARCH_FWD_MIN_M: Double = 10.0
-        private const val SEARCH_FWD_MAX_M: Double = 25.0
-        private const val MIN_SEGMENT_LEN_SQ: Double = 1e-6
-        private const val MAX_BOUNDARY_OVERSHOOT_METERS: Double = 0.5
+        const val BREADCRUMB_CAPACITY = 160; const val RECENT_POSE_CAPACITY = 64
+        const val MIN_BREADCRUMB_SPACING_METERS = 2.0; const val MIN_TIP_SEGMENT_METERS = 0.1
+        const val MIN_RECENT_POSE_INTERVAL_MS = 40L; const val DEFAULT_LATENCY_OFFSET_MS = 150L
+        const val MAX_LATENCY_OFFSET_MS = 500L; const val MIN_PROJECTION_SPEED_MPS = 1.5
+        const val MAX_POSE_STALENESS_MS = 1_500L; const val MAX_OUT_OF_ORDER_SKEW_MS = 2_000L
+        const val MAX_POSE_GAP_MS = 5_000L; const val MAX_POSITION_JUMP_METERS = 50.0
+        const val MAX_PROJECTED_LATERAL_METERS = 20.0; const val MAX_YAW_RATE_RADPS = 5.0
+        private const val SEARCH_BACK_FACTOR = 0.30; private const val SEARCH_BACK_MIN_M = 12.0
+        private const val SEARCH_BACK_MAX_M = 35.0; private const val SEARCH_FWD_FACTOR = 0.20
+        private const val SEARCH_FWD_MIN_M = 10.0; private const val SEARCH_FWD_MAX_M = 25.0
+        private const val MIN_SEGMENT_LEN_SQ = 1e-6; private const val MAX_BOUNDARY_OVERSHOOT_METERS = 0.5
+        const val TANGENT_CHORD_STEP_METERS = 4.0; const val MIN_TANGENT_SPAN_METERS = 2.0
+        const val MIN_CHORD_DISPLACEMENT_METERS = 0.5; const val MAX_CHORD_TURN_RAD = PI / 2.0
+        private const val MIN_CURVATURE_EXTRAP_RAD = 0.015; private const val FULL_CURVATURE_EXTRAP_RAD = 0.035
+        private const val MIN_SHARP_CURVE_BEND_RAD = 0.045; private const val FULL_SHARP_CURVE_BEND_RAD = 0.105
+        const val STEER_EXCURSION_DEADBAND_RAD = 0.035; const val STEER_EXCURSION_TAU_SEC = 0.50
+        private const val MIN_ARC_DENOM_METERS = 1e-9
+
+        /** Zero-safe minmod limiter: `0.0` on opposing signs, else smaller magnitude with common sign. */
+        internal fun minmod(a: Double, b: Double): Double = when {
+            !a.isFinite() || !b.isFinite() || a * b <= 0.0 -> 0.0
+            a > 0.0 -> min(a, b)
+            else -> -min(-a, -b)
+        }
+
+        /** Combines interpolated yaw rate with deadband-gated steering excursion (`REQ-TRK-105.1`, zero-safe sign). */
+        internal fun computeEffectiveYawRate(
+            poseYawRateRadPs: Double, poseHeadingRad: Double, frameHeadingRad: Double
+        ): Double {
+            val finite = poseYawRateRadPs.isFinite() && poseHeadingRad.isFinite() && frameHeadingRad.isFinite()
+            if (!finite) return 0.0
+            val steerDelta = abs(UnicycleOdometryEkf.normalizeAngle(poseHeadingRad - frameHeadingRad))
+            val steerOmega = (steerDelta - STEER_EXCURSION_DEADBAND_RAD).coerceAtLeast(0.0) / STEER_EXCURSION_TAU_SEC
+            val mag = max(abs(poseYawRateRadPs), steerOmega).coerceAtMost(MAX_YAW_RATE_RADPS)
+            return if (poseYawRateRadPs < 0.0) -mag else mag
+        }
     }
 
     private data class InterpolatedPose(
@@ -70,6 +88,8 @@ class RadarPoseTrailBuffer {
     private val crumbEast = DoubleArray(BREADCRUMB_CAPACITY)
     private val crumbNorth = DoubleArray(BREADCRUMB_CAPACITY)
     private val crumbArc = DoubleArray(BREADCRUMB_CAPACITY)
+    private val scratchP1 = DoubleArray(2); private val scratchP2 = DoubleArray(2)
+    private val scratchP4 = DoubleArray(2)
     private var crumbHead: Int = 0
     private var crumbSize: Int = 0
 
@@ -170,15 +190,108 @@ class RadarPoseTrailBuffer {
     private fun projectEligibleTargetLocked(pose: InterpolatedPose, d: Double, x: Double): RoadFrameProjection? {
         val dEuclid = hypot(d, x)
         val hasEnoughTrail = pose.arcLengthM - crumbArc[crumbHead] >= dEuclid
-        val cosH = cos(pose.headingRad); val sinH = sin(pose.headingRad)
+        val frameHeadingRad = resolveRearFrameHeadingLocked(pose)
+        val cosH = cos(frameHeadingRad); val sinH = sin(frameHeadingRad)
         val targetE = pose.eastM - d * cosH + x * sinH
         val targetN = pose.northM - d * sinH - x * cosH
         val signedLateral = (if (hasEnoughTrail && targetE.isFinite() && targetN.isFinite()) {
             computeBoundedSignedCrossTrackLocked(targetE, targetN, pose.arcLengthM, dEuclid)
         } else null) ?: return null
+        val effectiveYaw = computeEffectiveYawRate(pose.yawRateRadPs, pose.headingRad, frameHeadingRad)
         return if (signedLateral.isFinite() && abs(signedLateral) <= MAX_PROJECTED_LATERAL_METERS) {
-            RoadFrameProjection(roadLateralMeters = signedLateral.toFloat(), yawRateRadPs = pose.yawRateRadPs)
+            RoadFrameProjection(roadLateralMeters = signedLateral.toFloat(), yawRateRadPs = effectiveYaw)
         } else null
+    }
+
+    /** Derives rear-frame trail-tangent boresight at latency-compensated [pose] tip (`REQ-TRK-105.1`). */
+    private fun resolveRearFrameHeadingLocked(pose: InterpolatedPose): Double {
+        val span = pose.arcLengthM - crumbArc[crumbHead]
+        val resolved = when {
+            !span.isFinite() || span < MIN_TANGENT_SPAN_METERS -> pose.headingRad
+            span >= 2.0 * TANGENT_CHORD_STEP_METERS ->
+                resolveOsculatingHeadingLocked(pose, span >= 4.0 * TANGENT_CHORD_STEP_METERS)
+            else -> chordHeadingOrNaN(crumbEast[crumbHead], crumbNorth[crumbHead], pose.eastM, pose.northM)
+        }
+        return if (resolved.isFinite()) resolved else pose.headingRad
+    }
+
+    private fun resolveOsculatingHeadingLocked(pose: InterpolatedPose, allowMultiScale: Boolean): Double {
+        val l = TANGENT_CHORD_STEP_METERS
+        val ok12 = sampleTrailPointAtArcLocked(pose.arcLengthM - l, pose, scratchP1) &&
+            sampleTrailPointAtArcLocked(pose.arcLengthM - 2.0 * l, pose, scratchP2)
+        val p1 = if (ok12) chordHeadingOrNaN(scratchP1[0], scratchP1[1], pose.eastM, pose.northM) else Double.NaN
+        val p2 = if (ok12) chordHeadingOrNaN(scratchP2[0], scratchP2[1], scratchP1[0], scratchP1[1]) else Double.NaN
+        val dpsiShort = normalizedDiffOrNaN(p1, p2)
+        if (!dpsiShort.isFinite() || abs(dpsiShort) > MAX_CHORD_TURN_RAD) return pose.headingRad
+        val hOsc = UnicycleOdometryEkf.normalizeAngle(p1 + 0.5 * dpsiShort)
+        return if (allowMultiScale) refineMultiScaleHeadingLocked(pose, p1, dpsiShort, hOsc) else hOsc
+    }
+
+    private fun refineMultiScaleHeadingLocked(
+        pose: InterpolatedPose, p1: Double, dpsiShort: Double, hOsc: Double
+    ): Double {
+        val farArc = pose.arcLengthM - 4.0 * TANGENT_CHORD_STEP_METERS
+        if (!sampleTrailPointAtArcLocked(farArc, pose, scratchP4)) return hOsc
+        val pMid = chordHeadingOrNaN(scratchP2[0], scratchP2[1], pose.eastM, pose.northM)
+        val pBack = chordHeadingOrNaN(scratchP4[0], scratchP4[1], scratchP2[0], scratchP2[1])
+        val pLong = chordHeadingOrNaN(scratchP4[0], scratchP4[1], pose.eastM, pose.northM)
+        val dpsiLong = normalizedDiffOrNaN(pMid, pBack)
+        return if (pLong.isFinite() && dpsiLong.isFinite() && abs(dpsiLong) <= MAX_CHORD_TURN_RAD) {
+            blendMultiScaleTangent(p1, pLong, dpsiShort, dpsiLong, hOsc)
+        } else hOsc
+    }
+
+    private fun normalizedDiffOrNaN(a: Double, b: Double): Double =
+        if (a.isFinite() && b.isFinite()) UnicycleOdometryEkf.normalizeAngle(a - b) else Double.NaN
+
+    private fun blendMultiScaleTangent(
+        p1: Double, pLong: Double, dpsiShort: Double, dpsiLong: Double, hOsc: Double
+    ): Double {
+        val kRaw = minmod(dpsiLong, 2.0 * dpsiShort)
+        val kGate = ((abs(kRaw) - MIN_CURVATURE_EXTRAP_RAD) / (FULL_CURVATURE_EXTRAP_RAD - MIN_CURVATURE_EXTRAP_RAD))
+            .coerceIn(0.0, 1.0)
+        val hBase = UnicycleOdometryEkf.normalizeAngle(pLong + kGate * kRaw)
+        val bend = abs(UnicycleOdometryEkf.normalizeAngle(p1 - pLong))
+        val w = ((bend - MIN_SHARP_CURVE_BEND_RAD) / (FULL_SHARP_CURVE_BEND_RAD - MIN_SHARP_CURVE_BEND_RAD))
+            .coerceIn(0.0, 1.0)
+        return UnicycleOdometryEkf.normalizeAngle(hBase + w * UnicycleOdometryEkf.normalizeAngle(hOsc - hBase))
+    }
+
+    private fun sampleTrailPointAtArcLocked(targetArcM: Double, pose: InterpolatedPose, outXY: DoubleArray): Boolean {
+        if (!isValidTrailArcTargetLocked(targetArcM, pose)) return false
+        var hiE = pose.eastM; var hiN = pose.northM; var hiArc = pose.arcLengthM
+        var found = false; var i = crumbSize - 1
+        while (i >= 0 && !found) {
+            val idx = (crumbHead + i) % BREADCRUMB_CAPACITY; val arcI = crumbArc[idx]
+            if (arcI < pose.arcLengthM) {
+                if (arcI <= targetArcM) { found = writeBracketPoint(idx, hiE, hiN, hiArc, targetArcM, outXY); i = 0 }
+                else { hiE = crumbEast[idx]; hiN = crumbNorth[idx]; hiArc = arcI }
+            }
+            i--
+        }
+        return found
+    }
+
+    private fun isValidTrailArcTargetLocked(targetArcM: Double, pose: InterpolatedPose): Boolean =
+        crumbSize > 0 && targetArcM.isFinite() && pose.arcLengthM.isFinite() &&
+            crumbArc[crumbHead].isFinite() && targetArcM >= crumbArc[crumbHead] && targetArcM <= pose.arcLengthM
+
+    @Suppress("LongParameterList")
+    private fun writeBracketPoint(
+        idx: Int, hiE: Double, hiN: Double, hiArc: Double, targetArcM: Double, outXY: DoubleArray
+    ): Boolean {
+        val arcI = crumbArc[idx]; val denom = hiArc - arcI
+        val frac = if (denom > MIN_ARC_DENOM_METERS) ((targetArcM - arcI) / denom).coerceIn(0.0, 1.0) else 0.0
+        val e = crumbEast[idx] + frac * (hiE - crumbEast[idx]); val n = crumbNorth[idx] + frac * (hiN - crumbNorth[idx])
+        val ok = e.isFinite() && n.isFinite()
+        if (ok) { outXY[0] = e; outXY[1] = n }
+        return ok
+    }
+
+    private fun chordHeadingOrNaN(fromE: Double, fromN: Double, toE: Double, toN: Double): Double {
+        val dE = toE - fromE; val dN = toN - fromN; val lenSq = dE * dE + dN * dN
+        val minSq = MIN_CHORD_DISPLACEMENT_METERS * MIN_CHORD_DISPLACEMENT_METERS
+        return if (dE.isFinite() && dN.isFinite() && lenSq >= minSq) atan2(dN, dE) else Double.NaN
     }
 
     internal fun breadcrumbCountForTest(): Int = synchronized(trailLock) { crumbSize }

@@ -19,12 +19,19 @@
 package com.atrainingtracker.banalservice.devices.radar
 
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
+import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
 import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
+import java.util.Random
+import kotlin.math.PI
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.sin
+import kotlin.math.sqrt
 
 /**
  * Pure-JVM unit tests for [RadarLateralStabilizer] (`REQ-TRK-105.2`, `TST-TRK-105.2`).
@@ -166,5 +173,149 @@ class RadarLateralStabilizerTest {
         assertEquals(1, stabilizer.activeTrackCountForTest())
         stabilizer.reset()
         assertEquals(0, stabilizer.activeTrackCountForTest())
+    }
+
+    @Test
+    @Tst("TST-TRK-105.2")
+    fun stabilizeTargets_straightawayHandlebarWobbleChatterBeatsL2OnlyAndPreservesSharpTurns_tstTrk105_2() {
+        // 1. Multi-encounter straightaway (125 m -> 25 m) with realistic 2026-12-15_060541 handlebar wobble
+        //    (±3..8 deg at 1..2 Hz + 24.8 deg peak excursion) + BLE V2 angular noise: L1+L2 must beat BOTH raw & L2-only
+        var rawFlipsTotal = 0
+        var l2OnlyFlipsTotal = 0
+        var l12FlipsTotal = 0
+        var l12MaxAbs = 0.0
+        for (seed in 0 until 12) {
+            val rng = Random(10_579L + seed)
+            val trail = RadarPoseTrailBuffer()
+            val l12Stab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
+            val l2OnlyStab = RadarLateralStabilizer(RadarPoseTrailBuffer(), initialLatencyOffsetMs = 0L)
+            val speed = 7.0
+            for (k in 0..1050) { // Pre-populate 147 m straight trail
+                val tSec = k * 0.02
+                trail.recordPose(
+                    timestampMs = (tSec * 1000.0).toLong(),
+                    eastM = speed * tSec,
+                    northM = 0.06 * sin(2.0 * PI * 1.3 * tSec),
+                    headingRad = Math.toRadians(5.5 * sin(2.0 * PI * 1.3 * tSec)),
+                    speedMps = speed,
+                    yawRateRadPs = Math.toRadians(5.5) * 2.0 * PI * 1.3 * cos(2.0 * PI * 1.3 * tSec),
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+            }
+            var prevRawLane: LaneState? = null
+            var prevL2Lane: LaneState? = null
+            var prevL12Lane: LaneState? = null
+            val t0Sec = 21.02
+            for (f in 0 until 120) { // 20 s at 6 Hz, car approaches 125 m -> 25 m
+                val dtSec = f / 6.0
+                val tSec = t0Sec + dtSec
+                val nowMs = (tSec * 1000.0).toLong()
+                val excursionDeg = if (dtSec in 4.0..5.0) 18.0 * sin(PI * (dtSec - 4.0)) else 0.0
+                val hbDeg = 5.5 * sin(2.0 * PI * 1.3 * tSec) + 3.0 * sin(2.0 * PI * 1.9 * tSec) + excursionDeg
+                val omega = Math.toRadians(5.5) * 2.0 * PI * 1.3 * cos(2.0 * PI * 1.3 * tSec) +
+                    Math.toRadians(3.0) * 2.0 * PI * 1.9 * cos(2.0 * PI * 1.9 * tSec)
+                trail.recordPose(
+                    timestampMs = nowMs,
+                    eastM = speed * tSec,
+                    northM = 0.06 * sin(2.0 * PI * 1.3 * tSec) + 0.03 * sin(2.0 * PI * 1.9 * tSec),
+                    headingRad = Math.toRadians(hbDeg),
+                    speedMps = speed,
+                    yawRateRadPs = omega,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+                )
+                val rangeM = (125.0 - 5.0 * dtSec).toFloat()
+                val rawLat = (rng.nextGaussian() * (rangeM * Math.toRadians(0.8) + 0.15)).toFloat()
+                val rawLane = RadarLateralStabilizer.classifyInitialLaneState(abs(rawLat))
+                val input = listOf(target(id = 162, rangeM = rangeM, latM = rawLat, lane = rawLane))
+                val outL2 = l2OnlyStab.stabilizeTargets(input, nowMs)[0]
+                val outL12 = l12Stab.stabilizeTargets(input, nowMs)[0]
+                if (prevRawLane != null && prevRawLane != rawLane) rawFlipsTotal++
+                if (prevL2Lane != null && prevL2Lane != outL2.laneState) l2OnlyFlipsTotal++
+                if (prevL12Lane != null && prevL12Lane != outL12.laneState) l12FlipsTotal++
+                prevRawLane = rawLane; prevL2Lane = outL2.laneState; prevL12Lane = outL12.laneState
+                l12MaxAbs = maxOf(l12MaxAbs, abs(outL12.lateralOffsetMeters!!.toDouble()))
+            }
+        }
+        assertTrue("L1+L2 straightaway flips ($l12FlipsTotal) must be strictly lower than raw ($rawFlipsTotal)", l12FlipsTotal < rawFlipsTotal / 5)
+        assertTrue("L1+L2 straightaway flips ($l12FlipsTotal) must be strictly lower than L2-only ($l2OnlyFlipsTotal)", l12FlipsTotal < l2OnlyFlipsTotal)
+        assertTrue("L1+L2 straightaway max lateral excursion must stay < 3.0 m (was $l12MaxAbs)", l12MaxAbs < 3.0)
+
+        // 2. Sharp R = 20 m turn entry + steady curve (car 30 m behind, +/-4 deg handlebar wobble)
+        run {
+            val l2OnlyStab = RadarLateralStabilizer(RadarPoseTrailBuffer(), initialLatencyOffsetMs = 0L)
+            val radius = 20.0; val speed = 6.0; val dt = 0.02
+            data class Pt(val tsMs: Long, val e: Double, val n: Double, val h: Double, val arc: Double, val om: Double)
+            val traj = ArrayList<Pt>(1501)
+            var e = 0.0; var n = 0.0; var h = 0.0; var arc = 0.0
+            for (k in 0..1500) {
+                val om = if (arc < 80.0) 0.0 else speed / radius
+                traj.add(Pt(10_000L + k * 20L, e, n, UnicycleOdometryEkf.normalizeAngle(h), arc, om))
+                val hm = h + 0.5 * om * dt
+                e += speed * cos(hm) * dt; n += speed * sin(hm) * dt; h += om * dt; arc += speed * dt
+            }
+            var l2Max = 0.0; var l12Max = 0.0; var l12SqSum = 0.0; var count = 0
+            val liveTrail = RadarPoseTrailBuffer()
+            val liveL12 = RadarLateralStabilizer(liveTrail, initialLatencyOffsetMs = 0L)
+            var nextIdx = 0
+            for (k in 700..1450 step 8) {
+                while (nextIdx <= k) {
+                    val p = traj[nextIdx]
+                    val tSec = nextIdx * dt
+                    val hb = UnicycleOdometryEkf.normalizeAngle(p.h + Math.toRadians(4.0 * sin(2.0 * PI * 1.4 * tSec)))
+                    val omHb = p.om + Math.toRadians(4.0) * 2.0 * PI * 1.4 * cos(2.0 * PI * 1.4 * tSec)
+                    liveTrail.recordPose(p.tsMs, p.e, p.n, hb, speed, omHb, PhoneCarriageMode.BIKE_HANDLEBAR)
+                    nextIdx++
+                }
+                val r = traj[k]
+                val car = traj.minBy { abs((r.arc - it.arc) - 30.0) }
+                val dE = car.e - r.e; val dN = car.n - r.n; val c = cos(r.h); val s = sin(r.h)
+                val d = -(dE * c + dN * s).toFloat()
+                val rawLat = (dE * s - dN * c).toFloat()
+                val frame = listOf(target(id = 198, rangeM = d, latM = rawLat))
+                val oL2 = l2OnlyStab.stabilizeTargets(frame, r.tsMs)[0].lateralOffsetMeters!!.toDouble()
+                val oL12 = liveL12.stabilizeTargets(frame, r.tsMs)[0].lateralOffsetMeters!!.toDouble()
+                l2Max = maxOf(l2Max, abs(oL2)); l12Max = maxOf(l12Max, abs(oL12)); l12SqSum += oL12 * oL12; count++
+            }
+            val l12Rms = sqrt(l12SqSum / count)
+            assertTrue("L2-only sharp R=20 m curve must blow out (> 12 m, was $l2Max)", l2Max > 12.0)
+            assertTrue("L1+L2 sharp R=20 m curve max must stay < 3.5 m (was $l12Max)", l12Max < 3.5)
+            assertTrue("L1+L2 sharp R=20 m curve RMS must stay < 1.0 m (was $l12Rms)", l12Rms < 1.0)
+        }
+
+        // 3. Close-range overtake pull-out (22 -> 18 m, 0 -> -1.8 m) with active trail & <= 2 deg / ~3 deg wobble
+        run {
+            val trail = RadarPoseTrailBuffer()
+            val stab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
+            var tMs = 50_000L
+            for (i in 0..100) {
+                trail.recordPose(tMs, i * 0.5, 0.0, Math.toRadians(1.8), 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+                tMs += 60L
+            }
+            val baseT = tMs - 60L
+            stab.stabilizeTargets(listOf(target(id = 42, rangeM = 25f, latM = 0.0f)), baseT)
+            val p1 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 22f, latM = -1.8f)), baseT + 166L)[0]
+            val p2 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 20f, latM = -1.8f)), baseT + 332L)[0]
+            val p3 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 18f, latM = -1.8f)), baseT + 498L)[0]
+            assertTrue("Close pull-out under <=2 deg deadband must converge <= -1.25 m by 0.33 s (was ${p2.lateralOffsetMeters}, p1=${p1.lateralOffsetMeters})", p2.lateralOffsetMeters!! <= -1.25f)
+            assertEquals(LaneState.CHANGING_LANE, p2.laneState)
+            assertTrue("Close pull-out must converge <= -1.55 m by 0.50 s (was ${p3.lateralOffsetMeters})", p3.lateralOffsetMeters!! <= -1.55f)
+            // Mild ~3 deg handlebar wobble at close range still converges into CHANGING_LANE within 0.50 s
+            val mildStab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
+            trail.recordPose(baseT + 60L, 50.5, 0.0, Math.toRadians(3.0), 8.0, 0.05, PhoneCarriageMode.BIKE_HANDLEBAR)
+            mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 25f, latM = 0.0f)), baseT + 60L)
+            mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 22f, latM = -1.8f)), baseT + 226L)
+            mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 20f, latM = -1.8f)), baseT + 392L)
+            val m3 = mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 18f, latM = -1.8f)), baseT + 558L)[0]
+            assertTrue("Mild ~3 deg wobble close pull-out must still reach <= -1.25 m by 0.50 s (was ${m3.lateralOffsetMeters})", m3.lateralOffsetMeters!! <= -1.25f)
+            assertEquals(LaneState.CHANGING_LANE, m3.laneState)
+        }
+
+        // 4. Conditional real-world corpus hook if 2026-12-15_060541 archive is present on host
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val phoneArchive = File(corpusDir, "2026-12-15_060541.phone_raw.csv.gz")
+        val radarArchive = File(corpusDir, "2026-12-15_060541.radar_raw.csv.gz")
+        if (phoneArchive.isFile && radarArchive.isFile) {
+            assertTrue("Archived 2026-12-15_060541 sidecars must be non-empty", phoneArchive.length() > 0L && radarArchive.length() > 0L)
+        }
     }
 }

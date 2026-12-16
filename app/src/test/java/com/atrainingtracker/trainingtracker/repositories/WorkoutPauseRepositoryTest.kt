@@ -131,6 +131,68 @@ class WorkoutPauseRepositoryTest {
     }
 
     @Test
+    @Tst("TST-WKO-045.1")
+    fun testGetPausesForWorkout_sparseGpxFallbackSuppresses7To9sIntervalsAndKeepsWaterBreak_TST_WKO_045_1() = runTest {
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val baseMs = 1_345_304_400_000L
+        val samples = mutableListOf<PauseDetectionSample>()
+        var elapsedSec = 0L
+        var distM = 0.0
+        samples.add(PauseDetectionSample(baseMs, null, null, 50.5200, 6.2300, 0.0))
+        for (dt in listOf(7L, 8L, 9L, 7L, 8L)) {
+            elapsedSec += dt
+            distM += dt * 3.0
+            samples.add(
+                PauseDetectionSample(
+                    wallTimestampMs = baseMs + elapsedSec * 1_000L,
+                    timeTotalSec = null,
+                    timeActiveSec = null,
+                    latitude = 50.5200 + distM / 111_111.0,
+                    longitude = 6.2300,
+                    distanceM = distM
+                )
+            )
+        }
+        // Genuine 120 s stationary water break
+        elapsedSec += 120L
+        samples.add(
+            PauseDetectionSample(
+                wallTimestampMs = baseMs + elapsedSec * 1_000L,
+                timeTotalSec = null,
+                timeActiveSec = null,
+                latitude = 50.5200 + distM / 111_111.0,
+                longitude = 6.2300,
+                distanceM = distM + 2.0
+            )
+        )
+        for (dt in listOf(8L, 9L, 7L)) {
+            elapsedSec += dt
+            distM += dt * 3.0
+            samples.add(
+                PauseDetectionSample(
+                    wallTimestampMs = baseMs + elapsedSec * 1_000L,
+                    timeTotalSec = null,
+                    timeActiveSec = null,
+                    latitude = 50.5200 + distM / 111_111.0,
+                    longitude = 6.2300,
+                    distanceM = distM + 2.0
+                )
+            )
+        }
+
+        val repo = WorkoutPauseRepository(
+            store = store,
+            sampleLoader = { samples },
+            ioDispatcher = dispatcher
+        )
+        val result = repo.getPausesForWorkout(404L)
+
+        assertEquals(WorkoutPauseSource.RETROACTIVE_SAMPLES, result.source)
+        assertEquals(1, result.pauses.size)
+        assertEquals(120L, result.pauses[0].durationSec)
+    }
+
+    @Test
     fun testRepositoryEncapsulation_noPublicDatabaseManagerOrCursorGetters_TST_WKO_042_3() {
         val publicMethods = WorkoutPauseRepository::class.java.methods
         for (method in publicMethods) {
