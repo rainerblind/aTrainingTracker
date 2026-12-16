@@ -265,9 +265,16 @@ class OfflineDemDownloadWorker(
         activeCallsByWorkId[workId] = call
         ensureNotInterrupted(workId, call)
         val response = call.execute()
+        val allHopsTrusted = OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(response) { hop ->
+            OfflineDemTilePlanner.isTrustedSkadiRedirectUrl(hop.scheme, hop.host)
+        }
         val code = response.code
-        val allHopsHttps = generateSequence(response) { it.priorResponse }.all { it.request.url.isHttps }
         return when {
+            !allHopsTrusted -> {
+                val finalUrl = response.request.url
+                response.close()
+                throw SecurityException("Refused untrusted or non-HTTPS Skadi redirect hop ending at $finalUrl")
+            }
             code == HTTP_NOT_FOUND -> {
                 response.close()
                 DemTileStreamResponse.NotFound
@@ -275,10 +282,6 @@ class OfflineDemDownloadWorker(
             code != HTTP_OK -> {
                 response.close()
                 DemTileStreamResponse.HttpError(code)
-            }
-            !allHopsHttps -> {
-                response.close()
-                throw SecurityException("Refused non-HTTPS Skadi redirect hop")
             }
             else -> DemTileStreamResponse.Ok(response.body.byteStream())
         }
@@ -394,7 +397,9 @@ class OfflineDemDownloadWorker(
             backgroundEnqueueScope.launch {
                 try {
                     enqueueForInstalledMaps(appCtx, wifiOnly = wifiOnly, replaceExisting = false)
-                } catch (_: Throwable) {
+                } catch (ce: CancellationException) {
+                    throw ce
+                } catch (_: Exception) {
                     // Best-effort auto-fetch
                 }
             }
@@ -456,8 +461,8 @@ class OfflineDemDownloadWorker(
                 }
                 WorkManager.getInstance(context).enqueueUniqueWork(UNIQUE_WORK_NAME, policy, request)
                 true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Unable to enqueue DEM download batch (${canonical.size} tiles)", t)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to enqueue DEM download batch (${canonical.size} tiles)", e)
                 false
             }
         }
@@ -472,8 +477,8 @@ class OfflineDemDownloadWorker(
                 if (!currentId.isNullOrBlank()) activeCallsByWorkId[currentId]?.cancel()
             }
             true
-        } catch (t: Throwable) {
-            Log.w(TAG, "Unable to cancel DEM download", t)
+        } catch (e: Exception) {
+            Log.w(TAG, "Unable to cancel DEM download", e)
             false
         }
 
@@ -493,7 +498,7 @@ class OfflineDemDownloadWorker(
             } else {
                 false
             }
-        } catch (_: Throwable) {
+        } catch (_: Exception) {
             false
         }
 
@@ -749,13 +754,9 @@ class OfflineDemDownloadWorker(
             } else {
                 state.toOutcome(DemBatchOutcomeStatus.INTERRUPTED, ERR_IO_ERROR, retriable = true)
             }
-        } catch (_: CancellationException) {
-            if (isCancelled()) {
-                state.toOutcome(DemBatchOutcomeStatus.CANCELLED, ERR_CANCELLED)
-            } else {
-                state.toOutcome(DemBatchOutcomeStatus.INTERRUPTED, ERR_IO_ERROR, retriable = true)
-            }
-        } catch (_: Throwable) {
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
             state.toOutcome(DemBatchOutcomeStatus.FAILURE, ERR_IO_ERROR)
         }
 

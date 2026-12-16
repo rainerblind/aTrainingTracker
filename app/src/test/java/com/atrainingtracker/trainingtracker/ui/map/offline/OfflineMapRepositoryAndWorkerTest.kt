@@ -44,6 +44,9 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.runBlocking
 import okhttp3.Call
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
 import org.junit.After
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -1484,6 +1487,362 @@ class OfflineMapRepositoryAndWorkerTest {
         override fun addListener(listener: Runnable, executor: Executor) {
             executor.execute(listener)
         }
+    }
+
+    @Tst("TST-MAP-087.2")
+    @Test
+    fun chunkedHttp200_omitsContentLength_succeedsDespiteCatalogEstimateMismatchAndRejectsEmpty_tstMap087_2() {
+        val mapsDir = File(tempFolder.root, "maps_chunked_200").apply { mkdirs() }
+        val payload = OfflineMapHeaderParserAndCatalogTest.buildSyntheticMapsforgeHeader(version = 5)
+        val url = "https://download.mapsforge.org/maps/v5/europe/monaco.map"
+
+        // 1. Chunked HTTP 200 (-1L Content-Length) succeeds even when payload.size != catalog expectedBytes
+        val okOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = 250L * 1024L * 1024L,
+            mapsDir = mapsDir,
+            availableBytesProvider = { 1024L * 1024L * 1024L },
+            streamOpener = {
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(payload),
+                    contentLengthBytes = -1L,
+                    statusCode = 200,
+                    totalLengthBytes = -1L,
+                    etag = "\"chunked-v1\""
+                )
+            }
+        )
+        assertTrue("Chunked HTTP 200 without Content-Length MUST succeed, got $okOutcome", okOutcome is OfflineMapDownloadOutcome.Success)
+
+        // 2. Interrupted chunked HTTP 200 persists authoritative totalBytes = -1L in .part.meta (NOT catalog estimate)
+        val midStopDir = File(tempFolder.root, "maps_chunked_midstop").apply { mkdirs() }
+        var chunks = 0
+        val midStopOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = 250L * 1024L * 1024L,
+            mapsDir = midStopDir,
+            availableBytesProvider = { 1024L * 1024L * 1024L },
+            streamOpener = {
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(payload),
+                    contentLengthBytes = -1L,
+                    statusCode = 200,
+                    totalLengthBytes = -1L,
+                    etag = "\"chunked-v3\""
+                )
+            },
+            onProgress = { _, _ -> chunks++ },
+            isStopped = { chunks > 0 }
+        )
+        assertTrue(midStopOutcome is OfflineMapDownloadOutcome.Interrupted)
+        val savedMeta = OfflineMapPartialDownloadStore.readMeta(
+            OfflineMapPartialDownloadStore.metaFileFor(midStopDir, "monaco.map")
+        )
+        assertEquals("Chunked HTTP 200 .part.meta MUST persist -1L (not catalog estimate)", -1L, savedMeta?.totalBytes)
+
+        // 3. Empty 0-byte chunked HTTP 200 payload is rejected as ERR_TRUNCATED_DOWNLOAD
+        val emptyDir = File(tempFolder.root, "maps_chunked_empty").apply { mkdirs() }
+        val emptyOutcome = OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+            url = url,
+            rawFileName = "monaco.map",
+            expectedBytes = 250L * 1024L * 1024L,
+            mapsDir = emptyDir,
+            availableBytesProvider = { 1024L * 1024L * 1024L },
+            streamOpener = {
+                OfflineMapDownloadStream(
+                    inputStream = ByteArrayInputStream(ByteArray(0)),
+                    contentLengthBytes = -1L,
+                    statusCode = 200,
+                    totalLengthBytes = -1L
+                )
+            }
+        )
+        assertTrue(emptyOutcome is OfflineMapDownloadOutcome.Failure)
+        assertEquals(OfflineMapDownloadWorker.ERR_TRUNCATED_DOWNLOAD, (emptyOutcome as OfflineMapDownloadOutcome.Failure).errorCode)
+    }
+
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun atomicReplaceFileInternal_preservesExistingTargetOnEnospcOrRenameFailure_tstMap087_3() {
+        val dirA = File(tempFolder.root, "replace_src").apply { mkdirs() }
+        val dirB = File(tempFolder.root, "replace_dst").apply { mkdirs() }
+        val origBytes = byteArrayOf(1, 2, 3, 4, 5)
+        val newBytes = byteArrayOf(9, 8, 7, 6)
+
+        // 1. Cross-dir fallback copy throws IOException("ENOSPC") -> existing targetFile MUST stay untouched
+        val crossSrc = File(dirA, "region.map.part").apply { writeBytes(newBytes) }
+        val crossDst = File(dirB, "region.map").apply { writeBytes(origBytes) }
+        val enospcOk = OfflineMapRepository.atomicReplaceFileInternal(
+            sourcePartFile = crossSrc,
+            targetFile = crossDst,
+            renameOp = { _, _ -> false },
+            copyOp = { _, staged ->
+                staged.writeBytes(byteArrayOf(42))
+                throw IOException("ENOSPC: No space left on device")
+            }
+        )
+        assertFalse(enospcOk)
+        assertArrayEquals("Existing valid targetFile MUST remain untouched on ENOSPC", origBytes, crossDst.readBytes())
+        assertFalse("Temp .replacing file MUST be cleaned in finally", File(dirB, "region.map.replacing").exists())
+
+        // 2. Same-dir .bak swap fails when moving candidate -> restores original targetFile cleanly
+        val sameSrc = File(dirB, "same.map.part").apply { writeBytes(newBytes) }
+        val sameDst = File(dirB, "same.map").apply { writeBytes(origBytes) }
+        val swapFailOk = OfflineMapRepository.atomicReplaceFileInternal(
+            sourcePartFile = sameSrc,
+            targetFile = sameDst,
+            renameOp = { src, dst ->
+                if (src == sameSrc || src.name.endsWith(".replacing")) false else src.renameTo(dst)
+            }
+        )
+        assertFalse(swapFailOk)
+        assertArrayEquals("Original targetFile MUST be restored from .bak", origBytes, sameDst.readBytes())
+        assertFalse(File(dirB, "same.map.bak").exists())
+        assertFalse(File(dirB, "same.map.replacing").exists())
+
+        // 3. Same-file guard returns true without deleting
+        assertTrue(OfflineMapRepository.atomicReplaceFileInternal(sameDst, sameDst))
+        assertArrayEquals(origBytes, sameDst.readBytes())
+    }
+
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun downloadQueue_preservesPendingOnTransientNullStartAndInvokesCallbacksOutsideLock_tstMap087_3() {
+        OfflineMapDownloadQueue.resetForTesting(context)
+        val reqA = QueuedOfflineMapDownload("reg_a", "https://download.mapsforge.org/maps/v5/europe/a.map", "a.map", 10L, true, 100L)
+        val reqB = QueuedOfflineMapDownload("reg_b", "https://download.mapsforge.org/maps/v5/europe/b.map", "b.map", 10L, true, 200L)
+        val reqC = QueuedOfflineMapDownload("reg_c", "https://download.mapsforge.org/maps/v5/europe/c.map", "c.map", 10L, true, 300L)
+
+        var lockHeldInStartNow = true
+        val startA = OfflineMapDownloadQueue.enqueueOrQueue(context, reqA, nowMs = 100L) {
+            lockHeldInStartNow = Thread.holdsLock(OfflineMapDownloadQueue)
+            UUID.randomUUID().toString()
+        }
+        assertTrue(startA is OfflineMapDownloadQueue.EnqueueOutcome.Started)
+        assertFalse("onStartNow MUST execute outside synchronized(OfflineMapDownloadQueue)", lockHeldInStartNow)
+        assertTrue(OfflineMapDownloadQueue.enqueueOrQueue(context, reqB, nowMs = 200L) { "unused" } is OfflineMapDownloadQueue.EnqueueOutcome.Queued)
+        assertTrue(OfflineMapDownloadQueue.enqueueOrQueue(context, reqC, nowMs = 300L) { "unused" } is OfflineMapDownloadQueue.EnqueueOutcome.Queued)
+
+        // Complete A while onStartNext transiently returns null -> B and C MUST stay in pending (zero drops)
+        var lockHeldInStartNext = true
+        val activeWorkIdA = OfflineMapDownloadQueue.getSnapshot(context).active!!.workId
+        val promotedNull = OfflineMapDownloadQueue.completeActiveAndPromoteNext(context, "reg_a", activeWorkIdA, nowMs = 400L) {
+            lockHeldInStartNext = Thread.holdsLock(OfflineMapDownloadQueue)
+            null
+        }
+        assertNull(promotedNull)
+        assertFalse("onStartNext MUST execute outside synchronized(OfflineMapDownloadQueue)", lockHeldInStartNext)
+        val afterNull = OfflineMapDownloadQueue.getSnapshot(context)
+        assertNull(afterNull.active)
+        assertEquals(listOf("reg_b", "reg_c"), afterNull.pending.map { it.regionId })
+
+        // Reconcile recovers idle-with-pending queue and promotes reg_b while preserving reg_c
+        val recoveredWorkIdB = UUID.randomUUID().toString()
+        val reconciled = OfflineMapDownloadQueue.reconcileWithWorkInfos(context, emptyList(), nowMs = 500L) { next ->
+            assertFalse(Thread.holdsLock(OfflineMapDownloadQueue))
+            assertEquals("reg_b", next.regionId)
+            recoveredWorkIdB
+        }
+        assertTrue(reconciled)
+        val afterRecover = OfflineMapDownloadQueue.getSnapshot(context)
+        assertEquals("reg_b", afterRecover.active?.regionId)
+        assertEquals(recoveredWorkIdB, afterRecover.active?.workId)
+        assertEquals(listOf("reg_c"), afterRecover.pending.map { it.regionId })
+
+        // Concurrent cancel during unlocked start invokes onCancelOrphan outside lock
+        OfflineMapDownloadQueue.resetForTesting(context)
+        var orphanWorkId: String? = null
+        var lockHeldInOrphan = true
+        val cancelledDuringStart = OfflineMapDownloadQueue.enqueueOrQueue(
+            context = context,
+            request = reqA,
+            nowMs = 600L,
+            onCancelOrphan = { orphan ->
+                lockHeldInOrphan = Thread.holdsLock(OfflineMapDownloadQueue)
+                orphanWorkId = orphan.workId
+            }
+        ) {
+            OfflineMapDownloadQueue.cancelRegion(context, "reg_a", nowMs = 601L) { null }
+            "orphan-work-123"
+        }
+        assertTrue(cancelledDuringStart is OfflineMapDownloadQueue.EnqueueOutcome.Failed)
+        assertEquals("orphan-work-123", orphanWorkId)
+        assertFalse("onCancelOrphan MUST execute outside synchronized(OfflineMapDownloadQueue)", lockHeldInOrphan)
+        assertNull(OfflineMapDownloadQueue.getSnapshot(context).active)
+    }
+
+    @Tst("TST-MAP-087.4", "TST-MAP-087.5")
+    @Test
+    fun downloadWorker_redirectAllowlistAndCancellationErrorPropagation_tstMap087_4_and_5() {
+        assertTrue(OfflineMapDownloadWorker.sharedHttpClient.followRedirects)
+        assertFalse(OfflineMapDownloadWorker.sharedHttpClient.followSslRedirects)
+        assertTrue(OfflineMapDownloadWorker.sharedHttpClient.networkInterceptors.isNotEmpty())
+
+        val evil416Hop = Response.Builder()
+            .request(Request.Builder().url("https://evil.example/bayern.map").build())
+            .protocol(Protocol.HTTP_1_1)
+            .code(416)
+            .message("Range Not Satisfiable")
+            .priorResponse(
+                Response.Builder()
+                    .request(Request.Builder().url("https://download.mapsforge.org/maps/v5/europe/germany/bayern.map").build())
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(302)
+                    .message("Found")
+                    .build()
+            )
+            .build()
+        assertFalse(
+            OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(evil416Hop) {
+                OfflineMapCatalog.isTrustedMapRedirectUrl(it.scheme, it.host)
+            }
+        )
+
+        // CancellationException propagates (cleaning partials when explicitly cancelled during stream)
+        val mapsDir = File(tempFolder.root, "maps_cancel_prop").apply { mkdirs() }
+        val url = "https://download.mapsforge.org/maps/v5/europe/monaco.map"
+        val partFile = OfflineMapPartialDownloadStore.partFileFor(mapsDir, "monaco.map").apply { writeBytes(byteArrayOf(1, 2, 3)) }
+        val metaFile = OfflineMapPartialDownloadStore.metaFileFor(mapsDir, "monaco.map")
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"e1\"", null, 100L))
+        var explicitCancelActive = false
+        var ceCaught = false
+        try {
+            OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+                url = url,
+                rawFileName = "monaco.map",
+                expectedBytes = 100L,
+                mapsDir = mapsDir,
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                streamOpener = {
+                    explicitCancelActive = true
+                    throw CancellationException("Coroutine cancelled")
+                },
+                isExplicitlyCancelled = { explicitCancelActive }
+            )
+        } catch (_: CancellationException) {
+            ceCaught = true
+        }
+        assertTrue("CancellationException MUST be rethrown", ceCaught)
+        assertFalse("Explicit cancel MUST clean partial artifacts before rethrowing", partFile.exists())
+
+        // Non-explicit CancellationException propagates while preserving partial artifacts for retry
+        partFile.writeBytes(byteArrayOf(4, 5, 6))
+        OfflineMapPartialDownloadStore.writeMeta(metaFile, OfflineMapPartialMeta(url, "\"e2\"", null, 100L))
+        var nonExplicitCeCaught = false
+        try {
+            OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+                url = url,
+                rawFileName = "monaco.map",
+                expectedBytes = 100L,
+                mapsDir = mapsDir,
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                streamOpener = { throw CancellationException("Preempted") },
+                isExplicitlyCancelled = { false }
+            )
+        } catch (_: CancellationException) {
+            nonExplicitCeCaught = true
+        }
+        assertTrue("Non-explicit CancellationException MUST also be rethrown", nonExplicitCeCaught)
+        assertTrue("Non-explicit cancellation MUST preserve partial archive for retry", partFile.exists())
+
+        // Fatal JVM Error propagates instead of being swallowed
+        var errCaught = false
+        try {
+            OfflineMapDownloadWorker.executeDownloadCoreWithRange(
+                url = url,
+                rawFileName = "monaco.map",
+                expectedBytes = 100L,
+                mapsDir = mapsDir,
+                availableBytesProvider = { 512L * 1024L * 1024L },
+                streamOpener = { throw AssertionError("Simulated fatal JVM Error") }
+            )
+        } catch (_: AssertionError) {
+            errCaught = true
+        }
+        assertTrue("JVM Error MUST NOT be swallowed", errCaught)
+    }
+
+    @Tst("TST-MAP-087.3")
+    @Test
+    fun downloadQueue_concurrentEnqueueAndPendingCancelDuringPromotionPreservesPromotedItemOnDisk_tstMap087_3() {
+        OfflineMapDownloadQueue.resetForTesting(context)
+        val itemA = QueuedOfflineMapDownload("reg_a", "https://download.mapsforge.org/maps/v5/a.map", "a.map", 10L, true, 100L)
+        val itemB = QueuedOfflineMapDownload("reg_b", "https://download.mapsforge.org/maps/v5/b.map", "b.map", 20L, true, 200L)
+        val itemC = QueuedOfflineMapDownload("reg_c", "https://download.mapsforge.org/maps/v5/c.map", "c.map", 30L, true, 300L)
+        val itemD = QueuedOfflineMapDownload("reg_d", "https://download.mapsforge.org/maps/v5/d.map", "d.map", 40L, true, 400L)
+
+        OfflineMapDownloadQueue.enqueueOrQueue(context, itemA, nowMs = 100L) { "wA" }
+        OfflineMapDownloadQueue.enqueueOrQueue(context, itemB, nowMs = 200L) { "unused" }
+        OfflineMapDownloadQueue.enqueueOrQueue(context, itemC, nowMs = 300L) { "unused" }
+
+        // While reg_b promotion is in Phase 2 (unlocked onStartNext), concurrently enqueue reg_d and cancel reg_c
+        var diskAfterEnqueue: String? = null
+        var diskAfterPendingCancel: String? = null
+        val prefs = context.getSharedPreferences(OfflineMapDownloadQueue.PREFS_NAME, Context.MODE_PRIVATE)
+        val promoted = OfflineMapDownloadQueue.completeActiveAndPromoteNext(
+            context = context,
+            regionId = "reg_a",
+            workId = "wA",
+            nowMs = 500L
+        ) { candidate ->
+            assertEquals("reg_b", candidate.regionId)
+            val enqOutcome = OfflineMapDownloadQueue.enqueueOrQueue(context, itemD, nowMs = 510L) { "unexpected" }
+            assertTrue("Concurrent enqueue during Phase-2 promotion must queue reg_d", enqOutcome is OfflineMapDownloadQueue.EnqueueOutcome.Queued)
+            diskAfterEnqueue = prefs.getString("queue_state_json", null)
+
+            val cancelOutcome = OfflineMapDownloadQueue.cancelRegion(context, "reg_c", nowMs = 520L) { "unexpected" }
+            assertTrue("Concurrent cancel of other pending item must remove reg_c", cancelOutcome is OfflineMapDownloadQueue.CancelOutcome.RemovedPending)
+            diskAfterPendingCancel = prefs.getString("queue_state_json", null)
+            // Simulate process death before Phase-2 commit by returning null here and restoring snapshot from disk below
+            null
+        }
+        assertNull("Returning null from onStartNext must not commit active", promoted)
+        assertNotNull("Disk JSON after concurrent enqueue must exist", diskAfterEnqueue)
+        assertNotNull("Disk JSON after concurrent pending cancel must exist", diskAfterPendingCancel)
+
+        // Verify disk JSON during the in-flight window NEVER stored blank-workId active and kept reg_b at head of pending
+        val enqueueRoot = org.json.JSONObject(diskAfterEnqueue!!)
+        assertNull("Disk must NOT persist uncommitted blank-workId active after concurrent enqueue", enqueueRoot.optJSONObject("active"))
+        val enqueuePendingIds = (0 until enqueueRoot.getJSONArray("pending").length())
+            .map { enqueueRoot.getJSONArray("pending").getJSONObject(it).getString("regionId") }
+        assertEquals(listOf("reg_b", "reg_c", "reg_d"), enqueuePendingIds)
+
+        val cancelRoot = org.json.JSONObject(diskAfterPendingCancel!!)
+        assertNull("Disk must NOT persist uncommitted blank-workId active after concurrent pending cancel", cancelRoot.optJSONObject("active"))
+        val cancelPendingIds = (0 until cancelRoot.getJSONArray("pending").length())
+            .map { cancelRoot.getJSONArray("pending").getJSONObject(it).getString("regionId") }
+        assertEquals(listOf("reg_b", "reg_d"), cancelPendingIds)
+
+        // Simulate abrupt process death right at diskAfterPendingCancel (re-write exact in-flight disk JSON & reset memory only)
+        prefs.edit().putString("queue_state_json", diskAfterPendingCancel).commit()
+        OfflineMapDownloadQueue.resetForTesting(context = null)
+
+        val rehydrated = OfflineMapDownloadQueue.getSnapshot(context)
+        assertNull("Rehydrated snapshot after mid-IPC crash must have active == null", rehydrated.active)
+        assertEquals(listOf("reg_b", "reg_d"), rehydrated.pending.map { it.regionId })
+
+        val healedItems = mutableListOf<String>()
+        val startedItems = mutableListOf<String>()
+        assertTrue(
+            "reconcileWithWorkInfos must promote surviving reg_b from head of pending",
+            OfflineMapDownloadQueue.reconcileWithWorkInfos(
+                context = context,
+                workInfos = emptyList(),
+                nowMs = 600L,
+                onHealedActive = { healedItems += it.regionId },
+                onStartNext = {
+                    startedItems += it.regionId
+                    "wB_recovered"
+                }
+            )
+        )
+        assertTrue("onHealedActive MUST NOT fire (must not drop reg_b or delete its .part)", healedItems.isEmpty())
+        assertEquals(listOf("reg_b"), startedItems)
+        assertEquals("reg_b", OfflineMapDownloadQueue.getSnapshot(context).active?.regionId)
+        assertEquals("wB_recovered", OfflineMapDownloadQueue.getSnapshot(context).active?.workId)
+        assertEquals(listOf("reg_d"), OfflineMapDownloadQueue.getSnapshot(context).pending.map { it.regionId })
     }
 
     private fun createTestWorker(

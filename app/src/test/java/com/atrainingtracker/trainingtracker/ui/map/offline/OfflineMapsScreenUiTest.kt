@@ -43,6 +43,8 @@ import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.R
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import com.atrainingtracker.testing.StressLocaleComposeTestHelper
 import com.atrainingtracker.trainingtracker.elevation.HgtDemReader
 import com.atrainingtracker.trainingtracker.elevation.InstalledDemTile
@@ -1427,5 +1429,34 @@ class OfflineMapsScreenUiTest {
                 )
             }
         )
+    }
+
+    @Tst("TST-MAP-087.5")
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @Test
+    fun offlineMapsViewModel_propagatesCancellationExceptionRatherThanSwallowing_tstMap087_5() {
+        val app = ApplicationProvider.getApplicationContext<android.app.Application>()
+        var locationInvoked = false
+        var afterLocationReached = false
+        val vm = OfflineMapsViewModel(
+            application = app,
+            ioDispatcher = UnconfinedTestDispatcher(),
+            observeWorkManager = false,
+            autoSyncRemoteCatalog = false,
+            authenticLocationProvider = {
+                locationInvoked = true
+                throw CancellationException("Refresh cancelled")
+            },
+            sportTypesRepositoryProvider = {
+                afterLocationReached = true
+                null
+            }
+        )
+        assertTrue("authenticLocationProvider must be invoked during refresh()", locationInvoked)
+        assertFalse(
+            "CancellationException thrown in authenticLocationProvider MUST abort coroutine instead of being swallowed",
+            afterLocationReached
+        )
+        assertTrue(vm.uiState.value.loadingCountryKeys.isEmpty())
     }
 }

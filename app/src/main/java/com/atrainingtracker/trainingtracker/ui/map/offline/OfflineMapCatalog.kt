@@ -1161,6 +1161,18 @@ object OfflineMapCatalog {
         return ALLOWED_DIR_PATH_REGEX.matches(rel)
     }
 
+    val TRUSTED_MAP_MIRROR_HOSTS: Set<String> = setOf("download.mapsforge.org", "download.freizeitkarte-osm.de")
+
+    /** Returns `true` iff [host] is an allowlisted official offline map mirror host (`REQ-MAP-087.4`). */
+    @JvmStatic
+    fun isTrustedMapMirrorHost(host: String?): Boolean =
+        host?.trim()?.lowercase(Locale.ROOT)?.let { it in TRUSTED_MAP_MIRROR_HOSTS } == true
+
+    /** Returns `true` iff [scheme]/[host] stays strictly HTTPS on a trusted map mirror (`REQ-MAP-087.4`). */
+    @JvmStatic
+    fun isTrustedMapRedirectUrl(scheme: String?, host: String?): Boolean =
+        scheme.equals("https", ignoreCase = true) && isTrustedMapMirrorHost(host)
+
     /** Finds a static catalog region by its stable [id]. */
     @JvmStatic
     fun findById(id: String?): OfflineMapRegion? = id?.let { byId[it] }

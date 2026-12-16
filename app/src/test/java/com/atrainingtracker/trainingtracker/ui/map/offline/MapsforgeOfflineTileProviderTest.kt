@@ -20,6 +20,8 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.google.android.gms.maps.model.TileProvider
+import io.mockk.mockk
+import io.mockk.verify
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -31,7 +33,10 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TemporaryFolder
+import org.mapsforge.map.android.graphics.AndroidGraphicFactory
+import org.mapsforge.map.datastore.MultiMapDataStore
 import org.mapsforge.map.rendertheme.internal.MapsforgeThemes
+import org.mapsforge.map.rendertheme.rule.RenderThemeFuture
 import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
@@ -776,5 +781,60 @@ class MapsforgeOfflineTileProviderTest {
             pool.shutdownNow()
             provider.close()
         }
+    }
+
+    @Tst("TST-MAP-087.6")
+    @Test
+    fun vectorTileEngineOpen_closesMultiStoreAndThemeWhenInitThrowsBeforeRenderer_tstMap087_6() {
+        val dummyFile = tempFolder.newFile("fd_cleanup.map")
+        val mockGraphicFactory = mockk<AndroidGraphicFactory>(relaxed = true)
+
+        // 1. Theme initialization throws before DatabaseRenderer -> multiStore MUST be closed
+        val multiStore1 = mockk<MultiMapDataStore>(relaxed = true)
+        var threw1 = false
+        try {
+            MapsforgeVectorTileEngine.openWithDependencies(
+                mapFiles = listOf(dummyFile),
+                renderTheme = MapsforgeThemes.DEFAULT,
+                tileSize = 256,
+                textScale = 1f,
+                storeOpener = { multiStore1 to 1 },
+                graphicFactoryProvider = { mockGraphicFactory },
+                themeFutureFactory = { _, _, _ -> throw IllegalStateException("Theme XML parse failed") }
+            )
+        } catch (expected: IllegalStateException) {
+            threw1 = expected.message == "Theme XML parse failed"
+        }
+        assertTrue("Expected theme init exception to propagate", threw1)
+        verify(exactly = 1) { multiStore1.close() }
+
+        // 2. Hillshading initialization throws after themeFuture compiled -> both themeFuture & multiStore cleaned up
+        val multiStore2 = mockk<MultiMapDataStore>(relaxed = true)
+        val mockThemeFuture = mockk<RenderThemeFuture>(relaxed = true)
+        val dummyHills = OfflineHillshadingConfig(
+            demDirectory = tempFolder.root,
+            isHighQuality = false,
+            qualityScale = 1.0,
+            demRevision = 1L
+        )
+        var threw2 = false
+        try {
+            MapsforgeVectorTileEngine.openWithDependencies(
+                mapFiles = listOf(dummyFile),
+                renderTheme = MapsforgeThemes.DEFAULT,
+                tileSize = 256,
+                textScale = 1f,
+                hillshadingConfig = dummyHills,
+                storeOpener = { multiStore2 to 1 },
+                graphicFactoryProvider = { mockGraphicFactory },
+                themeFutureFactory = { _, _, _ -> mockThemeFuture },
+                hillsConfigFactory = { _, _ -> throw IllegalStateException("Hillshading init failed") }
+            )
+        } catch (expected: IllegalStateException) {
+            threw2 = expected.message == "Hillshading init failed"
+        }
+        assertTrue("Expected hillshading init exception to propagate", threw2)
+        verify(exactly = 1) { mockThemeFuture.decrementRefCount() }
+        verify(exactly = 1) { multiStore2.close() }
     }
 }

@@ -341,46 +341,80 @@ internal class MapsforgeVectorTileEngine private constructor(
             hillshadingConfig: OfflineHillshadingConfig? = null,
             primaryThemeKey: String? = null,
             maxSecondaryThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES
+        ): MapsforgeVectorTileEngine? = openWithDependencies(
+            mapFiles = mapFiles,
+            renderTheme = renderTheme,
+            tileSize = tileSize,
+            textScale = textScale,
+            hillshadingConfig = hillshadingConfig,
+            primaryThemeKey = primaryThemeKey,
+            maxSecondaryThemes = maxSecondaryThemes
+        )
+
+        internal fun openWithDependencies(
+            mapFiles: List<File>,
+            renderTheme: XmlRenderTheme,
+            tileSize: Int,
+            textScale: Float,
+            hillshadingConfig: OfflineHillshadingConfig? = null,
+            primaryThemeKey: String? = null,
+            maxSecondaryThemes: Int = BoundedRenderThemePool.STANDARD_MAX_PREVIEW_THEMES,
+            storeOpener: (List<File>) -> Pair<MultiMapDataStore, Int>? = ::openMultiMapDataStore,
+            graphicFactoryProvider: () -> AndroidGraphicFactory = { AndroidGraphicFactory.INSTANCE },
+            themeFutureFactory: (AndroidGraphicFactory, XmlRenderTheme, DisplayModel) -> RenderThemeFuture =
+                { gf, xml, dm -> RenderThemeFuture(gf, xml, dm).apply { run() } },
+            hillsConfigFactory: (OfflineHillshadingConfig, AndroidGraphicFactory) -> HillsRenderConfig? = { cfg, gf ->
+                OfflineHillshadingConfigFactory.createHillsRenderConfig(cfg, gf)
+            }
         ): MapsforgeVectorTileEngine? {
-            val opened = if (mapFiles.isEmpty()) null else openMultiMapDataStore(mapFiles)
+            val opened = if (mapFiles.isEmpty()) null else storeOpener(mapFiles)
             return opened?.let { (multiStore, openedCount) ->
-                val displayModel = DisplayModel().apply {
-                    setUserScaleFactor(
-                        MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(
-                            tileSize = tileSize,
-                            deviceScaleFactor = DisplayModel.getDeviceScaleFactor()
+                var themeFuture: RenderThemeFuture? = null
+                var hillsRenderConfig: HillsRenderConfig? = null
+                try {
+                    val displayModel = DisplayModel().apply {
+                        setUserScaleFactor(
+                            MapsforgeOfflineTileProvider.computeNormalizedUserScaleFactor(
+                                tileSize = tileSize,
+                                deviceScaleFactor = DisplayModel.getDeviceScaleFactor()
+                            )
                         )
+                        setFixedTileSize(tileSize)
+                    }
+                    val graphicFactory = graphicFactoryProvider()
+                    val compiledTheme = themeFutureFactory(graphicFactory, renderTheme, displayModel)
+                    themeFuture = compiledTheme
+                    val resolvedHills = hillshadingConfig?.let { hillsConfigFactory(it, graphicFactory) }
+                    hillsRenderConfig = resolvedHills
+                    val renderer = DatabaseRenderer(
+                        multiStore,
+                        graphicFactory,
+                        NoOpMapsforgeTileCache,
+                        /* labelStore = */ null,
+                        /* renderLabels = */ true,
+                        /* cacheLabels = */ false,
+                        /* hillsRenderConfig = */ resolvedHills
                     )
-                    setFixedTileSize(tileSize)
+                    MapsforgeVectorTileEngine(
+                        multiMapDataStore = multiStore,
+                        databaseRenderer = renderer,
+                        renderThemeFuture = compiledTheme,
+                        config = EngineConfig(
+                            primaryThemeKey = primaryThemeKey,
+                            hillsRenderConfig = resolvedHills,
+                            displayModel = displayModel,
+                            tileSize = tileSize,
+                            textScale = textScale,
+                            maxSecondaryThemes = maxSecondaryThemes
+                        ),
+                        loadedMapCount = openedCount
+                    )
+                } catch (t: Throwable) {
+                    runCatching { hillsRenderConfig?.interruptAndDestroy() }
+                    runCatching { themeFuture?.decrementRefCount() }
+                    runCatching { multiStore.close() }
+                    throw t
                 }
-                val graphicFactory = AndroidGraphicFactory.INSTANCE
-                val themeFuture = RenderThemeFuture(graphicFactory, renderTheme, displayModel)
-                themeFuture.run()
-
-                val hillsRenderConfig = hillshadingConfig?.let {
-                    OfflineHillshadingConfigFactory.createHillsRenderConfig(it, graphicFactory)
-                }
-                val renderer = createDatabaseRendererOrCleanup(
-                    multiStore = multiStore,
-                    graphicFactory = graphicFactory,
-                    hillsRenderConfig = hillsRenderConfig,
-                    themeFuture = themeFuture
-                )
-
-                MapsforgeVectorTileEngine(
-                    multiMapDataStore = multiStore,
-                    databaseRenderer = renderer,
-                    renderThemeFuture = themeFuture,
-                    config = EngineConfig(
-                        primaryThemeKey = primaryThemeKey,
-                        hillsRenderConfig = hillsRenderConfig,
-                        displayModel = displayModel,
-                        tileSize = tileSize,
-                        textScale = textScale,
-                        maxSecondaryThemes = maxSecondaryThemes
-                    ),
-                    loadedMapCount = openedCount
-                )
             }
         }
 
@@ -402,28 +436,6 @@ internal class MapsforgeVectorTileEngine private constructor(
                 return null
             }
             return multiStore to openedCount
-        }
-
-        private fun createDatabaseRendererOrCleanup(
-            multiStore: MultiMapDataStore,
-            graphicFactory: AndroidGraphicFactory,
-            hillsRenderConfig: HillsRenderConfig?,
-            themeFuture: RenderThemeFuture
-        ): DatabaseRenderer = try {
-            DatabaseRenderer(
-                multiStore,
-                graphicFactory,
-                NoOpMapsforgeTileCache,
-                /* labelStore = */ null,
-                /* renderLabels = */ true,
-                /* cacheLabels = */ false,
-                /* hillsRenderConfig = */ hillsRenderConfig
-            )
-        } catch (t: Throwable) {
-            runCatching { hillsRenderConfig?.interruptAndDestroy() }
-            runCatching { themeFuture.decrementRefCount() }
-            runCatching { multiStore.close() }
-            throw t
         }
 
         private fun safeLogWarn(message: String, t: Throwable) {
@@ -519,7 +531,9 @@ class MapsforgeOfflineTileProvider internal constructor(
     @Volatile
     private var activeEngineSnapshot: OfflineVectorTileEngine? = null
     private var activeThemeOrdinal: Int = 0
-    private var activeIsDark: Boolean = false
+    @Volatile
+    internal var activeIsDark: Boolean = false
+        private set
     private var activeHasHillshading: Boolean = false
     private var closed: Boolean = false
     private var generation: Long = 0L

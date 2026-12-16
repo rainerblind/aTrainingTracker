@@ -42,6 +42,7 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.elevation.OfflineDemTilePlanner
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -273,7 +274,9 @@ class OfflineMapDownloadWorker(
                                 wifiOnly = OfflineMapPreferences.isWifiOnlyDownloads(applicationContext),
                                 replaceExisting = false
                             )
-                        } catch (_: Throwable) {
+                        } catch (ce: CancellationException) {
+                            throw ce
+                        } catch (_: Exception) {
                             // Non-fatal; OfflineMapsViewModel refresh also ensures DEM sync
                         }
                         Result.success(
@@ -372,6 +375,14 @@ class OfflineMapDownloadWorker(
             throw InterruptedIOException("Download interrupted")
         }
         val response = call.execute()
+        val allHopsTrusted = OfflineMapDirectoryBrowser.isAllRedirectHopsTrusted(response) { hop ->
+            OfflineMapCatalog.isTrustedMapRedirectUrl(hop.scheme, hop.host)
+        }
+        if (!allHopsTrusted) {
+            val finalUrl = response.request.url
+            response.close()
+            throw SecurityException("Refused untrusted or non-HTTPS redirect hop ending at $finalUrl")
+        }
         val code = response.code
         if (code == HTTP_RANGE_NOT_SATISFIABLE) {
             val unsatisfiableTotal = OfflineMapPartialDownloadStore.parseUnsatisfiableTotal(
@@ -383,13 +394,6 @@ class OfflineMapDownloadWorker(
         if (code != HTTP_OK && code != HTTP_PARTIAL_CONTENT) {
             response.close()
             throw HttpStatusException(code)
-        }
-        val allHopsHttps = generateSequence(response) { it.priorResponse }
-            .all { it.request.url.isHttps }
-        if (!allHopsHttps) {
-            val finalUrl = response.request.url
-            response.close()
-            throw SecurityException("Refused non-HTTPS redirect hop ending at $finalUrl")
         }
         val body = response.body
         val contentLength = body.contentLength()
@@ -476,6 +480,12 @@ class OfflineMapDownloadWorker(
                 .readTimeout(60, TimeUnit.SECONDS)
                 .followRedirects(true)
                 .followSslRedirects(false)
+                .addNetworkInterceptor(
+                    OfflineMapDirectoryBrowser.createTrustedHostNetworkInterceptor { url ->
+                        OfflineMapCatalog.isTrustedMapRedirectUrl(url.scheme, url.host) ||
+                            OfflineDemTilePlanner.isTrustedSkadiRedirectUrl(url.scheme, url.host)
+                    }
+                )
                 .build()
         }
 
@@ -654,7 +664,12 @@ class OfflineMapDownloadWorker(
                 activatedAtMs = 0L,
                 displayName = region.displayName
             )
-            val outcome = OfflineMapDownloadQueue.enqueueOrQueue(context, request, nowMs = nowMs) { item ->
+            val outcome = OfflineMapDownloadQueue.enqueueOrQueue(
+                context = context,
+                request = request,
+                nowMs = nowMs,
+                onCancelOrphan = { orphan -> cancelActiveWorkAndCall(context, orphan.regionId, orphan.workId) }
+            ) { item ->
                 enqueueSingleWorkManagerRequest(context, item)
             }
             return outcome != OfflineMapDownloadQueue.EnqueueOutcome.Failed
@@ -667,6 +682,7 @@ class OfflineMapDownloadWorker(
          * promoted to active concurrently. Deletes any persisted `.part` + `.part.meta` partial
          * artifacts for the cancelled region across active, queued, and dynamic `ATT-9771` packs.
          */
+        @Suppress("TooGenericExceptionCaught")
         fun cancelDownload(context: Context, regionId: String): Boolean {
             return try {
                 val outcome = OfflineMapDownloadQueue.cancelRegion(
@@ -674,6 +690,9 @@ class OfflineMapDownloadWorker(
                     regionId = regionId,
                     onCancelActive = { active ->
                         cancelActiveWorkAndCall(context, regionId, active.workId)
+                    },
+                    onCancelOrphan = { orphan ->
+                        cancelActiveWorkAndCall(context, orphan.regionId, orphan.workId)
                     },
                     onStartNext = { next ->
                         enqueueSingleWorkManagerRequest(context, next)
@@ -693,8 +712,8 @@ class OfflineMapDownloadWorker(
                 }
                 latestObservedDownloads = latestObservedDownloads - regionId
                 true
-            } catch (t: Throwable) {
-                Log.w(TAG, "Unable to cancel offline map download for $regionId", t)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to cancel offline map download for $regionId", e)
                 false
             }
         }
@@ -737,7 +756,12 @@ class OfflineMapDownloadWorker(
             regionId: String,
             workId: String?
         ): QueuedOfflineMapDownload? {
-            return OfflineMapDownloadQueue.completeActiveAndPromoteNext(context, regionId, workId) { next ->
+            return OfflineMapDownloadQueue.completeActiveAndPromoteNext(
+                context = context,
+                regionId = regionId,
+                workId = workId,
+                onCancelOrphan = { orphan -> cancelActiveWorkAndCall(context, orphan.regionId, orphan.workId) }
+            ) { next ->
                 enqueueSingleWorkManagerRequest(context, next)
             }
         }
@@ -754,12 +778,16 @@ class OfflineMapDownloadWorker(
                 nowMs = nowMs,
                 onHealedActive = { deadActive ->
                     deletePartialArtifactsForFileName(context, deadActive.fileName)
+                },
+                onCancelOrphan = { orphan ->
+                    cancelActiveWorkAndCall(context, orphan.regionId, orphan.workId)
                 }
             ) { next ->
                 enqueueSingleWorkManagerRequest(context, next)
             }
         }
 
+        @Suppress("TooGenericExceptionCaught")
         private fun enqueueSingleWorkManagerRequest(
             context: Context,
             item: QueuedOfflineMapDownload
@@ -799,8 +827,8 @@ class OfflineMapDownloadWorker(
                     request
                 )
                 request.id.toString()
-            } catch (t: Throwable) {
-                Log.w(TAG, "Unable to enqueue offline map download for ${item.regionId}", t)
+            } catch (e: Exception) {
+                Log.w(TAG, "Unable to enqueue offline map download for ${item.regionId}", e)
                 null
             }
         }
@@ -1149,7 +1177,7 @@ class OfflineMapDownloadWorker(
                     }
                 }
 
-                try {
+                @Suppress("TooGenericExceptionCaught") try {
                     if (isExplicitlyCancelled()) {
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                         return OfflineMapDownloadOutcome.Cancelled
@@ -1168,7 +1196,8 @@ class OfflineMapDownloadWorker(
 
                     val appendMode: Boolean
                     val startOffset: Long
-                    val totalBytes: Long
+                    val authoritativeTotalBytes: Long
+                    val progressTotalBytes: Long
 
                     when (downloadStream.statusCode) {
                         HTTP_PARTIAL_CONTENT -> {
@@ -1196,7 +1225,7 @@ class OfflineMapDownloadWorker(
                             if (!valid206) {
                                 try {
                                     downloadStream.inputStream.close()
-                                } catch (_: Throwable) {
+                                } catch (_: Exception) {
                                     // Best-effort close
                                 }
                                 OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
@@ -1210,21 +1239,24 @@ class OfflineMapDownloadWorker(
                             }
                             appendMode = true
                             startOffset = resumeOffset
-                            totalBytes = downloadStream.totalLengthBytes
+                            authoritativeTotalBytes = downloadStream.totalLengthBytes
+                            progressTotalBytes = authoritativeTotalBytes
                         }
 
                         HTTP_OK -> {
                             appendMode = false
                             startOffset = 0L
-                            totalBytes = downloadStream.totalLengthBytes.takeIf { it > 0L }
+                            authoritativeTotalBytes = downloadStream.totalLengthBytes.takeIf { it > 0L }
                                 ?: downloadStream.contentLengthBytes.takeIf { it > 0L }
+                                ?: -1L
+                            progressTotalBytes = authoritativeTotalBytes.takeIf { it > 0L }
                                 ?: expectedBytes.coerceAtLeast(0L)
                         }
 
                         else -> {
                             try {
                                 downloadStream.inputStream.close()
-                            } catch (_: Throwable) {
+                            } catch (_: Exception) {
                                 // Best-effort close
                             }
                             throw HttpStatusException(downloadStream.statusCode)
@@ -1238,12 +1270,12 @@ class OfflineMapDownloadWorker(
                             // Reclaim stale .part/.part.meta before StatFs headroom check on HTTP 200 fallback
                             OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                         }
-                        val remainingBytes = (totalBytes - startOffset).coerceAtLeast(0L)
+                        val remainingBytes = (progressTotalBytes - startOffset).coerceAtLeast(0L)
                         val postAvailable = availableBytesProvider(mapsDir)
                         if (postAvailable >= 0L && remainingBytes > 0L) {
                             val needed = OfflineMapZipExtractor.computeRequiredStorageBytes(
                                 remainingBytes,
-                                totalBytes,
+                                progressTotalBytes,
                                 isZipDownload
                             )
                             if (postAvailable < needed) {
@@ -1261,12 +1293,12 @@ class OfflineMapDownloadWorker(
                             url = url,
                             etag = responseStrongEtag ?: existingMeta?.takeIf { appendMode }?.etag,
                             lastModified = responseLastModified ?: existingMeta?.takeIf { appendMode }?.lastModified,
-                            totalBytes = totalBytes
+                            totalBytes = authoritativeTotalBytes
                         )
                         OfflineMapPartialDownloadStore.writeMeta(metaFile, metaToPersist)
 
                         if (startOffset > 0L) {
-                            onProgress(bytesDownloaded, totalBytes)
+                            onProgress(bytesDownloaded, progressTotalBytes)
                         }
 
                         FileOutputStream(partFile, appendMode).use { output ->
@@ -1284,14 +1316,14 @@ class OfflineMapDownloadWorker(
                                         output.write(buffer, 0, read)
                                         bytesReadThisAttempt += read.toLong()
                                         bytesDownloaded += read.toLong()
-                                        onProgress(bytesDownloaded, totalBytes)
+                                        onProgress(bytesDownloaded, progressTotalBytes)
                                     }
                                     read = input.read(buffer)
                                 }
                             } finally {
                                 try {
                                     output.fd.sync()
-                                } catch (_: Throwable) {
+                                } catch (_: Exception) {
                                     // Best-effort sync
                                 }
                             }
@@ -1319,11 +1351,18 @@ class OfflineMapDownloadWorker(
                         )
                     }
 
-                    if (totalBytes > 0L && bytesDownloaded != totalBytes) {
+                    if (authoritativeTotalBytes > 0L && bytesDownloaded != authoritativeTotalBytes) {
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                         return OfflineMapDownloadOutcome.Failure(
                             ERR_TRUNCATED_DOWNLOAD,
-                            "Cumulative $bytesDownloaded bytes != expected total $totalBytes"
+                            "Cumulative $bytesDownloaded bytes != authoritative total $authoritativeTotalBytes"
+                        )
+                    }
+                    if (authoritativeTotalBytes <= 0L && bytesDownloaded <= 0L) {
+                        OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
+                        return OfflineMapDownloadOutcome.Failure(
+                            ERR_TRUNCATED_DOWNLOAD,
+                            "Empty chunked HTTP 200 download payload"
                         )
                     }
 
@@ -1395,19 +1434,14 @@ class OfflineMapDownloadWorker(
                 } catch (ce: CancellationException) {
                     if (isExplicitlyCancelled()) {
                         OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
-                        return OfflineMapDownloadOutcome.Cancelled
                     }
-                    return OfflineMapDownloadOutcome.Interrupted(
-                        ERR_IO_ERROR,
-                        ce.message ?: "Download coroutine cancelled",
-                        retriable = true
-                    )
-                } catch (t: Throwable) {
+                    throw ce
+                } catch (e: Exception) {
                     OfflineMapPartialDownloadStore.deletePartialArtifacts(partFile, metaFile)
                     if (isExplicitlyCancelled()) {
                         return OfflineMapDownloadOutcome.Cancelled
                     }
-                    return OfflineMapDownloadOutcome.Failure(ERR_IO_ERROR, t.message ?: "I/O error")
+                    return OfflineMapDownloadOutcome.Failure(ERR_IO_ERROR, e.message ?: "I/O error")
                 }
             }
 

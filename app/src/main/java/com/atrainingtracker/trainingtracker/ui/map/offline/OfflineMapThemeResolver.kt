@@ -31,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
@@ -197,18 +198,32 @@ object OfflineMapThemeResolver {
         return sportCache[sportTypeId]?.takeIf { it.epoch == currentEpoch }
     }
 
-    internal fun loadAndCacheSportEntry(context: Context, sportTypeId: Long): CachedSportThemeEntry {
+    internal fun loadAndCacheSportEntry(
+        context: Context,
+        sportTypeId: Long,
+        repositoryProvider: (Context) -> SportTypesRepository = { SportTypesRepository.getInstance(it) }
+    ): CachedSportThemeEntry {
         val currentEpoch = cacheEpoch.get()
         sportCache[sportTypeId]?.takeIf { it.epoch == currentEpoch }?.let { return it }
-        val repo = runCatching { SportTypesRepository.getInstance(context) }.getOrNull()
-        val rawTheme = runCatching { repo?.getOsmRenderTheme(sportTypeId) }.getOrNull()
-        val dbBSport = runCatching { repo?.getBSportType(sportTypeId) }.getOrNull() ?: BSportType.UNKNOWN
+        var lookupSucceeded = false
+        var rawTheme: String? = null
+        var dbBSport: BSportType = BSportType.UNKNOWN
+        try {
+            val repo = repositoryProvider(context)
+            rawTheme = repo.getOsmRenderTheme(sportTypeId)
+            dbBSport = repo.getBSportType(sportTypeId)
+            lookupSucceeded = true
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (_: Exception) {
+            // Do not cache transient repository failures; return fallback for this call only
+        }
         val entry = CachedSportThemeEntry(
             osmRenderTheme = OfflineMapRenderTheme.safeValueOfOrNull(rawTheme),
             bSportType = dbBSport,
             epoch = currentEpoch
         )
-        if (cacheEpoch.get() == currentEpoch) {
+        if (lookupSucceeded && cacheEpoch.get() == currentEpoch) {
             sportCache[sportTypeId] = entry
         }
         return entry

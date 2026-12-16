@@ -152,23 +152,45 @@ internal object OfflineMapPartialDownloadStore {
         return actualLastModified == expectedLastModified
     }
 
-    fun writeMeta(metaFile: File, meta: OfflineMapPartialMeta): Boolean {
+    fun writeMeta(metaFile: File, meta: OfflineMapPartialMeta): Boolean =
+        writeMetaInternal(metaFile, meta)
+
+    internal fun writeMetaInternal(
+        metaFile: File,
+        meta: OfflineMapPartialMeta,
+        renameOp: (File, File) -> Boolean = { src, dst -> src.renameTo(dst) }
+    ): Boolean {
+        val tmpFile = File(metaFile.parentFile, "${metaFile.name}.tmp")
         return try {
             val json = serializeMetaJson(meta)
-            val tmpFile = File(metaFile.parentFile, "${metaFile.name}.tmp")
             FileOutputStream(tmpFile).use { out ->
                 out.write(json.toByteArray(Charsets.UTF_8))
                 out.fd.sync()
             }
-            if (!tmpFile.renameTo(metaFile)) {
-                if (metaFile.exists()) metaFile.delete()
-                if (!tmpFile.renameTo(metaFile)) {
-                    metaFile.writeText(json, Charsets.UTF_8)
-                    tmpFile.delete()
-                }
-            }
+            renameOp(tmpFile, metaFile) || swapMetaWithBackup(tmpFile, metaFile, renameOp)
+        } catch (_: Exception) {
+            false
+        } finally {
+            if (tmpFile.exists()) tmpFile.delete()
+        }
+    }
+
+    private fun swapMetaWithBackup(
+        tmpFile: File,
+        metaFile: File,
+        renameOp: (File, File) -> Boolean
+    ): Boolean = if (!metaFile.exists()) {
+        false
+    } else {
+        val backupFile = File(metaFile.parentFile, "${metaFile.name}.bak")
+        val clearedStale = !backupFile.exists() || backupFile.delete()
+        if (!clearedStale || !renameOp(metaFile, backupFile)) {
+            false
+        } else if (renameOp(tmpFile, metaFile)) {
+            backupFile.delete()
             true
-        } catch (_: Throwable) {
+        } else {
+            renameOp(backupFile, metaFile)
             false
         }
     }

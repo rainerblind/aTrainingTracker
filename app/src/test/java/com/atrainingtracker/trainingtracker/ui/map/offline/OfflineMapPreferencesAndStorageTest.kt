@@ -23,6 +23,7 @@ import android.app.Application
 import android.content.Context
 import android.content.res.Configuration
 import androidx.test.core.app.ApplicationProvider
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.MyPreferenceManager
 import com.atrainingtracker.trainingtracker.settings.InMemoryPreferencesDataStore
 import com.atrainingtracker.trainingtracker.testing.Tst
@@ -243,5 +244,47 @@ class OfflineMapPreferencesAndStorageTest {
         val sub4GbProvider = OfflineMapTileProviderManager.getOrCreateProvider(hidpiContext, sdkInt = 34)
         assertEquals(256, sub4GbProvider.tileSize)
         assertEquals(16 * mib, sub4GbProvider.maxCacheBytes)
+    }
+
+    @Tst("TST-MAP-087.1")
+    @Test
+    fun coldStartSetters_hydrateAllPersistedPrefsBeforeMutating_zeroDataWipe_tstMap087_1() {
+        // Seed non-default persisted values across every preference key
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.OFFLINE_OSM)
+        OfflineMapPreferences.setWifiOnlyDownloads(context, false)
+        OfflineMapPreferences.setRenderTheme(context, OfflineMapRenderTheme.HIKING_TRAIL)
+        OfflineMapPreferences.setBSportRenderTheme(context, BSportType.BIKE, OfflineMapRenderTheme.MINIMAL_COURSE)
+        OfflineMapPreferences.setHillshadingEnabled(context, false)
+        OfflineMapPreferences.addUnavailableDemTiles(context, setOf("N48E009", "N47E010"))
+
+        // 1. Cold start -> setBaseSource BEFORE any read must preserve all sibling prefs
+        OfflineMapPreferences.resetForTesting()
+        OfflineMapPreferences.setBaseSource(context, MapBaseSource.GOOGLE)
+        assertEquals(MapBaseSource.GOOGLE, OfflineMapPreferences.getBaseSource(context))
+        assertFalse(OfflineMapPreferences.isWifiOnlyDownloads(context))
+        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, OfflineMapPreferences.getRenderTheme(context))
+        assertEquals(OfflineMapRenderTheme.MINIMAL_COURSE, OfflineMapPreferences.getBSportRenderTheme(context, BSportType.BIKE))
+        assertFalse(OfflineMapPreferences.isHillshadingEnabled(context))
+        assertEquals(setOf("N48E009", "N47E010"), OfflineMapPreferences.getUnavailableDemTiles(context))
+
+        // 2. Cold start -> setWifiOnlyDownloads BEFORE any read must preserve all sibling prefs
+        OfflineMapPreferences.resetForTesting()
+        OfflineMapPreferences.setWifiOnlyDownloads(context, true)
+        assertEquals(MapBaseSource.GOOGLE, OfflineMapPreferences.getBaseSource(context))
+        assertTrue(OfflineMapPreferences.isWifiOnlyDownloads(context))
+        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, OfflineMapPreferences.getRenderTheme(context))
+        assertEquals(OfflineMapRenderTheme.MINIMAL_COURSE, OfflineMapPreferences.getBSportRenderTheme(context, BSportType.BIKE))
+        assertFalse(OfflineMapPreferences.isHillshadingEnabled(context))
+        assertEquals(setOf("N48E009", "N47E010"), OfflineMapPreferences.getUnavailableDemTiles(context))
+
+        // 3. Cold start -> setHillshadingEnabled BEFORE any read must preserve all sibling prefs
+        OfflineMapPreferences.resetForTesting()
+        OfflineMapPreferences.setHillshadingEnabled(context, true)
+        assertEquals(MapBaseSource.GOOGLE, OfflineMapPreferences.getBaseSource(context))
+        assertTrue(OfflineMapPreferences.isWifiOnlyDownloads(context))
+        assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, OfflineMapPreferences.getRenderTheme(context))
+        assertEquals(OfflineMapRenderTheme.MINIMAL_COURSE, OfflineMapPreferences.getBSportRenderTheme(context, BSportType.BIKE))
+        assertTrue(OfflineMapPreferences.isHillshadingEnabled(context))
+        assertEquals(setOf("N48E009", "N47E010"), OfflineMapPreferences.getUnavailableDemTiles(context))
     }
 }

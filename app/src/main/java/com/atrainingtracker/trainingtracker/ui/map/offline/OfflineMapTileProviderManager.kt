@@ -186,7 +186,14 @@ object OfflineMapTileProviderManager {
                     ensureGraphicsInitialized(context, sdkInt)
                     if (OfflineMapGraphicInitializer.isInitialized()) {
                         val resolved = OfflineMapThemeManager.resolvePeriodMutedTheme(context, isDark)
-                        provider.reload(files, resolved.xmlRenderTheme)
+                        provider.reload(
+                            mapFiles = files,
+                            renderTheme = resolved.xmlRenderTheme,
+                            hillshadingConfig = null,
+                            themeOrdinal = resolved.effectiveTheme.ordinal,
+                            isDark = isDark,
+                            themeKey = resolved.themeKey
+                        )
                         OfflineOsmPreviewTileCache.fenceRevision(provider, provider.revision)
                         _mutedActiveThemeKeyFlow.value = resolved.themeKey
                     }
@@ -477,7 +484,10 @@ object OfflineMapTileProviderManager {
             renderTheme = mutedResolved.xmlRenderTheme,
             sdkInt = sdkInt,
             themeKey = mutedResolved.themeKey,
-            themeKeyFlow = _mutedActiveThemeKeyFlow
+            themeKeyFlow = _mutedActiveThemeKeyFlow,
+            hillshadingConfig = null,
+            themeOrdinal = mutedResolved.effectiveTheme.ordinal,
+            isDark = lastObservedMutedDarkMode
         )
     }
 
@@ -575,6 +585,7 @@ object OfflineMapTileProviderManager {
         OfflineMapThemeManager.resolveTheme(context, preset, isDark)
     }
 
+    @Suppress("LongParameterList")
     private fun reloadSingleSlotLocked(
         provider: MapsforgeOfflineTileProvider,
         context: Context?,
@@ -585,7 +596,7 @@ object OfflineMapTileProviderManager {
         themeKeyFlow: MutableStateFlow<String?>,
         hillshadingConfig: OfflineHillshadingConfig? = null,
         themeOrdinal: Int = 0,
-        isDark: Boolean = lastObservedDarkMode
+        isDark: Boolean
     ): Int {
         _installedBoundsFlow.value = parseInstalledBounds(files)
         val reloadFiles = when {

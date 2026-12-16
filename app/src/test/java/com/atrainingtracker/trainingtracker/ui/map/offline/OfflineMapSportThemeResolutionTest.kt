@@ -27,6 +27,9 @@ import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
 import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.mockk
+import kotlinx.coroutines.CancellationException
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -345,5 +348,45 @@ class OfflineMapSportThemeResolutionTest {
             OfflineMapThemeManager.expectedThemeKey(OfflineMapRenderTheme.HIKING_TRAIL, isDark = false),
             OfflineMapTileProviderManager.activeThemeKeyFlow.value
         )
+    }
+
+    @Tst("TST-MAP-087.6")
+    @Test
+    fun loadAndCacheSportEntry_skipsCachingOnTransientRepoFailureAndRecovers_tstMap087_6() {
+        val context: Context = ApplicationProvider.getApplicationContext()
+        OfflineMapThemeResolver.resetForTesting()
+        try {
+            val mockRepo = mockk<SportTypesRepository>()
+            every { mockRepo.getOsmRenderTheme(42L) } returns OfflineMapRenderTheme.HIKING_TRAIL.name
+            every { mockRepo.getBSportType(42L) } returns BSportType.RUN
+
+            // 1. Transient repository acquisition failure -> returns fallback WITHOUT poisoning sportCache
+            val fallback = OfflineMapThemeResolver.loadAndCacheSportEntry(context, 42L) {
+                throw IllegalStateException("Transient SQLite busy")
+            }
+            assertNull(fallback.osmRenderTheme)
+            assertEquals(BSportType.UNKNOWN, fallback.bSportType)
+            assertNull("Transient failure MUST NOT be cached", OfflineMapThemeResolver.getCachedSportEntry(42L))
+
+            // 2. Subsequent call recovers and populates cache cleanly
+            val recovered = OfflineMapThemeResolver.loadAndCacheSportEntry(context, 42L) { mockRepo }
+            assertEquals(OfflineMapRenderTheme.HIKING_TRAIL, recovered.osmRenderTheme)
+            assertEquals(BSportType.RUN, recovered.bSportType)
+            assertEquals(recovered, OfflineMapThemeResolver.getCachedSportEntry(42L))
+
+            // 3. CancellationException must propagate instead of being swallowed
+            OfflineMapThemeResolver.resetForTesting()
+            var cancelled = false
+            try {
+                OfflineMapThemeResolver.loadAndCacheSportEntry(context, 99L) {
+                    throw CancellationException("Cancelled lookup")
+                }
+            } catch (_: CancellationException) {
+                cancelled = true
+            }
+            assertTrue("CancellationException MUST propagate", cancelled)
+        } finally {
+            OfflineMapThemeResolver.resetForTesting()
+        }
     }
 }

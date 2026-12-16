@@ -702,6 +702,62 @@ class OfflineMapTileIndexReaderTest {
         )
     }
 
+    @Tst("TST-MAP-087.6")
+    @Test
+    fun tileIndexReader_clampsPolarLatitudesAndRejectsNonFiniteAcrossAllThreeProjectionSites_tstMap087_6() {
+        // 1. Exact MercatorProjection.LATITUDE_MIN..LATITUDE_MAX clamping never throws IAE
+        val clampedNorth = OfflineMapTileIndexReader.clampMercatorLatitude(90.0)
+        val clampedSouth = OfflineMapTileIndexReader.clampMercatorLatitude(-90.0)
+        assertEquals(MercatorProjection.LATITUDE_MAX, clampedNorth, 0.0)
+        assertEquals(MercatorProjection.LATITUDE_MIN, clampedSouth, 0.0)
+        MercatorProjection.latitudeToTileY(clampedNorth, 14.toByte())
+        MercatorProjection.latitudeToTileY(clampedSouth, 14.toByte())
+
+        // 2. Site 1: OfflineMapSubFileIndex.blockNumberFor handles polar & non-finite coordinates without throwing
+        val worldIndex = OfflineMapSubFileIndex(
+            baseZoomLevel = 0,
+            zoomLevelMin = 0,
+            zoomLevelMax = 0,
+            startAddress = 100L,
+            indexStartAddress = 100L,
+            subFileSize = 100L,
+            boundaryTileLeft = 0L,
+            boundaryTileRight = 0L,
+            boundaryTileTop = 0L,
+            boundaryTileBottom = 0L
+        )
+        assertEquals(0L, worldIndex.blockNumberFor(89.5, 10.0))
+        assertEquals(0L, worldIndex.blockNumberFor(-90.0, -181.0))
+        assertEquals(OfflineMapSubFileIndex.INVALID_BLOCK_NUMBER, worldIndex.blockNumberFor(Double.NaN, 10.0))
+        assertEquals(OfflineMapSubFileIndex.INVALID_BLOCK_NUMBER, worldIndex.blockNumberFor(48.0, Double.POSITIVE_INFINITY))
+
+        // 3. Sites 2 & 3: buildValidatedSubFile + evaluatePointsCovered handle polar bounds & polar/NaN query points
+        val polarFile = SyntheticMapsforgeMapBuilder(
+            bounds = OfflineMapBounds(minLat = -89.5, minLon = -10.0, maxLat = 89.5, maxLon = 10.0)
+        ).addSubFile(
+            baseZoom = 0,
+            zoomMin = 0,
+            zoomMax = 0,
+            populatedBlocks = mapOf(
+                OfflineRouteGeoPoint(0.0, 0.0) to SyntheticBlockContent.ways(listOf(listOf(1)))
+            )
+        ).writeTo(tempFolder.newFile("polar_world.map"))
+
+        val header = OfflineMapTileIndexReader.parseHeader(polarFile)
+        assertNotNull("Polar header bounds must parse cleanly via clamped Mercator projection", header)
+        val covered = OfflineMapTileIndexReader.evaluatePointsCovered(
+            polarFile,
+            listOf(
+                OfflineRouteGeoPoint(89.2, 5.0),
+                OfflineRouteGeoPoint(-89.2, -5.0),
+                OfflineRouteGeoPoint(Double.NaN, 0.0)
+            )
+        )
+        assertNotNull("Polar & NaN query points must evaluate without IllegalArgumentException", covered)
+        assertEquals(3, covered!!.size)
+        assertFalse("NaN query point must evaluate as uncovered", covered[2])
+    }
+
     private fun buildSingleTileCustomPayloadFile(
         target: File,
         bounds: OfflineMapBounds,
@@ -956,10 +1012,10 @@ class OfflineMapTileIndexReaderTest {
 
         private fun buildSubFileBytes(spec: SubFileSpec): ByteArray {
             val zByte = spec.baseZoom.toByte()
-            val left = MercatorProjection.longitudeToTileX(bounds.minLon, zByte).toLong()
-            val right = MercatorProjection.longitudeToTileX(bounds.maxLon, zByte).toLong()
-            val top = MercatorProjection.latitudeToTileY(bounds.maxLat, zByte).toLong()
-            val bottom = MercatorProjection.latitudeToTileY(bounds.minLat, zByte).toLong()
+            val left = MercatorProjection.longitudeToTileX(OfflineMapTileIndexReader.clampMercatorLongitude(bounds.minLon), zByte).toLong()
+            val right = MercatorProjection.longitudeToTileX(OfflineMapTileIndexReader.clampMercatorLongitude(bounds.maxLon), zByte).toLong()
+            val top = MercatorProjection.latitudeToTileY(OfflineMapTileIndexReader.clampMercatorLatitude(bounds.maxLat), zByte).toLong()
+            val bottom = MercatorProjection.latitudeToTileY(OfflineMapTileIndexReader.clampMercatorLatitude(bounds.minLat), zByte).toLong()
             val width = right - left + 1L
             val height = bottom - top + 1L
             val numBlocks = (width * height).toInt()

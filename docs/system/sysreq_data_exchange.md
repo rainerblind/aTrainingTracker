@@ -1,7 +1,7 @@
 # System Requirements Specification: Data Exchange and Cloud Integration
 
 **Document ID**: `DOC-SYS-DEX`  
-**Version**: 2.0.10  
+**Version**: 2.0.11  
 **ASPICE Process Areas**: SYS.2 (System Requirements Analysis, BP1–BP5)  
 **Requirement Reference**: `REQ-PRO-055` (`REQ-PRO-055.1`, `REQ-PRO-055.2`), `REQ-PRO-152` (`REQ-PRO-152.2`)  
 **Test Reference**: `TST-PRO-055` (`TST-PRO-055.1`–`TST-PRO-055.3`), `TST-PRO-152` (`TST-PRO-152.2`)  
@@ -192,7 +192,7 @@ Generated deterministically from authoritative `- **System Requirement(s)**:` fi
 | `SYSREQ-DEX-005` | Full State Backup & Atomic Recovery | `REQ-DAT-004`, `REQ-DAT-005`, `REQ-DAT-006`, `REQ-DAT-007`, `REQ-DAT-008`, `REQ-DAT-009`, `REQ-DAT-011`, `REQ-DAT-015`, `REQ-DAT-016`, `REQ-DAT-020`, `REQ-DAT-026`, `REQ-DAT-033`, `REQ-DAT-035`, `REQ-DAT-036`, `REQ-DAT-044`, `REQ-DAT-048`, `REQ-DAT-050`, `REQ-DAT-051`, `REQ-DAT-052`, `REQ-DAT-053`, `REQ-EXP-054`, `REQ-MAP-066`, `REQ-MIG-001`, `REQ-MIG-004`, `REQ-MIG-005`, `REQ-MIG-006`, `REQ-MIG-011`, `REQ-MIG-012`, `REQ-MIG-013`, `REQ-MIG-014`, `REQ-MIG-015`, `REQ-MIG-016`, `REQ-MIG-017`, `REQ-MIG-020`, `REQ-MIG-021`, `REQ-MIG-023`, `REQ-MIG-025`, `REQ-MIG-026`, `REQ-MIG-027`, `REQ-MIG-029`, `REQ-MIG-032`, `REQ-MIG-041`, `REQ-MIG-042`, `REQ-MIG-043`, `REQ-MIG-044`, `REQ-MIG-045`, `REQ-MIG-047`, `REQ-MIG-048`, `REQ-MIG-057`, `REQ-MIG-061`, `REQ-MIG-065`, `REQ-MIG-066`, `REQ-MIG-067` | `BackupManager.kt`, `BackupOrchestrator.kt`, `MigrationEngine.kt`, `RestoreJournalManager.kt`, `SecureZipExtractor.kt`, `BackupRestoreViewModel.kt`, `ImportMappingDialog.kt`, `DatabaseConnectionManager.kt`, `DatabaseSchemaRegistry.kt`, `SYS-INT-006`, `SYS-VRF-008` |
 | `SYSREQ-DEX-006` | Security Isolation & Credentials Shield | `REQ-DAT-024`, `REQ-EXP-020`, `REQ-EXT-009`, `REQ-EXT-011`, `REQ-EXT-012`, `REQ-MIG-061`, `REQ-MIG-066`, `REQ-MIG-067` | `AuthCredentialsStore.kt`, `full_backup_content.xml`, `data_extraction_rules.xml`, `HealthConnectHrvImporter.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-008` |
 | `SYSREQ-DEX-007` | Polar BLE PFTP/PMD Offline Backfill (120s H10 / 45s Verity) | `REQ-CON-045`, `REQ-CON-049`, `REQ-CON-050`, `REQ-CON-066`, `REQ-CON-067`, `REQ-CON-069`, `REQ-CON-070`, `REQ-CON-073`, `REQ-EXP-044`, `REQ-TRK-084`, `REQ-TRK-091`, `REQ-TRK-093` | `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `PolarOfflineHrTimestampAligner.kt`, `PolarOfflineGattCoordinator.kt`, `PolarOnlineStreamingBridge.kt`, `PolarPmdStreamCoordinator.kt`, `WorkoutSamplesDatabaseManager.java`, `WorkoutSamplesHrRrBackfillHelper.kt`, `HrvPostWorkoutRecomputer.kt`, `WorkoutPostProcessingCoordinator.kt`, `TrackerService.java`, `SYS-INT-001`, `SYS-INT-006`, `SYS-VRF-010` |
-| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-CLM-009`, `REQ-DAT-014`, `REQ-FIL-072`, `REQ-MAP-025`, `REQ-MAP-080`, `REQ-MAP-081`, `REQ-SEN-025`, `REQ-TRK-024` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-010` |
+| `SYSREQ-DEX-008` | External Elevation Model (Open-Meteo DEM) | `REQ-CLM-009`, `REQ-DAT-014`, `REQ-FIL-072`, `REQ-MAP-025`, `REQ-MAP-080`, `REQ-MAP-081`, `REQ-MAP-087`, `REQ-SEN-025`, `REQ-TRK-024` | `ElevationService.kt`, `ElevationCacheDatabaseManager.kt`, `ElevationResult.kt`, `SYS-INT-005`, `SYS-INT-006`, `SYS-VRF-010` |
 
 ---
 
@@ -224,3 +224,4 @@ Generated deterministically from authoritative `- **System Requirement(s)**:` fi
 | `2.0.8` | 2026-12-12 | Lane 2 Author (`ATT-10200`, `--as agent1`) | `ATT-10200` | Grounded extracted `ImportMappingDialog.kt` under `SYSREQ-DEX-005` in §4 after Stage 4 construction (`Rule 8.7`). |
 | `2.0.9` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Linked `REQ-EXP-056` under `SYSREQ-DEX-001` and `SYSREQ-DEX-004` in §4 parity for `.radar_raw.csv.gz` sidecar export, salvage, and cloud upload (`Rule 8.7`: net-new `.kt` filenames deferred until Stage 4). |
 | `2.0.10` | 2026-12-14 | Lane 1 Author (`ATT-10547`, `--as agent1`) | `ATT-10547` | Grounded Stage 4 raw cycling radar sidecar components (`RadarRawTelemetryRecorder.kt`, `RadarRawSidecarRecovery.kt`, `RadarRawTelemetryRow.kt`) under `SYSREQ-DEX-001` in §2/§4 (`Rule 8.7`). |
+| `2.0.11` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Linked `REQ-MAP-087` under `SYSREQ-DEX-008` in §4 parity for Skadi DEM redirect host allowlisting and cancellation/error propagation (`Rule 8.7`: zero net-new production filenames). |

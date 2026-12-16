@@ -20,8 +20,11 @@ package com.atrainingtracker.trainingtracker.ui.map.offline
 
 import android.content.Context
 import android.util.Log
+import okhttp3.HttpUrl
+import okhttp3.Interceptor
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
@@ -122,12 +125,25 @@ object OfflineMapDirectoryBrowser {
     // Size token matcher (e.g. "43M", "2.4M", "1.6G", "433K", "512")
     private val SIZE_REGEX = Regex("""^\s*(\d+(?:\.\d+)?)\s*([KMG]?)\s*$""", RegexOption.IGNORE_CASE)
 
+    internal fun isAllRedirectHopsTrusted(response: Response, isTrustedHop: (HttpUrl) -> Boolean): Boolean =
+        generateSequence(response) { it.priorResponse }.all { isTrustedHop(it.request.url) }
+
+    internal fun createTrustedHostNetworkInterceptor(isTrustedHop: (HttpUrl) -> Boolean): Interceptor =
+        Interceptor { chain ->
+            val url = chain.request().url
+            if (!isTrustedHop(url)) throw SecurityException("Refused untrusted or non-HTTPS redirect hop: $url")
+            chain.proceed(chain.request())
+        }
+
     internal val sharedHttpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(15, TimeUnit.SECONDS)
             .readTimeout(20, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(false)
+            .addNetworkInterceptor(
+                createTrustedHostNetworkInterceptor { OfflineMapCatalog.isTrustedMapRedirectUrl(it.scheme, it.host) }
+            )
             .build()
     }
 
@@ -714,10 +730,11 @@ object OfflineMapDirectoryBrowser {
             .get()
             .build()
         sharedHttpClient.newCall(request).execute().use { response ->
+            val allHopsTrusted = isAllRedirectHopsTrusted(response) { hop ->
+                OfflineMapCatalog.isTrustedMapRedirectUrl(hop.scheme, hop.host)
+            }
+            if (!allHopsTrusted) return null
             if (!response.isSuccessful) return null
-            val allHopsHttps = generateSequence(response) { it.priorResponse }
-                .all { it.request.url.isHttps }
-            if (!allHopsHttps) return null
             val body = response.body
             val contentLength = body.contentLength()
             if (contentLength > MAX_HTML_BYTES) return null

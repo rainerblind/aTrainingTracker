@@ -1,0 +1,191 @@
+{
+  "android_prod_or_test_changed": true,
+  "android_test_junit_summary_file": null,
+  "android_test_summary": {
+    "batch_size": 45,
+    "batches_executed": 2,
+    "batches_total": 2,
+    "cache_reused_xml_count": 0,
+    "details": "574 Android unit tests passed (80 JUnit XML, 2 batch(es)).",
+    "failing_tests": [],
+    "passed": true,
+    "ran": 574,
+    "reused_xml_count": 0,
+    "stale_reasons": {},
+    "stale_xml_rejected_count": 0
+  },
+  "checks": [
+    {
+      "details": "Jira risk-tier cross-check skipped (offline/no Jira config).",
+      "name": "jira_tier_crosscheck",
+      "passed": true
+    },
+    {
+      "details": "Android: 574 Android unit tests passed (80 JUnit XML, 2 batch(es)). | Python: 10 Python tests passed. | Suite cap: 80 (T0=16, T1=14, T2=50; deferred direct/hub=0, deferred transitive=9)",
+      "failing_tests": [],
+      "name": "dependent_unit_tests",
+      "passed": true
+    },
+    {
+      "details": "Detekt passed (0 findings across 26 modified .kt file(s)).",
+      "name": "detekt_diff",
+      "passed": true
+    },
+    {
+      "details": "PASS: app/detekt-baseline.xml = 8168 <ID> entries (limit=8168, base=8168, ceiling=8168). | PASS: app/lint-baseline.xml = 128 <issue> entries (limit=128, base=128, ceiling=128). | PASS: app/lint-baseline.xml contains 0 Recycle <issue> entries (REQ-PRO-133.4). | PASS: app/pmd-baseline.xml = 60 <ID> entries (limit=60, base=60, ceiling=62).",
+      "name": "static_analysis_baselines",
+      "passed": true
+    },
+    {
+      "details": "All safety linters passed.",
+      "name": "static_safety_linters",
+      "passed": true
+    },
+    {
+      "details": "Deliverable lint passed (2 file(s)).",
+      "name": "deliverable_lint",
+      "passed": true
+    },
+    {
+      "details": "LoC budgets passed (30 file/budget check(s)).",
+      "name": "loc_budgets",
+      "passed": true
+    },
+    {
+      "details": "PASS: Zero Git conflict markers detected (12860 tracked file(s) scanned).",
+      "name": "conflict_markers",
+      "passed": true
+    },
+    {
+      "details": "PASS: Requirement quality check (REQ-PRO-161 / Q1-Q5) passed for 1 new/modified requirement(s).",
+      "name": "requirement_quality",
+      "passed": true
+    },
+    {
+      "details": "2 governed PNG(s) within 250 KB cap.",
+      "name": "png_size_cap",
+      "passed": true
+    }
+  ],
+  "ci_run_url": null,
+  "commit_sha": "1fe0595e113c72b5a7f7489f0bcee4d5605a1959",
+  "connected_android_test_summary": null,
+  "connected_junit_totals": null,
+  "defer_wall_clock_benchmarks": true,
+  "deferred_direct_hub_suite_count": 0,
+  "deferred_suites": [
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridMapDecouplingComposeTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenClimbSuppressionTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenContractTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenElevationProfileTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenLayoutTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenReorderTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.SensorGridScreenRouteIntegrationTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingMapIsolationContractTest",
+    "com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabConfigZoneDisplayTest"
+  ],
+  "deferred_transitive_suite_count": 9,
+  "deferred_transitive_suites_count": 9,
+  "deferred_wall_clock_benchmark_count": 0,
+  "deferred_wall_clock_benchmarks": [],
+  "deferred_wall_clock_suites": [],
+  "detekt_summary": {
+    "details": "Detekt passed (0 findings across 26 modified .kt file(s)).",
+    "findings": [],
+    "ignored_unmodified_findings": 0,
+    "modified_kt_files": [
+      "app/src/main/java/com/atrainingtracker/trainingtracker/elevation/OfflineDemTilePlanner.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProvider.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineDemDownloadWorker.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapCatalog.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapDirectoryBrowser.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapDownloadQueue.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapDownloadWorker.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPartialDownloadStore.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferences.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepository.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapThemeResolver.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapTileIndexReader.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapTileProviderManager.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapZipExtractor.kt",
+      "app/src/main/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsViewModel.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/MapsforgeOfflineTileProviderTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineDemDownloaderTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapDirectoryBrowserTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPartialDownloadStoreTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPeriodMutedThemeTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapPreferencesAndStorageTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapRepositoryAndWorkerTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapSportThemeResolutionTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapTileIndexReaderTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapZipExtractorTest.kt",
+      "app/src/test/java/com/atrainingtracker/trainingtracker/ui/map/offline/OfflineMapsScreenUiTest.kt"
+    ],
+    "passed": true,
+    "skipped": false
+  },
+  "direct_android_tests_count": 33,
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "16fa2114942e2faf2da2b96c3061c9f47527eef4",
+  "integrated_source_tree_sha": "5d09be73df812e21417e400547559171a725aa828069a9dcced702c6eba87042",
+  "integrated_sprint": "sprint/2026-12-16_02_Sp\u00e4t",
+  "integration_ancestry_verified": true,
+  "junit_summary_file": "junit_summary.json",
+  "junit_totals": {
+    "errors": 0,
+    "failures": 0,
+    "skipped": 0,
+    "source_xml_count": 80,
+    "suites": 80,
+    "tests": 574,
+    "time_seconds": 188.282
+  },
+  "junit_xml_files": [],
+  "max_android_suites": 80,
+  "overall_status": "PASS",
+  "pre_squash_commit": "1fe0595e113c72b5a7f7489f0bcee4d5605a1959",
+  "prod_or_test_changed": true,
+  "python_junit_summary_file": "python_junit_summary.json",
+  "python_prod_or_test_changed": false,
+  "python_test_summary": {
+    "details": "10 Python tests passed.",
+    "errors": 0,
+    "failing_tests": [],
+    "failures": 0,
+    "passed": true,
+    "passed_count": 10,
+    "ran": 10,
+    "skipped": 0,
+    "time_seconds": 17.610937
+  },
+  "python_totals": {
+    "errors": 0,
+    "failures": 0,
+    "passed": 10,
+    "skipped": 0,
+    "suites": 1,
+    "tests": 10,
+    "time_seconds": 17.552008
+  },
+  "reuse_junit_xmls": false,
+  "risk_tier": "tier-a",
+  "run_started_utc": "2026-12-16T17:22:12.454258+00:00",
+  "run_tests": true,
+  "schema_version": "2.0.0",
+  "screenshots": [
+    "screenshots/ATT-10232_offline_maps_screen.png"
+  ],
+  "suites_capped": true,
+  "ticket_key": "ATT-10232",
+  "tier0_count": 16,
+  "tier1_count": 14,
+  "tier2_selected_count": 50,
+  "transitive_only_candidates_count": 56,
+  "transitive_suites_capped": true,
+  "ui_touching": true,
+  "verdict": "PASS"
+}

@@ -1,7 +1,7 @@
 # Living Requirements: Maps, Routes, Navigation & Geospatial
 
 **Document ID**: `DOC-REQ-MAPS`  
-**Version**: 1.0.71  
+**Version**: 1.0.73  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `maps_navigation`  
 **Prefixes**: `MAP`, `NAV`, `GEO`, `CLM`, `RAD`  
 **Scope**: Interactive Compose map canvas DSL, Google Maps & Mapsforge Offline OSM vector/DEM/hillshade rendering, sport-specific render themes, preview thumbnails, workout/period heatmaps, spatial extrema, turn-by-turn/fork/return-home navigation, Live Climbs/Segments, and Known Locations (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 92
+**Total Requirements**: 93
 
 ---
 
@@ -266,6 +266,28 @@
   5. *Backwards Compatibility & Persistence Preservation (`REQ-MAP-084.5`)*: Saving sport-type edits without altering map style semantics SHALL preserve existing `SportType.db` v5 schema compatibility and legacy `gcSubSport`-only persistence without requiring a database schema migration.
 - **Acceptance Criteria (Given-When-Then)**:
   - *Given* the user edits `MTB` in `EditSportTypeDialog` or changes `BSportType.RUN` in `OfflineMapsScreen`, *When* saving or switching selectors, *Then* `SportType.db` persists overrides while inheriting rows update reactively across both screens.
+
+### REQ-MAP-087: Offline Map Preferences Hydration, Chunked Download Validation, Non-Destructive Install & Queue Safety, Redirect Host Allowlisting, Cancellation Propagation & Mapsforge Resource/Mercator Resilience [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MAP-087`
+- **System Requirement(s)**: `SYSREQ-TRK-009`, `SYSREQ-DEX-008`
+- **Priority**: Critical
+- **Type**: Non-Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `OfflineMapPreferences.kt`, `OfflineMapDownloadWorker.kt`, `OfflineMapRepository.kt`, `OfflineMapPartialDownloadStore.kt`, `OfflineMapZipExtractor.kt`, `OfflineMapDownloadQueue.kt`, `OfflineMapCatalog.kt`, `OfflineDemDownloadWorker.kt`, `OfflineDemTilePlanner.kt`, `OfflineMapDirectoryBrowser.kt`, `OfflineMapsViewModel.kt`, `MapsforgeOfflineTileProvider.kt`, `OfflineMapTileProviderManager.kt`, `OfflineMapTileIndexReader.kt`, `OfflineMapThemeResolver.kt`
+- **Rationale**: Eliminates preference hydration wipes, false chunked-HTTP-200 download truncations, destructive fallback file replacement, `.part` deletion on transient install errors, trailing ZIP-bomb draining, pending queue drops/lock-across-IPC hazards, HTTPS redirect host allowlist bypasses, swallowed cancellations/errors, Mapsforge FD leaks, muted dark-mode reload drift, polar Mercator crashes, and permanent fallback theme caching identified in KW50 Code Review `ATT-10183` (`G-01`–`G-06`, ticket `ATT-10232`).
+- **Description**:
+  1. *Complete Pre-Write Disk Hydration (`REQ-MAP-087.1`)*: `OfflineMapPreferences` SHALL hydrate all persisted offline-map preference keys from disk before applying any write via `setBaseSource`, `setWifiOnlyDownloads`, or `setHillshadingEnabled` so mutating a single preference prior to the first read never resets unrelated persisted preferences (`renderTheme`, per-sport overrides, or unavailable elevation tile IDs) to defaults.
+  2. *Authoritative vs. Estimated Download Size Validation (`REQ-MAP-087.2`)*: `OfflineMapDownloadWorker` SHALL distinguish authoritative server-declared byte lengths (HTTP `206` `Content-Range` total or positive HTTP `200` `Content-Length`) from approximate catalog size estimates so chunked HTTP `200` downloads without `Content-Length` do not fail exact byte-count truncation checks or persist approximate totals as resume validators while still rejecting empty payloads and authoritative length mismatches.
+  3. *Non-Destructive Replacement, Retriable Install, Bounded ZIP Extraction & Non-Dropping Queue Promotion (`REQ-MAP-087.3`)*: `OfflineMapRepository`, `OfflineMapPartialDownloadStore`, `OfflineMapZipExtractor`, and `OfflineMapDownloadQueue` SHALL preserve existing valid target files and metadata on fallback replacement failures, retain completed `.part` archives as retriable interruptions on transient atomic-install failure, stop reading ZIP archives immediately after extracting the `.map` entry with bounded skipping of preceding non-`.map` entries, and retain pending queued regions without holding queue state locks across external scheduler calls when promotion transiently fails.
+  4. *Per-Hop Trusted Mirror Host Redirect Allowlisting (`REQ-MAP-087.4`)*: `OfflineMapDownloadWorker`, `OfflineDemDownloadWorker`, and `OfflineMapDirectoryBrowser` SHALL verify before accepting any response status or body that every HTTPS redirect hop targets an allowlisted host (`download.mapsforge.org` or `download.freizeitkarte-osm.de` for map/catalog requests; `elevation-tiles-prod.s3.amazonaws.com` or regional `elevation-tiles-prod.s3[.-]<region>.amazonaws.com` for DEM requests) and reject any redirect to an unlisted host.
+  5. *Structured Cancellation & Fatal Error Propagation (`REQ-MAP-087.5`)*: `OfflineMapDownloadWorker`, `OfflineDemDownloadWorker`, and `OfflineMapsViewModel` SHALL propagate coroutine cancellation (`CancellationException`) after local cleanup and propagate fatal JVM `Error` instances instead of swallowing them in broad catch handlers.
+  6. *Mapsforge FD Cleanup, Muted Dark-Mode Reload Parity, Polar Mercator Clamping & Transient Theme Lookup Recovery (`REQ-MAP-087.6`)*: `MapsforgeOfflineTileProvider`, `OfflineMapTileProviderManager`, `OfflineMapTileIndexReader`, and `OfflineMapThemeResolver` SHALL release opened `MultiMapDataStore` and render resources on any initialization failure, pass `lastObservedMutedDarkMode` and theme metadata on every muted-provider load and reload, clamp coordinates to Web Mercator latitude bounds (`±85.05112878°`) and reject non-finite inputs before tile projection, and avoid caching fallback sport theme entries when `SportTypesRepository` lookup fails transiently.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* persisted offline-map preferences on disk in a cold process before any read, *When* `setBaseSource`, `setWifiOnlyDownloads`, or `setHillshadingEnabled` is invoked first, *Then* all unrelated persisted preferences remain intact across subsequent reads.
+  - *Given* a chunked HTTP `200` map response omitting `Content-Length` whose valid payload differs from the catalog estimate, *When* `OfflineMapDownloadWorker` downloads it, *Then* installation succeeds without `ERR_TRUNCATED_DOWNLOAD` while an authoritative `Content-Length` mismatch or empty payload still fails.
+  - *Given* a fallback file replacement I/O error, a transient `onAtomicInstall` failure, a trailing ZIP-bomb entry after `.map`, or a transient `null` queue promotion, *When* each component executes, *Then* the existing valid target remains intact, the completed `.part` is preserved for retry, trailing ZIP entries are not drained, and pending queue items remain preserved without holding locks across external scheduler calls.
+  - *Given* an HTTPS redirect to an unlisted host, a coroutine `CancellationException` / JVM `Error`, a Mapsforge init failure, a muted dark-mode reload, a polar latitude (`±89.5°`), or a transient `SportTypesRepository` error, *When* triggered, *Then* the untrusted redirect is rejected before status/body consumption, cancellation/error propagates, FDs are closed, muted dark mode stays true, polar lookups succeed without throwing, and subsequent sport theme lookups recover cleanly.
 
 ---
 
@@ -1407,3 +1429,5 @@
 | `1.0.69` | 2026-12-16 | Lane 1 Author (`ATT-10223`, `--as agent1`) | `ATT-10223` | Promoted `REQ-MAP-028` (`.4`–`.7`) and `REQ-MAP-026` (`.3`) to `[Verified]` following Stage 4 implementation and Stage 5 Tier-1 + `auto_gate.py` (`tier-a`) verification across `TurnByTurnNavigationEngineTest`, `TurnAlertTriggersTest`, `NavigationAudioAlertManagerTest`, `TurnCueDetectorTest`, `WaypointDistanceCalculatorTest`, `GeoMathTest`, `ArchitectureConformanceContractTest`, and `SystemArchitectureDesignContractTest`. |
 | `1.0.70` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Added `[Planned]` `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) hardening `ReturnNavigationRepository`, `ReturnCorridorSnapper`, `ReturnNavigationState`, `ForkNavigationRepository`, and `ElevationAwareEtaCalculator` (KW50 `ATT-10180` Finding `G-04`). |
 | `1.0.71` | 2026-12-16 | Lane 2 Author (`ATT-10225`, `--as agent1`) | `ATT-10225` | Promoted `REQ-MAP-086` (`REQ-MAP-086.1`–`REQ-MAP-086.4`) to `[Verified]` following `86/86` Tier-1 targeted unit/contract/localization test PASS and automated gate verification. |
+| `1.0.72` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Added `[Planned]` `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) hardening offline map preferences hydration, chunked HTTP-200 size validation, non-destructive replacement/install/ZIP/queue safety, per-hop redirect host allowlisting, cancellation/error propagation, and Mapsforge FD/muted-dark/polar/theme-cache resilience (`ATT-10183` `G-01`–`G-06`). |
+| `1.0.73` | 2026-12-16 | Lane 3 Author (`ATT-10232`, `--as agent1`) | `ATT-10232` | Promoted `REQ-MAP-087` (`REQ-MAP-087.1`–`REQ-MAP-087.6`) to `[Verified]` following `160/160` Tier-1 targeted unit/contract test PASS across 12 suites and `auto_gate.py` (`tier-a`) verification. |
