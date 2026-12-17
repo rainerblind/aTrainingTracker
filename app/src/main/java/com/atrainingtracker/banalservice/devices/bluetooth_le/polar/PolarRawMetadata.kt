@@ -60,6 +60,8 @@ data class PolarRawMetadata(
     val accRateHz: Int = 0,
     val gyroRateHz: Int = 0,
     val sportId: Int = 0,
+    val bSportType: String = "",
+    val sportDbId: Long? = null,
     val poolLengthM: Float? = null,
     val devices: List<PolarRawDeviceMetadata> = emptyList()
 ) {
@@ -74,6 +76,12 @@ data class PolarRawMetadata(
         sb.append(",\"accRateHz\":").append(accRateHz)
         sb.append(",\"gyroRateHz\":").append(gyroRateHz)
         sb.append(",\"sportId\":").append(sportId)
+        if (bSportType.isNotBlank()) {
+            sb.append(",\"bSportType\":\"").append(escapeJson(bSportType)).append('"')
+        }
+        if (sportDbId != null) {
+            sb.append(",\"sportDbId\":").append(sportDbId)
+        }
         if (poolLengthM != null && poolLengthM.isFinite()) {
             sb.append(",\"poolLength_m\":").append(poolLengthM.toDouble())
         }
@@ -94,6 +102,8 @@ data class PolarRawMetadata(
         private val ACC_RATE_RE = Regex("\"accRateHz\"\\s*:\\s*(-?\\d+)")
         private val GYRO_RATE_RE = Regex("\"gyroRateHz\"\\s*:\\s*(-?\\d+)")
         private val SPORT_ID_RE = Regex("\"sportId\"\\s*:\\s*(-?\\d+)")
+        private val B_SPORT_TYPE_RE = Regex("\"bSportType\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+        private val SPORT_DB_ID_RE = Regex("\"sportDbId\"\\s*:\\s*(-?\\d+)")
         private val POOL_LEN_RE = Regex("\"poolLength_m\"\\s*:\\s*(-?\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)")
         private val APP_VER_RE = Regex("\"appVersion\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
         private val SENSOR_MODEL_RE = Regex("\"sensorModel\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
@@ -139,12 +149,14 @@ data class PolarRawMetadata(
             val accRateMatch = ACC_RATE_RE.find(topLevel)
             val gyroRateMatch = GYRO_RATE_RE.find(topLevel)
             val sportIdMatch = SPORT_ID_RE.find(topLevel)
+            val bSportTypeMatch = B_SPORT_TYPE_RE.find(topLevel)
+            val sportDbIdMatch = SPORT_DB_ID_RE.find(topLevel)
             val poolLenMatch = POOL_LEN_RE.find(topLevel)
 
             val recognizedAny = schemaMatch != null || appVerMatch != null || sensorModelMatch != null ||
                 firmwareMatch != null || streamModeMatch != null || accRateMatch != null ||
-                gyroRateMatch != null || sportIdMatch != null || poolLenMatch != null ||
-                devicesSpan != null
+                gyroRateMatch != null || sportIdMatch != null || bSportTypeMatch != null ||
+                sportDbIdMatch != null || poolLenMatch != null || devicesSpan != null
             if (!recognizedAny && trimmed != "{}") {
                 return null
             }
@@ -158,6 +170,8 @@ data class PolarRawMetadata(
                 accRateHz = accRateMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
                 gyroRateHz = gyroRateMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
                 sportId = sportIdMatch?.groupValues?.get(1)?.toIntOrNull() ?: 0,
+                bSportType = bSportTypeMatch?.groupValues?.get(1)?.let(::unescapeJson) ?: "",
+                sportDbId = sportDbIdMatch?.groupValues?.get(1)?.toLongOrNull(),
                 poolLengthM = poolLenMatch?.groupValues?.get(1)?.toDoubleOrNull()?.toFloat(),
                 devices = parsedDevices
             )

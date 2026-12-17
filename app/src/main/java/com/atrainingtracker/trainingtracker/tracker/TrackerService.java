@@ -1988,8 +1988,19 @@ public class TrackerService extends Service {
             propagateResolvedBSportType(resumedSport);
             com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.resumeOrStartActiveSession(
                     getApplicationContext(), baseFileName, sportId, resumedSport != null ? resumedSport.ordinal() : -1);
+            com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportId, resumedSport);
         } catch (Throwable t) { Log.w(TAG, "Error resuming SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.resumeOrStartActiveSession(getApplicationContext(), baseFileName, sportId); } catch (Throwable t) { Log.w(TAG, "Error resuming RadarRawTelemetryRecorder: " + t.getMessage()); }
+    }
+
+    private void syncFinalSportToRawSidecars(@Nullable BanalFinalizationSnapshot snapshot, long workoutId) {
+        try {
+            long dbSportId = workoutId > 0 ? getWorkoutRepository().getWorkoutSportId(workoutId) : -1L;
+            long finalSportId = dbSportId > 0L ? dbSportId : (snapshot != null && snapshot.sportTypeId > 0L ? snapshot.sportTypeId : getSportTypeId());
+            BSportType finalBSport = finalSportId > 0L ? getSportTypesRepository().getBSportType(finalSportId) : null;
+            if ((finalBSport == null || finalBSport == BSportType.UNKNOWN) && snapshot != null && snapshot.bSportType != BSportType.UNKNOWN) finalBSport = snapshot.bSportType;
+            com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(finalSportId, finalBSport);
+        } catch (Throwable t) { Log.w(TAG, "Error syncing final sport metadata to raw sidecars: " + t.getMessage()); }
     }
 
     private void recordRehydrateDiagnostic(@NonNull TrackerSessionContext ctx, long workoutId, @Nullable Throwable cause, @NonNull String message, boolean persistToDb) {
@@ -2305,7 +2316,7 @@ public class TrackerService extends Service {
         try { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, mSessionEpochStartTimeMs, (int) sportTypeId); } catch (Throwable t) { Log.w(TAG, "Error starting PolarRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error starting SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
         try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.startActiveSession(getApplicationContext(), baseFileName, sportTypeId); } catch (Throwable t) { Log.w(TAG, "Error starting RadarRawTelemetryRecorder: " + t.getMessage()); }
-        try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
+        try { com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportTypeId, bSport); } catch (Throwable t) { Log.w(TAG, "Error syncing raw sidecar sport metadata: " + t.getMessage()); }
         Boolean explicitIndoor = mExplicitIndoorOverride;
         boolean isIndoor = explicitIndoor != null ? explicitIndoor : false;
         if (explicitIndoor == null) {
@@ -2338,7 +2349,7 @@ public class TrackerService extends Service {
                 BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
                 propagateResolvedBSportType(bSport);
                 syncRadarLightCyclingState(banalService);
-                try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
+                try { com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportTypeId, bSport); } catch (Throwable t) { Log.w(TAG, "Error syncing raw sidecar sport metadata: " + t.getMessage()); }
                 getWorkoutRepository().updateWorkoutSportAndGcData(mWorkoutID, sportTypeId, bSport, gcData);
                 if (!mIsStopping && mWorkoutID > 0) mBroadcastTracker.onDiscreteEdge(mWorkoutID);
             } catch (Exception e) {
@@ -2353,7 +2364,7 @@ public class TrackerService extends Service {
             try {
                 long sportTypeId = getSportTypeId();
                 BSportType bSport = getSportTypesRepository().getBSportType(sportTypeId);
-                try { com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.updateSportState(sportTypeId, bSport != null ? bSport.ordinal() : -1); } catch (Throwable t) { Log.w(TAG, "Error updating SmartphoneRawTelemetryRecorder sport state: " + t.getMessage()); }
+                try { com.atrainingtracker.banalservice.devices.raw.RawSensorSidecarFiles.syncActiveSessionSportMetadata(sportTypeId, bSport); } catch (Throwable t) { Log.w(TAG, "Error syncing raw sidecar sport metadata: " + t.getMessage()); }
                 boolean isIndoor = false;
                 try { isIndoor = getSportTypesRepository().isIndoorSportType(sportTypeId); } catch (Throwable ignored) {}
                 if (banalService != null) { banalService.setIndoorMode(isIndoor); } else { BANALService.setStaticIndoorMode(isIndoor); }
@@ -2535,6 +2546,7 @@ public class TrackerService extends Service {
             Log.e(TAG, "Error finalizing live session during endWorkout", t);
         }
 
+        syncFinalSportToRawSidecars(snapshot, workoutId);
         try {
             com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.stopActiveSession();
         } catch (Throwable t) {

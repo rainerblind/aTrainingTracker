@@ -23,7 +23,9 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorManager
 import android.location.Location
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -542,5 +544,46 @@ class SmartphoneRawTelemetryRecorderTest {
         event.timestamp = timestampNs
         SensorEvent::class.java.getField("values").apply { isAccessible = true }.set(event, data)
         return event
+    }
+
+    @Tst("TST-EXP-059.2", "TST-EXP-059.3")
+    @Test
+    fun sportUpdate_rewritesSingleLine1HeaderWithBSportTypeAndSportDbId_TST_EXP_059_2_3() {
+        val mockCtx = mockk<Context>(relaxed = true)
+        every { mockCtx.filesDir } returns tempFolder.root
+        every { mockCtx.applicationContext } returns mockCtx
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val baseName = "2026-12-16_182445"
+        val rec = SmartphoneRawTelemetryRecorder.startActiveSession(
+            mockCtx, baseName, sportId = 1L, bSportCode = BSportType.UNKNOWN.ordinal
+        )
+        assertTrue(rec != null)
+
+        // Emit rows so initial header (sportId=1, UNKNOWN) is flushed, then update to RUN (sportDbId=6)
+        for (i in 1..600) {
+            SmartphoneRawTelemetryRecorder.recordAcc(i * 20_000_000L, 1_765_000_000_000L + i * 20L, 0.1, -0.2, 9.81)
+        }
+        SmartphoneRawTelemetryRecorder.updateSportState(sportId = 6L, bSportCode = BSportType.RUN.ordinal, epochMs = 1_765_000_020_000L)
+        SmartphoneRawTelemetryRecorder.recordAcc(601L * 20_000_000L, 1_765_000_020_020L, 0.2, -0.1, 9.80)
+        SmartphoneRawTelemetryRecorder.stopActiveSession()
+
+        val target = SmartphoneRawTelemetryRecorder.getSidecarFile(mockCtx, baseName)!!
+        assertTrue(target.exists())
+        val lines = java.util.zip.GZIPInputStream(target.inputStream()).bufferedReader().use { it.readLines() }
+        assertEquals(1, lines.count { it.trimStart().startsWith(PhoneRawMetadata.METADATA_PREFIX) })
+        assertTrue(lines[0].startsWith(PhoneRawMetadata.METADATA_PREFIX))
+        assertTrue(lines[0].contains("\"sportId\":6"))
+        assertTrue(lines[0].contains("\"bSportType\":\"RUN\""))
+        assertTrue(lines[0].contains("\"sportDbId\":6"))
+        assertEquals(PhoneRawTelemetryRow.CSV_HEADER, lines[1])
+
+        val parsed = PhoneRawTelemetryReader.readAll(target)
+        assertEquals(6L, parsed.metadata?.sportId)
+        assertEquals("RUN", parsed.metadata?.bSportType)
+        assertEquals(6L, parsed.metadata?.sportDbId)
+        assertEquals(603, parsed.rows.size) // initial STATE + 600 ACC + sport-change STATE + 1 ACC
+        assertFalse(File(target.parentFile, "${target.name}.tmp").exists())
+        assertFalse(File(target.parentFile, "${target.name}.recovered.tmp").exists())
     }
 }

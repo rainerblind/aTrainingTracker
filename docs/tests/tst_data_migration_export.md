@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.110  
+**Version**: 1.0.111  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 159
+**Total Tests**: 160
 
 ---
 
@@ -2987,10 +2987,30 @@
 
 ---
 
+### TST-EXP-059: **Single Finalized Raw Metadata Header, Negotiated Hz, Dual-Sidecar Sport IDs & Legacy Compatibility Suite (`ATT-10625`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Requirement(s)**: `REQ-EXP-059` (`REQ-EXP-059.1`–`REQ-EXP-059.4`)
+- **Component**: `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PolarRawTelemetryReader.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PhoneRawSidecarRecovery.kt`, `PhoneRawTelemetryReader.kt`, `TrackerService.java`
+- **Jira**: `ATT-10625`
+- **Verification Evidence**: `109/109` targeted unit tests PASS across `9` suites (`PolarRawTelemetryRecorderTest` `19/19`, `PolarRawTelemetryReaderTest` `10/10`, `SmartphoneRawTelemetryRecorderTest` `13/13`, `PhoneRawTelemetryReaderTest` `5/5`, `PhoneRawSidecarRecoveryTest` `4/4`, `RawTelemetryRecorderConcurrencyTest` `4/4`, `TrackerServiceFinalizationTest` `45/45`, `TrackerServiceCrashRecoveryCharacterisationTest` `7/7`, `TrackerServiceErtsFinalizationTest` `2/2`; `0` fail, `0` error, `0` skip); `:app:detekt` PASS (`0` findings); safety linters PASS (`lint_cursor_safety.py`, `lint_lifecycle_safety.py`, `lint_safe_enum.py`); SHA-256 evidence bundle generated via `tools/auto_gate.py` (`docs/engineering/test_evidence/tickets/ATT-10625/`).
+- **Test Description**:
+  1. *Single Finalized Polar Header & Zero Mid-Body Metadata Lines (`TST-EXP-059.1`, `PolarRawTelemetryRecorderTest.kt`)*: Simulate a multi-device Polar session (Verity Sense + H10) where streams start at `0 Hz`, negotiate `52 Hz` ACC/GYRO and `200 Hz` ACC asynchronously after initial frames drain, and receive late firmware/sport updates before `stop()`. Decompress the finalized `.polar_raw.csv.gz` line-by-line and assert line 1 is the sole `# metadata:` JSON line with final negotiated top-level & per-device `accRateHz`/`gyroRateHz`, line 2 is `CSV_HEADER_V2`, and zero `# metadata:` lines exist in the remaining CSV body (also verified across `.tmp` crash recovery via `PolarRawSidecarRecovery.recoverAbandonedTmpToFinal()`). Tag `@Tst("TST-EXP-059.1")`.
+  2. *Bounded-Memory Streaming Rewrite (`TST-EXP-059.2`, `PolarRawTelemetryRecorderTest.kt`, `SmartphoneRawTelemetryRecorderTest.kt`)*: Stream a large multi-thousand-row session with post-open metadata updates through `PolarRawTelemetryRecorder` and `SmartphoneRawTelemetryRecorder`, verifying all CSV rows are preserved losslessly in exact order with a single finalized line-1 header and zero leftover `.finalize.tmp` / `.tmp` staging artifacts. Tag `@Tst("TST-EXP-059.2")`.
+  3. *Preserved `sportId` + Added `bSportType` & `sportDbId` in Both Sidecars (`TST-EXP-059.3`, `PolarRawTelemetryRecorderTest.kt`, `PolarRawTelemetryReaderTest.kt`, `SmartphoneRawTelemetryRecorderTest.kt`, `PhoneRawTelemetryReaderTest.kt`, `TrackerServiceFinalizationTest.kt`)*: Verify both `.polar_raw.csv.gz` and `.phone_raw.csv.gz` metadata JSONs preserve `"sportId"` while additionally serializing `"bSportType"` (e.g. `"RUN"`) and `"sportDbId"` (e.g. `6`), including mid-workout / `TrackerService.endWorkout()` finalized sport updates reflected on line 1. Tag `@Tst("TST-EXP-059.3")`.
+  4. *Backwards-Compatible Legacy Multi-Header & Missing-Field Parsing (`TST-EXP-059.4`, `PolarRawTelemetryReaderTest.kt`, `PhoneRawTelemetryReaderTest.kt`)*: Parse legacy multi-header `.polar_raw.csv.gz` and `.phone_raw.csv.gz` archives lacking `"bSportType"` and `"sportDbId"`, verifying clean parsing with zero exceptions, `sportId` preserved, `bSportType == ""` and `sportDbId == null` defaults, and latest valid `# metadata:` honored. Tag `@Tst("TST-EXP-059.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.113` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `TST-EXP-059` (`TST-EXP-059.1`–`.4`) to `[Verified]` (`109/109` targeted unit tests PASS across `9` suites, `0` fail/err/skip; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10625/`). |
+| `1.0.112` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `TST-EXP-059` (`TST-EXP-059.1`–`.4`, `@Tst`-tagged across `PolarRawTelemetryRecorderTest.kt`, `PolarRawTelemetryReaderTest.kt`, `SmartphoneRawTelemetryRecorderTest.kt`, `PhoneRawTelemetryReaderTest.kt`, `TrackerServiceFinalizationTest.kt`) to `[Implemented]`. |
+| `1.0.111` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Added `[Planned]` `TST-EXP-059` (`TST-EXP-059.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-EXP-059`) covering single finalized `polar_raw.csv.gz` header with negotiated Hz & zero mid-body metadata lines, bounded-memory streaming rewrite, `sportId` + `bSportType` + `sportDbId` in both Polar and phone sidecars, and backwards-compatible legacy multi-header parsing. |
 | `1.0.110` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-EXP-058`: added mid-proactive-refresh disconnect non-resurrection, mid-proactive/mid-lazy cross-account switch, and null-expiry `shouldPersistOver()` regression tests (`DropboxUploaderTest` `14/14`, `35/35` Tier-1 targeted PASS across `6` suites). |
 | `1.0.109` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Promoted `TST-EXP-058` (`TST-EXP-058.1`–`.4`, `@Tst`-tagged in `DropboxUploaderTest.kt`) to `[Verified]` (`33/33` targeted Tier-1 unit & contract tests PASS across `6` suites, `0` fail/err/skip, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10626/`). |
 | `1.0.108` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Added `[Planned]` `TST-EXP-058` (`TST-EXP-058.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-EXP-058`) covering 6-thread concurrent refresh serialization, refreshed credential persistence, transient vs permanent `DbxOAuthException` retry classification, and non-null diagnostic error formatting. |
