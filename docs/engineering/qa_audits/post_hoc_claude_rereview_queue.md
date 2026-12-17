@@ -179,6 +179,8 @@
 | P1 | `ATT-10622` | `Pending merge` | 2026-12-17 | `severity-major` · BANALService keeps polling sensors after tracking stops, causing Android excessive background CPU kill | `anthropic_upstream_outage` (probe `d4367476-08b5-4016-8abe-c55deb2a8049`, rev `c8f3d6e8-0611-434c-9b22-f18d8d3182d0`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10627` | `Pending merge` | 2026-12-17 | `tier-a` · Improve smartphone hip-belt GCT step-to-step correlation and calibrate waist-vs-chest vertical oscillation offset | `anthropic_upstream_outage` (probe `05a4f44b-25c8-4ea6-86ac-771b1c38fa8c`, rev `1686cad0-ebcf-403f-8bbb-0bcbd2a31776`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
+| P1 | `ATT-10648` | `Pending merge` | 2026-12-17 | `severity-major` · Fix BLE V2 RadarWindowAggregator dropping post-pass vehicles, accepting 0.0 m masked lateral offset, and latching transient TRUCK_OR_BUS | `anthropic_upstream_outage` (probe `85bb97d8-90f5-4bfd-b299-a0078dc3e230`, rev `69b55c60-4c1f-41ed-8346-475e1168da6b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+
 ---
 
 ## Change History
