@@ -35,11 +35,12 @@ import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 /**
  * Pure helper and kinematics functions for cycling radar edge overlay (`REQ-TRK-062`, `REQ-TRK-089`,
- * `REQ-TRK-098`, `ATT-10550`).
+ * `REQ-TRK-098`, `ATT-10550`, `ATT-10607`).
  */
 object RadarOverlayMath {
     const val MAX_RADAR_RANGE_METERS = 140.0f
@@ -51,10 +52,14 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_TOP_ANCHOR_OVERHANG_FRACTION = 0.0f
     const val SMART_OVERLAY_PASS_OUT_THRESHOLD_METERS = 18.0f
     const val SMART_OVERLAY_PASS_OUT_EXIT_DURATION_MS = 250
-    const val SMART_OVERLAY_MIN_PERSPECTIVE_SCALE = 0.78f
-    const val SMART_OVERLAY_MAX_PERSPECTIVE_SCALE = 1.02f
+    const val SMART_OVERLAY_MIN_SILHOUETTE_SCALE = 0.30f
+    const val SMART_OVERLAY_MAX_SILHOUETTE_SCALE = 1.10f
+    const val SMART_OVERLAY_MIN_BADGE_SCALE = 0.72f
+    const val SMART_OVERLAY_MAX_BADGE_SCALE = 1.00f
+    const val SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE = 0.72f
+    const val SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE = 1.05f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
-    const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.03f
+    const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.12f
     const val HORIZONTAL_ANIMATION_DURATION_MS = 180
 
     private const val LATERAL_CLAMP_METERS = 3.0f
@@ -189,21 +194,120 @@ object RadarOverlayMath {
     }
 
     /**
-     * Computes Smart Overlay perspective scale (`0.78x` at max range -> `1.02x` at `0 m`, `ATT-10550`).
+     * Computes the normalized local magnification factor `u(d) in [0.0f, 1.0f]` proportional to
+     * the derivative `df/dd ∝ d0 / (d0 + d)` of the logarithmic distance curve (`ATT-10607`,
+     * `REQ-TRK-062.1.1`):
+     * - `raw(d) = d0 / (d0 + d)` with `d0 = RADAR_LOG_RANGE_SCALE_METERS = 25.0f`
+     * - `u(d) = (raw(d) - raw(maxRangeMeters)) / (1.0 - raw(maxRangeMeters))`
+     *
+     * Yields `0.0f` at `d >= maxRangeMeters`, `1.0f` at `d <= 0 m`, strictly monotonically
+     * decreasing with distance, and safe (`1.0f` fail-safe closest) for non-finite or
+     * degenerate `maxRangeMeters <= 0` inputs.
      */
-    fun calculateSmartOverlayPerspectiveScale(normalizedFraction: Float): Float {
-        val clamped = if (normalizedFraction.isFinite()) normalizedFraction.coerceIn(0.0f, 1.0f) else 0.0f
-        return SMART_OVERLAY_MIN_PERSPECTIVE_SCALE +
-            (1.0f - clamped) * (SMART_OVERLAY_MAX_PERSPECTIVE_SCALE - SMART_OVERLAY_MIN_PERSPECTIVE_SCALE)
+    fun calculateLogMagnificationFactor(
+        rangeMeters: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
+    ): Float = if (!rangeMeters.isFinite() || !maxRangeMeters.isFinite() || maxRangeMeters <= 0f) {
+        1.0f
+    } else {
+        val d0 = RADAR_LOG_RANGE_SCALE_METERS.toDouble()
+        val clampedRange = rangeMeters.coerceIn(0.0f, maxRangeMeters).toDouble()
+        val raw = d0 / (d0 + clampedRange)
+        val rawMax = d0 / (d0 + maxRangeMeters.toDouble())
+        val span = 1.0 - rawMax
+        if (!span.isFinite() || span <= 0.0) {
+            1.0f
+        } else {
+            val u = (raw - rawMax) / span
+            if (u.isFinite()) u.toFloat().coerceIn(0.0f, 1.0f) else 1.0f
+        }
     }
 
     /**
-     * Interpolates perspective scale during a close-range pass-out exit glide toward `1.02x` (`ATT-10550`).
+     * Evaluates the exact same derivative-proportional magnification factor `u` directly from an
+     * animated logarithmic vertical fraction `f in [0.0f, 1.0f]` (`ATT-10607`):
+     * because `f = ln(1 + d / d0) / ln(1 + maxRange / d0)`, `raw(d) = (1 + maxRange / d0)^(-f)`.
      */
-    fun calculateSmartOverlayPassOutPerspectiveScale(startFraction: Float, exitProgress: Float): Float {
-        val startScale = calculateSmartOverlayPerspectiveScale(startFraction)
+    internal fun calculateLogMagnificationFromNormalizedFraction(
+        normalizedFraction: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
+    ): Float = if (!maxRangeMeters.isFinite() || maxRangeMeters <= 0f) {
+        1.0f
+    } else {
+        val f = if (normalizedFraction.isFinite()) normalizedFraction.coerceIn(0.0f, 1.0f).toDouble() else 0.0
+        val base = 1.0 + maxRangeMeters.toDouble() / RADAR_LOG_RANGE_SCALE_METERS.toDouble()
+        val raw = base.pow(-f)
+        val rawMax = 1.0 / base
+        val span = 1.0 - rawMax
+        if (!span.isFinite() || span <= 0.0) {
+            1.0f
+        } else {
+            val u = (raw - rawMax) / span
+            if (u.isFinite()) u.toFloat().coerceIn(0.0f, 1.0f) else 1.0f
+        }
+    }
+
+    /**
+     * Computes top-down vehicle silhouette scale (`0.30x` at `maxRangeMeters` -> `1.10x` at `0 m`)
+     * proportional to the log distance curve's local magnification (`ATT-10607`, `REQ-TRK-098.2`).
+     */
+    fun calculateTopDownSilhouetteScale(
+        rangeMeters: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
+    ): Float = scaleFromMagnification(
+        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
+        minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
+    )
+
+    /**
+     * Computes decoupled top-down distance badge scale (`0.72x` at `maxRangeMeters` -> `1.00x`
+     * at `0 m`) so distance readouts remain legible at all ranges (`ATT-10607`, `REQ-TRK-098.2`).
+     */
+    fun calculateTopDownBadgeScale(
+        rangeMeters: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
+    ): Float = scaleFromMagnification(
+        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
+        minScale = SMART_OVERLAY_MIN_BADGE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_BADGE_SCALE
+    )
+
+    /**
+     * Computes `COMPACT_BADGE` (pill-only) perspective scale (`0.72x` at `maxRangeMeters` ->
+     * `1.05x` at `0 m`) proportional to `u(d)` (`ATT-10607`, `REQ-TRK-089.1`).
+     */
+    fun calculateCompactBadgeScale(
+        rangeMeters: Float,
+        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
+    ): Float = scaleFromMagnification(
+        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
+        minScale = SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE
+    )
+
+    /**
+     * Smoothly interpolates [startScale] toward [targetScale] during a close-range (`<= 18 m`)
+     * pass-out exit glide (`exitProgress in 0f..1f`, `ATT-10607`).
+     */
+    fun calculatePassOutScale(
+        startScale: Float,
+        targetScale: Float,
+        exitProgress: Float
+    ): Float {
+        val safeStart = if (startScale.isFinite()) startScale else targetScale
+        val safeTarget = if (targetScale.isFinite()) targetScale else 1.0f
         val clampedProgress = if (exitProgress.isFinite()) exitProgress.coerceIn(0.0f, 1.0f) else 1.0f
-        return startScale + clampedProgress * (SMART_OVERLAY_MAX_PERSPECTIVE_SCALE - startScale)
+        return safeStart + clampedProgress * (safeTarget - safeStart)
+    }
+
+    private fun scaleFromMagnification(
+        magnification: Float,
+        minScale: Float,
+        maxScale: Float
+    ): Float {
+        val clampedU = if (magnification.isFinite()) magnification.coerceIn(0.0f, 1.0f) else 1.0f
+        return minScale + clampedU * (maxScale - minScale)
     }
 
     /**
@@ -383,14 +487,67 @@ object RadarOverlayMath {
         }
     }
 
-    internal fun resolveSmartOverlayPerspectiveScale(
+    internal fun resolveTopDownSilhouetteScale(
         animatedFraction: Float,
         normalizedY: Float,
+        maxRangeMeters: Float,
         exitProgress: Float?
-    ): Float = if (exitProgress != null) {
-        calculateSmartOverlayPassOutPerspectiveScale(normalizedY, exitProgress)
-    } else {
-        calculateSmartOverlayPerspectiveScale(animatedFraction)
+    ): Float = resolveCurveScale(
+        animatedFraction = animatedFraction,
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        exitProgress = exitProgress,
+        minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
+    )
+
+    internal fun resolveTopDownBadgeScale(
+        animatedFraction: Float,
+        normalizedY: Float,
+        maxRangeMeters: Float,
+        exitProgress: Float?
+    ): Float = resolveCurveScale(
+        animatedFraction = animatedFraction,
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        exitProgress = exitProgress,
+        minScale = SMART_OVERLAY_MIN_BADGE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_BADGE_SCALE
+    )
+
+    internal fun resolveCompactBadgeScale(
+        animatedFraction: Float,
+        normalizedY: Float,
+        maxRangeMeters: Float,
+        exitProgress: Float?
+    ): Float = resolveCurveScale(
+        animatedFraction = animatedFraction,
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        exitProgress = exitProgress,
+        minScale = SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE,
+        maxScale = SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE
+    )
+
+    private fun resolveCurveScale(
+        animatedFraction: Float,
+        normalizedY: Float,
+        maxRangeMeters: Float,
+        exitProgress: Float?,
+        minScale: Float,
+        maxScale: Float
+    ): Float {
+        val fraction = if (exitProgress != null) normalizedY else animatedFraction
+        val baseScale = scaleFromMagnification(
+            magnification = calculateLogMagnificationFromNormalizedFraction(fraction, maxRangeMeters),
+            minScale = minScale,
+            maxScale = maxScale
+        )
+        return if (exitProgress != null) {
+            calculatePassOutScale(baseScale, maxScale, exitProgress)
+        } else {
+            baseScale
+        }
     }
 
     /**
