@@ -18,10 +18,14 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.BRAKING_FREEZE_MIN_SEC
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.BRAKING_GNSS_MARGIN_MPS
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.BRAKING_GNSS_RATIO
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.MIN_DISTANCE_ADVANCE_M
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.SPEED_ZERO_THRESHOLD_MPS
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.computeUpperBoundSpeed
+import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.sanitizeCircumference
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.Companion.staleThresholdSec
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.ErtsWheelSanitizationResult
 import com.atrainingtracker.banalservice.odometry.WheelSpeedFreshnessTracker.ErtsWheelSeries
@@ -39,6 +43,10 @@ internal object ErtsWheelSpeedSanitizer {
     private const val FALLBACK_MIN_HELD_SPEED_MPS = 0.50
     private const val FALLBACK_MAX_GNSS_STOP_MPS = 0.50
     private const val FROZEN_SPEED_EPS = 1e-6
+    private const val MAX_BRAKING_RAMP_WINDOW_MS = 6_000L
+    private const val BRAKING_RAMP_MIN_DECEL_STEP_MPS = 0.15
+    private const val BRAKING_RAMP_EXCESS_REV_FRACTION = 0.50
+    private const val MIN_INTEGRATED_DIST_M = 1e-6
 
     fun sanitize(
         timestampsMs: LongArray,
@@ -146,13 +154,17 @@ internal object ErtsWheelSpeedSanitizer {
                 }
                 val termZero = j < segEnd && (!sanitized[j].isFinite() || sanitized[j] <= SPEED_ZERO_THRESHOLD_MPS)
                 val atEnd = j >= segEnd
+                val endIdx = j - 1
+                val endElapsedSec = max(0.0, (timestampsMs[endIdx] - timestampsMs[lastAdvIdx]) / 1000.0)
+                val endThresholdSec = staleThresholdSec(sanitized[endIdx], circumferenceMeters)
+                val endGnss = gnssSpeeds?.getOrNull(endIdx)?.takeIf { it.isFinite() && it >= 0.0 }
+                val endStoppedByGnss = endGnss != null && endGnss <= WHEEL_STOPPED_MAX_GNSS_SPEED_MPS
+                val endBrakingFrozen = isGnssBrakingFrozen(endElapsedSec, sanitized[endIdx], endGnss)
+                val runEndStop = atEnd && (endElapsedSec > endThresholdSec || endStoppedByGnss || endBrakingFrozen)
                 for (k in i until j) {
                     val elapsedSec = max(0.0, (timestampsMs[k] - timestampsMs[lastAdvIdx]) / 1000.0)
                     val thresholdSec = staleThresholdSec(sanitized[k], circumferenceMeters)
-                    val gSpd = gnssSpeeds?.getOrNull(k)?.takeIf { it.isFinite() && it >= 0.0 }
-                    val endStop = atEnd &&
-                        (elapsedSec > thresholdSec || (gSpd != null && gSpd <= WHEEL_STOPPED_MAX_GNSS_SPEED_MPS))
-                    if (termZero || endStop) {
+                    if (termZero || runEndStop) {
                         sanitized[k] = 0.0
                         stopped[k] = true
                     } else if (elapsedSec > thresholdSec) {
@@ -166,6 +178,77 @@ internal object ErtsWheelSpeedSanitizer {
                 i++
             }
         }
+        conservePreStopBrakingRampDistance(
+            segStart, segEnd, timestampsMs, sanitized, stopped, distances, circumferenceMeters
+        )
+    }
+
+    /** Pass 2 (`REQ-FIL-091.3`, `ATT-10630`): conserves wheel-revolution distance across pre-stop braking ramps. */
+    private fun conservePreStopBrakingRampDistance(
+        segStart: Int, segEnd: Int, timestampsMs: LongArray, sanitized: DoubleArray,
+        stopped: BooleanArray, distances: DoubleArray, circumferenceMeters: Double
+    ) {
+        val minExcessM = BRAKING_RAMP_EXCESS_REV_FRACTION * sanitizeCircumference(circumferenceMeters)
+        for (idx in (segStart + 1) until segEnd) {
+            val stopDist = distances[idx]
+            val validStopDist = stopDist.isFinite() && stopDist >= 0.0
+            if (stopped[idx] && !stopped[idx - 1] && validStopDist) {
+                var rampStart = idx - 1
+                while (rampStart > segStart && canExtendBrakingRamp(
+                        idx, rampStart, timestampsMs, sanitized, stopped, distances
+                    )
+                ) rampStart--
+                scaleBrakingRampIfExcessive(rampStart, idx, stopDist, minExcessM, timestampsMs, sanitized, distances)
+            }
+        }
+    }
+
+    private fun canExtendBrakingRamp(
+        stopIdx: Int, rampStart: Int, timestampsMs: LongArray, sanitized: DoubleArray,
+        stopped: BooleanArray, distances: DoubleArray
+    ): Boolean {
+        val prevIdx = rampStart - 1
+        val spanMs = timestampsMs[stopIdx] - timestampsMs[prevIdx]
+        val vPrev = sanitized[prevIdx]; val vCurr = sanitized[rampStart]
+        val dPrev = distances[prevIdx]; val dCurr = distances[rampStart]
+        val inWindow = !stopped[prevIdx] && spanMs in 1L..MAX_BRAKING_RAMP_WINDOW_MS
+        val finiteSpd = vPrev.isFinite() && vCurr.isFinite()
+        val finiteDist = dPrev.isFinite() && dCurr.isFinite()
+        val nonDecreasingDist = dPrev >= 0.0 && dCurr >= 0.0 && dPrev <= dCurr + MIN_DISTANCE_ADVANCE_M
+        val decelOrFlat = vPrev >= vCurr + BRAKING_RAMP_MIN_DECEL_STEP_MPS ||
+            abs(dCurr - dPrev) <= MIN_DISTANCE_ADVANCE_M
+        val eligible = inWindow && finiteSpd && finiteDist
+        return eligible && nonDecreasingDist && decelOrFlat
+    }
+
+    private fun scaleBrakingRampIfExcessive(
+        rampStart: Int, stopIdx: Int, stopDist: Double, minExcessM: Double,
+        timestampsMs: LongArray, sanitized: DoubleArray, distances: DoubleArray
+    ) {
+        val startDist = distances[rampStart]
+        val ddActual = stopDist - startDist
+        val hasValidSpan = rampStart < stopIdx - 1 && startDist.isFinite() && startDist >= 0.0
+        if (!hasValidSpan || !ddActual.isFinite() || ddActual < 0.0) return
+        var integ = 0.0
+        var valid = true
+        for (k in (rampStart + 1) until stopIdx) {
+            val vk = sanitized[k]; val dtSec = (timestampsMs[k] - timestampsMs[k - 1]) / 1000.0
+            val stepValid = vk.isFinite() && vk >= 0.0 && dtSec.isFinite() && dtSec > 0.0
+            if (!stepValid) { valid = false; break }
+            integ += vk * dtSec
+        }
+        val hasExcess = integ.isFinite() && integ > MIN_INTEGRATED_DIST_M && integ > ddActual + minExcessM
+        if (valid && hasExcess) {
+            val scale = (ddActual / integ).coerceIn(0.0, 1.0)
+            for (k in (rampStart + 1) until stopIdx) sanitized[k] *= scale
+        }
+    }
+
+    private fun isGnssBrakingFrozen(elapsedSec: Double, heldSpeedMps: Double, gnssSpeedMps: Double?): Boolean {
+        val validInputs = elapsedSec >= BRAKING_FREEZE_MIN_SEC && gnssSpeedMps != null &&
+            heldSpeedMps.isFinite() && heldSpeedMps > SPEED_ZERO_THRESHOLD_MPS
+        return validInputs && gnssSpeedMps!! < heldSpeedMps - BRAKING_GNSS_MARGIN_MPS &&
+            gnssSpeedMps <= heldSpeedMps * BRAKING_GNSS_RATIO
     }
 
     private fun sanitizeSegmentWithoutDistance(

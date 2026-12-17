@@ -3944,4 +3944,157 @@ class ErtsPostWorkoutRecomputerTest {
         EquipmentDbHelper.resetForTesting()
         ActiveDevicesDbHelper.resetForTesting()
     }
+
+    @Tst("TST-FIL-091.4")
+    @Test
+    fun testErtsRecomputer_20261216DualWheelThreeStopRide_eliminatesOvershootAndPreservesRawColumns_tstFil091_4() = runBlocking {
+        val fixtureStream = javaClass.getResourceAsStream("/fixtures/att10630_2026-12-16_060629_compact.csv.gz")
+        assertNotNull("Fixture att10630_2026-12-16_060629_compact.csv.gz must exist on test classpath", fixtureStream)
+        val lines = java.io.BufferedReader(
+            java.io.InputStreamReader(java.util.zip.GZIPInputStream(fixtureStream!!))
+        ).use { it.readLines() }.drop(1)
+        assertEquals("Compact fixture must contain all 341 ride rows", 341, lines.size)
+
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+        val devMgr = com.atrainingtracker.banalservice.database.DevicesDatabaseManager.getInstance(context)
+        val devDb = devMgr.database
+        for (devName in listOf("endurance front", "endurance rear")) {
+            devDb.insert(
+                com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICES,
+                null,
+                ContentValues().apply {
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.DEVICE_TYPE, com.atrainingtracker.banalservice.devices.DeviceType.BIKE_SPEED.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PROTOCOL, com.atrainingtracker.banalservice.Protocol.BLUETOOTH_LE.name)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.NAME, devName)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.CALIBRATION_FACTOR, 2.136)
+                    put(com.atrainingtracker.banalservice.database.DevicesDatabaseManager.DevicesDbHelper.PAIRED, 1)
+                }
+            )
+        }
+
+        val baseFileName = "2026-12-16_060629"
+        val summariesDb = summariesDbManager.database
+        val workoutId = summariesDb.insertOrThrow(
+            WorkoutSummaries.TABLE,
+            null,
+            ContentValues().apply {
+                put(WorkoutSummaries.FILE_BASE_NAME, baseFileName)
+                put(WorkoutSummaries.TIME_START, "2026-12-16 06:06:29")
+                put(WorkoutSummaries.TIME_TOTAL_s, 568.0)
+                put(WorkoutSummaries.TIME_ACTIVE_s, 341.0)
+                put(WorkoutSummaries.SPORT_ID, 2L)
+                put(WorkoutSummaries.B_SPORT, BSportType.BIKE.name)
+            }
+        )
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE,
+                SensorType.LATITUDE, SensorType.LONGITUDE, SensorType.SPEED_mps, SensorType.PACE_spm,
+                SensorType.DISTANCE_m, SensorType.DISTANCE_m_LAP, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        val extraCols = listOf(
+            "LATITUDE (GPS)", "LONGITUDE (GPS)", "SPEED_mps (GPS)", "BEARING (GPS)", "ACCURACY (GPS)", "DISTANCE_m (GPS)",
+            "SPEED_mps (endurance front)", "DISTANCE_m (endurance front)",
+            "SPEED_mps (endurance rear)", "DISTANCE_m (endurance rear)"
+        )
+        for (c in extraCols) samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"$c\" REAL")
+
+        val baseTimeMs = 1_797_401_189_000L
+        val fmt = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val origFrontDists = DoubleArray(lines.size) { Double.NaN }
+        val origRearDists = DoubleArray(lines.size) { Double.NaN }
+
+        samplesDb.beginTransaction()
+        try {
+            lines.forEachIndexed { idx, line ->
+                val p = line.split(',')
+                val ttSec = p[0].toDouble()
+                val taSec = p[1].toDouble()
+                val lat = p[2].toDouble()
+                val lon = p[3].toDouble()
+                val acc = p[4].toDouble()
+                val gSpd = p[5].toDouble()
+                val gBrg = p[6].toDouble()
+                val gDist = p[7].toDouble()
+                val wfSpd = p[8].toDoubleOrNull()
+                val wfDist = p[9].toDoubleOrNull()
+                val wrSpd = p[10].toDoubleOrNull()
+                val wrDist = p[11].toDoubleOrNull()
+                if (wfDist != null) origFrontDists[idx] = wfDist
+                if (wrDist != null) origRearDists[idx] = wrDist
+
+                samplesDb.insertOrThrow(
+                    tableName,
+                    null,
+                    ContentValues().apply {
+                        put(WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper.TIME, fmt.format(Date(baseTimeMs + (ttSec * 1_000.0).toLong())))
+                        put(SensorType.TIME_TOTAL.name, ttSec.toLong())
+                        put(SensorType.TIME_ACTIVE.name, taSec.toLong())
+                        put(SensorType.LATITUDE.name, lat)
+                        put(SensorType.LONGITUDE.name, lon)
+                        put(SensorType.SPEED_mps.name, gSpd)
+                        put(SensorType.PACE_spm.name, if (gSpd > 0.1) 1.0 / gSpd else 0.0)
+                        put(SensorType.DISTANCE_m.name, gDist)
+                        put(SensorType.DISTANCE_m_LAP.name, gDist)
+                        put(SensorType.BEARING.name, gBrg)
+                        put(SensorType.ACCURACY.name, acc)
+                        put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                        put("\"LATITUDE (GPS)\"", lat)
+                        put("\"LONGITUDE (GPS)\"", lon)
+                        put("\"SPEED_mps (GPS)\"", gSpd)
+                        put("\"BEARING (GPS)\"", gBrg)
+                        put("\"ACCURACY (GPS)\"", acc)
+                        put("\"DISTANCE_m (GPS)\"", gDist)
+                        if (wfSpd != null) put("\"SPEED_mps (endurance front)\"", wfSpd)
+                        if (wfDist != null) put("\"DISTANCE_m (endurance front)\"", wfDist)
+                        if (wrSpd != null) put("\"SPEED_mps (endurance rear)\"", wrSpd)
+                        if (wrDist != null) put("\"DISTANCE_m (endurance rear)\"", wrDist)
+                    }
+                )
+            }
+            samplesDb.setTransactionSuccessful()
+        } finally {
+            samplesDb.endTransaction()
+        }
+
+        val recomputed = ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId)
+        assertTrue("ErtsPostWorkoutRecomputer must succeed on 2026-12-16_060629", recomputed)
+
+        var finalDistM = 0.0
+        var nonFiniteCount = 0
+        samplesDb.query(
+            tableName,
+            arrayOf(SensorType.SPEED_mps.name, SensorType.DISTANCE_m.name, "\"DISTANCE_m (endurance front)\"", "\"DISTANCE_m (endurance rear)\""),
+            null, null, null, null, "_id ASC"
+        ).use { c ->
+            var idx = 0
+            while (c.moveToNext()) {
+                val spd = c.getDouble(0)
+                val dist = c.getDouble(1)
+                if (!spd.isFinite() || !dist.isFinite()) nonFiniteCount++
+                finalDistM = dist
+                if (origFrontDists[idx].isFinite()) {
+                    assertEquals("Raw DISTANCE_m (endurance front) must stay byte-immutable", origFrontDists[idx], c.getDouble(2), 0.0)
+                }
+                if (origRearDists[idx].isFinite()) {
+                    assertEquals("Raw DISTANCE_m (endurance rear) must stay byte-immutable", origRearDists[idx], c.getDouble(3), 0.0)
+                }
+                idx++
+            }
+            assertEquals(341, idx)
+        }
+        println("ATT-10630_ERTS_060629: DISTANCE_m=${"%.2f".format(Locale.US, finalDistM)} m (ref=1916.0 m)")
+        assertEquals("Zero non-finite ERTS values allowed", 0, nonFiniteCount)
+        assertTrue(
+            "Post-workout ERTS DISTANCE_m on 2026-12-16_060629 must land in 1906..1926 m (was $finalDistM m)",
+            finalDistM in 1_906.0..1_926.0
+        )
+
+        com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
+    }
 }

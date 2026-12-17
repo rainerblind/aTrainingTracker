@@ -123,10 +123,10 @@ class AttFusedDeviceTest {
     }
 
     private fun createMutableMockLocation(
-        initLat: Double, initLon: Double, initSpd: Float, initAcc: Float, monoMs: Long
+        initLat: Double, initLon: Double, initSpd: Float, initAcc: Float, monoMs: Long, initBrg: Float = 0f
     ): Location {
         val degLat = 1.0 / 111_111.0
-        var cLat = initLat; var cLon = initLon; var cSpd = initSpd; var cAcc = initAcc; var cBrg = 0f
+        var cLat = initLat; var cLon = initLon; var cSpd = initSpd; var cAcc = initAcc; var cBrg = initBrg
         var cTime = fakeWallMs + monoMs; var cElapsedNs = monoMs * 1_000_000L
         return mockk<Location>(relaxed = true) {
             every { latitude } answers { cLat }
@@ -2418,6 +2418,228 @@ class AttFusedDeviceTest {
                 "Live window distance must stay within 18 m of true ~157 m (was $windowDistM m vs $expectedWindowDistM m)",
                 kotlin.math.abs(windowDistM - expectedWindowDistM) <= 18.0
             )
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    @Test
+    @Tst("TST-FIL-091.2")
+    fun testLiveBrakingPostGnssUpperBound_50HzClamping_walkingExempt_steadyTunnel_and060629DualWheelReplay_tstFil091_2() {
+        every { mockDevicesDb.hasPairedWheelSpeedSensor() } returns true
+        val device = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+        try {
+            val ctrl = device.horizontalController
+            val distSensor = device.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+            val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+            val baseLat = 48.65675; val baseLon = 9.05433
+
+            // Part A: Post-GNSS applySpeedUpperBound ordering + 50-Hz fresh-GNSS braking clamping
+            // Cruise at 4.0 m/s for 5 s, then freeze wheel distance while GNSS lags 2.0 -> 1.29 -> 1.02 -> 0.67 m/s
+            var northM = 0.0
+            for (s in 0..4) {
+                val tMs = 10_000L + s * 1_000L
+                northM = s * 4.0
+                device.onWheelDistance(101L, northM, tMs)
+                device.onWheelMeasurement(101L, 4.0, 0.05, tMs)
+                device.onLocationChanged(createMutableMockLocation(baseLat + northM * degLat, baseLon, 4.0f, 5.0f, tMs))
+            }
+            // At t = 15_000L (1.0 s flat wheel at 4.0 m/s), GNSS drops to 1.29 m/s:
+            // computeBrakingUpperBoundSpeed(1.0, 4.0, 2.105) = 0.0 -> post-GNSS clamp MUST keep fused speed <= 0.15 m/s!
+            device.onWheelDistance(101L, northM, 15_000L)
+            device.onLocationChanged(createMutableMockLocation(baseLat + (northM + 0.5) * degLat, baseLon, 1.29f, 5.0f, 15_000L))
+            assertTrue(
+                "Post-GNSS applySpeedUpperBound must prevent lagging 1.29 m/s GNSS pull-up (was ${device.horizontalEkf.speedMps})",
+                device.horizontalEkf.speedMps <= 0.25
+            )
+            // Follow-up lagging GNSS 1.02 and 0.67 m/s also stay clamped near 0.0
+            device.onLocationChanged(createMutableMockLocation(baseLat + (northM + 0.6) * degLat, baseLon, 1.02f, 5.0f, 16_000L))
+            assertTrue("Lagging 1.02 m/s GNSS must stay clamped (was ${device.horizontalEkf.speedMps})", device.horizontalEkf.speedMps <= 0.25)
+            device.onLocationChanged(createMutableMockLocation(baseLat + (northM + 0.7) * degLat, baseLon, 0.67f, 5.0f, 17_000L))
+            assertTrue("Lagging 0.67 m/s GNSS must stay clamped (was ${device.horizontalEkf.speedMps})", device.horizontalEkf.speedMps <= 0.25)
+
+            // Part B: 50-Hz gyro prediction activates fresh-GNSS braking clamp immediately at elapsed >= 1.0 s between GNSS ticks
+            ctrl.reset()
+            for (s in 0..3) {
+                val tMs = 30_000L + s * 1_000L
+                device.onWheelDistance(101L, s * 4.0, tMs)
+                device.onWheelMeasurement(101L, 4.0, 0.05, tMs)
+                device.onLocationChanged(createMutableMockLocation(baseLat + (s * 4.0) * degLat, baseLon, 4.0f, 5.0f, tMs))
+            }
+            // At t = 33_800L (0.8 s flat), GNSS drops to 1.5 m/s (fresh trusted, age = 0 ms, not yet >= 1.0 s)
+            device.onLocationChanged(createMutableMockLocation(baseLat + 13.5 * degLat, baseLon, 1.5f, 5.0f, 33_800L))
+            // Seed gyro clock at 33_980L, then fire 50-Hz gyro tick at 34_020L (elapsed = 1.02 s >= 1.0 s!)
+            ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), 33_980L * 1_000_000L, 33_980L)
+            ctrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), 34_020L * 1_000_000L, 34_020L)
+            assertTrue(
+                "50-Hz gyro step with fresh GNSS at elapsed=1.02 s must apply braking upper bound (was ${device.horizontalEkf.speedMps})",
+                device.horizontalEkf.speedMps <= 0.35
+            )
+
+            // Part B2: Invalid GNSS accuracy (acc = 0.0f) MUST NOT trigger open-sky braking speed upper bound
+            ctrl.reset()
+            for (s in 0..3) {
+                val tMs = 40_000L + s * 1_000L
+                device.onWheelDistance(101L, s * 5.0, tMs)
+                device.onWheelMeasurement(101L, 5.0, 0.05, tMs)
+                device.onLocationChanged(createMutableMockLocation(baseLat + (s * 5.0) * degLat, baseLon, 5.0f, 5.0f, tMs))
+            }
+            // Fresh wheel still moving at 5.0 m/s; spurious GNSS packet with acc = 0.0f & speed = 0.5f arrives
+            device.onWheelDistance(101L, 20.0, 44_000L)
+            device.onWheelMeasurement(101L, 5.0, 0.05, 44_000L)
+            device.onLocationChanged(createMutableMockLocation(baseLat + 20.0 * degLat, baseLon, 0.5f, 0.0f, 44_000L))
+            assertTrue(
+                "Invalid GNSS acc=0.0f must NOT trigger tight braking upper bound (was ${device.horizontalEkf.speedMps})",
+                device.horizontalEkf.speedMps >= 4.5
+            )
+
+            // Part C: WALKING_TRANSITION is exempt from wheel upper-bound clamping (dismount walking preserved)
+            ctrl.reset()
+            var wMs = 50_000L
+            for (sec in 0..16) {
+                for (k in 0 until 50) {
+                    wMs += 20L; fakeMonoMs = wMs
+                    val tSec = wMs / 1_000.0
+                    val stepOsc = 2.2 * kotlin.math.sin(2.0 * kotlin.math.PI * 1.6 * tSec)
+                    ctrl.ingestAccelerometer(floatArrayOf(0.15f, (0.93 * 9.81 + 0.93 * stepOsc).toFloat(), (0.37 * 9.81 + 0.37 * stepOsc).toFloat()), wMs)
+                    ctrl.ingestGyroEvent(floatArrayOf((2.0 * kotlin.math.cos(2.0 * kotlin.math.PI * 0.8 * tSec)).toFloat(), 0f, 0.05f), wMs * 1_000_000L, wMs)
+                }
+                device.onLocationChanged(createMutableMockLocation(baseLat + (sec * 1.2) * degLat, baseLon, 1.2f, 4.5f, wMs))
+            }
+            assertEquals(
+                "Authentic pocket walking must classify into WALKING_TRANSITION",
+                com.atrainingtracker.banalservice.odometry.PhoneCarriageMode.WALKING_TRANSITION,
+                ctrl.currentCarriageMode
+            )
+            // Arm wheel at 3.0 m/s then let it freeze >= 2 s while athlete keeps walking at 1.2 m/s
+            device.onWheelDistance(101L, 50.0, wMs)
+            device.onWheelMeasurement(101L, 3.0, 0.05, wMs)
+            for (s in 1..3) {
+                wMs += 1_000L; fakeMonoMs = wMs
+                device.onLocationChanged(createMutableMockLocation(baseLat + ((16 + s) * 1.2) * degLat, baseLon, 1.2f, 4.5f, wMs))
+            }
+            assertTrue(
+                "WALKING_TRANSITION must remain unclamped by stale wheel upper bound (was ${device.horizontalEkf.speedMps})",
+                device.horizontalEkf.speedMps >= 0.9
+            )
+
+            // Part D: Steady-state riding (40 s) + 30 s GNSS-less tunnel <= 0.3% error
+            val steadyDev = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+            try {
+                val steadyDist = steadyDev.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+                val steadyCtrl = steadyDev.horizontalController
+                val vSteady = 5.0
+                var distAtWarmupEnd = 0.0
+                for (s in 0..75) {
+                    val tMs = 100_000L + s * 1_000L
+                    val dM = s * vSteady
+                    steadyDev.onWheelDistance(101L, dM, tMs)
+                    steadyDev.onWheelMeasurement(101L, vSteady, 0.05, tMs)
+                    if (s <= 45 || s == 75) {
+                        steadyDev.onLocationChanged(
+                            createMutableMockLocation(baseLat + dM * degLat, baseLon, vSteady.toFloat(), 5.0f, tMs)
+                        )
+                    }
+                    if (s == 5) distAtWarmupEnd = (steadyDist.value as? Number)?.toDouble() ?: 0.0
+                    if (s < 75) {
+                        for (step in 1..49) {
+                            val stepMs = tMs + step * 20L
+                            steadyCtrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), stepMs * 1_000_000L, stepMs)
+                        }
+                    }
+                }
+                val totalSteadyDist = ((steadyDist.value as? Number)?.toDouble() ?: 0.0) - distAtWarmupEnd
+                val expectedSteady = 70.0 * vSteady
+                val relErr = kotlin.math.abs(totalSteadyDist - expectedSteady) / expectedSteady
+                assertTrue("Steady + 30 s tunnel distance must be finite", totalSteadyDist.isFinite())
+                assertTrue(
+                    "Steady + 30 s tunnel error must be <= 0.3% (got $totalSteadyDist m vs $expectedSteady m, err=${relErr * 100}%)",
+                    relErr <= 0.003
+                )
+            } finally {
+                steadyDev.shutDown()
+            }
+
+            // Part E: Full 2026-12-16_060629 dual-wheel 3-stop live replay via AttFusedDevice (AC-2: 1,906..1,926 m)
+            val fixtureStream = javaClass.getResourceAsStream("/fixtures/att10630_2026-12-16_060629_compact.csv.gz")
+            assertNotNull("Compact fixture att10630_2026-12-16_060629_compact.csv.gz must exist on test classpath", fixtureStream)
+            val lines = java.io.BufferedReader(
+                java.io.InputStreamReader(java.util.zip.GZIPInputStream(fixtureStream!!))
+            ).use { it.readLines() }.drop(1)
+            val replayDev = AttFusedDevice(mockContext, mockSensorManager, autoStartScheduler = false)
+            try {
+                val replayDistSensor = replayDev.sensors.first { it.sensorType == SensorType.DISTANCE_m }
+                val replayCtrl = replayDev.horizontalController
+                var prevTtSec = -1.0
+                var prevTaSec = -1.0
+                var prevLiveDist = 0.0
+                var normalDelta = 0.0; var pauseDelta = 0.0
+                var stop1Delta = 0.0; var stop2Delta = 0.0; var stop3Delta = 0.0
+                lines.forEachIndexed { idx, line ->
+                    val p = line.split(',')
+                    if (p.size < 12) return@forEachIndexed
+                    val rowNum = idx + 1
+                    val ttSec = p[0].toDouble()
+                    val taSec = p[1].toDouble()
+                    val tMs = 200_000L + (ttSec * 1_000.0).toLong()
+                    val lat = p[2].toDouble()
+                    val lon = p[3].toDouble()
+                    val acc = p[4].toFloat()
+                    val gSpd = p[5].toFloat()
+                    val gBrg = p[6].toFloatOrNull() ?: 0f
+                    val wfSpd = p[8].toDoubleOrNull()
+                    val wfDist = p[9].toDoubleOrNull()
+                    val wrSpd = p[10].toDoubleOrNull()
+                    val wrDist = p[11].toDoubleOrNull()
+
+                    val isPauseJump = prevTtSec >= 0.0 && (ttSec - prevTtSec > 2.5 || taSec - prevTaSec < 0.5)
+                    if (isPauseJump) {
+                        replayCtrl.onPauseResumed()
+                    } else if (prevTtSec >= 0.0) {
+                        val prevMs = 200_000L + (prevTtSec * 1_000.0).toLong()
+                        var tickMs = prevMs + 20L
+                        while (tickMs < tMs) {
+                            replayCtrl.ingestGyroEvent(floatArrayOf(0f, 0f, 0f), tickMs * 1_000_000L, tickMs)
+                            tickMs += 20L
+                        }
+                    }
+                    if (wfDist != null) replayDev.onWheelDistance(101L, wfDist, tMs)
+                    if (wfSpd != null) replayDev.onWheelMeasurement(101L, wfSpd, 0.05, tMs)
+                    if (wrDist != null) replayDev.onWheelDistance(202L, wrDist, tMs)
+                    if (wrSpd != null) replayDev.onWheelMeasurement(202L, wrSpd, 0.05, tMs)
+                    replayDev.onLocationChanged(createMutableMockLocation(lat, lon, gSpd, acc, tMs, gBrg))
+                    val curDist = (replayDistSensor.value as? Number)?.toDouble() ?: 0.0
+                    val dd = curDist - prevLiveDist
+                    when {
+                        isPauseJump -> pauseDelta += dd
+                        rowNum in 164..169 -> stop1Delta += dd
+                        rowNum in 215..221 -> stop2Delta += dd
+                        rowNum in 334..341 -> stop3Delta += dd
+                        else -> normalDelta += dd
+                    }
+                    prevLiveDist = curDist
+                    assertTrue("Live fused speed must be finite at tt=$ttSec", replayDev.horizontalEkf.speedMps.isFinite())
+                    prevTtSec = ttSec
+                    prevTaSec = taSec
+                }
+                val liveTotalM = (replayDistSensor.value as? Number)?.toDouble() ?: 0.0
+                println(
+                    "ATT-10630_LIVE_060629: total=${"%.2f".format(java.util.Locale.US, liveTotalM)} " +
+                        "normal=${"%.2f".format(java.util.Locale.US, normalDelta)} " +
+                        "pause=${"%.2f".format(java.util.Locale.US, pauseDelta)} " +
+                        "s1=${"%.2f".format(java.util.Locale.US, stop1Delta)} " +
+                        "s2=${"%.2f".format(java.util.Locale.US, stop2Delta)} " +
+                        "s3=${"%.2f".format(java.util.Locale.US, stop3Delta)} (ref=1916.0 m)"
+                )
+                assertTrue("Live DISTANCE_m_att_fused must be finite", liveTotalM.isFinite())
+                assertTrue(
+                    "Live DISTANCE_m_att_fused on 2026-12-16_060629 must land in 1906..1926 m (was $liveTotalM m)",
+                    liveTotalM in 1_906.0..1_926.0
+                )
+            } finally {
+                every { TrainingApplication.isPaused() } returns false
+                replayDev.shutDown()
+            }
         } finally {
             device.shutDown()
         }

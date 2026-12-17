@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.29  
+**Version**: 1.0.31  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 11
+**Total Tests**: 12
 
 ---
 
@@ -236,6 +236,25 @@
 
 ---
 
+### TST-FIL-091: **Live `ATT Fused` & Post-Workout ERTS Braking-Stop Wheel-Plateau Clamping and Distance Conservation Verification Suite (`ATT-10630`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10630` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-FIL-091` (`REQ-FIL-091.1`–`REQ-FIL-091.4`)
+- **Component**: `WheelSpeedFreshnessTracker.kt`, `ErtsWheelSpeedSanitizer.kt`, `AttFusedHorizontalController.kt`, `ExtendedRtsOdometrySmoother.kt`, `OfflineTelemetryReplayHarness.kt`
+- **Test Methods (`@Tst("TST-FIL-091.*")`)**:
+  - `WheelSpeedFreshnessTrackerTest#testBrakingUpperBound_gnssCorroboratedFreeze_staggeredDualWheel_andDropoutClimbPreservation_tstFil091_1`
+  - `AttFusedDeviceTest#testLiveBrakingPostGnssUpperBound_50HzClamping_walkingExempt_steadyTunnel_and060629DualWheelReplay_tstFil091_2`
+  - `WheelSpeedFreshnessTrackerTest#testErtsSanitizer_wholeRunAtEndZeroing_andGnssIndependentPreStopBrakingRampConservation_tstFil091_3`
+  - `ExtendedRtsOdometrySmootherTest#testErtsSustainedDismountGuard_blocksShortBrakingTails_andPreservesSustainedOrWalkingTransition_tstFil091_3`
+  - `ErtsPostWorkoutRecomputerTest#testErtsRecomputer_20261216DualWheelThreeStopRide_eliminatesOvershootAndPreservesRawColumns_tstFil091_4`
+  - `OfflineTelemetryReplayHarnessTest#replay_brakingStopPlateauParity_steadyTunnelPreservation_andArchivedCyclingCorpusBounds_tstFil091_4`
+- **Test Description**:
+  1. *Live GNSS-Corroborated Braking-Freeze, Constant-Deceleration Bound & Staggered Dual-Wheel Detection (`TST-FIL-091.1` — `WheelSpeedFreshnessTrackerTest`)*: Verify `computeBrakingUpperBoundSpeed(elapsedSec, heldSpeedMps, cM)` enforces `min(C/t, max(0, 2C/t - v_held))` snapped to `0.0 m/s` at `<= 0.50 m/s` with non-finite/non-positive guards; verify braking-freeze activation at `elapsed >= 1.0 s` when finite `gnssSpeedMps < v_held - 0.25 && gnssSpeedMps <= 0.82 * v_held` clamping `physicalUpperBoundSpeedMps` to `min(decelBound, gnssSpeedMps)`; verify `hasAnyBrakingFrozenWheel` exposes staggered dual-wheel freezes (`rows 166`, `218`) while keeping single-wheel sensor dropout (`gnss ≈ healthy sibling wheel`), GNSS-absent (`Double.NaN`) tunnels, and `0.8 m/s` slow climbs bit-exact (`TST-FIL-070.1`).
+  2. *Live Post-GNSS Upper-Bound Ordering, 50-Hz Fresh-GNSS Clamping & Braking Variance (`TST-FIL-091.2` — `AttFusedDeviceTest`)*: Verify `AttFusedHorizontalController` applies `ekf.applySpeedUpperBound()` strictly **after** `ekf.updateSpeed(gpsSpeed, ...)` (so lagging `1.29 / 1.02 / 0.67 m/s` GNSS Doppler cannot pull `ekf.speedMps` back above `vMax`), evaluates fresh GNSS at both 1 Hz and 50 Hz gyro steps, inflates lagging wheel variance (`0.80`) with Huber-bypassed open-sky GNSS braking (`0.16`) during corroborated deceleration, leaves `WALKING_TRANSITION` dismount walking unclamped, and preserves steady-state and GNSS-less tunnel dead-reckoning (`<= 0.3%` error).
+  3. *Post-Workout ERTS Whole-Run `atEnd` Zeroing, Pre-Stop Braking-Ramp Conservation & Sustained-Dismount Guard (`TST-FIL-091.3` — `WheelSpeedFreshnessTrackerTest`, `ExtendedRtsOdometrySmootherTest`)*: Verify `ErtsWheelSpeedSanitizer.sanitize()` zeros the entire flat run `[i, j)` when `atEnd` confirms a stop at `j - 1` (eliminating `rows 167/218/219` `+8.46 m` leak while keeping short moving-end runs intact), conserves pre-stop braking-ramp wheel distance (`integ > ddActual + 0.5 * C` scaled by `ddActual / integ`) identically with or without GNSS while leaving steady pedaling and 60 s tunnels (`0.00%` drift) untouched, and verify `ExtendedRtsOdometrySmoother` blocks `1–2 s` braking-tail `dismountOverride` (`rows 168, 339, 340`) while preserving `>= 4`-sample (`>= 3.0 s`) and `WALKING_TRANSITION` dismount walking (`TST-FIL-070.3`).
+  4. *Full `2026-12-16_060629` Dual-Wheel Stop-and-Go Parity, Corpus `#31`/`#38` & Governance Contracts (`TST-FIL-091.4` — `ErtsPostWorkoutRecomputerTest`, `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Verify full `2026-12-16_060629` 3-stop dual-wheel + GNSS + IMU ride replay achieves `DISTANCE_m_att_fused` and post-workout ERTS `DISTANCE_m` both within `±0.5%` (`±10 m`, `1,906..1,926 m`) of `~1,916 m` cumulative wheel distance, steady-state & tunnel error `<= 0.3%`, `0` NaN/Infinity, archived `#31` (`2026-12-02_060348`) & `#38` (`2026-12-14_060603`) bounds green, LoC ceilings (`<= 1,500`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0`), and synced `fusion_ekf.md` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -270,3 +289,5 @@
 | `1.0.27` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Promoted `TST-FIL-090` (`.1`–`.3`) to `[Verified]` with grounded `WorldYawRateLatchIntegrator.kt` and `4` passing `@Tst("TST-FIL-090.*")` methods across `WorldYawRateLatchIntegratorTest`, `ExtendedRtsOdometrySmootherTest`, and `OfflineTelemetryReplayHarnessTest` (`2026-12-12_135458`: `erts=8,971.8 m` / `live=8,897.2 m`; `2026-12-14_164520`: `erts=8,993.8 m` / `live=8,903.7 m`; `#47`: `erts=5,337.0 m` / `live=5,412.0 m`; `173436`: `erts=7,616.3 m` / `live=7,613.8 m`; `#31`: `erts=1,990.3 m` / `live=1,949.6 m`; `:app:detekt` `0`), plus `AttFusedDeviceTest` and contract suites, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10566/`; `N/A - 0 string changes`). |
 | `1.0.28` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Added `[Planned]` `TST-TRK-106` (`.1`–`.6`, symmetric with `REQ-TRK-106`, `8` planned `@Tst("TST-TRK-106.*")` test methods + adjacent segment/UI regression suites) for `LiveSegmentsRepository` and `TimeFormatter.formatSignedDelta()` hardening (`N/A - 0 string changes`). |
 | `1.0.29` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Promoted `TST-TRK-106` (`.1`–`.6`) to `[Verified]` with `8` passing `@Tst("TST-TRK-106.*")` methods (`137/137 PASS` across 23 Tier-1 unit/contract suites incl. `LiveSegmentsRepositoryHardeningTest` `5/5`, `LiveSegmentsRepositoryTest` `16/16`, `LiveSegmentsRepositoryImmutabilityTest` `2/2`, `LiveSegmentsRepositoryConcurrencyTest` `1/1`, `LiveSegmentsRepositoryContractTest` `1/1`, `TimeFormatterTest` `3/3`, `LiveSegmentSortingTest` `5/5`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `LiveSegmentSheet*Test` `14/14`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10249/`; `N/A - 0 string changes`). |
+| `1.0.30` | 2026-12-16 | Lane 3 Author (`ATT-10630`, `--as agent1`) | `ATT-10630` | Added `[Planned]` `TST-FIL-091` (`.1`–`.4`, symmetric with `REQ-FIL-091`, `5` planned `@Tst("TST-FIL-091.*")` methods + existing `TST-FIL-070`/`076`/`081` & `#31`/`#38` corpus/contract suites) for live `ATT Fused` and post-workout ERTS braking-stop wheel-plateau clamping and distance conservation (`N/A - 0 string changes`). |
+| `1.0.31` | 2026-12-17 | Lane 2 Author (`ATT-10630`, `--as agent1`) | `ATT-10630` | Promoted `TST-FIL-091` (`.1`–`.4`) to `[Verified]` with `6` passing `@Tst("TST-FIL-091.*")` methods across `WheelSpeedFreshnessTrackerTest` (`6/6`), `AttFusedDeviceTest` (`32/32`), `ExtendedRtsOdometrySmootherTest` (`34/34`), `ErtsPostWorkoutRecomputerTest` (`34/34`), and `OfflineTelemetryReplayHarnessTest` (`2026-12-16_060629`: live `DISTANCE_m_att_fused = 1,922.65 m` / ERTS `DISTANCE_m = 1,924.05 m` vs `1,916.0 m` mean wheel distance; `#31`: `live = 1,926.9 m`, `erts = 1,981.1 m`; `#38`: `live = 1,934.0 m`, `erts = 1,974.3 m`; steady+tunnel `<= 0.3%`) + contract suites (`16/16`, `3/3`, `3/3`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10630/`; `N/A - 0 string changes`). |
