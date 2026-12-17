@@ -25,6 +25,7 @@ import android.location.Location
 import android.os.Build
 import android.os.SystemClock
 import com.atrainingtracker.BuildConfig
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
 import kotlinx.coroutines.CancellationException
@@ -73,13 +74,15 @@ import kotlin.math.sqrt
  */
 class SmartphoneRawTelemetryRecorder(
     private val targetFile: File,
-    private val metadata: PhoneRawMetadata,
+    metadata: PhoneRawMetadata,
     private val resumeExisting: Boolean = false,
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val channelCapacity: Int = CHANNEL_CAPACITY,
     private val onBeforeDrainRow: (() -> Unit)? = null,
     val fileBaseName: String = targetFile.name.removeSuffix(SIDECAR_EXTENSION)
 ) {
+    @Volatile
+    private var currentMetadata: PhoneRawMetadata = metadata
     private val tempFile = File(targetFile.parentFile, "${targetFile.name}$TMP_EXTENSION")
     private val droppedFrameCount = AtomicLong(0L)
     private val writtenRowCount = AtomicLong(0L)
@@ -154,6 +157,7 @@ class SmartphoneRawTelemetryRecorder(
         var gzipOut: GZIPOutputStream? = null
         var writer: BufferedWriter? = null
         var opened = false
+        var initialWrittenMetadata: PhoneRawMetadata? = null
         var rowsSinceFlush = 0
         var lastFlushMs = System.currentTimeMillis()
         val lineBuilder = StringBuilder(128)
@@ -175,10 +179,13 @@ class SmartphoneRawTelemetryRecorder(
                 val gOut = GZIPOutputStream(FileOutputStream(tempFile), true)
                 val bw = BufferedWriter(OutputStreamWriter(gOut, StandardCharsets.UTF_8))
                 if (salvageFile != null) {
-                    val result = PhoneRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, metadata)
+                    val result = PhoneRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, currentMetadata)
                     writtenRowCount.addAndGet(result.salvagedRowCount)
+                    initialWrittenMetadata = result.metadata
                 } else {
-                    PhoneRawSidecarRecovery.writeHeader(bw, metadata)
+                    val snapshot = currentMetadata
+                    PhoneRawSidecarRecovery.writeHeader(bw, snapshot)
+                    initialWrittenMetadata = snapshot
                 }
                 bw.flush()
                 gzipOut = gOut
@@ -231,12 +238,46 @@ class SmartphoneRawTelemetryRecorder(
             } catch (_: IOException) {
             }
 
-            if (writtenRowCount.get() > 0L && tempFile.exists() && tempFile.length() > 0L) {
-                RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
-            } else {
-                if (tempFile.exists()) tempFile.delete()
+            finalizeTempFile(initialWrittenMetadata)
+        }
+    }
+
+    private fun finalizeTempFile(initialWrittenMetadata: PhoneRawMetadata?) {
+        if (writtenRowCount.get() <= 0L || !tempFile.exists() || tempFile.length() <= 0L) {
+            if (tempFile.exists()) tempFile.delete()
+            return
+        }
+        val finalMeta = currentMetadata
+        if (finalMeta != initialWrittenMetadata) {
+            val stagingFile = File(targetFile.parentFile, "${targetFile.name}$RECOVERED_TMP_EXTENSION")
+            val rewritten = RawSidecarAtomicFileMover.rewriteWithSingleHeader(
+                sourceFile = tempFile,
+                stagingFile = stagingFile,
+                targetFile = targetFile,
+                headerLine = finalMeta.toHeaderLine(),
+                metadataPrefix = PhoneRawMetadata.METADATA_PREFIX,
+                csvHeaderPrefix = PhoneRawTelemetryRow.CSV_HEADER,
+                defaultCsvHeaderLine = PhoneRawTelemetryRow.CSV_HEADER
+            )
+            if (rewritten) {
+                tempFile.delete()
+                return
             }
         }
+        RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
+    }
+
+    internal fun updateMetadataSport(sportId: Long, bSportCode: Int) {
+        val resolvedBSport = resolveBSportTypeName(bSportCode)
+        val base = currentMetadata
+        val nextSportId = if (sportId > 0L) sportId else base.sportId
+        val nextBSport = resolvedBSport.ifBlank { base.bSportType }
+        val nextDbId = sportId.takeIf { it > 0L } ?: base.sportDbId
+        currentMetadata = base.copy(
+            sportId = nextSportId,
+            bSportType = nextBSport,
+            sportDbId = nextDbId
+        )
     }
 
     /**
@@ -299,6 +340,7 @@ class SmartphoneRawTelemetryRecorder(
         const val RAW_SENSOR_DIR = "raw_sensor"
         const val SIDECAR_EXTENSION = ".phone_raw.csv.gz"
         const val TMP_EXTENSION = ".tmp"
+        private const val RECOVERED_TMP_EXTENSION = ".recovered.tmp"
         const val CHANNEL_CAPACITY = 8192
         const val FLUSH_INTERVAL_ROWS = 256
         const val FLUSH_INTERVAL_MS = 5_000L
@@ -523,7 +565,7 @@ class SmartphoneRawTelemetryRecorder(
             resumeExisting: Boolean
         ): SmartphoneRawTelemetryRecorder {
             val rec = SmartphoneRawTelemetryRecorder(
-                targetFile = target, metadata = buildMetadata(sportId),
+                targetFile = target, metadata = buildMetadata(sportId, bSportCode),
                 resumeExisting = resumeExisting, fileBaseName = fileBaseName
             )
             rec.start()
@@ -801,6 +843,7 @@ class SmartphoneRawTelemetryRecorder(
         @JvmOverloads
         fun updateSportState(sportId: Long, bSportCode: Int, epochMs: Long = System.currentTimeMillis()) {
             val rec = activeRecorder ?: return
+            rec.updateMetadataSport(sportId, bSportCode)
             if (sportId != currentSportId || bSportCode != currentBSportCode) {
                 currentSportId = sportId
                 currentBSportCode = bSportCode
@@ -851,7 +894,12 @@ class SmartphoneRawTelemetryRecorder(
             )
         }
 
-        private fun buildMetadata(sportId: Long): PhoneRawMetadata {
+        private fun resolveBSportTypeName(bSportCode: Int): String {
+            val values = BSportType.values()
+            return if (bSportCode in values.indices) values[bSportCode].name else ""
+        }
+
+        private fun buildMetadata(sportId: Long, bSportCode: Int = -1): PhoneRawMetadata {
             val appVer = try {
                 BuildConfig.VERSION_NAME
             } catch (_: Throwable) {
@@ -868,6 +916,8 @@ class SmartphoneRawTelemetryRecorder(
                 appVersion = appVer,
                 deviceModel = model,
                 sportId = sportId,
+                bSportType = resolveBSportTypeName(bSportCode),
+                sportDbId = sportId.takeIf { it > 0L },
                 sessionStartTimeMs = System.currentTimeMillis()
             )
         }

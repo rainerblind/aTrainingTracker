@@ -114,6 +114,8 @@ class AttFusedHorizontalController(
         private const val MOVING_GNSS_THRESHOLD_MPS = 0.25; private const val DEFAULT_GYRO_DT_SEC = 0.02
         private const val MIN_GYRO_DT_SEC = 0.0001; private const val MAX_GYRO_DT_SEC = 0.5
         private const val DOPPLER_HEADING_STD_DEG = 5.0; private const val MIN_ANCHOR_POS_VAR_M2 = 25.0
+        private const val BRAKING_GNSS_FRESH_WINDOW_MS = 2_000L; private const val BRAKING_OPEN_SKY_MAX_ACC_M = 10.0
+        private const val BRAKING_LAG_WHEEL_VARIANCE = 0.80; private const val BRAKING_OPEN_SKY_GNSS_VARIANCE = 0.16
     }
 
     val ekf = UnicycleOdometryEkf(recordSnapshots = false)
@@ -152,6 +154,7 @@ class AttFusedHorizontalController(
     @Volatile private var lastAcceptedWheelMoving: Boolean = false
     @Volatile private var lastTrustedGnssSpeedMps: Double = Double.NaN
     @Volatile private var lastTrustedGnssTimestampMs: Long = Long.MIN_VALUE
+    @Volatile private var lastTrustedGnssAccMeters: Double = Double.POSITIVE_INFINITY
     @Volatile private var lastTrackingMode: TrackingMode? = null
     @Volatile private var stationarySinceMs: Long = Long.MIN_VALUE
     @Volatile private var lastMovingLocationTimestampMs: Long = 0L
@@ -337,6 +340,7 @@ class AttFusedHorizontalController(
         lastRawGnssTimestampMs = inp.timestampMs
         if (inp.hasTrustedGpsSpeed) {
             lastTrustedGnssSpeedMps = inp.gpsSpeed; lastTrustedGnssTimestampMs = inp.timestampMs
+            lastTrustedGnssAccMeters = inp.acc
         }
         pocketWalkingPdr.recordGnssSpeedForZuptVeto(
             inp.acc, inp.hasGpsSpeed, inp.hasTrustedGpsSpeed, inp.gpsSpeed, inp.gnssDispSpeed, inp.timestampMs
@@ -349,7 +353,9 @@ class AttFusedHorizontalController(
             context, location, if (inp.hasGpsSpeed) inp.gpsSpeed else inp.gnssDispSpeed, inp.acc, inp.timestampMs
         )
         com.atrainingtracker.banalservice.tpms.ItpmsLocationBridge.onRawGnssLocation(context, location)
-        val wheelState = wheelFreshnessTracker.evaluateAt(inp.timestampMs, wheelCalibrator.circumferenceMeters)
+        val wheelState = wheelFreshnessTracker.evaluateAt(
+            inp.timestampMs, wheelCalibrator.circumferenceMeters, freshGnssSpeedForBraking(inp.timestampMs)
+        )
         val footPodState = footPodCoordinator.evaluateAt(inp.timestampMs)
         if (wheelState.shouldNotifyClassifierZero) carriageClassifier.ingestWheelSpeed(0.0, inp.timestampMs)
         val activeMode = classifyAndSyncHeadingUnlock(inp.timestampMs, forceClassify = true)
@@ -403,7 +409,7 @@ class AttFusedHorizontalController(
         )
         if (!AttFusedPreferences.isEffectiveWheelActive(context)) return
         val decision = wheelFreshnessTracker.recordSpeed(
-            sensorId, speedMps, monoMs, wheelCalibrator.circumferenceMeters
+            sensorId, speedMps, monoMs, wheelCalibrator.circumferenceMeters, freshGnssSpeedForBraking(monoMs)
         )
         when (decision.action) {
             WheelSpeedFreshnessTracker.SpeedAction.IGNORE -> return
@@ -412,31 +418,30 @@ class AttFusedHorizontalController(
                     carriageClassifier.ingestWheelSpeed(0.0, monoMs)
                     classifyAndSyncHeadingUnlock(monoMs, forceClassify = true)
                 }
-                synchronized(ekf) {
+                if (currentCarriageMode != PhoneCarriageMode.WALKING_TRANSITION) synchronized(ekf) {
                     ekf.applySpeedUpperBound(decision.effectiveSpeedMps, WHEEL_UPPER_BOUND_VARIANCE, monoMs)
                     currentFusedSpeedMps = ekf.speedMps
                 }
                 lastAcceptedWheelMoving = false
             }
             WheelSpeedFreshnessTracker.SpeedAction.ACCEPT -> {
-                val eff = decision.effectiveSpeedMps
-                val wasMoving = lastAcceptedWheelMoving
+                val eff = decision.effectiveSpeedMps; val wasMoving = lastAcceptedWheelMoving
                 lastAcceptedWheelMoving = eff > SPEED_ZERO_THRESHOLD
                 carriageClassifier.ingestWheelSpeed(eff, monoMs)
                 carriageCoordinator.publishInferredSportTelemetry(
                     sportDiscriminator.onSpeedSample(eff, monoMs, isExternalBikeHardware = true), monoMs
                 )
-                classifyAndSyncHeadingUnlock(
-                    monoMs, forceClassify = lastAcceptedWheelMoving != wasMoving
-                )
-                val dismountWalk = eff <= SPEED_ZERO_THRESHOLD && isRecentGnssWalking(monoMs)
-                if (!dismountWalk) {
+                classifyAndSyncHeadingUnlock(monoMs, forceClassify = lastAcceptedWheelMoving != wasMoving)
+                if (!(eff <= SPEED_ZERO_THRESHOLD && isRecentGnssWalking(monoMs))) {
+                    val gnss = freshGnssSpeedForBraking(monoMs, BRAKING_OPEN_SKY_MAX_ACC_M)
+                    val braking = isBrakingWheelUpdate(monoMs, eff, gnss)
+                    val effSpd = if (braking) minOf(eff, gnss) else eff
+                    val effVar = if (braking) max(variance, BRAKING_LAG_WHEEL_VARIANCE) else variance
                     synchronized(ekf) {
-                        ekf.updateSpeed(eff, variance, monoMs)
-                        if (eff > SPEED_ZERO_THRESHOLD) outageZuptApplied = false
-                        currentFusedSpeedMps = ekf.speedMps
+                        ekf.updateSpeed(effSpd, effVar, monoMs); currentFusedSpeedMps = ekf.speedMps
+                        if (effSpd > SPEED_ZERO_THRESHOLD) outageZuptApplied = false
                     }
-                    if (eff > SPEED_ZERO_THRESHOLD) outageZeroSpeedPublished = false
+                    if (effSpd > SPEED_ZERO_THRESHOLD) outageZeroSpeedPublished = false
                 }
                 host.onMarkActive()
             }
@@ -503,15 +508,15 @@ class AttFusedHorizontalController(
     fun reset() {
         refLat = null; refLon = null; hasValidGnssAnchor = false; hasRotationVector = false; lastGyroTimestampNs = 0L
         canopyRecoveryHelper.reset(); coldStartHelper.reset(); attitudeEstimator.reset(); pocketWalkingPdr.reset()
-        directedBaselineEstimator.reset(); kinematicDistanceIntegrator.reset()
-        carriageCoordinator.reset(); timestampNormalizer.reset()
-        wheelFreshnessTracker.reset(); footPodCoordinator.reset()
+        directedBaselineEstimator.reset(); kinematicDistanceIntegrator.reset(); carriageCoordinator.reset()
+        timestampNormalizer.reset(); wheelFreshnessTracker.reset(); footPodCoordinator.reset()
         lastAcceptedWheelMoving = false; lastTrustedGnssSpeedMps = Double.NaN
-        lastTrustedGnssTimestampMs = Long.MIN_VALUE; lastBaroTimestampMsForTest = Long.MIN_VALUE
-        lastTrackingMode = null; stationarySinceMs = Long.MIN_VALUE; lastMovingLocationTimestampMs = 0L
-        lastRawGnssTimestampMs = Long.MIN_VALUE; lastFreshMovingGnssTimestampMs = Long.MIN_VALUE
-        outageZeroSpeedPublished = false; currentFusedSpeedMps = 0.0; lastActiveWriteMs = Long.MIN_VALUE
-        lastCalibLat = null; lastCalibLon = null; lastCalibAlt = null; lastCalibRevolutions = null
+        lastTrustedGnssTimestampMs = Long.MIN_VALUE; lastTrustedGnssAccMeters = Double.POSITIVE_INFINITY
+        lastBaroTimestampMsForTest = Long.MIN_VALUE; lastTrackingMode = null; stationarySinceMs = Long.MIN_VALUE
+        lastMovingLocationTimestampMs = 0L; lastRawGnssTimestampMs = Long.MIN_VALUE
+        lastFreshMovingGnssTimestampMs = Long.MIN_VALUE; outageZeroSpeedPublished = false
+        currentFusedSpeedMps = 0.0; lastActiveWriteMs = Long.MIN_VALUE; lastCalibLat = null; lastCalibLon = null
+        lastCalibAlt = null; lastCalibRevolutions = null
         synchronized(ekf) { ekf.reset(); outageZuptApplied = false }; RadarPoseTrailStore.clear()
     }
 
@@ -577,8 +582,8 @@ class AttFusedHorizontalController(
             wheelState.isAnyWheelFreshlyMoving || footPodMoving, poorAnchorAcc
         )
         recordDistanceAndYawPostStep(
-            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive, baselineEst != null,
-            preResolvedFallback == null, activeMode
+            snap, coldStart, effAcc, timestampMs, isStationary, extSpeedActive,
+            baselineEst != null, preResolvedFallback == null, activeMode, wheelState.hasStaleHeldWheel
         )
         if (!snap.gnssAccepted && (isStationary || snap.fusedSpeed <= SPEED_ZERO_THRESHOLD)) {
             currentFusedSpeedMps = 0.0; host.onPublishStationaryZeroSpeed()
@@ -594,25 +599,27 @@ class AttFusedHorizontalController(
     private fun recordDistanceAndYawPostStep(
         snap: EkfStepSnapshot, coldStart: ColdStartDecision, effAcc: Double, timestampMs: Long,
         isStationary: Boolean, wheelSuppresses6B: Boolean, hasBaselineEst: Boolean,
-        recordPoseTrail: Boolean, activeMode: PhoneCarriageMode
+        recordPoseTrail: Boolean, activeMode: PhoneCarriageMode, hasStaleHeldWheel: Boolean = false
     ) {
         if (recordPoseTrail) RadarPoseTrailStore.recordPose(
             timestampNormalizer.currentMonotonicMs(), snap.fusedEast, snap.fusedNorth,
             snap.fusedHeadingRad, snap.fusedSpeed, host.currentYawRateValue(), activeMode
         )
         val isDistPaused = host.isDistanceAccumulationPaused() || host.isIndoorMode()
+        val wheelZeroStop = snap.fusedSpeed <= SPEED_ZERO_THRESHOLD && hasStaleHeldWheel &&
+            activeMode != PhoneCarriageMode.WALKING_TRANSITION
+        val effStat = isStationary || wheelZeroStop
         val allowCatchUp = snap.gnssAccepted && !coldStart.decouplePositionVelocity &&
             !snap.clusterSnapped && !snap.coldStartAnchorRefined
         kinematicDistanceIntegrator.recordLongitudinalInnovation(
-            snap.dEast, snap.dNorth, snap.fusedHeadingRad, effAcc, isStationary,
+            snap.dEast, snap.dNorth, snap.fusedHeadingRad, effAcc, effStat,
             wheelSuppresses6B, hasBaselineEst, allowCatchUp, isDistPaused
         )
         kinematicDistanceIntegrator.advanceToLocationEpoch(
-            snap.fusedSpeed, timestampMs, isStationary, wheelSuppresses6B, isDistPaused
+            snap.fusedSpeed, timestampMs, effStat, wheelSuppresses6B, isDistPaused
         )
-        carriageCoordinator.latchWorldYawRateForLocationEpoch(timestampMs)
-        currentFusedSpeedMps = snap.fusedSpeed
-        if (isStationary) canopyRecoveryHelper.clearChordAnchor()
+        carriageCoordinator.latchWorldYawRateForLocationEpoch(timestampMs); currentFusedSpeedMps = snap.fusedSpeed
+        if (effStat) canopyRecoveryHelper.clearChordAnchor()
     }
 
     @Suppress("LongParameterList")
@@ -777,15 +784,10 @@ class AttFusedHorizontalController(
         extSpeedActive: Boolean, gnssDispSpeed: Double?, baselineEst: BaselineSpeedEstimate?,
         fallback: CanopyFallbackDecision, canopyChord: CanopyChordResult
     ) {
-        if (wheelState.hasStaleHeldWheel && wheelState.physicalUpperBoundSpeedMps.isFinite()) {
-            ekf.applySpeedUpperBound(wheelState.physicalUpperBoundSpeedMps, WHEEL_UPPER_BOUND_VARIANCE, timestampMs)
-        }
         if (fallback.useFusedPosition && baselineEst == null && fallback.fallbackSpeedMps.isFinite()) {
             ekf.updateSpeed(fallback.fallbackSpeedMps, fallback.fallbackSpeedVariance, timestampMs)
         } else if (hasGpsSpeed) {
-            val bypassHuber = wheelState.hasStaleHeldWheel && gpsSpeed < ekf.speedMps
-            val effDopplerVar = DirectedGnssBaselineEstimator.calibratedDopplerVariance(rawAcc, wheelSuppresses6B)
-            ekf.updateSpeed(gpsSpeed, effDopplerVar, timestampMs, bypassHuber)
+            updateMovingGpsSpeedLocked(rawAcc, timestampMs, gpsSpeed, wheelState, wheelSuppresses6B)
         } else if (!extSpeedActive && baselineEst == null && gnssDispSpeed != null) {
             ekf.updateSpeed(gnssDispSpeed, max(1.0, (rawAcc * 0.35).pow(2)), timestampMs)
         }
@@ -795,6 +797,7 @@ class AttFusedHorizontalController(
             rawAcc, timestampMs, currentCarriageMode, ekf.speedMps, extSpeedActive,
             VehicleDrivingBridge.isVehicleDrivingActive(context)
         )?.let { ekf.updateSpeed(it.speedMps, it.speedVariance, timestampMs) }
+        applyWheelUpperBoundLocked(wheelState, currentCarriageMode, timestampMs)
     }
 
     @Suppress("LongParameterList")
@@ -865,7 +868,9 @@ class AttFusedHorizontalController(
     private fun processWorldYawStep(
         worldYawRate: Double, rawGyroMag: Double, dtSec: Double, timestampMs: Long, clfYaw: Double = worldYawRate
     ) {
-        val wheelState = wheelFreshnessTracker.evaluateAt(timestampMs, wheelCalibrator.circumferenceMeters)
+        val wheelState = wheelFreshnessTracker.evaluateAt(
+            timestampMs, wheelCalibrator.circumferenceMeters, freshGnssSpeedForBraking(timestampMs)
+        )
         if (wheelState.shouldNotifyClassifierZero) carriageClassifier.ingestWheelSpeed(0.0, timestampMs)
         carriageClassifier.ingestGyro(clfYaw, rawGyroMag, timestampMs)
         sportDiscriminator.onGyroSample(rawGyroMag, timestampMs)
@@ -919,10 +924,7 @@ class AttFusedHorizontalController(
             }
             ekf.predict(dtSec, yawForEkf, timestampMs, noiseScale, isStationary = true)
         } else {
-        val hasWheel = wheelState.hasStaleHeldWheel && wheelState.physicalUpperBoundSpeedMps.isFinite()
-        if (hasWheel) {
-            ekf.applySpeedUpperBound(wheelState.physicalUpperBoundSpeedMps, WHEEL_UPPER_BOUND_VARIANCE, timestampMs)
-        }
+            applyWheelUpperBoundLocked(wheelState, mode, timestampMs)
             val pdrOut = pocketWalkingPdr.evaluateThrottledOutageSpeedPrior(
                 timestampMs, lastFreshMovingGnssTimestampMs, mode, ekf.speedMps, extMoving, isVehicleDriving
             )?.also { ekf.updateSpeed(it.speedMps, it.speedVariance, timestampMs) }
@@ -965,7 +967,6 @@ class AttFusedHorizontalController(
         }
         if (speedMps > SPEED_ZERO_THRESHOLD) outageZeroSpeedPublished = false
     }
-
     private fun isGnssImuCorroboratedRunning(monoMs: Long): Boolean = footPodCoordinator.isGnssImuCorroboratedRunning(
         monoMs, lastTrustedGnssTimestampMs, lastTrustedGnssSpeedMps,
         carriageClassifier.hasActiveRunFootstrike(monoMs), currentCarriageMode.isRunningMode()
@@ -975,6 +976,45 @@ class AttFusedHorizontalController(
         val fresh = ts != Long.MIN_VALUE && spd.isFinite() &&
             (monoMs - ts) in 0L..FootPodSpeedFreshnessTracker.STALE_PACKET_TIMEOUT_MS
         return if (!host.isIndoorMode() && fresh) spd else Double.NaN
+    }
+    private fun updateMovingGpsSpeedLocked(
+        rawAcc: Double, timestampMs: Long, gpsSpeed: Double,
+        wheelState: WheelSpeedFreshnessTracker.WheelFreshnessState, wheelSuppresses6B: Boolean
+    ) {
+        val openSky = rawAcc.isFinite() && rawAcc > 0.0 && rawAcc <= BRAKING_OPEN_SKY_MAX_ACC_M
+        val slower = gpsSpeed < ekf.speedMps
+        val isBrakingGnss = wheelState.isAnyWheelFreshlyMoving && openSky &&
+            WheelSpeedFreshnessTracker.isCorroboratedBraking(
+                gpsSpeed, wheelState.maxFreshWheelSpeedMps, wheelState.hasAnyBrakingFrozenWheel
+            )
+        val staleOrBraking = wheelState.hasStaleHeldWheel || isBrakingGnss
+        if (openSky && staleOrBraking && slower) {
+            ekf.applySpeedUpperBound(gpsSpeed, BRAKING_OPEN_SKY_GNSS_VARIANCE, timestampMs)
+        } else {
+            val effVar = DirectedGnssBaselineEstimator.calibratedDopplerVariance(rawAcc, wheelSuppresses6B)
+            ekf.updateSpeed(gpsSpeed, effVar, timestampMs, wheelState.hasStaleHeldWheel && slower)
+        }
+    }
+    private fun applyWheelUpperBoundLocked(
+        w: WheelSpeedFreshnessTracker.WheelFreshnessState, mode: PhoneCarriageMode, tsMs: Long
+    ) {
+        val allow = w.hasStaleHeldWheel && w.physicalUpperBoundSpeedMps.isFinite() &&
+            mode != PhoneCarriageMode.WALKING_TRANSITION
+        if (allow) ekf.applySpeedUpperBound(w.physicalUpperBoundSpeedMps, WHEEL_UPPER_BOUND_VARIANCE, tsMs)
+    }
+    private fun isBrakingWheelUpdate(monoMs: Long, eff: Double, gnss: Double): Boolean {
+        if (!gnss.isFinite() || eff <= SPEED_ZERO_THRESHOLD) return false
+        val wSt = wheelFreshnessTracker.evaluateAt(monoMs, wheelCalibrator.circumferenceMeters, gnss)
+        return WheelSpeedFreshnessTracker.isCorroboratedBraking(gnss, eff, wSt.hasAnyBrakingFrozenWheel)
+    }
+    private fun freshGnssSpeedForBraking(
+        nowMs: Long, maxAccM: Double = UnicycleOdometryEkf.MAX_GNSS_ACCURACY_METERS
+    ): Double {
+        if (host.isIndoorMode()) return Double.NaN
+        val ts = lastTrustedGnssTimestampMs; val spd = lastTrustedGnssSpeedMps; val acc = lastTrustedGnssAccMeters
+        val valid = ts != Long.MIN_VALUE && spd.isFinite() && spd >= 0.0
+        val accValid = acc.isFinite() && acc > 0.0 && acc <= maxAccM
+        return if (valid && accValid && (nowMs - ts) in 0L..BRAKING_GNSS_FRESH_WINDOW_MS) spd else Double.NaN
     }
     private fun classifyAndSyncHeadingUnlock(timestampMs: Long, forceClassify: Boolean = false): PhoneCarriageMode {
         val mode = carriageCoordinator.updateCarriageClassification(timestampMs, forceClassify)
@@ -986,22 +1026,17 @@ class AttFusedHorizontalController(
         coldStartHelper.resetHeadingAnchor(); canopyRecoveryHelper.clearChordAnchor()
     }
 }
-
 private data class TangentAnchor(val lat: Double, val lon: Double, val newlyAnchored: Boolean)
-
 private data class EkfStepSnapshot(
     val gnssAccepted: Boolean, val clusterSnapped: Boolean, val coldStartAnchorRefined: Boolean,
-    val residualMeters: Double, val fusedEast: Double, val fusedNorth: Double,
-    val dEast: Double, val dNorth: Double, val fusedHeadingRad: Double,
-    val fusedSpeed: Double, val fusedBearing: Double, val fusedPosVar: Double
+    val residualMeters: Double, val fusedEast: Double, val fusedNorth: Double, val dEast: Double, val dNorth: Double,
+    val fusedHeadingRad: Double, val fusedSpeed: Double, val fusedBearing: Double, val fusedPosVar: Double
 )
-
 private data class YawPredictOutcome(
     val speedAfterPredict: Double, val shouldFreezeEkf: Boolean, val didZupt: Boolean,
     val outageDrResult: AttFusedHorizontalController.LocationFusionResult? = null,
     val eastM: Double = 0.0, val northM: Double = 0.0, val headingRad: Double = 0.0
 )
-
 private fun computeVectorNorm3(v: FloatArray): Double =
     sqrt(v[0].toDouble() * v[0] + v[1].toDouble() * v[1] + v[2].toDouble() * v[2])
 

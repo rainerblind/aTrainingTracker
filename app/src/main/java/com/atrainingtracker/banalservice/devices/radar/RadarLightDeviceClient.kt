@@ -37,4 +37,18 @@ interface RadarLightDeviceClient {
      * Releases light network association when a workout ends (e.g. ANT+ Page 0x20 Disconnect Command).
      */
     fun disconnectLight() {}
+
+    /**
+     * Returns `true` when this peripheral exposes independent hardware vehicle-approach threat
+     * flash control (e.g. non-StVZO Garmin RearVue 820 BLE `6a4e2f11` command `0x04`, `REQ-CON-077.1`).
+     */
+    fun supportsHardwareThreatFlash(): Boolean = false
+
+    /**
+     * Enables or disables autonomous hardware threat flashing on supported peripherals via safe
+     * read-modify-write (`REQ-CON-077.1`, `ATT-10606`).
+     *
+     * @return `true` if accepted/queued or already satisfied; `false` if unsupported.
+     */
+    fun setHardwareThreatFlashEnabled(enabled: Boolean): Boolean = false
 }

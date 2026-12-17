@@ -1113,4 +1113,144 @@ class PolarRawTelemetryRecorderTest {
             unmockkStatic(SettingsDataStoreJavaHelper::class)
         }
     }
+
+    @Tst("TST-EXP-059.1")
+    @Test
+    fun stop_emitsSingleFinalizedLine1HeaderWithNegotiatedRatesAndZeroMidBodyMetadata_TST_EXP_059_1() {
+        val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val startMs = 1_765_000_000_000L
+        val base = "att10625_single_header"
+        val recorder = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = base,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            wallClockMsProvider = { startMs + 100L }
+        )
+        recorder.start()
+
+        // 1. Initial frame opens .tmp while negotiated rates are still 0/0
+        recorder.onHrSample("24825632", 132, startMs * PolarRawTelemetryRecorder.NS_PER_MS)
+        assertTrue(recorder.awaitRecordedRowCountForTesting(1L))
+
+        // 2. Async stream negotiation across Verity Sense (52/0 -> 52/52) and H10 (200/0)
+        recorder.registerDeviceMetadata(
+            PolarRawDeviceMetadata("24825632", "Polar Verity Sense", "2.1.4", accRateHz = 52, gyroRateHz = 0)
+        )
+        recorder.recordAcc(100_000_000_000L, 10, -20, 990, deviceId = "24825632")
+        assertTrue(recorder.awaitRecordedRowCountForTesting(2L))
+
+        recorder.registerDeviceMetadata(
+            PolarRawDeviceMetadata("24825632", "Polar Verity Sense", "2.1.4", accRateHz = 52, gyroRateHz = 52)
+        )
+        recorder.recordGyro(100_020_000_000L, 1.0f, -2.0f, 0.5f, deviceId = "24825632")
+        assertTrue(recorder.awaitRecordedRowCountForTesting(3L))
+
+        recorder.registerDeviceMetadata(
+            PolarRawDeviceMetadata("250FA637", "Polar H10", "3.2.0", accRateHz = 200, gyroRateHz = 0)
+        )
+        recorder.recordAcc(100_005_000_000L, -15, 25, 980, deviceId = "250FA637")
+        assertTrue(recorder.awaitRecordedRowCountForTesting(4L))
+
+        recorder.updateSportMetadata(sportId = 1, bSportType = "RUN", sportDbId = 6L)
+        recorder.stop()
+
+        val target = PolarRawTelemetryRecorder.getSidecarFile(context, base)
+        assertTrue(target.exists())
+        val lines = java.util.zip.GZIPInputStream(target.inputStream()).bufferedReader().use { it.readLines() }
+        assertEquals(6, lines.size) // 1 metadata + 1 CSV header + 4 rows
+        assertTrue("Line 1 must be # metadata:", lines[0].startsWith("# metadata:"))
+        assertEquals(RawTelemetryRow.CSV_HEADER_V2, lines[1])
+        assertEquals(
+            "Exactly one # metadata: line must exist in finalized archive",
+            1,
+            lines.count { it.trimStart().startsWith("# metadata:") }
+        )
+
+        val meta = PolarRawMetadata.fromJsonStringOrNull(lines[0].removePrefix("# metadata:").trim())
+        assertNotNull(meta)
+        assertEquals(200, meta!!.accRateHz)
+        assertEquals(52, meta.gyroRateHz)
+        assertEquals(1, meta.sportId)
+        assertEquals("RUN", meta.bSportType)
+        assertEquals(6L, meta.sportDbId)
+        assertEquals(200, meta.devices.first { it.deviceId == "250FA637" }.accRateHz)
+        assertEquals(52, meta.devices.first { it.deviceId == "24825632" }.gyroRateHz)
+        assertFalse(File(dir, "$base.polar_raw.csv.gz.tmp").exists())
+        assertFalse(File(dir, "$base.polar_raw.csv.gz.recovered.tmp").exists())
+        target.delete()
+
+        // 3. Abandoned .tmp crash recovery also collapses mid-body # metadata: updates into single line 1
+        val crashBase = "att10625_crash_single_header"
+        val crashTmp = File(dir, "$crashBase${PolarRawTelemetryRecorder.SIDECAR_EXTENSION}${PolarRawTelemetryRecorder.TMP_EXTENSION}")
+        val baos = java.io.ByteArrayOutputStream()
+        java.util.zip.GZIPOutputStream(baos, true).use { gz ->
+            java.io.OutputStreamWriter(gz, java.nio.charset.StandardCharsets.UTF_8).use { w ->
+                w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, accRateHz = 0, gyroRateHz = 0, sportId = 1).toJsonString()}\n")
+                w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                w.write("100000000000,0,HR,,,,,,,138,,24825632\n")
+                w.write("# metadata: ${PolarRawMetadata(schemaVersion = 2, accRateHz = 200, gyroRateHz = 52, sportId = 1, bSportType = "RUN", sportDbId = 6L).toJsonString()}\n")
+                w.write("100005000000,5,ACC,10,-20,990,,,,,,250FA637\n")
+                w.flush()
+            }
+        }
+        val crashBytes = baos.toByteArray()
+        crashTmp.writeBytes(crashBytes.copyOfRange(0, crashBytes.size - 8))
+        assertTrue(PolarRawSidecarRecovery.recoverAbandonedTmpToFinal(context, crashBase))
+
+        val recoveredTarget = PolarRawTelemetryRecorder.getSidecarFile(context, crashBase)
+        val recLines = java.util.zip.GZIPInputStream(recoveredTarget.inputStream()).bufferedReader().use { it.readLines() }
+        assertEquals(4, recLines.size)
+        assertEquals(1, recLines.count { it.trimStart().startsWith("# metadata:") })
+        val recMeta = PolarRawMetadata.fromJsonStringOrNull(recLines[0].removePrefix("# metadata:").trim())!!
+        assertEquals(200, recMeta.accRateHz)
+        assertEquals(52, recMeta.gyroRateHz)
+        assertEquals("RUN", recMeta.bSportType)
+        assertEquals(6L, recMeta.sportDbId)
+        recoveredTarget.delete()
+    }
+
+    @Tst("TST-EXP-059.2")
+    @Test
+    fun stop_streamingRewritePreservesLargeMultiThousandRowArchiveWithoutStagingOrphans_TST_EXP_059_2() {
+        val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
+        val startMs = 1_765_000_100_000L
+        val base = "att10625_large_stream"
+        val recorder = PolarRawTelemetryRecorder(
+            context = context,
+            fileBaseName = base,
+            sessionStartTimeMs = startMs,
+            metadata = PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE", sportId = 1),
+            wallClockMsProvider = { startMs + 1_000L }
+        )
+        recorder.start()
+        recorder.recordAcc(100_000_000_000L, 1, 2, 1000, deviceId = "250FA637")
+        assertTrue(recorder.awaitRecordedRowCountForTesting(1L))
+
+        recorder.registerDeviceMetadata(PolarRawDeviceMetadata("250FA637", "Polar H10", "3.2.0", accRateHz = 200, gyroRateHz = 0))
+        recorder.updateSportMetadata(sportId = 6, bSportType = "RUN", sportDbId = 6L)
+
+        val totalRows = 5_000
+        for (i in 1 until totalRows) {
+            recorder.recordAcc(100_000_000_000L + i * 5_000_000L, i, -i, 980, deviceId = "250FA637")
+        }
+        recorder.stop()
+
+        val target = PolarRawTelemetryRecorder.getSidecarFile(context, base)
+        assertTrue(target.exists())
+        val lines = java.util.zip.GZIPInputStream(target.inputStream()).bufferedReader().use { it.readLines() }
+        assertEquals(totalRows + 2, lines.size)
+        assertEquals(1, lines.count { it.trimStart().startsWith("# metadata:") })
+        assertEquals(RawTelemetryRow.CSV_HEADER_V2, lines[1])
+
+        val parsed = PolarRawTelemetryReader.readFile(target)
+        assertEquals(totalRows, parsed.rows.size)
+        assertEquals(200, parsed.metadata.accRateHz)
+        assertEquals("RUN", parsed.metadata.bSportType)
+        assertEquals(6L, parsed.metadata.sportDbId)
+        assertEquals(totalRows - 1, parsed.rows.last().axMg)
+        assertFalse(File(dir, "$base.polar_raw.csv.gz.tmp").exists())
+        assertFalse(File(dir, "$base.polar_raw.csv.gz.recovered.tmp").exists())
+        target.delete()
+    }
 }

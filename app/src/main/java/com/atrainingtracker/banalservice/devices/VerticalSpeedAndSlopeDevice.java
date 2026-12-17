@@ -87,10 +87,37 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     // Instantaneous same-device altitude step threshold for EKF/source re-anchor re-seeding (REQ-FIL-024.3, ATT-8707)
     public static final double ALTITUDE_STEP_RESEED_THRESHOLD_METERS = 15.0;
 
+    // Post-pause slope warm-up & physical grade / single-sample spike bounds (REQ-FIL-092, ATT-10650)
+    public static final int POST_PAUSE_MIN_MOVING_SAMPLES = 5;
+    public static final double MAX_PHYSICAL_SLOPE_PERCENT = 35.0;
+    public static final double MAX_VERTICAL_STEP_BASE_MPS = BarometricAltitudeFilter.DEFAULT_MAX_SLEW_RATE_MPS;
+
     // Tracks recent same-device step reseed delta to suppress double-shift if 1-Hz calculateMetrics()
     // raced ahead of asynchronous AttFusedDevice.ALTITUDE_CORRECTION_INTENT delivery (REQ-FIL-072.3).
     private double mPendingReseedStepDelta = 0.0;
     private int mPendingReseedTicksRemaining = 0;
+
+    private boolean mWasPausedOrAutoPaused = false;
+    private boolean mPostResumeGateActive = false;
+    private int mPostResumeMovingSampleCount = 0;
+    @Nullable
+    private Double mLastHistoryAltitude = null;
+    @Nullable
+    private Double mPendingGlitchAltitude = null;
+
+    private final BroadcastReceiver mTrackingStateChangedReceiver = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            synchronized (VerticalSpeedAndSlopeDevice.this) {
+                if (TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()) {
+                    mWasPausedOrAutoPaused = true;
+                } else if (mWasPausedOrAutoPaused) {
+                    mWasPausedOrAutoPaused = false;
+                    resetOnPauseResumeLocked();
+                }
+            }
+        }
+    };
 
     @SuppressWarnings("deprecation")
     private static boolean isCalibrationCapableAltitudeDevice(@Nullable MyDevice device) {
@@ -135,6 +162,12 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
                 if (mLastAltitude != null) {
                     mLastAltitude += delta;
                 }
+                if (mLastHistoryAltitude != null) {
+                    mLastHistoryAltitude += delta;
+                }
+                if (mPendingGlitchAltitude != null) {
+                    mPendingGlitchAltitude += delta;
+                }
                 int validCount = Math.min(mAltitudeHistoryCount, VAM_WINDOW_SIZE);
                 int startIndex = (mAltitudeHistoryHead - validCount + VAM_WINDOW_SIZE) % VAM_WINDOW_SIZE;
                 for (int k = 0; k < validCount; k++) {
@@ -163,6 +196,9 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
 
         ContextCompat.registerReceiver(mContext, mAltitudeCorrectionReceiver,
                 new IntentFilter(AttFusedDevice.ALTITUDE_CORRECTION_INTENT),
+                ContextCompat.RECEIVER_NOT_EXPORTED);
+        ContextCompat.registerReceiver(mContext, mTrackingStateChangedReceiver,
+                new IntentFilter(TrainingApplication.TRACKING_STATE_CHANGED),
                 ContextCompat.RECEIVER_NOT_EXPORTED);
 
         registerSensors();
@@ -203,6 +239,7 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
     public void shutDown() {
         super.shutDown();
         LifecycleUtils.safeUnregisterReceiver(mContext, mAltitudeCorrectionReceiver, TAG);
+        LifecycleUtils.safeUnregisterReceiver(mContext, mTrackingStateChangedReceiver, TAG);
 
         if (mScheduler != null && !mScheduler.isShutdown()) {
             mScheduler.shutdownNow();
@@ -326,20 +363,78 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         mLastAltitudeSourceDevice = null;
         mPendingReseedStepDelta = 0.0;
         mPendingReseedTicksRemaining = 0;
+        mWasPausedOrAutoPaused = false;
+        mPostResumeGateActive = false;
+        mPostResumeMovingSampleCount = 0;
+        mLastHistoryAltitude = null;
+        mPendingGlitchAltitude = null;
         mAltitudeHistoryHead = 0;
         mAltitudeHistoryCount = 0;
         Arrays.fill(mAltitudeHistory, 0.0);
+    }
+
+    /**
+     * Resets ring-buffer history, speed/altitude moving-average filters, and post-resume slope
+     * warm-up state across manual or auto-pause resume transitions ({@code REQ-FIL-092.1}).
+     */
+    @VisibleForTesting
+    synchronized void resetOnPauseResume() {
+        resetOnPauseResumeLocked();
+    }
+
+    private void resetOnPauseResumeLocked() {
+        mAltitudeHistoryHead = 0;
+        mAltitudeHistoryCount = 0;
+        Arrays.fill(mAltitudeHistory, 0.0);
+        mLastHistoryAltitude = null;
+        mPendingGlitchAltitude = null;
+        mLastAltitudeSuperFiltered = null;
+        mPendingReseedStepDelta = 0.0;
+        mPendingReseedTicksRemaining = 0;
+
+        Double rawAlt = resolveFiniteActiveAltitude();
+        mLastAltitude = rawAlt;
+        BANALService.reseedFilter(cSpeedFilter, null);
+        BANALService.reseedFilter(cAltitudeFilter, rawAlt);
+        BANALService.reseedFilter(cAltitudeSuperFilter, rawAlt);
+
+        mPostResumeMovingSampleCount = 0;
+        mPostResumeGateActive = true;
+        if (mVerticalSpeedSensor != null) {
+            mVerticalSpeedSensor.newValue(0);
+        }
+        if (mSlopeSensor != null) {
+            mSlopeSensor.newValue(0);
+        }
+    }
+
+    @Nullable
+    private Double resolveFiniteActiveAltitude() {
+        MySensor<?> altSensor = resolveActiveAltitudeSensor();
+        if (altSensor == null) {
+            return null;
+        }
+        Object val = altSensor.getValue();
+        if (val instanceof Number) {
+            double d = ((Number) val).doubleValue();
+            if (Double.isFinite(d)) {
+                return d;
+            }
+        }
+        return null;
     }
 
     @VisibleForTesting
     synchronized void calculateMetrics() {
         if (DEBUG) Log.i(TAG, "calculateMetrics()");
 
-        if (TrainingApplication.isPaused()) {
+        if (TrainingApplication.isPaused() || TrainingApplication.isAutoPaused()) {
+            mWasPausedOrAutoPaused = true;
             return;
         }
-        if (TrainingApplication.isAutoPaused()) {
-            return;
+        if (mWasPausedOrAutoPaused) {
+            mWasPausedOrAutoPaused = false;
+            resetOnPauseResumeLocked();
         }
 
         // Check for active altitude source transition (REQ-FIL-012.5, ATT-5373)
@@ -358,33 +453,28 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
             return;
         }
 
-        // update altitude history ring buffer
-        double currentAltitude = altitudeFilteredSensorData.getValue();
-        mAltitudeHistory[mAltitudeHistoryHead] = currentAltitude;
-        mAltitudeHistoryHead = (mAltitudeHistoryHead + 1) % VAM_WINDOW_SIZE;
-        if (mAltitudeHistoryCount < VAM_WINDOW_SIZE) {
-            mAltitudeHistoryCount++;
-        }
-
-        double speed_mps = (speedFilteredSensorData != null && speedFilteredSensorData.getValue() != null)
+        double speed_mps = (speedFilteredSensorData != null
+                && speedFilteredSensorData.getValue() != null
+                && Double.isFinite(speedFilteredSensorData.getValue()))
                 ? speedFilteredSensorData.getValue() : 0.0;
         double minSpeed = com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper.getSlopeMinSpeed(mContext);
-        double accuracyMeters = (accuracyFilteredSensorData != null && accuracyFilteredSensorData.getValue() != null)
+        double accuracyMeters = (accuracyFilteredSensorData != null
+                && accuracyFilteredSensorData.getValue() != null
+                && Double.isFinite(accuracyFilteredSensorData.getValue()))
                 ? accuracyFilteredSensorData.getValue() : 0.0;
+
+        // Filter isolated single-sample vertical outliers before updating history ring buffer (REQ-FIL-092.3).
+        double currentAltitude = altitudeFilteredSensorData.getValue();
+        boolean rejectedSingleSampleSpike = !acceptHistoryAltitudeSample(currentAltitude, speed_mps);
 
         int vertical_speed = calculateVam(mAltitudeHistory, mAltitudeHistoryCount, mAltitudeHistoryHead, speed_mps, minSpeed, accuracyMeters);
         mVerticalSpeedSensor.newValue(vertical_speed);
 
-        // calculate the slope using smoothed linear regression slope (m/s) if moving
-        if (speedFilteredSensorData != null && speedFilteredSensorData.getValue() != null) {
-            if (abs(speed_mps) > minSpeed) {
-                double slopeMps = calculateLinearRegressionSlope(mAltitudeHistory, mAltitudeHistoryCount, mAltitudeHistoryHead);
-                double slopePercentage = slopeMps / speed_mps * 100;
-                if (DEBUG) Log.i(TAG, "calculateMetrics(): slopePercentage=" + slopePercentage);
-                mSlopeSensor.newValue((int) Math.round(slopePercentage));
-            } else {
-                if (DEBUG) Log.i(TAG, "calculateMetrics(): speed is too low");
-            }
+        // calculate the slope using smoothed linear regression slope (m/s) if moving and past post-pause warm-up
+        publishSlopeIfReady(speedFilteredSensorData, speed_mps, minSpeed);
+
+        if (rejectedSingleSampleSpike) {
+            return;
         }
 
         // similar procedure for the ascent and descent but with the more filtered values
@@ -411,6 +501,71 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
         } else if (deltaAltitude_mps < 0) {
             mDescentSensor.increment(-deltaAltitude_mps);
         }
+    }
+
+    /**
+     * Rejects uncorroborated single-sample vertical excursions exceeding the speed-coupled physical
+     * slew limit by retaining the prior accepted altitude in {@link #mAltitudeHistory} ({@code REQ-FIL-092.3}).
+     *
+     * @return {@code true} if {@code candidateAltitude} was accepted into the history buffer, {@code false} if rejected as a spike.
+     */
+    private boolean acceptHistoryAltitudeSample(double candidateAltitude, double speedMps) {
+        double acceptedAltitude = candidateAltitude;
+        boolean accepted = true;
+        if (mAltitudeHistoryCount > 0 && mLastHistoryAltitude != null) {
+            double maxVerticalStep = BarometricAltitudeFilter.computeSpeedCoupledSlewRateMps(
+                    MAX_VERTICAL_STEP_BASE_MPS, Math.abs(speedMps));
+            if (Math.abs(candidateAltitude - mLastHistoryAltitude) > maxVerticalStep) {
+                if (mPendingGlitchAltitude != null
+                        && Math.abs(candidateAltitude - mPendingGlitchAltitude) <= maxVerticalStep) {
+                    mPendingGlitchAltitude = null;
+                } else {
+                    mPendingGlitchAltitude = candidateAltitude;
+                    acceptedAltitude = mLastHistoryAltitude;
+                    accepted = false;
+                }
+            } else {
+                mPendingGlitchAltitude = null;
+            }
+        } else {
+            mPendingGlitchAltitude = null;
+        }
+
+        mAltitudeHistory[mAltitudeHistoryHead] = acceptedAltitude;
+        mAltitudeHistoryHead = (mAltitudeHistoryHead + 1) % VAM_WINDOW_SIZE;
+        if (mAltitudeHistoryCount < VAM_WINDOW_SIZE) {
+            mAltitudeHistoryCount++;
+        }
+        mLastHistoryAltitude = acceptedAltitude;
+        return accepted;
+    }
+
+    private void publishSlopeIfReady(
+            @Nullable FilteredSensorData<Double> speedFilteredSensorData,
+            double speedMps,
+            double minSpeed) {
+        if (speedFilteredSensorData == null || speedFilteredSensorData.getValue() == null) {
+            return;
+        }
+        if (abs(speedMps) <= minSpeed) {
+            if (DEBUG) Log.i(TAG, "calculateMetrics(): speed is too low");
+            return;
+        }
+        if (mPostResumeGateActive) {
+            mPostResumeMovingSampleCount++;
+            if (mPostResumeMovingSampleCount < POST_PAUSE_MIN_MOVING_SAMPLES) {
+                return;
+            }
+            mPostResumeGateActive = false;
+        }
+        double slopeMps = calculateLinearRegressionSlope(mAltitudeHistory, mAltitudeHistoryCount, mAltitudeHistoryHead);
+        double slopePercentage = slopeMps / speedMps * 100.0;
+        if (!Double.isFinite(slopePercentage)) {
+            return;
+        }
+        double clampedSlope = Math.max(-MAX_PHYSICAL_SLOPE_PERCENT, Math.min(MAX_PHYSICAL_SLOPE_PERCENT, slopePercentage));
+        if (DEBUG) Log.i(TAG, "calculateMetrics(): slopePercentage=" + clampedSlope);
+        mSlopeSensor.newValue((int) Math.round(clampedSlope));
     }
 
     /**
@@ -496,12 +651,29 @@ public class VerticalSpeedAndSlopeDevice extends MyDevice {
 
         mLastAltitudeSuperFiltered = rawAlt;
         mLastAltitude = rawAlt;
+        mLastHistoryAltitude = null;
+        mPendingGlitchAltitude = null;
 
         for (int i = 0; i < VAM_WINDOW_SIZE; i++) {
             mAltitudeHistory[i] = rawAlt;
         }
         mAltitudeHistoryHead = 0;
         mAltitudeHistoryCount = 0;
+    }
+
+    @VisibleForTesting
+    BroadcastReceiver getTrackingStateChangedReceiver() {
+        return mTrackingStateChangedReceiver;
+    }
+
+    @VisibleForTesting
+    boolean isPostResumeGateActive() {
+        return mPostResumeGateActive;
+    }
+
+    @VisibleForTesting
+    int getPostResumeMovingSampleCount() {
+        return mPostResumeMovingSampleCount;
     }
 
     @VisibleForTesting

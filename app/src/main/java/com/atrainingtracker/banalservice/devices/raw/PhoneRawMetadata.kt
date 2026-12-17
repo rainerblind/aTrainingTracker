@@ -30,18 +30,26 @@ data class PhoneRawMetadata(
     val appVersion: String = "unknown",
     val deviceModel: String = "unknown",
     val sportId: Long = -1L,
+    val bSportType: String = "",
+    val sportDbId: Long? = null,
     val sessionStartTimeMs: Long = 0L
 ) {
     /**
      * Serializes metadata to the canonical single-line `# metadata: {...}` header.
      */
     fun toHeaderLine(): String {
-        val sb = StringBuilder(160)
+        val sb = StringBuilder(HEADER_BUFFER_CAPACITY)
         sb.append(METADATA_PREFIX).append(" {")
         sb.append("\"schemaVersion\":").append(schemaVersion)
         sb.append(",\"appVersion\":\"").append(escapeJson(appVersion)).append('"')
         sb.append(",\"deviceModel\":\"").append(escapeJson(deviceModel)).append('"')
         sb.append(",\"sportId\":").append(sportId)
+        if (bSportType.isNotBlank()) {
+            sb.append(",\"bSportType\":\"").append(escapeJson(bSportType)).append('"')
+        }
+        if (sportDbId != null) {
+            sb.append(",\"sportDbId\":").append(sportDbId)
+        }
         sb.append(",\"sessionStartTimeMs\":").append(sessionStartTimeMs)
         sb.append('}')
         return sb.toString()
@@ -50,17 +58,20 @@ data class PhoneRawMetadata(
     companion object {
         const val CURRENT_SCHEMA_VERSION = 1
         const val METADATA_PREFIX = "# metadata:"
+        private const val HEADER_BUFFER_CAPACITY = 192
 
         private val INT_FIELD = mapOf(
             "schemaVersion" to Regex("\"schemaVersion\"\\s*:\\s*(-?\\d+)")
         )
         private val LONG_FIELD = mapOf(
             "sportId" to Regex("\"sportId\"\\s*:\\s*(-?\\d+)"),
+            "sportDbId" to Regex("\"sportDbId\"\\s*:\\s*(-?\\d+)"),
             "sessionStartTimeMs" to Regex("\"sessionStartTimeMs\"\\s*:\\s*(-?\\d+)")
         )
         private val STRING_FIELD = mapOf(
             "appVersion" to Regex("\"appVersion\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""),
-            "deviceModel" to Regex("\"deviceModel\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
+            "deviceModel" to Regex("\"deviceModel\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\""),
+            "bSportType" to Regex("\"bSportType\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"")
         )
 
         /**
@@ -80,6 +91,9 @@ data class PhoneRawMetadata(
             val deviceModel = STRING_FIELD["deviceModel"]!!.find(json)?.groupValues?.get(1)
                 ?.let(::unescapeJson) ?: "unknown"
             val sportId = LONG_FIELD["sportId"]!!.find(json)?.groupValues?.get(1)?.toLongOrNull() ?: -1L
+            val bSportType = STRING_FIELD["bSportType"]!!.find(json)?.groupValues?.get(1)
+                ?.let(::unescapeJson) ?: ""
+            val sportDbId = LONG_FIELD["sportDbId"]!!.find(json)?.groupValues?.get(1)?.toLongOrNull()
             val sessionStartTimeMs = LONG_FIELD["sessionStartTimeMs"]!!.find(json)?.groupValues?.get(1)?.toLongOrNull() ?: 0L
 
             return PhoneRawMetadata(
@@ -87,6 +101,8 @@ data class PhoneRawMetadata(
                 appVersion = appVersion,
                 deviceModel = deviceModel,
                 sportId = sportId,
+                bSportType = bSportType,
+                sportDbId = sportDbId,
                 sessionStartTimeMs = sessionStartTimeMs
             )
         }

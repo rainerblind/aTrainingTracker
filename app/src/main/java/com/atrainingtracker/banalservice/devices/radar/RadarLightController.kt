@@ -74,15 +74,17 @@ object RadarLightController {
     private var persistenceScope: CoroutineScope = defaultPersistenceScope
 
     private val persistenceMutex = Mutex()
-    private val selectionGeneration = AtomicLong(0L)
+    internal val selectionGeneration = AtomicLong(0L)
 
     @Volatile
-    private var pendingPersistedAutoMode: Boolean? = null
+    internal var pendingPersistedAutoMode: Boolean? = null
 
     @Volatile
-    private var pendingPersistedGeneration: Long = 0L
+    internal var pendingPersistedGeneration: Long = 0L
 
     private var activeRadarDevice: RadarLightDeviceClient? = null
+    private var lastSyncedThreatFlash: Boolean? = null
+    private var lastSyncedThreatFlashDevice: RadarLightDeviceClient? = null
 
     private val _currentMode = MutableStateFlow(RadarLightMode.OFF)
     @get:JvmStatic
@@ -114,6 +116,14 @@ object RadarLightController {
     @get:JvmStatic
     val isAutoBypassed: StateFlow<Boolean> = _isAutoBypassed.asStateFlow()
 
+    private val _supportsHardwareThreatFlash = MutableStateFlow(false)
+    @get:JvmStatic
+    val supportsHardwareThreatFlash: StateFlow<Boolean> = _supportsHardwareThreatFlash.asStateFlow()
+
+    private val _threatFlashInOff = MutableStateFlow(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF)
+    private val _threatFlashInAuto = MutableStateFlow(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO)
+    private val _threatFlashInFixed = MutableStateFlow(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED)
+
     @Volatile
     var isBrakeActive: Boolean = false
         private set
@@ -138,35 +148,14 @@ object RadarLightController {
     @Volatile
     private var handlerOverride: Handler? = null
 
-    private fun resolveHandler(): Handler? = handlerOverride ?: defaultHandler
+    private val activeHandler: Handler?
+        get() = handlerOverride ?: defaultHandler
 
     @VisibleForTesting
     internal fun setHandlerForTesting(handler: Handler?) {
         handlerOverride = handler
     }
 
-    private fun removeScheduledCallbacks(vararg runnables: Runnable) {
-        val h = resolveHandler() ?: return
-        for (runnable in runnables) {
-            h.removeCallbacks(runnable)
-        }
-    }
-
-    private fun scheduleDelayedCallback(runnable: Runnable, delayMs: Long, label: String): Boolean {
-        val h = resolveHandler()
-        if (h == null) {
-            if (Build.VERSION.SDK_INT != 0) {
-                Log.w(TAG, "Main looper handler unavailable; skipped scheduling $label")
-            }
-            return false
-        }
-        h.removeCallbacks(runnable)
-        val posted = h.postDelayed(runnable, delayMs)
-        if (!posted) {
-            Log.w(TAG, "Handler.postDelayed returned false for $label (delayMs=$delayMs)")
-        }
-        return posted
-    }
     private val brakeHoldRunnable = Runnable {
         val active = synchronized(controllerLock) { isBrakeActive }
         if (!active) return@Runnable
@@ -175,19 +164,6 @@ object RadarLightController {
 
     private val debouncedDispatchRunnable = Runnable {
         flushDebouncedDispatch()
-    }
-
-    @Suppress("TooGenericExceptionCaught")
-    private fun safeElapsedRealtime(): Long = try {
-        SystemClock.elapsedRealtime()
-    } catch (_: Throwable) {
-        System.nanoTime() / 1_000_000L
-    }
-
-    private fun hasConnectedRadarDevice(): Boolean {
-        if (synchronized(controllerLock) { activeRadarDevice != null }) return true
-        return RadarStateRepository.getThreatState(RadarSource.BLE).connectionState == RadarConnectionState.CONNECTED ||
-            RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState == RadarConnectionState.CONNECTED
     }
 
     /**
@@ -221,17 +197,7 @@ object RadarLightController {
         if (effectiveSport == BSportType.BIKE) return true
         if (effectiveSport == BSportType.RUN) return false
 
-        return hasConnectedRadarDevice()
-    }
-
-    private fun resolveCyclingForResume(): Boolean {
-        val liveSport = runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
-        if (liveSport == BSportType.BIKE) return true
-        if (liveSport == BSportType.RUN || liveSport == BSportType.CONFLICT) return false
-        val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
-        if (authSport == BSportType.CONFLICT || authSport == BSportType.RUN) return false
-        if (runCatching { BANALService.isActiveUserSportLocked() }.getOrDefault(false)) return false
-        return synchronized(controllerLock) { isCyclingSession }
+        return hasConnectedRadarDevice(synchronized(controllerLock) { activeRadarDevice != null })
     }
 
     /**
@@ -249,6 +215,9 @@ object RadarLightController {
     ) {
         val liveSport = runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
         val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+        // Read device capability strictly outside controllerLock (REQ-CON-056.4, ATT-10606)
+        val deviceSupportsThreatFlash = !isStvzo &&
+            runCatching { device.supportsHardwareThreatFlash() }.getOrDefault(false)
         val workoutCycling: Boolean
         val promotedToCycling: Boolean
         val ctx: Context?
@@ -258,27 +227,28 @@ object RadarLightController {
             _isStvzo.value = isStvzo
             _hasHardwareBrakeSensor.value = hasHardwareBrakeSensor
             _isAutoBypassed.value = hasHardwareBrakeSensor
+            _supportsHardwareThreatFlash.value = deviceSupportsThreatFlash
+            lastSyncedThreatFlash = null
+            lastSyncedThreatFlashDevice = null
             promotedToCycling = isWorkoutSessionOpen && !isCyclingSession &&
                 liveSport == BSportType.BIKE && authSport != BSportType.CONFLICT
-            if (promotedToCycling) {
-                isCyclingSession = true
-            }
+            if (promotedToCycling) isCyclingSession = true
             workoutCycling = isWorkoutActive && isCyclingSession
             ctx = appContext
         }
-        SmartBrakeLightDetector.isAutoBypassed = hasHardwareBrakeSensor
-        if (hasHardwareBrakeSensor || !lightSupported) {
-            SmartBrakeLightDetector.stopListening()
-        } else if (workoutCycling && SmartBrakeLightDetector.isEnabled && ctx != null) {
-            SmartBrakeLightDetector.startListening(ctx)
-        }
+        syncBrakeDetectorForRegistration(hasHardwareBrakeSensor, lightSupported, workoutCycling, ctx)
         RadarStateRepository.updateLightState {
             it.copy(isLightControlSupported = lightSupported, isAutoMode = _isAutoMode.value)
         }
         if (workoutCycling && (promotedToCycling || lightSupported)) {
             activateCyclingWorkout(ctx, preserveExistingMode = !promotedToCycling)
         }
-        Log.i(TAG, "Registered radar device (lightSupported=$lightSupported, isStvzo=$isStvzo, hasHardwareBrake=$hasHardwareBrakeSensor)")
+        syncHardwareThreatFlashPolicy()
+        Log.i(
+            TAG,
+            "Registered radar (light=$lightSupported, stvzo=$isStvzo, brake=$hasHardwareBrakeSensor, " +
+                "threatFlash=$deviceSupportsThreatFlash)"
+        )
     }
 
     /**
@@ -291,18 +261,13 @@ object RadarLightController {
         synchronized(controllerLock) {
             wasActive = (activeRadarDevice === device)
             if (wasActive) {
-                activeRadarDevice = null
-                _isLightControlAvailable.value = false
-                _isStvzo.value = false
-                _hasHardwareBrakeSensor.value = false
-                _isAutoBypassed.value = false
-                _currentMode.value = RadarLightMode.OFF
-                isBrakeActive = false
-                brakeEpoch++
-                pendingTargetMode = null
-                pendingAutoTransition = false
-                pendingDebounceGen = 0L
-                removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
+                activeRadarDevice = null; _isLightControlAvailable.value = false; _isStvzo.value = false
+                _hasHardwareBrakeSensor.value = false; _isAutoBypassed.value = false
+                _supportsHardwareThreatFlash.value = false; _currentMode.value = RadarLightMode.OFF
+                lastSyncedThreatFlash = null; lastSyncedThreatFlashDevice = null
+                isBrakeActive = false; brakeEpoch++
+                pendingTargetMode = null; pendingAutoTransition = false; pendingDebounceGen = 0L
+                removeScheduledCallbacks(activeHandler, brakeHoldRunnable, debouncedDispatchRunnable)
             }
         }
         if (!wasActive) {
@@ -321,35 +286,90 @@ object RadarLightController {
      * DataStore emission (`observedAutoMode != pendingPersistedAutoMode`) (`REQ-CON-059.3`).
      * External DataStore updates (`pendingPersistedAutoMode == null`) are never suppressed.
      */
+    internal val lock: Any
+        get() = controllerLock
+
     internal fun shouldIgnoreStaleDataStoreAutoMode(observedAutoMode: Boolean): Boolean {
         val pending = pendingPersistedAutoMode
         return pending != null && observedAutoMode != pending
     }
 
-    /**
-     * Live DataStore propagation hook invoked by [TuningPreferencesDataStore] on every committed config change
-     * (REQ-CON-056.2, REQ-CON-059.3). Eliminates stale local preference caches.
-     */
+    /** Effective hardware threat-flash enablement for the active category (`REQ-CON-077.2`). */
+    @get:JvmStatic
+    val effectiveHardwareThreatFlash: Boolean
+        get() = when {
+            _isStvzo.value -> false
+            _isAutoMode.value -> _threatFlashInAuto.value
+            _currentMode.value == RadarLightMode.OFF -> _threatFlashInOff.value
+            else -> _threatFlashInFixed.value
+        }
+
+    internal var hardwareThreatFlashPolicy: RadarHardwareThreatFlashPolicy
+        get() = RadarHardwareThreatFlashPolicy(
+            _threatFlashInOff.value, _threatFlashInAuto.value, _threatFlashInFixed.value
+        )
+        set(value) {
+            synchronized(controllerLock) {
+                _threatFlashInOff.value = value.inOff; _threatFlashInAuto.value = value.inAuto
+                _threatFlashInFixed.value = value.inFixed
+            }
+            syncHardwareThreatFlashPolicy()
+        }
+
+    private fun syncHardwareThreatFlashPolicy() {
+        val dispatchPair: Pair<RadarLightDeviceClient, Boolean> = synchronized(controllerLock) {
+            val device = activeRadarDevice
+            if (device == null || !_supportsHardwareThreatFlash.value || _isStvzo.value) {
+                lastSyncedThreatFlash = null; lastSyncedThreatFlashDevice = null; return
+            }
+            val desired = effectiveHardwareThreatFlash
+            if (lastSyncedThreatFlashDevice === device && lastSyncedThreatFlash == desired) return
+            lastSyncedThreatFlashDevice = device; lastSyncedThreatFlash = desired
+            device to desired
+        }
+        val (device, desired) = dispatchPair
+        if (!device.setHardwareThreatFlashEnabled(desired)) {
+            synchronized(controllerLock) {
+                if (lastSyncedThreatFlashDevice === device && lastSyncedThreatFlash == desired) {
+                    lastSyncedThreatFlash = null; lastSyncedThreatFlashDevice = null
+                }
+            }
+        }
+    }
+
+    /** Clears threat-flash dedup latch after an async `0x04` GATT failure so retry succeeds (`REQ-CON-077.1`). */
+    @JvmStatic
+    fun onHardwareThreatFlashWriteFailed(device: RadarLightDeviceClient) = synchronized(controllerLock) {
+        if (lastSyncedThreatFlashDevice === device || activeRadarDevice === device) {
+            lastSyncedThreatFlash = null; lastSyncedThreatFlashDevice = null
+        }
+    }
+
+    /** Live DataStore propagation hook invoked by [TuningPreferencesDataStore] (`REQ-CON-056.2`, `REQ-CON-077.2`). */
     @JvmStatic
     fun onPreferencesUpdated(config: TuningConfig) {
-        if (shouldIgnoreStaleDataStoreAutoMode(config.radarLightAutoMode)) return
-        val controlMode = config.radarLightControlMode
-        val isAuto = config.radarLightAutoMode
-        val preferred = if (controlMode == RadarLightControlMode.MANUAL) {
-            RadarLightMode.OFF
-        } else {
-            config.radarLightDefaultMode
+        val observedPolicy = RadarHardwareThreatFlashPolicy(
+            config.radarHardwareThreatFlashInOff, config.radarHardwareThreatFlashInAuto,
+            config.radarHardwareThreatFlashInFixed
+        )
+        val ignoreStalePolicy = RadarLightAtomicSaveLatch.shouldIgnoreStalePolicy(observedPolicy)
+        if (!ignoreStalePolicy) {
+            synchronized(controllerLock) {
+                _threatFlashInOff.value = observedPolicy.inOff; _threatFlashInAuto.value = observedPolicy.inAuto
+                _threatFlashInFixed.value = observedPolicy.inFixed
+            }
         }
-        _controlMode.value = controlMode
-        _isAutoMode.value = isAuto
-        _preferredMode.value = preferred
-        if (isAuto) {
-            SmartRadarLightEngine.clearManualOverrideForExternalAuto()
-            SmartRadarLightEngine.isAutomationEnabled = true
-        } else {
-            SmartRadarLightEngine.isAutomationEnabled = false
+        val ignoreStaleAuto = shouldIgnoreStaleDataStoreAutoMode(config.radarLightAutoMode)
+        if (!ignoreStaleAuto) {
+            val controlMode = config.radarLightControlMode; val isAuto = config.radarLightAutoMode
+            val preferred = if (controlMode == RadarLightControlMode.MANUAL) RadarLightMode.OFF
+            else config.radarLightDefaultMode
+            _controlMode.value = controlMode; _isAutoMode.value = isAuto; _preferredMode.value = preferred
+            if (isAuto) SmartRadarLightEngine.clearManualOverrideForExternalAuto()
+            SmartRadarLightEngine.isAutomationEnabled = isAuto
+            RadarStateRepository.updateLightState { it.copy(isAutoMode = isAuto) }
         }
-        RadarStateRepository.updateLightState { it.copy(isAutoMode = isAuto) }
+        if (!ignoreStaleAuto || !ignoreStalePolicy) syncHardwareThreatFlashPolicy()
     }
 
     /**
@@ -407,6 +427,7 @@ object RadarLightController {
             _currentMode.value = mode
         }
         RadarStateRepository.updateLightState { it.copy(lightMode = mode, isAutoMode = _isAutoMode.value) }
+        syncHardwareThreatFlashPolicy()
     }
 
     /**
@@ -425,6 +446,7 @@ object RadarLightController {
         }
         if (shouldRevert) {
             RadarStateRepository.updateLightState { it.copy(lightMode = fallback, isAutoMode = _isAutoMode.value) }
+            syncHardwareThreatFlashPolicy()
         }
         Log.w(TAG, "Hardware light mode write rejected for $failedMode; reconciled state to $fallback (reverted=$shouldRevert)")
     }
@@ -499,6 +521,7 @@ object RadarLightController {
         if (dispatched) {
             _currentMode.value = targetMode
             RadarStateRepository.updateLightState { it.copy(lightMode = targetMode, isAutoMode = _isAutoMode.value) }
+            syncHardwareThreatFlashPolicy()
         }
 
         return dispatched
@@ -508,12 +531,13 @@ object RadarLightController {
      * User-initiated selection of Smart Auto mode (REQ-CON-031.3, REQ-CON-034, REQ-CON-059.1).
      */
     @JvmStatic
-    fun setAutoMode() {
+    @JvmOverloads
+    fun setAutoMode(persist: Boolean = true) {
         val gen = selectionGeneration.incrementAndGet()
         val workoutCycling: Boolean
         val ctx: Context?
         synchronized(controllerLock) {
-            removeScheduledCallbacks(debouncedDispatchRunnable)
+            removeScheduledCallbacks(activeHandler, debouncedDispatchRunnable)
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
@@ -522,13 +546,16 @@ object RadarLightController {
             workoutCycling = isWorkoutActive && isCyclingSession
             ctx = appContext
         }
-        // Arm pendingPersistedAutoMode synchronously BEFORE starting engine collectors so stale false cannot kill automation
-        persistSelectionAsync(gen, isAuto = true, mode = null)
+        if (persist) {
+            // Arm pendingPersistedAutoMode before starting collectors so stale false cannot kill automation
+            persistSelectionAsync(gen, isAuto = true, mode = null)
+        }
         SmartRadarLightEngine.resumeAutomation()
         if (workoutCycling && ctx != null) {
             SmartRadarLightEngine.start(ctx)
         }
         RadarStateRepository.updateLightState { it.copy(isAutoMode = true, lightMode = _currentMode.value) }
+        syncHardwareThreatFlashPolicy()
         Log.i(TAG, "User selected Automatik mode")
     }
 
@@ -536,11 +563,12 @@ object RadarLightController {
      * User-initiated mode selection from Cockpit sheet (REQ-CON-031.3, REQ-CON-034).
      */
     @JvmStatic
-    fun setManualLightMode(mode: RadarLightMode): Boolean {
+    @JvmOverloads
+    fun setManualLightMode(mode: RadarLightMode, persist: Boolean = true): Boolean {
         val gen = selectionGeneration.incrementAndGet()
         val targetMode = resolveStvzoMode(mode)
         synchronized(controllerLock) {
-            removeScheduledCallbacks(debouncedDispatchRunnable)
+            removeScheduledCallbacks(activeHandler, debouncedDispatchRunnable)
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
@@ -548,11 +576,14 @@ object RadarLightController {
             _isAutoMode.value = false
             _preferredMode.value = targetMode
         }
-        persistSelectionAsync(gen, isAuto = false, mode = targetMode)
+        if (persist) {
+            persistSelectionAsync(gen, isAuto = false, mode = targetMode)
+        }
         SmartRadarLightEngine.isAutomationEnabled = false
         SmartRadarLightEngine.onManualOverride(targetMode)
         val result = setLightMode(targetMode)
         RadarStateRepository.updateLightState { it.copy(isAutoMode = false, lightMode = _currentMode.value) }
+        syncHardwareThreatFlashPolicy()
         return result
     }
 
@@ -601,7 +632,9 @@ object RadarLightController {
                 _currentMode.value = previewMode
             }
             updatedMode = _currentMode.value
-            scheduleDelayedCallback(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch")
+            scheduleDelayedCallback(
+                activeHandler, debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch"
+            )
         }
         RadarStateRepository.updateLightState { it.copy(isAutoMode = true, lightMode = updatedMode) }
         return RadarLightSelection(isAuto = true, mode = updatedMode)
@@ -617,7 +650,9 @@ object RadarLightController {
             pendingTargetMode = targetMode
             pendingDebounceGen = gen
             _currentMode.value = targetMode
-            scheduleDelayedCallback(debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch")
+            scheduleDelayedCallback(
+                activeHandler, debouncedDispatchRunnable, DEBOUNCE_DELAY_MS, "debounced light mode dispatch"
+            )
         }
         SmartRadarLightEngine.isAutomationEnabled = false
         SmartRadarLightEngine.onManualOverride(targetMode)
@@ -651,6 +686,7 @@ object RadarLightController {
                 SmartRadarLightEngine.start(ctx)
             }
             RadarStateRepository.updateLightState { it.copy(isAutoMode = true, lightMode = _currentMode.value) }
+            syncHardwareThreatFlashPolicy()
             return
         }
 
@@ -662,6 +698,7 @@ object RadarLightController {
         if (device != null && _isLightControlAvailable.value) {
             device.setLightMode(targetMode)
         }
+        syncHardwareThreatFlashPolicy()
     }
 
     @VisibleForTesting
@@ -729,6 +766,18 @@ object RadarLightController {
             try {
                 val cfg = TuningPreferencesDataStore.getInstance(ctx).getTuningConfig()
                 SmartBrakeLightDetector.isEnabled = cfg.radarBrakeLightEnabled
+                val observedPolicy = RadarHardwareThreatFlashPolicy(
+                    inOff = cfg.radarHardwareThreatFlashInOff,
+                    inAuto = cfg.radarHardwareThreatFlashInAuto,
+                    inFixed = cfg.radarHardwareThreatFlashInFixed
+                )
+                if (!RadarLightAtomicSaveLatch.shouldIgnoreStalePolicy(observedPolicy)) {
+                    synchronized(controllerLock) {
+                        _threatFlashInOff.value = observedPolicy.inOff
+                        _threatFlashInAuto.value = observedPolicy.inAuto
+                        _threatFlashInFixed.value = observedPolicy.inFixed
+                    }
+                }
                 val resolvedDefault = if (cfg.radarLightControlMode == RadarLightControlMode.MANUAL) {
                     RadarLightMode.OFF
                 } else {
@@ -787,6 +836,7 @@ object RadarLightController {
         if (ctx != null && config.isAutoMode) {
             SmartRadarLightEngine.start(ctx)
         }
+        syncHardwareThreatFlashPolicy()
     }
 
     /**
@@ -817,19 +867,44 @@ object RadarLightController {
      */
     @JvmStatic
     fun onWorkoutPaused() {
-        val modeToRestore = synchronized(controllerLock) {
+        val modeToRestore: RadarLightMode?
+        val flushedTarget: RadarLightMode?
+        val flushedAuto: Boolean
+        val flushedGen: Long
+        val wasCycling: Boolean
+        val ctx: Context?
+        synchronized(controllerLock) {
+            wasCycling = isCyclingSession
+            ctx = appContext
             isWorkoutActive = false
-            val mode = if (isBrakeActive) preBrakeMode else null
+            modeToRestore = if (isBrakeActive) preBrakeMode else null
             isBrakeActive = false
             brakeEpoch++
             brakeHoldUntilRealtimeMs = 0L
+            flushedTarget = pendingTargetMode
+            flushedAuto = pendingAutoTransition
+            flushedGen = pendingDebounceGen
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
-            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
-            mode
+            removeScheduledCallbacks(activeHandler, brakeHoldRunnable, debouncedDispatchRunnable)
         }
-        modeToRestore?.let { setLightMode(it) }
+        when {
+            flushedAuto -> {
+                persistSelectionAsync(flushedGen, isAuto = true, mode = null)
+                SmartRadarLightEngine.resumeAutomation()
+                if (wasCycling && ctx != null) SmartRadarLightEngine.start(ctx)
+                RadarStateRepository.updateLightState { it.copy(isAutoMode = true, lightMode = _currentMode.value) }
+                syncHardwareThreatFlashPolicy()
+            }
+            flushedTarget != null -> {
+                val targetMode = resolveStvzoMode(flushedTarget)
+                persistSelectionAsync(flushedGen, isAuto = false, mode = targetMode)
+                setLightMode(targetMode)
+                syncHardwareThreatFlashPolicy()
+            }
+            modeToRestore != null -> setLightMode(modeToRestore)
+        }
         SmartBrakeLightDetector.stopListening()
         SmartRadarLightEngine.onWorkoutPaused()
     }
@@ -841,7 +916,7 @@ object RadarLightController {
     @JvmStatic
     @JvmOverloads
     fun onWorkoutResumed(context: Context? = null, isCycling: Boolean? = null) {
-        val cycling = isCycling ?: resolveCyclingForResume()
+        val cycling = isCycling ?: resolveCyclingForResume(synchronized(controllerLock) { isCyclingSession })
         synchronized(controllerLock) {
             isWorkoutSessionOpen = true
             isWorkoutActive = true
@@ -888,7 +963,7 @@ object RadarLightController {
                 pendingTargetMode = null
                 pendingAutoTransition = false
                 pendingDebounceGen = 0L
-                removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
+                removeScheduledCallbacks(activeHandler, brakeHoldRunnable, debouncedDispatchRunnable)
                 demote = true
                 promote = false
             } else {
@@ -927,7 +1002,7 @@ object RadarLightController {
             pendingTargetMode = null
             pendingAutoTransition = false
             pendingDebounceGen = 0L
-            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
+            removeScheduledCallbacks(activeHandler, brakeHoldRunnable, debouncedDispatchRunnable)
         }
         SmartBrakeLightDetector.stopListening()
         SmartBrakeLightDetector.resetMotionState()
@@ -965,7 +1040,7 @@ object RadarLightController {
             }
 
             if (active) {
-                removeScheduledCallbacks(brakeHoldRunnable)
+                removeScheduledCallbacks(activeHandler, brakeHoldRunnable)
 
                 if (!isBrakeActive) {
                     preBrakeMode = _currentMode.value
@@ -986,7 +1061,9 @@ object RadarLightController {
             } else {
                 if (isBrakeActive) {
                     brakeHoldUntilRealtimeMs = nowMs + POST_BRAKE_HOLD_DURATION_MS
-                    scheduleDelayedCallback(brakeHoldRunnable, POST_BRAKE_HOLD_DURATION_MS, "post-brake hold restore")
+                    scheduleDelayedCallback(
+                        activeHandler, brakeHoldRunnable, POST_BRAKE_HOLD_DURATION_MS, "post-brake hold restore"
+                    )
                 }
                 return true
             }
@@ -1040,33 +1117,26 @@ object RadarLightController {
     @JvmStatic
     fun reset() {
         synchronized(controllerLock) {
-            activeRadarDevice = null
-            isWorkoutSessionOpen = false
-            isWorkoutActive = false
-            isCyclingSession = false
-            appContext = null
-            _isLightControlAvailable.value = false
-            _isStvzo.value = false
-            _hasHardwareBrakeSensor.value = false
-            _isAutoBypassed.value = false
+            activeRadarDevice = null; isWorkoutSessionOpen = false; isWorkoutActive = false
+            isCyclingSession = false; appContext = null
+            _isLightControlAvailable.value = false; _isStvzo.value = false; _hasHardwareBrakeSensor.value = false
+            _isAutoBypassed.value = false; _supportsHardwareThreatFlash.value = false
+            _threatFlashInOff.value = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF
+            _threatFlashInAuto.value = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO
+            _threatFlashInFixed.value = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED
+            lastSyncedThreatFlash = null; lastSyncedThreatFlashDevice = null
             _controlMode.value = TuningPreferencesDefaults.RADAR_LIGHT_CONTROL_MODE
             _isAutoMode.value = TuningPreferencesDefaults.RADAR_LIGHT_AUTO_MODE
             _preferredMode.value = TuningPreferencesDefaults.RADAR_LIGHT_DEFAULT_MODE
-            _currentMode.value = RadarLightMode.OFF
-            isBrakeActive = false
-            preBrakeMode = RadarLightMode.OFF
-            brakeHoldUntilRealtimeMs = 0L
-            brakeEpoch++
-            pendingTargetMode = null
-            pendingAutoTransition = false
-            pendingDebounceGen = 0L
-            pendingPersistedAutoMode = null
-            pendingPersistedGeneration = 0L
+            _currentMode.value = RadarLightMode.OFF; isBrakeActive = false; preBrakeMode = RadarLightMode.OFF
+            brakeHoldUntilRealtimeMs = 0L; brakeEpoch++
+            pendingTargetMode = null; pendingAutoTransition = false; pendingDebounceGen = 0L
+            pendingPersistedAutoMode = null; pendingPersistedGeneration = 0L
+            RadarLightAtomicSaveLatch.resetLocked()
             persistenceScope.coroutineContext.cancelChildren()
             defaultPersistenceScope.coroutineContext.cancelChildren()
-            persistenceScope = defaultPersistenceScope
-            selectionGeneration.set(0L)
-            removeScheduledCallbacks(brakeHoldRunnable, debouncedDispatchRunnable)
+            persistenceScope = defaultPersistenceScope; selectionGeneration.set(0L)
+            removeScheduledCallbacks(activeHandler, brakeHoldRunnable, debouncedDispatchRunnable)
             handlerOverride = null
         }
         SmartBrakeLightDetector.stopListening()
@@ -1080,4 +1150,70 @@ object RadarLightController {
             )
         }
     }
+}
+
+private fun syncBrakeDetectorForRegistration(
+    hasHardwareBrakeSensor: Boolean,
+    lightSupported: Boolean,
+    workoutCycling: Boolean,
+    ctx: Context?
+) {
+    SmartBrakeLightDetector.isAutoBypassed = hasHardwareBrakeSensor
+    if (hasHardwareBrakeSensor || !lightSupported) {
+        SmartBrakeLightDetector.stopListening()
+    } else if (workoutCycling && SmartBrakeLightDetector.isEnabled && ctx != null) {
+        SmartBrakeLightDetector.startListening(ctx)
+    }
+}
+
+private fun removeScheduledCallbacks(handler: Handler?, vararg runnables: Runnable) {
+    val h = handler ?: return
+    for (runnable in runnables) h.removeCallbacks(runnable)
+}
+
+private fun scheduleDelayedCallback(
+    handler: Handler?,
+    runnable: Runnable,
+    delayMs: Long,
+    label: String
+): Boolean {
+    if (handler == null) {
+        if (Build.VERSION.SDK_INT != 0) {
+            Log.w("RadarLightController", "Main looper handler unavailable; skipped $label")
+        }
+        return false
+    }
+    handler.removeCallbacks(runnable)
+    val posted = handler.postDelayed(runnable, delayMs)
+    if (!posted) {
+        Log.w("RadarLightController", "Handler.postDelayed returned false for $label (delayMs=$delayMs)")
+    }
+    return posted
+}
+
+private const val NANOS_PER_MS = 1_000_000L
+
+private fun hasConnectedRadarDevice(hasActiveDevice: Boolean): Boolean =
+    hasActiveDevice ||
+        RadarStateRepository.getThreatState(RadarSource.BLE).connectionState == RadarConnectionState.CONNECTED ||
+        RadarStateRepository.getThreatState(RadarSource.ANT_PLUS).connectionState == RadarConnectionState.CONNECTED
+
+private fun resolveCyclingForResume(fallbackCyclingSession: Boolean): Boolean {
+    val liveSport = runCatching { BANALService.getActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+    val authSport = runCatching { BANALService.getAuthoritativeActiveBSportType() }.getOrDefault(BSportType.UNKNOWN)
+    val locked = runCatching { BANALService.isActiveUserSportLocked() }.getOrDefault(false)
+    return when {
+        liveSport == BSportType.BIKE -> true
+        liveSport == BSportType.RUN || liveSport == BSportType.CONFLICT -> false
+        authSport == BSportType.CONFLICT || authSport == BSportType.RUN -> false
+        locked -> false
+        else -> fallbackCyclingSession
+    }
+}
+
+@Suppress("TooGenericExceptionCaught")
+private fun safeElapsedRealtime(): Long = try {
+    SystemClock.elapsedRealtime()
+} catch (_: Throwable) {
+    System.nanoTime() / NANOS_PER_MS
 }

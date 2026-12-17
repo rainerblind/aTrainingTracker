@@ -39,6 +39,7 @@ import com.atrainingtracker.banalservice.BANALService;
 import com.atrainingtracker.banalservice.devices.DeviceType;
 import com.atrainingtracker.banalservice.devices.radar.LaneState;
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState;
+import com.atrainingtracker.banalservice.devices.radar.RadarHardwareCapabilityStore;
 import com.atrainingtracker.banalservice.devices.radar.RadarLatchedSnapshot;
 import com.atrainingtracker.banalservice.devices.radar.RadarLateralStabilizer;
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController;
@@ -50,6 +51,9 @@ import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
+import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettings;
+import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec;
+import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsSession;
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel;
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory;
 import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder;
@@ -150,6 +154,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private volatile RadarLightMode mLastConfiguredLightMode = null;
     private volatile RadarLightMode mPendingLightMode = null;
     private volatile RadarLightMode mConfirmedLightMode = null;
+    private final RearVueSystemSettingsSession mSystemSettingsSession = new RearVueSystemSettingsSession();
     private long mLastWindowSampleMs = 0L;
 
     private RadarWindowAggregator mWindowAggregator = new RadarWindowAggregator(SystemClock::elapsedRealtime);
@@ -548,6 +553,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             isLegacyLightOnly = (mRadarControlWriteChar == null);
             expectedEpoch = ++mLightRegistrationEpoch;
         }
+        if (curStvzo) mSystemSettingsSession.clearDesiredForStvzo();
+        RadarHardwareCapabilityStore.record(mContext, mAddress, !isLegacyLightOnly, curStvzo);
         final RadarLightMode preRegisterMode = RadarLightController.getCurrentMode().getValue();
         boolean superseded = false, disconnected = false;
         while (true) {
@@ -808,6 +815,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mModelNumber = null;
         }
         RadarLightController.unregisterRadarDevice(this);
+        mSystemSettingsSession.reset();
         mLightControlCharacteristic = null;
         mRadarControlWriteChar = null;
         mRadarControlNotifyChar = null;
@@ -921,13 +929,12 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     public boolean setLightMode(@NonNull RadarLightMode mode) {
         final BluetoothGattCharacteristic radarWriteChar = mRadarControlWriteChar;
         if (radarWriteChar != null) {
-            radarWriteChar.setWriteType(resolveControlWriteType(radarWriteChar));
             byte type = getRearVueModeType(mode);
             byte[] cmd = new byte[]{0x06, 0x09, 0x01, type};
             mPendingLightMode = mode;
             mLastLightModeCommandTimeMs = SystemClock.elapsedRealtime();
             mLastConfiguredLightMode = mode;
-            enqueueWriteCharacteristic(radarWriteChar, cmd);
+            enqueueControlWrite(radarWriteChar, cmd, false);
             RadarLightController.updateHardwareLightMode(mode);
             return true;
         }
@@ -942,6 +949,32 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         mLastConfiguredLightMode = mode;
         enqueueWriteCharacteristic(lightChar, new byte[]{mode.getCommandByte()});
         return true;
+    }
+
+    @Override
+    public boolean supportsHardwareThreatFlash() {
+        return mRadarControlWriteChar != null && !mIsStvzo;
+    }
+
+    @Override
+    public boolean setHardwareThreatFlashEnabled(boolean enabled) {
+        final BluetoothGattCharacteristic radarWriteChar = mRadarControlWriteChar;
+        if (mIsShutDown || radarWriteChar == null || mIsStvzo) return false;
+        byte[] payload = mSystemSettingsSession.requestThreatFlash(enabled, SystemClock.elapsedRealtime());
+        if (payload != null) enqueueControlWrite(radarWriteChar, payload, true);
+        return true;
+    }
+
+    private void enqueueControlWrite(@NonNull BluetoothGattCharacteristic radarWriteChar, @NonNull byte[] cmd, boolean isSystemSettings) {
+        radarWriteChar.setWriteType(resolveControlWriteType(radarWriteChar));
+        mSystemSettingsSession.recordEnqueuedWrite(isSystemSettings);
+        enqueueWriteCharacteristic(radarWriteChar, cmd);
+    }
+
+    private void handleSystemSettingsIndication(@NonNull RearVueSystemSettings parsed) {
+        final BluetoothGattCharacteristic radarWriteChar = mRadarControlWriteChar;
+        byte[] deferredWrite = mSystemSettingsSession.onIndication(parsed, mIsStvzo);
+        if (deferredWrite != null && radarWriteChar != null) enqueueControlWrite(radarWriteChar, deferredWrite, true);
     }
 
     public boolean isLightControlSupported() {
@@ -988,6 +1021,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE.equals(characteristic.getUuid())) {
             byte[] val = characteristic.getValue();
+            RearVueSystemSettings sysSettings = RearVueSystemSettingsCodec.parseIndication(val);
+            if (sysSettings != null) {
+                handleSystemSettingsIndication(sysSettings);
+                return;
+            }
             RadarLightMode confirmed = parseControlIndicationMode(val);
             if (confirmed != null) {
                 if (DEBUG) Log.i(TAG, "Received RearVue 820 control indication mode: " + confirmed);
@@ -1032,6 +1070,16 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 && !BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL.equals(uuid)) {
             return;
         }
+        if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE.equals(uuid)
+                && mSystemSettingsSession.classifyWriteCompletion(characteristic.getValue())) {
+            if (status != BluetoothGatt.GATT_SUCCESS) {
+                Log.w(TAG, "RearVue 0x04 system settings GATT write failed status=" + status);
+                initiateBondingIfAuthFailed(gatt, status);
+                mSystemSettingsSession.onSystemSettingsWriteFailed();
+                RadarLightController.onHardwareThreatFlashWriteFailed(this);
+            }
+            return;
+        }
         if (status == BluetoothGatt.GATT_SUCCESS) {
             RadarLightMode completed = mPendingLightMode != null ? mPendingLightMode : mLastConfiguredLightMode;
             if (completed != null) {
@@ -1043,24 +1091,27 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
 
         Log.w(TAG, "Light control GATT write failed on " + uuid + " status=" + status);
-        if (status == BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION || status == 15) {
-            BluetoothDevice device = gatt != null ? gatt.getDevice() : null;
-            if (device != null) {
-                try {
-                    if (device.getBondState() != BluetoothDevice.BOND_BONDED) {
-                        Log.i(TAG, "Initiating BLE bonding after GATT auth/encryption failure (status=" + status + ")");
-                        device.createBond();
-                    }
-                } catch (SecurityException e) {
-                    Log.w(TAG, "Missing BLUETOOTH_CONNECT permission initiating BLE bond", e);
-                }
-            }
-        }
+        initiateBondingIfAuthFailed(gatt, status);
         RadarLightMode failedMode = mPendingLightMode != null ? mPendingLightMode : mLastConfiguredLightMode;
         mPendingLightMode = null;
         mLastLightModeCommandTimeMs = 0L;
         if (failedMode != null) {
             RadarLightController.onHardwareLightModeWriteFailed(failedMode, mConfirmedLightMode);
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private void initiateBondingIfAuthFailed(@Nullable BluetoothGatt gatt, int status) {
+        if (status != BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION && status != 15) return;
+        BluetoothDevice device = gatt != null ? gatt.getDevice() : null;
+        if (device == null) return;
+        try {
+            if (device.getBondState() != BluetoothDevice.BOND_BONDED) {
+                Log.i(TAG, "Initiating BLE bonding after GATT auth/encryption failure (status=" + status + ")");
+                device.createBond();
+            }
+        } catch (SecurityException e) {
+            Log.w(TAG, "Missing BLUETOOTH_CONNECT permission initiating BLE bond", e);
         }
     }
 
@@ -1375,6 +1426,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         synchronized (mBondReceiverLock) {
             return mBondReceiverRegistered;
         }
+    }
+
+    @Nullable @androidx.annotation.VisibleForTesting
+    public RearVueSystemSettings getCachedSystemSettingsForTesting() {
+        return mSystemSettingsSession.getCachedForTesting();
     }
 
     @androidx.annotation.VisibleForTesting

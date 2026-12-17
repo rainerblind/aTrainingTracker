@@ -103,6 +103,8 @@ object ExtendedRtsOdometrySmoother {
     private const val MAX_ONE_HZ_YAW_RATE_RADPS = 0.35
     private const val YAW_RATE_WINDOW_MAX_GAP_MS = 3_000L
     private const val STATIONARY_SPEED_THRESHOLD_MPS = 0.05
+    private const val SUSTAINED_DISMOUNT_MIN_SAMPLES = 4
+    private const val SUSTAINED_DISMOUNT_MIN_SPAN_MS = 3_000L
     private const val GLITCH_NEIGHBOR_HALF_WIDTH = 3
     private const val GLITCH_NEIGHBOR_MAX_GAP_MS = 5_000L
     private const val GLITCH_IMMEDIATE_MAX_GAP_MS = 2_500L
@@ -160,20 +162,40 @@ object ExtendedRtsOdometrySmoother {
         sample.wheelSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true ||
             sample.footPodSpeedMps?.let { it.isFinite() && it > STATIONARY_SPEED_THRESHOLD_MPS } == true
 
-    private fun isStationarySample(sample: RawOdometrySample): Boolean {
+    private fun isWheelStoppedGnssMoving(s: RawOdometrySample): Boolean {
+        val wZero = s.wheelSpeedMps?.let { it.isFinite() && it <= STATIONARY_SPEED_THRESHOLD_MPS } == true
+        val spd = s.speedMps?.takeIf { it.isFinite() }
+        val stoppedAndTrusted = (s.wheelStoppedConfirmed || wZero) && isGnssSpeedTrusted(s)
+        return stoppedAndTrusted && spd != null && spd > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS
+    }
+    private fun computeSustainedWheelDismountMask(samples: List<RawOdometrySample>): BooleanArray {
+        val n = samples.size
+        val mask = BooleanArray(n) { samples[it].carriageMode == PhoneCarriageMode.WALKING_TRANSITION }
+        var i = 0
+        while (i < n) {
+            if (!isWheelStoppedGnssMoving(samples[i])) { i++; continue }
+            var j = i + 1; while (j < n && isWheelStoppedGnssMoving(samples[j])) j++
+            val span = samples[j - 1].timestampMs - samples[i].timestampMs
+            if (j - i >= SUSTAINED_DISMOUNT_MIN_SAMPLES && span >= SUSTAINED_DISMOUNT_MIN_SPAN_MS) {
+                for (k in i until j) mask[k] = true
+            }
+            i = j
+        }
+        return mask
+    }
+    private fun isStationarySample(sample: RawOdometrySample, allowWheelDismount: Boolean = true): Boolean {
         if (isMovingExternalSpeed(sample)) return false
-        val speed = sample.speedMps?.takeIf { it.isFinite() }
-        val gnssTrusted = isGnssSpeedTrusted(sample)
-        val extStop = (sample.wheelStoppedConfirmed || sample.footPodStoppedConfirmed) &&
-            (!gnssTrusted || speed == null || speed <= WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)
-        val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY &&
-            (!gnssTrusted || speed == null || speed <= 0.25)
+        val speed = sample.speedMps?.takeIf { it.isFinite() }; val gnssTrusted = isGnssSpeedTrusted(sample)
+        val maxG = WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS
+        val gnssStopped = !gnssTrusted || speed == null || speed <= maxG
+        val extStop = (sample.wheelStoppedConfirmed && (!allowWheelDismount || gnssStopped)) ||
+            (sample.footPodStoppedConfirmed && gnssStopped)
+        val cStat = !gnssTrusted || speed == null || speed <= 0.25
+        val carriageStop = sample.carriageMode == PhoneCarriageMode.STATIONARY && cStat
         return extStop || carriageStop || (speed != null && speed <= STATIONARY_SPEED_THRESHOLD_MPS)
     }
 
-    private fun sanitizeNonNegativeFinite(value: Double): Double {
-        return if (value.isFinite()) max(0.0, value) else 0.0
-    }
+    private fun sanitizeNonNegativeFinite(value: Double): Double = if (value.isFinite()) max(0.0, value) else 0.0
 
     private fun copyAndDecoupleVelocityPosition(
         src: Array<DoubleArray>,
@@ -650,7 +672,10 @@ object ExtendedRtsOdometrySmoother {
             }
         }
 
-        val stationaryMask = BooleanArray(effectiveSamples.size) { i -> isStationarySample(effectiveSamples[i]) }
+        val sustainedDismountMask = computeSustainedWheelDismountMask(effectiveSamples)
+        val stationaryMask = BooleanArray(effectiveSamples.size) { i ->
+            isStationarySample(effectiveSamples[i], allowWheelDismount = sustainedDismountMask[i])
+        }
         val gatedSpeeds = preGateIsolatedSpeedGlitches(effectiveSamples, stationaryMask)
         val hasDirectSpeed = effectiveSamples.indices.any { i ->
             !stationaryMask[i] && (
@@ -724,7 +749,7 @@ object ExtendedRtsOdometrySmoother {
             val validSpeed = gatedSpeeds[i].takeIf { it.isFinite() }
             val effSample = effectiveSamples[i]
             val rawSanWheel = effSample.wheelSpeedMps?.takeIf { it.isFinite() }
-            val dismountOverride = !isStationary && isGnssSpeedTrusted(effSample) && (
+            val dismountOverride = !isStationary && sustainedDismountMask[i] && isGnssSpeedTrusted(effSample) && (
                 effSample.wheelStoppedConfirmed ||
                     (rawSanWheel != null && rawSanWheel <= STATIONARY_SPEED_THRESHOLD_MPS &&
                         validSpeed != null && validSpeed > WheelSpeedFreshnessTracker.WHEEL_STOPPED_MAX_GNSS_SPEED_MPS)

@@ -1545,4 +1545,143 @@ class RadarLightControllerTest {
             com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-078.2")
+    fun testHardwareThreatFlashPolicyDispatchDefaultsOverridesAndDeduplication_tstCon078_2() {
+        RadarLightController.reset()
+        val threatFlashCalls = mutableListOf<Boolean>()
+        val mockDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+        every { mockDevice.setLightMode(any()) } returns true
+        every { mockDevice.supportsHardwareThreatFlash() } returns true
+        every { mockDevice.setHardwareThreatFlashEnabled(any()) } answers {
+            threatFlashCalls.add(firstArg())
+            true
+        }
+
+        // 1. Registering non-StVZO RearVue 820 syncs initial policy (default AUTO -> inAuto=false)
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+        assertTrue(RadarLightController.supportsHardwareThreatFlash.value)
+        assertEquals(listOf(false), threatFlashCalls)
+
+        // 2. OFF -> AUTO -> SOLID with defaults: OFF(false, dedup), AUTO(false, dedup), SOLID(true)
+        threatFlashCalls.clear()
+        RadarLightController.setManualLightMode(RadarLightMode.OFF)
+        RadarLightController.setAutoMode()
+        assertTrue("OFF -> AUTO with both defaulting false must deduplicate to 0 writes", threatFlashCalls.isEmpty())
+        RadarLightController.setManualLightMode(RadarLightMode.SOLID)
+        assertEquals("Transitioning to fixed SOLID must enable hardware threat flash (true)", listOf(true), threatFlashCalls)
+
+        // 3. Toggling inOff=true immediately syncs 1 when in OFF while AUTO sends 0 and SOLID sends 1
+        threatFlashCalls.clear()
+        RadarLightController.setManualLightMode(RadarLightMode.OFF)
+        assertEquals(listOf(false), threatFlashCalls)
+        threatFlashCalls.clear()
+        RadarLightController.setHardwareThreatFlashPolicy(inOff = true, inAuto = false, inFixed = true)
+        assertEquals("Enabling inOff while in OFF must immediately dispatch true", listOf(true), threatFlashCalls)
+        threatFlashCalls.clear()
+        RadarLightController.setAutoMode()
+        assertEquals("Switching to AUTO (inAuto=false) must dispatch false", listOf(false), threatFlashCalls)
+        threatFlashCalls.clear()
+        RadarLightController.setManualLightMode(RadarLightMode.PELOTON)
+        assertEquals("Switching to fixed PELOTON (inFixed=true) must dispatch true", listOf(true), threatFlashCalls)
+
+        // 4. Stale-policy echo suppression prevents spurious 0x04 writes during concurrent DataStore save
+        threatFlashCalls.clear()
+        val desiredPolicy = RadarHardwareThreatFlashPolicy(inOff = false, inAuto = true, inFixed = false)
+        val (selGen, polGen) = RadarLightAtomicSaveLatch.begin(isAuto = true, policy = desiredPolicy)
+        RadarLightController.setHardwareThreatFlashPolicy(desiredPolicy.inOff, desiredPolicy.inAuto, desiredPolicy.inFixed)
+        RadarLightController.setAutoMode(persist = false)
+        threatFlashCalls.clear()
+        // Simulate stale pre-edit DataStore config echoing inAuto=false, inFixed=true
+        RadarLightController.onPreferencesUpdated(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                radarLightControlMode = com.atrainingtracker.trainingtracker.settings.RadarLightControlMode.SMART_AUTOMATION,
+                radarHardwareThreatFlashInOff = true,
+                radarHardwareThreatFlashInAuto = false,
+                radarHardwareThreatFlashInFixed = true
+            )
+        )
+        assertTrue("Stale DataStore policy echo must be suppressed with 0 spurious 0x04 writes", threatFlashCalls.isEmpty())
+        assertTrue(RadarLightController.effectiveHardwareThreatFlash)
+        RadarLightAtomicSaveLatch.finish(selGen, polGen)
+
+        // 5. Same-instance reconnect unconditionally resets dedup state and re-syncs 0x04
+        threatFlashCalls.clear()
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+        assertEquals("Same-instance reconnect must reset dedup and re-sync threat flash", listOf(true), threatFlashCalls)
+
+        // 6. Async 0x04 GATT write failure clears retry latch for active device so same-polarity retry succeeds
+        RadarLightController.setHardwareThreatFlashPolicy(inOff = false, inAuto = false, inFixed = true)
+        RadarLightController.setAutoMode()
+        threatFlashCalls.clear()
+        val otherDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+        RadarLightController.onHardwareThreatFlashWriteFailed(otherDevice)
+        RadarLightController.setManualLightMode(RadarLightMode.OFF)
+        assertTrue("Unrelated device write failure must NOT clear active device retry latch", threatFlashCalls.isEmpty())
+        RadarLightController.onHardwareThreatFlashWriteFailed(mockDevice)
+        RadarLightController.setAutoMode()
+        assertEquals("Async 0x04 write failure must allow same-polarity retry dispatch", listOf(false), threatFlashCalls)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-078.3")
+    fun testOnWorkoutPaused_flushesPendingDebouncedOffAndAutoWhilePreservingEscalation_tstCon078_3() {
+        RadarLightController.reset()
+        val dispatchedModes = mutableListOf<RadarLightMode>()
+        val threatFlashCalls = mutableListOf<Boolean>()
+        val mockDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+        every { mockDevice.supportsHardwareThreatFlash() } returns true
+        every { mockDevice.setLightMode(any()) } answers { dispatchedModes.add(firstArg()); true }
+        every { mockDevice.setHardwareThreatFlashEnabled(any()) } answers { threatFlashCalls.add(firstArg()); true }
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+
+        // 1. cycleNextMode() stepping to OFF + onWorkoutPaused() before 400ms debounce flushes OFF & threatFlash=false (even over active brake hold)
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false)
+        RadarLightController.onWorkoutStarted(mockContext, isCycling = true)
+        RadarLightController.setManualLightMode(RadarLightMode.DAY_FLASH)
+        RadarLightController.triggerBrakeLight(active = true, brakeMode = RadarLightMode.DAY_FLASH, nowMs = 1000L)
+        dispatchedModes.clear()
+        threatFlashCalls.clear()
+
+        val stepOff = RadarLightController.cycleNextMode()
+        assertEquals(RadarLightMode.OFF, stepOff.mode)
+        assertTrue("Debounced OFF must not dispatch before pause/flush", dispatchedModes.isEmpty())
+
+        RadarLightController.onWorkoutPaused()
+        assertEquals("onWorkoutPaused must flush pending debounced OFF (taking precedence over preBrakeMode)", listOf(RadarLightMode.OFF), dispatchedModes)
+        assertEquals("Flushed OFF must disable hardware threat flash (0x04=0)", listOf(false), threatFlashCalls)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+
+        // 2. cycleNextMode() stepping to AUTO + onWorkoutPaused() flushes AUTO & keeps SmartRadarLightEngine threat escalation live during auto-pause
+        RadarLightController.onWorkoutResumed(mockContext, isCycling = true)
+        RadarLightController.setManualLightMode(RadarLightMode.OFF)
+        dispatchedModes.clear()
+        val stepAuto = RadarLightController.cycleNextMode()
+        assertTrue("Next step from OFF must be AUTO", stepAuto.isAuto)
+        RadarLightController.onWorkoutPaused()
+        assertTrue("Flushed AUTO must enable SmartRadarLightEngine automation", SmartRadarLightEngine.isAutomationEnabled)
+        assertFalse("Flushed AUTO must clear manual override", SmartRadarLightEngine.isManualOverridden)
+        assertTrue("Auto-pause must mark engine paused (stopping lux/prox listeners)", SmartRadarLightEngine.isWorkoutPaused)
+        assertFalse("Ambient light/prox listeners must be stopped while paused", SmartRadarLightEngine.isListening)
+
+        // Vehicle approaching during auto-pause MUST still escalate (REQ-CON-031.4.4)
+        dispatchedModes.clear()
+        val futureNowMs = System.currentTimeMillis() + 10_000L
+        SmartRadarLightEngine.onThreatStateChanged(
+            RadarThreatState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(RadarTarget(1, 50f, 15f, ThreatLevel.APPROACHING)),
+                lastUpdateRealtimeMs = futureNowMs,
+                source = RadarSource.BLE
+            ),
+            nowMs = futureNowMs
+        )
+        assertTrue(
+            "Approaching vehicle during auto-pause must escalate light mode (dispatched=$dispatchedModes)",
+            dispatchedModes.any { it != RadarLightMode.OFF }
+        )
+    }
 }

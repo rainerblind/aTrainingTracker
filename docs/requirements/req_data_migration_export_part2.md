@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.106  
+**Version**: 1.0.107  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 58
+**Total Requirements**: 59
 
 ---
 
@@ -885,6 +885,23 @@
   - **REQ-EXP-056.3** (*Crash Salvage & Export/Deletion Parity*): Truncated `.radar_raw.csv.gz.tmp` rows SHALL salvage on resume/export, exporting finalized archives alongside `.polar_raw.csv.gz`/`.phone_raw.csv.gz` under `FileFormat.RAW_SENSOR` and diagnostic ZIP bundles while `PolarRawTelemetryPruner` / cascade deletion removes all radar artifacts symmetrically.
   - **REQ-EXP-056.4** (*Disconnect, Reconnect & Transport-Switch Resilience*): Mid-workout radar disconnects, reconnects, and BLE/ANT+ transport switches SHALL keep the workout-scoped radar sidecar writer open with monotonic `frameSeq` and produce a valid finalized gzip archive.
 
+### REQ-EXP-059: Single Finalized Polar Raw Header with Negotiated Hz and Unambiguous Dual-Sidecar Sport Metadata (`ATT-10625`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-059`
+- **System Requirement(s)**: `SYSREQ-DEX-001`
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `PhoneRawSidecarRecovery.kt`, `TrackerService.java` (streaming GZIP rewrite to temp file + atomic rename; `TrackerService.java <= 3,220` LoC)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminate stale `0 Hz` line-1 headers and mid-body `# metadata:` comment lines emitted during asynchronous Polar PMD stream negotiation, and disambiguate raw sidecar `sportId` values from `WorkoutSummaries.db` primary keys via explicit `bSportType` and `sportDbId` fields across both Polar and smartphone sidecars (`ATT-10625`, refining `REQ-EXP-053` and `REQ-EXP-045`).
+- **Description**:
+  - **REQ-EXP-059.1** (*Single Finalized Polar Raw Header*): Upon clean session finalization or abandoned temporary-file recovery, the Polar raw sidecar exporter SHALL emit strictly one `# metadata:` JSON line on line 1 containing the final negotiated non-zero `accRateHz` and `gyroRateHz` values at both top-level and per-device entries with zero `# metadata:` lines inside the CSV data body.
+  - **REQ-EXP-059.2** (*Bounded-Memory Header Finalization*): Polar and smartphone raw sidecar finalization SHALL rewrite headers using constant-memory line streaming rather than loading full multi-megabyte sidecar archives into heap memory while preserving crash-safe temporary-file capture during recording.
+  - **REQ-EXP-059.3** (*Unambiguous Dual-Sidecar Sport Metadata*): Both `.polar_raw.csv.gz` and `.phone_raw.csv.gz` metadata headers SHALL preserve `"sportId"` for backwards compatibility and additionally record `"bSportType"` (the `BSportType` enum name, such as `"RUN"`) and `"sportDbId"` (the `SportType.db` primary key, such as `6`) matching finalized workout sport resolution.
+  - **REQ-EXP-059.4** (*Backwards-Compatible Legacy Sidecar Parsing*): Polar and smartphone sidecar readers and crash-recovery helpers SHALL parse legacy archives containing multiple `# metadata:` lines or lacking `"bSportType"` and `"sportDbId"` fields without throwing errors.
+- **Invariants**: Existing 11/12-column Polar CSV and 9-column smartphone CSV data schemas remain unchanged; 4-argument `PolarRawTelemetryRecorder.resumeOrStartActiveSession` signature remains binary- and MockK-compatible; zero `strings*.xml` edits.
+
 ---
 
 ## 6. Retired & Superseded Requirements (Traceability Archive)
@@ -896,6 +913,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.109` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`) to `[Verified]` after targeted warm verification (`PolarRawTelemetryRecorderTest` `19/19`, `PolarRawTelemetryReaderTest` `10/10`, `SmartphoneRawTelemetryRecorderTest` `13/13`, `PhoneRawTelemetryReaderTest` `5/5`, `PhoneRawSidecarRecoveryTest` `4/4`, `RawTelemetryRecorderConcurrencyTest` `4/4`, `TrackerServiceFinalizationTest` `45/45`, `TrackerServiceCrashRecoveryCharacterisationTest` `7/7`, `TrackerServiceErtsFinalizationTest` `2/2` = `109/109` PASS, `0` fail/err/skip; `:app:detekt` `0` findings). |
+| `1.0.108` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`) to `[Implemented]` across `RawSidecarAtomicFileMover.kt`, `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `RawSensorSidecarFiles.kt`, and `TrackerService.java` (`:app:detekt` `0` findings). |
+| `1.0.107` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Added `[Planned]` `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`, `SYSREQ-DEX-001`, Q1–Q5 atomic single-`SHALL`) for single finalized `polar_raw.csv.gz` metadata header with negotiated Hz, streaming bounded-memory header rewrite, unambiguous `bSportType`/`sportDbId` fields across both Polar and phone sidecars, and backwards-compatible legacy reading (`N/A - 0 string changes`). |
 | `1.0.106` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `REQ-EXP-058`: guarded `resolveAndRefreshCredential()` post-refresh re-read against mid-refresh disconnect resurrection & cross-account switch, enforced `refreshToken` identity and non-null `candidateExp` in `shouldPersistOver()` (`DropboxUploader.java` `296/300` LoC), and added Bounce 1 regression tests (`35/35` Tier-1 targeted PASS across `6` suites). |
 | `1.0.105` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Promoted `REQ-EXP-058` (`REQ-EXP-058.1`–`.4`) to `[Verified]` after `DropboxUploader.java` (`277/300` LoC) implementation, `33/33` Tier-1 targeted & contract tests PASS across `6` suites (`0` fail/err/skip, `0` compiler warnings on modified files), and `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10626/`). |
 | `1.0.104` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Added `[Planned]` `REQ-EXP-058` (`REQ-EXP-058.1`–`.4`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL`) for synchronized Dropbox OAuth token refresh, refreshed credential persistence, transient vs permanent `DbxOAuthException` retry classification, and non-null diagnostic error formatting (`N/A - 0 string changes`). |

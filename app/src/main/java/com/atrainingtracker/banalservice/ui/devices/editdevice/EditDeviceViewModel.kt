@@ -26,8 +26,11 @@ import com.atrainingtracker.banalservice.Protocol
 import com.atrainingtracker.banalservice.devices.AttFusedAltitudePreferences
 import com.atrainingtracker.banalservice.devices.AttFusedPreferences
 import com.atrainingtracker.banalservice.devices.DeviceType
+import com.atrainingtracker.banalservice.devices.radar.RadarHardwareThreatFlashPolicy
+import com.atrainingtracker.banalservice.devices.radar.RadarLightAtomicSaveLatch
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
+import com.atrainingtracker.banalservice.devices.radar.setHardwareThreatFlashPolicy
 import com.atrainingtracker.banalservice.ui.devices.GetMergedDevicesUseCase
 import com.atrainingtracker.banalservice.ui.devices.devicedata.BikePowerFeatures
 import com.atrainingtracker.banalservice.ui.devices.devicedata.DeviceDataRepository
@@ -91,6 +94,16 @@ data class RadarLightDraftSelection(
 )
 
 /**
+ * Staged in-memory draft toggles for RearVue 820 hardware threat-flash policy (`REQ-CON-077.2`,
+ * `REQ-UI-2799.2`, `ATT-10606`). Persisted atomically on Save and discarded on Cancel.
+ */
+data class RadarHardwareThreatFlashDraft(
+    val inOff: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF,
+    val inAuto: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO,
+    val inFixed: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED
+)
+
+/**
  * Resolved active shoe vs. sensor fallback calibration scope for `DeviceType.RUN_SPEED` in
  * [EditDeviceDialog] (`REQ-SEN-044.3`, `REQ-SEN-044.4`).
  */
@@ -128,8 +141,7 @@ class EditDeviceViewModel internal constructor(
         tuningPreferencesDataStore = runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull()
     )
 
-    private fun resolveTuningDataStore(): TuningPreferencesDataStore? =
-        tuningPreferencesDataStore ?: runCatching { TuningPreferencesDataStore.getInstance(application) }.getOrNull()
+    private fun resolveTuningDataStore(): TuningPreferencesDataStore? = tuningPreferencesDataStore
 
     private val useCase = GetMergedDevicesUseCase(
         devicesRepository,
@@ -181,6 +193,12 @@ class EditDeviceViewModel internal constructor(
     private val _radarLightDraft = MutableStateFlow<RadarLightDraftSelection?>(null)
     val radarLightDraft: StateFlow<RadarLightDraftSelection?> = _radarLightDraft.asStateFlow()
 
+    private val _radarThreatFlashPersisted = MutableStateFlow(RadarHardwareThreatFlashDraft())
+    val radarThreatFlashPersisted: StateFlow<RadarHardwareThreatFlashDraft> = _radarThreatFlashPersisted.asStateFlow()
+
+    private val _radarThreatFlashDraft = MutableStateFlow<RadarHardwareThreatFlashDraft?>(null)
+    val radarThreatFlashDraft: StateFlow<RadarHardwareThreatFlashDraft?> = _radarThreatFlashDraft.asStateFlow()
+
     // Persisted & draft-staged Post-Workout ERTS smoothing preference for Fused sensors (REQ-FIL-017.5, REQ-UI-2799.2, ATT-8113)
     private val _postWorkoutErtsPersisted = MutableStateFlow(
         TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
@@ -191,6 +209,7 @@ class EditDeviceViewModel internal constructor(
     val postWorkoutErtsDraft: StateFlow<Boolean?> = _postWorkoutErtsDraft.asStateFlow()
 
     private var ertsObserverJob: Job? = null
+    private var radarThreatFlashObserverJob: Job? = null
     private var historyLoadJob: Job? = null
     private var historyObserverJob: Job? = null
     private var footPodLoadJob: Job? = null
@@ -198,6 +217,7 @@ class EditDeviceViewModel internal constructor(
 
     private fun cancelObservers() {
         ertsObserverJob?.cancel(); ertsObserverJob = null
+        radarThreatFlashObserverJob?.cancel(); radarThreatFlashObserverJob = null
         historyLoadJob?.cancel(); historyLoadJob = null
         historyObserverJob?.cancel(); historyObserverJob = null
         footPodLoadJob?.cancel(); footPodLoadJob = null
@@ -228,13 +248,11 @@ class EditDeviceViewModel internal constructor(
         footPodFactorEdited = false
         footPodManualResetPending = false
         persistedRunSpeedFallbackFactor = 1.0
-        _attFusedDraft.value = null
-        _attFusedAltitudeDraft.value = null
-        _radarLightDraft.value = null
+        _attFusedDraft.value = null; _attFusedAltitudeDraft.value = null; _radarLightDraft.value = null
+        _radarThreatFlashDraft.value = null; _radarThreatFlashPersisted.value = RadarHardwareThreatFlashDraft()
         _postWorkoutErtsDraft.value = null
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
-        _wheelCircumferenceHistory.value = emptyList()
-        _footPodCalibrationHistory.value = emptyList()
+        _wheelCircumferenceHistory.value = emptyList(); _footPodCalibrationHistory.value = emptyList()
         _footPodScope.value = FootPodScopeUiState()
         val snapshot = devicesRepository.getDeviceSnapshotById(deviceId)
         if (snapshot == null) {
@@ -273,6 +291,7 @@ class EditDeviceViewModel internal constructor(
             }.getOrElse { AttFusedAltitudeDraftConfig() }
         }
         if (shouldShowPostWorkoutErtsToggle(snapshot.deviceType)) observePostWorkoutErts(deviceId)
+        if (snapshot.deviceType == DeviceType.BIKE_RADAR) observeRadarThreatFlashPolicy(deviceId)
         if (snapshot.protocol == Protocol.BLUETOOTH_LE && snapshot.deviceType == DeviceType.HRM) {
             runCatching { devicesRepository.backfillLegacyPolarIdentityIfNeeded(snapshot) }
         }
@@ -292,6 +311,30 @@ class EditDeviceViewModel internal constructor(
                 runCatching {
                     dataStore.postWorkoutErtsSmoothingFlow.collect { persisted ->
                         if (_editingId.value == deviceId) _postWorkoutErtsPersisted.value = persisted
+                    }
+                }
+            }
+        }
+    }
+
+    private fun observeRadarThreatFlashPolicy(deviceId: Long) {
+        val dataStore = resolveTuningDataStore()
+        _radarThreatFlashPersisted.value = dataStore?.getTuningConfig()?.let {
+            RadarHardwareThreatFlashDraft(
+                it.radarHardwareThreatFlashInOff, it.radarHardwareThreatFlashInAuto,
+                it.radarHardwareThreatFlashInFixed
+            )
+        } ?: RadarHardwareThreatFlashDraft()
+        if (dataStore != null) {
+            radarThreatFlashObserverJob = viewModelScope.launch {
+                runCatching {
+                    dataStore.tuningConfigFlow.collect { cfg ->
+                        if (_editingId.value == deviceId) {
+                            _radarThreatFlashPersisted.value = RadarHardwareThreatFlashDraft(
+                                cfg.radarHardwareThreatFlashInOff, cfg.radarHardwareThreatFlashInAuto,
+                                cfg.radarHardwareThreatFlashInFixed
+                            )
+                        }
                     }
                 }
             }
@@ -660,6 +703,12 @@ class EditDeviceViewModel internal constructor(
         _radarLightDraft.value = RadarLightDraftSelection(isAutoMode = isAutoMode, mode = mode)
     }
 
+    /** Stages a RearVue 820 hardware threat-flash toggle without persisting until [saveChanges]. */
+    fun onRadarThreatFlashPolicyChanged(update: (RadarHardwareThreatFlashDraft) -> RadarHardwareThreatFlashDraft) {
+        hasUnsavedChanges = true
+        _radarThreatFlashDraft.update { current -> update(current ?: _radarThreatFlashPersisted.value) }
+    }
+
     /**
      * Stages a silent-learning tire pressure baseline reset (`BASELINE_PENDING_RECALIBRATION = -1.0`)
      * in draft state without writing to `Devices.db` until [saveChanges] is called
@@ -685,6 +734,7 @@ class EditDeviceViewModel internal constructor(
         hasUnsavedChanges = false; hasPendingBaselineReset = false; pendingBaselineResetCircumferenceMm = null
         footPodFactorEdited = false; footPodManualResetPending = false
         _attFusedDraft.value = null; _attFusedAltitudeDraft.value = null; _radarLightDraft.value = null
+        _radarThreatFlashDraft.value = null; _radarThreatFlashPersisted.value = RadarHardwareThreatFlashDraft()
         _postWorkoutErtsDraft.value = null
         _postWorkoutErtsPersisted.value = TuningPreferencesDefaults.DEFAULT_POST_WORKOUT_ERTS_SMOOTHING_ENABLED
         _editingId.value = null; _deviceSnapshot.value = null; _persistedDeviceIdentity.value = null
@@ -718,6 +768,7 @@ class EditDeviceViewModel internal constructor(
         val fusedDraft = _attFusedDraft.value
         val fusedAltDraft = _attFusedAltitudeDraft.value
         val radarDraft = _radarLightDraft.value
+        val threatFlashDraft = _radarThreatFlashDraft.value
         val ertsDraft = _postWorkoutErtsDraft.value
         val shouldResetBaseline = hasPendingBaselineReset
         val baselineCircumferenceMm = finalState.wheelCircumference ?: pendingBaselineResetCircumferenceMm
@@ -727,7 +778,7 @@ class EditDeviceViewModel internal constructor(
         val stagedFootPodFactor = finalState.calibrationFactor ?: 1.0
         hasUnsavedChanges = false; hasPendingBaselineReset = false; pendingBaselineResetCircumferenceMm = null
         footPodFactorEdited = false; footPodManualResetPending = false
-        _radarLightDraft.value = null; _postWorkoutErtsDraft.value = null
+        _radarLightDraft.value = null; _radarThreatFlashDraft.value = null; _postWorkoutErtsDraft.value = null
 
         val isAttFused = finalState.deviceType.canonical() == DeviceType.ATT_FUSED
         if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
@@ -735,29 +786,39 @@ class EditDeviceViewModel internal constructor(
                 context = application,
                 position = fusedDraft?.let {
                     AttFusedPreferences.PositionConfig(
-                        positionFusionEnabled = it.positionFusionEnabled,
-                        gnssEnabled = it.gnssEnabled,
-                        wheelEnabled = it.wheelEnabled,
-                        gyroEnabled = it.gyroEnabled,
-                        autoCalibEnabled = it.autoCalibEnabled
+                        it.positionFusionEnabled, it.gnssEnabled, it.wheelEnabled,
+                        it.gyroEnabled, it.autoCalibEnabled
                     )
                 },
                 altitude = fusedAltDraft?.let {
                     AttFusedPreferences.AltitudeConfig(
-                        altitudeFusionEnabled = it.altitudeFusionEnabled,
-                        barometerEnabled = it.barometerEnabled,
-                        demEnabled = it.demEnabled,
-                        gpsEnabled = it.gpsEnabled,
-                        speedEnabled = it.speedEnabled
+                        it.altitudeFusionEnabled, it.barometerEnabled, it.demEnabled,
+                        it.gpsEnabled, it.speedEnabled
                     )
                 }
             )
         }
-        if (finalState.deviceType == DeviceType.BIKE_RADAR && radarDraft != null) {
-            if (radarDraft.isAutoMode) {
-                RadarLightController.setAutoMode()
-            } else {
-                RadarLightController.setManualLightMode(radarDraft.mode)
+        val isBikeRadar = finalState.deviceType == DeviceType.BIKE_RADAR
+        val hasRadarUpdates = isBikeRadar && (radarDraft != null || threatFlashDraft != null)
+        val radarDataStore = if (hasRadarUpdates) resolveTuningDataStore() else null
+        var atomicRadarGens: Pair<Long, Long>? = null
+        if (hasRadarUpdates) {
+            val policyToApply = threatFlashDraft?.let {
+                RadarHardwareThreatFlashPolicy(it.inOff, it.inAuto, it.inFixed)
+            }
+            if (radarDataStore != null) {
+                atomicRadarGens = RadarLightAtomicSaveLatch.begin(radarDraft?.isAutoMode, policyToApply)
+            }
+            if (threatFlashDraft != null) {
+                _radarThreatFlashPersisted.value = threatFlashDraft
+                RadarLightController.setHardwareThreatFlashPolicy(
+                    threatFlashDraft.inOff, threatFlashDraft.inAuto, threatFlashDraft.inFixed
+                )
+            }
+            if (radarDraft != null) {
+                val persistIndividually = (radarDataStore == null)
+                if (radarDraft.isAutoMode) RadarLightController.setAutoMode(persist = persistIndividually)
+                else RadarLightController.setManualLightMode(radarDraft.mode, persist = persistIndividually)
             }
         }
         val persistedErtsUpdate = ertsDraft?.takeIf { shouldShowPostWorkoutErtsToggle(finalState.deviceType) }
@@ -783,24 +844,34 @@ class EditDeviceViewModel internal constructor(
         }
 
         viewModelScope.launch {
+            if (radarDataStore != null && atomicRadarGens != null) {
+                val (selGen, polGen) = atomicRadarGens
+                withContext(NonCancellable) {
+                    try {
+                        radarDataStore.updateRadarLightAndThreatFlashConfig(
+                            isAuto = radarDraft?.isAutoMode,
+                            mode = radarDraft?.takeIf { !it.isAutoMode }?.mode,
+                            inOff = threatFlashDraft?.inOff,
+                            inAuto = threatFlashDraft?.inAuto,
+                            inFixed = threatFlashDraft?.inFixed
+                        )
+                    } finally {
+                        RadarLightAtomicSaveLatch.finish(selGen, polGen)
+                    }
+                }
+            }
             if (persistedErtsUpdate != null) {
                 withContext(NonCancellable) {
                     resolveTuningDataStore()?.updatePostWorkoutErtsSmoothingEnabled(persistedErtsUpdate)
                 }
             }
-            devicesRepository.updateDevice(
-                finalState = persistedFinalState,
-                preserveRunSpeedFallbackFactor = isRunSpeed
-            )
+            devicesRepository.updateDevice(persistedFinalState, preserveRunSpeedFallbackFactor = isRunSpeed)
             if (shouldPersistFootPodFactor) {
                 val resolvedShoeId = withContext(ioDispatcher) {
                     equipmentRepository.resolveUniqueActiveRunShoeForDevice(id)?.id
                 }
                 devicesRepository.saveFootPodCalibration(
-                    deviceId = id,
-                    activeShoeId = resolvedShoeId,
-                    calibrationFactor = stagedFootPodFactor,
-                    isManualReset = isFootPodManualReset
+                    id, resolvedShoeId, stagedFootPodFactor, isFootPodManualReset
                 )
             }
             if (isAttFused && (fusedDraft != null || fusedAltDraft != null)) {
@@ -811,15 +882,11 @@ class EditDeviceViewModel internal constructor(
                 val refreshedHistory = withContext(ioDispatcher) {
                     equipmentRepository.getCircumferenceHistoryForDevice(id)
                 }
-                if (_editingId.value == id) {
-                    _wheelCircumferenceHistory.value = refreshedHistory
-                }
+                if (_editingId.value == id) _wheelCircumferenceHistory.value = refreshedHistory
             }
         }
     }
 
     /** Returns the persisted Bluetooth MAC address for [deviceId] via the repository layer. */
-    fun getBluetoothMacAddress(deviceId: Long): String? =
-        devicesRepository.getBluetoothMACAddress(deviceId)
-
+    fun getBluetoothMacAddress(deviceId: Long): String? = devicesRepository.getBluetoothMACAddress(deviceId)
 }

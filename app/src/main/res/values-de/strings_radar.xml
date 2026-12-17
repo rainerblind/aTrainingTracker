@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar läuft im V1-Modus. Per Bluetooth koppeln, um 2D-V2-Telemetrie freizuschalten.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">So funktioniert Automatik</string>
+    <string name="radar_light_auto_info_day">Tag: Aus bei freier Straße, Dauerlicht (25 lm) bei Annäherung, Tag-Blinken (100 lm) bei schneller Annäherung (~3,5 s Nachlauf).</string>
+    <string name="radar_light_auto_info_night">Nacht, Dämmerung &amp; Tunnel: Peloton (8 lm) bei freier Straße, Dauerlicht (25 lm) bei Annäherung, Nacht-Blinken (40 lm Blendschutz, nie Tag-Blinken) bei schneller Annäherung.</string>
+    <string name="radar_light_threat_flash_title">Radar-Warnblinken (Hardware)</string>
+    <string name="radar_light_threat_flash_desc">Das RearVue 820 blinkt bei Fahrzeugen eigenständig, selbst wenn das Rücklicht ausgeschaltet ist. Lege fest, wann Hardware-Warnblinken erlaubt ist:</string>
+    <string name="radar_light_threat_flash_off">Im Modus Aus (Nur Radar)</string>
+    <string name="radar_light_threat_flash_auto">Im Automatik-Modus</string>
+    <string name="radar_light_threat_flash_fixed">In festen Modi (Dauerlicht, Peloton, Blinken)</string>
 </resources>

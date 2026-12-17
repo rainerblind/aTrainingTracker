@@ -429,4 +429,46 @@ class PolarRawTelemetryReaderTest {
             bytesConsumed < largeGzipBytes.size / 4
         )
     }
+
+    @Tst("TST-EXP-059.3", "TST-EXP-059.4")
+    @Test
+    fun metadata_roundTripsSportFieldsAndReadsLegacyMultiHeaderWithoutBSportOrSportDbId_TST_EXP_059_3_4() {
+        // 1. New format preserves sportId and serializes bSportType + sportDbId
+        val modern = PolarRawMetadata(
+            schemaVersion = 2,
+            appVersion = "5.0.0",
+            sensorModel = "Polar H10",
+            accRateHz = 200,
+            gyroRateHz = 52,
+            sportId = 1,
+            bSportType = "RUN",
+            sportDbId = 6L
+        )
+        val json = modern.toJsonString()
+        assertTrue(json.contains("\"sportId\":1"))
+        assertTrue(json.contains("\"bSportType\":\"RUN\""))
+        assertTrue(json.contains("\"sportDbId\":6"))
+        assertEquals(modern, PolarRawMetadata.fromJsonStringOrNull(json))
+
+        // 2. Legacy multi-header file lacking bSportType / sportDbId parses cleanly without error
+        val legacyFile = tempFolder.newFile("legacy_multi_header.polar_raw.csv.gz")
+        FileOutputStream(legacyFile).use { fos ->
+            GZIPOutputStream(fos).use { gzipOut ->
+                BufferedWriter(OutputStreamWriter(gzipOut, StandardCharsets.UTF_8)).use { w ->
+                    w.write("# metadata: {\"schemaVersion\":2,\"appVersion\":\"5.0.0\",\"accRateHz\":0,\"gyroRateHz\":0,\"sportId\":1}\n")
+                    w.write("${RawTelemetryRow.CSV_HEADER_V2}\n")
+                    w.write("1000000000,0,HR,,,,,,,138,,250FA637\n")
+                    w.write("# metadata: {\"schemaVersion\":2,\"appVersion\":\"5.0.0\",\"accRateHz\":200,\"gyroRateHz\":52,\"sportId\":1}\n")
+                    w.write("1005000000,5,ACC,10,20,980,,,,,,250FA637\n")
+                }
+            }
+        }
+        val parsed = PolarRawTelemetryReader.readFile(legacyFile)
+        assertEquals(1, parsed.metadata.sportId)
+        assertEquals("", parsed.metadata.bSportType)
+        assertNull(parsed.metadata.sportDbId)
+        assertEquals(200, parsed.metadata.accRateHz)
+        assertEquals(52, parsed.metadata.gyroRateHz)
+        assertEquals(2, parsed.rows.size)
+    }
 }

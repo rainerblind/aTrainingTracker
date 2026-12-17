@@ -2978,6 +2978,74 @@ class TrackerServiceFinalizationTest {
             WorkoutPostProcessingCoordinator.resetForTesting()
         }
     }
+
+    @Tst("TST-EXP-059.3")
+    @Test
+    fun testEndWorkout_syncsFinalizedSportDbIdAndBSportTypeToActivePolarAndPhoneSidecars_tstExp059_3() {
+        val tempDir = java.nio.file.Files.createTempDirectory("att10625_tracker_sync").toFile()
+        WorkoutPostProcessingCoordinator.resetForTesting()
+        WorkoutPostProcessingCoordinator.enqueueHookForTesting = { _, _ -> true }
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController::class)
+        mockkStatic(com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController::class)
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        mockkStatic(PolarRawTelemetryPruner::class)
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarH10OfflineController.isRecordingArmed() } returns false
+        every { com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarVeritySenseOfflineController.isRecordingArmed() } returns false
+        every { SettingsDataStoreJavaHelper.getRawSensorRetentionPolicy(any()) } returns
+            com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy.DAYS_7
+        every { SettingsDataStoreJavaHelper.isPostWorkoutErtsSmoothingEnabled(any()) } returns false
+        every { PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(any()) } just Runs
+        SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
+
+        val mockApp = mockk<Application>(relaxed = true)
+        every { mockApp.applicationContext } returns mockApp
+        every { mockApp.filesDir } returns tempDir
+        every { mockApp.packageName } returns "com.atrainingtracker"
+        every { mockApp.getSystemService(Context.SENSOR_SERVICE) } returns null
+
+        val baseFileName = "2026-12-16_182445"
+        val workoutId = 4242L
+        val spyingService = object : TestableTrackerService() {
+            override fun getApplicationContext(): Context = mockApp
+            override fun sendBroadcast(intent: Intent?) { /* no-op */ }
+        }
+        spyingService.delegateToRealEndWorkout = true
+        every { spyingService.mWorkoutRepository.getWorkoutSportId(workoutId) } returns 6L
+        every { spyingService.mSportTypesRepository.getBSportType(6L) } returns BSportType.RUN
+
+        try {
+            val polarRec = PolarRawTelemetryRecorder.startActiveSession(mockApp, baseFileName, 1_765_000_000_000L, 1)
+            val phoneRec = SmartphoneRawTelemetryRecorder.startActiveSession(mockApp, baseFileName, 1L, BSportType.UNKNOWN.ordinal)
+            polarRec!!.recordAcc(100_000_000_000L, 10, 20, 980, deviceId = "250FA637")
+            phoneRec!!.record(
+                com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                    100L, 1_765_000_000_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STEP
+                )
+            )
+
+            spyingService.endWorkout(null, workoutId, baseFileName, null)
+
+            val polarParsed = com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryReader.readFile(
+                PolarRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)
+            )
+            assertEquals(6, polarParsed.metadata.sportId)
+            assertEquals("RUN", polarParsed.metadata.bSportType)
+            assertEquals(6L, polarParsed.metadata.sportDbId)
+
+            val phoneParsed = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryReader.readAll(
+                SmartphoneRawTelemetryRecorder.getSidecarFile(mockApp, baseFileName)!!
+            )
+            assertEquals(6L, phoneParsed.metadata?.sportId)
+            assertEquals("RUN", phoneParsed.metadata?.bSportType)
+            assertEquals(6L, phoneParsed.metadata?.sportDbId)
+        } finally {
+            PolarRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.stopActiveSession()
+            SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
+            WorkoutPostProcessingCoordinator.resetForTesting()
+            tempDir.deleteRecursively()
+        }
+    }
 }
 
 

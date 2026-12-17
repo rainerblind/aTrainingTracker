@@ -422,6 +422,10 @@ class RadarKinematicsEngine:
         self._lock = threading.RLock()
         self.targets = []
         self.light_mode = RadarLightMode.SOLID
+        self.threat_mode = 0 if self.is_stvzo else 1
+        self.brake_light = 1
+        self.orientation = 0
+        self.system_settings_reserved_high = 0
         self.seq_counter = 0
         self.starve_ticks_remaining = 0
         self.country_loop_active = False
@@ -467,6 +471,33 @@ class RadarKinematicsEngine:
             self.light_mode = mode_byte
         print(f"[LIGHT] Phone switched Radar Tail Light -> {RadarLightMode.name_of(mode_byte)} (0x{mode_byte:02X})")
         return True
+
+    def get_system_settings_indication(self):
+        with self._lock:
+            threat_byte = (self.threat_mode & 0x0F) << 4
+            config_byte = (
+                (self.system_settings_reserved_high & 0xF0)
+                | ((self.brake_light & 0x03) << 2)
+                | (self.orientation & 0x03)
+            )
+            return [0x20, 0x04, 0x00, threat_byte, config_byte]
+
+    def set_system_settings(self, threat_byte, config_byte):
+        with self._lock:
+            requested_threat = (int(threat_byte) >> 4) & 0x0F
+            if self.is_stvzo and requested_threat != 0:
+                print("[SYSTEM] StVZO mode active: clamping RearVue threat_mode -> 0 (OFF)")
+                self.threat_mode = 0
+            else:
+                self.threat_mode = 1 if requested_threat != 0 else 0
+            self.system_settings_reserved_high = int(config_byte) & 0xF0
+            self.brake_light = (int(config_byte) >> 2) & 0x03
+            self.orientation = int(config_byte) & 0x03
+            print(
+                f"[SYSTEM] RearVue 0x04 settings -> threat_mode={self.threat_mode}, "
+                f"brake_light={self.brake_light}, orientation={self.orientation}"
+            )
+            return self.get_system_settings_indication()
 
     def spawn_preset(self, key):
         key = key.lower()
@@ -907,10 +938,26 @@ class RadarControlWriteCharacteristic(Characteristic):
         # Garmin RearVue 820 requires 6a4e2f11 CCCD indications enabled before accepting writes (REQ-CON-031.6)
         if not self.notifying:
             raise InvalidArgsException("6a4e2f11 control indications (CCCD 0x2902) must be enabled before writing")
+        if not value:
+            raise InvalidArgsException("Empty RearVue control write payload")
+        b0 = int(value[0])
+        if b0 == 0x04:
+            if len(value) == 1:
+                indication_payload = self.engine.get_system_settings_indication()
+            elif len(value) >= 3:
+                indication_payload = self.engine.set_system_settings(int(value[1]), int(value[2]))
+            else:
+                raise InvalidArgsException(f"Invalid RearVue 0x04 payload length: len={len(value)}")
+            self.PropertiesChanged(
+                GATT_CHRC_IFACE,
+                {'Value': dbus.ByteArray(indication_payload)},
+                []
+            )
+            return
         # Format: 06 09 01 TT
-        if not value or len(value) < 4:
-            raise InvalidArgsException(f"Payload too short for RearVue control: len={len(value) if value else 0}")
-        b0, b1, b2, b3 = int(value[0]), int(value[1]), int(value[2]), int(value[3])
+        if len(value) < 4:
+            raise InvalidArgsException(f"Payload too short for RearVue control: len={len(value)}")
+        b1, b2, b3 = int(value[1]), int(value[2]), int(value[3])
         if b0 != 0x06 or b1 != 0x09 or b2 != 0x01:
             raise InvalidArgsException(f"Invalid RearVue control header: {b0:02X} {b1:02X} {b2:02X}")
         legacy_mode = REARVUE_TO_LEGACY_MAP.get(b3)

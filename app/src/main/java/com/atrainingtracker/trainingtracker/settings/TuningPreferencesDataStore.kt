@@ -235,6 +235,9 @@ data class TuningConfig(
     val radarHapticAlert: Boolean = TuningPreferencesDefaults.RADAR_HAPTIC_ALERT,
     val radarLightDefaultMode: RadarLightMode = TuningPreferencesDefaults.RADAR_LIGHT_DEFAULT_MODE,
     val radarLightControlMode: RadarLightControlMode = TuningPreferencesDefaults.RADAR_LIGHT_CONTROL_MODE,
+    val radarHardwareThreatFlashInOff: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF,
+    val radarHardwareThreatFlashInAuto: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO,
+    val radarHardwareThreatFlashInFixed: Boolean = TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED,
     val radarBrakeLightEnabled: Boolean = TuningPreferencesDefaults.RADAR_BRAKE_LIGHT_ENABLED,
     val radarPelotonAudioSync: Boolean = TuningPreferencesDefaults.RADAR_PELOTON_AUDIO_SYNC,
     val radarSmartUrbanMute: Boolean = TuningPreferencesDefaults.RADAR_SMART_URBAN_MUTE,
@@ -477,6 +480,12 @@ class TuningPreferencesDataStore private constructor(
         val KEY_RADAR_HAPTIC_ALERT: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_radar_haptic_alert")
         val KEY_RADAR_LIGHT_DEFAULT_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_light_default_mode")
         val KEY_RADAR_LIGHT_CONTROL_MODE: Preferences.Key<String> = stringPreferencesKey("tuning_radar_light_control_mode")
+        val KEY_RADAR_HW_THREAT_FLASH_IN_OFF: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_radar_hw_threat_flash_in_off")
+        val KEY_RADAR_HW_THREAT_FLASH_IN_AUTO: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_radar_hw_threat_flash_in_auto")
+        val KEY_RADAR_HW_THREAT_FLASH_IN_FIXED: Preferences.Key<Boolean> =
+            booleanPreferencesKey("tuning_radar_hw_threat_flash_in_fixed")
         @Deprecated("Consolidated into KEY_RADAR_LIGHT_CONTROL_MODE (REQ-CON-056.1)")
         val KEY_RADAR_LIGHT_AUTO_MODE: Preferences.Key<Boolean> = booleanPreferencesKey("tuning_radar_light_auto_mode")
         @Deprecated("Consolidated into KEY_RADAR_LIGHT_CONTROL_MODE (REQ-CON-056.1)")
@@ -690,6 +699,9 @@ class TuningPreferencesDataStore private constructor(
             KEY_RADAR_HAPTIC_ALERT,
             KEY_RADAR_LIGHT_DEFAULT_MODE,
             KEY_RADAR_LIGHT_CONTROL_MODE,
+            KEY_RADAR_HW_THREAT_FLASH_IN_OFF,
+            KEY_RADAR_HW_THREAT_FLASH_IN_AUTO,
+            KEY_RADAR_HW_THREAT_FLASH_IN_FIXED,
             KEY_RADAR_BRAKE_LIGHT_ENABLED,
             KEY_RADAR_PELOTON_AUDIO_SYNC,
             KEY_RADAR_SMART_URBAN_MUTE,
@@ -1268,6 +1280,12 @@ data class AutoPausePreferences(
             radarHapticAlert = radarHapticAlert,
             radarLightDefaultMode = radarLightDefaultMode,
             radarLightControlMode = radarLightControlMode,
+            radarHardwareThreatFlashInOff = prefs[KEY_RADAR_HW_THREAT_FLASH_IN_OFF]
+                ?: TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF,
+            radarHardwareThreatFlashInAuto = prefs[KEY_RADAR_HW_THREAT_FLASH_IN_AUTO]
+                ?: TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO,
+            radarHardwareThreatFlashInFixed = prefs[KEY_RADAR_HW_THREAT_FLASH_IN_FIXED]
+                ?: TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED,
             radarBrakeLightEnabled = radarBrakeLightEnabled,
             radarPelotonAudioSync = radarPelotonAudioSync,
             radarSmartUrbanMute = radarSmartUrbanMute,
@@ -1565,6 +1583,9 @@ data class AutoPausePreferences(
             prefs[KEY_RADAR_HAPTIC_ALERT] = config.radarHapticAlert
             prefs[KEY_RADAR_LIGHT_DEFAULT_MODE] = config.radarLightDefaultMode.name
             prefs[KEY_RADAR_LIGHT_CONTROL_MODE] = config.radarLightControlMode.name
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_OFF] = config.radarHardwareThreatFlashInOff
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_AUTO] = config.radarHardwareThreatFlashInAuto
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_FIXED] = config.radarHardwareThreatFlashInFixed
             prefs[KEY_RADAR_BRAKE_LIGHT_ENABLED] = config.radarBrakeLightEnabled
             prefs[KEY_RADAR_PELOTON_AUDIO_SYNC] = config.radarPelotonAudioSync
             prefs[KEY_RADAR_SMART_URBAN_MUTE] = config.radarSmartUrbanMute
@@ -1938,6 +1959,42 @@ data class AutoPausePreferences(
             } else {
                 RadarLightControlMode.FIXED_WORKOUT_MODE.name
             }
+        }
+    }
+
+    /** Persists per-category RearVue 820 hardware threat-flash policy (`REQ-CON-077.2`, `ATT-10606`). */
+    suspend fun updateRadarHardwareThreatFlashPolicy(inOff: Boolean, inAuto: Boolean, inFixed: Boolean) {
+        editAndSync { prefs ->
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_OFF] = inOff
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_AUTO] = inAuto
+            prefs[KEY_RADAR_HW_THREAT_FLASH_IN_FIXED] = inFixed
+        }
+    }
+
+    /**
+     * Atomically persists both radar light mode selection and RearVue 820 hardware threat-flash
+     * policy in a single DataStore transaction so concurrent observers never replay stale values
+     * (`REQ-CON-077.2`, `ATT-10606`).
+     */
+    suspend fun updateRadarLightAndThreatFlashConfig(
+        isAuto: Boolean?,
+        mode: RadarLightMode?,
+        inOff: Boolean?,
+        inAuto: Boolean?,
+        inFixed: Boolean?
+    ) {
+        editAndSync { prefs ->
+            if (mode != null) prefs[KEY_RADAR_LIGHT_DEFAULT_MODE] = mode.name
+            if (isAuto != null) {
+                prefs[KEY_RADAR_LIGHT_CONTROL_MODE] = if (isAuto) {
+                    RadarLightControlMode.SMART_AUTOMATION.name
+                } else {
+                    RadarLightControlMode.FIXED_WORKOUT_MODE.name
+                }
+            }
+            if (inOff != null) prefs[KEY_RADAR_HW_THREAT_FLASH_IN_OFF] = inOff
+            if (inAuto != null) prefs[KEY_RADAR_HW_THREAT_FLASH_IN_AUTO] = inAuto
+            if (inFixed != null) prefs[KEY_RADAR_HW_THREAT_FLASH_IN_FIXED] = inFixed
         }
     }
 

@@ -46,7 +46,6 @@ internal class RadarAudioFocusBoostController(
         private const val TAG = "RadarAudioFocusBoost"
         private const val PERCENT_DIVISOR = 100.0f
         private const val MIN_BOOST_VOLUME = 1
-        private const val NO_FLAGS = 0
     }
 
     private val audioLock = Any()
@@ -161,7 +160,7 @@ internal class RadarAudioFocusBoostController(
                     .coerceIn(MIN_BOOST_VOLUME, maxVol)
                 if (currentVol < targetVol) {
                     savedStreamVolume = currentVol
-                    am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, NO_FLAGS)
+                    am.setStreamVolume(AudioManager.STREAM_MUSIC, targetVol, 0)
                 }
                 isVolumeBoosted = true
             }
@@ -174,7 +173,7 @@ internal class RadarAudioFocusBoostController(
     private fun restoreSpeakerVolumeLocked() {
         val original = savedStreamVolume
         try {
-            if (original != null) audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, original, NO_FLAGS)
+            if (original != null) audioManager?.setStreamVolume(AudioManager.STREAM_MUSIC, original, 0)
         } catch (t: Throwable) {
             Log.w(TAG, "Failed to restore STREAM_MUSIC volume", t)
         } finally {

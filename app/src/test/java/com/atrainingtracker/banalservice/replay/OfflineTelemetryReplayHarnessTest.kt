@@ -4329,4 +4329,63 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("#47 ERTS distance must land in 5060..5560 m (was $ertsDist m)", ertsDist in 5_060.0..5_560.0)
         }
     }
+
+    @Tst("TST-FIL-091.4")
+    @Test
+    fun replay_brakingStopPlateauParity_steadyTunnelPreservation_andArchivedCyclingCorpusBounds_tstFil091_4() {
+        // 1. Always-on synthetic 60 s steady cycling + 30 s GNSS-less tunnel with active wheel speed: <= 0.3% error
+        val baseEpochMs = 1_797_400_000_000L
+        val lat0 = 48.65675; val lon0 = 9.05433
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val vSteady = 5.0
+        val steadyRows = ArrayList<PhoneRawTelemetryRow>(12_000)
+        steadyRows.add(
+            PhoneRawTelemetryRow(0L, baseEpochMs, PhoneRawChannel.STATE, 4.0, BSportType.BIKE.ordinal.toDouble(), PhoneCarriageMode.BIKE_HANDLEBAR.code.toDouble())
+        )
+        for (sec in 0..90) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val lat = lat0 + (sec * vSteady) * degLat
+            if (sec <= 60 || sec == 90) {
+                steadyRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, 450.0, vSteady, 0.0, 4.0))
+            }
+            steadyRows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.WHEEL, vSteady, 0.05))
+            if (sec < 90) {
+                for (k in 0 until 50) {
+                    val sNs = tNs + k * 20_000_000L
+                    val sMs = epochMs + k * 20L
+                    steadyRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ROTVEC, 0.0, 0.0, 0.0, 1.0))
+                    steadyRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.GYRO, 0.0, 0.0, 0.0))
+                    steadyRows.add(PhoneRawTelemetryRow(sNs, sMs, PhoneRawChannel.ACC, 0.0, 0.0, 9.81))
+                }
+            }
+        }
+        val steadyRes = OfflineTelemetryReplayHarness.replayParsed(steadyRows, emptyList())
+        val expectedSteadyM = 90.0 * vSteady
+        val liveErrPct = kotlin.math.abs(steadyRes.scorecard.ekfTotalDistanceM - expectedSteadyM) / expectedSteadyM * 100.0
+        assertTrue(
+            "Steady + 30 s tunnel live EKF distance (${steadyRes.scorecard.ekfTotalDistanceM} m vs $expectedSteadyM m) must stay within <= 0.3% (was ${"%.3f".format(Locale.US, liveErrPct)}%)",
+            liveErrPct <= 0.3
+        )
+        assertTrue("Zero non-finite replay speeds allowed", steadyRes.series.all { it.ekfSpeedMps.isFinite() })
+
+        // 2. Conditional archived cycling corpus #31 (2026-12-02_060348) & #38 (2026-12-14_060603) regression bounds
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        File(corpusDir, "2026-12-02_060348.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val liveM = res.scorecard.ekfTotalDistanceM
+            val ertsM = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10630_31: live=${"%.1f".format(Locale.US, liveM)} erts=${"%.1f".format(Locale.US, ertsM)}")
+            assertTrue("#31 live EKF distance must stay in 1767..2067 m (was $liveM m)", liveM in 1_767.0..2_067.0)
+            assertTrue("#31 ERTS distance must stay in 1767..2067 m (was $ertsM m)", ertsM in 1_767.0..2_067.0)
+        }
+        File(corpusDir, "2026-12-14_060603.phone_raw.csv.gz").takeIf { it.isFile }?.let { f ->
+            val res = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+            val liveM = res.scorecard.ekfTotalDistanceM
+            val ertsM = res.scorecard.ertsTotalDistanceM ?: 0.0
+            println("ATT-10630_38: live=${"%.1f".format(Locale.US, liveM)} erts=${"%.1f".format(Locale.US, ertsM)}")
+            assertTrue("#38 live EKF distance must stay finite & in cycling bounds (was $liveM m)", liveM.isFinite() && liveM in 1_750.0..2_050.0)
+            assertTrue("#38 ERTS distance must stay finite & in cycling bounds (was $ertsM m)", ertsM.isFinite() && ertsM in 1_750.0..2_050.0)
+        }
+    }
 }

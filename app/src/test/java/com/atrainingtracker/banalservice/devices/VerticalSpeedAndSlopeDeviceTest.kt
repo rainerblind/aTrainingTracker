@@ -28,6 +28,7 @@ import com.atrainingtracker.banalservice.filters.FilterData
 import com.atrainingtracker.banalservice.filters.FilterManager
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.filters.FilteredSensorData
+import com.atrainingtracker.banalservice.filters.TimedMovingAverageFilter
 import com.atrainingtracker.banalservice.sensor.MyDoubleAccumulatorSensor
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
@@ -35,9 +36,11 @@ import com.atrainingtracker.banalservice.sensor.ProxySensor
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.*
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -800,8 +803,12 @@ class VerticalSpeedAndSlopeDeviceTest {
         verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 21.0 }, 25.0) }
         verify(exactly = 1) { mockFilterManager.shiftFilter(match { it.filterConstant == 300.0 }, 25.0) }
 
-        // Next tick at calibrated 438.0m produces zero phantom ascent/descent
-        device.calculateMetrics()
+        // Subsequent ticks at calibrated 438.0m produce zero phantom ascent/descent, slope, or VAM
+        repeat(3) {
+            device.calculateMetrics()
+            assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+            assertEquals(0, (device.slopeSensor.value as Number).toInt())
+        }
         assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
         assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
 
@@ -952,7 +959,11 @@ class VerticalSpeedAndSlopeDeviceTest {
             assertEquals(421.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(421.0, filter21, 0.001)
             assertEquals(421.0, filter300, 0.001)
-            device.calculateMetrics()
+            repeat(3) {
+                device.calculateMetrics()
+                assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+                assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            }
             assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
             assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
 
@@ -963,10 +974,15 @@ class VerticalSpeedAndSlopeDeviceTest {
             device.altitudeCorrectionReceiver.onReceive(mockContext, largeBeforeTickIntent)
             assertEquals(446.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(446.0, filter21, 0.001)
-            device.calculateMetrics()
+            repeat(3) {
+                device.calculateMetrics()
+                assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+                assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            }
             verify(exactly = 0) { mockFilterManager.reseedFilter(any(), any()) }
             assertEquals(446.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+            assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
 
             // 3. Large (>= 15 m) calibration (+30.0 m -> 476.0 m) where 1-Hz tick races BEFORE async broadcast
             rawAlt = 476.0
@@ -980,9 +996,337 @@ class VerticalSpeedAndSlopeDeviceTest {
             assertEquals("Racing broadcast must NOT double-shift 476.0 -> 506.0", 476.0, device.lastAltitudeSuperFiltered, 0.001)
             assertEquals(476.0, filter21, 0.001)
             assertEquals(476.0, filter300, 0.001)
-            device.calculateMetrics()
+            repeat(3) {
+                device.calculateMetrics()
+                assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+                assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            }
             assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
             assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    /**
+     * TST-FIL-092.1: Reproduces workout 2026-12-17_060455 (pre-pause -643 m/h descent, 235s bakery
+     * auto-pause with 0.0 m/s filling 21s cSpeedFilter and t=431.21s +20m baro glitch, followed by
+     * resume at 1.92..2.92 m/s over 442.53..442.15 m) and asserts zero -38% slope spike.
+     */
+    @Tst("TST-FIL-092.1")
+    @Test
+    fun testBakeryAutoPauseResumeSequence_2026_12_17_060455_clearsHistoryAndPreventsMinus38SlopeSpike_tstFil092_1() {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockk(relaxed = true)
+
+        var paused = false
+        var autoPaused = false
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } answers { paused }
+        every { TrainingApplication.isAutoPaused() } answers { autoPaused }
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        var clockMs = 189_000L
+        val altFilter = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 21L) { clockMs }
+        val altSuperFilter = TimedMovingAverageFilter(null, SensorType.ALTITUDE, 300L) { clockMs }
+        val speedFilter = TimedMovingAverageFilter(null, SensorType.SPEED_mps, 21L) { clockMs }
+
+        val mockFilterManager = mockk<FilterManager>(relaxed = true)
+        BANALService.setFilterManager(mockFilterManager)
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when {
+                fd.sensorType == SensorType.ALTITUDE && fd.filterConstant == 21.0 -> altFilter.filteredSensorData
+                fd.sensorType == SensorType.ALTITUDE -> altSuperFilter.filteredSensorData
+                fd.sensorType == SensorType.SPEED_mps -> speedFilter.filteredSensorData
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+        every { mockFilterManager.reseedFilter(any(), any()) } answers {
+            val fd = firstArg<FilterData>()
+            val num = secondArg<Number?>()
+            when {
+                fd.sensorType == SensorType.ALTITUDE && fd.filterConstant == 21.0 -> altFilter.reseed(num)
+                fd.sensorType == SensorType.ALTITUDE -> altSuperFilter.reseed(num)
+                fd.sensorType == SensorType.SPEED_mps -> speedFilter.reseed(num)
+            }
+        }
+
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val attFusedDevice = mockk<MyDevice>(relaxed = true)
+        every { attFusedDevice.deviceType } returns DeviceType.ATT_FUSED
+        var currentAlt = 445.32
+        val altSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { altSensor.device } returns attFusedDevice
+        every { altSensor.value } answers { currentAlt }
+        val proxySensor = mockk<ProxySensor<Number>>(relaxed = true)
+        every { proxySensor.bestSensor } returns altSensor
+        every { mockSensorManager.getSensor(SensorType.ALTITUDE) } returns proxySensor
+
+        val device = VerticalSpeedAndSlopeDevice(mockContext, mockSensorManager, false)
+        try {
+            // Phase 1: Pre-pause descent (-643 m/h = -0.1786 m/s) from t=175..204 (saturating 21s filter) ending at 442.64 m
+            for (sec in 175..204) {
+                clockMs = sec * 1_000L
+                currentAlt = 442.64 + (204 - sec) * 0.1786
+                altFilter.newValue(currentAlt)
+                altSuperFilter.newValue(currentAlt)
+                speedFilter.newValue(3.0)
+                device.calculateMetrics()
+            }
+            assertEquals(15, device.altitudeHistoryCount)
+            val prePauseVam = (device.verticalSpeedSensor.value as Number).toInt()
+            assertTrue("Expected pre-pause descent < -500 m/h, was $prePauseVam", prePauseVam < -500)
+            val ascentBeforePause = (device.ascentSensor.value as Number).toDouble()
+            val descentBeforePause = (device.descentSensor.value as Number).toDouble()
+
+            // Phase 2: 235s bakery auto-pause (t=205..439); speed=0.0 fills 21s cSpeedFilter & t=431s glitch arrives
+            autoPaused = true
+            for (sec in 205..439) {
+                clockMs = sec * 1_000L
+                val sampleAlt = if (sec == 431) 462.60 else 442.60
+                currentAlt = sampleAlt
+                altFilter.newValue(sampleAlt)
+                altSuperFilter.newValue(sampleAlt)
+                speedFilter.newValue(0.0)
+                device.calculateMetrics()
+            }
+
+            // Phase 3: Auto-pause resumes at t=440..448 on flat village street (442.53 -> 442.15 m)
+            autoPaused = false
+            val resumeTrace = listOf(
+                440 to (1.92 to 442.53),
+                441 to (2.20 to 442.49),
+                442 to (2.48 to 442.44),
+                443 to (2.74 to 442.40),
+                444 to (2.91 to 442.35),
+                445 to (2.92 to 442.29),
+                446 to (2.87 to 442.24),
+                447 to (2.75 to 442.19),
+                448 to (2.52 to 442.15)
+            )
+            val observedSlopes = mutableListOf<Int>()
+            for ((index, entry) in resumeTrace.withIndex()) {
+                val (sec, pair) = entry
+                val (spd, alt) = pair
+                clockMs = sec * 1_000L
+                currentAlt = alt
+                altFilter.newValue(alt)
+                altSuperFilter.newValue(alt)
+                speedFilter.newValue(spd)
+                device.calculateMetrics()
+
+                val slope = (device.slopeSensor.value as Number).toInt()
+                observedSlopes.add(slope)
+                if (index < VerticalSpeedAndSlopeDevice.POST_PAUSE_MIN_MOVING_SAMPLES - 1) {
+                    assertEquals("Slope must remain 0% during post-resume warmup tick ${index + 1}", 0, slope)
+                } else {
+                    assertTrue("Post-resume slope at t=$sec must stay within [-5, +5]%, was $slope%", slope in -5..5)
+                }
+            }
+            assertTrue("No -38% spike permitted in post-resume sequence: $observedSlopes", observedSlopes.all { it > -10 })
+            val ascentDelta = (device.ascentSensor.value as Number).toDouble() - ascentBeforePause
+            val descentDelta = (device.descentSensor.value as Number).toDouble() - descentBeforePause
+            assertEquals("Pause glitch must not add phantom ascent (delta=$ascentDelta)", 0.0, ascentDelta, 0.001)
+            assertTrue("Post-resume descent delta must remain <= 0.5m (delta=$descentDelta)", descentDelta <= 0.5)
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    /**
+     * TST-FIL-092.2: Verifies manual pause and TRACKING_STATE_CHANGED broadcast resume reset
+     * mAltitudeHistory & cSpeedFilter, suppress slope during 4 warm-up ticks, and clamp finite slope to [-35, 35]%.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-092.2")
+    @Test
+    fun testManualPauseAndTrackingStateBroadcastResume_resetsRingBufferAndGatesSlopeWarmup_tstFil092_2() {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockk(relaxed = true)
+
+        var paused = false
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } answers { paused }
+        every { TrainingApplication.isAutoPaused() } returns false
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        val mockFilterManager = mockk<FilterManager>(relaxed = true)
+        BANALService.setFilterManager(mockFilterManager)
+
+        var alt21 = 300.0
+        var alt300 = 300.0
+        var speed21 = 3.0
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when {
+                fd.sensorType == SensorType.ALTITUDE && fd.filterConstant == 21.0 ->
+                    FilteredSensorData(SensorType.ALTITUDE, alt21, "$alt21 m", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                fd.sensorType == SensorType.ALTITUDE ->
+                    FilteredSensorData(SensorType.ALTITUDE, alt300, "$alt300 m", null, FilterType.MOVING_AVERAGE_TIME, 300.0)
+                fd.sensorType == SensorType.SPEED_mps ->
+                    FilteredSensorData(SensorType.SPEED_mps, speed21, "$speed21 m/s", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val altDevice = mockk<MyDevice>(relaxed = true)
+        every { altDevice.deviceType } returns DeviceType.ALTITUDE_FROM_PRESSURE
+        val altSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { altSensor.device } returns altDevice
+        every { altSensor.value } answers { alt21 }
+        every { mockSensorManager.getSensor(SensorType.ALTITUDE) } returns altSensor
+
+        val device = VerticalSpeedAndSlopeDevice(mockContext, mockSensorManager, false)
+        try {
+            // Steep pre-pause descent (-0.6 m/s at 1.0 m/s -> clamped to -35%)
+            repeat(6) {
+                alt21 -= 0.6
+                alt300 -= 0.6
+                speed21 = 1.0
+                device.calculateMetrics()
+            }
+            assertEquals(-35, (device.slopeSensor.value as Number).toInt())
+            assertEquals(6, device.altitudeHistoryCount)
+
+            // Pause and resume via TRACKING_STATE_CHANGED broadcast without intermediate paused tick
+            paused = true
+            device.trackingStateChangedReceiver.onReceive(mockContext, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+            paused = false
+            alt21 = 296.0
+            alt300 = 296.0
+            device.trackingStateChangedReceiver.onReceive(mockContext, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+
+            assertEquals("Ring buffer must reset on broadcast resume", 0, device.altitudeHistoryCount)
+            assertEquals("Slope must reset to 0% on resume", 0, (device.slopeSensor.value as Number).toInt())
+            assertEquals("VAM must reset to 0 m/h on resume", 0, (device.verticalSpeedSensor.value as Number).toInt())
+            assertTrue(device.isPostResumeGateActive)
+            verify(atLeast = 1) { mockFilterManager.reseedFilter(match { it.sensorType == SensorType.SPEED_mps }, null) }
+
+            // First 4 moving ticks stay gated at 0%, 5th moving tick emits clamped physical slope
+            speed21 = 1.0
+            for (tick in 1..4) {
+                alt21 += 0.6
+                alt300 += 0.6
+                device.calculateMetrics()
+                assertEquals(tick, device.postResumeMovingSampleCount)
+                assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            }
+            alt21 += 0.6
+            alt300 += 0.6
+            device.calculateMetrics()
+            assertFalse(device.isPostResumeGateActive)
+            assertEquals("Steep +0.6 m/s at 1.0 m/s (+60%) must clamp to +35%", 35, (device.slopeSensor.value as Number).toInt())
+        } finally {
+            device.shutDown()
+        }
+    }
+
+    /**
+     * TST-FIL-092.3: Verifies isolated single-sample altitude glitches (+20.0 m / -10.0 m) are
+     * rejected during both stationary and moving segments while consecutive climbs pass cleanly.
+     */
+    @Suppress("DEPRECATION")
+    @Tst("TST-FIL-092.3")
+    @Test
+    fun testIsolatedSingleSampleAltitudeGlitch_rejectedDuringStationaryAndMovingTicks_tstFil092_3() {
+        mockkConstructor(Intent::class)
+        every { anyConstructed<Intent>().setPackage(any()) } answers { self as Intent }
+        mockkStatic(ContextCompat::class)
+        every { ContextCompat.registerReceiver(any(), any(), any(), any()) } returns null
+        mockkStatic(DevicesDatabaseManager::class)
+        every { DevicesDatabaseManager.getInstance(any()) } returns mockk(relaxed = true)
+        mockkStatic(TrainingApplication::class)
+        every { TrainingApplication.isTracking() } returns true
+        every { TrainingApplication.isPaused() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
+        mockkStatic(SettingsDataStoreJavaHelper::class)
+        every { SettingsDataStoreJavaHelper.getSlopeMinSpeed(any()) } returns 0.5f
+
+        val mockFilterManager = mockk<FilterManager>(relaxed = true)
+        BANALService.setFilterManager(mockFilterManager)
+
+        var alt21 = 442.0
+        var alt300 = 442.0
+        var speed21 = 0.0
+        every { mockFilterManager.getFilteredSensorData(any()) } answers {
+            val fd = firstArg<FilterData>()
+            when {
+                fd.sensorType == SensorType.ALTITUDE && fd.filterConstant == 21.0 ->
+                    FilteredSensorData(SensorType.ALTITUDE, alt21, "$alt21 m", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                fd.sensorType == SensorType.ALTITUDE ->
+                    FilteredSensorData(SensorType.ALTITUDE, alt300, "$alt300 m", null, FilterType.MOVING_AVERAGE_TIME, 300.0)
+                fd.sensorType == SensorType.SPEED_mps ->
+                    FilteredSensorData(SensorType.SPEED_mps, speed21, "$speed21 m/s", null, FilterType.MOVING_AVERAGE_TIME, 21.0)
+                else -> FilteredSensorData(SensorType.ACCURACY, 5.0, "5 m", null, FilterType.INSTANTANEOUS, 1.0)
+            }
+        }
+
+        val mockContext = mockk<Context>(relaxed = true)
+        val mockSensorManager = mockk<MySensorManager>(relaxed = true)
+        val baroDevice = mockk<MyDevice>(relaxed = true)
+        every { baroDevice.deviceType } returns DeviceType.ALTITUDE_FROM_PRESSURE
+        val altSensor = mockk<MySensor<Number>>(relaxed = true)
+        every { altSensor.device } returns baroDevice
+        every { altSensor.value } answers { alt21 }
+        every { mockSensorManager.getSensor(SensorType.ALTITUDE) } returns altSensor
+
+        val device = VerticalSpeedAndSlopeDevice(mockContext, mockSensorManager, false)
+        try {
+            // Stationary baseline at 442.0 m
+            repeat(5) { device.calculateMetrics() }
+
+            // Single-sample +20.0 m spike at standstill (t=431s glitch style) -> rejected
+            alt21 = 462.0
+            alt300 = 462.0
+            device.calculateMetrics()
+            assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+            assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+            alt21 = 442.0
+            alt300 = 442.0
+            device.calculateMetrics()
+            assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+            assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
+
+            // Moving flat baseline at 2.5 m/s, interrupted by single-sample -10.0 m glitch -> rejected
+            speed21 = 2.5
+            repeat(4) { device.calculateMetrics() }
+            alt21 = 432.0
+            alt300 = 432.0
+            device.calculateMetrics()
+            assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            assertEquals(0, (device.verticalSpeedSensor.value as Number).toInt())
+            alt21 = 442.0
+            alt300 = 442.0
+            device.calculateMetrics()
+            assertEquals(0, (device.slopeSensor.value as Number).toInt())
+            assertEquals(0.0, (device.ascentSensor.value as Number).toDouble(), 0.001)
+            assertEquals(0.0, (device.descentSensor.value as Number).toDouble(), 0.001)
+
+            // Genuine consecutive climb (+2.0 m step corroborated by +0.5 m continuation <= 1.2 m/s) is accepted
+            alt21 = 444.0
+            alt300 = 444.0
+            device.calculateMetrics() // 1st sample held provisionally
+            alt21 = 444.5
+            alt300 = 444.5
+            device.calculateMetrics() // 2nd sample within 1.2 m/s of 444.0 corroborates genuine rise
+            assertTrue((device.verticalSpeedSensor.value as Number).toInt() > 0)
+            assertTrue((device.slopeSensor.value as Number).toInt() > 0)
         } finally {
             device.shutDown()
         }

@@ -18,10 +18,12 @@
 
 package com.atrainingtracker.banalservice.devices.raw
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -182,5 +184,40 @@ class PhoneRawTelemetryReaderTest {
         assertEquals(1_000L + 50 * 20L, lastEpoch)
         assertFalse(stats.truncatedEof)
         assertEquals(0, stats.skippedMalformedLines)
+    }
+
+    @Tst("TST-EXP-059.3", "TST-EXP-059.4")
+    @Test
+    fun metadata_roundTripsSportFieldsAndReadsLegacyHeaderWithoutBSportOrSportDbId_TST_EXP_059_3_4() {
+        val modern = PhoneRawMetadata(
+            schemaVersion = 1,
+            appVersion = "5.0.0",
+            deviceModel = "Pixel 10",
+            sportId = 1L,
+            bSportType = "RUN",
+            sportDbId = 6L,
+            sessionStartTimeMs = 1_765_000_000_000L
+        )
+        val header = modern.toHeaderLine()
+        assertTrue(header.contains("\"sportId\":1"))
+        assertTrue(header.contains("\"bSportType\":\"RUN\""))
+        assertTrue(header.contains("\"sportDbId\":6"))
+        assertEquals(modern, PhoneRawMetadata.parseHeaderLine(header))
+
+        // Legacy archive without bSportType / sportDbId parses cleanly
+        val legacyGz = File(tempFolder.root, "legacy_phone.phone_raw.csv.gz")
+        GZIPOutputStream(legacyGz.outputStream()).use { gzip ->
+            OutputStreamWriter(gzip, StandardCharsets.UTF_8).use { w ->
+                w.write("# metadata: {\"schemaVersion\":1,\"appVersion\":\"5.0.0\",\"deviceModel\":\"Pixel 10\",\"sportId\":1,\"sessionStartTimeMs\":1765000000000}\n")
+                w.write("${PhoneRawTelemetryRow.CSV_HEADER}\n")
+                w.write("${PhoneRawTelemetryRow(1000L, 1_765_000_000_000L, PhoneRawChannel.STEP).toCsvLine()}\n")
+            }
+        }
+        val parsed = PhoneRawTelemetryReader.readAll(legacyGz)
+        assertNotNull(parsed.metadata)
+        assertEquals(1L, parsed.metadata!!.sportId)
+        assertEquals("", parsed.metadata!!.bSportType)
+        assertNull(parsed.metadata!!.sportDbId)
+        assertEquals(1, parsed.rows.size)
     }
 }

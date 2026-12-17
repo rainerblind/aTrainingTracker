@@ -2469,4 +2469,137 @@ class ExtendedRtsOdometrySmootherTest {
         val wheelGapMean = (30..45).map { wheelGapSmoothed[it].speedMps }.average()
         assertEquals("Wheel-governed canopy gap must remain locked to wheel speed 2.5 m/s", 2.5, wheelGapMean, 0.10)
     }
+
+    @Test
+    @Tst("TST-FIL-091.3")
+    fun testErtsSustainedDismountGuard_blocksShortBrakingTails_andPreservesSustainedOrWalkingTransition_tstFil091_3() {
+        val baseLat = 48.65675; val baseLon = 9.05433
+        val baseTs = 1_797_400_000_000L
+
+        // 1. Short 2-s braking tail (rows 168 / 339-340 pattern): wheelStoppedConfirmed=true with lagging GNSS 1.19 & 0.67 m/s
+        //    followed by 0.00 m/s -> sustainedDismountMask MUST block dismountOverride and pin speed to 0.0 m/s!
+        val brakingTailSamples = (0 until 15).map { t ->
+            val eastM = if (t < 10) t * 4.0 else 40.0 + (t - 9) * 0.4
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            val (gSpd, wSpd, wStopped) = when (t) {
+                in 0..9 -> Triple(4.0, 4.0, false)
+                10 -> Triple(1.19, 0.0, true)
+                11 -> Triple(0.67, 0.0, true)
+                else -> Triple(0.0, 0.0, true)
+            }
+            RawOdometrySample(
+                timestampMs = baseTs + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = gSpd,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = wSpd,
+                wheelDistanceM = if (t < 10) t * 4.0 else 36.0,
+                wheelStoppedConfirmed = wStopped,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val tailSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(brakingTailSamples)
+        assertEquals("Short 2-s braking tail t=10 must be pinned to 0.0 m/s (no dismountOverride)", 0.0, tailSmoothed[10].speedMps, 1e-6)
+        assertEquals("Short 2-s braking tail t=11 must be pinned to 0.0 m/s (no dismountOverride)", 0.0, tailSmoothed[11].speedMps, 1e-6)
+        assertEquals("Zero phantom distance on pinned tail t=10", 0.0, tailSmoothed[10].deltaDistanceMeters, 1e-6)
+        assertEquals("Zero phantom distance on pinned tail t=11", 0.0, tailSmoothed[11].deltaDistanceMeters, 1e-6)
+
+        // 2. Sustained 6-s dismount walk (>= 4 samples & >= 3.0 s with trusted GNSS 1.2 m/s) MUST remain preserved!
+        val dismountSamples = (0 until 20).map { t ->
+            val eastM = when {
+                t < 10 -> t * 4.0
+                t < 14 -> 40.0
+                else -> 40.0 + (t - 13) * 1.2
+            }
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            val (gSpd, wSpd, wStopped) = when {
+                t < 10 -> Triple(4.0, 4.0, false)
+                t < 14 -> Triple(0.0, 0.0, true)
+                else -> Triple(1.2, 0.0, true)
+            }
+            RawOdometrySample(
+                timestampMs = baseTs + 100_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = gSpd,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = wSpd,
+                wheelDistanceM = if (t < 10) t * 4.0 else 36.0,
+                wheelStoppedConfirmed = wStopped,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val dismountSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(dismountSamples)
+        val dismountMean = (14..19).map { dismountSmoothed[it].speedMps }.average()
+        assertTrue("Sustained >= 4-sample dismount walk must preserve GNSS ~1.2 m/s (was $dismountMean)", dismountMean > 0.9)
+
+        // 3. Explicit PhoneCarriageMode.WALKING_TRANSITION allows immediate dismountOverride even for 2 samples
+        val walkTransSamples = (0 until 15).map { t ->
+            val eastM = if (t < 10) t * 4.0 else 40.0 + (t - 9) * 1.2
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            val isWalk = t in 10..11
+            RawOdometrySample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (t < 10) 4.0 else if (isWalk) 1.2 else 0.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = if (t < 10) 4.0 else 0.0,
+                wheelDistanceM = if (t < 10) t * 4.0 else 36.0,
+                wheelStoppedConfirmed = t >= 10,
+                carriageMode = if (isWalk) PhoneCarriageMode.WALKING_TRANSITION else PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val walkTransSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(walkTransSamples)
+        assertTrue(
+            "Explicit WALKING_TRANSITION t=10 must remain exempt from sustained-sample gate (was ${walkTransSmoothed[10].speedMps})",
+            walkTransSmoothed[10].speedMps > 0.8
+        )
+        assertTrue(
+            "Explicit WALKING_TRANSITION t=11 must remain exempt from sustained-sample gate (was ${walkTransSmoothed[11].speedMps})",
+            walkTransSmoothed[11].speedMps > 0.8
+        )
+
+        // 4. Short 3-sample run starting in BIKE_HANDLEBAR (t=10) then transitioning to WALKING_TRANSITION (t=11, 12)
+        // must NOT skip checking WALKING_TRANSITION on interior samples t=11 and t=12!
+        val midTransSamples = (0 until 16).map { t ->
+            val eastM = if (t < 10) t * 4.0 else 40.0 + (t - 9) * 1.2
+            val (lat, lon) = ExtendedRtsOdometrySmoother.enuToLatLng(eastM, 0.0, baseLat, baseLon)
+            val isRun = t in 10..12
+            val isWalk = t in 11..12
+            RawOdometrySample(
+                timestampMs = baseTs + 300_000L + t * 1_000L,
+                latitude = lat,
+                longitude = lon,
+                speedMps = if (t < 10) 4.0 else if (isRun) 1.2 else 0.0,
+                bearingDeg = 90.0,
+                accuracyMeters = 5.0,
+                worldYawRateRadPerSec = 0.0,
+                wheelSpeedMps = if (t < 10) 4.0 else 0.0,
+                wheelDistanceM = if (t < 10) t * 4.0 else 36.0,
+                wheelStoppedConfirmed = t >= 10,
+                carriageMode = if (isWalk) PhoneCarriageMode.WALKING_TRANSITION else PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val midTransSmoothed = ExtendedRtsOdometrySmoother.smoothSamples(midTransSamples)
+        assertEquals(
+            "BIKE_HANDLEBAR sample t=10 in short 3-sample run stays pinned to 0.0 m/s",
+            0.0, midTransSmoothed[10].speedMps, 1e-6
+        )
+        assertTrue(
+            "Mid-run WALKING_TRANSITION t=11 must NOT be falsely pinned to 0.0 m/s (was ${midTransSmoothed[11].speedMps})",
+            midTransSmoothed[11].speedMps > 0.8
+        )
+        assertTrue(
+            "Mid-run WALKING_TRANSITION t=12 must NOT be falsely pinned to 0.0 m/s (was ${midTransSmoothed[12].speedMps})",
+            midTransSmoothed[12].speedMps > 0.8
+        )
+    }
 }

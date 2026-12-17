@@ -63,6 +63,7 @@ from ble_radar_simulator import (
     PACKET_TYPE_V2_THREAT,
     RADAR_SERVICE_UUID,
     RADAR_CONTROL_SERVICE_UUID,
+    RadarControlService,
     RadarControlWriteCharacteristic,
     RadarControlNotifyCharacteristic,
     RadarLightControlCharacteristic,
@@ -797,6 +798,43 @@ class TestBleRadarSimulator(unittest.TestCase):
         adapter_iface.RemoveDevice.side_effect = other_err
         with self.assertRaises(dbus.exceptions.DBusException):
             remove_bonded_device(adapter_iface, "/org/bluez/hci0", "AA:BB:CC:DD:EE:FF")
+
+    @tst("TST-CON-078.1")
+    def test_rearvue_0x04_system_settings_query_write_and_stvzo_clamp(self):
+        """
+        Verify RearVue 820 6a4e2f11 command 0x04 query/write RMW preservation and StVZO threat_mode clamping.
+        """
+        engine = RadarKinematicsEngine(is_stvzo=False)
+        engine.brake_light = 2  # FLASHING
+        engine.orientation = 1  # HORIZONTAL
+        svc = RadarControlService(None, 0, engine)
+        write_char = svc.write_char
+        write_char.StartNotify()
+
+        emitted = []
+        write_char.PropertiesChanged = lambda iface, changed, invalidated: emitted.append(list(changed["Value"]))
+
+        # 1. 1-byte [0x04] query returns [0x20, 0x04, 0x00, 0x10, 0x09] (threat=1, brake=2, orient=1)
+        write_char.WriteValue(dbus.ByteArray([0x04]), {})
+        self.assertEqual(emitted[-1], [0x20, 0x04, 0x00, 0x10, 0x09])
+
+        # 2. 3-byte [0x04, 0x00, 0x09] disables threat_mode while preserving brake=2 & orient=1
+        write_char.WriteValue(dbus.ByteArray([0x04, 0x00, 0x09]), {})
+        self.assertEqual(engine.threat_mode, 0)
+        self.assertEqual(engine.brake_light, 2)
+        self.assertEqual(engine.orientation, 1)
+        self.assertEqual(emitted[-1], [0x20, 0x04, 0x00, 0x00, 0x09])
+
+        # 3. StVZO simulator clamps threat_mode = 0 even when client writes 0x10
+        stvzo_engine = RadarKinematicsEngine(is_stvzo=True)
+        stvzo_svc = RadarControlService(None, 0, stvzo_engine)
+        stvzo_char = stvzo_svc.write_char
+        stvzo_char.StartNotify()
+        stvzo_emitted = []
+        stvzo_char.PropertiesChanged = lambda iface, changed, invalidated: stvzo_emitted.append(list(changed["Value"]))
+        stvzo_char.WriteValue(dbus.ByteArray([0x04, 0x10, 0x04]), {})
+        self.assertEqual(stvzo_engine.threat_mode, 0)
+        self.assertEqual(stvzo_emitted[-1], [0x20, 0x04, 0x00, 0x00, 0x04])
 
 
 if __name__ == "__main__":

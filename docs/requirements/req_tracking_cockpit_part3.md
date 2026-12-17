@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.241  
+**Version**: 1.0.243  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -9,8 +9,8 @@
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`  
-**Scope**: BLE/ANT+ sensor connectivity, Polar IMU/HRM & Radar control, Wheel/iTPMS calibration, ATT Fused live EKF & carriage/sport/driving inference, ERTS post-workout smoothing, sensor metadata & cockpit lifecycle (`119` requirements organized by functional capability; `<= 4,000` lines).  
-**Total Requirements**: 119
+**Scope**: BLE/ANT+ sensor connectivity, Polar IMU/HRM & Radar control, Wheel/iTPMS calibration, ATT Fused live EKF & carriage/sport/driving inference, ERTS post-workout smoothing, sensor metadata & cockpit lifecycle (`120` requirements organized by functional capability; `<= 4,000` lines).  
+**Total Requirements**: 120
 
 ---
 
@@ -495,6 +495,25 @@
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* `DeviceManager` queueing ANT+ searches on `DeviceManager-DB-IO`, concurrent `shutDown()`/`removeAndStopRemoteDevice()` before Main drains, or off-Looper `MyANTDevice.startSearching()`, *When* executed, *Then* `getName()` warms off-Main, `requestAccess()` runs on Main with `0` `RuntimeException`s, stale dispatches leak `0` PCCs, and headless JVM tests execute inline.
+
+### REQ-CON-077: RearVue 820 BLE `0x04` Hardware Threat-Flash Policy, Pause Debounce Flush & `EditDeviceDialog` Automatik Clarity (`ATT-10606`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-078`
+- **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-006`, `SYSREQ-TRK-007`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `BTLERadarDevice.java`, `RearVueSystemSettingsCodec.kt`, `RearVueSystemSettingsSession.kt`, `RadarHardwareCapabilityStore.kt`, `RadarLightAtomicSaveLatch.kt`, `RadarLightDeviceClient.kt`, `RadarLightController.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `EditDeviceViewModel.kt`, `EditDeviceDialog.kt`, `RadarLightEditDeviceExtras.kt`, `RadarLightModeGrid.kt`, `strings_radar.xml`, `tools/ble_radar_simulator.py`
+- **Rationale**: On Garmin Varia RearVue 820 international firmware, onboard Radar Threat Mode (`threatMode = 1` default on `6a4e2f11` opcode `0x04`) flashes on approaching vehicles even when `OFF` (`0x1F`) is set, while `RadarLightController.onWorkoutPaused()` dropped pending `< 400 ms` debounced `cycleNextMode()` taps and `EditDeviceDialog` lacked an `Automatik` traffic-escalation summary, per-category threat-flash controls, and clean wrapping for German `"Nacht-Blinken"` (`ATT-10606`, refining `REQ-CON-031.2`/`.5`/`.8`/`.13`/`.15`, `REQ-CON-034`, `REQ-CON-048`).
+- **Description**:
+  - **REQ-CON-077.1** (*RearVue 820 `0x04` System Settings RMW & Write Isolation*): After queuing `6a4e2f11` CCCD subscription, `BTLERadarDevice` SHALL query `[0x04]`, decode `20 04 00 <threatByte> <configByte>` indications via `RearVueSystemSettingsCodec` caching `threatMode`, `brakeLight`, `orientation`, and reserved config bits, and perform safe read-modify-write `[0x04, threatBit << 4, configByte]` via `RadarLightDeviceClient.setHardwareThreatFlashEnabled()` strictly for non-StVZO `6a4e2f11` peripherals (deferring until queried, never writing default `0` for `brakeLight`/`orientation`, isolating `0x04` write completions/failures from `mPendingLightMode`, and updating `tools/ble_radar_simulator.py` to support `0x04` queries/writes).
+  - **REQ-CON-077.2** (*Per-Category Threat-Flash Policy & Persistence*): `TuningPreferencesDataStore` and `RadarLightController` SHALL persist `radarHardwareThreatFlashInOff` (default `false`), `radarHardwareThreatFlashInAuto` (default `false`), and `radarHardwareThreatFlashInFixed` (default `true`) and dispatch deduplicated `setHardwareThreatFlashEnabled()` strictly outside `controllerLock` whenever active mode category, policy, workout lifecycle, or device connection changes.
+  - **REQ-CON-077.3** (*Pause Debounce Flush & Auto-Pause Escalation Preservation*): `RadarLightController.onWorkoutPaused()` SHALL flush any pending debounced `cycleNextMode()` manual or auto transition (hardware light mode, threat-flash policy, and DataStore persistence) before clearing debounce state while keeping `SmartRadarLightEngine` vehicle-approach escalation active during auto-pause (`REQ-CON-031.4.4`).
+  - **REQ-CON-077.4** (*`EditDeviceDialog` Automatik Info & Capability-Gated Threat-Flash Switches*): `EditDeviceDialog` (`RadarLightEditDeviceExtras.kt`) SHALL display a concise `Automatik` Day vs. Night/Dusk/Tunnel 3-stage escalation card below `RadarLightModeGrid` for all light-capable radars, and 3 draft-staged (`Save`/`Cancel`, `REQ-UI-2799.2`) Hardware Threat Flash switches strictly for non-StVZO RearVue 820 / `6a4e2f11` BLE radars (live capability when connected; cached `RadarHardwareCapabilityStore` MAC capability or non-StVZO `"REARVUE"` name fallback covering `"RearVue8"` offline; hidden on StVZO, legacy `6a4e3202`, `RVR315`, ANT+, and absent from `RadarLightQuickSwitchSheet`).
+  - **REQ-CON-077.5** (*`RadarLightModeGrid` Wrap Fix, Compact Quick-Switch & 9-Locale Parity*): `RadarLightModeTile` SHALL render labels in `labelMedium` with `Hyphens.Auto` and compact horizontal spacing so `"Nacht-Blinken"` and all 9 locales avoid mid-word orphan breaks while `RadarLightQuickSwitchSheet` stays non-scrolling (`REQ-CON-031.12`) and all 8 new `strings_radar.xml` keys achieve 9-locale parity with zero inline emojis.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* a connected RearVue 820 with defaults (`inOff=false, inAuto=false, inFixed=true`) and onboard `brakeLight`/`orientation`, *When* switching `OFF`/`AUTO`/`SOLID`, pausing `< 400 ms` after a `cycleNextMode()` tap, or opening `EditDeviceDialog` (`de`/`en`), *Then* `0x04` RMW preserves `brakeLight`/`orientation`, default `OFF` sends `threatMode = 0`, pause flushes pending taps while preserving `Automatik` traffic escalation, `EditDeviceDialog` shows Automatik info + capability-gated switches without mid-word `"Nacht-Blinken"` wrap, and `RadarLightQuickSwitchSheet` remains non-scrolling.
 
 ---
 
@@ -2679,3 +2698,5 @@ No requirements in `req_tracking_cockpit_part3.md` are marked `[Retired]` or `[S
 | `1.0.239` | 2026-12-16 | Lane 3 Author (`ATT-10444`, `--as agent1`) | `ATT-10444` | Restructured all `119` requirements in `req_tracking_cockpit_part3.md` into `6` capability sections plus terminal `Section 7` Traceability Archive (`Q1`–`Q5` compliant, zero broken `@Req`/`TST-*`/`SYSREQ-*` links, `<= 4,000` lines). |
 | `1.0.240` | 2026-12-16 | Lane 2 Author (`ATT-10607`, `--as agent1`) | `ATT-10607` | Refined `REQ-TRK-089.1` & `REQ-TRK-098.2` (`[Planned]`, Stage 2): coupled Smart Overlay marker sizing to log-curve derivative magnification $u(d)$ (`TOP_DOWN_VEHICLES` silhouette `0.30×..1.10×` with decoupled legible distance badge `0.72×..1.00×` seated snugly without inflated vertical gap; `COMPACT_BADGE` `0.72×..1.05×`; smooth `<= 18 m` pass-out exit to `1.10×`/`1.00×`/`1.05×` with `0.12` overhang clearance; `N/A - 0 string changes`). |
 | `1.0.241` | 2026-12-17 | Lane 2 Author (`ATT-10607`, `--as agent1`) | `ATT-10607` | Promoted `REQ-TRK-089` & `REQ-TRK-098` to `[Verified]` (`74/74` Tier-1 targeted PASS across `3` suites: `RadarEdgeOverlayTest 56/56`, `RadarTopDownVehicleMarkerTest 13/13`, `TrackingTabsRadarSmartOverlayUiTest 5/5`; `RadarOverlayMath.kt 601/1,500`, `RadarTopDownVehicleMarker.kt 776/1,500`, `RadarEdgeOverlay.kt 1,259/1,500`; `:app:detekt` `0` issues; live `emulator-5554` `APP_PID=9104` `CRASH_LINES=0`; `Rule 8.5` 3 optimized PNGs inspected via `read_file`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10607/`; `N/A - 0 string changes`). |
+| `1.0.242` | 2026-12-17 | Lane 2 Author (`ATT-10606`, `--as agent1`) | `ATT-10606` | Added `[Planned]` `REQ-CON-077` (`.1`–`.5`, linked to `TST-CON-078` and `SYSREQ-TRK-002`, `SYSREQ-TRK-006`, `SYSREQ-TRK-007`) for RearVue 820 BLE `0x04` hardware threat-flash RMW & write-kind isolation, per-category DataStore policy (`inOff=false`, `inAuto=false`, `inFixed=true`), `onWorkoutPaused()` debounce flush preserving `SmartRadarLightEngine` traffic escalation, `EditDeviceDialog` Automatik info card & capability-gated switches, `RadarLightModeGrid` `"Nacht-Blinken"` wrap fix, and 9-locale `strings_radar.xml` parity. |
+| `1.0.243` | 2026-12-17 | Lane 1 Author (`ATT-10606`, `--as agent1`) | `ATT-10606` | Promoted `REQ-CON-077` (`.1`–`.5`, symmetric with `TST-CON-078` `v1.0.32`, grounded `RearVueSystemSettingsSession.kt`) to `[Verified]` following Gate 3 (`ATT-10645`) PASS, `184/184` Tier-1 targeted PASS across `9` Android/Compose/localization/contract suites (`6/6` `@Tst("TST-CON-078.*")`, `TranslationParityTest 12/12` with code-grounded `SmartRadarLightEngine` Automatik strings across all 9 locales), `13/13` `tools/test_ble_radar_simulator.py` PASS, `Rule 8.5` inspection of 3 optimized DE Light/Dark/AMOLED PNGs via `read_file`, live `emulator-5554` smoke verification, and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10606/`. |

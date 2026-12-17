@@ -22,6 +22,7 @@ package com.atrainingtracker.banalservice.devices.bluetooth_le.polar
 
 import android.content.Context
 import android.util.Log
+import com.atrainingtracker.banalservice.devices.raw.RawSidecarAtomicFileMover
 import java.io.BufferedWriter
 import java.io.ByteArrayOutputStream
 import java.io.EOFException
@@ -63,7 +64,9 @@ object PolarRawSidecarRecovery {
         val metadata: PolarRawMetadata,
         val salvagedRowCount: Long,
         val maxElapsedMs: Long = 0L,
-        val maxElapsedMsByDeviceChannel: Map<Pair<String, RawTelemetryChannel>, Long> = emptyMap()
+        val maxElapsedMsByDeviceChannel: Map<Pair<String, RawTelemetryChannel>, Long> = emptyMap(),
+        val line1Metadata: PolarRawMetadata? = null,
+        val hadMidStreamMetadata: Boolean = false
     )
 
     /**
@@ -110,6 +113,8 @@ object PolarRawSidecarRecovery {
         }
 
         var resolvedMetadata = v2Fallback
+        var line1Metadata: PolarRawMetadata? = null
+        var hadMidStreamMetadata = false
         var headerWritten = false
         var salvagedCount = 0L
         var maxElapsedMs = 0L
@@ -154,6 +159,7 @@ object PolarRawSidecarRecovery {
                                                 if (parsedMeta != null) {
                                                     resolvedMetadata = ensureSchemaV2(parsedMeta)
                                                     if (headerWritten) {
+                                                        hadMidStreamMetadata = true
                                                         targetWriter.write("$METADATA_PREFIX ${resolvedMetadata.toJsonString()}")
                                                         targetWriter.newLine()
                                                     }
@@ -167,6 +173,7 @@ object PolarRawSidecarRecovery {
                                                 if (parsedRow != null) {
                                                     if (!headerWritten) {
                                                         writeHeader(targetWriter, resolvedMetadata)
+                                                        line1Metadata = resolvedMetadata
                                                         headerWritten = true
                                                     }
                                                     rowBuffer.setLength(0)
@@ -214,12 +221,15 @@ object PolarRawSidecarRecovery {
 
         if (!headerWritten) {
             writeHeader(targetWriter, resolvedMetadata)
+            line1Metadata = resolvedMetadata
         }
         return SalvageResult(
             metadata = resolvedMetadata,
             salvagedRowCount = salvagedCount,
             maxElapsedMs = maxElapsedMs,
-            maxElapsedMsByDeviceChannel = maxByDeviceChannel
+            maxElapsedMsByDeviceChannel = maxByDeviceChannel,
+            line1Metadata = line1Metadata,
+            hadMidStreamMetadata = hadMidStreamMetadata
         )
     }
 
@@ -248,7 +258,7 @@ object PolarRawSidecarRecovery {
 
         val salvageFile = prepareSalvageSource(tempFile, targetFile) ?: return false
         val rebuiltTmp = File(dir, "${tempFile.name}.rebuilt")
-        var salvagedRows = 0L
+        var salvageResult: SalvageResult? = null
         try {
             FileOutputStream(rebuiltTmp).use { fos ->
                 GZIPOutputStream(fos, true).use { gzipOut ->
@@ -258,25 +268,58 @@ object PolarRawSidecarRecovery {
                             writer,
                             PolarRawMetadata(schemaVersion = 2, streamMode = "LIVE")
                         )
-                        salvagedRows = result.salvagedRowCount
+                        salvageResult = result
                         writer.flush()
                     }
                 }
             }
-            if (salvagedRows > 0L) {
-                if (targetFile.exists()) targetFile.delete()
-                val renamed = rebuiltTmp.renameTo(targetFile)
-                if (renamed) {
-                    Log.i(TAG, "Recovered abandoned .tmp sidecar for $fileBaseName ($salvagedRows rows -> ${targetFile.name})")
-                    return true
-                }
-                Log.w(TAG, "Failed to rename rebuilt sidecar ${rebuiltTmp.name} -> ${targetFile.name}")
+            val result = salvageResult
+            if (result != null && result.salvagedRowCount > 0L) {
+                return finalizeRecoveredArchive(dir, rebuiltTmp, targetFile, fileBaseName, result)
             }
         } catch (e: IOException) {
             Log.w(TAG, "Failed to recover abandoned .tmp sidecar for $fileBaseName: ${e.message}")
         }
         rebuiltTmp.delete()
         return false
+    }
+
+    private fun finalizeRecoveredArchive(
+        dir: File,
+        rebuiltTmp: File,
+        targetFile: File,
+        fileBaseName: String,
+        result: SalvageResult
+    ): Boolean {
+        val needsRewrite = result.hadMidStreamMetadata || result.metadata != result.line1Metadata
+        if (needsRewrite) {
+            val stagingFile = File(dir, "${targetFile.name}.recovered.tmp")
+            val rewritten = RawSidecarAtomicFileMover.rewriteWithSingleHeader(
+                sourceFile = rebuiltTmp,
+                stagingFile = stagingFile,
+                targetFile = targetFile,
+                headerLine = "$METADATA_PREFIX ${result.metadata.toJsonString()}",
+                metadataPrefix = METADATA_PREFIX,
+                csvHeaderPrefix = HEADER_PREFIX,
+                defaultCsvHeaderLine = RawTelemetryRow.CSV_HEADER_V2
+            )
+            if (rewritten) {
+                rebuiltTmp.delete()
+                logRecoveredArchive(fileBaseName, result.salvagedRowCount, targetFile.name)
+                return true
+            }
+        }
+        val moved = RawSidecarAtomicFileMover.moveAtomically(rebuiltTmp, targetFile)
+        if (moved) {
+            logRecoveredArchive(fileBaseName, result.salvagedRowCount, targetFile.name)
+        } else {
+            Log.w(TAG, "Failed to rename rebuilt sidecar ${rebuiltTmp.name} -> ${targetFile.name}")
+        }
+        return moved
+    }
+
+    private fun logRecoveredArchive(fileBaseName: String, salvagedRowCount: Long, targetName: String) {
+        Log.i(TAG, "Recovered abandoned .tmp sidecar for $fileBaseName ($salvagedRowCount rows -> $targetName)")
     }
 
     private fun ensureSchemaV2(metadata: PolarRawMetadata): PolarRawMetadata {

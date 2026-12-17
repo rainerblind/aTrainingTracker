@@ -38,7 +38,8 @@ class WheelSpeedFreshnessTracker {
     data class WheelFreshnessState(
         val isAnyWheelFreshlyMoving: Boolean = false, val hasStaleHeldWheel: Boolean = false,
         val isWheelConfirmedStationary: Boolean = false, val physicalUpperBoundSpeedMps: Double = Double.NaN,
-        val shouldNotifyClassifierZero: Boolean = false, val maxFreshWheelSpeedMps: Double = 0.0
+        val shouldNotifyClassifierZero: Boolean = false, val maxFreshWheelSpeedMps: Double = 0.0,
+        val hasAnyBrakingFrozenWheel: Boolean = false
     )
 
     data class ErtsWheelSeries(val speedsMps: DoubleArray, val distancesM: DoubleArray? = null)
@@ -106,16 +107,18 @@ class WheelSpeedFreshnessTracker {
         }
     }
 
+    @JvmOverloads
     fun recordSpeed(
         sensorId: Long = DEFAULT_SENSOR_ID, speedMps: Double, timestampMs: Long,
-        circumferenceMeters: Double = DEFAULT_CIRCUMFERENCE_METERS
+        circumferenceMeters: Double = DEFAULT_CIRCUMFERENCE_METERS,
+        gnssSpeedMps: Double = Double.NaN
     ): SpeedIngestionDecision {
         if (!speedMps.isFinite() || speedMps < 0.0) return SpeedIngestionDecision(SpeedAction.IGNORE)
         synchronized(lock) {
             expireSilentSlotsLocked(timestampMs, excludeSensorId = sensorId)
             val slot = getOrAllocSlotLocked(sensorId, timestampMs)
             slot.lastPacketTimestampMs = maxTs(slot.lastPacketTimestampMs, timestampMs)
-            val otherFresh = hasOtherFreshMovingSlotLocked(sensorId, timestampMs, circumferenceMeters)
+            val otherFresh = hasOtherFreshMovingSlotLocked(sensorId, timestampMs, circumferenceMeters, gnssSpeedMps)
             if (speedMps <= SPEED_ZERO_THRESHOLD_MPS) {
                 slot.lastReportedSpeedMps = 0.0
                 slot.staleNotifiedZero = true
@@ -133,29 +136,43 @@ class WheelSpeedFreshnessTracker {
             }
             val elapsedSec = computeElapsedSec(timestampMs, slot.lastRevTimestampMs)
                 ?: return SpeedIngestionDecision(SpeedAction.IGNORE)
-            if (elapsedSec <= staleThresholdSec(speedMps, circumferenceMeters)) {
+            val brakingFrozen = isSlotBrakingFrozen(slot, timestampMs, gnssSpeedMps)
+            if (!brakingFrozen && elapsedSec <= staleThresholdSec(speedMps, circumferenceMeters)) {
                 return SpeedIngestionDecision(SpeedAction.ACCEPT, speedMps)
             }
             if (otherFresh) return SpeedIngestionDecision(SpeedAction.IGNORE)
-            val vMax = computeUpperBoundSpeed(elapsedSec, circumferenceMeters)
+            val vMax = if (brakingFrozen) {
+                min(computeBrakingUpperBoundSpeed(elapsedSec, speedMps, circumferenceMeters), gnssSpeedMps)
+            } else {
+                computeUpperBoundSpeed(elapsedSec, circumferenceMeters)
+            }
             val notifyZero = !slot.staleNotifiedZero
             if (notifyZero) slot.staleNotifiedZero = true
             return SpeedIngestionDecision(SpeedAction.STALE_UPPER_BOUND, vMax, notifyZero)
         }
     }
 
+    @JvmOverloads
     fun evaluateAt(
-        timestampMs: Long, circumferenceMeters: Double = DEFAULT_CIRCUMFERENCE_METERS
+        timestampMs: Long, circumferenceMeters: Double = DEFAULT_CIRCUMFERENCE_METERS,
+        gnssSpeedMps: Double = Double.NaN
     ): WheelFreshnessState = synchronized(lock) {
         expireSilentSlotsLocked(timestampMs)
         var maxFreshSpeed = 0.0
+        var hasAnyBrakingFrozen = false
         for (slot in slots) {
-            if (slot.active && isSlotFreshlyMoving(slot, timestampMs, circumferenceMeters)) {
+            if (!slot.active) continue
+            if (isSlotBrakingFrozen(slot, timestampMs, gnssSpeedMps)) hasAnyBrakingFrozen = true
+            if (isSlotFreshlyMoving(slot, timestampMs, circumferenceMeters, gnssSpeedMps)) {
                 if (slot.lastReportedSpeedMps > maxFreshSpeed) maxFreshSpeed = slot.lastReportedSpeedMps
             }
         }
         if (maxFreshSpeed > 0.0) {
-            return WheelFreshnessState(isAnyWheelFreshlyMoving = true, maxFreshWheelSpeedMps = maxFreshSpeed)
+            return WheelFreshnessState(
+                isAnyWheelFreshlyMoving = true,
+                maxFreshWheelSpeedMps = maxFreshSpeed,
+                hasAnyBrakingFrozenWheel = hasAnyBrakingFrozen
+            )
         }
         var hasStaleHeld = false
         var hasExplicitZero = false
@@ -168,9 +185,18 @@ class WheelSpeedFreshnessTracker {
             } else if (slot.hasDistanceOrRevTelemetry) {
                 val elapsed = computeElapsedSec(timestampMs, slot.lastRevTimestampMs)
                 val thr = staleThresholdSec(slot.lastReportedSpeedMps, circumferenceMeters)
-                if (elapsed != null && elapsed > thr) {
+                val brakingFrozen = isSlotBrakingFrozen(slot, timestampMs, gnssSpeedMps)
+                if (elapsed != null && (brakingFrozen || elapsed > thr)) {
                     hasStaleHeld = true
-                    minUpperBound = min(minUpperBound, computeUpperBoundSpeed(elapsed, circumferenceMeters))
+                    val bound = if (brakingFrozen) {
+                        min(
+                            computeBrakingUpperBoundSpeed(elapsed, slot.lastReportedSpeedMps, circumferenceMeters),
+                            gnssSpeedMps
+                        )
+                    } else {
+                        computeUpperBoundSpeed(elapsed, circumferenceMeters)
+                    }
+                    minUpperBound = min(minUpperBound, bound)
                     if (!slot.staleNotifiedZero) { slot.staleNotifiedZero = true; notifyZero = true }
                 }
             }
@@ -179,7 +205,8 @@ class WheelSpeedFreshnessTracker {
             isAnyWheelFreshlyMoving = false, hasStaleHeldWheel = hasStaleHeld,
             isWheelConfirmedStationary = hasStaleHeld || hasExplicitZero,
             physicalUpperBoundSpeedMps = if (hasStaleHeld) minUpperBound else Double.NaN,
-            shouldNotifyClassifierZero = notifyZero
+            shouldNotifyClassifierZero = notifyZero,
+            hasAnyBrakingFrozenWheel = hasAnyBrakingFrozen
         )
     }
 
@@ -211,12 +238,25 @@ class WheelSpeedFreshnessTracker {
         }
     }
 
-    private fun hasOtherFreshMovingSlotLocked(excludeId: Long, nowMs: Long, cM: Double): Boolean =
-        slots.any { it.active && it.sensorId != excludeId && isSlotFreshlyMoving(it, nowMs, cM) }
+    private fun hasOtherFreshMovingSlotLocked(
+        excludeId: Long, nowMs: Long, cM: Double, gnssSpeedMps: Double = Double.NaN
+    ): Boolean = slots.any { it.active && it.sensorId != excludeId && isSlotFreshlyMoving(it, nowMs, cM, gnssSpeedMps) }
 
-    private fun isSlotFreshlyMoving(slot: SensorSlot, nowMs: Long, cM: Double): Boolean {
+    private fun isSlotBrakingFrozen(slot: SensorSlot, nowMs: Long, gnssSpeedMps: Double): Boolean {
+        if (!slot.hasDistanceOrRevTelemetry || slot.lastReportedSpeedMps <= SPEED_ZERO_THRESHOLD_MPS) return false
+        if (!gnssSpeedMps.isFinite() || gnssSpeedMps < 0.0) return false
+        val elapsedSec = computeElapsedSec(nowMs, slot.lastRevTimestampMs) ?: return false
+        if (elapsedSec < BRAKING_FREEZE_MIN_SEC) return false
+        val held = slot.lastReportedSpeedMps
+        return gnssSpeedMps < held - BRAKING_GNSS_MARGIN_MPS && gnssSpeedMps <= held * BRAKING_GNSS_RATIO
+    }
+
+    private fun isSlotFreshlyMoving(
+        slot: SensorSlot, nowMs: Long, cM: Double, gnssSpeedMps: Double = Double.NaN
+    ): Boolean {
         if (slot.lastReportedSpeedMps <= SPEED_ZERO_THRESHOLD_MPS) return false
         if (!slot.hasDistanceOrRevTelemetry) return isPacketWithinWindow(nowMs, slot.lastPacketTimestampMs)
+        if (isSlotBrakingFrozen(slot, nowMs, gnssSpeedMps)) return false
         val elapsedSec = computeElapsedSec(nowMs, slot.lastRevTimestampMs) ?: return false
         return elapsedSec <= staleThresholdSec(slot.lastReportedSpeedMps, cM)
     }
@@ -233,6 +273,9 @@ class WheelSpeedFreshnessTracker {
         const val SPEED_CHANGE_EPSILON_MPS = 1e-3
         const val STANDSTILL_DECAY_CUTOFF_MPS = 0.50
         const val WHEEL_STOPPED_MAX_GNSS_SPEED_MPS = 0.60
+        const val BRAKING_FREEZE_MIN_SEC = 1.0
+        const val BRAKING_GNSS_MARGIN_MPS = 0.25
+        const val BRAKING_GNSS_RATIO = 0.82
         const val MIN_DISTANCE_ADVANCE_M = 1e-3
         const val MIN_REV_ADVANCE = 1e-4
         const val MAX_TRACKED_SENSORS = 8
@@ -254,6 +297,34 @@ class WheelSpeedFreshnessTracker {
             if (!elapsedSec.isFinite() || elapsedSec <= 0.0) return Double.POSITIVE_INFINITY
             val vMax = sanitizeCircumference(cM) / elapsedSec
             return if (vMax <= STANDSTILL_DECAY_CUTOFF_MPS) 0.0 else vMax
+        }
+
+        /** Constant-deceleration `< 1 rev` braking speed bound (`REQ-FIL-091.1`, `ATT-10630`). */
+        @JvmStatic
+        @JvmOverloads
+        fun computeBrakingUpperBoundSpeed(
+            elapsedSec: Double,
+            heldSpeedMps: Double,
+            cM: Double = DEFAULT_CIRCUMFERENCE_METERS
+        ): Double {
+            val validElapsed = elapsedSec.isFinite() && elapsedSec > 0.0
+            val validC = cM.isFinite() && cM > 0.0
+            if (!validElapsed || !validC) return 0.0
+            val safeC = sanitizeCircumference(cM)
+            val safeHeld = if (heldSpeedMps.isFinite() && heldSpeedMps > 0.0) heldSpeedMps else 0.0
+            val raw = min(safeC / elapsedSec, max(0.0, 2.0 * safeC / elapsedSec - safeHeld))
+            return if (raw <= STANDSTILL_DECAY_CUTOFF_MPS) 0.0 else raw
+        }
+
+        /** Open-sky GNSS-corroborated sharp or staggered dual-wheel braking check (`REQ-FIL-091.2`, `ATT-10630`). */
+        @JvmStatic
+        fun isCorroboratedBraking(gnssSpeed: Double, wheelSpeed: Double, hasAnyFrozen: Boolean): Boolean {
+            val valid = gnssSpeed.isFinite() && gnssSpeed >= 0.0 && wheelSpeed.isFinite()
+            if (!valid || wheelSpeed <= SPEED_ZERO_THRESHOLD_MPS) return false
+            val sharp = gnssSpeed < wheelSpeed - 0.50 && gnssSpeed <= wheelSpeed * 0.82
+            val staggered = hasAnyFrozen && gnssSpeed < wheelSpeed - BRAKING_GNSS_MARGIN_MPS &&
+                gnssSpeed <= wheelSpeed * 0.88
+            return sharp || staggered
         }
 
         @JvmStatic @JvmOverloads

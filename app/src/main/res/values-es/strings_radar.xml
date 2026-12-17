@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar en modo V1. Empareja por Bluetooth para activar la telemetría 2D V2.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Cómo funciona Automático</string>
+    <string name="radar_light_auto_info_day">Día: Apagado sin tráfico, Fijo (25 lm) al acercarse, Parpadeo diurno (100 lm) ante aproximación rápida (~3,5 s de espera).</string>
+    <string name="radar_light_auto_info_night">Noche, crepúsculo y túneles: Pelotón (8 lm) sin tráfico, Fijo (25 lm) al acercarse, Parpadeo nocturno (40 lm antideslumbrante, nunca Parpadeo diurno) ante aproximación rápida.</string>
+    <string name="radar_light_threat_flash_title">Destello de alerta por hardware</string>
+    <string name="radar_light_threat_flash_desc">RearVue 820 parpadea automáticamente ante vehículos incluso con la luz apagada. Elige cuándo permitir este destello:</string>
+    <string name="radar_light_threat_flash_off">En modo Apagado (Solo radar)</string>
+    <string name="radar_light_threat_flash_auto">En modo Automático</string>
+    <string name="radar_light_threat_flash_fixed">En modos fijos (Fijo, Pelotón, Parpadeo)</string>
 </resources>

@@ -278,6 +278,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 accRateHz = if (baseMetadata.accRateHz > 0) baseMetadata.accRateHz else salvaged.accRateHz,
                 gyroRateHz = if (baseMetadata.gyroRateHz > 0) baseMetadata.gyroRateHz else salvaged.gyroRateHz,
                 sportId = if (baseMetadata.sportId != 0) baseMetadata.sportId else salvaged.sportId,
+                bSportType = baseMetadata.bSportType.ifBlank { salvaged.bSportType },
+                sportDbId = baseMetadata.sportDbId ?: salvaged.sportDbId,
                 poolLengthM = baseMetadata.poolLengthM ?: salvaged.poolLengthM
             )
             for (dev in salvaged.devices) {
@@ -343,6 +345,26 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
     }
 
     /**
+     * Updates workout sport metadata (`sportId`, `bSportType`, `sportDbId`) without blocking caller
+     * threads so finalized line-1 headers reflect resolved workout sport identity (`REQ-EXP-059.3`).
+     */
+    fun updateSportMetadata(sportId: Int, bSportType: String, sportDbId: Long?) {
+        synchronized(metadataLock) {
+            val resolvedSportId = if (sportId > 0) sportId else baseMetadata.sportId
+            val resolvedBSport = bSportType.ifBlank { baseMetadata.bSportType }
+            val resolvedDbId = sportDbId?.takeIf { it > 0L } ?: baseMetadata.sportDbId
+            val updated = baseMetadata.copy(
+                sportId = resolvedSportId,
+                bSportType = resolvedBSport,
+                sportDbId = resolvedDbId
+            )
+            if (updated == baseMetadata) return
+            baseMetadata = updated
+            rebuildMetadataSnapshotLocked()
+        }
+    }
+
+    /**
      * Starts background writer coroutine. Opens disk output lazily on first drained frame (or
      * immediately when [resumeExisting] finds salvageable `.tmp` / `.polar_raw.csv.gz` data).
      */
@@ -354,6 +376,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             var writer: BufferedWriter? = null
             var opened = false
             var lastWrittenMetadataGen = -1L
+            var line1Metadata: PolarRawMetadata? = null
+            var hasMidStreamMetadata = false
             var rowsSinceFlush = 0
             var lastFlushMs = wallClockMsProvider()
             val salvagedFloors = HashMap<Pair<String, RawTelemetryChannel>, Long>()
@@ -381,22 +405,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 if (salvageFile != null) {
                     val salvageResult = PolarRawSidecarRecovery.salvageIntoWriter(salvageFile, bw, metadata)
                     mergeSalvagedMetadata(salvageResult.metadata)
-                    // Seed both per-device-channel clocks and drain-loop floor map (for rows
-                    // already queued before salvage completed) so elapsedMs never steps backward.
-                    // Legacy v1 wildcard floors (deviceId == "") are recorded in wildcardChannelFloors
-                    // and propagated to every existing and future named device clock.
-                    for ((key, floorMs) in salvageResult.maxElapsedMsByDeviceChannel) {
-                        salvagedFloors[key] = floorMs
-                        if (key.first.isEmpty()) {
-                            wildcardChannelFloors.merge(key.second, floorMs) { prev, next -> maxOf(prev, next) }
-                            for (state in deviceClocks.values) {
-                                state.anchorFor(key.second).seedFloorElapsedMs(floorMs)
-                            }
-                            getClockState("").anchorFor(key.second).seedFloorElapsedMs(floorMs)
-                        } else {
-                            getClockState(key.first).anchorFor(key.second).seedFloorElapsedMs(floorMs)
-                        }
-                    }
+                    applySalvagedFloors(salvagedFloors, salvageResult.maxElapsedMsByDeviceChannel)
                     if (salvageResult.salvagedRowCount > 0L) {
                         rowCount.addAndGet(salvageResult.salvagedRowCount)
                         notifyRowCountWaiters()
@@ -406,6 +415,8 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                     // so the next drained row (or stop() flush) emits an updated # metadata: line.
                     val postMergeGen = metadataGeneration.get()
                     val currentSnapshot = metadata
+                    line1Metadata = salvageResult.line1Metadata
+                    hasMidStreamMetadata = salvageResult.hadMidStreamMetadata
                     lastWrittenMetadataGen = if (currentSnapshot == salvageResult.metadata) {
                         postMergeGen
                     } else {
@@ -418,6 +429,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                     bw.newLine()
                     bw.write(RawTelemetryRow.CSV_HEADER_V2)
                     bw.newLine()
+                    line1Metadata = snapshot
                     lastWrittenMetadataGen = snapshotGen
                 }
                 bw.flush()
@@ -441,6 +453,7 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                         val snapshot = metadata
                         bw.write("# metadata: ${snapshot.toJsonString()}")
                         bw.newLine()
+                        hasMidStreamMetadata = true
                         lastWrittenMetadataGen = currentGen
                     }
 
@@ -496,25 +509,49 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
                 } catch (e: IOException) {
                     Log.w(TAG, "Error closing GZIP writer for $fileBaseName: ${e.message}")
                 }
-                finalizeFile()
+                finalizeFile(line1Metadata, hasMidStreamMetadata)
             }
         }
     }
 
-    private fun finalizeFile() {
+    private fun finalizeFile(line1Metadata: PolarRawMetadata?, hasMidStreamMetadata: Boolean) {
         val count = rowCount.get()
         if (count == 0L) {
             if (tempFile.exists()) {
                 val deleted = tempFile.delete()
                 Log.d(TAG, "Discarded empty raw telemetry session file $tempFile (deleted=$deleted)")
             }
-        } else {
-            if (tempFile.exists()) {
-                val renamed = RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
-                val dropped = droppedFrameCount.get()
-                Log.i(TAG, "Finalized raw telemetry sidecar $targetFile with $count frames (dropped=$dropped, renamed=$renamed)")
-            }
+            return
         }
+        if (!tempFile.exists()) return
+        val finalMeta = metadata
+        val needsRewrite = hasMidStreamMetadata || finalMeta != line1Metadata
+        val renamed = if (needsRewrite) {
+            val stagingFile = File(targetFile.parentFile, "${targetFile.name}$RECOVERED_TMP_EXTENSION")
+            val rewritten = RawSidecarAtomicFileMover.rewriteWithSingleHeader(
+                sourceFile = tempFile,
+                stagingFile = stagingFile,
+                targetFile = targetFile,
+                headerLine = "$METADATA_PREFIX ${finalMeta.toJsonString()}",
+                metadataPrefix = METADATA_PREFIX,
+                csvHeaderPrefix = HEADER_PREFIX,
+                defaultCsvHeaderLine = RawTelemetryRow.CSV_HEADER_V2
+            )
+            if (rewritten) {
+                tempFile.delete()
+                true
+            } else {
+                RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
+            }
+        } else {
+            RawSidecarAtomicFileMover.moveAtomically(tempFile, targetFile)
+        }
+        val dropped = droppedFrameCount.get()
+        Log.i(
+            TAG,
+            "Finalized raw telemetry sidecar $targetFile with $count frames " +
+                "(dropped=$dropped, renamed=$renamed, rewritten=$needsRewrite)"
+        )
     }
 
     /**
@@ -668,6 +705,24 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         }
     }
 
+    private fun applySalvagedFloors(
+        salvagedFloors: MutableMap<Pair<String, RawTelemetryChannel>, Long>,
+        floorMap: Map<Pair<String, RawTelemetryChannel>, Long>
+    ) {
+        for ((key, floorMs) in floorMap) {
+            salvagedFloors[key] = floorMs
+            if (key.first.isEmpty()) {
+                wildcardChannelFloors.merge(key.second, floorMs) { prev, next -> maxOf(prev, next) }
+                for (state in deviceClocks.values) {
+                    state.anchorFor(key.second).seedFloorElapsedMs(floorMs)
+                }
+                getClockState("").anchorFor(key.second).seedFloorElapsedMs(floorMs)
+            } else {
+                getClockState(key.first).anchorFor(key.second).seedFloorElapsedMs(floorMs)
+            }
+        }
+    }
+
     fun getRecordedRowCount(): Long = rowCount.get()
 
     private fun notifyRowCountWaiters() {
@@ -728,6 +783,9 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         const val SIDECAR_EXTENSION = ".polar_raw.csv.gz"
         const val TMP_EXTENSION = ".tmp"
         const val OFFLINE_TMP_EXTENSION = ".offline.tmp"
+        private const val RECOVERED_TMP_EXTENSION = ".recovered.tmp"
+        private const val METADATA_PREFIX = "# metadata:"
+        private const val HEADER_PREFIX = "sensorTimestampNs,"
 
         @Volatile
         private var activeRecorder: PolarRawTelemetryRecorder? = null
@@ -891,7 +949,11 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
             val detached = synchronized(companionLock) { detachActiveLocked(fileBaseName) }
             drainDetachedOutsideLock(detached, awaitSameFileOnly = true)
             val metadata = PolarRawMetadata(
-                schemaVersion = 2, appVersion = resolveAppVersion(), streamMode = "LIVE", sportId = sportId
+                schemaVersion = 2,
+                appVersion = resolveAppVersion(),
+                streamMode = "LIVE",
+                sportId = sportId,
+                sportDbId = sportId.takeIf { it > 0 }?.toLong()
             )
             val recorder = synchronized(companionLock) {
                 if (detached.generation != sessionGeneration) {
@@ -917,6 +979,15 @@ class PolarRawTelemetryRecorder @JvmOverloads constructor(
         fun stopActiveSession() {
             val detached = synchronized(companionLock) { detachActiveLocked(null) }
             drainDetachedOutsideLock(detached, awaitSameFileOnly = false)
+        }
+
+        /**
+         * Updates active Polar sidecar sport metadata (`sportId`, `bSportType`, `sportDbId`)
+         * without disturbing existing 4-arg session startup signatures (`REQ-EXP-059.3`).
+         */
+        @JvmStatic
+        fun updateActiveSessionSportMetadata(sportId: Int, bSportType: String, sportDbId: Long?) {
+            activeRecorder?.updateSportMetadata(sportId, bSportType, sportDbId)
         }
 
         /**

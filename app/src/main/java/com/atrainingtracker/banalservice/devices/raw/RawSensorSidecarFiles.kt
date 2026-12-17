@@ -19,6 +19,7 @@
 package com.atrainingtracker.banalservice.devices.raw
 
 import android.content.Context
+import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawSidecarRecovery
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
 import java.io.File
@@ -181,6 +182,20 @@ object RawSensorSidecarFiles {
             .removeSuffix(PolarRawTelemetryRecorder.SIDECAR_EXTENSION)
             .removeSuffix(SmartphoneRawTelemetryRecorder.SIDECAR_EXTENSION)
             .removeSuffix(RadarRawTelemetryRecorder.SIDECAR_EXTENSION)
+    }
+
+    /**
+     * Synchronizes resolved sport metadata (`sportId`, `bSportType`, `sportDbId`) onto active
+     * Polar and smartphone raw sidecar recorders without blocking (`REQ-EXP-059.3`).
+     */
+    @JvmStatic
+    fun syncActiveSessionSportMetadata(sportId: Long, bSport: BSportType?) {
+        val bSportName = bSport?.name ?: ""
+        val sportDbId = sportId.takeIf { it > 0L }
+        runCatching {
+            PolarRawTelemetryRecorder.updateActiveSessionSportMetadata(sportId.toInt(), bSportName, sportDbId)
+        }
+        runCatching { SmartphoneRawTelemetryRecorder.updateSportState(sportId, bSport?.ordinal ?: -1) }
     }
 
     /**
