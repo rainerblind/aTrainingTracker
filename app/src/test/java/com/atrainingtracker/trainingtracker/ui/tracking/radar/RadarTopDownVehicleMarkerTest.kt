@@ -129,24 +129,15 @@ class RadarTopDownVehicleMarkerTest {
         assertEquals(TopDownSilhouetteKind.SEDAN, carSpec.silhouette)
         assertEquals(TopDownSilhouetteKind.TRUCK_OR_BUS, truckSpec.silhouette)
 
-        // Criterion 4 (ATT-10550): ~25-30% smaller compact base sizing across all 3 categories
+        // Criterion 4 (ATT-10550 / ATT-10649): compact silhouette base sizing across all 3 categories (no distance text badge)
         assertEquals(34.dp, compactSpec.canvasWidth)
         assertEquals(54.dp, compactSpec.canvasHeight)
-        assertEquals(54.dp, compactSpec.badgeMinWidth)
-        assertEquals(24.dp, compactSpec.badgeMinHeight)
-        assertEquals(14.sp, compactSpec.fontSize)
 
         assertEquals(38.dp, carSpec.canvasWidth)
         assertEquals(62.dp, carSpec.canvasHeight)
-        assertEquals(58.dp, carSpec.badgeMinWidth)
-        assertEquals(26.dp, carSpec.badgeMinHeight)
-        assertEquals(15.sp, carSpec.fontSize)
 
         assertEquals(44.dp, truckSpec.canvasWidth)
         assertEquals(84.dp, truckSpec.canvasHeight)
-        assertEquals(64.dp, truckSpec.badgeMinWidth)
-        assertEquals(28.dp, truckSpec.badgeMinHeight)
-        assertEquals(16.sp, truckSpec.fontSize)
 
         assertTrue("CAR canvas must exceed UNKNOWN_OR_LIGHT dimensions", carSpec.canvasWidth > compactSpec.canvasWidth && carSpec.canvasHeight > compactSpec.canvasHeight)
         assertTrue("TRUCK_OR_BUS canvas must exceed CAR dimensions", truckSpec.canvasWidth > carSpec.canvasWidth && truckSpec.canvasHeight > carSpec.canvasHeight)
@@ -233,13 +224,15 @@ class RadarTopDownVehicleMarkerTest {
         composeTestRule.onNodeWithContentDescription("$carDesc, 99m").assertIsDisplayed()
         composeTestRule.onNodeWithContentDescription("$truckDesc, 160m").assertIsDisplayed()
 
-        // Dynamic 99m -> 100m width growth stays clamped inside right boundary
+        // Dynamic 99m -> 100m update keeps accessibility distance updated with zero visual distance badge & clamped bounds
         composeTestRule.runOnUiThread { range = 100f }
         composeTestRule.mainClock.autoAdvance = true
         composeTestRule.waitForIdle()
-        composeTestRule.onNodeWithText("100m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("100m", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarTopDownBadge_2", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithContentDescription("$carDesc, 100m").assertIsDisplayed()
         val b2Grown = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue("99m -> 100m grown marker must stay inside overlay right edge", b2Grown.right.value <= overlayBounds.right.value + 0.5f)
+        assertTrue("99m -> 100m updated marker must stay inside overlay right edge", b2Grown.right.value <= overlayBounds.right.value + 0.5f)
     }
 
     @Test
@@ -733,19 +726,13 @@ class RadarTopDownVehicleMarkerTest {
             "Expressive perspective scaling must visibly enlarge rendered CAR width as it closes (15m=${car15DrawnWidthPx}px > 40m=${car40DrawnWidthPx}px > 150m=${car150DrawnWidthPx}px)",
             car15DrawnWidthPx > car40DrawnWidthPx && car40DrawnWidthPx > car150DrawnWidthPx
         )
-        assertEquals(0.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, 175.0f), 0.001f)
-        assertEquals(1.10f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, 175.0f), 0.001f)
-        assertEquals(0.72f, RadarOverlayMath.calculateTopDownBadgeScale(175.0f, 175.0f), 0.001f)
-        assertEquals(1.00f, RadarOverlayMath.calculateTopDownBadgeScale(0.0f, 175.0f), 0.001f)
-        for (label in listOf("15m", "20m", "40m")) {
-            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+        assertEquals(0.45f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, 175.0f), 0.001f)
+        assertEquals(1.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, 175.0f), 0.001f)
+        for (label in listOf("15m", "20m", "40m", "150m")) {
+            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
         }
-        val text150Bounds = composeTestRule.onNodeWithText("150m", useUnmergedTree = true).assertExists().getUnclippedBoundsInRoot()
-        val marker150Bounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_13", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(
-            "3-digit '150m' label must fit unclipped inside compact badge width (text=${text150Bounds.width}, marker=${marker150Bounds.width})",
-            text150Bounds.width < marker150Bounds.width
-        )
+        composeTestRule.onNodeWithTag("RadarTopDownBadge_10", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarTopDownBadge_13", useUnmergedTree = true).assertDoesNotExist()
     }
 
     @Test
@@ -960,13 +947,13 @@ class RadarTopDownVehicleMarkerTest {
     }
 
     /**
-     * TST-TRK-089.1 / TST-TRK-098.2 / ATT-10607 Criteria 1–4:
-     * Verifies decoupled log-derivative silhouette scaling (`0.30x..1.10x`) vs legible distance
-     * badge scaling (`0.72x..1.00x`), snug `~2 dp` vertical silhouette-to-badge alignment at both
-     * `150 m` and `5 m` (zero inflated gap), equal-distance category ordering (`UNKNOWN_OR_LIGHT <
-     * CAR < TRUCK_OR_BUS`) at far (`150 m`) and close (`10 m`) range, `COMPACT_BADGE` legibility
-     * (`>= 0.72x`), smooth `<= 18 m` pass-out exit growth toward `1.10x`, and captures multi-range
-     * (`150/60/20/5 m`, Light & Dark/AMOLED, `en`/`de`) PNGs via [GoldenScreenshotOutput].
+     * TST-TRK-089.1 / TST-TRK-098.2 / ATT-10607 / ATT-10649:
+     * Verifies log-derivative top-down silhouette scaling (`0.45x..1.30x`), complete removal of the
+     * distance text badge below top-down cars (while preserving accessibility descriptions and
+     * `COMPACT_BADGE` distance pills at `0.72x..1.05x`), zero clipping at `0 m` (`1.30x`) across
+     * 1D/2D edges, equal-distance category ordering (`UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS`) at
+     * far (`150 m`) and close (`10 m`) range, and captures multi-range (`0/5/20/60/150 m`, Light,
+     * Dark DE, AMOLED DE) PNGs via [GoldenScreenshotOutput].
      */
     @Test
     @Tst("TST-TRK-089.1", "TST-TRK-098.2")
@@ -979,6 +966,15 @@ class RadarTopDownVehicleMarkerTest {
                 RadarTarget(targetId = 2, rangeMeters = 20f, approachSpeedMps = 18f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -0.8f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
                 RadarTarget(targetId = 3, rangeMeters = 60f, approachSpeedMps = 13f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
                 RadarTarget(targetId = 4, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)
+            ),
+            source = RadarSource.BLE
+        )
+        val peakScale0mEdgeState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(targetId = 31, rangeMeters = 0f, approachSpeedMps = 26f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -4.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 32, rangeMeters = 0f, approachSpeedMps = 26f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 4.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
             ),
             source = RadarSource.BLE
         )
@@ -1014,7 +1010,7 @@ class RadarTopDownVehicleMarkerTest {
         }
         composeTestRule.waitForIdle()
 
-        // 1. Decoupled silhouette scaling (~0.32x at 150m -> ~0.95x at 5m) vs legible badge (>= 0.72x)
+        // 1. Silhouette scaling (0.467x at 150m -> 1.138x at 5m, ~2.44x ratio) & zero distance badge below car
         val canvas5 = composeTestRule.onNodeWithTag("RadarTopDownCanvas_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val canvas20 = composeTestRule.onNodeWithTag("RadarTopDownCanvas_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val canvas60 = composeTestRule.onNodeWithTag("RadarTopDownCanvas_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
@@ -1026,27 +1022,43 @@ class RadarTopDownVehicleMarkerTest {
         )
         val silhouetteRatio5To150 = canvas5.height.value / canvas150.height.value
         assertTrue(
-            "Silhouette 5m/150m dynamic ratio must be ~3.0x (>= 2.6x), got $silhouetteRatio5To150",
-            silhouetteRatio5To150 >= 2.6f
+            "Silhouette 5m/150m dynamic ratio must be ~2.44x (>= 2.2x), got $silhouetteRatio5To150",
+            silhouetteRatio5To150 >= 2.2f
         )
 
-        val badge5 = composeTestRule.onNodeWithTag("RadarTopDownBadge_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        val badge150 = composeTestRule.onNodeWithTag("RadarTopDownBadge_4", useUnmergedTree = true).getUnclippedBoundsInRoot()
-        assertTrue(
-            "Distance badge at 150m must remain legible (>= 0.70x of 5m badge width; 150m=${badge150.width}, 5m=${badge5.width})",
-            badge150.width.value >= badge5.width.value * 0.70f
+        val marker5 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val marker150 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_4", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertEquals(
+            "Top-down marker height must match pure silhouette canvas height with zero badge overhead (5m)",
+            canvas5.height.value,
+            marker5.height.value,
+            1.0f
         )
-        val badgeRatio5To150 = badge5.height.value / badge150.height.value
-        assertTrue(
-            "Badge must shrink much less than silhouette (badgeRatio=$badgeRatio5To150 < silhouetteRatio=$silhouetteRatio5To150)",
-            badgeRatio5To150 < silhouetteRatio5To150 * 0.65f
+        assertEquals(
+            "Top-down marker height must match pure silhouette canvas height with zero badge overhead (150m)",
+            canvas150.height.value,
+            marker150.height.value,
+            1.0f
         )
+        for (id in 1..4) {
+            composeTestRule.onNodeWithTag("RadarTopDownBadge_$id", useUnmergedTree = true).assertDoesNotExist()
+        }
+        for (label in listOf("5m", "20m", "60m", "150m")) {
+            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertDoesNotExist()
+        }
 
-        // 2. Snug vertical alignment: badge sits ~2dp below silhouette at BOTH 150m and 5m (no inflated gap!)
-        val gap5Dp = badge5.top.value - canvas5.bottom.value
-        val gap150Dp = badge150.top.value - canvas150.bottom.value
-        assertTrue("5m badge gap must be snug (0..5dp), got ${gap5Dp}dp", gap5Dp in 0f..5f)
-        assertTrue("150m badge gap must stay snug with zero inflated vertical air (0..5dp), got ${gap150Dp}dp", gap150Dp in 0f..5f)
+        // 2. Peak 1.30x (0m) CAR & TRUCK_OR_BUS stay strictly inside overlay bounds with zero clipping
+        composeTestRule.runOnIdle { activeState = peakScale0mEdgeState }
+        composeTestRule.waitForIdle()
+        val overlayBounds = composeTestRule.onNodeWithTag("RadarFullScreenThreatOverlay", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val peakCar0m = composeTestRule.onNodeWithTag("RadarFullScreenMarker_31", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        val peakTruck0m = composeTestRule.onNodeWithTag("RadarFullScreenMarker_32", useUnmergedTree = true).getUnclippedBoundsInRoot()
+        assertTrue("1.30x CAR left must stay inside overlay (left=${peakCar0m.left}, overlayLeft=${overlayBounds.left})", peakCar0m.left.value >= overlayBounds.left.value - 0.5f)
+        assertTrue("1.30x CAR top must anchor cleanly at y=0 without top clip (top=${peakCar0m.top})", peakCar0m.top.value >= overlayBounds.top.value - 1.0f)
+        assertTrue("1.30x TRUCK right must stay inside overlay (right=${peakTruck0m.right}, overlayRight=${overlayBounds.right})", peakTruck0m.right.value <= overlayBounds.right.value + 0.5f)
+        assertTrue("1.30x TRUCK top must anchor cleanly at y=0 without top clip (top=${peakTruck0m.top})", peakTruck0m.top.value >= overlayBounds.top.value - 1.0f)
+        assertEquals("1.30x CAR height must be ~80.6dp (62 * 1.30)", 62f * 1.30f, peakCar0m.height.value, 2.0f)
+        assertEquals("1.30x TRUCK height must be ~109.2dp (84 * 1.30)", 84f * 1.30f, peakTruck0m.height.value, 2.0f)
 
         // 3. Equal-distance category hierarchy (UNKNOWN_OR_LIGHT < CAR < TRUCK_OR_BUS) at 150m AND 10m
         for (state in listOf(equalFarCategoriesState, equalCloseCategoriesState)) {
@@ -1059,12 +1071,15 @@ class RadarTopDownVehicleMarkerTest {
             assertTrue("TRUCK_OR_BUS ($truckH) must exceed CAR ($carH)", truckH > carH)
         }
 
-        // 4. COMPACT_BADGE mode stays >= 0.72x legible and grows monotonically (5m > 20m > 60m > 150m)
+        // 4. COMPACT_BADGE mode STILL shows its distance pills, stays >= 0.72x legible, and grows monotonically
         composeTestRule.runOnIdle {
             activeStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
             activeState = multiRangeCarsState
         }
         composeTestRule.waitForIdle()
+        for (label in listOf("5m", "20m", "60m", "150m")) {
+            composeTestRule.onNodeWithText(label, useUnmergedTree = true).assertExists()
+        }
         val compact5 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val compact20 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val compact60 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).getUnclippedBoundsInRoot()
@@ -1081,7 +1096,7 @@ class RadarTopDownVehicleMarkerTest {
 
     @Test
     @Tst("TST-TRK-089.1", "TST-TRK-098.2")
-    fun captureAtt10607MultiRangeLightDarkAmoledEvidencePngs() {
+    fun captureAtt10649MultiRangeLightDarkAmoledEvidencePngs() {
         val multiRangeCarDepthState = RadarState(
             connectionState = RadarConnectionState.CONNECTED,
             overallThreatLevel = ThreatLevel.FAST_APPROACHING,
@@ -1097,8 +1112,8 @@ class RadarTopDownVehicleMarkerTest {
             connectionState = RadarConnectionState.CONNECTED,
             overallThreatLevel = ThreatLevel.FAST_APPROACHING,
             targets = listOf(
-                RadarTarget(targetId = 1, rangeMeters = 5f, approachSpeedMps = 25f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
-                RadarTarget(targetId = 2, rangeMeters = 20f, approachSpeedMps = 18f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -0.8f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 1, rangeMeters = 0f, approachSpeedMps = 25f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(targetId = 2, rangeMeters = 20f, approachSpeedMps = 18f, threatLevel = ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -0.8f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
                 RadarTarget(targetId = 3, rangeMeters = 60f, approachSpeedMps = 13f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS),
                 RadarTarget(targetId = 4, rangeMeters = 150f, approachSpeedMps = 10f, threatLevel = ThreatLevel.APPROACHING, lateralOffsetMeters = -1.7f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
             ),
@@ -1112,13 +1127,13 @@ class RadarTopDownVehicleMarkerTest {
             val deCtx = baseCtx.createConfigurationContext(deCfg)
 
             Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                // Composite 1: Multi-Range TOP_DOWN_VEHICLES (5m / 20m / 60m / 150m) Light + Dark + AMOLED (DE)
+                // Composite 1: Multi-Range TOP_DOWN_VEHICLES (0.45x..1.30x, no badge below car) Light + Dark (DE) + AMOLED (DE, incl. 0m 1.30x)
                 Row(
                     modifier = Modifier
                         .width(840.dp)
                         .background(TTColor.RadarRailTrack)
                         .padding(12.dp)
-                        .testTag("Att10607TopDownMultiRangeComposite"),
+                        .testTag("Att10649TopDownMultiRangeComposite"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ATrainingTrackerTheme(darkTheme = false) {
@@ -1163,7 +1178,7 @@ class RadarTopDownVehicleMarkerTest {
                         ATrainingTrackerTheme(darkTheme = true) {
                             Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(540.dp)) {
                                 Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                    Text("AMOLED (DE) Mix: 5/20/60/150m", color = Color.White, fontSize = 10.sp)
+                                    Text("AMOLED (DE) Mix: 0m(1.3x)/20/60/150m", color = Color.White, fontSize = 10.sp)
                                     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                         RadarEdgeOverlay(
                                             radarState = mixedConvoyState,
@@ -1178,19 +1193,19 @@ class RadarTopDownVehicleMarkerTest {
                     }
                 }
 
-                // Composite 2: COMPACT_BADGE Multi-Range (5m / 20m / 60m / 150m) Light + Dark (DE)
+                // Composite 2: COMPACT_BADGE Multi-Range (retains distance badge 0.72x..1.05x) Light + AMOLED (DE)
                 Row(
                     modifier = Modifier
                         .width(564.dp)
                         .background(TTColor.RadarRailTrack)
                         .padding(12.dp)
-                        .testTag("Att10607CompactBadgeComposite"),
+                        .testTag("Att10649CompactBadgeComposite"),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
                     ATrainingTrackerTheme(darkTheme = false) {
                         Surface(modifier = Modifier.width(264.dp).height(540.dp)) {
                             Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                Text("Compact Badge Light: 5/20/60/150m", fontSize = 10.sp)
+                                Text("Compact Badge Light: 0/20/60/150m", fontSize = 10.sp)
                                 Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                     RadarEdgeOverlay(
                                         radarState = mixedConvoyState,
@@ -1209,7 +1224,7 @@ class RadarTopDownVehicleMarkerTest {
                         ATrainingTrackerTheme(darkTheme = true) {
                             Surface(color = Color.Black, modifier = Modifier.width(264.dp).height(540.dp)) {
                                 Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
-                                    Text("Kompakt AMOLED (DE): 5/20/60/150m", color = Color.White, fontSize = 10.sp)
+                                    Text("Kompakt AMOLED (DE): 0/20/60/150m", color = Color.White, fontSize = 10.sp)
                                     Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
                                         RadarEdgeOverlay(
                                             radarState = mixedConvoyState,
@@ -1227,21 +1242,21 @@ class RadarTopDownVehicleMarkerTest {
         }
         composeTestRule.waitForIdle()
 
-        val topDownBmp = composeTestRule.onNodeWithTag("Att10607TopDownMultiRangeComposite")
+        val topDownBmp = composeTestRule.onNodeWithTag("Att10649TopDownMultiRangeComposite")
             .captureToImage().asAndroidBitmap()
         val topDownFile = GoldenScreenshotOutput.saveBitmapPng(
             bitmap = topDownBmp,
-            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10607/screenshots/att10607_topdown_multirange_light_dark_de.png"
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10649/screenshots/att10649_topdown_multirange_light_dark_de.png"
         )
-        assertTrue("ATT-10607 top-down multi-range PNG must exist", topDownFile.exists() && topDownFile.length() > 0L)
+        assertTrue("ATT-10649 top-down multi-range PNG must exist", topDownFile.exists() && topDownFile.length() > 0L)
 
-        val compactBmp = composeTestRule.onNodeWithTag("Att10607CompactBadgeComposite")
+        val compactBmp = composeTestRule.onNodeWithTag("Att10649CompactBadgeComposite")
             .captureToImage().asAndroidBitmap()
         val compactFile = GoldenScreenshotOutput.saveBitmapPng(
             bitmap = compactBmp,
-            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10607/screenshots/att10607_compact_badge_multirange_light_dark_de.png"
+            trackedRelativePath = "docs/engineering/test_evidence/tickets/ATT-10649/screenshots/att10649_compact_badge_multirange_light_dark_de.png"
         )
-        assertTrue("ATT-10607 compact-badge multi-range PNG must exist", compactFile.exists() && compactFile.length() > 0L)
+        assertTrue("ATT-10649 compact-badge multi-range PNG must exist", compactFile.exists() && compactFile.length() > 0L)
     }
 
     private fun measureRenderedContentWidthPx(bmp: Bitmap): Int {

@@ -2632,17 +2632,15 @@ class RadarEdgeOverlayTest {
         assertTrue("Mid pass-out must sit between start ($y20mV2) and end ($yPassOutEnd)", yPassOutMid < y20mV2 && yPassOutMid > yPassOutEnd)
         assertTrue("Completed pass-out exit must sit completely past top edge including perspective overhang", yPassOutEnd + markerH <= 0)
 
-        // Derivative-proportional decoupled scaling (ATT-10607): silhouette 0.30x..1.10x, badge 0.72x..1.00x, compact 0.72x..1.05x
-        assertEquals(0.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, 175.0f), 0.001f)
-        assertEquals(1.10f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, 175.0f), 0.001f)
-        assertEquals(0.72f, RadarOverlayMath.calculateTopDownBadgeScale(175.0f, 175.0f), 0.001f)
-        assertEquals(1.00f, RadarOverlayMath.calculateTopDownBadgeScale(0.0f, 175.0f), 0.001f)
+        // Derivative-proportional scaling (ATT-10607, ATT-10649): top-down silhouette 0.45x..1.30x, compact badge 0.72x..1.05x
+        assertEquals(0.45f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, 175.0f), 0.001f)
+        assertEquals(1.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, 175.0f), 0.001f)
         assertEquals(0.72f, RadarOverlayMath.calculateCompactBadgeScale(175.0f, 175.0f), 0.001f)
         assertEquals(1.05f, RadarOverlayMath.calculateCompactBadgeScale(0.0f, 175.0f), 0.001f)
         assertTrue(
             "Closer target silhouette must scale substantially larger than distant target",
             RadarOverlayMath.calculateTopDownSilhouetteScale(20.0f, 175.0f) >
-                RadarOverlayMath.calculateTopDownSilhouetteScale(150.0f, 175.0f) * 2.0f
+                RadarOverlayMath.calculateTopDownSilhouetteScale(150.0f, 175.0f) * 1.8f
         )
     }
 
@@ -3636,11 +3634,12 @@ class RadarEdgeOverlayTest {
     }
 
     /**
-     * TST-TRK-062.1 / TST-TRK-089.1 / TST-TRK-098.2 / ATT-10607 Criteria 1–4:
-     * Verifies derivative-proportional log magnification `u(d)`, exact silhouette/badge/compact
-     * scale checkpoints across `175/100/50/25/10/0 m`, strict monotonicity across `0..140 m` and
-     * `0..175 m`, analytical fraction-inverse equivalence, non-finite/negative/over-range safety,
-     * and smooth `<= 18 m` pass-out exit glide (`-> 1.10x / 1.00x / 1.05x`) with `0.12` overhang.
+     * TST-TRK-062.1 / TST-TRK-089.1 / TST-TRK-098.2 / ATT-10607 / ATT-10649:
+     * Verifies derivative-proportional log magnification `u(d)`, exact silhouette (`0.45x..1.30x`)
+     * and `COMPACT_BADGE` (`0.72x..1.05x`) scale checkpoints across `175/100/50/25/10/0 m`, strict
+     * monotonicity across `0..140 m` and `0..175 m`, analytical fraction-inverse equivalence,
+     * non-finite/negative/over-range safety, and smooth `<= 18 m` pass-out exit glide (`-> 1.30x / 1.05x`)
+     * with `0.32` overhang clearance.
      */
     @Test
     @Tst("TST-TRK-062.1", "TST-TRK-089.1", "TST-TRK-098.2")
@@ -3651,23 +3650,15 @@ class RadarEdgeOverlayTest {
         assertEquals(0.0f, RadarOverlayMath.calculateLogMagnificationFactor(maxV2, maxV2), 0.0001f)
         assertEquals(1.0f, RadarOverlayMath.calculateLogMagnificationFactor(0.0f, maxV2), 0.0001f)
 
-        // Criterion 1 checkpoints at maxRange = 175m, d0 = 25m
-        assertEquals(0.300f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, maxV2), 0.002f)
-        assertEquals(0.369f, RadarOverlayMath.calculateTopDownSilhouetteScale(100.0f, maxV2), 0.005f)
-        assertEquals(0.490f, RadarOverlayMath.calculateTopDownSilhouetteScale(50.0f, maxV2), 0.005f)
-        assertEquals(0.643f, RadarOverlayMath.calculateTopDownSilhouetteScale(25.0f, maxV2), 0.005f)
-        assertEquals(0.839f, RadarOverlayMath.calculateTopDownSilhouetteScale(10.0f, maxV2), 0.005f)
-        assertEquals(1.100f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, maxV2), 0.002f)
+        // Top-down silhouette checkpoints at maxRange = 175m, d0 = 25m (0.45x..1.30x, ATT-10649)
+        assertEquals(0.450f, RadarOverlayMath.calculateTopDownSilhouetteScale(175.0f, maxV2), 0.002f)
+        assertEquals(0.523f, RadarOverlayMath.calculateTopDownSilhouetteScale(100.0f, maxV2), 0.005f)
+        assertEquals(0.652f, RadarOverlayMath.calculateTopDownSilhouetteScale(50.0f, maxV2), 0.005f)
+        assertEquals(0.814f, RadarOverlayMath.calculateTopDownSilhouetteScale(25.0f, maxV2), 0.005f)
+        assertEquals(1.022f, RadarOverlayMath.calculateTopDownSilhouetteScale(10.0f, maxV2), 0.005f)
+        assertEquals(1.300f, RadarOverlayMath.calculateTopDownSilhouetteScale(0.0f, maxV2), 0.002f)
 
-        // Criterion 2 decoupled badge scale (always >= 0.72x, 1.00x at 0m)
-        assertEquals(0.720f, RadarOverlayMath.calculateTopDownBadgeScale(175.0f, maxV2), 0.002f)
-        assertEquals(0.744f, RadarOverlayMath.calculateTopDownBadgeScale(100.0f, maxV2), 0.005f)
-        assertEquals(0.787f, RadarOverlayMath.calculateTopDownBadgeScale(50.0f, maxV2), 0.005f)
-        assertEquals(0.840f, RadarOverlayMath.calculateTopDownBadgeScale(25.0f, maxV2), 0.005f)
-        assertEquals(0.909f, RadarOverlayMath.calculateTopDownBadgeScale(10.0f, maxV2), 0.005f)
-        assertEquals(1.000f, RadarOverlayMath.calculateTopDownBadgeScale(0.0f, maxV2), 0.002f)
-
-        // Criterion 4 COMPACT_BADGE scale (0.72x -> 1.05x)
+        // COMPACT_BADGE scale (0.72x -> 1.05x, unchanged)
         assertEquals(0.720f, RadarOverlayMath.calculateCompactBadgeScale(175.0f, maxV2), 0.002f)
         assertEquals(1.050f, RadarOverlayMath.calculateCompactBadgeScale(0.0f, maxV2), 0.002f)
 
@@ -3675,7 +3666,6 @@ class RadarEdgeOverlayTest {
         for (maxRange in listOf(RadarOverlayMath.MAX_RADAR_RANGE_METERS, maxV2)) {
             var prevU = Float.POSITIVE_INFINITY
             var prevSilhouette = Float.POSITIVE_INFINITY
-            var prevBadge = Float.POSITIVE_INFINITY
             var prevCompact = Float.POSITIVE_INFINITY
             for (d in 0..maxRange.toInt()) {
                 val dist = d.toFloat()
@@ -3687,14 +3677,11 @@ class RadarEdgeOverlayTest {
                 assertTrue("u must strictly decrease with distance at ${d}m/$maxRange", u < prevU)
 
                 val sil = RadarOverlayMath.calculateTopDownSilhouetteScale(dist, maxRange)
-                val badge = RadarOverlayMath.calculateTopDownBadgeScale(dist, maxRange)
                 val compact = RadarOverlayMath.calculateCompactBadgeScale(dist, maxRange)
                 assertTrue("silhouetteScale must strictly decrease at ${d}m", sil < prevSilhouette)
-                assertTrue("badgeScale must strictly decrease at ${d}m", badge < prevBadge && badge >= 0.72f)
                 assertTrue("compactBadgeScale must strictly decrease at ${d}m", compact < prevCompact && compact >= 0.72f)
                 prevU = u
                 prevSilhouette = sil
-                prevBadge = badge
                 prevCompact = compact
             }
         }
@@ -3714,45 +3701,38 @@ class RadarEdgeOverlayTest {
         for ((d, m) in edgePairs) {
             val u = RadarOverlayMath.calculateLogMagnificationFactor(d, m)
             val sil = RadarOverlayMath.calculateTopDownSilhouetteScale(d, m)
-            val badge = RadarOverlayMath.calculateTopDownBadgeScale(d, m)
             val compact = RadarOverlayMath.calculateCompactBadgeScale(d, m)
             assertTrue("u($d, $m) must be finite in [0,1], got $u", u.isFinite() && u in 0.0f..1.0f)
-            assertTrue("sil($d, $m) must be finite in [0.30,1.10], got $sil", sil.isFinite() && sil in 0.30f..1.10f)
-            assertTrue("badge($d, $m) must be finite in [0.72,1.00], got $badge", badge.isFinite() && badge in 0.72f..1.00f)
+            assertTrue("sil($d, $m) must be finite in [0.45,1.30], got $sil", sil.isFinite() && sil in 0.45f..1.30f)
             assertTrue("compact($d, $m) must be finite in [0.72,1.05], got $compact", compact.isFinite() && compact in 0.72f..1.05f)
         }
-        // Negative clamps to 0m (max scale); over-range clamps to maxRange (min scale)
-        assertEquals(1.10f, RadarOverlayMath.calculateTopDownSilhouetteScale(-15.0f, maxV2), 0.001f)
-        assertEquals(0.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(250.0f, maxV2), 0.001f)
+        // Negative clamps to 0m (max scale); over-range clamps to maxRange (min scale); double-NaN pass-out safe
+        assertEquals(1.30f, RadarOverlayMath.calculateTopDownSilhouetteScale(-15.0f, maxV2), 0.001f)
+        assertEquals(0.45f, RadarOverlayMath.calculateTopDownSilhouetteScale(250.0f, maxV2), 0.001f)
+        assertEquals(1.00f, RadarOverlayMath.calculatePassOutScale(Float.NaN, Float.NaN, 0.5f), 0.001f)
 
-        // Criterion 3: Smooth pass-out exit glide (d = 12m <= 18m) -> silhouette 1.10x, badge 1.00x, compact 1.05x
+        // Smooth pass-out exit glide (d = 12m <= 18m) -> silhouette 1.30x, compact 1.05x
         val frac12m = RadarOverlayMath.normalizeRadarRange(12.0f, maxV2)
         val silExit0 = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 0.0f)
         val silExitMid = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 0.5f)
         val silExitEnd = RadarOverlayMath.resolveTopDownSilhouetteScale(frac12m, frac12m, maxV2, 1.0f)
         assertTrue("Silhouette must grow smoothly during pass-out ($silExit0 < $silExitMid < $silExitEnd)", silExit0 < silExitMid && silExitMid < silExitEnd)
-        assertEquals(1.10f, silExitEnd, 0.001f)
-
-        val badgeExit0 = RadarOverlayMath.resolveTopDownBadgeScale(frac12m, frac12m, maxV2, 0.0f)
-        val badgeExitMid = RadarOverlayMath.resolveTopDownBadgeScale(frac12m, frac12m, maxV2, 0.5f)
-        val badgeExitEnd = RadarOverlayMath.resolveTopDownBadgeScale(frac12m, frac12m, maxV2, 1.0f)
-        assertTrue("Badge must grow smoothly during pass-out ($badgeExit0 < $badgeExitMid < $badgeExitEnd)", badgeExit0 < badgeExitMid && badgeExitMid < badgeExitEnd)
-        assertEquals(1.00f, badgeExitEnd, 0.001f)
+        assertEquals(1.30f, silExitEnd, 0.001f)
 
         val compactExitEnd = RadarOverlayMath.resolveCompactBadgeScale(frac12m, frac12m, maxV2, 1.0f)
         assertEquals(1.05f, compactExitEnd, 0.001f)
 
-        // Overhang clearance for 1.10x silhouette past y = 0
+        // Overhang clearance for 1.30x silhouette past y = 0
         assertTrue(
-            "SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION must clear 1.10x overhang (>= 0.10f)",
-            RadarOverlayMath.SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION >= 0.10f
+            "SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION must clear 1.30x overhang (>= 0.30f)",
+            RadarOverlayMath.SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION >= 0.30f
         )
         val exitEndY = RadarOverlayMath.calculateSmartOverlayPassOutExitVerticalOffsetPx(
             startOffsetPx = 100,
             exitProgress = 1.0f,
             markerHeightPx = 100
         )
-        assertTrue("1.10x marker at exitProgress=1f must clear y=0 with zero clipping (exitEndY=$exitEndY)", exitEndY + 110 <= 0)
+        assertTrue("1.30x marker at exitProgress=1f must clear y=0 with zero clipping (exitEndY=$exitEndY)", exitEndY + 130 <= 0)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

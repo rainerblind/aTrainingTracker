@@ -40,7 +40,7 @@ import kotlin.math.roundToInt
 
 /**
  * Pure helper and kinematics functions for cycling radar edge overlay (`REQ-TRK-062`, `REQ-TRK-089`,
- * `REQ-TRK-098`, `ATT-10550`, `ATT-10607`).
+ * `REQ-TRK-098`, `ATT-10550`, `ATT-10607`, `ATT-10649`).
  */
 object RadarOverlayMath {
     const val MAX_RADAR_RANGE_METERS = 140.0f
@@ -52,14 +52,12 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_TOP_ANCHOR_OVERHANG_FRACTION = 0.0f
     const val SMART_OVERLAY_PASS_OUT_THRESHOLD_METERS = 18.0f
     const val SMART_OVERLAY_PASS_OUT_EXIT_DURATION_MS = 250
-    const val SMART_OVERLAY_MIN_SILHOUETTE_SCALE = 0.30f
-    const val SMART_OVERLAY_MAX_SILHOUETTE_SCALE = 1.10f
-    const val SMART_OVERLAY_MIN_BADGE_SCALE = 0.72f
-    const val SMART_OVERLAY_MAX_BADGE_SCALE = 1.00f
+    const val SMART_OVERLAY_MIN_SILHOUETTE_SCALE = 0.45f
+    const val SMART_OVERLAY_MAX_SILHOUETTE_SCALE = 1.30f
     const val SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE = 0.72f
     const val SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE = 1.05f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
-    const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.12f
+    const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.32f
     const val HORIZONTAL_ANIMATION_DURATION_MS = 180
 
     private const val LATERAL_CLAMP_METERS = 3.0f
@@ -248,8 +246,9 @@ object RadarOverlayMath {
     }
 
     /**
-     * Computes top-down vehicle silhouette scale (`0.30x` at `maxRangeMeters` -> `1.10x` at `0 m`)
-     * proportional to the log distance curve's local magnification (`ATT-10607`, `REQ-TRK-098.2`).
+     * Computes top-down vehicle silhouette scale (`0.45x` at `maxRangeMeters` -> `1.30x` at `0 m`)
+     * proportional to the log distance curve's local magnification (`ATT-10607`, `ATT-10649`,
+     * `REQ-TRK-098.2`).
      */
     fun calculateTopDownSilhouetteScale(
         rangeMeters: Float,
@@ -258,19 +257,6 @@ object RadarOverlayMath {
         magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
-    )
-
-    /**
-     * Computes decoupled top-down distance badge scale (`0.72x` at `maxRangeMeters` -> `1.00x`
-     * at `0 m`) so distance readouts remain legible at all ranges (`ATT-10607`, `REQ-TRK-098.2`).
-     */
-    fun calculateTopDownBadgeScale(
-        rangeMeters: Float,
-        maxRangeMeters: Float = MAX_RADAR_RANGE_METERS
-    ): Float = scaleFromMagnification(
-        magnification = calculateLogMagnificationFactor(rangeMeters, maxRangeMeters),
-        minScale = SMART_OVERLAY_MIN_BADGE_SCALE,
-        maxScale = SMART_OVERLAY_MAX_BADGE_SCALE
     )
 
     /**
@@ -288,15 +274,15 @@ object RadarOverlayMath {
 
     /**
      * Smoothly interpolates [startScale] toward [targetScale] during a close-range (`<= 18 m`)
-     * pass-out exit glide (`exitProgress in 0f..1f`, `ATT-10607`).
+     * pass-out exit glide (`exitProgress in 0f..1f`, `ATT-10607`, `ATT-10649`).
      */
     fun calculatePassOutScale(
         startScale: Float,
         targetScale: Float,
         exitProgress: Float
     ): Float {
-        val safeStart = if (startScale.isFinite()) startScale else targetScale
         val safeTarget = if (targetScale.isFinite()) targetScale else 1.0f
+        val safeStart = if (startScale.isFinite()) startScale else safeTarget
         val clampedProgress = if (exitProgress.isFinite()) exitProgress.coerceIn(0.0f, 1.0f) else 1.0f
         return safeStart + clampedProgress * (safeTarget - safeStart)
     }
@@ -499,20 +485,6 @@ object RadarOverlayMath {
         exitProgress = exitProgress,
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
-    )
-
-    internal fun resolveTopDownBadgeScale(
-        animatedFraction: Float,
-        normalizedY: Float,
-        maxRangeMeters: Float,
-        exitProgress: Float?
-    ): Float = resolveCurveScale(
-        animatedFraction = animatedFraction,
-        normalizedY = normalizedY,
-        maxRangeMeters = maxRangeMeters,
-        exitProgress = exitProgress,
-        minScale = SMART_OVERLAY_MIN_BADGE_SCALE,
-        maxScale = SMART_OVERLAY_MAX_BADGE_SCALE
     )
 
     internal fun resolveCompactBadgeScale(
