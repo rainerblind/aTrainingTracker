@@ -175,6 +175,7 @@
 | P0 | `ATT-10234` | `c65174b7` | 2026-12-16 | `severity-critical` · Fix Follow-Me camera infinite loop/NaN ANR, MapBounds/LapSegment/Heatmap Null-Island & antimeridian crashes, TrackOnMapAftermathViewModel state races & ui/map/ Bitmap/cache leaks | `anthropic_upstream_outage` (probe `4d30cd17-de80-4609-a27f-79b60b201d99`, rev `0de894c4-1130-4339-b359-4c9e037709cf`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10249` | `d874d450` | 2026-12-17 | `severity-critical` · Fix LiveSegmentsRepository stale staticData/PR freeze, stationary 0.0 deg false approach, wall-clock drift, APPROACHING gate trap & 1-Hz FAR_FAR_AWAY churn | `anthropic_upstream_outage` (probe `e6685a22-d869-4c43-8ce2-9fbd39eede8c` / Opus `04c5925a-640a-4b98-be4c-e1fd75217bc8`, rev `6db7ef80-1589-4415-aa22-7f6f624ccc5f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10630` | `Pending merge` | 2026-12-17 | `severity-major` · ATT Fused and ERTS overshoot bike distance by +25 to +35 m during braking stops due to stale wheel-sensor speed hold | `anthropic_upstream_outage` (probe `1eda6d8e-9a93-4d46-9260-9cd430e0069e`, rev `4eadcd07-e5b9-4c6d-904e-2d1d8ba1e515`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10606` | `Pending merge` | 2026-12-17 | `severity-major` · Radar blinkt obwohl ausgeschaltet | `anthropic_upstream_outage` (probe `59356905-4510-4d1f-9719-f26182b7e4cf`, rev `a1495b7f-8131-4e8a-89b5-ece91e0b89e2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
