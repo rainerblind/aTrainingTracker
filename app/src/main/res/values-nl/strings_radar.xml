@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar werkt in V1-modus. Koppel via Bluetooth om 2D V2-telemetrie te ontgrendelen.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Zo werkt Automatisch</string>
+    <string name="radar_light_auto_info_day">Overdag: Uit bij vrije weg, Continu (25 lm) bij nadering, Dagknipperen (100 lm) bij snelle nadering (~3,5 s naloop).</string>
+    <string name="radar_light_auto_info_night">Nacht, schemering en tunnels: Peloton (8 lm) bij vrije weg, Continu (25 lm) bij nadering, Nachtknipperen (40 lm anti-verblinding, nooit Dagknipperen) bij snelle nadering.</string>
+    <string name="radar_light_threat_flash_title">Hardware-waarschuwingsknipperen</string>
+    <string name="radar_light_threat_flash_desc">De RearVue 820 knippert zelfstandig bij naderend verkeer, zelfs als het achterlicht uit staat. Kies wanneer dit is toegestaan:</string>
+    <string name="radar_light_threat_flash_off">In modus Uit (Alleen radar)</string>
+    <string name="radar_light_threat_flash_auto">In modus Automatisch</string>
+    <string name="radar_light_threat_flash_fixed">In vaste modi (Constant, Peloton, Knipperen)</string>
 </resources>

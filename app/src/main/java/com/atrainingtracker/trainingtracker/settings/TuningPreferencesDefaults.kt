@@ -321,4 +321,9 @@ object TuningPreferencesDefaults {
     const val DEFAULT_SHOW_GROUND_CONTACT_TIME = false
     const val DEFAULT_SHOW_VERTICAL_RATIO = false
     const val DEFAULT_SHOW_GROUND_CONTACT_BALANCE = false
+
+    /** RearVue 820 per-category hardware threat-flash policy defaults (`REQ-CON-077.2` / `ATT-10606`). */
+    const val RADAR_HARDWARE_THREAT_FLASH_IN_OFF = false
+    const val RADAR_HARDWARE_THREAT_FLASH_IN_AUTO = false
+    const val RADAR_HARDWARE_THREAT_FLASH_IN_FIXED = true
 }

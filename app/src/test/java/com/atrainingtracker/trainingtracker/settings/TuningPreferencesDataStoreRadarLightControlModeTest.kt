@@ -8,6 +8,8 @@
  * (at your option) any later version.
  */
 
+@file:OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+
 package com.atrainingtracker.trainingtracker.settings
 
 import android.content.Context
@@ -215,5 +217,61 @@ class TuningPreferencesDataStoreRadarLightControlModeTest {
         assertTrue(store.getTuningConfig().radarLightAutoMode)
         assertFalse(store.getTuningConfig().radarAutoLightControl)
         assertTrue(store.getTuningConfig().radarSmartLightAutomation)
+    }
+
+    @Test
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-078.2")
+    fun testRadarHardwareThreatFlashPreferencesDefaultsAndRoundTrip_tstCon078_2() = runTest {
+        // 1. Fresh install defaults
+        assertFalse(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_OFF)
+        assertFalse(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_AUTO)
+        assertTrue(TuningPreferencesDefaults.RADAR_HARDWARE_THREAT_FLASH_IN_FIXED)
+        val fresh = TuningConfig()
+        assertFalse(fresh.radarHardwareThreatFlashInOff)
+        assertFalse(fresh.radarHardwareThreatFlashInAuto)
+        assertTrue(fresh.radarHardwareThreatFlashInFixed)
+        assertTrue(TuningPreferencesDataStore.ALL_KEYS.contains(TuningPreferencesDataStore.KEY_RADAR_HW_THREAT_FLASH_IN_OFF))
+        assertTrue(TuningPreferencesDataStore.ALL_KEYS.contains(TuningPreferencesDataStore.KEY_RADAR_HW_THREAT_FLASH_IN_AUTO))
+        assertTrue(TuningPreferencesDataStore.ALL_KEYS.contains(TuningPreferencesDataStore.KEY_RADAR_HW_THREAT_FLASH_IN_FIXED))
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        val memStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create(
+            scope = TestScope(UnconfinedTestDispatcher(testScheduler)),
+            produceFile = { java.io.File.createTempFile("radar_threat_flash_test_", ".preferences_pb").apply { deleteOnExit() } }
+        )
+        val store = TuningPreferencesDataStore.createForTesting(
+            context = mockContext,
+            testScope = TestScope(UnconfinedTestDispatcher(testScheduler)),
+            dataStoreOverride = memStore
+        )
+
+        // 2. Atomic combined light selection + threat-flash policy update
+        store.updateRadarLightAndThreatFlashConfig(
+            isAuto = false,
+            mode = RadarLightMode.OFF,
+            inOff = true,
+            inAuto = true,
+            inFixed = false
+        )
+        val updated = store.getTuningConfig()
+        assertEquals(RadarLightControlMode.FIXED_WORKOUT_MODE, updated.radarLightControlMode)
+        assertEquals(RadarLightMode.OFF, updated.radarLightDefaultMode)
+        assertTrue(updated.radarHardwareThreatFlashInOff)
+        assertTrue(updated.radarHardwareThreatFlashInAuto)
+        assertFalse(updated.radarHardwareThreatFlashInFixed)
+
+        // 3. saveTuningConfig() + resetToDefaults() round-trip
+        store.updateRadarHardwareThreatFlashPolicy(inOff = false, inAuto = true, inFixed = true)
+        assertFalse(store.getTuningConfig().radarHardwareThreatFlashInOff)
+        assertTrue(store.getTuningConfig().radarHardwareThreatFlashInAuto)
+        assertTrue(store.getTuningConfig().radarHardwareThreatFlashInFixed)
+
+        store.resetToDefaults()
+        val reset = store.getTuningConfig()
+        assertFalse(reset.radarHardwareThreatFlashInOff)
+        assertFalse(reset.radarHardwareThreatFlashInAuto)
+        assertTrue(reset.radarHardwareThreatFlashInFixed)
     }
 }

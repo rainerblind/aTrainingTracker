@@ -1090,18 +1090,21 @@ class BTLERadarDeviceTest {
         verify { mockGatt.setCharacteristicNotification(mockWriteChar, true) }
         verify { mockGatt.setCharacteristicNotification(mockNotifyChar, true) }
         // 1st op (6a4e2f11 CCCD WriteDescriptorOp) is immediately polled into mGattOperationPending by processNextGattOperation();
-        // remaining 2 queued ops in mGattQueue preserve strict FIFO order:
-        // [0] 6a4e2f14 CCCD (ENABLE_NOTIFICATION_VALUE), [1] setLightMode(NIGHT_FLASH) (06 09 01 14)
+        // remaining 3 queued ops in mGattQueue preserve strict FIFO order:
+        // [0] 6a4e2f14 CCCD (ENABLE_NOTIFICATION_VALUE), [1] 0x04 system settings query, [2] setLightMode(NIGHT_FLASH) (06 09 01 14)
         assertTrue(radarDevice.isGattOperationPendingForTesting)
         verify { mockWriteChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) }
         val queuedOps = radarDevice.gattQueueForTesting.toList()
-        assertEquals(2, queuedOps.size)
+        assertEquals(3, queuedOps.size)
         val op1 = queuedOps[0] as MyBTLEDevice.WriteDescriptorOp
         val op2 = queuedOps[1] as MyBTLEDevice.WriteCharacteristicOp
+        val op3 = queuedOps[2] as MyBTLEDevice.WriteCharacteristicOp
         assertEquals(mockNotifyDesc, op1.descriptor)
         assertEquals(BluetoothGattDescriptor.ENABLE_NOTIFICATION_VALUE, op1.value)
         assertEquals(mockWriteChar, op2.characteristic)
-        assertTrue(op2.value.contentEquals(byteArrayOf(0x06, 0x09, 0x01, 0x14)))
+        assertTrue(op2.value.contentEquals(byteArrayOf(0x04)))
+        assertEquals(mockWriteChar, op3.characteristic)
+        assertTrue(op3.value.contentEquals(byteArrayOf(0x06, 0x09, 0x01, 0x14)))
         assertEquals(mockWriteChar, radarDevice.radarControlWriteCharForTesting)
         assertEquals(mockNotifyChar, radarDevice.radarControlNotifyCharForTesting)
     }
@@ -1179,6 +1182,7 @@ class BTLERadarDeviceTest {
         assertEquals(RadarLightMode.NIGHT_FLASH, radarDevice.pendingLightModeForTesting)
 
         // Confirm GATT write success
+        every { mockWriteChar.value } returns byteArrayOf(0x06, 0x09, 0x01, 0x14)
         radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_SUCCESS)
         assertNull(radarDevice.pendingLightModeForTesting)
         assertEquals(RadarLightMode.NIGHT_FLASH, radarDevice.confirmedLightModeForTesting)
@@ -1465,12 +1469,14 @@ class BTLERadarDeviceTest {
 
         // Confirm SOLID first
         assertTrue(radarDevice.setLightMode(RadarLightMode.SOLID))
+        every { mockWriteChar.value } returns byteArrayOf(0x06, 0x09, 0x01, 0x11)
         radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_SUCCESS)
         assertEquals(RadarLightMode.SOLID, radarDevice.confirmedLightModeForTesting)
 
         // Attempt NIGHT_FLASH, fail with GATT_INSUFFICIENT_AUTHENTICATION (status = 5)
         assertTrue(radarDevice.setLightMode(RadarLightMode.NIGHT_FLASH))
         assertEquals(RadarLightMode.NIGHT_FLASH, RadarLightController.currentMode.value)
+        every { mockWriteChar.value } returns byteArrayOf(0x06, 0x09, 0x01, 0x14)
         radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_INSUFFICIENT_AUTHENTICATION)
 
         verify { mockDevice.createBond() }
@@ -2920,5 +2926,138 @@ class BTLERadarDeviceTest {
         assertEquals(4.0f, carried!![0].approachSpeedMps, 0.01f)
         val receding = BTLERadarDevice.parseV1ThreatPacket(v1ThreatPacket(3, 3, 20), history, 1_500L)
         assertEquals("Receding V1 target (dr < 0) must immediately zero speed", 0.0f, receding!![0].approachSpeedMps, 0.001f)
+    }
+
+    @Test
+    @Tst("TST-CON-078.1")
+    fun testRearVue0x04SystemSettingsQueryRmwPreservationWriteIsolationAndGating_tstCon078_1() {
+        com.atrainingtracker.banalservice.devices.radar.RadarHardwareCapabilityStore.clearForTesting()
+        RadarLightController.reset()
+
+        // 1. Pure codec round-trip preserving brakeLight, orientation & reservedHigh bits
+        val decoded = com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec.parseIndication(
+            byteArrayOf(0x20, 0x04, 0x00, 0x10, 0x0A) // threat=1, brake=FLASHING(2), orient=DOWN(2)
+        )!!
+        assertEquals(1, decoded.threatMode)
+        assertEquals(2, decoded.brakeLight)
+        assertEquals(2, decoded.orientation)
+        assertTrue(decoded.isThreatFlashEnabled)
+        org.junit.Assert.assertArrayEquals(
+            byteArrayOf(0x04, 0x00, 0x0A),
+            com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec.buildWriteCommand(decoded, false)
+        )
+        org.junit.Assert.assertArrayEquals(
+            byteArrayOf(0x04, 0x10, 0x0A),
+            com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec.buildWriteCommand(decoded, true)
+        )
+
+        // 2. configureServices() queues [0x04] strictly AFTER 6a4e2f11 CCCD write
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockDevice = mockk<BluetoothDevice>(relaxed = true)
+        val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+        val mockControlService = mockk<BluetoothGattService>(relaxed = true)
+        val mockWriteChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockNotifyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        val mockWriteCccd = mockk<BluetoothGattDescriptor>(relaxed = true)
+        val mockNotifyCccd = mockk<BluetoothGattDescriptor>(relaxed = true)
+        every { mockGatt.device } returns mockDevice
+        every { mockDevice.bondState } returns BluetoothDevice.BOND_BONDED
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns mockControlService
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+        every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE) } returns mockWriteChar
+        every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY) } returns mockNotifyChar
+        every { mockWriteChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE
+        every { mockNotifyChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY
+        every { mockWriteChar.properties } returns (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_INDICATE)
+        every { mockNotifyChar.properties } returns BluetoothGattCharacteristic.PROPERTY_NOTIFY
+        every { mockWriteChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns mockWriteCccd
+        every { mockNotifyChar.getDescriptor(BluetoothConstants.UUID_CHARACTERISTIC_CLIENT_CONFIG) } returns mockNotifyCccd
+
+        radarDevice.configureServices(mockGatt)
+        assertTrue(radarDevice.supportsHardwareThreatFlash())
+        assertTrue(com.atrainingtracker.banalservice.devices.radar.RadarHardwareCapabilityStore.lookup(null, "DC:2C:26:01:02:03")?.supportsHardwareThreatFlash == true)
+
+        val queuedOps = radarDevice.gattQueueForTesting.toList()
+        val cccdIndex = queuedOps.indexOfFirst { it is MyBTLEDevice.WriteDescriptorOp }
+        val queryIndex = queuedOps.indexOfFirst { it is MyBTLEDevice.WriteCharacteristicOp }
+        assertTrue("6a4e2f11 CCCD must precede [0x04] query", cccdIndex >= 0 && queryIndex > cccdIndex)
+
+        // 3. Pre-query setHardwareThreatFlashEnabled(false) latches desired without writing default-0 clobber
+        val writesBeforeIndication = radarDevice.gattQueueForTesting.filterIsInstance<MyBTLEDevice.WriteCharacteristicOp>().size
+        assertTrue(radarDevice.setHardwareThreatFlashEnabled(false))
+        assertEquals(
+            "Pre-query call must NOT write default-0 brakeLight/orientation before 20 04 00 arrives",
+            writesBeforeIndication,
+            radarDevice.gattQueueForTesting.filterIsInstance<MyBTLEDevice.WriteCharacteristicOp>().size
+        )
+
+        // 4. 20 04 00 10 04 (brake=SOLID(1), orient=DYNAMIC(0)) arrives -> deferred RMW writes [0x04, 0x00, 0x04]
+        val indChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { indChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE
+        every { indChar.value } returns byteArrayOf(0x20, 0x04, 0x00, 0x10, 0x04)
+        radarDevice.gattQueueForTesting.clear()
+        radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, indChar)
+
+        val rmwOps = radarDevice.gattQueueForTesting.filterIsInstance<MyBTLEDevice.WriteCharacteristicOp>()
+        assertEquals("Indication arrival must enqueue deferred RMW write", 1, rmwOps.size)
+        val rmwPayloadField = MyBTLEDevice.WriteCharacteristicOp::class.java.getDeclaredField("value").apply { isAccessible = true }
+        org.junit.Assert.assertArrayEquals(byteArrayOf(0x04, 0x00, 0x04), rmwPayloadField.get(rmwOps[0]) as ByteArray)
+
+        // 5. Byte-0-primary onCharacteristicWriteCompleted() isolates 0x04 from 0x06 AND self-heals stale FIFO drops
+        radarDevice.setLightMode(RadarLightMode.SOLID)
+        assertEquals(RadarLightMode.SOLID, radarDevice.pendingLightModeForTesting)
+        // Simulate 0x04 write failure while 0x06 SOLID is pending -> MUST NOT clear mPendingLightMode or revert controller
+        every { mockWriteChar.value } returns byteArrayOf(0x04, 0x00, 0x04)
+        radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_FAILURE)
+        assertEquals("0x04 failure must NOT clear pending 0x06 light mode", RadarLightMode.SOLID, radarDevice.pendingLightModeForTesting)
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+
+        // End-to-end async 0x04 failure clears RadarLightController retry latch so same-polarity OFF retries 0x04
+        RadarLightController.hardwareThreatFlashPolicy =
+            com.atrainingtracker.banalservice.devices.radar.RadarHardwareThreatFlashPolicy(false, false, true)
+        RadarLightController.setAutoMode(persist = false)
+        radarDevice.gattQueueForTesting.clear()
+        every { mockWriteChar.value } returns byteArrayOf(0x04, 0x00, 0x04)
+        radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_FAILURE)
+        RadarLightController.setManualLightMode(RadarLightMode.OFF, persist = false)
+        val retryOps = radarDevice.gattQueueForTesting.filterIsInstance<MyBTLEDevice.WriteCharacteristicOp>()
+            .map { rmwPayloadField.get(it) as ByteArray }
+        assertTrue(
+            "Same-polarity OFF after async 0x04 failure must retry [0x04, 0x00, 0x04]",
+            retryOps.any { it.contentEquals(byteArrayOf(0x04, 0x00, 0x04)) }
+        )
+
+        // Simulate stale FIFO entry from a dropped/timed-out 0x04 ahead of 0x06 completion
+        radarDevice.setHardwareThreatFlashEnabled(false) // enqueues 0x04 (pretend timed out without callback)
+        radarDevice.setLightMode(RadarLightMode.DAY_FLASH) // enqueues 0x06
+        every { mockWriteChar.value } returns byteArrayOf(0x06, 0x09, 0x01, 0x13)
+        radarDevice.onCharacteristicWriteCompletedForTesting(mockGatt, mockWriteChar, BluetoothGatt.GATT_SUCCESS)
+        assertNull("Byte-0 0x06 completion must self-heal past stale 0x04 FIFO and clear pendingLightMode", radarDevice.pendingLightModeForTesting)
+        assertEquals(RadarLightMode.DAY_FLASH, radarDevice.confirmedLightModeForTesting)
+
+        // 6. StVZO (010-03180-10) & Legacy 6a4e3202 gating -> returns false with 0 0x04 writes
+        val mockDis = mockk<BluetoothGattService>(relaxed = true)
+        val mockModelChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns mockDis
+        every { mockDis.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER) } returns mockModelChar
+        every { mockModelChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER
+        every { mockModelChar.getStringValue(0) } returns "010-03180-10"
+        radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+        assertTrue(radarDevice.isStvzo)
+        assertFalse("StVZO RearVue must NOT expose hardware threat-flash support", radarDevice.supportsHardwareThreatFlash())
+        assertFalse(radarDevice.setHardwareThreatFlashEnabled(false))
+
+        // Legacy 6a4e3202 radar
+        radarDevice.disconnectFromGatt()
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+        every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+        val mockLegacyLight = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns mockLegacyLight
+        every { mockLegacyLight.properties } returns BluetoothGattCharacteristic.PROPERTY_WRITE
+        radarDevice.configureServices(mockGatt)
+        assertFalse("Legacy 6a4e3202 radar must NOT expose hardware threat-flash support", radarDevice.supportsHardwareThreatFlash())
+        assertFalse(radarDevice.setHardwareThreatFlashEnabled(false))
     }
 }

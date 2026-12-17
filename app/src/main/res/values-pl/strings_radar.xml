@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar działa w trybie V1. Sparuj przez Bluetooth, aby odblokować telemetrię 2D V2.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Jak działa tryb Auto</string>
+    <string name="radar_light_auto_info_day">Dzień: Wyłączone bez ruchu, Ciągłe (25 lm) przy zbliżaniu, Miganie w dzień (100 lm) przy szybkim zbliżaniu (~3,5 s podtrzymania).</string>
+    <string name="radar_light_auto_info_night">Noc, zmierzch i tunele: Peleton (8 lm) bez ruchu, Ciągłe (25 lm) przy zbliżaniu, Miganie w nocy (40 lm bez oślepiania, nigdy Miganie w dzień) przy szybkim zbliżaniu.</string>
+    <string name="radar_light_threat_flash_title">Sprzętowe miganie ostrzegawcze</string>
+    <string name="radar_light_threat_flash_desc">RearVue 820 samoczynnie miga przy zbliżających się pojazdach, nawet gdy światło jest wyłączone. Wybierz, kiedy na to zezwolić:</string>
+    <string name="radar_light_threat_flash_off">W trybie Wyłączone (Tylko radar)</string>
+    <string name="radar_light_threat_flash_auto">W trybie Automatycznym</string>
+    <string name="radar_light_threat_flash_fixed">W trybach stałych (Stałe, Peleton, Miganie)</string>
 </resources>

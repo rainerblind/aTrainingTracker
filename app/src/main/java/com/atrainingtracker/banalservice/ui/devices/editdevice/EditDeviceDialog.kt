@@ -56,6 +56,7 @@ import com.atrainingtracker.banalservice.devices.DeviceType
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator
 import com.atrainingtracker.banalservice.devices.radar.RadarBluetoothBondingHelper
 import com.atrainingtracker.banalservice.devices.radar.RadarBondActionResult
+import com.atrainingtracker.banalservice.devices.radar.RadarHardwareCapabilityStore
 import com.atrainingtracker.banalservice.devices.radar.RadarLightController
 import com.atrainingtracker.banalservice.devices.radar.RadarLightMode
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
@@ -208,17 +209,21 @@ fun EditDeviceDialog(
                     PostWorkoutErtsSmoothingSection(viewModel = viewModel)
                 }
 
-                // 8. Radar V2 Bonding Hint & Tail Light Mode Control (ATT-7540, ATT-8450, ATT-8125, ATT-8731, REQ-CON-031.5, REQ-CON-048, REQ-CON-061.3, REQ-UI-2799.2)
+                // 8. Radar V2 Bonding Hint & Tail Light Mode Control (ATT-8450, ATT-10606)
                 if (data.deviceType == DeviceType.BIKE_RADAR) {
+                    val radarIdentity = persistedIdentity ?: data
+                    val radarMac = remember(radarIdentity.id, data.protocol) {
+                        if (data.protocol == Protocol.BLUETOOTH_LE) {
+                            runCatching { viewModel.getBluetoothMacAddress(radarIdentity.id) }.getOrNull()
+                        } else {
+                            null
+                        }
+                    }
                     if (data.protocol == Protocol.BLUETOOTH_LE) {
                         val bondingContext = LocalContext.current
                         val bondingStatus by remember { RadarStateRepository.observeV2BondingStatus() }
                             .collectAsStateWithLifecycle(initialValue = RadarStateRepository.getV2BondingStatus())
-                        val radarIdentityId = (persistedIdentity ?: data).id
-                        val radarMac = remember(radarIdentityId) {
-                            runCatching { viewModel.getBluetoothMacAddress(radarIdentityId) }.getOrNull()
-                        }
-                        var bondActionResult by remember(radarIdentityId, bondingStatus.isRequired) {
+                        var bondActionResult by remember(radarIdentity.id, bondingStatus.isRequired) {
                             mutableStateOf<RadarBondActionResult?>(null)
                         }
                         if (shouldShowRadarV2BondingHint(data.deviceType, data.protocol, bondingStatus.isRequired, bondingStatus.deviceAddress, radarMac)) {
@@ -235,7 +240,9 @@ fun EditDeviceDialog(
                     }
                     RadarLightControlSection(
                         isConnected = isConnected,
-                        deviceName = currentDevice.deviceName,
+                        protocol = data.protocol,
+                        persistedDeviceName = radarIdentity.deviceName,
+                        radarMac = radarMac,
                         viewModel = viewModel
                     )
                 }
@@ -855,29 +862,34 @@ internal fun shouldShowRadarLightControlSection(
 @Composable
 private fun RadarLightControlSection(
     isConnected: Boolean,
-    deviceName: String?,
+    protocol: Protocol,
+    persistedDeviceName: String?,
+    radarMac: String?,
     viewModel: EditDeviceViewModel,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
-    LaunchedEffect(Unit) {
-        RadarLightController.hydrateFromPreferencesAsync(context)
-    }
+    LaunchedEffect(Unit) { RadarLightController.hydrateFromPreferencesAsync(context) }
 
     val isLightControlAvailable by RadarLightController.isLightControlAvailable.collectAsStateWithLifecycle()
-    if (!shouldShowRadarLightControlSection(isConnected, isLightControlAvailable, deviceName)) {
-        return
-    }
+    if (!shouldShowRadarLightControlSection(isConnected, isLightControlAvailable, persistedDeviceName)) return
 
     val isAutoMode by RadarLightController.isAutoMode.collectAsStateWithLifecycle()
     val currentMode by RadarLightController.currentMode.collectAsStateWithLifecycle()
     val preferredMode by RadarLightController.preferredMode.collectAsStateWithLifecycle()
     val isStvzo by RadarLightController.isStvzo.collectAsStateWithLifecycle()
+    val liveSupportsThreatFlash by RadarLightController.supportsHardwareThreatFlash.collectAsStateWithLifecycle()
     val radarDraft by viewModel.radarLightDraft.collectAsStateWithLifecycle()
+    val persistedThreatFlash by viewModel.radarThreatFlashPersisted.collectAsStateWithLifecycle()
+    val threatFlashDraft by viewModel.radarThreatFlashDraft.collectAsStateWithLifecycle()
+    val cachedCapability = remember(radarMac) { RadarHardwareCapabilityStore.lookup(context, radarMac) }
+    val showHardwareThreatFlash = shouldShowHardwareThreatFlashControls(
+        protocol, isConnected, liveSupportsThreatFlash, isStvzo, persistedDeviceName, cachedCapability
+    )
     val isOffline = !isConnected
-    val baseEffectiveMode = if (isOffline) preferredMode else currentMode
     val displayedIsAutoMode = radarDraft?.isAutoMode ?: isAutoMode
-    val displayedEffectiveMode = radarDraft?.mode ?: baseEffectiveMode
+    val displayedEffectiveMode = radarDraft?.mode ?: if (isOffline) preferredMode else currentMode
+    val displayedThreatFlash = threatFlashDraft ?: persistedThreatFlash
 
     RadarLightControlSectionContent(
         isOffline = isOffline,
@@ -886,12 +898,17 @@ private fun RadarLightControlSection(
         isStvzo = isStvzo,
         onSelectAuto = { viewModel.onRadarLightSelectionChanged(isAutoMode = true, mode = displayedEffectiveMode) },
         onSelectMode = { mode -> viewModel.onRadarLightSelectionChanged(isAutoMode = false, mode = mode) },
+        showHardwareThreatFlash = showHardwareThreatFlash,
+        threatFlashPolicy = displayedThreatFlash,
+        onThreatFlashInOffChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inOff = v) } },
+        onThreatFlashInAutoChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inAuto = v) } },
+        onThreatFlashInFixedChanged = { v -> viewModel.onRadarThreatFlashPolicyChanged { it.copy(inFixed = v) } },
         modifier = modifier
     )
 }
 
 /**
- * Stateless UI content for [RadarLightControlSection] (`REQ-CON-048`, `REQ-CON-047.2`, `ATT-8450`, `ATT-8678`).
+ * Stateless UI content for [RadarLightControlSection] (`REQ-CON-048`, `REQ-CON-047.2`, `REQ-CON-077.4`).
  */
 @Composable
 internal fun RadarLightControlSectionContent(
@@ -901,7 +918,12 @@ internal fun RadarLightControlSectionContent(
     isStvzo: Boolean,
     onSelectAuto: () -> Unit,
     onSelectMode: (RadarLightMode) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    showHardwareThreatFlash: Boolean = false,
+    threatFlashPolicy: RadarHardwareThreatFlashDraft = RadarHardwareThreatFlashDraft(),
+    onThreatFlashInOffChanged: (Boolean) -> Unit = {},
+    onThreatFlashInAutoChanged: (Boolean) -> Unit = {},
+    onThreatFlashInFixedChanged: (Boolean) -> Unit = {}
 ) {
     val availableModes = remember(isStvzo) { RadarLightMode.getAvailableModes(isStvzo) }
 
@@ -919,29 +941,7 @@ internal fun RadarLightControlSectionContent(
         )
 
         if (isOffline) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f))
-                    .padding(horizontal = 12.dp, vertical = 8.dp)
-                    .testTag("RadarLightOfflineHint"),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Info,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Text(
-                    text = stringResource(R.string.radar_light_offline_hint),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.weight(1f)
-                )
-            }
+            RadarLightOfflineHintBanner()
         }
 
         RadarLightModeGrid(
@@ -953,6 +953,17 @@ internal fun RadarLightControlSectionContent(
             onModeSelected = onSelectMode,
             onAutoSelected = onSelectAuto
         )
+        RadarLightAutomationInfoCard()
+        if (showHardwareThreatFlash) {
+            RadarHardwareThreatFlashCard(
+                inOff = threatFlashPolicy.inOff,
+                inAuto = threatFlashPolicy.inAuto,
+                inFixed = threatFlashPolicy.inFixed,
+                onInOffChanged = onThreatFlashInOffChanged,
+                onInAutoChanged = onThreatFlashInAutoChanged,
+                onInFixedChanged = onThreatFlashInFixedChanged
+            )
+        }
     }
 }
 

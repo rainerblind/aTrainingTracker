@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">レーダーはV1モードで動作中です。Bluetoothでペアリングして2D V2テレメトリを有効にしてください。</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">オートの動作について</string>
+    <string name="radar_light_auto_info_day">日中：車両なしはオフ、接近時は点灯（25 lm）、高速接近時はデイフラッシュ（100 lm、約3.5秒保持）。</string>
+    <string name="radar_light_auto_info_night">夜間・薄暮・トンネル：車両なしはプロトン（8 lm）、接近時は点灯（25 lm）、高速接近時はナイトフラッシュ（40 lm眩惑防止、デイフラッシュ不使用）。</string>
+    <string name="radar_light_threat_flash_title">ハードウェア警告点滅</string>
+    <string name="radar_light_threat_flash_desc">RearVue 820はテールライト消灯時でも車両接近時に自動で点滅します。ハードウェア警告点滅を許可するモードを選択してください：</string>
+    <string name="radar_light_threat_flash_off">オフ（レーダーのみ）モード時</string>
+    <string name="radar_light_threat_flash_auto">スマートオートモード時</string>
+    <string name="radar_light_threat_flash_fixed">固定モード時（点灯・プロトン・点滅）</string>
 </resources>

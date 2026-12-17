@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar running in V1 mode. Pair via Bluetooth to unlock 2D V2 telemetry.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">How Smart Auto works</string>
+    <string name="radar_light_auto_info_day">Day: Off when clear, Solid (25 lm) on approach, Day Flash (100 lm) on fast approach (~3.5 s cooldown).</string>
+    <string name="radar_light_auto_info_night">Night, dusk &amp; tunnels: Peloton (8 lm) when clear, Solid (25 lm) on approach, Night Flash (40 lm anti-glare, never Day Flash) on fast approach.</string>
+    <string name="radar_light_threat_flash_title">Radar Hardware Threat Flash</string>
+    <string name="radar_light_threat_flash_desc">RearVue 820 autonomously flashes when vehicles approach, even if the tail light is off. Choose when hardware threat flashing is permitted:</string>
+    <string name="radar_light_threat_flash_off">In Off (Radar Only) mode</string>
+    <string name="radar_light_threat_flash_auto">In Smart Auto mode</string>
+    <string name="radar_light_threat_flash_fixed">In Fixed modes (Solid, Peloton, Flash)</string>
 </resources>

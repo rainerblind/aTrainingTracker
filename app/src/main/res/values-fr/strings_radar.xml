@@ -193,4 +193,13 @@
     <string name="radar_v2_bonding_snackbar_message">Radar en mode V1. Appairez via Bluetooth pour activer la télémétrie 2D V2.</string>
     <!-- Radar Distance Label (REQ-UI-2810 / ATT-10151) -->
     <string name="radar_distance_meters_short">%1$dm</string>
+    <!-- Smart Auto Explanation & Hardware Threat-Flash Policy (REQ-CON-077 / ATT-10606) -->
+    <string name="radar_light_auto_info_title">Fonctionnement du mode Auto</string>
+    <string name="radar_light_auto_info_day">Jour : Éteint sans trafic, Continu (25 lm) à l\'approche, Flash de jour (100 lm) en approche rapide (~3,5 s de maintien).</string>
+    <string name="radar_light_auto_info_night">Nuit, crépuscule et tunnels : Peloton (8 lm) sans trafic, Continu (25 lm) à l\'approche, Flash de nuit (40 lm anti-éblouissement, jamais Flash de jour) en approche rapide.</string>
+    <string name="radar_light_threat_flash_title">Flash d\'alerte matériel</string>
+    <string name="radar_light_threat_flash_desc">Le RearVue 820 clignote de manière autonome à l\'approche de véhicules, même feu éteint. Choisissez quand l\'autoriser :</string>
+    <string name="radar_light_threat_flash_off">En mode Éteint (Radar seul)</string>
+    <string name="radar_light_threat_flash_auto">En mode Automatique</string>
+    <string name="radar_light_threat_flash_fixed">En modes fixes (Fixe, Peloton, Flash)</string>
 </resources>

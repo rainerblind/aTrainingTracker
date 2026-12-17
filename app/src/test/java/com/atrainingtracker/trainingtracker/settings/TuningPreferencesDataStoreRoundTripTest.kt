@@ -159,6 +159,9 @@ class TuningPreferencesDataStoreRoundTripTest {
                 radarHapticAlert = false,
                 radarLightDefaultMode = RadarLightMode.PELOTON,
                 radarLightControlMode = RadarLightControlMode.MANUAL,
+                radarHardwareThreatFlashInOff = true,
+                radarHardwareThreatFlashInAuto = true,
+                radarHardwareThreatFlashInFixed = false,
                 radarBrakeLightEnabled = false,
                 radarPelotonAudioSync = false,
                 radarSmartUrbanMute = true,
@@ -191,7 +194,7 @@ class TuningPreferencesDataStoreRoundTripTest {
                 "autoPauseDebounceSec"
             )
             val fields = TuningConfig::class.java.declaredFields.filter { !Modifier.isStatic(it.modifiers) }
-            assertEquals("Expected all 114 TuningConfig backing fields to be inspected", 114, fields.size)
+            assertEquals("Expected all 117 TuningConfig backing fields to be inspected", 117, fields.size)
             for (field in fields) {
                 field.isAccessible = true
                 if (field.name !in excludedFromDiffCheck) {
