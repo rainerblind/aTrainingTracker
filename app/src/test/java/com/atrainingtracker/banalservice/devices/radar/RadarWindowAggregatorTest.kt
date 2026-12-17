@@ -397,4 +397,273 @@ class RadarWindowAggregatorTest {
         assertEquals(3, aggregator.getVehicleCount())
         assertEquals("Car 2 qualified pass must latch 1.5 m clearance", 1.5, snapCar2.passingDistanceMeters!!, 0.001)
     }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPostPassNegativeRangeNoneTail_preservesClosingSpeedAndCountsAuthenticOvertakes() {
+        // 1. Real 2026-12-17 tid=169: approaches 39.2 -> 0.3 m (lat=3.6 m, spd=2.0..8.5 m/s),
+        //    followed by 12 post-pass ThreatLevel.NONE tail frames (0.0 -> -4.6 m at 3.0 m/s)
+        val tid169Approach = listOf(
+            Triple(39.2f, 8.5f, 21.1f),
+            Triple(14.9f, 3.0f, 8.7f),
+            Triple(4.3f, 2.0f, 2.8f),
+            Triple(1.2f, 2.0f, 3.5f),
+            Triple(0.8f, 2.0f, 3.5f),
+            Triple(0.6f, 2.0f, 3.6f),
+            Triple(0.3f, 2.0f, 3.6f)
+        )
+        for ((r, s, lat) in tid169Approach) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        169, r, s, ThreatLevel.APPROACHING,
+                        lateralOffsetMeters = lat, vehicleWidthMeters = 1.75f,
+                        vehicleLengthMeters = 4.0f, vehicleSizeCategory = VehicleSizeCategory.CAR
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        val tid169NoneTail = floatArrayOf(0.0f, -0.5f, -0.9f, -1.2f, -1.6f, -2.1f, -2.4f, -2.7f, -3.2f, -3.7f, -4.1f, -4.6f)
+        for (r in tid169NoneTail) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        169, r, 3.0f, ThreatLevel.NONE,
+                        lateralOffsetMeters = 3.8f, vehicleWidthMeters = 1.75f,
+                        vehicleLengthMeters = 4.0f, vehicleSizeCategory = VehicleSizeCategory.CAR
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap169 = aggregator.sampleAndResetWindow()
+        assertEquals("tid=169 with 12 post-pass <= 0 m NONE frames must count once", 1, aggregator.getVehicleCount())
+        assertEquals("tid=169 must latch its closest pre-pass clearance (3.6 m)", 3.6, snap169.passingDistanceMeters!!, 0.01)
+
+        // 2. Real 2026-12-16 tid=250, 251, 10 passing cars with 3-4 post-pass NONE tail frames -> all 3 counted
+        val ride1216Cars = listOf(
+            Triple(250, floatArrayOf(52.2f, 25.0f, 10.0f, 4.0f, 0.3f) to floatArrayOf(-1.1f, -1.9f, -2.8f), -2.1f to 6.0f),
+            Triple(251, floatArrayOf(45.0f, 20.0f, 8.0f, 0.6f) to floatArrayOf(0.0f, -0.6f, -1.8f, -3.0f), -3.1f to 6.5f),
+            Triple(10, floatArrayOf(50.0f, 22.0f, 7.0f, 0.5f) to floatArrayOf(-0.3f, -1.2f, -2.1f, -3.0f), -3.4f to 8.0f)
+        )
+        var expectedCount = 1
+        for ((id, rangesPair, latSpd) in ride1216Cars) {
+            simTimeMs += 1_500L
+            val (approachRanges, tailRanges) = rangesPair
+            val (lat, spd) = latSpd
+            for (r in approachRanges) {
+                aggregator.onTargetsUpdated(
+                    listOf(RadarTarget(id, r, spd, ThreatLevel.APPROACHING, lateralOffsetMeters = lat, vehicleSizeCategory = VehicleSizeCategory.CAR))
+                )
+                simTimeMs += 125L
+            }
+            for (r in tailRanges) {
+                aggregator.onTargetsUpdated(
+                    listOf(RadarTarget(id, r, spd + 2.0f, ThreatLevel.NONE, lateralOffsetMeters = lat, vehicleSizeCategory = VehicleSizeCategory.CAR))
+                )
+                simTimeMs += 125L
+            }
+            aggregator.onTargetsUpdated(emptyList())
+            simTimeMs += 1_250L
+            val snap = aggregator.sampleAndResetWindow()
+            expectedCount++
+            assertEquals("2026-12-16 car tid=$id must be counted despite post-pass NONE tail", expectedCount, aggregator.getVehicleCount())
+            assertEquals(kotlin.math.abs(lat.toDouble()), snap.passingDistanceMeters!!, 0.01)
+        }
+
+        // 3. Positive-range ThreatLevel.NONE follower (like tid=233 / roundabout matcher) & NaN range must still decay to 0 and reject
+        simTimeMs += 1_500L
+        for (r in floatArrayOf(25.0f, 15.0f, 7.8f, 7.3f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(233, r, 4.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -0.5f)))
+            simTimeMs += 125L
+        }
+        for (r in floatArrayOf(7.3f, 7.2f, 8.0f, Float.NaN)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(233, r, 0.0f, ThreatLevel.NONE, lateralOffsetMeters = -0.5f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Positive-range NONE follower must still be rejected", expectedCount, aggregator.getVehicleCount())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testMaskedZeroLateralOffset_neverCorruptsPassingDistanceOrOverwritesPriorClearance() {
+        // (a) Real tid=62 sequence: -23.6..-7.9 m down to 16.0 m, then masked 0x00 -> 0.0 m at 12.2, 8.5, 1.8, -2.6 m
+        val tid62Frames = listOf(
+            74.9f to -23.6f, 50.1f to -16.8f, 25.7f to -9.0f, 16.0f to -7.9f,
+            12.2f to 0.0f, 8.5f to 0.0f, 1.8f to 0.0f
+        )
+        for ((r, lat) in tid62Frames) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        62, r, 37.0f, ThreatLevel.FAST_APPROACHING,
+                        lateralOffsetMeters = lat, vehicleWidthMeters = 1.75f,
+                        vehicleLengthMeters = 4.0f, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(62, -2.6f, 37.0f, ThreatLevel.NONE, lateralOffsetMeters = 0.0f))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snap62 = aggregator.sampleAndResetWindow()
+        assertEquals(1, aggregator.getVehicleCount())
+        assertNull("Masked 0.0 m close-range lateral offset must NEVER latch RADAR_PASSING_DISTANCE_m = 0.0 m", snap62.passingDistanceMeters)
+
+        // (b) Real car captures valid 1.6 m at 4.5 m, then radar masks lateral to 0.0 m at 1.8 m -> preserves 1.6 m
+        simTimeMs += 1_500L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(70, 30.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(70, 4.5f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.6f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(listOf(RadarTarget(70, 1.8f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapPreserved = aggregator.sampleAndResetWindow()
+        assertEquals(2, aggregator.getVehicleCount())
+        assertEquals("Masked 0.0 m at 1.8 m must preserve prior valid 1.6 m clearance", 1.6, snapPreserved.passingDistanceMeters!!, 0.001)
+
+        // (c) Gate 3 Guardrail #3: Authentic narrow close passes (0.3 m & 0.5 m) strictly > 0.0 m remain accepted
+        for ((id, narrowLat) in listOf(71 to -0.3f, 72 to 0.5f)) {
+            simTimeMs += 1_500L
+            for (r in floatArrayOf(25.0f, 12.0f, 4.0f)) {
+                aggregator.onTargetsUpdated(
+                    listOf(RadarTarget(id, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = narrowLat))
+                )
+                simTimeMs += 125L
+            }
+            aggregator.onTargetsUpdated(emptyList())
+            simTimeMs += 1_250L
+            val snapNarrow = aggregator.sampleAndResetWindow()
+            assertEquals(
+                "Valid narrow close pass ${kotlin.math.abs(narrowLat)} m must be latched",
+                kotlin.math.abs(narrowLat.toDouble()),
+                snapNarrow.passingDistanceMeters!!,
+                0.001
+            )
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testLargeVehicleClassification_rejectsTransientFarZeroDimTruckAndCountsConfirmedTrucks() {
+        // (a) Real tid=62 pattern: 4 far TRUCK_OR_BUS (w=0, l=0) -> 10 closer UNKNOWN_OR_LIGHT with car dims (w=1.75, l=4.0) -> 0 large
+        for (r in floatArrayOf(74.9f, 70.7f, 65.1f, 63.1f)) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        62, r, 38.5f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -22.0f,
+                        vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f,
+                        vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        for (r in floatArrayOf(59.4f, 50.1f, 44.5f, 35.2f, 21.2f, 8.5f, 1.8f)) {
+            val w = if (r <= 44.5f) 1.75f else 0.0f
+            val l = if (r <= 44.5f) 4.0f else 0.0f
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        62, r, 37.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -10.0f,
+                        vehicleWidthMeters = w, vehicleLengthMeters = l,
+                        vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals(1, aggregator.getVehicleCount())
+        assertEquals("Transient far zero-dim TRUCK_OR_BUS resolving to car dims must NOT increment largeVehicleCount", 0, aggregator.getLargeVehicleCount())
+
+        // (b) Transient far TRUCK_OR_BUS (w=0, l=0) resolving to dim-less CAR / UNKNOWN_OR_LIGHT -> 0 large (incl. Frame-1 single-count parity)
+        simTimeMs += 1_500L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(80, 65.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(80, 30.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.CAR))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(80, 4.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals(2, aggregator.getVehicleCount())
+        assertEquals("Transient far TRUCK_OR_BUS resolving to non-large class must yield 0 large", 0, aggregator.getLargeVehicleCount())
+
+        // (c) Gate 3 Guardrail #1: Per-field non-finite dimension sanitization (Infinity width + valid 4.0 m car length -> NOT large!)
+        simTimeMs += 1_500L
+        for (r in floatArrayOf(40.0f, 20.0f, 5.0f)) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        81, r, 10.0f, ThreatLevel.APPROACHING,
+                        vehicleWidthMeters = Float.POSITIVE_INFINITY, vehicleLengthMeters = 4.0f,
+                        vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Infinity width with finite 4.0 m car length must NOT satisfy >= 2.25 m", 0, aggregator.getLargeVehicleCount())
+
+        // (d) Authentic RearVue 820 bus/truck (far w=0, l=0 -> closer w=2.25 m, l=15.0 m + NaN width with 8.0 m length -> trailing zero-dim dropout) -> COUNTED
+        simTimeMs += 1_500L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(82, 80.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(82, 45.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = 2.25f, vehicleLengthMeters = 15.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(82, 20.0f, 12.0f, ThreatLevel.APPROACHING, vehicleWidthMeters = Float.NaN, vehicleLengthMeters = 8.0f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(
+            listOf(RadarTarget(82, 4.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT))
+        )
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Confirmed >= 6.0 m / >= 2.25 m truck with trailing zero-dim frame must increment largeVehicleCount", 1, aggregator.getLargeVehicleCount())
+
+        // (e) Dim-less V1/ANT+/synthetic TRUCK_OR_BUS (width=null, length=null) -> still COUNTED
+        simTimeMs += 1_500L
+        for (r in floatArrayOf(35.0f, 15.0f, 4.0f)) {
+            aggregator.onTargetsUpdated(
+                listOf(RadarTarget(83, r, 11.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.8f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+            )
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        aggregator.sampleAndResetWindow()
+        assertEquals("Dim-less TRUCK_OR_BUS must continue incrementing largeVehicleCount", 2, aggregator.getLargeVehicleCount())
+    }
 }

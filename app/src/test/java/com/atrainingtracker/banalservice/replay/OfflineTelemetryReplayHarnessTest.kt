@@ -4036,7 +4036,7 @@ class OfflineTelemetryReplayHarnessTest {
             )
             assertTrue("#9 |GCT bias|=$bias9 must be <= 8.0 ms", kotlin.math.abs(bias9) <= 8.0)
             assertTrue("#9 GCT MAE=$mae9 must be <= 15.0 ms", mae9 <= 15.0)
-            assertTrue("#9 r(Phone, H10)=$rH10_9 must be >= 0.25", rH10_9 >= 0.25)
+            assertTrue("#9 r(Phone, H10)=$rH10_9 must be >= 0.55", rH10_9 >= 0.55)
             assertTrue("#9 r(GCT, speed)=$rV9 must be < -0.10", rV9 < -0.10)
             assertTrue("#9 r(GCT, slope)=$rSlp9 must be >= 0.0", rSlp9 >= 0.0)
             assertTrue("#9 VO r=$voR9 must stay >= 0.85", voR9 >= 0.85)
@@ -4066,7 +4066,7 @@ class OfflineTelemetryReplayHarnessTest {
             )
             assertTrue("#8 |GCT bias|=$bias8 must stay <= 3.0 ms", kotlin.math.abs(bias8) <= 3.0)
             assertTrue("#8 GCT MAE=$mae8 must be <= 8.0 ms", mae8 <= 8.0)
-            assertTrue("#8 r(Phone, H10)=$rH10_8 must be >= 0.25", rH10_8 >= 0.25)
+            assertTrue("#8 r(Phone, H10)=$rH10_8 must be >= 0.55", rH10_8 >= 0.55)
             assertTrue("#8 r(GCT, speed)=$rV8 must be < -0.05", rV8 < -0.05)
         }
 
@@ -4153,7 +4153,56 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("2026-12-12_135458 VO r=$voR12 must stay >= 0.85", voR12 >= 0.85)
             assertTrue("2026-12-12_135458 r(GCT, speed)=$rV12 must be < 0.0", rV12 < 0.0)
             assertTrue("2026-12-12_135458 r(GCT, slope)=$rSlp12 must be > 0.0", rSlp12 > 0.0)
-            assertTrue("2026-12-12_135458 r(Phone, H10)=$rH10_12 must be > 0.0", rH10_12 > 0.0)
+            assertTrue("2026-12-12_135458 r(Phone, H10)=$rH10_12 must be >= 0.55", rH10_12 >= 0.55)
+        }
+
+        // 2e & 2f. ATT-10627: Conditional held-out 2026-12-14_164520 & primary 2026-12-16_182445 front-belt runs
+        val att10627Sessions = listOf(
+            "2026-12-14_164520" to listOf(archiveDir),
+            "2026-12-16_182445" to listOf(archiveDir, File("/tmp/att10627_corpus"))
+        )
+        for ((sessName, dirs) in att10627Sessions) {
+            val pairDir = dirs.firstOrNull {
+                File(it, "$sessName.phone_raw.csv.gz").isFile && File(it, "$sessName.polar_raw.csv.gz").isFile
+            } ?: continue
+            val resS = OfflineTelemetryReplayHarness.replay(
+                ReplayInputs(
+                    phoneRawFile = File(pairDir, "$sessName.phone_raw.csv.gz"),
+                    polarRawFiles = listOf(File(pairDir, "$sessName.polar_raw.csv.gz")),
+                    config = ReplayConfig(enableErtsSmoothing = false)
+                )
+            )
+            val leaksS = resS.series.count { it.carriageMode != PhoneCarriageMode.RUN_WAIST_HIP && (it.phoneVoCm != null || it.phoneGctMs != null) }
+            val slpS = slope30sBySec(resS.series)
+            val gctS = resS.series.filter { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneGctMs != null && it.h10GctMs != null }
+            val voS = resS.series.filter { it.carriageMode == PhoneCarriageMode.RUN_WAIST_HIP && it.phoneVoCm != null && it.h10VoCm != null }
+            assertTrue("$sessName expected > 1,500 paired GCT seconds (got ${gctS.size})", gctS.size > 1_500)
+            assertTrue("$sessName expected > 1,500 paired VO seconds (got ${voS.size})", voS.size > 1_500)
+            val gctBiasS = gctS.map { it.phoneGctMs!! - it.h10GctMs!! }.average()
+            val gctMaeS = gctS.map { kotlin.math.abs(it.phoneGctMs!! - it.h10GctMs!!) }.average()
+            val gctRS = pearson(gctS.map { it.phoneGctMs!! }, gctS.map { it.h10GctMs!! })
+            val voBiasS = voS.map { it.phoneVoCm!! - it.h10VoCm!! }.average()
+            val voMaeS = voS.map { kotlin.math.abs(it.phoneVoCm!! - it.h10VoCm!!) }.average()
+            val voRS = pearson(voS.map { it.phoneVoCm!! }, voS.map { it.h10VoCm!! })
+            val activeS = gctS.filter { it.ekfSpeedMps >= 1.2 && slpS.containsKey(it.elapsedSec) }
+            val rVS = pearson(activeS.map { it.phoneGctMs!! }, activeS.map { it.ekfSpeedMps })
+            val rSlpS = pearson(activeS.map { it.phoneGctMs!! }, activeS.map { slpS[it.elapsedSec]!! })
+            println(
+                "ATT-10627_$sessName: gctN=${gctS.size} gctBias=${"%.2f".format(Locale.US, gctBiasS)}ms " +
+                    "gctMae=${"%.2f".format(Locale.US, gctMaeS)}ms gctR=${"%.3f".format(Locale.US, gctRS)} " +
+                    "rV=${"%.3f".format(Locale.US, rVS)} rSlp=${"%.3f".format(Locale.US, rSlpS)} " +
+                    "voN=${voS.size} voBias=${"%.3f".format(Locale.US, voBiasS)}cm " +
+                    "voMae=${"%.3f".format(Locale.US, voMaeS)}cm voR=${"%.3f".format(Locale.US, voRS)} leaks=$leaksS"
+            )
+            assertEquals("Zero nonWaistLeaks on $sessName", 0, leaksS)
+            assertTrue("$sessName GCT r=$gctRS must be >= 0.55", gctRS >= 0.55)
+            assertTrue("$sessName GCT MAE=$gctMaeS must be <= 8.0 ms", gctMaeS <= 8.0)
+            assertTrue("$sessName |GCT bias|=$gctBiasS must be <= 5.0 ms", kotlin.math.abs(gctBiasS) <= 5.0)
+            assertTrue("$sessName |VO bias|=$voBiasS must be <= 0.40 cm", kotlin.math.abs(voBiasS) <= 0.40)
+            assertTrue("$sessName VO MAE=$voMaeS must be <= 0.55 cm", voMaeS <= 0.55)
+            assertTrue("$sessName VO r=$voRS must be >= 0.89", voRS >= 0.89)
+            assertTrue("$sessName r(GCT, speed)=$rVS must be < -0.25", rVS < -0.25)
+            assertTrue("$sessName r(GCT, slope)=$rSlpS must be > +0.20", rSlpS > +0.20)
         }
     }
 

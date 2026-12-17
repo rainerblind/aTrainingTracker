@@ -982,6 +982,20 @@ class MorningHrvCheckViewModelTest {
             secondViewModel.onCleared()
             viewModel.onCleared()
         }
+
+    @Test
+    @Tst("TST-STB-054.1")
+    fun testOnCleared_unbindsBANALServiceRepositoryBalancedRefCount() = runTest(testDispatcher) {
+        val refField = BANALServiceRepository::class.java
+            .getDeclaredField("bindReferenceCount").apply { isAccessible = true }
+        val before = refField.getInt(banalRepository)
+
+        val vm = newViewModel()
+        assertEquals(before + 1, refField.getInt(banalRepository))
+
+        vm.onCleared()
+        assertEquals("MorningHrvCheckViewModel.onCleared() must unbind BANALServiceRepository", before, refField.getInt(banalRepository))
+    }
 }
 
 internal data class MockBanalSensorHarness(

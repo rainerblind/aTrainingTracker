@@ -475,6 +475,64 @@ class PolarH10RunningDynamicsEstimatorTest {
         }
     }
 
+    @Tst("TST-FIL-079.1")
+    @Test
+    fun cavagnaImpulseGct_preservesPhysiologicalUphillDownhillSignAndDecoupledBalance_tstFil079_1() {
+        data class HillSeg(val slopePct: Double, val speedMps: Double, val stepSec: Double, val gctSec: Double)
+        val segments = listOf(
+            HillSeg(+8.0, 2.00, 0.372, 0.270),
+            HillSeg(+4.0, 2.35, 0.366, 0.256),
+            HillSeg(0.0, 2.75, 0.360, 0.242),
+            HillSeg(-4.0, 3.10, 0.354, 0.228),
+            HillSeg(-8.0, 3.40, 0.348, 0.214)
+        )
+        val gcts = ArrayList<Double>(segments.size)
+        val speeds = ArrayList<Double>(segments.size)
+        val slopes = ArrayList<Double>(segments.size)
+        val truths = ArrayList<Double>(segments.size)
+        val est = PolarH10RunningDynamicsEstimator()
+        for (seg in segments) {
+            est.reset()
+            est.setCurrentCadenceStepsPerMin(60.0 / seg.stepSec)
+            val stanceAmp = 9.80665 * seg.stepSec * PI / (2.0 * seg.gctSec)
+            for (i in 0 until 2_000) {
+                val tMs = i * 5L
+                val phaseSec = (i * 0.005) % seg.stepSec
+                val aDyn = if (phaseSec < seg.gctSec) stanceAmp * sin(PI * phaseSec / seg.gctSec) - 9.80665 else -9.80665
+                est.onAccSample(0, 0, (1000.0 + (aDyn / 9.80665) * 1000.0).roundToInt(), tMs)
+            }
+            val gctMs = requireNotNull(est.latestGroundContactTimeMs) { "Expected GCT for slope=${seg.slopePct}%" }
+            gcts.add(gctMs); speeds.add(seg.speedMps); slopes.add(seg.slopePct); truths.add(seg.gctSec * 1000.0)
+        }
+        fun pearson(xs: List<Double>, ys: List<Double>): Double {
+            val mx = xs.average(); val my = ys.average()
+            var num = 0.0; var dx2 = 0.0; var dy2 = 0.0
+            for (i in xs.indices) {
+                val dx = xs[i] - mx; val dy = ys[i] - my
+                num += dx * dy; dx2 += dx * dx; dy2 += dy * dy
+            }
+            return if (dx2 * dy2 > 0.0) num / sqrt(dx2 * dy2) else 0.0
+        }
+        val rSpeed = pearson(gcts, speeds)
+        val rSlope = pearson(gcts, slopes)
+        val rTruth = pearson(gcts, truths)
+        assertTrue("Polar H10 Cavagna GCT r(GCT, speed)=$rSpeed must be < -0.50", rSpeed < -0.50)
+        assertTrue("Polar H10 Cavagna GCT r(GCT, slope)=$rSlope must be > +0.50", rSlope > +0.50)
+        assertTrue("Polar H10 Cavagna GCT r(GCT, truth)=$rTruth must be > +0.85", rTruth > +0.85)
+
+        // Verify stanceLpf resets cleanly across > 500 ms gap and decoupled balance still converges to 52.0% L
+        est.reset()
+        feed3DAsymmetricRunningStream(est, 0L, 10_000L, 170.0, 260.0, 240.0)
+        val preGapGct = requireNotNull(est.latestGroundContactTimeMs)
+        val preGapBal = requireNotNull(est.latestGroundContactBalancePct)
+        assertTrue("Pre-gap decoupled balance ($preGapBal%) must track 52.0% +/-0.5%", abs(preGapBal - 52.0) <= 0.5)
+        feed3DAsymmetricRunningStream(est, 12_000L, 10_000L, 170.0, 260.0, 240.0)
+        val postGapGct = requireNotNull(est.latestGroundContactTimeMs)
+        val postGapBal = requireNotNull(est.latestGroundContactBalancePct)
+        assertTrue("Post-gap Cavagna GCT ($postGapGct) must match pre-gap ($preGapGct) within +/-3 ms", abs(postGapGct - preGapGct) <= 3.0)
+        assertTrue("Post-gap decoupled balance ($postGapBal%) must track 52.0% +/-0.5%", abs(postGapBal - 52.0) <= 0.5)
+    }
+
     @Tst("TST-SET-149.1")
     @Test
     fun testGroundContactBalance_asymmetric3DWaveformsAndSo3OrientationInvariance_TST_SET_149_1() {

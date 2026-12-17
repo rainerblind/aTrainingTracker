@@ -259,10 +259,11 @@ fun ATrainingTrackerApp(
         (currentBackStackEntry?.arguments?.getString(NavRoutes.ARG_PLAN_ID) != null)
     val currentRoute = currentBackStackEntry?.destination?.route ?: NavRoutes.START_TRACKING
 
-    // Keep drawerController.selectedItemId in sync with active route
+    // Keep drawerController.selectedItemId & BANALService foreground policy in sync with active route
     LaunchedEffect(currentRoute) {
         val mappedId = NavRoutes.toDrawerItemId(currentRoute)
         drawerController.selectedItemId = mappedId
+        activity.currentNavRoute = currentRoute
     }
 
     val polarLifecycleOwner = LocalLifecycleOwner.current

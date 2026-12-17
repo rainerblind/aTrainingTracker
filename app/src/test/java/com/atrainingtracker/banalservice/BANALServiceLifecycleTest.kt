@@ -332,4 +332,20 @@ class BANALServiceLifecycleTest {
         assertEquals(BSportType.UNKNOWN, unattachedService.bSportType)
         assertNull(FootPodCalibrationSessionCoordinator.getExistingInstanceOrNull())
     }
+
+    @Test
+    @Tst("TST-STB-054.2")
+    fun serviceLifecycle_onStartCommand_returnsStartNotSticky() {
+        val controller = Robolectric.buildService(BANALService::class.java)
+        val service = controller.create().get()
+        try {
+            assertEquals(
+                "BANALService.onStartCommand must return START_NOT_STICKY (REQ-STB-054.2)",
+                android.app.Service.START_NOT_STICKY,
+                service.onStartCommand(Intent(), 0, 1)
+            )
+        } finally {
+            controller.destroy()
+        }
+    }
 }

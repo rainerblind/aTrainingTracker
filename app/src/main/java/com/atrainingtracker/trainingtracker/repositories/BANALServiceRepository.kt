@@ -23,7 +23,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.location.Location
-import com.atrainingtracker.util.safeStartService
 import android.content.IntentFilter
 import android.content.ServiceConnection
 import android.os.IBinder
@@ -137,12 +136,12 @@ class BANALServiceRepository private constructor(context: Context) {
     val isServiceConnected: StateFlow<Boolean> = _isServiceConnected.asStateFlow()
     private val pendingFilters = ConcurrentHashMap<String, FilterData>()
     private var isBoundToBanalService = false
-    // Guard to prevent multiple simultaneous bind attempts during app startup
     private var isBinding = false
-    // Reference count to manage multiple ViewModels binding/unbinding
     private var bindReferenceCount = 0
+    private var foregroundHostLeaseActive = false
     private var pendingScopedSearchDeviceType: DeviceType? = null
     private val registeredRrBeatListeners = java.util.concurrent.CopyOnWriteArraySet<RrBeatListener>()
+    internal val lifecycleCoordinator = BanalServiceLifecycleCoordinator(onIdleTeardown = ::forceUnbindFromBANALService)
 
 
     // --- Reactive Data Streams (StateFlows for UI) ---
@@ -322,7 +321,10 @@ class BANALServiceRepository private constructor(context: Context) {
             val newTrackingMode = TrainingApplication.getTrackingMode()
             lastObservedTrackingMode = newTrackingMode
             if (_trackingMode.value != newTrackingMode) _trackingMode.postValue(newTrackingMode)
-            if (newTrackingMode == TrackingMode.READY) clearBreadcrumbs()
+            if (newTrackingMode == TrackingMode.READY) {
+                clearBreadcrumbs()
+                lifecycleCoordinator.onTrackingStopped()
+            }
             val wasIdle = previousMode == TrackingMode.READY
             val isActive = newTrackingMode == TrackingMode.TRACKING || newTrackingMode == TrackingMode.PAUSED
             if (wasIdle && isActive) {
@@ -503,18 +505,19 @@ class BANALServiceRepository private constructor(context: Context) {
         }
 
         checkAndTriggerRehydration()
-
-        // Start the long-lived observation loop that reacts to the binder state.
-        // It will automatically start/stop based on whether we are connected to the service.
+        lifecycleCoordinator.attach()
         startObservingBANALService()
     }
 
     private fun releaseServiceConnectionLocked(unbindFromContext: Boolean) {
-        _serviceBinder.value = null; isBoundToBanalService = false
-        isBinding = false; pendingScopedSearchDeviceType = null
+        _serviceBinder.value = null; _isSearchingForNewDevices.value = false; _searchingForDevice.value = null
+        isBoundToBanalService = false; isBinding = false; pendingScopedSearchDeviceType = null
         if (unbindFromContext) {
             try { appContext.unbindService(banalServiceConnection) } catch (e: IllegalArgumentException) {
                 runCatching { Log.e(TAG, "Service not registered or already unbound: ${e.message}") }
+            }
+            if (!TrainingApplication.isTracking()) {
+                runCatching { appContext.stopService(Intent(appContext, BANALService::class.java)) }
             }
         }
     }
@@ -545,66 +548,69 @@ class BANALServiceRepository private constructor(context: Context) {
         }
     }
 
-    /**
-     * Binds the repository to the BANALService.
-     * Uses startService first to ensure the service remains alive even if the Activity unbinds.
-     */
-    fun bindToBANALService() {
-        synchronized(connectionLock) {
-            bindReferenceCount++
-            if (DEBUG) Log.i(TAG, "bindToBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
-            if (!isBoundToBanalService && !isBinding) {
-                isBinding = true
-                val intent = Intent(appContext, BANALService::class.java)
-                var bound = false
-                try {
-                    appContext.safeStartService(intent, TAG)
-                    bound = appContext.bindService(intent, banalServiceConnection, Context.BIND_AUTO_CREATE)
-                } finally {
-                    if (!bound && !isBoundToBanalService) {
-                        isBinding = false
-                        if (bindReferenceCount > 0) bindReferenceCount--
-                    }
-                }
+    private fun bindLocked(): Boolean {
+        bindReferenceCount++
+        if (DEBUG) Log.i(TAG, "bindToBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
+        if (isBoundToBanalService || isBinding) return true
+        isBinding = true
+        var bound = false
+        try {
+            val intent = Intent(appContext, BANALService::class.java)
+            bound = appContext.bindService(intent, banalServiceConnection, Context.BIND_AUTO_CREATE)
+        } finally {
+            if (!bound && !isBoundToBanalService) {
+                isBinding = false
+                if (bindReferenceCount > 0) bindReferenceCount--
             }
+        }
+        return bound || isBoundToBanalService
+    }
+
+    private fun decrementBindLocked(minCount: Int) {
+        if (bindReferenceCount > minCount) bindReferenceCount--
+        if (DEBUG) Log.i(TAG, "unbindFromBANALService() - count=$bindReferenceCount")
+        if (bindReferenceCount == 0) {
+            releaseServiceConnectionLocked(unbindFromContext = isBoundToBanalService || isBinding)
         }
     }
 
-    /**
-     * Unbinds from the service. The observation loop will automatically stop.
-     */
+    fun bindToBANALService() { synchronized(connectionLock) { bindLocked() } }
+
+    fun acquireForegroundHostBinding() {
+        synchronized(connectionLock) {
+            if (foregroundHostLeaseActive) return
+            foregroundHostLeaseActive = true
+            try {
+                if (!bindLocked()) foregroundHostLeaseActive = false
+            } catch (t: Throwable) { foregroundHostLeaseActive = false; throw t }
+        }
+    }
+
+    fun releaseForegroundHostBinding() {
+        synchronized(connectionLock) {
+            if (!foregroundHostLeaseActive) return
+            foregroundHostLeaseActive = false
+            decrementBindLocked(minCount = 0)
+        }
+    }
+
     fun unbindFromBANALService() {
-        synchronized(connectionLock) {
-            if (bindReferenceCount > 0) bindReferenceCount--
-            if (DEBUG) Log.i(TAG, "unbindFromBANALService() - count=$bindReferenceCount")
-            if (bindReferenceCount == 0) {
-                if (isBoundToBanalService || isBinding) releaseServiceConnectionLocked(unbindFromContext = true)
-                else pendingScopedSearchDeviceType = null
-            }
-        }
+        synchronized(connectionLock) { decrementBindLocked(minCount = if (foregroundHostLeaseActive) 1 else 0) }
     }
 
-    /**
-     * Forcibly unbinds the repository from BANALService, resetting bindReferenceCount to 0
-     * and releasing the service connection when idle (REQ-TRK-049.2).
-     */
     fun forceUnbindFromBANALService() {
         synchronized(connectionLock) {
             if (DEBUG) {
                 Log.i(TAG, "forceUnbindFromBANALService() - count=$bindReferenceCount, isBound=$isBoundToBanalService")
             }
-            bindReferenceCount = 0
-            if (isBoundToBanalService || isBinding) releaseServiceConnectionLocked(unbindFromContext = true)
-            else pendingScopedSearchDeviceType = null
+            foregroundHostLeaseActive = false; bindReferenceCount = 0
+            releaseServiceConnectionLocked(unbindFromContext = isBoundToBanalService || isBinding)
         }
     }
 
-    /**
-     * The main observation loop. Using collectLatest on the binder flow ensures that:
-     * 1. A single continuous loop runs as long as we have a binder.
-     * 2. The loop is automatically cancelled if the binder becomes null (unbinding).
-     * 3. We avoid "zombie" loops logging in the background after app shutdown.
-     */
+    fun onActivityStarted() = lifecycleCoordinator.onAppForegrounded()
+    fun onActivityStopped() = lifecycleCoordinator.onAppBackgrounded()
+    fun onForegroundRouteChanged(route: String?) = lifecycleCoordinator.onRouteChanged(route)
     @Suppress("TooGenericExceptionCaught")
     private fun drainPendingFilters(binder: BANALService.BANALServiceComm) {
         if (pendingFilters.isEmpty()) return
@@ -640,6 +646,7 @@ class BANALServiceRepository private constructor(context: Context) {
                         delay(1000) // Pulse every second — strictly outside try/catch so errors never spin
                     }
                 } else {
+                    _isSearchingForNewDevices.value = false; _searchingForDevice.value = null
                     if (DEBUG) Log.i(TAG, "Binder is null, observation loop is suspended")
                 }
             }
@@ -1437,40 +1444,26 @@ class BANALServiceRepository private constructor(context: Context) {
         @Volatile
         private var INSTANCE: BANALServiceRepository? = null
 
-        @VisibleForTesting
-        @Volatile
-        internal var dispatcherOverrideForTesting: CoroutineDispatcher? = null
-
+        @VisibleForTesting @Volatile internal var dispatcherOverrideForTesting: CoroutineDispatcher? = null
         @VisibleForTesting
         fun setDispatcherForTesting(dispatcher: CoroutineDispatcher?) {
             dispatcherOverrideForTesting = dispatcher
         }
-
-        /** Returns the already-instantiated singleton without cold-creating a new one (`§5.5`). */
-        @JvmStatic
-        internal fun getExistingInstanceOrNull(): BANALServiceRepository? = INSTANCE
-
-        /**
-         * Returns the thread-safe singleton instance of the repository.
-         */
-        fun getInstance(context: Context): BANALServiceRepository {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: BANALServiceRepository(context).also { INSTANCE = it }
-            }
-        }
+        @JvmStatic internal fun getExistingInstanceOrNull(): BANALServiceRepository? = INSTANCE
+        fun getInstance(context: Context): BANALServiceRepository =
+            INSTANCE ?: synchronized(this) { INSTANCE ?: BANALServiceRepository(context).also { INSTANCE = it } }
 
         @androidx.annotation.VisibleForTesting
         fun resetForTesting(newInstance: BANALServiceRepository? = null) {
             val previous = synchronized(this) {
-                val prev = INSTANCE
-                INSTANCE = newInstance
-                if (newInstance == null) {
-                    dispatcherOverrideForTesting = null
-                }
+                val prev = INSTANCE; INSTANCE = newInstance
+                if (newInstance == null) dispatcherOverrideForTesting = null
                 prev
             }
             if (previous != null && previous !== newInstance) {
                 runCatching {
+                    @Suppress("USELESS_CAST")
+                    (previous.lifecycleCoordinator as BanalServiceLifecycleCoordinator?)?.detach()
                     previous.unregisterAllReceivers()
                     @Suppress("USELESS_CAST")
                     (previous.pendingFilters as MutableMap<*, *>?)?.clear()
@@ -1478,16 +1471,13 @@ class BANALServiceRepository private constructor(context: Context) {
                     val scopeJob = scope?.coroutineContext?.get(Job)
                     val shouldJoinScope = scopeJob != null && previous.repositoryDispatcher === Dispatchers.Default
                     scope?.cancel()
-                    val ioJobSet: MutableSet<Job>? = previous.backgroundIoJobs
-                    val ioJobs = ioJobSet?.toList().orEmpty()
+                    val ioJobs = (previous.backgroundIoJobs as MutableSet<Job>?)?.toList().orEmpty()
                     ioJobs.forEach { it.cancel() }
                     if (shouldJoinScope || ioJobs.isNotEmpty()) {
                         runBlocking {
                             withTimeoutOrNull(2_000L) {
                                 ioJobs.forEach { it.join() }
-                                if (shouldJoinScope) {
-                                    scopeJob.join()
-                                }
+                                if (shouldJoinScope) scopeJob.join()
                             }
                         }
                     }

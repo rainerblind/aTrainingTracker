@@ -567,6 +567,38 @@ class SmartphoneRunningDynamicsEstimatorTest {
             scaledVo - dampedVo >= 1.5
         )
         assertTrue("Damped VO $dampedVo must stay in physiological [5.0, 13.0] cm", dampedVo in 5.0..13.0)
+
+        // 3. Carriage-rigidity regime weight & waist-to-sternum VO calibration (ATT-10627, REQ-FIL-079.2)
+        assertEquals(0.0, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(Double.NaN), 1e-12)
+        assertEquals(0.0, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(0.55), 1e-12)
+        assertEquals(0.0, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(0.72), 1e-12)
+        assertEquals(0.5, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(0.78), 1e-12)
+        assertEquals(1.0, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(0.84), 1e-12)
+        assertEquals(1.0, SmartphoneRunningDynamicsDsp.computeWhipRegimeWeight(1.25), 1e-12)
+        assertEquals(7.50 * 1.070, SmartphoneRunningDynamicsDsp.calibrateWaistVoCm(7.50, 0.58, 0.60), 1e-9)
+        val whipCal = SmartphoneRunningDynamicsDsp.calibrateWaistVoCm(10.50, 1.10, 0.92)
+        assertEquals(10.50 / (1.0 + 0.94 * (1.10 - 0.60)), whipCal, 1e-9)
+        val midCal = SmartphoneRunningDynamicsDsp.calibrateWaistVoCm(8.00, 0.80, 0.78)
+        assertEquals(0.5 * (8.00 * 1.070) + 0.5 * (8.00 / (1.0 + 0.94 * 0.20)), midCal, 1e-9)
+        assertTrue(SmartphoneRunningDynamicsDsp.calibrateWaistVoCm(Double.NaN, 0.60, 0.60).isNaN())
+        assertTrue(SmartphoneRunningDynamicsDsp.calibrateWaistVoCm(8.0, Double.NaN, 0.60).isNaN())
+
+        // 4. hiRatioEma / hiRatioCount reset hygiene across carriage exit, walking < 130 spm, standstill, and reset()
+        assertTrue("Active whip estimator must track hiRatioEma > 0.84", whipEst.currentHiRatioEmaForTest() > 0.84)
+        assertTrue("Active whip estimator must increment hiRatioCount", whipEst.currentHiRatioCountForTest() >= 10)
+        whipEst.onCarriageModeChanged(PhoneCarriageMode.RUN_HANDHELD)
+        assertEquals("Carriage exit must reset hiRatioEma", 0.0, whipEst.currentHiRatioEmaForTest(), 1e-12)
+        assertEquals("Carriage exit must reset hiRatioCount", 0, whipEst.currentHiRatioCountForTest())
+        assertTrue("Active clean estimator must track rigid hiRatioEma < 0.72", cleanEst.currentHiRatioEmaForTest() < 0.72)
+        for (i in 0 until 250) {
+            val tsMs = 10_010L + i * 10L
+            cleanEst.onAccSample(0.0, 0.0, springMassWorldUpMps2(tsMs / 1_000.0, 0.560, 0.380), tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 107.0)
+        }
+        assertEquals("Walking < 130 spm must reset hiRatioEma", 0.0, cleanEst.currentHiRatioEmaForTest(), 1e-12)
+        assertEquals("Walking < 130 spm must reset hiRatioCount", 0, cleanEst.currentHiRatioCountForTest())
+        scaledEst.reset()
+        assertEquals("reset() must clear hiRatioEma", 0.0, scaledEst.currentHiRatioEmaForTest(), 1e-12)
+        assertEquals("reset() must clear hiRatioCount", 0, scaledEst.currentHiRatioCountForTest())
     }
 
     /** Rotates a world vector `(wx, wy, wz)` into body frame using normalized quaternion `q` (`R(q)^T * w`). */
@@ -1008,6 +1040,36 @@ class SmartphoneRunningDynamicsEstimatorTest {
         assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, Double.NaN, -9.0).isNaN())
         assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, -1, 28, 360.0, -9.0).isNaN())
         assertTrue(SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringNanPeak, 20, 4, 36, 360.0, -9.0).isNaN())
+
+        // 10. ATT-10627: carriage-rigidity whip scaling, non-finite weight sanitization, exact stepIntervalMs & G3 clear
+        val impLoose = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0, whipRegimeWeight = 1.0)
+        val impMid = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0, whipRegimeWeight = 0.5)
+        val impNanW = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0, whipRegimeWeight = Double.NaN)
+        val impNegW = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0, whipRegimeWeight = -2.0)
+        val impOverW = SmartphoneRunningDynamicsDsp.computeImpulseFlightGctMs(ringValid, 16, 4, 28, 360.0, -9.0, whipRegimeWeight = 3.0)
+        assertTrue("Loose carriage whipWeight=1.0 must raise Cavagna GCT vs rigid 0.0", impLoose > impMid && impMid > impFlat)
+        assertEquals("Non-finite whipRegimeWeight must sanitize to 0.0", impFlat, impNanW, 1e-9)
+        assertEquals("Negative whipRegimeWeight must clamp to 0.0", impFlat, impNegW, 1e-9)
+        assertEquals("whipRegimeWeight > 1.0 must clamp to 1.0", impLoose, impOverW, 1e-9)
+
+        val outExactA = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val outExactB = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val balExactA = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val balExactB = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        assertTrue(SmartphoneRunningDynamicsDsp.detectStanceDuration(ringValid, ts, 45, 16, 36, outExactA, balExactA, 360.0, 0.0))
+        assertTrue(SmartphoneRunningDynamicsDsp.detectStanceDuration(ringValid, ts, 45, 16, 36, outExactB, balExactB, 364.0, 0.0))
+        assertEquals("Exact stepIntervalMs must shift Cavagna GCT by exact +4.0 ms", 4.0, outExactB.gctMs - outExactA.gctMs, 1e-6)
+        assertEquals("Decoupled outBalanceResult must stay invariant to stepIntervalMs", balExactA.gctMs, balExactB.gctMs, 1e-9)
+
+        val outOob = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        val balOob = SmartphoneRunningDynamicsDsp.StanceDetectionResult()
+        assertFalse(
+            "Out-of-range impGct (< 140 ms) must reject and clear both StanceDetectionResults cleanly (G3)",
+            SmartphoneRunningDynamicsDsp.detectStanceDuration(ringValid, ts, 45, 16, 36, outOob, balOob, 120.0, 0.0)
+        )
+        assertFalse(outOob.valid)
+        assertEquals(-1, outOob.icIdx)
+        assertFalse(balOob.valid)
     }
 
     @Test

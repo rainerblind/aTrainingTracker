@@ -20,28 +20,17 @@ package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
 import android.content.res.Configuration
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -53,13 +42,9 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
-import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.devices.radar.LaneState
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
@@ -89,9 +74,6 @@ internal data class TopDownVehicleVisualSpec(
     val silhouette: TopDownSilhouetteKind,
     val canvasWidth: Dp,
     val canvasHeight: Dp,
-    val badgeMinWidth: Dp,
-    val badgeMinHeight: Dp,
-    val fontSize: TextUnit,
     val descriptionRes: Int
 )
 
@@ -102,36 +84,28 @@ internal fun resolveTopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.COMPACT_VEHICLE,
         canvasWidth = 34.dp,
         canvasHeight = 54.dp,
-        badgeMinWidth = 54.dp,
-        badgeMinHeight = 24.dp,
-        fontSize = 14.sp,
         descriptionRes = R.string.radar_vehicle_size_light
     )
     VehicleSizeCategory.CAR -> TopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.SEDAN,
         canvasWidth = 38.dp,
         canvasHeight = 62.dp,
-        badgeMinWidth = 58.dp,
-        badgeMinHeight = 26.dp,
-        fontSize = 15.sp,
         descriptionRes = R.string.radar_vehicle_size_car
     )
     VehicleSizeCategory.TRUCK_OR_BUS -> TopDownVehicleVisualSpec(
         silhouette = TopDownSilhouetteKind.TRUCK_OR_BUS,
         canvasWidth = 44.dp,
         canvasHeight = 84.dp,
-        badgeMinWidth = 64.dp,
-        badgeMinHeight = 28.dp,
-        fontSize = 16.sp,
         descriptionRes = R.string.radar_vehicle_size_truck
     )
 }
 
 /**
  * Touch-transparent, top-down ("GTA-1 style") overhead vehicle marker for Smart Overlay Radar mode
- * aligned with forward riding direction (bottom -> top) with integrated tabular distance badge,
- * 1D Left/Right edge alignment vs. 2D lateral positioning, and full bottom-to-top clipped
- * entry/exit kinematics (REQ-TRK-098.2/.3, ATT-8959, ATT-9815).
+ * aligned with forward riding direction (bottom -> top) without a visual distance text badge below
+ * the car (preserving screen-reader accessibility descriptions), 1D Left/Right edge alignment vs.
+ * 2D lateral positioning, log-derivative silhouette scaling (`0.45x..1.30x`), and full bottom-to-top
+ * clipped entry/exit kinematics (REQ-TRK-098.2/.3, ATT-8959, ATT-9815, ATT-10607, ATT-10649).
  */
 internal const val RADAR_HORIZONTAL_MIN_FRACTION = 0.15f
 internal const val RADAR_HORIZONTAL_MAX_FRACTION = 0.85f
@@ -167,11 +141,6 @@ internal fun RadarTopDownVehicleMarker(
     val distanceMeters = if (target.rangeMeters.isFinite()) target.rangeMeters.roundToInt() else 0
     val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
-    val contentColor = if (target.threatLevel == ThreatLevel.APPROACHING) {
-        TTColor.RadarFullScreenApproachingContent
-    } else {
-        TTColor.RadarFullScreenFastContent
-    }
     val motionState = rememberSmartOverlayMarkerMotionState(
         target, maxRangeMeters, trafficOrientation, "topDownTarget", exitProgressState
     )
@@ -179,30 +148,13 @@ internal fun RadarTopDownVehicleMarker(
         motionState, has2DLateralData, preferredEdgeSide, usableWidthPx, usableHeightPx
     )
 
-    Column(
+    Box(
         modifier = placementModifier
             .semantics(mergeDescendants = true) { contentDescription = "$vehicleDesc, $distanceLabel" }
             .testTag("RadarFullScreenMarker_${target.targetId}"),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(2.dp)
+        contentAlignment = Alignment.Center
     ) {
         RadarTopDownSilhouetteCanvas(target.targetId, spec, baseThreatColor, motionState)
-        RadarTopDownDistanceBadge(
-            spec = spec,
-            distanceLabel = distanceLabel,
-            baseThreatColor = baseThreatColor,
-            contentColor = contentColor,
-            modifier = Modifier
-                .testTag("RadarTopDownBadge_${target.targetId}")
-                .scaledGraphicsLayout {
-                    RadarOverlayMath.resolveTopDownBadgeScale(
-                        motionState.animatedFractionState.value,
-                        motionState.normalizedY,
-                        motionState.maxRangeMeters,
-                        motionState.exitProgressState?.value
-                    )
-                }
-        )
     }
 }
 
@@ -230,53 +182,6 @@ private fun RadarTopDownSilhouetteCanvas(
             TopDownSilhouetteKind.COMPACT_VEHICLE -> drawCompactVehicleOverhead(baseThreatColor)
             TopDownSilhouetteKind.SEDAN -> drawSedanOverhead(baseThreatColor)
             TopDownSilhouetteKind.TRUCK_OR_BUS -> drawTruckOverhead(baseThreatColor)
-        }
-    }
-}
-
-@Composable
-private fun RadarTopDownDistanceBadge(
-    spec: TopDownVehicleVisualSpec,
-    distanceLabel: String,
-    baseThreatColor: Color,
-    contentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    val capsuleShape = RoundedCornerShape(percent = 50)
-    Box(
-        modifier = modifier
-            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
-            .padding(2.dp)
-    ) {
-        Box(
-            modifier = Modifier
-                .widthIn(min = spec.badgeMinWidth)
-                .heightIn(min = spec.badgeMinHeight)
-                .shadow(elevation = 4.dp, shape = capsuleShape, clip = false)
-                .drawBehind {
-                    val radiusPx = size.height / 2f
-                    drawRoundRect(
-                        color = baseThreatColor,
-                        cornerRadius = CornerRadius(radiusPx, radiusPx)
-                    )
-                }
-                .border(
-                    width = 1.5.dp,
-                    color = TTColor.RadarFullScreenMarkerInnerBorder,
-                    shape = capsuleShape
-                ),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = distanceLabel,
-                color = contentColor,
-                fontSize = spec.fontSize,
-                fontWeight = FontWeight.ExtraBold,
-                maxLines = 1,
-                softWrap = false,
-                style = TextStyle(fontFeatureSettings = "tnum"),
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
-            )
         }
     }
 }

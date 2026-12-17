@@ -37,12 +37,11 @@ import kotlin.math.tan
  *    Oscillation** (`cm`, bounded within physiological `5.0..13.0 cm` plausibility, smoothed across
  *    a `6`-step rolling window without quadratic integration drift), suppressed to `null` during
  *    walking (`< 130 steps/min`) to match GCT and ATT Fused.
- * 3. Sub-sample linearly interpolated stance-peak-centered foot-strike (`IC`) to toe-off (`TO`)
- *    detection (`STANCE_BOUNDARY_FRACTION = 0.168`, aligned with `ATT-10361`) for **Ground Contact
- *    Time** (`ms`, `140..400 ms` bounds, rolling smoothed) and SO(3)-invariant 3D sternum **Ground
- *    Contact Balance** (`%` Left share, `ATT-10359`, `REQ-SET-149`), suppressed to `null` during
- *    walking (`< 130 steps/min`), standstill (`>= 2.5 s`), gaps (`> 500 ms`), low sample rates,
- *    or low lateral parity SNR / ambiguous strap orientation.
+ * 3. Harmonized `8.0 Hz` Cavagna positive-impulse **Ground Contact Time** (`T_step - 0.760 * I_+ / g`,
+ *    `ms`, `140..400 ms` bounds, rolling smoothed, `REQ-FIL-079.1`) alongside decoupled `0.168`-relative
+ *    stance-crossing timing feeding SO(3)-invariant 3D sternum **Ground Contact Balance** (`%` Left
+ *    share, `ATT-10359`, `REQ-SET-149`), suppressed to `null` during walking (`< 130 steps/min`),
+ *    standstill (`>= 2.5 s`), gaps (`> 500 ms`), low sample rates, or low lateral parity SNR.
  */
 class PolarH10RunningDynamicsEstimator(
     private val onVerticalOscillation: (Double?) -> Unit = {},
@@ -63,8 +62,9 @@ class PolarH10RunningDynamicsEstimator(
     private var lastMotionTsMs = 0L
     private var isStandstillCleared = true
 
-    // 1.2-4.0 Hz bandpass at 200 Hz for step-boundary peak detection
+    // 1.2-4.0 Hz bandpass at 200 Hz for step-boundary peak detection & 8.0 Hz stance LPF for Cavagna GCT
     private val stepBandPass = BiquadBandPass(FS_200_HZ, STEP_HPF_HZ, STEP_LPF_HZ)
+    private val stanceLpf = BiquadSection.lowPass(FS_200_HZ, STANCE_LPF_HZ)
     private var bpPrev2 = 0.0
     private var bpPrev1 = 0.0
     private var bpPrev1Idx = -1
@@ -78,11 +78,13 @@ class PolarH10RunningDynamicsEstimator(
     private val historyDynYMps2 = DoubleArray(HISTORY_CAPACITY)
     private val historyDynZMps2 = DoubleArray(HISTORY_CAPACITY)
     private val historySmoothMps2 = DoubleArray(HISTORY_CAPACITY)
+    private val historyStanceLpfMps2 = DoubleArray(HISTORY_CAPACITY)
     private val historyTsMs = LongArray(HISTORY_CAPACITY)
     private var totalPushed = 0
 
     private var lastStanceIcIdx = -1
     private var lastStanceToIdx = -1
+    private var lastBalanceGctMs = Double.NaN
     private val balanceTracker = PolarH10GroundContactBalanceTracker(
         historyDynXMps2, historyDynYMps2, historyDynZMps2, HISTORY_CAPACITY, gravityUnit, onGroundContactBalance
     )
@@ -135,18 +137,11 @@ class PolarH10RunningDynamicsEstimator(
         lastMotionTsMs = 0L
         isStandstillCleared = true
         stepBandPass.reset()
-        bpPrev2 = 0.0
-        bpPrev1 = 0.0
-        bpPrev1Idx = -1
-        bpEnvelope = 0.0
-        lastStepPeakTsMs = 0L
-        externalCadenceStepsPerMin = 0.0
-        totalPushed = 0
-        prevStepPeakSampleIdx = -1
-        pendingPeakSampleIdx = -1
-        prevConfirmedPeakSampleIdx = -1
-        lastStanceIcIdx = -1
-        lastStanceToIdx = -1
+        stanceLpf.reset()
+        bpPrev2 = 0.0; bpPrev1 = 0.0; bpPrev1Idx = -1; bpEnvelope = 0.0
+        lastStepPeakTsMs = 0L; externalCadenceStepsPerMin = 0.0; totalPushed = 0
+        prevStepPeakSampleIdx = -1; pendingPeakSampleIdx = -1; prevConfirmedPeakSampleIdx = -1
+        lastStanceIcIdx = -1; lastStanceToIdx = -1; lastBalanceGctMs = Double.NaN
         suppressVo()
         suppressGct()
         balanceTracker.suppress()
@@ -173,6 +168,7 @@ class PolarH10RunningDynamicsEstimator(
         historyDynMps2[ringSlot] = aDynMps2
         historyTsMs[ringSlot] = resolvedTs
         historySmoothMps2[ringSlot] = compute3TapSmooth(idx, aDynMps2)
+        historyStanceLpfMps2[ringSlot] = stanceLpf.process(aDynMps2)
         totalPushed++
 
         val bpCurr = stepBandPass.step(aDynMps2)
@@ -205,6 +201,7 @@ class PolarH10RunningDynamicsEstimator(
     private fun resetForGap() {
         avgDtMs = DEFAULT_DT_MS
         stepBandPass.reset()
+        stanceLpf.reset()
         bpPrev2 = 0.0
         bpPrev1 = 0.0
         bpPrev1Idx = -1
@@ -215,6 +212,7 @@ class PolarH10RunningDynamicsEstimator(
         prevConfirmedPeakSampleIdx = -1
         lastStanceIcIdx = -1
         lastStanceToIdx = -1
+        lastBalanceGctMs = Double.NaN
         totalPushed = 0
         suppressVo()
         suppressGct()
@@ -376,10 +374,14 @@ class PolarH10RunningDynamicsEstimator(
             return
         }
 
-        val gctMs = detectStanceDurationMs(peakIdx, (stepIntervalMs / avgDtMs).toInt()) ?: return
+        val gctMs = detectStanceDurationMs(peakIdx, stepIntervalMs.toDouble(), (stepIntervalMs / avgDtMs).toInt())
+            ?: return
         publishRollingGct(gctMs)
         val stanceTsMs = historyTsMs[peakIdx % HISTORY_CAPACITY]
-        balanceTracker.onStance(lastStanceIcIdx, peakIdx, lastStanceToIdx, stanceTsMs, gctMs, totalPushed)
+        if (lastStanceIcIdx >= 0 && lastStanceToIdx >= 0) {
+            val balGctMs = if (lastBalanceGctMs.isFinite()) lastBalanceGctMs else gctMs
+            balanceTracker.onStance(lastStanceIcIdx, peakIdx, lastStanceToIdx, stanceTsMs, balGctMs, totalPushed)
+        }
     }
 
     private fun computeEffectiveCadenceSpm(stepIntervalMs: Long): Double {
@@ -391,34 +393,68 @@ class PolarH10RunningDynamicsEstimator(
         }
     }
 
-    private fun detectStanceDurationMs(peakIdx: Int, approxStepSamples: Int): Double? {
+    @Suppress("ReturnCount")
+    private fun detectStanceDurationMs(peakIdx: Int, stepIntervalMs: Double, approxStepSamples: Int): Double? {
+        lastStanceIcIdx = -1; lastStanceToIdx = -1; lastBalanceGctMs = Double.NaN
         val halfSpan = (approxStepSamples / 2).coerceIn(18, 70)
-        val oldestValid = max(0, totalPushed - HISTORY_CAPACITY + 2)
-        val leftBound = max(oldestValid, peakIdx - halfSpan)
+        val leftBound = max(max(0, totalPushed - HISTORY_CAPACITY + 2), peakIdx - halfSpan)
         val rightBound = min(totalPushed - 2, peakIdx + halfSpan)
         if (peakIdx - leftBound < 8 || rightBound - peakIdx < 8) return null
 
+        // Decoupled 0.168-relative IC/TO bounds exclusively for balanceTracker (TST-SET-149).
         val aPeak = smoothAt(peakIdx)
-        var leftMin = Double.POSITIVE_INFINITY
-        for (i in leftBound until peakIdx) {
-            val v = smoothAt(i)
-            if (v < leftMin) leftMin = v
-        }
-        var rightMin = Double.POSITIVE_INFINITY
-        for (i in (peakIdx + 1)..rightBound) {
-            val v = smoothAt(i)
-            if (v < rightMin) rightMin = v
-        }
-
-        val floor = 0.5 * (leftMin + rightMin)
+        val floor = 0.5 * (minInRange(historySmoothMps2, leftBound, peakIdx - 1) +
+            minInRange(historySmoothMps2, peakIdx + 1, rightBound))
         val amplitude = aPeak - floor
-        if (!amplitude.isFinite() || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return null
+        if (amplitude.isFinite() && amplitude >= MIN_STANCE_AMPLITUDE_MPS2) {
+            val thr = floor + STANCE_BOUNDARY_FRACTION * amplitude
+            val rawBalMs = findRightCrossingMs(peakIdx, rightBound, thr) - findLeftCrossingMs(peakIdx, leftBound, thr)
+            if (rawBalMs.isFinite() && rawBalMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) lastBalanceGctMs = rawBalMs
+        }
+        return computeImpulseFlightGctMs(peakIdx, leftBound, rightBound, stepIntervalMs)
+    }
 
-        val boundaryThreshold = floor + STANCE_BOUNDARY_FRACTION * amplitude
-        val tIc = findLeftCrossingMs(peakIdx, leftBound, boundaryThreshold)
-        val tTo = findRightCrossingMs(peakIdx, rightBound, boundaryThreshold)
-        val rawGctMs = tTo - tIc
-        return if (rawGctMs.isFinite() && rawGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) rawGctMs else null
+    @Suppress("ReturnCount")
+    private fun computeImpulseFlightGctMs(
+        bpPeakIdx: Int, leftBound: Int, rightBound: Int, stepIntervalMs: Double
+    ): Double? {
+        val searchLeft = max(leftBound, bpPeakIdx - STANCE_PEAK_SEARCH_BACK_SAMPLES)
+        val searchRight = min(rightBound, bpPeakIdx + STANCE_PEAK_SEARCH_FWD_SAMPLES)
+        var peak8 = bpPeakIdx; var aPeak8 = stanceLpfAt(bpPeakIdx)
+        for (i in searchLeft..searchRight) {
+            val v = stanceLpfAt(i); if (v > aPeak8) { aPeak8 = v; peak8 = i }
+        }
+        if (peak8 <= leftBound || peak8 >= rightBound || !aPeak8.isFinite()) return null
+        val floor8 = 0.5 * (minInRange(historyStanceLpfMps2, leftBound, peak8 - 1) +
+            minInRange(historyStanceLpfMps2, peak8 + 1, rightBound))
+        val amplitude8 = aPeak8 - floor8
+        if (!amplitude8.isFinite() || amplitude8 < MIN_IMPULSE_STANCE_AMPLITUDE_MPS2) return null
+        val impulseMps = integratePositiveStanceImpulse(peak8, leftBound, rightBound)
+        if (!impulseMps.isFinite()) return null
+        val impGctMs = stepIntervalMs - STANCE_IMPULSE_FLIGHT_SCALE * MILLIS_PER_SEC * (impulseMps / GRAVITY_MPS2)
+        return if (impGctMs.isFinite() && impGctMs in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) impGctMs else null
+    }
+
+    private fun integratePositiveStanceImpulse(peak8: Int, leftBound: Int, rightBound: Int): Double {
+        var l = peak8; while (l > leftBound && stanceLpfAt(l) > 0.0) l--
+        var r = peak8; while (r < rightBound && stanceLpfAt(r) > 0.0) r++
+        var impulseMps = 0.0; val dtSec = DEFAULT_DT_MS / MILLIS_PER_SEC
+        for (i in l until r) {
+            val v0 = stanceLpfAt(i); val v1 = stanceLpfAt(i + 1)
+            if (!v0.isFinite() || !v1.isFinite()) return Double.NaN
+            impulseMps += 0.5 * (max(0.0, v0) + max(0.0, v1)) * dtSec
+        }
+        return impulseMps
+    }
+
+    private fun minInRange(buf: DoubleArray, fromIdx: Int, toIdx: Int): Double {
+        var minVal = Double.POSITIVE_INFINITY
+        for (i in fromIdx..toIdx) {
+            val v = buf[i % HISTORY_CAPACITY]
+            if (!v.isFinite()) return Double.NaN
+            if (v < minVal) minVal = v
+        }
+        return minVal
     }
 
     private fun findLeftCrossingMs(peakIdx: Int, leftBound: Int, threshold: Double): Double {
@@ -462,6 +498,8 @@ class PolarH10RunningDynamicsEstimator(
     }
 
     private fun smoothAt(absIdx: Int): Double = historySmoothMps2[absIdx % HISTORY_CAPACITY]
+
+    private fun stanceLpfAt(absIdx: Int): Double = historyStanceLpfMps2[absIdx % HISTORY_CAPACITY]
 
     private fun publishRollingVo(rawVoCm: Double) {
         voWindow[voHead] = rawVoCm
@@ -515,6 +553,7 @@ class PolarH10RunningDynamicsEstimator(
         prevConfirmedPeakSampleIdx = -1
         lastStanceIcIdx = -1
         lastStanceToIdx = -1
+        lastBalanceGctMs = Double.NaN
         clearVoWindow()
         clearGctWindow()
         if (hadVo) {
@@ -610,6 +649,7 @@ class PolarH10RunningDynamicsEstimator(
 
         private const val STEP_HPF_HZ = 1.2
         private const val STEP_LPF_HZ = 4.0
+        private const val STANCE_LPF_HZ = 8.0
         private const val ENVELOPE_DECAY_200HZ = 0.9975
         private const val MOTION_THRESHOLD_MPS2 = 1.2
         private const val MIN_STEP_PEAK_MPS2 = 1.2
@@ -628,6 +668,10 @@ class PolarH10RunningDynamicsEstimator(
 
         private const val WALKING_CADENCE_CUTOFF_SPM = 130.0
         private const val MIN_STANCE_AMPLITUDE_MPS2 = 2.0
+        private const val MIN_IMPULSE_STANCE_AMPLITUDE_MPS2 = 6.0
+        private const val STANCE_PEAK_SEARCH_BACK_SAMPLES = 20
+        private const val STANCE_PEAK_SEARCH_FWD_SAMPLES = 8
+        private const val STANCE_IMPULSE_FLIGHT_SCALE = 0.760
         private const val STANCE_BOUNDARY_FRACTION = 0.168
         private const val MIN_VALID_GCT_MS = 140.0
         private const val MAX_VALID_GCT_MS = 400.0
