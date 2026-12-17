@@ -177,6 +177,7 @@
 | P1 | `ATT-10630` | `Pending merge` | 2026-12-17 | `severity-major` · ATT Fused and ERTS overshoot bike distance by +25 to +35 m during braking stops due to stale wheel-sensor speed hold | `anthropic_upstream_outage` (probe `1eda6d8e-9a93-4d46-9260-9cd430e0069e`, rev `4eadcd07-e5b9-4c6d-904e-2d1d8ba1e515`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10606` | `Pending merge` | 2026-12-17 | `severity-major` · Radar blinkt obwohl ausgeschaltet | `anthropic_upstream_outage` (probe `59356905-4510-4d1f-9719-f26182b7e4cf`, rev `a1495b7f-8131-4e8a-89b5-ece91e0b89e2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10622` | `Pending merge` | 2026-12-17 | `severity-major` · BANALService keeps polling sensors after tracking stops, causing Android excessive background CPU kill | `anthropic_upstream_outage` (probe `d4367476-08b5-4016-8abe-c55deb2a8049`, rev `c8f3d6e8-0611-434c-9b22-f18d8d3182d0`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10627` | `Pending merge` | 2026-12-17 | `tier-a` · Improve smartphone hip-belt GCT step-to-step correlation and calibrate waist-vs-chest vertical oscillation offset | `anthropic_upstream_outage` (probe `05a4f44b-25c8-4ea6-86ac-771b1c38fa8c`, rev `1686cad0-ebcf-403f-8bbb-0bcbd2a31776`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
