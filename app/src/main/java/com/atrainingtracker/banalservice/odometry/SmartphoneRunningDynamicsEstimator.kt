@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.odometry
 import com.atrainingtracker.banalservice.odometry.SmartphoneRunningDynamicsDsp as Dsp
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
@@ -96,10 +97,12 @@ class SmartphoneRunningDynamicsEstimator(
     private val scratchPos = DoubleArray(Dsp.MAX_STEP_SAMPLES)
     private var totalPushed = 0
 
-    // Step-peak indexing & 6-step rolling smoothing windows
+    // Step-peak indexing, carriage-rigidity EMA & 6-step rolling smoothing windows
     private var prevStepPeakSampleIdx = -1
     private var pendingPeakSampleIdx = -1
     private var prevConfirmedPeakSampleIdx = -1
+    private var hiRatioEma = 0.0
+    private var hiRatioCount = 0
     private val voWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
     private val gctWindow = FixedRollingMean(Dsp.SMOOTH_WINDOW_STEPS)
     private val stanceResult = Dsp.StanceDetectionResult()
@@ -192,6 +195,8 @@ class SmartphoneRunningDynamicsEstimator(
     }
 
     internal fun isRotVecAlignedForTest(): Boolean = useRotVecAligned
+    internal fun currentHiRatioEmaForTest(): Double = hiRatioEma
+    internal fun currentHiRatioCountForTest(): Int = hiRatioCount
     internal fun isBalanceModeALatchedForTest(): Boolean = balanceEstimator.isModeALatchedForTest()
     internal fun isBalanceModeBLatchedForTest(): Boolean = balanceEstimator.isModeBLatchedForTest()
     internal fun isBalanceModeBSymLatchedForTest(): Boolean = balanceEstimator.isModeBSymLatchedForTest()
@@ -382,9 +387,10 @@ class SmartphoneRunningDynamicsEstimator(
                 if (computeEffectiveCadenceSpm(stepMs) < Dsp.WALKING_CADENCE_CUTOFF_SPM) {
                     suppressOutputsOnly()
                 } else {
+                    updateCarriageRigidityEma(prevStepPeakSampleIdx, peakIdx)
                     Dsp.integrateVerticalOscillationCm(
                         historyDynMps2, historyTsMs, scratchVel, scratchPos,
-                        totalPushed, prevStepPeakSampleIdx, peakIdx
+                        totalPushed, prevStepPeakSampleIdx, peakIdx, hiRatioEma
                     )?.let(::publishRollingVo)
                 }
             }
@@ -404,15 +410,28 @@ class SmartphoneRunningDynamicsEstimator(
             suppressOutputsOnly()
         } else if (latestVerticalOscillationCm != null) {
             val approxStepSamples = (stepIntervalMs / Dsp.GRID_STEP_MS).toInt()
+            val whipWeight = Dsp.computeWhipRegimeWeight(hiRatioEma)
             if (Dsp.detectStanceDuration(
                     historyStanceMps2, historyTsMs, totalPushed, peakIdx, approxStepSamples,
-                    stanceResult, balanceStanceResult
+                    stanceResult, balanceStanceResult, stepIntervalMs.toDouble(), whipWeight
                 )
             ) {
                 publishRollingGct(stanceResult.gctMs)
                 evaluateAndPublishGctBalance(historyTsMs[peakIdx % Dsp.HISTORY_CAPACITY])
             }
         }
+    }
+
+    private fun updateCarriageRigidityEma(startIdx: Int, endIdx: Int) {
+        val count = endIdx - startIdx + 1
+        if (count !in Dsp.MIN_STEP_SAMPLES..Dsp.MAX_STEP_SAMPLES ||
+            totalPushed - startIdx >= Dsp.HISTORY_CAPACITY
+        ) return
+        val stepHiRatio = Dsp.computeStepHarmonicRatio(historyDynMps2, startIdx, count)
+        if (!stepHiRatio.isFinite()) return
+        hiRatioCount++
+        val alpha = 1.0 / min(hiRatioCount, Dsp.CARRIAGE_HIRATIO_EMA_MAX_STEPS)
+        hiRatioEma = (1.0 - alpha) * hiRatioEma + alpha * min(Dsp.CARRIAGE_HIRATIO_CLAMP_MAX, stepHiRatio)
     }
 
     private fun computeEffectiveCadenceSpm(stepIntervalMs: Long): Double {
@@ -482,6 +501,8 @@ class SmartphoneRunningDynamicsEstimator(
     private fun suppressOutputsOnly() {
         val hadVo = latestVerticalOscillationCm != null
         val hadGct = latestGroundContactTimeMs != null
+        hiRatioEma = 0.0
+        hiRatioCount = 0
         voWindow.clear(); latestVerticalOscillationCm = null
         gctWindow.clear(); latestGroundContactTimeMs = null
         suppressBalanceOnly()

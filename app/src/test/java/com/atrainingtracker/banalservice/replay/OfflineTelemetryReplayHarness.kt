@@ -1371,7 +1371,8 @@ object OfflineTelemetryReplayHarness {
             val sourceOrder = sIdx + 1
             for (i in session.rows.indices) {
                 val r = session.rows[i]
-                val tRelMs = max(0L, r.elapsedMs - firstMs)
+                // When phoneRows exist, Polar elapsedMs is already workout-relative; subtracting firstMs shifts late-connecting BLE straps!
+                val tRelMs = if (phoneRows.isEmpty()) max(0L, r.elapsedMs - firstMs) else max(0L, r.elapsedMs)
                 val rowIsVerity = when {
                     r.deviceId.isNotEmpty() -> deviceVerityLookup[r.deviceId]
                         ?: if (gyroDeviceIds.contains(r.deviceId)) true
@@ -1392,7 +1393,7 @@ object OfflineTelemetryReplayHarness {
     private fun isVerityModel(sensorModel: String, gyroRateHz: Int): Boolean {
         val lower = sensorModel.lowercase()
         return when {
-            lower.contains("verity") || lower.contains("sense") || lower.contains("oh1") -> true
+            lower.contains("verity") || lower.contains("sense") || lower.contains("oh1") || lower.contains("inw4j") -> true
             lower.contains("h10") -> false
             else -> gyroRateHz > 0
         }

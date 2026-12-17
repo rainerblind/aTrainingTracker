@@ -64,6 +64,12 @@ internal object SmartphoneRunningDynamicsDsp {
     const val ROTVEC_DC_EXIT_REL_ERR = 0.18
     const val VO_HARMONIC_EXCESS_THRESHOLD = 0.60
     const val VO_WHIP_DAMPING_GAIN = 0.90
+    const val VO_CARRIAGE_WHIP_DAMPING_GAIN = 0.94
+    const val VO_PELVIS_TO_STERNUM_GAIN = 1.070
+    const val CARRIAGE_HIRATIO_CLAMP_MAX = 1.35
+    const val CARRIAGE_HIRATIO_EMA_MAX_STEPS = 150
+    const val CARRIAGE_WHIP_ENTER_LOW = 0.72
+    const val CARRIAGE_WHIP_ENTER_HIGH = 0.84
     const val VO_F1_RMS_FLOOR_MPS2 = 1.0
     const val SQRT2 = 1.4142135623730951
     const val TWO_PI = 2.0 * PI
@@ -105,9 +111,9 @@ internal object SmartphoneRunningDynamicsDsp {
     const val STANCE_MIN_FLOOR_MARGIN_FRACTION = 0.060
     const val STANCE_PEAK_CLEARANCE_MPS2 = 0.5
     const val STANCE_IMPULSE_FLIGHT_SCALE = 0.84
-    const val STANCE_IMPULSE_WHIP_GAIN = 1.06
-    const val STANCE_IMPULSE_SKID_WEIGHT = 0.95
-    const val STANCE_IMPULSE_LIFT_WEIGHT = 0.42
+    const val STANCE_IMPULSE_WHIP_DIVISOR_EXCESS = 0.53
+    const val STANCE_IMPULSE_GIBBS_GAIN = 0.80
+    const val STANCE_IMPULSE_GIBBS_CAP_MPS2 = 1.0
     const val MIN_VALID_GCT_MS = 140.0
     const val MAX_VALID_GCT_MS = 400.0
     const val SMOOTH_WINDOW_STEPS = 6
@@ -184,10 +190,10 @@ internal object SmartphoneRunningDynamicsDsp {
         }
     }
 
-    /** Damps higher-harmonic elastic belt whip using exact single-period `n = count - 1` DFT (`REQ-FIL-079.2`). */
-    fun dampElasticBeltWhipVo(historyDynMps2: DoubleArray, startIdx: Int, count: Int, rawVoCm: Double): Double {
+    /** Exact single-period (`n = count - 1`) higher-harmonic RMS ratio `hiRatio` (`REQ-FIL-079.2`). */
+    fun computeStepHarmonicRatio(historyDynMps2: DoubleArray, startIdx: Int, count: Int): Double {
         val n = count - 1
-        if (n < MIN_STEP_SAMPLES - 1) return rawVoCm
+        if (n < MIN_STEP_SAMPLES - 1) return Double.NaN
         var sumN = 0.0
         for (k in 0 until n) sumN += historyDynMps2[(startIdx + k) % HISTORY_CAPACITY]
         val meanN = sumN / n
@@ -201,7 +207,28 @@ internal object SmartphoneRunningDynamicsDsp {
         }
         val rms = sqrt(sumSq * invN)
         val f1Rms = (2.0 * invN * sqrt(re * re + im * im)) / SQRT2
-        val hiRatio = sqrt(max(0.0, rms * rms - f1Rms * f1Rms)) / max(VO_F1_RMS_FLOOR_MPS2, f1Rms)
+        return sqrt(max(0.0, rms * rms - f1Rms * f1Rms)) / max(VO_F1_RMS_FLOOR_MPS2, f1Rms)
+    }
+
+    /** Continuous `C^0` carriage-whip weight `[0.0, 1.0]` over `hiRatioEma in [0.72, 0.84]` (`REQ-FIL-079.2`). */
+    fun computeWhipRegimeWeight(hiRatioEma: Double): Double = when {
+        !hiRatioEma.isFinite() || hiRatioEma <= CARRIAGE_WHIP_ENTER_LOW -> 0.0
+        hiRatioEma >= CARRIAGE_WHIP_ENTER_HIGH -> 1.0
+        else -> (hiRatioEma - CARRIAGE_WHIP_ENTER_LOW) / (CARRIAGE_WHIP_ENTER_HIGH - CARRIAGE_WHIP_ENTER_LOW)
+    }
+
+    /** Blends rigid pelvis-to-sternum `+7.0%` calibration with loose-pocket harmonic whip damping (`REQ-FIL-079.2`). */
+    fun calibrateWaistVoCm(rawVoCm: Double, stepHiRatio: Double, hiRatioEma: Double): Double {
+        if (!rawVoCm.isFinite() || !stepHiRatio.isFinite()) return Double.NaN
+        val w = computeWhipRegimeWeight(hiRatioEma)
+        val excess = max(0.0, stepHiRatio - VO_HARMONIC_EXCESS_THRESHOLD)
+        return (1.0 - w) * (rawVoCm * VO_PELVIS_TO_STERNUM_GAIN) +
+            w * (rawVoCm / (1.0 + VO_CARRIAGE_WHIP_DAMPING_GAIN * excess))
+    }
+
+    /** Damps higher-harmonic elastic belt whip using exact single-period `n = count - 1` DFT (`REQ-FIL-079.2`). */
+    fun dampElasticBeltWhipVo(historyDynMps2: DoubleArray, startIdx: Int, count: Int, rawVoCm: Double): Double {
+        val hiRatio = computeStepHarmonicRatio(historyDynMps2, startIdx, count)
         return if (!hiRatio.isFinite() || hiRatio <= VO_HARMONIC_EXCESS_THRESHOLD) rawVoCm
         else rawVoCm / (1.0 + VO_WHIP_DAMPING_GAIN * (hiRatio - VO_HARMONIC_EXCESS_THRESHOLD))
     }
@@ -217,7 +244,7 @@ internal object SmartphoneRunningDynamicsDsp {
     @Suppress("LongParameterList", "ReturnCount")
     fun integrateVerticalOscillationCm(
         historyDynMps2: DoubleArray, historyTsMs: LongArray, scratchVel: DoubleArray, scratchPos: DoubleArray,
-        totalPushed: Int, startIdx: Int, endIdx: Int
+        totalPushed: Int, startIdx: Int, endIdx: Int, hiRatioEma: Double = Double.NaN
     ): Double? {
         val count = endIdx - startIdx + 1
         if (count < MIN_STEP_SAMPLES || count > MAX_STEP_SAMPLES || totalPushed - startIdx >= HISTORY_CAPACITY) {
@@ -241,8 +268,13 @@ internal object SmartphoneRunningDynamicsDsp {
         for (k in 1 until count) scratchPos[k] = scratchPos[k - 1] + HALF * (scratchVel[k - 1] + scratchVel[k]) * dt
         val rawVoCm = detrendedRange(scratchPos, count) * CM_PER_METER
         if (!rawVoCm.isFinite() || rawVoCm !in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM) return null
-        val dampedVoCm = dampElasticBeltWhipVo(historyDynMps2, startIdx, count, rawVoCm)
-        return dampedVoCm.takeIf { it.isFinite() && it in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM }
+        val calibratedVoCm = if (hiRatioEma.isFinite()) {
+            val stepHiRatio = computeStepHarmonicRatio(historyDynMps2, startIdx, count)
+            if (stepHiRatio.isFinite()) calibrateWaistVoCm(rawVoCm, stepHiRatio, hiRatioEma) else rawVoCm
+        } else {
+            dampElasticBeltWhipVo(historyDynMps2, startIdx, count, rawVoCm)
+        }
+        return calibratedVoCm.takeIf { it.isFinite() && it in RAW_VO_SANITY_MIN_CM..RAW_VO_SANITY_MAX_CM }
     }
 
     /** Zero-allocation mutable holder populated by [detectStanceDuration] (`REQ-FIL-080.1`, `REQ-FIL-089.1`). */
@@ -270,18 +302,22 @@ internal object SmartphoneRunningDynamicsDsp {
         return max(minReachable, min(STANCE_PHYSICAL_FLOOR_FRACTION * effFloor, maxReachable))
     }
 
-    /** Cavagna positive-impulse GCT `T_step - k * I_+ / g_whip` (`ms`, floor- & skirt-invariant, `REQ-FIL-087.1`). */
+    /** Cavagna positive-impulse GCT `T_step - (k / whipDiv) * I_+ / g_eff` (`ms`, `REQ-FIL-087.1`). */
     @Suppress("LongParameterList", "ReturnCount")
     fun computeImpulseFlightGctMs(
-        stance: DoubleArray, peakIdx: Int, leftBound: Int, rightBound: Int, stepIntervalMs: Double, floor: Double
+        stance: DoubleArray, peakIdx: Int, leftBound: Int, rightBound: Int,
+        stepIntervalMs: Double, floor: Double, whipRegimeWeight: Double = 0.0
     ): Double {
         val valid = stepIntervalMs.isFinite() && floor.isFinite() && stepIntervalMs > 0.0
         if (!valid || leftBound < 0 || peakIdx !in leftBound..rightBound) return Double.NaN
         val impulseMps = integratePositiveStanceImpulse(stance, peakIdx, leftBound, rightBound)
         if (!impulseMps.isFinite()) return Double.NaN
-        val gWhip = GRAVITY_MPS2 + STANCE_IMPULSE_WHIP_GAIN * max(0.0, -floor - GRAVITY_MPS2)
-        val gctMs = stepIntervalMs - STANCE_IMPULSE_FLIGHT_SCALE * MILLIS_PER_SEC * (impulseMps / gWhip)
-        return if (gctMs.isFinite()) gctMs.coerceAtLeast(MIN_VALID_GCT_MS) else Double.NaN
+        val w = if (whipRegimeWeight.isFinite()) whipRegimeWeight.coerceIn(0.0, 1.0) else 0.0
+        val whipDiv = 1.0 + w * STANCE_IMPULSE_WHIP_DIVISOR_EXCESS
+        val gibbs = min(STANCE_IMPULSE_GIBBS_CAP_MPS2, STANCE_IMPULSE_GIBBS_GAIN * max(0.0, -floor - GRAVITY_MPS2))
+        val gEff = GRAVITY_MPS2 + (1.0 - w) * gibbs
+        val gctMs = stepIntervalMs - (STANCE_IMPULSE_FLIGHT_SCALE / whipDiv) * MILLIS_PER_SEC * (impulseMps / gEff)
+        return if (gctMs.isFinite()) gctMs else Double.NaN
     }
 
     private fun integratePositiveStanceImpulse(
@@ -299,12 +335,14 @@ internal object SmartphoneRunningDynamicsDsp {
         return impulseMps
     }
 
-    /** Computes fused `-g`/impulse GCT (`ms`) & optional `0.12`-relative [outBalanceResult] (`REQ-FIL-087.1`). */
+    /** Exact-period Cavagna impulse GCT (`ms`) & optional `0.12`-relative [outBalanceResult] (`REQ-FIL-087.1`). */
     @Suppress("LongParameterList", "ReturnCount")
     fun detectStanceDuration(
         historyStanceMps2: DoubleArray, historyTsMs: LongArray, totalPushed: Int,
         bpPeakIdx: Int, approxStepSamples: Int, outResult: StanceDetectionResult,
-        outBalanceResult: StanceDetectionResult? = null
+        outBalanceResult: StanceDetectionResult? = null,
+        stepIntervalMs: Double = approxStepSamples * GRID_STEP_MS.toDouble(),
+        whipRegimeWeight: Double = 0.0
     ): Boolean {
         outResult.clear(); outBalanceResult?.clear()
         val halfSpan = (approxStepSamples / 2).coerceIn(MIN_HALF_SPAN_SAMPLES, MAX_HALF_SPAN_SAMPLES)
@@ -321,22 +359,21 @@ internal object SmartphoneRunningDynamicsDsp {
         if (!inputsFinite || amplitude < MIN_STANCE_AMPLITUDE_MPS2) return false
         val thr = computeStanceBoundaryThreshold(aPeak, floor)
         val ok = populateCrossing(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, thr, outResult)
-        if (ok) {
-            val stepMs = approxStepSamples * GRID_STEP_MS.toDouble()
-            val impGct = computeImpulseFlightGctMs(historyStanceMps2, peakIdx, leftBound, rightBound, stepMs, floor)
-            val w = if (impGct < outResult.gctMs) STANCE_IMPULSE_SKID_WEIGHT else STANCE_IMPULSE_LIFT_WEIGHT
-            val fused = w * impGct + (1.0 - w) * outResult.gctMs
-            if (fused.isFinite() && fused in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) outResult.gctMs = fused
-            val midThr = floor + STANCE_MID_FLANK_FRACTION * amplitude
-            val midMs = computeMidFlankWidthMs(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, midThr)
-            outResult.peakMps2 = aPeak; outResult.amplitudeMps2 = amplitude; outResult.midFlankGctMs = midMs
-            outBalanceResult?.let {
-                populateBalanceStanceResult(
-                    historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, floor, aPeak, amplitude, midMs, it
-                )
-            }
+        if (!ok) return false
+        val impGct = computeImpulseFlightGctMs(
+            historyStanceMps2, peakIdx, leftBound, rightBound, stepIntervalMs, floor, whipRegimeWeight
+        )
+        if (!impGct.isFinite() || impGct !in MIN_VALID_GCT_MS..MAX_VALID_GCT_MS) { outResult.clear(); return false }
+        outResult.gctMs = impGct
+        val midThr = floor + STANCE_MID_FLANK_FRACTION * amplitude
+        val midMs = computeMidFlankWidthMs(historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, midThr)
+        outResult.peakMps2 = aPeak; outResult.amplitudeMps2 = amplitude; outResult.midFlankGctMs = midMs
+        outBalanceResult?.let {
+            populateBalanceStanceResult(
+                historyStanceMps2, historyTsMs, peakIdx, leftBound, rightBound, floor, aPeak, amplitude, midMs, it
+            )
         }
-        return ok
+        return true
     }
 
     @Suppress("LongParameterList")
