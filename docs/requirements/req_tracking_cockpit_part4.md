@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.29  
+**Version**: 1.0.32  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 12
+**Total Requirements**: 13
 
 ---
 
@@ -294,6 +294,31 @@
 
 ---
 
+### REQ-FIL-092: Post-Pause Altitude Ring-Buffer Reset, Warm-Up Slope Gating & Single-Sample Barometric Glitch Rejection (`ATT-10650`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-FIL-092`
+- **System Requirement(s)**: `SYSREQ-TRK-003`, `SYSREQ-TRK-008` — Eliminates post-pause slope spikes and isolated single-sample barometric excursions in `VerticalSpeedAndSlopeDevice` while preserving existing `REQ-FIL-012` and `REQ-FIL-024` VAM/slope/calibration invariants and introducing zero new external HAL, RF, or UI interfaces.
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit
+- **Implementation**: `VerticalSpeedAndSlopeDevice.java`, `BarometricAltitudeFilter.kt`, `BANALService.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Following a `235 s` auto-pause in workout `2026-12-17_060455`, stale pre-pause descending altitude samples in the `15 s` regression ring buffer combined with `0.0 m/s` pause zeros in the `21 s` speed moving average to produce a `-38%` slope spike upon resume, while isolated `+20 m` single-sample barometric glitches entered the regression buffer unrejected (`ATT-10650`, Epic `ATT-166`).
+- **Description**:
+  1. *Pause-to-Resume History, Filter & Slope Reset (`REQ-FIL-092.1`)*: Across any transition from paused or auto-paused tracking back to active tracking, the vertical speed and slope calculator SHALL clear its `15 s` altitude regression history, reset its baseline super-filtered altitude reference and moving-average speed filter, re-seed its moving-average altitude filters from the current finite altitude sample when available, and emit a neutral `0%` slope and `0 m/h` vertical speed baseline so pre-pause elevation trends and stationary pause zeros do not carry over into post-resume calculations.
+  2. *Post-Resume Slope Warm-Up Gate & Physical Grade Bounds (`REQ-FIL-092.2`)*: Following a pause-to-resume transition, the vertical speed and slope calculator SHALL suppress live slope grade updates until at least `5` post-resume moving samples above the configured minimum speed threshold have accumulated while clamping all finite computed slope grades to physical terrain bounds of `[-35, 35]%`.
+  3. *Isolated Single-Sample Vertical Spike Rejection (`REQ-FIL-092.3`)*: During active 1-Hz vertical metrics computation, the vertical speed and slope calculator SHALL reject isolated single-sample altitude jumps exceeding the speed-coupled physical vertical slew limit (`max(1.2 m/s, 0.25 * speedMps)`) by holding the prior accepted altitude and suppressing ascent/descent accumulation for that uncorroborated tick, while accepting genuine consecutive vertical motion and preserving `>= 15.0 m` source-switch or re-anchor step reseeding.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new regression `REQ-FIL-092` hardening `VerticalSpeedAndSlopeDevice` under `REQ-FIL-012` and `REQ-FIL-024`.
+  - **Historical Origin & Commit Trace**: `ATT-1621` / `ATT-1738` / `ATT-5373` (`REQ-FIL-012`), `ATT-8707` (`REQ-FIL-024`).
+  - **Root Reason for Existing Formulation**: `REQ-FIL-012` and `REQ-FIL-024` addressed standstill source switches and barometric calibration broadcasts (`ALTITUDE_CORRECTION_INTENT`) but left pause/resume filter clearing, post-resume moving-sample warm-up gating, and single-sample altitude spike rejection unspecified.
+  - **Preservation of Core Invariants**: Preserves `N = 15` linear regression VAM, `[0.5, 1.2)` low-speed and `> 20.0 m` GPS accuracy deadbands, `[-3000, 3000] m/h` VAM clamping, `>= 15.0 m` non-baro same-device step reseeding, active-baro/ATT_FUSED `ALTITUDE_CORRECTION_INTENT` shift parity, and `onAccumulatorsReset()`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* workout `2026-12-17_060455` pre-pause descent (`-643 m/h`) followed by a `235 s` auto-pause (`0.0 m/s` in `cSpeedFilter`) and resume at `1.92..2.92 m/s` over flat terrain (`442.53..442.15 m`), *When* processed across pause/resume, *Then* `mAltitudeHistory` and `cSpeedFilter` clear, `SLOPE` suppresses during the first `4` moving ticks, and `SLOPE` remains bounded near `-1%..+2%` with zero `-38%` spike.
+  - *Given* steady stationary or moving altitude telemetry (`442.0 m`) interrupted by a single-sample `+20.0 m` or `-10.0 m` barometric/altitude excursion followed by return to baseline, *When* processed by `calculateMetrics()`, *Then* the isolated outlier is rejected, `SLOPE` and `VERTICAL_SPEED` remain unaffected, and `ASCENT`/`DESCENT` record `0.0 m` phantom gain/loss.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -328,3 +353,6 @@
 | `1.0.27` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Promoted `REQ-TRK-106` (`.1`–`.6`) to `[Verified]` after Stage 4–5 implementation (`LiveSegmentsRepository.kt` `591/600` LoC, `TimeFormatter.kt` `117/125` LoC, incl. all 6 Gate 3 `ATT-10620` hardening notes), `137/137 PASS` across 23 Tier-1 unit/contract suites (`8` `@Tst("TST-TRK-106.*")` methods), `:app:detekt` (`0`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10249_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10249/`; `N/A - 0 string changes`). |
 | `1.0.28` | 2026-12-16 | Lane 3 Author (`ATT-10630`, `--as agent1`) | `ATT-10630` | Added `[Planned]` `REQ-FIL-091` (`.1`–`.4`, linked to `TST-FIL-091` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, refining `REQ-FIL-070.1`–`.3`) for live `ATT Fused` GNSS-corroborated `>= 1.0 s` braking-stop wheel-plateau clamping, post-GNSS upper-bound ordering, ERTS whole-run `atEnd` zeroing & pre-stop braking-ramp wheel-distance conservation, and `>= 4`-sample sustained-dismount gating (`Rule 8.7`: zero net-new production filenames; `N/A - 0 string changes`). |
 | `1.0.29` | 2026-12-17 | Lane 2 Author (`ATT-10630`, `--as agent1`) | `ATT-10630` | Promoted `REQ-FIL-091` (`.1`–`.4`) to `[Verified]` after Stage 4–5 implementation (`WheelSpeedFreshnessTracker.kt` `360/800`, `ErtsWheelSpeedSanitizer.kt` `305/800`, `AttFusedHorizontalController.kt` `1,054/1,500`, `ExtendedRtsOdometrySmoother.kt` `1,338/1,345`, `OfflineTelemetryReplayHarness.kt` `1,455/1,460` LoC), `433/433` Android unit/replay/contract PASS across `42` suites + `25/25` Python governance PASS (`2026-12-16_060629`: live `DISTANCE_m_att_fused = 1,922.65 m` [`+0.35%` vs `1,916.0 m`, fixed from `1,940.81 m`], ERTS `DISTANCE_m = 1,924.05 m` [`+0.42%`, fixed from `1,949.98 m`]; `#31`: `live = 1,926.9 m`, `erts = 1,981.1 m`; `#38`: `live = 1,934.0 m`, `erts = 1,974.3 m`; steady+tunnel `<= 0.3%`), SWE.3 `fusion_ekf.md` (`v1.0.53`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10630_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10630/`; `N/A - 0 string changes`). |
+| `1.0.30` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Added `[Planned]` `REQ-FIL-092` (`.1`–`.3`, linked to `TST-FIL-092` and `SYSREQ-TRK-003`, `SYSREQ-TRK-008`, hardening `VerticalSpeedAndSlopeDevice` under `REQ-FIL-012` & `REQ-FIL-024`) for post-pause ring-buffer/filter reset, `5`-sample post-resume moving slope warm-up gate & `[-35, 35]%` grade bounds, and isolated single-sample barometric spike rejection (`N/A - 0 string changes`). |
+| `1.0.31` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Promoted `REQ-FIL-092` (`.1`–`.3`, symmetric with `TST-FIL-092` `v1.0.37`) to `[Verified]` after Stage 4–5 implementation (`VerticalSpeedAndSlopeDevice.java` `742/1,500` LoC), Tier-1 targeted unit & contract verification (`VerticalSpeedAndSlopeDeviceTest`, `ScheduledMetricsDeviceHardeningTest`, `DataStoreHotPathContractTest`), `:app:detekt` (`0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10650/` (`N/A - 0 string changes`). |
+| `1.0.32` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Stage 6 Bounce 1/5 heal: shifted `mLastHistoryAltitude` and `mPendingGlitchAltitude` alongside `mAltitudeHistory[]` inside `mAltitudeCorrectionReceiver.onReceive()` and strengthened `VerticalSpeedAndSlopeDeviceTest` post-calibration `slopeSensor`/`verticalSpeedSensor` assertions (`TST-FIL-092` `v1.0.38`). |

@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.35  
+**Version**: 1.0.38  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 13
+**Total Tests**: 14
 
 ---
 
@@ -274,6 +274,21 @@
 
 ---
 
+### TST-FIL-092: **VerticalSpeedAndSlopeDevice Post-Pause Ring-Buffer Reset, Warm-Up Slope Gating & Single-Sample Spike Rejection Suite (`ATT-10650`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10650` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit
+- **Requirement(s)**: `REQ-FIL-092` (`REQ-FIL-092.1`–`REQ-FIL-092.3`)
+- **Component**: `VerticalSpeedAndSlopeDevice.java`, `VerticalSpeedAndSlopeDeviceTest.kt`
+- **Test Methods (`@Tst("TST-FIL-092.*")`)**:
+  - `VerticalSpeedAndSlopeDeviceTest#testBakeryAutoPauseResumeSequence_2026_12_17_060455_clearsHistoryAndPreventsMinus38SlopeSpike_tstFil092_1`
+  - `VerticalSpeedAndSlopeDeviceTest#testManualPauseAndTrackingStateBroadcastResume_resetsRingBufferAndGatesSlopeWarmup_tstFil092_2`
+  - `VerticalSpeedAndSlopeDeviceTest#testIsolatedSingleSampleAltitudeGlitch_rejectedDuringStationaryAndMovingTicks_tstFil092_3`
+- **Test Description**:
+  1. *`2026-12-17_060455` Bakery Auto-Pause Resume Regression (`TST-FIL-092.1` — `VerticalSpeedAndSlopeDeviceTest`)*: Replicate pre-pause descent (`-643 m/h`, `alt = 442.64 m`), `235 s` auto-pause (`isAutoPaused() == true`) filling real `21 s` `TimedMovingAverageFilter` `cSpeedFilter` with `0.0 m/s` and injecting the `t = 431.21 s` `+20 m` barometer glitch, followed by resume (`spd = 1.92..2.92 m/s`, `alt = 442.53..442.15 m`); assert `mAltitudeHistory` and `cSpeedFilter` clear, `SLOPE` holds `0%` during the initial `4` post-resume moving ticks, and `SLOPE` stays bounded within `[-5, +5]%` with zero `-38%` spike and zero phantom pause ascent/descent.
+  2. *Manual Pause & `TRACKING_STATE_CHANGED` Broadcast Resume + `[-35, 35]%` Grade Bounds (`TST-FIL-092.2` — `VerticalSpeedAndSlopeDeviceTest`)*: Verify both manual pause (`isPaused() == true`) and rapid `TRACKING_STATE_CHANGED` pause/resume transitions reset `mAltitudeHistoryCount == 0`, reseed `cSpeedFilter`, suppress slope emission for `4` moving ticks (`< 5`), resume slope publication on the `5th` moving tick, and clamp extreme finite slope outputs strictly to `[-35, 35]%`.
+  3. *Isolated Single-Sample Barometric/Altitude Spike Rejection & Sustained Motion Preservation (`TST-FIL-092.3` — `VerticalSpeedAndSlopeDeviceTest`)*: Inject isolated `+20.0 m` and `-10.0 m` single-sample altitude excursions during both stationary and moving (`2.5 m/s`) flat segments; assert `mAltitudeHistory`, `SLOPE`, `VERTICAL_SPEED`, `ASCENT`, and `DESCENT` remain uncorrupted (`0.0 m` phantom gain/loss), while `2+` consecutive steep climb samples and `>= 15.0 m` non-baro source/anchor step reseeds continue working cleanly (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -314,3 +329,6 @@
 | `1.0.33` | 2026-12-17 | Lane 2 Author (`ATT-10606`, `--as agent1`) | `ATT-10606` | Gate 3 (`ATT-10645`) Rev 1 alignment on `[Planned]` `TST-CON-078.1`/`.2`/`.4`/`.5`: added byte-0-primary `0x04`/`0x06` write-kind isolation & timeout FIFO self-healing, stale-policy echo suppression & atomic combined DataStore save race immunity, same-instance reconnect dedup reset, `persistedIdentity` live-rename stability & ANT+ exclusion, and harmonized `RadarHardwareThreatFlashCard` / `EditDeviceDialog <= 1,420` / `TuningPreferencesDataStore <= 2,330` citations. |
 | `1.0.34` | 2026-12-17 | Lane 1 Author (`ATT-10606`, `--as agent1`) | `ATT-10606` | Promoted `TST-CON-078` (`.1`–`.5`, symmetric with `REQ-CON-077` `v1.0.243`, grounded `RearVueSystemSettingsSession.kt` and `TuningPreferencesDataStoreRadarLightControlModeTest`) to `[Verified]` with `6/6` passing `@Tst("TST-CON-078.*")` methods (`184/184 PASS` across 9 targeted suites: `BTLERadarDeviceTest 78/78`, `RadarLightControllerTest 48/48`, `SmartRadarLightEngineTest 11/11`, `EditDeviceDialogRadarLightTest 9/9`, `EditDeviceDialogDraftLocaleRotationTest 4/4`, `RadarLightQuickSwitchSheetTest 13/13`, `TuningPreferencesDataStoreRadarLightControlModeTest 6/6`, `TranslationParityTest 12/12`, `DetailedDesignParityContractTest 3/3`; plus `tools/test_ble_radar_simulator.py 13/13 PASS`), `Rule 8.5` 3 optimized DE Light/Dark/AMOLED PNGs inspected via `read_file`, live `emulator-5554` smoke test, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10606/`). |
 | `1.0.35` | 2026-12-17 | Lane 1 Author (`ATT-10606`, `--as agent1`) | `ATT-10606` | Stage 6 Bounce 1/5 heal: wired `RadarLightController.onHardwareThreatFlashWriteFailed(this)` from `BTLERadarDevice.onCharacteristicWriteCompleted()` with async `0x04` retry-latch regression coverage (`BTLERadarDeviceTest`, `RadarLightControllerTest`), replaced dead `TextLayoutResult` stub with real `SemanticsActions.GetTextLayoutResult` checks + dedicated `nl-rNL-w360dp` `"Nachtknipperen"` / `"Dagknipperen"` Compose test (`7/7` `@Tst("TST-CON-078.*")`), cleared `UnconfinedTestDispatcher` opt-in warnings, and removed dead `SYSTEM_SETTINGS_QUERY_TIMEOUT_MS` / `prepareQuery()`. |
+| `1.0.36` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Added `[Planned]` `TST-FIL-092` (`.1`–`.3`, symmetric with `REQ-FIL-092` `v1.0.30`, `3` planned `@Tst("TST-FIL-092.*")` test methods + existing `VerticalSpeedAndSlopeDeviceTest` & contract suites) covering `2026-12-17_060455` bakery auto-pause resume, manual pause & broadcast resume warm-up gating, `[-35, 35]%` clamping, and isolated single-sample barometric spike rejection (`N/A - 0 string changes`). |
+| `1.0.37` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Promoted `TST-FIL-092` (`.1`–`.3`, symmetric with `REQ-FIL-092` `v1.0.31`) to `[Verified]` with `3` passing `@Tst("TST-FIL-092.*")` methods (`VerticalSpeedAndSlopeDeviceTest` + `ScheduledMetricsDeviceHardeningTest` + `DataStoreHotPathContractTest` PASS, `:app:detekt` `0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10650/` (`N/A - 0 string changes`). |
+| `1.0.38` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Stage 6 Bounce 1/5 heal: strengthened `VerticalSpeedAndSlopeDeviceTest` post-`ALTITUDE_CORRECTION_INTENT` (`+8.0 m`, `+25.0 m`, `+30.0 m`) ticks to assert `slopeSensor == 0` & `verticalSpeedSensor == 0` cleanly alongside `mLastHistoryAltitude`/`mPendingGlitchAltitude` shift parity (`REQ-FIL-092` `v1.0.32`). |
