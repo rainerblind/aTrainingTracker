@@ -78,7 +78,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.layout
@@ -580,18 +580,27 @@ private fun RadarSmartOverlayMarkerByStyle(
     }
 }
 
+/**
+ * Animated vertical/horizontal kinematics state shared across Smart Overlay marker composables so
+ * position and decoupled log-derivative scale curves stay frame-locked without composition-phase
+ * snapshot writes (`ATT-10607`).
+ */
+internal class SmartOverlayMarkerMotionState(
+    val normalizedY: Float,
+    val maxRangeMeters: Float,
+    val animatedFractionState: State<Float>,
+    val animatedHorizontalFractionState: State<Float>,
+    val exitProgressState: State<Float>?
+)
+
 @Composable
-internal fun rememberSmartOverlayMarkerPlacementModifier(
+internal fun rememberSmartOverlayMarkerMotionState(
     target: RadarTarget,
     maxRangeMeters: Float,
-    has2DLateralData: Boolean,
-    preferredEdgeSide: RadarEdgeSide,
     trafficOrientation: RadarTrafficOrientation,
-    usableWidthPx: Float,
-    usableHeightPx: Float,
     labelPrefix: String = "smartOverlayTarget",
     exitProgressState: State<Float>? = null
-): Modifier {
+): SmartOverlayMarkerMotionState {
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
     val animatedFractionState = animateFloatAsState(
         targetValue = normalizedY,
@@ -606,48 +615,77 @@ internal fun rememberSmartOverlayMarkerPlacementModifier(
         animationSpec = tween(RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS, easing = FastOutSlowInEasing),
         label = "${labelPrefix}_${target.targetId}_x"
     )
+    return SmartOverlayMarkerMotionState(
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        animatedFractionState = animatedFractionState,
+        animatedHorizontalFractionState = animatedHorizontalFractionState,
+        exitProgressState = exitProgressState
+    )
+}
+
+/**
+ * Scales a composable's visual layer around [TransformOrigin.Center] while reporting exact scaled
+ * layout bounds to its parent (`ATT-10607`, `REQ-TRK-098.2`), preventing empty vertical gaps above
+ * shrunk silhouettes and keeping 60 fps animation reads strictly in layout/draw phases.
+ */
+internal fun Modifier.scaledGraphicsLayout(
+    scaleProvider: () -> Float
+): Modifier = this.layout { measurable, constraints ->
+    val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+    val rawScale = scaleProvider()
+    val scale = if (rawScale.isFinite() && rawScale > 0f) rawScale else 1.0f
+    val scaledWidth = (placeable.width * scale).roundToInt().coerceAtLeast(1)
+    val scaledHeight = (placeable.height * scale).roundToInt().coerceAtLeast(1)
+    layout(scaledWidth, scaledHeight) {
+        val dx = ((scaledWidth - placeable.width) * 0.5f).roundToInt()
+        val dy = ((scaledHeight - placeable.height) * 0.5f).roundToInt()
+        placeable.placeWithLayer(dx, dy) {
+            scaleX = scale
+            scaleY = scale
+            transformOrigin = TransformOrigin.Center
+        }
+    }
+}
+
+@Composable
+internal fun rememberSmartOverlayMarkerPlacementModifier(
+    motionState: SmartOverlayMarkerMotionState,
+    has2DLateralData: Boolean,
+    preferredEdgeSide: RadarEdgeSide,
+    usableWidthPx: Float,
+    usableHeightPx: Float
+): Modifier {
     val edgeInsetPx = with(LocalDensity.current) { RadarOverlayMath.SMART_OVERLAY_1D_EDGE_INSET_DP.dp.toPx() }
-    return Modifier
-        .layout { measurable, constraints ->
-            val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
-            val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-            val exitProgress = exitProgressState?.value
-            val xFraction = clampRadarHorizontalFraction(animatedHorizontalFractionState.value)
-            val perspectiveScale = RadarOverlayMath.resolveSmartOverlayPerspectiveScale(
-                fraction, normalizedY, exitProgress
-            )
-            val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
-                horizontalFraction = xFraction,
-                has2DLateralData = has2DLateralData,
-                preferredEdgeSide = preferredEdgeSide,
-                usableWidthPx = usableWidthPx,
-                markerWidthPx = placeable.width,
-                perspectiveScale = perspectiveScale,
-                edgeInsetPx = edgeInsetPx
-            )
-            val yOffsetPx = RadarOverlayMath.resolveSmartOverlayYOffsetPx(
-                fraction, normalizedY, exitProgress, usableHeightPx, placeable.height
-            )
-            layout(placeable.width, placeable.height) {
-                placeable.placeRelative(xOffsetPx, yOffsetPx)
-            }
+    return Modifier.layout { measurable, constraints ->
+        val placeable = measurable.measure(constraints.copy(minWidth = 0, minHeight = 0))
+        val fraction = motionState.animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
+        val exitProgress = motionState.exitProgressState?.value
+        val xFraction = clampRadarHorizontalFraction(motionState.animatedHorizontalFractionState.value)
+        val xOffsetPx = RadarOverlayMath.calculateSmartOverlayHorizontalOffsetPx(
+            horizontalFraction = xFraction,
+            has2DLateralData = has2DLateralData,
+            preferredEdgeSide = preferredEdgeSide,
+            usableWidthPx = usableWidthPx,
+            markerWidthPx = placeable.width,
+            perspectiveScale = 1.0f,
+            edgeInsetPx = edgeInsetPx
+        )
+        val yOffsetPx = RadarOverlayMath.resolveSmartOverlayYOffsetPx(
+            fraction, motionState.normalizedY, exitProgress, usableHeightPx, placeable.height
+        )
+        layout(placeable.width, placeable.height) {
+            placeable.placeRelative(xOffsetPx, yOffsetPx)
         }
-        .graphicsLayer {
-            val fraction = animatedFractionState.value.let { if (it.isFinite()) it.coerceIn(0f, 1f) else 0f }
-            val perspectiveScale = RadarOverlayMath.resolveSmartOverlayPerspectiveScale(
-                fraction, normalizedY, exitProgressState?.value
-            )
-            scaleX = perspectiveScale
-            scaleY = perspectiveScale
-        }
+    }
 }
 
 /**
  * Touch-transparent, elevated, handlebar-legible stadium capsule marker for a single approaching
  * radar vehicle in Smart Overlay mode with neutral V1/V2 iconography, tabular distance readout,
  * 100% solid opaque threat fill, dual-rim framing, 1D Left/Right edge alignment vs. 2D lateral
- * positioning, logarithmic vertical mapping, `0 m` top anchor, and smooth pass-out exit
- * (`REQ-TRK-089`, `ATT-9815`, `ATT-10550`).
+ * positioning, logarithmic vertical mapping, derivative-proportional scaling (`0.72x..1.05x`),
+ * `0 m` top anchor, and smooth pass-out exit (`REQ-TRK-089`, `ATT-9815`, `ATT-10550`, `ATT-10607`).
  */
 @Composable
 private fun RadarFullScreenVehicleMarker(
@@ -671,26 +709,37 @@ private fun RadarFullScreenVehicleMarker(
         TTColor.RadarFullScreenFastContent
     }
     val capsuleShape = RoundedCornerShape(percent = 50)
-    val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
+    val motionState = rememberSmartOverlayMarkerMotionState(
         target = target,
         maxRangeMeters = maxRangeMeters,
-        has2DLateralData = has2DLateralData,
-        preferredEdgeSide = preferredEdgeSide,
         trafficOrientation = trafficOrientation,
-        usableWidthPx = usableWidthPx,
-        usableHeightPx = usableHeightPx,
         labelPrefix = "fullScreenTarget",
         exitProgressState = exitProgressState
+    )
+    val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
+        motionState = motionState,
+        has2DLateralData = has2DLateralData,
+        preferredEdgeSide = preferredEdgeSide,
+        usableWidthPx = usableWidthPx,
+        usableHeightPx = usableHeightPx
     )
 
     Box(
         modifier = placementModifier
-            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
-            .padding(2.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = "$vehicleDesc, $distanceLabel"
             }
             .testTag("RadarFullScreenMarker_${target.targetId}")
+            .scaledGraphicsLayout {
+                RadarOverlayMath.resolveCompactBadgeScale(
+                    animatedFraction = motionState.animatedFractionState.value,
+                    normalizedY = motionState.normalizedY,
+                    maxRangeMeters = motionState.maxRangeMeters,
+                    exitProgress = motionState.exitProgressState?.value
+                )
+            }
+            .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
+            .padding(2.dp)
     ) {
         RadarCompactBadgePill(
             spec = spec,

@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.16  
+**Version**: 1.0.17  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -173,6 +173,7 @@
 | P0 | `ATT-10247` | `0dd7f0e1` | 2026-12-16 | `severity-critical` · Fix SegmentsRepository destructive wipe on transient Strava errors, Main-thread init SQLite I/O, stream parse crashes & CancellationException leaks | `anthropic_upstream_outage` (probe `220b66c9-2964-4507-bfdd-d5754bcb28c3`, rev `0eb0bb72-f9f7-407e-b4c8-cd890b973bb6`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10250` | `29ea53b7` | 2026-12-16 | `severity-critical` · Fix LiveClimbsRepository NaN progress bypass, APPROACHING->FINISHED jump & StateFlow races, and WorkoutClimbIngestionCoordinator wrong DEM formula, stale name & OOM cleanup | `anthropic_upstream_outage` (probe `4d30cd17-de80-4609-a27f-79b60b201d99`, rev `79ef7223-4ef1-4bfe-8dbc-06b1af7b40aa`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10234` | `c65174b7` | 2026-12-16 | `severity-critical` · Fix Follow-Me camera infinite loop/NaN ANR, MapBounds/LapSegment/Heatmap Null-Island & antimeridian crashes, TrackOnMapAftermathViewModel state races & ui/map/ Bitmap/cache leaks | `anthropic_upstream_outage` (probe `4d30cd17-de80-4609-a27f-79b60b201d99`, rev `0de894c4-1130-4339-b359-4c9e037709cf`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P0 | `ATT-10249` | `d874d450` | 2026-12-17 | `severity-critical` · Fix LiveSegmentsRepository stale staticData/PR freeze, stationary 0.0 deg false approach, wall-clock drift, APPROACHING gate trap & 1-Hz FAR_FAR_AWAY churn | `anthropic_upstream_outage` (probe `e6685a22-d869-4c43-8ce2-9fbd39eede8c` / Opus `04c5925a-640a-4b98-be4c-e1fd75217bc8`, rev `6db7ef80-1589-4415-aa22-7f6f624ccc5f`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -196,3 +197,4 @@
 | `1.0.14` | 2026-12-16 | Schicht Coordinator (`ATT-10602`) | `ATT-10602` | Recorded merged SHA for Schicht `2026-12-15_03_Nacht` (`574`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10579` @ `18601e98`, `P2`, fresh 3-min parallel probe `1e837dd2` / `81d6e3bf`, rev `630f2749`) and queued `ATT-10566` (`Pending merge`, `P1`, fresh 3-min parallel probe `59ea0567` / `50e808ac`, rev `3dd65845`, frozen post-`05:00` for `2026-12-16_01_Früh` merge). |
 | `1.0.15` | 2026-12-16 | Schicht Coordinator (`ATT-10605`) | `ATT-10605` | Reconciled all `6` merged Schicht `2026-12-16_01_Früh` (`575`) `tier-a` controlled `anthropic_upstream_outage` fallbacks with exact squashed SHAs (`ATT-10566` @ `10158fc4`, `ATT-10551` @ `8995baed`, `ATT-10218` @ `68d5765c`, `ATT-10223` @ `f5fb1b90`, `ATT-10225` @ `a1ee98f6`, `ATT-10226` @ `c36dc498`; fresh 3-min parallel Sonnet+Opus probes `2ab7ff5f`, `a057f1f4`, `387a222f`, `fae13f46`). |
 | `1.0.16` | 2026-12-16 | Schicht Coordinator (`ATT-10614`) | `ATT-10614` | Reconciled all `5` merged Schicht `2026-12-16_02_Spät` (`576`) `tier-a` controlled `anthropic_upstream_outage` fallbacks with exact squashed SHAs (`ATT-10235` @ `16fa2114`, `ATT-10232` @ `2b3502c7`, `ATT-10247` @ `0dd7f0e1`, `ATT-10250` @ `29ea53b7`, `ATT-10234` @ `c65174b7`; fresh 3-min parallel Sonnet+Opus probes `d8ff6fcc`, `9ad32aac`, `220b66c9`, `4d30cd17`). |
+| `1.0.17` | 2026-12-17 | Schicht Coordinator (`ATT-10644`) | `ATT-10644` | Recorded merged Schicht `2026-12-16_03_Nacht` (`577`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10249` @ `d874d450`, `P0`, fresh 3m39s parallel Sonnet `e6685a22` + Opus `04c5925a` probe `2026-12-16T23:13:54Z`, rev `6db7ef80`). |

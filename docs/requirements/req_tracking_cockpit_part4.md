@@ -1,16 +1,16 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.25  
+**Version**: 1.0.27  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 10
+**Total Requirements**: 11
 
 ---
 
@@ -244,6 +244,32 @@
 
 ---
 
+### REQ-TRK-106: Live Segments Metadata Refresh, Monotonic Timing, Stationary Bearing Safety, Approach Gate Alignment & Zero-Churn `FAR_FAR_AWAY` Stability (`ATT-10249`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-TRK-106`
+- **System Requirement(s)**: `SYSREQ-TRK-008` — Hardens `LiveSegmentsRepository` reconciliation, bearing gating, monotonic elapsed timing, approach-gate state transitions, GPS input sanitization, `FAR_FAR_AWAY` object stability, and canonical PR delta formatting with zero new external hardware, RF, HAL, or cloud interfaces (`REQ-LIV-001`–`REQ-LIV-006`, `REQ-MAP-065`, `REQ-GEO-001`, `REQ-UI-379`).
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit, Review
+- **Implementation**: `LiveSegmentsRepository.kt`, `TimeFormatter.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: KW50 `segments & climbs` Code Review (`ATT-10184`, `G-08`..`G-10`) identified stale `staticData`/`prTime_raw` freezing during reconciliation, `0.0°` null-bearing false `APPROACHING` banners when stationary near North-bound segments, wall-clock drift on segment duration, an `APPROACHING` gate-crossing trap (`50 m < distanceToStart <= 250 m`) plus wrong `endGate` fallback bearing, 1-Hz `FAR_FAR_AWAY` allocation/emission churn, missing Null-Island/finite input guards, and `"-0:00"` / hourless `>= 60 m` PR delta formatting (`ATT-10249`, Epic `ATT-2582`).
+- **Description**:
+  1. *Static Metadata & PR Refresh During Reconciliation (`REQ-TRK-106.1`)*: When reconciling updated starred segment definitions against tracked live segments, `LiveSegmentsRepository` SHALL refresh `staticData` (including `prTime_raw`, `prTime`, `name`, `distance_raw`, and `path`) for every matching segment while preserving active lifecycle state (`APPROACHING`, `ON_SEGMENT`, `ON_SEGMENT_CLOSE_TO_FINISH`, and `FINISHED`) and recomputing start and finish virtual gates whenever a `FAR_FAR_AWAY` segment's polyline changes.
+  2. *Null & Non-Finite Bearing Approach Rejection With Pause Preservation (`REQ-TRK-106.2`)*: When the current travel bearing is `null` or non-finite, `LiveSegmentsRepository` SHALL reject new `FAR_FAR_AWAY` to `APPROACHING` transitions rather than substituting `0.0` degrees while retaining already active `APPROACHING`, `ON_SEGMENT`, `ON_SEGMENT_CLOSE_TO_FINISH`, and `FINISHED` segment tracking during stationary pauses.
+  3. *Monotonic Elapsed Segment Timing & Nullable Start Sentinel (`REQ-TRK-106.3`)*: `LiveSegmentsRepository` SHALL measure `ON_SEGMENT`, `ON_SEGMENT_CLOSE_TO_FINISH`, and `FINISHED` elapsed segment duration exclusively from an injectable monotonic elapsed-time clock using a nullable `startTime_ms` unset sentinel (`null`), clamping computed elapsed time to at least `0` seconds so wall-clock adjustments or zero/negative monotonic ticks never distort segment duration.
+  4. *Mutually Exclusive `APPROACHING` Transitions, Start-Gate Threshold Alignment & Finish Bearing Derivation (`REQ-TRK-106.4`)*: In `APPROACHING`, `LiveSegmentsRepository` SHALL evaluate start-gate entry and approach abandonment as mutually exclusive transitions with the start gate's crossing threshold aligned to `SEGMENT_DISTANCE_THRESHOLD` (`50 m`), transitioning to `FAR_FAR_AWAY` whenever the athlete retreats beyond `SEGMENT_START_DISTANCE_THRESHOLD` (`250 m`) or crosses the start-line plane outside the `50 m` start gate, and deriving fallback finish-gate headings strictly from finish geometry rather than `segmentStartBearing`.
+  5. *Input Coordinate/Distance Sanitization & Zero-Churn `FAR_FAR_AWAY` Stability (`REQ-TRK-106.5`)*: `LiveSegmentsRepository` SHALL ignore location updates containing non-finite, out-of-range, or Null-Island (`|lat| < 1e-5 && |lng| < 1e-5`) coordinates, sanitize non-finite cumulative distance inputs, and preserve unchanged `FAR_FAR_AWAY` segment object references and list identity across location updates so steady-state distant ticks produce zero redundant list updates.
+  6. *Canonical PR Delta Formatting & Dead-Code Removal (`REQ-TRK-106.6`)*: When a segment finishes with `prTime_raw > 0`, `LiveSegmentsRepository` SHALL format `prDeltaFormatted` via `TimeFormatter.formatSignedDelta()` as unsigned `"0:00"` for an exact tie (`0 s`), signed `"-M:SS"` / `"+M:SS"` for deltas under `60` minutes, and signed `"-H:MM:SS"` / `"+H:MM:SS"` for deltas of `60` minutes or more, while removing obsolete `LiveSegmentMath.indexOfDistance` and unused private wrappers.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-TRK-106`, refining `REQ-UI-379.5` (PR delta formatting for exact ties `0 s` and `>= 60 m` durations) and hardening `REQ-LIV-001`–`REQ-LIV-006`, `REQ-MAP-065`, and `REQ-GEO-001`.
+  - **Historical Origin & Commit Trace**: `bb8d38b5` (`ATT-3578`, `REQ-UI-379`), `f6904a7b` (`ATT-10447`).
+  - **Root Reason for Existing Formulation**: `REQ-UI-379.5` originally grouped `delta <= 0` under `"-M:SS"` to match green PR styling, inadvertently formatting exact ties as `"-0:00"` and omitting hours at `>= 60 m`; `LiveSegmentsRepository` left `reconcileSegments()` returning stale entries and copied `FAR_FAR_AWAY` entries per tick.
+  - **Preservation of Core Invariants**: Preserves `SegmentLiveDetails` green `TTColor.Zone2` styling for `prDeltaSeconds <= 0L`, `null` PR deltas when `prTime_raw <= 0`, atomic `_liveSegments.update` concurrency safety (`REQ-MAP-065.1`), immutable `val`-only `LiveSegmentMath` (`REQ-MAP-065.2`), transition-only debug logging (`REQ-LIV-006`), raw numeric sorting (`REQ-LIV-005`), and orthogonal polyline projection (`REQ-GEO-001`).
+- **Acceptance Criteria (Given-When-Then)**: (1) `SegmentsRepository.updateSegmentPr()` or sync updates `prTime_raw`/`name`/`path` -> `reconcileSegments()` refreshes `staticData` while preserving active `APPROACHING`/`ON_SEGMENT`/`FINISHED` state and recomputes gates when a `FAR_FAR_AWAY` polyline changes; (2) Stationary `currentBearing == null` or `NaN` near a North-bound segment -> stays `FAR_FAR_AWAY`, while pausing mid-`APPROACHING`/`ON_SEGMENT` retains active tracking; (3) Monotonic clock starting at `0L` or negative values with simulated wall-clock jump -> elapsed duration equals exact monotonic delta `>= 0` with `startTime_ms == null` before start; (4) Crossing start-line plane at `50 m < distanceToStart <= 250 m` exits `APPROACHING -> FAR_FAR_AWAY` cleanly instead of trapping, and fallback `endGate.bearing` reflects finish heading; (5) Null-Island `(0.0, 0.0)` / `NaN` / out-of-range coordinates are ignored, and `FAR_FAR_AWAY` steady-state ticks return referentially identical segments and list (`===`, `0` redundant emissions); (6) PR delta formats `0L -> "0:00"`, `-10L -> "-0:10"`, `+5L -> "+0:05"`, `+3600L -> "+1:00:00"`, `-3661L -> "-1:01:01"`, and dead `indexOfDistance`/private wrappers/unused imports are removed.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -274,3 +300,5 @@
 | `1.0.23` | 2026-12-16 | Lane 1 Author (`ATT-10579`, `--as agent1`) | `ATT-10579` | Promoted `REQ-TRK-105` (`.1`–`.4`) to `[Verified]` after Stage 4–5 rear-frame multi-scale `minmod` osculating trail-tangent & deadband steering-excursion yaw implementation (`RadarPoseTrailBuffer.kt` `476/480` LoC), `133/133` targeted PASS across 6 suites (`RadarPoseTrailBufferTest` `4/4`, `RadarLateralStabilizerTest` `3/3`, `BTLERadarDeviceTest` `76/76`, `AttFusedDeviceTest` `31/31`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`), `:app:detekt` (`0`), SWE.3 (`fusion_ekf.md`, `my_btle_device.md`) sync, Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10579_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10579/`; `N/A - 0 string changes`). |
 | `1.0.24` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Added `[Planned]` `REQ-FIL-090` (`.1`–`.3`, linked to `TST-FIL-090` and `SYSREQ-TRK-003`, `SYSREQ-TRK-010`, unifying `REQ-FIL-069.2`, `REQ-EXP-046.2`, and refining `REQ-FIL-085.2`) for shared pure-Kotlin anti-aliased 1-Hz world yaw-rate latch replay parity and bounded (`<= 60 s`) RTS-bridged canopy-gap trajectory reconciliation (`Rule 8.7`: net-new helper `.kt` filename deferred until Stage 4; `N/A - 0 string changes`). |
 | `1.0.25` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Promoted `REQ-FIL-090` (`.1`–`.3`) to `[Verified]` with grounded `WorldYawRateLatchIntegrator.kt` (`137/140` LoC), `AttFusedCarriageCoordinator.kt` (`340/410`), `ExtendedRtsOdometrySmoother.kt` (`1,314/1,315`), and `OfflineTelemetryReplayHarness.kt` (`1,431/1,435`) after Stage 4–5 implementation (incl. Gate 3 `ATT-10604` hardening: non-finite `targetWindowSec` eviction guard, `gyroDt in 0.001..0.5` & glance exclusion in replay, overflow-safe `expandBracketedCanopyAnchorMask()`), real-ride corpus verification (`2026-12-12_135458`: `erts=8,971.8 m` / `live=8,897.2 m`; `2026-12-14_164520`: `erts=8,993.8 m` / `live=8,903.7 m`; `#47`: `erts=5,337.0 m` / `live=5,412.0 m`; `173436`: `erts=7,616.3 m` / `live=7,613.8 m`; `#31`: `erts=1,990.3 m` / `live=1,949.6 m`), `:app:detekt` (`0`), SWE.3 `fusion_ekf.md` (`v1.0.51`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10566_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10566/`; `N/A - 0 string changes`). |
+| `1.0.26` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Added `[Planned]` `REQ-TRK-106` (`.1`–`.6`, linked to `TST-TRK-106` and `SYSREQ-TRK-008`, refining `REQ-UI-379.5`) for `LiveSegmentsRepository` reconciliation metadata/PR refresh, null/non-finite bearing approach gating, injectable monotonic clock & nullable `startTime_ms`, `APPROACHING` gate-threshold alignment & finish-bearing fallback, Null-Island/finite guards & zero-churn `FAR_FAR_AWAY` stability, and `TimeFormatter.formatSignedDelta()` PR delta formatting (`N/A - 0 string changes`). |
+| `1.0.27` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Promoted `REQ-TRK-106` (`.1`–`.6`) to `[Verified]` after Stage 4–5 implementation (`LiveSegmentsRepository.kt` `591/600` LoC, `TimeFormatter.kt` `117/125` LoC, incl. all 6 Gate 3 `ATT-10620` hardening notes), `137/137 PASS` across 23 Tier-1 unit/contract suites (`8` `@Tst("TST-TRK-106.*")` methods), `:app:detekt` (`0`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10249_walkthrough.md`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10249/`; `N/A - 0 string changes`). |

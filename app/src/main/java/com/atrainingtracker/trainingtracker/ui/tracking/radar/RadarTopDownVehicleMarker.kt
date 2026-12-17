@@ -172,44 +172,65 @@ internal fun RadarTopDownVehicleMarker(
     } else {
         TTColor.RadarFullScreenFastContent
     }
+    val motionState = rememberSmartOverlayMarkerMotionState(
+        target, maxRangeMeters, trafficOrientation, "topDownTarget", exitProgressState
+    )
     val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
-        target = target,
-        maxRangeMeters = maxRangeMeters,
-        has2DLateralData = has2DLateralData,
-        preferredEdgeSide = preferredEdgeSide,
-        trafficOrientation = trafficOrientation,
-        usableWidthPx = usableWidthPx,
-        usableHeightPx = usableHeightPx,
-        labelPrefix = "topDownTarget",
-        exitProgressState = exitProgressState
+        motionState, has2DLateralData, preferredEdgeSide, usableWidthPx, usableHeightPx
     )
 
     Column(
         modifier = placementModifier
-            .semantics(mergeDescendants = true) {
-                contentDescription = "$vehicleDesc, $distanceLabel"
-            }
+            .semantics(mergeDescendants = true) { contentDescription = "$vehicleDesc, $distanceLabel" }
             .testTag("RadarFullScreenMarker_${target.targetId}"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Canvas(
-            modifier = Modifier
-                .size(width = spec.canvasWidth, height = spec.canvasHeight)
-                .testTag("RadarTopDownCanvas_${target.targetId}")
-        ) {
-            when (spec.silhouette) {
-                TopDownSilhouetteKind.COMPACT_VEHICLE -> drawCompactVehicleOverhead(baseThreatColor)
-                TopDownSilhouetteKind.SEDAN -> drawSedanOverhead(baseThreatColor)
-                TopDownSilhouetteKind.TRUCK_OR_BUS -> drawTruckOverhead(baseThreatColor)
-            }
-        }
+        RadarTopDownSilhouetteCanvas(target.targetId, spec, baseThreatColor, motionState)
         RadarTopDownDistanceBadge(
             spec = spec,
             distanceLabel = distanceLabel,
             baseThreatColor = baseThreatColor,
-            contentColor = contentColor
+            contentColor = contentColor,
+            modifier = Modifier
+                .testTag("RadarTopDownBadge_${target.targetId}")
+                .scaledGraphicsLayout {
+                    RadarOverlayMath.resolveTopDownBadgeScale(
+                        motionState.animatedFractionState.value,
+                        motionState.normalizedY,
+                        motionState.maxRangeMeters,
+                        motionState.exitProgressState?.value
+                    )
+                }
         )
+    }
+}
+
+@Composable
+private fun RadarTopDownSilhouetteCanvas(
+    targetId: Int,
+    spec: TopDownVehicleVisualSpec,
+    baseThreatColor: Color,
+    motionState: SmartOverlayMarkerMotionState
+) {
+    Canvas(
+        modifier = Modifier
+            .testTag("RadarTopDownCanvas_$targetId")
+            .scaledGraphicsLayout {
+                RadarOverlayMath.resolveTopDownSilhouetteScale(
+                    motionState.animatedFractionState.value,
+                    motionState.normalizedY,
+                    motionState.maxRangeMeters,
+                    motionState.exitProgressState?.value
+                )
+            }
+            .size(width = spec.canvasWidth, height = spec.canvasHeight)
+    ) {
+        when (spec.silhouette) {
+            TopDownSilhouetteKind.COMPACT_VEHICLE -> drawCompactVehicleOverhead(baseThreatColor)
+            TopDownSilhouetteKind.SEDAN -> drawSedanOverhead(baseThreatColor)
+            TopDownSilhouetteKind.TRUCK_OR_BUS -> drawTruckOverhead(baseThreatColor)
+        }
     }
 }
 
@@ -218,11 +239,12 @@ private fun RadarTopDownDistanceBadge(
     spec: TopDownVehicleVisualSpec,
     distanceLabel: String,
     baseThreatColor: Color,
-    contentColor: Color
+    contentColor: Color,
+    modifier: Modifier = Modifier
 ) {
     val capsuleShape = RoundedCornerShape(percent = 50)
     Box(
-        modifier = Modifier
+        modifier = modifier
             .background(TTColor.RadarFullScreenMarkerScrim, capsuleShape)
             .padding(2.dp)
     ) {
@@ -635,11 +657,11 @@ private fun DrawScope.drawTruckOverhead(bodyColor: Color) {
     )
 }
 
-@Preview(name = "Radar FullScreen TopDown - V2 Light", showBackground = true)
+@Preview(name = "Radar FullScreen TopDown - Multi-Range Light (5/20/60/150m)", showBackground = true)
 @Composable
 private fun PreviewRadarTopDownVehiclesLight() {
     ATrainingTrackerTheme(darkTheme = false) {
-        Surface(modifier = Modifier.width(360.dp).height(480.dp)) {
+        Surface(modifier = Modifier.width(360.dp).height(540.dp)) {
             RadarEdgeOverlay(
                 radarState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,
@@ -647,8 +669,8 @@ private fun PreviewRadarTopDownVehiclesLight() {
                     targets = listOf(
                         RadarTarget(
                             targetId = 1,
-                            rangeMeters = 20f,
-                            approachSpeedMps = 24f,
+                            rangeMeters = 5f,
+                            approachSpeedMps = 25f,
                             threatLevel = ThreatLevel.FAST_APPROACHING,
                             lateralOffsetMeters = -2.0f,
                             laneState = LaneState.PASSING_LANE,
@@ -656,20 +678,29 @@ private fun PreviewRadarTopDownVehiclesLight() {
                         ),
                         RadarTarget(
                             targetId = 2,
-                            rangeMeters = 105f,
-                            approachSpeedMps = 12f,
+                            rangeMeters = 20f,
+                            approachSpeedMps = 20f,
+                            threatLevel = ThreatLevel.FAST_APPROACHING,
+                            lateralOffsetMeters = -0.9f,
+                            laneState = LaneState.CHANGING_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.CAR
+                        ),
+                        RadarTarget(
+                            targetId = 3,
+                            rangeMeters = 60f,
+                            approachSpeedMps = 13f,
                             threatLevel = ThreatLevel.APPROACHING,
                             lateralOffsetMeters = 0.0f,
                             laneState = LaneState.IN_RIDER_LANE,
                             vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
                         ),
                         RadarTarget(
-                            targetId = 3,
-                            rangeMeters = 160f,
+                            targetId = 4,
+                            rangeMeters = 150f,
                             approachSpeedMps = 10f,
                             threatLevel = ThreatLevel.APPROACHING,
-                            lateralOffsetMeters = -1.2f,
-                            laneState = LaneState.CHANGING_LANE,
+                            lateralOffsetMeters = -1.6f,
+                            laneState = LaneState.PASSING_LANE,
                             vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
                         )
                     ),
@@ -684,14 +715,14 @@ private fun PreviewRadarTopDownVehiclesLight() {
 }
 
 @Preview(
-    name = "Radar FullScreen TopDown - V1 Dark AMOLED",
+    name = "Radar FullScreen TopDown - Multi-Range Dark AMOLED (5/20/60/150m)",
     uiMode = Configuration.UI_MODE_NIGHT_YES,
     showBackground = true
 )
 @Composable
 private fun PreviewRadarTopDownVehiclesDark() {
     ATrainingTrackerTheme(darkTheme = true) {
-        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(360.dp).height(480.dp)) {
+        Surface(color = MaterialTheme.colorScheme.background, modifier = Modifier.width(360.dp).height(540.dp)) {
             RadarEdgeOverlay(
                 radarState = RadarState(
                     connectionState = RadarConnectionState.CONNECTED,
@@ -699,15 +730,39 @@ private fun PreviewRadarTopDownVehiclesDark() {
                     targets = listOf(
                         RadarTarget(
                             targetId = 1,
-                            rangeMeters = 45f,
-                            approachSpeedMps = 22f,
-                            threatLevel = ThreatLevel.FAST_APPROACHING
+                            rangeMeters = 5f,
+                            approachSpeedMps = 24f,
+                            threatLevel = ThreatLevel.FAST_APPROACHING,
+                            lateralOffsetMeters = -2.0f,
+                            laneState = LaneState.PASSING_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.CAR
                         ),
                         RadarTarget(
                             targetId = 2,
-                            rangeMeters = 118f,
+                            rangeMeters = 20f,
+                            approachSpeedMps = 18f,
+                            threatLevel = ThreatLevel.FAST_APPROACHING,
+                            lateralOffsetMeters = -0.8f,
+                            laneState = LaneState.CHANGING_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.CAR
+                        ),
+                        RadarTarget(
+                            targetId = 3,
+                            rangeMeters = 60f,
                             approachSpeedMps = 12f,
-                            threatLevel = ThreatLevel.APPROACHING
+                            threatLevel = ThreatLevel.APPROACHING,
+                            lateralOffsetMeters = 0.0f,
+                            laneState = LaneState.IN_RIDER_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                        ),
+                        RadarTarget(
+                            targetId = 4,
+                            rangeMeters = 150f,
+                            approachSpeedMps = 10f,
+                            threatLevel = ThreatLevel.APPROACHING,
+                            lateralOffsetMeters = -1.6f,
+                            laneState = LaneState.PASSING_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
                         )
                     ),
                     source = RadarSource.BLE
