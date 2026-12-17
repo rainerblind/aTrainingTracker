@@ -1,7 +1,7 @@
 # Living Requirements: Engineering Process, Stability & Architecture (Part 3 of 3)
 
 **Document ID**: `DOC-REQ-PRO-P3`  
-**Version**: 1.0.100  
+**Version**: 1.0.102  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part3`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools (Feature-Structured Q1–Q5 Spec — `ATT-10446`).
-**Total Requirements**: 45
+**Total Requirements**: 46
 
 ---
 
@@ -584,6 +584,34 @@
   • *Given* photo overlay composition (success, failure, overwrite, dismiss, or active share), pause/radar icon generation (including concurrent density change), `> 128` distinct cluster polylines + `MapMemoryTrimHelper.trimMemory`/`onLowMemory`, or snapshot capture failure/cancellation/completion, *When* executed, *Then* all temporary/replaced/dismissed bitmaps are recycled safely without recycling actively rendered/shared bitmaps, stale-density icons are rejected, cluster cache stays bounded `<= 128` and clears on trim, and `Error` propagates.
   • *Given* malformed `mapPolyline`, cancelled/failing repository calls, concurrent `climbs`/`knownLocations` emissions during `updateFtp`/`updateHrZones`/error completion, or a `> 800`-point track with duplicate/out-and-back coordinates, *When* `TrackOnMapAftermathViewModel` runs, *Then* `CancellationException`/`Error` propagate, subsequent phases still load, concurrent `climbs`/`knownLocations` are preserved, and simplified vertices retain exact telemetry indices.
 - **Invariants**: Preserves all existing public signatures, normal finite map/camera/heatmap rendering, `ATT-7316` share cancellation UX, `ATT-10351` pre-simplification HRV durability, and `0` UI string changes.
+
+---
+
+### REQ-STB-054: Idle Sensor Service Immediate Background Teardown, Balanced Binding Lifecycle & Non-Sticky Service Ownership (`ATT-10622`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-STB-054`
+- **System Requirement(s)**: Derived (SW-only) — Hardens internal sensor-service binding ownership, idle background teardown, and post-tracking lifecycle power management (`SYSREQ-TRK-005`) without altering external sensors, RF protocols, manifest permissions, foreground-service tracking, or WorkManager export workers.
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Implementation**: `BanalServiceLifecycleCoordinator.kt`, `BANALServiceRepository.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `BANALService.java`, `MorningHrvCheckViewModel.kt`, `HrvRampTestViewModel.kt`
+- **Localization Parity**: `N/A - 0 UI string changes`
+- **Rationale**: Pixel 10 field testing (`2026-12-16`) showed `BANALService` and `BANALServiceRepository` running their 1-Hz polling loop and sensor HAL/BLE connections for `8m 45s` after tracking stopped (`forceUnbindFromBANALService() - count=5`), causing Android `ActivityManager` to kill the background process (`adj 900`) for `excessive cpu` (`~35.8% > 25%` cap). Root causes were unbalanced bind reference counts across Activity resumes and HRV ViewModels, a 5-minute `onPause` disconnect delay, unconditional `startService` sticky pinning of `BANALService`, and missing idle teardown when tracking stops in background or transitions to non-sensor screens.
+- **Description**:
+  1. *Balanced Binding Reference Hygiene (`REQ-STB-054.1`)*: Every user-interface lifecycle host and sensor-consuming ViewModel SHALL pair each sensor-service bind acquisition with a matching release so repeated Activity resumes, HRV check visits, and HRV ramp test visits never accumulate leaked positive reference counts.
+  2. *Bound-Only Non-Sticky Sensor Service Ownership (`REQ-STB-054.2`)*: The sensor background service SHALL operate as a bound, non-sticky service without unconditional started-service pinning from UI or repository clients, so releasing all active bindings triggers service destruction immediately while keeping active foreground-service workout tracking and independent WorkManager exports unaffected.
+  3. *Immediate Background & Post-Tracking Idle Teardown (`REQ-STB-054.3`)*: Whenever workout tracking is inactive and the application moves to the background or transitions to a non-sensor destination (including background notification stop or post-workout navigation to the workout list), the application SHALL immediately unbind the sensor service with zero multi-minute delay, reset the binding reference count to zero, cancel the 1-Hz sensor observation loop, and clear active search status indicators.
+  4. *Foreground Live-Sensor & Configuration-Change Continuity (`REQ-STB-054.4`)*: While the application remains in the foreground on a live cockpit, sensor-pairing, HRV measurement, live map, or favorite-location screen—or across an Activity configuration change on those screens or during active workout tracking—the application SHALL retain or immediately restore its sensor-service binding and resume live sensor streaming.
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  - *Original Requirement ID & Target*: Refines `[Verified]` `REQ-TRK-049.2` (*Idle Service Unbind Hygiene*) and `REQ-STB-045.2` (*Serialized Binding/Unbinding*) via net-new `REQ-STB-054` (`.1`–`.4`), preserving `REQ-TRK-049.1/.3/.4/.5`, `REQ-STB-019`, `REQ-CON-076`, and `REQ-TRK-076`.
+  - *Historical Origin & Commit Trace*: `0668dda6` (`ATT-657`, legacy 5-minute disconnect timer), `cef6aefe` (`ATT-3563`, `safeStartService`), `080d68c3` (`ATT-4926`, `forceUnbindFromBANALService`), `9c364163` (`ATT-10141`, `connectionLock` serialization), `eb6ff034` (`ATT-10470`, `releaseServiceConnectionLocked`).
+  - *Root Reason for Existing Formulation*: The legacy 5-minute `onPause` timer and `startService` call predated the application-scoped repository and `ProcessLifecycleOwner` to keep sensors alive across brief Fragment/Activity transitions; `forceUnbindFromBANALService` later cleared leaked counts only after the 5-minute delay elapsed.
+  - *Preservation of Core Invariants*: Preserves foreground-service workout recording (`TrackerService`), asynchronous workout finalization snapshots, independent WorkManager export execution, foreground sensor pairing and cockpit preview, translucent permission-dialog survival (`onStop` vs `onPause`), configuration-change survival, `connectionLock` thread safety, and `0` UI string changes.
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* repeated Activity resume cycles or opened/closed Morning HRV and HRV Ramp Test screens, *When* idle bindings are released, *Then* the repository reference count returns to `0` with zero leaked bindings.
+  • *Given* a completed workout where tracking is stopped and the user is not on a live sensor screen, *When* the app transitions to background (`onStop` / `ProcessLifecycleOwner.onStop`) or tracking ends while already backgrounded, *Then* the repository unbinds immediately (zero 5-minute delay), cancels the 1-Hz observation loop, clears searching flags, stops `BANALService` so `onDestroy()` executes, and leaves pending WorkManager exports unaffected.
+  • *Given* the user is in the foreground on the live cockpit, sensor-pairing, HRV, live map, or favorite-location screen (including translucent permission dialogs or screen rotation), *When* sensors connect or stream previews, *Then* `BANALService` remains bound and active until tracking starts, the user leaves the foreground, or navigates to a non-sensor route while idle.
+- **Invariants**: Zero disruption to active `TrackerService` foreground recording or WorkManager export workers; preserves `REQ-STB-019` `onDestroy` cleanup, `REQ-STB-045.2` `connectionLock` serialization, `REQ-CON-076` scoped HRM cold-bind replay, and `0` UI string changes.
 
 ---
 
@@ -1378,3 +1406,5 @@
 | `1.0.98` | 2026-12-16 | Lane 2 Author (`ATT-10235`, `--as agent1`) | `ATT-10235` | Promoted `REQ-STB-052` (`.1`, `.2`, `.3.1`–`.3.3`, `.4`) to `[Verified]` after `178/178` Tier-1 targeted unit/Compose/contract tests PASS across `18` suites (`@Tst("TST-STB-052.1"`–`.4")`), `15/15` LoC budgets verified, `Rule 8.5` PNG inspection (`att10235_marginal_zone_bar_alignment.png` `632x618`, `65 KB`), live `emulator-5554` smoke (`0` crashes), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10235/`. |
 | `1.0.99` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Added `[Planned]` `REQ-STB-053` (`.1`, `.2.1`, `.2.2`, `.3`, `.4`, `Q1`–`Q5` compliant) for Follow-Me camera `O(1)` wrapping/`NaN`/cancellation resilience (`G-11`), Null-Island/antimeridian/`0x0`/polar/OOM/overflow map guards (`G-12`), native `Bitmap` lifecycle & bounded cluster cache reclamation (`G-13`), and `TrackOnMapAftermathViewModel` cancellation/decode/atomic-state/index-based simplification (`G-14`). |
 | `1.0.100` | 2026-12-16 | Lane 2 Author (`ATT-10234`, `--as agent1`) | `ATT-10234` | Promoted `REQ-STB-053` (`.1`, `.2.1`, `.2.2`, `.3`, `.4`) to `[Verified]` after Gate 3 (`ATT-10618`) PASS + all 6 hardening notes, `181/181` Tier-1 targeted unit/Compose/contract tests PASS across `19` suites (`@Tst("TST-STB-053.1"`–`.4")`, `0` new compiler warnings), `17/17` LoC budgets verified, live `emulator-5554` Map tab smoke (`0` crashes, `0` recycled-bitmap errors, `Rule 8.5` PNG `ATT-10234_emulator_map.png` `540x1200`, `217 KB`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10234/`. |
+| `1.0.101` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Added `[Planned]` `REQ-STB-054` (`.1`–`.4`, `Q1`–`Q5` compliant) for balanced `BANALServiceRepository` bind/unbind ref-counting (`count=5` fix), bound-only `START_NOT_STICKY` `BANALService` ownership, immediate `onStop`/background/post-tracking idle teardown (removing 5-min delay), and foreground live-route + rotation continuity. |
+| `1.0.102` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Promoted `REQ-STB-054` (`.1`–`.4`) to `[Verified]` after Gate 3 (`ATT-10667`) PASS + Rev 1 hardening + Stage 6 Bounce 1/5 heal, `685` Android + `15` Python `auto_gate` tests PASS (`@Tst("TST-STB-054.1"`–`.4")`), `:app:detekt` `0` unbaselined issues, all 7 LoC budgets met (`BanalServiceLifecycleCoordinator.kt` `165/165`, `BANALServiceRepository.kt` `1,488/1,498`, `MainActivityWithNavigation.kt` `1,378/1,380`, `BANALService.java` `1,462/1,465`), live `emulator-5554` smoke verifying `14 ms` `onStop -> BANALService.onDestroy()` (`NO_ACTIVE_SERVICES`, `0` crashes) + clean foreground rebind (`720x1600`, `109 KB`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10622/`. |

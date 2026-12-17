@@ -51,7 +51,6 @@ import androidx.compose.runtime.setValue
 import com.atrainingtracker.trainingtracker.ui.ant.AntDialogState
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
-import com.atrainingtracker.util.safeStartService
 import com.atrainingtracker.util.safeUnregisterReceiver
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
@@ -85,6 +84,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.notifications.SensorBatteryNotificationManager
 import com.atrainingtracker.trainingtracker.onlinecommunities.strava.StravaHelper
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.repositories.BanalServiceLifecycleCoordinator
 import com.atrainingtracker.trainingtracker.tracker.TrackerService
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingAlertStateRepository
 import com.atrainingtracker.trainingtracker.tracker.VehicleDrivingTrimFeedback
@@ -155,7 +155,6 @@ class MainActivityWithNavigation :
         private const val TAG = "MainActivityWithNavigat"
         private const val DEFAULT_SELECTED_FRAGMENT_ID = R.id.drawer_start_tracking
         private const val REQUEST_INSTALL_GOOGLE_PLAY_SERVICE = 2
-        private const val WAITING_TIME_BEFORE_DISCONNECTING = 5L * 60 * 1000 // 5 min
         const val LOW_BATTERY_WARNING_LEVEL = 20
         const val CRITICAL_BATTERY_LEVEL = 10
 
@@ -215,6 +214,14 @@ class MainActivityWithNavigation :
     internal val mHandler: Handler = Handler(Looper.getMainLooper())
     private var mResumingFromInterruptedNotification: Boolean = false
     protected var mBanalServiceComm: BANALService.BANALServiceComm? = null
+    @VisibleForTesting
+    internal var mIsBanalServiceBoundByActivity: Boolean = false
+    internal var currentNavRoute: String = NavRoutes.START_TRACKING
+        set(value) {
+            field = value
+            BANALServiceRepository.getInstance(this).onForegroundRouteChanged(value)
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) syncForegroundBanalBinding()
+        }
     internal val mConnectionStatusListeners: LinkedList<BANALService.GetBanalServiceInterface.ConnectionStatusListener> = LinkedList()
 
     /* Broadcast Receivers to adapt title based on tracking state */
@@ -245,6 +252,7 @@ class MainActivityWithNavigation :
             clearBatteryAlertDeduplication()
             mSelectedFragmentId = R.id.drawer_workouts
             navigateToDrawerItem(mSelectedFragmentId)
+            syncForegroundBanalBinding()
             val workoutId = intent?.getLongExtra(TrackerService.WORKOUT_ID, -1L) ?: -1L
             checkSensorBatteryAfterWorkout(workoutId)
 
@@ -449,6 +457,10 @@ class MainActivityWithNavigation :
     internal val mBanalConnection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, service: IBinder?) {
             if (DEBUG) Log.i(TAG, "onServiceConnected")
+            if (!mIsBanalServiceBoundByActivity) {
+                runCatching { unbindService(this) }
+                return
+            }
 
             mBanalServiceComm = service as? BANALService.BANALServiceComm
 
@@ -616,6 +628,14 @@ class MainActivityWithNavigation :
                 }
             }
         }
+        BANALServiceRepository.getInstance(this).trackingMode.observe(this) {
+            if (lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) syncForegroundBanalBinding()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        BANALServiceRepository.getInstance(this).onActivityStarted()
     }
 
     @SuppressLint("SourceLockedOrientationActivity")
@@ -623,16 +643,8 @@ class MainActivityWithNavigation :
         super.onResume()
         if (DEBUG) Log.d(TAG, "onResume")
 
-        val banalServiceIntent = Intent(this, BANALService::class.java)
-        safeStartService(banalServiceIntent, TAG)
-
-        if (mBanalServiceComm == null) {
-            bindService(banalServiceIntent, mBanalConnection, Context.BIND_AUTO_CREATE)
-        }
-
-        BANALServiceRepository.getInstance(this).bindToBANALService()
-
         mHandler.removeCallbacks(mDisconnectFromBANALServiceRunnable)
+        syncForegroundBanalBinding()
 
         checkPreferences()
 
@@ -845,9 +857,16 @@ class MainActivityWithNavigation :
         if (!TrainingApplication.isTracking()) {
             stopInRideBatteryMonitoring()
         }
+    }
 
+    override fun onStop() {
+        super.onStop()
         if (!isChangingConfigurations) {
-            mHandler.postDelayed(mDisconnectFromBANALServiceRunnable, WAITING_TIME_BEFORE_DISCONNECTING)
+            unbindActivityBanalConnection()
+            BANALServiceRepository.getInstance(this).onActivityStopped()
+            if (!TrainingApplication.isTracking()) {
+                disconnectFromBANALService()
+            }
         }
     }
 
@@ -858,7 +877,7 @@ class MainActivityWithNavigation :
         stopInRideBatteryMonitoring()
 
         mHandler.removeCallbacks(mDisconnectFromBANALServiceRunnable)
-        disconnectFromBANALService()
+        disconnectFromBANALService(preserveRepoAcrossConfigChange = isChangingConfigurations)
 
         mPlayServicesErrorDialog?.let { dialog ->
             if (dialog.isShowing) {
@@ -1217,22 +1236,47 @@ class MainActivityWithNavigation :
         return mBanalServiceComm
     }
 
-    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
-    internal fun disconnectFromBANALService() {
-        if (DEBUG) Log.i(TAG, "disconnectFromBANALService")
-
-        if (mBanalServiceComm != null) {
-            try {
-                unbindService(mBanalConnection)
-            } catch (e: Exception) {
-                Log.w(TAG, "Error unbinding from BANALService: " + e.message)
-            }
-            mBanalServiceComm = null
+    private fun bindActivityBanalConnection() {
+        if (mIsBanalServiceBoundByActivity || mBanalServiceComm != null) return
+        mIsBanalServiceBoundByActivity = true
+        var bound = false
+        try {
+            bound = bindService(Intent(this, BANALService::class.java), mBanalConnection, Context.BIND_AUTO_CREATE)
+        } finally {
+            if (!bound && mBanalServiceComm == null) mIsBanalServiceBoundByActivity = false
         }
+    }
 
-        if (!TrainingApplication.isTracking()) {
+    private fun unbindActivityBanalConnection() {
+        if (!mIsBanalServiceBoundByActivity && mBanalServiceComm == null) return
+        mIsBanalServiceBoundByActivity = false; mBanalServiceComm = null
+        try { unbindService(mBanalConnection) } catch (e: Exception) {
+            Log.w(TAG, "Error unbinding from BANALService: " + e.message)
+        }
+    }
+
+    private fun syncForegroundBanalBinding() {
+        val repo = BANALServiceRepository.getInstance(this)
+        val keepAlive = BanalServiceLifecycleCoordinator.shouldKeepBanalServiceAlive(
+            TrainingApplication.isTracking(), true, currentNavRoute
+        )
+        if (keepAlive) {
+            bindActivityBanalConnection(); repo.acquireForegroundHostBinding()
+        } else {
+            unbindActivityBanalConnection(); repo.releaseForegroundHostBinding()
+            repo.onForegroundRouteChanged(currentNavRoute)
+        }
+    }
+
+    @VisibleForTesting(otherwise = VisibleForTesting.PRIVATE)
+    internal fun disconnectFromBANALService(preserveRepoAcrossConfigChange: Boolean = false) {
+        if (DEBUG) Log.i(TAG, "disconnectFromBANALService")
+        unbindActivityBanalConnection()
+        val repo = BANALServiceRepository.getInstance(this)
+        if (!preserveRepoAcrossConfigChange) repo.releaseForegroundHostBinding()
+        if (!TrainingApplication.isTracking() && !preserveRepoAcrossConfigChange) {
             if (DEBUG) Log.i(TAG, "Stopping BANALService process (not tracking)")
-            BANALServiceRepository.getInstance(this).forceUnbindFromBANALService()
+            repo.forceUnbindFromBANALService()
             stopService(Intent(this, BANALService::class.java))
         }
     }

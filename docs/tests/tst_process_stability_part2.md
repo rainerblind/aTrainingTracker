@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.218  
+**Version**: 1.0.221  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `process_stability_part2`  
 **Prefixes**: `ARC`, `BLD`, `BUG`, `INT`, `LIV`, `LOG`, `MAN`, `NFR`, `PRO`, `REG`, `SEC`, `STB`, `STR`, `TOOL`, `TST`  
 **Scope**: ASPICE governance, infinite context, crash stability, build architecture, security, and developer tools.  
-**Total Tests**: 162
+**Total Tests**: 163
 
 ---
 
@@ -2662,6 +2662,32 @@
 
 ---
 
+### TST-STB-054: **Idle `BANALService` Immediate Background Teardown, Balanced Binding Ref-Counting & Non-Sticky Lifecycle Suite (`ATT-10622`)** [Verified]
+- **Priority**: Critical
+- **Type**: Functional
+- **Verification Method**: Unit / Integration / On-Device Manual
+- **Requirement(s)**: `REQ-STB-054` (`REQ-STB-054.1`, `REQ-STB-054.2`, `REQ-STB-054.3`, `REQ-STB-054.4`)
+- **Component**: `BanalServiceLifecycleCoordinator.kt`, `BANALServiceRepository.kt`, `MainActivityWithNavigation.kt`, `ATrainingTrackerApp.kt`, `BANALService.java`, `MorningHrvCheckViewModel.kt`, `HrvRampTestViewModel.kt`
+- **Jira**: `ATT-10622`
+- **Test Description**:
+  1. *Balanced Ref-Counting, Repository Foreground Host Lease & Leak Elimination (`TST-STB-054.1`, `MainActivityLifecycleTest.kt`, `MorningHrvCheckViewModelTest.kt`, `HrvRampTestViewModelTest.kt`, `BANALServiceRepositoryResilienceTest.kt`)*:
+     • Simulate repeated `MainActivityWithNavigation` `onResume()`/`onPause()`/`onStop()` cycles (5+ iterations) and assert `BANALServiceRepository` `bindReferenceCount` never leaks upward (`<= 1` via `acquireForegroundHostBinding()`, `0` after `onStop` when idle — regression guard for `count=5`), and rolls back `foregroundHostLeaseActive` on failed `bindService`.
+     • Verify `MorningHrvCheckViewModel.onCleared()` and `HrvRampTestViewModel.onCleared()` each invoke `unbindFromBANALService()`, returning reference count to `0` after screen exit.
+     • Verify cross-epoch lease floor (2b): after background `forceUnbindFromBANALService()` + foreground `acquireForegroundHostBinding()` (`count=1`, `foregroundHostLeaseActive=true`), a stale HRV ViewModel `onCleared()` calling `unbindFromBANALService()` clamps at `minCount = 1` and NEVER drops live foreground sensors; also verify background notification stop (`forceUnbindFromBANALService()` resetting `foregroundHostLeaseActive=false`) followed by foreground `onResume()` rebinds cleanly (2a). Tag `@Tst("TST-STB-054.1")`.
+  2. *Bound-Only `START_NOT_STICKY` Service Ownership (`TST-STB-054.2`, `BANALServiceLifecycleTest.kt`, `BANALServiceRepositoryResilienceTest.kt`)*:
+     • Verify `BANALService.onStartCommand(...)` returns `Service.START_NOT_STICKY`.
+     • Verify `BANALServiceRepository.bindToBANALService()` binds via `BIND_AUTO_CREATE` without calling `startService`, and `unbindFromBANALService()`/`forceUnbindFromBANALService()` stops `BANALService` defensively when `!isTracking()` while never stopping it when `isTracking() == true`. Tag `@Tst("TST-STB-054.2")`.
+  3. *Immediate Background, Unconditional `mBanalConnection` Unbind & Post-Tracking Idle Teardown (`TST-STB-054.3`, `BanalServiceLifecycleCoordinatorTest.kt`, `MainActivityLifecycleTest.kt`, `BANALServiceRepositoryResilienceTest.kt`)*:
+     • Verify `MainActivityWithNavigation.onPause()` does NOT schedule a 5-minute delayed disconnect runnable, and `onStop()` (`!isChangingConfigurations`) unconditionally unbinds `mBanalConnection` regardless of `isTracking()` (handling in-flight binds via `mIsBanalServiceBoundByActivity || mBanalServiceComm != null` and rejecting late `onServiceConnected()` when `!mIsBanalServiceBoundByActivity` via immediate `unbindService`), while immediately unbinding `BANALServiceRepository` (`bindReferenceCount == 0`, `_serviceBinder == null`, 1-Hz loop cancelled, `_isSearchingForNewDevices == false`, `_searchingForDevice == null` synchronously inside `releaseServiceConnectionLocked`) when `!isTracking()`.
+     • Verify `ProcessLifecycleOwner` registration/detachment dispatches safely onto Main Looper when `BANALServiceRepository.getInstance()` is invoked off-Main (re-checking `@Volatile detached` before `addObserver`), and both `ProcessLifecycleOwner.onStop()` and background `TrackingMode.READY` (notification `ACTION_STOP` while backgrounded) trigger immediate idle teardown.
+     • Verify normalized route matching (`route.trim().substringBefore("?").substringBefore("/")`) tears down immediately on `WORKOUTS`/non-sensor routes while idle without disturbing WorkManager exports. Tag `@Tst("TST-STB-054.3")`.
+  4. *Foreground Live-Sensor Continuity, Rotation Survival & Contract Parity (`TST-STB-054.4`, `BanalServiceLifecycleCoordinatorTest.kt`, `MainActivityLifecycleTest.kt`, `BANALServiceRepositoryTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`)*:
+     • Verify live-sensor routes (`START_TRACKING`, `SENSORS`, `MORNING_HRV*`, `HRV_TEST`, `MAP*`, `START_LOCATIONS`, incl. query/path variants) keep `BANALService` bound in foreground, survive `onPause()` (translucent permission dialog) and `isChangingConfigurations == true` (screen rotation), and immediately rebind upon returning from background or navigating back from `WORKOUTS`.
+     • Verify active `TrackingMode.TRACKING` / `PAUSED` keeps `BANALServiceRepository` bound across `onStop()` and route changes (while Activity's `mBanalConnection` unbinds cleanly in `onStop()` and rebinds on `onResume()`).
+     • Verify LoC ceilings (`BANALServiceRepository.kt <= 1,498 / 1,500`, `MainActivityWithNavigation.kt <= 1,500`, `BANALService.java <= 1,500`) and SWE.3 `banal_service.md` parity. Tag `@Tst("TST-STB-054.4")`.
+
+---
+
 ### TST-PRO-155: **Conditional Kover JVM Instrumentation Gating & Report Preservation Suite** [Verified]
 - **Priority**: High
 - **Type**: Non-Functional
@@ -3189,3 +3215,6 @@
 | `1.0.211` | 2026-12-15 | Lane 1 Author (`ATT-10560`, `--as agent1`) | `ATT-10560` | Updated `[Verified]` `TST-PRO-097` adding `TST-PRO-097.7` (`@tst`-linked in `tools/test_jira_util.py` `TestAtt10560HeldBlockedLaneOccupancy`) covering `human`-assigned and unresolved-`Blocks` held-ticket exclusion from `occupied_lanes`, Parent Epic retention in `active_epics`, resolved/outward-`blocks` counting, and end-to-end `pack_sprint_from_po_queue(..., max_lanes=3)`. |
 | `1.0.214` | 2026-12-16 | Lane 1 Author (`ATT-10525`, `--as agent1`) | `ATT-10525` | Updated `[Verified]` `TST-PRO-143.2` (`tools/test_baseline_manager.py`) covering `generate-beta-notes` filtering of `chore(release):`, `chore(ceremony1):`, generic `chore:`/`chore(...):`, `wip:`/`wip(...):`, `ATT-<N>: bump versionCode`, and `Merge` commits while retaining user-facing `ATT-<N>:` commits, deduplication, `<= 500`-char cap, and fallback line. |
 | `1.0.215` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Updated `[Verified]` `TST-PRO-161` adding `TST-PRO-161.5` (`@tst`-linked in `tools/test_verify_requirement_governance.py`) covering Wave 4 completion, `LEGACY_MISSING_DESCRIPTION_REQS` removal (`0` exemptions), and full-repository `Q1`–`Q5` activation (`--check-req-quality --all` / default repo-wide mode). |
+| `1.0.219` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Added `[Planned]` `TST-STB-054` (`TST-STB-054.1`–`.4`) covering balanced `BANALServiceRepository` ref-counting (`count=5` leak regression), bound-only `START_NOT_STICKY` `BANALService` ownership, immediate `onStop`/background/post-tracking idle teardown, and foreground live-route + rotation continuity. |
+| `1.0.220` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Gate 3 (`ATT-10667`) Rev 1 hardening of `[Planned]` `TST-STB-054` (`.1`, `.3`, `.4`): added repository-owned `foregroundHostLeaseActive` rebind-after-background-stop (2a) & cross-epoch HRV `onCleared()` `minCount=1` floor (2b) tests, unconditional `mBanalConnection` `onStop()` unbind + late `onServiceConnected()` rejection, off-Main `ProcessLifecycleOwner` Main-Looper dispatch + `@Volatile detached` fence, normalized route parsing, and synchronous searching-flow reset inside `releaseServiceConnectionLocked`. |
+| `1.0.221` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Promoted `TST-STB-054` (`TST-STB-054.1`–`.4`, `@Tst`-linked across `BanalServiceLifecycleCoordinatorTest`, `BANALServiceRepositoryResilienceTest`, `MainActivityLifecycleTest`, `BANALServiceLifecycleTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`) to `[Verified]` (`179/179` Tier-1 targeted tests PASS across 10 suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke `14 ms` `onStop -> BANALService.onDestroy()` / `NO_ACTIVE_SERVICES` / `0` crashes, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10622/`). |

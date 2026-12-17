@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.activities
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
+import android.content.Intent
 import androidx.lifecycle.lifecycleScope
 import androidx.test.core.app.ApplicationProvider
 import com.atrainingtracker.banalservice.BANALService
@@ -44,6 +45,7 @@ import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -314,10 +316,30 @@ class MainActivityLifecycleTest {
         try {
             val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
             val mockServiceComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+            activity.mIsBanalServiceBoundByActivity = true
 
             activity.mBanalConnection.onServiceConnected(null, mockServiceComm)
 
             verify { trackingViewsRepoMock.getAllFilterData() }
+        } finally {
+            TrackingViewsRepository.resetForTesting(null)
+        }
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3")
+    fun testOnServiceConnected_whenNotBoundByActivity_immediatelyUnbindsAndSkipsFilters() {
+        val trackingViewsRepoMock = mockk<TrackingViewsRepository>(relaxed = true)
+        TrackingViewsRepository.resetForTesting(trackingViewsRepoMock)
+        try {
+            val activity = Robolectric.buildActivity(MainActivityWithNavigation::class.java).get()
+            val mockServiceComm = mockk<BANALService.BANALServiceComm>(relaxed = true)
+            activity.mIsBanalServiceBoundByActivity = false
+
+            activity.mBanalConnection.onServiceConnected(null, mockServiceComm)
+
+            assertNull("Late onServiceConnected must not retain binder when unbound", activity.getBanalServiceComm())
+            verify(exactly = 0) { trackingViewsRepoMock.getAllFilterData() }
         } finally {
             TrackingViewsRepository.resetForTesting(null)
         }
@@ -489,5 +511,132 @@ class MainActivityLifecycleTest {
 
         verify(exactly = 0) { GooglePlayServicesUtil.getErrorDialog(any(), any(), any()) }
         verify(exactly = 0) { mockDialog.show() }
+    }
+
+    // --- TST-STB-054: Immediate Background Teardown, Repeated Resume Hygiene & Rotation Continuity ---
+
+    private fun readRepoBindCount(repo: com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository): Int =
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository::class.java
+            .getDeclaredField("bindReferenceCount").apply { isAccessible = true }.getInt(repo)
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.1", "TST-STB-054.3")
+    fun testRepeatedResumePauseStop_neverLeaksRefCount_noDelayedRunnableOnPause_andImmediateOnStopTeardown() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        // Translucent permission dialog (onPause only) must neither queue 5-min runnable nor drop binding
+        repeat(5) {
+            controller.pause()
+            assertFalse(
+                "onPause must not schedule legacy 5-min disconnect runnable",
+                activity.mHandler.hasCallbacks(activity.mDisconnectFromBANALServiceRunnable)
+            )
+            assertTrue("Binding must survive translucent dialog onPause", readRepoBindCount(repo) >= 1)
+            controller.resume()
+        }
+        assertEquals("5 repeated resumes must not accumulate ref-count leaks (count=5 regression)", 1, readRepoBindCount(repo))
+
+        // Backgrounding (onStop) when idle must tear down immediately
+        controller.pause().stop()
+        assertEquals("Idle onStop must immediately reset bindReferenceCount to 0", 0, readRepoBindCount(repo))
+        assertFalse("Activity mBanalConnection flag must clear on onStop", activity.mIsBanalServiceBoundByActivity)
+        assertNull("Activity binder must be null after onStop", activity.getBanalServiceComm())
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3", "TST-STB-054.4")
+    fun testOnStopWhileTracking_unbindsActivityConnectionUnconditionally_whileKeepingRepoBound() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        assertTrue(activity.mIsBanalServiceBoundByActivity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        controller.pause().stop()
+        assertFalse("onStop must unconditionally unbind Activity mBanalConnection even while tracking", activity.mIsBanalServiceBoundByActivity)
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Repository binding must stay alive while tracking", 1, readRepoBindCount(repo))
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.4")
+    fun testRouteTransitionsAndConfigChange_tearsDownOnWorkouts_rebindsOnCockpit_andPreservesAcrossRotation() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        // Post-workout navigation to WORKOUTS tears down immediately when idle
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS_PATTERN
+        assertEquals("Idle WORKOUTS route must unbind immediately", 0, readRepoBindCount(repo))
+
+        // Navigating to MAP (no Activity-scoped ViewModel binding) rebinds immediately
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.MAP_PATTERN
+        assertEquals("Foreground MAP route must rebind immediately", 1, readRepoBindCount(repo))
+
+        // Screen rotation on MAP must unbind Activity connection while preserving repo foreground lease
+        val field = Activity::class.java.getDeclaredField("mChangingConfigurations").apply { isAccessible = true }
+        field.setBoolean(activity, true)
+        controller.pause().stop().destroy()
+        assertFalse(activity.mIsBanalServiceBoundByActivity)
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Rotation on MAP must preserve repository foreground binding", 1, readRepoBindCount(repo))
+
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+    }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.3")
+    fun testForegroundTrackingStopOrAbort_whileAlreadyOnWorkoutsRoute_unbindsActivityAndRepoImmediately() {
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        val controller = Robolectric.buildActivity(MainActivityWithNavigation::class.java).create().start().resume()
+        val activity = controller.get()
+        val repo = com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.getInstance(activity)
+
+        // Already on non-sensor WORKOUTS route while tracking -> both Activity and repo stay bound
+        activity.currentNavRoute = com.atrainingtracker.trainingtracker.ui.navigation.NavRoutes.WORKOUTS_PATTERN
+        assertTrue("mBanalConnection must remain bound while tracking on WORKOUTS", activity.mIsBanalServiceBoundByActivity)
+        assertEquals(1, readRepoBindCount(repo))
+
+        // Tracking stops/aborts via TRACKING_STATE_CHANGED (e.g. notification ACTION_STOP or onTrackingAborted)
+        // without changing currentNavRoute -> LiveData observer must immediately unbind mBanalConnection & repo
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        repo.trackingModeReceiver.onReceive(activity, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+
+        assertFalse(
+            "Tracking stop/abort while resumed on WORKOUTS must immediately unbind mBanalConnection",
+            activity.mIsBanalServiceBoundByActivity
+        )
+        assertNull(activity.getBanalServiceComm())
+        assertEquals("Tracking stop/abort while on WORKOUTS must reset bindReferenceCount to 0", 0, readRepoBindCount(repo))
+
+        // Also verify mTrackingStoppedReceiver invokes syncForegroundBanalBinding() cleanly
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        repo.trackingModeReceiver.onReceive(activity, Intent(TrainingApplication.TRACKING_STATE_CHANGED))
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        assertTrue("Re-entering TRACKING on WORKOUTS must rebind Activity connection", activity.mIsBanalServiceBoundByActivity)
+
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        activity.mTrackingStoppedReceiver.onReceive(activity, Intent(com.atrainingtracker.trainingtracker.tracker.TrackerService.TRACKING_FINISHED_INTENT))
+        assertFalse("mTrackingStoppedReceiver must unbind mBanalConnection on idle WORKOUTS", activity.mIsBanalServiceBoundByActivity)
+        assertEquals(0, readRepoBindCount(repo))
+
+        controller.destroy()
+        com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.resetForTesting(null)
     }
 }

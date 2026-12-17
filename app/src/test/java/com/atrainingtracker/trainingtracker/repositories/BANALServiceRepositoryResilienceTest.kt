@@ -51,6 +51,7 @@ import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.slot
 import io.mockk.unmockkAll
+import io.mockk.verify
 import java.util.Collections
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CountDownLatch
@@ -994,5 +995,100 @@ class BANALServiceRepositoryResilienceTest {
         assertNull("clearLapEvent() must not throw when invoked off Main thread", failure.get())
         assertTrue("clearLapEvent() must route through postValue(null)", postedCount.get() >= 1)
         assertNull(repo.lapEvent.value)
+    }
+
+    // -------------------------------------------------------------------------
+    // TST-STB-054.1 / .2 / .3: Foreground Host Lease, Bound-Only, Background Stop & Floor (ATT-10622)
+    // -------------------------------------------------------------------------
+
+    @Test
+    @Tst("TST-STB-054.1", "TST-STB-054.2")
+    fun acquireForegroundHostBinding_isIdempotent_rollsBackOnFailure_andNeverCallsStartService() {
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        every { mockContext.bindService(any<Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+
+        // 5 repeated foreground resumes must keep refCount == 1 (count=5 regression guard)
+        repeat(5) { repo.acquireForegroundHostBinding() }
+        assertEquals("Idempotent foreground host lease must stay at 1", 1, bindRefCount(repo))
+        verify(exactly = 0) { mockContext.startService(any()) }
+
+        // Release brings refCount to 0 and stops BANALService defensively when idle
+        repo.releaseForegroundHostBinding()
+        assertEquals(0, bindRefCount(repo))
+        verify(atLeast = 1) { mockContext.stopService(any()) }
+
+        // Failed bindService rolls back foregroundHostLeaseActive so next acquire retries cleanly
+        every { mockContext.bindService(any<Intent>(), any<ServiceConnection>(), any<Int>()) } returns false
+        repo.acquireForegroundHostBinding()
+        assertEquals(0, bindRefCount(repo))
+
+        every { mockContext.bindService(any<Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+        repo.acquireForegroundHostBinding()
+        assertEquals("Retry after rollback must acquire lease", 1, bindRefCount(repo))
+    }
+
+    @Test
+    @Tst("TST-STB-054.1", "TST-STB-054.3")
+    fun backgroundNotificationStop_resetsLeaseAndSearchFlows_andAllowsForegroundRebind_andEnforcesCrossEpochFloor() {
+        val connSlot = slot<ServiceConnection>()
+        every { mockContext.bindService(any<Intent>(), capture(connSlot), any<Int>()) } returns true
+        val mockBinder = mockk<BANALService.BANALServiceComm>(relaxed = true)
+
+        val repo = BANALServiceRepository.getInstance(mockContext)
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        try {
+            repo.acquireForegroundHostBinding()
+            connSlot.captured.onServiceConnected(ComponentName("pkg", "cls"), mockBinder)
+
+            // Seed stale searching flows to prove synchronous reset inside releaseServiceConnectionLocked
+            val isNewField = BANALServiceRepository::class.java.getDeclaredField("_isSearchingForNewDevices").apply { isAccessible = true }
+            val devField = BANALServiceRepository::class.java.getDeclaredField("_searchingForDevice").apply { isAccessible = true }
+            @Suppress("UNCHECKED_CAST")
+            (isNewField.get(repo) as MutableStateFlow<Boolean>).value = true
+            @Suppress("UNCHECKED_CAST")
+            (devField.get(repo) as MutableStateFlow<String?>).value = "Polar H10"
+
+            // App moves to background while tracking -> remains bound
+            repo.onActivityStopped()
+            assertEquals(1, bindRefCount(repo))
+
+            // 2a: Notification ACTION_STOP transitions TrackingMode -> READY while backgrounded
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+            val readyIntent = mockk<Intent>(relaxed = true)
+            repo.trackingModeReceiver.onReceive(mockContext, readyIntent)
+
+            assertEquals("Background READY must reset bindReferenceCount to 0", 0, bindRefCount(repo))
+            assertNull("Binder must be cleared immediately", binderFlow(repo).value)
+            assertFalse("isSearchingForNewDevices must reset synchronously on release", repo.isSearchingForNewDevices.value)
+            assertNull("searchingForDevice must reset synchronously on release", repo.searchingForDevice.value)
+
+            // Returning to foreground rebinds cleanly because forceUnbind reset foregroundHostLeaseActive
+            repo.onActivityStarted()
+            repo.acquireForegroundHostBinding()
+            assertEquals("Foreground resume after background stop must rebind cleanly (2a)", 1, bindRefCount(repo))
+            assertTrue(isBindingFlag(repo))
+
+            // 2b: Cross-epoch HRV ViewModel onCleared() calling unbindFromBANALService() clamps at minCount = 1
+            repo.unbindFromBANALService()
+            assertEquals("Cross-epoch unbind must clamp at 1 while foregroundHostLeaseActive is true (2b)", 1, bindRefCount(repo))
+            assertTrue("Foreground binding must remain alive after stale ViewModel onCleared", isBindingFlag(repo))
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        }
+    }
+
+    @Test
+    @Tst("TST-STB-054.2")
+    fun unbindWhileTracking_neverCallsStopService() {
+        every { mockContext.bindService(any<Intent>(), any<ServiceConnection>(), any<Int>()) } returns true
+        TrainingApplication.setTrackingModeForTesting(TrackingMode.TRACKING)
+        try {
+            val repo = BANALServiceRepository.getInstance(mockContext)
+            repo.bindToBANALService()
+            repo.unbindFromBANALService()
+            verify(exactly = 0) { mockContext.stopService(any()) }
+        } finally {
+            TrainingApplication.setTrackingModeForTesting(TrackingMode.READY)
+        }
     }
 }

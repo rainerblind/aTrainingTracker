@@ -980,6 +980,7 @@ class MorningHrvCheckViewModel @JvmOverloads constructor(
         timerJob.getAndSet(null)?.cancel()
         cancelRrStalenessWatchdog()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
+        banalServiceRepository.unbindFromBANALService()
         if (TrainingApplication.getTrackingMode() == TrackingMode.READY) {
             banalServiceRepository.clearUserSelectedSportType()
         }

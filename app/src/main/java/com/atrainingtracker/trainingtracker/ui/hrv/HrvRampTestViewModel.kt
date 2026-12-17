@@ -561,5 +561,6 @@ class HrvRampTestViewModel @JvmOverloads constructor(
         timerJob?.cancel()
         telemetryJob?.cancel()
         banalServiceRepository.removeRrBeatListener(rrBeatListener)
+        banalServiceRepository.unbindFromBANALService()
     }
 }

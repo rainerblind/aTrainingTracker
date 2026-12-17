@@ -638,4 +638,25 @@ class HrvRampTestViewModelTest {
                 com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStreamingLifecycleCoordinator.resetForTesting()
             }
         }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-STB-054.1")
+    fun testOnCleared_unbindsBANALServiceRepositoryBalancedRefCount() = runTest(testDispatcher) {
+        val refField = BANALServiceRepository::class.java
+            .getDeclaredField("bindReferenceCount").apply { isAccessible = true }
+        val before = refField.getInt(banalRepository)
+
+        val vm = HrvRampTestViewModel(
+            application = application,
+            banalServiceRepository = banalRepository,
+            dispatcher = testDispatcher
+        )
+        assertEquals(before + 1, refField.getInt(banalRepository))
+
+        HrvRampTestViewModel::class.java
+            .getDeclaredMethod("onCleared")
+            .apply { isAccessible = true }
+            .invoke(vm)
+        assertEquals("HrvRampTestViewModel.onCleared() must unbind BANALServiceRepository", before, refField.getInt(banalRepository))
+    }
 }
