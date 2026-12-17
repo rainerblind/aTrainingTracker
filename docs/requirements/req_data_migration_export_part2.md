@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.103  
+**Version**: 1.0.106  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 57
+**Total Requirements**: 58
 
 ---
 
@@ -702,6 +702,23 @@
   - **REQ-EXP-057.4.2** (*Test Teardown Scope Cancellation*): `SegmentsRepository.resetForTesting()` SHALL swap the singleton reference atomically and cancel the replaced repository instance's background coroutine scope so background work does not leak across tests.
 - **Invariants**: Zero DB schema version bumps; `AppHttpClient.shared` production default preserved (`REQ-UI-2793.9`); `allSegmentSummaries` property preserved as non-blocking snapshot (`REQ-UI-510.2`); `SegmentsRepository.kt <= 750` LoC, `StravaSegmentsSyncWorker.kt <= 125` LoC, `StravaActivitySection.kt <= 615` LoC, `StravaUploader.kt <= 955` LoC; `0` `strings*.xml` edits; `0` new Detekt/PMD/compiler warnings.
 
+### REQ-EXP-058: Synchronized Dropbox OAuth Token Refresh, Persistence & `DbxOAuthException` Retry Classification (`ATT-10626`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-EXP-058`
+- **System Requirement(s)**: `SYSREQ-DEX-004`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Implementation**: `DropboxUploader.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Eliminate concurrent Dropbox OAuth token-refresh races across parallel `ExportWorker` jobs, persist refreshed short-lived access tokens back to `TrainingApplication` storage, classify transient vs permanent `DbxOAuthException` errors accurately, and prevent `"DropboxException: null"` diagnostics (`ATT-10626`).
+- **Description**:
+  - **REQ-EXP-058.1** (*Synchronized Single-Refresh Serialization*): When multiple Dropbox upload jobs run concurrently against an expiring or expired short-lived access token with a refresh token, `DropboxUploader` SHALL serialize OAuth token refresh behind a process-wide lock with a double-checked expiry test so the refresh runs at most once while waiting workers reuse the freshly refreshed credential without racing.
+  - **REQ-EXP-058.2** (*Refreshed Credential Persistence*): Whenever a Dropbox OAuth token refresh succeeds during pre-upload preparation or lazy SDK refresh during upload, `DropboxUploader` SHALL persist the updated `DbxCredential` to `TrainingApplication.storeDropboxCredential()` so subsequent upload jobs read the valid token without triggering redundant refreshes.
+  - **REQ-EXP-058.3** (*Transient vs Permanent `DbxOAuthException` Classification*): When a `DbxOAuthException` occurs during refresh or upload, `DropboxUploader` SHALL inspect `DbxOAuthException.getDbxOAuthError()` and return `shallRetry = false` for permanent revocation or non-refreshable credential errors (`invalid_grant`, `unsupported_grant_type`, or `invalid_request` lacking a refresh token) while returning `shallRetry = true` for transient OAuth refresh failures.
+  - **REQ-EXP-058.4** (*Non-Null Diagnostic Error Formatting*): Whenever `DropboxUploader` catches a `DbxException` or `IOException` during refresh or upload, `DropboxUploader` SHALL format a non-null, non-blank diagnostic error message containing the exception class name and OAuth error code or description when `getMessage()` is null or blank rather than emitting `"DropboxException: null"`.
+- **Invariants**: Refresh lock is never held during file upload network I/O; null or stale credentials never overwrite fresher persisted credentials; existing `DropboxUploader` contracts (`REQ-EXP-044.1`, `REQ-EXP-045.3`, `REQ-EXP-053.4`, `REQ-TST-001.4`) and `TrainingApplication.setDropboxLastSyncTimestamp()` behavior remain unchanged; `DropboxUploader.java <= 300` LoC; `0` `strings*.xml` edits.
+
 ### REQ-EXP-050: Strava API v3 Activity Photo Download, Settings Toggle & Local Deduplication (`ATT-8100`) [Verified]
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-EXP-050`
@@ -879,6 +896,9 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.106` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `REQ-EXP-058`: guarded `resolveAndRefreshCredential()` post-refresh re-read against mid-refresh disconnect resurrection & cross-account switch, enforced `refreshToken` identity and non-null `candidateExp` in `shouldPersistOver()` (`DropboxUploader.java` `296/300` LoC), and added Bounce 1 regression tests (`35/35` Tier-1 targeted PASS across `6` suites). |
+| `1.0.105` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Promoted `REQ-EXP-058` (`REQ-EXP-058.1`–`.4`) to `[Verified]` after `DropboxUploader.java` (`277/300` LoC) implementation, `33/33` Tier-1 targeted & contract tests PASS across `6` suites (`0` fail/err/skip, `0` compiler warnings on modified files), and `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10626/`). |
+| `1.0.104` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Added `[Planned]` `REQ-EXP-058` (`REQ-EXP-058.1`–`.4`, `SYSREQ-DEX-004`, Q1–Q5 atomic single-`SHALL`) for synchronized Dropbox OAuth token refresh, refreshed credential persistence, transient vs permanent `DbxOAuthException` retry classification, and non-null diagnostic error formatting (`N/A - 0 string changes`). |
 | `1.0.103` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `REQ-EXP-057`: wired `StravaActivitySection.kt` (`610/615` LoC) to `getAllSegmentSummaries()` + `rethrowIfCancellation()`, synchronized `fetchAndInsertStream()`/`addOrUpdateSegmentOnDb()` with `clearSegmentsCache()` under `dbWriteLock` + `CountDownLatch` regression test, linked `REQ-EXP-057` under `SYSREQ-DEX-003` in `system_software_traceability.md` & `sysreq_data_exchange.md`, and synced exact LoC (`SegmentsRepository.kt` `744/750`, `StravaSegmentsSyncWorker.kt` `113/125`, `StravaActivitySection.kt` `610/615`, `StravaUploader.kt` `950/955`). |
 | `1.0.102` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Promoted `REQ-EXP-057` (`REQ-EXP-057.1.1`–`.4.2`) to `[Verified]` after Gate 3 (`ATT-10616`) PASS implementation across `SegmentsRepository.kt` (`717/750` LoC), `StravaSegmentsSyncWorker.kt` (`109/125` LoC), `StravaActivitySection.kt` (`609/615` LoC), and `StravaUploader.kt` (`950/955` LoC), `122/122` Tier-1 targeted & contract tests PASS across `15` suites (`0` fail/err/skip), `0` new compiler warnings on modified files, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10247/`). |
 | `1.0.101` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Added `[Planned]` `REQ-EXP-057` (`REQ-EXP-057.1.1`–`.4.2`, `SYSREQ-DEX-003`) re-homed from `STB` to `EXP` for `SegmentsRepository` non-destructive Strava error handling, single-pass `BSportType.UNKNOWN` sync, off-Main-thread `init`/persistence, `StravaSegmentsSyncWorker` I/O offload/retry/dedup, validated stream parsing with nullable altitude, `CancellationException` propagation, serialized cache/purge fencing, and `resetForTesting()` scope cancellation (`ATT-10184` *G-01*..*G-04*). |

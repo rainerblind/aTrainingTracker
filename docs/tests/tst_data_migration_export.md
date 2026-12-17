@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.107  
+**Version**: 1.0.110  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 158
+**Total Tests**: 159
 
 ---
 
@@ -2970,10 +2970,30 @@
 
 ---
 
+### TST-EXP-058: **Synchronized Dropbox OAuth Token Refresh, Credential Persistence & `DbxOAuthException` Classification Suite (`ATT-10626`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Non-Functional
+- **Verification Method**: Unit
+- **Requirement(s)**: `REQ-EXP-058` (`REQ-EXP-058.1`–`REQ-EXP-058.4`)
+- **Component**: `DropboxUploader.java`, `DropboxUploaderTest.kt`, `DropboxUploaderRawSensorTest.kt`, `DropboxSyncTimestampTest.kt`
+- **Jira**: `ATT-10626`
+- **Verification Evidence**: `35/35` targeted Tier-1 Android unit & contract tests PASS across `6` suites (`DropboxUploaderTest` `14/14`, `DropboxUploaderRawSensorTest` `4/4`, `DropboxSyncTimestampTest` `4/4`, `DropboxCredentialSafetyTest` `5/5`, `ExportWorkerTest` `5/5`, `InterfaceSignatureDriftContractTest` `3/3`; `0` fail/err/skip; `0` compiler warnings on modified files) + `auto_gate.py` SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10626/`).
+- **Test Description**:
+  1. *Concurrent Multi-Thread Refresh Serialization (`TST-EXP-058.1`, `DropboxUploaderTest.kt`)*: Launch `6` concurrent `DropboxUploader.doExport()` worker threads synchronized at a `CountDownLatch` start barrier against an expired short-lived `DbxCredential` with a valid refresh token and a shared thread-safe in-memory credential backing store; assert token refresh executes strictly once (`refreshCount == 1`), all `6` workers succeed using the refreshed access token without racing, and file upload I/O runs concurrently after the refresh lock is released. Tag `@Tst("TST-EXP-058.1")`.
+  2. *Refreshed Credential Persistence (`TST-EXP-058.2`, `DropboxUploaderTest.kt`)*: Verify `TrainingApplication.storeDropboxCredential()` is invoked with the updated token and expiry when proactive pre-upload refresh succeeds and when `DbxClientV2` lazily refreshes the credential during upload; verify `storeDropboxCredential()` is not called when a non-expiring or still-fresh token does not refresh, when Dropbox is disconnected mid-refresh (aborting upload without resurrection), when the user switches accounts mid-proactive or mid-lazy refresh (`refreshToken` mismatch), or when `candidateExp` is null / older than stored `expiresAt`. Tag `@Tst("TST-EXP-058.2")`.
+  3. *Transient vs Permanent `DbxOAuthException` Classification (`TST-EXP-058.3`, `DropboxUploaderTest.kt`)*: Verify `DbxOAuthException` carrying transient/unknown OAuth errors (`DbxOAuthError.UNKNOWN`, or `null` `DbxOAuthError`) returns `success = false` and `shallRetry = true` during both proactive refresh and upload, while permanent revocation/non-refreshable errors (`DbxOAuthError.INVALID_GRANT`, `DbxOAuthError.UNSUPPORTED_GRANT_TYPE`, and `DbxOAuthError.INVALID_REQUEST` lacking a refresh token) return `success = false` and `shallRetry = false`. Tag `@Tst("TST-EXP-058.3")`.
+  4. *Non-Null Diagnostic Error Formatting (`TST-EXP-058.4`, `DropboxUploaderTest.kt`)*: Verify `DbxOAuthException` with `errorDescription == null` (`getMessage() == null`) and generic `DbxException` / `IOException` with null/blank messages return non-null, non-blank `ExportResult.answer()` strings containing the exception simple class name and `DbxOAuthError.getError()` code (and description/requestId when present), never emitting `"DropboxException: null"`. Tag `@Tst("TST-EXP-058.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.110` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-EXP-058`: added mid-proactive-refresh disconnect non-resurrection, mid-proactive/mid-lazy cross-account switch, and null-expiry `shouldPersistOver()` regression tests (`DropboxUploaderTest` `14/14`, `35/35` Tier-1 targeted PASS across `6` suites). |
+| `1.0.109` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Promoted `TST-EXP-058` (`TST-EXP-058.1`–`.4`, `@Tst`-tagged in `DropboxUploaderTest.kt`) to `[Verified]` (`33/33` targeted Tier-1 unit & contract tests PASS across `6` suites, `0` fail/err/skip, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10626/`). |
+| `1.0.108` | 2026-12-17 | Lane 1 Author (`ATT-10626`, `--as agent1`) | `ATT-10626` | Added `[Planned]` `TST-EXP-058` (`TST-EXP-058.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-EXP-058`) covering 6-thread concurrent refresh serialization, refreshed credential persistence, transient vs permanent `DbxOAuthException` retry classification, and non-null diagnostic error formatting. |
 | `1.0.107` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Stage 6 Bounce 1/5 heal alignment on `[Verified]` `TST-EXP-057`: added `CountDownLatch` post-purge stream DB-write race regression test (`testClearSegmentsCacheMidStreamFetchPreventsPostPurgeStreamDbWrite`, `@Tst("TST-EXP-057.4")`), wired `StravaActivitySection.kt` to `getAllSegmentSummaries()` + `rethrowIfCancellation()`, and captured live `emulator-5554` verification screenshot (`ATT-10247_emulator_smoke.png`). |
 | `1.0.106` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Promoted `TST-EXP-057` (`TST-EXP-057.1`–`.4`, `@Tst`-linked across `SegmentsRepositoryHardeningTest.kt`, `SegmentsRepositorySyncTest.kt`, and `StravaSegmentsSyncWorkerTest.kt`) to `[Verified]` (`122/122` Tier-1 targeted & contract tests PASS across `15` suites, `0` fail/err/skip, SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10247/`). |
 | `1.0.105` | 2026-12-16 | Lane 1 Author (`ATT-10247`, `--as agent1`) | `ATT-10247` | Added `[Planned]` `TST-EXP-057` (`TST-EXP-057.1`–`.4`, re-homed from `STB` to `EXP`) covering `SegmentsRepository` non-destructive Strava error preservation & single-pass `UNKNOWN` sync, off-Main-thread `init`/persistence & `StravaSegmentsSyncWorker` offload/retry/dedup, validated stream parsing with nullable altitude & `CancellationException` propagation, and serialized cache/purge non-resurrection & `resetForTesting()` scope cancellation (`ATT-10184` *G-01*..*G-04*). |
