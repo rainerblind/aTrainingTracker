@@ -1,16 +1,16 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.27  
+**Version**: 1.0.29  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 10
+**Total Tests**: 11
 
 ---
 
@@ -213,6 +213,29 @@
 
 ---
 
+### TST-TRK-106: **Live Segments Reconciliation Refresh, Monotonic Timing, Stationary Bearing, Approach Gate & Zero-Churn `FAR_FAR_AWAY` Verification Suite (`ATT-10249`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10249` | **Priority**: Critical | **Type**: Functional | **Verification Method**: Unit, Review
+- **Requirement(s)**: `REQ-TRK-106` (`REQ-TRK-106.1`–`REQ-TRK-106.6`)
+- **Component**: `LiveSegmentsRepository.kt`, `TimeFormatter.kt`
+- **Test Methods (`@Tst("TST-TRK-106.*")`)**:
+  - `LiveSegmentsRepositoryHardeningTest#testReconcileSegments_refreshesStaticDataAndPrWhilePreservingActiveState_tstTrk106_1`
+  - `LiveSegmentsRepositoryHardeningTest#testStationaryNullAndNonFiniteBearing_rejectsNewApproachWhilePreservingActiveTracking_tstTrk106_2`
+  - `LiveSegmentsRepositoryHardeningTest#testMonotonicClock_nullableSentinelZeroAndNegativeTicksAndWallClockJumpImmunity_tstTrk106_3`
+  - `LiveSegmentsRepositoryHardeningTest#testApproachingGateAlignment_missedStartPlaneExitsAndEndGateFallbackBearing_tstTrk106_4`
+  - `LiveSegmentsRepositoryHardeningTest#testInputGuardsAndFarFarAwayReferentialStability_zeroChurnEmissions_tstTrk106_5`
+  - `LiveSegmentsRepositoryTest#testFinished_prDelta_exactTie`
+  - `LiveSegmentsRepositoryTest#testFinished_prDelta_extremeOutlier`
+  - `TimeFormatterTest#testFormatSignedDelta_tieMinutesHoursAndMinValue`
+- **Test Description**:
+  1. *Reconciliation Metadata/PR Refresh & `FAR_FAR_AWAY` Gate Recomputation (`TST-TRK-106.1` — `LiveSegmentsRepositoryHardeningTest`)*: Verify `reconcileSegments()` refreshes `prTime_raw`, `prTime`, `name`, `distance_raw`, and `path` on matching `stravaId` (so updated PR times feed into `FINISHED` `prDeltaSeconds`/`prDeltaFormatted`), preserves active `APPROACHING`/`ON_SEGMENT`/`ON_SEGMENT_CLOSE_TO_FINISH`/`FINISHED` tracking state (resetting `lastSegmentIndex` on active polyline change while guarding truncated `< 6`-point paths), recomputes start/finish gates when a `FAR_FAR_AWAY` segment's polyline changes, and preserves list reference equality when `staticData` is unchanged.
+  2. *Stationary `null` / Non-Finite Bearing Gating & Pause Preservation (`TST-TRK-106.2` — `LiveSegmentsRepositoryHardeningTest`)*: Verify `currentBearing == null`, `Double.NaN`, and `Double.POSITIVE_INFINITY` near a North-bound segment (including via `banalRepository.currentBearing` collector) never trigger `FAR_FAR_AWAY -> APPROACHING`, while pausing (`currentBearing == null`) during active `APPROACHING`, `ON_SEGMENT`, `ON_SEGMENT_CLOSE_TO_FINISH`, or `FINISHED` preserves tracking without resetting.
+  3. *Injectable Monotonic Clock & Nullable `startTime_ms` Sentinel (`TST-TRK-106.3` — `LiveSegmentsRepositoryHardeningTest`, `LiveSegmentsRepositoryTest`, `LiveSegmentsRepositoryImmutabilityTest`)*: Verify `startTime_ms` initializes to `null`, resets to `null` on return to `FAR_FAR_AWAY`, handles monotonic clocks starting at `0L` and negative values (`-50_000L`), clamps backward deltas to `0L`, and produces exact elapsed `timeOnSegment_raw` independent of `System.currentTimeMillis()`.
+  4. *`APPROACHING` `if / else if`, Gate-Threshold Alignment & Finish Bearing Fallback (`TST-TRK-106.4` — `LiveSegmentsRepositoryHardeningTest`)*: Verify `startGate.gateThresholdMeters == 50.0`, crossing the start-line plane at `50 m < distanceToStart <= 250 m` (e.g., `80 m` parallel road) cleanly exits `APPROACHING -> FAR_FAR_AWAY` rather than trapping in `APPROACHING`, retreating `> 250 m` exits to `FAR_FAR_AWAY`, and `endGate == null` fallback derives finish bearing from finish geometry (e.g., `180°` South finish on a U-shaped segment starting `0°` North) rather than `segmentStartBearing`.
+  5. *Null-Island / Non-Finite Input Sanitization & Zero-Churn `FAR_FAR_AWAY` Referential Equality (`TST-TRK-106.5` — `LiveSegmentsRepositoryHardeningTest`)*: Verify `(0.0, 0.0)`, `(|lat| < 1e-5, |lng| < 1e-5)`, `NaN`/`Infinity`, and out-of-WGS-84 coordinates are ignored (neither triggering approach nor corrupting active `ON_SEGMENT` state), non-finite `currentDistance` never produces `NaN` distance metrics, and consecutive 1-Hz ticks across `60` distant `FAR_FAR_AWAY` segments return the exact same `LiveSegment` instances and `List` reference (`===`) with `0` redundant `StateFlow` collector emissions.
+  6. *Canonical `TimeFormatter.formatSignedDelta()` PR Delta Formatting & Dead-Code Removal (`TST-TRK-106.6` — `LiveSegmentsRepositoryTest`, `TimeFormatterTest`, `LiveSegmentsRepositoryImmutabilityTest`)*: Verify `0L -> "0:00"`, `-10L -> "-0:10"`, `+5L -> "+0:05"`, `+3600L -> "+1:00:00"`, `-3661L -> "-1:01:01"`, `Long.MIN_VALUE` overflow safety, reflection check that `LiveSegmentMath` remains `val`-only and no longer declares `indexOfDistance`, plus regression across `LiveSegmentsRepositoryConcurrencyTest`, `LiveSegmentsRepositoryContractTest`, `LiveSegmentSortingTest`, `TrackingTabsScreenWakeupIsolationTest`, `LiveSegmentSheetContractTest`, `LiveSegmentSheetLayoutTest`, and `:app:detekt` (`0`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -245,3 +268,5 @@
 | `1.0.25` | 2026-12-16 | Lane 1 Author (`ATT-10579`, `--as agent1`) | `ATT-10579` | Promoted `TST-TRK-105` (`.1`–`.4`) to `[Verified]` with both new `@Tst("TST-TRK-105.1")` / `@Tst("TST-TRK-105.2")` methods green (`133/133 PASS` across 6 targeted suites: `RadarPoseTrailBufferTest` `4/4`, `RadarLateralStabilizerTest` `3/3`, `BTLERadarDeviceTest` `76/76`, `AttFusedDeviceTest` `31/31`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `:app:detekt` `0`; `0` new Kotlin warnings) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10579/`; `N/A - 0 string changes`). |
 | `1.0.26` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Added `[Planned]` `TST-FIL-090` (`.1`–`.3`, symmetric with `REQ-FIL-090`, `4` planned `@Tst("TST-FIL-090.*")` methods + existing `TST-FIL-085`/`069`/`077` corpus & contract suites) for shared pure-Kotlin anti-aliased 1-Hz world yaw-rate latch replay parity and bounded (`<= 60 s`) RTS-bridged canopy-gap trajectory reconciliation (`N/A - 0 string changes`). |
 | `1.0.27` | 2026-12-16 | Lane 2 Author (`ATT-10566`, `--as agent1`) | `ATT-10566` | Promoted `TST-FIL-090` (`.1`–`.3`) to `[Verified]` with grounded `WorldYawRateLatchIntegrator.kt` and `4` passing `@Tst("TST-FIL-090.*")` methods across `WorldYawRateLatchIntegratorTest`, `ExtendedRtsOdometrySmootherTest`, and `OfflineTelemetryReplayHarnessTest` (`2026-12-12_135458`: `erts=8,971.8 m` / `live=8,897.2 m`; `2026-12-14_164520`: `erts=8,993.8 m` / `live=8,903.7 m`; `#47`: `erts=5,337.0 m` / `live=5,412.0 m`; `173436`: `erts=7,616.3 m` / `live=7,613.8 m`; `#31`: `erts=1,990.3 m` / `live=1,949.6 m`; `:app:detekt` `0`), plus `AttFusedDeviceTest` and contract suites, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10566/`; `N/A - 0 string changes`). |
+| `1.0.28` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Added `[Planned]` `TST-TRK-106` (`.1`–`.6`, symmetric with `REQ-TRK-106`, `8` planned `@Tst("TST-TRK-106.*")` test methods + adjacent segment/UI regression suites) for `LiveSegmentsRepository` and `TimeFormatter.formatSignedDelta()` hardening (`N/A - 0 string changes`). |
+| `1.0.29` | 2026-12-16 | Lane 1 Author (`ATT-10249`, `--as agent1`) | `ATT-10249` | Promoted `TST-TRK-106` (`.1`–`.6`) to `[Verified]` with `8` passing `@Tst("TST-TRK-106.*")` methods (`137/137 PASS` across 23 Tier-1 unit/contract suites incl. `LiveSegmentsRepositoryHardeningTest` `5/5`, `LiveSegmentsRepositoryTest` `16/16`, `LiveSegmentsRepositoryImmutabilityTest` `2/2`, `LiveSegmentsRepositoryConcurrencyTest` `1/1`, `LiveSegmentsRepositoryContractTest` `1/1`, `TimeFormatterTest` `3/3`, `LiveSegmentSortingTest` `5/5`, `TrackingTabsScreenWakeupIsolationTest` `1/1`, `LiveSegmentSheet*Test` `14/14`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0`) and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10249/`; `N/A - 0 string changes`). |

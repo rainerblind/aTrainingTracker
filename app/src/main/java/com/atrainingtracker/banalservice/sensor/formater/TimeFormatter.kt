@@ -21,6 +21,7 @@ package com.atrainingtracker.banalservice.sensor.formater
 import java.text.DecimalFormatSymbols
 import java.util.Locale
 import java.util.concurrent.TimeUnit
+import kotlin.math.abs
 import kotlin.math.roundToInt
 
 class TimeFormatter : MyFormatter<Number> {
@@ -55,6 +56,21 @@ class TimeFormatter : MyFormatter<Number> {
         } else {
             val hours = TimeUnit.SECONDS.toHours(seconds)
             String.format(Locale.getDefault(), "%d h", hours)
+        }
+    }
+
+    /** Formats signed PR delta: `"0:00"` tie, `"±M:SS"` (<60m), `"±H:MM:SS"` (>=60m) (`REQ-TRK-106.6`). */
+    @JvmOverloads
+    fun formatSignedDelta(deltaSeconds: Long, locale: Locale = Locale.getDefault()): String {
+        if (deltaSeconds == 0L) return String.format(locale, "%d:%02d", 0, 0)
+        val sign = if (deltaSeconds < 0L) "-" else "+"
+        val absSec = if (deltaSeconds == Long.MIN_VALUE) Long.MAX_VALUE else abs(deltaSeconds)
+        return if (absSec < SECONDS_PER_HOUR) {
+            String.format(locale, "%s%d:%02d", sign, absSec / SECONDS_PER_MINUTE, absSec % SECONDS_PER_MINUTE)
+        } else {
+            val hours = absSec / SECONDS_PER_HOUR
+            val minutes = (absSec % SECONDS_PER_HOUR) / SECONDS_PER_MINUTE
+            String.format(locale, "%s%d:%02d:%02d", sign, hours, minutes, absSec % SECONDS_PER_MINUTE)
         }
     }
 

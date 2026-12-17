@@ -102,7 +102,8 @@ class LiveSegmentsRepositoryImmutabilityTest {
         repository = LiveSegmentsRepository(
             context = mockContext,
             segmentsRepository = mockSegmentsRepo,
-            banalRepository = mockBanalRepo
+            banalRepository = mockBanalRepo,
+            monotonicClockMs = { 5_000L }
         )
     }
 
@@ -143,6 +144,12 @@ class LiveSegmentsRepositoryImmutabilityTest {
             "LiveSegmentMath must not expose any setter methods, but found: ${setters.map { it.name }}",
             setters.isEmpty()
         )
+
+        // 3. Obsolete dead field indexOfDistance must be removed (REQ-TRK-106.6)
+        assertFalse(
+            "LiveSegmentMath must not declare dead field indexOfDistance",
+            mathClass.declaredFields.any { it.name == "indexOfDistance" }
+        )
     }
 
     /**
@@ -157,7 +164,7 @@ class LiveSegmentsRepositoryImmutabilityTest {
         val originalMath = initialSegment!!.math
         assertEquals(0.0, originalMath.start_cross_loc, 0.0001)
         assertEquals(0.0, originalMath.end_cross_loc, 0.0001)
-        assertEquals(-1L, originalMath.startTime_ms)
+        assertNull(originalMath.startTime_ms)
         assertEquals(0.0, originalMath.startDistance, 0.0001)
         assertNull(originalMath.lastSegmentIndex)
 
@@ -176,7 +183,7 @@ class LiveSegmentsRepositoryImmutabilityTest {
 
         // Original math MUST NOT be mutated
         assertEquals("Original start_cross_loc must remain 0.0", 0.0, originalMath.start_cross_loc, 0.0001)
-        assertEquals("Original startTime_ms must remain -1", -1L, originalMath.startTime_ms)
+        assertNull("Original startTime_ms must remain null", originalMath.startTime_ms)
         assertNull("Original lastSegmentIndex must remain null", originalMath.lastSegmentIndex)
 
         // 2. Second update: Cross start gate
@@ -192,11 +199,11 @@ class LiveSegmentsRepositoryImmutabilityTest {
         assertNotSame(updatedSegment1.math, updatedSegment2.math)
         assertEquals(LiveSegmentStatus.ON_SEGMENT, updatedSegment2.liveData.segmentStatus)
         assertEquals(0, updatedSegment2.math.lastSegmentIndex)
-        assertTrue(updatedSegment2.math.startTime_ms > 0)
+        assertEquals(5_000L, updatedSegment2.math.startTime_ms)
         assertEquals(150.0, updatedSegment2.math.startDistance, 0.0001)
 
         // updatedSegment1.math MUST NOT be mutated
-        assertEquals(-1L, updatedSegment1.math.startTime_ms)
+        assertNull(updatedSegment1.math.startTime_ms)
         assertNull(updatedSegment1.math.lastSegmentIndex)
     }
 }

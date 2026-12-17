@@ -24,6 +24,7 @@ import android.util.Log
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
+import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.map.PathPoint
 import com.google.android.gms.maps.model.LatLng
 import io.mockk.*
@@ -55,6 +56,8 @@ class LiveSegmentsRepositoryTest {
 
     private val testDispatcher = UnconfinedTestDispatcher()
     private val testScope = TestScope(testDispatcher)
+
+    private var fakeClockMs = 10_000L
 
     private lateinit var repository: LiveSegmentsRepository
 
@@ -113,11 +116,13 @@ class LiveSegmentsRepositoryTest {
         every { mockBanalRepo.currentDistance } returns currentDistanceFlow
         every { mockBanalRepo.currentBearing } returns currentBearingFlow
 
+        fakeClockMs = 10_000L
         repository = LiveSegmentsRepository(
             context = mockContext,
             segmentsRepository = mockSegmentsRepo,
             banalRepository = mockBanalRepo,
-            scope = testScope
+            scope = testScope,
+            monotonicClockMs = { fakeClockMs }
         )
     }
 
@@ -190,7 +195,7 @@ class LiveSegmentsRepositoryTest {
 
         val live = repository.liveSegments.value.first()
         assertEquals(LiveSegmentStatus.ON_SEGMENT, live.liveData.segmentStatus)
-        assertTrue(live.math.startTime_ms > 0)
+        assertEquals(10_000L, live.math.startTime_ms)
     }
 
     @Test
@@ -252,10 +257,8 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
         assertEquals(LiveSegmentStatus.ON_SEGMENT_CLOSE_TO_FINISH, repository.liveSegments.value.first().liveData.segmentStatus)
 
-        // 3. Set start time to simulate 219s duration (PR is 229s -> delta is -10s)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 219_000L)) }
-        }
+        // 3. Advance monotonic clock by 219s (PR is 229s -> delta is -10s)
+        fakeClockMs += 219_000L
 
         // 4. Cross finish gate forward
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
@@ -285,6 +288,7 @@ class LiveSegmentsRepositoryTest {
         assertEquals(0.0, liveAfterRollout.liveData.segmentOffset_raw, 0.001)
     }
 
+    @Tst("TST-TRK-106.6")
     @Test
     fun testFinished_prDelta_exactTie() = runTest(testDispatcher) {
         val segmentTie = sampleSegment.copy(summary = sampleSegment.summary.copy(prTime_raw = 229))
@@ -294,15 +298,13 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(46.9995, 10.0), currentBearing = 0.0, currentDistance = 100.0)
         repository.updateLiveSegments(LatLng(47.0001, 10.0), currentBearing = 0.0, currentDistance = 150.0)
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 229_000L)) }
-        }
+        fakeClockMs += 229_000L
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
 
         val finishedTie = repository.liveSegments.value.first()
         assertEquals(LiveSegmentStatus.FINISHED, finishedTie.liveData.segmentStatus)
         assertEquals(0L, finishedTie.liveData.prDeltaSeconds)
-        assertEquals("-0:00", finishedTie.liveData.prDeltaFormatted)
+        assertEquals("0:00", finishedTie.liveData.prDeltaFormatted)
     }
 
     @Test
@@ -314,9 +316,7 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(46.9995, 10.0), currentBearing = 0.0, currentDistance = 100.0)
         repository.updateLiveSegments(LatLng(47.0001, 10.0), currentBearing = 0.0, currentDistance = 150.0)
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 234_000L)) }
-        }
+        fakeClockMs += 234_000L
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
 
         val finishedSlower = repository.liveSegments.value.first()
@@ -325,6 +325,7 @@ class LiveSegmentsRepositoryTest {
         assertEquals("+0:05", finishedSlower.liveData.prDeltaFormatted)
     }
 
+    @Tst("TST-TRK-106.6")
     @Test
     fun testFinished_prDelta_extremeOutlier() = runTest(testDispatcher) {
         val segmentTie = sampleSegment.copy(summary = sampleSegment.summary.copy(prTime_raw = 229))
@@ -334,15 +335,13 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(46.9995, 10.0), currentBearing = 0.0, currentDistance = 100.0)
         repository.updateLiveSegments(LatLng(47.0001, 10.0), currentBearing = 0.0, currentDistance = 150.0)
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 3829_000L)) }
-        }
+        fakeClockMs += 3829_000L
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
 
         val finishedOutlier = repository.liveSegments.value.first()
         assertEquals(LiveSegmentStatus.FINISHED, finishedOutlier.liveData.segmentStatus)
         assertEquals(3600L, finishedOutlier.liveData.prDeltaSeconds)
-        assertEquals("+60:00", finishedOutlier.liveData.prDeltaFormatted)
+        assertEquals("+1:00:00", finishedOutlier.liveData.prDeltaFormatted)
     }
 
     @Test
@@ -354,9 +353,7 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(46.9995, 10.0), currentBearing = 0.0, currentDistance = 100.0)
         repository.updateLiveSegments(LatLng(47.0001, 10.0), currentBearing = 0.0, currentDistance = 150.0)
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 219_000L)) }
-        }
+        fakeClockMs += 219_000L
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
 
         val finishedNoPr = repository.liveSegments.value.first()
@@ -419,9 +416,7 @@ class LiveSegmentsRepositoryTest {
         repository.updateLiveSegments(LatLng(46.9995, 10.0), currentBearing = 0.0, currentDistance = 100.0)
         repository.updateLiveSegments(LatLng(47.0001, 10.0), currentBearing = 0.0, currentDistance = 150.0)
         repository.updateLiveSegments(LatLng(47.0075, 10.0), currentBearing = 0.0, currentDistance = 950.0)
-        repository.updateLiveSegmentsForTesting { list ->
-            list.map { it.copy(math = it.math.copy(startTime_ms = System.currentTimeMillis() - 200_000L)) }
-        }
+        fakeClockMs += 200_000L
         repository.updateLiveSegments(LatLng(47.0082, 10.0), currentBearing = 0.0, currentDistance = 1020.0)
 
         val finished = repository.liveSegments.value.first()

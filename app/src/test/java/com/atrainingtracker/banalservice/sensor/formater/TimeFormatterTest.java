@@ -19,6 +19,9 @@
 package com.atrainingtracker.banalservice.sensor.formater;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
+import com.atrainingtracker.trainingtracker.testing.Tst;
+import java.util.Locale;
 import org.junit.Test;
 
 // Linked test specs: TST-UNT-002
@@ -69,5 +72,30 @@ public class TimeFormatterTest {
 
         // Testing large hours (>= 100h)
         assertEquals("100 h", formatter.format_with_units(360000L));
+    }
+
+    @Tst(ids = {"TST-TRK-106.6"})
+    @Test
+    public void testFormatSignedDelta_tieMinutesHoursAndMinValue() {
+        TimeFormatter formatter = new TimeFormatter();
+
+        // Exact tie formats unsigned (no "-0:00")
+        assertEquals("0:00", formatter.formatSignedDelta(0L, Locale.US));
+        assertEquals("0:00", formatter.formatSignedDelta(0L));
+
+        // Sub-hour signed deltas
+        assertEquals("-0:10", formatter.formatSignedDelta(-10L, Locale.US));
+        assertEquals("+0:05", formatter.formatSignedDelta(5L, Locale.US));
+        assertEquals("-2:05", formatter.formatSignedDelta(-125L, Locale.US));
+        assertEquals("+59:59", formatter.formatSignedDelta(3599L, Locale.US));
+
+        // >= 60 minutes includes hours
+        assertEquals("+1:00:00", formatter.formatSignedDelta(3600L, Locale.US));
+        assertEquals("-1:01:01", formatter.formatSignedDelta(-3661L, Locale.US));
+
+        // Long.MIN_VALUE overflow safety
+        String minValFormatted = formatter.formatSignedDelta(Long.MIN_VALUE, Locale.US);
+        assertTrue(minValFormatted.startsWith("-"));
+        assertTrue(minValFormatted.contains(":"));
     }
 }
