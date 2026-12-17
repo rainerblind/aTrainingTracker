@@ -78,7 +78,11 @@ class RadarWindowAggregator(
         var lastConfirmedSpeedMps: Float = 0.0f,
         var closestPassingRangeMeters: Float = Float.POSITIVE_INFINITY,
         var passingLateralAtClosestRange: Double? = null,
-        var vehicleSizeCategory: VehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT
+        var confirmedLargeDimFrames: Int = 0,
+        var confirmedNonLargeDimFrames: Int = 0,
+        var largeCategoryFrames: Int = 0,
+        var nonLargeCategoryFrames: Int = 0,
+        var lastCategoryWasLarge: Boolean = false
     )
 
     private val frameBuffer = ArrayDeque<TimedFrame>()
@@ -190,16 +194,14 @@ class RadarWindowAggregator(
         val track = info ?: TrackedTargetInfo(
             firstRangeMeters = target.rangeMeters, minRangeMeters = target.rangeMeters,
             lastRangeMeters = target.rangeMeters, lastLateralOffsetMeters = target.lateralOffsetMeters,
-            lastSeenMs = nowMs, vehicleSizeCategory = target.vehicleSizeCategory
+            lastSeenMs = nowMs
         ).also { activeTargetInfo[target.targetId] = it }
 
         track.absentSinceMs = null; track.exitTurnSnapshot = RiderTurnSnapshot()
         track.frameCount++; track.lastSeenMs = nowMs; track.lastRangeMeters = target.rangeMeters
         if (target.rangeMeters < track.minRangeMeters) track.minRangeMeters = target.rangeMeters
         track.lastLateralOffsetMeters = target.lateralOffsetMeters
-        if (target.vehicleSizeCategory != VehicleSizeCategory.UNKNOWN_OR_LIGHT) {
-            track.vehicleSizeCategory = target.vehicleSizeCategory
-        }
+        updateVehicleSizeClassification(track, target)
         appendRangeSample(track, nowMs, target.rangeMeters)
         val confirmedSpeed = updateConfirmedSpeed(track, target.approachSpeedMps, target.rangeMeters, nowMs)
         captureBoundedPassingLateral(track, target, confirmedSpeed)
@@ -208,12 +210,42 @@ class RadarWindowAggregator(
 
     private fun updateTrackedNonApproachingTargetLocked(track: TrackedTargetInfo, target: RadarTarget, nowMs: Long) {
         track.absentSinceMs = null; track.exitTurnSnapshot = RiderTurnSnapshot()
-        track.lastSeenMs = nowMs; track.lastRangeMeters = target.rangeMeters
-        if (target.rangeMeters < track.minRangeMeters) track.minRangeMeters = target.rangeMeters
+        track.lastSeenMs = nowMs
+        if (target.rangeMeters.isFinite()) {
+            track.lastRangeMeters = target.rangeMeters
+            if (target.rangeMeters < track.minRangeMeters) track.minRangeMeters = target.rangeMeters
+            appendRangeSample(track, nowMs, target.rangeMeters)
+        }
         track.lastLateralOffsetMeters = target.lateralOffsetMeters
-        appendRangeSample(track, nowMs, target.rangeMeters)
-        pushSpeedAndRecompute(track, 0.0f)
+        val isPostPassTail = target.rangeMeters.isFinite() && target.rangeMeters <= 0.0f
+        if (!isPostPassTail) {
+            pushSpeedAndRecompute(track, 0.0f)
+        }
     }
+
+    private fun updateVehicleSizeClassification(track: TrackedTargetInfo, target: RadarTarget) {
+        val width = target.vehicleWidthMeters?.takeIf { it.isFinite() && it > 0.0f } ?: 0.0f
+        val length = target.vehicleLengthMeters?.takeIf { it.isFinite() && it > 0.0f } ?: 0.0f
+        if (width > 0.0f || length > 0.0f) {
+            val isLargeByDims = length >= LARGE_VEHICLE_MIN_LENGTH_METERS ||
+                width >= LARGE_VEHICLE_MIN_WIDTH_METERS
+            if (isLargeByDims) track.confirmedLargeDimFrames++ else track.confirmedNonLargeDimFrames++
+        }
+        if (target.vehicleSizeCategory == VehicleSizeCategory.TRUCK_OR_BUS) {
+            track.largeCategoryFrames++
+            track.lastCategoryWasLarge = true
+        } else {
+            track.nonLargeCategoryFrames++
+            track.lastCategoryWasLarge = false
+        }
+    }
+
+    private fun isConfirmedLargeVehicle(info: TrackedTargetInfo): Boolean =
+        if (info.confirmedLargeDimFrames + info.confirmedNonLargeDimFrames > 0) {
+            info.confirmedLargeDimFrames > info.confirmedNonLargeDimFrames
+        } else {
+            info.lastCategoryWasLarge && info.largeCategoryFrames >= info.nonLargeCategoryFrames
+        }
 
     private fun updateConfirmedSpeed(
         track: TrackedTargetInfo, rawSpeedMps: Float, currentRangeMeters: Float, nowMs: Long
@@ -259,7 +291,9 @@ class RadarWindowAggregator(
             confirmedSpeed >= MIN_PASS_CLOSING_SPEED_MPS
         val withinRange = target.rangeMeters.isFinite() &&
             target.rangeMeters <= CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS
-        val validLat = lat != null && lat.isFinite() && lat <= MAX_PLAUSIBLE_PASSING_LATERAL_METERS
+        val validLat = lat != null && lat.isFinite() &&
+            lat > MIN_PLAUSIBLE_PASSING_LATERAL_METERS &&
+            lat <= MAX_PLAUSIBLE_PASSING_LATERAL_METERS
         if (!hasHistory || !withinRange || !validLat) return
 
         val nonNullLat = lat
@@ -315,7 +349,7 @@ class RadarWindowAggregator(
         if (!hasClosingTrack || !exitedClose || isSuppressedByRiderTurn(info)) return
 
         cumulativeVehicleCount++
-        if (info.vehicleSizeCategory == VehicleSizeCategory.TRUCK_OR_BUS) cumulativeLargeVehicleCount++
+        if (isConfirmedLargeVehicle(info)) cumulativeLargeVehicleCount++
         info.passingLateralAtClosestRange?.let { lat ->
             if (latchedPassingDistance == null ||
                 nowMs - latchedPassingDistanceTimestampMs > WINDOW_DURATION_MS ||
@@ -364,7 +398,10 @@ class RadarWindowAggregator(
         const val MIN_NET_APPROACH_METERS = 6.0f
         const val MIN_PASS_CLOSING_SPEED_MPS = 1.5f
         const val CLOSE_PASS_LONGITUDINAL_THRESHOLD_METERS = 8.0f
+        const val MIN_PLAUSIBLE_PASSING_LATERAL_METERS = 0.0
         const val MAX_PLAUSIBLE_PASSING_LATERAL_METERS = 4.0
+        const val LARGE_VEHICLE_MIN_LENGTH_METERS = 6.0f
+        const val LARGE_VEHICLE_MIN_WIDTH_METERS = 2.25f
         const val MAX_PLAUSIBLE_APPROACH_SPEED_MPS = 55.0f
         const val RANGE_JUMP_RESET_METERS = 25.0f
         val TURN_GUARD_MIN_HEADING_DELTA_RAD: Double = Math.toRadians(25.0)
