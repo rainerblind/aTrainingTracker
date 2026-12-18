@@ -1355,4 +1355,266 @@ class SmartphoneRunningDynamicsEstimatorTest {
         switchEst.onCarriageModeChanged(PhoneCarriageMode.RUN_HANDHELD)
         assertNull("RUN_HANDHELD must keep GCTB null", switchEst.latestGroundContactBalancePct)
     }
+
+    /**
+     * Generates an asymmetric spring-mass stride with realistic step-interval parity (`stepL`, `stepR`)
+     * so `bal(GCT)` and `bal(T_step_after)` both reflect true bilateral running asymmetry, plus smooth
+     * `C^1` pelvic-roll angular velocity `omegaRoll` and its exact time derivative `alphaRoll`.
+     */
+    private data class RollCoupledStepSample(
+        val aComUpMps2: Double,
+        val stanceFrac: Double,
+        val isLeft: Boolean,
+        val omegaRollRadps: Double,
+        val alphaRollRadps2: Double
+    )
+
+    private fun rollCoupledStrideSample(
+        tSec: Double, stepL: Double, stepR: Double, gctL: Double, gctR: Double, rollAmpRadps: Double
+    ): RollCoupledStepSample {
+        val strideSec = stepL + stepR
+        val phaseInStride = ((tSec % strideSec) + strideSec) % strideSec
+        val isLeft = phaseInStride < stepL
+        val stepDur = if (isLeft) stepL else stepR
+        val gct = if (isLeft) gctL else gctR
+        val localT = if (isLeft) phaseInStride else phaseInStride - stepL
+        val stanceFrac = if (localT < gct) localT / gct else -1.0
+        val aComUp = if (localT < gct) {
+            ((PI * G_MPS2 * stepDur) / (2.0 * gct)) * sin(PI * localT / gct)
+        } else 0.0
+        // Exact C^1 stance-locked pelvic roll: -sgn * rollAmp * cos(pi * localT / gct) during stance,
+        // constant sgn * rollAmp in flight (zero step jumps, strictly antisymmetric across L/R stances)
+        val sgn = if (isLeft) 1.0 else -1.0
+        val omegaRoll = if (localT < gct) -sgn * rollAmpRadps * cos(PI * localT / gct) else sgn * rollAmpRadps
+        val alphaRoll = if (localT < gct) sgn * rollAmpRadps * (PI / gct) * sin(PI * localT / gct) else 0.0
+        return RollCoupledStepSample(aComUp, stanceFrac, isLeft, omegaRoll, alphaRoll)
+    }
+
+    @Test
+    @Tst("TST-FIL-089.1")
+    fun gctBalance_modeBCompEulerRollLeverArm_compensatesOffCenterFrontBeltAndTracks52And48Pct_tstFil089_1() {
+        val pitch = Math.toRadians(28.0); val roll = Math.toRadians(-18.0)
+        val qMount = quatMul(
+            sin(pitch / 2.0), 0.0, 0.0, cos(pitch / 2.0),
+            0.0, sin(roll / 2.0), 0.0, cos(roll / 2.0)
+        )
+        // Rigid-body lever arm k = +0.09 m (9 cm off midline) creates large raw apkAsym > 0.55 -> Mode B-Sym stays off
+        val leverArmM = 0.09
+        val cases = listOf(
+            // (stepL, stepR, gctL, gctR, expectedPct): dtAfter(L) = stepL + (gctR-gctL)/2 -> 52.05% and 47.95%
+            doubleArrayOf(0.390, 0.340, 0.260, 0.240, 52.0),
+            doubleArrayOf(0.340, 0.390, 0.240, 0.260, 48.0)
+        )
+        for (c in cases) {
+            val stepL = c[0]; val stepR = c[1]; val gctL = c[2]; val gctR = c[3]; val expectedPct = c[4]
+            val est = SmartphoneRunningDynamicsEstimator()
+            for (i in 0 until 2_800) {
+                val tsMs = i * 10L
+                val tSec = tsMs / 1_000.0
+                val s = rollCoupledStrideSample(tSec, stepL, stepR, gctL, gctR, rollAmpRadps = 3.8)
+                val sgn = if (s.isLeft) 1.0 else -1.0
+                val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+                if (i % 2 == 0) {
+                    est.onRotationVector(qMount[0], qMount[1], qMount[2], qMount[3], tsMs, isWorldYawReferenced = false)
+                }
+                val (gx, gy, gz) = worldToBody(s.omegaRollRadps, 0.0, omegaUp, qMount[0], qMount[1], qMount[2], qMount[3])
+                est.onGyroscope(gx, gy, gz, tsMs)
+                if (i % 100 == 0) est.onTravelHeading(0.3, 2.9, isStationary = false, tsMs)
+                // Euler rigid-body vertical acceleration at off-center phone: a_phone,z = a_COM,z + k * alpha_roll
+                val aPhoneUp = s.aComUpMps2 + leverArmM * s.alphaRollRadps2
+                val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+                val aLat = 0.2 * sin(2.0 * PI * 0.73 * tSec)
+                val (bx, by, bz) = worldToBody(aFwd, aLat, aPhoneUp, qMount[0], qMount[1], qMount[2], qMount[3])
+                est.onAccSample(bx, by, bz, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+            val bal = est.latestGroundContactBalancePct
+            assertNotNull("Off-center roll-coupled front-belt ($expectedPct%) must publish GCTB", bal)
+            assertFalse("Low-AP off-center front-belt must NOT latch Mode A", est.isBalanceModeALatchedForTest())
+            assertFalse("Raw roll-coupled impact asymmetry must keep Mode B-Sym unlatched", est.isBalanceModeBSymLatchedForTest())
+            assertTrue("Mode B-Comp must latch after Euler roll compensation", est.isBalanceModeBCompLatchedForTest())
+            assertTrue("isBalanceModeBLatchedForTest must include Mode B-Comp", est.isBalanceModeBLatchedForTest())
+            assertTrue(
+                "Mode B-Comp balance $bal% must track $expectedPct% within +/-0.8%",
+                abs(bal!! - expectedPct) <= 0.8
+            )
+        }
+
+        // Verify Mode B-Sym -> Mode B-Comp transition clears all side windows cleanly and converges to 48%
+        val transEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 1_600) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val s = rollCoupledStrideSample(tSec, 0.380, 0.350, 0.260, 0.240, rollAmpRadps = 0.0)
+            val sgn = if (s.isLeft) 1.0 else -1.0
+            val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+            if (i % 2 == 0) transEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            transEst.onGyroscope(0.0, 0.0, omegaUp, tsMs)
+            if (i % 100 == 0) transEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+            val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+            transEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), s.aComUpMps2, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertTrue("Centered phase must latch Mode B-Sym", transEst.isBalanceModeBSymLatchedForTest())
+        assertTrue("Centered phase must track 52%", abs(transEst.latestGroundContactBalancePct!! - 52.0) <= 0.8)
+
+        for (i in 0 until 2_800) {
+            val tsMs = 16_000L + i * 10L
+            val tSec = tsMs / 1_000.0
+            val s = rollCoupledStrideSample(tSec, 0.340, 0.390, 0.240, 0.260, rollAmpRadps = 3.8)
+            val sgn = if (s.isLeft) 1.0 else -1.0
+            val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+            if (i % 2 == 0) transEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            transEst.onGyroscope(s.omegaRollRadps, 0.0, omegaUp, tsMs)
+            if (i % 100 == 0) transEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+            val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+            transEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), s.aComUpMps2 + leverArmM * s.alphaRollRadps2, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertFalse("Shifted phase must exit Mode B-Sym", transEst.isBalanceModeBSymLatchedForTest())
+        assertTrue("Shifted phase must latch Mode B-Comp", transEst.isBalanceModeBCompLatchedForTest())
+        assertTrue(
+            "Shifted Mode B-Comp balance ${transEst.latestGroundContactBalancePct}% must converge to 48%",
+            abs(transEst.latestGroundContactBalancePct!! - 48.0) <= 0.8
+        )
+    }
+
+    @Test
+    @Tst("TST-FIL-089.2")
+    fun gctBalance_modeBCompRejectsUncompensatedBiasAndResetsCleanlyOnInvalidation_tstFil089_2() {
+        // 1. Non-rigidly biased off-center stream (|crossBiasEma| > 1.15%): symmetric step timing (50/50)
+        //    but strongly biased unilateral contact width (56% L) + impact gain (1.45x L / 0.75x R) -> must stay null!
+        val biasedEst = SmartphoneRunningDynamicsEstimator()
+        for (i in 0 until 2_800) {
+            val tsMs = i * 10L
+            val tSec = tsMs / 1_000.0
+            val s = rollCoupledStrideSample(tSec, 0.365, 0.365, 0.280, 0.220, rollAmpRadps = 2.4)
+            val sgn = if (s.isLeft) 1.0 else -1.0
+            val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+            if (i % 2 == 0) biasedEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            biasedEst.onGyroscope(s.omegaRollRadps, 0.0, omegaUp, tsMs)
+            if (i % 100 == 0) biasedEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+            val gain = if (s.isLeft) 1.45 else 0.75
+            val aUp = G_MPS2 + gain * (s.aComUpMps2 - G_MPS2) + 0.07 * s.alphaRollRadps2
+            val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+            biasedEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), aUp, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertFalse("Non-rigid biased stream must NOT latch Mode B-Sym", biasedEst.isBalanceModeBSymLatchedForTest())
+        assertFalse("Non-rigid biased stream (|crossBiasEma| > 1.15%) must NOT latch Mode B-Comp", biasedEst.isBalanceModeBCompLatchedForTest())
+        assertNull("Non-rigid biased stream must keep GCTB null", biasedEst.latestGroundContactBalancePct)
+
+        // 2. Direct WaistBeltLeverArmCompensator numerical stability & zero-gyro / non-finite / gravity-projection guards
+        val comp = WaistBeltLeverArmCompensator()
+        val compOut = WaistBeltLeverArmCompensator.CompensatedStanceResult()
+        val fakeStance = DoubleArray(SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY)
+        // First sample with huge gyro must NOT create a finite-diff impulse (hasPrevGyro = false)
+        comp.recordGridSample(0, 50.0, -40.0, 30.0, 0.0, 0.0, 1.0, validGravity = true)
+        // Non-finite and invalid-gravity samples must reset cleanly without NaN contamination
+        comp.recordGridSample(1, Double.NaN, 0.0, 0.0, 0.0, 0.0, 1.0, validGravity = true)
+        comp.recordGridSample(2, 1.0, 2.0, 3.0, 0.0, 0.0, 1.0, validGravity = false)
+        // Zero-gyro feeding must keep leverArmMeters == 0.0 (< 0.02 m)
+        for (i in 0 until 200) {
+            comp.recordGridSample(i % SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, validGravity = true)
+            fakeStance[i % SmartphoneRunningDynamicsDsp.HISTORY_CAPACITY] = if (i % 36 in 10..26) 15.0 else -9.8
+        }
+        assertFalse("Out-of-range peakIdx must return false safely", comp.onStance(-1, 1, 0.0, 0.0, 1.0, fakeStance, 200, compOut))
+        assertEquals("Zero-gyro compensator must keep |k| == 0.0", 0.0, comp.currentLeverArmMeters(), 1e-12)
+
+        // 3. Invalidation & > 500 ms gap clear compensator + crossBiasEma, emitting a single null and requiring fresh warm-up
+        var nullCallbacks = 0
+        val resetEst = SmartphoneRunningDynamicsEstimator(onGroundContactBalance = { if (it == null) nullCallbacks++ })
+        fun feedCompSegment(startMs: Long, samples: Int) {
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L
+                val tSec = tsMs / 1_000.0
+                val s = rollCoupledStrideSample(tSec, 0.385, 0.345, 0.260, 0.240, rollAmpRadps = 3.8)
+                val sgn = if (s.isLeft) 1.0 else -1.0
+                val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+                if (i % 2 == 0) resetEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+                resetEst.onGyroscope(s.omegaRollRadps, 0.0, omegaUp, tsMs)
+                if (i % 100 == 0) resetEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+                val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+                resetEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), s.aComUpMps2 + 0.06 * s.alphaRollRadps2, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+        }
+        feedCompSegment(0L, 2_800)
+        assertTrue("Initial segment must latch Mode B-Comp", resetEst.isBalanceModeBCompLatchedForTest())
+        assertNotNull("Initial Mode B-Comp must publish GCTB", resetEst.latestGroundContactBalancePct)
+
+        val nullsBefore = nullCallbacks
+        resetEst.onTravelHeadingInvalidated()
+        resetEst.onTravelHeadingInvalidated()
+        assertEquals("Repeated invalidation must emit at most a single null callback", nullsBefore + 1, nullCallbacks)
+        assertFalse("Invalidation must clear Mode B-Comp latch", resetEst.isBalanceModeBCompLatchedForTest())
+        assertNull("Invalidation must clear GCTB", resetEst.latestGroundContactBalancePct)
+
+        // < 30 fresh post-invalidation steps (~22 steps = 800 samples) must stay null while crossBiasEma warms up
+        feedCompSegment(28_000L, 800)
+        assertFalse("Fewer than 30 fresh post-invalidation steps must not re-latch Mode B-Comp", resetEst.isBalanceModeBCompLatchedForTest())
+        assertNull("Fewer than 30 fresh post-invalidation steps must keep GCTB null", resetEst.latestGroundContactBalancePct)
+
+        // Full fresh burst re-arms Mode B-Comp cleanly
+        feedCompSegment(36_000L, 2_800)
+        assertTrue("Fresh post-invalidation burst must re-arm Mode B-Comp", resetEst.isBalanceModeBCompLatchedForTest())
+        assertNotNull("Re-armed Mode B-Comp must resume publishing GCTB", resetEst.latestGroundContactBalancePct)
+
+        // > 500 ms ACC gap resets compensator & latches immediately
+        feedCompSegment(65_000L, 100)
+        assertFalse("> 500 ms ACC gap must reset Mode B-Comp latch", resetEst.isBalanceModeBCompLatchedForTest())
+        assertNull("> 500 ms ACC gap must suppress GCTB", resetEst.latestGroundContactBalancePct)
+
+        // 4. Mid-run single-foot reconstruction loss while raw stances & alternating pelvic yaw continue
+        //    MUST unlatch Mode B-Comp to null within MB_COMP_MAX_CONSECUTIVE_MISSES stances (no frozen telemetry),
+        //    enforce fresh MIN_CONF_STEPS warm-up, and re-latch cleanly to post-recovery balance once valid pairs resume.
+        val staleEvents = ArrayList<Double?>()
+        val staleEst = SmartphoneRunningDynamicsEstimator(onGroundContactBalance = staleEvents::add)
+        fun feedRollSegment(startMs: Long, samples: Int, stepL: Double, stepR: Double, gctL: Double, gctR: Double) {
+            for (i in 0 until samples) {
+                val tsMs = startMs + i * 10L; val tSec = tsMs / 1_000.0
+                val s = rollCoupledStrideSample(tSec, stepL, stepR, gctL, gctR, rollAmpRadps = 3.8)
+                val sgn = if (s.isLeft) 1.0 else -1.0
+                val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+                if (i % 2 == 0) staleEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+                staleEst.onGyroscope(s.omegaRollRadps, 0.0, omegaUp, tsMs)
+                if (i % 100 == 0) staleEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+                val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+                staleEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), s.aComUpMps2 + 0.09 * s.alphaRollRadps2, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+            }
+        }
+        // Phase A: Latch Mode B-Comp on 52.0% L
+        feedRollSegment(0L, 2_800, 0.390, 0.340, 0.260, 0.240)
+        assertTrue("Phase A must latch Mode B-Comp", staleEst.isBalanceModeBCompLatchedForTest())
+        assertTrue("Phase A must track 52%", abs(staleEst.latestGroundContactBalancePct!! - 52.0) <= 0.8)
+
+        // Phase B: Single-foot reconstruction failure (huge left-stance gyro roll drives compPeak <= 0 while
+        //          raw detectStanceDuration still succeeds and pelvic yaw omega_Up still alternates cleanly).
+        val staleNullsBefore = staleEvents.count { it == null }
+        for (i in 0 until 450) { // ~12 stances (> 8 consecutive misses)
+            val tsMs = 28_000L + i * 10L; val tSec = tsMs / 1_000.0
+            val s = rollCoupledStrideSample(tSec, 0.390, 0.340, 0.260, 0.240, rollAmpRadps = 14.0)
+            val sgn = if (s.isLeft) 1.0 else -1.0
+            val omegaUp = if (s.stanceFrac >= 0.0) 0.85 * sgn * sin(PI * s.stanceFrac) else -0.15 * sgn
+            if (i % 2 == 0) staleEst.onRotationVector(0.0, 0.0, 0.0, 1.0, tsMs, isWorldYawReferenced = false)
+            // Left stance carries extreme uncoupled gyro roll -> compPeak <= 0; Right stance has zero roll -> prevCompValid always false
+            val omegaRoll = if (s.isLeft) s.omegaRollRadps else 0.0
+            staleEst.onGyroscope(omegaRoll, 0.0, omegaUp, tsMs)
+            if (i % 100 == 0) staleEst.onTravelHeading(0.0, 2.9, isStationary = false, tsMs)
+            val aFwd = if (s.stanceFrac >= 0.0) -1.0 * cos(PI * s.stanceFrac) else 0.0
+            staleEst.onAccSample(aFwd, 0.1 * sin(2.0 * PI * 0.7 * tSec), s.aComUpMps2, tsMs, PhoneCarriageMode.RUN_WAIST_HIP, 164.0)
+        }
+        assertFalse("Sustained reconstruction loss must unlatch Mode B-Comp within 8 stances", staleEst.isBalanceModeBCompLatchedForTest())
+        assertNull("Sustained reconstruction loss must clear GCTB to null instead of freezing", staleEst.latestGroundContactBalancePct)
+        assertEquals("Unlatch on staleness must emit a single null callback", staleNullsBefore + 1, staleEvents.count { it == null })
+
+        // Phase C: Fewer than 16 fresh post-recovery stances (~10 stances = 360 samples) must stay null
+        feedRollSegment(32_500L, 360, 0.340, 0.390, 0.240, 0.260)
+        assertFalse("< 16 fresh stances after staleness clear must stay unlatched", staleEst.isBalanceModeBCompLatchedForTest())
+        assertNull("< 16 fresh stances after staleness clear must keep GCTB null", staleEst.latestGroundContactBalancePct)
+
+        // Phase D: Full fresh compensated burst cleanly re-latches Mode B-Comp and tracks 48.0% L (no stale pre-shift data)
+        feedRollSegment(36_100L, 2_800, 0.340, 0.390, 0.240, 0.260)
+        assertTrue("Valid compensated pairs resuming must re-latch Mode B-Comp", staleEst.isBalanceModeBCompLatchedForTest())
+        assertNotNull("Re-latched Mode B-Comp must publish GCTB", staleEst.latestGroundContactBalancePct)
+        assertTrue(
+            "Re-latched Mode B-Comp ${staleEst.latestGroundContactBalancePct}% must track post-recovery 48.0% within +/-0.8%",
+            abs(staleEst.latestGroundContactBalancePct!! - 48.0) <= 0.8
+        )
+    }
 }
