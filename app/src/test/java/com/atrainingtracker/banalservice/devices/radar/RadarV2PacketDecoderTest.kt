@@ -260,4 +260,44 @@ class RadarV2PacketDecoderTest {
         assertEquals("tid=250 in 20-byte 0x00 continuation fragments must count strictly once", 1, aggregator.getVehicleCount())
         assertEquals("tid=250 passing clearance must match 3.4 m", 3.4, snap.passingDistanceMeters!!, 0.05)
     }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testDecodeV2Packet_exposesSequenceByteAndContinuationFlags() {
+        val cont = RadarV2PacketDecoder.decodeV2Packet(hexToBytes("00B4FA1AED67031007F880FB109CFF0D1007FA80"))
+        assertNotNull(cont)
+        assertEquals(0xB4, cont!!.sequenceByte)
+        assertTrue(cont.isContinuation)
+        assertFalse(cont.isFinal)
+        assertEquals(2, cont.targets.size)
+        assertEquals(250, cont.targets[0].targetId)
+        assertEquals(10.8f, cont.targets[0].rangeMeters, 0.05f)
+        assertEquals(251, cont.targets[1].targetId)
+        assertEquals(44.7f, cont.targets[1].rangeMeters, 0.05f)
+
+        val finalFrame = RadarV2PacketDecoder.decodeV2Packet(hexToBytes("02B40A1AEDAF280000F380"))
+        assertNotNull(finalFrame)
+        assertEquals(0xB4, finalFrame!!.sequenceByte)
+        assertFalse(finalFrame.isContinuation)
+        assertTrue(finalFrame.isFinal)
+        assertEquals(listOf(10), finalFrame.targets.map { it.targetId })
+        assertEquals(130.1f, finalFrame.targets[0].rangeMeters, 0.05f)
+
+        val idle00 = RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02, 0x00))
+        assertNotNull(idle00)
+        assertEquals(0x00, idle00!!.sequenceByte)
+        assertTrue(idle00.isFinal)
+        assertTrue(idle00.targets.isEmpty())
+
+        val idle90 = RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02, 0x90.toByte()))
+        assertNotNull(idle90)
+        assertEquals(0x90, idle90!!.sequenceByte)
+        assertTrue(idle90.isFinal)
+        assertTrue(idle90.targets.isEmpty())
+
+        assertNull("6-byte status frame must decode to null", RadarV2PacketDecoder.decodeV2Packet(hexToBytes("06580500001D")))
+        assertNull("Invalid 11-byte 0x00 frame must decode to null", RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x00, 0x00) + encodeTarget(1, 26, 20f, -1f, (-10).toByte())))
+        assertNull(RadarV2PacketDecoder.decodeV2Packet(null))
+        assertNull(RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02)))
+    }
 }

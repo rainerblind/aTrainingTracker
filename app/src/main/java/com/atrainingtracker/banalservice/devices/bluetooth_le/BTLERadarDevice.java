@@ -49,7 +49,10 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSource;
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository;
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2DecodedFrame;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2ReassemblyResult;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2ScanReassembler;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettings;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec;
@@ -121,7 +124,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     protected MySensor<Double> mPassingDistanceSensor;
     protected MySensor<Integer> mLargeVehicleCountSensor;
 
-    private boolean mIsV2Stream = false;
+    private volatile boolean mIsV2Stream = false;
     private volatile boolean mUnbondedV2FallbackActive = false;
     private volatile boolean mWatchdogStarved = false;
     private final Object mBondReceiverLock = new Object();
@@ -162,6 +165,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     private RadarWindowAggregator mWindowAggregator = new RadarWindowAggregator(SystemClock::elapsedRealtime);
     private final RadarLateralStabilizer mLateralStabilizer = new RadarLateralStabilizer();
+    private final RadarV2ScanReassembler mV2ScanReassembler = new RadarV2ScanReassembler();
+    private final Runnable mV2ReassemblyTimeoutRunnable = this::onV2ReassemblyTimeout;
     private BooleanSupplier mPauseStateSupplier = BTLERadarDevice::isTrackingPausedNow;
 
     private static boolean isTrackingPausedNow() {
@@ -206,6 +211,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 mTrackHistory.clear();
             }
             mLateralStabilizer.reset();
+            cancelV2ReassemblyState();
             mWatchdogStarved = true;
             deactivateBondSession(false);
             if (publishBleState(RadarConnectionState.DISCONNECTED_ERROR, ThreatLevel.NONE, Collections.emptyList()) != null) {
@@ -416,6 +422,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
         }
         synchronized (mTrackHistory) { mTrackHistory.clear(); }
+        cancelV2ReassemblyState();
 
         // Ensure Battery CCCD subscription (REQ-CON-007, ATT-3312, REQ-CON-030.1) is queued before V2
         if (mBatteryCharacteristic == null) {
@@ -615,6 +622,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         if (DEBUG) Log.i(TAG, "Falling back to legacy V1 characteristic 6a4e3203 (REQ-CON-030.2)");
         mIsV2Stream = false;
         mLateralStabilizer.reset();
+        cancelV2ReassemblyState();
         BluetoothGattCharacteristic v1Char = btGattService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1);
         if (v1Char != null) {
             try {
@@ -701,14 +709,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 handleV2StatusFrame();
                 return;
             }
-            List<RadarTarget> targets = parseV2ThreatPacket(payload);
-            RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, targets);
-            if (targets != null) {
-                if (RadarV2PacketDecoder.isV2ContinuationFrame(payload)) {
-                    processV2ContinuationTargetsForAggregator(targets);
-                } else {
-                    processTargets(targets);
-                }
+            RadarV2DecodedFrame decoded = RadarV2PacketDecoder.decodeV2Packet(payload);
+            RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, decoded != null ? decoded.getTargets() : null);
+            if (decoded != null) {
+                handleDecodedV2Frame(decoded);
             }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1.equals(characteristic.getUuid())) {
             byte[] payload = characteristic.getValue();
@@ -735,36 +739,43 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
     }
 
-    private void processV2ContinuationTargetsForAggregator(List<RadarTarget> targets) {
-        long nowMs = SystemClock.elapsedRealtime();
-        pruneStaleTracks(nowMs);
-        if (mHandler != null) {
-            mHandler.removeCallbacks(mWatchdogRunnable);
-            mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
-        }
-        if (mWatchdogStarved) {
-            mWatchdogStarved = false;
-            recoverV2BondingAfterWatchdogIfNeeded();
-        }
-        if (mIsLightControlSupported) syncLightControlSupported();
-        updateWindowAggregatorAndPublishScalars(targets, nowMs);
+    private void cancelV2ReassemblyState() {
+        if (mHandler != null) mHandler.removeCallbacks(mV2ReassemblyTimeoutRunnable);
+        mV2ScanReassembler.reset();
     }
 
-    private void processTargets(List<RadarTarget> targets) {
+    private void syncV2ReassemblyTimeout(@NonNull RadarV2ReassemblyResult result) {
+        if (mHandler == null) return;
+        mHandler.removeCallbacks(mV2ReassemblyTimeoutRunnable);
+        if (result.getHasPending()) mHandler.postDelayed(mV2ReassemblyTimeoutRunnable, result.getPendingRemainingMs());
+    }
+
+    private void handleDecodedV2Frame(@NonNull RadarV2DecodedFrame decoded) {
         long nowMs = SystemClock.elapsedRealtime();
-        pruneStaleTracks(nowMs);
-        if (mHandler != null) {
-            mHandler.removeCallbacks(mWatchdogRunnable);
-            mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
-        }
-        List<RadarTarget> displayTargets = mIsV2Stream ? mLateralStabilizer.stabilizeTargets(targets, nowMs) : targets;
-        ThreatLevel overallThreat = computeOverallThreatLevel(displayTargets);
-        publishBleState(RadarConnectionState.CONNECTED, overallThreat, displayTargets);
-        if (mWatchdogStarved) {
-            mWatchdogStarved = false;
-            recoverV2BondingAfterWatchdogIfNeeded();
-        }
+        if (mHandler != null) { mHandler.removeCallbacks(mWatchdogRunnable); mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS); }
         if (mIsLightControlSupported) syncLightControlSupported();
+        RadarV2ReassemblyResult result = mV2ScanReassembler.onDecodedFrame(decoded, nowMs);
+        syncV2ReassemblyTimeout(result);
+        for (List<RadarTarget> scan : result.getCompletedScans()) processTargets(scan, nowMs, false);
+    }
+
+    private void onV2ReassemblyTimeout() {
+        if (mIsShutDown || mState != State.CONNECTED_WITH_SERVICE || !mIsV2Stream) return;
+        long nowMs = SystemClock.elapsedRealtime();
+        RadarV2ReassemblyResult result = mV2ScanReassembler.flushIfExpired(nowMs);
+        syncV2ReassemblyTimeout(result);
+        for (List<RadarTarget> scan : result.getCompletedScans()) processTargets(scan, nowMs, false);
+    }
+
+    private void processTargets(List<RadarTarget> targets) { processTargets(targets, SystemClock.elapsedRealtime(), true); }
+
+    private void processTargets(List<RadarTarget> targets, long nowMs, boolean resetWatchdog) {
+        pruneStaleTracks(nowMs);
+        if (resetWatchdog && mHandler != null) { mHandler.removeCallbacks(mWatchdogRunnable); mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS); }
+        List<RadarTarget> displayTargets = mIsV2Stream ? mLateralStabilizer.stabilizeTargets(targets, nowMs) : targets;
+        publishBleState(RadarConnectionState.CONNECTED, computeOverallThreatLevel(displayTargets), displayTargets);
+        if (resetWatchdog && mWatchdogStarved) { mWatchdogStarved = false; recoverV2BondingAfterWatchdogIfNeeded(); }
+        if (resetWatchdog && mIsLightControlSupported) syncLightControlSupported();
         updateWindowAggregatorAndPublishScalars(targets, nowMs);
     }
 
@@ -789,18 +800,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
      */
     private void resetSensorsToClear() {
         mLastWindowSampleMs = 0L;
-        if (mThreatCountSensor != null) {
-            mThreatCountSensor.newValue(0);
-        }
-        if (mClosestDistanceSensor != null) {
-            mClosestDistanceSensor.newValue(null);
-        }
-        if (mApproachSpeedSensor != null) {
-            mApproachSpeedSensor.newValue(0.0);
-        }
-        if (mPassingDistanceSensor != null) {
-            mPassingDistanceSensor.newValue(null);
-        }
+        if (mThreatCountSensor != null) mThreatCountSensor.newValue(0);
+        if (mClosestDistanceSensor != null) mClosestDistanceSensor.newValue(null);
+        if (mApproachSpeedSensor != null) mApproachSpeedSensor.newValue(0.0);
+        if (mPassingDistanceSensor != null) mPassingDistanceSensor.newValue(null);
     }
 
     @Override
@@ -810,12 +813,9 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         mWindowAggregator.resetSession();
         mWindowAggregator.setPaused(mPauseStateSupplier.getAsBoolean());
         mLateralStabilizer.reset();
-        if (mVehicleCountSensor != null) {
-            mVehicleCountSensor.newValue(0);
-        }
-        if (mLargeVehicleCountSensor != null) {
-            mLargeVehicleCountSensor.newValue(0);
-        }
+        cancelV2ReassemblyState();
+        if (mVehicleCountSensor != null) mVehicleCountSensor.newValue(0);
+        if (mLargeVehicleCountSensor != null) mLargeVehicleCountSensor.newValue(0);
     }
 
     private void resetConnectionState() {
@@ -826,6 +826,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
         mIsV2Stream = false;
         mLateralStabilizer.reset();
+        cancelV2ReassemblyState();
         mUnbondedV2FallbackActive = false;
         mWatchdogStarved = false;
         deactivateBondSession(false);
@@ -1465,4 +1466,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     @androidx.annotation.VisibleForTesting
     public void setPauseStateSupplierForTesting(@NonNull BooleanSupplier supplier) { mPauseStateSupplier = supplier; }
+
+    @androidx.annotation.VisibleForTesting
+    public Runnable getV2ReassemblyTimeoutRunnableForTesting() { return mV2ReassemblyTimeoutRunnable; }
+
+    @androidx.annotation.VisibleForTesting
+    public RadarV2ScanReassembler getV2ScanReassemblerForTesting() { return mV2ScanReassembler; }
 }

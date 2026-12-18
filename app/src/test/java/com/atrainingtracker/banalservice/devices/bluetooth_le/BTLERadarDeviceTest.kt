@@ -3067,7 +3067,7 @@ class BTLERadarDeviceTest {
 
     @Test
     @Tst("TST-CON-030.3")
-    fun testV2ContinuationFrame_updatesAggregatorAndWatchdogWithoutClobberingLiveOverlay() {
+    fun testV2MultiFragmentReassembly_publishesAtomic3TargetScanAndRecordsRawFrames() {
         fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
         var nowMs = 10_000L
         every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
@@ -3077,38 +3077,202 @@ class BTLERadarDeviceTest {
         radarDevice.setBluetoothGattForTesting(mockGatt)
         radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
 
-        // 1. Deliver normal 0x02 final fragment containing tid=10 -> establishes live overlay state
-        every { mockV2Char.value } returns hex("02B40A1AEDAF280000F380")
-        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
-        val overlayBefore = RadarStateRepository.getState().targets
-        assertEquals(listOf(10), overlayBefore.map { it.targetId })
-
-        // 2. Deliver verbatim 20-byte 0x00 continuation fragments for tid=250 (10.8 -> 0.3 -> -2.8 m)
-        val continuationFrames = listOf(
-            "00B4FA1AED67031007F880FB109CFF0D1007FA80",
-            "0058FA1AE4BF011007F780FB1AE8DF0C1007FB80",
-            "00B8FA1ADF7F001007F380FB1AE9370C1007FB80",
-            "00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80",
-            "00E8FA1ADDAFFF1007EF80FB1AEAE70B1007FB80",
-            "000CFA1ADD27FF1007EE80FB1AE59F0B1007FB80"
+        val tempDir = java.nio.file.Files.createTempDirectory("att10628_raw").toFile()
+        val targetFile = java.io.File(tempDir, "2026-12-18_010000.radar_raw.csv.gz")
+        val recorder = RadarRawTelemetryRecorder(
+            targetFile = targetFile,
+            metadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L),
+            fileBaseName = "2026-12-18_010000"
         )
-        for (frameHex in continuationFrames) {
-            nowMs += 125L
-            every { mockV2Char.value } returns hex(frameHex)
+        try {
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { nowMs * 1_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_000_000L + nowMs }
+            recorder.start()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+
+            // 1. Establish initial single-target overlay [99] so we prove 0x00 buffering does NOT publish a torn half-scan
+            every { mockV2Char.value } returns hex("02A4631AEE87031007F880")
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertEquals(listOf(99), RadarStateRepository.getState().targets.map { it.targetId })
+
+            // 2. Deliver 00 B4 ([250, 251]): buffers pending scan, arms 80 ms timeout, leaves live overlay intact
+            nowMs += 125L
+            every { mockV2Char.value } returns hex("00B4FA1AED67031007F880FB109CFF0D1007FA80")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertTrue(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
             assertEquals(
-                "20-byte 0x00 continuation half-scan MUST NOT clobber live RadarStateRepository overlay",
-                listOf(10),
+                "0x00 continuation MUST buffer without emitting intermediate 2-target flicker",
+                listOf(99),
                 RadarStateRepository.getState().targets.map { it.targetId }
             )
+            verify {
+                anyConstructed<Handler>().postDelayed(
+                    radarDevice.v2ReassemblyTimeoutRunnableForTesting,
+                    com.atrainingtracker.banalservice.devices.radar.RadarV2ScanReassembler.REASSEMBLY_TIMEOUT_MS
+                )
+            }
+
+            // 3. Interleaved 6-byte status frame MUST NOT disturb pending continuation buffer
+            nowMs += 1L
+            every { mockV2Char.value } returns hex("06B40500001D")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertTrue("6-byte status frame must preserve pending 0x00 fragment", radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+
+            // 4. Matching 02 B4 ([10]) emits ONE atomic [250, 251, 10] scan to overlay, stabilizer & aggregator
+            nowMs += 1L
+            every { mockV2Char.value } returns hex("02B40A1AEDAF280000F380")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertFalse(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+            assertEquals(listOf(250, 251, 10), RadarStateRepository.getState().targets.map { it.targetId })
+            assertEquals(ThreatLevel.APPROACHING, RadarStateRepository.getState().overallThreatLevel)
+            assertEquals(3, radarDevice.windowAggregatorForTesting.sampleAndResetWindow(nowMs).threatCount)
+
+            // 5. Verify RadarRawTelemetryRecorder logged both 00 B4 and 02 B4 verbatim with decoded targets
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            recorder.stopBlocking(5_000L)
+            val lines = java.util.zip.GZIPInputStream(targetFile.inputStream()).bufferedReader().readLines()
+            assertTrue("Raw CSV must contain verbatim 00B4 continuation payload", lines.any { it.contains("00B4FA1AED67031007F880FB109CFF0D1007FA80") })
+            assertTrue("Raw CSV must contain verbatim 02B4 final payload", lines.any { it.contains("02B40A1AEDAF280000F380") })
+        } finally {
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            RadarRawTelemetryRecorder.resetClockProvidersForTest()
+            recorder.stopBlocking(1_000L)
+            tempDir.deleteRecursively()
         }
-        // Expire tid=250 after grace window via normal idle heartbeats (first marks absent, second expires 1,200 ms grace)
-        nowMs += 125L
-        every { mockV2Char.value } returns hex("0200")
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2ReassemblyTimeoutAndLifecycleResets_flushWithoutWatchdogResetAndClearState() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 20_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+        // 1. Buffer 00 B4 ([250, 251]) with dropped 02 B4 -> early timer at +40 ms does NOT flush
+        every { mockV2Char.value } returns hex("00B4FA1AED67031007F880FB109CFF0D1007FA80")
         radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
-        nowMs += 1_250L
+        assertTrue(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+
+        nowMs += 40L
+        radarDevice.v2ReassemblyTimeoutRunnableForTesting.run()
+        assertTrue("Early timeout at 40 ms must keep pending buffer intact", radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+        assertTrue(RadarStateRepository.getState().targets.isEmpty())
+
+        // 2. At +80 ms timeout flush publishes [250, 251] WITHOUT resetting the 3.5 s hardware watchdog
+        val watchdogResetsBeforeTimeout = mutableListOf<Long>()
+        every { anyConstructed<Handler>().postDelayed(radarDevice.watchdogRunnableForTesting, any()) } answers {
+            watchdogResetsBeforeTimeout.add(secondArg())
+            true
+        }
+        nowMs += 40L
+        radarDevice.v2ReassemblyTimeoutRunnableForTesting.run()
+        assertFalse(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+        assertEquals(listOf(250, 251), RadarStateRepository.getState().targets.map { it.targetId })
+        assertTrue("Timeout flush MUST NOT reset the 3.5 s hardware packet watchdog", watchdogResetsBeforeTimeout.isEmpty())
+
+        // 3. Lifecycle resets (onAccumulatorsReset, watchdogRunnable, fallbackToV1, onGattTeardownCleanup) clear pending state
+        val resetActions: List<Pair<String, () -> Unit>> = listOf(
+            "onAccumulatorsReset" to { radarDevice.onAccumulatorsResetForTesting() },
+            "watchdogRunnable" to { radarDevice.watchdogRunnableForTesting.run() },
+            "fallbackToV1" to {
+                val svc = mockk<BluetoothGattService>(relaxed = true)
+                radarDevice.fallbackToV1(mockGatt, svc)
+            },
+            "onGattTeardownCleanup" to { radarDevice.onGattTeardownCleanup() }
+        )
+        for ((name, action) in resetActions) {
+            nowMs += 100L
+            radarDevice.setBluetoothGattForTesting(mockGatt)
+            radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+            every { mockV2Char.value } returns hex("00C4FA1AEA17031007F780FB1AAAE70D1007FA80")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertTrue("Precondition pending buffer before $name", radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+            action()
+            assertFalse("$name MUST clear pending V2 reassembly state", radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261216_seq993To1038EndToEnd_continuousThreeTargetOverlayAndExactPassCounts() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 97_041L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        radarDevice.setPauseStateSupplierForTesting { false }
+
+        // Pre-overlap establishment for tid=250 & tid=251
+        val preOverlap = listOf(
+            97_041L to "0280FA108350100000FE80",
+            110_929L to "028CFA1AEB9F071007FC80FB1AE537121007FC80"
+        )
+        for ((t, h) in preOverlap) {
+            nowMs = t
+            every { mockV2Char.value } returns hex(h)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        }
+
+        // All 46 verbatim frames (seq=993..1038) from 2026-12-16_060629.radar_raw.csv.gz
+        val seq993To1038 = listOf(
+            115_283L to "00B4FA1AED67031007F880FB109CFF0D1007FA80", 115_284L to "02B40A1AEDAF280000F380",
+            115_435L to "00C4FA1AEA17031007F780FB1AAAE70D1007FA80", 115_435L to "02C40A1AED67280000F380",
+            115_500L to "00D4FA1AE9F7021007F780FB1AB4E70D1007FB80", 115_501L to "02D40A1AEC17280000F480",
+            115_649L to "00E4FA1AE8DF021007F880FB1ABCDF0D1007FB80", 115_649L to "02E40A1AEBD7270000F480",
+            115_799L to "00F4FA1AE9AF021007F780FB1AC4AF0D1007FB80", 115_800L to "02F40A1AEBA7270000F480",
+            116_094L to "0008FA1AEB7F021007F880FB1ACE8F0D1007FB80", 116_095L to "02080A1AF667270000F480",
+            116_095L to "0018FA1AEC5F021007F780FB1AD6770D1007FB80", 116_095L to "02180A1A0030270000F480",
+            116_166L to "0028FA1AEB37021007F780FB1ADD570D1007FB80", 116_167L to "02280A1A0AF8260000F480",
+            116_249L to "0038FA1AE8F7011007F680FB1AE53F0D1007FB80", 116_250L to "02380A1AF597260000F580",
+            116_398L to "0048FA1AE6DF011007F780FB1AE7070D1007FA80", 116_399L to "02480A1A00D8261007F480",
+            116_696L to "0058FA1AE4BF011007F780FB1AE8DF0C1007FB80", 116_697L to "02580A1AF6B7261007F480",
+            116_697L to "06580500001D",
+            116_698L to "0068FA1AE39F011007F580FB1AE9C70C1007FB80", 116_701L to "02680A1AE987261007F580",
+            116_783L to "0078FA1AE25F011007F680FB1AE98F0C1007FB80", 116_784L to "02780A1ADE47261007F580",
+            116_932L to "0088FA1AE137011007F580FB1AE9870C1007FB80", 116_933L to "02880A1AD80F261007F580",
+            116_996L to "0098FA1AE007011007F480FB1AE97F0C1007FB80", 116_997L to "02980A1AD3DF251007F580",
+            117_146L to "00A8FA1ADFCF001007F380FB1AEA570C1007FB80", 117_179L to "02A80A1ACE9F251007F580",
+            117_301L to "00B8FA1ADF7F001007F380FB1AE9370C1007FB80", 117_301L to "02B80A1AC147251007F580",
+            117_381L to "00C8FA1ADE4F001007F480FB1AE91F0C1007FB80", 117_382L to "02C80A1AB717251007F580",
+            117_529L to "00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80", 117_530L to "02D80A1AAED7241007F580",
+            117_530L to "06D80500001C",
+            117_667L to "00E8FA1ADDAFFF1007EF80FB1AEAE70B1007FB80", 117_668L to "02E80A1AA077241007F580",
+            117_739L to "00F8FA1ADD6FFF1007EE80FB1AE9B70B1007FB80", 117_741L to "02F80A1A9B4F241007F580",
+            117_970L to "000CFA1ADD27FF1007EE80FB1AE59F0B1007FB80", 117_971L to "020C0A1A971F241007F580"
+        )
+        var peakThreatSensor = 0
+        for ((idx, pair) in seq993To1038.withIndex()) {
+            nowMs = pair.first
+            every { mockV2Char.value } returns hex(pair.second)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            val threatVal = (radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value as? Int) ?: 0
+            if (threatVal > peakThreatSensor) peakThreatSensor = threatVal
+            if (idx >= 1) {
+                assertEquals(
+                    "Live overlay at replay step #$idx MUST keep [250, 251, 10] continuously visible with zero blind spot",
+                    listOf(250, 251, 10),
+                    RadarStateRepository.getState().targets.map { it.targetId }
+                )
+            }
+        }
+        assertEquals("Peak 1 Hz RADAR_THREAT_COUNT during 3-target overlap must be 3", 3, peakThreatSensor)
+
+        // Post-overlap: tid=250 exits -> expires after 1,200 ms grace -> counts strictly once with 3.4 m clearance (ATT-10629 parity)
+        nowMs = 118_044L
+        every { mockV2Char.value } returns hex("021CFB1AE0870B1007FA800A1A94E7231007F580")
         radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
-        assertEquals("tid=250 fed via 0x00 continuation frames must count strictly once", 1, radarDevice.windowAggregatorForTesting.getVehicleCount())
+        nowMs = 119_350L
+        every { mockV2Char.value } returns hex("0224FB1AEC97061007F6800A1AD4D71C1007F580")
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        assertEquals(1, radarDevice.windowAggregatorForTesting.getVehicleCount())
         assertEquals(3.4, (radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value as Double), 0.1)
     }
 
