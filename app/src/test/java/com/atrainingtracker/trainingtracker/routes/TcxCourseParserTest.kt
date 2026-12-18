@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.routes
 
 import android.location.Location
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
@@ -331,5 +332,39 @@ class TcxCourseParserTest {
         assertEquals(12000.0, importData.summary.distance, 0.001)
         assertEquals(1, importData.waypoints.size)
         assertEquals("Summit View", importData.waypoints[0].name)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.2")
+    fun testParseTcxCourse_withoutTrackTag_remainsUnaffectedByActivityRepair_TST_MIG_068_2() {
+        val courseXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Courses>
+                <Course>
+                  <Name>Direct Trackpoint Course</Name>
+                  <Trackpoint>
+                    <Time>2026-11-23T08:00:00Z</Time>
+                    <Position><LatitudeDegrees>48.10</LatitudeDegrees><LongitudeDegrees>11.50</LongitudeDegrees></Position>
+                    <AltitudeMeters>500.0</AltitudeMeters>
+                    <DistanceMeters>0.0</DistanceMeters>
+                  </Trackpoint>
+                  <Trackpoint>
+                    <Time>2026-11-23T08:10:00Z</Time>
+                    <Position><LatitudeDegrees>48.11</LatitudeDegrees><LongitudeDegrees>11.51</LongitudeDegrees></Position>
+                    <AltitudeMeters>550.0</AltitudeMeters>
+                    <DistanceMeters>1500.0</DistanceMeters>
+                  </Trackpoint>
+                </Course>
+              </Courses>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxCourseParser.parse(courseXml)
+        assertTrue("Course without <Activity> must remain untouched by activity repair", result.isSuccess)
+        val imported = result.getOrThrow()
+        assertEquals("Direct Trackpoint Course", imported.summary.name)
+        assertEquals(2, imported.pathPoints.size)
+        assertEquals(1500.0, imported.summary.distance, 0.001)
     }
 }

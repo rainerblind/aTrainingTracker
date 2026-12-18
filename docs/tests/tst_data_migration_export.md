@@ -1,7 +1,7 @@
 # Living Test Specification: Persistence, Migration & Cloud Export
 
 **Document ID**: `DOC-TST-MIG`  
-**Version**: 1.0.111  
+**Version**: 1.0.115  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export`  
 **Prefixes**: `DAT`, `EXP`, `EXT`, `MIG`  
 **Scope**: Database schema, backup/restore, migration pipelines, Strava/cloud upload, FIT/GPX export.  
-**Total Tests**: 160
+**Total Tests**: 161
 
 ---
 
@@ -3004,10 +3004,30 @@
 
 ---
 
+### TST-MIG-068: **Streaming Legacy TCX Missing `<Lap><Track>` Header Repair & Strava Bulk Import Verification Suite (`ATT-10640`)** [Verified]
+- **Target Release**: `V5.0.0`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-MIG-068` (`REQ-MIG-068.1`–`REQ-MIG-068.4`)
+- **Component**: `LegacyTcxLapRepairInputStream.kt`, `TcxParser.kt`, `TcxWorkoutParser.kt`, `TcxCourseParser.kt`, `StravaBulkExportImporter.kt`, `TCXFileWriter.kt`
+- **Test Code**: `TcxParserTest.kt`, `TcxCourseParserTest.kt`, `TcxWorkoutParserTest.kt`, `StravaBulkExportImporterTest.kt`, `TCXFileWriterLapTest.kt`, `TcxLeadingWhitespaceSanitizationTest.kt`, `TrackpointXmlParserTest.kt`, `TCXRoundTripTest.kt`, `ArchitectureConformanceContractTest.kt`
+- **Jira**: `ATT-10640`
+- **Verification Evidence**: `114/114` targeted unit & contract tests PASS across `33` suites (`TcxParserTest` `8/8`, `TcxWorkoutParserTest` `8/8`, `TcxCourseParserTest` `6/6`, `StravaBulkExportImporterTest` `7/7`, `TCXFileWriterLapTest` `5/5`, `TcxLeadingWhitespaceSanitizationTest` `5/5`, `TrackpointXmlParserTest` `4/4`, `TCXRoundTripTest` `3/3`, `ArchitectureConformanceContractTest` `16/16`, plus `24` adjacent `*Tcx*`/`*StravaBulk*` suites; `0` fail, `0` err, `0` skip); `:app:detekt` PASS (`0` findings); `0` compiler warnings on modified files; `INSTALL_REQUIRED=false`; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10640/`.
+- **Test Description**:
+  1. *Legacy Single-Lap & Multi-Lap Header Repair (`TST-MIG-068.1`, `TcxParserTest.kt`)*: Parse legacy aTrainingTracker TCX streams where `<Activity><Id>...</Id>` is immediately followed by `<Trackpoint>` and closed by `</Track></Lap>` (single-lap, multi-lap with valid lap 1+, missing/blank `<Id>`, `<Id>` containing XML special chars `&<>"'`, XML comments/CDATA/whitespace/namespace prefixes before `<Trackpoint>`, `<Trackpoints>` non-match, and multi-`<Activity>` stream); verify zero `XmlPullParserException`, synthesized lap 0 `startTime`, preserved trailing `<Notes>`, `<Creator>`, `<Author>`, and `<att:ActivityExtension>`, and bounded O(1) memory on a large 50,000-trackpoint legacy stream. Tag `@Tst("TST-MIG-068.1")`.
+  2. *Valid TCX & Course Non-Interference (`TST-MIG-068.2`, `TcxParserTest.kt`, `TcxCourseParserTest.kt`)*: Parse standard valid `<Lap><Track>` workouts and `<Courses><Course>` streams; verify identical lap/course counts, trackpoints, course points, and notes without spurious tag injection. Tag `@Tst("TST-MIG-068.2")`.
+  3. *`TcxWorkoutParser` Telemetry, Sanitized Active Time & Strava Bulk `.tcx.gz` Import (`TST-MIG-068.3`, `TcxWorkoutParserTest.kt`, `StravaBulkExportImporterTest.kt`)*: Parse single-lap and multi-lap legacy TCX streams via `TcxWorkoutParser` and import a Strava bulk export `.zip` containing legacy `.tcx.gz` entries via `StravaBulkExportImporter.importArchive`; verify `inLap == true` telemetry ingestion (position, altitude, distance, HR, cadence, power), `WorkoutTimestampSanitizer` active-time computation when `<TotalTimeSeconds>` is absent, and `failedCount == 0` / `importedCount > 0`. Tag `@Tst("TST-MIG-068.3")`.
+  4. *`TCXFileWriter` Lap-0 Opening Tags Regression (`TST-MIG-068.4`, `TCXFileWriterLapTest.kt`)*: Export a workout whose `WorkoutSamples` rows start at `lap_nr = 0` via `TCXFileWriter`; verify generated XML emits `<Lap StartTime="...">` and `<Track>` before `<Trackpoint>` and closes cleanly with `</Track>` and `</Lap>`. Tag `@Tst("TST-MIG-068.4")`.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.115` | 2026-12-18 | Lane 2 Author (`ATT-10640`, `--as agent1`) | `ATT-10640` | Promoted `TST-MIG-068` (`TST-MIG-068.1`–`.4`, `@Tst`-tagged across `TcxParserTest.kt`, `TcxCourseParserTest.kt`, `TcxWorkoutParserTest.kt`, `StravaBulkExportImporterTest.kt`, `TCXFileWriterLapTest.kt`) to `[Verified]` (`114/114` targeted unit & contract tests PASS across `33` suites, `0` fail/err/skip; `:app:detekt` `0` findings; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10640/`). |
+| `1.0.114` | 2026-12-18 | Lane 2 Author (`ATT-10640`, `--as agent1`) | `ATT-10640` | Added `[Planned]` `TST-MIG-068` (`TST-MIG-068.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-MIG-068`) covering legacy single/multi-lap TCX header repair, XML edge cases, valid TCX/Course non-interference, `TcxWorkoutParser`/`StravaBulkExportImporter` `.tcx.gz` ingestion, and `TCXFileWriter` lap-0 regression test. |
 | `1.0.113` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `TST-EXP-059` (`TST-EXP-059.1`–`.4`) to `[Verified]` (`109/109` targeted unit tests PASS across `9` suites, `0` fail/err/skip; `:app:detekt` `0` findings; SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10625/`). |
 | `1.0.112` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `TST-EXP-059` (`TST-EXP-059.1`–`.4`, `@Tst`-tagged across `PolarRawTelemetryRecorderTest.kt`, `PolarRawTelemetryReaderTest.kt`, `SmartphoneRawTelemetryRecorderTest.kt`, `PhoneRawTelemetryReaderTest.kt`, `TrackerServiceFinalizationTest.kt`) to `[Implemented]`. |
 | `1.0.111` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Added `[Planned]` `TST-EXP-059` (`TST-EXP-059.1`–`.4`, `@Tst`-tagged, symmetric with `REQ-EXP-059`) covering single finalized `polar_raw.csv.gz` header with negotiated Hz & zero mid-body metadata lines, bounded-memory streaming rewrite, `sportId` + `bSportType` + `sportDbId` in both Polar and phone sidecars, and backwards-compatible legacy multi-header parsing. |

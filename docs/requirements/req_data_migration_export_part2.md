@@ -1,7 +1,7 @@
 # Living Requirements: Persistence, Migration & Cloud Export (Part 2 of 2)
 
 **Document ID**: `DOC-REQ-MIG-P2`  
-**Version**: 1.0.107  
+**Version**: 1.0.111  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `data_migration_export_part2`  
 **Prefixes**: `DAT`, `EXP`, `MIG`, `RAD`  
 **Scope**: Database performance, repository encapsulation, schema migrations, backup/restore hardening, multi-format import/export, raw sensor sidecars, replay harness, and Health Connect/Strava sync (Feature-Structured Q1–Q5 Spec — `ATT-10445`).  
-**Total Requirements**: 59
+**Total Requirements**: 60
 
 ---
 
@@ -588,6 +588,23 @@
   - **REQ-MIG-064.1** (*Cold-Start Prefix Outlier Stripping*): `WorkoutTimestampSanitizer` SHALL strip isolated stale leading trackpoint prefixes (`<= 5` samples spanning `<= 120 s` separated by `>= 4 h` or `>= 24 h` jump) and re-anchor `firstTime`, `lastTime`, and initial lap timestamps onto the authentic track.
   - **REQ-MIG-064.2** (*Gap-Bounded `timeActive_s` & Parser Integration*): For GPX and timer-less TCX/FIT laps, `WorkoutTimestampSanitizer` SHALL sum monotonic deltas `<= 300,000 ms` into `activeTimeSeconds` and persist sanitized `TIME_ACTIVE_s`, UTC `TIME_TOTAL_s`, and `SPEED_AVERAGE_mps` in `LegacyImportEngine` while leaving explicit TCX/FIT timers unchanged.
 
+### REQ-MIG-068: Streaming Legacy TCX Missing Opening `<Lap><Track>` Header Repair (`ATT-10640`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-MIG-068`
+- **System Requirement(s)**: `SYSREQ-DEX-002`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `TcxParser.kt`, `LegacyTcxLapRepairInputStream.kt`, `TcxWorkoutParser.kt`, `StravaBulkExportImporter.kt`, `TCXFileWriter.kt` (bounded $O(1)$-memory streaming `InputStream` prefix wrapper after `stripBomAndLeadingWhitespace`, XML attribute escaping, multi-`<Activity>` state reset)
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Repair legacy aTrainingTracker TCX archives returned verbatim in Strava bulk exports where `<Activity><Id>...</Id>` is followed immediately by `<Trackpoint>` with missing opening `<Lap>`/`<Track>` tags while closing `</Track></Lap>` tags remain present (`ATT-10640`).
+- **Description**:
+  - **REQ-MIG-068.1** (*O(1)-Memory Streaming Header Repair*): `TcxParser.parseStreaming()` SHALL wrap the BOM-stripped `InputStream` in a bounded-memory streaming repair filter that injects `<Lap StartTime="..."><Track>` (XML-escaping `<Id>`, or `<Lap><Track>` when `<Id>` is absent or blank) immediately before the first `<Trackpoint` inside an `<Activity>` lacking an intervening `<Lap` or `<Track` opening tag while preserving `REQ-MIG-061.1` constant-memory streaming.
+  - **REQ-MIG-068.2** (*Multi-Lap, Multi-Activity & XML Edge-Case Resilience*): The streaming repair filter SHALL reset per-`</Activity>` state, tolerate XML comments, CDATA sections, whitespace, namespace prefixes, and element attributes before `<Trackpoint>`, enforce `<Trackpoint` tag boundaries without matching `<Trackpoints>`, preserve trailing `<Notes>`, `<Creator>`, `<Author>`, and `<att:ActivityExtension>` elements, and leave valid `<Lap><Track>`, multi-lap continuations, and `<Course>` streams unmodified.
+  - **REQ-MIG-068.3** (*Workout Telemetry, Active-Time & Strava Bulk Import Parity*): `TcxWorkoutParser` and `StravaBulkExportImporter` SHALL ingest repaired legacy single-lap and multi-lap TCX streams with `inLap == true`, preserving all trackpoint sensor telemetry and computing active time via `WorkoutTimestampSanitizer` when `<TotalTimeSeconds>` is absent.
+  - **REQ-MIG-068.4** (*Current `TCXFileWriter` Lap-0 Export Invariant*): `TCXFileWriter` SHALL emit explicit opening `<Lap>` and `<Track>` tags prior to `<Trackpoint>` elements for 0-based initial laps (`lap_nr = 0`).
+- **Invariants**: Valid TCX activity files, `<Course>` route files (`TcxCourseParser`), UTF-8 multi-byte character boundaries, BOM/leading-whitespace tolerance (`REQ-MIG-048.2`), and zero intermediate trackpoint DTO allocations (`REQ-MIG-061.1`) remain unchanged; zero `strings*.xml` edits.
+
 ---
 
 ## 4. Multi-Format Export, Strava Upload & Health Connect Sync
@@ -913,6 +930,8 @@
 
 | Version | Date | Author | Ticket | Summary of Changes |
 | :--- | :--- | :--- | :--- | :--- |
+| `1.0.111` | 2026-12-18 | Lane 2 Author (`ATT-10640`, `--as agent1`) | `ATT-10640` | Promoted `REQ-MIG-068` (`REQ-MIG-068.1`–`.4`) to `[Verified]` across `LegacyTcxLapRepairInputStream.kt` (`549` LoC) and `TcxParser.kt` (`760` LoC) (`114/114` targeted tests PASS across `33` suites incl. `TcxParserTest` `8/8`, `TcxWorkoutParserTest` `8/8`, `TcxCourseParserTest` `6/6`, `StravaBulkExportImporterTest` `7/7`, `TCXFileWriterLapTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0` findings; `0` compiler warnings on modified files). |
+| `1.0.110` | 2026-12-18 | Lane 2 Author (`ATT-10640`, `--as agent1`) | `ATT-10640` | Added `[Planned]` `REQ-MIG-068` (`REQ-MIG-068.1`–`.4`, `SYSREQ-DEX-002`, Q1–Q5 atomic single-`SHALL`) for O(1)-memory streaming legacy TCX missing `<Lap><Track>` header repair, XML edge-case & multi-lap/Course preservation, `TcxWorkoutParser`/`StravaBulkExportImporter` ingestion, and `TCXFileWriter` lap-0 regression contract (`N/A - 0 string changes`). |
 | `1.0.109` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`) to `[Verified]` after targeted warm verification (`PolarRawTelemetryRecorderTest` `19/19`, `PolarRawTelemetryReaderTest` `10/10`, `SmartphoneRawTelemetryRecorderTest` `13/13`, `PhoneRawTelemetryReaderTest` `5/5`, `PhoneRawSidecarRecoveryTest` `4/4`, `RawTelemetryRecorderConcurrencyTest` `4/4`, `TrackerServiceFinalizationTest` `45/45`, `TrackerServiceCrashRecoveryCharacterisationTest` `7/7`, `TrackerServiceErtsFinalizationTest` `2/2` = `109/109` PASS, `0` fail/err/skip; `:app:detekt` `0` findings). |
 | `1.0.108` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Promoted `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`) to `[Implemented]` across `RawSidecarAtomicFileMover.kt`, `PolarRawMetadata.kt`, `PolarRawTelemetryRecorder.kt`, `PolarRawSidecarRecovery.kt`, `PhoneRawMetadata.kt`, `SmartphoneRawTelemetryRecorder.kt`, `RawSensorSidecarFiles.kt`, and `TrackerService.java` (`:app:detekt` `0` findings). |
 | `1.0.107` | 2026-12-17 | Lane 1 Author (`ATT-10625`, `--as agent1`) | `ATT-10625` | Added `[Planned]` `REQ-EXP-059` (`REQ-EXP-059.1`–`.4`, `SYSREQ-DEX-001`, Q1–Q5 atomic single-`SHALL`) for single finalized `polar_raw.csv.gz` metadata header with negotiated Hz, streaming bounded-memory header rewrite, unambiguous `bSportType`/`sportDbId` fields across both Polar and phone sidecars, and backwards-compatible legacy reading (`N/A - 0 string changes`). |

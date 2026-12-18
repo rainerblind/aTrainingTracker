@@ -25,6 +25,7 @@ import android.util.Xml
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.SportTypeDatabaseManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkConstructor
@@ -455,5 +456,126 @@ class TcxWorkoutParserTest {
         assertEquals(3150.0, workout.parsedLaps[0].distanceMeters, 0.001)
         assertEquals(300, workout.activeTimeSeconds)
         assertEquals(2, workout.bufferedSamples.size)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.3")
+    fun testParseLegacyTcx_missingOpeningLapAndTrack_ingestsTelemetryAndActiveTime_TST_MIG_068_3() {
+        val legacyTcx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+                xmlns:att="http://atrainingtracker.com/xmlschemas/TrainingCenterDatabaseExtensions/v1">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2015-03-16T06:13:42Z</Id>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:13:42Z</Time>
+                        <Position>
+                          <LatitudeDegrees>48.137154</LatitudeDegrees>
+                          <LongitudeDegrees>11.576124</LongitudeDegrees>
+                        </Position>
+                        <AltitudeMeters>520.0</AltitudeMeters>
+                        <DistanceMeters>0.0</DistanceMeters>
+                        <HeartRateBpm><Value>142</Value></HeartRateBpm>
+                        <Cadence>84</Cadence>
+                        <Extensions>
+                          <TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+                            <Watts>210</Watts>
+                          </TPX>
+                        </Extensions>
+                      </Trackpoint>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:15:42Z</Time>
+                        <Position>
+                          <LatitudeDegrees>48.140000</LatitudeDegrees>
+                          <LongitudeDegrees>11.580000</LongitudeDegrees>
+                        </Position>
+                        <AltitudeMeters>530.0</AltitudeMeters>
+                        <DistanceMeters>600.0</DistanceMeters>
+                        <HeartRateBpm><Value>156</Value></HeartRateBpm>
+                        <Cadence>88</Cadence>
+                        <Extensions>
+                          <TPX xmlns="http://www.garmin.com/xmlschemas/ActivityExtension/v2">
+                            <Watts>240</Watts>
+                          </TPX>
+                        </Extensions>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Notes>[Legacy Run] Barometer track</Notes>
+                  <Extensions>
+                    <att:ActivityExtension>
+                      <att:Name>Legacy Run</att:Name>
+                      <att:Description>Barometer track</att:Description>
+                    </att:ActivityExtension>
+                  </Extensions>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxWorkoutParser.parse(legacyTcx.byteInputStream(), mockContext)
+        assertTrue("Legacy TCX missing <Lap><Track> must parse via TcxWorkoutParser", result.isSuccess)
+        val workout = result.getOrThrow()
+
+        assertEquals("Legacy Run", workout.workoutName)
+        assertEquals("Barometer track", workout.workoutNotes)
+        assertEquals("2015-03-16 06:13:42", workout.firstTime)
+        assertEquals("2015-03-16 06:15:42", workout.lastTime)
+        assertEquals(120, workout.activeTimeSeconds)
+        assertEquals(2, workout.points.size)
+        assertEquals(2, workout.bufferedSamples.size)
+        assertEquals(1, workout.parsedLaps.size)
+        assertEquals("2015-03-16 06:13:42", workout.parsedLaps[0].startTime)
+        assertTrue(workout.foundSensors.contains(SensorType.HR))
+        assertTrue(workout.foundSensors.contains(SensorType.CADENCE))
+        assertTrue(workout.foundSensors.contains(SensorType.POWER))
+        assertTrue(workout.foundSensors.contains(SensorType.ALTITUDE))
+        assertTrue(workout.foundSensors.contains(SensorType.DISTANCE_m))
+        assertEquals(0L, contentValueStores[workout.bufferedSamples[0]]!![SensorType.LAP_NR.name])
+    }
+
+    @Test
+    @Tst("TST-MIG-068.3")
+    fun testParseLegacyMultiLapTcx_ingestsRepairedLap0AndNormalLap1InOrder_TST_MIG_068_3() {
+        val multiLapTcx = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2015-03-16T06:13:42Z</Id>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:13:42Z</Time>
+                        <DistanceMeters>0.0</DistanceMeters>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Lap StartTime="2015-03-16T06:20:00Z">
+                    <TotalTimeSeconds>300.0</TotalTimeSeconds>
+                    <DistanceMeters>1000.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:20:00Z</Time>
+                        <DistanceMeters>1000.0</DistanceMeters>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxWorkoutParser.parse(multiLapTcx.byteInputStream(), mockContext)
+        assertTrue("Multi-lap legacy TCX must parse", result.isSuccess)
+        val workout = result.getOrThrow()
+
+        assertEquals(2, workout.parsedLaps.size)
+        assertEquals(0L, workout.parsedLaps[0].lapNr)
+        assertEquals("2015-03-16 06:13:42", workout.parsedLaps[0].startTime)
+        assertEquals(1L, workout.parsedLaps[1].lapNr)
+        assertEquals("2015-03-16 06:20:00", workout.parsedLaps[1].startTime)
+        assertEquals(2, workout.bufferedSamples.size)
+        assertEquals(0L, contentValueStores[workout.bufferedSamples[0]]!![SensorType.LAP_NR.name])
+        assertEquals(1L, contentValueStores[workout.bufferedSamples[1]]!![SensorType.LAP_NR.name])
     }
 }

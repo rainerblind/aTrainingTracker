@@ -19,6 +19,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
 import com.atrainingtracker.trainingtracker.migration.parsers.TcxWorkoutParser
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -459,6 +460,126 @@ class StravaBulkExportImporterTest {
                 "Retained heap growth across 200-workout bulk import must stay bounded (< 32 MB), delta=${(usedAfter - usedBefore) / (1024 * 1024)} MB",
                 usedAfter - usedBefore < 32L * 1024L * 1024L
             )
+        } finally {
+            tempZip.delete()
+        }
+    }
+
+    @Test
+    @Tst("TST-MIG-068.3")
+    fun testImportArchive_legacyTcxGzMissingOpeningLapAndTrack_importsCleanly_TST_MIG_068_3() = runBlocking {
+        val tempZip = File.createTempFile("strava_legacy_tcx_test", ".zip")
+        try {
+            val legacySingleLapTcx = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+                  <Activities>
+                    <Activity Sport="Running">
+                      <Id>2015-03-16T06:13:42Z</Id>
+                          <Trackpoint>
+                            <Time>2015-03-16T06:13:42Z</Time>
+                            <Position><LatitudeDegrees>48.137</LatitudeDegrees><LongitudeDegrees>11.576</LongitudeDegrees></Position>
+                            <AltitudeMeters>515.0</AltitudeMeters>
+                            <DistanceMeters>0.0</DistanceMeters>
+                            <HeartRateBpm><Value>140</Value></HeartRateBpm>
+                          </Trackpoint>
+                          <Trackpoint>
+                            <Time>2015-03-16T06:14:42Z</Time>
+                            <Position><LatitudeDegrees>48.138</LatitudeDegrees><LongitudeDegrees>11.577</LongitudeDegrees></Position>
+                            <AltitudeMeters>518.0</AltitudeMeters>
+                            <DistanceMeters>250.0</DistanceMeters>
+                            <HeartRateBpm><Value>148</Value></HeartRateBpm>
+                          </Trackpoint>
+                        </Track>
+                      </Lap>
+                    </Activity>
+                  </Activities>
+                  <Author><Name>a Training Tracker with barometer</Name></Author>
+                </TrainingCenterDatabase>
+            """.trimIndent()
+
+            val legacyMultiLapTcx = """
+                <?xml version="1.0" encoding="UTF-8"?>
+                <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+                  <Activities>
+                    <Activity Sport="Running">
+                      <Id>2015-03-17T07:00:00Z</Id>
+                          <Trackpoint>
+                            <Time>2015-03-17T07:00:00Z</Time>
+                            <DistanceMeters>0.0</DistanceMeters>
+                          </Trackpoint>
+                        </Track>
+                      </Lap>
+                      <Lap StartTime="2015-03-17T07:05:00Z">
+                        <TotalTimeSeconds>180.0</TotalTimeSeconds>
+                        <DistanceMeters>700.0</DistanceMeters>
+                        <Track>
+                          <Trackpoint>
+                            <Time>2015-03-17T07:05:00Z</Time>
+                            <DistanceMeters>700.0</DistanceMeters>
+                          </Trackpoint>
+                        </Track>
+                      </Lap>
+                    </Activity>
+                  </Activities>
+                </TrainingCenterDatabase>
+            """.trimIndent()
+
+            val activitiesCsv = """
+                Activity ID,Activity Date,Activity Name,Activity Type,Filename
+                21169768515,"16.03.2015, 06:13:42",Legacy Run 1,Run,activities/21169768515.tcx.gz
+                21220632310,"17.03.2015, 07:00:00",Legacy Run 2,Run,activities/21220632310.tcx.gz
+            """.trimIndent()
+
+            fun gzipBytes(text: String): ByteArray {
+                val baos = ByteArrayOutputStream()
+                GZIPOutputStream(baos).use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                return baos.toByteArray()
+            }
+
+            ZipOutputStream(FileOutputStream(tempZip)).use { zip ->
+                zip.putNextEntry(ZipEntry("activities.csv"))
+                zip.write(activitiesCsv.toByteArray(Charsets.UTF_8))
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry("activities/21169768515.tcx.gz"))
+                zip.write(gzipBytes(legacySingleLapTcx))
+                zip.closeEntry()
+
+                zip.putNextEntry(ZipEntry("activities/21220632310.tcx.gz"))
+                zip.write(gzipBytes(legacyMultiLapTcx))
+                zip.closeEntry()
+            }
+
+            io.mockk.mockkConstructor(android.content.ContentValues::class)
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Long>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<String>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Int>()) }
+            io.mockk.justRun { anyConstructed<android.content.ContentValues>().put(any<String>(), any<Double>()) }
+            every { anyConstructed<android.content.ContentValues>().containsKey(any<String>()) } returns false
+
+            val capturedWorkouts = mutableListOf<ParsedWorkoutData>()
+            coEvery {
+                LegacyImportEngine.persistParsedWorkout(
+                    context = any(),
+                    baseFileName = any(),
+                    parsedWorkout = capture(capturedWorkouts),
+                    source = WorkoutSource.TCX,
+                    uploadToStrava = false,
+                    listener = any()
+                )
+            } returns LegacyImportEngine.ImportResult(LegacyImportEngine.ImportStatus.SUCCESS, 501L)
+
+            val result = StravaBulkExportImporter.importArchive(mockContext, tempZip, null)
+            assertEquals(2, result.importedCount)
+            assertEquals(0, result.failedCount)
+            assertEquals(0, result.skippedCount)
+            assertEquals(2, capturedWorkouts.size)
+            assertEquals(1, capturedWorkouts[0].parsedLaps.size)
+            assertEquals(60, capturedWorkouts[0].activeTimeSeconds)
+            assertEquals(2, capturedWorkouts[0].bufferedSamples.size)
+            assertEquals(2, capturedWorkouts[1].parsedLaps.size)
+            assertEquals(2, capturedWorkouts[1].bufferedSamples.size)
         } finally {
             tempZip.delete()
         }

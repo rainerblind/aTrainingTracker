@@ -452,6 +452,54 @@ class TCXFileWriterLapTest {
         assertTrue("Must emit Lap 1 name", xml.contains("<att:Name>Tempo 1</att:Name>"))
     }
 
+    @Test
+    @Tst("TST-MIG-068.4")
+    fun testTcxExport_singleLapZero_emitsOpeningLapAndTrackBeforeTrackpoint_TST_MIG_068_4() {
+        val workoutId = 10640L
+        val fileBaseName = "test_single_lap_zero"
+        stubSummaryAndSamples(
+            workoutId = workoutId,
+            lapNumbers = listOf(0, 0),
+            times = listOf("2026-12-18 06:00:00", "2026-12-18 06:01:00"),
+            laps = listOf(
+                LapData(
+                    id = 1L,
+                    workoutId = workoutId,
+                    lapNr = 0L,
+                    timeStart = "2026-12-18 06:00:00",
+                    timeTotalS = 60,
+                    distanceTotalM = 500.0,
+                    speedAverageMps = 8.33,
+                    name = null,
+                    description = null
+                )
+            )
+        )
+
+        val exportInfo = ExportInfo(fileBaseName, FileFormat.TCX, ExportType.FILE)
+        val result = TCXFileWriter(mockContext).export(exportInfo)
+        assertTrue("Export must succeed: ${result.answer()}", result.success())
+
+        val xml = File(tempDir, exportInfo.shortPath).readText()
+        val lapOpenIdx = xml.indexOf("<Lap StartTime=")
+        val trackOpenIdx = xml.indexOf("<Track>")
+        val tpOpenIdx = xml.indexOf("<Trackpoint>")
+        val trackCloseIdx = xml.indexOf("</Track>")
+        val lapCloseIdx = xml.indexOf("</Lap>")
+
+        assertTrue("Lap 0 export must emit <Lap StartTime=...>", lapOpenIdx >= 0)
+        assertTrue("Lap 0 export must emit <Track> after <Lap>", trackOpenIdx > lapOpenIdx)
+        assertTrue("<Track> must precede first <Trackpoint>", tpOpenIdx > trackOpenIdx)
+        assertTrue("</Track> must follow <Trackpoint>", trackCloseIdx > tpOpenIdx)
+        assertTrue("</Lap> must follow </Track>", lapCloseIdx > trackCloseIdx)
+
+        val doc = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+            .parse(InputSource(StringReader(xml)))
+        assertEquals(1, doc.getElementsByTagName("Lap").length)
+        assertEquals(1, doc.getElementsByTagName("Track").length)
+        assertEquals(2, doc.getElementsByTagName("Trackpoint").length)
+    }
+
     private fun stubSummaryAndSamples(
         workoutId: Long,
         lapNumbers: List<Int>,

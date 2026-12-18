@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.tcx.parser
 
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -263,5 +264,289 @@ class TcxParserTest {
         assertEquals(47.510, cp.position.latitudeDegrees, 1e-4)
         assertEquals(11.010, cp.position.longitudeDegrees, 1e-4)
         assertEquals(850.0, cp.altitudeMeters ?: 0.0, 1e-2)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.1")
+    fun testParseLegacyTcx_missingLapAndTrackOpeningTags_singleLapWithIdAndExtensions_TST_MIG_068_1() {
+        val legacyXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"
+                xmlns:att="http://atrainingtracker.com/xmlschemas/TrainingCenterDatabaseExtensions/v1">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2015-03-16T06:13:42Z</Id>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:13:42Z</Time>
+                        <Position>
+                          <LatitudeDegrees>48.137</LatitudeDegrees>
+                          <LongitudeDegrees>11.576</LongitudeDegrees>
+                        </Position>
+                        <AltitudeMeters>515.0</AltitudeMeters>
+                        <DistanceMeters>0.0</DistanceMeters>
+                        <HeartRateBpm><Value>138</Value></HeartRateBpm>
+                        <Cadence>85</Cadence>
+                      </Trackpoint>
+                      <Trackpoint>
+                        <Time>2015-03-16T06:14:42Z</Time>
+                        <Position>
+                          <LatitudeDegrees>48.138</LatitudeDegrees>
+                          <LongitudeDegrees>11.577</LongitudeDegrees>
+                        </Position>
+                        <AltitudeMeters>518.0</AltitudeMeters>
+                        <DistanceMeters>250.0</DistanceMeters>
+                        <HeartRateBpm><Value>145</Value></HeartRateBpm>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Notes>[Morning Legacy] Strava bulk entry</Notes>
+                  <Extensions>
+                    <att:ActivityExtension>
+                      <att:Name>Morning Legacy</att:Name>
+                      <att:Description>Strava bulk entry</att:Description>
+                    </att:ActivityExtension>
+                  </Extensions>
+                </Activity>
+              </Activities>
+              <Author>
+                <Name>a Training Tracker with barometer</Name>
+              </Author>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxParser.parse(legacyXml)
+        assertTrue("Legacy TCX missing opening <Lap><Track> must parse cleanly", result.isSuccess)
+        val doc = result.getOrThrow()
+
+        assertEquals(1, doc.activities.size)
+        val activity = doc.activities.first()
+        assertEquals("Running", activity.sport)
+        assertEquals("2015-03-16T06:13:42Z", activity.id)
+        assertEquals("[Morning Legacy] Strava bulk entry", activity.notes)
+        assertEquals("Morning Legacy", activity.extensions?.customName)
+        assertEquals("Strava bulk entry", activity.extensions?.customDescription)
+
+        assertEquals(1, activity.laps.size)
+        val lap = activity.laps.first()
+        assertEquals("2015-03-16T06:13:42Z", lap.startTime)
+        assertEquals(2, lap.trackpoints.size)
+        assertEquals(138, lap.trackpoints[0].heartRateBpm)
+        assertEquals(85, lap.trackpoints[0].cadence)
+        assertEquals(250.0, lap.trackpoints[1].distanceMeters ?: 0.0, 0.001)
+        assertEquals("a Training Tracker with barometer", doc.author?.name)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.1")
+    fun testParseLegacyTcx_multiLapWithLegacyLap0AndValidLap1_TST_MIG_068_1() {
+        val multiLapLegacyXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Biking">
+                  <Id>2015-04-01T08:00:00Z</Id>
+                      <Trackpoint>
+                        <Time>2015-04-01T08:00:00Z</Time>
+                        <DistanceMeters>0.0</DistanceMeters>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                  <Lap StartTime="2015-04-01T08:10:00Z">
+                    <TotalTimeSeconds>600.0</TotalTimeSeconds>
+                    <DistanceMeters>3000.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint>
+                        <Time>2015-04-01T08:10:00Z</Time>
+                        <DistanceMeters>3000.0</DistanceMeters>
+                      </Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxParser.parse(multiLapLegacyXml)
+        assertTrue("Multi-lap legacy TCX must parse cleanly", result.isSuccess)
+        val activity = result.getOrThrow().activities.first()
+        assertEquals(2, activity.laps.size)
+        assertEquals("2015-04-01T08:00:00Z", activity.laps[0].startTime)
+        assertEquals(1, activity.laps[0].trackpoints.size)
+        assertEquals("2015-04-01T08:10:00Z", activity.laps[1].startTime)
+        assertEquals(600.0, activity.laps[1].totalTimeSeconds, 0.001)
+        assertEquals(1, activity.laps[1].trackpoints.size)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.1")
+    fun testParseLegacyTcx_edgeCases_missingIdSpecialCharsCommentsCdataPrefixesMultiActivity_TST_MIG_068_1() {
+        val edgeXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <tcx:TrainingCenterDatabase xmlns:tcx="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <tcx:Activities>
+                <tcx:Activity Sport="Run>1">
+                  <!-- <Lap><Track> inside comment must be ignored -->
+                  <tcx:Creator><tcx:Id>wrong-nested-id</tcx:Id><tcx:Name>LegacyDevice</tcx:Name></tcx:Creator>
+                  <tcx:Id>  2015-03-16 "Run" &amp; <tcx:dummy/>  </tcx:Id>
+                  <tcx:Trackpoints count="0"/>
+                  <tcx:Trackpoint attr="a>b">
+                    <tcx:Time>2015-03-16T06:13:42Z</tcx:Time>
+                  </tcx:Trackpoint>
+                </tcx:Track>
+                </tcx:Lap>
+                </tcx:Activity>
+                <Activity Sport="Biking">
+                  <!-- No Id tag in second activity -->
+                  <![CDATA[ignored-cdata]]>
+                  <Trackpoint>
+                    <Time>2015-03-17T07:00:00Z</Time>
+                  </Trackpoint>
+                </Track>
+                </Lap>
+                </Activity>
+              </tcx:Activities>
+            </tcx:TrainingCenterDatabase>
+        """.trimIndent()
+        // Replace <tcx:dummy/> inside <tcx:Id> with valid escaped text &amp; &lt;tag&gt;
+        val validEdgeXml = edgeXml
+            .replace("<tcx:dummy/>", "&lt;1&gt;")
+            .replace("ignored-cdata", "   ")
+
+        val result = TcxParser.parse(validEdgeXml)
+        assertTrue("Edge-case legacy TCX must parse cleanly: ${result.exceptionOrNull()}", result.isSuccess)
+        val activities = result.getOrThrow().activities
+        assertEquals(2, activities.size)
+
+        val act0 = activities[0]
+        assertEquals("Run>1", act0.sport)
+        assertEquals("2015-03-16 \"Run\" & <1>", act0.id)
+        assertEquals(1, act0.laps.size)
+        assertEquals("2015-03-16 \"Run\" & <1>", act0.laps[0].startTime)
+        assertEquals(1, act0.laps[0].trackpoints.size)
+        assertEquals("2015-03-16T06:13:42Z", act0.laps[0].trackpoints[0].time)
+
+        val act1 = activities[1]
+        assertEquals("Biking", act1.sport)
+        assertEquals("", act1.id)
+        assertEquals(1, act1.laps.size)
+        assertEquals("", act1.laps[0].startTime)
+        assertEquals(1, act1.laps[0].trackpoints.size)
+        assertEquals("2015-03-17T07:00:00Z", act1.laps[0].trackpoints[0].time)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.1")
+    fun testParseLegacyTcx_large50kTrackpoints_streamsInBoundedMemory_TST_MIG_068_1() {
+        val header = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running">
+                  <Id>2015-05-01T06:00:00Z</Id>
+        """.trimIndent().toByteArray(Charsets.UTF_8)
+        val tpBytes = "<Trackpoint><Time>2015-05-01T06:00:01Z</Time><DistanceMeters>1.0</DistanceMeters></Trackpoint>\n"
+            .toByteArray(Charsets.UTF_8)
+        val footer = "</Track></Lap></Activity></Activities></TrainingCenterDatabase>".toByteArray(Charsets.UTF_8)
+
+        val totalPoints = 50_000
+        val streamingInput = object : java.io.InputStream() {
+            private var phase = 0
+            private var offset = 0
+            private var emittedPoints = 0
+
+            override fun read(): Int {
+                val single = ByteArray(1)
+                val n = read(single, 0, 1)
+                return if (n <= 0) -1 else single[0].toInt() and 0xFF
+            }
+
+            override fun read(b: ByteArray, off: Int, len: Int): Int {
+                if (len == 0) return 0
+                while (true) {
+                    val src = when (phase) {
+                        0 -> header
+                        1 -> if (emittedPoints < totalPoints) tpBytes else { phase = 2; offset = 0; footer }
+                        2 -> footer
+                        else -> return -1
+                    }
+                    val avail = src.size - offset
+                    if (avail > 0) {
+                        val copy = minOf(avail, len)
+                        System.arraycopy(src, offset, b, off, copy)
+                        offset += copy
+                        if (offset >= src.size) {
+                            offset = 0
+                            if (phase == 0) phase = 1
+                            else if (phase == 1) emittedPoints++
+                            else phase = 3
+                        }
+                        return copy
+                    }
+                }
+            }
+        }
+
+        var lapCount = 0
+        var tpCount = 0
+        var observedLapStart = ""
+        val result = TcxParser.parseStreaming(streamingInput, object : TcxStreamListener {
+            override fun onLapStart(inCourse: Boolean, ownerIndex: Int, lapIndex: Int, startTime: String) {
+                lapCount++
+                observedLapStart = startTime
+            }
+
+            override fun onTrackpoint(
+                inCourse: Boolean,
+                ownerIndex: Int,
+                inLap: Boolean,
+                lapIndex: Int,
+                time: String,
+                lat: Double?,
+                lng: Double?,
+                altitudeMeters: Double?,
+                distanceMeters: Double?,
+                heartRateBpm: Int?,
+                cadence: Int?,
+                speed: Double?,
+                watts: Int?,
+                runCadence: Int?
+            ) {
+                if (inLap) tpCount++
+            }
+        })
+
+        assertTrue("50k-point legacy TCX stream must succeed", result.isSuccess)
+        assertEquals(1, lapCount)
+        assertEquals("2015-05-01T06:00:00Z", observedLapStart)
+        assertEquals(totalPoints, tpCount)
+    }
+
+    @Test
+    @Tst("TST-MIG-068.2")
+    fun testParseStandardTcx_withAttrContainingGreaterThan_remainsUntouched_TST_MIG_068_2() {
+        val validXml = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">
+              <Activities>
+                <Activity Sport="Running" Note="a>b">
+                  <Id>2026-11-10T07:30:00Z</Id>
+                  <Lap StartTime="2026-11-10T07:30:00Z">
+                    <TotalTimeSeconds>60.0</TotalTimeSeconds>
+                    <DistanceMeters>200.0</DistanceMeters>
+                    <Track>
+                      <Trackpoint><Time>2026-11-10T07:30:00Z</Time></Trackpoint>
+                    </Track>
+                  </Lap>
+                </Activity>
+              </Activities>
+            </TrainingCenterDatabase>
+        """.trimIndent()
+
+        val result = TcxParser.parse(validXml)
+        assertTrue(result.isSuccess)
+        val act = result.getOrThrow().activities.first()
+        assertEquals(1, act.laps.size)
+        assertEquals(60.0, act.laps[0].totalTimeSeconds, 0.001)
+        assertEquals(1, act.laps[0].trackpoints.size)
     }
 }
