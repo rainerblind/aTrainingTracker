@@ -288,7 +288,7 @@ object TcxParser {
      */
     fun parseStreaming(inputStream: InputStream, listener: TcxStreamListener): Result<Unit> {
         return try {
-            val safeStream = stripBomAndLeadingWhitespace(inputStream)
+            val safeStream = LegacyTcxLapRepairInputStream(stripBomAndLeadingWhitespace(inputStream))
             val factory = XmlPullParserFactory.newInstance().apply {
                 isNamespaceAware = false
             }

@@ -102,6 +102,13 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Workout behalten, aus PR-Bestwerten &amp; Leistungskurven ausnehmen</string>
     <string name="workout_mmp_excluded_badge">Von PRs ausgeschlossen</string>
     <string name="workout_mmp_excluded_banner_desc">Dieses Workout wird aus PR-Bestwerten und Leistungskurven ausgenommen.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Leistungsdaten von PRs ausgeschlossen</string>
+    <string name="workout_power_outlier_hard_banner_message">Unplausible Leistungsdaten erkannt – von PRs &amp; MMP ausgeschlossen.</string>
+    <string name="workout_power_outlier_include_anyway">Trotzdem einbeziehen</string>
+    <string name="workout_power_outlier_soft_banner_message">Leistung ungewöhnlich hoch im Vergleich zu anderen Fahrten – von PRs ausschließen?</string>
+    <string name="workout_power_outlier_exclude_action">Aus PRs ausschließen</string>
+    <string name="workout_power_outlier_dismiss_action">Verwerfen</string>
 
     <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
     <string name="workout_map_layer_pauses">Pausen</string>

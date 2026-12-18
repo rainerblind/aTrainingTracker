@@ -372,6 +372,28 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
             excluded
         )
 
+    suspend fun dismissSoftPowerAnomaly(workoutId: Long): Boolean =
+        WorkoutMmpRepositoryHelper.dismissSoftPowerAnomaly(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId
+        )
+
+    fun applyHardPowerOutlierIfNotOverridden(workoutId: Long): Boolean =
+        WorkoutMmpRepositoryHelper.applyHardPowerOutlierIfNotOverridden(
+            { summariesManager.database },
+            _allWorkouts,
+            { _workoutMutationEvents.tryEmit(it) },
+            workoutId
+        )
+
+    fun onHistoricalPowerOutliersExcluded(excludedIds: List<Long>) {
+        if (excludedIds.isEmpty()) return
+        WorkoutMmpRepositoryHelper.syncAutoExcludedHardOutliersInMemory(_allWorkouts, excludedIds)
+        notifyHistoricalPowerBenchmarksUpdated()
+    }
+
     suspend fun getWorkoutMmpSnapshot(workoutId: Long): WorkoutMmpBenchmarkQueries.Snapshot = withContext(ioDispatcher) {
         val snapshot = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(
             summariesManager.database,
@@ -389,7 +411,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
     }
 
     fun triggerHistoricalPowerPeakBackfillIfPending(): Job =
-        WorkoutMmpRepositoryHelper.launchPowerPeakBackfillIfPending(this, application) {
+        WorkoutMmpRepositoryHelper.launchPowerPeakBackfillIfPending(this, application, _allWorkouts) {
             notifyHistoricalPowerBenchmarksUpdated()
         }
     fun getBaseFileName(workoutId: Long): String? = summariesManager.getBaseFileName(workoutId)
@@ -3600,6 +3622,9 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                         retainedStats.emptyColumnSensors +
                         geoExtrema.clearedSensors
                 summariesManager.updateCroppedWorkoutSummary(workoutId, summaryValues, extremaUpdates, staleSensorsToClear)
+                if (retainedStats.isHardPowerOutlier) {
+                    applyHardPowerOutlierIfNotOverridden(workoutId)
+                }
                 retainedStats.cardioPowerDynamics?.let { saveCardioPowerDynamics(workoutId, it) }
                 retainedStats.retainedEndTimestampMs?.let { cutoffMs ->
                     runCatchingCancellable {
@@ -4700,6 +4725,7 @@ class WorkoutRepository @JvmOverloads @VisibleForTesting internal constructor(
                             race = userEditedWorkout.race,
                             epic = userEditedWorkout.epic,
                             excludeFromPrs = userEditedWorkout.excludeFromPrs,
+                            powerOutlierState = userEditedWorkout.powerOutlierState,
                             source = current.source,
                             uploadToStrava = userEditedWorkout.uploadToStrava,
                             syncToHealthConnect = userEditedWorkout.syncToHealthConnect

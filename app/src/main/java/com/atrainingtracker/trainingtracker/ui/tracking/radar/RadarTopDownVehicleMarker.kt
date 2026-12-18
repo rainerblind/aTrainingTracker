@@ -134,7 +134,10 @@ internal fun RadarTopDownVehicleMarker(
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float,
-    exitProgressState: State<Float>? = null
+    exitProgressState: State<Float>? = null,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
+    overrideStartRangeMeters: Float? = null
 ) {
     val spec = resolveTopDownVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
@@ -142,7 +145,14 @@ internal fun RadarTopDownVehicleMarker(
     val distanceLabel = stringResource(R.string.radar_distance_meters_short, distanceMeters)
     val baseThreatColor = RadarOverlayMath.resolveThreatColor(target.threatLevel)
     val motionState = rememberSmartOverlayMarkerMotionState(
-        target, maxRangeMeters, trafficOrientation, "topDownTarget", exitProgressState
+        target = target,
+        maxRangeMeters = maxRangeMeters,
+        trafficOrientation = trafficOrientation,
+        labelPrefix = "topDownTarget",
+        exitProgressState = exitProgressState,
+        longitudinalCoastSession = longitudinalCoastSession,
+        coastFrameClockMsState = coastFrameClockMsState,
+        overrideStartRangeMeters = overrideStartRangeMeters
     )
     val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
         motionState, has2DLateralData, preferredEdgeSide, usableWidthPx, usableHeightPx

@@ -103,6 +103,13 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Keep workout, exclude from PR benchmarks &amp; power curves</string>
     <string name="workout_mmp_excluded_badge">Excluded from PRs</string>
     <string name="workout_mmp_excluded_banner_desc">This workout is excluded from PR benchmarks and longitudinal power curves.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Power data excluded from PRs</string>
+    <string name="workout_power_outlier_hard_banner_message">Unplausible power data detected — excluded from PRs &amp; MMP.</string>
+    <string name="workout_power_outlier_include_anyway">Include anyway</string>
+    <string name="workout_power_outlier_soft_banner_message">Power is unusually high compared to your other rides — exclude from PRs?</string>
+    <string name="workout_power_outlier_exclude_action">Exclude from PRs</string>
+    <string name="workout_power_outlier_dismiss_action">Dismiss</string>
 
     <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
     <string name="workout_map_layer_pauses">Pauses</string>

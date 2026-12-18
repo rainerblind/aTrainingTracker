@@ -22,6 +22,7 @@ import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.trainingtracker.database.CardioPowerDynamicsRecord
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvProtocolType
 import com.atrainingtracker.trainingtracker.ui.components.export.ExportStatusGroupData
 import com.atrainingtracker.trainingtracker.ui.components.workoutdescription.DescriptionData
@@ -83,6 +84,7 @@ data class WorkoutData(
     val race: Boolean = false,
     val epic: Boolean = false,
     val excludeFromPrs: Boolean = false,
+    val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
     val source: WorkoutSource = WorkoutSource.TRACKED,
     val mapPolyline: String,
     val encodedAltitudes: String,

@@ -663,7 +663,11 @@ fun TrackingTabsScreen(
             val isRadarActive = isRadarOverlayVisible(screenMode, radarState.connectionState)
             val isSmartOverlay = isSmartRadarOverlayEnabled(tuningConfig)
             val preferredEdgeSide = resolvePreferredRadarEdgeSide(tuningConfig)
-            val radarSessionState = rememberRadarOverlaySessionState(radarState, isRadarActive && isSmartOverlay)
+            val radarSessionState = rememberRadarOverlaySessionState(
+                radarState = radarState,
+                isSmartOverlay = isRadarActive && isSmartOverlay,
+                isActive = isRadarActive
+            )
 
             Column {
 

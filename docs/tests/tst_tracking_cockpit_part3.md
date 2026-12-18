@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.42  
+**Version**: 1.0.46  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 15
+**Total Tests**: 17
 
 ---
 
@@ -253,9 +253,10 @@
   3. *Post-Workout ERTS Whole-Run `atEnd` Zeroing, Pre-Stop Braking-Ramp Conservation & Sustained-Dismount Guard (`TST-FIL-091.3` — `WheelSpeedFreshnessTrackerTest`, `ExtendedRtsOdometrySmootherTest`)*: Verify `ErtsWheelSpeedSanitizer.sanitize()` zeros the entire flat run `[i, j)` when `atEnd` confirms a stop at `j - 1` (eliminating `rows 167/218/219` `+8.46 m` leak while keeping short moving-end runs intact), conserves pre-stop braking-ramp wheel distance (`integ > ddActual + 0.5 * C` scaled by `ddActual / integ`) identically with or without GNSS while leaving steady pedaling and 60 s tunnels (`0.00%` drift) untouched, and verify `ExtendedRtsOdometrySmoother` blocks `1–2 s` braking-tail `dismountOverride` (`rows 168, 339, 340`) while preserving `>= 4`-sample (`>= 3.0 s`) and `WALKING_TRANSITION` dismount walking (`TST-FIL-070.3`).
   4. *Full `2026-12-16_060629` Dual-Wheel Stop-and-Go Parity, Corpus `#31`/`#38` & Governance Contracts (`TST-FIL-091.4` — `ErtsPostWorkoutRecomputerTest`, `OfflineTelemetryReplayHarnessTest`, Contract Suites)*: Verify full `2026-12-16_060629` 3-stop dual-wheel + GNSS + IMU ride replay achieves `DISTANCE_m_att_fused` and post-workout ERTS `DISTANCE_m` both within `±0.5%` (`±10 m`, `1,906..1,926 m`) of `~1,916 m` cumulative wheel distance, steady-state & tunnel error `<= 0.3%`, `0` NaN/Infinity, archived `#31` (`2026-12-02_060348`) & `#38` (`2026-12-14_060603`) bounds green, LoC ceilings (`<= 1,500`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest`, `InterfaceSignatureDriftContractTest`, `:app:detekt` (`0`), and synced `fusion_ekf.md` (`Localization Parity: N/A - 0 string changes`).
 
-### TST-CON-078: **RearVue 820 BLE `0x04` Threat-Flash RMW, Pause Debounce Flush & `EditDeviceDialog` UI Verification Suite (`ATT-10606`)** [Verified]
+### TST-CON-078: **RearVue 820 BLE `0x04` Threat-Flash RMW, Pause Debounce Flush & `EditDeviceDialog` UI Verification Suite (`ATT-10606`)** [Implemented] (Reverted: ATT-10709)
 - **Target Release**: `V5.0.0` | **Jira**: `ATT-10606` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
 - **Requirement(s)**: `REQ-CON-077` (`REQ-CON-077.1`–`REQ-CON-077.5`)
+- **Reverted By**: `ATT-10709` (2026-12-18) — Severity-major follow-up bug ATT-10709 filed against accepted ticket ATT-10606
 - **Component**: `BTLERadarDevice.java`, `RearVueSystemSettingsCodec.kt`, `RearVueSystemSettingsSession.kt`, `RadarHardwareCapabilityStore.kt`, `RadarLightAtomicSaveLatch.kt`, `RadarLightDeviceClient.kt`, `RadarLightController.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `EditDeviceViewModel.kt`, `EditDeviceDialog.kt`, `RadarLightEditDeviceExtras.kt`, `RadarLightModeGrid.kt`, `strings_radar.xml`, `tools/ble_radar_simulator.py`
 - **Verified Test Methods (`@Tst("TST-CON-078.*")`)**:
   - `BTLERadarDeviceTest#testRearVue0x04SystemSettingsQueryRmwPreservationWriteIsolationAndGating_tstCon078_1`
@@ -307,6 +308,44 @@
 
 ---
 
+### TST-TRK-107: **Live Radar Display Dropout-Hold Anti-Flicker, Close-Overtake Release, Timer-Safe Expiry & `2026-12-16_060629` Replay Verification Suite (`ATT-10608`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10608` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-107` (`REQ-TRK-107.1`–`REQ-TRK-107.4`)
+- **Component**: `RadarDisplayDropoutHoldSession.kt`, `RadarOverlaySessionState.kt`, `RadarEdgeOverlay.kt`, `TrackingTabsScreen.kt`
+- **Test Methods (`@Tst("TST-TRK-107.*")`)**:
+  - `RadarDisplayDropoutHoldTest#bridgesTransientIdleBlipsWithoutFlickerOrDownstreamSessionResets_tstTrk107_1`
+  - `RadarDisplayDropoutHoldTest#releasesCloseOvertakesDisconnectsAndInactiveOverlayWithZeroLag_tstTrk107_2`
+  - `RadarDisplayDropoutHoldTest#expiresGenuineDeparturesAt500MsWithoutFramesAndGuardsBackwardClock_tstTrk107_3`
+  - `RadarDisplayDropoutHoldTest#replay20261216_id142Id227Id104_zeroTransientDisappearancesOrFalsePassOuts_tstTrk107_4`
+  - `RadarEdgeOverlayTest#smartOverlayAndCompactStrip_dropoutHoldBridges250MsBlipAndTimerExpiresDistantDeparture_tstTrk107_1`
+  - `RadarEdgeOverlayTest#captureAtt10608DropoutHoldContinuityEvidencePng_tstTrk107_1`
+- **Test Description**:
+  1. *Transient Dropout Bridging & Downstream Session Continuity (`TST-TRK-107.1` — `RadarDisplayDropoutHoldTest`, `RadarEdgeOverlayTest`)*: Verify a `1–2` frame (`250–453 ms`) empty idle blip while `CONNECTED` keeps tracked targets continuously present across both Smart Overlay and Compact Strip modes with `0` disappearance, `0` `175 m -> 140 m` range-latch reset, `0` threat-hysteresis reset, and `0` spurious `<= 18 m` pass-out exit trigger; capture and visually inspect Light/Dark/AMOLED DE Compose PNG evidence via `read_file` (`Rule 8.5`).
+  2. *Zero-Lag Immediate Release on Close Overtakes, Disconnects & Inactive Screen Mode (`TST-TRK-107.2` — `RadarDisplayDropoutHoldTest`, `RadarEdgeOverlayTest`, `TrackingTabsRadarSmartOverlayUiTest`)*: Verify targets disappearing at `rangeMeters <= 0.0f` or `rangeMeters <= 2.0f && approachSpeedMps > 0.0f` release with `0 ms` hold and immediately enter the `250 ms` pass-out exit glide; verify `connectionState != CONNECTED` and `isActive = false` (`ScreenMode != TRACKING`) clear all held targets immediately (`0 ms`).
+  3. *Timer-Safe `500 ms` Expiry Without Incoming Frames & Backward-Clock Fail-Safe (`TST-TRK-107.3` — `RadarDisplayDropoutHoldTest`, `RadarEdgeOverlayTest`)*: Verify a distant (`45 m`) target that turns off expires cleanly at `DISPLAY_DROPOUT_HOLD_MS = 500L` (`isClear == true`, zero stuck ghost marker) both when empty heartbeats continue AND when the stream pauses completely (`LaunchedEffect(nextExpiryAtMs)` timer tick), and verify negative/backward clock jumps (`nowMs < lastSeenMs`) fail-safe expire immediately.
+  4. *Verbatim `2026-12-16_060629.radar_raw.csv.gz` Replay & Raw Pipeline Isolation (`TST-TRK-107.4` — `RadarDisplayDropoutHoldTest`, `RadarTopDownVehicleMarkerTest`)*: Replay all `5` authentic mid-track reflection blips from `2026-12-16_060629` (`id=142` `seq=1917..1922`, `id=227` `seq=2324..2338`, `id=104` `seq=2916..2926`) plus genuine close overtakes (`id=250`/`251`/`10`/`150`) through `RadarV2PacketDecoder` + `RadarDisplayDropoutHoldSession` + downstream sessions, asserting `0` transient disappearances, `0` false pass-out triggers, `0` latch/hysteresis resets, immediate close-overtake release, and `0` changes to `RadarWindowAggregator`/`RadarAlertManager`/`.radar_raw.csv.gz` plus live `emulator-5554` verification (`Localization Parity: N/A - 0 string changes`).
+
+---
+
+### TST-TRK-108: **Radar Overlay 60 fps Constant-Velocity Longitudinal Coasting, Catch-Up Blend, Zero-Idle Power & Multi-Protocol Parity Suite (`ATT-10631`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10631` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, On-Device Manual
+- **Requirement(s)**: `REQ-TRK-108` (`REQ-TRK-108.1`–`REQ-TRK-108.4`)
+- **Component**: `RadarOverlayMath.kt`, `RadarOverlaySessionState.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`
+- **Test Methods (`@Tst("TST-TRK-108.*")`)**:
+  - `RadarLongitudinalCoastingTest#coastsSmoothlyUpTo450MsCapClampsAtZeroAndBridgesDropoutHold_tstTrk108_1`
+  - `RadarLongitudinalCoastingTest#reconcilesBrakingAndAccelerationOver110MsAndResetsOn25mIdReuse_tstTrk108_2`
+  - `RadarLongitudinalCoastingTest#handlesZeroNegativeAndNonFiniteSpeedWithZeroActiveIdleMotion_tstTrk108_3`
+  - `RadarLongitudinalCoastingTest#supportsBleV2BleV1AndAntPlusUniformlyWithPassOutRangeHandoff_tstTrk108_4`
+  - `RadarEdgeOverlayTest#smartOverlayAndCompactStrip_coastSmoothlyKeepMeasuredBadgeAndStopIdleFrameLoop_tstTrk108_1`
+  - `RadarEdgeOverlayTest#captureAtt10631LongitudinalCoastingEvidencePng_tstTrk108_1`
+- **Test Description**:
+  1. *Constant-Velocity Coasting Horizon (`450 ms` Cap), `0 m` Clamp, Measured Badge Anchor & Dropout-Hold Continuity (`TST-TRK-108.1` — `RadarLongitudinalCoastingTest`, `RadarEdgeOverlayTest`)*: Verify target at `30.0 m` (`8.0 m/s`) predicts `29.2 m` (`+100 ms`), `28.0 m` (`+250 ms`), `27.2 m` (`+350 ms`), `26.4 m` (`+450 ms`), and freezes cleanly at `26.4 m` (`+600 ms`); verify close target (`1.5 m`, `8.0 m/s`) clamps strictly at `0.0 m`; verify `ATT-10608` `heldTargetIds` preserve original anchor time without re-anchoring; verify Compose Smart Overlay (`COMPACT_BADGE` & `TOP_DOWN_VEHICLES`) and Compact Strip advance marker Y continuously over `0..450 ms` while keeping numeric distance badge & accessibility text fixed on `"30 m"`; capture and visually inspect Light/Dark/AMOLED DE/EN PNG via `read_file` (`Rule 8.5`).
+  2. *`110 ms` Braking/Acceleration Catch-Up Blend & `>= 25 m` ID-Reuse Instant Reset (`TST-TRK-108.2` — `RadarLongitudinalCoastingTest`, `RadarEdgeOverlayTest`)*: Verify vehicle coasting `20.0 m -> 17.2 m` over `350 ms` receiving `18.5 m` at `4.0 m/s` (braking) retains `17.2 m` at arrival (`0` instantaneous backward snap) and converges smoothly to `18.5 - 4.0 * 0.11 = 18.06 m` over `110 ms`; verify acceleration blends monotonically forward; verify `>= 25.0 m` range jump resets residual to `0` immediately (`0 ms` lag).
+  3. *Zero-Speed / Non-Finite Safety & Zero-Idle `withFrameNanos` Gating (`TST-TRK-108.3` — `RadarLongitudinalCoastingTest`, `RadarEdgeOverlayTest`)*: Verify `0.0f`, `-5.0f`, `NaN`, and `±Infinity` speeds/ranges produce finite safe outputs (`hasActiveMotionAt == false`), fall back to the `150 ms` linear tween in Compose, and schedule `0` `withFrameNanos` ticks when road is clear (`targets.isEmpty()`), disconnected, or non-coastable, and stop ticking cleanly after `450 ms`.
+  4. *BLE V2 / V1 / ANT+ Smart Overlay & Compact Strip Parity, Pass-Out Handoff & Emulator Check (`TST-TRK-108.4` — `RadarLongitudinalCoastingTest`, `RadarEdgeOverlayTest`, `TrackingTabsRadarSmartOverlayUiTest`, `ArchitectureConformanceContractTest`)*: Verify identical predictor behavior across `RadarSource.BLE` (V2 2D & V1 1D) and `RadarSource.ANT_PLUS` in both Smart Overlay and Compact Strip, exact coasted-range pass-out handoff, LoC ceilings (`<= 1,500`), zero modifications to `RadarWindowAggregator`/`RadarStateRepository`/`RadarAlertManager`/`.radar_raw.csv.gz`, and live `emulator-5554` verification (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -354,3 +393,7 @@
 | `1.0.40` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Promoted `TST-FIL-087` (`.1`–`.3`, symmetric with `REQ-FIL-087` `v1.0.34`) to `[Verified]` with `37/37` unit & 6-session corpus PASS (`2026-12-16_182445`: `gctR=0.910`, `gctMae=6.64 ms`, `gctBias=+4.25 ms`, `voBias=-0.066 cm`, `voMae=0.382 cm`, `voR=0.899`, `rV=-0.710`, `rSlp=+0.542`, `0` leaks; held-out `2026-12-14_164520`: `gctR=0.960`, `gctMae=4.61 ms`, `voBias=-0.025 cm`, `voMae=0.352 cm`, `voR=0.941`; `#9`: `rH10=0.968`, `MAE=4.48 ms`; `#8`: `rH10=0.909`, `bias=-1.61 ms`, `MAE=5.81 ms`, `voBias=+0.528 cm`, `voR=0.829`, GCTB `r=0.632`; `12-12`: `rH10=0.891`, `MAE=8.11 ms`; `#55`: `mean=257.2 ms`, `bias=+4.32 ms`), `:app:detekt` (`0`), SWE.3 `fusion_ekf.md` (`v1.0.54`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10627/`). |
 | `1.0.41` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Added `[Planned]` `TST-CON-079` (`.1`–`.4`, symmetric with `REQ-CON-078` `v1.0.249`, `5` planned `@Tst("TST-CON-079.*")` test methods across `BlePowerStreamWatchdogTest` & `BTLEBikePowerDeviceWatchdogTest`) for BLE Cycling Power `6 s` stale telemetry clearing, `0 W` coasting preservation, two-stage `12 s` `0x2A63` CCCD recovery + `1x` write retry, and teardown/pause cleanup (`N/A - 0 string changes`). |
 | `1.0.42` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Promoted `TST-CON-079` (`.1`–`.4`, symmetric with `REQ-CON-078` `v1.0.250`) to `[Verified]` with `5/5` passing `@Tst("TST-CON-079.*")` methods (`127/127` PASS across `10` targeted unit & contract suites: `BlePowerStreamWatchdogTest 1/1`, `BTLEBikePowerDeviceWatchdogTest 4/4`, `BTLEMeasurementParsingTest 25/25`, `BleHrmSilentConnectionWatchdogTest 3/3`, `BTLEHeartRateDeviceTest 21/21`, `MyBTLEDeviceLifecycleTest 22/22`, `CyclingPowerMetricsDeviceTest 27/27`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `SystemLiveTrackingRequirementsContractTest 5/5`), `:app:detekt` (`0`), `:app:pmdMain` (`0` new), `:app:assemblePlayDebug` PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10690/` (`N/A - 0 string changes`). |
+| `1.0.43` | 2026-12-18 | Lane 1 Author (`ATT-10608`, `--as agent1`) | `ATT-10608` | Added `[Planned]` `TST-TRK-107` (`.1`–`.4`, strictly symmetric with `REQ-TRK-107` `v1.0.35`, `6` planned `@Tst("TST-TRK-107.*")` pure-JVM + Compose UI tests incl. verbatim `2026-12-16_060629` `id=142`/`id=227`/`id=104` replay, `Rule 8.5` PNGs, and live `emulator-5554` verification; `N/A - 0 string changes`). |
+| `1.0.44` | 2026-12-18 | Lane 1 Author (`ATT-10608`, `--as agent1`) | `ATT-10608` | Promoted `TST-TRK-107` (`.1`–`.4`, symmetric with `REQ-TRK-107` `v1.0.36`, grounded `RadarDisplayDropoutHoldSession.kt`) to `[Verified]` with `6` passing `@Tst("TST-TRK-107.*")` methods (`80/80 PASS` across `RadarDisplayDropoutHoldTest` `4/4`, `RadarEdgeOverlayTest` `58/58`, `RadarTopDownVehicleMarkerTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`), `Rule 8.5` Light/Dark/AMOLED EN/DE PNG audit, live `emulator-5554` verification (`APP_PID=7824`, `CRASH_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10608/`; `N/A - 0 string changes`). |
+| `1.0.45` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Added `[Planned]` `TST-TRK-108` (`.1`–`.4`, symmetric with `REQ-TRK-108` `v1.0.37`, `6` planned `@Tst("TST-TRK-108.*")` pure-JVM + Compose UI tests + `Rule 8.5` PNG & live `emulator-5554` verification) for 60 fps radar longitudinal coasting, `110 ms` catch-up blend, zero-idle power gating, and Smart Overlay + Compact Strip parity (`N/A - 0 string changes`). |
+| `1.0.46` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Promoted `TST-TRK-108` (`.1`–`.4`, symmetric with `REQ-TRK-108` `v1.0.38`) to `[Verified]` with `6` passing `@Tst("TST-TRK-108.*")` methods (`115/115 PASS` across `RadarLongitudinalCoastingTest` `4/4`, `RadarEdgeOverlayTest` `60/60`, `RadarDisplayDropoutHoldTest` `4/4`, `RadarTopDownVehicleMarkerTest` `13/13`, `RadarLightQuickSwitchSheetTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` verification (`APP_PID=12396`, `CRASH_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10631/`; `N/A - 0 string changes`). |

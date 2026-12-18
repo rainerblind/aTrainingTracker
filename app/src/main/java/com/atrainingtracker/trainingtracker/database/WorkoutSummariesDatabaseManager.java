@@ -176,8 +176,9 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // epic (ATT-9021 / REQ-DAT-050.1)
         values.put(WorkoutSummaries.EPIC, workoutData.getEpic() ? 1 : 0);
 
-        // excludeFromPrs (ATT-9817 / REQ-DAT-053.2)
+        // excludeFromPrs (ATT-9817 / REQ-DAT-053.2) & powerOutlierState (ATT-10641 / REQ-DAT-053.7)
         values.put(WorkoutSummaries.EXCLUDE_FROM_PRS, workoutData.getExcludeFromPrs() ? 1 : 0);
+        values.put(WorkoutSummaries.POWER_OUTLIER_STATE, workoutData.getPowerOutlierState().getDbCode());
 
         // rpe and feel (ATT-6879)
         if (workoutData.getRpe() != null) {
@@ -2396,6 +2397,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         public static final String POLAR_SYNC_PENDING = "polarSyncPending"; // added in Version 31 (ATT-7919)
         public static final String EPIC = "epic"; // added in Version 32 (ATT-9021 / REQ-DAT-050.1)
         public static final String EXCLUDE_FROM_PRS = "excludeFromPrs"; // added in Version 34 (ATT-9817 / REQ-DAT-053.2)
+        public static final String POWER_OUTLIER_STATE = "powerOutlierState"; // added in Version 39 (ATT-10641 / REQ-DAT-053.7)
         // new entries in version 5 of the DB
         @Deprecated
         public static final String EXTREMA_VALUES_CALCULATED = "extremumValuesCalculated";
@@ -2485,7 +2487,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
         // public static final int DB_VERSION = 31; // 15.11.2026 Added Polar H10 retry sync pending columns (ATT-7919)
         // public static final int DB_VERSION = 32; // 23.11.2026 Added epic workout flag column (ATT-9021 / REQ-DAT-050.1)
         // public static final int DB_VERSION = 33; // 25.11.2026 Added RaceResults companion table & date index (ATT-9025 / REQ-DAT-051.1)
-        public static final int DB_VERSION = 38; // 08.12.2026 Unique composite index on ExtremumValues (ATT-10136 / REQ-STB-047.3)
+        public static final int DB_VERSION = 39; // 18.12.2026 Added powerOutlierState override column (ATT-10641 / REQ-DAT-053.7)
 
         protected static final String CREATE_TABLE = "create table " + WorkoutSummaries.TABLE + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2535,7 +2537,8 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
                 + WorkoutSummaries.POLAR_EXPECTED_END_MS + " int DEFAULT 0, "  // added in Version 31 (ATT-7919)
                 + WorkoutSummaries.POLAR_SYNC_PENDING + " int DEFAULT 0, "  // added in Version 31 (ATT-7919)
                 + WorkoutSummaries.EPIC + " int DEFAULT 0, "  // added in Version 32 (ATT-9021)
-                + WorkoutSummaries.EXCLUDE_FROM_PRS + " int DEFAULT 0)";  // added in Version 34 (ATT-9817)
+                + WorkoutSummaries.EXCLUDE_FROM_PRS + " int DEFAULT 0, "  // added in Version 34 (ATT-9817)
+                + WorkoutSummaries.POWER_OUTLIER_STATE + " int DEFAULT 0)";  // added in Version 39 (ATT-10641)
 
         protected static final String CREATE_TABLE_EXTREMA_VALUES = "CREATE TABLE IF NOT EXISTS " + WorkoutSummaries.TABLE_EXTREMA_VALUES + " ("
                 + WorkoutSummaries.C_ID + " INTEGER PRIMARY KEY AUTOINCREMENT, "
@@ -2906,6 +2909,7 @@ public class WorkoutSummariesDatabaseManager extends BaseDatabaseManager<Workout
             }
             if (oldVersion < 37) RaceResultsSchema.migrateToV37(db);
             if (oldVersion < 38) WorkoutSummariesSchemaAndAltitudeHelper.migrateToV38(db);
+            if (oldVersion < 39) WorkoutSummariesSchemaAndAltitudeHelper.migrateToV39(db);
         }
 
         public void migrateSpatialBounds(SQLiteDatabase db) {

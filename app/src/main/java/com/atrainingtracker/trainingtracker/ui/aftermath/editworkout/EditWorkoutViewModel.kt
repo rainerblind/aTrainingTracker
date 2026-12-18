@@ -129,6 +129,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     private var userManuallyChangedCluster: Boolean = false
     private var userManuallyChangedCommuteOrTrainer: Boolean = false
     private var userManuallyChangedUploadToStrava: Boolean = false
+    private var userManuallyChangedExcludeFromPrs: Boolean = false
     private var userClearedRecordingErrors: Boolean = false
     private var userDismissedPolarSyncPending: Boolean = false
     private var userEditedRaceResult: Boolean = false
@@ -199,7 +200,8 @@ class EditWorkoutViewModel @JvmOverloads constructor(
             userManuallyChangedEquipment: Boolean = true,
             userManuallyChangedCluster: Boolean = true,
             userManuallyChangedCommuteOrTrainer: Boolean = true,
-            userManuallyChangedUploadToStrava: Boolean = true
+            userManuallyChangedUploadToStrava: Boolean = true,
+            userManuallyChangedExcludeFromPrs: Boolean = true
         ): WorkoutData {
             val adopt = computeAdoptFlags(
                 current = current,
@@ -211,6 +213,7 @@ class EditWorkoutViewModel @JvmOverloads constructor(
                 userManuallyChangedCommuteOrTrainer = userManuallyChangedCommuteOrTrainer,
                 userManuallyChangedUploadToStrava = userManuallyChangedUploadToStrava
             )
+            val adoptExcludeFromPrs = !userManuallyChangedExcludeFromPrs
             return fresh.copy(
                 workoutName = pickValue(adopt.name, fresh.workoutName, current.workoutName),
                 sportId = pickValue(adopt.sport, fresh.sportId, current.sportId),
@@ -230,7 +233,8 @@ class EditWorkoutViewModel @JvmOverloads constructor(
                 trainer = pickValue(adopt.commuteTrainer, fresh.trainer, current.trainer),
                 race = current.race,
                 epic = current.epic,
-                excludeFromPrs = current.excludeFromPrs,
+                excludeFromPrs = pickValue(adoptExcludeFromPrs, fresh.excludeFromPrs, current.excludeFromPrs),
+                powerOutlierState = pickValue(adoptExcludeFromPrs, fresh.powerOutlierState, current.powerOutlierState),
                 uploadToStrava = pickValue(adopt.uploadToStrava, fresh.uploadToStrava, current.uploadToStrava),
                 syncToHealthConnect = current.syncToHealthConnect,
                 recordingErrors = pickValue(preserveClearedRecordingErrors, null, fresh.recordingErrors),
@@ -424,7 +428,8 @@ class EditWorkoutViewModel @JvmOverloads constructor(
                     userManuallyChangedEquipment = userManuallyChangedEquipment,
                     userManuallyChangedCluster = userManuallyChangedCluster,
                     userManuallyChangedCommuteOrTrainer = userManuallyChangedCommuteOrTrainer,
-                    userManuallyChangedUploadToStrava = userManuallyChangedUploadToStrava
+                    userManuallyChangedUploadToStrava = userManuallyChangedUploadToStrava,
+                    userManuallyChangedExcludeFromPrs = userManuallyChangedExcludeFromPrs
                 ).also { mergedResult = it }
             } else {
                 null
@@ -762,10 +767,18 @@ class EditWorkoutViewModel @JvmOverloads constructor(
     }
 
     /**
-     * Updates the independent `excludeFromPrs` workout flag (`REQ-DAT-053.3`, `ATT-9817`).
+     * Updates the independent `excludeFromPrs` workout flag and records the corresponding explicit
+     * user-override [com.atrainingtracker.trainingtracker.physiology.PowerOutlierState]
+     * (`REQ-DAT-053.3`, `REQ-DAT-053.7`, `ATT-9817`, `ATT-10641`).
      */
     fun updateExcludeFromPrs(excluded: Boolean) {
-        _workoutData.update { it?.copy(excludeFromPrs = excluded) }
+        userManuallyChangedExcludeFromPrs = true
+        val targetState = if (excluded) {
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.USER_EXCLUDED
+        } else {
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.USER_INCLUDED
+        }
+        _workoutData.update { it?.copy(excludeFromPrs = excluded, powerOutlierState = targetState) }
     }
 
     /**

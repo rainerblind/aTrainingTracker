@@ -29,6 +29,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManag
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import java.util.WeakHashMap
 
@@ -174,7 +176,9 @@ object WorkoutMmpBenchmarkQueries {
         val rolling90DayPrExcludingCurrent: Map<Int, Double> = emptyMap(),
         val rolling12MonthPrExcludingCurrent: Map<Int, Double> = emptyMap(),
         val isExcludedFromPrs: Boolean = false,
-        val healedPersistedPeaks: Boolean = false
+        val healedPersistedPeaks: Boolean = false,
+        val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
+        val isSoftPowerAnomaly: Boolean = false
     ) {
         val hasSessionPeaks: Boolean
             get() = sessionPeaks.values.any { it.isFinite() && it > 0.0 && it <= PowerPhysiologyCalculator.MAX_PLAUSIBLE_POWER_WATTS }
@@ -290,7 +294,8 @@ object WorkoutMmpBenchmarkQueries {
         }
 
         val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
-        val workoutMeta = queryWorkoutSnapshotMetadata(summariesDb, workoutId, hasExcludeCol)
+        val hasOutlierStateCol = WorkoutPowerOutlierQueries.hasPowerOutlierStateColumn(summariesDb)
+        val workoutMeta = queryWorkoutSnapshotMetadata(summariesDb, workoutId, hasExcludeCol, hasOutlierStateCol)
         val persistedPeaks = querySessionPersistedPeaks(summariesDb, workoutId)
         val loadedSamples = loadWorkoutPowerSamplesByName(samplesDb, workoutId, workoutMeta.fileBaseName)
 
@@ -314,8 +319,14 @@ object WorkoutMmpBenchmarkQueries {
             missingComputedPeaks = emptyMap()
         }
 
+        // Gate 3 guardrail #1: Preserve excludeFromPrs & powerOutlierState even when sessionPeaks is empty
+        // (e.g. 100%-above-2500W corrupted rides) so Tier 1 banner renders while WorkoutMmpCurveCard stays hidden.
         if (sessionPeaks.isEmpty()) {
-            return Snapshot(workoutId = workoutId)
+            return Snapshot(
+                workoutId = workoutId,
+                isExcludedFromPrs = workoutMeta.isExcludedFromPrs,
+                powerOutlierState = workoutMeta.powerOutlierState
+            )
         }
 
         val healedPersistedPeaks = if (missingComputedPeaks.isNotEmpty()) {
@@ -346,6 +357,13 @@ object WorkoutMmpBenchmarkQueries {
             hasExcludeCol = hasExcludeCol
         )
 
+        val isSoftAnomaly = evaluateSoftPowerAnomalyIfEligible(
+            summariesDb = summariesDb,
+            workoutId = workoutId,
+            workoutMeta = workoutMeta,
+            loadedSamples = loadedSamples
+        )
+
         return Snapshot(
             workoutId = workoutId,
             sessionPeaks = sessionPeaks,
@@ -355,7 +373,9 @@ object WorkoutMmpBenchmarkQueries {
             rolling90DayPrExcludingCurrent = benchmarks.rolling90d,
             rolling12MonthPrExcludingCurrent = benchmarks.rolling12m,
             isExcludedFromPrs = workoutMeta.isExcludedFromPrs,
-            healedPersistedPeaks = healedPersistedPeaks
+            healedPersistedPeaks = healedPersistedPeaks,
+            powerOutlierState = workoutMeta.powerOutlierState,
+            isSoftPowerAnomaly = isSoftAnomaly
         )
     }
 
@@ -488,11 +508,67 @@ object WorkoutMmpBenchmarkQueries {
         return computePeaksFromLoadedSamples(loaded.powerSamples, loaded.timestampsSec)
     }
 
+    private const val COL_META_OUTLIER_STATE = 3
+
     private class WorkoutSnapshotMetadata(
         val fileBaseName: String?,
         val startEpochSec: Long?,
-        val isExcludedFromPrs: Boolean
+        val isExcludedFromPrs: Boolean,
+        val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE
     )
+
+    private fun evaluateSoftPowerAnomalyIfEligible(
+        summariesDb: SQLiteDatabase,
+        workoutId: Long,
+        workoutMeta: WorkoutSnapshotMetadata,
+        loadedSamples: LoadedPowerSamples?
+    ): Boolean {
+        val eligible = !workoutMeta.isExcludedFromPrs && workoutMeta.powerOutlierState == PowerOutlierState.NONE
+        val efSummary = if (eligible) {
+            WorkoutPowerOutlierQueries.queryWorkoutEfSummary(summariesDb, workoutId)
+        } else {
+            null
+        }
+        val avgHr = efSummary?.avgHrBpm?.takeIf {
+            efSummary.activeDurationSec >= PowerOutlierClassifier.MIN_QUALIFYING_DURATION_SEC &&
+                it.isFinite() &&
+                it >= PowerOutlierClassifier.MIN_QUALIFYING_AVG_HR_BPM
+        }
+        val workoutEf = if (efSummary != null && avgHr != null) {
+            resolveWorkoutEfForSoftAnomaly(efSummary, avgHr, loadedSamples)
+        } else {
+            null
+        }
+        return if (efSummary != null && avgHr != null && workoutEf != null) {
+            val baselineEfs = WorkoutPowerOutlierQueries.queryHistoricalQualifyingPowerEfsExcluding(
+                summariesDb,
+                workoutId
+            )
+            PowerOutlierClassifier.evaluateSoftAnomaly(
+                workoutEf = workoutEf,
+                activeDurationSec = efSummary.activeDurationSec,
+                avgHrBpm = avgHr,
+                historicalBaselineEfs = baselineEfs
+            ).isSoftAnomaly
+        } else {
+            false
+        }
+    }
+
+    private fun resolveWorkoutEfForSoftAnomaly(
+        efSummary: WorkoutPowerOutlierQueries.WorkoutEfSummary,
+        avgHr: Double,
+        loadedSamples: LoadedPowerSamples?
+    ): Double? {
+        // Gate 3 guardrail #6: Prefer spike-safe plausible [0, 2500] W EF from loadedSamples when available
+        val fallbackPower = efSummary.normalizedPowerWatts ?: efSummary.avgPowerWatts
+        return if (loadedSamples != null && loadedSamples.powerSamples.isNotEmpty()) {
+            PowerOutlierClassifier.computePlausiblePowerEf(loadedSamples.powerSamples, avgHr, fallbackPower)
+        } else {
+            efSummary.persistedPowerEf?.takeIf { it.isFinite() && it > 0.0 }
+                ?: fallbackPower?.let { PowerPhysiologyCalculator.calculateEfficiencyFactorPower(it, avgHr) }
+        }
+    }
 
     private class CombinedBenchmarks(
         val allTime: Map<Int, Double> = emptyMap(),
@@ -504,26 +580,33 @@ object WorkoutMmpBenchmarkQueries {
     private fun queryWorkoutSnapshotMetadata(
         summariesDb: SQLiteDatabase,
         workoutId: Long,
-        hasExcludeCol: Boolean
+        hasExcludeCol: Boolean,
+        hasOutlierStateCol: Boolean
     ): WorkoutSnapshotMetadata {
         val excludeExpr = if (hasExcludeCol) "COALESCE(${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0)" else "0"
+        val stateExpr = if (hasOutlierStateCol) "COALESCE(${WorkoutSummaries.POWER_OUTLIER_STATE}, 0)" else "0"
         val sql = "SELECT ${WorkoutSummaries.FILE_BASE_NAME}, " +
             "CAST(strftime('%s', TRIM(${WorkoutSummaries.TIME_START})) AS INTEGER), " +
-            "$excludeExpr FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.C_ID} = ? LIMIT 1"
+            "$excludeExpr, $stateExpr FROM ${WorkoutSummaries.TABLE} WHERE ${WorkoutSummaries.C_ID} = ? LIMIT 1"
         return try {
             summariesDb.rawQuery(sql, arrayOf(workoutId.toString())).use { readWorkoutSnapshotMetadataRow(it) }
         } catch (e: Exception) {
             Log.w(TAG, "Failed querying workout metadata for $workoutId", e)
-            WorkoutSnapshotMetadata(null, null, false)
+            WorkoutSnapshotMetadata(null, null, false, PowerOutlierState.NONE)
         }
     }
 
     private fun readWorkoutSnapshotMetadataRow(cursor: Cursor): WorkoutSnapshotMetadata {
-        if (!cursor.moveToFirst()) return WorkoutSnapshotMetadata(null, null, false)
+        if (!cursor.moveToFirst()) return WorkoutSnapshotMetadata(null, null, false, PowerOutlierState.NONE)
         val fileBaseName = if (!cursor.isNull(0)) cursor.getString(0)?.takeIf { it.isNotBlank() } else null
         val startEpochSec = if (!cursor.isNull(1)) cursor.getLong(1).takeIf { it > 0L } else null
         val excluded = !cursor.isNull(2) && cursor.getInt(2) == 1
-        return WorkoutSnapshotMetadata(fileBaseName, startEpochSec, excluded)
+        val outlierState = if (!cursor.isNull(COL_META_OUTLIER_STATE)) {
+            PowerOutlierState.fromDbCode(cursor.getInt(COL_META_OUTLIER_STATE))
+        } else {
+            PowerOutlierState.NONE
+        }
+        return WorkoutSnapshotMetadata(fileBaseName, startEpochSec, excluded, outlierState)
     }
 
     private fun queryCombinedBenchmarksExcludingWorkout(

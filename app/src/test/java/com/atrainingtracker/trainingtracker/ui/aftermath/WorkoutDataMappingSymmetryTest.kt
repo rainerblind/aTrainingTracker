@@ -118,7 +118,8 @@ class WorkoutDataMappingSymmetryTest {
         sourceString: String? = "TCX",
         raceInt: Int = 1,
         epicInt: Int = 0,
-        excludeFromPrsInt: Int = 0
+        excludeFromPrsInt: Int = 0,
+        powerOutlierStateInt: Int = 0
     ): Cursor {
         val cursor = mockk<Cursor>(relaxed = true)
 
@@ -153,7 +154,8 @@ class WorkoutDataMappingSymmetryTest {
             WorkoutSummaries.RACE to 27,
             WorkoutSummaries.SOURCE to 28,
             WorkoutSummaries.EPIC to 29,
-            WorkoutSummaries.EXCLUDE_FROM_PRS to 30
+            WorkoutSummaries.EXCLUDE_FROM_PRS to 30,
+            WorkoutSummaries.POWER_OUTLIER_STATE to 31
         )
 
         columns.forEach { (colName, index) ->
@@ -187,6 +189,8 @@ class WorkoutDataMappingSymmetryTest {
         every { cursor.getInt(29) } returns epicInt
         every { cursor.isNull(30) } returns false
         every { cursor.getInt(30) } returns excludeFromPrsInt
+        every { cursor.isNull(31) } returns false
+        every { cursor.getInt(31) } returns powerOutlierStateInt
 
         return cursor
     }
@@ -200,6 +204,10 @@ class WorkoutDataMappingSymmetryTest {
         assertTrue(
             "RawCursorSnapshot must declare 'excludeFromPrs' field (REQ-DAT-053.2)",
             snapshotFields.contains("excludeFromPrs")
+        )
+        assertTrue(
+            "RawCursorSnapshot must declare 'powerOutlierState' field (REQ-DAT-053.7)",
+            snapshotFields.contains("powerOutlierState")
         )
         assertTrue("RawCursorSnapshot must declare 'workoutId' field", snapshotFields.contains("workoutId"))
     }
@@ -316,6 +324,27 @@ class WorkoutDataMappingSymmetryTest {
         every { nullColCursor.isNull(30) } returns true
         assertFalse(mapper.fromCursor(nullColCursor).excludeFromPrs)
         assertFalse(mapper.fromCursor(nullColCursor, batchMetadata).excludeFromPrs)
+
+        val outlierCursor = createMockCursor(
+            sourceString = "TRACKED",
+            raceInt = 0,
+            excludeFromPrsInt = 1,
+            powerOutlierStateInt = com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD.dbCode
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD,
+            mapper.fromCursor(outlierCursor).powerOutlierState
+        )
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.AUTO_EXCLUDED_HARD,
+            mapper.fromCursor(outlierCursor, batchMetadata).powerOutlierState
+        )
+        val missingOutlierColCursor = createMockCursor(sourceString = "TRACKED", raceInt = 0, powerOutlierStateInt = 1)
+        every { missingOutlierColCursor.getColumnIndex(WorkoutSummaries.POWER_OUTLIER_STATE) } returns -1
+        assertEquals(
+            com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.NONE,
+            mapper.fromCursor(missingOutlierColCursor).powerOutlierState
+        )
     }
 
     @Test

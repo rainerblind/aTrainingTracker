@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.250  
+**Version**: 1.0.251  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -496,13 +496,14 @@
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* `DeviceManager` queueing ANT+ searches on `DeviceManager-DB-IO`, concurrent `shutDown()`/`removeAndStopRemoteDevice()` before Main drains, or off-Looper `MyANTDevice.startSearching()`, *When* executed, *Then* `getName()` warms off-Main, `requestAccess()` runs on Main with `0` `RuntimeException`s, stale dispatches leak `0` PCCs, and headless JVM tests execute inline.
 
-### REQ-CON-077: RearVue 820 BLE `0x04` Hardware Threat-Flash Policy, Pause Debounce Flush & `EditDeviceDialog` Automatik Clarity (`ATT-10606`) [Verified]
+### REQ-CON-077: RearVue 820 BLE `0x04` Hardware Threat-Flash Policy, Pause Debounce Flush & `EditDeviceDialog` Automatik Clarity (`ATT-10606`) [Implemented] (Reverted: ATT-10709)
 - **Target Release**: `V5.0.0`
 - **Tests**: `TST-CON-078`
 - **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-TRK-006`, `SYSREQ-TRK-007`
 - **Priority**: High
 - **Type**: Functional
 - **Verification Method**: Unit, Integration
+- **Reverted By**: `ATT-10709` (2026-12-18) — Severity-major follow-up bug ATT-10709 filed against accepted ticket ATT-10606
 - **Implementation**: `BTLERadarDevice.java`, `RearVueSystemSettingsCodec.kt`, `RearVueSystemSettingsSession.kt`, `RadarHardwareCapabilityStore.kt`, `RadarLightAtomicSaveLatch.kt`, `RadarLightDeviceClient.kt`, `RadarLightController.kt`, `TuningPreferencesDefaults.kt`, `TuningPreferencesDataStore.kt`, `EditDeviceViewModel.kt`, `EditDeviceDialog.kt`, `RadarLightEditDeviceExtras.kt`, `RadarLightModeGrid.kt`, `strings_radar.xml`, `tools/ble_radar_simulator.py`
 - **Rationale**: On Garmin Varia RearVue 820 international firmware, onboard Radar Threat Mode (`threatMode = 1` default on `6a4e2f11` opcode `0x04`) flashes on approaching vehicles even when `OFF` (`0x1F`) is set, while `RadarLightController.onWorkoutPaused()` dropped pending `< 400 ms` debounced `cycleNextMode()` taps and `EditDeviceDialog` lacked an `Automatik` traffic-escalation summary, per-category threat-flash controls, and clean wrapping for German `"Nacht-Blinken"` (`ATT-10606`, refining `REQ-CON-031.2`/`.5`/`.8`/`.13`/`.15`, `REQ-CON-034`, `REQ-CON-048`).
 - **Description**:

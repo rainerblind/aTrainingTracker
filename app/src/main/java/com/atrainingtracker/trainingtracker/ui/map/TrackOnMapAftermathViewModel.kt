@@ -160,8 +160,8 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
 
     /**
      * Toggles the per-workout `excludeFromPrs` flag off the main thread in `viewModelScope`
-     * (`REQ-DAT-053.3`, `ATT-9817`), refreshing `workoutMmpSnapshot` in-place without unmounting
-     * the pager across all 5 production hosts of `TrackOnMapScreen`.
+     * (`REQ-DAT-053.3`, `REQ-DAT-053.7`, `ATT-9817`, `ATT-10641`), persisting explicit user override
+     * and refreshing `workoutMmpSnapshot` in-place without unmounting the pager.
      */
     fun toggleExcludeFromPrs(workoutId: Long, excluded: Boolean) {
         viewModelScope.launch(ioDispatcher) {
@@ -172,9 +172,27 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
         }
     }
 
+    /**
+     * Dismisses the Tier 2 soft power anomaly suggestion banner (`USER_DISMISSED_SOFT`) off the
+     * main thread and refreshes `workoutMmpSnapshot` in-place (`REQ-DAT-053.8`, `ATT-10641`).
+     */
+    fun dismissSoftPowerAnomaly(workoutId: Long) {
+        viewModelScope.launch(ioDispatcher) {
+            val updated = workoutRepository.dismissSoftPowerAnomaly(workoutId)
+            if (updated && _uiState.value.loadedWorkoutId == workoutId) {
+                refreshWorkoutMmpSnapshotInPlace(workoutId)
+            }
+        }
+    }
+
+    private fun shouldRetainMmpSnapshot(snapshot: WorkoutMmpBenchmarkQueries.Snapshot): Boolean =
+        snapshot.hasSessionPeaks ||
+            snapshot.powerOutlierState != com.atrainingtracker.trainingtracker.physiology.PowerOutlierState.NONE ||
+            snapshot.isSoftPowerAnomaly
+
     private suspend fun refreshWorkoutMmpSnapshotInPlace(workoutId: Long) {
         val refreshed = try {
-            workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
+            workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf(::shouldRetainMmpSnapshot)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
@@ -461,7 +479,7 @@ class TrackOnMapAftermathViewModel @JvmOverloads constructor(
             )
             val isSmoothedHrv = workoutRepository.isWorkoutHrvSmoothed(workoutId)
             val mmpSnapshot = runCancellableOrNull {
-                workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf { it.hasSessionPeaks }
+                workoutRepository.getWorkoutMmpSnapshot(workoutId).takeIf(::shouldRetainMmpSnapshot)
             }
             val effectiveWeightKg = if (mmpSnapshot != null && Build.VERSION.SDK_INT != 0) {
                 runCancellableOrNull {

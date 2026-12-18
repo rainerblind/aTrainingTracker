@@ -32,6 +32,7 @@ import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
+import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.ln
@@ -40,7 +41,7 @@ import kotlin.math.roundToInt
 
 /**
  * Pure helper and kinematics functions for cycling radar edge overlay (`REQ-TRK-062`, `REQ-TRK-089`,
- * `REQ-TRK-098`, `ATT-10550`, `ATT-10607`, `ATT-10649`).
+ * `REQ-TRK-098`, `REQ-TRK-108`, `ATT-10550`, `ATT-10607`, `ATT-10649`, `ATT-10631`).
  */
 object RadarOverlayMath {
     const val MAX_RADAR_RANGE_METERS = 140.0f
@@ -59,6 +60,12 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
     const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.32f
     const val HORIZONTAL_ANIMATION_DURATION_MS = 180
+    const val FALLBACK_VERTICAL_TWEEN_DURATION_MS = 150
+    const val COAST_MAX_HORIZON_MS = 450L
+    const val COAST_MAX_HORIZON_SEC = 0.45f
+    const val COAST_CATCHUP_DURATION_MS = 110L
+    const val COAST_RANGE_JUMP_RESET_METERS = 25.0f
+    const val COAST_RESIDUAL_EPSILON_METERS = 0.005f
 
     private const val LATERAL_CLAMP_METERS = 3.0f
     private const val COMPACT_PASSING_LANE_DP = -4.0f
@@ -70,6 +77,11 @@ object RadarOverlayMath {
     private const val HALF_FACTOR = 0.5f
     private const val SECONDS_PER_MINUTE = 60
     private const val SECONDS_CEIL_OFFSET = 59
+    private const val MS_PER_SECOND_FLOAT = 1000.0f
+    private const val MS_PER_SECOND_DOUBLE = 1000.0
+    private const val FLOAT_TO_MS_CEIL_EPSILON = 1e-4
+    private const val SMOOTHSTEP_QUAD_COEFF = 3.0f
+    private const val SMOOTHSTEP_CUBIC_COEFF = 2.0f
 
     /**
      * Per-target display hysteresis state preventing frame-to-frame red/orange oscillation (REQ-TRK-089.2).
@@ -570,4 +582,126 @@ object RadarOverlayMath {
         }
         return if (snoozeSuffix != null) "$base, $snoozeSuffix" else base
     }
+
+    /**
+     * Per-target longitudinal coasting trajectory state (`ATT-10631`, `REQ-TRK-108`).
+     *
+     * Models constant-velocity forward coasting capped at [COAST_MAX_HORIZON_MS] (`450 ms`) and
+     * clamped at `>= 0.0 m`, combined with a `C^1` smoothstep catch-up blend over
+     * [COAST_CATCHUP_DURATION_MS] (`110 ms`) whenever a fresh measurement differs from the coasted
+     * display position.
+     */
+    data class LongitudinalCoastState(
+        val anchorRangeMeters: Float,
+        val approachSpeedMps: Float,
+        val anchorTimeMs: Long,
+        val residualOffsetMeters: Float = 0.0f,
+        val blendDurationMs: Long = 0L,
+        val usePredictor: Boolean = false
+    )
+
+    /** Returns true when [approachSpeedMps] is finite and strictly positive (actively approaching). */
+    fun isCoastableApproachSpeed(approachSpeedMps: Float): Boolean =
+        approachSpeedMps.isFinite() && approachSpeedMps > 0.0f
+
+    /**
+     * Evaluates the predicted longitudinal distance in meters for [state] at monotonic time [nowMs]
+     * (`REQ-TRK-108.1`, `REQ-TRK-108.2`):
+     * - Coasts forward via `dtSec = ((nowMs - anchorTimeMs) / 1000f).coerceIn(0f, 0.45f)`.
+     * - Smoothly decays [LongitudinalCoastState.residualOffsetMeters] over
+     *   [LongitudinalCoastState.blendDurationMs] (`~110 ms`) with zero instantaneous jump.
+     * - Clamps strictly to `>= 0.0f` and returns `0.0f` fail-safe on non-finite anchors.
+     */
+    fun evaluateLongitudinalCoastRange(
+        state: LongitudinalCoastState,
+        nowMs: Long
+    ): Float {
+        if (!state.anchorRangeMeters.isFinite()) return 0.0f
+        val elapsedMs = (nowMs - state.anchorTimeMs).coerceAtLeast(0L)
+        val dtSec = (elapsedMs.toFloat() / MS_PER_SECOND_FLOAT).coerceIn(0.0f, COAST_MAX_HORIZON_SEC)
+        val safeSpeed = if (isCoastableApproachSpeed(state.approachSpeedMps)) state.approachSpeedMps else 0.0f
+        val coasted = (state.anchorRangeMeters - safeSpeed * dtSec).coerceAtLeast(0.0f)
+        val combined = coasted + computeDecayedResidualMeters(state, elapsedMs)
+        return if (combined.isFinite()) combined.coerceAtLeast(0.0f) else 0.0f
+    }
+
+    private fun computeDecayedResidualMeters(
+        state: LongitudinalCoastState,
+        elapsedMs: Long
+    ): Float {
+        val hasResidual = state.blendDurationMs > 0L &&
+            state.residualOffsetMeters.isFinite() &&
+            abs(state.residualOffsetMeters) > COAST_RESIDUAL_EPSILON_METERS
+        if (!hasResidual || elapsedMs >= state.blendDurationMs) return 0.0f
+        val u = (elapsedMs.toFloat() / state.blendDurationMs.toFloat()).coerceIn(0.0f, 1.0f)
+        val smoothStep = u * u * (SMOOTHSTEP_QUAD_COEFF - SMOOTHSTEP_CUBIC_COEFF * u)
+        return state.residualOffsetMeters * (1.0f - smoothStep)
+    }
+
+    /**
+     * Resolves the monotonic deadline (`ms`) until which [state] needs 60 fps frame ticks, or
+     * `null` once static / settled (`REQ-TRK-108.3`).
+     */
+    fun resolveLongitudinalCoastActiveUntilMs(state: LongitudinalCoastState): Long? {
+        if (!state.usePredictor || !state.anchorRangeMeters.isFinite()) return null
+        val coastDurationMs = if (isCoastableApproachSpeed(state.approachSpeedMps) && state.anchorRangeMeters > 0.0f) {
+            val rawMs = state.anchorRangeMeters.toDouble() / state.approachSpeedMps.toDouble() * MS_PER_SECOND_DOUBLE
+            val timeToZeroMs = ceil((rawMs - FLOAT_TO_MS_CEIL_EPSILON).coerceAtLeast(0.0)).toLong().coerceAtLeast(1L)
+            minOf(COAST_MAX_HORIZON_MS, timeToZeroMs)
+        } else {
+            0L
+        }
+        val blendDurationMs = if (hasActiveResidual(state)) state.blendDurationMs else 0L
+        val activeSpanMs = maxOf(coastDurationMs, blendDurationMs)
+        return if (activeSpanMs <= 0L) null else safeAddClockMs(state.anchorTimeMs, activeSpanMs)
+    }
+
+    private fun hasActiveResidual(state: LongitudinalCoastState): Boolean =
+        state.blendDurationMs > 0L &&
+            state.residualOffsetMeters.isFinite() &&
+            abs(state.residualOffsetMeters) > COAST_RESIDUAL_EPSILON_METERS
+
+    /**
+     * Advances per-target longitudinal coasting state upon fresh radar packet arrival at [nowMs]
+     * (`REQ-TRK-108.1`–`.3`):
+     * - First appearance (`previous == null`) or ID-reuse jump (`>= 25.0 m`) resets instantaneously.
+     * - Targets with non-positive / non-finite speed that were not previously coasting keep
+     *   `usePredictor = false` so Compose falls back to the `150 ms` linear tween with zero idle loop.
+     * - Approaching targets (or coasting targets braking to `0 m/s`) blend residual error smoothly
+     *   over [COAST_CATCHUP_DURATION_MS] (`110 ms`) without an instantaneous backward snap.
+     */
+    fun stepLongitudinalCoast(
+        previous: LongitudinalCoastState?,
+        incomingRangeMeters: Float,
+        incomingApproachSpeedMps: Float,
+        nowMs: Long
+    ): LongitudinalCoastState {
+        val safeRange = if (incomingRangeMeters.isFinite()) incomingRangeMeters.coerceAtLeast(0.0f) else 0.0f
+        val incomingCoastable = isCoastableApproachSpeed(incomingApproachSpeedMps)
+        val safeSpeed = if (incomingCoastable) incomingApproachSpeedMps else 0.0f
+        val wasUsingPredictor = previous != null && previous.usePredictor
+        val displayedAtArrival = if (previous != null) evaluateLongitudinalCoastRange(previous, nowMs) else safeRange
+        val isRangeJumpReset = previous != null && isRangeJumpReset(previous, displayedAtArrival, safeRange)
+        val rawResidual = if (previous == null || isRangeJumpReset) 0.0f else displayedAtArrival - safeRange
+        val needsBlend = abs(rawResidual) > COAST_RESIDUAL_EPSILON_METERS
+        val usePredictor = incomingCoastable || (wasUsingPredictor && needsBlend)
+        return LongitudinalCoastState(
+            anchorRangeMeters = safeRange,
+            approachSpeedMps = safeSpeed,
+            anchorTimeMs = nowMs,
+            residualOffsetMeters = if (usePredictor && needsBlend) rawResidual else 0.0f,
+            blendDurationMs = if (usePredictor && needsBlend) COAST_CATCHUP_DURATION_MS else 0L,
+            usePredictor = usePredictor
+        )
+    }
+
+    private fun isRangeJumpReset(
+        previous: LongitudinalCoastState,
+        displayedAtArrival: Float,
+        safeRange: Float
+    ): Boolean = abs(safeRange - displayedAtArrival) >= COAST_RANGE_JUMP_RESET_METERS ||
+        abs(safeRange - previous.anchorRangeMeters) >= COAST_RANGE_JUMP_RESET_METERS
+
+    private fun safeAddClockMs(baseMs: Long, deltaMs: Long): Long =
+        if (baseMs > Long.MAX_VALUE - deltaMs) Long.MAX_VALUE else baseMs + deltaMs
 }

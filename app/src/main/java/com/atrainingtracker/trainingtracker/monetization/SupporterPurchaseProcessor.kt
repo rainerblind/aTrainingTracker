@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.monetization
 import android.content.Context
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.Purchase
+import java.util.UUID
 
 /** Pure-JVM snapshot of a Google Play Billing [Purchase] record (REQ-SET-086.9, ATT-6291). */
 data class SupporterPurchaseRecord(
@@ -50,7 +51,8 @@ data class CachedBillingSnapshot(
     val purchaseToken: String? = null,
     val basePlanId: String? = null,
     val tier: SupporterTier? = null,
-    val hadPlayPurchase: Boolean = false
+    val hadPlayPurchase: Boolean = false,
+    val obfuscatedAccountId: String? = null
 )
 
 /** Injectable persistence contract for the lightweight Supporter Play Billing metadata cache. */
@@ -58,6 +60,7 @@ interface SupporterBillingCache {
     fun read(): CachedBillingSnapshot
     fun writeActive(purchaseToken: String, basePlanId: String?, tier: SupporterTier)
     fun clearActivePreservingHistory()
+    fun writeObfuscatedAccountId(obfuscatedAccountId: String)
 }
 
 /** Private [android.content.SharedPreferences]-backed [SupporterBillingCache] (coding standards §5.5). */
@@ -74,7 +77,9 @@ class SharedPreferencesSupporterBillingCache(context: Context) : SupporterBillin
             val token = sp.getString(KEY_PURCHASE_TOKEN, null)?.takeIf { it.isNotBlank() }
             val basePlanId = sp.getString(KEY_BASE_PLAN_ID, null)?.takeIf { it.isNotBlank() }
             val tier = sp.getString(KEY_TIER, null)?.let { runCatching { SupporterTier.valueOf(it) }.getOrNull() }
-            CachedBillingSnapshot(token, basePlanId, tier, sp.getBoolean(KEY_HAD_PLAY_PURCHASE, false))
+            val accountId = sp.getString(KEY_OBFUSCATED_ACCOUNT_ID, null)
+                ?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)
+            CachedBillingSnapshot(token, basePlanId, tier, sp.getBoolean(KEY_HAD_PLAY_PURCHASE, false), accountId)
         }.getOrDefault(CachedBillingSnapshot())
     }
 
@@ -97,14 +102,29 @@ class SharedPreferencesSupporterBillingCache(context: Context) : SupporterBillin
         }
     }
 
+    override fun writeObfuscatedAccountId(obfuscatedAccountId: String) {
+        if (!SupporterPurchaseProcessor.isValidObfuscatedAccountId(obfuscatedAccountId)) return
+        val sp = prefs() ?: return
+        runCatching {
+            sp.edit().putString(KEY_OBFUSCATED_ACCOUNT_ID, obfuscatedAccountId).apply()
+        }
+    }
+
     companion object {
         const val PREFS_NAME = "supporter_billing_cache"
         private const val KEY_PURCHASE_TOKEN = "purchase_token"
         private const val KEY_BASE_PLAN_ID = "base_plan_id"
         private const val KEY_TIER = "tier"
         private const val KEY_HAD_PLAY_PURCHASE = "had_play_purchase"
+        private const val KEY_OBFUSCATED_ACCOUNT_ID = "obfuscated_account_id"
     }
 }
+
+/** Validated paired Play Billing checkout identifiers (non-PII, <= 64 chars) (REQ-SET-086.10). */
+data class BillingFlowIdentifiers(
+    val obfuscatedAccountId: String,
+    val obfuscatedProfileId: String
+)
 
 /** User-visible Google Play Billing feedback events surfaced on SupporterScreen (REQ-SET-086.9). */
 sealed class SupporterBillingEvent {
@@ -120,6 +140,29 @@ sealed class SupporterBillingEvent {
 object SupporterPurchaseProcessor {
 
     const val PROFILE_ID_PREFIX = "plan:"
+    const val MAX_OBFUSCATED_ID_LENGTH = 64
+    private val OBFUSCATED_ACCOUNT_ID_REGEX = Regex("^[A-Za-z0-9._-]+$")
+
+    /** Generates a non-PII per-install RFC 4122 UUID v4 (36 chars <= 64) for `setObfuscatedAccountId`. */
+    fun generateObfuscatedAccountId(): String = UUID.randomUUID().toString()
+
+    /** Validates a non-blank, non-PII `obfuscatedAccountId` within Play Billing's 64-char limit. */
+    fun isValidObfuscatedAccountId(value: String?): Boolean =
+        !value.isNullOrBlank() &&
+            value.length <= MAX_OBFUSCATED_ID_LENGTH &&
+            OBFUSCATED_ACCOUNT_ID_REGEX.matches(value)
+
+    /** Builds and validates paired `obfuscatedAccountId` + `obfuscatedProfileId` (`plan:<basePlanId>`). */
+    fun buildBillingIdentifiers(obfuscatedAccountId: String, basePlanId: String): BillingFlowIdentifiers {
+        require(isValidObfuscatedAccountId(obfuscatedAccountId)) {
+            "Invalid obfuscatedAccountId: must be non-blank, non-PII, and <= $MAX_OBFUSCATED_ID_LENGTH chars"
+        }
+        val profileId = encodeProfileId(basePlanId)
+        require(profileId.isNotBlank() && profileId.length <= MAX_OBFUSCATED_ID_LENGTH) {
+            "Invalid obfuscatedProfileId: must be non-blank and <= $MAX_OBFUSCATED_ID_LENGTH chars"
+        }
+        return BillingFlowIdentifiers(obfuscatedAccountId = obfuscatedAccountId, obfuscatedProfileId = profileId)
+    }
 
     /** Encodes a non-PII Play Billing `obfuscatedProfileId` tag (<= 64 chars) for [basePlanId]. */
     fun encodeProfileId(basePlanId: String): String = "$PROFILE_ID_PREFIX$basePlanId"

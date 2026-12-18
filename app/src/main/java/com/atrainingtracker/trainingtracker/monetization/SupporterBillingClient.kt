@@ -81,15 +81,17 @@ interface SupporterBillingOfferProvider {
 
 /**
  * Google Play Billing Library 9.1.0 adapter for querying [ProductDetails.subscriptionOfferDetails],
- * launching prorated [BillingClient.launchBillingFlow] with non-PII `obfuscatedProfileId`,
- * acknowledging verified purchases within 3 days, and restoring active subscriptions across
- * restarts and device migrations (REQ-SET-086.6, REQ-SET-086.9, ATT-6291).
+ * launching prorated [BillingClient.launchBillingFlow] with paired non-PII `obfuscatedAccountId`
+ * and `obfuscatedProfileId`, acknowledging verified purchases within 3 days, and restoring active
+ * subscriptions across restarts and device migrations (REQ-SET-086.6, REQ-SET-086.9, REQ-SET-086.10,
+ * ATT-6291, ATT-10684).
  */
 class SupporterBillingClient private constructor(
     context: Context,
     private val settingsDataStoreProvider: () -> SettingsDataStore,
     private val billingCache: SupporterBillingCache,
     private val billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
+    private val billingFlowParamsBuilderFactory: () -> BillingFlowParams.Builder = { BillingFlowParams.newBuilder() },
     private val coroutineScope: CoroutineScope = defaultCoroutineScope(),
     private val isDebugBuild: Boolean = BuildConfig.DEBUG,
     private val isOpenSourceBuild: Boolean = BuildConfig.IS_OPEN_SOURCE_BUILD
@@ -103,6 +105,7 @@ class SupporterBillingClient private constructor(
     private val appContext: Context = context.applicationContext ?: context
     private val connectionLock = Any()
     private val ackLock = Any()
+    private val accountIdLock = Any()
     private val entitlementMutex = Mutex()
 
     private val _subscriptionOffers = MutableStateFlow<List<SubscriptionOfferCandidate>>(emptyList())
@@ -122,6 +125,7 @@ class SupporterBillingClient private constructor(
     @Volatile private var billingClient: BillingClient? = null
     @Volatile private var activePurchaseToken: String? = null
     @Volatile private var pendingLaunchedBasePlanId: String? = null
+    @Volatile private var cachedObfuscatedAccountId: String? = null
     @Volatile private var hadPendingPurchaseObserved: Boolean = false
 
     private var isConnecting: Boolean = false
@@ -137,6 +141,11 @@ class SupporterBillingClient private constructor(
                 val cached = billingCache.read()
                 activePurchaseToken = cached.purchaseToken
                 _activeBasePlanId.value = cached.basePlanId
+                cachedObfuscatedAccountId = cached.obfuscatedAccountId
+                    ?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)
+            }
+            if (cachedObfuscatedAccountId == null) {
+                coroutineScope.launch { ensurePersistedObfuscatedAccountId() }
             }
         }
     }
@@ -285,9 +294,14 @@ class SupporterBillingClient private constructor(
                     .build()
             )
         }
-        val paramsBuilder = BillingFlowParams.newBuilder()
+        val identifiers = SupporterPurchaseProcessor.buildBillingIdentifiers(
+            obfuscatedAccountId = getOrCreateObfuscatedAccountId(),
+            basePlanId = plan.basePlanId
+        )
+        val paramsBuilder = billingFlowParamsBuilderFactory()
             .setProductDetailsParamsList(listOf(productDetailsParamsBuilder.build()))
-            .setObfuscatedProfileId(SupporterPurchaseProcessor.encodeProfileId(plan.basePlanId))
+            .setObfuscatedAccountId(identifiers.obfuscatedAccountId)
+            .setObfuscatedProfileId(identifiers.obfuscatedProfileId)
         if (isReplacement) {
             paramsBuilder.setSubscriptionUpdateParams(
                 BillingFlowParams.SubscriptionUpdateParams.newBuilder()
@@ -296,6 +310,41 @@ class SupporterBillingClient private constructor(
             )
         }
         return paramsBuilder.build()
+    }
+
+    /** Generates or loads a persisted per-install UUID off the Main Thread (REQ-SET-086.10). */
+    private fun ensurePersistedObfuscatedAccountId() {
+        val fromDisk = runCatchingCancellable { billingCache.read().obfuscatedAccountId }
+            .getOrNull()
+            ?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)
+        val resolved = synchronized(accountIdLock) {
+            cachedObfuscatedAccountId?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)
+                ?: (fromDisk ?: SupporterPurchaseProcessor.generateObfuscatedAccountId()).also {
+                    cachedObfuscatedAccountId = it
+                }
+        }
+        if (fromDisk != resolved) {
+            runCatchingCancellable { billingCache.writeObfuscatedAccountId(resolved) }
+        }
+    }
+
+    /** Returns the cached per-install UUID without Main-Thread disk I/O, persisting asynchronously on race. */
+    private fun getOrCreateObfuscatedAccountId(): String {
+        cachedObfuscatedAccountId?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)?.let { return it }
+        var generatedForPersist: String? = null
+        val resolved = synchronized(accountIdLock) {
+            cachedObfuscatedAccountId?.takeIf(SupporterPurchaseProcessor::isValidObfuscatedAccountId)
+                ?: SupporterPurchaseProcessor.generateObfuscatedAccountId().also {
+                    cachedObfuscatedAccountId = it
+                    generatedForPersist = it
+                }
+        }
+        generatedForPersist?.let { id ->
+            coroutineScope.launch {
+                runCatchingCancellable { billingCache.writeObfuscatedAccountId(id) }
+            }
+        }
+        return resolved
     }
 
     private fun handleLaunchBillingResult(result: BillingResult): Boolean {
@@ -519,6 +568,7 @@ class SupporterBillingClient private constructor(
             },
             billingCache: SupporterBillingCache = SharedPreferencesSupporterBillingCache(context),
             billingClientFactory: ((Context, PurchasesUpdatedListener) -> BillingClient?)? = null,
+            billingFlowParamsBuilderFactory: () -> BillingFlowParams.Builder = { BillingFlowParams.newBuilder() },
             coroutineScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
             isDebugBuild: Boolean = false,
             isOpenSourceBuild: Boolean = false
@@ -527,6 +577,7 @@ class SupporterBillingClient private constructor(
             settingsDataStoreProvider,
             billingCache,
             billingClientFactory,
+            billingFlowParamsBuilderFactory,
             coroutineScope,
             isDebugBuild,
             isOpenSourceBuild

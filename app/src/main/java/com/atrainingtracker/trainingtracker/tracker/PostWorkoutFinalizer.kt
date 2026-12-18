@@ -30,6 +30,8 @@ import com.atrainingtracker.trainingtracker.database.MilestoneAutoNamingManager
 import com.atrainingtracker.trainingtracker.database.WorkoutAutoNamingHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierInput
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.FootPodCalibrationSessionCoordinator
@@ -213,6 +215,25 @@ object PostWorkoutFinalizer {
                     for ((peakSensor, peakWatts) in mmpPeaks) {
                         repository.updateExtremaValue(workoutId, peakSensor, ExtremaType.MAX, peakWatts, null)
                         finalizedPowerAndLineSensors.add(peakSensor)
+                    }
+
+                    // REQ-DAT-053.7 (ATT-10641): Non-destructive workout-level Tier 1 hard outlier auto-exclusion
+                    val avgHrBpm = hrSamples.mapNotNull { it?.takeIf { hr -> hr.isFinite() && hr > 0.0 } }
+                        .takeIf { it.isNotEmpty() }?.average()
+                    val hardOutlier = PowerOutlierClassifier.classifyHardOutlier(
+                        PowerOutlierInput(
+                            powerSamplesWatts = powerSamples,
+                            peak1mWatts = mmpPeaks[SensorType.POWER_PEAK_1M],
+                            peak5mWatts = mmpPeaks[SensorType.POWER_PEAK_5M],
+                            peak20mWatts = mmpPeaks[SensorType.POWER_PEAK_20M],
+                            activeDurationSec = input.effectiveTimeActiveS,
+                            avgPowerWatts = powerMetrics.avgPowerWatts,
+                            normalizedPowerWatts = powerMetrics.normalizedPowerWatts,
+                            avgHrBpm = avgHrBpm
+                        )
+                    )
+                    if (hardOutlier.isHardOutlier) {
+                        repository.applyHardPowerOutlierIfNotOverridden(workoutId)
                     }
                 }
             }

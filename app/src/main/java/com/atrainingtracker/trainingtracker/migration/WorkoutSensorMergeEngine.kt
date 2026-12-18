@@ -36,6 +36,8 @@ import com.atrainingtracker.trainingtracker.migration.parsers.FitRrBeat
 import com.atrainingtracker.trainingtracker.migration.parsers.ParsedWorkoutData
 import com.atrainingtracker.trainingtracker.migration.parsers.WorkoutTimestampParser
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierInput
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.repositories.ExistingSampleAnchor
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
@@ -769,6 +771,26 @@ object WorkoutSensorMergeEngine {
                 }
                 workoutRepo.addAccumulatedSensorTypes(target.workoutId, mmpPeaks.keys)
                 workoutRepo.notifyHistoricalPowerBenchmarksUpdated(target.workoutId)
+            }
+
+            // REQ-DAT-053.7 (ATT-10641): Non-destructive Tier 1 hard outlier evaluation after sensor merge
+            val avgHrBpm = hrSamples.mapNotNull { it?.takeIf { hr -> hr.isFinite() && hr > 0.0 } }
+                .takeIf { it.isNotEmpty() }?.average()
+            val hardOutlier = PowerOutlierClassifier.classifyHardOutlier(
+                PowerOutlierInput(
+                    powerSamplesWatts = powerSamples,
+                    peak1mWatts = mmpPeaks[SensorType.POWER_PEAK_1M],
+                    peak5mWatts = mmpPeaks[SensorType.POWER_PEAK_5M],
+                    peak20mWatts = mmpPeaks[SensorType.POWER_PEAK_20M],
+                    activeDurationSec = activeTime,
+                    avgPowerWatts = powerMetrics.avgPowerWatts,
+                    normalizedPowerWatts = powerMetrics.normalizedPowerWatts,
+                    avgHrBpm = avgHrBpm,
+                    precomputedPowerEf = if (aerobicResult.isPowerBased) aerobicResult.efficiencyFactor else null
+                )
+            )
+            if (hardOutlier.isHardOutlier) {
+                workoutRepo.applyHardPowerOutlierIfNotOverridden(target.workoutId)
             }
 
             val dynamics = PowerHrDynamicsCalculator.calculate(

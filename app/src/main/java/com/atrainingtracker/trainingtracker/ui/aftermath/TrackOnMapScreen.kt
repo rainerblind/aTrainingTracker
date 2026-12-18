@@ -130,10 +130,9 @@ fun TrackOnMapScreen(
     workoutMmpSnapshot: WorkoutMmpBenchmarkQueries.Snapshot? = null,
     athleteWeightKg: Double? = null,
     onToggleExcludeFromPrs: ((Long, Boolean) -> Unit)? = null,
-    initialSection: WorkoutDetailSectionType? = null,
-    isAftermathLoading: Boolean = false,
-    pauses: List<WorkoutPause>? = null,
-    photos: List<WorkoutPhotoEntry>? = null
+    onDismissSoftPowerAnomaly: ((Long) -> Unit)? = null,
+    initialSection: WorkoutDetailSectionType? = null, isAftermathLoading: Boolean = false,
+    pauses: List<WorkoutPause>? = null, photos: List<WorkoutPhotoEntry>? = null
 ) {
     val b = rememberTrackOnMapScreenBundle(
         workoutData, tracks, enabledTrackTypes, telemetryPath, hrvTelemetryPath, showMap, detailPreferences, tabsConfig,
@@ -165,6 +164,7 @@ fun TrackOnMapScreen(
         onShowMmpDensityHeatmapChange = cb.onToggleMmpDensityHeatmap,
         defaultMmpReferenceMode = p.defaultMmpReferenceMode, pauses = ps.loadedPauses,
         onExcludedFromPrsChange = onToggleExcludeFromPrs?.let { fn -> { ex -> fn(workoutData.id, ex) } },
+        onDismissSoftPowerAnomaly = onDismissSoftPowerAnomaly?.let { fn -> { fn(workoutData.id) } },
         photosOverride = b.photoState.loadedPhotos, onPhotosRefreshRequested = b.photoState.onRefreshPhotos,
         initialSection = initialSection, isTabsConfigReady = p.isTabsConfigReady,
         isSectionDataLoading = isAftermathLoading, externalScrubDistance = ds.sharedScrubDistanceState.value,
@@ -179,11 +179,9 @@ fun TrackOnMapScreen(
         initialAutoShareSnapshot = initialAutoShareSnapshot, onSnapshotComplete = onSnapshotComplete,
         mapContent = { renderWorkoutTrackMapContent(ui.filteredTracks, segments, routes, markers, ui, ps) },
         mapOverlay = { WorkoutMapPauseOverlay(ps, initialAutoShareSnapshot, Alignment.BottomCenter) },
-        mapTopEndActions = {
-            WorkoutMapTopEndActions(canInteractWithMap, initialAutoShareSnapshot, showTechnicalTracks,
-                availableTrackTypes, enabledTrackTypes, onToggleTrackType, ps, ui.openFullscreenMap,
-                b.resolvedDisplayTheme) { b.sessionRenderThemeOverrideState.value = it }
-        },
+        mapTopEndActions = { WorkoutMapTopEndActions(canInteractWithMap, initialAutoShareSnapshot, showTechnicalTracks,
+            availableTrackTypes, enabledTrackTypes, onToggleTrackType, ps, ui.openFullscreenMap,
+            b.resolvedDisplayTheme) { b.sessionRenderThemeOverrideState.value = it } },
         onMapClick = buildWorkoutMapClickHandler(canInteractWithMap, ps, ui.openFullscreenMap),
         onSplitLapClick = { ui.openCreateLapSheet(null) }, onMoveBoundaryClick = { ui.openMoveBoundarySheet(it) },
         onCreateLapClick = { d -> ui.openCreateLapSheet(findSplitIndex(ui.activeScrubPath, d)) },
