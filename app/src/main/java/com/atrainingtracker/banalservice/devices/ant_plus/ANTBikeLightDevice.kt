@@ -167,7 +167,7 @@ class ANTBikeLightDevice(
         val pending = pendingModeCommand
         if (pending != null) {
             currentLightMode = pending
-            RadarLightController.updateHardwareLightMode(pending)
+            RadarLightController.updateHardwareLightMode(pending, false)
             pendingModeCommand = null
             if (DEBUG) Log.d(TAG, "Mode $pending confirmed via TRANSFER_TX_COMPLETED")
         }
@@ -328,13 +328,16 @@ class ANTBikeLightDevice(
             else -> RadarLightMode.SOLID
         }
 
-        if (pendingModeCommand == decodedMode) {
+        val confirmedPending = (pendingModeCommand == decodedMode)
+        if (confirmedPending) {
             pendingModeCommand = null
         }
-        currentLightMode = decodedMode
 
         if (rawIndex == 0) {
             // Peripheral is unassociated (Index == 0).
+            if (!RadarLightController.isManualOffOverrideActive || decodedMode == RadarLightMode.OFF) {
+                currentLightMode = decodedMode
+            }
             isAssociated = false
             if (pendingTargetMode != null) {
                 sendConnectCommand()
@@ -346,7 +349,7 @@ class ANTBikeLightDevice(
             if (!previouslyAssociated) {
                 RadarLightController.registerRadarDevice(this, true, false)
                 RadarStateRepository.updateLightState { current ->
-                    current.copy(isLightControlSupported = true, lightMode = decodedMode)
+                    current.copy(isLightControlSupported = true, lightMode = RadarLightController.currentMode.value)
                 }
             }
 
@@ -354,9 +357,14 @@ class ANTBikeLightDevice(
             if (pending != null) {
                 pendingTargetMode = null
                 sendLightSettingsCommand(pending)
-            } else {
-                if (pendingModeCommand == null) {
-                    RadarLightController.updateHardwareLightMode(decodedMode)
+            } else if (pendingModeCommand == null) {
+                val accepted = RadarLightController.updateHardwareLightMode(decodedMode, !confirmedPending)
+                if (accepted) {
+                    currentLightMode = decodedMode
+                } else if (!previouslyAssociated && RadarLightController.isManualOffOverrideActive &&
+                    decodedMode != RadarLightMode.OFF
+                ) {
+                    sendLightSettingsCommand(RadarLightMode.OFF)
                 }
             }
         }

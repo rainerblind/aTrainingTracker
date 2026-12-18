@@ -1355,15 +1355,19 @@ class BANALServiceRepository private constructor(context: Context) {
         _serviceBinder.value?.updateIndoorModeForSportType(sportTypeId)
     }
 
-    fun startSearchingForPairedDevices() = startSearchingForPairedDevices(null)
+    fun startSearchingForPairedDevices() = sendPairedDeviceSearchBroadcast(null, manual = true)
 
     /** Requests paired-device search, optionally scoped to [deviceTypeFilter] (`REQ-CON-076.1`). */
-    fun startSearchingForPairedDevices(deviceTypeFilter: DeviceType?) {
+    fun startSearchingForPairedDevices(deviceTypeFilter: DeviceType?) =
+        sendPairedDeviceSearchBroadcast(deviceTypeFilter, manual = false)
+
+    private fun sendPairedDeviceSearchBroadcast(deviceTypeFilter: DeviceType?, manual: Boolean) {
         synchronized(connectionLock) {
             pendingScopedSearchDeviceType = if (_serviceBinder.value == null) deviceTypeFilter else null
         }
         val intent = Intent(TrainingApplication.REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).apply {
             deviceTypeFilter?.let { putExtra(BANALService.EXTRA_SEARCH_DEVICE_TYPE, it.name) }
+            if (manual) putExtra(BANALService.EXTRA_MANUAL_SEARCH, true)
             `package` = appContext.packageName
         }
         appContext.sendBroadcast(intent)

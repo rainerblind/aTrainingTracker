@@ -38,8 +38,8 @@ import kotlin.math.sqrt
  *    detrended double integration with higher-harmonic elastic waist-belt whip damping (`REQ-FIL-079.2`),
  *    and **Ground Contact Time** (`ms`, `[140, 400]`, 6-step mean) via `8.0 Hz` stance LPF +
  *    physically anchored free-fall (`-g`) / impulse fusion (`REQ-FIL-087.1`), plus magnetometer-free
- *    dual-mode **Ground Contact Balance** (`% L / % R`) across rear/high-AP Mode A and front/centered
- *    symmetry-gated Mode B (`REQ-FIL-080.1`, `REQ-FIL-089.1`).
+ *    multi-mode **Ground Contact Balance** (`% L / % R`) across rear/high-AP Mode A, front/centered
+ *    Mode B-Sym, and Euler roll lever-arm compensated Mode B-Comp (`REQ-FIL-080.1`, `REQ-FIL-089.1`).
  * 4. Strictly double-gated on `committedMode == PhoneCarriageMode.RUN_WAIST_HIP` AND effective
  *    running cadence `>= 130.0 steps/min`, immediately clearing both outputs to `null` otherwise.
  */
@@ -200,6 +200,7 @@ class SmartphoneRunningDynamicsEstimator(
     internal fun isBalanceModeALatchedForTest(): Boolean = balanceEstimator.isModeALatchedForTest()
     internal fun isBalanceModeBLatchedForTest(): Boolean = balanceEstimator.isModeBLatchedForTest()
     internal fun isBalanceModeBSymLatchedForTest(): Boolean = balanceEstimator.isModeBSymLatchedForTest()
+    internal fun isBalanceModeBCompLatchedForTest(): Boolean = balanceEstimator.isModeBCompLatchedForTest()
 
     /**
      * Ingests one 3-axis smartphone accelerometer sample (`m/s^2`) with monotonic `timestampMs`.
@@ -536,7 +537,8 @@ class SmartphoneRunningDynamicsEstimator(
     private fun evaluateAndPublishGctBalance(stanceTsMs: Long) {
         val balStance = if (balanceStanceResult.valid) balanceStanceResult else stanceResult
         val balancePct = balanceEstimator.onCompletedStance(
-            stanceTsMs, balStance, gravXMps2, gravYMps2, gravZMps2, useRotVecAligned
+            stanceTsMs, balStance, gravXMps2, gravYMps2, gravZMps2, useRotVecAligned,
+            historyStanceMps2, totalPushed
         )
         if (balancePct == null && latestGroundContactBalancePct != null) {
             latestGroundContactBalancePct = null; onGroundContactBalance(null)

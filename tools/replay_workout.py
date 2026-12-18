@@ -78,6 +78,7 @@ try:
         REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
         REARVUE_MODE_DAY_FLASH, REARVUE_MODE_NIGHT_FLASH,
         REARVUE_TO_LEGACY_MAP, LEGACY_TO_REARVUE_MAP,
+        REARVUE_PERSISTENT_TO_LEGACY_MAP, LEGACY_TO_REARVUE_SLOT_MAP,
         MODEL_NUMBER_CHARACTERISTIC_UUID,
     )
 except ImportError:
@@ -91,6 +92,7 @@ except ImportError:
             REARVUE_MODE_OFF, REARVUE_MODE_SOLID, REARVUE_MODE_PELOTON,
             REARVUE_MODE_DAY_FLASH, REARVUE_MODE_NIGHT_FLASH,
             REARVUE_TO_LEGACY_MAP, LEGACY_TO_REARVUE_MAP,
+            REARVUE_PERSISTENT_TO_LEGACY_MAP, LEGACY_TO_REARVUE_SLOT_MAP,
             MODEL_NUMBER_CHARACTERISTIC_UUID,
         )
     except ImportError:
@@ -116,6 +118,12 @@ except ImportError:
         }
         LEGACY_TO_REARVUE_MAP = {
             0x00: 0x1F, 0x01: 0x11, 0x05: 0x12, 0x07: 0x13, 0x06: 0x14,
+        }
+        REARVUE_PERSISTENT_TO_LEGACY_MAP = {
+            0x01: 0x01, 0x02: 0x05, 0x03: 0x06, 0x04: 0x07, 0x05: 0x00,
+        }
+        LEGACY_TO_REARVUE_SLOT_MAP = {
+            0x01: 0x00, 0x05: 0x01, 0x06: 0x02, 0x07: 0x03, 0x00: 0x04,
         }
         MODEL_NUMBER_CHARACTERISTIC_UUID = '00002a24-0000-1000-8000-00805f9b34fb'
 
@@ -1119,9 +1127,30 @@ if HAS_DBUS:
         def WriteValue(self, value, options):
             if not self.notifying:
                 raise DBusInvalidArgsException("6a4e2f11 control indications (CCCD 0x2902) must be enabled before writing")
-            if not value or len(value) < 4:
-                raise DBusInvalidArgsException(f"Payload too short for RearVue control: len={len(value) if value else 0}")
-            b0, b1, b2, b3 = int(value[0]), int(value[1]), int(value[2]), int(value[3])
+            if not value:
+                raise DBusInvalidArgsException("Empty RearVue control payload")
+            b0 = int(value[0])
+            if b0 == 0x07:
+                if len(value) < 3 or int(value[1]) != 0x01:
+                    raise DBusInvalidArgsException(f"Invalid RearVue 0x07 payload: len={len(value)}")
+                legacy_mode = REARVUE_PERSISTENT_TO_LEGACY_MAP.get(int(value[2]))
+                if legacy_mode is None:
+                    raise DBusInvalidArgsException(f"Unknown RearVue 0x07 mode code: 0x{int(value[2]):02X}")
+                if not self.engine or not self.engine.set_light_mode(legacy_mode):
+                    raise DBusInvalidArgsException(f"Engine rejected light mode: 0x{legacy_mode:02X}")
+                actual_mode = self.engine.light_mode
+                was_clamped = bool(self.engine.is_stvzo and legacy_mode != actual_mode)
+                val = dbus.Array([dbus.Byte(b) for b in (0x20, 0x07, 0x01)], signature='y')
+                self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
+                if self.notify_char:
+                    self.notify_char.notify_light_mode(actual_mode)
+                if self.legacy_char:
+                    self.legacy_char.notify_light_mode(actual_mode)
+                _invoke_light_callback(self.on_mode_changed, actual_mode, "Phone", was_clamped)
+                return
+            if len(value) < 4:
+                raise DBusInvalidArgsException(f"Payload too short for RearVue control: len={len(value)}")
+            b1, b2, b3 = int(value[1]), int(value[2]), int(value[3])
             if b0 != 0x06 or b1 != 0x09 or b2 != 0x01:
                 raise DBusInvalidArgsException(f"Invalid RearVue control header: {b0:02X} {b1:02X} {b2:02X}")
             legacy_mode = REARVUE_TO_LEGACY_MAP.get(b3)
@@ -1134,7 +1163,8 @@ if HAS_DBUS:
             actual_mode = self.engine.light_mode
             was_clamped = bool(self.engine.is_stvzo and legacy_mode != actual_mode)
             rearvue_mode = LEGACY_TO_REARVUE_MAP.get(actual_mode, REARVUE_MODE_OFF)
-            indication_payload = [0x01, 0x00, 0xFF, rearvue_mode]
+            slot = LEGACY_TO_REARVUE_SLOT_MAP.get(actual_mode, 0x04)
+            indication_payload = [0x01, slot, 0xFF, rearvue_mode]
             val = dbus.Array([dbus.Byte(b) for b in indication_payload], signature='y')
             self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
             if self.notify_char:
@@ -1161,7 +1191,8 @@ if HAS_DBUS:
         def notify_light_mode(self, legacy_mode: int):
             if self.notifying:
                 rearvue_mode = LEGACY_TO_REARVUE_MAP.get(int(legacy_mode), REARVUE_MODE_OFF)
-                payload = [0x01, 0x00, 0xFF, rearvue_mode]
+                slot = LEGACY_TO_REARVUE_SLOT_MAP.get(int(legacy_mode), 0x04)
+                payload = [0x01, slot, 0xFF, rearvue_mode]
                 val = dbus.Array([dbus.Byte(b) for b in payload], signature='y')
                 self.PropertiesChanged(GATT_CHRC_IFACE, {'Value': val}, [])
 

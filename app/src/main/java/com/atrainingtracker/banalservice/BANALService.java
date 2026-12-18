@@ -38,6 +38,7 @@ import com.atrainingtracker.BuildConfig;
 import com.atrainingtracker.util.LifecycleUtils;
 import com.atrainingtracker.banalservice.devices.DeviceManager;
 import com.atrainingtracker.banalservice.devices.DeviceType;
+import com.atrainingtracker.banalservice.devices.ant_plus.AntAdapterAvailabilityTracker;
 import com.atrainingtracker.banalservice.devices.MyDevice;
 import com.atrainingtracker.banalservice.devices.MyRemoteDevice;
 import com.atrainingtracker.banalservice.devices.RrBeatListener;
@@ -162,6 +163,8 @@ public class BANALService
     public static final String SEARCHING_STARTED_FOR_ALL_INTENT = "com.trainingtracker.banalservice.SEARCHING_STARTED_FOR_ALL_INTENT";
     public static final String SEARCHING_FINISHED_FOR_ALL_INTENT = "com.trainingtracker.banalservice.SEARCHING_FINISHED_FOR_ALL_INTENT";
     public static final String EXTRA_SEARCH_DEVICE_TYPE = "com.atrainingtracker.banalservice.EXTRA_SEARCH_DEVICE_TYPE";
+    /** Optional boolean extra on {@code REQUEST_START_SEARCH_FOR_PAIRED_DEVICES} marking explicit manual search ({@code REQ-CON-079.3}). */
+    public static final String EXTRA_MANUAL_SEARCH = "com.atrainingtracker.banalservice.EXTRA_MANUAL_SEARCH";
 
     public static final String CALIBRATION_FACTOR_CHANGED = "com.trainingtracker.banalservice.CALIBRATION_FACTOR_CHANGED";
     public static final String CALIBRATION_FACTOR = "com.trainingtracker.banalservice.CALIBRATION_FACTOR";
@@ -213,6 +216,9 @@ public class BANALService
     protected BroadcastReceiver mStartSearchForPairedDevices = new BroadcastReceiver() {
         @Override
         public void onReceive(Context context, Intent intent) {
+            if (intent != null && intent.getBooleanExtra(EXTRA_MANUAL_SEARCH, false)) {
+                AntAdapterAvailabilityTracker.reset();
+            }
             startSearchForPairedDevices(parseSearchDeviceTypeFilter(intent));
         }
     };

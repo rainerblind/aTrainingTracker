@@ -54,6 +54,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2ReassemblyResult;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2ScanReassembler;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
+import com.atrainingtracker.banalservice.devices.radar.RearVueLightModeCodec;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettings;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsCodec;
 import com.atrainingtracker.banalservice.devices.radar.RearVueSystemSettingsSession;
@@ -602,8 +603,12 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             RadarLightMode modeToApply = needsStvzoSelfHeal ? RadarLightMode.SOLID : activeMode;
             boolean writeQueued = setLightMode(modeToApply);
             if (writeQueued && modeToApply != activeMode && isLegacyLightOnly && isRegistrationEpochStillActive(sourceGatt, expectedEpoch)) {
-                RadarLightController.updateHardwareLightMode(modeToApply);
+                RadarLightController.updateHardwareLightMode(modeToApply, false);
             }
+        } else if (lightSupported && activeMode == RadarLightMode.OFF
+                && RadarLightController.isManualOffOverrideActive()
+                && !superseded && (reapplyActiveMode || wasPending)) {
+            setLightMode(RadarLightMode.OFF);
         }
     }
 
@@ -899,8 +904,8 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     /**
      * Dispatches a light mode command to the connected radar peripheral (REQ-CON-031.1, REQ-CON-031.2).
      *
-     * On RearVue 820 peripherals with dedicated Control Service 6a4e2f00, formats a 4-byte command
-     * `06 09 01 TT` on characteristic 6a4e2f11 and immediately performs an optimistic hardware mode update.
+     * On RearVue 820 peripherals with dedicated Control Service 6a4e2f00, formats a 3-byte persistent
+     * command `07 01 <mode>` on characteristic 6a4e2f11 and performs an optimistic hardware mode update.
      * On legacy units (e.g. RTL515, RTL516), dispatches a 1-byte command on characteristic 6a4e3202.
      *
      * Queues write operation via [enqueueWriteCharacteristic] into the serialized GATT queue.
@@ -957,13 +962,12 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     public boolean setLightMode(@NonNull RadarLightMode mode) {
         final BluetoothGattCharacteristic radarWriteChar = mRadarControlWriteChar;
         if (radarWriteChar != null) {
-            byte type = getRearVueModeType(mode);
-            byte[] cmd = new byte[]{0x06, 0x09, 0x01, type};
+            byte[] cmd = RearVueLightModeCodec.buildSetModeCommand(mode);
             mPendingLightMode = mode;
             mLastLightModeCommandTimeMs = SystemClock.elapsedRealtime();
             mLastConfiguredLightMode = mode;
             enqueueControlWrite(radarWriteChar, cmd, false);
-            RadarLightController.updateHardwareLightMode(mode);
+            RadarLightController.updateHardwareLightMode(mode, false);
             return true;
         }
 
@@ -994,6 +998,13 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     }
 
     private void enqueueControlWrite(@NonNull BluetoothGattCharacteristic radarWriteChar, @NonNull byte[] cmd, boolean isSystemSettings) {
+        if (isSystemSettings) {
+            Log.i(TAG, "RearVue 6a4e2f11 0x04 " + (cmd.length == 1 ? "query" : "RMW write")
+                    + " [" + RearVueSystemSettingsCodec.formatHex(cmd) + "]");
+        } else {
+            Log.i(TAG, "RearVue 6a4e2f11 0x07 light mode write [" + RearVueSystemSettingsCodec.formatHex(cmd)
+                    + "] -> " + mPendingLightMode);
+        }
         radarWriteChar.setWriteType(resolveControlWriteType(radarWriteChar));
         mSystemSettingsSession.recordEnqueuedWrite(isSystemSettings);
         enqueueWriteCharacteristic(radarWriteChar, cmd);
@@ -1042,44 +1053,72 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             byte[] val = characteristic.getValue();
             if (val != null && val.length > 0) {
                 RadarLightMode mode = RadarLightMode.fromCommandByte(val[0]);
-                if (DEBUG) Log.i(TAG, "Read physical tail light mode: " + mode);
-                mConfirmedLightMode = mode;
-                mPendingLightMode = null;
-                RadarLightController.updateHardwareLightMode(mode);
+                if (mPendingLightMode != null && mode != mPendingLightMode) {
+                    if (DEBUG) Log.d(TAG, "Ignoring legacy 6a4e3202 mode " + mode + " while pending=" + mPendingLightMode);
+                    return;
+                }
+                boolean isConfirmedPending = (mPendingLightMode != null && mode == mPendingLightMode);
+                if (RadarLightController.updateHardwareLightMode(mode, !isConfirmedPending)) {
+                    if (DEBUG) Log.i(TAG, "Read physical tail light mode: " + mode);
+                    mConfirmedLightMode = mode;
+                    mPendingLightMode = null;
+                }
             }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE.equals(characteristic.getUuid())) {
             byte[] val = characteristic.getValue();
+            String hex = RearVueSystemSettingsCodec.formatHex(val);
             RearVueSystemSettings sysSettings = RearVueSystemSettingsCodec.parseIndication(val);
             if (sysSettings != null) {
+                Log.i(TAG, "RearVue 6a4e2f11 0x04 indication [" + hex
+                        + "] -> threatMode=" + sysSettings.getThreatMode()
+                        + ", brakeLight=" + sysSettings.getBrakeLight()
+                        + ", orientation=" + sysSettings.getOrientation());
                 handleSystemSettingsIndication(sysSettings);
                 return;
             }
-            RadarLightMode confirmed = parseControlIndicationMode(val);
+            RadarLightMode confirmed = RearVueLightModeCodec.parseControlIndicationMode(val);
             if (confirmed != null) {
-                if (DEBUG) Log.i(TAG, "Received RearVue 820 control indication mode: " + confirmed);
-                mConfirmedLightMode = confirmed;
-                mPendingLightMode = null;
-                RadarLightController.updateHardwareLightMode(confirmed);
-            } else if (val != null && DEBUG) {
-                Log.d(TAG, "Received RearVue 820 6a4e2f11 indication frame: len=" + val.length);
+                if (mPendingLightMode != null && confirmed != mPendingLightMode) {
+                    Log.i(TAG, "RearVue 6a4e2f11 mode indication [" + hex + "] -> " + confirmed + " (ignored while pending=" + mPendingLightMode + ")");
+                    return;
+                }
+                boolean isConfirmedPending = (mPendingLightMode != null && confirmed == mPendingLightMode);
+                if (RadarLightController.updateHardwareLightMode(confirmed, !isConfirmedPending)) {
+                    Log.i(TAG, "RearVue 6a4e2f11 mode indication [" + hex + "] -> " + confirmed);
+                    mConfirmedLightMode = confirmed;
+                    mPendingLightMode = null;
+                } else {
+                    Log.i(TAG, "RearVue 6a4e2f11 mode indication [" + hex + "] -> " + confirmed + " (suppressed by manual OFF guard)");
+                }
+            } else if (RearVueSystemSettingsCodec.isLightModeSuccessAck(val)) {
+                int ackOpcode = val[1] & 0xFF;
+                Log.i(TAG, "RearVue 6a4e2f11 0x0" + Integer.toHexString(ackOpcode) + " ACK [" + hex + "]");
+            } else {
+                Log.w(TAG, "RearVue 6a4e2f11 rejected indication [" + hex + "]");
             }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY.equals(characteristic.getUuid())) {
             byte[] val = characteristic.getValue();
-            if (isControlSlotNotification(val)) {
-                long nowMs = SystemClock.elapsedRealtime();
-                if (nowMs - mLastLightModeCommandTimeMs < ECHO_GUARD_WINDOW_MS) {
-                    if (DEBUG) Log.d(TAG, "Ignoring RearVue 820 slot notification within echo guard window");
-                    return;
-                }
-                RadarLightMode mode = parseRearVueModeType(val[3]);
-                if (mode != null) {
-                    mConfirmedLightMode = mode;
-                    if (mPendingLightMode == null || mode == mPendingLightMode) {
-                        mPendingLightMode = null;
-                        if (DEBUG) Log.i(TAG, "Read RearVue 820 physical light mode: " + mode);
-                        RadarLightController.updateHardwareLightMode(mode);
-                    }
-                }
+            String hex = RearVueSystemSettingsCodec.formatHex(val);
+            RadarLightMode mode = RearVueLightModeCodec.decodeSlotNotification(val);
+            if (mode == null) {
+                Log.i(TAG, "RearVue 6a4e2f14 notification [" + hex + "] -> ignored (non-slot/unknown)");
+                return;
+            }
+            if (SystemClock.elapsedRealtime() - mLastLightModeCommandTimeMs < ECHO_GUARD_WINDOW_MS) {
+                Log.i(TAG, "RearVue 6a4e2f14 notification [" + hex + "] -> " + mode + " (suppressed by echo guard)");
+                return;
+            }
+            if (mPendingLightMode != null && mode != mPendingLightMode) {
+                Log.i(TAG, "RearVue 6a4e2f14 notification [" + hex + "] -> " + mode + " (ignored while pending=" + mPendingLightMode + ")");
+                return;
+            }
+            boolean isConfirmedPending = (mPendingLightMode != null && mode == mPendingLightMode);
+            if (RadarLightController.updateHardwareLightMode(mode, !isConfirmedPending)) {
+                mConfirmedLightMode = mode;
+                mPendingLightMode = null;
+                Log.i(TAG, "RearVue 6a4e2f14 physical light mode [" + hex + "] -> " + mode);
+            } else {
+                Log.i(TAG, "RearVue 6a4e2f14 notification [" + hex + "] -> " + mode + " (suppressed by manual OFF guard)");
             }
         }
     }
@@ -1143,69 +1182,23 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
     }
 
+    /** Builds the 3-byte persistent RearVue 820 mode command `07 01 <mode>` (REQ-CON-031.2.2). */
+    @NonNull
+    public static byte[] buildRearVueSetModeCommand(@NonNull RadarLightMode mode) { return RearVueLightModeCodec.buildSetModeCommand(mode); }
+
+    /** Maps [RadarLightMode] to the legacy RearVue 820 override type code (`0x11..0x1F`, REQ-CON-031.2). */
+    public static byte getRearVueModeType(@NonNull RadarLightMode mode) { return RearVueLightModeCodec.getOverrideModeType(mode); }
+
+    /** Decodes unambiguous RearVue 820 override type codes (`0x11..0x1F`, `0x00`; rejects `0x01`, REQ-CON-031.2). */
     @Nullable
-    private static RadarLightMode parseControlIndicationMode(@Nullable byte[] val) {
-        if (val == null || val.length < 4) return null;
-        if (isControlSlotNotification(val)) {
-            return parseRearVueModeType(val[3]);
-        }
-        if ((val[0] & 0xFF) == 0x06 && (val[1] & 0xFF) == 0x09 && (val[2] & 0xFF) == 0x01) {
-            return parseRearVueModeType(val[3]);
-        }
-        return null;
-    }
+    public static RadarLightMode parseRearVueModeType(byte type) { return RearVueLightModeCodec.parseOverrideModeType(type); }
 
-    /**
-     * Maps [RadarLightMode] to the 1-byte type code used in RearVue 820 4-byte control frames (REQ-CON-031.2).
-     */
-    public static byte getRearVueModeType(@NonNull RadarLightMode mode) {
-        switch (mode) {
-            case SOLID:
-                return (byte) 0x11;
-            case PELOTON:
-                return (byte) 0x12;
-            case DAY_FLASH:
-                return (byte) 0x13;
-            case NIGHT_FLASH:
-                return (byte) 0x14;
-            case OFF:
-            default:
-                return (byte) 0x1F;
-        }
-    }
-
-    /**
-     * Decodes the RearVue 820 1-byte light type code into [RadarLightMode] (REQ-CON-031.2).
-     */
+    /** Decodes a 4-byte `6a4e2f14` slot notification (`01 [slot] ff [type]`) primarily via `data[1]` (REQ-CON-031.2.7). */
     @Nullable
-    public static RadarLightMode parseRearVueModeType(byte type) {
-        int val = type & 0xFF;
-        switch (val) {
-            case 0x11:
-            case 0x01:
-                return RadarLightMode.SOLID;
-            case 0x12:
-                return RadarLightMode.PELOTON;
-            case 0x13:
-                return RadarLightMode.DAY_FLASH;
-            case 0x14:
-                return RadarLightMode.NIGHT_FLASH;
-            case 0x1F:
-            case 0x00:
-                return RadarLightMode.OFF;
-            default:
-                return null;
-        }
-    }
+    public static RadarLightMode decodeRearVueSlotNotification(@Nullable byte[] payload) { return RearVueLightModeCodec.decodeSlotNotification(payload); }
 
-    /**
-     * Determines whether a notification on characteristic 6a4e2f14 is a valid 4-byte slot notification (REQ-CON-031.2).
-     *
-     * Format: 01 [slot] ff [type]
-     */
-    public static boolean isControlSlotNotification(@Nullable byte[] payload) {
-        return payload != null && payload.length == 4 && (payload[0] & 0xFF) == 0x01 && (payload[2] & 0xFF) == 0xFF;
-    }
+    /** Determines whether a `6a4e2f14` payload is a valid 4-byte slot notification `01 [slot] ff [type]` (REQ-CON-031.2). */
+    public static boolean isControlSlotNotification(@Nullable byte[] payload) { return RearVueLightModeCodec.isControlSlotNotification(payload); }
 
     public static boolean isV1Heartbeat(@Nullable byte[] payload) {
         if (payload == null || payload.length != 1) return false;
