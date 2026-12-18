@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.18  
+**Version**: 1.0.19  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -179,6 +179,7 @@
 | P1 | `ATT-10622` | `31eaa6fd` | 2026-12-17 | `severity-major` · BANALService keeps polling sensors after tracking stops, causing Android excessive background CPU kill | `anthropic_upstream_outage` (probe `d4367476-08b5-4016-8abe-c55deb2a8049` / Opus `929dea7d-6775-4f0a-9178-df0b91ea0151`, rev `c8f3d6e8-0611-434c-9b22-f18d8d3182d0`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P2 | `ATT-10627` | `01bcc8ba` | 2026-12-17 | `tier-a` · Improve smartphone hip-belt GCT step-to-step correlation and calibrate waist-vs-chest vertical oscillation offset | `anthropic_upstream_outage` (probe `05a4f44b-25c8-4ea6-86ac-771b1c38fa8c` / Opus `c7404721-3866-46a8-9b81-11cfa24049d7`, rev `1686cad0-ebcf-403f-8bbb-0bcbd2a31776`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10648` | `e71a8dfb` | 2026-12-17 | `severity-major` · Fix BLE V2 RadarWindowAggregator dropping post-pass vehicles, accepting 0.0 m masked lateral offset, and latching transient TRUCK_OR_BUS | `anthropic_upstream_outage` (probe `85bb97d8-90f5-4bfd-b299-a0078dc3e230` / Opus `e2bf69ea-8728-4009-82b3-0653e067fcc9`, rev `69b55c60-4c1f-41ed-8346-475e1168da6b`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10629` | `0160961c` | 2026-12-18 | `severity-major` · RearVue 820 overtaking vehicles are dropped after negative-range ThreatLevel.NONE tail frames and counted while auto-paused | `anthropic_upstream_outage` (probe `508ff1b1-e87d-4387-950b-95a57d2ba0b0` / Opus `b5fa1f96-a856-4527-9452-8c0f14684893`, rev `d4e5c6cc-12f5-4fb3-8a20-8d56b6b1a83d`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -204,3 +205,4 @@
 | `1.0.16` | 2026-12-16 | Schicht Coordinator (`ATT-10614`) | `ATT-10614` | Reconciled all `5` merged Schicht `2026-12-16_02_Spät` (`576`) `tier-a` controlled `anthropic_upstream_outage` fallbacks with exact squashed SHAs (`ATT-10235` @ `16fa2114`, `ATT-10232` @ `2b3502c7`, `ATT-10247` @ `0dd7f0e1`, `ATT-10250` @ `29ea53b7`, `ATT-10234` @ `c65174b7`; fresh 3-min parallel Sonnet+Opus probes `d8ff6fcc`, `9ad32aac`, `220b66c9`, `4d30cd17`). |
 | `1.0.17` | 2026-12-17 | Schicht Coordinator (`ATT-10644`) | `ATT-10644` | Recorded merged Schicht `2026-12-16_03_Nacht` (`577`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10249` @ `d874d450`, `P0`, fresh 3m39s parallel Sonnet `e6685a22` + Opus `04c5925a` probe `2026-12-16T23:13:54Z`, rev `6db7ef80`). |
 | `1.0.18` | 2026-12-17 | Schicht Coordinator (`ATT-10669`) | `ATT-10669` | Reconciled all `3` merged Schicht `2026-12-17_02_Spät` (`579`) `tier-a` controlled `anthropic_upstream_outage` fallbacks with exact squashed SHAs (`ATT-10622` @ `31eaa6fd`, `ATT-10627` @ `01bcc8ba`, `ATT-10648` @ `e71a8dfb`; fresh 3-min parallel Sonnet+Opus probes `d4367476`/`929dea7d`, `05a4f44b`/`c7404721`, `85bb97d8`/`e2bf69ea`). |
+| `1.0.19` | 2026-12-18 | Schicht Coordinator (`ATT-10694`) | `ATT-10694` | Recorded merged Schicht `2026-12-17_03_Nacht` (`580`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10629` @ `0160961c`, `P1`, fresh 3m45s parallel Sonnet `508ff1b1` + Opus `b5fa1f96` probe `2026-12-17T23:47:17Z`, rev `d4e5c6cc`). |
