@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.48  
+**Version**: 1.0.51  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 17
+**Total Tests**: 18
 
 ---
 
@@ -346,6 +346,21 @@
 
 ---
 
+### TST-CON-080: **ANT+ Session-Scoped Adapter-Absent Latch, Single-Broadcast Dedup & USB OTG / Manual-Search Reset Verification Suite (`ATT-10706`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10706` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, On-Device Manual
+- **Requirement(s)**: `REQ-CON-079` (`REQ-CON-079.1`–`REQ-CON-079.3`)
+- **Component**: `AntAdapterAvailabilityTracker.kt`, `MyANTDevice.java`, `ANTBikeRadarDevice.kt`, `DeviceManager.java`, `DeviceSearchPeriodicRetryCoordinator.kt`, `BANALService.java`, `BANALServiceRepository.kt`, `TrainingApplication.java`
+- **Test Methods (`@Tst("TST-CON-080.*")`)**:
+  - `AntAdapterAvailabilityTrackerTest#adapterNotDetected_suppressesSubsequentRequestAccessAndQueueRetriesAcrossStartAndResume_tstCon080_1`
+  - `AntAdapterAvailabilityTrackerTest#multiplePairedAntDevices_emitAdapterNotDetectedBroadcastAtMostOncePerSession_tstCon080_2`
+  - `AntAdapterAvailabilityTrackerTest#usbAttachManualSearchAndSessionTeardown_clearLatchAndAllowRequestAccess_tstCon080_3`
+- **Test Description**:
+  1. *Session-Scoped Latch & Retry Burst Suppression Across Start / Auto-Pause Resume (`TST-CON-080.1` — `AntAdapterAvailabilityTrackerTest`)*: Verify that once `RequestAccessResult.ADAPTER_NOT_DETECTED` is received on `MyANTDevice`, subsequent `startSearching()` calls on the same or sibling `MyANTDevice` instances (and `ANTBikeRadarDevice`) perform `0` further `requestAccess()` calls, `DeviceSearchPeriodicRetryCoordinator` immediately gives up both failed and periodic-retry-scheduled MIA ANT+ devices without re-enqueueing, `DeviceManager.searchForNextRemoteDevice()` evicts skipped non-receiving queued ANT+ siblings from `mMyRemoteDevices`/`mMyRemoteDeviceTries` with outside-lock `shutDown()` (preserving Free-tier BLE quota `MAX_FREE_EXTERNAL_PAIRED_DEVICES == 1` with zero zombie ANT+ re-enqueue or `startSearching()` churn), and `DeviceManager.startSearchForPairedDevices()` on start and pause/auto-pause resume skips `Protocol.ANT_PLUS` while continuing to create and search `Protocol.BLUETOOTH_LE` devices normally.
+  2. *At-Most-Once `ADAPTER_NOT_DETECTED` Session Broadcast Deduplication (`TST-CON-080.2` — `AntAdapterAvailabilityTrackerTest`)*: Verify that multiple paired `MyANTDevice` instances receiving `ADAPTER_NOT_DETECTED` (sequentially and concurrently across threads) emit `com.atrainingtracker.ADAPTER_NOT_DETECTED` strictly `1` time per session (not 24 times across start and resume).
+  3. *USB OTG Attach (`ACTION_USB_DEVICE_ATTACHED`), Manual ANT+ Search, `SUCCESS` & Teardown Reset (`TST-CON-080.3` — `AntAdapterAvailabilityTrackerTest`)*: Verify `sdkInt == 0` safe receiver skip vs API 34 `ContextCompat.RECEIVER_EXPORTED` registration for `UsbManager.ACTION_USB_DEVICE_ATTACHED`, verifying that USB OTG attach clears the adapter-absent latch and triggers paired search recovery when previously latched absent (without re-spamming `ADAPTER_NOT_DETECTED` if non-ANT+ USB hardware fails again), that `DeviceManager.startSearchForNewRemoteDevices(Protocol.ANT_PLUS, ...)` and manual `EXTRA_MANUAL_SEARCH=true` paired search clear the latch so `requestAccess()` proceeds normally, that `RequestAccessResult.SUCCESS` self-heals, that `DeviceManager` construction resets any stale latch strictly before `startSearchWhenAppStarts()` without wiping a freshly latched `ADAPTER_NOT_DETECTED`, and that `DeviceManager.shutDown()` unregisters the USB receiver and resets session state cleanly (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -399,3 +414,6 @@
 | `1.0.46` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Promoted `TST-TRK-108` (`.1`–`.4`, symmetric with `REQ-TRK-108` `v1.0.38`) to `[Verified]` with `6` passing `@Tst("TST-TRK-108.*")` methods (`115/115 PASS` across `RadarLongitudinalCoastingTest` `4/4`, `RadarEdgeOverlayTest` `60/60`, `RadarDisplayDropoutHoldTest` `4/4`, `RadarTopDownVehicleMarkerTest` `13/13`, `RadarLightQuickSwitchSheetTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`; `:app:detekt` `0`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` verification (`APP_PID=12396`, `CRASH_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10631/`; `N/A - 0 string changes`). |
 | `1.0.47` | 2026-12-18 | Lane 1 Author (`ATT-10709`, `--as agent1`) | `ATT-10709` | Amended `TST-CON-078.1` (`[Planned]`, symmetric with `REQ-CON-077` `v1.0.252`): updated expected RearVue `0x04` indication status to `0x01` (`20 04 01`), added dedicated `@Tst("TST-CON-078.1")` negative/diagnostic test for `0x00`/`0x02`/`0x03`/`0x04` & truncated rejection with `Log.w` raw-hex verification and unconditional `Log.i` diagnostics on `6a4e2f11`/`6a4e2f14`, aligned `tools/test_ble_radar_simulator.py` to `0x01`, and updated `BTLERadarDevice <= 1,500` LoC ceiling (`Localization Parity: N/A - 0 string changes`). |
 | `1.0.48` | 2026-12-18 | Lane 1 Author (`ATT-10709`, `--as agent1`) | `ATT-10709` | Promoted `TST-CON-078` (`.1`–`.5`, symmetric with `REQ-CON-077` `v1.0.253`) to `[Verified]` with `8/8` passing `@Tst("TST-CON-078.*")` methods (`150/150` Tier-1 targeted PASS: `BTLERadarDeviceTest 83/83` [2 `@Tst("TST-CON-078.1")` methods], `RadarLightControllerTest 48/48`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; plus `tools/test_ble_radar_simulator.py 13/13 PASS`), `:app:detekt` (`0`), `:app:pmdMain` (`0` in `BTLERadarDevice.java`), live `emulator-5554` smoke (`APP_PID=23899`, `CRASH_LINES=0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10709/` (`N/A - 0 string changes`). |
+| `1.0.49` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Added `[Planned]` `TST-CON-080` (`.1`–`.3`, symmetric with `REQ-CON-079` `v1.0.39`, `3` planned `@Tst("TST-CON-080.*")` test methods in `AntAdapterAvailabilityTrackerTest`) for session-scoped ANT+ adapter-absent latch, at-most-once `ADAPTER_NOT_DETECTED` broadcast dedup, and USB OTG / manual-search / teardown reset (`N/A - 0 string changes`). |
+| `1.0.50` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Promoted `TST-CON-080` (`.1`–`.3`, symmetric with `REQ-CON-079` `v1.0.40`, grounded `AntAdapterAvailabilityTracker.kt`) to `[Verified]` with `3/3` passing `@Tst("TST-CON-080.*")` methods (`259/259 PASS` across `67` targeted ANT+/DeviceManager/contract suites incl. `AntAdapterAvailabilityTrackerTest` `3/3`, `ANTDeviceLifecycleTest` `4/4`, `MyANTDeviceMainLooperDispatchTest` `1/1`, `ANTBikeRadarDeviceTest` `26/26`, `DeviceManagerSearchQueueTest` `14/14`, `DeviceManagerDiscoveryTest` `9/9`, `BluetoothAdapterStateMonitorTest` `2/2`, `AntMissingAdapterDialogComposeTest` `4/4`, `AntMissingAdapterDialogSuppressionTest` `11/11`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`; `:app:pmdMain` `0` new), live `emulator-5554` smoke (`APP_PID=22727`, `CRASH_LINES=0`, `ANT_SPAM_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10706/`; `N/A - 0 string changes`). |
+| `1.0.51` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Stage 6 Bounce 1/5 heal: expanded `AntAdapterAvailabilityTrackerTest` (`TST-CON-080.1`, `TST-CON-080.3`) to verify full eviction & outside-lock `shutDown()` of skipped queued ANT+ siblings (zero Free-tier BLE quota starvation and zero zombie ANT+ re-enqueue/search churn), immediate give-up in `DeviceSearchPeriodicRetryCoordinator.enqueueDeviceForPeriodicResearch()` on absent ANT+ adapter, and `DeviceManager` constructor reset-before-startup-search ordering (`DeviceManager.java` `1,701/1,708` LoC, `DeviceSearchPeriodicRetryCoordinator.kt` `353/1,500` LoC). |

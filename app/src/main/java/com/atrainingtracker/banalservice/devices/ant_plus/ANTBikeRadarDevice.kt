@@ -277,6 +277,10 @@ class ANTBikeRadarDevice(
 
     override fun startSearching() {
         isShutDown = false
+        if (AntAdapterAvailabilityTracker.isAdapterAbsent()) {
+            notifySearchResult(false)
+            return
+        }
         notifyStartSearching()
         if (antChannel != null) {
             try {

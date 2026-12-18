@@ -1612,7 +1612,7 @@ public class TrainingApplication extends Application {
             mTrackingAndSearchingNotificationBuilder.addAction(
                     (new NotificationCompat.Action.Builder(R.drawable.research_icon, getString(R.string.research),
                         PendingIntent.getBroadcast(this, 0,
-                                new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE)))
+                                new Intent(REQUEST_START_SEARCH_FOR_PAIRED_DEVICES).putExtra(BANALService.EXTRA_MANUAL_SEARCH, true).setPackage(getPackageName()), PendingIntent.FLAG_IMMUTABLE)))
                     .build());
         }
 

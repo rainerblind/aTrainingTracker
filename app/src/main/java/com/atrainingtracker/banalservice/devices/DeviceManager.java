@@ -42,6 +42,7 @@ import com.atrainingtracker.banalservice.devices.ant_plus.ANTBikeSpeedDevice;
 import com.atrainingtracker.banalservice.devices.ant_plus.ANTEnvironmentDevice;
 import com.atrainingtracker.banalservice.devices.ant_plus.ANTHeartRateDevice;
 import com.atrainingtracker.banalservice.devices.ant_plus.ANTRunSpeedDevice;
+import com.atrainingtracker.banalservice.devices.ant_plus.AntAdapterAvailabilityTracker;
 import com.atrainingtracker.banalservice.devices.ant_plus.MyANTDevice;
 import com.atrainingtracker.banalservice.devices.ant_plus.search_new.ANTSearchForNewDevicesEngineMultiDeviceSearch;
 import com.atrainingtracker.banalservice.devices.ant_plus.search_new.ANTSearchForNewDevicesEngineMultiDeviceSearch.IANTAsyncSearchEngineInterface;
@@ -136,6 +137,7 @@ public class DeviceManager {
     private int mSdkInt = Build.VERSION.SDK_INT;
     private volatile DeviceSearchPeriodicRetryCoordinator mPeriodicRetryCoordinator;
     private final BluetoothAdapterStateMonitor mBluetoothStateMonitor;
+    private final AntAdapterAvailabilityTracker.UsbAttachMonitor mAntUsbAttachMonitor;
     private final BroadcastReceiver mStopSearchingForNewDevicesReceiver = new BroadcastReceiver() {
         public void onReceive(Context context, Intent intent) {
             if (DEBUG) Log.d(TAG, "Received StopSearchingForNewDevices Broadcast");
@@ -437,6 +439,7 @@ public class DeviceManager {
             mClockDevice.startTimer();
         }
         mBatteryDevice = new BatteryDevice(mContext, mSensorManager);
+        mAntUsbAttachMonitor = AntAdapterAvailabilityTracker.startSessionMonitor(mContext, () -> { if (!mIsShutDown && !isSearchingForNewRemoteDevices() && !isSearchingForARemoteDevice()) startSearchForPairedDevices(); });
 
         // Offload startup DB self-heal, location pairing checks, and initial paired search (REQ-SET-147.1).
         final String attFusedName = getStringSafely(R.string.track_type_att_fused, "ATT Fused");
@@ -818,6 +821,7 @@ public class DeviceManager {
         if (ownedExec != null && !ownedExec.isShutdown()) ownedExec.shutdownNow();
         if (mPeriodicRetryCoordinator != null) mPeriodicRetryCoordinator.shutDown();
         if (mBluetoothStateMonitor != null) mBluetoothStateMonitor.unregister();
+        if (mAntUsbAttachMonitor != null) mAntUsbAttachMonitor.shutDown();
         BleScanCoordinator.endPairedSearchSession();
         mPendingTeardownDeviceIds.clear();
 
@@ -917,25 +921,19 @@ public class DeviceManager {
 
     protected void searchForNextRemoteDevice() {
         if (DEBUG) Log.d(TAG, "searchForNextRemoteDevice");
-        final MyRemoteDevice deviceToStart;
-        final boolean queueExhausted;
+        final MyRemoteDevice deviceToStart; final boolean queueExhausted;
+        List<MyRemoteDevice> absentAntToShutDown = null;
         synchronized (mSearchQueue) {
             if (mIsShutDown || cMyRemoteDeviceCurrentlySearchingFor != null) return;
-            MyRemoteDevice selected = null;
-            boolean exhausted = false;
+            MyRemoteDevice selected = null; boolean exhausted = false;
             while (true) {
                 MyRemoteDevice next = mSearchQueue.pollFirst();
                 cMyRemoteDeviceCurrentlySearchingFor = next;
-                if (next == null) {
-                    if (DEBUG) Log.d(TAG, "empty search queue");
-                    mActiveSearchDeviceTypeFilter = null;
-                    exhausted = true;
-                    break;
-                } else if (next.isSearching()) {
-                    Log.d(TAG, "BUG: should start searching for an already searching device");
-                    break;
-                } else if (next.isReceivingData()) {
-                    if (DEBUG) Log.i(TAG, "device is already receiving data, so we continue");
+                if (next == null) { mActiveSearchDeviceTypeFilter = null; exhausted = true; break; }
+                else if (next.isSearching()) { Log.d(TAG, "BUG: should start searching for an already searching device"); break; }
+                else if (next.isReceivingData()) { continue; }
+                else if (next.getProtocol() == Protocol.ANT_PLUS && AntAdapterAvailabilityTracker.isAdapterAbsent()) {
+                    absentAntToShutDown = getPeriodicRetryCoordinator().evictAbsentAntDeviceInLock(next, mMyRemoteDevices, mMyRemoteDeviceTries, absentAntToShutDown);
                     continue;
                 }
                 BSportType bSportType = mBanalService.getUserSelectedBSportType();
@@ -949,9 +947,9 @@ public class DeviceManager {
                 }
                 if (DEBUG) Log.i(TAG, "Device type at the head of the search queue does not fit to the user selected sport type => this device will be ignored");
             }
-            deviceToStart = selected;
-            queueExhausted = exhausted;
+            deviceToStart = selected; queueExhausted = exhausted;
         }
+        getPeriodicRetryCoordinator().tearDownEvictedDevices(absentAntToShutDown, this::detachIfRrBeatSource);
         if (mIsShutDown) return;
         if (deviceToStart != null) {
             deviceToStart.getName();
@@ -1004,7 +1002,7 @@ public class DeviceManager {
                 if (dev.getDeviceType() == filterDeviceType) getPeriodicRetryCoordinator().cancelDevice(dev.getDeviceId());
             }
         }
-        createPairedRemoteDevices(Protocol.ANT_PLUS, filterDeviceType);
+        if (!AntAdapterAvailabilityTracker.isAdapterAbsent()) createPairedRemoteDevices(Protocol.ANT_PLUS, filterDeviceType);
         createPairedRemoteDevices(Protocol.BLUETOOTH_LE, filterDeviceType);
 
         final TrackingMode mode = TrainingApplication.getTrackingMode();
@@ -1498,8 +1496,8 @@ public class DeviceManager {
         if (protocol != null) {
             switch (protocol) {
                 case ANT_PLUS:
-                    int antDeviceNumber = mDeviceRegistry.getAntDeviceNumber(deviceId);
-                    myRemoteDevice = createNewANTDevice(deviceId, deviceType, antDeviceNumber);
+                    AntAdapterAvailabilityTracker.reset();
+                    myRemoteDevice = createNewANTDevice(deviceId, deviceType, mDeviceRegistry.getAntDeviceNumber(deviceId));
                     break;
                 case BLUETOOTH_LE:
                     String address = mDeviceRegistry.getBluetoothMACAddress(deviceId);
@@ -1587,6 +1585,7 @@ public class DeviceManager {
         mNewlyFoundDevices.clear();
         switch (protocol) {
             case ANT_PLUS:
+                AntAdapterAvailabilityTracker.reset();
                 ANTSearchForNewDevicesEngineMultiDeviceSearch prevAntEngine = mAntAsyncSearchEngine;
                 if (prevAntEngine != null) prevAntEngine.stopAsyncSearch();
                 ANTSearchForNewDevicesEngineMultiDeviceSearch newAntEngine = new ANTSearchForNewDevicesEngineMultiDeviceSearch(mContext, deviceType, mANTAsyncSearchEngineInterface);

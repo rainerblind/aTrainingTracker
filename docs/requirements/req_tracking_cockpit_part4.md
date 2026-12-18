@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.38  
+**Version**: 1.0.41  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 15
+**Total Requirements**: 16
 
 ---
 
@@ -375,6 +375,27 @@
 
 ---
 
+### REQ-CON-079: Session-Scoped ANT+ Adapter-Absent Latch, Single-Broadcast Deduplication & USB OTG / Manual-Search Reset (`ATT-10706`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-080`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002` — Suppresses repeated ANT+ `RequestAccess` IPC retry bursts and duplicate `com.atrainingtracker.ADAPTER_NOT_DETECTED` broadcasts on phones lacking ANT+ hardware while preserving USB ANT+ OTG hot-plug, manual ANT+ search, and BLE connectivity (`REQ-CON-020.4`, `REQ-CON-052`, `REQ-CON-075`, `REQ-UI-353`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `AntAdapterAvailabilityTracker.kt`, `MyANTDevice.java`, `ANTBikeRadarDevice.kt`, `DeviceManager.java`, `DeviceSearchPeriodicRetryCoordinator.kt`, `BANALService.java`, `BANALServiceRepository.kt`, `TrainingApplication.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Field logs on Pixel 10 (`5.0.0-dev-2026-12-17_03_Nacht-3c0a1f7a`, workout `2026-12-18_060947`) recorded 24 failed `AntPluginPcc` `RequestAccess` (`ADAPTER_NOT_DETECTED`) Binder IPC bursts (6 bursts of 4 across workout start and bakery auto-pause resume) and 24 redundant broadcasts because `MyANTDevice` and `DeviceManager` did not latch session-level adapter absence (`ATT-10706`, Epic `ATT-5910`).
+- **Description**:
+  1. *Session-Scoped Adapter-Absent Latch & Retry Burst Suppression (`REQ-CON-079.1`)*: Upon observing `RequestAccessResult.ADAPTER_NOT_DETECTED` in `MyANTDevice.MyResultReceiver.onResultReceived()`, the ANT+ connectivity layer SHALL atomically latch a thread-safe session-scoped adapter-absent state **before** invoking `onDeviceStateChangeHandler(initialDeviceState)` so subsequent `MyANTDevice.startSearching()` / `ANTBikeRadarDevice.startSearching()` calls short-circuit via `notifySearchResult(false)` without `requestAccess()` / `AntService.bindService()` IPC, `DeviceSearchPeriodicRetryCoordinator` immediately gives up failed and periodic-retry-scheduled ANT+ devices without re-enqueueing, and `DeviceManager` evicts skipped non-receiving queued `Protocol.ANT_PLUS` siblings from `mMyRemoteDevices`/`mMyRemoteDeviceTries` with outside-lock teardown (`cancelDevice`, `detachIfRrBeatSource`, `shutDown()`) while skipping `Protocol.ANT_PLUS` creation on automatic paired-search triggers (workout start, pause/auto-pause resume, sport change, lap, `READY`/`IDLE` transition) without starving Free-tier BLE quota or affecting `Protocol.BLUETOOTH_LE` devices.
+  2. *At-Most-Once `ADAPTER_NOT_DETECTED` Session Broadcast Deduplication (`REQ-CON-079.2`)*: Across multiple paired ANT+ devices, concurrent callbacks, and subsequent start/resume triggers within the same session, `MyANTDevice` SHALL emit `com.atrainingtracker.ADAPTER_NOT_DETECTED` at most once per session (preserving the single first-occurrence broadcast consumed by `MainActivityWithNavigation` under `REQ-UI-353`).
+  3. *USB OTG Attach, Manual ANT+ Search, `SUCCESS` & Session-Boundary Reset (`REQ-CON-079.3`)*: The adapter-absent latch SHALL clear immediately upon: (a) platform `UsbManager.ACTION_USB_DEVICE_ATTACHED` reception via a dynamic `RECEIVER_EXPORTED` receiver (safely skipped when `sdkInt == 0`, triggering paired-device search recovery when previously latched absent and idle without re-spamming `ADAPTER_NOT_DETECTED` if a non-ANT+ USB peripheral is attached), (b) explicit manual ANT+ search (`DeviceManager.startSearchForNewRemoteDevices(Protocol.ANT_PLUS, ...)`, manual paired-search broadcasts carrying `BANALService.EXTRA_MANUAL_SEARCH=true` from Control tab / notification re-search, or manual ANT+ pairing), (c) `RequestAccessResult.SUCCESS` self-healing, and (d) `DeviceManager` construction (`BANALService.onCreate()`, strictly prior to dispatching startup `runOnDbExecutor()` paired search) and `DeviceManager.shutDown()` (`BANALService.onDestroy()`).
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an Android device without an ANT+ adapter and paired ANT+ sensors in `Devices.db`, *When* a workout starts and later pauses/resumes, *Then* once `ADAPTER_NOT_DETECTED` is observed, no further periodic `requestAccess()` bursts fire for the remainder of the session while BLE sensors continue connecting normally.
+  - *Given* multiple paired ANT+ devices encountering `ADAPTER_NOT_DETECTED`, *When* the session initializes and transitions through start/resume, *Then* `com.atrainingtracker.ADAPTER_NOT_DETECTED` is emitted at most once per session.
+  - *Given* the adapter-absent latch is active, *When* a user connects an ANT+ USB OTG stick (`ACTION_USB_DEVICE_ATTACHED`), manually initiates ANT+ search, or starts a fresh `BANALService` session after teardown, *Then* the latch clears and ANT+ `requestAccess()` proceeds normally.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -418,3 +439,6 @@
 | `1.0.36` | 2026-12-18 | Lane 1 Author (`ATT-10608`, `--as agent1`) | `ATT-10608` | Promoted `REQ-TRK-107` (`.1`–`.4`, symmetric with `TST-TRK-107` `v1.0.42`) to `[Verified]` with grounded `RadarDisplayDropoutHoldSession.kt` (`200/1,500`), `RadarOverlaySessionState.kt` (`394/1,500`), `RadarEdgeOverlay.kt` (`1,259/1,500`), and `TrackingTabsScreen.kt` (`1,433/1,500`) after `80/80` targeted unit & Compose PASS (`RadarDisplayDropoutHoldTest` `4/4` incl. verbatim `2026-12-16_060629` `id=142`/`id=227`/`id=104`/`id=150` replay, `RadarEdgeOverlayTest` `58/58`, `RadarTopDownVehicleMarkerTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` smoke (`APP_PID=7824`, `CRASH_LINES=0`), SWE.2 `docs/architecture.md` `v1.0.115`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10608/`; `N/A - 0 string changes`). |
 | `1.0.37` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Added `[Planned]` `REQ-TRK-108` (`.1`–`.4`, linked to `TST-TRK-108` and `SYSREQ-TRK-006`, with Chesterton's Fence refining `REQ-TRK-062`, `REQ-TRK-089`, `REQ-TRK-098`, `REQ-TRK-107`) for 60 fps constant-velocity longitudinal coasting (`<= 450 ms` cap, `>= 0 m` clamp), `110 ms` catch-up blend, `>= 25 m` ID-reuse reset, measured-integer badge stability, zero-idle frame-loop gating, and Smart Overlay + Compact Strip parity (`N/A - 0 string changes`). |
 | `1.0.38` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Promoted `REQ-TRK-108` (`.1`–`.4`, symmetric with `TST-TRK-108` `v1.0.46`) to `[Verified]` (`RadarOverlayMath.kt` `708/1,500`, `RadarOverlaySessionState.kt` `584/1,500`, `RadarEdgeOverlay.kt` `1,370/1,500`, `RadarTopDownVehicleMarker.kt` `691/1,500`) after `115/115` targeted unit/Compose/contract PASS (`RadarLongitudinalCoastingTest` `4/4`, `RadarEdgeOverlayTest` `60/60`, `RadarDisplayDropoutHoldTest` `4/4`, `RadarTopDownVehicleMarkerTest` `13/13`, `RadarLightQuickSwitchSheetTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`), `:app:detekt` (`0`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` verification (`APP_PID=12396`, `CRASH_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10631/`; `N/A - 0 string changes`). |
+| `1.0.39` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Added `[Planned]` `REQ-CON-079` (`.1`–`.3`, linked to `TST-CON-080` and `SYSREQ-TRK-001`, `SYSREQ-TRK-002`) for session-scoped ANT+ adapter-absent latch, at-most-once `ADAPTER_NOT_DETECTED` broadcast dedup, and USB OTG / manual-search / session-teardown reset (`Rule 8.7`: net-new helper `.kt` filename deferred until Stage 4; `N/A - 0 string changes`). |
+| `1.0.40` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Promoted `REQ-CON-079` (`.1`–`.3`, symmetric with `TST-CON-080` `v1.0.48`) to `[Verified]` with grounded `AntAdapterAvailabilityTracker.kt` (`154/1,500`), `MyANTDevice.java` (`509/1,500`), `ANTBikeRadarDevice.kt` (`744/1,500`), `DeviceManager.java` (`1,707/1,708`), `DeviceSearchPeriodicRetryCoordinator.kt` (`322/1,500`), `BANALService.java` (`1,468/1,500`), `BANALServiceRepository.kt` (`1,492/1,500`), and `TrainingApplication.java` (`2,019/2,050`) after `259/259` targeted PASS across `67` suites (`AntAdapterAvailabilityTrackerTest` `3/3`, `ArchitectureConformanceContractTest` `16/16`, `DetailedDesignParityContractTest` `3/3`, `:app:pmdMain` `0` new), live `emulator-5554` smoke (`APP_PID=22727`, `CRASH_LINES=0`, `ANT_SPAM_LINES=0`), SWE.2 (`docs/architecture.md` `v1.0.118`) & SWE.3 (`banal_service.md` `v1.0.49`) sync, and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10706/`; `N/A - 0 string changes`). |
+| `1.0.41` | 2026-12-18 | Lane 3 Author (`ATT-10706`, `--as agent1`) | `ATT-10706` | Stage 6 Bounce 1/5 heal (symmetric with `TST-CON-080` `v1.0.49` and `banal_service.md` `v1.0.50`): codified sibling queued ANT+ eviction & outside-lock teardown (`evictAbsentAntDeviceInLock`/`tearDownEvictedDevices`), periodic-retry absent-adapter immediate give-up, and `DeviceManager` constructor `startSessionMonitor()` reset-before-startup-search ordering (`DeviceManager.java` `1,701/1,708` LoC, `DeviceSearchPeriodicRetryCoordinator.kt` `353/1,500` LoC; `N/A - 0 string changes`). |

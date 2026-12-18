@@ -22,6 +22,8 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import androidx.annotation.VisibleForTesting
+import com.atrainingtracker.banalservice.Protocol
+import com.atrainingtracker.banalservice.devices.ant_plus.AntAdapterAvailabilityTracker
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.atrainingtracker.trainingtracker.settings.SensorSearchSettings
@@ -104,6 +106,10 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
         val tries = deviceTries[current]
         return when {
             success -> { onDeviceSearchSucceeded(deviceId); null }
+            current.protocol == Protocol.ANT_PLUS && AntAdapterAvailabilityTracker.isAdapterAbsent() -> {
+                cancelDevice(deviceId)
+                removeForImmediateGiveUp(current, deviceId, remoteDevices, deviceTries)
+            }
             current.shouldKeepAliveOnSearchTimeout() -> { deviceTries.remove(current); null }
             tries == null || tries <= 1 -> handleExhaustedTries(
                 current, deviceId, remoteDevices, deviceTries, searchQueue,
@@ -149,6 +155,35 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
         deviceTries.remove(current)
         if (remoteDevices[deviceId] === current) remoteDevices.remove(deviceId)
         return current
+    }
+
+    /**
+     * Evicts a skipped non-receiving ANT+ device from [remoteDevices] and [deviceTries] while
+     * caller holds `synchronized(searchQueue)` and appends it to [acc] for outside-lock teardown
+     * (`REQ-CON-079.1`, `ATT-10706`).
+     */
+    fun evictAbsentAntDeviceInLock(
+        device: MyRemoteDevice,
+        remoteDevices: MutableMap<Long, MyRemoteDevice>,
+        deviceTries: MutableMap<MyRemoteDevice, Int>,
+        acc: MutableList<MyRemoteDevice>?
+    ): MutableList<MyRemoteDevice> {
+        val list = acc ?: ArrayList()
+        list.add(removeForImmediateGiveUp(device, device.deviceId, remoteDevices, deviceTries))
+        return list
+    }
+
+    /** Cancels pending periodic retries, detaches RR sources, and shuts down evicted devices outside locks. */
+    fun tearDownEvictedDevices(
+        evicted: List<MyRemoteDevice>?,
+        detachRr: java.util.function.Consumer<MyRemoteDevice>
+    ) {
+        if (evicted.isNullOrEmpty()) return
+        for (device in evicted) {
+            cancelDevice(device.deviceId)
+            detachRr.accept(device)
+            device.shutDown()
+        }
     }
 
     @Suppress("LongParameterList")
@@ -211,7 +246,9 @@ class DeviceSearchPeriodicRetryCoordinator @JvmOverloads constructor(
             if (device !== current || device.isReceivingData || searchQueue.contains(device) || currentlySearchingSupplier.get() === device) {
                 return
             }
-            if (!device.hasConnectedInSession()) {
+            if (!device.hasConnectedInSession() ||
+                (device.protocol == Protocol.ANT_PLUS && AntAdapterAvailabilityTracker.isAdapterAbsent())
+            ) {
                 synchronized(lock) {
                     lastScheduledDelayByDeviceId.remove(deviceId)
                 }

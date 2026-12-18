@@ -99,6 +99,12 @@ public abstract class MyANTDevice extends MyRemoteDevice {
             new Handler(mainLooper).post(() -> { if (!mIsShutDown) startSearching(); });
             return;
         }
+        if (AntAdapterAvailabilityTracker.isAdapterAbsent()) {
+            myLog("startSearching() suppressed: ANT+ adapter absent in current session");
+            releaseAccess();
+            notifySearchResult(false);
+            return;
+        }
         myLog("startSearching()");
         super.notifyStartSearching();
 
@@ -457,6 +463,13 @@ public abstract class MyANTDevice extends MyRemoteDevice {
                 return;
             }
 
+            boolean shouldBroadcastAdapterNotDetected = false;
+            if (resultCode == RequestAccessResult.ADAPTER_NOT_DETECTED) {
+                shouldBroadcastAdapterNotDetected = AntAdapterAvailabilityTracker.onAdapterNotDetected();
+            } else if (resultCode == RequestAccessResult.SUCCESS) {
+                AntAdapterAvailabilityTracker.onAdapterAvailable();
+            }
+
             onDeviceStateChangeHandler(initialDeviceState);  // TODO: correct to do this at the beginning?
 
             switch (resultCode) {
@@ -475,7 +488,9 @@ public abstract class MyANTDevice extends MyRemoteDevice {
                 case USER_CANCELLED:
                     break;
                 case ADAPTER_NOT_DETECTED:
-                    sendBroadcast("com.atrainingtracker.ADAPTER_NOT_DETECTED");
+                    if (shouldBroadcastAdapterNotDetected) {
+                        sendBroadcast("com.atrainingtracker.ADAPTER_NOT_DETECTED");
+                    }
                     break;
                 case ALREADY_SUBSCRIBED:
                     break;
