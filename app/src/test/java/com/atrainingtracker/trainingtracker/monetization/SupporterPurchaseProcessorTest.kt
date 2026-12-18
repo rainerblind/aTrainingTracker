@@ -21,9 +21,12 @@ package com.atrainingtracker.trainingtracker.monetization
 import com.android.billingclient.api.BillingFlowParams
 import com.android.billingclient.api.Purchase
 import com.atrainingtracker.trainingtracker.testing.Tst
+import java.util.UUID
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -243,5 +246,49 @@ class SupporterPurchaseProcessorTest {
             resolved.tier
         )
         assertNull(resolved.activeBasePlanId)
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.13")
+    fun obfuscatedAccountIdGenerationValidationAndIdentifierPairing_enforcePlayLimits_tstSet086_13() {
+        val first = SupporterPurchaseProcessor.generateObfuscatedAccountId()
+        val second = SupporterPurchaseProcessor.generateObfuscatedAccountId()
+        assertNotEquals("Per-install obfuscatedAccountId must not be a static constant", first, second)
+        listOf(first, second).forEach { id ->
+            assertTrue("Generated ID must be valid: $id", SupporterPurchaseProcessor.isValidObfuscatedAccountId(id))
+            assertTrue("Generated ID must be <= 64 chars", id.length <= SupporterPurchaseProcessor.MAX_OBFUSCATED_ID_LENGTH)
+            assertEquals("Generated ID must be RFC 4122 UUID v4", 4, UUID.fromString(id).version())
+            assertFalse("Generated ID must not contain PII '@'", id.contains('@'))
+        }
+
+        // Reject blank, whitespace, PII email, control characters, and >64-char strings
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId(null))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId(""))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId("   "))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId("athlete@example.com"))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId("Jane Doe"))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId("id\nline"))
+        assertFalse(SupporterPurchaseProcessor.isValidObfuscatedAccountId("a".repeat(65)))
+        assertTrue(SupporterPurchaseProcessor.isValidObfuscatedAccountId("a".repeat(64)))
+
+        // All 5 plans pair cleanly with preserved "plan:<basePlanId>" prefix and <= 64-char limits
+        SupporterBasePlan.PLANS.forEach { plan ->
+            val ids = SupporterPurchaseProcessor.buildBillingIdentifiers(first, plan.basePlanId)
+            assertEquals(first, ids.obfuscatedAccountId)
+            assertEquals("plan:${plan.basePlanId}", ids.obfuscatedProfileId)
+            assertTrue(ids.obfuscatedAccountId.length <= 64)
+            assertTrue(ids.obfuscatedProfileId.length <= 64)
+            assertEquals(plan.basePlanId, SupporterPurchaseProcessor.decodeBasePlanId(ids.obfuscatedProfileId))
+        }
+
+        assertThrows(IllegalArgumentException::class.java) {
+            SupporterPurchaseProcessor.buildBillingIdentifiers("user@example.com", "silver-yearly")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SupporterPurchaseProcessor.buildBillingIdentifiers("", "silver-yearly")
+        }
+        assertThrows(IllegalArgumentException::class.java) {
+            SupporterPurchaseProcessor.buildBillingIdentifiers(first, "x".repeat(60))
+        }
     }
 }

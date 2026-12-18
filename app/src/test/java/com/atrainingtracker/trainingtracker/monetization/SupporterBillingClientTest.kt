@@ -45,7 +45,9 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.spyk
 import io.mockk.verify
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineExceptionHandler
@@ -60,10 +62,13 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.withTimeout
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
@@ -86,12 +91,26 @@ class SupporterBillingClientTest {
 
     private class InMemoryBillingCache(initial: CachedBillingSnapshot = CachedBillingSnapshot()) : SupporterBillingCache {
         var snapshot: CachedBillingSnapshot = initial
-        override fun read(): CachedBillingSnapshot = snapshot
+        var readCount: Int = 0
+        var writeAccountIdCount: Int = 0
+        override fun read(): CachedBillingSnapshot {
+            readCount++
+            return snapshot
+        }
         override fun writeActive(purchaseToken: String, basePlanId: String?, tier: SupporterTier) {
-            snapshot = CachedBillingSnapshot(purchaseToken, basePlanId, tier, hadPlayPurchase = true)
+            snapshot = snapshot.copy(
+                purchaseToken = purchaseToken,
+                basePlanId = basePlanId,
+                tier = tier,
+                hadPlayPurchase = true
+            )
         }
         override fun clearActivePreservingHistory() {
             snapshot = snapshot.copy(purchaseToken = null, basePlanId = null, tier = null)
+        }
+        override fun writeObfuscatedAccountId(obfuscatedAccountId: String) {
+            writeAccountIdCount++
+            snapshot = snapshot.copy(obfuscatedAccountId = obfuscatedAccountId)
         }
     }
 
@@ -126,13 +145,16 @@ class SupporterBillingClientTest {
         state: Int = Purchase.PurchaseState.PURCHASED,
         acknowledged: Boolean = false,
         suspended: Boolean = false,
-        products: List<String> = listOf(SupporterBasePlan.PRODUCT_ID)
+        products: List<String> = listOf(SupporterBasePlan.PRODUCT_ID),
+        accountId: String? = null
     ): Purchase {
-        val ids = profileId?.let {
+        val ids = if (profileId != null || accountId != null) {
             mockk<AccountIdentifiers> {
-                every { obfuscatedProfileId } returns it
-                every { obfuscatedAccountId } returns null
+                every { obfuscatedProfileId } returns profileId
+                every { obfuscatedAccountId } returns accountId
             }
+        } else {
+            null
         }
         return mockk(relaxed = true) {
             every { this@mockk.products } returns products
@@ -903,5 +925,237 @@ class SupporterBillingClientTest {
         assertNull("Active base plan must remain null", client.activeBasePlanId.value)
         assertTrue("Zero billing error events may be emitted", events.isEmpty())
         collectJob.cancel()
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.13")
+    fun launchSubscriptionFlow_alwaysSetsPairedPersistedObfuscatedAccountAndProfileIds_tstSet086_13() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+            every { supporterTier } returns flowOf(SupporterTier.FREE)
+        }
+        val productListenerSlot = slot<ProductDetailsResponseListener>()
+        val mockBilling = mockk<BillingClient>(relaxed = true) {
+            every { isReady } returns true
+            every { queryProductDetailsAsync(any(), capture(productListenerSlot)) } returns Unit
+            every { launchBillingFlow(activity, any()) } returns billingResult(BillingClient.BillingResponseCode.OK)
+        }
+        val createdBuilders = mutableListOf<BillingFlowParams.Builder>()
+        val cache = InMemoryBillingCache()
+        val client = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockSettings },
+            billingCache = cache,
+            billingClientFactory = { _, _ -> mockBilling },
+            billingFlowParamsBuilderFactory = {
+                spyk(BillingFlowParams.newBuilder()).also(createdBuilders::add)
+            },
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        client.refreshOffers()
+        val pd = mockProductDetails(listOf("silver-yearly", "bronze-monthly", "gold-yearly"))
+        val queryResult = mockk<QueryProductDetailsResult> { every { productDetailsList } returns listOf(pd) }
+        productListenerSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
+
+        val silver = SupporterBasePlan.fromBasePlanId("silver-yearly")!!
+        val bronzeMonthly = SupporterBasePlan.fromBasePlanId("bronze-monthly")!!
+        val gold = SupporterBasePlan.fromBasePlanId("gold-yearly")!!
+
+        // 1. Initial checkout: silver-yearly and bronze-monthly
+        assertTrue(client.launchSubscriptionFlow(activity, silver, SupporterTier.FREE, isPioneer = false))
+        assertTrue(client.launchSubscriptionFlow(activity, bronzeMonthly, SupporterTier.FREE, isPioneer = false))
+
+        // 2. Prorated upgrade switch also pairs obfuscatedAccountId + obfuscatedProfileId
+        val upgradeClient = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockSettings },
+            billingCache = InMemoryBillingCache(
+                CachedBillingSnapshot(
+                    purchaseToken = "tok-silver",
+                    basePlanId = "silver-yearly",
+                    tier = SupporterTier.SILVER,
+                    hadPlayPurchase = true,
+                    obfuscatedAccountId = cache.snapshot.obfuscatedAccountId
+                )
+            ),
+            billingClientFactory = { _, _ -> mockBilling },
+            billingFlowParamsBuilderFactory = {
+                spyk(BillingFlowParams.newBuilder()).also(createdBuilders::add)
+            },
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        upgradeClient.refreshOffers()
+        productListenerSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
+        assertTrue(upgradeClient.launchSubscriptionFlow(activity, gold, SupporterTier.SILVER, isPioneer = false))
+
+        assertEquals(3, createdBuilders.size)
+        val expectedProfiles = listOf("plan:silver-yearly", "plan:bronze-monthly", "plan:gold-yearly")
+        val observedAccountIds = createdBuilders.mapIndexed { idx, builder ->
+            val accountSlot = slot<String>()
+            val profileSlot = slot<String>()
+            verify(exactly = 1) { builder.setObfuscatedAccountId(capture(accountSlot)) }
+            verify(exactly = 1) { builder.setObfuscatedProfileId(capture(profileSlot)) }
+            assertEquals(expectedProfiles[idx], profileSlot.captured)
+            assertTrue(SupporterPurchaseProcessor.isValidObfuscatedAccountId(accountSlot.captured))
+            assertTrue(accountSlot.captured.length <= 64)
+            assertEquals(4, UUID.fromString(accountSlot.captured).version())
+            accountSlot.captured
+        }
+        assertEquals(1, observedAccountIds.toSet().size)
+        assertEquals(cache.snapshot.obfuscatedAccountId, observedAccountIds.first())
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.13")
+    fun sharedPreferencesBillingCache_persistsObfuscatedAccountIdAcrossRestartsAndClearHistory_tstSet086_13() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val activity = Robolectric.buildActivity(Activity::class.java).create().get()
+        appContext.getSharedPreferences(SharedPreferencesSupporterBillingCache.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().clear().commit()
+
+        // 1. Off-Main-Thread write verification + racing launchSubscriptionFlow converges to a single UUID
+        val deferredDispatcher = StandardTestDispatcher()
+        val deferredScope = CoroutineScope(SupervisorJob() + deferredDispatcher)
+        val trackingCache = InMemoryBillingCache()
+        val productListenerSlot = slot<ProductDetailsResponseListener>()
+        val createdBuilders = mutableListOf<BillingFlowParams.Builder>()
+        val mockBilling = mockk<BillingClient>(relaxed = true) {
+            every { isReady } returns true
+            every { queryProductDetailsAsync(any(), capture(productListenerSlot)) } returns Unit
+            every { launchBillingFlow(activity, any()) } returns billingResult(BillingClient.BillingResponseCode.OK)
+        }
+        val racingClient = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockk(relaxed = true) },
+            billingCache = trackingCache,
+            billingClientFactory = { _, _ -> mockBilling },
+            billingFlowParamsBuilderFactory = {
+                spyk(BillingFlowParams.newBuilder()).also(createdBuilders::add)
+            },
+            coroutineScope = deferredScope
+        )
+        racingClient.refreshOffers()
+        val queryResult = mockk<QueryProductDetailsResult> { every { productDetailsList } returns listOf(mockProductDetails()) }
+        productListenerSlot.captured.onProductDetailsResponse(billingResult(BillingClient.BillingResponseCode.OK), queryResult)
+
+        // Launch BEFORE deferred IO dispatcher runs: zero synchronous writes on caller thread
+        val silver = SupporterBasePlan.fromBasePlanId("silver-yearly")!!
+        assertTrue(racingClient.launchSubscriptionFlow(activity, silver, SupporterTier.FREE, isPioneer = false))
+        assertEquals("writeObfuscatedAccountId must run off Main Thread", 0, trackingCache.writeAccountIdCount)
+        val launchedAccountSlot = slot<String>()
+        verify(exactly = 1) { createdBuilders.single().setObfuscatedAccountId(capture(launchedAccountSlot)) }
+
+        // Drain deferred IO dispatcher: init IO coroutine converges on the exact same UUID and persists it
+        deferredDispatcher.scheduler.advanceUntilIdle()
+        assertEquals(launchedAccountSlot.captured, trackingCache.snapshot.obfuscatedAccountId)
+
+        // 2. Real SharedPreferencesSupporterBillingCache persists across restarts & clearActivePreservingHistory()
+        val prefsCache = SharedPreferencesSupporterBillingCache(appContext)
+        val firstClient = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockk(relaxed = true) },
+            billingCache = prefsCache,
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        val persistedId = prefsCache.read().obfuscatedAccountId
+        assertNotNull(persistedId)
+        assertTrue(SupporterPurchaseProcessor.isValidObfuscatedAccountId(persistedId))
+
+        prefsCache.writeActive("tok-1", "silver-yearly", SupporterTier.SILVER)
+        prefsCache.clearActivePreservingHistory()
+        assertEquals(persistedId, prefsCache.read().obfuscatedAccountId)
+
+        // Cold restart reads identical persisted ID without regenerating
+        val secondClient = SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockk(relaxed = true) },
+            billingCache = prefsCache,
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        assertNotNull(firstClient)
+        assertNotNull(secondClient)
+        assertEquals(persistedId, prefsCache.read().obfuscatedAccountId)
+
+        // Corrupt/PII stored value is discarded and self-heals on next client start
+        appContext.getSharedPreferences(SharedPreferencesSupporterBillingCache.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putString("obfuscated_account_id", "pii@example.com").commit()
+        assertNull(prefsCache.read().obfuscatedAccountId)
+        SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockk(relaxed = true) },
+            billingCache = prefsCache,
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        )
+        val healedId = prefsCache.read().obfuscatedAccountId
+        assertNotNull(healedId)
+        assertNotEquals("pii@example.com", healedId)
+        assertTrue(SupporterPurchaseProcessor.isValidObfuscatedAccountId(healedId))
+
+        // Open Source flavor performs zero cache reads or UUID writes
+        val ossCache = InMemoryBillingCache()
+        SupporterBillingClient.createForTesting(
+            context = appContext,
+            settingsDataStoreProvider = { mockk(relaxed = true) },
+            billingCache = ossCache,
+            coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined),
+            isOpenSourceBuild = true
+        )
+        assertEquals(0, ossCache.readCount)
+        assertEquals(0, ossCache.writeAccountIdCount)
+    }
+
+    @Test
+    @Tst("TST-SET-086", "TST-SET-086.13")
+    fun reinstallRestore_decodesProfileIdIndependentlyOfNewInstallObfuscatedAccountId_tstSet086_13() {
+        val appContext = ApplicationProvider.getApplicationContext<Context>()
+        val priorInstallAccountId = "11111111-1111-4111-8111-111111111111"
+        val cases = listOf(
+            "silver-yearly" to SupporterTier.SILVER,
+            "gold-yearly" to SupporterTier.GOLD,
+            "diamond-yearly" to SupporterTier.DIAMOND,
+            "bronze-monthly" to SupporterTier.BRONZE
+        )
+
+        cases.forEach { (basePlanId, expectedTier) ->
+            val mockSettings = mockk<SettingsDataStore>(relaxed = true) {
+                every { supporterTier } returns flowOf(SupporterTier.FREE)
+                coEvery { setSupporterTier(any()) } returns Unit
+            }
+            val freshInstallCache = InMemoryBillingCache()
+            val purchasesSlot = slot<PurchasesResponseListener>()
+            val mockBilling = mockk<BillingClient>(relaxed = true) {
+                every { isReady } returns true
+                every { queryPurchasesAsync(any<QueryPurchasesParams>(), capture(purchasesSlot)) } returns Unit
+            }
+            val freshClient = SupporterBillingClient.createForTesting(
+                context = appContext,
+                settingsDataStoreProvider = { mockSettings },
+                billingCache = freshInstallCache,
+                billingClientFactory = { _, _ -> mockBilling },
+                coroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+            )
+            val newInstallAccountId = freshInstallCache.snapshot.obfuscatedAccountId
+            assertNotNull(newInstallAccountId)
+            assertNotEquals(priorInstallAccountId, newInstallAccountId)
+
+            freshClient.refreshPurchases()
+            purchasesSlot.captured.onQueryPurchasesResponse(
+                billingResult(BillingClient.BillingResponseCode.OK),
+                listOf(
+                    mockPurchase(
+                        token = "tok-restored-$basePlanId",
+                        profileId = "plan:$basePlanId",
+                        acknowledged = true,
+                        accountId = priorInstallAccountId
+                    )
+                )
+            )
+
+            coVerify(exactly = 1) { mockSettings.setSupporterTier(expectedTier) }
+            assertEquals(basePlanId, freshClient.activeBasePlanId.value)
+            assertEquals(expectedTier, freshInstallCache.snapshot.tier)
+            assertEquals(newInstallAccountId, freshInstallCache.snapshot.obfuscatedAccountId)
+        }
     }
 }
