@@ -18,10 +18,12 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking.radar
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
@@ -36,6 +38,7 @@ import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarOverlayMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
+import kotlinx.coroutines.delay
 
 private const val RADAR_BELOW_HEADER_Z_INDEX = 1.2f
 
@@ -69,68 +72,140 @@ data class RadarOverlaySessionState(
 )
 
 /**
- * Remembers plain non-Compose range-latch, threat-hysteresis, and pass-out exit sessions and
- * computes the current [RadarOverlaySessionState] without writing Compose snapshot state during
- * composition.
+ * Remembers plain non-Compose display dropout-hold, range-latch, threat-hysteresis, and pass-out
+ * exit sessions and computes the current [RadarOverlaySessionState] without writing Compose
+ * snapshot state during composition (`ATT-10549`, `ATT-10550`, `ATT-10608`, `REQ-TRK-107`).
  */
 @Composable
 fun rememberRadarOverlaySessionState(
     radarState: RadarState,
-    isSmartOverlay: Boolean
+    isSmartOverlay: Boolean,
+    isActive: Boolean = true,
+    nowMsProvider: () -> Long = { SystemClock.elapsedRealtime() }
 ): RadarOverlaySessionState {
     val isConnected = radarState.connectionState == RadarConnectionState.CONNECTED
-    val hasActiveThreats = isConnected &&
-        (radarState.targets.isNotEmpty() || radarState.overallThreatLevel != ThreatLevel.NONE)
-    val isClear = isConnected && !hasActiveThreats
+    val isConnectedAndActive = isConnected && isActive
+    val heldRadarState = rememberDropoutHeldRadarState(
+        radarState = radarState,
+        isConnectedAndActive = isConnectedAndActive,
+        isActive = isActive,
+        nowMsProvider = nowMsProvider
+    )
     val rangeLatchSession = remember { RadarRangeLatchSession() }
-    val maxRangeMeters = remember(radarState) { rangeLatchSession.resolve(radarState) }
-    val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
-    val effectiveRadarState = remember(radarState, isConnected, isSmartOverlay) {
-        if (isConnected && isSmartOverlay) {
-            threatHysteresisSession.stabilize(radarState)
-        } else {
-            threatHysteresisSession.reset()
-            radarState
+    val maxRangeMeters = remember(heldRadarState, isActive) {
+        if (isActive) rangeLatchSession.resolve(heldRadarState) else {
+            rangeLatchSession.reset()
+            RadarOverlayMath.MAX_RADAR_RANGE_METERS
         }
     }
+    val threatHysteresisSession = remember { RadarThreatHysteresisSession() }
+    val effectiveRadarState = remember(heldRadarState, isConnectedAndActive, isSmartOverlay) {
+        if (isConnectedAndActive && isSmartOverlay) {
+            threatHysteresisSession.stabilize(heldRadarState)
+        } else {
+            threatHysteresisSession.reset()
+            heldRadarState
+        }
+    }
+    val hasActiveThreats = isConnectedAndActive &&
+        (effectiveRadarState.targets.isNotEmpty() || effectiveRadarState.overallThreatLevel != ThreatLevel.NONE)
     val has2DLateralData = remember(effectiveRadarState, isSmartOverlay) {
         isSmartOverlay && RadarOverlayMath.hasFullScreen2DLateralData(effectiveRadarState)
     }
     val passOutSession = remember { RadarPassOutExitSession() }
     var passOutRevision by remember { mutableLongStateOf(0L) }
     val passingExitTargets = remember(
-        effectiveRadarState,
-        maxRangeMeters,
-        has2DLateralData,
-        isConnected,
-        isSmartOverlay,
-        passOutRevision
+        effectiveRadarState, maxRangeMeters, has2DLateralData, isConnectedAndActive, isSmartOverlay, passOutRevision
     ) {
         passOutSession.update(
-            radarState = effectiveRadarState,
-            maxRangeMeters = maxRangeMeters,
-            has2DLateralData = has2DLateralData,
-            isConnected = isConnected,
-            isSmartOverlay = isSmartOverlay
+            effectiveRadarState, maxRangeMeters, has2DLateralData, isConnectedAndActive, isSmartOverlay
         )
     }
     val onPassingExitFinished = remember(passOutSession) {
-        { exitId: Long ->
-            if (passOutSession.completeExit(exitId)) {
-                passOutRevision++
-            }
-        }
+        { exitId: Long -> if (passOutSession.completeExit(exitId)) passOutRevision++ }
     }
     return RadarOverlaySessionState(
         effectiveRadarState = effectiveRadarState,
         maxRangeMeters = maxRangeMeters,
         isConnected = isConnected,
         hasActiveThreats = hasActiveThreats,
-        isClear = isClear,
+        isClear = isConnectedAndActive && !hasActiveThreats,
         has2DLateralData = has2DLateralData,
         passingExitTargets = passingExitTargets,
         onPassingExitFinished = onPassingExitFinished
     )
+}
+
+@Composable
+private fun rememberDropoutHeldRadarState(
+    radarState: RadarState,
+    isConnectedAndActive: Boolean,
+    isActive: Boolean,
+    nowMsProvider: () -> Long
+): RadarState {
+    val dropoutHoldSession = remember { RadarDisplayDropoutHoldSession() }
+    val clockState = remember { OverlayMonotonicClock() }
+    var holdExpiryRevision by remember { mutableLongStateOf(0L) }
+
+    val holdResult = remember(radarState, isConnectedAndActive, holdExpiryRevision) {
+        if (!isConnectedAndActive) clockState.reset()
+        val nowMs = clockState.resolveNowMs(radarState = radarState, nowMsProvider = nowMsProvider)
+        dropoutHoldSession.stabilize(radarState = radarState, nowMs = nowMs, isActive = isActive)
+    }
+    val nextExpiryAtMs = holdResult.nextExpiryAtMs
+    LaunchedEffect(nextExpiryAtMs) {
+        if (nextExpiryAtMs != null) {
+            val delayMs = (nextExpiryAtMs - clockState.lastNowMs).coerceAtLeast(1L)
+            delay(delayMs)
+            clockState.scheduleExpiryTick(nextExpiryAtMs)
+            holdExpiryRevision++
+        }
+    }
+    return holdResult.radarState
+}
+
+/**
+ * Plain non-Compose monotonic timestamp resolver bridging live hardware
+ * [RadarState.lastUpdateRealtimeMs] frames, fallback clocks when callers omit frame timestamps,
+ * and `LaunchedEffect(nextExpiryAtMs)` timer-expiry ticks (`ATT-10608`, `REQ-TRK-107.3`).
+ */
+private class OverlayMonotonicClock {
+    private var lastRadarState: RadarState? = null
+    private var pendingExpiryAtMs: Long? = null
+    var lastNowMs: Long = 0L
+        private set
+
+    fun reset() {
+        lastRadarState = null
+        pendingExpiryAtMs = null
+    }
+
+    fun scheduleExpiryTick(expiryAtMs: Long) {
+        pendingExpiryAtMs = expiryAtMs
+    }
+
+    fun resolveNowMs(
+        radarState: RadarState,
+        nowMsProvider: () -> Long
+    ): Long {
+        val scheduledExpiry = pendingExpiryAtMs
+        pendingExpiryAtMs = null
+        val isNewFrame = radarState !== lastRadarState
+        lastRadarState = radarState
+
+        val baseNowMs = if (isNewFrame) {
+            if (radarState.lastUpdateRealtimeMs > 0L) {
+                radarState.lastUpdateRealtimeMs
+            } else {
+                maxOf(nowMsProvider(), lastNowMs)
+            }
+        } else {
+            lastNowMs
+        }
+        val resolved = if (scheduledExpiry != null) maxOf(baseNowMs, scheduledExpiry) else baseNowMs
+        lastNowMs = resolved
+        return resolved
+    }
 }
 
 /** Resolves whether [tuningConfig] selects Smart Overlay mode (including legacy FULL_SCREEN). */
@@ -184,8 +259,12 @@ internal fun BoxScope.RadarBelowHeaderOverlayHost(
  * Plain non-Compose session tracker applying [RadarOverlayMath.resolveLatchedRailMaxRange] across
  * incoming [RadarState] frames so the rail scale never shrinks mid-approach (REQ-TRK-073.1, ATT-8726).
  */
-private class RadarRangeLatchSession {
+internal class RadarRangeLatchSession {
     private var latchedMaxRangeMeters: Float = RadarOverlayMath.MAX_RADAR_RANGE_METERS
+
+    fun reset() {
+        latchedMaxRangeMeters = RadarOverlayMath.MAX_RADAR_RANGE_METERS
+    }
 
     fun resolve(radarState: RadarState): Float {
         val next = RadarOverlayMath.resolveLatchedRailMaxRange(
@@ -201,7 +280,7 @@ private class RadarRangeLatchSession {
  * Plain non-Compose session tracker applying [RadarOverlayMath.stepThreatHysteresis] per active
  * targetId across incoming [RadarState] frames while pruning departed targets (REQ-TRK-089.2).
  */
-private class RadarThreatHysteresisSession {
+internal class RadarThreatHysteresisSession {
     private var states: Map<Int, RadarOverlayMath.ThreatHysteresisState> = emptyMap()
 
     fun reset() {

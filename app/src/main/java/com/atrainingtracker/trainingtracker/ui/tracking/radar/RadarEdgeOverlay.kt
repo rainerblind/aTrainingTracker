@@ -198,7 +198,7 @@ fun RadarEdgeOverlay(
         )
     } else {
         CompactStripRadarEdgeOverlayContent(
-            radarState = radarState,
+            radarState = resolvedSession.effectiveRadarState,
             maxRangeMeters = resolvedSession.maxRangeMeters,
             hasActiveThreats = resolvedSession.hasActiveThreats,
             isClear = resolvedSession.isClear,

@@ -781,6 +781,9 @@ class RadarEdgeOverlayTest {
             edgeSide = RadarEdgeSide.RIGHT
         }
         composeTestRule.waitForIdle()
+        // Advance past the 500 ms display dropout-hold window (REQ-TRK-107) so dropped targetId=2 expires cleanly
+        composeTestRule.mainClock.advanceTimeBy(550L)
+        composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed().performClick()
         composeTestRule.onNodeWithText("1", useUnmergedTree = true).assertIsDisplayed()
         assertEquals(2, badgeClicks)
@@ -2008,7 +2011,8 @@ class RadarEdgeOverlayTest {
                 currentStyle = style
                 currentState = v1State(null) // Ensure clean 140m baseline before mode scenario
             }
-            composeTestRule.mainClock.advanceTimeBy(300L)
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(550L)
             composeTestRule.waitForIdle()
 
             val topsByRange = linkedMapOf<Float, Float>()
@@ -2037,10 +2041,12 @@ class RadarEdgeOverlayTest {
             assertTrue("$side/$style: 135m ($top135) must be above 140m ($top140)", top135 < top140)
             assertTrue("$side/$style: 100m ($top100) must be above 135m ($top135)", top100 < top135)
 
-            // All Clear resets latch to 140m: fresh V1 target at 140m renders at bottom (fraction = 1.0),
+            // All Clear resets latch to 140m after the 500 ms display dropout-hold expires (REQ-TRK-107):
+            // fresh V1 target at 140m renders at bottom (fraction = 1.0),
             // visibly lower than latched 140m on 175m log curve (ln(6.6)/ln(8) = 0.9075 -> ~9.25% / > 25dp)
             composeTestRule.runOnIdle { currentState = v1State(null) }
-            composeTestRule.mainClock.advanceTimeBy(300L)
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(550L)
             composeTestRule.waitForIdle()
 
             composeTestRule.runOnIdle { currentState = v1State(140.0f) }
@@ -2205,6 +2211,9 @@ class RadarEdgeOverlayTest {
                     targetCount = expectedCount
                     threatLevel = expectedThreat
                 }
+                composeTestRule.waitForIdle()
+                // Allow any reduced target count (3 -> 1) to expire past the 500 ms display dropout-hold (REQ-TRK-107)
+                composeTestRule.mainClock.advanceTimeBy(550L)
                 composeTestRule.waitForIdle()
 
                 val badgeNode = composeTestRule.onNodeWithTag("RadarStatusBadge")
@@ -2768,6 +2777,8 @@ class RadarEdgeOverlayTest {
                     source = RadarSource.BLE
                 )
             }
+            composeTestRule.waitForIdle()
+            composeTestRule.mainClock.advanceTimeBy(550L)
             composeTestRule.waitForIdle()
 
             composeTestRule.runOnIdle {
@@ -3559,9 +3570,11 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertIsDisplayed()
 
         // Both targets disappear simultaneously (road clears):
-        // - Target 2 (60m > 18m) must clear IMMEDIATELY without ghost zip-up
-        // - Target 1 (14m <= 18m) must glide upward over ~250ms past y=0 and then unmount
-        // - RadarStatusBadge & RadarFullScreenLaneGuides must vanish immediately on clear road
+        // - During the 500 ms display dropout hold (ATT-10608 / REQ-TRK-107), both 14 m and 60 m stay steadily held.
+        // - Once the 500 ms hold expires (+520 ms):
+        //   * Target 2 (60m > 18m) clears immediately without ghost zip-up
+        //   * Target 1 (14m <= 18m) glides upward over ~250ms past y=0 and then unmounts
+        //   * RadarStatusBadge & RadarFullScreenLaneGuides vanish cleanly on clear road
         composeTestRule.runOnIdle {
             activeState = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
@@ -3571,13 +3584,21 @@ class RadarEdgeOverlayTest {
             )
         }
         composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertExists()
+
+        // Expire 500 ms dropout hold (+270 ms = 520 ms total): distant Target 2 clears, close Target 1 begins pass-out
+        composeTestRule.mainClock.advanceTimeBy(270L)
+        composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeByFrame()
         composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertDoesNotExist()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertExists()
 
-        // Mid-glide (~130ms): Target 1 has moved visibly upward above its 14m starting position
+        // Mid-glide (~130ms after pass-out start): Target 1 has moved visibly upward above its 14m starting position
         composeTestRule.mainClock.advanceTimeBy(130L)
         composeTestRule.waitForIdle()
         val midExitBounds1 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
@@ -3587,18 +3608,19 @@ class RadarEdgeOverlayTest {
             midExitBounds1.top.value < beforeExitBounds1.top.value - 20f
         )
 
-        // End of 250ms glide (+160ms = 290ms total): Target 1 finishes exit and is cleanly removed
+        // End of 250ms glide (+160ms = 290ms after pass-out start): Target 1 finishes exit and is cleanly removed
         composeTestRule.mainClock.advanceTimeBy(160L)
         composeTestRule.waitForIdle()
         composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true).assertDoesNotExist()
 
         // Verify same-targetId re-appearance mid-exit cancels stale ghost cleanly without duplicate nodes
+        // Use rangeMeters = 1.5f closing (immediate 0 ms release -> immediate pass-out glide!)
         composeTestRule.runOnIdle {
             activeState = RadarState(
                 connectionState = RadarConnectionState.CONNECTED,
                 overallThreatLevel = ThreatLevel.FAST_APPROACHING,
                 targets = listOf(
-                    RadarTarget(targetId = 1, rangeMeters = 10f, approachSpeedMps = 20f, threatLevel = ThreatLevel.FAST_APPROACHING)
+                    RadarTarget(targetId = 1, rangeMeters = 1.5f, approachSpeedMps = 20f, threatLevel = ThreatLevel.FAST_APPROACHING)
                 ),
                 source = RadarSource.BLE
             )
@@ -3733,6 +3755,315 @@ class RadarEdgeOverlayTest {
             markerHeightPx = 100
         )
         assertTrue("1.30x marker at exitProgress=1f must clear y=0 with zero clipping (exitEndY=$exitEndY)", exitEndY + 130 <= 0)
+    }
+
+    /**
+     * TST-TRK-107.1 / TST-TRK-107.2 / TST-TRK-107.3 (ATT-10608): Behavioral Compose UI verification
+     * across BOTH Smart Overlay and Compact Strip confirming:
+     * - 250 ms empty reflection blip holds vehicle id=227 (12 m), badge pill, and 2D lane guides cleanly
+     *   without flickering or triggering a spurious pass-out glide.
+     * - Distant vehicle (45 m) stopping completely without further frames expires automatically at
+     *   DISPLAY_DROPOUT_HOLD_MS (500 ms) via LaunchedEffect timer (zero stuck ghost car).
+     * - Close overtake (1.5 m closing) releases at 0 ms lag directly into the 250 ms pass-out glide,
+     *   and DISCONNECTED_ERROR clears all held markers immediately.
+     */
+    @Test
+    @Tst("TST-TRK-107.1", "TST-TRK-107.2", "TST-TRK-107.3")
+    fun smartOverlayAndCompactStrip_dropoutHoldBridges250MsBlipAndTimerExpiresDistantDeparture_tstTrk107_1() {
+        val target227 = RadarTarget(
+            targetId = 227,
+            rangeMeters = 12.0f,
+            approachSpeedMps = 2.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.6f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val distantTarget = RadarTarget(
+            targetId = 45,
+            rangeMeters = 45.0f,
+            approachSpeedMps = 8.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var currentState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(target227),
+                lastUpdateRealtimeMs = 10_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var mode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(360.dp).height(600.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = mode,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        val beforeBlipTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+
+        // 1. Two consecutive empty idle frames spanning 250 ms: car, badge, and lane guides stay steadily visible
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 10_120L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(130L)
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 10_250L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
+        val duringBlipTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertEquals("Held vehicle must NOT zip upward in false pass-out glide during blip", beforeBlipTop, duringBlipTop, 2.0f)
+
+        // Resume id=227 at +350 ms -> continues seamlessly
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(target227.copy(rangeMeters = 11.2f)),
+                lastUpdateRealtimeMs = 10_350L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true).assertIsDisplayed()
+
+        // 2. Compact Strip mode also bridges 250 ms blip without disappearing from rail
+        composeTestRule.runOnIdle {
+            mode = RadarOverlayMode.COMPACT_STRIP
+            currentState = currentState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(target227),
+                lastUpdateRealtimeMs = 11_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.onNodeWithTag("RadarRailTarget_227", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 11_200L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.onNodeWithTag("RadarRailTarget_227", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertIsDisplayed()
+
+        // 3. Distant 45 m departure with ZERO subsequent frames expires cleanly at 500 ms via LaunchedEffect timer
+        composeTestRule.runOnIdle {
+            mode = RadarOverlayMode.SMART_OVERLAY
+            currentState = currentState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distantTarget),
+                lastUpdateRealtimeMs = 12_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(100L)
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertIsDisplayed()
+
+        // Emit single empty frame at +100 ms, then stop emitting completely -> LaunchedEffect expires at +500 ms
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 12_100L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+
+        // 4. Disconnect clears held target immediately (0 ms lag)
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distantTarget),
+                lastUpdateRealtimeMs = 13_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                connectionState = RadarConnectionState.DISCONNECTED_ERROR,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 13_100L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarStatusBadge").assertDoesNotExist()
+    }
+
+    /**
+     * TST-TRK-107.1 / Rule 8.5 (ATT-10608): Captures 3-panel composite PNG evidence showing:
+     * (1) Smart Overlay (Light EN) holding vehicle id=227 steadily across a 250 ms empty blip,
+     * (2) Smart Overlay (Dark DE) cleanly expired to clear road 520 ms after genuine departure, and
+     * (3) Compact Strip (AMOLED DE) holding vehicle id=227 steadily across a 250 ms empty blip.
+     */
+    @Test
+    @Tst("TST-TRK-107.1")
+    fun captureAtt10608DropoutHoldContinuityEvidencePng_tstTrk107_1() {
+        val target227 = RadarTarget(
+            targetId = 227,
+            rangeMeters = 12.0f,
+            approachSpeedMps = 2.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.6f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val distant45m = RadarTarget(
+            targetId = 45,
+            rangeMeters = 45.0f,
+            approachSpeedMps = 10.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var blipState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(target227),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var expiredState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(distant45m),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.setContent {
+            val baseCtx = androidx.compose.ui.platform.LocalContext.current
+            val baseCfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val deCfg = android.content.res.Configuration(baseCfg).apply { setLocale(java.util.Locale.GERMAN) }
+            val deCtx = baseCtx.createConfigurationContext(deCfg)
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(10.dp)
+                    .testTag("Att10608DropoutHoldComposite"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Panel 1: Light EN — Smart Overlay held steadily across 250 ms empty 02 xx blip
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(226.dp).height(420.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Smart: 250ms Blip Held (EN)", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = blipState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark DE — Genuine 45 m departure cleanly expired after 500 ms (zero ghost)
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides deCfg,
+                    androidx.compose.ui.platform.LocalContext provides deCtx
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(modifier = Modifier.width(226.dp).height(420.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Smart: 520ms Frei (DE)", fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = expiredState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // Panel 3: AMOLED DE — Compact Strip held steadily across 250 ms empty blip
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(226.dp).height(420.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Leiste: 250ms Stabil (DE)", color = Color.White, fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = blipState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                        clearMode = RadarClearMode.SLIM_RAIL
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(150L)
+        composeTestRule.waitForIdle()
+
+        // Drop distant45m first -> advance 360 ms -> drop target227 -> advance 200 ms
+        // Result at capture: distant45m is at +560 ms (EXPIRED), target227 is at +200 ms into 400 ms remaining hold (HELD!)
+        composeTestRule.runOnIdle {
+            expiredState = expiredState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 1_150L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(360L)
+        composeTestRule.runOnIdle {
+            blipState = blipState.copy(overallThreatLevel = ThreatLevel.NONE, targets = emptyList(), lastUpdateRealtimeMs = 1_100L)
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarRailTarget_227", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_45", useUnmergedTree = true).assertDoesNotExist()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10608DropoutHoldComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10608/screenshots/att10608_dropout_hold_continuity_en_de.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10608 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
