@@ -127,4 +127,23 @@ class PermissionOnboardingLocalizationTest {
             )
         }
     }
+
+    @Test
+    fun stepTitlesAndDescriptions_areDistinctAcrossAll4StepsInAll9Locales() {
+        val steps = listOf("location", "bluetooth", "notification", "battery")
+        for (locale in locales) {
+            val map = parseStringsXml(locale)
+            val titles = steps.map { map["permission_onboarding_${it}_title"]!!.trim() }
+            val descs = steps.map { map["permission_onboarding_${it}_desc"]!!.trim() }
+
+            assertEquals("All 4 step titles must be unique in '$locale'", 4, titles.toSet().size)
+            assertEquals("All 4 step descriptions must be unique in '$locale'", 4, descs.toSet().size)
+            for (i in steps.indices) {
+                assertTrue(
+                    "Title and description for step '${steps[i]}' in '$locale' must not be identical",
+                    titles[i] != descs[i]
+                )
+            }
+        }
+    }
 }

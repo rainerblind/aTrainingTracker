@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Stable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shape
@@ -75,6 +76,7 @@ enum class SensorFieldVariant(@StringRes val titleResId: Int) {
     }
 }
 
+@Stable
 data class SensorFieldStyle(
     val shape: Shape = RectangleShape,
     val gridSpacing: Dp = 0.dp,

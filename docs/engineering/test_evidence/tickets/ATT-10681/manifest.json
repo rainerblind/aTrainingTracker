@@ -1,0 +1,27 @@
+{
+  "ci_run_url": null,
+  "commit_sha": "9b03a97d19d2ad465f81057c44644e3d15892c79",
+  "files": {
+    "evidence_summary.json": "ce07b5027a2742e94540701e7e25ceca91c3253db345c988c54aa4c5b3bc0ddc",
+    "junit_summary.json": "d4be7621a3a3d649c3e3acf754dfb99b4a6d30b0e66ea135cc0cc117498ad902",
+    "screenshots/ATT-10681_cockpit_amoled_en.png": "cd521ef2d201fb6466a123d28458a4d470ba9938159c35671cb14106c820e84d",
+    "screenshots/ATT-10681_cockpit_light_de.png": "4fee639c29eee89d5c924494e161bffc52cee4ea948617e2a6339cf4919d5fe9",
+    "screenshots/ATT-10681_cockpit_light_en.png": "7a76bcd53609c07b26cda6268cc58e7a9bbd5cf5685b3e27d41a385b0f749e5e",
+    "screenshots/ATT-10681_emulator_karte.png": "2cc2534e1e9b3c74966c8bb9c95b680ca061b174653408a8927887384c7d921f",
+    "screenshots/ATT-10681_emulator_sensor_grid.png": "15fb979cd18c7e1b86697f8233de52bb854730543336ba5539acb9a1f6950aa1",
+    "screenshots/ATT-10681_emulator_sensor_source_dialog.png": "103fe643dd7c56b718b0034df1a7691e9ce62e4d6aa0c40d1093af0beeb4aac8"
+  },
+  "generated_by": {
+    "script_sha256": "9dd9fae6b2caa2b2c8b2c054918b47240c6b210c602c4b4964f9b6f1f803ae6a",
+    "tool": "tools/auto_gate.py",
+    "version": "2.0.0"
+  },
+  "integrated_commit": "b4077fa351e3fefb8b0b6326dc2e3b713fdd5f51",
+  "integrated_source_tree_sha": "fb1d3aafd53c3d949ed70746fa498650442c80c2628e2cd39df88041e8d7b893",
+  "integrated_sprint": "sprint/2026-12-17_03_Nacht",
+  "integration_ancestry_verified": true,
+  "pre_squash_commit": "9b03a97d19d2ad465f81057c44644e3d15892c79",
+  "run_started_utc": "2026-12-18T00:06:43.492224+00:00",
+  "schema_version": "2.0.0",
+  "ticket_key": "ATT-10681"
+}

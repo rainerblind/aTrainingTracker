@@ -45,6 +45,8 @@ import com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder
 import com.atrainingtracker.banalservice.sensor.MySensor
 import com.atrainingtracker.banalservice.sensor.MySensorManager
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.trainingtracker.TrackingMode
+import com.atrainingtracker.trainingtracker.TrainingApplication
 import com.dsi.ant.AntService
 import com.dsi.ant.channel.AntChannel
 import com.dsi.ant.channel.IAntChannelEventHandler
@@ -88,6 +90,9 @@ class ANTBikeRadarDevice(
         const val PAGE_MANUFACTURER_ID = 0x50
         const val PAGE_PRODUCT_INFO = 0x51
         const val PAGE_BATTERY_STATUS = 0x52
+
+        private fun isTrackingPausedNow(): Boolean =
+            TrainingApplication.getTrackingMode() == TrackingMode.PAUSED || TrainingApplication.isAutoPaused()
     }
 
     internal data class TrackRecord(
@@ -108,6 +113,11 @@ class ANTBikeRadarDevice(
     private var nextTrackId = 1
     private var lastWindowSampleMs = 0L
     private val windowAggregator = RadarWindowAggregator { SystemClock.elapsedRealtime() }
+    internal var pauseStateProvider: () -> Boolean = { isTrackingPausedNow() }
+
+    init {
+        windowAggregator.setPaused(pauseStateProvider())
+    }
 
     private var antService: AntService? = null
     var antChannel: AntChannel? = null
@@ -495,6 +505,7 @@ class ANTBikeRadarDevice(
             }
         }
 
+        windowAggregator.setPaused(pauseStateProvider())
         windowAggregator.onTargetsUpdated(targetsList, nowMs)
 
         // 1 Hz gating for scalar sensor updates (REQ-CON-040.4)
@@ -574,9 +585,18 @@ class ANTBikeRadarDevice(
         }
     }
 
+    override fun onTrackingModeChanged(mode: TrackingMode, isAutoPaused: Boolean) {
+        val paused = mode == TrackingMode.PAUSED || isAutoPaused
+        windowAggregator.setPaused(paused)
+        if (paused && ::passingDistanceSensor.isInitialized) {
+            passingDistanceSensor.newValue(null)
+        }
+    }
+
     public override fun onAccumulatorsReset() {
         super.onAccumulatorsReset()
         windowAggregator.resetSession()
+        windowAggregator.setPaused(pauseStateProvider())
         lastWindowSampleMs = 0L
         if (::vehicleCountSensor.isInitialized) {
             vehicleCountSensor.newValue(0)

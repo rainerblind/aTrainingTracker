@@ -213,4 +213,91 @@ class RadarV2PacketDecoderTest {
         assertNull("Verbatim tid=62 masked 0.0 m frames must NOT latch RADAR_PASSING_DISTANCE_m", snap62.passingDistanceMeters)
         assertEquals("Verbatim tid=62 transient far TRUCK_OR_BUS must NOT increment RADAR_LARGE_VEHICLE_COUNT", 0, aggregator.getLargeVehicleCount())
     }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2MultiFragmentContinuation_decodes20Byte0x00AndRejects11Byte0x00() {
+        val cont20 = hexToBytes("00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80") // seq=1030: tid=250 (0.3 m) + tid=251 (38.5 m)
+        val final11 = hexToBytes("02D80A1AAED7241007F580")                    // seq=1031: tid=10 (117.8 m)
+        val invalid11 = byteArrayOf(0x00, 0x00) + encodeTarget(1, 26, 40.0f, -1.2f, (-20).toByte())
+        val status20 = hexToBytes("06D8FA1ADE1F001007F480FB1AEA0F0C1007FB80") // STATUS_BIT (0x04) set
+
+        assertTrue("20-byte 0x00 fragment must be classified as continuation", RadarV2PacketDecoder.isV2ContinuationFrame(cont20))
+        assertFalse("11-byte 0x02 final frame is not a continuation", RadarV2PacketDecoder.isV2ContinuationFrame(final11))
+        assertFalse("11-byte 0x00 packet is not a valid continuation", RadarV2PacketDecoder.isV2ContinuationFrame(invalid11))
+        assertFalse("Status-bit 0x06 packet must never be classified as continuation", RadarV2PacketDecoder.isV2ContinuationFrame(status20))
+        assertFalse(RadarV2PacketDecoder.isV2ContinuationFrame(null))
+
+        assertNull("Invalid 11-byte 0x00 0x00 packet must still return null", RadarV2PacketDecoder.parseV2ThreatPacket(invalid11))
+        assertNull("Status-bit 20-byte packet must return null", RadarV2PacketDecoder.parseV2ThreatPacket(status20))
+
+        // Replay verbatim 2026-12-16 3-target overlap (tid=250 crossing 10.8 -> 0.3 -> -2.8 m inside 00 xx fragments)
+        var nowMs = 10_000L
+        val aggregator = RadarWindowAggregator(clock = { nowMs }, turnStateProvider = { RiderTurnSnapshot() })
+        val tid250Overlap = listOf(
+            "0280FA108350100000FE80",                   // seq=831  rng=52.2
+            "028CFA1AEB9F071007FC80FB1AE537121007FC80", // seq=955  rng=24.3
+            "00B4FA1AED67031007F880FB109CFF0D1007FA80", // seq=993  rng=10.8 (00 xx continuation!)
+            "02B40A1AEDAF280000F380",                   // seq=994  tid=10 final fragment
+            "0058FA1AE4BF011007F780FB1AE8DF0C1007FB80", // seq=1013 rng=5.5
+            "00B8FA1ADF7F001007F380FB1AE9370C1007FB80", // seq=1026 rng=1.5, lat=-3.3
+            "00C8FA1ADE4F001007F480FB1AE91F0C1007FB80", // seq=1028 rng=0.9, lat=-3.4
+            "00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80", // seq=1030 rng=0.3, lat=-3.4
+            "02D80A1AAED7241007F580",                   // seq=1031 tid=10 final fragment
+            "00E8FA1ADDAFFF1007EF80FB1AEAE70B1007FB80", // seq=1033 rng=-1.1 (NONE)
+            "00F8FA1ADD6FFF1007EE80FB1AE9B70B1007FB80", // seq=1035 rng=-1.9 (NONE)
+            "000CFA1ADD27FF1007EE80FB1AE59F0B1007FB80"  // seq=1037 rng=-2.8 (NONE)
+        )
+        for (hex in tid250Overlap) {
+            val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))
+            assertNotNull("Verbatim RearVue 820 payload $hex must decode", decoded)
+            aggregator.onTargetsUpdated(decoded!!, nowMs)
+            nowMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList(), nowMs)
+        nowMs += 1_250L
+        val snap = aggregator.sampleAndResetWindow(nowMs)
+        assertEquals("tid=250 in 20-byte 0x00 continuation fragments must count strictly once", 1, aggregator.getVehicleCount())
+        assertEquals("tid=250 passing clearance must match 3.4 m", 3.4, snap.passingDistanceMeters!!, 0.05)
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testDecodeV2Packet_exposesSequenceByteAndContinuationFlags() {
+        val cont = RadarV2PacketDecoder.decodeV2Packet(hexToBytes("00B4FA1AED67031007F880FB109CFF0D1007FA80"))
+        assertNotNull(cont)
+        assertEquals(0xB4, cont!!.sequenceByte)
+        assertTrue(cont.isContinuation)
+        assertFalse(cont.isFinal)
+        assertEquals(2, cont.targets.size)
+        assertEquals(250, cont.targets[0].targetId)
+        assertEquals(10.8f, cont.targets[0].rangeMeters, 0.05f)
+        assertEquals(251, cont.targets[1].targetId)
+        assertEquals(44.7f, cont.targets[1].rangeMeters, 0.05f)
+
+        val finalFrame = RadarV2PacketDecoder.decodeV2Packet(hexToBytes("02B40A1AEDAF280000F380"))
+        assertNotNull(finalFrame)
+        assertEquals(0xB4, finalFrame!!.sequenceByte)
+        assertFalse(finalFrame.isContinuation)
+        assertTrue(finalFrame.isFinal)
+        assertEquals(listOf(10), finalFrame.targets.map { it.targetId })
+        assertEquals(130.1f, finalFrame.targets[0].rangeMeters, 0.05f)
+
+        val idle00 = RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02, 0x00))
+        assertNotNull(idle00)
+        assertEquals(0x00, idle00!!.sequenceByte)
+        assertTrue(idle00.isFinal)
+        assertTrue(idle00.targets.isEmpty())
+
+        val idle90 = RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02, 0x90.toByte()))
+        assertNotNull(idle90)
+        assertEquals(0x90, idle90!!.sequenceByte)
+        assertTrue(idle90.isFinal)
+        assertTrue(idle90.targets.isEmpty())
+
+        assertNull("6-byte status frame must decode to null", RadarV2PacketDecoder.decodeV2Packet(hexToBytes("06580500001D")))
+        assertNull("Invalid 11-byte 0x00 frame must decode to null", RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x00, 0x00) + encodeTarget(1, 26, 20f, -1f, (-10).toByte())))
+        assertNull(RadarV2PacketDecoder.decodeV2Packet(null))
+        assertNull(RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02)))
+    }
 }

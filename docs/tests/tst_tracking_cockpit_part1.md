@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 1 of 2)
 
 **Document ID**: `DOC-TST-TRK-P1`  
-**Version**: 1.0.149  
+**Version**: 1.0.151  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1939,7 +1939,7 @@
 ### TST-CON-028: **BLE Cycling Radar Protocol Driver, Serialized GATT Queue, Latch Aggregator & Parity Test Suite** [Verified]
 - **Requirement(s)**: `REQ-CON-028` (`REQ-CON-028.1`..`REQ-CON-028.6`)
 - **Component**: `DeviceType.java`, `SensorType.java`, `ActivityType.java`, `BluetoothConstants.java`, `MyBTLEDevice.java`, `BTSearchForNewDevicesEngine.java`, `BTLERadarDevice.java`, `RadarStateRepository.kt`, `RadarWindowAggregator.kt`, `EquipmentSensorOrdering.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5083`, `ATT-6700`, `ATT-6701`, `ATT-7543`
+- **Jira**: `ATT-5083`, `ATT-6700`, `ATT-6701`, `ATT-7543`, `ATT-10629`
 - **Test Description**:
   1. *Serialized GATT Operation Queue Unit Tests (`TST-CON-028.1`, `MyBTLEDeviceQueueTest.kt`)*:
   • Verify sequential FIFO execution of CCCD descriptor writes and characteristic read/write requests without race conditions.
@@ -1954,10 +1954,10 @@
   • Verify stateful track history calculates closing speed $\Delta d / \Delta t$ across observations and classifies `FAST_APPROACHING` vs `APPROACHING` with `STALE_MS = 2000L` ageing.
   • Verify that 3.5 seconds of packet starvation triggers transition to `DISCONNECTED_ERROR`.
   • Verify that invoking `disconnectFromGatt()` purges tracks, updates `RadarStateRepository` to `DISCONNECTED`, and drops subsequent late measurement runnables without reviving `CONNECTED` state (`ATT-7579`).
-  3. *1 Hz Window Aggregator & Vehicle Counter Hysteresis Unit Tests (`TST-CON-028.3`, `RadarWindowAggregatorTest.kt`, `BTLERadarDeviceTest.kt`)*:
+  3. *1 Hz Window Aggregator, Vehicle Counter Hysteresis & Auto-Pause Gating Unit Tests (`TST-CON-028.3`, `RadarWindowAggregatorTest.kt`, `BTLERadarDeviceTest.kt`, `ANTBikeRadarDeviceTest.kt`, `DeviceManagerSearchQueueTest.kt`)*:
   • Verify 1,000 ms rolling latch window retention across 8 Hz bursts followed by clear frames: metrics are retained for 1,000 ms before decaying.
   • Verify transition to `null` for `closestDistanceMeters` and `passingDistanceMeters` when road clears, asserting that `mClosestDistanceSensor.getValue()` returns `null` (cockpit `--` display).
-  • Verify overtaking vehicle counter increments once per passed vehicle using target-ID lifecycle and closing-range hysteresis.
+  • Verify overtaking vehicle counter increments once per passed vehicle using target-ID lifecycle and closing-range hysteresis, and does NOT increment `RADAR_VEHICLE_COUNT` / `RADAR_LARGE_VEHICLE_COUNT` or latch `RADAR_PASSING_DISTANCE_m` while workout tracking is paused or auto-paused (`TrackingMode.PAUSED || TrainingApplication.isAutoPaused()`) across `DeviceManager`, `BTLERadarDevice`, and `ANTBikeRadarDevice`, while preserving live `RadarStateRepository` overlay targets and `TrackingMode.READY` pre-workout reset semantics.
   • Verify `BANALService.RESET_ACCUMULATORS_INTENT` triggers `onAccumulatorsReset()`, resetting `mWindowAggregator.resetSession()` and vehicle count sensors to 0.
   4. *DeviceType, SensorType & Database Parity Unit Tests (`TST-CON-028.4`, `DeviceTypeTest.kt`, `SensorTypeTest.kt`, `WorkoutSamplesDatabaseManagerTest.kt`)*:
   • Verify `DeviceType.BIKE_RADAR` correctly registers under `BSportType.BIKE` and is identified by `DevicesDatabaseManager.isBikeSensor()`.
@@ -2120,6 +2120,8 @@
 | `1.0.138` | 2026-12-13 | Lane 1 Author (`ATT-10477`, `--as agent1`) | `ATT-10477` | Added `[Planned]` `TST-SEN-044` (`.1`–`.5`, linked to `REQ-SEN-044`) covering `FootPodCalibrator` math/gating & raw incremental pod distance, online & post-workout ERTS calibration passes with `Auto-Calibrate OFF` guard, `Devices.db` v19 & `Equipment.db` v7 `onCreate`/`onUpgrade` parity + per-shoe precedence & reconciliation merge, `FootPodCalibrationSection` draft controls, and `FootPodCalibrationHistoryChart` dual-surface Compose UI + `Rule 8.5` PNG & 9-locale parity. |
 | `1.0.137` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Promoted `TST-CON-077` (`.1`–`.4`) to `[Verified]` following `100%` targeted unit & contract PASS across `PairedDeviceSearchQueuePlannerTest`, `DeviceManagerSearchQueueTest`, `DeviceManagerQuotaClampingTest`, `BANALServiceLifecycleTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`, `ControlTrackingViewModelQuotaTest`, `ArchitectureConformanceContractTest`, and `DetailedDesignParityContractTest` (bundle `docs/engineering/test_evidence/tickets/ATT-10470/`). |
 | `1.0.136` | 2026-12-13 | Lane 1 Author (`ATT-10470`, `--as agent1`) | `ATT-10470` | Added `[Planned]` `TST-CON-077` (`.1`–`.4`, linked to `REQ-CON-076`) covering HRM-scoped Morning HRV Check dispatch & cold-bind replay, idle BLE/ANT+ target isolation & Free-tier quota priority, active-search queue reprioritization (`READY` vs `TRACKING`/`PAUSED`), safe `BANALService` intent extra parsing, and unscoped regression parity (`N/A - 0 string changes`). |
+| `1.0.151` | 2026-12-17 | Lane 2 Author (`ATT-10629`, `--as agent1`) | `ATT-10629` | Promoted `TST-CON-028.3` (symmetric with `REQ-CON-028.5.6` `v1.0.151`) to `[Verified]` (`161/161` Tier-1 targeted & contract PASS across `8` suites incl. `BTLERadarDeviceTest 80/80`, `ANTBikeRadarDeviceTest 26/26`, `DeviceManagerSearchQueueTest 14/14`, `RadarWindowAggregatorTest 14/14`; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10629/`; `N/A - 0 string changes`). |
+| `1.0.150` | 2026-12-17 | Lane 2 Author (`ATT-10629`, `--as agent1`) | `ATT-10629` | Refined `TST-CON-028.3` (`[Planned]`, symmetric with `REQ-CON-028.5.6` `v1.0.150`) adding pause/auto-pause pass-counter and clearance gating verification across `DeviceManager`, `BTLERadarDevice`, `ANTBikeRadarDevice`, and `RadarWindowAggregator` (`N/A - 0 string changes`). |
 | `1.0.135` | 2026-12-13 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Promoted `TST-SEN-043` (`.1`–`.5`) to `[Verified]` (`297/297` PASS across `36` targeted suites incl. `TrainingApplicationTrackingTest 24/24`, `BANALServiceSportInferenceTest 5/5`, `MySensorManagerGcDataResetTest 2/2`, `TrackerServiceFinalizationTest 43/43`, `MorningHrvCheckViewModelTest 32/32`, `ControlTrackingViewModelTest 28/28`, `SportTypeSelectorUiTest 2/2`, `TranslationParityTest 12/12`, `ArchitectureConformanceContractTest 15/15`, `DetailedDesignParityContractTest 3/3`; Light EN & Dark DE `Rule 8.5` PNGs; bundle `docs/engineering/test_evidence/tickets/ATT-10471/`). |
 | `1.0.134` | 2026-12-12 | Lane 3 Author (`ATT-10471`, `--as agent1`) | `ATT-10471` | Added `[Planned]` `TST-SEN-043` (`.1`–`.5`, linked to `REQ-SEN-043`) covering workout/abort & Morning HRV exit sport-lock reset, explicit Auto unlock + Compose lock badge, `MySensorManager` `onAccumulatorsReset()` / `buildGCDataString()`, and `TrackerService.endWorkout()` observed-only `GCData` parity. |
 | `1.0.132` | 2026-12-04 | Lane 1 Author (`ATT-9929`, `--as agent1`) | `ATT-9929` | Added and verified `TST-TRK-059.13` (`TrackingTabsBackNavigationTest.kt`: `4/4` PASS; `68/68` PASS across 9 targeted suites + live `emulator-5554` verification) covering Back press from non-zero tracking tabs returning to Control tab `0`, page `0` fallthrough to `moveTaskToBack(true)`, and overlay/`CONFIGURATION`/`PREVIEW` LIFO precedence. |

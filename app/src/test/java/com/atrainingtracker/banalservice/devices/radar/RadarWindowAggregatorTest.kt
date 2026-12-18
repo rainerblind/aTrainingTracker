@@ -666,4 +666,224 @@ class RadarWindowAggregatorTest {
         aggregator.sampleAndResetWindow()
         assertEquals("Dim-less TRUCK_OR_BUS must continue incrementing largeVehicleCount", 2, aggregator.getLargeVehicleCount())
     }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testPauseGating_suppressesCountsAndClearanceWhilePausedAndPurgesOnResume() {
+        // (a) Track starts & finishes while paused (like bakery id=150 + large truck): live metrics work, pass counters stay 0
+        aggregator.setPaused(true)
+        assertTrue(aggregator.isPaused())
+        aggregator.setPaused(true) // idempotent no-op
+        for (r in floatArrayOf(6.5f, 3.2f, 1.1f, 0.2f)) {
+            aggregator.onTargetsUpdated(
+                listOf(
+                    RadarTarget(
+                        150, r, 3.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = 3.8f,
+                        vehicleWidthMeters = 2.25f, vehicleLengthMeters = 15.0f,
+                        vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS
+                    )
+                )
+            )
+            simTimeMs += 125L
+        }
+        val liveWhilePaused = aggregator.sampleAndResetWindow()
+        assertEquals("Live threatCount must stay active while paused", 1, liveWhilePaused.threatCount)
+        assertEquals(0.2, liveWhilePaused.closestDistanceMeters!!, 0.01)
+        assertEquals(3.5, liveWhilePaused.approachSpeedMps, 0.1)
+        assertNull("Passing clearance must not latch while paused", liveWhilePaused.passingDistanceMeters)
+
+        aggregator.onTargetsUpdated(listOf(RadarTarget(150, -0.2f, 3.5f, ThreatLevel.NONE, lateralOffsetMeters = 4.7f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val afterPausedPass = aggregator.sampleAndResetWindow()
+        assertEquals("Paused pass must NOT increment vehicleCount", 0, aggregator.getVehicleCount())
+        assertEquals("Paused pass must NOT increment largeVehicleCount", 0, aggregator.getLargeVehicleCount())
+        assertNull("Paused pass must NOT latch passingDistanceMeters", afterPausedPass.passingDistanceMeters)
+
+        // (b) Track passes while paused, then resume fires 500 ms later (< 1,200 ms grace) -> purged on resume, never leaks
+        for (r in floatArrayOf(25.0f, 12.0f, 3.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(151, r, 8.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 500L
+        aggregator.setPaused(false) // true -> false purges activeTargetInfo
+        assertFalse(aggregator.isPaused())
+        simTimeMs += 1_000L
+        val afterResume = aggregator.sampleAndResetWindow()
+        assertEquals("Paused track still in grace window must NOT leak after resume", 0, aggregator.getVehicleCount())
+        assertNull(afterResume.passingDistanceMeters)
+
+        // (c) Track active before pause completes while paused -> suppressed; stale pre-pause latch cleared on pause entry
+        for (r in floatArrayOf(30.0f, 14.0f, 4.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(152, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.7f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertEquals(1.7, aggregator.sampleAndResetWindow().passingDistanceMeters!!, 0.01)
+        assertEquals(1, aggregator.getVehicleCount())
+
+        // Start car 153 while unpaused, then enter pause before it finishes
+        aggregator.onTargetsUpdated(listOf(RadarTarget(153, 30.0f, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f)))
+        simTimeMs += 125L
+        aggregator.setPaused(true)
+        assertNull("Entering pause must clear any stale passing-distance latch", aggregator.sampleAndResetWindow().passingDistanceMeters)
+        for (r in floatArrayOf(15.0f, 3.0f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(153, r, 9.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.5f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        assertEquals("Track completing while paused must NOT count", 1, aggregator.getVehicleCount())
+
+        // (d) Distant car seen at 100 m while paused, rider resumes at 60 m, car genuinely overtakes -> COUNTED!
+        aggregator.onTargetsUpdated(listOf(RadarTarget(154, 100.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.2f)))
+        simTimeMs += 125L
+        aggregator.setPaused(false)
+        for (r in floatArrayOf(60.0f, 25.0f, 5.0f, 0.5f)) {
+            aggregator.onTargetsUpdated(listOf(RadarTarget(154, r, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.2f)))
+            simTimeMs += 125L
+        }
+        aggregator.onTargetsUpdated(listOf(RadarTarget(154, -1.5f, 10.0f, ThreatLevel.NONE, lateralOffsetMeters = -2.2f)))
+        simTimeMs += 125L
+        aggregator.onTargetsUpdated(emptyList())
+        simTimeMs += 1_250L
+        val snapResumedOvertake = aggregator.sampleAndResetWindow()
+        assertEquals("Car overtaking after resume must count", 2, aggregator.getVehicleCount())
+        assertEquals(2.2, snapResumedOvertake.passingDistanceMeters!!, 0.01)
+
+        // (e) Rule 1.8 resetSession resets pause state back to false
+        aggregator.setPaused(true)
+        aggregator.resetSession()
+        assertFalse("resetSession() must reset isPaused() to false (Rule 1.8 parity)", aggregator.isPaused())
+    }
+
+    @Test
+    @Tst("TST-CON-030.4")
+    fun testRide20261216_full15TrackReplayWithAutoPauseAndTurnState_countsExactlyThreeOvertakes() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        // Verbatim RearVue 820 BLE V2 frames covering ALL 15 target IDs from 2026-12-16_060629.radar_raw.csv.gz:
+        // Active pre-bakery: tid=250 (00 xx continuation + <=0 m NONE tail), tid=251 (<=0 m NONE tail),
+        //   tid=10 (<=0 m NONE tail), tid=62 (>180 m), tid=72 (169->122.9 m)
+        // Auto-pause bakery (06:09:50..06:13:03): tid=142, tid=227, tid=104, tid=150 (6.5->-0.2 m, lat=3.8..4.7 m)
+        // Post-bakery turn + straight: tid=90 (20.6->3.5 m, lat=-26.8 m during turn), tid=92 (32.7->20.0 m),
+        //   tid=102 (17.0->12.2->28.4 m receding follower), tid=135, tid=140, tid=146
+        data class ReplayStep(val tMs: Long, val paused: Boolean, val turning: Boolean, val hex: String)
+        val steps = listOf(
+            // 1-3: tid=250 + tid=251 + tid=10 (3-target overlap with 20-byte 0x00 continuation frames!)
+            ReplayStep(97_041L, false, false, "0280FA108350100000FE80"),
+            ReplayStep(97_877L, false, false, "0204FA1AF84F101007FA80FB1A3E80180000FF80"),
+            ReplayStep(103_880L, false, false, "0200FA1AED270C1007FE80FB1AC4FF151007FD80"),
+            ReplayStep(110_929L, false, false, "028CFA1AEB9F071007FC80FB1AE537121007FC80"),
+            ReplayStep(115_282L, false, false, "00B4FA1AED67031007F880FB109CFF0D1007FA80"),
+            ReplayStep(115_283L, false, false, "02B40A1AEDAF280000F380"),
+            ReplayStep(116_697L, false, false, "0068FA1AE39F011007F580FB1AE9C70C1007FB80"),
+            ReplayStep(117_300L, false, false, "00B8FA1ADF7F001007F380FB1AE9370C1007FB80"),
+            ReplayStep(117_380L, false, false, "00C8FA1ADE4F001007F480FB1AE91F0C1007FB80"),
+            ReplayStep(117_528L, false, false, "00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80"),
+            ReplayStep(117_666L, false, false, "00E8FA1ADDAFFF1007EF80FB1AEAE70B1007FB80"),
+            ReplayStep(117_739L, false, false, "00F8FA1ADD6FFF1007EE80FB1AE9B70B1007FB80"),
+            ReplayStep(117_969L, false, false, "000CFA1ADD27FF1007EE80FB1AE59F0B1007FB80"),
+            ReplayStep(118_100L, false, false, "021CFB1AE0870B1007FA800A1A94E7231007F580"),
+            ReplayStep(119_350L, false, false, "0224FB1AEC97061007F6800A1AD4D71C1007F580"), // tid=250 expires here -> vc=1, lat=3.4
+            ReplayStep(125_323L, false, false, "02B8FB1AE157001007F3800A1ABFDF161007F580"),
+            ReplayStep(125_408L, false, false, "02C8FB1AE137001007F3800A1ABDBF161007F580"),
+            ReplayStep(125_557L, false, false, "02D8FB1AE107001007F3800A1AC08F161007F580"),
+            ReplayStep(125_623L, false, false, "02E8FB1AE1D7FF1007F2800A1AC357161007F580"),
+            ReplayStep(125_770L, false, false, "02F8FB1AE277FF1007F1800A1AC50F161007F480"),
+            ReplayStep(125_991L, false, false, "020CFB1AE317FF1007F1800A1AC0DF151007F580"),
+            ReplayStep(126_150L, false, false, "02A00A1AEA970F1007F480"),
+            ReplayStep(127_400L, false, false, "02A00A1AEA970F1007F480"),                  // tid=251 expires here -> vc=2, lat=3.1
+            // 4: tid=62 (>180 m out-of-range) interleaved with tid=10 pass-through
+            ReplayStep(134_630L, false, false, "026C0A1AEE0F021007F0803E1A9607410000FA80"),
+            ReplayStep(135_379L, false, false, "02CC0A1AEB97001007F1803E1A6AF73F0000F980"),
+            ReplayStep(135_528L, false, false, "02DC0A1AEB2F001007F0803E1A5DBF3F0000F980"),
+            ReplayStep(135_678L, false, false, "02EC0A1AEBEFFF1007EE803E1A539F3F0000F980"),
+            ReplayStep(135_740L, false, false, "02FC0A1AEBA7FF1007ED803E1A4F7F3F0000F880"),
+            ReplayStep(135_911L, false, false, "02000A1AEB5FFF1007EF803E1A526F3F0000F980"),
+            ReplayStep(136_041L, false, false, "02100A1AEA17FF1007EF803E1A59473F0000F980"),
+            ReplayStep(136_948L, false, false, "02803E1A61573E0000F980"),
+            ReplayStep(138_200L, false, false, "02A43E1A7D0F3C1007F880"),                  // tid=10 expires here -> vc=3, lat=2.1
+            ReplayStep(141_293L, false, false, "02B83E1A8807391007F880"),
+            // 5: tid=72 (169->122.9 m, far non-passing)
+            ReplayStep(142_795L, false, false, "027C481AFDD6340000F580"),
+            ReplayStep(145_268L, false, false, "02B0481A5A77300000F480"),
+            ReplayStep(150_157L, false, false, "022C481A4569261007F280"),
+            ReplayStep(152_000L, false, false, "0200"),
+            // 6-9: Bakery Auto-Pause window (06:09:50..06:13:03): tid=142, tid=227, tid=104, tid=150
+            ReplayStep(218_617L, true, false, "02648E107BC0030000F280"),
+            ReplayStep(220_200L, true, false, "02288E1051D0021007FA80"),
+            ReplayStep(223_429L, true, false, "02CC8E1A13A0021007FF80"),
+            ReplayStep(269_932L, true, false, "020CE31090C8040000F380"),
+            ReplayStep(272_395L, true, false, "0240E31A2248031007FD80"),
+            ReplayStep(277_198L, true, false, "0298E31052A80310070080"),
+            ReplayStep(345_373L, true, false, "02C068106C40030000FC80"),
+            ReplayStep(348_075L, true, false, "0218681057D0021007FD80"),
+            ReplayStep(349_050L, true, false, "029868105A40021007FD80"),
+            ReplayStep(376_196L, true, false, "0220961AFD0F020000F980"), // tid=150: 6.5 m
+            ReplayStep(377_170L, true, false, "02A0961A04E0010804F880"), // 6.0 m
+            ReplayStep(378_374L, true, false, "0234961A1900010804F980"), // 3.2 m
+            ReplayStep(378_904L, true, false, "0284961A2658000804F980"), // 1.1 m, lat=3.8 m
+            ReplayStep(379_122L, true, false, "02A4961A2B10000804F980"), // 0.2 m, lat=4.3 m
+            ReplayStep(379_270L, true, false, "02B4961A2FF0FF0804F980"), // -0.2 m NONE
+            ReplayStep(380_800L, true, false, "0200"),
+            // 10-11: Post-bakery rider turn: tid=90 (20.6->3.5 m, lat=-26.8 m) + tid=92 (32.7->20.0 m)
+            ReplayStep(451_047L, false, true, "02945A17FD77060000FE80"),
+            ReplayStep(451_871L, false, true, "02085A10AA57050000F380"),
+            ReplayStep(452_029L, false, true, "02185A1092A7051007F2805C1A37380A0000F580"),
+            ReplayStep(452_779L, false, true, "02785A104B9F031007EE805C1A16D8070000F780"),
+            ReplayStep(453_529L, false, true, "02D85A100077011007EE805C1AEE5F071007F780"),
+            ReplayStep(453_675L, false, true, "02E85A10F41E011007EE805C1AE737071007F780"), // tid=90 exact 3.5 m, lat=-26.8 m
+            ReplayStep(454_274L, false, true, "023C5C1AC347061007F780"),
+            ReplayStep(455_600L, false, false, "0200"),
+            // 12-15: tid=102 (receding follower), tid=135, tid=140, tid=146 (far non-passing)
+            ReplayStep(456_522L, false, false, "025066173550050000FC80"),
+            ReplayStep(469_496L, false, false, "02D86617DF370710070280"),
+            ReplayStep(477_674L, false, false, "02E86617DC370710070080871A71DF280000FB80"), // tid=102 + tid=135
+            ReplayStep(480_396L, false, false, "02406617E4570710070080871A00C0260000FB80"),
+            ReplayStep(484_654L, false, false, "02686617E6FF07100701808C1AFA8F230000FB80"), // tid=102 + tid=140
+            ReplayStep(489_519L, false, false, "02D06617DE1F09100700808C1A00281F1007F980"),
+            ReplayStep(492_304L, false, false, "02386617D6170910070080921A4CAF190000F480"), // tid=102 + tid=146
+            ReplayStep(495_675L, false, false, "02EC6617E2E70810070080921A538F151007F880"),
+            ReplayStep(496_425L, false, false, "0240921A5187141007F880"),
+            ReplayStep(498_000L, false, false, "0200")
+        )
+
+        val observedTrackIds = mutableSetOf<Int>()
+        val recordedClearances = mutableListOf<Double>()
+        var lastVc = 0
+        var liveApproachingWhilePaused = 0
+
+        for (step in steps) {
+            simTimeMs = step.tMs
+            simTurn = if (step.turning) {
+                RiderTurnSnapshot(absHeadingDeltaRad = Math.toRadians(35.0), absSustainedYawRateRadPs = 0.50)
+            } else {
+                RiderTurnSnapshot()
+            }
+            aggregator.setPaused(step.paused)
+            val targets = RadarV2PacketDecoder.parseV2ThreatPacket(hex(step.hex))!!
+            targets.forEach { observedTrackIds.add(it.targetId) }
+            if (step.paused && targets.any { it.threatLevel != ThreatLevel.NONE }) liveApproachingWhilePaused++
+            aggregator.onTargetsUpdated(targets, simTimeMs)
+            val snap = aggregator.sampleAndResetWindow(simTimeMs)
+            if (snap.vehicleCount > lastVc) {
+                lastVc = snap.vehicleCount
+                snap.passingDistanceMeters?.let { recordedClearances.add(it) }
+            }
+        }
+        simTimeMs += 2_000L
+        aggregator.sampleAndResetWindow(simTimeMs)
+
+        assertEquals("Replay fixture must cover all 15 unique target IDs from 2026-12-16_060629", 15, observedTrackIds.size)
+        assertTrue("Live approaching frames must remain observable during auto-pause", liveApproachingWhilePaused > 0)
+        assertEquals("Final vehicleCount must be strictly 3 (id=250, 251, 10)", 3, aggregator.getVehicleCount())
+        assertEquals("Final largeVehicleCount must be 0", 0, aggregator.getLargeVehicleCount())
+        assertEquals("Exactly 3 passing clearances must be latched", 3, recordedClearances.size)
+        assertEquals(3.4, recordedClearances[0], 0.1)
+        assertEquals(3.1, recordedClearances[1], 0.1)
+        assertEquals(2.1, recordedClearances[2], 0.1)
+    }
 }

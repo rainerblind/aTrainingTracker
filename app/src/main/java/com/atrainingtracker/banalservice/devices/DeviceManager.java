@@ -237,7 +237,9 @@ public class DeviceManager {
         @Override
         public void onReceive(Context context, Intent intent) {
             TrackingMode mode = TrainingApplication.getTrackingMode();
+            boolean isAutoPaused = TrainingApplication.isAutoPaused();
             getPeriodicRetryCoordinator().onTrackingModeChanged(mode, mMyRemoteDevices);
+            for (MyRemoteDevice remote : mMyRemoteDevices.values()) remote.onTrackingModeChanged(mode, isAutoPaused);
             if (mode == TrackingMode.READY || mode == TrackingMode.IDLE) {
                 // Direct state check protects against broadcast timing delays
                 startSearchForPairedDevices();

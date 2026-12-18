@@ -1,16 +1,16 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 3 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P3`  
-**Version**: 1.0.247  
+**Version**: 1.0.250  
 **Status**: Reviewed  
-**Approver**: Rainer Blind (PO)  
+**Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
 **Working-Tip-State**: Reviewed (delta since 8589c9ef)  
 
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`  
-**Scope**: BLE/ANT+ sensor connectivity, Polar IMU/HRM & Radar control, Wheel/iTPMS calibration, ATT Fused live EKF & carriage/sport/driving inference, ERTS post-workout smoothing, sensor metadata & cockpit lifecycle (`120` requirements organized by functional capability; `<= 4,000` lines).  
-**Total Requirements**: 120
+**Scope**: BLE/ANT+ sensor connectivity, Polar IMU/HRM & Radar control, Wheel/iTPMS calibration, ATT Fused live EKF & carriage/sport/driving inference, ERTS post-workout smoothing, sensor metadata & cockpit lifecycle (`121` requirements organized by functional capability; `<= 4,000` lines).  
+**Total Requirements**: 121
 
 ---
 
@@ -514,6 +514,24 @@
 
 **Acceptance Criteria (Given-When-Then)**:
 • *Given* a connected RearVue 820 with defaults (`inOff=false, inAuto=false, inFixed=true`) and onboard `brakeLight`/`orientation`, *When* switching `OFF`/`AUTO`/`SOLID`, pausing `< 400 ms` after a `cycleNextMode()` tap, or opening `EditDeviceDialog` (`de`/`en`), *Then* `0x04` RMW preserves `brakeLight`/`orientation`, default `OFF` sends `threatMode = 0`, pause flushes pending taps while preserving `Automatik` traffic escalation, `EditDeviceDialog` shows Automatik info + capability-gated switches without mid-word `"Nacht-Blinken"` wrap, and `RadarLightQuickSwitchSheet` remains non-scrolling.
+
+### REQ-CON-078: BLE Cycling Power Stale Telemetry Clearing, `0x2A63` Silent-Connection Watchdog & CCCD Retry (`ATT-10690`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-079`
+- **System Requirement(s)**: `SYSREQ-TRK-001`, `SYSREQ-TRK-002`
+- **Priority**: High
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `BTLEBikePowerDevice.java`, `BlePowerStreamWatchdog.kt`, `BleHrmSilentConnectionWatchdog.kt`
+- **Rationale**: When a BLE Cycling Power (`0x1818`/`0x2A63`) notification stream goes silently dead without a GATT disconnect (e.g., after LE LESC bonding/encryption), `BTLEBikePowerDevice` kept `mPowerSensor.mValue` frozen at its last wattage (`205 W`), causing `WorkoutSamples` and `CyclingPowerMetricsDevice`'s raw-sensor fallback to record a flat phantom wattage indefinitely; clearing stale instantaneous sensors after `6 s` and applying two-stage `0x2A63` CCCD recovery + reconnect mirrors `REQ-CON-054.3` without disturbing legitimate `0 W` coasting or cumulative wheel distance (`ATT-10690`, preserving `REQ-CON-014`, `REQ-CON-022.1`, `REQ-CON-024`, `REQ-SEN-042`, `REQ-CON-054.3`).
+- **Description**:
+  - **REQ-CON-078.1** (*Stale Cycling-Power Telemetry Expiration & Accumulator Preservation*): While connected to the BLE Cycling Power service (`0x1818` / `0x2A63`) without paused GATT operations, the BLE cycling power device SHALL clear instantaneous power and any supported pedal power balance, crank cadence, wheel speed, and pace sensors to `null` once `6 s` elapse without a valid `0x2A63` measurement notification, while leaving cumulative total and lap wheel distance accumulators unchanged.
+  - **REQ-CON-078.2** (*Legitimate `0 W` Coasting Preservation & Malformed-Packet Rejection*): Whenever a valid `0x2A63` measurement packet arrives—including `0 W` coasting packets—the BLE cycling power device SHALL publish the measured wattage, reset the staleness timeout, and disarm any pending silent-connection recovery, while ignoring truncated or malformed packets without clearing active recovery timers.
+  - **REQ-CON-078.3** (*Two-Stage `0x2A63` Silent-Connection Watchdog & Single CCCD Write Retry*): When zero valid `0x2A63` measurement packets arrive for `12 s` after initial service configuration or after mid-stream telemetry silence while GATT remains connected and unpaused, the BLE cycling power device SHALL first re-enable `0x2A63` notifications with a `0x2902` CCCD write (retrying an active-handle failed `0x2A63` CCCD write at most once) and trigger a clean disconnect-and-reconnect cycle if silence persists across a second `12 s` interval.
+  - **REQ-CON-078.4** (*Lifecycle Teardown Cleanup & Pause Suppression*): Upon GATT disconnect, GATT pause, teardown cleanup, or device shutdown, the BLE cycling power device SHALL cancel all pending staleness and silent-connection recovery timers so no stale callback mutates sensor values, re-enables notifications, or initiates reconnection after teardown or while GATT operations are paused.
+
+**Acceptance Criteria (Given-When-Then)**:
+• *Given* `BTLEBikePowerDevice` is `CONNECTED_WITH_SERVICE` after receiving `205 W` (or connected with `0` packets), *When* `0x2A63` notifications go silent vs. arrive at `1 Hz` with `0 W` vs. GATT disconnects/pauses/shuts down, *Then* `6 s` silence clears instantaneous power/balance/cadence/speed/pace to `null` (preserving accumulators), `12 s` silence re-enables `0x2A63` CCCD (retrying failed writes once) followed by clean reconnect after another `12 s` silence, `0 W` coasting remains `0` with zero recovery triggers, and teardown cancels all pending callbacks.
 
 ---
 
@@ -2710,3 +2728,5 @@ No requirements in `req_tracking_cockpit_part3.md` are marked `[Retired]` or `[S
 | `1.0.246` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Amended `REQ-FIL-079` (`.1`, `.2`, `[Planned]`, symmetric with `TST-FIL-079` `v1.0.271`, `REQ-PRO-161` `Q1`–`Q5` compliant with Chesterton's Fence): harmonized Smartphone and Polar H10 GCT onto `8.0 Hz` Cavagna positive-impulse flight-time physics (keeping GCTB stance boundary tracking decoupled) and added `+7.0%` carriage-rigidity pelvis-to-sternum VO calibration with smooth `C^0` transition to elastic whip damping (`N/A - 0 string changes`). |
 | `1.0.247` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Amended `REQ-FIL-079` (`.1`, `.2`, `[Planned]`, symmetric with `TST-FIL-079` `v1.0.271`, `REQ-PRO-161` `Q1`–`Q5` compliant with Chesterton's Fence): harmonized Smartphone and Polar H10 GCT onto `8.0 Hz` Cavagna positive-impulse flight-time physics (keeping GCTB stance boundary tracking decoupled) and added `+7.0%` carriage-rigidity pelvis-to-sternum VO calibration with smooth `C^0` transition to elastic whip damping (`N/A - 0 string changes`). |
 | `1.0.248` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Promoted `REQ-FIL-079` (`.1`–`.3`, symmetric with `TST-FIL-079` `v1.0.272`) to `[Verified]` after Gate 3 (`ATT-10670`) PASS, Stage 4/5 implementation (`SmartphoneRunningDynamicsDsp.kt` `562/1,500`, `SmartphoneRunningDynamicsEstimator.kt` `547/1,500`, `PolarH10RunningDynamicsEstimator.kt` `680/1,500`), `37/37` targeted unit & 6-session corpus replay PASS (`2026-12-16_182445`: `gctR=0.910`, `gctMae=6.64 ms`, `gctBias=+4.25 ms`, `voBias=-0.066 cm`, `voMae=0.382 cm`, `voR=0.899`, `0` leaks; held-out `2026-12-14`: `gctR=0.960`, `voBias=-0.025 cm`, `voR=0.941`; `#8`: `gctR=0.909`, `voBias=+0.528 cm`, `voR=0.829`), `:app:detekt` (`0`), SWE.3 `fusion_ekf.md` (`v1.0.54`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10627_walkthrough.md`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10627/`; `N/A - 0 string changes`). |
+| `1.0.249` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Added `[Planned]` `REQ-CON-078` (`.1`–`.4`, linked to `TST-CON-079` and `SYSREQ-TRK-001`, `SYSREQ-TRK-002`, compliant with `REQ-PRO-161` `Q1`–`Q5`) for BLE Cycling Power (`0x1818`/`0x2A63`) `6 s` stale instantaneous telemetry clearing (preserving `0 W` coasting and cumulative distance accumulators), two-stage `12 s` silent-connection CCCD recovery + clean reconnect, `1x` failed CCCD write retry, and teardown/pause callback cleanup (`N/A - 0 string changes`). |
+| `1.0.250` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Promoted `REQ-CON-078` (`.1`–`.4`, symmetric with `TST-CON-079` `v1.0.42`) to `[Verified]` following Gate 3 (`ATT-10695`) PASS, Stage 4/5 implementation (`BlePowerStreamWatchdog.kt` `173/180` LoC, `BTLEBikePowerDevice.java` `561/580` LoC, SWE.3 `my_btle_device.md` `v1.0.43`, SYS.2 `v2.0.59`/`v2.0.65`), `127/127` Tier-1 targeted & contract PASS across `10` suites (`5/5` `@Tst("TST-CON-079.*")`), `:app:detekt` (`0`), `:app:pmdMain` (`0` new), `:app:assemblePlayDebug` PASS, `docs/engineering/walkthroughs/ATT-10690_walkthrough.md`, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10690/` (`N/A - 0 string changes`). |

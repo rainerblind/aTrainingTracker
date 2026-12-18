@@ -1973,7 +1973,7 @@
     <string name="tuning_nav_cue_distance_title">Distance des indications de changement de direction</string>
     <string name="tuning_nav_cue_distance_desc">Distance avant le virage pour afficher les invites de navigation</string>
     <!-- First-Time Stop Tracking Coachmark (ATT-3387 / REQ-UI-367) -->
-    <string name="coachmark_stop_tracking_hint">Balayez vers la droite ou appuyez sur le premier onglet à gauche pour mettre en pause ou arrêter votre activité.</string>
+    <string name="coachmark_stop_tracking_hint">Glissez à droite ou touchez le premier onglet pour mettre en pause ou arrêter.</string>
     <string name="coachmark_stop_tracking_show_tab">Afficher le contrôle</string>
     <string name="coachmark_stop_tracking_dismiss">Compris</string>
 

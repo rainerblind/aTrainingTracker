@@ -1048,4 +1048,75 @@ class ANTBikeRadarDeviceTest {
             tempDir?.deleteRecursively()
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-028.3")
+    fun testPauseAndAutoPauseGating_suppressesCountsAndClearanceWhilePreservingLiveOverlay() {
+        com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+            com.atrainingtracker.trainingtracker.TrackingMode.READY
+        )
+        com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+        try {
+            var nowMs = 5_000L
+            every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+            fun frame(rawRange: Int): ByteArray = byteArrayOf(
+                0x30.toByte(), 0x01.toByte(), 0x01.toByte(),
+                rawRange.toByte(), 0x00.toByte(), 0x00.toByte(),
+                0x03.toByte(), 0x00.toByte()
+            )
+            val clearFrame = byteArrayOf(0x30.toByte(), 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00)
+
+            // 1. Auto-paused: ANT+ target passes -> live overlay works, vehicleCount stays 0, passingDistance null
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+            )
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(true, null)
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.PAUSED, true)
+            assertTrue(radarDevice.getWindowAggregator().isPaused())
+
+            for (rawR in intArrayOf(6, 4, 2, 0)) {
+                radarDevice.decodeBroadcastData(frame(rawR))
+                nowMs += 125L
+            }
+            assertEquals("ANT+ live overlay must stay active while auto-paused", 1, RadarStateRepository.getState().targets.size)
+            assertEquals(ThreatLevel.APPROACHING, RadarStateRepository.getState().overallThreatLevel)
+
+            radarDevice.decodeBroadcastData(clearFrame)
+            nowMs += 1_300L
+            radarDevice.decodeBroadcastData(clearFrame)
+            assertEquals("ANT+ auto-paused pass must NOT increment vehicleCount", 0, radarDevice.getWindowAggregator().getVehicleCount())
+            assertNull("ANT+ auto-paused pass must NOT latch passingDistance", radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value)
+
+            // 2. Resume tracking -> next ANT+ overtake counts normally
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+            )
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.TRACKING, false)
+            assertFalse(radarDevice.getWindowAggregator().isPaused())
+
+            for (rawR in intArrayOf(6, 4, 2, 0)) {
+                radarDevice.decodeBroadcastData(frame(rawR))
+                nowMs += 125L
+            }
+            radarDevice.decodeBroadcastData(clearFrame)
+            nowMs += 1_300L
+            radarDevice.decodeBroadcastData(clearFrame)
+            assertEquals("ANT+ post-resume overtake must increment vehicleCount", 1, radarDevice.getWindowAggregator().getVehicleCount())
+            assertEquals(1.5, radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value as Double, 0.01)
+
+            // 3. Entering pause immediately clears passingDistance sensor while preserving vehicleCount
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+            )
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.PAUSED, false)
+            assertNull(radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value)
+            assertEquals(1, radarDevice.getWindowAggregator().getVehicleCount())
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.READY
+            )
+        }
+    }
 }

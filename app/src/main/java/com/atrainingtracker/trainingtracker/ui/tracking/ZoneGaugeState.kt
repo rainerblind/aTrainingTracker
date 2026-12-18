@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -44,6 +45,7 @@ enum class ThresholdMarkerStyle {
  * @property style Visual tick styling category.
  * @property rawValue Optional configured numeric value (Watts or bpm) for overview label annotations.
  */
+@Immutable
 data class ZoneThresholdMarker(
     val label: String,
     val fraction: Float,
@@ -60,6 +62,7 @@ data class ZoneThresholdMarker(
  * @property markers Underlying [ZoneThresholdMarker] entries represented by this label.
  * @property isCombined True when multiple close markers were merged into a single compact label.
  */
+@Immutable
 data class MarkerLabelPlacement(
     val label: String,
     val anchorFraction: Float,
@@ -78,6 +81,7 @@ data class MarkerLabelPlacement(
  * @property zoneLabels Optional list of custom zone labels (e.g. ["Z2", "Z3", "Z4"] for 3-zone HRV). When null, defaults to "Z${activeZoneIndex}".
  * @property thresholdMarkers Optional Expert-gated physiological threshold markers overlaid on the bar when enabled.
  */
+@Immutable
 data class ZoneGaugeState(
     val segmentColors: List<Color>,
     val needleFraction: Float?,

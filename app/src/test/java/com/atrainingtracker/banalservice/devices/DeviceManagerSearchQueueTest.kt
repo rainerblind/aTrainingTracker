@@ -73,6 +73,7 @@ class DeviceManagerSearchQueueTest {
         every { TrainingApplication.getDebug(any()) } returns false
         every { TrainingApplication.havePermission(any()) } returns false
         every { TrainingApplication.searchOnlyForSportSpecificDevices() } returns false
+        every { TrainingApplication.isAutoPaused() } returns false
 
         mockkStatic(HavePressureSensor::class)
         every { HavePressureSensor.havePressureSensor(any()) } returns false
@@ -873,6 +874,29 @@ class DeviceManagerSearchQueueTest {
         assertTrue(BleScanCoordinator.hasActivePairedSessionCovering("AA:BB:CC:DD:EE:63", null, false))
 
         setCurrentlySearching(dm, null)
+        dm.shutDown()
+    }
+
+    @Test
+    @Tst("TST-CON-028.3")
+    fun testTrackingStateChanged_propagatesPauseStateToRemoteDevices() {
+        val dm = DeviceManager(mockBanalService, mockSensorManager)
+        val radar = mockk<MyRemoteDevice>(relaxed = true)
+        every { radar.deviceId } returns 901L
+        every { radar.deviceType } returns DeviceType.BIKE_RADAR
+        getRemoteDevicesMap(dm)[901L] = radar
+
+        val receiver = dm.getTrackingStateChangedReceiverForTesting()
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+        every { TrainingApplication.isAutoPaused() } returns true
+        receiver.onReceive(mockBanalService, mockk(relaxed = true))
+        verify(exactly = 1) { radar.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.PAUSED, true) }
+
+        every { TrainingApplication.getTrackingMode() } returns com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+        every { TrainingApplication.isAutoPaused() } returns false
+        receiver.onReceive(mockBanalService, mockk(relaxed = true))
+        verify(exactly = 1) { radar.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.TRACKING, false) }
+
         dm.shutDown()
     }
 }

@@ -25,8 +25,10 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.util.Log;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
+import com.atrainingtracker.trainingtracker.TrackingMode;
 import com.atrainingtracker.util.LifecycleUtils;
 
 import com.atrainingtracker.banalservice.BANALService;
@@ -188,6 +190,10 @@ public abstract class MyRemoteDevice extends MyDevice {
     }
 
     protected void onStopSearching() {
+    }
+
+    /** Notifies remote devices of workout tracking/pause mode transitions ({@code REQ-CON-030.4.6}). */
+    public void onTrackingModeChanged(@NonNull TrackingMode mode, boolean isAutoPaused) {
     }
 
 

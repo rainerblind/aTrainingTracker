@@ -61,7 +61,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.layout.wrapContentSize
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -146,10 +145,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.radar.resolvePreferredRa
 import com.atrainingtracker.trainingtracker.ui.tracking.LapSummaryDialog
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.resolveTrackingTabTitle
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlNavigation
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingScreen
 import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.ControlTrackingViewModel
-import com.atrainingtracker.trainingtracker.ui.tracking.controltracking.SensorStatus
 import com.atrainingtracker.trainingtracker.ui.tracking.tracking.TrackingTabGridContent
 import com.atrainingtracker.trainingtracker.repositories.RoutesRepository
 import com.atrainingtracker.trainingtracker.routes.ReturnNavigationRepository
@@ -302,21 +298,6 @@ fun TrackingTabsScreen(
             }
         }
     )
-    // Collect the states required by ControlTrackingScreen
-    val searchingFor by controlViewModel.searchingForDevice.collectAsState()
-    val devices by controlViewModel.remoteDevices.collectAsState()
-    val activeSensors by controlViewModel.activeSensors.collectAsState()
-    val bSportType by controlViewModel.bSportType.collectAsState()
-    val isUserSportLocked by controlViewModel.isUserSportLocked.collectAsState()
-    val subSportsByBaseSport by controlViewModel.subSportsByBaseSport.collectAsState()
-    val activeSportTypeId by controlViewModel.activeSportTypeId.collectAsState()
-    val explicitUserSportTypeId by controlViewModel.explicitUserSportTypeId.collectAsState()
-    val hasPairedRemoteDevices by controlViewModel.hasPairedRemoteDevices.collectAsState()
-    val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
-    val hasPairedLocationSensors by controlViewModel.hasPairedLocationSensors.collectAsState()
-    val finishedWorkoutCount by controlViewModel.finishedWorkoutCount.collectAsState()
-    val isMorningCheckVisible by controlViewModel.isMorningHrvCheckVisible.collectAsStateWithLifecycle()
-    val locationCalibrationStatus by trackingTabsViewModel.locationCalibrationStatus.collectAsState()
 
     // Subscription Downgrade Quota Reconciliation Check (REQ-SET-084.5, REQ-SET-150.1)
     LaunchedEffect(Unit) {
@@ -348,11 +329,9 @@ fun TrackingTabsScreen(
             }
         }
     )
-    val routeSelectorUiState by routeSelectorViewModel.uiState.collectAsState()
     var showRouteSelectorSheet by remember { mutableStateOf(false) }
 
     val returnNavRepo = remember { ReturnNavigationRepository.getInstance(context) }
-    val returnNavState by returnNavRepo.navigationState.collectAsState()
     val radarState by remember { RadarStateRepository.observeCombinedState() }.collectAsState(initial = RadarStateRepository.getState())
     var showRadarLightQuickSwitch by remember { mutableStateOf(false) }
 
@@ -365,8 +344,10 @@ fun TrackingTabsScreen(
         onLocationChanged = routeSelectorViewModel::onLocationChanged
     )
 
-    LaunchedEffect(bSportType) {
-        routeSelectorViewModel.setActiveSport(bSportType)
+    LaunchedEffect(controlViewModel, routeSelectorViewModel) {
+        controlViewModel.bSportType.collect { sport ->
+            routeSelectorViewModel.setActiveSport(sport)
+        }
     }
 
     LaunchedEffect(tuningConfig) {
@@ -408,15 +389,12 @@ fun TrackingTabsScreen(
     )
 
     val navRepo = remember { TurnByTurnNavigationRepository.getInstance(context) }
-    val navState by navRepo.navigationState.collectAsState()
-    var lastTurnApproaching by remember { mutableStateOf(false) }
-    var lastOffRoute by remember { mutableStateOf(false) }
-    LaunchedEffect(navState.isApproaching, navState.isOffRoute) {
-        if ((!lastTurnApproaching && navState.isApproaching) || (!lastOffRoute && navState.isOffRoute)) {
-            batterySaverController.onWakeupEvent()
-        }
-        lastTurnApproaching = navState.isApproaching
-        lastOffRoute = navState.isOffRoute
+    ObserveNavigationWakeup(
+        navigationStateFlow = navRepo.navigationState,
+        batterySaverController = batterySaverController
+    )
+    val onRingBikeBell = remember(trackingTabsViewModel) {
+        { trackingTabsViewModel.triggerBellRing(isLongPress = false) }
     }
 
 
@@ -690,13 +668,7 @@ fun TrackingTabsScreen(
             Column {
 
                 if (isLandscapeTracking) {
-                    // Landscape ScreenMode.TRACKING: compact status bar strip with centered sensor icons and zero permanent tab row (REQ-UI-434.1, REQ-UI-434.2)
-                    val activeSensors by trackingTabsViewModel.activeSensors.collectAsState()
-                    val sensorSourceMapping by trackingTabsViewModel.sensorSourceMapping.collectAsState()
-                    val allTelemetry by trackingTabsViewModel.allTelemetry.collectAsState()
-                    val allDevices by trackingTabsViewModel.allDevices.collectAsState()
-                    val currentAltitude by trackingTabsViewModel.currentAltitude.collectAsState()
-
+                    // Landscape TRACKING: compact status bar strip isolated from 1-Hz telemetry (REQ-UI-2800.12)
                     Surface(
                         color = MaterialTheme.colorScheme.primaryContainer,
                         modifier = Modifier
@@ -707,13 +679,13 @@ fun TrackingTabsScreen(
                                 indication = null
                             ) { topTapTrigger = System.currentTimeMillis() }
                     ) {
-                        SensorStatus(
-                            activeSensors = activeSensors,
-                            sourceMapping = sensorSourceMapping,
-                            allTelemetry = allTelemetry,
-                            allDevices = allDevices,
-                            currentAltitude = currentAltitude,
-                            matchedLocation = locationCalibrationStatus,
+                        TrackingSensorStatusBar(
+                            activeSensorsFlow = trackingTabsViewModel.activeSensors,
+                            sourceMappingFlow = trackingTabsViewModel.sensorSourceMapping,
+                            allTelemetryFlow = trackingTabsViewModel.allTelemetry,
+                            allDevicesFlow = trackingTabsViewModel.allDevices,
+                            currentAltitudeFlow = trackingTabsViewModel.currentAltitude,
+                            matchedLocationFlow = trackingTabsViewModel.locationCalibrationStatus,
                             onDeviceClick = { trackingTabsViewModel.onEditDevice(it) },
                             onCalibrateAltitude = { alt, name, save ->
                                 trackingTabsViewModel.calibrateAltitude(alt, name, save)
@@ -740,25 +712,18 @@ fun TrackingTabsScreen(
                             // TAB HEADER
                             when (screenMode) {
                                 ScreenMode.TRACKING -> {
-                                    // Collect source info
-                                    val activeSensors by trackingTabsViewModel.activeSensors.collectAsState()
-                                    val sensorSourceMapping by trackingTabsViewModel.sensorSourceMapping.collectAsState()
-                                    val allTelemetry by trackingTabsViewModel.allTelemetry.collectAsState()
-                                    val allDevices by trackingTabsViewModel.allDevices.collectAsState()
-                                    val currentAltitude by trackingTabsViewModel.currentAltitude.collectAsState()
-
-                                    // Show the available Sensors
+                                    // Isolated top-bar sensor status strip (REQ-UI-2800.12)
                                     Surface(
                                         modifier = Modifier.padding(4.dp),
                                         color = Color.Transparent
                                     ) {
-                                        SensorStatus(
-                                            activeSensors = activeSensors,
-                                            sourceMapping = sensorSourceMapping,
-                                            allTelemetry = allTelemetry,
-                                            allDevices = allDevices,
-                                            currentAltitude = currentAltitude,
-                                            matchedLocation = locationCalibrationStatus,
+                                        TrackingSensorStatusBar(
+                                            activeSensorsFlow = trackingTabsViewModel.activeSensors,
+                                            sourceMappingFlow = trackingTabsViewModel.sensorSourceMapping,
+                                            allTelemetryFlow = trackingTabsViewModel.allTelemetry,
+                                            allDevicesFlow = trackingTabsViewModel.allDevices,
+                                            currentAltitudeFlow = trackingTabsViewModel.currentAltitude,
+                                            matchedLocationFlow = trackingTabsViewModel.locationCalibrationStatus,
                                             onDeviceClick = { trackingTabsViewModel.onEditDevice(it) },
                                             onCalibrateAltitude = { alt, name, save ->
                                                 trackingTabsViewModel.calibrateAltitude(alt, name, save)
@@ -872,96 +837,62 @@ fun TrackingTabsScreen(
                         beyondViewportPageCount = 0 // REQ-TRK-079.2: Bound viewport pre-composition to eliminate offscreen map memory explosion
                     ) { page ->
                         if (screenMode == ScreenMode.TRACKING && page == 0) {
-
-                            // --- CONTROL TAB (Page 0) ---
-                            LaunchedEffect(lifecycleOwner) {
-                                lifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
-                                    controlViewModel.navigationEvent.collect { navigation ->
-                                        when (navigation) {
-                                            is ControlNavigation.ToEditDevice -> {
-                                                editingDeviceId = navigation.deviceId
-                                            }
-
-                                            is ControlNavigation.ShowRecoveryDialog -> {
-                                                if (mainActivity != null) {
-                                                    mainActivity.showStartOrResumeDialog()
-                                                } else {
-                                                    showFallbackRecoveryDialog = true
-                                                }
-                                            }
-                                        }
+                            // --- CONTROL TAB (Page 0, isolated flow collection, REQ-UI-2800.12) ---
+                            ControlTabPageContent(
+                                trackingMode = trackingMode,
+                                controlViewModel = controlViewModel,
+                                locationCalibrationStatusFlow = trackingTabsViewModel.locationCalibrationStatus,
+                                hasDismissedReliabilityPrompt = hasDismissedReliabilityPrompt,
+                                isExternalModalActive = isExternalModalActive,
+                                onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
+                                onEditDevice = { editingDeviceId = it },
+                                onShowRecoveryDialog = {
+                                    if (mainActivity != null) mainActivity.showStartOrResumeDialog()
+                                    else showFallbackRecoveryDialog = true
+                                }
+                            ) {
+                                val routeSelectorUiState by routeSelectorViewModel.uiState.collectAsState()
+                                val returnNavState by returnNavRepo.navigationState.collectAsState()
+                                val isMorningCheckVisible by controlViewModel
+                                    .isMorningHrvCheckVisible
+                                    .collectAsStateWithLifecycle()
+                                val isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()
+                                val emptySubtitleRes = if (isDimmed) {
+                                    routeSelectorUiState.contextEmptyHintRes
+                                } else {
+                                    R.string.route_action_select_desc
+                                }
+                                RouteSelectionButton(
+                                    activeRoute = routeSelectorUiState.activeRoute,
+                                    isDimmed = isDimmed,
+                                    emptySubtitleRes = emptySubtitleRes,
+                                    returnNavState = returnNavState,
+                                    onClick = { showRouteSelectorSheet = true },
+                                    onClearRoute = { routeSelectorViewModel.clearRoute() }
+                                )
+                                com.atrainingtracker.trainingtracker.ui.map.offline.ActiveRouteOfflineCoveragePrompt(
+                                    activeRoute = routeSelectorUiState.activeRoute,
+                                    isTrackingActive = trackingMode == TrackingMode.TRACKING || trackingMode == TrackingMode.PAUSED,
+                                    modifier = Modifier.padding(top = 8.dp)
+                                )
+                                if (isMorningCheckVisible) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    OutlinedButton(
+                                        onClick = onNavigateToMorningHrv,
+                                        modifier = Modifier.fillMaxWidth().testTag("morning_hrv_check_start_button"),
+                                        shape = RoundedCornerShape(8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Favorite,
+                                            contentDescription = null,
+                                            tint = TTColor.HrvHeartRateRed,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text(stringResource(R.string.hrv_morning_check_start_button))
                                     }
                                 }
                             }
-
-                            ControlTrackingScreen(
-                                trackingMode = trackingMode,
-                                searchingFor = searchingFor,
-                                devices = devices,
-                                currentSport = bSportType,
-                                isUserSportLocked = isUserSportLocked,
-                                subSportsByBaseSport = subSportsByBaseSport,
-                                activeSportTypeId = activeSportTypeId,
-                                explicitUserSportTypeId = explicitUserSportTypeId,
-                                onSearch = { controlViewModel.onSearchClicked() },
-                                onDeviceClick = { controlViewModel.onDeviceClicked(it) },
-                                onSportSelected = { controlViewModel.setSport(it) },
-                                onDetailedSportSelected = { controlViewModel.selectDetailedSport(it) },
-                                onStart = { controlViewModel.onStartTracking() },
-                                onPause = { controlViewModel.onPauseTracking() },
-                                onResume = { controlViewModel.onResumeTracking() },
-                                onStop = { controlViewModel.onStopTracking() },
-                                showResearchButton = hasPairedRemoteDevices,
-                                hasPairedBluetoothSensors = hasPairedBluetoothSensors,
-                                hasActiveLocationSensor = hasPairedLocationSensors,
-                                finishedWorkoutCount = finishedWorkoutCount,
-                                hasDismissedBackgroundReliabilityPrompt = hasDismissedReliabilityPrompt,
-                                onDismissBackgroundReliabilityPrompt = { controlViewModel.dismissBackgroundReliabilityPrompt() },
-                                isExternalModalActive = isExternalModalActive,
-                                locationCalibrationStatus = locationCalibrationStatus,
-                                onPairSensor = { (activity as? MainActivityWithNavigation)?.navigateToDrawerItem(R.id.drawer_my_sensors) },
-                                onLocationPermissionGranted = { controlViewModel.checkOrInitializeLocationDevices() },
-                                bottomContent = {
-                                    val isDimmed = routeSelectorUiState.activeRoute == null && routeSelectorUiState.routes.isEmpty()
-                                    val emptySubtitleRes = if (isDimmed) {
-                                        routeSelectorUiState.contextEmptyHintRes
-                                    } else {
-                                        R.string.route_action_select_desc
-                                    }
-                                    RouteSelectionButton(
-                                        activeRoute = routeSelectorUiState.activeRoute,
-                                        isDimmed = isDimmed,
-                                        emptySubtitleRes = emptySubtitleRes,
-                                        returnNavState = returnNavState,
-                                        onClick = { showRouteSelectorSheet = true },
-                                        onClearRoute = { routeSelectorViewModel.clearRoute() }
-                                    )
-                                    com.atrainingtracker.trainingtracker.ui.map.offline.ActiveRouteOfflineCoveragePrompt(
-                                        activeRoute = routeSelectorUiState.activeRoute,
-                                        isTrackingActive = trackingMode == TrackingMode.TRACKING || trackingMode == TrackingMode.PAUSED,
-                                        modifier = Modifier.padding(top = 8.dp)
-                                    )
-                                    if (isMorningCheckVisible) {
-                                        Spacer(modifier = Modifier.height(8.dp))
-                                        OutlinedButton(
-                                            onClick = onNavigateToMorningHrv,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .testTag("morning_hrv_check_start_button"),
-                                            shape = RoundedCornerShape(8.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.Favorite,
-                                                contentDescription = null,
-                                                tint = TTColor.HrvHeartRateRed,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(8.dp))
-                                            Text(stringResource(R.string.hrv_morning_check_start_button))
-                                        }
-                                    }
-                                }
-                            )
                         } else {
                             val viewIndex =
                                 if (screenMode == ScreenMode.TRACKING) page - 1 else page
@@ -970,11 +901,17 @@ fun TrackingTabsScreen(
                             val viewInfo = trackingViews.getOrNull(viewIndex)
 
                             if (viewInfo != null) {
+                                val isPageActive = pagerState.currentPage == page || pagerState.settledPage == page
+                                val isPageMapReady = pagerState.settledPage == page
                                 TrackingTabGridContent(
                                     tabViewId = viewInfo.tabViewId,
                                     screenMode = screenMode,
-                                    isTabActive = pagerState.currentPage == page,
-                                    onRingBikeBell = { trackingTabsViewModel.triggerBellRing(isLongPress = false) }
+                                    isTabActive = isPageActive,
+                                    onRingBikeBell = onRingBikeBell,
+                                    isMapReady = isPageMapReady,
+                                    trackingModeOverride = trackingMode,
+                                    isAutoPausedOverride = isAutoPaused,
+                                    tuningConfigOverride = tuningConfig
                                 )
                             } else {
                                 // Optional: Show a placeholder or empty box while loading

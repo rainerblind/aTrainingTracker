@@ -39,6 +39,7 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.PlatformTextStyle
@@ -233,6 +234,8 @@ fun SensorSparklineView(
 
     val effectiveInvertY = invertYAxis || (zoneThresholds?.invertedPolarity == true)
     val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val density = LocalDensity.current
     val fallbackLineColor = resolveSparklineZoneContrastColor(lineColor, colorScheme)
     val resolvedStyling = remember(samples, isPlaceholder, zoneThresholds, colorScheme, fallbackLineColor, yAxisMin, yAxisMax) {
         resolveSparklineDynamicStyling(
@@ -243,6 +246,34 @@ fun SensorSparklineView(
             fallbackLineColor = fallbackLineColor,
             yAxisMin = yAxisMin,
             yAxisMax = yAxisMax
+        )
+    }
+    val strokePath = remember { Path() }
+    val fillPath = remember { Path() }
+    val cachedStroke = remember(isPlaceholder, density) {
+        with(density) {
+            val strokeWidthPx = 1.75.dp.toPx()
+            if (isPlaceholder) {
+                Stroke(
+                    width = strokeWidthPx,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
+                )
+            } else {
+                Stroke(
+                    width = strokeWidthPx,
+                    cap = StrokeCap.Round,
+                    join = StrokeJoin.Round
+                )
+            }
+        }
+    }
+    val axisLabelStyle = remember(typography) {
+        typography.labelSmall.copy(
+            fontSize = 10.sp,
+            lineHeight = 12.sp,
+            platformStyle = PlatformTextStyle(includeFontPadding = false)
         )
     }
 
@@ -257,7 +288,6 @@ fun SensorSparklineView(
                 return@Canvas
             }
 
-            val strokeWidthPx = 1.75.dp.toPx()
             val verticalPaddingPx = 3.dp.toPx()
             val bounds = resolveSparklineYAxisBounds(samples, yAxisMin, yAxisMax) ?: return@Canvas
             val hasExplicitBounds = yAxisMin != null && yAxisMax != null &&
@@ -292,8 +322,11 @@ fun SensorSparklineView(
             val maxVal = bounds.second
             val stepX = size.width / (samples.size - 1).toFloat()
 
-            val strokePath = Path()
-            val fillPath = if (fillGradient && !isPlaceholder) Path() else null
+            strokePath.rewind()
+            val shouldDrawFill = fillGradient && !isPlaceholder
+            if (shouldDrawFill) {
+                fillPath.rewind()
+            }
 
             val firstY = computeSparklineY(
                 value = samples[0],
@@ -305,8 +338,10 @@ fun SensorSparklineView(
             )
 
             strokePath.moveTo(0f, firstY)
-            fillPath?.moveTo(0f, size.height)
-            fillPath?.lineTo(0f, firstY)
+            if (shouldDrawFill) {
+                fillPath.moveTo(0f, size.height)
+                fillPath.lineTo(0f, firstY)
+            }
 
             var lastX = 0f
             var lastY = firstY
@@ -322,7 +357,9 @@ fun SensorSparklineView(
                     invertYAxis = effectiveInvertY
                 )
                 strokePath.lineTo(currentX, currentY)
-                fillPath?.lineTo(currentX, currentY)
+                if (shouldDrawFill) {
+                    fillPath.lineTo(currentX, currentY)
+                }
                 lastX = currentX
                 lastY = currentY
             }
@@ -331,7 +368,7 @@ fun SensorSparklineView(
             val gradientEndY = (size.height - verticalPaddingPx).coerceAtLeast(verticalPaddingPx + 1f)
 
             // Draw gradient fill below polyline
-            if (fillPath != null) {
+            if (shouldDrawFill) {
                 fillPath.lineTo(size.width, size.height)
                 fillPath.close()
                 val fillBrush = if (gradientStops != null) {
@@ -358,21 +395,6 @@ fun SensorSparklineView(
                 drawPath(path = fillPath, brush = fillBrush)
             }
 
-            val strokeStyle = if (isPlaceholder) {
-                Stroke(
-                    width = strokeWidthPx,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round,
-                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 4.dp.toPx()), 0f)
-                )
-            } else {
-                Stroke(
-                    width = strokeWidthPx,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            }
-
             // Draw trend stroke polyline
             if (!isPlaceholder && gradientStops != null) {
                 drawPath(
@@ -382,7 +404,7 @@ fun SensorSparklineView(
                         startY = verticalPaddingPx,
                         endY = gradientEndY
                     ),
-                    style = strokeStyle
+                    style = cachedStroke
                 )
             } else {
                 val strokeColor = if (isPlaceholder) {
@@ -393,7 +415,7 @@ fun SensorSparklineView(
                 drawPath(
                     path = strokePath,
                     color = strokeColor,
-                    style = strokeStyle
+                    style = cachedStroke
                 )
             }
 
@@ -409,15 +431,10 @@ fun SensorSparklineView(
 
         if (samples.size > 1) {
             val labelColor = if (isPlaceholder) {
-                MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
+                colorScheme.onSurfaceVariant
             }
-            val axisLabelStyle = MaterialTheme.typography.labelSmall.copy(
-                fontSize = 10.sp,
-                lineHeight = 12.sp,
-                platformStyle = PlatformTextStyle(includeFontPadding = false)
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

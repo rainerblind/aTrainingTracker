@@ -36,6 +36,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -63,7 +64,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
-import com.atrainingtracker.trainingtracker.ui.WorkoutNavigationEvents
 import androidx.compose.material.icons.filled.DirectionsRun
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.Navigation
@@ -108,8 +108,10 @@ import androidx.compose.material3.rememberStandardBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,7 +144,6 @@ import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.segments.LiveSegment
-import com.atrainingtracker.trainingtracker.settings.SettingsDataStore
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
 import com.atrainingtracker.trainingtracker.ui.settings.TrackingTabZoneDisplaySection
@@ -157,10 +158,7 @@ import com.atrainingtracker.trainingtracker.ui.map.offline.OfflineMapRenderTheme
 import com.atrainingtracker.trainingtracker.ui.map.offline.rememberResolvedOfflineRenderTheme
 import com.atrainingtracker.trainingtracker.climbs.LiveClimbsRepository
 import com.atrainingtracker.trainingtracker.routes.ForkDecisionState
-import com.atrainingtracker.trainingtracker.routes.ForkNavigationRepository
-import com.atrainingtracker.trainingtracker.routes.ReturnNavigationRepository
 import com.atrainingtracker.trainingtracker.routes.ReturnNavigationState
-import com.atrainingtracker.trainingtracker.routes.TurnByTurnNavigationRepository
 import com.atrainingtracker.trainingtracker.routes.TurnNavigationState
 import com.atrainingtracker.trainingtracker.ui.climbs.LiveClimbSheet
 import com.atrainingtracker.trainingtracker.ui.routes.ForkDecisionCard
@@ -171,14 +169,13 @@ import com.atrainingtracker.trainingtracker.ui.components.core.BottomSheetDesign
 import com.atrainingtracker.trainingtracker.ui.components.core.LiveTrackingSheetContainer
 import com.atrainingtracker.trainingtracker.ui.components.core.sheetContour
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
-import com.atrainingtracker.trainingtracker.ui.theme.DarkWarningAction
-import com.atrainingtracker.trainingtracker.ui.theme.LightWarningAction
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.PackedSensorRows
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerInfo
+import com.atrainingtracker.trainingtracker.ui.tracking.SectionDividerMap
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldStyle
-import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldView
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
 import com.atrainingtracker.trainingtracker.ui.tracking.packVisibleRowsForLandscape
 import com.atrainingtracker.trainingtracker.ui.tracking.packVisibleRowsForTuning
@@ -187,6 +184,7 @@ import com.atrainingtracker.trainingtracker.ui.tracking.typography.LocalCockpitT
 import com.google.android.gms.maps.model.LatLng
 import kotlinx.coroutines.flow.StateFlow
 
+@Stable
 interface GridActions {
     fun onEditField(fieldState: SensorFieldState)
     fun onDeleteField(fieldState: SensorFieldState)
@@ -200,6 +198,7 @@ interface GridActions {
     fun onDeleteSectionDivider(rowNr: Int) {}
 }
 
+@Stable
 interface TabToggleActions {
     fun onToggleMap(enabled: Boolean) {}
     fun onToggleElevationProfile(enabled: Boolean) {}
@@ -251,30 +250,48 @@ fun SensorGridScreen(
     savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
     onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
+    val hostContext = LocalSensorGridHostContext.current
+    val fieldStateFlowProvider = hostContext.fieldStateFlowProvider
+    val trackingModeOverride = hostContext.trackingModeOverride
+    val isAutoPausedOverride = hostContext.isAutoPausedOverride
+    val tuningConfigOverride = hostContext.tuningConfigOverride
+    val isMapReady = hostContext.isMapReady ?: isTabActive
+    val onTileRecomposed = hostContext.onTileRecomposed
     val context = LocalContext.current
-    val tuningDataStore = remember { TuningPreferencesDataStore.getInstance(context) }
-    val tuningConfig by tuningDataStore.tuningConfigFlow.collectAsState(
-        initial = TuningConfig()
-    )
-    var trackingMode by remember { mutableStateOf(TrainingApplication.getTrackingMode()) }
-    var isAutoPaused by remember { mutableStateOf(TrainingApplication.isAutoPaused()) }
-    DisposableEffect(context) {
-        val receiver = object : BroadcastReceiver() {
-            override fun onReceive(c: Context?, intent: Intent?) {
-                trackingMode = TrainingApplication.getTrackingMode()
-                isAutoPaused = TrainingApplication.isAutoPaused()
+    val tuningConfig = if (tuningConfigOverride != null) {
+        tuningConfigOverride
+    } else {
+        val tuningDataStore = remember(context) { TuningPreferencesDataStore.getInstance(context) }
+        val collectedTuning by tuningDataStore.tuningConfigFlow.collectAsState(initial = TuningConfig())
+        collectedTuning
+    }
+    val trackingMode: TrackingMode
+    val isAutoPaused: Boolean
+    if (trackingModeOverride != null && isAutoPausedOverride != null) {
+        trackingMode = trackingModeOverride
+        isAutoPaused = isAutoPausedOverride
+    } else {
+        var localTrackingMode by remember { mutableStateOf(TrainingApplication.getTrackingMode()) }
+        var localIsAutoPaused by remember { mutableStateOf(TrainingApplication.isAutoPaused()) }
+        DisposableEffect(context) {
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(c: Context?, intent: Intent?) {
+                    localTrackingMode = TrainingApplication.getTrackingMode()
+                    localIsAutoPaused = TrainingApplication.isAutoPaused()
+                }
+            }
+            val filter = IntentFilter(TrainingApplication.TRACKING_STATE_CHANGED)
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            onDispose {
+                context.safeUnregisterReceiver(receiver, "SensorGridScreen")
             }
         }
-        val filter = IntentFilter(TrainingApplication.TRACKING_STATE_CHANGED)
-        ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
-        onDispose {
-            context.safeUnregisterReceiver(receiver, "SensorGridScreen")
-        }
+        trackingMode = localTrackingMode
+        isAutoPaused = localIsAutoPaused
     }
     val cockpitStatus = remember(screenMode, trackingMode, isAutoPaused) {
         SensorGridStatusResolver.resolveCockpitStatus(screenMode, trackingMode, isAutoPaused)
     }
-    val activeTpmsAlert by WorkoutNavigationEvents.tpmsAlert.collectAsState(initial = null)
     val gridAlpha = remember(screenMode, trackingMode) {
         SensorGridStatusResolver.resolveGridAlpha(screenMode, trackingMode)
     }
@@ -282,20 +299,35 @@ fun SensorGridScreen(
         SensorFieldStyle.forVariant(tuningConfig.sensorFieldVariant)
     }
     val isDefaultStyling = gridSpacing == 0.dp && fieldShape == RectangleShape
-    val effectiveSpacing = if (isDefaultStyling) {
-        SensorFieldStyle.resolveGridSpacing(
-            variant = tuningConfig.sensorFieldVariant,
-            cornerRadius = tuningConfig.sensorFieldCornerRadius.dp,
-            borderThickness = tuningConfig.sensorFieldBorderThickness.dp
-        )
-    } else gridSpacing
-    val effectiveShape = if (isDefaultStyling) {
-        if (tuningConfig.sensorFieldCornerRadius > 0f) {
-            SensorFieldStyle.resolveShape(tuningConfig.sensorFieldCornerRadius.dp)
-        } else {
-            activeVariantStyle.shape
-        }
-    } else fieldShape
+    val effectiveSpacing = remember(
+        isDefaultStyling,
+        gridSpacing,
+        tuningConfig.sensorFieldVariant,
+        tuningConfig.sensorFieldCornerRadius,
+        tuningConfig.sensorFieldBorderThickness
+    ) {
+        if (isDefaultStyling) {
+            SensorFieldStyle.resolveGridSpacing(
+                variant = tuningConfig.sensorFieldVariant,
+                cornerRadius = tuningConfig.sensorFieldCornerRadius.dp,
+                borderThickness = tuningConfig.sensorFieldBorderThickness.dp
+            )
+        } else gridSpacing
+    }
+    val effectiveShape = remember(
+        isDefaultStyling,
+        fieldShape,
+        tuningConfig.sensorFieldCornerRadius,
+        activeVariantStyle
+    ) {
+        if (isDefaultStyling) {
+            if (tuningConfig.sensorFieldCornerRadius > 0f) {
+                SensorFieldStyle.resolveShape(tuningConfig.sensorFieldCornerRadius.dp)
+            } else {
+                activeVariantStyle.shape
+            }
+        } else fieldShape
+    }
     val effectiveElevation = if (isDefaultStyling) activeVariantStyle.elevation else fieldElevation
     val isDarkTheme = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     val effectiveBorder = remember(
@@ -317,30 +349,28 @@ fun SensorGridScreen(
         )
     }
 
-    val activeSegments by liveSegments.collectAsState()
-    val activeSegment = activeSegments.firstOrNull()
+    val activeSegment = if (state.showLiveSegments && screenMode == ScreenMode.TRACKING) {
+        val activeSegments by liveSegments.collectAsState()
+        activeSegments.firstOrNull()
+    } else null
 
     val showLiveSegments = state.showLiveSegments && activeSegment != null
 
-    val liveClimbsRepo = remember { LiveClimbsRepository.getInstance(context) }
-    val activeLiveClimb by liveClimbsRepo.activeLiveClimb.collectAsState()
-    val showLiveClimbs = !showLiveSegments && state.showLiveClimbs && tuningConfig.showLiveClimbs && activeLiveClimb != null
+    val isClimbFeatureActive = state.showLiveClimbs && tuningConfig.showLiveClimbs
+    val shouldCollectLiveClimb = !showLiveSegments && isClimbFeatureActive && screenMode == ScreenMode.TRACKING
+    val activeLiveClimb = if (shouldCollectLiveClimb) {
+        val liveClimbsRepo = remember(context) { LiveClimbsRepository.getInstance(context) }
+        val collectedClimb by liveClimbsRepo.activeLiveClimb.collectAsState()
+        collectedClimb
+    } else null
+    val showLiveClimbs = !showLiveSegments && isClimbFeatureActive && activeLiveClimb != null
 
     val shouldShowBottomSheet = isTabActive && (showLiveSegments || showLiveClimbs) && screenMode == ScreenMode.TRACKING
     val activeEntityKey = when {
-        showLiveSegments -> "segment_${activeSegment.staticData.summary.stravaId}"
+        showLiveSegments -> "segment_${activeSegment?.staticData?.summary?.stravaId}"
         showLiveClimbs -> "climb_${activeLiveClimb?.climb?.id}_${activeLiveClimb?.routeIndex}_${activeLiveClimb?.climb?.name}"
         else -> null
     }
-
-    val navRepo = remember { TurnByTurnNavigationRepository.getInstance(context) }
-    val navState by navRepo.navigationState.collectAsState()
-
-    val returnNavRepo = remember { ReturnNavigationRepository.getInstance(context) }
-    val returnNavState by returnNavRepo.navigationState.collectAsState()
-
-    val forkNavRepo = remember { ForkNavigationRepository.getInstance(context) }
-    val forkDecisionState by forkNavRepo.forkDecisionState.collectAsState()
 
     val coroutineScope = rememberCoroutineScope()
 
@@ -384,20 +414,22 @@ fun SensorGridScreen(
     val isLandscapeWithMap = isLandscape && showMap && screenMode != ScreenMode.CONFIGURATION
 
     val packedRows = remember(state.fields, tuningConfig, screenMode, isLandscape, showMap) {
-        if (isLandscape && !showMap && screenMode != ScreenMode.CONFIGURATION) {
-            packVisibleRowsForLandscape(
-                fields = state.fields,
-                tuningConfig = tuningConfig,
-                screenMode = screenMode,
-                isLandscape = isLandscape,
-                showMap = showMap
-            )
-        } else {
-            packVisibleRowsForTuning(state.fields, tuningConfig, screenMode)
-        }
+        PackedSensorRows(
+            if (isLandscape && !showMap && screenMode != ScreenMode.CONFIGURATION) {
+                packVisibleRowsForLandscape(
+                    fields = state.fields,
+                    tuningConfig = tuningConfig,
+                    screenMode = screenMode,
+                    isLandscape = isLandscape,
+                    showMap = showMap
+                )
+            } else {
+                packVisibleRowsForTuning(state.fields, tuningConfig, screenMode)
+            }
+        )
     }
     val trackingDividerMap = remember(state.sectionDividers) {
-        state.sectionDividers.associateBy { it.rowNr }
+        SectionDividerMap(state.sectionDividers.associateBy { it.rowNr })
     }
 
     val sheetContentLambda: @Composable ColumnScope.() -> Unit = {
@@ -453,6 +485,8 @@ fun SensorGridScreen(
                             effectiveBorder = effectiveBorder,
                             effectiveSpacing = effectiveSpacing,
                             gridActions = gridActions,
+                            fieldStateFlowProvider = fieldStateFlowProvider,
+                            onTileRecomposed = onTileRecomposed,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .alpha(gridAlpha)
@@ -486,7 +520,7 @@ fun SensorGridScreen(
                                 ) {
                                     TrackingMapSlot(
                                         mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(),
-                                        isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+                                        isTabActive, isMapReady, savedMapCameraStateProvider, onSaveMapCameraState
                                     )
                                 }
 
@@ -553,31 +587,18 @@ fun SensorGridScreen(
                     }
                 }
 
-                // Ambient Navigation Overlays floating at top of tracking tab across all views (REQ-UI-348 / ATT-3170)
-                if (state.showNavigationHints) {
-                    NavigationHintsOverlay(
-                        state = state,
-                        tuningConfig = tuningConfig,
-                        navigationState = navState,
-                        returnNavigationState = returnNavState,
-                        forkDecisionState = forkDecisionState,
-                        onDismissReturnNav = { returnNavRepo.dismissHud() },
-                        onSelectForkRoute = { routeId -> forkNavRepo.selectRouteManually(routeId) },
-                        onDismissFork = { forkNavRepo.dismissPrompt() },
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
+                // Ambient Navigation Overlays at top of tracking tab (REQ-UI-348, REQ-UI-2800.11)
+                NavigationHintsOverlayHost(
+                    showNavigationHints = state.showNavigationHints,
+                    tuningConfig = tuningConfig,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
 
-                // Indirect Tire Pressure Monitoring (iTPMS) Alert Banner (REQ-TRK-050 / ATT-4880)
-                activeTpmsAlert?.let { alert ->
-                    TpmsAlertBanner(
-                        alert = alert,
-                        onDismiss = { WorkoutNavigationEvents.consumeTpmsAlert() },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = if (state.showNavigationHints || cockpitStatus != null) 72.dp else 8.dp)
-                    )
-                }
+                // Indirect Tire Pressure Monitoring (iTPMS) Alert Banner (REQ-TRK-050 / ATT-4880, REQ-UI-2800.11)
+                TpmsAlertBannerHost(
+                    hasTopOverlay = state.showNavigationHints || cockpitStatus != null,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
             }
         } else {
         BottomSheetScaffold(
@@ -744,34 +765,27 @@ fun SensorGridScreen(
                                 })
                                 maxColNr = fieldState.colNr
                                 val effectiveWeight = if (fieldState.colWeight > 0f) fieldState.colWeight else 1.0f
-                                Box(modifier = Modifier.weight(effectiveWeight).fillMaxHeight()) {
-                                    val isSelected = selectedFieldForMove?.sensorFieldId == fieldState.sensorFieldId
-                                    SensorFieldView(
-                                        fieldState = fieldState,
-                                        modifier = Modifier.fillMaxHeight(),
-                                        screenMode = screenMode,
-                                        isSelectedForMove = isSelected,
-                                        shape = effectiveShape,
-                                        cardElevation = effectiveElevation,
-                                        border = if (isSelected) {
-                                            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-                                        } else {
-                                            effectiveBorder
-                                        },
-                                        onStartMove = { gridActions.onSelectFieldForMove(fieldState) },
-                                        onEdit = {
-                                            if (selectedFieldForMove != null) {
-                                                if (isSelected) {
-                                                    gridActions.onCancelMove()
-                                                } else {
-                                                    gridActions.onSwapFields(selectedFieldForMove.sensorFieldId, fieldState.sensorFieldId)
-                                                }
+                                key(fieldState.sensorFieldId) {
+                                    Box(modifier = Modifier.weight(effectiveWeight).fillMaxHeight()) {
+                                        val isSelected = selectedFieldForMove?.sensorFieldId == fieldState.sensorFieldId
+                                        SensorGridTileSlot(
+                                            fieldState = fieldState,
+                                            fieldStateFlowProvider = fieldStateFlowProvider,
+                                            screenMode = screenMode,
+                                            isSelectedForMove = isSelected,
+                                            shape = effectiveShape,
+                                            cardElevation = effectiveElevation,
+                                            border = if (isSelected) {
+                                                BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
                                             } else {
-                                                gridActions.onEditField(fieldState)
-                                            }
-                                        },
-                                        onDelete = { gridActions.onDeleteField(fieldState) }
-                                    )
+                                                effectiveBorder
+                                            },
+                                            gridActions = gridActions,
+                                            selectedFieldForMove = selectedFieldForMove,
+                                            modifier = Modifier.fillMaxHeight(),
+                                            onTileRecomposed = onTileRecomposed
+                                        )
+                                    }
                                 }
                             }
                             ColAdder(onClick = {
@@ -882,23 +896,19 @@ fun SensorGridScreen(
             }
         } else {
             // TRACKING & PREVIEW MODES (Top-level spatial Box overlay, independent inner sensor scroll, weighted map)
-            BoxWithConstraints(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .then(doubleTapModifier)
-                    .padding(top = paddingValues.calculateTopPadding()) // Only pad the top
-            ) {
-                val availableHeight = maxHeight
+            // Plain Box avoids BoxWithConstraints SubcomposeLayout on non-map tabs (REQ-UI-2800.13)
+            val trackingBodyModifier = Modifier
+                .fillMaxSize()
+                .then(doubleTapModifier)
+                .padding(top = paddingValues.calculateTopPadding())
+            val renderTrackingBody: @Composable BoxScope.(Dp?) -> Unit = { maxMapGridHeight ->
                 // Base Layer: Stationary Cockpit Content
-                Column(
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    // 1. The Sensor Grid (Scrollable, capped at 50% available height when map visible, or unweighted when map hidden; REQ-UI-358 / REQ-UI-409.3 / REQ-TRK-040.4)
-                    val sensorGridModifier = (if (showMap) {
+                Column(modifier = Modifier.fillMaxSize()) {
+                    val sensorGridModifier = (if (showMap && maxMapGridHeight != null) {
                         Modifier
                             .fillMaxWidth()
                             .defaultMinSize(minHeight = 48.dp)
-                            .heightIn(max = availableHeight * 0.5f)
+                            .heightIn(max = maxMapGridHeight)
                             .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
                     } else {
@@ -919,36 +929,25 @@ fun SensorGridScreen(
                         effectiveBorder = effectiveBorder,
                         effectiveSpacing = effectiveSpacing,
                         gridActions = gridActions,
+                        fieldStateFlowProvider = fieldStateFlowProvider,
+                        onTileRecomposed = onTileRecomposed,
                         modifier = sensorGridModifier
                     )
 
-                    // 2. The Map (Expanded - Isolated Recomposition Barrier, REQ-UI-326 / ATT-2944 / REQ-UI-358 / ATT-3343 / REQ-UI-2793)
                     if (showMap) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .weight(1f, fill = true) // Consumes all remaining vertical space (REQ-UI-358)
-                        ) {
+                        Box(modifier = Modifier.fillMaxWidth().weight(1f, fill = true)) {
                             TrackingMapSlot(
                                 mapStateFlow, state.mapState, currentLocationFlow, Modifier.fillMaxSize(),
-                                isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+                                isTabActive, isMapReady, savedMapCameraStateProvider, onSaveMapCameraState
                             )
                         }
                     }
 
-                    // 3. The Elevation Profile (Below the Map or anchored with canonical adaptive height when map is hidden, REQ-UI-346 / ATT-3173 / REQ-UI-355 / ATT-3199 / REQ-NAV-056)
                     // NOTE (ATT-3311 Post-Review Revert / Fence): Do NOT apply scaffold bottom padding from paddingValues
-                    // here! Material 3 BottomSheetScaffold passes static sheetPeekHeight (~174dp) in paddingValues even when
-                    // the user swipes the Live Segment / Climb sheet down to SheetValue.Hidden (skipHiddenState = false),
-                    // which creates a permanent 174dp blank whitespace below the ElevationProfile.
                     val hasBottomButton = state.showRadarLight || state.showBikeBell || state.showLapButton
                     val fabBottomClearance = if (
                         !isLandscape && hasBottomButton && screenMode != ScreenMode.CONFIGURATION
-                    ) {
-                        FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE
-                    } else {
-                        0.dp
-                    }
+                    ) FLOATING_ACTION_BUTTON_BOTTOM_CLEARANCE else 0.dp
 
                     if (state.showElevationProfile) {
                         TrackingElevationProfileSection(
@@ -958,51 +957,26 @@ fun SensorGridScreen(
                             mapStateFlow = mapStateFlow,
                             fallbackMapRoutes = state.mapRoutes,
                             currentLocationFlow = currentLocationFlow,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = fabBottomClearance)
+                            modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = fabBottomClearance)
                         )
                     }
 
                     if (state.showMmpCurve) {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = fabBottomClearance)
-                        ) {
-                            LiveMmpCurveChart(
-                                curveData = state.mmpCurveData,
-                                modifier = Modifier.fillMaxWidth()
-                            )
+                        Surface(modifier = Modifier.fillMaxWidth().padding(top = 8.dp, bottom = fabBottomClearance)) {
+                            LiveMmpCurveChart(curveData = state.mmpCurveData, modifier = Modifier.fillMaxWidth())
                         }
                     }
                 }
 
-                // Ambient Navigation Overlays floating at top of tracking tab across all views (REQ-UI-348 / ATT-3170)
-                if (state.showNavigationHints) {
-                    NavigationHintsOverlay(
-                        state = state,
-                        tuningConfig = tuningConfig,
-                        navigationState = navState,
-                        returnNavigationState = returnNavState,
-                        forkDecisionState = forkDecisionState,
-                        onDismissReturnNav = { returnNavRepo.dismissHud() },
-                        onSelectForkRoute = { routeId -> forkNavRepo.selectRouteManually(routeId) },
-                        onDismissFork = { forkNavRepo.dismissPrompt() },
-                        modifier = Modifier.align(Alignment.TopCenter)
-                    )
-                }
-
-                // Indirect Tire Pressure Monitoring (iTPMS) Alert Banner (REQ-TRK-050 / ATT-4880)
-                activeTpmsAlert?.let { alert ->
-                    TpmsAlertBanner(
-                        alert = alert,
-                        onDismiss = { WorkoutNavigationEvents.consumeTpmsAlert() },
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .padding(top = if (state.showNavigationHints || cockpitStatus != null) 72.dp else 8.dp)
-                    )
-                }
+                NavigationHintsOverlayHost(
+                    showNavigationHints = state.showNavigationHints,
+                    tuningConfig = tuningConfig,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
+                TpmsAlertBannerHost(
+                    hasTopOverlay = state.showNavigationHints || cockpitStatus != null,
+                    modifier = Modifier.align(Alignment.TopCenter)
+                )
 
                 // Bottom swipe-up gesture detector & tap-to-expand strip (REQ-UI-359 / ATT-3341)
                 if (shouldShowBottomSheet && scaffoldState.bottomSheetState.currentValue != SheetValue.Expanded) {
@@ -1021,19 +995,22 @@ fun SensorGridScreen(
                                         totalDragY += dragAmount
                                         if (totalDragY < -30f) {
                                             change.consume()
-                                            coroutineScope.launch {
-                                                scaffoldState.bottomSheetState.expand()
-                                            }
+                                            coroutineScope.launch { scaffoldState.bottomSheetState.expand() }
                                         }
                                     }
                                 )
                             }
-                            .clickable {
-                                coroutineScope.launch {
-                                    scaffoldState.bottomSheetState.expand()
-                                }
-                            }
+                            .clickable { coroutineScope.launch { scaffoldState.bottomSheetState.expand() } }
                     )
+                }
+            }
+            if (showMap) {
+                BoxWithConstraints(modifier = trackingBodyModifier) {
+                    renderTrackingBody(maxHeight * 0.5f)
+                }
+            } else {
+                Box(modifier = trackingBodyModifier) {
+                    renderTrackingBody(null)
                 }
             }
         }
@@ -1047,14 +1024,16 @@ fun SensorGridScreen(
  */
 @Composable
 private fun SensorGridContent(
-    packedRows: List<List<SensorFieldState>>,
-    trackingDividerMap: Map<Int, SectionDividerInfo>,
+    packedRows: PackedSensorRows,
+    trackingDividerMap: SectionDividerMap,
     screenMode: ScreenMode,
     effectiveShape: Shape,
     effectiveElevation: CardElevation,
     effectiveBorder: BorderStroke?,
     effectiveSpacing: Dp,
     gridActions: GridActions,
+    fieldStateFlowProvider: ((Long, SensorFieldState) -> StateFlow<SensorFieldState>)? = null,
+    onTileRecomposed: ((Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     Column(
@@ -1062,10 +1041,10 @@ private fun SensorGridContent(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = if (effectiveSpacing > 0.dp) Arrangement.spacedBy(effectiveSpacing) else Arrangement.Top
     ) {
-        packedRows.forEach { fieldsInThisRow ->
+        packedRows.rows.forEach { fieldsInThisRow ->
             val firstField = fieldsInThisRow.firstOrNull()
             if (firstField != null && firstField.rowNr > 1) {
-                val divider = trackingDividerMap[firstField.rowNr]
+                val divider = trackingDividerMap.dividers[firstField.rowNr]
                 if (divider != null) {
                     CockpitSectionDivider(
                         divider = divider,
@@ -1081,19 +1060,21 @@ private fun SensorGridContent(
             ) {
                 fieldsInThisRow.forEach { fieldState ->
                     val effectiveWeight = if (fieldState.colWeight > 0f) fieldState.colWeight else 1.0f
-                    Box(modifier = Modifier.weight(effectiveWeight).fillMaxHeight()) {
-                        SensorFieldView(
-                            fieldState = fieldState,
-                            modifier = Modifier.fillMaxHeight(),
-                            screenMode = screenMode,
-                            isSelectedForMove = false,
-                            shape = effectiveShape,
-                            cardElevation = effectiveElevation,
-                            border = effectiveBorder,
-                            onStartMove = {},
-                            onEdit = { gridActions.onEditField(fieldState) },
-                            onDelete = {}
-                        )
+                    key(fieldState.sensorFieldId) {
+                        Box(modifier = Modifier.weight(effectiveWeight).fillMaxHeight()) {
+                            SensorGridTileSlot(
+                                fieldState = fieldState,
+                                fieldStateFlowProvider = fieldStateFlowProvider,
+                                screenMode = screenMode,
+                                isSelectedForMove = false,
+                                shape = effectiveShape,
+                                cardElevation = effectiveElevation,
+                                border = effectiveBorder,
+                                gridActions = gridActions,
+                                modifier = Modifier.fillMaxHeight(),
+                                onTileRecomposed = onTileRecomposed
+                            )
+                        }
                     }
                 }
             }
@@ -1230,18 +1211,19 @@ private fun TrackingMapSlot(
     currentLocationFlow: StateFlow<LatLng?>,
     modifier: Modifier,
     isTabActive: Boolean,
+    isMapReady: Boolean = isTabActive,
     savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
     onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
 ) {
     if (mapStateFlow != null) {
         TrackingMapContainer(
             mapStateFlow, currentLocationFlow, modifier, isTabActive,
-            savedMapCameraStateProvider, onSaveMapCameraState
+            savedMapCameraStateProvider, onSaveMapCameraState, isMapReady
         )
     } else {
         TrackingMapContainer(
             fallbackMapState, currentLocationFlow, modifier, isTabActive,
-            savedMapCameraStateProvider, onSaveMapCameraState
+            savedMapCameraStateProvider, onSaveMapCameraState, isMapReady
         )
     }
 }
@@ -1256,11 +1238,18 @@ fun TrackingMapContainer(
     modifier: Modifier = Modifier,
     isTabActive: Boolean = true,
     savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
-    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null,
+    isMapReady: Boolean = isTabActive
 ) {
     val mapState by mapStateFlow.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
     TrackingMapContainer(
-        mapState, currentLocationFlow, modifier, isTabActive, savedMapCameraStateProvider, onSaveMapCameraState
+        mapState = mapState,
+        currentLocationFlow = currentLocationFlow,
+        modifier = modifier,
+        isTabActive = isTabActive,
+        savedMapCameraStateProvider = savedMapCameraStateProvider,
+        onSaveMapCameraState = onSaveMapCameraState,
+        isMapReady = isMapReady
     )
 }
 
@@ -1268,6 +1257,7 @@ fun TrackingMapContainer(
  * Isolated recomposition barrier for the live tracking map.
  * Because [mapState] is @Immutable, the Compose runtime skips this composable
  * whenever parent recompositions are driven solely by sensor grid telemetry updates (REQ-UI-326 / ATT-2944).
+ * Defers heavy map host mounting while [isMapReady] is `false` during horizontal pager swipes (`REQ-UI-2800.14`).
  */
 @Composable
 fun TrackingMapContainer(
@@ -1276,9 +1266,10 @@ fun TrackingMapContainer(
     modifier: Modifier = Modifier,
     isTabActive: Boolean = true,
     savedMapCameraStateProvider: (() -> SavedMapCameraState?)? = null,
-    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null
+    onSaveMapCameraState: ((SavedMapCameraState) -> Unit)? = null,
+    isMapReady: Boolean = isTabActive
 ) {
-    if (mapState.showMap && isTabActive) {
+    if (mapState.showMap && isTabActive && isMapReady) {
         val mapContent: MapContentScope.() -> Unit = remember(
             mapState.mapTracks,
             mapState.mapSegments,

@@ -19,6 +19,7 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import android.app.Application
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.ViewModel
@@ -91,7 +92,7 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
 import java.util.Objects
 import java.util.concurrent.ConcurrentHashMap
@@ -100,6 +101,7 @@ import java.util.concurrent.atomic.AtomicReference
 /**
  * The state for the entire tracking screen, containing a list of all sensor fields.
  */
+@Immutable
 data class TrackingScreenState(
     val showMap: Boolean = false,
     val showLiveSegments: Boolean = false,
@@ -203,6 +205,18 @@ class TrackingViewModel @JvmOverloads constructor(
     // --- The StateFlow to hold and expose the UI state ---
     private val _uiState = MutableStateFlow(TrackingScreenState())
     val uiState: StateFlow<TrackingScreenState> = _uiState.asStateFlow()
+    private val fieldStateStore = TrackingFieldStateStore()
+    val chromeState: StateFlow<TrackingScreenState> = fieldStateStore.chromeState
+    fun observeFieldState(sensorFieldId: Long, fallback: SensorFieldState): StateFlow<SensorFieldState> =
+        fieldStateStore.observeField(sensorFieldId, fallback)
+    private inline fun updateUiState(transform: (TrackingScreenState) -> TrackingScreenState) {
+        val committed = _uiState.updateAndGet { cur ->
+            val next = transform(cur)
+            if (next === cur) cur
+            else next.copy(fields = TrackingFieldStateStore.reconcileFields(cur.fields, next.fields))
+        }
+        fieldStateStore.publish(committed)
+    }
 
     // Holds the Map-specific state, decoupled from high-frequency sensor telemetry (REQ-UI-326 / ATT-2944)
     private val _mapState = MutableStateFlow(TrackingMapState())
@@ -506,9 +520,7 @@ class TrackingViewModel @JvmOverloads constructor(
                 .distinctUntilChanged()
                 .collect { config ->
                     _tuningConfig.value = config
-                    _uiState.update { current ->
-                        current.copy(tuningConfig = config)
-                    }
+                    updateUiState { it.copy(tuningConfig = config) }
                     refreshActiveZoneGaugeVisuals()
                 }
         }
@@ -581,22 +593,18 @@ class TrackingViewModel @JvmOverloads constructor(
         val sportType = banalServiceRepository.activityType.value.sportType
         val tuning = _tuningConfig.value
         val nowMs = timeProvider.currentTimeMillis()
-        _uiState.update { current ->
+        updateUiState { current ->
             val updated = TrackingSparklineResolver.refreshWPrimeFieldsForCapacityChange(
-                fields = current.fields,
-                newWPrimeKj = newWPrimeKj,
-                sportType = sportType,
-                tuningConfig = tuning,
-                nowMs = nowMs,
-                zoneTypeResolver = ::getZoneType,
-                zoneCutoffsResolver = ::resolveZoneCutoffs
+                fields = current.fields, newWPrimeKj = newWPrimeKj, sportType = sportType,
+                tuningConfig = tuning, nowMs = nowMs,
+                zoneTypeResolver = ::getZoneType, zoneCutoffsResolver = ::resolveZoneCutoffs
             )
             if (updated !== current.fields) current.copy(fields = updated) else current
         }
     }
 
     private fun markWPrimeBalFieldsStale() {
-        _uiState.update { current ->
+        updateUiState { current ->
             var changed = false
             val updatedFields = current.fields.map { field ->
                 if (field.sensorType == SensorType.W_PRIME_BAL &&
@@ -611,9 +619,7 @@ class TrackingViewModel @JvmOverloads constructor(
                             isWarning = false
                         )
                     )
-                } else {
-                    field
-                }
+                } else field
             }
             if (changed) current.copy(fields = updatedFields) else current
         }
@@ -858,25 +864,18 @@ class TrackingViewModel @JvmOverloads constructor(
                     }.flowOn(defaultDispatcher)
                 }
             }.collect { snap ->
-                _uiState.update { current ->
+                updateUiState { current ->
                     current.copy(
-                        fields = snap.fields,
-                        sectionDividers = snap.sectionDividers,
-                        tuningConfig = _tuningConfig.value,
-                        showMap = snap.showMap,
-                        showLiveSegments = snap.showLiveSegments,
-                        showElevationProfile = snap.showElevationProfile,
-                        showLiveClimbs = snap.showLiveClimbs,
-                        showNavigationHints = snap.showNavigationHints,
-                        showLapButton = snap.showLapButton,
-                        showBikeBell = snap.showBikeBell,
-                        showMmpCurve = snap.showMmpCurve,
-                        showRadarLight = snap.showRadarLight,
+                        fields = snap.fields, sectionDividers = snap.sectionDividers,
+                        tuningConfig = _tuningConfig.value, showMap = snap.showMap,
+                        showLiveSegments = snap.showLiveSegments, showElevationProfile = snap.showElevationProfile,
+                        showLiveClimbs = snap.showLiveClimbs, showNavigationHints = snap.showNavigationHints,
+                        showLapButton = snap.showLapButton, showBikeBell = snap.showBikeBell,
+                        showMmpCurve = snap.showMmpCurve, showRadarLight = snap.showRadarLight,
                         elevationProfileScope = snap.elevationProfileScope,
                         elevationProfileLookahead = snap.elevationProfileLookahead,
                         pathPoints = if (snap.showElevationProfile) current.pathPoints else emptyList(),
-                        mmpCurveData = snap.mmpCurveData,
-                        mmpReferencePoints = snap.mmpReferencePoints
+                        mmpCurveData = snap.mmpCurveData, mmpReferencePoints = snap.mmpReferencePoints
                     )
                 }
             }
@@ -905,7 +904,7 @@ class TrackingViewModel @JvmOverloads constructor(
                     if (enabled) tickFlow.filter { it > 0L } else emptyFlow()
                 }
                 .collect {
-                    _uiState.update { current ->
+                    updateUiState { current ->
                         var changed = false
                         val updatedFields = current.fields.map { field ->
                             if (field.showGraph) {
@@ -913,16 +912,9 @@ class TrackingViewModel @JvmOverloads constructor(
                                 val currentSpan = banalServiceRepository.getSparklineSpanSeconds(field.sensorFieldId)
                                 if (field.sparklineSamples != currentSamples || field.sparklineSpanSeconds != currentSpan) {
                                     changed = true
-                                    field.copy(
-                                        sparklineSamples = currentSamples,
-                                        sparklineSpanSeconds = currentSpan
-                                    )
-                                } else {
-                                    field
-                                }
-                            } else {
-                                field
-                            }
+                                    field.copy(sparklineSamples = currentSamples, sparklineSpanSeconds = currentSpan)
+                                } else field
+                            } else field
                         }
                         if (changed) current.copy(fields = updatedFields) else current
                     }
@@ -961,7 +953,7 @@ class TrackingViewModel @JvmOverloads constructor(
                         val currentActivity = banalServiceRepository.activityType.value
                         val refreshedFields = applySensorData(current.fields, latestData, currentActivity)
                         if (refreshedFields !== current.fields) {
-                            _uiState.update { it.copy(fields = refreshedFields) }
+                            updateUiState { it.copy(fields = refreshedFields) }
                         }
                     }
                 }
@@ -988,12 +980,8 @@ class TrackingViewModel @JvmOverloads constructor(
                     }
                 }
                 .collect { points ->
-                    _uiState.update { current ->
-                        if (current.pathPoints != points) {
-                            current.copy(pathPoints = points)
-                        } else {
-                            current
-                        }
+                    updateUiState { current ->
+                        if (current.pathPoints != points) current.copy(pathPoints = points) else current
                     }
                 }
         }
@@ -1221,16 +1209,9 @@ class TrackingViewModel @JvmOverloads constructor(
      */
     fun clearSparklineBuffers() {
         banalServiceRepository.clearSparklineBuffers()
-        _uiState.update { currentState ->
+        updateUiState { currentState ->
             val updatedFields = currentState.fields.map { field ->
-                if (field.showGraph) {
-                    field.copy(
-                        sparklineSamples = emptyList(),
-                        sparklineSpanSeconds = 0
-                    )
-                } else {
-                    field
-                }
+                if (field.showGraph) field.copy(sparklineSamples = emptyList(), sparklineSpanSeconds = 0) else field
             }
             currentState.copy(fields = updatedFields)
         }
@@ -1332,8 +1313,8 @@ class TrackingViewModel @JvmOverloads constructor(
         }
         zoneVisualsVersion++
         val sportType = banalServiceRepository.activityType.value.sportType
-        _uiState.update { cur ->
-            if (cur.fields.isEmpty()) return@update cur
+        updateUiState { cur ->
+            if (cur.fields.isEmpty()) return@updateUiState cur
             val updated = cur.fields.map { f ->
                 val sType = f.sensorType ?: return@map f
                 val zType = getZoneType(sType, sportType)

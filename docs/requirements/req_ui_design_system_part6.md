@@ -1,7 +1,7 @@
 # Living Requirements: UI Components & Design System (Part 6 of 6)
 
 **Document ID**: `DOC-REQ-UI-P6`  
-**Version**: 1.0.56  
+**Version**: 1.0.58  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `ui_design_system_part6`  
 **Prefixes**: `UI`, `UNT`  
 **Scope**: Jetpack Compose design system, UI components, typography, dialogs, gestures, and layout contracts.  
-**Total Requirements**: 55
+**Total Requirements**: 56
 
 ---
 
@@ -1817,6 +1817,32 @@
   3. *Root Reason for Existing Formulation*: `ClimbDetailSheet` existed earlier for `RouteOnMapScreen` and was initially reused on `MapScreenWithTrack` before `ClimbOnMapScreen` already supported `onHeaderHeightMeasured` and `useStatusBarsPadding = false`.
   4. *Preservation of Core Invariants*: Preserves `ClimbDetailSheet` for `RouteOnMapScreen` (`ClimbDetailSheetContractTest`), `LiveClimbSheet` default `Expanded` cockpit presentation (`docs/design_guidelines.md §5.8`), `MapScreenWithTrack` public signature, `Location` expansion lock (`REQ-UI-238`), `MapScreenWithTrack.kt <= 1,500` LoC, `Rule 66` zero composition-time snapshot writes, and `0` string edits.
 
+### REQ-UI-2812: Live Cockpit Standard Tab Swipe-Hint Banner Wrapping & 3-Column Sensor Tile Header Anti-Clipping (`ATT-10683`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-UI-2812`
+- **System Requirement(s)**: Derived (SW-only — Compose cockpit legibility & localization refinement of `REQ-UI-367`, `REQ-UI-181`, and `REQ-UI-2810`)
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `StopTrackingCoachmarkBanner.kt`, `SensorFieldView.kt`, `values*/strings.xml` (all 9 locales)
+- **Localization Parity**: `9-language parity (EN, DE, ES, FR, IT, JA, NL, PL, PT) for coachmark_stop_tracking_hint`
+- **Rationale**: During live tracking on the `Standard` cockpit (`1080×2424`, `~360–411 dp`, German locale), the single-row `StopTrackingCoachmarkBanner` ellipsized its hint text mid-word (`"...auf den e..."`) next to `"Steuerung anzeigen"` and `×`, while `SensorFieldView` hard-clipped `"Steigung"` to `"Steigu"` next to `"5 s Ø"` inside the asymmetric `0.9f`-weight 3-column bottom row (`ATT-10683`).
+- **Description**:
+  1. *Non-Truncated Two-Row Swipe-Hint Coachmark Banner (`REQ-UI-2812.1`)*: `StopTrackingCoachmarkBanner` SHALL arrange the leading directional icon, wrapping hint text, and `>= 48.dp` dismiss button on the primary row while placing the `>= 48.dp` control-tab action button on a dedicated trailing action row so the full hint message renders without mid-word ellipsization on `360–411 dp` viewports across all 9 supported locales.
+  2. *Concise 9-Locale Coachmark Copy (`REQ-UI-2812.2`)*: All 9 localized `coachmark_stop_tracking_hint` string resources (`EN, DE, ES, FR, IT, JA, NL, PL, PT`) SHALL convey the swipe-right / leftmost-tab pause-or-stop guidance concisely without decorative emojis so the banner remains compact and unclipped up to `130%` font scale.
+  3. *Width-Adaptive Narrow-Tile Padding & Responsive Stacked Tile Header (`REQ-UI-2812.3`)*: `SensorFieldView` SHALL tighten horizontal content padding on narrow multi-column tiles (width `< 140.dp`, preserving standard `16.dp` horizontal padding on wider 1- and 2-column tiles) and lay out the sensor label and optional averaging/filter badge side-by-side (`SpaceBetween`) when both fit at full label width or stacked vertically when horizontal space is insufficient, avoiding hard mid-word clipping on 3-column tiles such as `Steigung` + `5 s Ø`.
+  4. *Auto-Scaled Non-Clipping Sensor Label & Zero-Recomposition Preservation (`REQ-UI-2812.4`)*: `SensorFieldView` SHALL auto-scale oversized sensor labels cleanly within the single-pass layout phase (with `TextOverflow.Ellipsis` fallback instead of `TextOverflow.Clip`) without introducing `BoxWithConstraints` subcomposition or breaking `REQ-UI-2800.11`–`.14` 1-Hz recomposition skipping invariants.
+
+- **Acceptance Criteria (Given-When-Then)**:
+  • *Given* the live `Standard` cockpit on a `360–411 dp` phone width in German (and all 9 locales), *When* `StopTrackingCoachmarkBanner` is displayed, *Then* its hint text wraps cleanly with zero visual overflow or mid-word ellipsis and both `"Steuerung anzeigen"` and the dismiss `×` button remain unclipped with `>= 48.dp` touch targets.
+  • *Given* a 3-column row in `SensorGridScreen` containing `SLOPE` (`Steigung`, `colWeight = 0.9f`, `ViewSize.NORMAL`) with the `5 s Ø` averaging-window badge on `360–411 dp` phone widths, *When* rendered, *Then* `"Steigung"` and `"5 s Ø"` both render completely without hard mid-word clipping (`"Steigu"`), while 1-Hz clock/sensor ticks preserve `0` extra sibling-tile recompositions.
+
+- **Requirement Archaeology & Chesterton's Fence Audit**:
+  1. *Original Requirement ID & Target*: Refines `REQ-UI-367` (`ATT-3387`/`ATT-4456`), `REQ-UI-181`, and `REQ-UI-2810.10` targeting `StopTrackingCoachmarkBanner.kt`, `SensorFieldView.kt`, and 9-locale `strings.xml`.
+  2. *Historical Origin & Commit Trace*: `141c1241` (`ATT-3387`) constrained `StopTrackingCoachmarkBanner` to a single row with `maxLines = 2, TextOverflow.Ellipsis` and `heightIn(max = 120.dp)`; `1bf4e7ce` (`ATT-10151`) enforced `>= 48.dp` touch targets; `826f5d80` (`ATT-10681`) removed `BoxWithConstraints` subcomposition and enforced `0` sibling recompositions per 1-Hz tick.
+  3. *Root Reason for Existing Formulation*: Single-row coachmark layout assumed short English labels, and `SensorFieldView`'s fixed `16.dp` padding + single-line un-ellipsized header `Row` predated `V5.0` asymmetric 3-column `0.9f` `SLOPE` tiles with `5 s Ø` filter badges.
+  4. *Preservation of Core Invariants*: Preserves zero-jump `Alignment.TopCenter` overlay placement, `>= 48.dp` touch targets, `tonalElevation = 0.dp` AMOLED contrast, DataStore/settled auto-acknowledgement (`REQ-UI-367.1`–`.8`), standard `16.dp` padding & side-by-side headers on 1-/2-column tiles, `Row(IntrinsicSize.Min)` height accuracy, and `ATT-10681` 1-Hz zero-recomposition guarantees.
+
 ---
 
 ## 4. Legacy UI Decommissioning, Modular Architecture & System Hygiene
@@ -1908,3 +1934,5 @@
 | `1.0.54` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Added `REQ-UI-2811` (`[Planned]`, `.1`–`.3`) for PO-approved `S1` Smaragd 24dp emblem & adaptive launcher icon, cross-surface `OPEN_SOURCE` recognition (`SensorStatus`, `AppNavigationDrawer`, `ShareUtils`, `SportingJourney*`, `FirstJubileeCelebrationDialog`), Open Source `SupporterScreen` hero card + GitHub Sponsors CTA, strict Google Play Payments Policy guardrail, and 9-locale parity (`Rule 8.7`: new drawable/mipmap filenames deferred until Stage 4). |
 | `1.0.55` | 2026-12-13 | Lane 1 Author (`ATT-10384`, `--as agent1`) | `ATT-10384` | Promoted `REQ-UI-2811` (`.1`–`.3`) to `[Verified]` and grounded `ic_supporter_emblem_open_source.xml`, `ic_launcher_foreground_open_source.xml`, and `ic_launcher_open_source{,_round}.xml` (`343/343 PASS` on `:app:testDebugUnitTest`, `TranslationParityTest` 9/9 locales PASS, `ThemeColorCentralizationAuditTest` PASS, 9 Robolectric + live `emulator-5554` PNGs inspected via `read_file` with `CRASH_LOGCAT_COUNT=0`). |
 | `1.0.56` | 2026-12-16 | Lane 3 Author (`ATT-10447`, `--as agent1`) | `ATT-10447` | Wave 4 (`ATT-10447`): Restructured all 55 requirements into 4 feature capability sections + Traceability Archive, backfilled missing `- **Description**:` fields, decomposed multi-`SHALL` clauses (`Q2`), and removed `Q3`/`Q4` leakage. |
+| `1.0.57` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Added `REQ-UI-2812` (`[Planned]`, `.1`–`.4`, refining `REQ-UI-367`, `REQ-UI-181`, and `REQ-UI-2810`) for two-row non-truncated `StopTrackingCoachmarkBanner` with concise 9-locale copy and width-adaptive, responsive-stacking, auto-scaled `SensorFieldView` 3-column tile header preserving `ATT-10681` 1-Hz zero-recomposition invariants. |
+| `1.0.58` | 2026-12-18 | Lane 2 Author (`ATT-10683`, `--as agent1`) | `ATT-10683` | Promoted `REQ-UI-2812` (`.1`–`.4`) to `[Verified]` (`65/65` PASS across 9 targeted Compose/layout/recomposition/parity suites incl. `CockpitTextClippingComposeTest` `5/5`, `SensorGridRecompositionComposeTest` `6/6`, `CockpitRecompositionBoundsComposeTest` `2/2`, `StopTrackingCoachmarkTest` `9/9`, `TranslationParityTest` `12/12`; 5 compressed `Rule 8.5` PNGs visually verified via `read_file`; live `emulator-5554` `:app:installPlayDebug` verified with `CRASH_LINES=0`; SHA-256 evidence bundle in `docs/engineering/test_evidence/tickets/ATT-10683/`). |

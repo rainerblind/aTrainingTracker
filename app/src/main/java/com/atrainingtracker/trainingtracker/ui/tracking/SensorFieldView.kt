@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CardElevation
@@ -59,6 +61,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.IntrinsicMeasurable
+import androidx.compose.ui.layout.IntrinsicMeasureScope
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Measurable
+import androidx.compose.ui.layout.MeasurePolicy
+import androidx.compose.ui.layout.MeasureResult
+import androidx.compose.ui.layout.MeasureScope
+import androidx.compose.ui.node.LayoutModifierNode
+import androidx.compose.ui.node.ModifierNodeElement
+import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.graphics.RectangleShape
@@ -69,14 +81,19 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.material3.ColorScheme
 import androidx.compose.material3.Typography
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.PreviewParameter
 import androidx.compose.ui.tooling.preview.PreviewParameterProvider
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.TextUnit
+import androidx.compose.ui.unit.constrainHeight
+import androidx.compose.ui.unit.constrainWidth
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.offset
 import androidx.compose.ui.unit.sp
 import com.atrainingtracker.R
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -227,6 +244,282 @@ internal fun resolveEffectiveSparklineZoneThresholds(
     }
 }
 
+private val HRV_METRIC_TYPES: Set<SensorType> = setOf(
+    SensorType.HRV_DFA_A1,
+    SensorType.HRV_RMSSD,
+    SensorType.RR_INTERVAL,
+    SensorType.HRV_ARTIFACT_RATE,
+    SensorType.HRV_SDNN
+)
+
+private val NARROW_TILE_WIDTH_THRESHOLD: Dp = 140.dp
+private val COMPACT_TILE_HORIZONTAL_PADDING: Dp = 8.dp
+private val STANDARD_TILE_HORIZONTAL_PADDING: Dp = 16.dp
+private val TILE_VERTICAL_PADDING: Dp = 12.dp
+private val TILE_HEADER_GAP: Dp = 4.dp
+
+/**
+ * Resolves the lower font-size bound for measure-phase [TextAutoSize.StepBased] scaling on
+ * narrow multi-column sensor tile labels (`REQ-UI-2812.4`, `ATT-10683`).
+ */
+private fun resolveMinSensorLabelFontSize(viewSize: ViewSize, labelStyle: TextStyle): TextUnit {
+    val floor = when (viewSize) {
+        ViewSize.XSMALL -> 9.sp
+        ViewSize.SMALL -> 10.sp
+        ViewSize.NORMAL -> 11.sp
+        else -> 12.sp
+    }
+    return if (labelStyle.fontSize.isSp && floor.value > labelStyle.fontSize.value) {
+        labelStyle.fontSize
+    } else {
+        floor
+    }
+}
+
+/**
+ * Single-pass width-adaptive tile padding modifier (`REQ-UI-2812.3`, `ATT-10683`) without
+ * `BoxWithConstraints` subcomposition: tightens horizontal padding to `8.dp` on narrow multi-column
+ * tiles (`< 140.dp`) while preserving `16.dp` horizontal padding on wider 1- and 2-column tiles.
+ */
+private object AdaptiveSensorTilePaddingElement : ModifierNodeElement<AdaptiveSensorTilePaddingNode>() {
+    override fun create(): AdaptiveSensorTilePaddingNode = AdaptiveSensorTilePaddingNode()
+    override fun update(node: AdaptiveSensorTilePaddingNode) = Unit
+    override fun InspectorInfo.inspectableProperties() {
+        name = "adaptiveSensorTilePadding"
+    }
+    override fun equals(other: Any?): Boolean = other === this
+    override fun hashCode(): Int = System.identityHashCode(this)
+}
+
+private class AdaptiveSensorTilePaddingNode : Modifier.Node(), LayoutModifierNode {
+    private fun IntrinsicMeasureScope.resolveHorizontalPx(availableWidth: Int): Int {
+        val horizontalDp = if (
+            availableWidth != Constraints.Infinity &&
+            availableWidth < NARROW_TILE_WIDTH_THRESHOLD.roundToPx()
+        ) {
+            COMPACT_TILE_HORIZONTAL_PADDING
+        } else {
+            STANDARD_TILE_HORIZONTAL_PADDING
+        }
+        return horizontalDp.roundToPx()
+    }
+
+    override fun MeasureScope.measure(
+        measurable: Measurable,
+        constraints: Constraints
+    ): MeasureResult {
+        val hPx = resolveHorizontalPx(constraints.maxWidth)
+        val vPx = TILE_VERTICAL_PADDING.roundToPx()
+        val totalHPx = hPx + hPx
+        val totalVPx = vPx + vPx
+        val placeable = measurable.measure(constraints.offset(-totalHPx, -totalVPx))
+        val width = constraints.constrainWidth(placeable.width + totalHPx)
+        val height = constraints.constrainHeight(placeable.height + totalVPx)
+        return layout(width, height) {
+            placeable.placeRelative(hPx, vPx)
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int
+    ): Int {
+        val totalVPx = TILE_VERTICAL_PADDING.roundToPx().let { it + it }
+        val innerH = if (height == Constraints.Infinity) Constraints.Infinity else (height - totalVPx).coerceAtLeast(0)
+        val contentW = measurable.minIntrinsicWidth(innerH)
+        val standardTotalHPx = STANDARD_TILE_HORIZONTAL_PADDING.roundToPx().let { it + it }
+        val compactTotalHPx = COMPACT_TILE_HORIZONTAL_PADDING.roundToPx().let { it + it }
+        return if (contentW + standardTotalHPx < NARROW_TILE_WIDTH_THRESHOLD.roundToPx()) {
+            contentW + compactTotalHPx
+        } else {
+            contentW + standardTotalHPx
+        }
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+        measurable: IntrinsicMeasurable,
+        height: Int
+    ): Int {
+        val totalVPx = TILE_VERTICAL_PADDING.roundToPx().let { it + it }
+        val innerH = if (height == Constraints.Infinity) Constraints.Infinity else (height - totalVPx).coerceAtLeast(0)
+        val contentW = measurable.maxIntrinsicWidth(innerH)
+        val standardTotalHPx = STANDARD_TILE_HORIZONTAL_PADDING.roundToPx().let { it + it }
+        val compactTotalHPx = COMPACT_TILE_HORIZONTAL_PADDING.roundToPx().let { it + it }
+        return if (contentW + standardTotalHPx < NARROW_TILE_WIDTH_THRESHOLD.roundToPx()) {
+            contentW + compactTotalHPx
+        } else {
+            contentW + standardTotalHPx
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int
+    ): Int {
+        val totalHPx = resolveHorizontalPx(width).let { it + it }
+        val totalVPx = TILE_VERTICAL_PADDING.roundToPx().let { it + it }
+        val innerW = if (width == Constraints.Infinity) Constraints.Infinity else (width - totalHPx).coerceAtLeast(0)
+        return measurable.minIntrinsicHeight(innerW) + totalVPx
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurable: IntrinsicMeasurable,
+        width: Int
+    ): Int {
+        val totalHPx = resolveHorizontalPx(width).let { it + it }
+        val totalVPx = TILE_VERTICAL_PADDING.roundToPx().let { it + it }
+        val innerW = if (width == Constraints.Infinity) Constraints.Infinity else (width - totalHPx).coerceAtLeast(0)
+        return measurable.maxIntrinsicHeight(innerW) + totalVPx
+    }
+}
+
+/**
+ * Single-pass responsive header layout for [SensorFieldView] (`REQ-UI-2812.3`, `ATT-10683`).
+ * Places label and filter badge side-by-side (`SpaceBetween`) whenever both fit at full label width;
+ * otherwise stacks the filter badge cleanly directly underneath the label so narrow 3-column tiles
+ * (e.g. German `Steigung` + `5 s Ø`) never hard-clip mid-word. Implements all four intrinsic
+ * queries for exact `Row(Modifier.height(IntrinsicSize.Min))` sizing with zero subcomposition.
+ */
+private val SensorTileHeaderMeasurePolicy = object : MeasurePolicy {
+    override fun MeasureScope.measure(
+        measurables: List<Measurable>,
+        constraints: Constraints
+    ): MeasureResult {
+        val childConstraints = constraints.copy(minWidth = 0, minHeight = 0)
+        return when {
+            measurables.isEmpty() -> layout(constraints.minWidth, constraints.minHeight) {}
+            measurables.size == 1 -> {
+                val labelPlaceable = measurables[0].measure(childConstraints)
+                val width = constraints.constrainWidth(
+                    if (constraints.hasBoundedWidth) constraints.maxWidth else labelPlaceable.width
+                )
+                layout(width, constraints.constrainHeight(labelPlaceable.height)) {
+                    labelPlaceable.placeRelative(0, 0)
+                }
+            }
+            else -> measureHeaderPair(measurables[0], measurables[1], constraints, childConstraints)
+        }
+    }
+
+    private fun MeasureScope.measureHeaderPair(
+        labelMeasurable: Measurable,
+        filterMeasurable: Measurable,
+        constraints: Constraints,
+        childConstraints: Constraints
+    ): MeasureResult {
+        val gapPx = TILE_HEADER_GAP.roundToPx()
+        val maxW = constraints.maxWidth
+        val labelNaturalW = labelMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val filterNaturalW = filterMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val fitsSingleLine = maxW == Constraints.Infinity || (labelNaturalW + gapPx + filterNaturalW <= maxW)
+
+        return if (fitsSingleLine) {
+            val filterPlaceable = filterMeasurable.measure(childConstraints)
+            val labelMaxW = if (maxW == Constraints.Infinity) {
+                Constraints.Infinity
+            } else {
+                (maxW - filterPlaceable.width - gapPx).coerceAtLeast(0)
+            }
+            val labelPlaceable = labelMeasurable.measure(childConstraints.copy(maxWidth = labelMaxW))
+            val width = constraints.constrainWidth(
+                if (maxW == Constraints.Infinity) {
+                    labelPlaceable.width + gapPx + filterPlaceable.width
+                } else {
+                    maxW
+                }
+            )
+            val height = constraints.constrainHeight(maxOf(labelPlaceable.height, filterPlaceable.height))
+            layout(width, height) {
+                labelPlaceable.placeRelative(0, 0)
+                filterPlaceable.placeRelative((width - filterPlaceable.width).coerceAtLeast(0), 0)
+            }
+        } else {
+            val labelPlaceable = labelMeasurable.measure(childConstraints)
+            val filterPlaceable = filterMeasurable.measure(childConstraints)
+            val width = constraints.constrainWidth(
+                if (maxW == Constraints.Infinity) {
+                    maxOf(labelPlaceable.width, filterPlaceable.width)
+                } else {
+                    maxW
+                }
+            )
+            val height = constraints.constrainHeight(labelPlaceable.height + filterPlaceable.height)
+            layout(width, height) {
+                labelPlaceable.placeRelative(0, 0)
+                filterPlaceable.placeRelative(0, labelPlaceable.height)
+            }
+        }
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicWidth(
+        measurables: List<IntrinsicMeasurable>,
+        height: Int
+    ): Int = when {
+        measurables.isEmpty() -> 0
+        measurables.size == 1 -> measurables[0].minIntrinsicWidth(height)
+        else -> maxOf(measurables[0].minIntrinsicWidth(height), measurables[1].minIntrinsicWidth(height))
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicWidth(
+        measurables: List<IntrinsicMeasurable>,
+        height: Int
+    ): Int = when {
+        measurables.isEmpty() -> 0
+        measurables.size == 1 -> measurables[0].maxIntrinsicWidth(height)
+        else -> measurables[0].maxIntrinsicWidth(height) +
+            TILE_HEADER_GAP.roundToPx() +
+            measurables[1].maxIntrinsicWidth(height)
+    }
+
+    override fun IntrinsicMeasureScope.minIntrinsicHeight(
+        measurables: List<IntrinsicMeasurable>,
+        width: Int
+    ): Int = when {
+        measurables.isEmpty() -> 0
+        measurables.size == 1 -> measurables[0].minIntrinsicHeight(width)
+        else -> {
+            val gapPx = TILE_HEADER_GAP.roundToPx()
+            val labelW = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
+            val filterW = measurables[1].maxIntrinsicWidth(Constraints.Infinity)
+            if (width == Constraints.Infinity || labelW + gapPx + filterW <= width) {
+                maxOf(measurables[0].minIntrinsicHeight(width), measurables[1].minIntrinsicHeight(width))
+            } else {
+                measurables[0].minIntrinsicHeight(width) + measurables[1].minIntrinsicHeight(width)
+            }
+        }
+    }
+
+    override fun IntrinsicMeasureScope.maxIntrinsicHeight(
+        measurables: List<IntrinsicMeasurable>,
+        width: Int
+    ): Int = when {
+        measurables.isEmpty() -> 0
+        measurables.size == 1 -> measurables[0].maxIntrinsicHeight(width)
+        else -> {
+            val gapPx = TILE_HEADER_GAP.roundToPx()
+            val labelW = measurables[0].maxIntrinsicWidth(Constraints.Infinity)
+            val filterW = measurables[1].maxIntrinsicWidth(Constraints.Infinity)
+            if (width == Constraints.Infinity || labelW + gapPx + filterW <= width) {
+                maxOf(measurables[0].maxIntrinsicHeight(width), measurables[1].maxIntrinsicHeight(width))
+            } else {
+                measurables[0].maxIntrinsicHeight(width) + measurables[1].maxIntrinsicHeight(width)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SensorTileHeader(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        content = content,
+        modifier = modifier,
+        measurePolicy = SensorTileHeaderMeasurePolicy
+    )
+}
+
 /**
  * A Composable that displays a single sensor field.
  * It is a "dumb" component that simply renders the FieldState it's given.
@@ -262,13 +555,17 @@ fun SensorFieldView(
     }
 
     val cockpitTypography = LocalCockpitTypography.current
-    // Determine text styles based on the size parameter and configured cockpit typography.
-    val baseValueStyle = getSensorValueTextStyle(
-        viewSize = fieldState.viewSize,
-        typography = MaterialTheme.typography,
-        fontFamily = cockpitTypography.resolvedFontFamily,
-        fontWeight = cockpitTypography.weight.asFontWeight()
-    )
+    val typography = MaterialTheme.typography
+    val colorScheme = MaterialTheme.colorScheme
+    // Determine text styles based on size and cockpit typography (remembered per viewSize/typography).
+    val baseValueStyle = remember(fieldState.viewSize, typography, cockpitTypography) {
+        getSensorValueTextStyle(
+            viewSize = fieldState.viewSize,
+            typography = typography,
+            fontFamily = cockpitTypography.resolvedFontFamily,
+            fontWeight = cockpitTypography.weight.asFontWeight()
+        )
+    }
     val valueStyle = remember(baseValueStyle, screenMode, fieldState.value.length) {
         if (screenMode == ScreenMode.CONFIGURATION && fieldState.value.length >= 6) {
             val scaleFactor = when {
@@ -281,42 +578,52 @@ fun SensorFieldView(
             baseValueStyle
         }
     }
-    val unitStyle = getSensorUnitTextStyle(
-        viewSize = fieldState.viewSize,
-        typography = MaterialTheme.typography,
-        fontFamily = cockpitTypography.resolvedFontFamily
-    )
-    val labelStyle = when (fieldState.viewSize) {
-        ViewSize.XSMALL -> MaterialTheme.typography.bodySmall
-        ViewSize.SMALL -> MaterialTheme.typography.bodyMedium
-        ViewSize.NORMAL -> MaterialTheme.typography.titleMedium
-        ViewSize.LARGE -> MaterialTheme.typography.titleLarge
-        ViewSize.XLARGE -> MaterialTheme.typography.headlineSmall
-        ViewSize.HUGE -> MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
-        ViewSize.XHUGE -> MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp)
-        ViewSize.XXHUGE -> MaterialTheme.typography.headlineMedium.copy(fontSize = 36.sp)
-        ViewSize.XXXHUGE -> MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp)
+    val unitStyle = remember(fieldState.viewSize, typography, cockpitTypography) {
+        getSensorUnitTextStyle(
+            viewSize = fieldState.viewSize,
+            typography = typography,
+            fontFamily = cockpitTypography.resolvedFontFamily
+        )
     }
-    val filterStyle = when (fieldState.viewSize) {
-        ViewSize.XSMALL -> MaterialTheme.typography.labelSmall
-        ViewSize.SMALL -> MaterialTheme.typography.bodySmall
-        ViewSize.NORMAL -> MaterialTheme.typography.bodySmall
-        ViewSize.LARGE -> MaterialTheme.typography.bodyMedium
-        ViewSize.XLARGE -> MaterialTheme.typography.bodyLarge
-        ViewSize.HUGE -> MaterialTheme.typography.bodyLarge
-        ViewSize.XHUGE -> MaterialTheme.typography.titleMedium
-        ViewSize.XXHUGE -> MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
-        ViewSize.XXXHUGE -> MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp)
+    val labelStyle = remember(fieldState.viewSize, typography) {
+        when (fieldState.viewSize) {
+            ViewSize.XSMALL -> typography.bodySmall
+            ViewSize.SMALL -> typography.bodyMedium
+            ViewSize.NORMAL -> typography.titleMedium
+            ViewSize.LARGE -> typography.titleLarge
+            ViewSize.XLARGE -> typography.headlineSmall
+            ViewSize.HUGE -> typography.headlineSmall.copy(fontSize = 28.sp)
+            ViewSize.XHUGE -> typography.headlineMedium.copy(fontSize = 32.sp)
+            ViewSize.XXHUGE -> typography.headlineMedium.copy(fontSize = 36.sp)
+            ViewSize.XXXHUGE -> typography.headlineLarge.copy(fontSize = 40.sp)
+        }
+    }
+    val filterStyle = remember(fieldState.viewSize, typography) {
+        when (fieldState.viewSize) {
+            ViewSize.XSMALL -> typography.labelSmall
+            ViewSize.SMALL -> typography.bodySmall
+            ViewSize.NORMAL -> typography.bodySmall
+            ViewSize.LARGE -> typography.bodyMedium
+            ViewSize.XLARGE -> typography.bodyLarge
+            ViewSize.HUGE -> typography.bodyLarge
+            ViewSize.XHUGE -> typography.titleMedium
+            ViewSize.XXHUGE -> typography.titleMedium.copy(fontSize = 18.sp)
+            ViewSize.XXXHUGE -> typography.titleLarge.copy(fontSize = 22.sp)
+        }
+    }
+
+    val labelAutoSize = remember(fieldState.viewSize, labelStyle) {
+        val maxSize = if (labelStyle.fontSize.isSp) labelStyle.fontSize else 14.sp
+        val minSize = resolveMinSensorLabelFontSize(fieldState.viewSize, labelStyle)
+        TextAutoSize.StepBased(
+            minFontSize = minSize,
+            maxFontSize = maxSize,
+            stepSize = 0.5.sp
+        )
     }
 
     var showHrvInfoSheet by remember { mutableStateOf(false) }
-    val isHrvMetric = fieldState.sensorType in listOf(
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_DFA_A1,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_RMSSD,
-        com.atrainingtracker.banalservice.sensor.SensorType.RR_INTERVAL,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_ARTIFACT_RATE,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_SDNN
-    )
+    val isHrvMetric = fieldState.sensorType != null && fieldState.sensorType in HRV_METRIC_TYPES
 
     Card(
         modifier = modifier
@@ -365,33 +672,30 @@ fun SensorFieldView(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxHeight()
-                    .padding(horizontal = 16.dp, vertical = 12.dp)
+                    .then(AdaptiveSensorTilePaddingElement)
             ) {
-                // Top row for Label and Filter information
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.Top
-                ) {
-                    // Label on the top-left
-                    Text(
+                // Top header for Label and Filter information (REQ-UI-2812.3, REQ-UI-2812.4)
+                val headerTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                SensorTileHeader(modifier = Modifier.fillMaxWidth()) {
+                    BasicText(
                         text = fieldState.label,
                         style = labelStyle,
+                        color = { headerTextColor },
                         maxLines = 1,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.weight(1f, fill = false)
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        autoSize = labelAutoSize,
+                        modifier = Modifier.testTag("sensor_field_label_${fieldState.sensorFieldId}")
                     )
                     if (fieldState.filterDescription.isNotEmpty()) {
-                        Spacer(modifier = Modifier.width(4.dp))
-                        // Filter info on the top-right
                         Text(
                             text = fieldState.filterDescription,
                             style = filterStyle,
                             fontStyle = FontStyle.Italic,
-                            textAlign = TextAlign.End,
                             maxLines = 1,
-                            softWrap = false,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            overflow = TextOverflow.Ellipsis,
+                            color = headerTextColor,
+                            modifier = Modifier.testTag("sensor_field_filter_${fieldState.sensorFieldId}")
                         )
                     }
                 }
@@ -505,13 +809,26 @@ fun SensorFieldView(
                     if (fieldState.showGraph) {
                         Spacer(modifier = Modifier.height(4.dp))
                         val context = LocalContext.current
-                        val sparklineLineColor = resolveSparklineLineColor(
-                            graphColor = fieldState.graphColor,
-                            zoneColor = fieldState.zoneColor,
-                            sensorType = fieldState.sensorType,
-                            colorScheme = MaterialTheme.colorScheme,
-                            context = context
-                        )
+                        val dynamicZoneColorKey = if (fieldState.graphColor == "DYNAMIC_ZONE") {
+                            fieldState.zoneColor
+                        } else {
+                            Color.Unspecified
+                        }
+                        val sparklineLineColor = remember(
+                            fieldState.graphColor,
+                            dynamicZoneColorKey,
+                            fieldState.sensorType,
+                            colorScheme,
+                            context
+                        ) {
+                            resolveSparklineLineColor(
+                                graphColor = fieldState.graphColor,
+                                zoneColor = fieldState.zoneColor,
+                                sensorType = fieldState.sensorType,
+                                colorScheme = colorScheme,
+                                context = context
+                            )
+                        }
                         val hasLiveSamples = fieldState.sparklineSamples.isNotEmpty()
                         val effectiveSamples = resolveSparklineEffectiveSamples(fieldState.sparklineSamples)
                         val effectiveSpanSeconds = resolveSparklineEffectiveSpanSeconds(

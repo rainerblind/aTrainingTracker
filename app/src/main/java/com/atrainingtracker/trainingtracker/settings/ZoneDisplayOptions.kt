@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.settings
 
+import androidx.compose.runtime.Immutable
 import java.io.Serializable
 
 /**
@@ -30,6 +31,7 @@ import java.io.Serializable
  * @property showGauge Whether to render a horizontal training zone gauge bar in the sensor tile (REQ-UI-376).
  * @property showThresholdMarkers Whether to overlay configured & Expert-enabled physiological threshold markers on the zone gauge bar (REQ-SET-137).
  */
+@Immutable
 data class ZoneDisplayOptions(
     val showBackground: Boolean = true,
     val showLeftBar: Boolean = true,

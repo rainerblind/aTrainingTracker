@@ -33,7 +33,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -94,7 +93,7 @@ fun WPrimeBatteryGaugeBar(
     val isStale = state.isStale || state.batteryFraction == null
     val trackAlpha = if (isStale) 0.35f else 1.0f
 
-    val animatedFraction by animateFloatAsState(
+    val animatedFractionState = animateFloatAsState(
         targetValue = if (isStale) 0f else state.batteryFraction,
         animationSpec = tween(durationMillis = 300, easing = FastOutSlowInEasing),
         label = "wPrimeBatteryFill"
@@ -143,7 +142,8 @@ fun WPrimeBatteryGaugeBar(
                     style = Fill
                 )
 
-                // 2. Draw animated fill inside capsule body, constrained by endPadding
+                // 2. Draw animated fill inside capsule body (read in draw phase, REQ-UI-2800.13)
+                val animatedFraction = animatedFractionState.value
                 if (animatedFraction > 0f) {
                     val maxFillWidth = (bodyWidth - (strokeWidthPx * 2) - endPaddingPx).coerceAtLeast(0f)
                     val currentFillWidth = maxFillWidth * animatedFraction

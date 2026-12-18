@@ -93,6 +93,7 @@ class RadarWindowAggregator(
     private var latchedPassingDistanceTimestampMs: Long = 0L
     private var latchedPassApproachSpeed: Double = 0.0
     private var latchedPassApproachSpeedTimestampMs: Long = 0L
+    private var isTrackingPaused: Boolean = false
 
     var hasReceivedData: Boolean = false
         private set
@@ -106,9 +107,27 @@ class RadarWindowAggregator(
             cumulativeVehicleCount = 0; cumulativeLargeVehicleCount = 0
             latchedPassingDistance = null; latchedPassingDistanceTimestampMs = 0L
             latchedPassApproachSpeed = 0.0; latchedPassApproachSpeedTimestampMs = 0L
+            isTrackingPaused = false
             hasReceivedData = false
         }
     }
+
+    /**
+     * Gates cumulative pass counts & passing-clearance latching while tracking is paused or auto-paused
+     * (`REQ-CON-030.4.6`).
+     */
+    fun setPaused(paused: Boolean) {
+        synchronized(lock) {
+            if (isTrackingPaused == paused) return
+            val wasPaused = isTrackingPaused
+            isTrackingPaused = paused
+            latchedPassingDistance = null; latchedPassingDistanceTimestampMs = 0L
+            latchedPassApproachSpeed = 0.0; latchedPassApproachSpeedTimestampMs = 0L
+            if (wasPaused && !paused) activeTargetInfo.clear()
+        }
+    }
+
+    fun isPaused(): Boolean = synchronized(lock) { isTrackingPaused }
 
     /** Consumes an incoming high-rate radar target frame (4–8 Hz). */
     @JvmOverloads
@@ -341,12 +360,16 @@ class RadarWindowAggregator(
         }
     }
 
+    private fun qualifiesForPass(info: TrackedTargetInfo): Boolean =
+        !isTrackingPaused &&
+            info.frameCount >= MIN_PASS_TRACK_FRAMES &&
+            (info.firstRangeMeters - info.lastRangeMeters) >= MIN_NET_APPROACH_METERS &&
+            info.lastConfirmedSpeedMps >= MIN_PASS_CLOSING_SPEED_MPS &&
+            info.lastRangeMeters <= PASSING_THRESHOLD_METERS &&
+            !isSuppressedByRiderTurn(info)
+
     private fun evaluateAndCompletePassLocked(info: TrackedTargetInfo, nowMs: Long) {
-        val hasClosingTrack = info.frameCount >= MIN_PASS_TRACK_FRAMES &&
-            (info.firstRangeMeters - info.lastRangeMeters) >= MIN_NET_APPROACH_METERS
-        val exitedClose = info.lastConfirmedSpeedMps >= MIN_PASS_CLOSING_SPEED_MPS &&
-            info.lastRangeMeters <= PASSING_THRESHOLD_METERS
-        if (!hasClosingTrack || !exitedClose || isSuppressedByRiderTurn(info)) return
+        if (!qualifiesForPass(info)) return
 
         cumulativeVehicleCount++
         if (isConfirmedLargeVehicle(info)) cumulativeLargeVehicleCount++
@@ -372,7 +395,7 @@ class RadarWindowAggregator(
             turn.absSustainedYawRateRadPs >= TURN_GUARD_MIN_YAW_RATE_RADPS
         if (!isSharpTurn) return false
         val absLat = info.lastLateralOffsetMeters?.let { abs(it) } ?: 0.0f
-        val isWideEdgeExit = info.lastRangeMeters > TURN_GUARD_LATERAL_EDGE_RANGE_METERS &&
+        val isWideEdgeExit = info.lastRangeMeters >= TURN_GUARD_LATERAL_EDGE_RANGE_METERS &&
             absLat > TURN_GUARD_LATERAL_EDGE_OFFSET_METERS
         return info.lastRangeMeters > TURN_GUARD_CLOSE_BYPASS_RANGE_METERS || isWideEdgeExit
     }

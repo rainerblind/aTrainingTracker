@@ -42,6 +42,7 @@ import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -119,6 +120,7 @@ data class MmpBreakthroughInfo(
  * @property instantaneousPower Current 1-second cycling power in Watts.
  * @property referencePoints Historical personal record benchmarks in Watts (e.g. 5s -> 650W, 60s -> 420W).
  */
+@Immutable
 data class LiveMmpCurveData(
     val rollingMeans: Map<Int, Double> = emptyMap(),
     val peakPowers: Map<Int, Double> = emptyMap(),

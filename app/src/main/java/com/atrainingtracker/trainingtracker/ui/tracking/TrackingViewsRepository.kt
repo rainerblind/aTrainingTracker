@@ -22,6 +22,7 @@ import android.content.Context
 import android.content.Intent
 import android.database.Cursor
 import android.util.Log
+import androidx.compose.runtime.Immutable
 import com.atrainingtracker.banalservice.ActivityType
 import com.atrainingtracker.banalservice.BSportType
 import com.atrainingtracker.banalservice.database.DevicesDatabaseManager
@@ -50,6 +51,7 @@ enum class ElevationProfileScope(val dbValue: Int) {
     }
 }
 
+@Immutable
 data class TrackingViewInfo(
     val tabViewId: Long,
     val name: String,
@@ -69,6 +71,7 @@ data class TrackingViewInfo(
 /**
  * Data class representing a horizontal section divider configuration for Cockpit rows (REQ-UI-411).
  */
+@Immutable
 data class SectionDividerInfo(
     val id: Long = 0,
     val viewId: Long,
