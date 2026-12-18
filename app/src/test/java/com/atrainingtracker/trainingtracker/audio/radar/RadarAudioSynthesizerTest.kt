@@ -180,39 +180,83 @@ class RadarAudioSynthesizerTest {
 
     @Test
     @Tst("TST-TRK-063.2")
-    fun createAndValidateStaticTrack_uninitializedWriteFailureOrThrow_releasesHandleAndDegradesSafely_tstTrk063_2() {
+    fun createAndValidateStaticTrack_aospModeStaticLifecycleAndFailureCleanup_tstTrk063_2() {
         val pcm = RadarAudioSynthesizer.synthesizeLaneChangeTickPcm()
         val synthesizer = RadarAudioSynthesizer(audioTrackFactory = { null })
 
-        // 1. STATE_UNINITIALIZED -> releases native handle immediately, never calls write(), returns null
+        // 1. Authentic AOSP MODE_STATIC lifecycle: STATE_NO_STATIC_DATA -> write(full) -> STATE_INITIALIZED
+        val aospTrack = mockk<AudioTrack>(relaxed = true)
+        var aospState = AudioTrack.STATE_NO_STATIC_DATA
+        every { aospTrack.state } answers { aospState }
+        every { aospTrack.write(pcm, 0, pcm.size) } answers {
+            aospState = AudioTrack.STATE_INITIALIZED
+            pcm.size
+        }
+        assertSame(aospTrack, synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> aospTrack })
+        verifyOrder {
+            aospTrack.state
+            aospTrack.write(pcm, 0, pcm.size)
+            aospTrack.state
+        }
+        verify(exactly = 0) { aospTrack.release() }
+
+        // 2. Pre-write STATE_INITIALIZED + full write -> accepted without releasing
+        val preInitializedTrack = mockk<AudioTrack>(relaxed = true)
+        every { preInitializedTrack.state } returns AudioTrack.STATE_INITIALIZED
+        every { preInitializedTrack.write(pcm, 0, pcm.size) } returns pcm.size
+        assertSame(preInitializedTrack, synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> preInitializedTrack })
+        verify(exactly = 0) { preInitializedTrack.release() }
+
+        // 3. Pre-write STATE_UNINITIALIZED -> releases native handle immediately, never calls write(), returns null
         val uninitializedTrack = mockk<AudioTrack>(relaxed = true)
         every { uninitializedTrack.state } returns AudioTrack.STATE_UNINITIALIZED
         assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> uninitializedTrack })
         verify(exactly = 1) { uninitializedTrack.release() }
         verify(exactly = 0) { uninitializedTrack.write(any<ByteArray>(), any(), any()) }
 
-        // 2. Negative write() error code -> releases native handle and returns null
+        // 4. Unexpected pre-write state -> releases native handle immediately, never calls write(), returns null
+        val unexpectedStateTrack = mockk<AudioTrack>(relaxed = true)
+        every { unexpectedStateTrack.state } returns 99
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> unexpectedStateTrack })
+        verify(exactly = 1) { unexpectedStateTrack.release() }
+        verify(exactly = 0) { unexpectedStateTrack.write(any<ByteArray>(), any(), any()) }
+
+        // 5. Empty PCM buffer -> releases native handle immediately, never calls write(), returns null
+        val emptyPcmTrack = mockk<AudioTrack>(relaxed = true)
+        every { emptyPcmTrack.state } returns AudioTrack.STATE_NO_STATIC_DATA
+        assertNull(synthesizer.createAndValidateStaticTrack(ByteArray(0)) { _, _, _ -> emptyPcmTrack })
+        verify(exactly = 1) { emptyPcmTrack.release() }
+        verify(exactly = 0) { emptyPcmTrack.write(any<ByteArray>(), any(), any()) }
+
+        // 6. Negative write() error code from STATE_NO_STATIC_DATA -> releases native handle once and returns null
         val writeFailedTrack = mockk<AudioTrack>(relaxed = true)
-        every { writeFailedTrack.state } returns AudioTrack.STATE_INITIALIZED
-        every { writeFailedTrack.write(any<ByteArray>(), any(), any()) } returns AudioTrack.ERROR_INVALID_OPERATION
+        every { writeFailedTrack.state } returns AudioTrack.STATE_NO_STATIC_DATA
+        every { writeFailedTrack.write(pcm, 0, pcm.size) } returns AudioTrack.ERROR_INVALID_OPERATION
         assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> writeFailedTrack })
         verify(exactly = 1) { writeFailedTrack.release() }
 
-        // 3. write() throws exception -> catch block still releases native handle and returns null
+        // 7. Partial / zero write() from STATE_NO_STATIC_DATA -> releases native handle once and returns null
+        val partialWriteTrack = mockk<AudioTrack>(relaxed = true)
+        every { partialWriteTrack.state } returns AudioTrack.STATE_NO_STATIC_DATA
+        every { partialWriteTrack.write(pcm, 0, pcm.size) } returns pcm.size / 2
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> partialWriteTrack })
+        verify(exactly = 1) { partialWriteTrack.release() }
+
+        // 8. Post-write state fails to reach STATE_INITIALIZED -> releases native handle once and returns null
+        val stuckNoDataTrack = mockk<AudioTrack>(relaxed = true)
+        every { stuckNoDataTrack.state } returns AudioTrack.STATE_NO_STATIC_DATA
+        every { stuckNoDataTrack.write(pcm, 0, pcm.size) } returns pcm.size
+        assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> stuckNoDataTrack })
+        verify(exactly = 1) { stuckNoDataTrack.release() }
+
+        // 9. write() throws RuntimeException -> single release() (zero double-release) and returns null
         val throwingTrack = mockk<AudioTrack>(relaxed = true)
-        every { throwingTrack.state } returns AudioTrack.STATE_INITIALIZED
-        every { throwingTrack.write(any<ByteArray>(), any(), any()) } throws IllegalStateException("dead audio server")
+        every { throwingTrack.state } returns AudioTrack.STATE_NO_STATIC_DATA
+        every { throwingTrack.write(pcm, 0, pcm.size) } throws IllegalStateException("dead audio server")
         assertNull(synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> throwingTrack })
         verify(exactly = 1) { throwingTrack.release() }
 
-        // 4. STATE_INITIALIZED + non-negative write -> returns track without releasing
-        val validTrack = mockk<AudioTrack>(relaxed = true)
-        every { validTrack.state } returns AudioTrack.STATE_INITIALIZED
-        every { validTrack.write(any<ByteArray>(), any(), any()) } returns pcm.size
-        assertSame(validTrack, synthesizer.createAndValidateStaticTrack(pcm) { _, _, _ -> validTrack })
-        verify(exactly = 0) { validTrack.release() }
-
-        // 5. Null tracks degrade safely without crashing
+        // 10. Null tracks degrade safely without crashing
         synthesizer.playApproach()
         synthesizer.playFastThreat()
         synthesizer.playAllClear()
@@ -220,14 +264,14 @@ class RadarAudioSynthesizerTest {
         synthesizer.playLaneChangeTick()
         synthesizer.close()
 
-        // 6. Non-finite volume/gain/pitch inputs are guarded before AudioTrack setters
+        // 11. Non-finite volume/gain/pitch inputs are guarded before AudioTrack setters
         val mockTrack = mockk<AudioTrack>(relaxed = true)
         val guardedSynth = RadarAudioSynthesizer(audioTrackFactory = { mockTrack })
         guardedSynth.playApproach(Float.NaN, RadarAudioRoute.SYSTEM_DEFAULT, Float.NaN, Float.POSITIVE_INFINITY, Float.NaN)
         verify { mockTrack.setVolume(match { it.isFinite() && it in 0.0f..1.0f }) }
         guardedSynth.close()
 
-        // 7. No Context field retained on RadarAudioSynthesizer (prevents Activity leaks)
+        // 12. No Context field retained on RadarAudioSynthesizer (prevents Activity leaks)
         assertFalse(
             "RadarAudioSynthesizer must not store a Context field",
             RadarAudioSynthesizer::class.java.declaredFields.any { android.content.Context::class.java.isAssignableFrom(it.type) }

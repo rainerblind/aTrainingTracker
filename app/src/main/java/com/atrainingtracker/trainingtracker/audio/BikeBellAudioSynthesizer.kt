@@ -483,23 +483,7 @@ class BikeBellAudioSynthesizer(
     }
 
     private fun validateLoadedStaticTrack(track: AudioTrack, pcmData: ByteArray): AudioTrack? {
-        val valid = if (track.state != AudioTrack.STATE_INITIALIZED) {
-            Log.w(TAG, "AudioTrack entered STATE_UNINITIALIZED; releasing handle")
-            false
-        } else {
-            val written = track.write(pcmData, 0, pcmData.size)
-            if (written < 0) {
-                Log.w(TAG, "AudioTrack.write failed with code $written; releasing handle")
-                false
-            } else {
-                true
-            }
-        }
-        if (!valid) {
-            runCatching { track.release() }
-            return null
-        }
-        return track
+        return StaticAudioTrackValidator.validateAndLoad(track, pcmData, TAG)
     }
 
     private fun instantiateStaticTrack(
