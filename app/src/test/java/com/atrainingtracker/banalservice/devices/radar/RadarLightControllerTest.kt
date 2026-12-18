@@ -1684,4 +1684,126 @@ class RadarLightControllerTest {
             dispatchedModes.any { it != RadarLightMode.OFF }
         )
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-078.2")
+    fun testManualOffPersistsAcrossParkedUnsolicitedSolidWithoutRearmingThreatFlash_tstCon078_2() {
+        RadarLightController.reset()
+        val dispatchedModes = mutableListOf<RadarLightMode>()
+        val threatFlashCalls = mutableListOf<Boolean>()
+        val mockDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+        every { mockDevice.supportsHardwareThreatFlash() } returns true
+        every { mockDevice.setLightMode(any()) } answers { dispatchedModes.add(firstArg()); true }
+        every { mockDevice.setHardwareThreatFlashEnabled(any()) } answers { threatFlashCalls.add(firstArg()); true }
+
+        // 1. Bakery scenario: user cycles to manual OFF while auto-paused (inOff=false, inFixed=true)
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false, hasHardwareBrakeSensor = true)
+        RadarLightController.onWorkoutStarted(context = null, isCycling = true)
+        RadarLightController.setManualLightMode(RadarLightMode.DAY_FLASH, persist = false)
+        dispatchedModes.clear()
+        threatFlashCalls.clear()
+
+        val stepOff = RadarLightController.cycleNextMode()
+        assertEquals(RadarLightMode.OFF, stepOff.mode)
+        assertFalse(stepOff.isAuto)
+        RadarLightController.onWorkoutPaused()
+
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertFalse(RadarLightController.effectiveHardwareThreatFlash)
+        assertEquals(listOf(false), threatFlashCalls)
+        threatFlashCalls.clear()
+
+        // Unsolicited SOLID notification arrives while parked -> MUST be suppressed, keeping OFF & threatFlash=false (0 re-arm writes)
+        assertFalse(RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID))
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertEquals(RadarLightMode.OFF, RadarStateRepository.lightState.value.lightMode)
+        assertFalse(RadarLightController.effectiveHardwareThreatFlash)
+        assertTrue("Suppressed unsolicited SOLID must dispatch 0 hardware threat-flash writes", threatFlashCalls.isEmpty())
+        verify(atLeast = 1) {
+            android.util.Log.i("RadarLightController", match<String> { it.contains("Ignoring unsolicited hardware light mode SOLID") })
+        }
+
+        // 2. Mid-ride BLE disconnect + reconnect preserves manual OFF override & continues blocking unsolicited SOLID
+        RadarLightController.unregisterRadarDevice(mockDevice)
+        assertTrue("unregisterRadarDevice must preserve manual OFF override intent", RadarLightController.isManualOffOverrideActive)
+        threatFlashCalls.clear()
+        RadarLightController.registerRadarDevice(mockDevice, lightSupported = true, isStvzo = false, hasHardwareBrakeSensor = true)
+        assertEquals(listOf(false), threatFlashCalls)
+        threatFlashCalls.clear()
+        assertFalse(RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID))
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertTrue(threatFlashCalls.isEmpty())
+
+        // Rider's first tap after bakery stop MUST step OFF -> AUTO (NOT SOLID -> NIGHT_FLASH)
+        val firstTap = RadarLightController.cycleNextMode()
+        assertTrue("First tap after parked OFF must enter AUTO", firstTap.isAuto)
+        assertFalse("Stepping to AUTO must clear manual OFF override", RadarLightController.isManualOffOverrideActive)
+
+        // 3. Cold-start / persisted FIXED_WORKOUT_MODE + OFF via onPreferencesUpdated arms manual OFF guard
+        RadarLightController.setManualLightMode(RadarLightMode.OFF, persist = false)
+        RadarLightController.onWorkoutStopped()
+        assertFalse("onWorkoutStopped must clear manual OFF override", RadarLightController.isManualOffOverrideActive)
+        RadarLightController.onPreferencesUpdated(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                radarLightControlMode = com.atrainingtracker.trainingtracker.settings.RadarLightControlMode.FIXED_WORKOUT_MODE,
+                radarLightDefaultMode = RadarLightMode.OFF,
+                radarHardwareThreatFlashInOff = false,
+                radarHardwareThreatFlashInFixed = true
+            )
+        )
+        assertTrue("Persisted FIXED_WORKOUT_MODE + OFF must arm manual OFF override", RadarLightController.isManualOffOverrideActive)
+        assertFalse(RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID))
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+
+        // 4. RadarLightControlMode.MANUAL MUST clear manual OFF override so physical device button presses work + log Log.i
+        RadarLightController.onPreferencesUpdated(
+            com.atrainingtracker.trainingtracker.settings.TuningConfig(
+                radarLightControlMode = com.atrainingtracker.trainingtracker.settings.RadarLightControlMode.MANUAL,
+                radarLightDefaultMode = RadarLightMode.OFF
+            )
+        )
+        assertFalse("MANUAL control mode must NOT block physical button presses", RadarLightController.isManualOffOverrideActive)
+        assertTrue(RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID))
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+        verify(atLeast = 1) {
+            android.util.Log.i("RadarLightController", match<String> { it.contains("Hardware light mode updated: OFF -> SOLID") })
+        }
+
+        // 5. Transient software brake-light preemption on non-RearVue radar preserves manual OFF override
+        // when peripheral client calls updateHardwareLightMode(mode, false) & unsolicited frames arrive during hold
+        val legacyDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+        every { legacyDevice.setLightMode(any()) } answers {
+            RadarLightController.updateHardwareLightMode(firstArg(), false)
+            true
+        }
+        RadarLightController.registerRadarDevice(
+            legacyDevice,
+            lightSupported = true,
+            isStvzo = false,
+            hasHardwareBrakeSensor = false
+        )
+        RadarLightController.setManualLightMode(RadarLightMode.OFF, persist = false)
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        assertTrue(
+            RadarLightController.triggerBrakeLight(active = true, brakeMode = RadarLightMode.DAY_FLASH, nowMs = 1_000L)
+        )
+        assertTrue(
+            "Client brake callback during isBrakeActive must NOT clear manual OFF override",
+            RadarLightController.isManualOffOverrideActive
+        )
+        RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID, true)
+        assertTrue(
+            "Unsolicited frame during brake hold must NOT clear manual OFF override",
+            RadarLightController.isManualOffOverrideActive
+        )
+        assertTrue(RadarLightController.checkAndRestorePreBrakeMode(nowMs = 4_000L))
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        assertFalse(
+            "Post-brake unsolicited SOLID must still be suppressed",
+            RadarLightController.updateHardwareLightMode(RadarLightMode.SOLID)
+        )
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+    }
 }

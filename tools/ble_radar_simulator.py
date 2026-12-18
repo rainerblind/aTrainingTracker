@@ -95,6 +95,23 @@ LEGACY_TO_REARVUE_MAP = {
     0x06: REARVUE_MODE_NIGHT_FLASH,
 }
 
+# RearVue 820 persistent 07 01 <mode> codes (1..5) and 6a4e2f14 0-based slot indices (0..4) (ATT-10710)
+REARVUE_PERSISTENT_TO_LEGACY_MAP = {
+    0x01: 0x01,  # SOLID
+    0x02: 0x05,  # PELOTON
+    0x03: 0x06,  # NIGHT_FLASH
+    0x04: 0x07,  # DAY_FLASH
+    0x05: 0x00,  # OFF
+}
+
+LEGACY_TO_REARVUE_SLOT_MAP = {
+    0x01: 0x00,  # SOLID -> slot 0
+    0x05: 0x01,  # PELOTON -> slot 1
+    0x06: 0x02,  # NIGHT_FLASH -> slot 2
+    0x07: 0x03,  # DAY_FLASH -> slot 3
+    0x00: 0x04,  # OFF -> slot 4
+}
+
 # Standard BLE Services
 BATTERY_SERVICE_UUID = '0000180f-0000-1000-8000-00805f9b34fb'
 BATTERY_LEVEL_CHARACTERISTIC_UUID = '00002a19-0000-1000-8000-00805f9b34fb'
@@ -954,7 +971,28 @@ class RadarControlWriteCharacteristic(Characteristic):
                 []
             )
             return
-        # Format: 06 09 01 TT
+        if b0 == 0x07:
+            # Persistent taillight mode command: 07 01 <mode> (1=SOLID..5=OFF) (REQ-CON-031.2.2, ATT-10710)
+            if len(value) < 3 or int(value[1]) != 0x01:
+                raise InvalidArgsException(f"Invalid RearVue 0x07 payload: len={len(value)}")
+            mode_code = int(value[2])
+            legacy_mode = REARVUE_PERSISTENT_TO_LEGACY_MAP.get(mode_code)
+            if legacy_mode is None:
+                raise InvalidArgsException(f"Unknown RearVue 0x07 persistent mode code: 0x{mode_code:02X}")
+            if not self.engine.set_light_mode(legacy_mode):
+                raise InvalidArgsException(f"Engine rejected light mode: {legacy_mode}")
+            indication_payload = [0x20, 0x07, 0x01]
+            self.PropertiesChanged(
+                GATT_CHRC_IFACE,
+                {'Value': dbus.ByteArray(indication_payload)},
+                []
+            )
+            if self.notify_char:
+                self.notify_char.notify_light_mode(self.engine.light_mode)
+            if self.legacy_char:
+                self.legacy_char.notify_light_mode(self.engine.light_mode)
+            return
+        # Legacy transient override format: 06 09 01 TT
         if len(value) < 4:
             raise InvalidArgsException(f"Payload too short for RearVue control: len={len(value)}")
         b1, b2, b3 = int(value[1]), int(value[2]), int(value[3])
@@ -967,7 +1005,8 @@ class RadarControlWriteCharacteristic(Characteristic):
         if not success:
             raise InvalidArgsException(f"Engine rejected light mode: {legacy_mode}")
         rearvue_mode = LEGACY_TO_REARVUE_MAP.get(self.engine.light_mode, REARVUE_MODE_OFF)
-        indication_payload = [0x01, 0x00, 0xFF, rearvue_mode]
+        slot = LEGACY_TO_REARVUE_SLOT_MAP.get(self.engine.light_mode, 0x04)
+        indication_payload = [0x01, slot, 0xFF, rearvue_mode]
         self.PropertiesChanged(
             GATT_CHRC_IFACE,
             {'Value': dbus.ByteArray(indication_payload)},
@@ -997,7 +1036,8 @@ class RadarControlNotifyCharacteristic(Characteristic):
     def notify_light_mode(self, legacy_mode):
         if self.notifying:
             rearvue_mode = LEGACY_TO_REARVUE_MAP.get(legacy_mode, REARVUE_MODE_OFF)
-            payload = [0x01, 0x00, 0xFF, rearvue_mode]
+            slot = LEGACY_TO_REARVUE_SLOT_MAP.get(legacy_mode, 0x04)
+            payload = [0x01, slot, 0xFF, rearvue_mode]
             self.PropertiesChanged(
                 GATT_CHRC_IFACE,
                 {'Value': dbus.ByteArray(payload)},

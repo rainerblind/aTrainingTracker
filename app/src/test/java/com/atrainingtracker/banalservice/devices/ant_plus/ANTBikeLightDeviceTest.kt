@@ -375,4 +375,58 @@ class ANTBikeLightDeviceTest {
         assertEquals(RadarLightMode.DAY_FLASH, lightDevice.currentLightMode)
         assertEquals(RadarLightMode.DAY_FLASH, RadarStateRepository.getState().lightMode)
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-078.2")
+    fun testManualOffSuppressesUnsolicitedPage0x01AndRedispatchesOffOnReconnect_tstCon078_2() {
+        val sentPayloads = mutableListOf<ByteArray>()
+        every { mockAntChannel.startSendAcknowledgedData(capture(sentPayloads)) } returns Unit
+
+        // 1. Associate peripheral in SOLID, then user explicitly selects manual OFF and radio ACKs
+        val page01Solid = byteArrayOf(0x01.toByte(), 0x01.toByte(), 0x02.toByte(), 0x01.toByte(), 0, 0, 0, 0)
+        lightDevice.decodeBroadcastData(page01Solid)
+        assertTrue(RadarLightController.setManualLightMode(RadarLightMode.OFF, persist = false))
+        lightDevice.handleChannelEvent(EventCode.TRANSFER_TX_COMPLETED)
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        assertEquals(RadarLightMode.OFF, lightDevice.currentLightMode)
+        assertEquals(RadarLightMode.OFF, RadarStateRepository.getState().lightMode)
+        sentPayloads.clear()
+
+        // 2. Unsolicited Page 0x01 reporting SOLID while associated must NOT clobber controller/repo/currentLightMode
+        lightDevice.decodeBroadcastData(page01Solid)
+        assertEquals(RadarLightMode.OFF, lightDevice.currentLightMode)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertEquals(RadarLightMode.OFF, RadarStateRepository.getState().lightMode)
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        assertTrue(sentPayloads.isEmpty())
+
+        // 3. ANT+ disconnect + reconnect reporting SOLID preserves OFF in repo & re-dispatches Page 0x22 OFF
+        lightDevice.stop()
+        sentPayloads.clear()
+        assertTrue(RadarLightController.isManualOffOverrideActive)
+        val reconnected = ANTBikeLightDevice(mockContext, antDeviceNumber = 12345)
+        reconnected.antChannel = mockAntChannel
+        reconnected.decodeBroadcastData(page01Solid)
+        assertEquals(RadarLightMode.OFF, reconnected.currentLightMode)
+        assertEquals(RadarLightMode.OFF, RadarLightController.currentMode.value)
+        assertEquals(RadarLightMode.OFF, RadarStateRepository.getState().lightMode)
+        assertTrue(RadarStateRepository.getState().isLightControlSupported)
+        assertEquals(RadarLightMode.OFF, reconnected.pendingModeCommand)
+        assertEquals(1, sentPayloads.size)
+        assertEquals(0x22.toByte(), sentPayloads[0][0])
+        assertEquals(0x00.toByte(), sentPayloads[0][2])
+        reconnected.handleChannelEvent(EventCode.TRANSFER_TX_COMPLETED)
+
+        // 4. Explicit command away from OFF confirmed via Page 0x01 (confirmedPending -> unsolicited=false) succeeds
+        sentPayloads.clear()
+        assertTrue(reconnected.setLightMode(RadarLightMode.SOLID))
+        assertEquals(RadarLightMode.SOLID, reconnected.pendingModeCommand)
+        reconnected.decodeBroadcastData(page01Solid)
+        assertEquals(null, reconnected.pendingModeCommand)
+        assertEquals(RadarLightMode.SOLID, reconnected.currentLightMode)
+        assertEquals(RadarLightMode.SOLID, RadarLightController.currentMode.value)
+        assertEquals(RadarLightMode.SOLID, RadarStateRepository.getState().lightMode)
+        assertFalse(RadarLightController.isManualOffOverrideActive)
+        reconnected.stop()
+    }
 }

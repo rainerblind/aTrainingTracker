@@ -719,7 +719,7 @@ class TestPyQt6GuiContracts(unittest.TestCase):
         self.assertEqual(window.lbl_tail_light_mode.text(), "PELOTON (0x05)")
         self.assertIn(LIGHT_MODE_DISPLAY_COLORS[RadarLightMode.PELOTON], window.lbl_tail_light_orb.styleSheet())
         self.assertEqual(ble.radar_service.light_char.last_notified_value, [RadarLightMode.PELOTON])
-        self.assertEqual(ble.radar_control_service.notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_PELOTON])
+        self.assertEqual(ble.radar_control_service.notify_char.last_notified_value, [0x01, 0x01, 0xFF, REARVUE_MODE_PELOTON])
         self.assertIn("Sim -> PELOTON (0x05)", window.txt_light_log.toPlainText())
 
         # 2. Simulate cross-thread Phone write via RearVue 6a4e2f11 -> thread-safe pyqtSignal marshals to Qt main thread
@@ -1588,20 +1588,30 @@ class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
         notify_char.StartNotify()
         legacy_char.StartNotify()
 
-        # Phone writes RearVue DAY_FLASH -> indicates 6a4e2f11, notifies 6a4e2f14 & legacy 6a4e3202
+        # Phone writes persistent 07 01 05 (OFF) -> indicates [0x20, 0x07, 0x01], notifies authentic slot 0x04
+        write_char.WriteValue([0x07, 0x01, 0x05], {})
+        self.assertEqual(server.radar_engine.light_mode, RadarLightMode.OFF)
+        self.assertEqual(write_char.last_notified_value, [0x20, 0x07, 0x01])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x04, 0xFF, REARVUE_MODE_OFF])
+        self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.OFF])
+        self.assertEqual(server.light_transition_history[-1]["source"], "Phone")
+
+        # Phone writes legacy RearVue DAY_FLASH -> indicates 6a4e2f11, notifies 6a4e2f14 (slot 0x03) & legacy 6a4e3202
         write_char.WriteValue([0x06, 0x09, 0x01, REARVUE_MODE_DAY_FLASH], {})
         self.assertEqual(server.radar_engine.light_mode, RadarLightMode.DAY_FLASH)
-        self.assertEqual(write_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_DAY_FLASH])
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_DAY_FLASH])
+        self.assertEqual(write_char.last_notified_value, [0x01, 0x03, 0xFF, REARVUE_MODE_DAY_FLASH])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x03, 0xFF, REARVUE_MODE_DAY_FLASH])
         self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.DAY_FLASH])
         self.assertEqual(server.light_transition_history[-1]["source"], "Phone")
 
-        # Legacy 6a4e3202 write also notifies RearVue 6a4e2f14
+        # Legacy 6a4e3202 write also notifies RearVue 6a4e2f14 with authentic slot 0x02
         legacy_char.WriteValue([RadarLightMode.NIGHT_FLASH], {})
         self.assertEqual(server.radar_engine.light_mode, RadarLightMode.NIGHT_FLASH)
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_NIGHT_FLASH])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x02, 0xFF, REARVUE_MODE_NIGHT_FLASH])
 
         # Invalid payloads rejected
+        with self.assertRaises(DBusInvalidArgsException):
+            write_char.WriteValue([0x07, 0x01, 0x09], {})
         with self.assertRaises(DBusInvalidArgsException):
             write_char.WriteValue([0x06, 0x09], {})
         with self.assertRaises(DBusInvalidArgsException):
@@ -1664,7 +1674,7 @@ class TestBidirectionalRadarLightControlAndProfiles(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(server.radar_engine.light_mode, RadarLightMode.PELOTON)
         self.assertEqual(server.radar_service.light_char.last_notified_value, [RadarLightMode.PELOTON])
-        self.assertEqual(server.radar_control_service.notify_char.last_notified_value, [0x01, 0x00, 0xFF, REARVUE_MODE_PELOTON])
+        self.assertEqual(server.radar_control_service.notify_char.last_notified_value, [0x01, 0x01, 0xFF, REARVUE_MODE_PELOTON])
         self.assertEqual(server.light_transition_history[-1]["formatted"], "[00:14:10] Sim -> PELOTON (0x05)")
         self.assertIn("[LIGHT] [00:14:10] Sim -> PELOTON (0x05)", buf.getvalue())
 

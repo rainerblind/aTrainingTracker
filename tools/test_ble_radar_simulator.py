@@ -327,31 +327,45 @@ class TestBleRadarSimulator(unittest.TestCase):
 
         # 0. Writes rejected before 6a4e2f11 CCCD StartNotify() is enabled
         with self.assertRaises(InvalidArgsException):
+            write_char.WriteValue([0x07, 0x01, 0x04], {})
+        with self.assertRaises(InvalidArgsException):
             write_char.WriteValue([0x06, 0x09, 0x01, 0x13], {})
 
         # Enable 6a4e2f11 CCCD indications
         write_char.StartNotify()
 
-        # 1. Test 6a4e2f11 write command for DAY_FLASH (0x13)
+        # 1. Test persistent 07 01 <1..5> round-trip for all 5 modes (ATT-10710 / TST-CON-031.6)
+        persistent_cases = [
+            (0x01, RadarLightMode.SOLID, 0x00, 0x11),
+            (0x02, RadarLightMode.PELOTON, 0x01, 0x12),
+            (0x03, RadarLightMode.NIGHT_FLASH, 0x02, 0x14),
+            (0x04, RadarLightMode.DAY_FLASH, 0x03, 0x13),
+            (0x05, RadarLightMode.OFF, 0x04, 0x1F),
+        ]
+        for mode_code, expected_legacy, expected_slot, expected_type in persistent_cases:
+            write_char.WriteValue([0x07, 0x01, mode_code], {})
+            self.assertEqual(engine.light_mode, expected_legacy)
+            self.assertEqual(write_char.last_notified_value, [0x20, 0x07, 0x01])
+            self.assertEqual(notify_char.last_notified_value, [0x01, expected_slot, 0xFF, expected_type])
+            self.assertEqual(legacy_char.last_notified_value, [expected_legacy])
+
+        # 2. Legacy 06 09 01 TT override compatibility with authentic 0..4 slot emission
         write_char.WriteValue([0x06, 0x09, 0x01, 0x13], {})
         self.assertEqual(engine.light_mode, RadarLightMode.DAY_FLASH)
-        self.assertEqual(write_char.last_notified_value, [0x01, 0x00, 0xFF, 0x13])
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, 0x13])
+        self.assertEqual(write_char.last_notified_value, [0x01, 0x03, 0xFF, 0x13])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x03, 0xFF, 0x13])
         self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.DAY_FLASH])
 
-        # 2. Test 6a4e2f11 write command for PELOTON (0x12)
         write_char.WriteValue([0x06, 0x09, 0x01, 0x12], {})
         self.assertEqual(engine.light_mode, RadarLightMode.PELOTON)
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, 0x12])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x01, 0xFF, 0x12])
         self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.PELOTON])
 
-        # 3. Test 6a4e2f11 write command for OFF (0x1F)
         write_char.WriteValue([0x06, 0x09, 0x01, 0x1F], {})
         self.assertEqual(engine.light_mode, RadarLightMode.OFF)
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, 0x1F])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x04, 0xFF, 0x1F])
         self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.OFF])
 
-        # 4. Test 6a4e2f11 write command for SOLID (0x11)
         write_char.WriteValue([0x06, 0x09, 0x01, 0x11], {})
         self.assertEqual(engine.light_mode, RadarLightMode.SOLID)
         self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, 0x11])
@@ -361,17 +375,21 @@ class TestBleRadarSimulator(unittest.TestCase):
         with self.assertRaises(InvalidArgsException):
             write_char.WriteValue([], {})
         with self.assertRaises(InvalidArgsException):
+            write_char.WriteValue([0x07, 0x01], {})
+        with self.assertRaises(InvalidArgsException):
+            write_char.WriteValue([0x07, 0x01, 0x09], {})
+        with self.assertRaises(InvalidArgsException):
             write_char.WriteValue([0x06, 0x09], {})
         with self.assertRaises(InvalidArgsException):
             write_char.WriteValue([0x00, 0x00, 0x00, 0x11], {})
         with self.assertRaises(InvalidArgsException):
             write_char.WriteValue([0x06, 0x09, 0x01, 0x99], {})
 
-        # 6. Test legacy 6a4e3202 write triggers RearVue 6a4e2f14 notification
+        # 6. Test legacy 6a4e3202 write triggers RearVue 6a4e2f14 notification with authentic slot 0x02
         legacy_char.WriteValue([RadarLightMode.NIGHT_FLASH], {})
         self.assertEqual(engine.light_mode, RadarLightMode.NIGHT_FLASH)
         self.assertEqual(legacy_char.last_notified_value, [RadarLightMode.NIGHT_FLASH])
-        self.assertEqual(notify_char.last_notified_value, [0x01, 0x00, 0xFF, 0x14])
+        self.assertEqual(notify_char.last_notified_value, [0x01, 0x02, 0xFF, 0x14])
 
     # -------------------------------------------------------------------------
     # TST-SIM-002.4: Kinematics Engine Physics & Traffic Presets Test

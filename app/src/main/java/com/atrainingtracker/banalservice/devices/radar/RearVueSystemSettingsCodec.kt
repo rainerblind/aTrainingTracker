@@ -33,6 +33,7 @@ data class RearVueSystemSettings(
 object RearVueSystemSettingsCodec {
     const val OPCODE_SYSTEM_SETTINGS: Int = 0x04
     const val OPCODE_LIGHT_MODE: Int = 0x06
+    const val OPCODE_LIGHT_MODE_PERSISTENT: Int = 0x07
     const val RESPONSE_PREFIX: Int = 0x20
     const val STATUS_OK: Int = 0x01
     const val THREAT_MODE_OFF: Int = 0
@@ -104,19 +105,25 @@ object RearVueSystemSettingsCodec {
     fun isSystemSettingsPayload(payload: ByteArray?): Boolean =
         payload != null && payload.isNotEmpty() && (payload[0].toInt() and MASK_BYTE) == OPCODE_SYSTEM_SETTINGS
 
-    /** Returns `true` when [payload] begins with Light Mode opcode `0x06`. */
+    /** Returns `true` when [payload] begins with persistent (`0x07`) or override (`0x06`) light-mode opcode. */
     @JvmStatic
-    fun isLightModePayload(payload: ByteArray?): Boolean =
-        payload != null && payload.isNotEmpty() && (payload[0].toInt() and MASK_BYTE) == OPCODE_LIGHT_MODE
+    fun isLightModePayload(payload: ByteArray?): Boolean {
+        if (payload == null || payload.isEmpty()) return false
+        val opcode = payload[0].toInt() and MASK_BYTE
+        return opcode == OPCODE_LIGHT_MODE_PERSISTENT || opcode == OPCODE_LIGHT_MODE
+    }
 
-    /** Returns `true` when [payload] is a benign `6a4e2f11` `0x06` light-mode success ACK (`20 06 01 ...`). */
+    /** Returns `true` when [payload] is a benign `6a4e2f11` `0x07`/`0x06` ACK (`20 07|06 01 ...`). */
     @JvmStatic
-    fun isLightModeSuccessAck(payload: ByteArray?): Boolean =
-        payload != null &&
-            payload.size >= MIN_ACK_LENGTH &&
-            (payload[0].toInt() and MASK_BYTE) == RESPONSE_PREFIX &&
-            (payload[1].toInt() and MASK_BYTE) == OPCODE_LIGHT_MODE &&
-            (payload[2].toInt() and MASK_BYTE) == STATUS_OK
+    fun isLightModeSuccessAck(payload: ByteArray?): Boolean {
+        if (payload == null || payload.size < MIN_ACK_LENGTH) return false
+        val b0 = payload[0].toInt() and MASK_BYTE
+        val b1 = payload[1].toInt() and MASK_BYTE
+        val b2 = payload[2].toInt() and MASK_BYTE
+        return b0 == RESPONSE_PREFIX &&
+            (b1 == OPCODE_LIGHT_MODE_PERSISTENT || b1 == OPCODE_LIGHT_MODE) &&
+            b2 == STATUS_OK
+    }
 
     /** Formats [payload] as uppercase space-separated hex bytes (or `<null>` / `<empty>`). */
     @JvmStatic

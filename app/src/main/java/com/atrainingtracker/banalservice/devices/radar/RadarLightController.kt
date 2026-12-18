@@ -128,6 +128,13 @@ object RadarLightController {
     var isBrakeActive: Boolean = false
         private set
 
+    private var manualOffOverrideActive: Boolean = false
+
+    /** Returns `true` while an explicit manual `OFF` override is active (`REQ-CON-077.2`, `ATT-10710`). */
+    @get:JvmStatic
+    val isManualOffOverrideActive: Boolean
+        get() = synchronized(controllerLock) { manualOffOverrideActive }
+
     private var isWorkoutSessionOpen: Boolean = false
     private var isWorkoutActive: Boolean = false
     private var isCyclingSession: Boolean = false
@@ -364,7 +371,11 @@ object RadarLightController {
             val controlMode = config.radarLightControlMode; val isAuto = config.radarLightAutoMode
             val preferred = if (controlMode == RadarLightControlMode.MANUAL) RadarLightMode.OFF
             else config.radarLightDefaultMode
-            _controlMode.value = controlMode; _isAutoMode.value = isAuto; _preferredMode.value = preferred
+            synchronized(controllerLock) {
+                _controlMode.value = controlMode; _isAutoMode.value = isAuto; _preferredMode.value = preferred
+                manualOffOverrideActive = (controlMode == RadarLightControlMode.FIXED_WORKOUT_MODE &&
+                    preferred == RadarLightMode.OFF)
+            }
             if (isAuto) SmartRadarLightEngine.clearManualOverrideForExternalAuto()
             SmartRadarLightEngine.isAutomationEnabled = isAuto
             RadarStateRepository.updateLightState { it.copy(isAutoMode = isAuto) }
@@ -419,15 +430,35 @@ object RadarLightController {
     }
 
     /**
-     * Updates active mode confirmed by GATT telemetry/read (REQ-CON-031.1).
+     * Updates active mode confirmed by GATT/ANT+ telemetry or optimistic command dispatch
+     * (`REQ-CON-031.1`, `REQ-CON-077.2`, `ATT-10710`). Rejects unsolicited non-`OFF` drift during
+     * explicit manual `OFF` so `_currentMode` and `effectiveHardwareThreatFlash` stay `OFF`.
      */
     @JvmStatic
-    fun updateHardwareLightMode(mode: RadarLightMode) {
+    @JvmOverloads
+    fun updateHardwareLightMode(mode: RadarLightMode, unsolicited: Boolean = true): Boolean {
+        val previousMode: RadarLightMode; val isAuto: Boolean; val suppressed: Boolean
         synchronized(controllerLock) {
-            _currentMode.value = mode
+            previousMode = _currentMode.value; isAuto = _isAutoMode.value
+            suppressed = unsolicited && manualOffOverrideActive && !isAuto &&
+                previousMode == RadarLightMode.OFF && mode != RadarLightMode.OFF
+            if (!suppressed) {
+                _currentMode.value = mode
+                if (!isBrakeActive && mode != RadarLightMode.OFF) manualOffOverrideActive = false
+            }
+        }
+        if (suppressed) {
+            val tf = effectiveHardwareThreatFlash
+            Log.i(TAG, "Ignoring unsolicited hardware light mode $mode while manual OFF active (threatFlash=$tf)")
+            return false
         }
         RadarStateRepository.updateLightState { it.copy(lightMode = mode, isAutoMode = _isAutoMode.value) }
         syncHardwareThreatFlashPolicy()
+        if (previousMode != mode) {
+            val tf = effectiveHardwareThreatFlash
+            Log.i(TAG, "Hardware light mode updated: $previousMode -> $mode (auto=$isAuto, unsol=$unsolicited, tf=$tf)")
+        }
+        return true
     }
 
     /**
@@ -439,6 +470,9 @@ object RadarLightController {
         val shouldRevert = synchronized(controllerLock) {
             if (_currentMode.value == failedMode) {
                 _currentMode.value = fallback
+                if (!isBrakeActive && fallback != RadarLightMode.OFF) {
+                    manualOffOverrideActive = false
+                }
                 true
             } else {
                 false
@@ -489,6 +523,9 @@ object RadarLightController {
         val committed = synchronized(controllerLock) {
             if (!isBrakeActive && brakeEpoch == expectedEpoch && selectionGeneration.get() == expectedGen) {
                 _currentMode.value = targetMode
+                if (targetMode != RadarLightMode.OFF) {
+                    manualOffOverrideActive = false
+                }
                 true
             } else {
                 false
@@ -519,7 +556,12 @@ object RadarLightController {
         }
 
         if (dispatched) {
-            _currentMode.value = targetMode
+            synchronized(controllerLock) {
+                _currentMode.value = targetMode
+                if (!isBrakeActive && targetMode != RadarLightMode.OFF) {
+                    manualOffOverrideActive = false
+                }
+            }
             RadarStateRepository.updateLightState { it.copy(lightMode = targetMode, isAutoMode = _isAutoMode.value) }
             syncHardwareThreatFlashPolicy()
         }
@@ -543,6 +585,7 @@ object RadarLightController {
             pendingDebounceGen = 0L
             _controlMode.value = RadarLightControlMode.SMART_AUTOMATION
             _isAutoMode.value = true
+            manualOffOverrideActive = false
             workoutCycling = isWorkoutActive && isCyclingSession
             ctx = appContext
         }
@@ -575,6 +618,7 @@ object RadarLightController {
             _controlMode.value = RadarLightControlMode.FIXED_WORKOUT_MODE
             _isAutoMode.value = false
             _preferredMode.value = targetMode
+            manualOffOverrideActive = (targetMode == RadarLightMode.OFF)
         }
         if (persist) {
             persistSelectionAsync(gen, isAuto = false, mode = targetMode)
@@ -624,6 +668,7 @@ object RadarLightController {
         synchronized(controllerLock) {
             _controlMode.value = RadarLightControlMode.SMART_AUTOMATION
             _isAutoMode.value = true
+            manualOffOverrideActive = false
             pendingTargetMode = null
             pendingAutoTransition = true
             pendingDebounceGen = gen
@@ -646,6 +691,7 @@ object RadarLightController {
             _controlMode.value = RadarLightControlMode.FIXED_WORKOUT_MODE
             _isAutoMode.value = false
             _preferredMode.value = targetMode
+            manualOffOverrideActive = (targetMode == RadarLightMode.OFF)
             pendingAutoTransition = false
             pendingTargetMode = targetMode
             pendingDebounceGen = gen
@@ -812,6 +858,10 @@ object RadarLightController {
     private fun activateCyclingWorkout(context: Context?, preserveExistingMode: Boolean) {
         val config = resolveActiveConfig(context)
         if (!preserveExistingMode) {
+            synchronized(controllerLock) {
+                manualOffOverrideActive = (config.controlMode == RadarLightControlMode.FIXED_WORKOUT_MODE &&
+                    config.defaultMode == RadarLightMode.OFF)
+            }
             if (config.controlMode == RadarLightControlMode.MANUAL || (!config.isAutoMode && config.defaultMode == RadarLightMode.OFF)) {
                 Log.d(TAG, "Radar light control is MANUAL/OFF; skipping automatic mode dispatch")
             } else if (config.isAutoMode) {
@@ -996,6 +1046,7 @@ object RadarLightController {
             isWorkoutActive = false
             isCyclingSession = false
             isBrakeActive = false
+            manualOffOverrideActive = false
             brakeEpoch++
             brakeHoldUntilRealtimeMs = 0L
             preBrakeMode = RadarLightMode.OFF
@@ -1129,6 +1180,7 @@ object RadarLightController {
             _isAutoMode.value = TuningPreferencesDefaults.RADAR_LIGHT_AUTO_MODE
             _preferredMode.value = TuningPreferencesDefaults.RADAR_LIGHT_DEFAULT_MODE
             _currentMode.value = RadarLightMode.OFF; isBrakeActive = false; preBrakeMode = RadarLightMode.OFF
+            manualOffOverrideActive = false
             brakeHoldUntilRealtimeMs = 0L; brakeEpoch++
             pendingTargetMode = null; pendingAutoTransition = false; pendingDebounceGen = 0L
             pendingPersistedAutoMode = null; pendingPersistedGeneration = 0L
