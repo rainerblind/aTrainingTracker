@@ -186,7 +186,7 @@
 | P2 | `ATT-10641` | `Pending merge` | 2026-12-18 | `tier-a` · Automatic workout-level power outlier detection (cascading ceilings + EF checks) with non-destructive PR exclusion & backfill | `anthropic_upstream_outage` (probe `15c7e656-b99a-41a0-8b17-ec0768b8c375`, rev `6413f65a-53ab-426f-b18b-898abd45a0ef`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10647` | `Pending merge` | 2026-12-18 | `severity-critical` · Fix MODE_STATIC AudioTrack STATE_NO_STATIC_DATA rejection silencing radar chimes and bike bell | `anthropic_upstream_outage` (probe `78bd37ca-a66b-43bf-be4e-a44e5e64c22e`, rev `ee174486-bf76-4f2a-bca2-57f3718bdd73`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10709` | `5ef9307e` | 2026-12-18 | `severity-major` · RearVueSystemSettingsCodec STATUS_OK=0x00 rejects real RearVue 820 20 04 01 indications, preventing hardware threat flash from turning OFF | `anthropic_upstream_outage` (probe `d56e9746-62b5-4f24-9006-41fc6ef8ff5a`, rev `66897a93-f178-44bc-a9b3-132204a600c2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
-| P1 | `ATT-10621` | `Pending merge` | 2026-12-18 | `severity-major` · Front waist-belt GROUND_CONTACT_BALANCE_att_fused latches only 0.15% of run time on real Pixel 10 session | `anthropic_upstream_outage` (probe `cc7e9677-22ba-45e7-82b7-711c820536be`, rev `2abd1f92-004a-4bac-a797-f4f5a93c0869`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10621` | `25879f5e` | 2026-12-18 | `severity-major` · Front waist-belt GROUND_CONTACT_BALANCE_att_fused latches only 0.15% of run time on real Pixel 10 session | `anthropic_upstream_outage` (probe `cc7e9677-22ba-45e7-82b7-711c820536be`, rev `2abd1f92-004a-4bac-a797-f4f5a93c0869`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
