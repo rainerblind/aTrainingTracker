@@ -183,6 +183,7 @@
 | P0 | `ATT-10628` | `9a5498b8` | 2026-12-18 | `severity-critical` · RearVue 820 BLE V2 multi-target 0x00 continuation packets are dropped by RadarV2PacketDecoder and split across frames | `anthropic_upstream_outage` (probe `97fdac2f-e58d-4157-ae7d-d7263a0e12e5` / Opus `67db70de-e822-4516-91af-33ee75b25c84`, rev `3f5b12bf-8878-4e03-ab63-4da913a8ca40`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10690` | `11b87386` | 2026-12-18 | `severity-major` · Fix BTLEBikePowerDevice silent-stream freeze: clear stale power and add 0x2A63 CCCD watchdog recovery | `anthropic_upstream_outage` (Pass 1 circuit-breaker probe `97fdac2f` / rev `3981b714`; Pass 2 fresh probe `1f60b5f1-43ff-47c1-8b0c-db37f88a1e6a` / Opus `8de84e25-e9b1-4eda-8c0b-88feb5b37e3c`, rev `cec51a6e-f8cd-4563-8477-3450e34309fb`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P0 | `ATT-10684` | `Pending merge` | 2026-12-18 | `severity-critical` · SupporterBillingClient sets obfuscatedProfileId without obfuscatedAccountId, causing Google Play Billing checkout to fail with 'Something... | `anthropic_upstream_outage` (probe `4a0663d9-dddc-4854-800f-67b21865f267`, rev `4988e6b6-a8bd-4303-8022-a36191000b44`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P2 | `ATT-10641` | `Pending merge` | 2026-12-18 | `tier-a` · Automatic workout-level power outlier detection (cascading ceilings + EF checks) with non-destructive PR exclusion & backfill | `anthropic_upstream_outage` (probe `15c7e656-b99a-41a0-8b17-ec0768b8c375`, rev `6413f65a-53ab-426f-b18b-898abd45a0ef`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
