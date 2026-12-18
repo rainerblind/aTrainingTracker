@@ -994,6 +994,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     }
 
     private void enqueueControlWrite(@NonNull BluetoothGattCharacteristic radarWriteChar, @NonNull byte[] cmd, boolean isSystemSettings) {
+        if (isSystemSettings) {
+            Log.i(TAG, "RearVue 6a4e2f11 0x04 " + (cmd.length == 1 ? "query" : "RMW write")
+                    + " [" + RearVueSystemSettingsCodec.formatHex(cmd) + "]");
+        }
         radarWriteChar.setWriteType(resolveControlWriteType(radarWriteChar));
         mSystemSettingsSession.recordEnqueuedWrite(isSystemSettings);
         enqueueWriteCharacteristic(radarWriteChar, cmd);
@@ -1051,17 +1055,23 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             byte[] val = characteristic.getValue();
             RearVueSystemSettings sysSettings = RearVueSystemSettingsCodec.parseIndication(val);
             if (sysSettings != null) {
+                Log.i(TAG, "RearVue 6a4e2f11 0x04 indication [" + RearVueSystemSettingsCodec.formatHex(val)
+                        + "] -> threatMode=" + sysSettings.getThreatMode()
+                        + ", brakeLight=" + sysSettings.getBrakeLight()
+                        + ", orientation=" + sysSettings.getOrientation());
                 handleSystemSettingsIndication(sysSettings);
                 return;
             }
             RadarLightMode confirmed = parseControlIndicationMode(val);
             if (confirmed != null) {
-                if (DEBUG) Log.i(TAG, "Received RearVue 820 control indication mode: " + confirmed);
+                Log.i(TAG, "RearVue 6a4e2f11 mode indication [" + RearVueSystemSettingsCodec.formatHex(val) + "] -> " + confirmed);
                 mConfirmedLightMode = confirmed;
                 mPendingLightMode = null;
                 RadarLightController.updateHardwareLightMode(confirmed);
-            } else if (val != null && DEBUG) {
-                Log.d(TAG, "Received RearVue 820 6a4e2f11 indication frame: len=" + val.length);
+            } else if (RearVueSystemSettingsCodec.isLightModeSuccessAck(val)) {
+                Log.i(TAG, "RearVue 6a4e2f11 0x06 ACK [" + RearVueSystemSettingsCodec.formatHex(val) + "]");
+            } else {
+                Log.w(TAG, "RearVue 6a4e2f11 rejected indication [" + RearVueSystemSettingsCodec.formatHex(val) + "]");
             }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY.equals(characteristic.getUuid())) {
             byte[] val = characteristic.getValue();
@@ -1073,10 +1083,10 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
                 }
                 RadarLightMode mode = parseRearVueModeType(val[3]);
                 if (mode != null) {
+                    Log.i(TAG, "RearVue 6a4e2f14 physical light mode [" + RearVueSystemSettingsCodec.formatHex(val) + "] -> " + mode);
                     mConfirmedLightMode = mode;
                     if (mPendingLightMode == null || mode == mPendingLightMode) {
                         mPendingLightMode = null;
-                        if (DEBUG) Log.i(TAG, "Read RearVue 820 physical light mode: " + mode);
                         RadarLightController.updateHardwareLightMode(mode);
                     }
                 }

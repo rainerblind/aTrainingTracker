@@ -34,11 +34,12 @@ object RearVueSystemSettingsCodec {
     const val OPCODE_SYSTEM_SETTINGS: Int = 0x04
     const val OPCODE_LIGHT_MODE: Int = 0x06
     const val RESPONSE_PREFIX: Int = 0x20
-    const val STATUS_OK: Int = 0x00
+    const val STATUS_OK: Int = 0x01
     const val THREAT_MODE_OFF: Int = 0
     const val THREAT_MODE_FLASH: Int = 1
 
     private const val MIN_INDICATION_LENGTH = 5
+    private const val MIN_ACK_LENGTH = 3
     private const val INDEX_THREAT_BYTE = 3
     private const val INDEX_CONFIG_BYTE = 4
     private const val MASK_BYTE = 0xFF
@@ -47,14 +48,16 @@ object RearVueSystemSettingsCodec {
     private const val MASK_TWO_BITS = 0x03
     private const val SHIFT_THREAT_MODE = 4
     private const val SHIFT_BRAKE_LIGHT = 2
+    private const val HEX_CHARS = "0123456789ABCDEF"
+    private const val HEX_CHARS_PER_BYTE = 3
 
     /** Builds the 1-byte `[0x04]` query payload for `6a4e2f11`. */
     @JvmStatic
     fun buildQueryCommand(): ByteArray = byteArrayOf(OPCODE_SYSTEM_SETTINGS.toByte())
 
     /**
-     * Parses a `6a4e2f11` system settings indication `[0x20, 0x04, 0x00, threatByte, configByte]`.
-     * Returns `null` for non-matching frames, non-zero status codes, or truncated payloads.
+     * Parses a `6a4e2f11` system settings indication `[0x20, 0x04, 0x01, threatByte, configByte]`.
+     * Returns `null` for non-matching frames, non-`0x01` status codes, or truncated payloads.
      */
     @JvmStatic
     fun parseIndication(payload: ByteArray?): RearVueSystemSettings? {
@@ -105,4 +108,30 @@ object RearVueSystemSettingsCodec {
     @JvmStatic
     fun isLightModePayload(payload: ByteArray?): Boolean =
         payload != null && payload.isNotEmpty() && (payload[0].toInt() and MASK_BYTE) == OPCODE_LIGHT_MODE
+
+    /** Returns `true` when [payload] is a benign `6a4e2f11` `0x06` light-mode success ACK (`20 06 01 ...`). */
+    @JvmStatic
+    fun isLightModeSuccessAck(payload: ByteArray?): Boolean =
+        payload != null &&
+            payload.size >= MIN_ACK_LENGTH &&
+            (payload[0].toInt() and MASK_BYTE) == RESPONSE_PREFIX &&
+            (payload[1].toInt() and MASK_BYTE) == OPCODE_LIGHT_MODE &&
+            (payload[2].toInt() and MASK_BYTE) == STATUS_OK
+
+    /** Formats [payload] as uppercase space-separated hex bytes (or `<null>` / `<empty>`). */
+    @JvmStatic
+    fun formatHex(payload: ByteArray?): String = when {
+        payload == null -> "<null>"
+        payload.isEmpty() -> "<empty>"
+        else -> {
+            val sb = StringBuilder(payload.size * HEX_CHARS_PER_BYTE - 1)
+            for (i in payload.indices) {
+                if (i > 0) sb.append(' ')
+                val v = payload[i].toInt() and MASK_BYTE
+                sb.append(HEX_CHARS[v ushr SHIFT_THREAT_MODE])
+                sb.append(HEX_CHARS[v and MASK_LOW_NIBBLE])
+            }
+            sb.toString()
+        }
+    }
 }

@@ -480,7 +480,7 @@ class RadarKinematicsEngine:
                 | ((self.brake_light & 0x03) << 2)
                 | (self.orientation & 0x03)
             )
-            return [0x20, 0x04, 0x00, threat_byte, config_byte]
+            return [0x20, 0x04, 0x01, threat_byte, config_byte]
 
     def set_system_settings(self, threat_byte, config_byte):
         with self._lock:

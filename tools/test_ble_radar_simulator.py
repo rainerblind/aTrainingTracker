@@ -814,16 +814,16 @@ class TestBleRadarSimulator(unittest.TestCase):
         emitted = []
         write_char.PropertiesChanged = lambda iface, changed, invalidated: emitted.append(list(changed["Value"]))
 
-        # 1. 1-byte [0x04] query returns [0x20, 0x04, 0x00, 0x10, 0x09] (threat=1, brake=2, orient=1)
+        # 1. 1-byte [0x04] query returns [0x20, 0x04, 0x01, 0x10, 0x09] (status=0x01 SUCCESS, threat=1, brake=2, orient=1)
         write_char.WriteValue(dbus.ByteArray([0x04]), {})
-        self.assertEqual(emitted[-1], [0x20, 0x04, 0x00, 0x10, 0x09])
+        self.assertEqual(emitted[-1], [0x20, 0x04, 0x01, 0x10, 0x09])
 
         # 2. 3-byte [0x04, 0x00, 0x09] disables threat_mode while preserving brake=2 & orient=1
         write_char.WriteValue(dbus.ByteArray([0x04, 0x00, 0x09]), {})
         self.assertEqual(engine.threat_mode, 0)
         self.assertEqual(engine.brake_light, 2)
         self.assertEqual(engine.orientation, 1)
-        self.assertEqual(emitted[-1], [0x20, 0x04, 0x00, 0x00, 0x09])
+        self.assertEqual(emitted[-1], [0x20, 0x04, 0x01, 0x00, 0x09])
 
         # 3. StVZO simulator clamps threat_mode = 0 even when client writes 0x10
         stvzo_engine = RadarKinematicsEngine(is_stvzo=True)
@@ -834,7 +834,7 @@ class TestBleRadarSimulator(unittest.TestCase):
         stvzo_char.PropertiesChanged = lambda iface, changed, invalidated: stvzo_emitted.append(list(changed["Value"]))
         stvzo_char.WriteValue(dbus.ByteArray([0x04, 0x10, 0x04]), {})
         self.assertEqual(stvzo_engine.threat_mode, 0)
-        self.assertEqual(stvzo_emitted[-1], [0x20, 0x04, 0x00, 0x00, 0x04])
+        self.assertEqual(stvzo_emitted[-1], [0x20, 0x04, 0x01, 0x00, 0x04])
 
 
 if __name__ == "__main__":
