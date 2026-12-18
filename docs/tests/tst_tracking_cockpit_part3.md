@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.40  
+**Version**: 1.0.42  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 14
+**Total Tests**: 15
 
 ---
 
@@ -289,6 +289,24 @@
 
 ---
 
+### TST-CON-079: **BLE Cycling Power Stale Telemetry Clearing, `0x2A63` Silent-Connection Watchdog & Lifecycle Cleanup Suite (`ATT-10690`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10690` | **Priority**: High | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-CON-078` (`REQ-CON-078.1`–`REQ-CON-078.4`)
+- **Component**: `BTLEBikePowerDevice.java`, `BlePowerStreamWatchdog.kt`, `BleHrmSilentConnectionWatchdog.kt`, `BlePowerStreamWatchdogTest.kt`, `BTLEBikePowerDeviceWatchdogTest.kt`
+- **Verified Test Methods (`@Tst("TST-CON-079.*")`)**:
+  - `BlePowerStreamWatchdogTest#testMonotonicStalenessAndTwoStageWatchdogTransitions_tstCon079_1`
+  - `BTLEBikePowerDeviceWatchdogTest#testStalePowerClearsInstantaneousSensorsPreservingAccumulatorsAndMetrics_tstCon079_1`
+  - `BTLEBikePowerDeviceWatchdogTest#testZeroWattCoastingPreservedAndTruncatedPacketsDoNotDisarmWatchdog_tstCon079_2`
+  - `BTLEBikePowerDeviceWatchdogTest#testSilentConnectionWatchdogReenablesCccdThenReconnectsAndRetriesFailedCccdOnce_tstCon079_3`
+  - `BTLEBikePowerDeviceWatchdogTest#testDisconnectPauseTeardownAndShutdownCancelPendingTimers_tstCon079_4`
+- **Test Description**:
+  1. *Stale Telemetry Expiration, Accumulator Preservation & Downstream `CyclingPowerMetricsDevice` Stop (`TST-CON-079.1` — `BlePowerStreamWatchdogTest`, `BTLEBikePowerDeviceWatchdogTest`)*: Verify monotonic `6 s` staleness evaluation (early tick `< 6 s` reschedules without clearing; `>= 6 s` clears `mPowerSensor`, `mPowerBalanceSensor`, `mCadenceSensor`, `mSpeedSensor`, and `mPaceSensor` to `null` while leaving `mDistanceSensor` and `mLapDistanceSensor` intact, and arms two-stage silent-connection recovery for remaining `12 s - elapsed` window); verify `CyclingPowerMetricsDevice.calculateMetrics()` stops ingesting frozen `205 W` once `mPowerSensor.getValue()` clears to `null`.
+  2. *Genuine `0 W` Coasting Preservation & Truncated Packet Guard (`TST-CON-079.2` — `BTLEBikePowerDeviceWatchdogTest`)*: Stream `0 W` `0x2A63` packets at `1 Hz` across `> 15 s` virtual clock time; assert `mPowerSensor.getValue() == 0`, silent watchdog remains `DISARMED`, and zero CCCD re-enables/reconnects occur; assert null/short (`< 4` bytes) packets never disarm an armed watchdog or reset staleness.
+  3. *Two-Stage `0x2A63` Silent-Connection Recovery & `1x` Failed CCCD Write Retry (`TST-CON-079.3` — `BlePowerStreamWatchdogTest`, `BTLEBikePowerDeviceWatchdogTest`)*: Verify both cold-connect silence (`0` packets after `configureServices`) and mid-stream post-bond silence (`205 W` then silence) fire Stage 1 `setCharacteristicNotification(0x2A63, true)` + `0x2902` CCCD write at `12 s`, disarm cleanly if packets resume, and escalate to `triggerSilentConnectionReconnect()` (`!isReceivingData`, `isBackgroundReconnecting == true`) if silence persists a second `12 s`; verify failed `0x2A63` `onDescriptorWriteCompleted` retries once on active GATT, ignores second failure, and ignores stale GATT handles without consuming retry budget.
+  4. *Disconnect, GATT Pause, Teardown & `shutDown()` Timer Cancellation (`TST-CON-079.4` — `BTLEBikePowerDeviceWatchdogTest`, Build/SWE.3 Contracts)*: Verify `unregisterSensors()`, `onGattTeardownCleanup()`, `pauseGattOperations()`, direct `isGattPaused() == true`, and `shutDown()` cancel both staleness and silent-watchdog runnables, reset state to `IDLE`, and reject previously captured stale runnables with `0` sensor writes, `0` CCCD writes, and `0` reconnects; verify LoC ceilings (`BTLEBikePowerDevice <= 580`, `BlePowerStreamWatchdog <= 180`), `ArchitectureConformanceContractTest`, `DetailedDesignParityContractTest` (`my_btle_device.md`), `:app:detekt`, and `:app:pmdMain` (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -334,3 +352,5 @@
 | `1.0.38` | 2026-12-17 | Lane 2 Author (`ATT-10650`, `--as agent1`) | `ATT-10650` | Stage 6 Bounce 1/5 heal: strengthened `VerticalSpeedAndSlopeDeviceTest` post-`ALTITUDE_CORRECTION_INTENT` (`+8.0 m`, `+25.0 m`, `+30.0 m`) ticks to assert `slopeSensor == 0` & `verticalSpeedSensor == 0` cleanly alongside `mLastHistoryAltitude`/`mPendingGlitchAltitude` shift parity (`REQ-FIL-092` `v1.0.32`). |
 | `1.0.39` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Amended `TST-FIL-087` (`.1`, `.3`, `[Planned]`, symmetric with `REQ-FIL-087` `v1.0.33`) adding exact-`stepIntervalMs` Cavagna positive-impulse & carriage-rigidity whip scaling unit checks plus conditional `2026-12-16_182445` / `2026-12-14_164520` paired corpus GCT (`r >= 0.55`, `MAE <= 8.0 ms`, `|bias| <= 5.0 ms`) and VO (`|bias| <= 0.40 cm`, `MAE <= 0.55 cm`, `r >= 0.89`) verification (`N/A - 0 string changes`). |
 | `1.0.40` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Promoted `TST-FIL-087` (`.1`–`.3`, symmetric with `REQ-FIL-087` `v1.0.34`) to `[Verified]` with `37/37` unit & 6-session corpus PASS (`2026-12-16_182445`: `gctR=0.910`, `gctMae=6.64 ms`, `gctBias=+4.25 ms`, `voBias=-0.066 cm`, `voMae=0.382 cm`, `voR=0.899`, `rV=-0.710`, `rSlp=+0.542`, `0` leaks; held-out `2026-12-14_164520`: `gctR=0.960`, `gctMae=4.61 ms`, `voBias=-0.025 cm`, `voMae=0.352 cm`, `voR=0.941`; `#9`: `rH10=0.968`, `MAE=4.48 ms`; `#8`: `rH10=0.909`, `bias=-1.61 ms`, `MAE=5.81 ms`, `voBias=+0.528 cm`, `voR=0.829`, GCTB `r=0.632`; `12-12`: `rH10=0.891`, `MAE=8.11 ms`; `#55`: `mean=257.2 ms`, `bias=+4.32 ms`), `:app:detekt` (`0`), SWE.3 `fusion_ekf.md` (`v1.0.54`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10627/`). |
+| `1.0.41` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Added `[Planned]` `TST-CON-079` (`.1`–`.4`, symmetric with `REQ-CON-078` `v1.0.249`, `5` planned `@Tst("TST-CON-079.*")` test methods across `BlePowerStreamWatchdogTest` & `BTLEBikePowerDeviceWatchdogTest`) for BLE Cycling Power `6 s` stale telemetry clearing, `0 W` coasting preservation, two-stage `12 s` `0x2A63` CCCD recovery + `1x` write retry, and teardown/pause cleanup (`N/A - 0 string changes`). |
+| `1.0.42` | 2026-12-18 | Lane 3 Author (`ATT-10690`, `--as agent1`) | `ATT-10690` | Promoted `TST-CON-079` (`.1`–`.4`, symmetric with `REQ-CON-078` `v1.0.250`) to `[Verified]` with `5/5` passing `@Tst("TST-CON-079.*")` methods (`127/127` PASS across `10` targeted unit & contract suites: `BlePowerStreamWatchdogTest 1/1`, `BTLEBikePowerDeviceWatchdogTest 4/4`, `BTLEMeasurementParsingTest 25/25`, `BleHrmSilentConnectionWatchdogTest 3/3`, `BTLEHeartRateDeviceTest 21/21`, `MyBTLEDeviceLifecycleTest 22/22`, `CyclingPowerMetricsDeviceTest 27/27`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `SystemLiveTrackingRequirementsContractTest 5/5`), `:app:detekt` (`0`), `:app:pmdMain` (`0` new), `:app:assemblePlayDebug` PASS, and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10690/` (`N/A - 0 string changes`). |
