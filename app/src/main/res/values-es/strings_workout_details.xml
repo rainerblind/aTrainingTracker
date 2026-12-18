@@ -102,6 +102,13 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Conservar entreno, excluir de récords y curvas de potencia</string>
     <string name="workout_mmp_excluded_badge">Excluido de los PR</string>
     <string name="workout_mmp_excluded_banner_desc">Este entreno está excluido de los PR y curvas de potencia.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Datos de potencia excluidos de los PR</string>
+    <string name="workout_power_outlier_hard_banner_message">Se detectaron datos de potencia inverosímiles: excluido de PR y MMP.</string>
+    <string name="workout_power_outlier_include_anyway">Incluir de todos modos</string>
+    <string name="workout_power_outlier_soft_banner_message">La potencia es inusualmente alta respecto a tus otras salidas: ¿excluir de los PR?</string>
+    <string name="workout_power_outlier_exclude_action">Excluir de PR</string>
+    <string name="workout_power_outlier_dismiss_action">Descartar</string>
     <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
     <string name="workout_map_layer_pauses">Pausas</string>
     <string name="workout_pause_type_auto">Pausa automática</string>

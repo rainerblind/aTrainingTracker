@@ -102,6 +102,13 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">Training behouden, uitsluiten van PR\'s &amp; vermogenscurves</string>
     <string name="workout_mmp_excluded_badge">Uitgesloten van PR\'s</string>
     <string name="workout_mmp_excluded_banner_desc">Deze training is uitgesloten van PR-benchmarks en vermogenscurves.</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">Vermogensdata uitgesloten van PR\'s</string>
+    <string name="workout_power_outlier_hard_banner_message">Onwaarschijnlijke vermogensdata gedetecteerd — uitgesloten van PR\'s &amp; MMP.</string>
+    <string name="workout_power_outlier_include_anyway">Toch meenemen</string>
+    <string name="workout_power_outlier_soft_banner_message">Vermogen is ongewoon hoog vergeleken met je andere ritten — uitsluiten van PR\'s?</string>
+    <string name="workout_power_outlier_exclude_action">Uitsluiten van PR\'s</string>
+    <string name="workout_power_outlier_dismiss_action">Sluiten</string>
     <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
     <string name="workout_map_layer_pauses">Pauzes</string>
     <string name="workout_pause_type_auto">Auto-pauze</string>

@@ -73,6 +73,7 @@ import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.HrvThresh
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.OfficialRaceResultSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.RunningDynamicsSummaryCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.SwimWorkoutAdjustCard
+import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.PowerOutlierBanner
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutMmpCurveCard
 import com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.WorkoutPausesSection
 import com.atrainingtracker.trainingtracker.zones.HrvSessionThreshold
@@ -182,6 +183,7 @@ fun WorkoutDetailTabbedContent(
     onShowMmpDensityHeatmapChange: ((Boolean) -> Unit)? = null,
     defaultMmpReferenceMode: com.atrainingtracker.trainingtracker.ui.aftermath.workoutdetail.MmpReferenceMode? = null,
     onExcludedFromPrsChange: ((Boolean) -> Unit)? = null,
+    onDismissSoftPowerAnomaly: (() -> Unit)? = null,
     pauses: List<WorkoutPause> = emptyList(),
     photosOverride: List<WorkoutPhotoEntry>? = null,
     onPhotosRefreshRequested: (() -> Unit)? = null
@@ -906,6 +908,16 @@ fun WorkoutDetailTabbedContent(
                         }
                     )
                 }
+
+                // 1d. Workout-Level Power Outlier Banner (Tier 1 Hard & Tier 2 Soft, REQ-DAT-053.8)
+                PowerOutlierBanner(
+                    isExcludedFromPrs = workoutMmpSnapshot?.isExcludedFromPrs ?: workoutData.excludeFromPrs,
+                    powerOutlierState = workoutMmpSnapshot?.powerOutlierState ?: workoutData.powerOutlierState,
+                    isSoftPowerAnomaly = workoutMmpSnapshot?.isSoftPowerAnomaly == true,
+                    onIncludeAnyway = onExcludedFromPrsChange?.let { fn -> { fn(false) } },
+                    onExcludeFromPrs = onExcludedFromPrsChange?.let { fn -> { fn(true) } },
+                    onDismissSoftAnomaly = onDismissSoftPowerAnomaly
+                )
 
                 // 2. Material 3 Tab Bar (shown when > 1 visible tab)
                 if (visibleTabs.size > 1) {

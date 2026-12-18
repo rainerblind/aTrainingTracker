@@ -304,10 +304,10 @@ class SqliteSchemaParityContractTest {
                 arrayOf(WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE)
             ).use { c -> if (c.moveToFirst()) c.getString(0) else "" }
             val excludeCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.EXCLUDE_FROM_PRS
-            val preV34Sql = createSql.replace(
-                Regex(",\\s*$excludeCol\\s+int\\s+DEFAULT\\s+0", RegexOption.IGNORE_CASE),
-                ""
-            )
+            val outlierCol = WorkoutSummariesDatabaseManager.WorkoutSummaries.POWER_OUTLIER_STATE
+            val preV34Sql = createSql
+                .replace(Regex(",\\s*$excludeCol\\s+int\\s+DEFAULT\\s+0", RegexOption.IGNORE_CASE), "")
+                .replace(Regex(",\\s*$outlierCol\\s+int\\s+DEFAULT\\s+0", RegexOption.IGNORE_CASE), "")
             db.execSQL("DROP TABLE ${WorkoutSummariesDatabaseManager.WorkoutSummaries.TABLE}")
             db.execSQL(preV34Sql)
             summariesIndexes.forEach { db.execSQL(it) }

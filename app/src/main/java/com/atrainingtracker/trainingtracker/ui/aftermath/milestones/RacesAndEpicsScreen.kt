@@ -186,6 +186,7 @@ fun RacesAndEpicsScreen(
                 workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
                 athleteWeightKg = aftermathUIState.athleteWeightKg,
                 onToggleExcludeFromPrs = trackOnMapViewModel::toggleExcludeFromPrs,
+                onDismissSoftPowerAnomaly = trackOnMapViewModel::dismissSoftPowerAnomaly,
                 hrZoneThresholds = aftermathUIState.hrThresholds,
                 powerZoneThresholds = aftermathUIState.powerThresholds,
                 recentSessions = aftermathUIState.recentSessions,

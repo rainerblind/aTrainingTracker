@@ -367,6 +367,7 @@ fun WorkoutSummariesTabbedScreen(
                     workoutMmpSnapshot = aftermathUIState.workoutMmpSnapshot,
                     athleteWeightKg = aftermathUIState.athleteWeightKg,
                     onToggleExcludeFromPrs = trackOnMapViewModel::toggleExcludeFromPrs,
+                    onDismissSoftPowerAnomaly = trackOnMapViewModel::dismissSoftPowerAnomaly,
                     initialSection = initialDetailSection,
                     isAftermathLoading = aftermathUIState.isLoading,
                     initialAutoShareSnapshot = autoShareSnapshotOnOpen,

@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterRepository
 import com.atrainingtracker.trainingtracker.database.WorkoutSource
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.repositories.KnownLocationsRepository
 import com.atrainingtracker.trainingtracker.exporter.db.StravaUploadDbHelper
 import com.atrainingtracker.trainingtracker.ui.components.workoutextrema.ExtremaDataRow
@@ -429,9 +430,8 @@ class WorkoutDataMapper(
         val finished: Boolean,
         val commute: Boolean,
         val trainer: Boolean,
-        val race: Boolean,
-        val epic: Boolean = false,
-        val excludeFromPrs: Boolean = false,
+        val race: Boolean, val epic: Boolean = false, val excludeFromPrs: Boolean = false,
+        val powerOutlierState: PowerOutlierState = PowerOutlierState.NONE,
         val source: WorkoutSource = WorkoutSource.TRACKED,
         val uploadToStrava: Int,
         val minLat: Double?,
@@ -480,9 +480,8 @@ class WorkoutDataMapper(
         val epic = cursor.getColumnIndex(WorkoutSummaries.EPIC).takeIf { it >= 0 }?.let {
             !cursor.isNull(it) && cursor.getInt(it) == 1
         } ?: false
-        val excludeFromPrs = cursor.getColumnIndex(WorkoutSummaries.EXCLUDE_FROM_PRS).takeIf { it >= 0 }?.let {
-            !cursor.isNull(it) && cursor.getInt(it) == 1
-        } ?: false
+        val excludeFromPrs = readBooleanColumn(cursor, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val powerOutlierState = readPowerOutlierStateColumn(cursor)
         val source = cursor.getColumnIndex(WorkoutSummaries.SOURCE).takeIf { it >= 0 }?.let {
             WorkoutSource.fromString(cursor.getString(it))
         } ?: WorkoutSource.TRACKED
@@ -545,9 +544,7 @@ class WorkoutDataMapper(
             finished = finished,
             commute = commute,
             trainer = trainer,
-            race = race,
-            epic = epic,
-            excludeFromPrs = excludeFromPrs,
+            race = race, epic = epic, excludeFromPrs = excludeFromPrs, powerOutlierState = powerOutlierState,
             source = source,
             uploadToStrava = uploadToStrava,
             minLat = minLat,
@@ -699,10 +696,8 @@ class WorkoutDataMapper(
             equipmentId = snapshot.equipmentId,
             commute = snapshot.commute,
             trainer = snapshot.trainer,
-            race = snapshot.race,
-            epic = snapshot.epic,
-            excludeFromPrs = snapshot.excludeFromPrs,
-            source = snapshot.source,
+            race = snapshot.race, epic = snapshot.epic, excludeFromPrs = snapshot.excludeFromPrs,
+            powerOutlierState = snapshot.powerOutlierState, source = snapshot.source,
             uploadToStrava = snapshot.uploadToStrava,
             mapPolyline = snapshot.mapPolyline,
             encodedAltitudes = snapshot.encodedAltitudes,
@@ -1094,5 +1089,18 @@ class WorkoutDataMapper(
             null
         }
     }
+}
 
+private fun readBooleanColumn(cursor: Cursor, columnName: String): Boolean {
+    val idx = cursor.getColumnIndex(columnName)
+    return idx >= 0 && !cursor.isNull(idx) && cursor.getInt(idx) == 1
+}
+
+private fun readPowerOutlierStateColumn(cursor: Cursor): PowerOutlierState {
+    val idx = cursor.getColumnIndex(WorkoutSummaries.POWER_OUTLIER_STATE)
+    return if (idx >= 0 && !cursor.isNull(idx)) {
+        PowerOutlierState.fromDbCode(cursor.getInt(idx))
+    } else {
+        PowerOutlierState.NONE
+    }
 }

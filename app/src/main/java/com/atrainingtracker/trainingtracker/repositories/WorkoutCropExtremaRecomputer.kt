@@ -30,6 +30,8 @@ import com.atrainingtracker.trainingtracker.database.WorkoutClusterEngine
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.ExtremaUpdateRecord
 import com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierInput
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
 import com.atrainingtracker.trainingtracker.physiology.PowerTrainingMetricsResult
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
@@ -167,7 +169,8 @@ object WorkoutCropExtremaRecomputer {
     data class RetainedCropStats(
         val calories: Long?, val extremaRecords: List<ExtremaUpdateRecord>,
         val cardioPowerDynamics: CardioPowerDynamicsRecord?, val retainedEndTimestampMs: Long?,
-        val emptyColumnSensors: Set<SensorType> = emptySet()
+        val emptyColumnSensors: Set<SensorType> = emptySet(),
+        val isHardPowerOutlier: Boolean = false
     )
 
     private class Series(val positiveOnly: Boolean) {
@@ -233,9 +236,9 @@ object WorkoutCropExtremaRecomputer {
                 if (series.count > 0) series.appendStandard(extrema, sensor) else emptyColumnSensors.add(sensor)
             }
         }
-        val dynamics = appendPhysiology(context, request, acc, extrema)
+        val (dynamics, isHardOutlier) = appendPhysiology(context, request, acc, extrema)
         val calories = acc.firstCal?.let { first -> acc.lastCal?.let { (it - first).coerceAtLeast(0L) } }
-        return RetainedCropStats(calories, extrema, dynamics, acc.lastEpochMs, emptyColumnSensors)
+        return RetainedCropStats(calories, extrema, dynamics, acc.lastEpochMs, emptyColumnSensors, isHardOutlier)
     }
 
     private fun scanRetainedSamples(db: SQLiteDatabase, table: String, startId: Long, endId: Long): Acc {
@@ -279,9 +282,9 @@ object WorkoutCropExtremaRecomputer {
         request: RetainedCropRequest,
         acc: Acc,
         extrema: MutableList<ExtremaUpdateRecord>
-    ): CardioPowerDynamicsRecord? {
+    ): Pair<CardioPowerDynamicsRecord?, Boolean> {
         if (acc.powerList.all { it == null } && acc.speedList.all { it == null } && acc.hrList.all { it == null }) {
-            return null
+            return null to false
         }
         val aero = PowerPhysiologyCalculator.computeAerobicEfficiencyAndDecoupling(
             acc.powerList, acc.speedList, acc.hrList, request.bSportType
@@ -304,8 +307,26 @@ object WorkoutCropExtremaRecomputer {
         appendPowerMetrics(pm, extrema)
         val mmpPeaks = PowerPhysiologyCalculator.computeMmpPeakPowers(acc.powerList, timestampsSec = acc.tsSec)
         for ((peakSensor, watts) in mmpPeaks) extrema.add(ExtremaUpdateRecord(peakSensor, ExtremaType.MAX, watts, null))
+        val avgHrBpm = acc.hrList.mapNotNull { it?.takeIf { hr -> hr.isFinite() && hr > 0.0 } }
+            .takeIf { it.isNotEmpty() }?.average()
+        val isHardOutlier = PowerOutlierClassifier.classifyHardOutlier(
+            PowerOutlierInput(
+                powerSamplesWatts = acc.powerList,
+                peak1mWatts = mmpPeaks[SensorType.POWER_PEAK_1M],
+                peak5mWatts = mmpPeaks[SensorType.POWER_PEAK_5M],
+                peak20mWatts = mmpPeaks[SensorType.POWER_PEAK_20M],
+                activeDurationSec = request.retainedActiveTimeS,
+                avgPowerWatts = pm.avgPowerWatts,
+                normalizedPowerWatts = pm.normalizedPowerWatts,
+                avgHrBpm = avgHrBpm,
+                precomputedPowerEf = if (aero.isPowerBased) aero.efficiencyFactor else null
+            )
+        ).isHardOutlier
         val nonNullTs = acc.tsSec.filterNotNull().takeIf { it.size == acc.tsSec.size }
-        return PowerHrDynamicsCalculator.calculate(acc.powerList, acc.hrList, request.workoutId, 1.0, nonNullTs)
+        val dynamics = PowerHrDynamicsCalculator.calculate(
+            acc.powerList, acc.hrList, request.workoutId, 1.0, nonNullTs
+        )
+        return dynamics to isHardOutlier
     }
 
     private fun appendPowerMetrics(m: PowerTrainingMetricsResult, out: MutableList<ExtremaUpdateRecord>) {

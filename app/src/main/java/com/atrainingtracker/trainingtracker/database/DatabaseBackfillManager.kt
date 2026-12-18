@@ -203,6 +203,29 @@ object DatabaseBackfillManager {
     internal fun getClimbsBackfillAfterRestoreMarkerFile(context: Context): File? =
         getMarkerFile(context, CLIMBS_BACKFILL_AFTER_RESTORE_MARKER_FILE)
 
+    /** Marks post-restore historical power outlier backfill required (`REQ-DAT-053.7`). */
+    @JvmStatic
+    fun markHistoricalPowerOutlierBackfillRequiredAfterRestore(context: Context) {
+        PowerOutlierBackfillHelper.markBackfillRequiredAfterRestore(context)
+    }
+
+    /**
+     * Executes idempotent one-time/post-restore historical power outlier backfill on
+     * `Dispatchers.IO` (`REQ-DAT-053.7`).
+     */
+    suspend fun backfillHistoricalPowerOutliersIfPending(
+        context: Context,
+        onOutliersExcluded: ((List<Long>) -> Unit)? = null
+    ): List<Long> = PowerOutlierBackfillHelper.backfillIfPending(context, onOutliersExcluded)
+
+    /** Executes synchronous post-incremental-import historical power outlier backfill (`REQ-DAT-053.7`). */
+    @JvmStatic
+    @JvmOverloads
+    fun backfillHistoricalPowerOutliersAfterIncrementalImport(
+        context: Context,
+        onOutliersExcluded: ((List<Long>) -> Unit)? = null
+    ): List<Long> = PowerOutlierBackfillHelper.backfillAfterIncrementalImport(context, onOutliersExcluded)
+
     /** Marks post-restore historical climbs backfill required (`REQ-MIG-066.2`). */
     @JvmStatic
     fun markClimbsBackfillRequiredAfterRestore(context: Context) {
@@ -314,6 +337,7 @@ object DatabaseBackfillManager {
     suspend fun executePendingBackfills(context: Context) = withContext(Dispatchers.IO) {
         executeLegacyBackfillsSynchronous(context)
         backfillHistoricalPowerPeaksIfPending(context)
+        backfillHistoricalPowerOutliersIfPending(context)
     }
 
     /**
@@ -326,6 +350,7 @@ object DatabaseBackfillManager {
             val summariesDb = WorkoutSummariesDatabaseManager.getInstance(context).database
             val samplesDb = WorkoutSamplesDatabaseManager.getInstance(context).database
             backfillHistoricalPowerPeaksSynchronous(context, summariesDb, samplesDb)
+            PowerOutlierBackfillHelper.backfillSynchronous(summariesDb, samplesDb)
         } catch (e: Exception) {
             Log.e(TAG, "Error during synchronous historical power peak backfill", e)
         }

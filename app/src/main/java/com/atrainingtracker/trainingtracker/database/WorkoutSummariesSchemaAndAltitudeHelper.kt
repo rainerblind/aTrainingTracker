@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.database
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
+import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.util.NumericalEncodingUtils
 import com.atrainingtracker.trainingtracker.util.StreamSummaryCalculator
@@ -54,6 +55,21 @@ internal object WorkoutSummariesSchemaAndAltitudeHelper {
         )
         db.execSQL("DROP INDEX IF EXISTS idx_extrema_workout_sensor_extrema")
         db.execSQL(CREATE_UNIQUE_EXTREMA_INDEX_SQL)
+    }
+
+    /**
+     * Upgrades `WorkoutSummaries.db` to v39 (`Rule 64`, `REQ-DAT-053.7`, `ATT-10641`):
+     * adds `powerOutlierState int DEFAULT 0` idempotently.
+     */
+    @JvmStatic
+    fun migrateToV39(db: SQLiteDatabase) {
+        SqliteSchemaUtils.addColumnIfNotExists(
+            db,
+            WorkoutSummaries.TABLE,
+            WorkoutSummaries.POWER_OUTLIER_STATE,
+            "int",
+            "0"
+        )
     }
 
     /**

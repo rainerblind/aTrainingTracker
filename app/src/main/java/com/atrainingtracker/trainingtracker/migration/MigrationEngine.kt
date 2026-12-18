@@ -447,8 +447,9 @@ object MigrationEngine {
                             DatabaseBackfillManager.clearClimbsBackfillAfterRestoreMarker(context)
                         }
 
-                        // REQ-DAT-052.4 (ATT-9720): Re-verify historical MMP power peaks post-restore via marker file
+                        // REQ-DAT-052.4 (ATT-9720) & REQ-DAT-053.7 (ATT-10641): Re-verify MMP peaks & outliers
                         DatabaseBackfillManager.markHistoricalPowerPeakBackfillRequiredAfterRestore(context)
+                        DatabaseBackfillManager.markHistoricalPowerOutlierBackfillRequiredAfterRestore(context)
                     } catch (swapError: Exception) {
                         Log.e(
                             TAG,

@@ -477,6 +477,17 @@ object ImportEngine {
                             Log.w(TAG, "Failed to notify WorkoutRepository after incremental power peak backfill", e)
                         }
                     }
+                // REQ-DAT-053.7 (ATT-10641): Evaluate imported workouts for Tier 1 hard power outliers in-session
+                com.atrainingtracker.trainingtracker.database.DatabaseBackfillManager
+                    .backfillHistoricalPowerOutliersAfterIncrementalImport(context) { excludedIds ->
+                        try {
+                            com.atrainingtracker.trainingtracker.ui.aftermath.WorkoutRepository
+                                .getInstance(context)
+                                .onHistoricalPowerOutliersExcluded(excludedIds)
+                        } catch (e: Exception) {
+                            Log.w(TAG, "Failed to notify WorkoutRepository after incremental power outlier backfill", e)
+                        }
+                    }
             }
 
             Log.i(TAG, "Import finished. Imported $importedCount new workouts.")

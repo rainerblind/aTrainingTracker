@@ -1018,6 +1018,26 @@ object LegacyImportEngine {
                     workoutRepo.notifyHistoricalPowerBenchmarksUpdated(workoutId)
                 }
 
+                // REQ-DAT-053.7 (ATT-10641): Non-destructive workout-level Tier 1 hard outlier auto-exclusion on import
+                val avgHrBpm = hrSamples.mapNotNull { it?.takeIf { hr -> hr.isFinite() && hr > 0.0 } }
+                    .takeIf { it.isNotEmpty() }?.average()
+                val hardOutlier = com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier.classifyHardOutlier(
+                    com.atrainingtracker.trainingtracker.physiology.PowerOutlierInput(
+                        powerSamplesWatts = powerSamples,
+                        peak1mWatts = mmpPeaks[SensorType.POWER_PEAK_1M],
+                        peak5mWatts = mmpPeaks[SensorType.POWER_PEAK_5M],
+                        peak20mWatts = mmpPeaks[SensorType.POWER_PEAK_20M],
+                        activeDurationSec = activeTime,
+                        avgPowerWatts = powerMetrics.avgPowerWatts,
+                        normalizedPowerWatts = powerMetrics.normalizedPowerWatts,
+                        avgHrBpm = avgHrBpm,
+                        precomputedPowerEf = if (aerobicResult.isPowerBased) aerobicResult.efficiencyFactor else null
+                    )
+                )
+                if (hardOutlier.isHardOutlier) {
+                    workoutRepo.applyHardPowerOutlierIfNotOverridden(workoutId)
+                }
+
                 // REQ-REV-009.2 (ATT-3904): 1st-order dynamical Power-HR identification
                 val dynamics = com.atrainingtracker.trainingtracker.physiology.PowerHrDynamicsCalculator.calculate(
                     powerSamples = powerSamples,

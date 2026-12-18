@@ -102,6 +102,13 @@
     <string name="workout_mmp_exclude_from_prs_subtitle">記録は残し、PR基準とパワーカーブから除外</string>
     <string name="workout_mmp_excluded_badge">PR対象外</string>
     <string name="workout_mmp_excluded_banner_desc">このワークアウトはPR基準およびパワーカーブ集計から除外されています。</string>
+    <!-- Workout-Level Power Outlier Banners (ATT-10641 / REQ-DAT-053.8) -->
+    <string name="workout_power_outlier_hard_banner_title">パワーデータをPRから除外しました</string>
+    <string name="workout_power_outlier_hard_banner_message">異常なパワーデータが検出されたため、PRとMMPから除外されました。</string>
+    <string name="workout_power_outlier_include_anyway">このまま含める</string>
+    <string name="workout_power_outlier_soft_banner_message">他のライドと比べてパワーが異常に高いです。PRから除外しますか？</string>
+    <string name="workout_power_outlier_exclude_action">PRから除外</string>
+    <string name="workout_power_outlier_dismiss_action">閉じる</string>
     <!-- Workout Detail Map Pause Markers & Callout (ATT-9895 / REQ-WKO-042) -->
     <string name="workout_map_layer_pauses">一時停止</string>
     <string name="workout_pause_type_auto">自動一時停止</string>
