@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.36  
+**Version**: 1.0.38  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 14
+**Total Requirements**: 15
 
 ---
 
@@ -347,6 +347,34 @@
 
 ---
 
+### REQ-TRK-108: Smooth 60 fps Constant-Velocity Longitudinal Coasting, Catch-Up Blend & Zero-Idle Power Gating for Radar Overlay Vehicles (`ATT-10631`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-TRK-108`
+- **System Requirement(s)**: `SYSREQ-TRK-006` — Adds pure display-layer 60 fps constant-velocity longitudinal coasting (`<= 450 ms` cap, `>= 0 m` clamp) with smooth `100–120 ms` catch-up residual blending, `>= 25 m` ID-reuse instant reset, measured-integer distance badge stability, and strict zero-idle frame-clock gating across Smart Overlay and Compact Strip for BLE V2, BLE V1, and ANT+ while leaving `RadarWindowAggregator`, `RadarStateRepository`, audio alerts, and `.radar_raw.csv.gz` untouched (`REQ-TRK-062`, `REQ-TRK-089`, `REQ-TRK-098`, `REQ-TRK-107`; zero new external HAL/RF/API/DB/string interfaces).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, On-Device Manual
+- **Implementation**: `RadarOverlayMath.kt`, `RadarOverlaySessionState.kt`, `RadarEdgeOverlay.kt`, `RadarTopDownVehicleMarker.kt`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Empirical analysis of Pixel 10 RearVue 820 recordings (`2026-12-15_060541` & `2026-12-16_060629`) showed `3.3–3.9%` of frames incur `250–450 ms` BLE scheduling gaps where the existing `150 ms` linear tween finishes early, visibly freezing vehicle markers for `100–300 ms` before jumping `0.5–2.6 m` on the next burst (`ATT-10631`, Epic `ATT-1286`).
+- **Description**:
+  1. *Bounded 60 fps Constant-Velocity Longitudinal Coasting & Measured-Integer Badge Anchor (`REQ-TRK-108.1`)*: For any actively approaching radar target with finite `approachSpeedMps > 0.0f`, the live radar display predictor SHALL coast longitudinal range forward at 60 fps as `coastedRangeM = (anchorRangeM - approachSpeedMps * dtSec).coerceAtLeast(0.0f)` where `dtSec = ((nowMs - anchorTimeMs) / 1000.0f).coerceIn(0.0f, 0.45f)` (capped strictly at `450 ms` and clamped at `>= 0.0 m`), preserving continuous coasting across `ATT-10608` dropout-hold frames (`heldTargetIds`) without re-anchoring to stale ranges, handing off close-range (`<= 18 m`) pass-out exits at the exact coasted range, and keeping numeric distance badge text and accessibility distance labels strictly bound to the last measured integer meter (`target.rangeMeters.roundToInt()`).
+  2. *Smooth `100–120 ms` Catch-Up Residual Blend & `>= 25 m` ID-Reuse Instant Reset (`REQ-TRK-108.2`)*: When a fresh radar measurement arrives whose `rangeMeters` differs from the currently displayed coasted range (e.g., vehicle braking or acceleration during a jitter gap), the predictor SHALL smoothly decay the residual offset over `110 ms` (`100–120 ms` envelope) toward the new `(rangeMeters, approachSpeedMps)` trajectory without an instantaneous backward snap or discontinuity, while resetting immediately (`0 ms` blend) on first target appearance or whenever target range jumps by `>= 25.0 m` (`COAST_RANGE_JUMP_RESET_METERS`) indicating reused target IDs.
+  3. *Zero-Speed / Non-Finite Fallback & Zero-Idle Power Gating (`REQ-TRK-108.3`)*: The live radar overlay SHALL fall back cleanly to the existing `150 ms` linear tween for targets with `approachSpeedMps <= 0.0f`, `NaN`, or `±Infinity` without crashing or producing non-finite layout offsets while driving the 60 fps `withFrameNanos` frame loop strictly when at least one approaching target is actively coasting within `<= 450 ms` (or completing a `110 ms` catch-up blend) and terminating immediately (`0` frames / `0%` extra CPU & battery drain) when the road is clear (`isClear == true`), disconnected (`connectionState != CONNECTED`), inactive, or only non-coastable targets exist.
+  4. *Uniform Smart Overlay & Compact Strip Parity Across BLE V2, BLE V1 & ANT+ With Raw Pipeline Isolation (`REQ-TRK-108.4`)*: Both Smart Overlay (`TOP_DOWN_VEHICLES` and `COMPACT_BADGE`) and Compact Strip (`RadarVerticalRail`) SHALL share the pure-JVM longitudinal coasting session across BLE V2, BLE V1, and ANT+ streams (evaluating frame ticks strictly in layout/draw phases with zero composition-phase snapshot writes), while keeping `RadarWindowAggregator`, `RadarStateRepository`, `RadarAlertManager`, and `.radar_raw.csv.gz` recording 100% untouched.
+- **Chesterton's Fence (`REQ-PRO-022`)**:
+  - **Original Requirement ID & Target**: Net-new `REQ-TRK-108`, refining live longitudinal marker kinematics across `REQ-TRK-062` (`req_tracking_cockpit_part2.md`), `REQ-TRK-089` & `REQ-TRK-098` (`req_tracking_cockpit_part3.md`), and `REQ-TRK-107` (`req_tracking_cockpit_part4.md`).
+  - **Historical Origin & Commit Trace**: `ATT-5085` (`671c4c1a`), `ATT-8726`, `ATT-8958` (`5e26c348`), `ATT-10550` (`b27d1a09`), `ATT-10607` (`9369cd4b`), `ATT-10649` (`50d5cb0f`), `ATT-10608` (`23f44fc5`).
+  - **Root Reason for Existing Formulation**: The prior `150 ms` linear `animateFloatAsState` tween assumed uniform `~7 Hz` BLE cadence and stalled whenever BLE scheduling jitter created `250–450 ms` gaps.
+  - **Preservation of Core Invariants**: Retains strictly distance-monotonic logarithmic mapping (`REQ-TRK-062.1.1`), derivative-proportional scaling (`0.45x..1.30x` / `0.72x..1.05x`), measured integer distance badge labels, `0 ms` disconnect suppression (`REQ-TRK-062.4`), `500 ms` dropout hold & `0 ms` close-overtake release (`REQ-TRK-107`), `<= 18 m` `250 ms` pass-out glide (`REQ-TRK-089.1`), `100%` touch pass-through (`REQ-TRK-062.3`), zero idle animation battery drain (`REQ-TRK-062.2.3`), raw `RadarWindowAggregator`/`RadarStateRepository`/`RadarAlertManager`/`.radar_raw.csv.gz` isolation, and `Localization Parity: N/A - 0 string changes`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* an approaching vehicle at `30.0 m` with `approachSpeedMps = 8.0 m/s` and no new packet for `350 ms`, *When* evaluated at `t = +100, +250, +350, +450, +600 ms`, *Then* predicted range advances smoothly (`29.2 -> 28.0 -> 27.2 -> 26.4 m`) and freezes cleanly at the `450 ms` cap (`26.4 m`) without overshooting past `0.0 m`, while the distance badge stays on `30 m`.
+  - *Given* a vehicle that coasted from `20.0 m` to `17.2 m` over `350 ms` and the next packet reports `18.5 m` at `4.0 m/s` (braking), *When* ingested, *Then* displayed position converges smoothly to the updated trajectory over `~110 ms` (`100–120 ms`) with zero instantaneous backward snap.
+  - *Given* a target with `approachSpeedMps == 0.0f` / non-finite, OR a clear road (`targets.isEmpty()`), *When* rendered by `RadarEdgeOverlay`, *Then* zero-speed targets fall back cleanly to the `150 ms` tween and zero `withFrameNanos` loop runs when no coastable target is active.
+  - *Given* BLE V2, BLE V1, and ANT+ targets in both Smart Overlay and Compact Strip modes, *Then* both share the pure-JVM coasting predictor with verified monotonic forward glide, `0 m` clamping, `450 ms` cap, `NaN`/infinite safety, and `>= 25 m` ID-reuse instant reset.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -388,3 +416,5 @@
 | `1.0.34` | 2026-12-17 | Lane 3 Author (`ATT-10627`, `--as agent1`) | `ATT-10627` | Promoted `REQ-FIL-087` (`.1`–`.3`, symmetric with `TST-FIL-087` `v1.0.40`) to `[Verified]` after Gate 3 (`ATT-10670`) PASS, Stage 4/5 implementation (`SmartphoneRunningDynamicsDsp.kt` `562/1,500`, `SmartphoneRunningDynamicsEstimator.kt` `547/1,500`, `PolarH10RunningDynamicsEstimator.kt` `680/1,500`), `37/37` targeted unit & 6-session paired corpus PASS (`2026-12-16_182445`: `gctR=0.910`, `gctMae=6.64 ms`, `gctBias=+4.25 ms`, `voBias=-0.066 cm`, `voMae=0.382 cm`, `voR=0.899`, `rV=-0.710`, `rSlp=+0.542`, `0` leaks; held-out `2026-12-14`: `gctR=0.960`, `gctMae=4.61 ms`, `voBias=-0.025 cm`, `voR=0.941`; `#9`: `rH10=0.968`, `MAE=4.48 ms`; `#8`: `rH10=0.909`, `bias=-1.61 ms`, `MAE=5.81 ms`, GCTB `r=0.632`; `12-12`: `rH10=0.891`, `MAE=8.11 ms`; `#55`: `mean=257.2 ms`, `bias=+4.32 ms`), `:app:detekt` (`0`), SWE.3 `fusion_ekf.md` (`v1.0.54`), Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10627_walkthrough.md`), and SHA-256 bundle (`docs/engineering/test_evidence/tickets/ATT-10627/`; `N/A - 0 string changes`). |
 | `1.0.35` | 2026-12-18 | Lane 1 Author (`ATT-10608`, `--as agent1`) | `ATT-10608` | Added `[Planned]` `REQ-TRK-107` (`.1`–`.4`, linked to `TST-TRK-107` and `SYSREQ-TRK-006`, `REQ-PRO-161` `Q1`–`Q5` compliant with Chesterton's Fence) for `500 ms` live radar display dropout-hold anti-flicker, `0 ms` close-overtake/disconnect release, timer-safe expiry, and raw telemetry isolation (`Rule 8.7`: net-new helper `.kt` filename deferred until Stage 4; `N/A - 0 string changes`). |
 | `1.0.36` | 2026-12-18 | Lane 1 Author (`ATT-10608`, `--as agent1`) | `ATT-10608` | Promoted `REQ-TRK-107` (`.1`–`.4`, symmetric with `TST-TRK-107` `v1.0.42`) to `[Verified]` with grounded `RadarDisplayDropoutHoldSession.kt` (`200/1,500`), `RadarOverlaySessionState.kt` (`394/1,500`), `RadarEdgeOverlay.kt` (`1,259/1,500`), and `TrackingTabsScreen.kt` (`1,433/1,500`) after `80/80` targeted unit & Compose PASS (`RadarDisplayDropoutHoldTest` `4/4` incl. verbatim `2026-12-16_060629` `id=142`/`id=227`/`id=104`/`id=150` replay, `RadarEdgeOverlayTest` `58/58`, `RadarTopDownVehicleMarkerTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` smoke (`APP_PID=7824`, `CRASH_LINES=0`), SWE.2 `docs/architecture.md` `v1.0.115`, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10608/`; `N/A - 0 string changes`). |
+| `1.0.37` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Added `[Planned]` `REQ-TRK-108` (`.1`–`.4`, linked to `TST-TRK-108` and `SYSREQ-TRK-006`, with Chesterton's Fence refining `REQ-TRK-062`, `REQ-TRK-089`, `REQ-TRK-098`, `REQ-TRK-107`) for 60 fps constant-velocity longitudinal coasting (`<= 450 ms` cap, `>= 0 m` clamp), `110 ms` catch-up blend, `>= 25 m` ID-reuse reset, measured-integer badge stability, zero-idle frame-loop gating, and Smart Overlay + Compact Strip parity (`N/A - 0 string changes`). |
+| `1.0.38` | 2026-12-18 | Lane 1 Author (`ATT-10631`, `--as agent1`) | `ATT-10631` | Promoted `REQ-TRK-108` (`.1`–`.4`, symmetric with `TST-TRK-108` `v1.0.46`) to `[Verified]` (`RadarOverlayMath.kt` `708/1,500`, `RadarOverlaySessionState.kt` `584/1,500`, `RadarEdgeOverlay.kt` `1,370/1,500`, `RadarTopDownVehicleMarker.kt` `691/1,500`) after `115/115` targeted unit/Compose/contract PASS (`RadarLongitudinalCoastingTest` `4/4`, `RadarEdgeOverlayTest` `60/60`, `RadarDisplayDropoutHoldTest` `4/4`, `RadarTopDownVehicleMarkerTest` `13/13`, `RadarLightQuickSwitchSheetTest` `13/13`, `TrackingTabsRadarSmartOverlayUiTest` `5/5`, `ArchitectureConformanceContractTest` `16/16`), `:app:detekt` (`0`), `Rule 8.5` EN/DE Light/Dark/AMOLED PNG audit, live `emulator-5554` verification (`APP_PID=12396`, `CRASH_LINES=0`), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10631/`; `N/A - 0 string changes`). |

@@ -1518,8 +1518,8 @@ class RadarEdgeOverlayTest {
                 }
             }
         }
-        // Settle initial position animation before comparing pixel stability across clock ticks
-        composeTestRule.mainClock.advanceTimeBy(200L)
+        // Settle initial 450 ms coasting horizon before comparing pixel stability across clock ticks
+        composeTestRule.mainClock.advanceTimeBy(500L)
         val fastBitmapT0 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
             .captureToImage()
             .asAndroidBitmap()
@@ -3835,7 +3835,10 @@ class RadarEdgeOverlayTest {
         composeTestRule.onNodeWithTag("RadarFullScreenLaneGuides", useUnmergedTree = true).assertIsDisplayed()
         val duringBlipTop = composeTestRule.onNodeWithTag("RadarFullScreenMarker_227", useUnmergedTree = true)
             .getUnclippedBoundsInRoot().top.value
-        assertEquals("Held vehicle must NOT zip upward in false pass-out glide during blip", beforeBlipTop, duringBlipTop, 2.0f)
+        assertTrue(
+            "Held vehicle must only coast slightly upward within 450 ms cap and NOT zip off top in false pass-out glide (before=$beforeBlipTop, during=$duringBlipTop)",
+            duringBlipTop <= beforeBlipTop + 0.5f && beforeBlipTop - duringBlipTop <= 6.0f
+        )
 
         // Resume id=227 at +350 ms -> continues seamlessly
         composeTestRule.runOnIdle {
@@ -4064,6 +4067,322 @@ class RadarEdgeOverlayTest {
             bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
         assertTrue("ATT-10608 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
+    /**
+     * TST-TRK-108.1 / .2 / .3 / .4 (ATT-10631): Behavioral Compose UI verification across Smart
+     * Overlay (COMPACT_BADGE & TOP_DOWN_VEHICLES) and Compact Strip proving:
+     * 1. Approaching vehicle (30 m @ 8 m/s) glides smoothly upward across 0..450 ms and freezes
+     *    cleanly past 450 ms while its measured integer distance badge ("30 m") stays unchanged.
+     * 2. Braking measurement arrival converges smoothly over ~110 ms without instantaneous snap.
+     * 3. Clear road, disconnected state, and zero-speed/non-finite targets execute ZERO
+     *    `withFrameNanos` ticks (`frameTicks == 0`) while zero-speed targets still animate via tween.
+     * 4. Compact Strip rail target dots share the exact same 60 fps coasting predictor across BLE/ANT+.
+     */
+    @Test
+    @Tst("TST-TRK-108.1", "TST-TRK-108.2", "TST-TRK-108.3", "TST-TRK-108.4")
+    fun smartOverlayAndCompactStrip_coastSmoothlyKeepMeasuredBadgeAndStopIdleFrameLoop_tstTrk108_1() {
+        val approaching30m = RadarTarget(
+            targetId = 1,
+            rangeMeters = 30.0f,
+            approachSpeedMps = 8.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.4f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var currentState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+        var overlayMode by mutableStateOf(RadarOverlayMode.SMART_OVERLAY)
+        var markerStyle by mutableStateOf(RadarFullScreenMarkerStyle.COMPACT_BADGE)
+        var coastFrameTicks = 0
+
+        composeTestRule.mainClock.autoAdvance = false
+        composeTestRule.setContent {
+            ATrainingTrackerTheme {
+                Box(modifier = Modifier.width(360.dp).height(600.dp)) {
+                    val isSmart = overlayMode == RadarOverlayMode.SMART_OVERLAY
+                    val session = rememberRadarOverlaySessionState(
+                        radarState = currentState,
+                        isSmartOverlay = isSmart,
+                        onCoastFrameTick = { coastFrameTicks++ }
+                    )
+                    RadarEdgeOverlay(
+                        radarState = currentState,
+                        edgeSide = RadarEdgeSide.RIGHT,
+                        overlayMode = overlayMode,
+                        fullScreenMarkerStyle = markerStyle,
+                        sessionState = session
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(400L)
+        composeTestRule.waitForIdle()
+        assertEquals("Clear road MUST execute 0 coasting withFrameNanos ticks", 0, coastFrameTicks)
+
+        // Zero-speed & NaN-speed targets must execute 0 coasting withFrameNanos ticks (fallback to tween)
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(
+                    approaching30m.copy(targetId = 2, rangeMeters = 50.0f, approachSpeedMps = 0.0f),
+                    approaching30m.copy(targetId = 3, rangeMeters = 70.0f, approachSpeedMps = Float.NaN)
+                ),
+                lastUpdateRealtimeMs = 2_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeBy(400L)
+        composeTestRule.waitForIdle()
+        assertEquals("Zero-speed / NaN targets MUST execute 0 coasting withFrameNanos ticks", 0, coastFrameTicks)
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_2", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_3", useUnmergedTree = true).assertIsDisplayed()
+
+        // 1. Approaching vehicle (30 m @ 8 m/s) in Smart Overlay COMPACT_BADGE: smooth glide + crisp "30m" badge
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(approaching30m),
+                lastUpdateRealtimeMs = 3_000L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val topAt0 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.mainClock.advanceTimeBy(200L)
+        composeTestRule.waitForIdle()
+        val topAt200 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertTrue("Vehicle must glide smoothly upward at +200 ms ($topAt200 < $topAt0)", topAt200 < topAt0 - 2.0f)
+        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+
+        composeTestRule.mainClock.advanceTimeBy(280L) // +480 ms (past 450 ms cap)
+        composeTestRule.waitForIdle()
+        val topAt460 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertTrue("Vehicle must advance further up to 450 ms cap ($topAt460 < $topAt200)", topAt460 < topAt200 - 2.0f)
+        val ticksAtCap = coastFrameTicks
+        assertTrue("60 fps coasting loop must have ticked while approaching ($ticksAtCap)", ticksAtCap >= 15)
+
+        // Past 450 ms cap: freezes cleanly & stops scheduling withFrameNanos ticks
+        composeTestRule.mainClock.advanceTimeBy(200L) // +680 ms
+        composeTestRule.waitForIdle()
+        val topAt660 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertEquals("Coasting must freeze cleanly at 450 ms cap", topAt460, topAt660, 0.5f)
+        assertEquals("withFrameNanos loop MUST terminate after 450 ms cap", ticksAtCap, coastFrameTicks)
+        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+
+        // 2. Braking catch-up packet (28.0 m @ 4.0 m/s after coasting to 26.4 m): no instantaneous backward snap
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                targets = listOf(approaching30m.copy(rangeMeters = 28.0f, approachSpeedMps = 4.0f)),
+                lastUpdateRealtimeMs = 3_680L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val topOnBrakeArrival = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertEquals(
+            "Braking packet arrival must retain coasted position on Frame 0 (zero instant backward snap)",
+            topAt660,
+            topOnBrakeArrival,
+            1.5f
+        )
+        composeTestRule.onNodeWithText("28m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.mainClock.advanceTimeBy(120L)
+        composeTestRule.waitForIdle()
+        val topAfterBlend = composeTestRule.onNodeWithTag("RadarFullScreenMarker_1", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertTrue(
+            "Displayed position must converge smoothly toward braked trajectory ($topAfterBlend > $topOnBrakeArrival)",
+            topAfterBlend > topOnBrakeArrival + 1.0f
+        )
+
+        // 3. Compact Strip ANT+ target shares the exact same 60 fps coasting predictor
+        composeTestRule.runOnIdle {
+            overlayMode = RadarOverlayMode.COMPACT_STRIP
+            currentState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(
+                    RadarTarget(
+                        targetId = 5,
+                        rangeMeters = 30.0f,
+                        approachSpeedMps = 10.0f,
+                        threatLevel = ThreatLevel.APPROACHING
+                    )
+                ),
+                lastUpdateRealtimeMs = 5_000L,
+                source = RadarSource.ANT_PLUS
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val railTop0 = composeTestRule.onNodeWithTag("RadarRailTarget_5", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        val railTop300 = composeTestRule.onNodeWithTag("RadarRailTarget_5", useUnmergedTree = true)
+            .getUnclippedBoundsInRoot().top.value
+        assertTrue("Compact Strip ANT+ dot must glide smoothly upward via coasting ($railTop300 < $railTop0)", railTop300 < railTop0 - 2.0f)
+
+        // 4. Disconnect stops frame ticks immediately
+        composeTestRule.runOnIdle {
+            currentState = currentState.copy(
+                connectionState = RadarConnectionState.DISCONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 5_400L
+            )
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.mainClock.advanceTimeByFrame()
+        composeTestRule.waitForIdle()
+        val ticksOnDisconnect = coastFrameTicks
+        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.waitForIdle()
+        assertEquals("Disconnected state MUST execute 0 coasting ticks", ticksOnDisconnect, coastFrameTicks)
+    }
+
+    /**
+     * TST-TRK-108.1 / Rule 8.5 (ATT-10631): Captures 3-panel composite PNG evidence showing:
+     * (1) Light EN Smart Overlay (`COMPACT_BADGE`): vehicle coasted smoothly across a `350 ms` BLE
+     *     jitter gap while keeping its crisp measured integer distance badge (`"30 m"`),
+     * (2) Dark DE Smart Overlay (`TOP_DOWN_VEHICLES`): coasted overhead sedan + 2D lane guides,
+     * (3) AMOLED DE Compact Strip: coasted rail vehicle dot + badge with zero idle clipping.
+     */
+    @Test
+    @Tst("TST-TRK-108.1")
+    fun captureAtt10631LongitudinalCoastingEvidencePng_tstTrk108_1() {
+        val v2Approaching30m = RadarTarget(
+            targetId = 1,
+            rangeMeters = 30.0f,
+            approachSpeedMps = 8.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = -1.4f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val v2Fast18m = RadarTarget(
+            targetId = 2,
+            rangeMeters = 18.0f,
+            approachSpeedMps = 14.0f,
+            threatLevel = ThreatLevel.FAST_APPROACHING,
+            lateralOffsetMeters = 0.0f,
+            laneState = LaneState.IN_RIDER_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val coastState = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(v2Approaching30m, v2Fast18m),
+            lastUpdateRealtimeMs = 10_000L,
+            source = RadarSource.BLE
+        )
+        composeTestRule.mainClock.autoAdvance = false
+
+        composeTestRule.setContent {
+            val baseCtx = androidx.compose.ui.platform.LocalContext.current
+            val baseCfg = androidx.compose.ui.platform.LocalConfiguration.current
+            val deCfg = android.content.res.Configuration(baseCfg).apply { setLocale(java.util.Locale.GERMAN) }
+            val deCtx = baseCtx.createConfigurationContext(deCfg)
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .background(TTColor.RadarRailTrack)
+                    .padding(10.dp)
+                    .testTag("Att10631CoastingComposite"),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Panel 1: Light EN — Smart Overlay COMPACT_BADGE coasted +350 ms, measured "30 m" & "18 m" crisp
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(226.dp).height(420.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Badge: +350ms Coast (EN)", fontSize = 10.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = coastState,
+                                    edgeSide = RadarEdgeSide.RIGHT,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark DE — Smart Overlay TOP_DOWN_VEHICLES coasted +350 ms across 2D lanes
+                CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalConfiguration provides deCfg,
+                    androidx.compose.ui.platform.LocalContext provides deCtx
+                ) {
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(modifier = Modifier.width(226.dp).height(420.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Top-Down: +350ms (DE)", fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = coastState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    // Panel 3: AMOLED DE — Compact Strip coasted +350 ms
+                    ATrainingTrackerTheme(darkTheme = true) {
+                        Surface(color = Color.Black, modifier = Modifier.width(226.dp).height(420.dp)) {
+                            Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                Text("Leiste: +350ms (DE)", color = Color.White, fontSize = 10.sp)
+                                Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                    RadarEdgeOverlay(
+                                        radarState = coastState,
+                                        edgeSide = RadarEdgeSide.RIGHT,
+                                        overlayMode = RadarOverlayMode.COMPACT_STRIP,
+                                        clearMode = RadarClearMode.SLIM_RAIL
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(350L)
+        composeTestRule.waitForIdle()
+
+        // Verify measured integer badges stay crisp on "30m" and "18m" during coasting
+        composeTestRule.onNodeWithText("30m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("18m", useUnmergedTree = true).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10631CoastingComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10631/screenshots/att10631_longitudinal_coasting_en_de.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10631 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {

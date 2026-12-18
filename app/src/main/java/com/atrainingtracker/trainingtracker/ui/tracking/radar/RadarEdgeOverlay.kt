@@ -140,6 +140,8 @@ fun RadarSmartOverlayVehicleLayer(
         showLaneGuides = false,
         passingExitTargets = sessionState.passingExitTargets,
         onPassingExitFinished = sessionState.onPassingExitFinished,
+        longitudinalCoastSession = sessionState.longitudinalCoastSession,
+        coastFrameClockMsState = sessionState.coastFrameClockMsState,
         modifier = modifier
             .fillMaxSize()
             .clipToBounds()
@@ -206,6 +208,8 @@ fun RadarEdgeOverlay(
             clearMode = clearMode,
             trafficOrientation = trafficOrientation,
             onBadgeClick = onBadgeClick,
+            longitudinalCoastSession = resolvedSession.longitudinalCoastSession,
+            coastFrameClockMsState = resolvedSession.coastFrameClockMsState,
             modifier = modifier
         )
     }
@@ -252,6 +256,8 @@ private fun SmartRadarEdgeOverlayContent(
                 showLaneGuides = false,
                 passingExitTargets = sessionState.passingExitTargets,
                 onPassingExitFinished = sessionState.onPassingExitFinished,
+                longitudinalCoastSession = sessionState.longitudinalCoastSession,
+                coastFrameClockMsState = sessionState.coastFrameClockMsState,
                 modifier = Modifier
                     .fillMaxSize()
                     .clipToBounds()
@@ -306,6 +312,8 @@ private fun CompactStripRadarEdgeOverlayContent(
     clearMode: RadarClearMode,
     trafficOrientation: RadarTrafficOrientation,
     onBadgeClick: () -> Unit,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     val railAlpha = rememberAutoHideRailAlpha(isClear, clearMode)
@@ -347,6 +355,8 @@ private fun CompactStripRadarEdgeOverlayContent(
                 pulseAlpha = pulseAlphaState.value,
                 edgeSide = edgeSide,
                 trafficOrientation = trafficOrientation,
+                longitudinalCoastSession = longitudinalCoastSession,
+                coastFrameClockMsState = coastFrameClockMsState,
                 modifier = Modifier.width(containerWidth).weight(1f).alpha(railAlpha).padding(bottom = 12.dp)
             )
         } else {
@@ -455,6 +465,8 @@ private fun RadarFullScreenThreatOverlay(
     showLaneGuides: Boolean = true,
     passingExitTargets: List<RadarPassingExitTarget> = emptyList(),
     onPassingExitFinished: (Long) -> Unit = {},
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     val isDarkSurface = MaterialTheme.colorScheme.background.luminance() < 0.5f
@@ -490,7 +502,9 @@ private fun RadarFullScreenThreatOverlay(
                     trafficOrientation = trafficOrientation,
                     usableWidthPx = usableWidthPx,
                     usableHeightPx = usableHeightPx,
-                    markerStyle = markerStyle
+                    markerStyle = markerStyle,
+                    longitudinalCoastSession = longitudinalCoastSession,
+                    coastFrameClockMsState = coastFrameClockMsState
                 )
             }
         }
@@ -540,7 +554,8 @@ private fun RadarPassingExitMarkerItem(
         usableWidthPx = usableWidthPx,
         usableHeightPx = usableHeightPx,
         markerStyle = markerStyle,
-        exitProgressState = exitAnimatable.asState()
+        exitProgressState = exitAnimatable.asState(),
+        overrideStartRangeMeters = exit.startRangeMeters
     )
 }
 
@@ -554,7 +569,10 @@ private fun RadarSmartOverlayMarkerByStyle(
     usableWidthPx: Float,
     usableHeightPx: Float,
     markerStyle: RadarFullScreenMarkerStyle = TuningPreferencesDefaults.RADAR_FULL_SCREEN_MARKER_STYLE,
-    exitProgressState: State<Float>? = null
+    exitProgressState: State<Float>? = null,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
+    overrideStartRangeMeters: Float? = null
 ) {
     when (markerStyle) {
         RadarFullScreenMarkerStyle.COMPACT_BADGE -> RadarFullScreenVehicleMarker(
@@ -565,7 +583,10 @@ private fun RadarSmartOverlayMarkerByStyle(
             trafficOrientation = trafficOrientation,
             usableWidthPx = usableWidthPx,
             usableHeightPx = usableHeightPx,
-            exitProgressState = exitProgressState
+            exitProgressState = exitProgressState,
+            longitudinalCoastSession = longitudinalCoastSession,
+            coastFrameClockMsState = coastFrameClockMsState,
+            overrideStartRangeMeters = overrideStartRangeMeters
         )
         RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES -> RadarTopDownVehicleMarker(
             target = target,
@@ -575,7 +596,10 @@ private fun RadarSmartOverlayMarkerByStyle(
             trafficOrientation = trafficOrientation,
             usableWidthPx = usableWidthPx,
             usableHeightPx = usableHeightPx,
-            exitProgressState = exitProgressState
+            exitProgressState = exitProgressState,
+            longitudinalCoastSession = longitudinalCoastSession,
+            coastFrameClockMsState = coastFrameClockMsState,
+            overrideStartRangeMeters = overrideStartRangeMeters
         )
     }
 }
@@ -583,7 +607,7 @@ private fun RadarSmartOverlayMarkerByStyle(
 /**
  * Animated vertical/horizontal kinematics state shared across Smart Overlay marker composables so
  * position and decoupled log-derivative scale curves stay frame-locked without composition-phase
- * snapshot writes (`ATT-10607`).
+ * snapshot writes (`ATT-10607`, `ATT-10631`).
  */
 internal class SmartOverlayMarkerMotionState(
     val normalizedY: Float,
@@ -593,19 +617,91 @@ internal class SmartOverlayMarkerMotionState(
     val exitProgressState: State<Float>?
 )
 
+/**
+ * Layout/draw-phase [State] projecting a coastable target's 60 fps predicted range onto the
+ * logarithmic `[0f..1f]` vertical fraction without causing composition-phase reads (`ATT-10631`).
+ */
+private class CoastingNormalizedYState(
+    private val targetId: Int,
+    private val fallbackRangeMeters: Float,
+    private val maxRangeMeters: Float,
+    private val coastSession: RadarLongitudinalCoastSession,
+    private val frameClockMsState: State<Long>
+) : State<Float> {
+    override val value: Float
+        get() {
+            val predictedRange = coastSession.evaluateRangeMeters(
+                targetId = targetId,
+                fallbackRangeMeters = fallbackRangeMeters,
+                nowMs = frameClockMsState.value
+            )
+            return RadarOverlayMath.normalizeRadarRange(predictedRange, maxRangeMeters)
+        }
+}
+
+/**
+ * Shared longitudinal vertical fraction state used by both Smart Overlay and Compact Strip
+ * (`REQ-TRK-108.1`–`.4`): evaluates 60 fps constant-velocity coasting + `110 ms` catch-up blend
+ * strictly in layout/draw phases for approaching targets, falling back cleanly to the `150 ms`
+ * linear tween when speed is `0`, negative, or non-finite.
+ */
+@Composable
+internal fun rememberLongitudinalFractionState(
+    target: RadarTarget,
+    normalizedY: Float,
+    maxRangeMeters: Float,
+    label: String,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null
+): State<Float> {
+    return if (
+        longitudinalCoastSession != null &&
+        coastFrameClockMsState != null &&
+        longitudinalCoastSession.usesCoastPredictor(target.targetId)
+    ) {
+        remember(
+            target.targetId, target.rangeMeters, maxRangeMeters, longitudinalCoastSession, coastFrameClockMsState
+        ) {
+            CoastingNormalizedYState(
+                targetId = target.targetId,
+                fallbackRangeMeters = target.rangeMeters,
+                maxRangeMeters = maxRangeMeters,
+                coastSession = longitudinalCoastSession,
+                frameClockMsState = coastFrameClockMsState
+            )
+        }
+    } else {
+        animateFloatAsState(
+            targetValue = normalizedY,
+            animationSpec = tween(
+                durationMillis = RadarOverlayMath.FALLBACK_VERTICAL_TWEEN_DURATION_MS,
+                easing = LinearEasing
+            ),
+            label = label
+        )
+    }
+}
+
 @Composable
 internal fun rememberSmartOverlayMarkerMotionState(
     target: RadarTarget,
     maxRangeMeters: Float,
     trafficOrientation: RadarTrafficOrientation,
     labelPrefix: String = "smartOverlayTarget",
-    exitProgressState: State<Float>? = null
+    exitProgressState: State<Float>? = null,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
+    overrideStartRangeMeters: Float? = null
 ): SmartOverlayMarkerMotionState {
-    val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
-    val animatedFractionState = animateFloatAsState(
-        targetValue = normalizedY,
-        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
-        label = "${labelPrefix}_${target.targetId}_pos"
+    val anchorRange = overrideStartRangeMeters ?: target.rangeMeters
+    val normalizedY = RadarOverlayMath.normalizeRadarRange(anchorRange, maxRangeMeters)
+    val animatedFractionState = rememberLongitudinalFractionState(
+        target = target,
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        label = "${labelPrefix}_${target.targetId}_pos",
+        longitudinalCoastSession = if (exitProgressState == null) longitudinalCoastSession else null,
+        coastFrameClockMsState = if (exitProgressState == null) coastFrameClockMsState else null
     )
     val targetHorizontalFraction = clampRadarHorizontalFraction(
         RadarOverlayMath.calculateFullScreenHorizontalFraction(target, trafficOrientation)
@@ -696,7 +792,10 @@ private fun RadarFullScreenVehicleMarker(
     trafficOrientation: RadarTrafficOrientation,
     usableWidthPx: Float,
     usableHeightPx: Float,
-    exitProgressState: State<Float>? = null
+    exitProgressState: State<Float>? = null,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
+    overrideStartRangeMeters: Float? = null
 ) {
     val spec = resolveFullScreenVehicleVisualSpec(target.vehicleSizeCategory)
     val vehicleDesc = stringResource(spec.descriptionRes)
@@ -714,7 +813,10 @@ private fun RadarFullScreenVehicleMarker(
         maxRangeMeters = maxRangeMeters,
         trafficOrientation = trafficOrientation,
         labelPrefix = "fullScreenTarget",
-        exitProgressState = exitProgressState
+        exitProgressState = exitProgressState,
+        longitudinalCoastSession = longitudinalCoastSession,
+        coastFrameClockMsState = coastFrameClockMsState,
+        overrideStartRangeMeters = overrideStartRangeMeters
     )
     val placementModifier = rememberSmartOverlayMarkerPlacementModifier(
         motionState = motionState,
@@ -815,6 +917,8 @@ private fun RadarVerticalRail(
     pulseAlpha: Float,
     edgeSide: RadarEdgeSide = RadarEdgeSide.RIGHT,
     trafficOrientation: RadarTrafficOrientation = RadarTrafficOrientation.RIGHT_HAND,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     val isSlimRail = isClear && clearMode == RadarClearMode.SLIM_RAIL
@@ -862,6 +966,8 @@ private fun RadarVerticalRail(
                             maxRangeMeters = maxRangeMeters,
                             usableHeightPx = usableHeightPx,
                             trafficOrientation = trafficOrientation,
+                            longitudinalCoastSession = longitudinalCoastSession,
+                            coastFrameClockMsState = coastFrameClockMsState,
                             modifier = Modifier.align(Alignment.TopCenter)
                         )
                     }
@@ -877,6 +983,8 @@ private fun RadarVerticalRailTargetDot(
     maxRangeMeters: Float,
     usableHeightPx: Float,
     trafficOrientation: RadarTrafficOrientation,
+    longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
+    coastFrameClockMsState: State<Long>? = null,
     modifier: Modifier = Modifier
 ) {
     val (targetWidthDp, targetHeightDp, targetShape) = when (target.vehicleSizeCategory) {
@@ -888,10 +996,13 @@ private fun RadarVerticalRailTargetDot(
     val targetHeightPx = with(density) { targetHeightDp.toPx() }
     val travelHeightPx = (usableHeightPx - targetHeightPx).coerceAtLeast(0f)
     val normalizedY = RadarOverlayMath.normalizeRadarRange(target.rangeMeters, maxRangeMeters)
-    val animatedFractionState = animateFloatAsState(
-        targetValue = normalizedY,
-        animationSpec = tween(durationMillis = 150, easing = LinearEasing),
-        label = "target_${target.targetId}_pos"
+    val animatedFractionState = rememberLongitudinalFractionState(
+        target = target,
+        normalizedY = normalizedY,
+        maxRangeMeters = maxRangeMeters,
+        label = "target_${target.targetId}_pos",
+        longitudinalCoastSession = longitudinalCoastSession,
+        coastFrameClockMsState = coastFrameClockMsState
     )
     val targetXOffsetDp = RadarOverlayMath.calculateHorizontalOffsetDp(target, trafficOrientation)
     val animatedXOffsetDpState = animateFloatAsState(
