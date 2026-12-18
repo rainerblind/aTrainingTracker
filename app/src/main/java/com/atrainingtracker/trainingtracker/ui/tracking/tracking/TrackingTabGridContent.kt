@@ -20,6 +20,7 @@ package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -35,7 +36,9 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.awaitCancellation
 import com.atrainingtracker.R
+import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.MmpPrReferenceWindow
+import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldState
 import com.atrainingtracker.trainingtracker.ui.tracking.ElevationProfileScope
@@ -94,19 +97,100 @@ fun TrackingTabGridContent(
     tabViewId: Long,
     screenMode: ScreenMode,
     isTabActive: Boolean = true,
-    onRingBikeBell: () -> Unit = {}
+    onRingBikeBell: () -> Unit = {},
+    isMapReady: Boolean = isTabActive,
+    trackingModeOverride: TrackingMode? = null,
+    isAutoPausedOverride: Boolean? = null,
+    tuningConfigOverride: TuningConfig? = null
 ) {
-    val context = LocalContext.current
-    val activity = context as? ComponentActivity
+    val activity = (LocalContext.current as? ComponentActivity)
         ?: throw IllegalStateException("Context must be a ComponentActivity")
-
-    // We use a unique key for each tab so that each tab gets its own ViewModel instance
-    // but the ViewModel survives orientation changes.
     val viewModel: TrackingViewModel = viewModel(
         factory = TrackingViewModelFactory(activity.application, tabViewId),
         key = "tab_$tabViewId"
     )
+    TrackingTabGridLifecycleEffects(viewModel, screenMode, isTabActive)
 
+    // Collect decoupled structural chromeState; per-tile 1-Hz values collect inside SensorGridTileSlot (REQ-UI-2800.11)
+    val chromeState by viewModel.chromeState.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+    val editingFieldId by viewModel.editingFieldId.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
+    val pendingAddition by viewModel.pendingAddition.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.STARTED
+    )
+    val selectedFieldForMove by viewModel.selectedFieldForMove.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.STARTED
+    )
+    val currentActivityType by viewModel.activityType.collectAsStateWithLifecycle(
+        minActiveState = Lifecycle.State.STARTED
+    )
+    val gridActions = rememberTrackingGridActions(viewModel)
+    val tabToggleActions = rememberTrackingTabToggleActions(viewModel, onRingBikeBell)
+    val savedMapCameraStateProvider = remember(viewModel) { { viewModel.savedMapCameraState } }
+    val onSaveMapCameraState: (SavedMapCameraState) -> Unit = remember(viewModel) {
+        viewModel::updateSavedMapCameraState
+    }
+    val hostContext = rememberSensorGridHostContext(
+        viewModel, trackingModeOverride, isAutoPausedOverride, tuningConfigOverride, isMapReady
+    )
+
+    // Map the UI state and interactions to the SensorGridScreen (REQ-UI-2793, REQ-UI-2800.11)
+    CompositionLocalProvider(LocalSensorGridHostContext provides hostContext) {
+        SensorGridScreen(
+            state = chromeState,
+            screenMode = screenMode,
+            gridActions = gridActions,
+            currentLocationFlow = viewModel.banalServiceRepository.currentLocation,
+            liveSegments = viewModel.activeLiveSegments,
+            selectedFieldForMove = selectedFieldForMove,
+            tabToggleActions = tabToggleActions,
+            isTabActive = isTabActive,
+            activityType = currentActivityType,
+            mapStateFlow = viewModel.mapState,
+            savedMapCameraStateProvider = savedMapCameraStateProvider,
+            onSaveMapCameraState = onSaveMapCameraState
+        )
+    }
+
+    editingFieldId?.let { fieldId ->
+        TrackingTabEditFieldDialogHost(activity, viewModel, tabViewId, currentActivityType, fieldId)
+    }
+    pendingAddition?.let { params ->
+        TrackingTabAddFieldDialogHost(activity, viewModel, tabViewId, currentActivityType, params)
+    }
+}
+
+@Composable
+private fun rememberSensorGridHostContext(
+    viewModel: TrackingViewModel,
+    trackingModeOverride: TrackingMode?,
+    isAutoPausedOverride: Boolean?,
+    tuningConfigOverride: TuningConfig?,
+    isMapReady: Boolean
+): SensorGridHostContext {
+    val fieldStateFlowProvider = remember(viewModel) { viewModel::observeFieldState }
+    return remember(
+        fieldStateFlowProvider,
+        trackingModeOverride,
+        isAutoPausedOverride,
+        tuningConfigOverride,
+        isMapReady
+    ) {
+        SensorGridHostContext(
+            fieldStateFlowProvider = fieldStateFlowProvider,
+            trackingModeOverride = trackingModeOverride,
+            isAutoPausedOverride = isAutoPausedOverride,
+            tuningConfigOverride = tuningConfigOverride,
+            isMapReady = isMapReady
+        )
+    }
+}
+
+@Composable
+private fun TrackingTabGridLifecycleEffects(
+    viewModel: TrackingViewModel,
+    screenMode: ScreenMode,
+    isTabActive: Boolean
+) {
     // Sync the local ViewModel screen mode with the parent's mode (ATT-245)
     LaunchedEffect(screenMode) {
         viewModel.updateScreenMode(screenMode)
@@ -123,139 +207,104 @@ fun TrackingTabGridContent(
             }
         }
     }
+}
 
-    val uiState by viewModel.uiState.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val editingFieldId by viewModel.editingFieldId.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val pendingAddition by viewModel.pendingAddition.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val selectedFieldForMove by viewModel.selectedFieldForMove.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val gridActions = rememberTrackingGridActions(viewModel)
+@Composable
+private fun rememberTrackingTabToggleActions(
+    viewModel: TrackingViewModel,
+    onRingBikeBell: () -> Unit
+): TabToggleActions = remember(viewModel, onRingBikeBell) {
+    object : TabToggleActions {
+        override fun onToggleMap(enabled: Boolean) = viewModel.onUpdateShowMap(enabled)
+        override fun onToggleElevationProfile(enabled: Boolean) = viewModel.onUpdateShowElevationProfile(enabled)
+        override fun onUpdateElevationProfileScope(scope: ElevationProfileScope) =
+            viewModel.onUpdateElevationProfileScope(scope)
+        override fun onUpdateElevationProfileLookahead(lookaheadMeters: Int) =
+            viewModel.onUpdateElevationProfileLookahead(lookaheadMeters)
+        override fun onToggleLiveSegments(enabled: Boolean) = viewModel.onUpdateShowLiveSegments(enabled)
+        override fun onToggleLiveClimbs(enabled: Boolean) = viewModel.onUpdateShowLiveClimbs(enabled)
+        override fun onToggleNavigationHints(enabled: Boolean) = viewModel.onUpdateShowNavigationHints(enabled)
+        override fun onToggleLapButton(enabled: Boolean) = viewModel.onUpdateShowLapButton(enabled)
+        override fun onToggleBikeBell(enabled: Boolean) = viewModel.onUpdateShowBikeBell(enabled)
+        override fun onToggleMmpCurve(enabled: Boolean) = viewModel.onUpdateShowMmpCurve(enabled)
+        override fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) =
+            viewModel.onUpdateMmpPrReferenceWindow(window)
+        override fun onToggleRadarLight(enabled: Boolean) = viewModel.onUpdateShowRadarLight(enabled)
+        override fun onRingBikeBell() = onRingBikeBell()
+    }
+}
 
-    val tabToggleActions = remember(viewModel, onRingBikeBell) {
-        object : TabToggleActions {
-            override fun onToggleMap(enabled: Boolean) {
-                viewModel.onUpdateShowMap(enabled)
-            }
-            override fun onToggleElevationProfile(enabled: Boolean) {
-                viewModel.onUpdateShowElevationProfile(enabled)
-            }
-            override fun onUpdateElevationProfileScope(scope: ElevationProfileScope) {
-                viewModel.onUpdateElevationProfileScope(scope)
-            }
-            override fun onUpdateElevationProfileLookahead(lookaheadMeters: Int) {
-                viewModel.onUpdateElevationProfileLookahead(lookaheadMeters)
-            }
-            override fun onToggleLiveSegments(enabled: Boolean) {
-                viewModel.onUpdateShowLiveSegments(enabled)
-            }
-            override fun onToggleLiveClimbs(enabled: Boolean) {
-                viewModel.onUpdateShowLiveClimbs(enabled)
-            }
-            override fun onToggleNavigationHints(enabled: Boolean) {
-                viewModel.onUpdateShowNavigationHints(enabled)
-            }
-            override fun onToggleLapButton(enabled: Boolean) {
-                viewModel.onUpdateShowLapButton(enabled)
-            }
-            override fun onToggleBikeBell(enabled: Boolean) {
-                viewModel.onUpdateShowBikeBell(enabled)
-            }
-            override fun onToggleMmpCurve(enabled: Boolean) {
-                viewModel.onUpdateShowMmpCurve(enabled)
-            }
-            override fun onUpdateMmpPrReferenceWindow(window: MmpPrReferenceWindow) {
-                viewModel.onUpdateMmpPrReferenceWindow(window)
-            }
-            override fun onToggleRadarLight(enabled: Boolean) {
-                viewModel.onUpdateShowRadarLight(enabled)
-            }
-            override fun onRingBikeBell() {
-                onRingBikeBell()
-            }
+@Composable
+private fun TrackingTabEditFieldDialogHost(
+    activity: ComponentActivity,
+    viewModel: TrackingViewModel,
+    tabViewId: Long,
+    currentActivityType: com.atrainingtracker.banalservice.ActivityType,
+    fieldId: Long
+) {
+    // Handle Edit field dialog inside dialog-scoped ViewModelStore (REQ-STB-040.2)
+    val dialogOwner = remember(fieldId) {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = ViewModelStore()
         }
     }
-
-    val currentActivityType by viewModel.activityType.collectAsStateWithLifecycle(minActiveState = Lifecycle.State.STARTED)
-    val savedMapCameraStateProvider = remember(viewModel) { { viewModel.savedMapCameraState } }
-    val onSaveMapCameraState: (SavedMapCameraState) -> Unit = remember(viewModel) {
-        viewModel::updateSavedMapCameraState
+    DisposableEffect(dialogOwner) {
+        onDispose { dialogOwner.viewModelStore.clear() }
     }
-
-    // Map the UI state and interactions to the SensorGridScreen (REQ-UI-2793: pass mapStateFlow directly without parent collection)
-    SensorGridScreen(
-        state = uiState,
-        screenMode = screenMode,
-        gridActions = gridActions,
-        currentLocationFlow = viewModel.banalServiceRepository.currentLocation,
-        liveSegments = viewModel.activeLiveSegments,
-        selectedFieldForMove = selectedFieldForMove,
-        tabToggleActions = tabToggleActions,
-        isTabActive = isTabActive,
-        activityType = currentActivityType,
-        mapStateFlow = viewModel.mapState,
-        savedMapCameraStateProvider = savedMapCameraStateProvider,
-        onSaveMapCameraState = onSaveMapCameraState
+    val editViewModel: EditSensorFieldViewModel = viewModel(
+        viewModelStoreOwner = dialogOwner,
+        factory = EditSensorFieldViewModelFactory(
+            application = activity.application,
+            trackingViewsRepository = viewModel.trackingViewsRepository,
+            banalServiceRepository = viewModel.banalServiceRepository,
+            activityType = currentActivityType,
+            sensorFieldId = fieldId,
+            tabViewId = tabViewId,
+            rowNr = -1,
+            colNr = -1
+        ),
+        key = "edit_field_$fieldId"
     )
+    EditSensorFieldDialog(
+        title = stringResource(R.string.edit_field),
+        viewModel = editViewModel,
+        onDismissRequest = { viewModel.onDismissEditDialog() }
+    )
+}
 
-    // Handle Dialogs (Edit field / Add sensor) inside dialog-scoped ViewModelStores (REQ-STB-040.2)
-    editingFieldId?.let { fieldId ->
-        val dialogOwner = remember(fieldId) {
-            object : ViewModelStoreOwner {
-                override val viewModelStore: ViewModelStore = ViewModelStore()
-            }
+@Composable
+private fun TrackingTabAddFieldDialogHost(
+    activity: ComponentActivity,
+    viewModel: TrackingViewModel,
+    tabViewId: Long,
+    currentActivityType: com.atrainingtracker.banalservice.ActivityType,
+    params: TrackingViewModel.AdditionParams
+) {
+    val dialogOwner = remember(tabViewId, params.row, params.col) {
+        object : ViewModelStoreOwner {
+            override val viewModelStore: ViewModelStore = ViewModelStore()
         }
-        DisposableEffect(dialogOwner) {
-            onDispose { dialogOwner.viewModelStore.clear() }
-        }
-        val editViewModel: EditSensorFieldViewModel = viewModel(
-            viewModelStoreOwner = dialogOwner,
-            factory = EditSensorFieldViewModelFactory(
-                application = activity.application,
-                trackingViewsRepository = viewModel.trackingViewsRepository,
-                banalServiceRepository = viewModel.banalServiceRepository,
-                activityType = currentActivityType,
-                sensorFieldId = fieldId,
-                tabViewId = tabViewId,
-                rowNr = -1,
-                colNr = -1
-            ),
-            key = "edit_field_$fieldId"
-        )
-
-        EditSensorFieldDialog(
-            title = stringResource(R.string.edit_field),
-            viewModel = editViewModel,
-            onDismissRequest = { viewModel.onDismissEditDialog() }
-        )
     }
-
-    pendingAddition?.let { params ->
-        val dialogOwner = remember(tabViewId, params.row, params.col) {
-            object : ViewModelStoreOwner {
-                override val viewModelStore: ViewModelStore = ViewModelStore()
-            }
-        }
-        DisposableEffect(dialogOwner) {
-            onDispose { dialogOwner.viewModelStore.clear() }
-        }
-        val addViewModel: EditSensorFieldViewModel = viewModel(
-            viewModelStoreOwner = dialogOwner,
-            factory = EditSensorFieldViewModelFactory(
-                application = activity.application,
-                trackingViewsRepository = viewModel.trackingViewsRepository,
-                banalServiceRepository = viewModel.banalServiceRepository,
-                activityType = currentActivityType,
-                sensorFieldId = -1L,
-                tabViewId = tabViewId,
-                rowNr = params.row,
-                colNr = params.col
-            ),
-            key = "$tabViewId, ${params.row}, ${params.col}"
-        )
-
-        EditSensorFieldDialog(
-            title = stringResource(R.string.add_sensor),
-            viewModel = addViewModel,
-            onDismissRequest = { viewModel.onDismissAddition() }
-        )
+    DisposableEffect(dialogOwner) {
+        onDispose { dialogOwner.viewModelStore.clear() }
     }
+    val addViewModel: EditSensorFieldViewModel = viewModel(
+        viewModelStoreOwner = dialogOwner,
+        factory = EditSensorFieldViewModelFactory(
+            application = activity.application,
+            trackingViewsRepository = viewModel.trackingViewsRepository,
+            banalServiceRepository = viewModel.banalServiceRepository,
+            activityType = currentActivityType,
+            sensorFieldId = -1L,
+            tabViewId = tabViewId,
+            rowNr = params.row,
+            colNr = params.col
+        ),
+        key = "$tabViewId, ${params.row}, ${params.col}"
+    )
+    EditSensorFieldDialog(
+        title = stringResource(R.string.add_sensor),
+        viewModel = addViewModel,
+        onDismissRequest = { viewModel.onDismissAddition() }
+    )
 }

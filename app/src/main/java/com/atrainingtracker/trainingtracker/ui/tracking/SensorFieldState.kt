@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 import com.atrainingtracker.banalservice.filters.FilterType
 import com.atrainingtracker.banalservice.sensor.SensorType
@@ -43,6 +44,7 @@ import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
  *   so exact W'bal cutoffs (`10/25/50/80%` = `2.0/5.0/10.0/16.0 kJ`) match `WPrimeBatteryMath`'s
  *   `>=` tier boundaries 1:1 without shifting one zone more severe (`ATT-9726`).
  */
+@Immutable
 data class SparklineZoneThresholds(
     val cutoffs: List<Float>,
     val zoneColors: List<Color>,
@@ -56,6 +58,7 @@ data class SparklineZoneThresholds(
  * A simple, plain data class that represents the complete state of a single sensor field on the UI.
  * This is the "model" that the Composables will be fed. It contains no business logic.
  */
+@Immutable
 data class SensorFieldState(
     // A unique, stable identifier for this specific field configuration.
     // Used to efficiently find and update this state from new sensor data.
@@ -154,6 +157,19 @@ fun isSensorTypeVisibleForTuning(
         else -> true
     }
 }
+
+/**
+ * Immutable Compose wrapper for packed cockpit sensor rows, allowing skippable composition
+ * across 1-Hz ticks without unstable `List<List<...>>` parameters (`REQ-UI-2800.11`).
+ */
+@Immutable
+data class PackedSensorRows(val rows: List<List<SensorFieldState>>)
+
+/**
+ * Immutable Compose wrapper for section dividers keyed by `rowNr` (`REQ-UI-2800.11`).
+ */
+@Immutable
+data class SectionDividerMap(val dividers: Map<Int, SectionDividerInfo>)
 
 /**
  * Pure view-only filter for [fields] based on [tuningConfig] and [screenMode] (REQ-UI-409.3).

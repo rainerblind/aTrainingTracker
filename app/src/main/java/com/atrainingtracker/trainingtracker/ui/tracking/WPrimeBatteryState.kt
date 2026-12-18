@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 /**
@@ -61,6 +62,7 @@ enum class WPrimeWarningLevel {
  * @property isStale True when telemetry is absent, null, non-finite, or older than 3000 ms.
  * @property timestampMs Telemetry sample epoch timestamp in milliseconds.
  */
+@Immutable
 data class WPrimeBatteryState(
     val remainingKj: Double?,
     val totalKj: Double,

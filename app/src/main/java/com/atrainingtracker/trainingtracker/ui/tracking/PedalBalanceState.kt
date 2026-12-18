@@ -18,6 +18,7 @@
 
 package com.atrainingtracker.trainingtracker.ui.tracking
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 enum class PedalBalanceTier {
@@ -44,6 +45,7 @@ enum class DominantSide {
  * @property indicatorFraction Normalized horizontal position [0.0..1.0] of the needle, or null if telemetry is stale.
  * @property isStale Whether telemetry is absent, disconnected, or non-finite.
  */
+@Immutable
 data class PedalBalanceState(
     val leftPercent: Int,
     val rightPercent: Int,

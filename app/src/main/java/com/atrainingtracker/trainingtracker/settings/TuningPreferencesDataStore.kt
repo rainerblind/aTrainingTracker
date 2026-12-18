@@ -21,6 +21,7 @@ package com.atrainingtracker.trainingtracker.settings
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
+import androidx.compose.runtime.Immutable
 import androidx.datastore.core.DataMigration
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.MutablePreferences
@@ -136,6 +137,7 @@ enum class PoolLengthUnit {
 /**
  * Immutable snapshot of active tuning preferences.
  */
+@Immutable
 data class TuningConfig(
     val elevationXAxisDomain: ProfileXAxisDomain = TuningPreferencesDefaults.ELEVATION_X_AXIS_DOMAIN,
     val telemetryXAxisDomain: ProfileXAxisDomain = TuningPreferencesDefaults.TELEMETRY_X_AXIS_DOMAIN,

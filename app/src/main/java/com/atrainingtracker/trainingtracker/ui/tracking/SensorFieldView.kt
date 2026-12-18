@@ -227,6 +227,14 @@ internal fun resolveEffectiveSparklineZoneThresholds(
     }
 }
 
+private val HRV_METRIC_TYPES: Set<SensorType> = setOf(
+    SensorType.HRV_DFA_A1,
+    SensorType.HRV_RMSSD,
+    SensorType.RR_INTERVAL,
+    SensorType.HRV_ARTIFACT_RATE,
+    SensorType.HRV_SDNN
+)
+
 /**
  * A Composable that displays a single sensor field.
  * It is a "dumb" component that simply renders the FieldState it's given.
@@ -262,13 +270,17 @@ fun SensorFieldView(
     }
 
     val cockpitTypography = LocalCockpitTypography.current
-    // Determine text styles based on the size parameter and configured cockpit typography.
-    val baseValueStyle = getSensorValueTextStyle(
-        viewSize = fieldState.viewSize,
-        typography = MaterialTheme.typography,
-        fontFamily = cockpitTypography.resolvedFontFamily,
-        fontWeight = cockpitTypography.weight.asFontWeight()
-    )
+    val typography = MaterialTheme.typography
+    val colorScheme = MaterialTheme.colorScheme
+    // Determine text styles based on size and cockpit typography (remembered per viewSize/typography).
+    val baseValueStyle = remember(fieldState.viewSize, typography, cockpitTypography) {
+        getSensorValueTextStyle(
+            viewSize = fieldState.viewSize,
+            typography = typography,
+            fontFamily = cockpitTypography.resolvedFontFamily,
+            fontWeight = cockpitTypography.weight.asFontWeight()
+        )
+    }
     val valueStyle = remember(baseValueStyle, screenMode, fieldState.value.length) {
         if (screenMode == ScreenMode.CONFIGURATION && fieldState.value.length >= 6) {
             val scaleFactor = when {
@@ -281,42 +293,42 @@ fun SensorFieldView(
             baseValueStyle
         }
     }
-    val unitStyle = getSensorUnitTextStyle(
-        viewSize = fieldState.viewSize,
-        typography = MaterialTheme.typography,
-        fontFamily = cockpitTypography.resolvedFontFamily
-    )
-    val labelStyle = when (fieldState.viewSize) {
-        ViewSize.XSMALL -> MaterialTheme.typography.bodySmall
-        ViewSize.SMALL -> MaterialTheme.typography.bodyMedium
-        ViewSize.NORMAL -> MaterialTheme.typography.titleMedium
-        ViewSize.LARGE -> MaterialTheme.typography.titleLarge
-        ViewSize.XLARGE -> MaterialTheme.typography.headlineSmall
-        ViewSize.HUGE -> MaterialTheme.typography.headlineSmall.copy(fontSize = 28.sp)
-        ViewSize.XHUGE -> MaterialTheme.typography.headlineMedium.copy(fontSize = 32.sp)
-        ViewSize.XXHUGE -> MaterialTheme.typography.headlineMedium.copy(fontSize = 36.sp)
-        ViewSize.XXXHUGE -> MaterialTheme.typography.headlineLarge.copy(fontSize = 40.sp)
+    val unitStyle = remember(fieldState.viewSize, typography, cockpitTypography) {
+        getSensorUnitTextStyle(
+            viewSize = fieldState.viewSize,
+            typography = typography,
+            fontFamily = cockpitTypography.resolvedFontFamily
+        )
     }
-    val filterStyle = when (fieldState.viewSize) {
-        ViewSize.XSMALL -> MaterialTheme.typography.labelSmall
-        ViewSize.SMALL -> MaterialTheme.typography.bodySmall
-        ViewSize.NORMAL -> MaterialTheme.typography.bodySmall
-        ViewSize.LARGE -> MaterialTheme.typography.bodyMedium
-        ViewSize.XLARGE -> MaterialTheme.typography.bodyLarge
-        ViewSize.HUGE -> MaterialTheme.typography.bodyLarge
-        ViewSize.XHUGE -> MaterialTheme.typography.titleMedium
-        ViewSize.XXHUGE -> MaterialTheme.typography.titleMedium.copy(fontSize = 18.sp)
-        ViewSize.XXXHUGE -> MaterialTheme.typography.titleLarge.copy(fontSize = 22.sp)
+    val labelStyle = remember(fieldState.viewSize, typography) {
+        when (fieldState.viewSize) {
+            ViewSize.XSMALL -> typography.bodySmall
+            ViewSize.SMALL -> typography.bodyMedium
+            ViewSize.NORMAL -> typography.titleMedium
+            ViewSize.LARGE -> typography.titleLarge
+            ViewSize.XLARGE -> typography.headlineSmall
+            ViewSize.HUGE -> typography.headlineSmall.copy(fontSize = 28.sp)
+            ViewSize.XHUGE -> typography.headlineMedium.copy(fontSize = 32.sp)
+            ViewSize.XXHUGE -> typography.headlineMedium.copy(fontSize = 36.sp)
+            ViewSize.XXXHUGE -> typography.headlineLarge.copy(fontSize = 40.sp)
+        }
+    }
+    val filterStyle = remember(fieldState.viewSize, typography) {
+        when (fieldState.viewSize) {
+            ViewSize.XSMALL -> typography.labelSmall
+            ViewSize.SMALL -> typography.bodySmall
+            ViewSize.NORMAL -> typography.bodySmall
+            ViewSize.LARGE -> typography.bodyMedium
+            ViewSize.XLARGE -> typography.bodyLarge
+            ViewSize.HUGE -> typography.bodyLarge
+            ViewSize.XHUGE -> typography.titleMedium
+            ViewSize.XXHUGE -> typography.titleMedium.copy(fontSize = 18.sp)
+            ViewSize.XXXHUGE -> typography.titleLarge.copy(fontSize = 22.sp)
+        }
     }
 
     var showHrvInfoSheet by remember { mutableStateOf(false) }
-    val isHrvMetric = fieldState.sensorType in listOf(
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_DFA_A1,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_RMSSD,
-        com.atrainingtracker.banalservice.sensor.SensorType.RR_INTERVAL,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_ARTIFACT_RATE,
-        com.atrainingtracker.banalservice.sensor.SensorType.HRV_SDNN
-    )
+    val isHrvMetric = fieldState.sensorType != null && fieldState.sensorType in HRV_METRIC_TYPES
 
     Card(
         modifier = modifier
@@ -505,13 +517,26 @@ fun SensorFieldView(
                     if (fieldState.showGraph) {
                         Spacer(modifier = Modifier.height(4.dp))
                         val context = LocalContext.current
-                        val sparklineLineColor = resolveSparklineLineColor(
-                            graphColor = fieldState.graphColor,
-                            zoneColor = fieldState.zoneColor,
-                            sensorType = fieldState.sensorType,
-                            colorScheme = MaterialTheme.colorScheme,
-                            context = context
-                        )
+                        val dynamicZoneColorKey = if (fieldState.graphColor == "DYNAMIC_ZONE") {
+                            fieldState.zoneColor
+                        } else {
+                            Color.Unspecified
+                        }
+                        val sparklineLineColor = remember(
+                            fieldState.graphColor,
+                            dynamicZoneColorKey,
+                            fieldState.sensorType,
+                            colorScheme,
+                            context
+                        ) {
+                            resolveSparklineLineColor(
+                                graphColor = fieldState.graphColor,
+                                zoneColor = fieldState.zoneColor,
+                                sensorType = fieldState.sensorType,
+                                colorScheme = colorScheme,
+                                context = context
+                            )
+                        }
                         val hasLiveSamples = fieldState.sparklineSamples.isNotEmpty()
                         val effectiveSamples = resolveSparklineEffectiveSamples(fieldState.sparklineSamples)
                         val effectiveSpanSeconds = resolveSparklineEffectiveSpanSeconds(

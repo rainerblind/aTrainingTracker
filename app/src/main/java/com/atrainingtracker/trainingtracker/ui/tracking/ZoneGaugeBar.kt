@@ -23,7 +23,6 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -38,6 +37,10 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,11 +50,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.Dp
@@ -92,39 +96,47 @@ fun ZoneGaugeBar(
 ) {
     if (state.segmentColors.isEmpty()) return
 
-    val isDarkSurface = TelemetryGraphColor.isDarkSurface(MaterialTheme.colorScheme)
-    val resolvedSegmentColors = if (state.useRunningFormThemePalette) {
-        (1..state.segmentColors.size).map { band ->
-            TTColor.runningFormBandColor(band, isDarkTheme = isDarkSurface)
+    val colorScheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
+    val isDarkSurface = TelemetryGraphColor.isDarkSurface(colorScheme)
+    val resolvedSegmentColors = remember(state.useRunningFormThemePalette, state.segmentColors, isDarkSurface) {
+        if (state.useRunningFormThemePalette) {
+            (1..state.segmentColors.size).map { band ->
+                TTColor.runningFormBandColor(band, isDarkTheme = isDarkSurface)
+            }
+        } else {
+            state.segmentColors
         }
-    } else {
-        state.segmentColors
     }
 
     val isStale = state.needleFraction == null || !state.needleFraction.isFinite()
     val trackAlpha = if (isStale) 0.35f else 1.0f
     val reservedActiveTrackHeight = calculateReservedActiveTrackHeight(trackHeight)
-    val barShape = RoundedCornerShape(trackHeight / 2)
-    val outlineBorder = BorderStroke(
-        width = 0.5.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    )
+    val barShape = remember(trackHeight) { RoundedCornerShape(trackHeight / 2) }
+    val activeShape = remember(reservedActiveTrackHeight) { RoundedCornerShape(reservedActiveTrackHeight / 4) }
+    val outlineBorderColor = colorScheme.outlineVariant.copy(alpha = 0.6f)
+    val outlineBorder = remember(outlineBorderColor) {
+        BorderStroke(width = 0.5.dp, color = outlineBorderColor)
+    }
     val totalBarHeight = reservedActiveTrackHeight + 4.dp // 2dp needle overhang top & bottom
-    val primaryNeedleColor = MaterialTheme.colorScheme.primary
+    val primaryNeedleColor = colorScheme.primary
+    val badgeTextStyle = remember(typography) {
+        typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold)
+    }
 
     Column(
         modifier = modifier.fillMaxWidth()
     ) {
-        // 1. Full-Width Main Track + Primary Blue Needle Overlay
-        BoxWithConstraints(
+        // 1. Full-Width Main Track + Needle Overlay (plain Box avoids subcomposition, REQ-UI-2800.13)
+        var hasPositiveTrackWidth by remember { mutableStateOf(false) }
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .height(totalBarHeight)
+                .onSizeChanged { hasPositiveTrackWidth = it.width > 0 }
                 .testTag("zone_gauge_bar_container"),
             contentAlignment = Alignment.Center
         ) {
-            val totalWidthPx = constraints.maxWidth.toFloat()
-
             // Horizontal Segmented Track (weighted proportionally by state.segmentWeights)
             Box(
                 modifier = Modifier
@@ -132,7 +144,7 @@ fun ZoneGaugeBar(
                     .height(trackHeight)
                     .clip(barShape)
                     .border(outlineBorder, barShape)
-                    .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.3f))
+                    .background(colorScheme.surfaceVariant.copy(alpha = 0.3f))
             ) {
                 Row(modifier = Modifier.fillMaxSize()) {
                     resolvedSegmentColors.forEachIndexed { index, color ->
@@ -148,7 +160,7 @@ fun ZoneGaugeBar(
                                 modifier = Modifier
                                     .width(1.dp)
                                     .fillMaxHeight()
-                                    .background(MaterialTheme.colorScheme.surface)
+                                    .background(colorScheme.surface)
                             )
                         }
                     }
@@ -166,7 +178,6 @@ fun ZoneGaugeBar(
                     resolvedSegmentColors.forEachIndexed { index, color ->
                         val segmentWeight = sanitizeSegmentWeight(state.segmentWeights.getOrElse(index) { 1f })
                         if (index == state.activeZoneIndex - 1) {
-                            val activeShape = RoundedCornerShape(reservedActiveTrackHeight / 4)
                             Box(
                                 modifier = Modifier
                                     .weight(segmentWeight)
@@ -187,9 +198,11 @@ fun ZoneGaugeBar(
 
             // AMOLED-Safe Physiological Threshold Marker Ticks (REQ-SET-137, ATT-9626)
             // Drawn above zone track/active pill and below the live needle within invariant totalBarHeight.
-            if (state.thresholdMarkers.isNotEmpty() && totalWidthPx > 0f) {
-                val markersLabelSummary = state.thresholdMarkers.joinToString(", ") { marker ->
-                    if (marker.rawValue != null) "${marker.label} ${marker.rawValue}" else marker.label
+            if (state.thresholdMarkers.isNotEmpty()) {
+                val markersLabelSummary = remember(state.thresholdMarkers) {
+                    state.thresholdMarkers.joinToString(", ") { marker ->
+                        if (marker.rawValue != null) "${marker.label} ${marker.rawValue}" else marker.label
+                    }
                 }
                 val markersContentDescription = stringResource(
                     R.string.zone_threshold_markers_cd,
@@ -207,6 +220,7 @@ fun ZoneGaugeBar(
                         .testTag("zone_gauge_threshold_markers")
                         .semantics { contentDescription = markersContentDescription }
                 ) {
+                    if (size.width <= 0f) return@Canvas
                     val tickHalfHalo = 2.dp.toPx()
                     val haloStrokeWidth = 3.5.dp.toPx()
                     val coreStrokeWidth = 1.75.dp.toPx()
@@ -274,29 +288,34 @@ fun ZoneGaugeBar(
 
             // High-Contrast Primary Blue Needle Overlay (4.dp width + contrasting halo outline, REQ-STB-041.3)
             val needleFraction = state.needleFraction?.takeIf { it.isFinite() }
-            val hasValidWidth = constraints.hasBoundedWidth && totalWidthPx > 0f
-            if (needleFraction != null && hasValidWidth) {
-                val effectiveNeedleWidthPx = with(LocalDensity.current) { 4.dp.toPx() }.coerceIn(0f, totalWidthPx)
-                val clampedCenterX = calculateClampedNeedleCenterX(needleFraction, totalWidthPx, effectiveNeedleWidthPx)
-                if (clampedCenterX != null) {
-                    val halfNeedleWidth = effectiveNeedleWidthPx / 2f
-                    Canvas(modifier = Modifier.fillMaxSize().testTag("zone_gauge_needle")) {
-                        val needleLeft = clampedCenterX - halfNeedleWidth
-                        val cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
-                        drawRoundRect(
-                            color = TTColor.ZoneGaugeTrack,
-                            topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
-                            size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), size.height),
-                            cornerRadius = cornerRadius,
-                            style = Stroke(width = 1.dp.toPx())
-                        )
-                        drawRoundRect(
-                            color = primaryNeedleColor,
-                            topLeft = Offset(needleLeft, 0f),
-                            size = Size(effectiveNeedleWidthPx, size.height),
-                            cornerRadius = cornerRadius
-                        )
-                    }
+            if (needleFraction != null) {
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .semantics { if (hasPositiveTrackWidth) testTag = "zone_gauge_needle" }
+                ) {
+                    if (size.width <= 0f) return@Canvas
+                    val effectiveNeedleWidthPx = 4.dp.toPx().coerceIn(0f, size.width)
+                    val clampedCenterX = calculateClampedNeedleCenterX(
+                        needleFraction,
+                        size.width,
+                        effectiveNeedleWidthPx
+                    ) ?: return@Canvas
+                    val needleLeft = clampedCenterX - effectiveNeedleWidthPx / 2f
+                    val cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    drawRoundRect(
+                        color = TTColor.ZoneGaugeTrack,
+                        topLeft = Offset(needleLeft - 0.75.dp.toPx(), 0f),
+                        size = Size(effectiveNeedleWidthPx + 1.5.dp.toPx(), size.height),
+                        cornerRadius = cornerRadius,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                    drawRoundRect(
+                        color = primaryNeedleColor,
+                        topLeft = Offset(needleLeft, 0f),
+                        size = Size(effectiveNeedleWidthPx, size.height),
+                        cornerRadius = cornerRadius
+                    )
                 }
             }
         }
@@ -316,10 +335,7 @@ fun ZoneGaugeBar(
                 ) {
                     Text(
                         text = badgeLabel,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold
-                        ),
+                        style = badgeTextStyle,
                         color = resolvedSegmentColors[activeIndex],
                         maxLines = 1,
                         softWrap = false,
@@ -342,11 +358,8 @@ fun ZoneGaugeBar(
                             if (index == activeIndex) {
                                 Text(
                                     text = badgeLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = MaterialTheme.colorScheme.onSurface,
+                                    style = badgeTextStyle,
+                                    color = colorScheme.onSurface,
                                     maxLines = 1,
                                     softWrap = false,
                                     modifier = Modifier.testTag("zone_gauge_badge")
