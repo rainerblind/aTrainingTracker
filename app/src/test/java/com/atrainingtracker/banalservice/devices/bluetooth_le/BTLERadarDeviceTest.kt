@@ -155,7 +155,11 @@ class BTLERadarDeviceTest {
         com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore.setInstanceForTesting(null)
         RadarLightController.reset()
         RadarStateRepository.reset()
-        unmockkAll()
+        try {
+            unmockkAll()
+        } catch (_: ConcurrentModificationException) {
+            unmockkAll()
+        }
     }
 
     @Test
@@ -3059,5 +3063,129 @@ class BTLERadarDeviceTest {
         radarDevice.configureServices(mockGatt)
         assertFalse("Legacy 6a4e3202 radar must NOT expose hardware threat-flash support", radarDevice.supportsHardwareThreatFlash())
         assertFalse(radarDevice.setHardwareThreatFlashEnabled(false))
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2ContinuationFrame_updatesAggregatorAndWatchdogWithoutClobberingLiveOverlay() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 10_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+
+        // 1. Deliver normal 0x02 final fragment containing tid=10 -> establishes live overlay state
+        every { mockV2Char.value } returns hex("02B40A1AEDAF280000F380")
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        val overlayBefore = RadarStateRepository.getState().targets
+        assertEquals(listOf(10), overlayBefore.map { it.targetId })
+
+        // 2. Deliver verbatim 20-byte 0x00 continuation fragments for tid=250 (10.8 -> 0.3 -> -2.8 m)
+        val continuationFrames = listOf(
+            "00B4FA1AED67031007F880FB109CFF0D1007FA80",
+            "0058FA1AE4BF011007F780FB1AE8DF0C1007FB80",
+            "00B8FA1ADF7F001007F380FB1AE9370C1007FB80",
+            "00D8FA1ADE1F001007F480FB1AEA0F0C1007FB80",
+            "00E8FA1ADDAFFF1007EF80FB1AEAE70B1007FB80",
+            "000CFA1ADD27FF1007EE80FB1AE59F0B1007FB80"
+        )
+        for (frameHex in continuationFrames) {
+            nowMs += 125L
+            every { mockV2Char.value } returns hex(frameHex)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertEquals(
+                "20-byte 0x00 continuation half-scan MUST NOT clobber live RadarStateRepository overlay",
+                listOf(10),
+                RadarStateRepository.getState().targets.map { it.targetId }
+            )
+        }
+        // Expire tid=250 after grace window via normal idle heartbeats (first marks absent, second expires 1,200 ms grace)
+        nowMs += 125L
+        every { mockV2Char.value } returns hex("0200")
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        nowMs += 1_250L
+        radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+        assertEquals("tid=250 fed via 0x00 continuation frames must count strictly once", 1, radarDevice.windowAggregatorForTesting.getVehicleCount())
+        assertEquals(3.4, (radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value as Double), 0.1)
+    }
+
+    @Test
+    @Tst("TST-CON-028.3")
+    fun testPauseAndAutoPauseGating_suppressesCountsAndClearanceWhilePreservingLiveOverlay() {
+        com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+            com.atrainingtracker.trainingtracker.TrackingMode.READY
+        )
+        com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+        try {
+            var nowMs = 5_000L
+            every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+            )
+
+            // 1. Enter auto-pause via TrainingApplication + DeviceManager push
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+            )
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(true, null)
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.PAUSED, true)
+            assertTrue(radarDevice.windowAggregatorForTesting.isPaused())
+
+            // Bakery id=150 passes parked bike while auto-paused -> live overlay works, counts stay 0, passing distance null
+            for (r in floatArrayOf(6.5f, 3.2f, 1.1f, 0.2f)) {
+                radarDevice.processTargetsForTesting(
+                    listOf(RadarTarget(150, r, 3.5f, ThreatLevel.APPROACHING, lateralOffsetMeters = 3.8f, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS))
+                )
+                nowMs += 125L
+            }
+            assertEquals("Live RadarStateRepository overlay must stay active while auto-paused", 1, RadarStateRepository.getState().targets.size)
+            assertEquals(ThreatLevel.APPROACHING, RadarStateRepository.getState().overallThreatLevel)
+            assertEquals(1, radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value)
+
+            radarDevice.processTargetsForTesting(listOf(RadarTarget(150, -0.2f, 3.5f, ThreatLevel.NONE, lateralOffsetMeters = 4.7f)))
+            nowMs += 125L
+            radarDevice.processTargetsForTesting(emptyList())
+            nowMs += 1_300L
+            radarDevice.processTargetsForTesting(emptyList())
+            assertEquals("Auto-paused pass must NOT increment RADAR_VEHICLE_COUNT", 0, radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT).value)
+            assertEquals("Auto-paused pass must NOT increment RADAR_LARGE_VEHICLE_COUNT", 0, radarDevice.getSensor(SensorType.RADAR_LARGE_VEHICLE_COUNT).value)
+            assertNull("Auto-paused pass must NOT latch RADAR_PASSING_DISTANCE_m", radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value)
+
+            // 2. Resume tracking -> next genuine overtake counts normally
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.TRACKING
+            )
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.TRACKING, false)
+            assertFalse(radarDevice.windowAggregatorForTesting.isPaused())
+
+            for (r in floatArrayOf(35.0f, 15.0f, 3.0f, 0.4f)) {
+                radarDevice.processTargetsForTesting(listOf(RadarTarget(250, r, 7.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.5f)))
+                nowMs += 125L
+            }
+            radarDevice.processTargetsForTesting(listOf(RadarTarget(250, -1.5f, 8.0f, ThreatLevel.NONE, lateralOffsetMeters = -2.5f)))
+            nowMs += 125L
+            radarDevice.processTargetsForTesting(emptyList())
+            nowMs += 1_300L
+            radarDevice.processTargetsForTesting(emptyList())
+            assertEquals("Post-resume overtake must increment RADAR_VEHICLE_COUNT", 1, radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT).value)
+            assertEquals(2.5, radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value as Double, 0.05)
+
+            // 3. Entering manual pause immediately clears passing-distance sensor to null while preserving vehicle count
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.PAUSED
+            )
+            radarDevice.onTrackingModeChanged(com.atrainingtracker.trainingtracker.TrackingMode.PAUSED, false)
+            assertNull("Entering pause must immediately clear RADAR_PASSING_DISTANCE_m", radarDevice.getSensor(SensorType.RADAR_PASSING_DISTANCE_m).value)
+            assertEquals("Entering pause must preserve accumulated RADAR_VEHICLE_COUNT", 1, radarDevice.getSensor(SensorType.RADAR_VEHICLE_COUNT).value)
+        } finally {
+            com.atrainingtracker.trainingtracker.TrainingApplication.setAutoPaused(false, null)
+            com.atrainingtracker.trainingtracker.TrainingApplication.setTrackingModeForTesting(
+                com.atrainingtracker.trainingtracker.TrackingMode.READY
+            )
+        }
     }
 }

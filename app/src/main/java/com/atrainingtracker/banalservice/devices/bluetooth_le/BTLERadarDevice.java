@@ -61,6 +61,8 @@ import com.atrainingtracker.banalservice.sensor.MySensor;
 import com.atrainingtracker.banalservice.sensor.MySensorManager;
 import com.atrainingtracker.banalservice.sensor.SensorType;
 import com.atrainingtracker.BuildConfig;
+import com.atrainingtracker.trainingtracker.TrackingMode;
+import com.atrainingtracker.trainingtracker.TrainingApplication;
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper;
 import com.atrainingtracker.util.LifecycleUtils;
 
@@ -69,6 +71,7 @@ import java.util.Collections;
 import java.util.List;
 import com.atrainingtracker.banalservice.devices.radar.RadarLightDeviceClient;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 /**
  * Bluetooth Low Energy cycling radar protocol driver for Garmin Varia (REQ-CON-028.4).
@@ -159,6 +162,11 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     private RadarWindowAggregator mWindowAggregator = new RadarWindowAggregator(SystemClock::elapsedRealtime);
     private final RadarLateralStabilizer mLateralStabilizer = new RadarLateralStabilizer();
+    private BooleanSupplier mPauseStateSupplier = BTLERadarDevice::isTrackingPausedNow;
+
+    private static boolean isTrackingPausedNow() {
+        return TrainingApplication.getTrackingMode() == TrackingMode.PAUSED || TrainingApplication.isAutoPaused();
+    }
 
     private void pruneStaleTracks(long nowMs) {
         synchronized (mTrackHistory) {
@@ -330,7 +338,15 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     public BTLERadarDevice(Context context, MySensorManager mySensorManager, long deviceID, String address) {
         super(context, mySensorManager, DeviceType.BIKE_RADAR, deviceID, address);
+        mWindowAggregator.setPaused(mPauseStateSupplier.getAsBoolean());
         if (DEBUG) Log.d(TAG, "Creating BTLERadarDevice for " + address);
+    }
+
+    @Override
+    public void onTrackingModeChanged(@NonNull TrackingMode mode, boolean isAutoPaused) {
+        boolean paused = (mode == TrackingMode.PAUSED || isAutoPaused);
+        mWindowAggregator.setPaused(paused);
+        if (paused && mPassingDistanceSensor != null) mPassingDistanceSensor.newValue(null);
     }
 
     @Override
@@ -687,7 +703,13 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             }
             List<RadarTarget> targets = parseV2ThreatPacket(payload);
             RadarRawTelemetryRecorder.recordBleV2Frame(mAddress, payload, targets);
-            if (targets != null) { processTargets(targets); }
+            if (targets != null) {
+                if (RadarV2PacketDecoder.isV2ContinuationFrame(payload)) {
+                    processV2ContinuationTargetsForAggregator(targets);
+                } else {
+                    processTargets(targets);
+                }
+            }
         } else if (BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1.equals(characteristic.getUuid())) {
             byte[] payload = characteristic.getValue();
             processV1Notification(payload);
@@ -713,6 +735,21 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         }
     }
 
+    private void processV2ContinuationTargetsForAggregator(List<RadarTarget> targets) {
+        long nowMs = SystemClock.elapsedRealtime();
+        pruneStaleTracks(nowMs);
+        if (mHandler != null) {
+            mHandler.removeCallbacks(mWatchdogRunnable);
+            mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS);
+        }
+        if (mWatchdogStarved) {
+            mWatchdogStarved = false;
+            recoverV2BondingAfterWatchdogIfNeeded();
+        }
+        if (mIsLightControlSupported) syncLightControlSupported();
+        updateWindowAggregatorAndPublishScalars(targets, nowMs);
+    }
+
     private void processTargets(List<RadarTarget> targets) {
         long nowMs = SystemClock.elapsedRealtime();
         pruneStaleTracks(nowMs);
@@ -727,34 +764,23 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             mWatchdogStarved = false;
             recoverV2BondingAfterWatchdogIfNeeded();
         }
-        if (mIsLightControlSupported) {
-            syncLightControlSupported();
-        }
-        // Update 1 Hz aggregator with raw zero-lag targets (REQ-TRK-105.2)
-        mWindowAggregator.onTargetsUpdated(targets, nowMs);
+        if (mIsLightControlSupported) syncLightControlSupported();
+        updateWindowAggregatorAndPublishScalars(targets, nowMs);
+    }
 
+    private void updateWindowAggregatorAndPublishScalars(List<RadarTarget> targets, long nowMs) {
+        // Sync pause/auto-pause gate before 1 Hz aggregation with raw zero-lag targets (REQ-TRK-105.2, REQ-CON-030.4.6)
+        mWindowAggregator.setPaused(mPauseStateSupplier.getAsBoolean());
+        mWindowAggregator.onTargetsUpdated(targets, nowMs);
         if (mLastWindowSampleMs == 0L || nowMs - mLastWindowSampleMs >= 1000L) {
             mLastWindowSampleMs = nowMs;
             RadarLatchedSnapshot snapshot = mWindowAggregator.sampleAndResetWindow(nowMs);
-
-            if (mThreatCountSensor != null) {
-                mThreatCountSensor.newValue(snapshot.getThreatCount());
-            }
-            if (mClosestDistanceSensor != null) {
-                mClosestDistanceSensor.newValue(snapshot.getClosestDistanceMeters());
-            }
-            if (mApproachSpeedSensor != null) {
-                mApproachSpeedSensor.newValue(snapshot.getApproachSpeedMps());
-            }
-            if (mVehicleCountSensor != null) {
-                mVehicleCountSensor.newValue(snapshot.getVehicleCount());
-            }
-            if (mPassingDistanceSensor != null) {
-                mPassingDistanceSensor.newValue(snapshot.getPassingDistanceMeters());
-            }
-            if (mLargeVehicleCountSensor != null) {
-                mLargeVehicleCountSensor.newValue(snapshot.getLargeVehicleCount());
-            }
+            if (mThreatCountSensor != null) mThreatCountSensor.newValue(snapshot.getThreatCount());
+            if (mClosestDistanceSensor != null) mClosestDistanceSensor.newValue(snapshot.getClosestDistanceMeters());
+            if (mApproachSpeedSensor != null) mApproachSpeedSensor.newValue(snapshot.getApproachSpeedMps());
+            if (mVehicleCountSensor != null) mVehicleCountSensor.newValue(snapshot.getVehicleCount());
+            if (mPassingDistanceSensor != null) mPassingDistanceSensor.newValue(snapshot.getPassingDistanceMeters());
+            if (mLargeVehicleCountSensor != null) mLargeVehicleCountSensor.newValue(snapshot.getLargeVehicleCount());
         }
     }
 
@@ -782,6 +808,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         super.onAccumulatorsReset();
         mLastWindowSampleMs = 0L;
         mWindowAggregator.resetSession();
+        mWindowAggregator.setPaused(mPauseStateSupplier.getAsBoolean());
         mLateralStabilizer.reset();
         if (mVehicleCountSensor != null) {
             mVehicleCountSensor.newValue(0);
@@ -1435,4 +1462,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
 
     @androidx.annotation.VisibleForTesting
     public RadarLateralStabilizer getLateralStabilizerForTesting() { return mLateralStabilizer; }
+
+    @androidx.annotation.VisibleForTesting
+    public void setPauseStateSupplierForTesting(@NonNull BooleanSupplier supplier) { mPauseStateSupplier = supplier; }
 }

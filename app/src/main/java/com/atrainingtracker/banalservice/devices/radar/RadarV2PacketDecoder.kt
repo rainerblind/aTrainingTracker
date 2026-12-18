@@ -34,8 +34,10 @@ import kotlin.math.abs
 object RadarV2PacketDecoder {
     private const val HEADER_BYTES = 2; private const val STATUS_LEN_5 = 5; private const val STATUS_LEN_6 = 6
     private const val TARGET_BYTES = 9; private const val MIN_TARGET_FRAME_LEN = HEADER_BYTES + TARGET_BYTES
+    private const val MIN_CONTINUATION_FRAME_LEN = HEADER_BYTES + 2 * TARGET_BYTES
     private const val BYTE_MASK = 0xFF; private const val BYTE_SHIFT = 8; private const val WORD_SHIFT = 16
     private const val LOW_NIBBLE_MASK = 0x0F; private const val TARGET_LOW_NIBBLE = 0x02
+    private const val CONTINUATION_LOW_NIBBLE = 0x00
     private const val IDLE_BIT = 0x0001; private const val STATUS_BIT = 0x0004
     private const val CLASS_LARGE = 36; private const val CLASS_MOD_A = 23; private const val CLASS_MOD_B = 26
     private const val LAT_MASK = 0x7FF; private const val LAT_SIGN = 0x400; private const val LAT_EXT = 0x800
@@ -56,6 +58,14 @@ object RadarV2PacketDecoder {
         return (readLeHeader(payload) and STATUS_BIT) != 0
     }
 
+    /** Returns `true` for 20+ byte RearVue 820 multi-target continuation fragments (`0x00`, `REQ-CON-030.3.3`). */
+    @JvmStatic
+    fun isV2ContinuationFrame(payload: ByteArray?): Boolean =
+        payload != null && payload.size >= MIN_CONTINUATION_FRAME_LEN &&
+            (payload.size - HEADER_BYTES) % TARGET_BYTES == 0 &&
+            (payload[0].toInt() and LOW_NIBBLE_MASK) == CONTINUATION_LOW_NIBBLE &&
+            (readLeHeader(payload) and STATUS_BIT) == 0
+
     /** Parses a BLE V2 notification into targets, empty list (2-byte idle heartbeat), or `null` (status/invalid). */
     @JvmStatic
     @Suppress("ReturnCount")
@@ -71,7 +81,9 @@ object RadarV2PacketDecoder {
         }
         if (isV2StatusFrame(payload)) return null
         val isMulti = payload.size >= MIN_TARGET_FRAME_LEN && (payload.size - HEADER_BYTES) % TARGET_BYTES == 0
-        if (!isMulti || (payload[0].toInt() and LOW_NIBBLE_MASK) != TARGET_LOW_NIBBLE || (header and STATUS_BIT) != 0) {
+        val isFinalTarget = (payload[0].toInt() and LOW_NIBBLE_MASK) == TARGET_LOW_NIBBLE &&
+            (header and STATUS_BIT) == 0
+        if (!isMulti || (!isFinalTarget && !isV2ContinuationFrame(payload))) {
             return null
         }
         val numTargets = (payload.size - HEADER_BYTES) / TARGET_BYTES
