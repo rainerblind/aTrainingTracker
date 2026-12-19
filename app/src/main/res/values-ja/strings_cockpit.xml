@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">詳細スポーツが選択・固定されています。もう一度タップすると自動に戻ります。</string>
     <string name="sport_type_sub_auto_detected_cd">接続されたセンサーにより自動検出されました。</string>
     <string name="sport_type_open_sub_sports_cd">スポーツまたはサブタイプを選択</string>
+    <string name="saving_workout">ワークアウトを保存中…</string>
+    <string name="saving_workout_tab">保存中…</string>
 </resources>

@@ -254,6 +254,9 @@ fun TrackingTabsScreen(
 
     val trackingViews by trackingTabsViewModel.trackingViews.collectAsState(initial = emptyList())
     val trackingMode by trackingTabsViewModel.trackingMode.observeAsState(TrackingMode.READY)
+    val isStoppingWorkout by remember(trackingTabsViewModel) {
+        com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow(trackingTabsViewModel.isStoppingWorkout)
+    }.collectAsState()
     val screenMode by trackingTabsViewModel.screenMode.collectAsState()
     val vehicleDrivingAlertState by trackingTabsViewModel.vehicleDrivingAlertState.collectAsStateWithLifecycle()
 
@@ -626,9 +629,12 @@ fun TrackingTabsScreen(
                             selectedContentColor = MaterialTheme.colorScheme.primary,
                             unselectedContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                             text = {
-                                // Dynamic Title for Control Tab (Tracking/Paused/Start)
+                                // Dynamic Title for Control Tab (Tracking/Paused/Saving/Start)
                                 Text(
-                                    text = getControlTabTitle(trackingMode),
+                                    text = getControlTabTitle(trackingMode, isStoppingWorkout),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                     color = if (isSelected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
@@ -978,7 +984,8 @@ fun TrackingTabsScreen(
                     }
 
                     // Stationary Floating Non-Recording Status Banner across tabs (REQ-TRK-045.1 / ATT-5283)
-                    if (screenMode == ScreenMode.TRACKING && pagerState.currentPage > 0 && cockpitStatus != null) {
+                    val isSecondaryTrackingTab = screenMode == ScreenMode.TRACKING && pagerState.currentPage > 0
+                    if (isSecondaryTrackingTab && cockpitStatus != null && !isStoppingWorkout) {
                         NonRecordingStatusBanner(
                             status = cockpitStatus,
                             onAction = { onBannerAction(cockpitStatus) },
@@ -1126,7 +1133,8 @@ fun TrackingTabsScreen(
             )
 
             RadarV2BondingPromptOverlay(
-                isAllowedToShow = (trackingMode == TrackingMode.READY || trackingMode == TrackingMode.IDLE),
+                isAllowedToShow = !isStoppingWorkout &&
+                    (trackingMode == TrackingMode.READY || trackingMode == TrackingMode.IDLE),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .zIndex(RADAR_BONDING_PROMPT_Z_INDEX)
@@ -1166,7 +1174,8 @@ fun TrackingTabsScreen(
 }
 
 @Composable
-fun getControlTabTitle(mode: TrackingMode): String {
+fun getControlTabTitle(mode: TrackingMode, isStopping: Boolean = false): String {
+    if (isStopping) return stringResource(R.string.saving_workout_tab)
     return when (mode) {
         TrackingMode.PAUSED -> stringResource(R.string.Paused)
         TrackingMode.TRACKING -> stringResource(R.string.Tracking)

@@ -176,6 +176,7 @@ class UiPresentationIntegrationTest {
         every { mockBanalRepo.bindToBANALService() } just Runs
         every { mockTrackingViewsRepo.getTrackingViewsFlow(any()) } returns flowOf(emptyList())
         every { mockDevicesRepo.allDevices } returns MutableStateFlow(emptyList())
+        every { mockBanalRepo.isStoppingWorkout } returns MutableStateFlow(false)
         every { mockReconciliationManager.checkDowngradeReconciliation() } returns false
         every { mockTuningDataStore.tuningConfigFlow } returns flowOf(TuningConfig())
         coEvery { mockHrvReadinessRepo.hasCompletedMorningCheck(any()) } returns true

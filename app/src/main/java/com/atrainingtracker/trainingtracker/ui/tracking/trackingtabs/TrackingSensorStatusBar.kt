@@ -177,10 +177,14 @@ internal fun ControlTabPageContent(
     val hasPairedBluetoothSensors by controlViewModel.hasPairedBluetoothSensors.collectAsState()
     val hasPairedLocationSensors by controlViewModel.hasPairedLocationSensors.collectAsState()
     val finishedWorkoutCount by controlViewModel.finishedWorkoutCount.collectAsState()
+    val isStoppingWorkout by remember(controlViewModel) {
+        com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow(controlViewModel.isStoppingWorkout)
+    }.collectAsState()
     val locationCalibrationStatus by locationCalibrationStatusFlow.collectAsState()
 
     ControlTrackingScreen(
         trackingMode = trackingMode,
+        isStopping = isStoppingWorkout,
         searchingFor = searchingFor,
         devices = devices,
         currentSport = bSportType,

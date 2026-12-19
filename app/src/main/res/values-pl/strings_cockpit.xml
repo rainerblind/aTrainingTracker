@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">Szczegółowy sport wybrany i zablokowany. Dotknij ponownie, aby wrócić do trybu automatycznego.</string>
     <string name="sport_type_sub_auto_detected_cd">Wykryto automatycznie przez podłączony czujnik.</string>
     <string name="sport_type_open_sub_sports_cd">Wybierz sport lub podtyp</string>
+    <string name="saving_workout">Zapisywanie treningu…</string>
+    <string name="saving_workout_tab">Zapisywanie…</string>
 </resources>

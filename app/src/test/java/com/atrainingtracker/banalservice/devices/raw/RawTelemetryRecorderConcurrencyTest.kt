@@ -22,6 +22,8 @@ import android.content.Context
 import android.util.Log
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOnlineStreamingBridge
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawMetadata
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawSidecarRecovery
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder
 import com.atrainingtracker.trainingtracker.settings.RawSensorRetentionPolicy
 import com.atrainingtracker.trainingtracker.settings.SettingsDataStoreJavaHelper
@@ -31,6 +33,7 @@ import io.mockk.mockk
 import io.mockk.mockkObject
 import io.mockk.mockkStatic
 import io.mockk.unmockkAll
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -83,6 +86,7 @@ class RawTelemetryRecorderConcurrencyTest {
         SmartphoneRawTelemetryRecorder.stopActiveSession()
         SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(true)
         PolarRawTelemetryRecorder.stopActiveSession()
+        RadarRawTelemetryRecorder.stopActiveSession()
     }
 
     @After
@@ -90,6 +94,7 @@ class RawTelemetryRecorderConcurrencyTest {
         SmartphoneRawTelemetryRecorder.stopActiveSession()
         SmartphoneRawTelemetryRecorder.setEnabledOverrideForTest(null)
         PolarRawTelemetryRecorder.stopActiveSession()
+        RadarRawTelemetryRecorder.stopActiveSession()
         unmockkAll()
     }
 
@@ -201,5 +206,158 @@ class RawTelemetryRecorderConcurrencyTest {
         assertTrue(sidecar.exists())
         val text = GZIPInputStream(sidecar.inputStream()).bufferedReader().use { it.readText() }
         assertTrue(text.contains("152"))
+    }
+
+    @Test
+    @Tst("TST-TRK-109.1")
+    fun testDetachForAsyncFinalization_zeroDroppedFramesAndImmediateCrossSessionIsolation_tstTrk109_1() {
+        val fileA = "workout_detach_A"
+        val fileB = "workout_detach_B"
+
+        val polarA = PolarRawTelemetryRecorder.startActiveSession(mockContext, fileA, 1_700_000_000_000L, 1)
+        val phoneA = SmartphoneRawTelemetryRecorder.startActiveSession(mockContext, fileA, 1L, 0)
+        val radarA = RadarRawTelemetryRecorder.startActiveSession(mockContext, fileA, 1_700_000_000_000L)
+        assertNotNull(polarA)
+        assertNotNull(phoneA)
+        assertNotNull(radarA)
+
+        for (i in 1..50) {
+            polarA!!.onHrSample("H10-A", 140 + (i % 10), 1_000_000_000L + i * 1_000_000L)
+            phoneA!!.record(
+                PhoneRawTelemetryRow(
+                    1_000_000_000L + i * 1_000_000L,
+                    1_700_000_000_000L + i,
+                    PhoneRawChannel.STEP,
+                    i.toDouble()
+                )
+            )
+            radarA!!.recordFrame(
+                elapsedRealtimeNs = 1_000_000_000L + i * 1_000_000L,
+                epochMs = 1_700_000_000_000L + i,
+                protocol = RadarRawProtocol.ANT_PLUS,
+                sourceId = "RADAR-A",
+                payload = byteArrayOf(0x01, 0x02),
+                targets = emptyList()
+            )
+        }
+
+        // Non-blocking detach releases all active slots immediately
+        val batchA = RawSidecarFinalizationBatch.detachAllActiveSessions()
+        assertFalse("Batch must contain all 3 detached sidecar handles", batchA.isEmpty)
+        assertEquals(3, batchA.handles.size)
+        assertTrue(PolarRawTelemetryRecorder.getActiveRecorder() == null)
+        assertFalse(SmartphoneRawTelemetryRecorder.isRecordingActive())
+        assertFalse(RadarRawTelemetryRecorder.isRecordingActive())
+
+        // Immediate concurrent workout B with a different fileBaseName starts without blocking or contamination
+        val polarB = PolarRawTelemetryRecorder.startActiveSession(mockContext, fileB, 1_700_001_000_000L, 2)
+        val phoneB = SmartphoneRawTelemetryRecorder.startActiveSession(mockContext, fileB, 2L, 1)
+        val radarB = RadarRawTelemetryRecorder.startActiveSession(mockContext, fileB, 1_700_001_000_000L)
+        assertNotNull(polarB)
+        assertNotNull(phoneB)
+        assertNotNull(radarB)
+        polarB!!.onHrSample("H10-B", 188, 2_000_000_000L)
+        phoneB!!.record(PhoneRawTelemetryRow(2_000_000_000L, 1_700_001_000_100L, PhoneRawChannel.BARO, 1013.25))
+        radarB!!.recordFrame(
+            elapsedRealtimeNs = 2_000_000_000L,
+            epochMs = 1_700_001_000_100L,
+            protocol = RadarRawProtocol.BLE_V2,
+            sourceId = "RADAR-B",
+            payload = byteArrayOf(0xAA.toByte(), 0xBB.toByte()),
+            targets = emptyList()
+        )
+
+        val finalizedA = runBlocking { batchA.awaitAll() }
+        assertTrue("Detached batch A must finalize cleanly", finalizedA)
+        assertFalse(RawSensorSidecarFiles.isAnySessionActiveOrDraining(fileA))
+        assertEquals(0L, polarA!!.getDroppedFrameCount())
+        assertEquals(0L, phoneA!!.getDroppedFrameCount())
+        assertEquals(0L, radarA!!.getDroppedFrameCount())
+
+        val batchB = RawSidecarFinalizationBatch.detachAllActiveSessions()
+        assertTrue("Detached batch B must finalize cleanly", runBlocking { batchB.awaitAll() })
+        assertFalse(RawSensorSidecarFiles.isAnySessionActiveOrDraining(fileB))
+
+        // Verify zero cross-session contamination between A and B
+        val polarTextA = GZIPInputStream(PolarRawTelemetryRecorder.getSidecarFile(mockContext, fileA).inputStream())
+            .bufferedReader().use { it.readText() }
+        val polarTextB = GZIPInputStream(PolarRawTelemetryRecorder.getSidecarFile(mockContext, fileB).inputStream())
+            .bufferedReader().use { it.readText() }
+        assertTrue(polarTextA.contains("H10-A"))
+        assertFalse("Workout A Polar sidecar must not contain B samples", polarTextA.contains("H10-B"))
+        assertTrue(polarTextB.contains("H10-B"))
+        assertFalse("Workout B Polar sidecar must not contain A samples", polarTextB.contains("H10-A"))
+
+        val phoneTextA = GZIPInputStream(SmartphoneRawTelemetryRecorder.getSidecarFile(mockContext, fileA)!!.inputStream())
+            .bufferedReader().use { it.readText() }
+        val phoneTextB = GZIPInputStream(SmartphoneRawTelemetryRecorder.getSidecarFile(mockContext, fileB)!!.inputStream())
+            .bufferedReader().use { it.readText() }
+        assertTrue(phoneTextA.contains("STEP"))
+        assertFalse(phoneTextA.contains("1013.25"))
+        assertTrue(phoneTextB.contains("1013.25"))
+        assertFalse(phoneTextB.contains("STEP"))
+
+        val radarTextA = GZIPInputStream(RadarRawTelemetryRecorder.getSidecarFile(mockContext, fileA)!!.inputStream())
+            .bufferedReader().use { it.readText() }
+        val radarTextB = GZIPInputStream(RadarRawTelemetryRecorder.getSidecarFile(mockContext, fileB)!!.inputStream())
+            .bufferedReader().use { it.readText() }
+        assertTrue(radarTextA.contains("RADAR-A"))
+        assertFalse(radarTextA.contains("RADAR-B"))
+        assertTrue(radarTextB.contains("RADAR-B"))
+        assertFalse(radarTextB.contains("RADAR-A"))
+    }
+
+    @Test
+    @Tst("TST-TRK-109.2")
+    fun testActiveOrDrainingGuards_protectTmpFromSalvageAndPruner_tstTrk109_2() {
+        val fileBaseName = "guarded_active_2026_12_19"
+        val polarRec = PolarRawTelemetryRecorder.startActiveSession(mockContext, fileBaseName, 1_700_000_000_000L, 1)
+        val phoneRec = SmartphoneRawTelemetryRecorder.startActiveSession(mockContext, fileBaseName, 1L, 0)
+        assertNotNull(polarRec)
+        assertNotNull(phoneRec)
+        polarRec!!.onHrSample("H10-GUARD", 150, 1_000_000_000L)
+        phoneRec!!.record(PhoneRawTelemetryRow(1_000_000_000L, 1_700_000_000_100L, PhoneRawChannel.STEP, 1.0))
+
+        assertTrue(PolarRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName))
+        assertTrue(SmartphoneRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName))
+        assertTrue(RawSensorSidecarFiles.isAnySessionActiveOrDraining(fileBaseName))
+
+        // Salvage utilities MUST skip active/draining sessions
+        assertFalse(
+            "Polar salvage must skip active/draining fileBaseName",
+            PolarRawSidecarRecovery.recoverAbandonedTmpToFinal(mockContext, fileBaseName)
+        )
+        assertFalse(
+            "Phone salvage must skip active/draining fileBaseName",
+            PhoneRawSidecarRecovery.recoverAbandonedTmpToFinal(mockContext, fileBaseName)
+        )
+
+        // Retention pruner MUST skip active/draining files even if nowMs is far in the future
+        val farFutureMs = System.currentTimeMillis() + TimeUnit.DAYS.toMillis(365)
+        val deletedWhileActive = PolarRawTelemetryPruner.pruneExpiredSidecars(mockContext, nowEpochMs = farFutureMs)
+        assertEquals("Pruner must not delete active/draining sidecar files", 0, deletedWhileActive)
+
+        val batch = RawSidecarFinalizationBatch.detachAllActiveSessions()
+        assertTrue(runBlocking { batch.awaitAll() })
+        assertFalse(RawSensorSidecarFiles.isAnySessionActiveOrDraining(fileBaseName))
+        assertTrue(PolarRawTelemetryRecorder.getSidecarFile(mockContext, fileBaseName).exists())
+        assertTrue(SmartphoneRawTelemetryRecorder.getSidecarFile(mockContext, fileBaseName)!!.exists())
+    }
+
+    @Test
+    @Tst("TST-TRK-109.1")
+    fun testFromWriteJob_completesHandleUnconditionallyWhenOnCompleteThrows_tstTrk109_1() {
+        val job = kotlinx.coroutines.Job()
+        val handle = DetachedRawSidecarHandle.fromWriteJob(
+            family = "POLAR",
+            fileBaseName = "throwing_cleanup",
+            writeJob = job,
+            onComplete = { throw IllegalStateException("Simulated cleanup throw") },
+            forceCancelOnTimeout = {}
+        )
+        assertFalse(handle.isCompleted)
+        job.complete()
+        assertTrue("Handle completion must finish even when onComplete throws", handle.isCompleted)
+        assertTrue("awaitFinalization must not hang when onComplete throws", runBlocking { handle.awaitFinalization(1_000L) })
     }
 }

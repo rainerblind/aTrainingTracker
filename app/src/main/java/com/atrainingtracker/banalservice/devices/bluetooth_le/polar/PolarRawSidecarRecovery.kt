@@ -241,7 +241,7 @@ object PolarRawSidecarRecovery {
      */
     @JvmStatic
     fun recoverAbandonedTmpToFinal(context: Context, fileBaseName: String): Boolean {
-        if (fileBaseName.isBlank()) return false
+        if (fileBaseName.isBlank() || PolarRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName)) return false
         val dir = PolarRawTelemetryRecorder.getRawSensorDir(context)
         val targetFile = PolarRawTelemetryRecorder.getSidecarFile(context, fileBaseName)
         if (targetFile.exists() && targetFile.length() > 0L) {

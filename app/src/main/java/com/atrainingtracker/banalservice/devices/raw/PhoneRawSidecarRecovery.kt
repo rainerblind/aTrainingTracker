@@ -210,6 +210,7 @@ object PhoneRawSidecarRecovery {
      */
     @JvmStatic
     fun recoverAbandonedTmpToFinal(context: Context, fileBaseName: String): Boolean {
+        if (SmartphoneRawTelemetryRecorder.isSessionActiveOrDraining(fileBaseName)) return false
         val targetFile = SmartphoneRawTelemetryRecorder.getSidecarFile(context, fileBaseName) ?: return false
         val tempFile = SmartphoneRawTelemetryRecorder.getTempSidecarFile(context, fileBaseName) ?: return false
         return recoverAbandonedTmpToFinal(tempFile, targetFile)

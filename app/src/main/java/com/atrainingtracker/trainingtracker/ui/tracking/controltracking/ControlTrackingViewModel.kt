@@ -39,6 +39,7 @@ import com.atrainingtracker.trainingtracker.monetization.SensorQuotaReconciliati
 import com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository
 import com.atrainingtracker.trainingtracker.repositories.SimpleSportTypeInfo
 import com.atrainingtracker.trainingtracker.repositories.SportTypesRepository
+import com.atrainingtracker.trainingtracker.repositories.safeBooleanStateFlow
 import com.atrainingtracker.trainingtracker.TrackingMode
 import com.atrainingtracker.trainingtracker.database.hrv.HrvReadinessRepository
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
@@ -482,23 +483,30 @@ class ControlTrackingViewModel @JvmOverloads constructor(
         }
     }
 
+    val isStoppingWorkout: StateFlow<Boolean> = safeBooleanStateFlow(banalServiceRepository.isStoppingWorkout)
+
     /**
      * Reactive visibility state for the morning check CTA button on the Start screen (ATT-7532, ATT-8469, ATT-9764, ATT-9798 / REQ-UI-525.4).
      * Evaluates to true iff:
-     * 1. [trackingMode] == [TrackingMode.READY]
+     * 1. [trackingMode] == [TrackingMode.READY] and ![isStoppingWorkout]
      * 2. Either ([showMorningCheckOnStartScreen] == true && [hasPairedHeartRateDevices] == true) OR [enableMorningSleepAndWellness] == true
      * 3. Current hour < [morningCheckCutoffHour]
      * 4. [todayMorningCheckCompleted] == false
      * 5. [hasTrackedWorkoutToday] == false
      */
     val isMorningHrvCheckVisible: StateFlow<Boolean> = combine(
-        trackingMode.asFlow(),
+        combine(
+            trackingMode.asFlow(),
+            isStoppingWorkout,
+            ::Pair
+        ),
         tuningPreferencesDataStore.tuningConfigFlow,
         hasPairedHeartRateDevices,
         combine(todayMorningCheckCompleted, hasTrackedWorkoutToday, ::Pair),
         merge(_morningCheckEvaluationToken, morningCheckBoundaryTicks())
-    ) { mode, tuning, hasHrm, (completedToday, trackedWorkoutToday), _ ->
+    ) { (mode, stopping), tuning, hasHrm, (completedToday, trackedWorkoutToday), _ ->
         mode == TrackingMode.READY &&
+                !stopping &&
                 !completedToday &&
                 !trackedWorkoutToday &&
                 timeProvider().hour < tuning.morningCheckCutoffHour &&
@@ -550,6 +558,7 @@ class ControlTrackingViewModel @JvmOverloads constructor(
     @Suppress("TooGenericExceptionCaught")
     fun onStartTracking() {
         when {
+            isStoppingWorkout.value -> Unit
             reconciliationManager.checkDowngradeReconciliation() -> Unit
             TrainingApplication.isTracking() -> sendBroadcast(TrainingApplication.REQUEST_START_TRACKING)
             startCheckInFlight.compareAndSet(false, true) -> {
@@ -637,7 +646,12 @@ class ControlTrackingViewModel @JvmOverloads constructor(
 
     fun onPauseTracking() = sendBroadcast(TrainingApplication.REQUEST_PAUSE_TRACKING)
     fun onResumeTracking() = sendBroadcast(TrainingApplication.REQUEST_RESUME_FROM_PAUSED)
-    fun onStopTracking() = sendBroadcast(TrainingApplication.REQUEST_STOP_TRACKING)
+    fun onStopTracking() {
+        if (TrainingApplication.isTracking()) {
+            banalServiceRepository.markStoppingWorkoutRequested()
+        }
+        sendBroadcast(TrainingApplication.REQUEST_STOP_TRACKING)
+    }
 
     fun sendBroadcast(action: String) {
         val intent = Intent(action).apply { `package` = application.packageName }

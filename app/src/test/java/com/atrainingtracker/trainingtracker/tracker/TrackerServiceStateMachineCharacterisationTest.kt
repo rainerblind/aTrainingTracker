@@ -234,6 +234,7 @@ class TrackerServiceStateMachineCharacterisationTest {
 
     @After
     fun tearDown() {
+        WorkoutPostProcessingCoordinator.resetForTesting()
         BANALServiceRepository.resetForTesting(null)
         WorkoutRepository.resetForTesting(null)
         TrainingApplication.setAutoPaused(false, context)

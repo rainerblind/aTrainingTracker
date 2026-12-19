@@ -1448,6 +1448,11 @@ public class TrackerService extends Service {
     }
 
     private void performIdempotentMainThreadTeardown(boolean stopSelf) {
+        if (mTrackingInterrupted) {
+            TrainingApplication.clearStoppingWorkoutState();
+            com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.onTrackingAbortedIfInitialized();
+            notifyTrackingAborted();
+        }
         safeUnbindBanalService();
         mBanalService = null;
         releaseWakeLock();
@@ -1488,6 +1493,9 @@ public class TrackerService extends Service {
         }
         if (mWorkoutID <= 0 && mBaseFileName == null) {
             VehicleDrivingStopTrimCoordinator.clearPendingTrimAnchor();
+            TrainingApplication.clearStoppingWorkoutState();
+            com.atrainingtracker.trainingtracker.repositories.BANALServiceRepository.onTrackingAbortedIfInitialized();
+            notifyTrackingAborted();
             Log.w(TAG, "handleActionStop: ACTION_STOP received while not tracking; stopping self");
             if (sFgsStartPending.get() && !mIsForegroundPromoted) {
                 if (!promoteForegroundForStart()) return Service.START_NOT_STICKY;
@@ -2547,20 +2555,9 @@ public class TrackerService extends Service {
         }
 
         syncFinalSportToRawSidecars(snapshot, workoutId);
-        try {
-            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryRecorder.stopActiveSession();
-        } catch (Throwable t) {
-            Log.w(TAG, "Error stopping PolarRawTelemetryRecorder active session: " + t.getMessage());
-        }
-        try {
-            com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder.stopActiveSession();
-        } catch (Throwable t) { Log.w(TAG, "Error stopping SmartphoneRawTelemetryRecorder: " + t.getMessage()); }
-        try { com.atrainingtracker.banalservice.devices.raw.RadarRawTelemetryRecorder.stopActiveSession(); } catch (Throwable t) { Log.w(TAG, "Error stopping RadarRawTelemetryRecorder: " + t.getMessage()); }
-        try {
-            com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarRawTelemetryPruner.pruneExpiredSidecarsAsync(getApplicationContext());
-        } catch (Throwable t) {
-            Log.w(TAG, "Error triggering background raw telemetry pruner: " + t.getMessage());
-        }
+        // ATT-10728 (REQ-TRK-109.1): Non-blocking detach of raw sidecars; GZIP drain/header rewrite & pruner run in Step 0 of WorkoutPostProcessingCoordinator.
+        com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch detachedRawSidecars =
+                com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch.detachAllActiveSessions();
 
         try {
             // ATT-9154 (REQ-TRK-091.1), ATT-8124 (REQ-TRK-093), ATT-9837 (REQ-WKO-041.2), ATT-9944 & ATT-10073 (REQ-WKO-041.6):
@@ -2577,7 +2574,8 @@ public class TrackerService extends Service {
                     : (banalService != null ? banalService.getExplicitUserSelectedSportTypeId() : -1L);
             WorkoutPostProcessingCoordinator.enqueueFromEndWorkout(
                     getSafeContext(), workoutId, baseFileName, h10Armed, trimAnchor,
-                    banalSport, userSelectedSport, userSelectedSportId, deferMetadataToPostTrim);
+                    banalSport, userSelectedSport, userSelectedSportId, deferMetadataToPostTrim,
+                    detachedRawSidecars);
         } catch (Throwable t) {
             Log.e(TAG, "Error enqueueing async post-workout processing for workout " + workoutId, t);
         } finally {

@@ -32,6 +32,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -42,6 +43,7 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.shape.CircleShape
 import com.atrainingtracker.trainingtracker.ui.theme.safePainterResource
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
@@ -51,11 +53,20 @@ import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
 import com.atrainingtracker.trainingtracker.ui.theme.TTAlpha
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 
+private enum class ControlButtonVisualState { READY, TRACKING, PAUSED, SAVING }
+
+private val SAVING_BOX_SIZE = 100.dp
+private val SAVING_SPINNER_SIZE = 56.dp
+private val SAVING_SPINNER_STROKE = 4.dp
+private val SAVING_SPACING = 8.dp
+private const val SAVING_LABEL_MAX_LINES = 2
+internal const val CONTROL_SAVING_WORKOUT_TEST_TAG = "ControlSavingWorkoutState"
 
 @Composable
 fun ControlTrackingButton(
     modifier: Modifier = Modifier,
     mode: TrackingMode,
+    isStopping: Boolean = false,
     enabled: Boolean = true,
     hasPermissionWarning: Boolean = false,
     onStart: () -> Unit,
@@ -63,13 +74,21 @@ fun ControlTrackingButton(
     onResume: () -> Unit,
     onStop: () -> Unit
 ) {
+    val visualState = when {
+        isStopping -> ControlButtonVisualState.SAVING
+        mode == TrackingMode.TRACKING -> ControlButtonVisualState.TRACKING
+        mode == TrackingMode.PAUSED -> ControlButtonVisualState.PAUSED
+        else -> ControlButtonVisualState.READY
+    }
     AnimatedContent(
-        targetState = mode,
+        targetState = visualState,
         label = "ControlTransition",
         modifier = modifier
-    ) { targetMode ->
-        when (targetMode) {
-            TrackingMode.TRACKING -> {
+    ) { targetState ->
+        when (targetState) {
+            ControlButtonVisualState.SAVING -> ControlSavingItem()
+
+            ControlButtonVisualState.TRACKING -> {
                 ControlItem(
                     iconRes = R.drawable.control_pause,
                     labelRes = R.string.pause_tracking,
@@ -78,7 +97,7 @@ fun ControlTrackingButton(
                 )
             }
 
-            TrackingMode.PAUSED -> {
+            ControlButtonVisualState.PAUSED -> {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceEvenly,
@@ -99,7 +118,7 @@ fun ControlTrackingButton(
                 }
             }
 
-            else -> { // IDLE / DEFAULT
+            ControlButtonVisualState.READY -> { // IDLE / DEFAULT
                 // START BUTTON (No Shape, Vertical)
                 ControlItem(
                     iconRes = R.drawable.control_start,
@@ -111,6 +130,35 @@ fun ControlTrackingButton(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun ControlSavingItem() {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        modifier = Modifier
+            .testTag(CONTROL_SAVING_WORKOUT_TEST_TAG)
+            .padding(SAVING_SPACING)
+    ) {
+        Box(
+            modifier = Modifier.size(SAVING_BOX_SIZE),
+            contentAlignment = Alignment.Center
+        ) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(SAVING_SPINNER_SIZE),
+                strokeWidth = SAVING_SPINNER_STROKE,
+                color = MaterialTheme.colorScheme.primary
+            )
+        }
+        Spacer(Modifier.height(SAVING_SPACING))
+        Text(
+            text = stringResource(id = R.string.saving_workout),
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            textAlign = TextAlign.Center,
+            maxLines = SAVING_LABEL_MAX_LINES
+        )
     }
 }
 
@@ -277,6 +325,31 @@ private fun PreviewControlPausedDark() {
             ControlTrackingButton(
                 mode = TrackingMode.PAUSED,
                 onStart = {}, onPause = {}, onResume = {}, onStop = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "Light Mode - Saving")
+@Preview(showBackground = true, name = "Dark - Saving", uiMode = android.content.res.Configuration.UI_MODE_NIGHT_YES)
+@Composable
+private fun PreviewControlSaving() {
+    ATrainingTrackerTheme {
+        Surface {
+            ControlTrackingButton(
+                mode = TrackingMode.READY, isStopping = true, onStart = {}, onPause = {}, onResume = {}, onStop = {}
+            )
+        }
+    }
+}
+
+@Preview(showBackground = true, name = "AMOLED Mode - Saving")
+@Composable
+private fun PreviewControlSavingAmoled() {
+    ATrainingTrackerTheme(darkTheme = true, amoled = true) {
+        Surface {
+            ControlTrackingButton(
+                mode = TrackingMode.READY, isStopping = true, onStart = {}, onPause = {}, onResume = {}, onStop = {}
             )
         }
     }

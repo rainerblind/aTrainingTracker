@@ -264,6 +264,20 @@ class RadarRawTelemetryRecorder(
         }
     }
 
+    /**
+     * Non-blocking async stop initiation: closes the channel so buffered rows drain with
+     * `dropped = 0` on the existing IO `writeJob` (`REQ-TRK-109.1`).
+     */
+    internal fun beginAsyncStop(): Job? {
+        isStopped.set(true)
+        channel.close()
+        return writeJob
+    }
+
+    internal fun cancelScopeAfterAsyncDrain() {
+        scope.cancel()
+    }
+
     fun isStopped(): Boolean = isStopped.get()
 
     fun getDroppedFrameCount(): Long = droppedFrameCount.get()
@@ -320,8 +334,9 @@ class RadarRawTelemetryRecorder(
 
         private fun drainDetachedOutsideLock(
             detached: DetachedSession,
-            awaitSameFileOnly: Boolean
-        ) {
+            awaitSameFileOnly: Boolean,
+            sameFileTimeoutMs: Long = DetachedRawSidecarHandle.ASYNC_FINALIZE_TIMEOUT_MS
+        ): Boolean {
             val prev = detached.recorder
             val prevLatch = detached.drainLatch
             if (prev != null && prevLatch != null) {
@@ -338,8 +353,10 @@ class RadarRawTelemetryRecorder(
             }
             val sameLatch = detached.sameFileLatch
             if (awaitSameFileOnly && sameLatch != null && sameLatch !== prevLatch) {
-                runCatching { sameLatch.await(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+                return runCatching { sameLatch.await(sameFileTimeoutMs, TimeUnit.MILLISECONDS) }
+                    .getOrDefault(false)
             }
+            return true
         }
 
         /** Returns unified `CLOCK_BOOTTIME` nanoseconds aligned with `.phone_raw.csv.gz`. */
@@ -426,12 +443,15 @@ class RadarRawTelemetryRecorder(
             val target = resolveEligibleTarget(context, fileBaseName) ?: return null
             val base = fileBaseName!!
             val detached = synchronized(sessionLock) { detachActiveLocked(base) }
-            drainDetachedOutsideLock(detached, awaitSameFileOnly = true)
-            return synchronized(sessionLock) {
-                if (detached.generation != sessionGeneration) {
-                    null
-                } else {
-                    activateRecorderLocked(target, base, sportId, resumeExisting = false)
+            return if (!drainDetachedOutsideLock(detached, awaitSameFileOnly = true)) {
+                null
+            } else {
+                synchronized(sessionLock) {
+                    if (detached.generation != sessionGeneration) {
+                        null
+                    } else {
+                        activateRecorderLocked(target, base, sportId, resumeExisting = false)
+                    }
                 }
             }
         }
@@ -456,12 +476,16 @@ class RadarRawTelemetryRecorder(
                 }
             }
             return reused ?: run {
-                detached?.let { drainDetachedOutsideLock(it, awaitSameFileOnly = true) }
-                synchronized(sessionLock) {
-                    if (detached != null && detached.generation != sessionGeneration) {
-                        null
-                    } else {
-                        activateRecorderLocked(target, base, sportId, resumeExisting = true)
+                val cleared = detached?.let { drainDetachedOutsideLock(it, awaitSameFileOnly = true) } ?: true
+                if (!cleared) {
+                    null
+                } else {
+                    synchronized(sessionLock) {
+                        if (detached != null && detached.generation != sessionGeneration) {
+                            null
+                        } else {
+                            activateRecorderLocked(target, base, sportId, resumeExisting = true)
+                        }
                     }
                 }
             }
@@ -472,6 +496,30 @@ class RadarRawTelemetryRecorder(
         fun stopActiveSession() {
             val detached = synchronized(sessionLock) { detachActiveLocked(null) }
             drainDetachedOutsideLock(detached, awaitSameFileOnly = false)
+        }
+
+        /** Non-blocking detach whose `writeJob` completion owns draining-map cleanup (`REQ-TRK-109.1`). */
+        @JvmStatic
+        fun detachActiveSessionForAsyncFinalization(): DetachedRawSidecarHandle? {
+            val detached = synchronized(sessionLock) { detachActiveLocked(null) }
+            val prev = detached.recorder
+            val prevLatch = detached.drainLatch
+            if (prev == null || prevLatch == null) return null
+            return DetachedRawSidecarHandle.fromWriteJob(
+                family = "radar",
+                fileBaseName = prev.fileBaseName,
+                writeJob = prev.beginAsyncStop(),
+                onComplete = {
+                    prev.cancelScopeAfterAsyncDrain()
+                    synchronized(sessionLock) {
+                        if (drainingByFileBaseName[prev.fileBaseName] === prevLatch) {
+                            drainingByFileBaseName.remove(prev.fileBaseName)
+                        }
+                    }
+                    prevLatch.countDown()
+                },
+                forceCancelOnTimeout = { prev.cancelScopeAfterAsyncDrain() }
+            )
         }
 
         private fun resolveEligibleTarget(context: Context?, fileBaseName: String?): File? =

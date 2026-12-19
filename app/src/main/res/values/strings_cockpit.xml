@@ -118,4 +118,6 @@
     <string name="sport_type_sub_locked_tap_to_clear_cd">Detailed sport selected and locked. Tap again to clear to automatic.</string>
     <string name="sport_type_sub_auto_detected_cd">Automatically detected via connected sensor.</string>
     <string name="sport_type_open_sub_sports_cd">Choose sport or sub-sport</string>
+    <string name="saving_workout">Saving workout…</string>
+    <string name="saving_workout_tab">Saving…</string>
 </resources>

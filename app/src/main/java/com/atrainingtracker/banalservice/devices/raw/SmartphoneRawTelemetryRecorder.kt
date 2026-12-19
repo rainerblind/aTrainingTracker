@@ -326,6 +326,20 @@ class SmartphoneRawTelemetryRecorder(
         return true
     }
 
+    /**
+     * Non-blocking async stop initiation: closes the channel so buffered rows drain with
+     * `dropped = 0` on the existing IO `writeJob` (`REQ-TRK-109.1`).
+     */
+    internal fun beginAsyncStop(): Job? {
+        isStopped.set(true)
+        channel.close()
+        return writeJob
+    }
+
+    internal fun cancelScopeAfterAsyncDrain() {
+        scope.cancel()
+    }
+
     fun isStopped(): Boolean = isStopped.get()
 
     fun getDroppedFrameCount(): Long = droppedFrameCount.get()
@@ -404,8 +418,9 @@ class SmartphoneRawTelemetryRecorder(
             prev: SmartphoneRawTelemetryRecorder?,
             prevLatch: CountDownLatch?,
             sameFileLatch: CountDownLatch?,
-            awaitSameFileOnly: Boolean
-        ) {
+            awaitSameFileOnly: Boolean,
+            sameFileTimeoutMs: Long = DetachedRawSidecarHandle.ASYNC_FINALIZE_TIMEOUT_MS
+        ): Boolean {
             if (prev != null && prevLatch != null) {
                 try {
                     prev.stopBlocking()
@@ -419,8 +434,10 @@ class SmartphoneRawTelemetryRecorder(
                 }
             }
             if (awaitSameFileOnly && sameFileLatch != null && sameFileLatch !== prevLatch) {
-                runCatching { sameFileLatch.await(STOP_TIMEOUT_MS, TimeUnit.MILLISECONDS) }
+                return runCatching { sameFileLatch.await(sameFileTimeoutMs, TimeUnit.MILLISECONDS) }
+                    .getOrDefault(false)
             }
+            return true
         }
 
         /**
@@ -492,6 +509,16 @@ class SmartphoneRawTelemetryRecorder(
         fun isRecordingActive(): Boolean = activeRecorder != null
 
         /**
+         * Returns `true` while [fileBaseName] is actively recording or draining its `.tmp` archive,
+         * guarding salvage and retention pruning from touching live staging files (`REQ-TRK-109.2`).
+         */
+        @JvmStatic
+        fun isSessionActiveOrDraining(fileBaseName: String?): Boolean = !fileBaseName.isNullOrBlank() &&
+            synchronized(sessionLock) {
+                activeRecorder?.fileBaseName == fileBaseName || drainingByFileBaseName.containsKey(fileBaseName)
+            }
+
+        /**
          * Starts a fresh active session if smartphone raw recording is enabled, registers
          * [SmartphoneRawSensorCapture] directly on [android.hardware.SensorManager], and emits
          * the initial `STATE(sportId, bSportCode, carriageCode)` row. No-op when disabled.
@@ -507,7 +534,9 @@ class SmartphoneRawTelemetryRecorder(
             if (context == null || fileBaseName.isNullOrBlank() || !isEnabled(context)) return null
             val target = getSidecarFile(context, fileBaseName) ?: return null
             val d = synchronized(sessionLock) { detachActiveForTransitionLocked(fileBaseName) }
-            drainDetachedOutsideLock(d.recorder, d.drainLatch, d.sameFileLatch, awaitSameFileOnly = true)
+            if (!drainDetachedOutsideLock(d.recorder, d.drainLatch, d.sameFileLatch, awaitSameFileOnly = true)) {
+                return null
+            }
             return synchronized(sessionLock) {
                 if (d.generation != sessionGeneration) return@synchronized null
                 activateRecorderLocked(context, target, fileBaseName, sportId, bSportCode, false)
@@ -526,33 +555,38 @@ class SmartphoneRawTelemetryRecorder(
             sportId: Long,
             bSportCode: Int = -1
         ): SmartphoneRawTelemetryRecorder? {
-            val target = if (context != null && !fileBaseName.isNullOrBlank() && isEnabled(context)) {
-                getSidecarFile(context, fileBaseName)
-            } else {
-                null
-            }
-            if (context == null || fileBaseName.isNullOrBlank() || target == null) return null
+            val target = resolveEligibleTarget(context, fileBaseName) ?: return null
+            val validContext = context!!
+            val validBase = fileBaseName!!
             var reused: SmartphoneRawTelemetryRecorder? = null
             val d: DetachedSession? = synchronized(sessionLock) {
                 val existing = activeRecorder
-                if (existing != null && existing.fileBaseName == fileBaseName && !existing.isStopped()) {
+                if (existing != null && existing.fileBaseName == validBase && !existing.isStopped()) {
                     updateSportState(sportId, bSportCode)
                     reused = existing
                     null
                 } else {
-                    detachActiveForTransitionLocked(fileBaseName)
+                    detachActiveForTransitionLocked(validBase)
                 }
             }
-            return if (reused != null) {
-                reused
-            } else {
-                d?.let {
-                    drainDetachedOutsideLock(it.recorder, it.drainLatch, it.sameFileLatch, awaitSameFileOnly = true)
-                }
-                synchronized(sessionLock) {
-                    if (d != null && d.generation != sessionGeneration) return@synchronized null
-                    activateRecorderLocked(context, target, fileBaseName, sportId, bSportCode, true)
-                }
+            return reused ?: finishResumedStart(validContext, target, validBase, sportId, bSportCode, d)
+        }
+
+        private fun resolveEligibleTarget(context: Context?, fileBaseName: String?): File? =
+            if (context != null && !fileBaseName.isNullOrBlank() && isEnabled(context)) {
+                getSidecarFile(context, fileBaseName)
+            } else null
+
+        private fun finishResumedStart(
+            context: Context, target: File, fileBaseName: String,
+            sportId: Long, bSportCode: Int, detached: DetachedSession?
+        ): SmartphoneRawTelemetryRecorder? {
+            val cleared = detached?.let {
+                drainDetachedOutsideLock(it.recorder, it.drainLatch, it.sameFileLatch, awaitSameFileOnly = true)
+            } ?: true
+            return if (!cleared) null else synchronized(sessionLock) {
+                if (detached != null && detached.generation != sessionGeneration) null
+                else activateRecorderLocked(context, target, fileBaseName, sportId, bSportCode, true)
             }
         }
 
@@ -588,6 +622,30 @@ class SmartphoneRawTelemetryRecorder(
         fun stopActiveSession() {
             val detached = synchronized(sessionLock) { detachActiveForTransitionLocked(null) }
             drainDetachedOutsideLock(detached.recorder, detached.drainLatch, null, awaitSameFileOnly = false)
+        }
+
+        /** Non-blocking detach whose `writeJob` completion owns draining-map cleanup (`REQ-TRK-109.1`). */
+        @JvmStatic
+        fun detachActiveSessionForAsyncFinalization(): DetachedRawSidecarHandle? {
+            val detached = synchronized(sessionLock) { detachActiveForTransitionLocked(null) }
+            val prev = detached.recorder
+            val prevLatch = detached.drainLatch
+            if (prev == null || prevLatch == null) return null
+            return DetachedRawSidecarHandle.fromWriteJob(
+                family = "smartphone",
+                fileBaseName = prev.fileBaseName,
+                writeJob = prev.beginAsyncStop(),
+                onComplete = {
+                    prev.cancelScopeAfterAsyncDrain()
+                    synchronized(sessionLock) {
+                        if (drainingByFileBaseName[prev.fileBaseName] === prevLatch) {
+                            drainingByFileBaseName.remove(prev.fileBaseName)
+                        }
+                    }
+                    prevLatch.countDown()
+                },
+                forceCancelOnTimeout = { prev.cancelScopeAfterAsyncDrain() }
+            )
         }
 
         private fun startSensorCaptureLocked(context: Context) {

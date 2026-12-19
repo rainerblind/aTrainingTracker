@@ -1001,4 +1001,218 @@ class WorkoutPostProcessingCoordinatorTest {
         assertEquals(5L, req.userSelectedSportTypeId)
         assertTrue(req.metadataDeferredToPostTrim)
     }
+
+    @Test
+    @Tst("TST-TRK-109.2")
+    fun testRawSidecarFinalizationRunsBeforeBackfillErtsExportAndPruner_tstTrk109_2() = runTest {
+        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        val sidecarDone = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val batch = com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch(
+            listOf(
+                com.atrainingtracker.banalservice.devices.raw.DetachedRawSidecarHandle(
+                    family = "POLAR",
+                    fileBaseName = "2026-12-19_order",
+                    completion = sidecarDone,
+                    forceCancelOnTimeout = {}
+                )
+            )
+        )
+        sidecarDone.complete(Unit)
+
+        WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
+            override suspend fun finalizeRawSidecars(context: Context, request: PostProcessingRequest): Boolean {
+                val ok = request.rawSidecarBatch?.awaitAll() ?: true
+                events.add("STEP0_FINALIZE_RAW:$ok")
+                return ok
+            }
+            override fun pruneExpiredRawSidecars(context: Context) {
+                events.add("STEP0_PRUNE_RAW")
+            }
+            override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean {
+                events.add("H10_BACKFILL")
+                return true
+            }
+            override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean = false
+            override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean {
+                events.add("HRV_RECOMPUTE")
+                return true
+            }
+            override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean {
+                events.add("ERTS_RECOMPUTE")
+                return true
+            }
+            override suspend fun reloadWorkout(context: Context, workoutId: Long) {
+                events.add("RELOAD")
+            }
+            override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
+                events.add("EXPORT_FINISHED:$baseFileName")
+            }
+            override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? =
+                mockk(relaxed = true)
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                events.add("DEFERRED_EXPORT")
+            }
+        }
+
+        WorkoutPostProcessingCoordinator.enqueue(
+            mockContext,
+            PostProcessingRequest(
+                workoutId = 9091L,
+                baseFileName = "2026-12-19_order",
+                h10Armed = true,
+                h10StartMs = 1_000L,
+                h10ArmedToken = 1L,
+                verityArmed = false,
+                verityStartMs = 0L,
+                verityArmedToken = 0L,
+                ertsEnabled = true,
+                rawSidecarBatch = batch
+            )
+        )
+        WorkoutPostProcessingCoordinator.deferExportIfPostProcessing(9091L)
+        advanceUntilIdle()
+
+        val idxFinalize = events.indexOf("STEP0_FINALIZE_RAW:true")
+        val idxPrune = events.indexOf("STEP0_PRUNE_RAW")
+        val idxBackfill = events.indexOf("H10_BACKFILL")
+        val idxErts = events.indexOf("ERTS_RECOMPUTE")
+        val idxExport = events.indexOf("EXPORT_FINISHED:2026-12-19_order")
+        val idxDeferred = events.indexOf("DEFERRED_EXPORT")
+
+        assertTrue("Step-0 finalize must run: $events", idxFinalize == 0)
+        assertTrue("Step-0 pruner must run after finalize and before backfill: $events", idxPrune in 1 until idxBackfill)
+        assertTrue("Backfill must precede ERTS: $events", idxBackfill < idxErts)
+        assertTrue("ERTS must precede ExportManager.workoutFinished: $events", idxErts < idxExport)
+        assertTrue("Export finished must precede deferred export: $events", idxExport < idxDeferred)
+
+        // Verify workoutId <= 0 with detached batch still executes Step 0 (finalize + prune) cleanly
+        events.clear()
+        val orphanDone = kotlinx.coroutines.CompletableDeferred<Unit>().apply { complete(Unit) }
+        val orphanBatch = com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch(
+            listOf(
+                com.atrainingtracker.banalservice.devices.raw.DetachedRawSidecarHandle(
+                    family = "PHONE",
+                    fileBaseName = "2026-12-19_orphan",
+                    completion = orphanDone,
+                    forceCancelOnTimeout = {}
+                )
+            )
+        )
+        WorkoutPostProcessingCoordinator.enqueue(
+            mockContext,
+            PostProcessingRequest(
+                workoutId = -1L,
+                baseFileName = "2026-12-19_orphan",
+                h10Armed = false,
+                h10StartMs = 0L,
+                h10ArmedToken = 0L,
+                verityArmed = false,
+                verityStartMs = 0L,
+                verityArmedToken = 0L,
+                ertsEnabled = false,
+                rawSidecarBatch = orphanBatch
+            )
+        )
+        advanceUntilIdle()
+        assertEquals(
+            listOf("STEP0_FINALIZE_RAW:true", "STEP0_PRUNE_RAW", "EXPORT_FINISHED:2026-12-19_orphan"),
+            events
+        )
+    }
+
+    @Test
+    @Tst("TST-TRK-109.2")
+    fun testRawSidecarFinalizationTimeout_surfacesCompletionWarningAndContinuesPipeline_tstTrk109_2() = runTest {
+        WorkoutPostProcessingCoordinator.dispatcher = StandardTestDispatcher(testScheduler)
+        val events = mutableListOf<String>()
+        var reportedWarning: Boolean? = null
+
+        WorkoutPostProcessingCoordinator.hostControllerOverride = object : HostController {
+            override fun startForegroundHost(context: Context): Boolean = true
+            override fun stopForegroundHost(context: Context) {
+                events.add("STOP_HOST")
+            }
+            override fun onStageStarted(
+                context: Context,
+                stage: PostProcessingStage,
+                currentStep: Int,
+                totalSteps: Int
+            ) { /* No-op for test */ }
+            override fun onBatchCompleted(context: Context, hadWarning: Boolean) {
+                reportedWarning = hadWarning
+                events.add("BATCH_COMPLETED:$hadWarning")
+            }
+        }
+
+        val pendingSidecar = CompletableDeferred<Unit>()
+        val timedOutBatch = com.atrainingtracker.banalservice.devices.raw.RawSidecarFinalizationBatch(
+            listOf(
+                com.atrainingtracker.banalservice.devices.raw.DetachedRawSidecarHandle(
+                    family = "PHONE",
+                    fileBaseName = "2026-12-19_timeout",
+                    completion = pendingSidecar,
+                    forceCancelOnTimeout = {}
+                )
+            )
+        )
+
+        WorkoutPostProcessingCoordinator.stepsOverride = object : PostProcessingSteps {
+            override suspend fun finalizeRawSidecars(context: Context, request: PostProcessingRequest): Boolean {
+                events.add("STEP0_FINALIZE_TIMEOUT")
+                return false
+            }
+            override fun pruneExpiredRawSidecars(context: Context) {
+                events.add("STEP0_PRUNE_RAW")
+            }
+            override suspend fun runPolarH10Backfill(context: Context, request: PostProcessingRequest): Boolean = false
+            override suspend fun runPolarVerityBackfill(context: Context, request: PostProcessingRequest): Boolean = false
+            override suspend fun runHrvRecompute(context: Context, workoutId: Long): Boolean = true
+            override suspend fun runErtsRecompute(context: Context, workoutId: Long): Boolean = true
+            override suspend fun reloadWorkout(context: Context, workoutId: Long) {
+                events.add("RELOAD")
+            }
+            override suspend fun markExportWorkoutFinished(context: Context, baseFileName: String) {
+                events.add("EXPORT_FINISHED:$baseFileName")
+            }
+            override suspend fun loadFreshWorkoutForExport(context: Context, workoutId: Long): WorkoutData? = null
+            override suspend fun triggerDeferredExport(context: Context, workoutData: WorkoutData) {
+                /* No-op for test */
+            }
+        }
+
+        WorkoutPostProcessingCoordinator.enqueue(
+            mockContext,
+            PostProcessingRequest(
+                workoutId = 9092L,
+                baseFileName = "2026-12-19_timeout",
+                h10Armed = false,
+                h10StartMs = 0L,
+                h10ArmedToken = 0L,
+                verityArmed = false,
+                verityStartMs = 0L,
+                verityArmedToken = 0L,
+                ertsEnabled = false,
+                rawSidecarBatch = timedOutBatch
+            )
+        )
+        advanceUntilIdle()
+
+        assertEquals(
+            "Step-0 raw sidecar finalization timeout (false) must surface hadWarning=true",
+            true,
+            reportedWarning
+        )
+        assertEquals(
+            listOf(
+                "STEP0_FINALIZE_TIMEOUT",
+                "STEP0_PRUNE_RAW",
+                "RELOAD",
+                "EXPORT_FINISHED:2026-12-19_timeout",
+                "BATCH_COMPLETED:true",
+                "STOP_HOST"
+            ),
+            events
+        )
+    }
 }

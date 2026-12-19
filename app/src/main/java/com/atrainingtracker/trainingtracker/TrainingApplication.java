@@ -240,6 +240,7 @@ public class TrainingApplication extends Application {
     private static final AtomicBoolean mManualPauseLock = new AtomicBoolean(false);
     private static final AtomicBoolean mIsAutoPaused = new AtomicBoolean(false);
     private static final AtomicBoolean mWasAutoPaused = new AtomicBoolean(false);
+    private static final AtomicBoolean sIsStoppingWorkout = new AtomicBoolean(false);
     protected static volatile boolean cResumeFromCrash = false;
     private static SharedPreferences cSharedPreferences;
     private final IntentFilter mSearchingFinishedFilter = new IntentFilter(BANALService.SEARCHING_FINISHED_FOR_ALL_INTENT);
@@ -1739,6 +1740,7 @@ public class TrainingApplication extends Application {
     /***********************************************************************************************/
     /*  Broadcast Receivers for handling the tracking state                                        */
     protected void startTracking() {
+        sIsStoppingWorkout.set(false);
         mWasAutoPaused.set(false);
         // ATT-3045: Ensure location devices are checked/initialized defensively when starting tracking
         BANALService.checkOrInitializeLocationDevices();
@@ -1908,6 +1910,7 @@ public class TrainingApplication extends Application {
         com.atrainingtracker.banalservice.devices.radar.RadarSnoozeController.reset();
 
         final boolean trackerWasRunning = TrackerService.isRunning();
+        sIsStoppingWorkout.set(trackerWasRunning);
         if (trackerWasRunning) {
             Intent stopIntent = new Intent(this, TrackerService.class);
             stopIntent.setAction(TrackerService.ACTION_STOP);
@@ -1931,7 +1934,12 @@ public class TrainingApplication extends Application {
      * <p>Threading: Safe to invoke from any thread; all mutated fields are {@code volatile} or
      * backed by {@link AtomicBoolean}.
      */
+    public static boolean isStoppingWorkout() { return sIsStoppingWorkout.get(); }
+    public static void markStoppingWorkoutRequested() { sIsStoppingWorkout.set(true); }
+    public static void clearStoppingWorkoutState() { sIsStoppingWorkout.set(false); }
+
     public static void resetTrackingStateOnAbort() {
+        sIsStoppingWorkout.set(false);
         resetPauseLocks(cAppContext);
         resetActiveTrackingState(cAppContext, true, true);
     }
@@ -1943,6 +1951,8 @@ public class TrainingApplication extends Application {
      * ({@code REQ-TRK-033.3}).
      */
     public void onTrackingAborted() {
+        sIsStoppingWorkout.set(false);
+        BANALServiceRepository.onTrackingAbortedIfInitialized();
         if (DEBUG) Log.w(TAG, "onTrackingAborted: resetting tracking state to READY");
         resetPauseLocks(this);
 
@@ -1957,9 +1967,12 @@ public class TrainingApplication extends Application {
     }
 
     protected void trackingStopped() {
+        sIsStoppingWorkout.set(false);
         // send broadcast to reset accumulators and release session-scoped sport lock (REQ-SEN-043.1)
         sendBroadcast(createResetAccumulatorsIntent(this, true));
-        BANALServiceRepository.Companion.getInstance(this).clearBreadcrumbs();
+        BANALServiceRepository banalRepo = BANALServiceRepository.Companion.getInstance(this);
+        banalRepo.clearBreadcrumbs();
+        banalRepo.onTrackingFinished();
 
         // start EditWorkoutActivity
         // startEditWorkoutActivity(mWorkoutID, true); // here, the EditWorkoutActivity shall show the details, extrema values and the map.
