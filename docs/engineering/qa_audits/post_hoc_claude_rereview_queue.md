@@ -191,6 +191,7 @@
 | P1 | `ATT-10715` | `8b9944af` | 2026-12-19 | `severity-major` · Damp fast left-to-right radar car wobble during riding sway (range-adaptive lateral Kalman/slew limit, post-turn breadcrumb guard & calmer UI tween) | `anthropic_upstream_outage` (probe `5f234b90-0646-4a46-b2aa-2fbc8dbb08d7` / Opus `0811bbfd-2177-422c-84f1-13592d8a628f`, rev `0e817994-5164-4c6a-bfb0-8f4108e08638`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10705` | `36344732` | 2026-12-19 | `severity-major` · ERTS post-workout altitude drifts -9.2 m on closed-loop handlebar ride (loses post-pause climb) under wind baro jitter | `anthropic_upstream_outage` (circuit-breaker probe `5f234b90-0646-4a46-b2aa-2fbc8dbb08d7` / Opus `0811bbfd-2177-422c-84f1-13592d8a628f`, rev `328fc9ca-4c31-49b0-9aae-eb801bfadbc5`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10728` | `Pending merge` | 2026-12-19 | `severity-major` · It takes too long when a workout is stopped until the edit workout is shown | `anthropic_upstream_outage` (probe `b7627106-8ea8-43f5-afe7-73278279c2c6`, rev `984daab9-ffdc-4219-a37e-6936fe2d8dfb`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10729` | `Pending merge` | 2026-12-19 | `severity-major` · Defer Polar Verity Sense GATT disconnect until stop-time offline cleanup finishes to prevent 30 s stall and orphaned recordings | `anthropic_upstream_outage` (probe `640ca26a-18f9-4192-9cde-f405f944de58`, rev `6353edae-592d-41d0-8a6d-30aa7d05fef3`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
