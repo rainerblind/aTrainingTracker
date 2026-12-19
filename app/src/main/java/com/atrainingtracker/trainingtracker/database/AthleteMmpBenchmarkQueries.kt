@@ -20,7 +20,6 @@ package com.atrainingtracker.trainingtracker.database
 
 import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
-import com.atrainingtracker.database.SqliteSchemaUtils
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityCalculator
 import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
@@ -121,7 +120,7 @@ object AthleteMmpBenchmarkQueries {
     ): List<AthleteMmpBenchmark> {
         if (!db.isOpen) return emptyList()
 
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val hasExcludeCol = WorkoutPowerOutlierQueries.hasWorkoutSummariesColumn(db, WorkoutSummaries.EXCLUDE_FROM_PRS)
         val ceilingSql = WorkoutMmpBenchmarkQueries.buildDurationCeilingSql(
             "e.${WorkoutSummaries.SENSOR_TYPE}",
             "e.${WorkoutSummaries.VALUE}"
@@ -212,7 +211,7 @@ object AthleteMmpBenchmarkQueries {
     ): Map<Int, List<Double>> {
         if (!db.isOpen) return emptyMap()
 
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(db, WorkoutSummaries.TABLE, WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val hasExcludeCol = WorkoutPowerOutlierQueries.hasWorkoutSummariesColumn(db, WorkoutSummaries.EXCLUDE_FROM_PRS)
         val ceilingSql = WorkoutMmpBenchmarkQueries.buildDurationCeilingSql(
             "e.${WorkoutSummaries.SENSOR_TYPE}",
             "e.${WorkoutSummaries.VALUE}"

@@ -23,6 +23,10 @@ import android.database.sqlite.SQLiteDatabase
 import com.atrainingtracker.banalservice.sensor.SensorType
 import com.atrainingtracker.trainingtracker.database.WorkoutSamplesDatabaseManager.WorkoutSamplesDbHelper
 import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseManager.WorkoutSummaries
+import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
+import com.atrainingtracker.trainingtracker.testing.Tst
+import io.mockk.every
+import io.mockk.spyk
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -68,6 +72,7 @@ class WorkoutMmpBenchmarkQueriesTest {
 
     @After
     fun tearDown() {
+        WorkoutPowerOutlierQueries.clearSchemaCacheForTesting()
         summariesDb.close()
         samplesDb.close()
     }
@@ -461,5 +466,54 @@ class WorkoutMmpBenchmarkQueriesTest {
             c.getInt(0)
         }
         assertEquals("Failed extremum insert must NOT leave orphan AccumulatedSensors rows", 0, accCount)
+    }
+
+    @Test
+    @Tst("TST-STB-046.3")
+    fun sharedSchemaCache_runsAtMostOnePragmaPerSnapshot_refreshesUnversionedAlterAndHandlesClosedDb() {
+        insertWorkout(401L, "2026-12-18 08:00:00", "pragma_401")
+        insertExtrema(401L, SensorType.POWER_PEAK_5S, ExtremaType.MAX, 820.0)
+
+        val dbSpy = spyk(summariesDb)
+        val rawQueries = mutableListOf<String>()
+        every { dbSpy.rawQuery(any<String>(), any()) } answers {
+            rawQueries.add(firstArg())
+            callOriginal()
+        }
+
+        // Unversioned DB (version == 0) missing powerOutlierState: first snapshot still executes <= 1 PRAGMA
+        val snapBeforeAlter = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(dbSpy, samplesDb, 401L)
+        assertEquals(PowerOutlierState.NONE, snapBeforeAlter.powerOutlierState)
+        assertEquals(
+            "First snapshot on unversioned partial schema must run at most 1 PRAGMA table_info",
+            1,
+            rawQueries.count { it.startsWith("PRAGMA table_info", ignoreCase = true) }
+        )
+
+        // Adding powerOutlierState on version == 0 must NOT be blocked by a stale negative cache
+        summariesDb.execSQL("ALTER TABLE ${WorkoutSummaries.TABLE} ADD COLUMN ${WorkoutSummaries.WORKOUT_NAME} TEXT")
+        summariesDb.execSQL("ALTER TABLE ${WorkoutSummaries.TABLE} ADD COLUMN ${WorkoutSummaries.POWER_OUTLIER_STATE} INTEGER DEFAULT 0")
+        rawQueries.clear()
+        assertTrue(
+            "Unversioned DB must detect newly ALTER-added powerOutlierState column",
+            WorkoutPowerOutlierQueries.hasPowerOutlierStateColumn(dbSpy)
+        )
+        assertEquals(1, rawQueries.count { it.startsWith("PRAGMA table_info", ignoreCase = true) })
+
+        // Now that both capability columns exist, subsequent calls across all helpers hit the shared cache (0 PRAGMAs)
+        rawQueries.clear()
+        WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(dbSpy, samplesDb, 401L)
+        WorkoutPowerOutlierQueries.queryPowerOutlierState(dbSpy, 401L)
+        AthleteMmpBenchmarkQueries.queryBenchmarks(dbSpy, MmpTimeWindow.ALL_TIME)
+        AthleteMmpBenchmarkQueries.queryPeakDistributions(dbSpy, MmpTimeWindow.ALL_TIME)
+        assertEquals(
+            "Repeated calls after capability columns exist must issue 0 PRAGMA table_info queries",
+            0,
+            rawQueries.count { it.startsWith("PRAGMA table_info", ignoreCase = true) }
+        )
+
+        // Closing the DB evicts/ignores cached schema safely without throwing
+        summariesDb.close()
+        assertTrue(WorkoutPowerOutlierQueries.getWorkoutSummariesColumnNames(summariesDb).isEmpty())
     }
 }
