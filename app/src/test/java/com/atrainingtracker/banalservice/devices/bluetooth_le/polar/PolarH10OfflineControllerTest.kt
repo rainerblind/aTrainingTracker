@@ -1641,4 +1641,47 @@ class PolarH10OfflineControllerTest {
         assertTrue("Stop-time backfill SQLite commit remains successful even if Phase 3a reconnect exceeds 40ms stop cap", stopRes.success)
         coVerify(exactly = 0) { mockApi.removeExercise("1C3B2421", testEntry) }
     }
+
+    @Test
+    @Tst("TST-CON-082.1")
+    fun onWorkoutStopped_whenArmed_acquiresStopHoldAndUnconditionallyReleasesOnBackfillExit_tstCon082_1() = runBlocking {
+        PolarH10OfflineController.sdkIntOverride = 33
+        PolarH10OfflineController.apiOverride = null
+        every { context.applicationContext } returns context
+
+        val sharedApi = mockk<PolarBleApi>(relaxed = true)
+        every { sharedApi.setApiCallback(any()) } just Runs
+        every { sharedApi.disconnectFromDevice(any()) } just Runs
+        every { sharedApi.shutDown() } just Runs
+        PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+        PolarOfflineGattCoordinator.bleLoggerDisabler = {}
+
+        val bridgeCb = mockk<com.polar.sdk.api.PolarBleApiCallback>(relaxed = true)
+        val api = PolarOfflineGattCoordinator.acquirePersistentSession(context, "1C3B2421", "AA:BB:CC:DD:EE:10", bridgeCb)
+        PolarH10OfflineController.setArmedForTesting(true)
+        PolarH10OfflineController.setArmedMetadataForTesting("1C3B2421", "ATT_HOLD")
+
+        // onWorkoutStopped acquires stop-cleanup hold retaining the active sharedApi lease
+        PolarH10OfflineController.onWorkoutStopped(context)
+        assertTrue(PolarStopCleanupGattHoldCoordinator.hasActiveHold("1C3B2421"))
+        assertEquals(2, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+
+        // Simulated bridge shutDown defers disconnect while H10 stop hold is active
+        PolarOfflineGattCoordinator.unregisterActiveSession("1C3B2421", api, "AA:BB:CC:DD:EE:10", bridgeCb)
+        assertTrue(PolarStopCleanupGattHoldCoordinator.disconnectOrDeferForTeardown(context, "AA:BB:CC:DD:EE:10", "1C3B2421"))
+        PolarOfflineGattCoordinator.releasePolarApi(api)
+        verify(exactly = 0) { sharedApi.disconnectFromDevice("1C3B2421") }
+        verify(exactly = 0) { sharedApi.shutDown() }
+
+        // Even an early-return path (API < 33) unconditionally releases the hold, drains deferred disconnect, and closes sharedApi
+        PolarH10OfflineController.sdkIntOverride = 30
+        val earlyResult = PolarH10OfflineController.stopAndBackfillWorkoutResult(
+            context = context, workoutId = 8809L, baseFileName = "2026-12-19_h10_hold_release", startTimeMs = 1_700_000_000_000L
+        )
+        assertFalse(earlyResult.success)
+        assertFalse(PolarStopCleanupGattHoldCoordinator.hasActiveHold("1C3B2421"))
+        verify(atLeast = 1) { sharedApi.disconnectFromDevice("1C3B2421") }
+        verify(exactly = 1) { sharedApi.shutDown() }
+        assertEquals(0, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+    }
 }

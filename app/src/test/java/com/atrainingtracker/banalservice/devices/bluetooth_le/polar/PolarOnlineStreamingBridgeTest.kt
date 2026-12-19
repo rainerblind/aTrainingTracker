@@ -6644,4 +6644,61 @@ class PolarOnlineStreamingBridgeTest {
             bridge.shutDown()
         }
     }
+
+    @Test
+    @Tst("TST-CON-082.3")
+    fun shutDownDuringActiveStopHold_unregistersSessionDefersDisconnectAndReleasesCleanlyPostCleanup_tstCon082_3() =
+        runTest {
+            val testDispatcher = StandardTestDispatcher(testScheduler)
+            val polarId = "24825632"
+            val mac = "AA:BB:CC:DD:82:56"
+            val db = DevicesDatabaseManager.getInstance(context)
+            val devId = db.insertNewBluetoothDeviceIntoDB(
+                DeviceType.HRM, mac, "Polar Sense $polarId", "Polar Electro Oy", 90, true
+            )
+            val mockApi = mockk<PolarBleApi>(relaxed = true)
+            PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> mockApi }
+            PolarOfflineGattCoordinator.bleLoggerDisabler = {}
+            PolarStopCleanupGattHoldCoordinator.watchdogDispatcher = testDispatcher
+
+            val bridge = PolarOnlineStreamingBridge(
+                context = context,
+                mySensorManager = sensorManager,
+                deviceId = devId,
+                macAddress = mac,
+                dispatcher = testDispatcher,
+                sdkIntProvider = { 33 },
+                apiFactory = { _, _ -> mockApi }
+            )
+            // Attach persistent bridge session on sharedApi and mark connected
+            val acquiredApi = PolarOfflineGattCoordinator.acquirePersistentSession(
+                context, polarId, mac, bridge.getSdkCallbackForTesting()
+            )
+            val polarApiField = PolarOnlineStreamingBridge::class.java.getDeclaredField("polarApi")
+            polarApiField.isAccessible = true
+            polarApiField.set(bridge, acquiredApi)
+            val sessionKeyField = PolarOnlineStreamingBridge::class.java.getDeclaredField("coordinatorSessionKey")
+            sessionKeyField.isAccessible = true
+            sessionKeyField.set(bridge, polarId)
+            PolarOfflineGattCoordinator.getMultiplexerCallbackForTesting()
+                .deviceConnected(PolarDeviceInfo(polarId, mac, -50, "Polar Sense $polarId", true))
+            clearMocks(mockApi, answers = false, recordedCalls = true)
+
+            // Workout stop acquires hold on Verity Sense -> bridge shutDown() must unregister session & defer disconnect
+            val holdToken = PolarStopCleanupGattHoldCoordinator.acquireStopCleanupHold(context, polarId, mac)
+            assertEquals(2, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+
+            bridge.shutDown()
+            assertEquals(null, PolarOfflineGattCoordinator.getActiveSession(polarId))
+            assertTrue(PolarOfflineGattCoordinator.isDeviceConnected(polarId))
+            assertEquals(1, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+            verify(exactly = 0) { mockApi.disconnectFromDevice(any()) }
+            verify(exactly = 0) { mockApi.shutDown() }
+
+            // Releasing the stop hold after cleanup executes deferred disconnect and shuts down sharedApi cleanly
+            PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(holdToken)
+            verify(atLeast = 1) { mockApi.disconnectFromDevice(polarId) }
+            verify(exactly = 1) { mockApi.shutDown() }
+            assertEquals(0, PolarOfflineGattCoordinator.getActiveLeaseCountForTesting())
+        }
 }

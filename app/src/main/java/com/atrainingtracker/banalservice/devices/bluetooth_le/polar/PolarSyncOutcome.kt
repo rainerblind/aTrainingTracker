@@ -133,7 +133,9 @@ object PolarSyncFailureClassifier {
             if (isProtocolThrowable(current, simpleName, message)) {
                 return PolarSyncResult.failure(PolarSyncFailureReason.PROTOCOL_ERROR, detail)
             }
-            if (!connected && isUnreachableThrowable(simpleName, message)) {
+            if (PolarStopCleanupGattHoldCoordinator.isDisconnectThrowable(current) ||
+                (!connected && isUnreachableThrowable(simpleName, message))
+            ) {
                 return PolarSyncResult.failure(PolarSyncFailureReason.SENSOR_UNREACHABLE, detail)
             }
             val next = current.cause

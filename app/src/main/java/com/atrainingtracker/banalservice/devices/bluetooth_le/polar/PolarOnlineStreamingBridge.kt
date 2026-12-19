@@ -1463,37 +1463,36 @@ class PolarOnlineStreamingBridge @JvmOverloads constructor(
         perDeviceHrvController.onDisconnect(); resetCadenceEstimators(); ppiStreamProcessor.reset()
         super.unregisterSensors()
     }
-
     override fun shutDown() = shutDown(null)
-
     override fun shutDown(onTeardownComplete: Runnable?) {
         if (!isShutDown.compareAndSet(false, true)) { onTeardownComplete?.run(); return }
         PolarOfflineGattCoordinator.unregisterOfflineYieldListener(offlineYieldListener)
         PolarStreamingLifecycleCoordinator.unregisterDemandListener(demandListener)
-        idleTornDownAfterSession.set(false)
+        idleTornDownAfterSession.set(false); streamCoordinator.clearDeferredForYield()
         resumeSearchAfterOfflineSync.set(false); resumeSilentWatchdogAfterOfflineSync.set(false)
-        streamCoordinator.clearDeferredForYield()
         sessionOpenPendingFeatures.set(false); onlineStreamingReady.set(false); hasConnectedInSession.set(false)
         searchCoordinator.cancelWatchdogAndStopScan(); cancelReconnectJob(); cancelSilentHrWatchdog(resetState = true)
         cancelHrStalenessTimer(); verityPpiRecovery.cancel(); batteryRefreshHelper.cancel()
-        hrHealthMonitor.reset(); isConnectedFlag.set(false)
+        hrHealthMonitor.reset(); isConnectedFlag.set(false); cancelActiveStreamJobs()
         LifecycleUtils.safeUnregisterReceiver(mContext, sportChangedReceiver, TAG)
-        cancelActiveStreamJobs()
         val streamId = sdkSessionId; val coordKey = coordinatorSessionKey ?: streamId
         streamCoordinator.resetSessionWarningState(polarId, streamId, coordKey, macAddress)
         activeSdkStreamId = null; coordinatorSessionKey = null
         val api = synchronized(gattActionLock) { polarApi.also { polarApi = null } }
         if (api != null) {
-            if (isVeritySense) PolarPmdStreamCoordinator.stopPmdStreamsQuietly(
-                api, streamId, PmdMeasurementType.ACC, PmdMeasurementType.GYRO, PmdMeasurementType.PPI
-            ) else PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, PmdMeasurementType.ACC)
+            if (!isOfflineGattYielded()) {
+                PolarPmdStreamCoordinator.stopPmdStreamsQuietly(api, streamId, PmdMeasurementType.ACC)
+                if (isVeritySense) PolarPmdStreamCoordinator.stopPmdStreamsQuietly(
+                    api, streamId, PmdMeasurementType.GYRO, PmdMeasurementType.PPI
+                )
+            }
             PolarOfflineGattCoordinator.registerDeviceAliases(coordKey, streamId, polarId, macAddress)
+            PolarOfflineGattCoordinator.unregisterActiveSession(coordKey, api, macAddress, sdkCallback)
         }
         releaseOnlineAccChannels(streamId, coordKey)
-        PolarOfflineGattCoordinator.forceDisconnectDevice(mContext, macAddress, streamId, clearRegistrations = true)
-        if (api != null) PolarOfflineGattCoordinator.releasePersistentSession(coordKey, macAddress, api, sdkCallback)
-        activeBridges.remove(this); perDeviceHrvController.shutDown(); unregisterSensors()
-        rrBeatListeners.clear(); imuFrameListeners.clear(); scope.cancel(); super.shutDown()
-        onTeardownComplete?.run()
+        PolarStopCleanupGattHoldCoordinator.disconnectOrDeferForTeardown(mContext, macAddress, streamId)
+        api?.let(PolarOfflineGattCoordinator::releasePolarApi)
+        activeBridges.remove(this); perDeviceHrvController.shutDown(); unregisterSensors(); rrBeatListeners.clear()
+        imuFrameListeners.clear(); scope.cancel(); super.shutDown(); onTeardownComplete?.run()
     }
 }

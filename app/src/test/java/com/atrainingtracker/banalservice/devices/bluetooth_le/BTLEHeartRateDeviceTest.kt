@@ -1111,4 +1111,49 @@ class BTLEHeartRateDeviceTest {
             )
         }
     }
+
+    @Test
+    @com.atrainingtracker.trainingtracker.testing.Tst("TST-CON-082.1")
+    fun shutDown_duringActiveStopCleanupHold_defersDisconnectUsingPersistedPolarIdUntilRelease_tstCon082_1() {
+        val polarId = "24825632"
+        val mac = "AA:BB:CC:DD:82:56"
+        val sharedApi = mockk<com.polar.sdk.api.PolarBleApi>(relaxed = true)
+        every { sharedApi.setApiCallback(any()) } just Runs
+        every { sharedApi.disconnectFromDevice(any()) } just Runs
+        every { sharedApi.shutDown() } just Runs
+        every { mockContext.applicationContext } returns mockContext
+
+        PolarOfflineCapabilityStore.resetForTesting()
+        PolarOfflineGattCoordinator.resetForTesting()
+        com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarStopCleanupGattHoldCoordinator.resetForTesting()
+        try {
+            // Persist MAC -> Polar ID in the authentic store, then clear in-memory coordinator aliases to prove store lookup works
+            PolarOfflineCapabilityStore.recordGattServiceCapabilities(mockContext, mac, hasPmdService = true, hasPftpService = true)
+            PolarOfflineCapabilityStore.recordDisMetadata(mockContext, mac, "Verity Sense", polarId, confirmedPolarService = true)
+            PolarOfflineGattCoordinator.resetForTesting()
+            PolarOfflineGattCoordinator.apiFactoryForTesting = { _, _ -> sharedApi }
+            PolarOfflineGattCoordinator.bleLoggerDisabler = {}
+
+            val api = PolarOfflineGattCoordinator.acquirePolarApi(mockContext)
+            // Acquire stop-cleanup hold keyed only by 8-hex polarId (matching MAC-only BTLEHeartRateDevice.shutDown via store)
+            val holdToken = com.atrainingtracker.banalservice.devices.bluetooth_le.polar
+                .PolarStopCleanupGattHoldCoordinator.acquireStopCleanupHold(mockContext, polarId, null)
+
+            val device = TestBTLEHeartRateDevice(mockContext, mockSensorManager, 109L, mac)
+            device.shutDown()
+
+            // Disconnect deferred while stop-cleanup hold is active
+            io.mockk.verify(exactly = 0) { sharedApi.disconnectFromDevice(any()) }
+
+            // Release stop hold -> deferred disconnect executes cleanly
+            com.atrainingtracker.banalservice.devices.bluetooth_le.polar
+                .PolarStopCleanupGattHoldCoordinator.releaseStopCleanupHold(holdToken)
+            io.mockk.verify(atLeast = 1) { sharedApi.disconnectFromDevice(polarId) }
+
+            PolarOfflineGattCoordinator.releasePolarApi(api)
+        } finally {
+            PolarOfflineCapabilityStore.resetForTesting()
+            PolarOfflineGattCoordinator.resetForTesting()
+        }
+    }
 }
