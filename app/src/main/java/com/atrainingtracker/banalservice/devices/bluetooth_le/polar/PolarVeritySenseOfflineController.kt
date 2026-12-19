@@ -112,6 +112,7 @@ object PolarVeritySenseOfflineController {
         SKIPPED_UNSUPPORTED_API,
         SKIPPED_ALREADY_ARMED,
         SKIPPED_NO_DEVICE,
+        SKIPPED_NOT_PRESENT,
         ERROR_FEATURE_TIMEOUT,
         ERROR_SYSTEM_BUSY,
         ERROR_FAILED
@@ -134,66 +135,28 @@ object PolarVeritySenseOfflineController {
     private val isArmingInFlight = AtomicBoolean(false)
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    @Volatile
-    private var sessionStartTimeMs: Long = 0L
+    @Volatile private var sessionStartTimeMs: Long = 0L
+    @Volatile private var armedDeviceId: String? = null
+    @Volatile private var armedMacAddress: String? = null
+    @Volatile private var lastArmingOutcome: ArmingOutcome? = null
+    @Volatile private var lastArmingError: String? = null
 
-    @Volatile
-    private var armedDeviceId: String? = null
-
-    @Volatile
-    private var armedMacAddress: String? = null
-
-    @Volatile
-    private var lastArmingOutcome: ArmingOutcome? = null
-
-    @Volatile
-    private var lastArmingError: String? = null
-
-    @VisibleForTesting
-    var dispatcher: CoroutineDispatcher = Dispatchers.IO
-
-    @VisibleForTesting
-    var apiOverride: PolarBleApi? = null
-
-    @VisibleForTesting
-    var sdkIntOverride: Int? = null
-
-    @VisibleForTesting
-    var poolLengthOverrideMeters: Double? = null
-
-    @VisibleForTesting
-    var featureTimeoutMs: Long = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
-
-    @VisibleForTesting
-    var stopConnectionTimeoutMs: Long = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
+    @VisibleForTesting var dispatcher: CoroutineDispatcher = Dispatchers.IO
+    @VisibleForTesting var apiOverride: PolarBleApi? = null
+    @VisibleForTesting var sdkIntOverride: Int? = null
+    @VisibleForTesting var poolLengthOverrideMeters: Double? = null
+    @VisibleForTesting var featureTimeoutMs: Long = PolarOfflineGattCoordinator.FEATURE_READY_TIMEOUT_MS
+    @VisibleForTesting var stopConnectionTimeoutMs: Long = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
 
     internal fun getEffectiveSdkInt(): Int = sdkIntOverride ?: Build.VERSION.SDK_INT
-
-    @JvmStatic
-    fun isRecordingArmed(): Boolean = isArmed.get()
-
-    @JvmStatic
-    fun getArmedSessionToken(): Long = currentArmedToken
-
-    @JvmStatic
-    fun setSessionStartTimeMs(timeMs: Long) {
-        sessionStartTimeMs = timeMs
-    }
-
-    @JvmStatic
-    fun getSessionStartTimeMs(): Long = sessionStartTimeMs
-
-    @JvmStatic
-    fun getArmedDeviceId(): String? = armedDeviceId
-
-    @JvmStatic
-    fun getArmedMacAddress(): String? = armedMacAddress
-
-    @JvmStatic
-    fun getLastArmingOutcome(): ArmingOutcome? = lastArmingOutcome
-
-    @JvmStatic
-    fun getLastArmingError(): String? = lastArmingError
+    @JvmStatic fun isRecordingArmed(): Boolean = isArmed.get()
+    @JvmStatic fun getArmedSessionToken(): Long = currentArmedToken
+    @JvmStatic fun setSessionStartTimeMs(timeMs: Long) { sessionStartTimeMs = timeMs }
+    @JvmStatic fun getSessionStartTimeMs(): Long = sessionStartTimeMs
+    @JvmStatic fun getArmedDeviceId(): String? = armedDeviceId
+    @JvmStatic fun getArmedMacAddress(): String? = armedMacAddress
+    @JvmStatic fun getLastArmingOutcome(): ArmingOutcome? = lastArmingOutcome
+    @JvmStatic fun getLastArmingError(): String? = lastArmingError
 
     @VisibleForTesting
     fun setArmedForTesting(armed: Boolean, deviceId: String? = armedDeviceId, macAddress: String? = armedMacAddress) =
@@ -209,6 +172,7 @@ object PolarVeritySenseOfflineController {
         scope.coroutineContext.cancelChildren()
         synchronized(armedStateLock) { isArmed.set(false); currentArmedToken = 0L }
         isArmingInFlight.set(false)
+        PolarOfflineArmingPresenceGate.resetForTesting()
         apiOverride = null
         sdkIntOverride = null
         poolLengthOverrideMeters = null
@@ -245,16 +209,15 @@ object PolarVeritySenseOfflineController {
             else -> true
         }
         if (readyToLaunch) {
-            val appContext = context.applicationContext
+            val appContext = context.applicationContext ?: context
+            val sessionGen = PolarOfflineArmingPresenceGate.onWorkoutStarted(appContext, sessionStartTimeMs)
             scope.launch(dispatcher) {
-                try {
-                    armForActiveWorkout(appContext)
-                } catch (ce: CancellationException) {
-                    throw ce
-                } catch (t: Throwable) {
-                    recordFailure(t)
-                } finally {
+                try { armForActiveWorkoutInternal(appContext, sessionGen) }
+                catch (ce: CancellationException) { throw ce }
+                catch (t: Throwable) { recordFailure(t) }
+                finally {
                     isArmingInFlight.set(false)
+                    PolarOfflineArmingPresenceGate.onControllerArmingIdle(appContext, sessionGen, isH10 = false)
                 }
             }
         }
@@ -268,6 +231,7 @@ object PolarVeritySenseOfflineController {
     @Suppress("UnusedParameter")
     @JvmStatic
     fun onWorkoutStopped(context: Context) {
+        PolarOfflineArmingPresenceGate.onWorkoutStopped()
         if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
             resetArmedState()
             return
@@ -438,23 +402,66 @@ object PolarVeritySenseOfflineController {
         }
     }
 
-    /**
-     * Resolves an enabled Polar Verity Sense / optical offline-capable HRM and arms HR offline recording.
-     */
-    suspend fun armForActiveWorkout(context: Context): Boolean {
-        val guardResult = checkPreArmGuard()
-        if (guardResult != null) {
-            return guardResult
-        }
+    /** Resolves an enabled Polar Verity Sense / optical offline-capable HRM and arms HR offline recording. */
+    suspend fun armForActiveWorkout(context: Context): Boolean = armForActiveWorkoutInternal(context, null)
 
-        val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(context) { name, mac ->
-            PolarOfflineGattCoordinator.isPolarVeritySenseDevice(context, name, macAddress = mac)
+    private suspend fun armForActiveWorkoutInternal(context: Context, expectedGeneration: Long?): Boolean {
+        val guard = checkPreArmGuard()
+        return if (guard != null) guard else {
+            val appContext = context.applicationContext ?: context
+            val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(appContext) { name, mac ->
+                PolarOfflineGattCoordinator.isPolarVeritySenseDevice(appContext, name, macAddress = mac)
+            }
+            when {
+                targetDevice == null -> { lastArmingOutcome = ArmingOutcome.SKIPPED_NO_DEVICE; false }
+                apiOverride == null && !PolarOfflineArmingPresenceGate.awaitTargetPresence(
+                    appContext, targetDevice, expectedGeneration = expectedGeneration
+                ) -> {
+                    lastArmingOutcome = ArmingOutcome.SKIPPED_NOT_PRESENT
+                    Log.d(TAG, "Polar Verity Sense ${targetDevice.polarId} not present; skipping offline arming.")
+                    false
+                }
+                else -> {
+                    val mac = targetDevice.macAddress
+                    val id = targetDevice.polarId
+                    val canProceed = expectedGeneration == null ||
+                        PolarOfflineArmingPresenceGate.tryClaimArmingAttempt(mac, id, expectedGeneration)
+                    if (expectedGeneration == null) PolarOfflineArmingPresenceGate.markArmingAttempted(mac, id)
+                    if (canProceed) executeArming(context, mac, id) else isArmed.get()
+                }
+            }
         }
-        return if (targetDevice == null) {
-            lastArmingOutcome = ArmingOutcome.SKIPPED_NO_DEVICE
-            false
-        } else {
-            executeArming(context, targetDevice.macAddress, targetDevice.polarId)
+    }
+
+    internal suspend fun armConfirmedTargetDuringWorkout(
+        context: Context,
+        target: PolarOfflineGattCoordinator.PolarTargetDevice,
+        expectedGeneration: Long
+    ): Boolean {
+        val guard = checkPreArmGuard()
+        val appCtx = context.applicationContext ?: context
+        return when {
+            guard != null -> guard
+            !PolarOfflineArmingPresenceGate.isSessionGenerationCurrent(expectedGeneration) -> false
+            !isArmingInFlight.compareAndSet(false, true) -> {
+                PolarOfflineArmingPresenceGate.deferMidWorkoutTargetIfBusy(appCtx, false, expectedGeneration, target) {
+                    isArmingInFlight.get()
+                }
+                false
+            }
+            else -> try {
+                val claimed = !isArmed.get() && PolarOfflineArmingPresenceGate.tryClaimArmingAttempt(
+                    target.macAddress, target.polarId, expectedGeneration
+                )
+                when {
+                    isArmed.get() -> true
+                    claimed -> executeArming(appCtx, target.macAddress, target.polarId)
+                    else -> false
+                }
+            } finally {
+                isArmingInFlight.set(false)
+                PolarOfflineArmingPresenceGate.onControllerArmingIdle(appCtx, expectedGeneration, isH10 = false)
+            }
         }
     }
 

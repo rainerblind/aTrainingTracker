@@ -278,8 +278,9 @@ object ExtendedRtsAltitudeSlopeSmoother {
 
     /**
      * Non-causally estimates post-pause barometer-vs-reference bias drift span (m) strictly within
-     * [POST_PAUSE_DRIFT_WINDOW_MS] (`180 s`) via 5-sample sliding median over paired `dBaro - dRef`,
-     * excluding urban DEM cliffs (`REQ-FIL-048.2`) and isolating barometer resets (`REQ-STB-025.4`,
+     * [POST_PAUSE_DRIFT_WINDOW_MS] (`180 s`) via 5-sample sliding median over paired `dBaro - dRef`
+     * on non-GPS (DEM) reference samples (`!sample.referenceIsGps`, `REQ-FIL-093.1`), excluding
+     * urban DEM cliffs (`REQ-FIL-048.2`) and isolating barometer resets (`REQ-STB-025.4`,
      * `REQ-FIL-060.2`).
      */
     internal fun computePostPauseBaroBiasDriftM(
@@ -302,8 +303,8 @@ object ExtendedRtsAltitudeSlopeSmoother {
                 lastRef = Double.NaN
                 lastBaro = Double.NaN
             }
-            val ref = s.referenceAltitudeM
-            if (ref != null && ref.isFinite() && s.rawAltitudeM.isFinite()) {
+            val ref = s.referenceAltitudeM?.takeIf { it.isFinite() && !s.referenceIsGps }
+            if (ref != null && s.rawAltitudeM.isFinite()) {
                 val resetOrFirst = sawResetSinceLastPair || !lastRef.isFinite() || !lastBaro.isFinite()
                 if (resetOrFirst) {
                     sawResetSinceLastPair = false
@@ -343,7 +344,8 @@ object ExtendedRtsAltitudeSlopeSmoother {
             val biasM = if (hasBaroSingle) s0.rawAltitudeM - alt else inheritedBaroBias
             val biasVar = if (hasBaroSingle && hasRefSingle) altVar else UNANCHORED_BIAS_VAR_M2
             return AltitudeSegmentResult(
-                points = listOf(pt), endAltitudeM = alt, endAltVarM2 = altVar,
+                points = listOf(pt), endAltitudeM = alt, startAltVarM2 = altVar,
+                priorAltVarM2 = altVar, endAltVarM2 = altVar,
                 startBiasM = biasM, startBiasVarM2 = biasVar, endBaroBiasM = biasM, endBiasVarM2 = biasVar,
                 endRefAltM = endRef, endAnchorAltM = alt, endAscentM = ascentOffset, endDescentM = descentOffset,
                 startTsMs = s0.timestampMs, endTsMs = s0.timestampMs, hasBaroData = hasBaroSingle,
@@ -374,7 +376,11 @@ object ExtendedRtsAltitudeSlopeSmoother {
             x[1] = 0.0
             x[2] = if (firstSample.rawAltitudeM.isFinite()) firstSample.rawAltitudeM - fallbackInitialAlt
             else inheritedBaroBias.takeIf { it.isFinite() } ?: 0.0
-            p[0][0] = SAME_LOCATION_PAUSE_ALT_VAR
+            p[0][0] = if (postPauseEquilibrationActive) {
+                SAME_LOCATION_PAUSE_ALT_VAR
+            } else {
+                max(SAME_LOCATION_PAUSE_ALT_VAR, prior.prevEndAltVarM2)
+            }
             p[1][1] = DEFAULT_INITIAL_SLOPE_VAR
             p[2][2] = 400.0
         } else {
@@ -399,6 +405,7 @@ object ExtendedRtsAltitudeSlopeSmoother {
             p[1][1] = DEFAULT_INITIAL_SLOPE_VAR
             p[2][2] = if (hasReference) 400.0 else 1e-4
         }
+        val priorAltVarM2 = p[0][0]
 
         val priors = ArrayList<DoubleArray>(n)
         val priorCovs = ArrayList<Array<DoubleArray>>(n)
@@ -780,10 +787,12 @@ object ExtendedRtsAltitudeSlopeSmoother {
         val endBiasVar = if (hasBaroData && hasReference) {
             max(smoothedCovs.last()[0][0], smoothedCovs.last()[2][2])
         } else UNANCHORED_BIAS_VAR_M2
+        val startAltVar = if (hasReference) smoothedCovs.first()[0][0] else 400.0
         val endAltVar = if (hasReference) smoothedCovs.last()[0][0] else 400.0
         val hasResetStep = directResetSteps.isNotEmpty() || samples.any { it.baroResetStep }
         return AltitudeSegmentResult(
-            points = result, endAltitudeM = endAlt, endAltVarM2 = endAltVar,
+            points = result, endAltitudeM = endAlt, startAltVarM2 = startAltVar,
+            priorAltVarM2 = priorAltVarM2, endAltVarM2 = endAltVar,
             startBiasM = startBias, startBiasVarM2 = startBiasVar, endBaroBiasM = endBias, endBiasVarM2 = endBiasVar,
             endRefAltM = resolveTrailingSegmentReference(samples),
             endAnchorAltM = anchorAlt.takeIf { it.isFinite() } ?: endAlt,
@@ -985,10 +994,14 @@ private const val DEM_STEP_GATE_THRESHOLD_M = 3.0
 private const val MS_PER_SECOND = 1000.0
 private const val BIAS_EPSILON = 1e-9
 private const val MIN_BIAS_VAR_FLOOR_M2 = 1e-6
+private const val SAME_LOCATION_DATUM_SHIFT_EPSILON_M = 1e-6
+private const val MIN_SAME_LOCATION_ALT_VAR_M2 = 1e-4
 
 private data class AltitudeSegmentResult(
     val points: List<SmoothedAltitudeSlopePoint>,
     val endAltitudeM: Double,
+    val startAltVarM2: Double,
+    val priorAltVarM2: Double,
     val endAltVarM2: Double,
     val startBiasM: Double, val startBiasVarM2: Double,
     val endBaroBiasM: Double, val endBiasVarM2: Double,
@@ -1054,10 +1067,50 @@ private fun applyBackwardBiasStep(curr: AltitudeSegmentResult, next: AltitudeSeg
     return updated
 }
 
+private fun isSameLocationDatumCouplingEligible(curr: AltitudeSegmentResult, next: AltitudeSegmentResult): Boolean {
+    val flagsOk = next.isSameLocationPause && !next.postPauseEquilibrationActive &&
+        curr.hasBaroData && next.hasBaroData && !curr.hasBaroResetStep && !next.hasBaroResetStep
+    val varsOk = curr.endAltVarM2.isFinite() && next.priorAltVarM2.isFinite() &&
+        next.priorAltVarM2 > MIN_BIAS_VAR_FLOOR_M2 && next.points.isNotEmpty()
+    return flagsOk && varsOk
+}
+
+private fun applySameLocationDatumRtsStep(
+    curr: AltitudeSegmentResult,
+    next: AltitudeSegmentResult
+): AltitudeSegmentResult {
+    val deltaH = next.points.first().altitudeM - curr.endAltitudeM
+    val gain = (curr.endAltVarM2 / next.priorAltVarM2).coerceIn(0.0, 1.0)
+    val shift = gain * deltaH
+    var updated = curr
+    if (deltaH.isFinite() && shift.isFinite()) {
+        val shifted = if (abs(shift) > SAME_LOCATION_DATUM_SHIFT_EPSILON_M) {
+            curr.points.map { it.copy(altitudeM = it.altitudeM + shift) }
+        } else curr.points
+        val newStartBias = if (curr.startBiasM.isFinite()) curr.startBiasM - shift else curr.startBiasM
+        val newEndBias = if (curr.endBaroBiasM.isFinite()) curr.endBaroBiasM - shift else curr.endBaroBiasM
+        val varDelta = if (next.startAltVarM2.isFinite()) {
+            gain * gain * (next.startAltVarM2 - next.priorAltVarM2)
+        } else 0.0
+        val newEndAltVar = max(MIN_SAME_LOCATION_ALT_VAR_M2, curr.endAltVarM2 + varDelta)
+        val newStartAltVar = if (curr.startAltVarM2.isFinite()) {
+            max(MIN_SAME_LOCATION_ALT_VAR_M2, curr.startAltVarM2 + varDelta)
+        } else curr.startAltVarM2
+        updated = curr.copy(
+            points = shifted, endAltitudeM = curr.endAltitudeM + shift,
+            startAltVarM2 = newStartAltVar, endAltVarM2 = newEndAltVar,
+            startBiasM = newStartBias, endBaroBiasM = newEndBias
+        )
+    }
+    return updated
+}
+
 /**
- * Propagates converged barometric bias backward across pause gaps via Huber-gated scalar RTS (`REQ-FIL-076.1`),
- * translating uncertain pre-pause segments rigidly onto the converged datum while preserving slope,
- * `verticalSpeedMps`, ascent/descent, weather shifts (`TST-FIL-045.3`), and pause priors (`REQ-FIL-060`).
+ * Propagates converged barometric bias backward across pause gaps via Huber-gated scalar RTS (`REQ-FIL-076.1`)
+ * and propagates same-location pause elevation datum updates bidirectionally across non-equilibrating
+ * same-location segments (`REQ-FIL-093.1`), translating uncertain pre-pause segments rigidly onto the
+ * converged datum while preserving slope, `verticalSpeedMps`, ascent/descent, weather shifts
+ * (`TST-FIL-045.3`), and DEM pause equilibration (`REQ-FIL-060`).
  */
 private fun propagateBaroBiasBackwardAcrossPauses(segments: MutableList<AltitudeSegmentResult>) {
     for (m in segments.size - 2 downTo 0) {
@@ -1065,6 +1118,8 @@ private fun propagateBaroBiasBackwardAcrossPauses(segments: MutableList<Altitude
         val next = segments[m + 1]
         if (isBackwardBiasCouplingEligible(curr, next)) {
             segments[m] = applyBackwardBiasStep(curr, next)
+        } else if (isSameLocationDatumCouplingEligible(curr, next)) {
+            segments[m] = applySameLocationDatumRtsStep(curr, next)
         }
     }
 }

@@ -61,6 +61,10 @@ class RadarPoseTrailBuffer {
         private const val MIN_SHARP_CURVE_BEND_RAD = 0.045; private const val FULL_SHARP_CURVE_BEND_RAD = 0.105
         const val STEER_EXCURSION_DEADBAND_RAD = 0.035; const val STEER_EXCURSION_TAU_SEC = 0.50
         const val DEFAULT_TURN_WINDOW_MS = 2_000L; const val MIN_TURN_WINDOW_SPAN_MS = 300L
+        val POST_TURN_HEADING_DIVERGENCE_RAD: Double = Math.toRadians(35.0)
+        const val POST_TURN_DIVERGENT_LATERAL_MIN_M = 3.0
+        const val MAX_PROJECTION_EXPANSION_LATERAL_M = 5.0
+        const val MAX_PROJECTION_EXPANSION_DELTA_M = 3.0
         private const val MIN_ARC_DENOM_METERS = 1e-9
 
         /** Zero-safe minmod limiter: `0.0` on opposing signs, else smaller magnitude with common sign. */
@@ -233,7 +237,7 @@ class RadarPoseTrailBuffer {
         val targetE = pose.eastM - d * cosH + x * sinH
         val targetN = pose.northM - d * sinH - x * cosH
         val signedLateral = (if (hasEnoughTrail && targetE.isFinite() && targetN.isFinite()) {
-            computeBoundedSignedCrossTrackLocked(targetE, targetN, pose.arcLengthM, dEuclid)
+            computeBoundedSignedCrossTrackLocked(targetE, targetN, pose.arcLengthM, dEuclid, frameHeadingRad, x)
         } else null) ?: return null
         val effectiveYaw = computeEffectiveYawRate(pose.yawRateRadPs, pose.headingRad, frameHeadingRad)
         return if (signedLateral.isFinite() && abs(signedLateral) <= MAX_PROJECTED_LATERAL_METERS) {
@@ -439,14 +443,16 @@ class RadarPoseTrailBuffer {
         arcLengthM = arcA + frac * (arcB - arcA)
     )
 
+    @Suppress("LongParameterList")
     private fun computeBoundedSignedCrossTrackLocked(
-        targetE: Double, targetN: Double, riderArcM: Double, dEuclid: Double
+        targetE: Double, targetN: Double, riderArcM: Double, dEuclid: Double,
+        frameHeadingRad: Double, rawLat: Double
     ): Double? {
         val sTarget = riderArcM - dEuclid
         val sMin = sTarget - (SEARCH_BACK_FACTOR * dEuclid).coerceIn(SEARCH_BACK_MIN_M, SEARCH_BACK_MAX_M)
         val sMax = sTarget + (SEARCH_FWD_FACTOR * dEuclid).coerceIn(SEARCH_FWD_MIN_M, SEARCH_FWD_MAX_M)
         var bestDistSq = Double.POSITIVE_INFINITY
-        var bestSigned = Double.NaN
+        var bestSigned = Double.NaN; var bestSegHeading = Double.NaN
         var evalCount = 0; var bestEvalIdx = -1; var bestRawS = 0.0; var bestSegLen = 0.0
 
         fun evaluateSegment(aE: Double, aN: Double, arcA: Double, bE: Double, bN: Double, arcB: Double) {
@@ -463,6 +469,7 @@ class RadarPoseTrailBuffer {
                 bestDistSq = distSq; bestEvalIdx = evalIdx; bestRawS = rawS; bestSegLen = segLen
                 val signedPerp = deltaE * (dy * invLen) - deltaN * (dx * invLen)
                 bestSigned = signedSegmentOffset(s, signedPerp, distSq)
+                bestSegHeading = atan2(dy, dx)
             }
         }
 
@@ -479,7 +486,26 @@ class RadarPoseTrailBuffer {
                 crumbEast[lastIdx], crumbNorth[lastIdx], crumbArc[lastIdx], latestEast, latestNorth, totalArcLengthM
             )
         }
-        return resolveBoundedResult(bestSigned, bestDistSq, bestEvalIdx, evalCount, bestRawS, bestSegLen)
+        val bounded = resolveBoundedResult(bestSigned, bestDistSq, bestEvalIdx, evalCount, bestRawS, bestSegLen)
+        val divergent = bounded != null &&
+            isDivergentPostTurnProjection(bounded, bestSegHeading, frameHeadingRad, rawLat)
+        return if (bounded != null && !divergent) bounded else null
+    }
+
+    /** Rejects perpendicular pre-turn matches & off-road expansions (`REQ-TRK-105.1`, `ATT-10715`). */
+    private fun isDivergentPostTurnProjection(
+        bestSigned: Double, bestSegHeading: Double, frameHeadingRad: Double, rawLat: Double
+    ): Boolean {
+        val absSigned = abs(bestSigned); val absRaw = abs(rawLat)
+        val segHeadingDelta = if (bestSegHeading.isFinite()) {
+            abs(UnicycleOdometryEkf.normalizeAngle(frameHeadingRad - bestSegHeading))
+        } else 0.0
+        val headingDivergent = segHeadingDelta >= POST_TURN_HEADING_DIVERGENCE_RAD &&
+            absSigned > POST_TURN_DIVERGENT_LATERAL_MIN_M &&
+            absSigned > absRaw
+        val offRoadExpansion = absSigned > MAX_PROJECTION_EXPANSION_LATERAL_M &&
+            absSigned > absRaw + MAX_PROJECTION_EXPANSION_DELTA_M
+        return headingDivergent || offRoadExpansion
     }
 
     private fun signedSegmentOffset(s: Double, signedPerp: Double, distSq: Double): Double =

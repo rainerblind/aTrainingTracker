@@ -1,7 +1,7 @@
 # Post-Hoc Anthropic Claude Stage 6 Re-Review Queue (`ATT-10105` / `Q49-01` / `ATT-10050` S-01)
 
 **Document ID**: `DOC-QA-REREVIEW-QUEUE`  
-**Version**: 1.0.21  
+**Version**: 1.0.22  
 **Status**: Active (PO Option C Retrospective Waiver Recorded 2026-12-14)  
 **Owner**: QA / Second-Vendor Governance (`ATT-232`, `Rule 3.3`, `REQ-PRO-160.4`, `REQ-PRO-166`) — **Execution Owner**: `Schicht Coordinator` (`--as coordinator`, `ATT-10516`)  
 **Scope**: Deterministic retrospective Anthropic Claude (`claude-opus-5-5-high` `M402` or `claude-sonnet-5-5-high` `M405`) cold-review queue for `tier-a` tickets integrated under same-vendor Gemini fallback during upstream outages (`RISK-011`).
@@ -188,6 +188,8 @@
 | P1 | `ATT-10709` | `5ef9307e` | 2026-12-18 | `severity-major` · RearVueSystemSettingsCodec STATUS_OK=0x00 rejects real RearVue 820 20 04 01 indications, preventing hardware threat flash from turning OFF | `anthropic_upstream_outage` (probe `d56e9746-62b5-4f24-9006-41fc6ef8ff5a`, rev `66897a93-f178-44bc-a9b3-132204a600c2`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10621` | `25879f5e` | 2026-12-18 | `severity-major` · Front waist-belt GROUND_CONTACT_BALANCE_att_fused latches only 0.15% of run time on real Pixel 10 session | `anthropic_upstream_outage` (probe `cc7e9677-22ba-45e7-82b7-711c820536be`, rev `2abd1f92-004a-4bac-a797-f4f5a93c0869`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 | P1 | `ATT-10710` | `113d5c9d` | 2026-12-18 | `severity-major` · RearVue 820 manual OFF mode silently reverts to SOLID while parked and re-arms hardware threat flash | `anthropic_upstream_outage` (probe `f7bf5af3-10d4-4baa-a036-ba4d6488ea2d`, rev `54b7d9a2-007a-4971-8819-b417be53d682`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10715` | `8b9944af` | 2026-12-19 | `severity-major` · Damp fast left-to-right radar car wobble during riding sway (range-adaptive lateral Kalman/slew limit, post-turn breadcrumb guard & calmer UI tween) | `anthropic_upstream_outage` (probe `5f234b90-0646-4a46-b2aa-2fbc8dbb08d7` / Opus `0811bbfd-2177-422c-84f1-13592d8a628f`, rev `0e817994-5164-4c6a-bfb0-8f4108e08638`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
+| P1 | `ATT-10705` | `36344732` | 2026-12-19 | `severity-major` · ERTS post-workout altitude drifts -9.2 m on closed-loop handlebar ride (loses post-pause climb) under wind baro jitter | `anthropic_upstream_outage` (circuit-breaker probe `5f234b90-0646-4a46-b2aa-2fbc8dbb08d7` / Opus `0811bbfd-2177-422c-84f1-13592d8a628f`, rev `328fc9ca-4c31-49b0-9aae-eb801bfadbc5`, `MODEL_PLACEHOLDER_M532`) | `PENDING` |
 
 ---
 
@@ -216,3 +218,4 @@
 | `1.0.19` | 2026-12-18 | Schicht Coordinator (`ATT-10694`) | `ATT-10694` | Recorded merged Schicht `2026-12-17_03_Nacht` (`580`) `tier-a` controlled `anthropic_upstream_outage` fallback (`ATT-10629` @ `0160961c`, `P1`, fresh 3m45s parallel Sonnet `508ff1b1` + Opus `b5fa1f96` probe `2026-12-17T23:47:17Z`, rev `d4e5c6cc`). |
 | `1.0.20` | 2026-12-18 | Schicht Coordinator (`ATT-10694`) | `ATT-10694` | Recorded merged Schicht `2026-12-17_03_Nacht` (`580`) `tier-a` `severity-critical` controlled `anthropic_upstream_outage` fallback (`ATT-10628` @ `9a5498b8`, `P0`, fresh 3m41s parallel Sonnet `97fdac2f` + Opus `67db70de` probe `2026-12-18T01:59:35Z`, rev `3f5b12bf`). |
 | `1.0.21` | 2026-12-18 | Schicht Coordinator (`ATT-10694`) | `ATT-10694` | Recorded merged Schicht `2026-12-17_03_Nacht` (`580`) `tier-a` `severity-major` controlled `anthropic_upstream_outage` fallback (`ATT-10690` @ `11b87386`, `P1`, Pass 1 circuit-breaker `97fdac2f` / rev `3981b714`, Pass 2 fresh 3m46s parallel Sonnet `1f60b5f1` + Opus `8de84e25` probe `2026-12-18T03:06:04Z`, rev `cec51a6e`). |
+| `1.0.22` | 2026-12-19 | Schicht Coordinator (`ATT-10743`) | `ATT-10743` | Recorded merged Schicht `2026-12-18_03_Nacht` (`583`) `tier-a` `severity-major` controlled `anthropic_upstream_outage` fallbacks (`ATT-10715` @ `8b9944af`, rev `0e817994`; `ATT-10705` @ `36344732`, rev `328fc9ca`; fresh 3m37s parallel Sonnet `5f234b90` + Opus `0811bbfd` probe `2026-12-19T01:35:46Z`). |

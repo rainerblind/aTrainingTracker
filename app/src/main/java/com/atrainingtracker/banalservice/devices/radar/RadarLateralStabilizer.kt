@@ -39,10 +39,14 @@ class RadarLateralStabilizer @JvmOverloads constructor(
 ) {
 
     companion object {
-        const val PROCESS_NOISE_Q: Double = 1.8
-        const val SIGMA_0_METERS: Double = 0.25
-        const val SIGMA_THETA_RAD: Double = 0.022
-        const val C_OMEGA_SEC2: Double = 0.25
+        const val PROCESS_NOISE_Q: Double = 0.25
+        const val SIGMA_0_METERS: Double = 0.30
+        const val SIGMA_THETA_RAD: Double = 0.045
+        const val C_OMEGA_SEC2: Double = 0.50
+        const val SLEW_CLOSE_RANGE_METERS: Double = 15.0
+        const val SLEW_FAR_RANGE_METERS: Double = 40.0
+        const val MAX_LATERAL_SLEW_CLOSE_MPS: Double = 2.0
+        const val MAX_LATERAL_SLEW_FAR_MPS: Double = 0.70
         const val MIN_DT_SEC: Double = 0.02
         const val MAX_DT_SEC: Double = 1.0
         const val MAX_INITIAL_VARIANCE_M2: Double = 4.0
@@ -68,6 +72,19 @@ class RadarLateralStabilizer @JvmOverloads constructor(
             val angTerm = safeD * SIGMA_THETA_RAD
             val yawTerm = safeOmega * safeD
             return SIGMA_0_METERS * SIGMA_0_METERS + angTerm * angTerm + C_OMEGA_SEC2 * yawTerm * yawTerm
+        }
+
+        /**
+         * Computes the range-adaptive lateral slew-rate ceiling (`m/s`, `REQ-TRK-105.2`, `ATT-10715`):
+         * `2.0 m/s` at `<= 15 m` linearly ramping to `0.70 m/s` at `>= 40 m` (conservative `0.70 m/s`
+         * on non-finite range inputs).
+         */
+        @JvmStatic
+        fun computeMaxLateralSlewMps(rangeMeters: Double): Double {
+            if (!rangeMeters.isFinite()) return MAX_LATERAL_SLEW_FAR_MPS
+            val span = SLEW_FAR_RANGE_METERS - SLEW_CLOSE_RANGE_METERS
+            val frac = ((rangeMeters - SLEW_CLOSE_RANGE_METERS) / span).coerceIn(0.0, 1.0)
+            return MAX_LATERAL_SLEW_CLOSE_MPS + frac * (MAX_LATERAL_SLEW_FAR_MPS - MAX_LATERAL_SLEW_CLOSE_MPS)
         }
 
         /** Classifies initial Frame-1 [LaneState] using canonical `1.0 m` / `2.2 m` cutoffs. */
@@ -226,7 +243,9 @@ class RadarLateralStabilizer @JvmOverloads constructor(
         val dtSec = ((nowMs - state.lastTimestampMs) / 1000.0).coerceIn(MIN_DT_SEC, MAX_DT_SEC)
         val pPred = state.varianceP + PROCESS_NOISE_Q * dtSec
         val kGain = pPred / (pPred + rVar)
-        val nextX = state.xHat + kGain * (z - state.xHat)
+        val rawNextX = state.xHat + kGain * (z - state.xHat)
+        val maxStep = computeMaxLateralSlewMps(rangeM.toDouble()) * dtSec
+        val nextX = state.xHat + (rawNextX - state.xHat).coerceIn(-maxStep, maxStep)
         val nextP = (1.0 - kGain) * pPred
         if (nextX.isFinite() && nextP.isFinite() && nextP >= 0.0) {
             state.xHat = nextX

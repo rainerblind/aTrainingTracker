@@ -3468,6 +3468,11 @@ class PhoneCarriageClassifierTest {
         assertEquals(0.85, jb.baroMaxSlewRateMps, 1e-9)
         assertEquals(1.5, jb.rBaroM2, 1e-9)
         assertEquals(1.5, jb.ertsBaroVarianceM2, 1e-9)
+        // REQ-FIL-093.3 / TST-FIL-093.3: BIKE_HANDLEBAR wind-turbulence profile preserves hb < jb < fp ordering
+        assertEquals(5, hb.baroMedianWindowSize)
+        assertEquals(1.2, hb.baroMaxSlewRateMps, 1e-9)
+        assertEquals(0.75, hb.rBaroM2, 1e-9)
+        assertEquals(0.75, hb.ertsBaroVarianceM2, 1e-9)
         assertTrue(jb.rBaroM2 > hb.rBaroM2 && jb.rBaroM2 < fp.rBaroM2)
         assertEquals(4.0, jb.gyroNoiseScale, 1e-9)
         assertEquals(8.0, jb.ertsGyroNoiseScale, 1e-9)

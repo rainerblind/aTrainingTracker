@@ -620,4 +620,58 @@ class RadarPoseTrailBufferTest {
         slowBuf.recordPose(2_000L, 0.5, 0.5, 0.6, 0.8, 0.6, PhoneCarriageMode.BIKE_HANDLEBAR)
         assertEquals(0.0, slowBuf.queryRecentTurnSnapshot(2_000L).absHeadingDeltaRad, 1e-6)
     }
+
+    @Test
+    @Tst("TST-TRK-105.1")
+    fun projectTargetToRoadFrame_postTurnPerpendicularStreetGuardRejectsCrossTrackSpikes_tstTrk105_1() {
+        // Cyclist rides 100 m East, makes a 90-deg left turn (R = 8 m) onto a Northbound street,
+        // and continues 6..50 m North. Cars driving straight behind on the NEW Northbound street
+        // at 40..85 m (rawLat in [-2.5, +2.5] m) must NEVER snap (+10..+19 m) onto the perpendicular
+        // Eastbound pre-turn trail; cars already on the new street (15..25 m behind) still project cleanly.
+        for (postTurnMeters in listOf(6, 12, 20, 30, 50)) {
+            val buffer = RadarPoseTrailBuffer()
+            val speed = 8.0
+            val dtMs = 40L
+            val dtSec = dtMs / 1000.0
+            var ts = 10_000L
+            var e = 0.0
+            var n = 0.0
+            var h = 0.0
+            fun drive(omega: Double, distM: Double) {
+                val steps = (distM / (speed * dtSec)).toInt().coerceAtLeast(1)
+                for (i in 0 until steps) {
+                    buffer.recordPose(ts, e, n, UnicycleOdometryEkf.normalizeAngle(h), speed, omega, PhoneCarriageMode.BIKE_HANDLEBAR)
+                    val hm = h + 0.5 * omega * dtSec
+                    e += speed * cos(hm) * dtSec
+                    n += speed * sin(hm) * dtSec
+                    h += omega * dtSec
+                    ts += dtMs
+                }
+            }
+            drive(0.0, 100.0)
+            drive(speed / 8.0, (PI / 2.0) * 8.0)
+            drive(0.0, postTurnMeters.toDouble())
+            buffer.recordPose(ts, e, n, PI / 2.0, speed, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+
+            // Cars 40..85 m behind on the new street: if projected at all, must never spike > 5.0 m from rawLat
+            for (d in listOf(40f, 44f, 55f, 70f, 85f)) {
+                for (rawLat in listOf(-2.5f, 0.0f, 2.5f)) {
+                    val proj = buffer.projectTargetToRoadFrame(d, rawLat, ts, latencyOffsetMs = 0L)
+                    if (proj != null) {
+                        assertTrue(
+                            "Post-turn ($postTurnMeters m) car at d=$d m, rawLat=$rawLat m must not spike > 10 m (got ${proj.roadLateralMeters})",
+                            abs(proj.roadLateralMeters) <= 5.0f && abs(proj.roadLateralMeters - rawLat) <= 3.0f
+                        )
+                    }
+                }
+            }
+
+            // Car already on the new street behind the cyclist projects cleanly with < 0.25 m error
+            if (postTurnMeters >= 30) {
+                val onNewStreet = buffer.projectTargetToRoadFrame(20f, -1.8f, ts, latencyOffsetMs = 0L)
+                assertNotNull("Car already on post-turn straight leg must project cleanly", onNewStreet)
+                assertEquals(-1.8f, onNewStreet!!.roadLateralMeters, 0.25f)
+            }
+        }
+    }
 }

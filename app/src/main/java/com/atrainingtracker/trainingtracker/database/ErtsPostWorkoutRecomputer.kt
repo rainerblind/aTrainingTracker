@@ -30,6 +30,7 @@ import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsAltitudeSlopeSmoother
 import com.atrainingtracker.banalservice.odometry.ExtendedRtsOdometrySmoother
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
+import com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor
 import com.atrainingtracker.banalservice.odometry.RawAltitudeSample
 import com.atrainingtracker.banalservice.odometry.RawOdometrySample
 import com.atrainingtracker.banalservice.odometry.RawSidecarPdrRtsRefiner
@@ -154,7 +155,9 @@ object ErtsPostWorkoutRecomputer {
             val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
             val sportType = resolveWorkoutBSportType(context, summariesDbManager, workoutId)
 
-            val readResult = readWorkoutSamplesWithFootPodContext(context, samplesDb, tableName, sportType, workoutId)
+            val readResult = readWorkoutSamplesWithFootPodContext(
+                context, samplesDb, tableName, sportType, workoutId, baseFileName
+            )
             var rawRows = readResult.first
             val footPodPlans = readResult.second
             if (rawRows.isEmpty()) {
@@ -271,10 +274,12 @@ object ErtsPostWorkoutRecomputer {
         db: SQLiteDatabase,
         tableName: String,
         sportType: BSportType = BSportType.UNKNOWN,
-        workoutId: Long = -1L
+        workoutId: Long = -1L,
+        baseFileName: String? = null
     ): Pair<List<RawSampleRow>, List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan>> {
         val result = mutableListOf<RawSampleRow>()
         var footPodPlans: List<ErtsFootPodOdometryHelper.FootPodDeviceCalibrationPlan> = emptyList()
+        var usedSidecarRawBaro = false
         db.query(tableName, null, null, null, null, null, "${WorkoutSamplesDbHelper.C_ID} ASC").use { cursor ->
             val colNames = cursor.columnNames.toSet()
             val idIdx = cursor.getColumnIndexOrThrow(WorkoutSamplesDbHelper.C_ID)
@@ -377,9 +382,20 @@ object ErtsPostWorkoutRecomputer {
                 context, workoutId, footPodCaptures, timing.timestampsMs, gnssSpds, timing.pauseGapMask
             )
             footPodPlans = podPass1.plans
+            val sidecarBaro = if (baroAltIdx < 0 && !baseFileName.isNullOrBlank()) {
+                PhoneRawBaroSidecarExtractor.extract1HzMedianBaroAltitude(context, baseFileName, timing.timestampsMs)
+            } else {
+                null
+            }
+            usedSidecarRawBaro = sidecarBaro != null
             for (i in result.indices) {
                 result[i] = result[i].copy(
                     timestampMs = timing.timestampsMs[i],
+                    rawBaroAltitude = if (sidecarBaro != null) {
+                        sidecarBaro[i].takeIf { it.isFinite() }
+                    } else {
+                        result[i].rawBaroAltitude
+                    },
                     isPauseGap = timing.pauseGapMask[i],
                     wheelSpeedMps = wheelAgg?.sanitizedSpeeds?.get(i)?.takeIf { it.isFinite() },
                     wheelStoppedConfirmed = wheelAgg?.confirmedStoppedMask?.get(i) == true,
@@ -388,7 +404,7 @@ object ErtsPostWorkoutRecomputer {
                 )
             }
         }
-        return resolveCarriageModesAndFilterBaro(result, sportType) to footPodPlans
+        return resolveCarriageModesAndFilterBaro(result, sportType, usedSidecarRawBaro) to footPodPlans
     }
 
     private fun readFiniteDouble(cursor: Cursor, idx: Int): Double? =
@@ -544,24 +560,28 @@ object ErtsPostWorkoutRecomputer {
      */
     internal fun resolveCarriageModesAndFilterBaro(
         rows: List<RawSampleRow>,
-        sportType: BSportType = BSportType.UNKNOWN
+        sportType: BSportType = BSportType.UNKNOWN,
+        usedSidecarRawBaro: Boolean = false
     ): List<RawSampleRow> {
         if (rows.isEmpty()) return rows
-        val (compensatedBaro, resetStepIndices) = detectAndCompensateBaroResetSteps(rows)
-        val hasPersistedModes = rows.any {
+        // Strip MSL rawAltitude when sidecar ISA baro is authoritative so isolated missing-baro gap rows
+        // never mix MSL (~438 m) with ISA (~497 m) in either filtering or inferLegacyCarriageModeAt (REQ-FIL-093.2).
+        val inputRows = if (usedSidecarRawBaro) rows.map { it.copy(rawAltitude = null) } else rows
+        val (compensatedBaro, resetStepIndices) = detectAndCompensateBaroResetSteps(inputRows)
+        val hasPersistedModes = inputRows.any {
             it.recordedCarriageMode != null && it.recordedCarriageMode != PhoneCarriageMode.UNKNOWN
         }
         val baroFilter = BarometricAltitudeFilter()
-        val n = rows.size
+        val n = inputRows.size
         val resolved = ArrayList<RawSampleRow>(n)
         for (i in 0 until n) {
-            val row = rows[i]
-            if (isPauseBoundary(rows, i)) {
+            val row = inputRows[i]
+            if (isPauseBoundary(inputRows, i)) {
                 // Reset median/slew buffer across pause boundaries so pre-pause pressure never smears into resume
                 baroFilter.reset()
             }
             val mode = row.recordedCarriageMode?.takeIf { it != PhoneCarriageMode.UNKNOWN }
-                ?: inferLegacyCarriageModeAt(rows, i, sportType, hasPersistedModes)
+                ?: inferLegacyCarriageModeAt(inputRows, i, sportType, hasPersistedModes)
             val epochSpeedMps = row.wheelSpeedMps?.takeIf { it.isFinite() && it >= 0.0 }
                 ?: row.speedMps?.takeIf { it.isFinite() && it >= 0.0 }
                 ?: 0.0

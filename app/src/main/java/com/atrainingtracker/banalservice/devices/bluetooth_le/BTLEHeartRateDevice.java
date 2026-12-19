@@ -37,6 +37,7 @@ import com.atrainingtracker.banalservice.devices.RrBeatListener;
 import com.atrainingtracker.banalservice.devices.RrBeatNormalization;
 import com.atrainingtracker.banalservice.devices.RrBeatSource;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarHrStreamHealthMonitor;
+import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineArmingPresenceGate;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineCapabilityStore;
 import com.atrainingtracker.banalservice.devices.bluetooth_le.polar.PolarOfflineGattCoordinator;
 import com.atrainingtracker.banalservice.devices.hrv.HrvSignalQualityResult;
@@ -289,6 +290,7 @@ public class BTLEHeartRateDevice extends MyBTLEDevice implements RrBeatSource, H
         super.configureServices(gatt);
         mHrCccdFailureRetried = false;
         armSilentHrWatchdog();
+        PolarOfflineArmingPresenceGate.onPolarDeviceConnected(getAddress(), null);
     }
 
     private void armSilentHrWatchdog() {

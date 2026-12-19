@@ -606,8 +606,9 @@ private fun RadarSmartOverlayMarkerByStyle(
 
 /**
  * Animated vertical/horizontal kinematics state shared across Smart Overlay marker composables so
- * position and decoupled log-derivative scale curves stay frame-locked without composition-phase
- * snapshot writes (`ATT-10607`, `ATT-10631`).
+ * position, calm `380 ms` horizontal tween (`REQ-TRK-105.4`, `ATT-10715`), and decoupled
+ * log-derivative scale curves stay frame-locked without composition-phase snapshot writes
+ * (`ATT-10607`, `ATT-10631`).
  */
 internal class SmartOverlayMarkerMotionState(
     val normalizedY: Float,
