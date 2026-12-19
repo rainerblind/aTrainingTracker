@@ -31,7 +31,11 @@ import kotlin.math.sin
 import kotlin.math.sqrt
 
 /** Result of projecting a 2D radar target into the rider's breadcrumb road frame (`REQ-TRK-105.1`). */
-data class RoadFrameProjection(val roadLateralMeters: Float, val yawRateRadPs: Double)
+data class RoadFrameProjection(
+    val roadLateralMeters: Float,
+    val yawRateRadPs: Double,
+    val roadArcDistanceMeters: Float = Float.NaN
+)
 
 /** Rider turn / roundabout maneuver summary over a recent pose window (`REQ-CON-030.4.2`). */
 data class RiderTurnSnapshot(val absHeadingDeltaRad: Double = 0.0, val absSustainedYawRateRadPs: Double = 0.0)
@@ -97,7 +101,7 @@ class RadarPoseTrailBuffer {
     private val crumbNorth = DoubleArray(BREADCRUMB_CAPACITY)
     private val crumbArc = DoubleArray(BREADCRUMB_CAPACITY)
     private val scratchP1 = DoubleArray(2); private val scratchP2 = DoubleArray(2)
-    private val scratchP4 = DoubleArray(2)
+    private val scratchP4 = DoubleArray(2); private val scratchProjArc = DoubleArray(1)
     private var crumbHead: Int = 0
     private var crumbSize: Int = 0
 
@@ -240,8 +244,18 @@ class RadarPoseTrailBuffer {
             computeBoundedSignedCrossTrackLocked(targetE, targetN, pose.arcLengthM, dEuclid, frameHeadingRad, x)
         } else null) ?: return null
         val effectiveYaw = computeEffectiveYawRate(pose.yawRateRadPs, pose.headingRad, frameHeadingRad)
+        val projArc = scratchProjArc[0]
+        val roadArcDistM = if (projArc.isFinite()) {
+            (pose.arcLengthM - projArc).coerceAtLeast(0.0).toFloat()
+        } else {
+            Float.NaN
+        }
         return if (signedLateral.isFinite() && abs(signedLateral) <= MAX_PROJECTED_LATERAL_METERS) {
-            RoadFrameProjection(roadLateralMeters = signedLateral.toFloat(), yawRateRadPs = effectiveYaw)
+            RoadFrameProjection(
+                roadLateralMeters = signedLateral.toFloat(),
+                yawRateRadPs = effectiveYaw,
+                roadArcDistanceMeters = roadArcDistM
+            )
         } else null
     }
 
@@ -452,7 +466,7 @@ class RadarPoseTrailBuffer {
         val sMin = sTarget - (SEARCH_BACK_FACTOR * dEuclid).coerceIn(SEARCH_BACK_MIN_M, SEARCH_BACK_MAX_M)
         val sMax = sTarget + (SEARCH_FWD_FACTOR * dEuclid).coerceIn(SEARCH_FWD_MIN_M, SEARCH_FWD_MAX_M)
         var bestDistSq = Double.POSITIVE_INFINITY
-        var bestSigned = Double.NaN; var bestSegHeading = Double.NaN
+        var bestSigned = Double.NaN; var bestSegHeading = Double.NaN; var bestProjArc = Double.NaN
         var evalCount = 0; var bestEvalIdx = -1; var bestRawS = 0.0; var bestSegLen = 0.0
 
         fun evaluateSegment(aE: Double, aN: Double, arcA: Double, bE: Double, bN: Double, arcB: Double) {
@@ -470,6 +484,7 @@ class RadarPoseTrailBuffer {
                 val signedPerp = deltaE * (dy * invLen) - deltaN * (dx * invLen)
                 bestSigned = signedSegmentOffset(s, signedPerp, distSq)
                 bestSegHeading = atan2(dy, dx)
+                bestProjArc = arcA + s * (arcB - arcA)
             }
         }
 
@@ -489,6 +504,7 @@ class RadarPoseTrailBuffer {
         val bounded = resolveBoundedResult(bestSigned, bestDistSq, bestEvalIdx, evalCount, bestRawS, bestSegLen)
         val divergent = bounded != null &&
             isDivergentPostTurnProjection(bounded, bestSegHeading, frameHeadingRad, rawLat)
+        scratchProjArc[0] = if (bounded != null && !divergent) bestProjArc else Double.NaN
         return if (bounded != null && !divergent) bounded else null
     }
 

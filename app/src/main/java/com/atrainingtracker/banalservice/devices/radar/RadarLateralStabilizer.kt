@@ -19,6 +19,9 @@
 package com.atrainingtracker.banalservice.devices.radar
 
 import kotlin.math.abs
+import kotlin.math.atan2
+import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 
 /**
@@ -60,6 +63,47 @@ class RadarLateralStabilizer @JvmOverloads constructor(
         const val IN_LANE_ENTER_M: Float = 0.80f
         const val PASSING_LANE_ENTER_M: Float = 2.40f
         const val PASSING_LANE_EXIT_M: Float = 2.00f
+
+        const val PASSING_CORRIDOR_LATERAL_M: Double = 4.0
+        const val OFF_AXIS_FULL_EUCLID_LATERAL_M: Double = 6.0
+        const val OFF_AXIS_EXIT_MIN_LATERAL_M: Double = 5.0
+        val OFF_AXIS_EXIT_MIN_AZIMUTH_RAD: Double = Math.toRadians(50.0)
+        const val OFF_AXIS_EXIT_SLEW_MPS: Double = 12.0
+        const val OFF_AXIS_EUCLID_NON_CLOSING_TOL_M: Double = 0.5
+        const val OFF_AXIS_LAT_OUTWARD_TOL_M: Double = 0.1
+        const val OFF_AXIS_RANGE_CORRECTION_EPS_M: Float = 0.5f
+        val ACTIVE_TURN_HEADING_DELTA_RAD: Double = Math.toRadians(25.0)
+        const val ACTIVE_TURN_YAW_RATE_RADPS: Double = 0.25
+
+        /**
+         * Preserves true target separation across sharp rider turns (`REQ-TRK-105.2`, `ATT-10652`):
+         * keeps straight-road passing-lane overtakes and passed-target tails (`|rawLat| <= 4.0 m`)
+         * tracking smoothly to and past `0 m`, blends to Euclidean `hypot(rawRange, rawLat)` across
+         * `|rawLat| in [4.0, 6.0 m]` for all finite `rawRangeMeters` (including signed `<= 0 m` on
+         * `>= 90°` turns), and uses `roadArcDistanceMeters` on positive non-diverging projections.
+         */
+        @JvmStatic
+        @JvmOverloads
+        fun computeTrueDisplayRange(
+            rawRangeMeters: Float,
+            rawLateralMeters: Float,
+            roadArcDistanceMeters: Float = Float.NaN,
+            isDivergingTurnExit: Boolean = false
+        ): Float {
+            if (!rawRangeMeters.isFinite() || !rawLateralMeters.isFinite()) {
+                return rawRangeMeters
+            }
+            val rawD = rawRangeMeters.toDouble()
+            val absLat = abs(rawLateralMeters.toDouble())
+            val dEuclid = hypot(rawD, absLat)
+            val span = OFF_AXIS_FULL_EUCLID_LATERAL_M - PASSING_CORRIDOR_LATERAL_M
+            val blend = ((absLat - PASSING_CORRIDOR_LATERAL_M) / span).coerceIn(0.0, 1.0)
+            val euclidBlended = rawD + blend * (dEuclid - rawD)
+            val useRoadArc = rawRangeMeters > 0f && !isDivergingTurnExit &&
+                roadArcDistanceMeters.isFinite() && roadArcDistanceMeters >= 0f
+            val resolved = if (useRoadArc) max(roadArcDistanceMeters.toDouble(), euclidBlended) else euclidBlended
+            return if (resolved.isFinite()) resolved.toFloat() else rawRangeMeters
+        }
 
         /**
          * Computes adaptive measurement noise variance:
@@ -131,8 +175,22 @@ class RadarLateralStabilizer @JvmOverloads constructor(
         var xHat: Double,
         var varianceP: Double,
         var lastRangeMeters: Float,
+        var lastDisplayRangeMeters: Float,
+        var minEuclidRangeMeters: Double,
+        var lastAbsRawLateralMeters: Double,
         var lastTimestampMs: Long,
         var laneState: LaneState
+    )
+
+    private data class StepContext(
+        val z: Double,
+        val rVar: Double,
+        val rawLat: Float,
+        val rangeM: Float,
+        val displayRangeM: Float,
+        val dEuclid: Double,
+        val nowMs: Long,
+        val isDivergingExit: Boolean
     )
 
     private val lock = Any()
@@ -212,52 +270,156 @@ class RadarLateralStabilizer @JvmOverloads constructor(
         currentTauMs: Long
     ): RadarTarget {
         val projection = poseTrailBuffer.projectTargetToRoadFrame(rangeM, rawLat, nowMs, currentTauMs)
-        val z = projection?.roadLateralMeters?.toDouble() ?: rawLat.toDouble()
         val omegaAbs = projection?.yawRateRadPs?.let { abs(it) }
             ?: poseTrailBuffer.queryLatestEligibleYawRateAbs(nowMs)
-        val rVar = computeMeasurementVariance(rangeM.toDouble(), omegaAbs)
-
+        val dEuclid = hypot(rangeM.toDouble(), abs(rawLat.toDouble()))
         val existing = tracks[target.targetId]
         val isReusedJump = existing != null && abs(rangeM - existing.lastRangeMeters) > RANGE_JUMP_RESET_METERS
-        val updatedState = if (existing == null || isReusedJump) {
-            val initP = min(rVar, MAX_INITIAL_VARIANCE_M2)
-            val initLane = classifyInitialLaneState(abs(z).toFloat())
-            TrackFilterState(z, initP, rangeM, nowMs, initLane).also { tracks[target.targetId] = it }
+        val priorTrack = if (isReusedJump) null else existing
+        val isDivergingExit = isDivergingOffAxisTurnExitLocked(
+            rangeM = rangeM,
+            rawLat = rawLat,
+            dEuclid = dEuclid,
+            omegaAbs = omegaAbs,
+            nowMs = nowMs,
+            existing = priorTrack
+        )
+        val displayRangeM = computeTrueDisplayRange(
+            rawRangeMeters = rangeM,
+            rawLateralMeters = rawLat,
+            roadArcDistanceMeters = projection?.roadArcDistanceMeters ?: Float.NaN,
+            isDivergingTurnExit = isDivergingExit
+        )
+        val z = if (isDivergingExit) {
+            rawLat.toDouble()
         } else {
-            applyKalmanStep(existing, z, rVar, rawLat, rangeM, nowMs)
+            projection?.roadLateralMeters?.toDouble() ?: rawLat.toDouble()
         }
-
+        val rVar = computeMeasurementVariance(rangeM.toDouble(), if (isDivergingExit) 0.0 else omegaAbs)
+        val prevDisplayRangeM = priorTrack?.lastDisplayRangeMeters ?: displayRangeM
+        val prevTimestampMs = priorTrack?.lastTimestampMs ?: nowMs
+        val updatedState = advanceTrackStateLocked(
+            targetId = target.targetId,
+            priorTrack = priorTrack,
+            ctx = StepContext(z, rVar, rawLat, rangeM, displayRangeM, dEuclid, nowMs, isDivergingExit)
+        )
         val finalLat = updatedState.xHat.toFloat().let { if (it.isFinite()) it else rawLat }
-        return target.copy(lateralOffsetMeters = finalLat, laneState = updatedState.laneState)
+        val finalSpeed = resolveStabilizedApproachSpeed(
+            rawSpeedMps = target.approachSpeedMps,
+            rawRangeM = rangeM,
+            displayRangeM = displayRangeM,
+            prevDisplayRangeM = prevDisplayRangeM,
+            dtSec = ((nowMs - prevTimestampMs) / 1000.0).coerceIn(MIN_DT_SEC, MAX_DT_SEC),
+            hasPriorFrame = priorTrack != null,
+            isDivergingExit = isDivergingExit
+        )
+        return target.copy(
+            rangeMeters = displayRangeM,
+            approachSpeedMps = finalSpeed,
+            lateralOffsetMeters = finalLat,
+            laneState = updatedState.laneState
+        )
+    }
+
+    private fun advanceTrackStateLocked(
+        targetId: Int,
+        priorTrack: TrackFilterState?,
+        ctx: StepContext
+    ): TrackFilterState = if (priorTrack == null) {
+        TrackFilterState(
+            xHat = ctx.z,
+            varianceP = min(ctx.rVar, MAX_INITIAL_VARIANCE_M2),
+            lastRangeMeters = ctx.rangeM,
+            lastDisplayRangeMeters = ctx.displayRangeM,
+            minEuclidRangeMeters = ctx.dEuclid,
+            lastAbsRawLateralMeters = abs(ctx.rawLat.toDouble()),
+            lastTimestampMs = ctx.nowMs,
+            laneState = classifyInitialLaneState(abs(ctx.z).toFloat())
+        ).also { tracks[targetId] = it }
+    } else {
+        applyKalmanStep(priorTrack, ctx)
     }
 
     @Suppress("LongParameterList")
-    private fun applyKalmanStep(
-        state: TrackFilterState,
-        z: Double,
-        rVar: Double,
-        rawLat: Float,
+    private fun isDivergingOffAxisTurnExitLocked(
         rangeM: Float,
-        nowMs: Long
-    ): TrackFilterState {
-        val dtSec = ((nowMs - state.lastTimestampMs) / 1000.0).coerceIn(MIN_DT_SEC, MAX_DT_SEC)
+        rawLat: Float,
+        dEuclid: Double,
+        omegaAbs: Double,
+        nowMs: Long,
+        existing: TrackFilterState?
+    ): Boolean {
+        val absRawLat = abs(rawLat.toDouble())
+        val absAzimuthRad = atan2(absRawLat, max(0.0, rangeM.toDouble()))
+        val wideOffAxis = absRawLat >= OFF_AXIS_EXIT_MIN_LATERAL_M &&
+            absAzimuthRad >= OFF_AXIS_EXIT_MIN_AZIMUTH_RAD
+        if (!wideOffAxis) return false
+        val turnSnap = poseTrailBuffer.queryRecentTurnSnapshot(nowMs)
+        val activeTurn = omegaAbs >= ACTIVE_TURN_YAW_RATE_RADPS ||
+            turnSnap.absHeadingDeltaRad >= ACTIVE_TURN_HEADING_DELTA_RAD ||
+            turnSnap.absSustainedYawRateRadPs >= ACTIVE_TURN_YAW_RATE_RADPS
+        return if (existing == null) {
+            activeTurn
+        } else {
+            val nonClosing = dEuclid >= existing.minEuclidRangeMeters - OFF_AXIS_EUCLID_NON_CLOSING_TOL_M
+            val outwardLat = absRawLat >= existing.lastAbsRawLateralMeters - OFF_AXIS_LAT_OUTWARD_TOL_M
+            (nonClosing || activeTurn) && outwardLat
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun resolveStabilizedApproachSpeed(
+        rawSpeedMps: Float,
+        rawRangeM: Float,
+        displayRangeM: Float,
+        prevDisplayRangeM: Float,
+        dtSec: Double,
+        hasPriorFrame: Boolean,
+        isDivergingExit: Boolean
+    ): Float {
+        val offAxisAdjusted = isDivergingExit || displayRangeM > rawRangeM + OFF_AXIS_RANGE_CORRECTION_EPS_M
+        val validPositiveSpeed = rawSpeedMps.isFinite() && rawSpeedMps > 0f
+        if (!hasPriorFrame || !offAxisAdjusted || !validPositiveSpeed) return rawSpeedMps
+        val trueClosing = ((prevDisplayRangeM - displayRangeM) / dtSec).coerceAtLeast(0.0).toFloat()
+        return if (trueClosing.isFinite()) min(rawSpeedMps, trueClosing) else rawSpeedMps
+    }
+
+    private fun applyKalmanStep(state: TrackFilterState, ctx: StepContext): TrackFilterState {
+        val dtSec = ((ctx.nowMs - state.lastTimestampMs) / 1000.0).coerceIn(MIN_DT_SEC, MAX_DT_SEC)
         val pPred = state.varianceP + PROCESS_NOISE_Q * dtSec
-        val kGain = pPred / (pPred + rVar)
-        val rawNextX = state.xHat + kGain * (z - state.xHat)
-        val maxStep = computeMaxLateralSlewMps(rangeM.toDouble()) * dtSec
-        val nextX = state.xHat + (rawNextX - state.xHat).coerceIn(-maxStep, maxStep)
+        val kGain = pPred / (pPred + ctx.rVar)
+        val rawNextX = state.xHat + kGain * (ctx.z - state.xHat)
+        val absRawLat = abs(ctx.rawLat.toDouble())
+        val inwardCurveRecovery = !ctx.isDivergingExit &&
+            abs(state.xHat) > OFF_AXIS_EXIT_MIN_LATERAL_M &&
+            absRawLat <= IN_LANE_RAW_CUTOFF_M &&
+            ctx.rangeM <= SLEW_CLOSE_RANGE_METERS
+        val slewCapMps = if (ctx.isDivergingExit) {
+            OFF_AXIS_EXIT_SLEW_MPS
+        } else {
+            computeMaxLateralSlewMps(ctx.rangeM.toDouble())
+        }
+        val nextX = if (inwardCurveRecovery) {
+            ctx.z
+        } else {
+            val maxStep = slewCapMps * dtSec
+            state.xHat + (rawNextX - state.xHat).coerceIn(-maxStep, maxStep)
+        }
         val nextP = (1.0 - kGain) * pPred
         if (nextX.isFinite() && nextP.isFinite() && nextP >= 0.0) {
             state.xHat = nextX
             state.varianceP = nextP
             state.laneState = stepLaneStateHysteresis(state.laneState, abs(nextX).toFloat())
         } else {
-            state.xHat = rawLat.toDouble()
-            state.varianceP = min(rVar, MAX_INITIAL_VARIANCE_M2)
-            state.laneState = classifyInitialLaneState(abs(rawLat))
+            state.xHat = ctx.rawLat.toDouble()
+            state.varianceP = min(ctx.rVar, MAX_INITIAL_VARIANCE_M2)
+            state.laneState = classifyInitialLaneState(abs(ctx.rawLat))
         }
-        state.lastRangeMeters = rangeM
-        state.lastTimestampMs = nowMs
+        state.lastRangeMeters = ctx.rangeM
+        state.lastDisplayRangeMeters = ctx.displayRangeM
+        state.minEuclidRangeMeters = min(state.minEuclidRangeMeters, ctx.dEuclid)
+        state.lastAbsRawLateralMeters = absRawLat
+        state.lastTimestampMs = ctx.nowMs
         return state
     }
 }

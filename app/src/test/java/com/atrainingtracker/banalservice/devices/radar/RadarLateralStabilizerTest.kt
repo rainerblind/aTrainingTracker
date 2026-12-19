@@ -494,4 +494,198 @@ class RadarLateralStabilizerTest {
             )
         }
     }
+
+    @Test
+    @Tst("TST-TRK-105.2")
+    fun stabilizeTargets_sharpTurn20261217PreservesTrueDistanceUnpinsOffAxisAndKeepsOvertakes_tstTrk105_2() {
+        // 1. Pure helper contract for computeTrueDisplayRange
+        assertEquals(0.3f, RadarLateralStabilizer.computeTrueDisplayRange(0.3f, 3.6f), 1e-4f)
+        assertEquals(-0.5f, RadarLateralStabilizer.computeTrueDisplayRange(-0.5f, 3.7f), 1e-4f)
+        assertEquals(-0.5f, RadarLateralStabilizer.computeTrueDisplayRange(-0.5f, 3.7f, roadArcDistanceMeters = 12.0f), 1e-4f)
+        assertEquals(-2.6f, RadarLateralStabilizer.computeTrueDisplayRange(-2.6f, 0.0f), 1e-4f)
+        assertEquals(25.0f, RadarLateralStabilizer.computeTrueDisplayRange(0.0f, 25.0f), 1e-3f)
+        assertEquals(25.0f, RadarLateralStabilizer.computeTrueDisplayRange(0.0f, 25.0f, roadArcDistanceMeters = 32.0f), 1e-3f)
+        assertEquals(25.0032f, RadarLateralStabilizer.computeTrueDisplayRange(-0.4f, 25.0f), 1e-3f)
+        assertEquals(8.5094f, RadarLateralStabilizer.computeTrueDisplayRange(-0.4f, -8.5f), 1e-3f)
+        assertEquals(27.817f, RadarLateralStabilizer.computeTrueDisplayRange(4.8f, 27.4f), 0.05f)
+        assertEquals(44.748f, RadarLateralStabilizer.computeTrueDisplayRange(10.9f, 43.4f), 0.05f)
+        assertEquals(32.0f, RadarLateralStabilizer.computeTrueDisplayRange(4.8f, 27.4f, roadArcDistanceMeters = 32.0f, isDivergingTurnExit = false), 0.05f)
+        assertEquals(27.817f, RadarLateralStabilizer.computeTrueDisplayRange(4.8f, 27.4f, roadArcDistanceMeters = 32.0f, isDivergingTurnExit = true), 0.05f)
+
+        // 2. Load authentic 2026-12-17_060455 RearVue 820 tracks (tid=167, 209, 169, 62, 85, 109)
+        data class TurnSample(val tMs: Long, val rangeM: Float, val latM: Float, val speedMps: Float, val threat: ThreatLevel)
+        val tracks = LinkedHashMap<Int, MutableList<TurnSample>>()
+        val stream = javaClass.getResourceAsStream("/fixtures/att10652_2026_12_17_radar_turns.csv")
+        assertNotNull("Authentic 2026-12-17 fixture must exist in test resources", stream)
+        BufferedReader(InputStreamReader(stream!!)).use { reader ->
+            reader.readLine()
+            reader.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                val c = line.split(',')
+                tracks.getOrPut(c[0].toInt()) { ArrayList() }.add(
+                    TurnSample(c[1].toLong(), c[2].toFloat(), c[3].toFloat(), c[4].toFloat(), ThreatLevel.valueOf(c[5]))
+                )
+            }
+        }
+        assertEquals(setOf(167, 209, 169, 62, 85, 109), tracks.keys)
+
+        // Helper: build realistic 90-degree right turn pose trail synchronized to a turn window
+        fun buildRightTurnTrail(startMs: Long, turnStartMs: Long, endMs: Long, yawRateRadPs: Double): RadarPoseTrailBuffer {
+            val trail = RadarPoseTrailBuffer()
+            val speed = 6.0
+            val dtMs = 40L
+            val dtSec = dtMs / 1000.0
+            var e = 0.0; var n = 0.0; var h = -PI / 2.0
+            // Pre-populate 100 m straight pre-turn trail ending at startMs
+            var t = startMs - 16_000L
+            while (t <= endMs) {
+                val omega = if (t >= turnStartMs) yawRateRadPs else 0.0
+                trail.recordPose(t, e, n, UnicycleOdometryEkf.normalizeAngle(h), speed, omega, PhoneCarriageMode.BIKE_HANDLEBAR)
+                val hm = h + 0.5 * omega * dtSec
+                e += speed * cos(hm) * dtSec
+                n += speed * sin(hm) * dtSec
+                h += omega * dtSec
+                t += dtMs
+            }
+            return trail
+        }
+
+        // 3. Replay tid=167 (t=545.6..548.8 s, raw rng 30.6 -> 4.8 m, lat 0 -> +27.4 m) BOTH radar-only and with 90-deg turn trail
+        val s167 = tracks[167]!!
+        for (withTrail in listOf(false, true)) {
+            val trail = if (withTrail) buildRightTurnTrail(s167.first().tMs, 545_600L, s167.last().tMs, -0.42) else RadarPoseTrailBuffer()
+            val stab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
+            val turnWindowOutputs = ArrayList<RadarTarget>()
+            for (s in s167) {
+                val out = stab.stabilizeTargets(
+                    listOf(
+                        RadarTarget(
+                            targetId = 167,
+                            rangeMeters = s.rangeM,
+                            approachSpeedMps = s.speedMps,
+                            threatLevel = s.threat,
+                            lateralOffsetMeters = s.latM,
+                            laneState = LaneState.IN_RIDER_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.CAR
+                        )
+                    ),
+                    s.tMs
+                )[0]
+                if (s.tMs >= 545_600L) turnWindowOutputs.add(out)
+            }
+            val minDispRange = turnWindowOutputs.minOf { it.rangeMeters }
+            val finalTarget = turnWindowOutputs.last()
+            assertTrue("tid=167 (trail=$withTrail) must preserve >= 24.5 m separation (min was $minDispRange)", minDispRange >= 24.5f)
+            assertTrue("tid=167 (trail=$withTrail) final range must stay in 25..36 m (was ${finalTarget.rangeMeters})", finalTarget.rangeMeters in 25.0f..36.0f)
+            assertTrue("tid=167 (trail=$withTrail) must release center-lane pinning toward right exit (> +2.8 m, was ${finalTarget.lateralOffsetMeters})", finalTarget.lateralOffsetMeters!! > 2.8f)
+            assertEquals("tid=167 (trail=$withTrail) non-closing tail approachSpeedMps must clamp to 0 m/s", 0.0f, finalTarget.approachSpeedMps, 0.2f)
+            assertTrue("tid=167 (trail=$withTrail) must NOT trigger top PASS_OUT_TOP exit", !RadarOverlayMath.shouldTriggerPassOutExit(finalTarget, isSharpRiderTurn = withTrail))
+        }
+
+        // 4. Replay tid=209 (t=149.5..152.2 s, raw rng 50.8 -> 10.9 m, lat +4.2 -> +43.4 m) BOTH radar-only and with right-turn trail
+        val s209 = tracks[209]!!
+        for (withTrail in listOf(false, true)) {
+            val trail = if (withTrail) buildRightTurnTrail(s209.first().tMs, 149_500L, s209.last().tMs, -0.35) else RadarPoseTrailBuffer()
+            val stab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
+            val turnWindowOutputs = ArrayList<RadarTarget>()
+            for (s in s209) {
+                val out = stab.stabilizeTargets(
+                    listOf(
+                        RadarTarget(
+                            targetId = 209,
+                            rangeMeters = s.rangeM,
+                            approachSpeedMps = s.speedMps,
+                            threatLevel = s.threat,
+                            lateralOffsetMeters = s.latM,
+                            laneState = LaneState.PASSING_LANE,
+                            vehicleSizeCategory = VehicleSizeCategory.CAR
+                        )
+                    ),
+                    s.tMs
+                )[0]
+                if (s.tMs >= 149_500L) turnWindowOutputs.add(out)
+            }
+            val minDispRange = turnWindowOutputs.minOf { it.rangeMeters }
+            val finalTarget = turnWindowOutputs.last()
+            assertTrue("tid=209 (trail=$withTrail) must preserve >= 41.0 m separation (min was $minDispRange)", minDispRange >= 41.0f)
+            assertTrue("tid=209 (trail=$withTrail) final range must stay in 43..56 m (was ${finalTarget.rangeMeters})", finalTarget.rangeMeters in 43.0f..56.0f)
+            assertEquals("tid=209 (trail=$withTrail) non-closing tail approachSpeedMps must clamp to 0 m/s", 0.0f, finalTarget.approachSpeedMps, 0.2f)
+            if (withTrail) {
+                assertTrue("tid=209 (trail=true) must unpin toward right exit (> +2.8 m, was ${finalTarget.lateralOffsetMeters})", finalTarget.lateralOffsetMeters!! > 2.8f)
+            }
+            assertTrue("tid=209 (trail=$withTrail) must NOT trigger top PASS_OUT_TOP exit", !RadarOverlayMath.shouldTriggerPassOutExit(finalTarget, isSharpRiderTurn = withTrail))
+        }
+
+        // 5. Authentic straight-road overtakes tid=169 & tid=62 continue tracking smoothly to 0 m and trigger PASS_OUT_TOP
+        run {
+            val stab169 = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            var lastActive169: RadarTarget? = null
+            var minRange169 = Float.MAX_VALUE
+            for (s in tracks[169]!!) {
+                val out = stab169.stabilizeTargets(
+                    listOf(RadarTarget(169, s.rangeM, s.speedMps, s.threat, s.latM, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)),
+                    s.tMs
+                )[0]
+                minRange169 = minOf(minRange169, out.rangeMeters)
+                if (s.threat != ThreatLevel.NONE) lastActive169 = out
+            }
+            assertTrue("tid=169 must track cleanly to <= 0.0 m (min was $minRange169)", minRange169 <= 0.0f)
+            assertNotNull(lastActive169)
+            assertTrue("tid=169 final active frame (${lastActive169!!.rangeMeters} m, lat=${lastActive169.lateralOffsetMeters}) must trigger PASS_OUT_TOP", RadarOverlayMath.shouldTriggerPassOutExit(lastActive169))
+
+            val stab62 = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            var lastActive62: RadarTarget? = null
+            for (s in tracks[62]!!) {
+                val out = stab62.stabilizeTargets(
+                    listOf(RadarTarget(62, s.rangeM, s.speedMps, s.threat, s.latM, laneState = LaneState.IN_RIDER_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)),
+                    s.tMs
+                )[0]
+                if (s.threat != ThreatLevel.NONE) lastActive62 = out
+            }
+            assertNotNull(lastActive62)
+            assertTrue("tid=62 fast overtake must close to <= 2.0 m (was ${lastActive62!!.rangeMeters})", lastActive62.rangeMeters <= 2.0f)
+            assertTrue("tid=62 fast overtake must trigger PASS_OUT_TOP", RadarOverlayMath.shouldTriggerPassOutExit(lastActive62))
+        }
+
+        // 6. Close off-axis side-exits tid=85 & tid=109 preserve Euclidean distance and NEVER trigger PASS_OUT_TOP
+        for ((tid, expectedMinRange) in listOf(85 to 6.8f, 109 to 7.5f)) {
+            val stab = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            var finalOut: RadarTarget? = null
+            for (s in tracks[tid]!!) {
+                finalOut = stab.stabilizeTargets(
+                    listOf(RadarTarget(tid, s.rangeM, s.speedMps, s.threat, s.latM, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR)),
+                    s.tMs
+                )[0]
+            }
+            assertNotNull(finalOut)
+            assertTrue("tid=$tid final Euclidean range must stay >= $expectedMinRange m (was ${finalOut!!.rangeMeters})", finalOut.rangeMeters >= expectedMinRange)
+            assertTrue("tid=$tid wide off-axis departure must NOT trigger PASS_OUT_TOP", !RadarOverlayMath.shouldTriggerPassOutExit(finalOut))
+        }
+
+        // 7. Signed rawRangeMeters <= 0f on >= 90-deg sharp turn at wide |rawLat| = 25 m preserves >= 25 m & 0 m/s closing speed,
+        //    while passing-corridor negative tails (-0.5 m, +3.7 m) and (-2.6 m, 0.0 m) remain untouched.
+        run {
+            val turnStab = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            turnStab.stabilizeTargets(listOf(RadarTarget(301, 2.0f, 10.0f, ThreatLevel.APPROACHING, 25.0f, laneState = LaneState.PASSING_LANE)), 10_000L)
+            val atZero = turnStab.stabilizeTargets(
+                listOf(RadarTarget(301, 0.0f, 10.0f, ThreatLevel.APPROACHING, 25.2f, laneState = LaneState.PASSING_LANE)),
+                10_160L
+            )[0]
+            val atNeg = turnStab.stabilizeTargets(
+                listOf(RadarTarget(301, -0.4f, 10.0f, ThreatLevel.APPROACHING, 25.4f, laneState = LaneState.PASSING_LANE)),
+                10_320L
+            )[0]
+            assertTrue("Wide off-axis rawRange=0.0f must preserve >= 25.0 m (was ${atZero.rangeMeters})", atZero.rangeMeters >= 25.0f)
+            assertEquals("Wide off-axis rawRange=0.0f must clamp non-closing speed to 0 m/s", 0.0f, atZero.approachSpeedMps, 1e-4f)
+            assertTrue("Wide off-axis rawRange=0.0f must NOT trigger PASS_OUT_TOP", !RadarOverlayMath.shouldTriggerPassOutExit(atZero))
+            assertTrue("Wide off-axis rawRange=-0.4f must preserve >= 25.0 m (was ${atNeg.rangeMeters})", atNeg.rangeMeters >= 25.0f)
+            assertEquals("Wide off-axis rawRange=-0.4f must clamp non-closing speed to 0 m/s", 0.0f, atNeg.approachSpeedMps, 1e-4f)
+            assertTrue("Wide off-axis rawRange=-0.4f must NOT trigger PASS_OUT_TOP", !RadarOverlayMath.shouldTriggerPassOutExit(atNeg))
+
+            val passStab = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            val tail1 = passStab.stabilizeTargets(listOf(RadarTarget(302, -0.5f, 4.0f, ThreatLevel.APPROACHING, 3.7f)), 20_000L)[0]
+            val tail2 = passStab.stabilizeTargets(listOf(RadarTarget(303, -2.6f, 4.0f, ThreatLevel.APPROACHING, 0.0f)), 20_160L)[0]
+            assertEquals(-0.5f, tail1.rangeMeters, 1e-4f)
+            assertEquals(-2.6f, tail2.rangeMeters, 1e-4f)
+        }
+    }
 }

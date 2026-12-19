@@ -4465,6 +4465,206 @@ class RadarEdgeOverlayTest {
         assertTrue("ATT-10631 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
     }
 
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun smartOverlay_offAxisAndSharpTurnExit_swipesLaterallyWithFadeInsteadOfTopPassOut_tstTrk105_4() {
+        composeTestRule.mainClock.autoAdvance = false
+        val turnTarget167 = RadarTarget(
+            targetId = 167,
+            rangeMeters = 27.8f,
+            approachSpeedMps = 0.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 5.35f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        val overtakeTarget169 = RadarTarget(
+            targetId = 169,
+            rangeMeters = 1.8f,
+            approachSpeedMps = 2.0f,
+            threatLevel = ThreatLevel.APPROACHING,
+            lateralOffsetMeters = 3.6f,
+            laneState = LaneState.PASSING_LANE,
+            vehicleSizeCategory = VehicleSizeCategory.CAR
+        )
+        var liveState by mutableStateOf(
+            RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.APPROACHING,
+                targets = listOf(turnTarget167, overtakeTarget169),
+                lastUpdateRealtimeMs = 1_000L,
+                source = RadarSource.BLE
+            )
+        )
+
+        composeTestRule.setContent {
+            ATrainingTrackerTheme(darkTheme = false) {
+                Surface(modifier = Modifier.width(360.dp).height(640.dp)) {
+                    RadarEdgeOverlay(
+                        radarState = liveState,
+                        edgeSide = RadarEdgeSide.FULL_SCREEN,
+                        overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                        fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                    )
+                }
+            }
+        }
+        composeTestRule.mainClock.advanceTimeBy(450L)
+        composeTestRule.waitForIdle()
+
+        val initial167 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_167").getUnclippedBoundsInRoot()
+        val initial169 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_169").getUnclippedBoundsInRoot()
+
+        // Both targets disappear at t = 1_600 ms (>= 500 ms hold): tid=169 enters PASS_OUT_TOP, tid=167 enters LATERAL_FADE_OUT
+        composeTestRule.runOnIdle {
+            liveState = RadarState(
+                connectionState = RadarConnectionState.CONNECTED,
+                overallThreatLevel = ThreatLevel.NONE,
+                targets = emptyList(),
+                lastUpdateRealtimeMs = 1_600L,
+                source = RadarSource.BLE
+            )
+        }
+        composeTestRule.mainClock.advanceTimeBy(125L)
+        composeTestRule.waitForIdle()
+        // tid=169 (authentic straight-road overtake) glides upward past top edge (y < 0)
+        val mid169 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_169").getUnclippedBoundsInRoot()
+        assertTrue(
+            "Authentic overtake tid=169 must glide upward past top edge (start=${initial169.top}, mid=${mid169.top})",
+            mid169.top < 0.dp && mid169.top < initial169.top - 10.dp
+        )
+        // tid=167 (sharp-turn off-axis exit) stays at fixed Y and swipes rightward off-edge
+        val mid167 = composeTestRule.onNodeWithTag("RadarFullScreenMarker_167").getUnclippedBoundsInRoot()
+        assertEquals(
+            "Sharp-turn departure tid=167 must NEVER shoot upward toward top of overlay",
+            initial167.top.value,
+            mid167.top.value,
+            2.0f
+        )
+        assertTrue(
+            "Sharp-turn departure tid=167 must swipe laterally rightward off-edge (start=${initial167.left}, mid=${mid167.left})",
+            mid167.left > initial167.left + 12.dp
+        )
+
+        // Complete 250 ms exit animations -> both markers removed cleanly
+        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_167").assertDoesNotExist()
+        composeTestRule.onNodeWithTag("RadarFullScreenMarker_169").assertDoesNotExist()
+    }
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun captureAtt10652SharpTurnExitEvidenceCompositePng_tstTrk105_4() {
+        val turnState167 = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 167,
+                    rangeMeters = 27.8f,
+                    approachSpeedMps = 0.0f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = 5.35f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                )
+            ),
+            lastUpdateRealtimeMs = 1_000L,
+            source = RadarSource.BLE
+        )
+        val overtakeState169 = RadarState(
+            connectionState = RadarConnectionState.CONNECTED,
+            overallThreatLevel = ThreatLevel.APPROACHING,
+            targets = listOf(
+                RadarTarget(
+                    targetId = 169,
+                    rangeMeters = 2.0f,
+                    approachSpeedMps = 3.0f,
+                    threatLevel = ThreatLevel.APPROACHING,
+                    lateralOffsetMeters = -2.2f,
+                    laneState = LaneState.PASSING_LANE,
+                    vehicleSizeCategory = VehicleSizeCategory.CAR
+                )
+            ),
+            lastUpdateRealtimeMs = 1_000L,
+            source = RadarSource.BLE
+        )
+
+        composeTestRule.setContent {
+            Row(
+                modifier = Modifier
+                    .width(720.dp)
+                    .height(432.dp)
+                    .testTag("Att10652SharpTurnComposite")
+            ) {
+                // Panel 1: Light EN — tid=167 sharp 90° right turn held at true 28 m on right edge (NO top surge)
+                ATrainingTrackerTheme(darkTheme = false) {
+                    Surface(modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("90° Turn: 28m (EN)", fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = turnState167,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 2: Dark DE — tid=167 Top-Down vehicle held at 28 m on right edge (no center-lane pin)
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Abbiegen: 28m (DE)", fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = turnState167,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES
+                                )
+                            }
+                        }
+                    }
+                }
+                // Panel 3: AMOLED DE — Straight-road overtake tid=169 cleanly approaching 2 m top pass-out
+                ATrainingTrackerTheme(darkTheme = true) {
+                    Surface(color = Color.Black, modifier = Modifier.width(240.dp).height(432.dp)) {
+                        Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                            Text("Überholen: 2m (DE)", color = Color.White, fontSize = 11.sp)
+                            Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                RadarEdgeOverlay(
+                                    radarState = overtakeState169,
+                                    edgeSide = RadarEdgeSide.FULL_SCREEN,
+                                    overlayMode = RadarOverlayMode.SMART_OVERLAY,
+                                    fullScreenMarkerStyle = RadarFullScreenMarkerStyle.COMPACT_BADGE
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        composeTestRule.onNodeWithText("28m", useUnmergedTree = true).assertIsDisplayed()
+        composeTestRule.onNodeWithText("2m", useUnmergedTree = true).assertIsDisplayed()
+
+        val bmp = composeTestRule.onNodeWithTag("Att10652SharpTurnComposite")
+            .captureToImage()
+            .asAndroidBitmap()
+        val outFile = resolveScreenshotOutputFile(
+            "docs/engineering/test_evidence/tickets/ATT-10652/screenshots/att10652_sharp_turn_exit_en_de.png"
+        )
+        outFile.parentFile?.mkdirs()
+        FileOutputStream(outFile).use { out ->
+            bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        assertTrue("ATT-10652 evidence PNG must exist and be non-empty", outFile.exists() && outFile.length() > 0L)
+    }
+
     private fun resolveScreenshotOutputFile(trackedRelativePath: String): File {
         val repoRoot = if (File("..", "docs/engineering").exists()) File("..") else File(".")
         return if (java.lang.Boolean.getBoolean("att.exportScreenshots")) {

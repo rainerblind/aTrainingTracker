@@ -27,17 +27,132 @@ import com.atrainingtracker.banalservice.devices.radar.RadarSnoozeController
 import com.atrainingtracker.banalservice.devices.radar.RadarSource
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
+import com.atrainingtracker.banalservice.devices.radar.RiderTurnSnapshot
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.trainingtracker.settings.RadarEdgeSide
 import com.atrainingtracker.trainingtracker.settings.RadarTrafficOrientation
 import com.atrainingtracker.trainingtracker.ui.theme.TTColor
 import kotlin.math.abs
+import kotlin.math.atan2
 import kotlin.math.ceil
 import kotlin.math.floor
+import kotlin.math.hypot
 import kotlin.math.ln
 import kotlin.math.pow
 import kotlin.math.roundToInt
+
+/**
+ * Smart Overlay departure animation mode for disappearing radar targets (`REQ-TRK-105.4`, `ATT-10652`).
+ */
+enum class RadarExitStyle {
+    /** Remove immediately with no departure animation (e.g., distant straight-road departure). */
+    NONE,
+    /** Authentic close-range overtake: glide smoothly upward past the top screen edge. */
+    PASS_OUT_TOP,
+    /** Off-axis / sharp-turn exit: swipe horizontally outward while fading out at fixed Y/scale. */
+    LATERAL_FADE_OUT
+}
+
+/**
+ * Pure exit-animation classification and lateral-exit kinematics for Smart Overlay radar markers
+ * (`REQ-TRK-105.4`, `ATT-10652`).
+ */
+object RadarOverlayExitMath {
+    const val PASS_OUT_MAX_LATERAL_METERS = 4.2f
+    const val PASS_OUT_CLOSE_PROXIMITY_RANGE_METERS = 4.0f
+    const val PASS_OUT_MAX_AZIMUTH_DEGREES = 45.0f
+    const val SHARP_TURN_TRUE_PROXIMITY_METERS = 5.0f
+    val SHARP_TURN_MIN_HEADING_DELTA_RAD: Double = Math.toRadians(30.0)
+    const val SHARP_TURN_MIN_YAW_RATE_RADPS = 0.30
+    const val LATERAL_EXIT_MIN_LATERAL_METERS = 2.0f
+    const val LATERAL_EXIT_SWIPE_WIDTH_FACTOR = 1.6f
+
+    /**
+     * Returns true when [turnSnapshot] indicates an active sharp rider turn (`>= 30 deg` heading
+     * delta or `>= 0.30 rad/s` sustained yaw rate, `REQ-TRK-105.4`, `ATT-10652`).
+     */
+    fun isSharpRiderTurn(turnSnapshot: RiderTurnSnapshot): Boolean {
+        val deltaTurn = turnSnapshot.absHeadingDeltaRad.isFinite() &&
+            turnSnapshot.absHeadingDeltaRad >= SHARP_TURN_MIN_HEADING_DELTA_RAD
+        val yawTurn = turnSnapshot.absSustainedYawRateRadPs.isFinite() &&
+            turnSnapshot.absSustainedYawRateRadPs >= SHARP_TURN_MIN_YAW_RATE_RADPS
+        return deltaTurn || yawTurn
+    }
+
+    /**
+     * Classifies Smart Overlay exit animation for a disappearing [target] (`REQ-TRK-105.4`, `ATT-10652`).
+     */
+    fun resolveSmartOverlayExitStyle(
+        target: RadarTarget,
+        isSharpRiderTurn: Boolean = false
+    ): RadarExitStyle {
+        val rangeM = target.rangeMeters
+        if (!rangeM.isFinite()) return RadarExitStyle.NONE
+        val latM = target.lateralOffsetMeters?.takeIf { it.isFinite() }
+        val absLat = if (latM != null) abs(latM) else 0.0f
+        val safeRange = rangeM.coerceAtLeast(0.0f)
+        val euclidM = if (latM != null) hypot(safeRange.toDouble(), absLat.toDouble()).toFloat() else safeRange
+        val isOffAxis = latM != null && isWideOffAxisDeparture(safeRange, absLat)
+        val isTurnNonProximal = isSharpRiderTurn && euclidM > SHARP_TURN_TRUE_PROXIMITY_METERS
+        return when {
+            isOffAxis -> RadarExitStyle.LATERAL_FADE_OUT
+            isTurnNonProximal -> resolveTurnDepartureStyle(latM != null, absLat)
+            RadarOverlayMath.shouldTriggerPassOutExit(rangeM) -> RadarExitStyle.PASS_OUT_TOP
+            else -> RadarExitStyle.NONE
+        }
+    }
+
+    private fun isWideOffAxisDeparture(safeRange: Float, absLat: Float): Boolean {
+        if (absLat > PASS_OUT_MAX_LATERAL_METERS) return true
+        val absAzimuthDeg = Math.toDegrees(atan2(absLat.toDouble(), safeRange.toDouble())).toFloat()
+        return safeRange > PASS_OUT_CLOSE_PROXIMITY_RANGE_METERS &&
+            absAzimuthDeg >= PASS_OUT_MAX_AZIMUTH_DEGREES
+    }
+
+    private fun resolveTurnDepartureStyle(hasLateral: Boolean, absLat: Float): RadarExitStyle =
+        if (hasLateral && absLat >= LATERAL_EXIT_MIN_LATERAL_METERS) {
+            RadarExitStyle.LATERAL_FADE_OUT
+        } else {
+            RadarExitStyle.NONE
+        }
+
+    /**
+     * Computes horizontal swipe pixel offset during a [RadarExitStyle.LATERAL_FADE_OUT] departure
+     * (`REQ-TRK-105.4`, `ATT-10652`), sliding smoothly outward while respecting [trafficOrientation].
+     */
+    fun calculateSmartOverlayLateralExitHorizontalOffsetPx(
+        startOffsetPx: Int,
+        exitProgress: Float,
+        lateralOffsetMeters: Float?,
+        trafficOrientation: RadarTrafficOrientation,
+        markerWidthPx: Int
+    ): Int {
+        val clampedProgress = if (exitProgress.isFinite()) exitProgress.coerceIn(0.0f, 1.0f) else 1.0f
+        val rawDir = if (lateralOffsetMeters != null && lateralOffsetMeters.isFinite() && lateralOffsetMeters < 0.0f) {
+            -1.0f
+        } else {
+            1.0f
+        }
+        val screenDir = if (trafficOrientation == RadarTrafficOrientation.LEFT_HAND) -rawDir else rawDir
+        val travelPx = markerWidthPx.coerceAtLeast(1) * LATERAL_EXIT_SWIPE_WIDTH_FACTOR
+        val rawX = startOffsetPx + clampedProgress * screenDir * travelPx
+        return if (rawX.isFinite()) rawX.roundToInt() else startOffsetPx
+    }
+
+    /**
+     * Computes draw-phase opacity for departing Smart Overlay markers (`REQ-TRK-105.4`, `ATT-10652`).
+     */
+    fun calculateSmartOverlayExitAlpha(
+        exitStyle: RadarExitStyle,
+        exitProgress: Float?
+    ): Float = if (exitStyle == RadarExitStyle.LATERAL_FADE_OUT && exitProgress != null) {
+        val clampedProgress = if (exitProgress.isFinite()) exitProgress.coerceIn(0.0f, 1.0f) else 1.0f
+        (1.0f - clampedProgress).coerceIn(0.0f, 1.0f)
+    } else {
+        1.0f
+    }
+}
 
 /**
  * Pure helper and kinematics functions for cycling radar edge overlay (`REQ-TRK-062`, `REQ-TRK-089`,
@@ -319,6 +434,18 @@ object RadarOverlayMath {
         lastRangeMeters.isFinite() && lastRangeMeters <= SMART_OVERLAY_PASS_OUT_THRESHOLD_METERS
 
     /**
+     * Target-aware overload of [shouldTriggerPassOutExit] guarding top-of-screen pass-out exits
+     * against wide-azimuth / large-lateral / sharp-turn departures (`REQ-TRK-105.4`, `ATT-10652`).
+     */
+    fun shouldTriggerPassOutExit(
+        target: RadarTarget,
+        isSharpRiderTurn: Boolean = false
+    ): Boolean = RadarOverlayExitMath.resolveSmartOverlayExitStyle(
+        target = target,
+        isSharpRiderTurn = isSharpRiderTurn
+    ) == RadarExitStyle.PASS_OUT_TOP
+
+    /**
      * Translates target lateral deviation into horizontal dp displacement across [-maxOffsetDp, +maxOffsetDp].
      * Respects [RadarTrafficOrientation] (RHT vs LHT).
      */
@@ -487,16 +614,18 @@ object RadarOverlayMath {
         return if (rawY.isFinite()) rawY.roundToInt() else topExitY.roundToInt()
     }
 
+    @Suppress("LongParameterList")
     internal fun resolveSmartOverlayYOffsetPx(
         animatedFraction: Float,
         normalizedY: Float,
         exitProgress: Float?,
         usableHeightPx: Float,
-        markerHeightPx: Int
+        markerHeightPx: Int,
+        exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP
     ): Int {
         val baseFraction = if (exitProgress != null) normalizedY else animatedFraction
         val baseY = calculateSmartOverlayVerticalOffsetPx(baseFraction, usableHeightPx, markerHeightPx)
-        return if (exitProgress != null) {
+        return if (exitProgress != null && exitStyle == RadarExitStyle.PASS_OUT_TOP) {
             calculateSmartOverlayPassOutExitVerticalOffsetPx(baseY, exitProgress, markerHeightPx)
         } else {
             baseY
@@ -507,12 +636,14 @@ object RadarOverlayMath {
         animatedFraction: Float,
         normalizedY: Float,
         maxRangeMeters: Float,
-        exitProgress: Float?
+        exitProgress: Float?,
+        exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP
     ): Float = resolveCurveScale(
         animatedFraction = animatedFraction,
         normalizedY = normalizedY,
         maxRangeMeters = maxRangeMeters,
         exitProgress = exitProgress,
+        exitStyle = exitStyle,
         minScale = SMART_OVERLAY_MIN_SILHOUETTE_SCALE,
         maxScale = SMART_OVERLAY_MAX_SILHOUETTE_SCALE
     )
@@ -521,21 +652,25 @@ object RadarOverlayMath {
         animatedFraction: Float,
         normalizedY: Float,
         maxRangeMeters: Float,
-        exitProgress: Float?
+        exitProgress: Float?,
+        exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP
     ): Float = resolveCurveScale(
         animatedFraction = animatedFraction,
         normalizedY = normalizedY,
         maxRangeMeters = maxRangeMeters,
         exitProgress = exitProgress,
+        exitStyle = exitStyle,
         minScale = SMART_OVERLAY_MIN_COMPACT_BADGE_SCALE,
         maxScale = SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE
     )
 
+    @Suppress("LongParameterList")
     private fun resolveCurveScale(
         animatedFraction: Float,
         normalizedY: Float,
         maxRangeMeters: Float,
         exitProgress: Float?,
+        exitStyle: RadarExitStyle,
         minScale: Float,
         maxScale: Float
     ): Float {
@@ -545,7 +680,7 @@ object RadarOverlayMath {
             minScale = minScale,
             maxScale = maxScale
         )
-        return if (exitProgress != null) {
+        return if (exitProgress != null && exitStyle == RadarExitStyle.PASS_OUT_TOP) {
             calculatePassOutScale(baseScale, maxScale, exitProgress)
         } else {
             baseScale

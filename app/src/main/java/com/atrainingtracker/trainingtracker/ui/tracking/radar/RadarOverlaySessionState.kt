@@ -35,6 +35,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.zIndex
 import com.atrainingtracker.banalservice.devices.radar.RadarConnectionState
+import com.atrainingtracker.banalservice.devices.radar.RadarPoseTrailStore
 import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
@@ -57,7 +58,8 @@ data class RadarPassingExitTarget(
     val maxRangeMeters: Float,
     val has2DLateralData: Boolean,
     val exitId: Long,
-    val startRangeMeters: Float = target.rangeMeters
+    val startRangeMeters: Float = target.rangeMeters,
+    val exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP
 )
 
 /**
@@ -113,8 +115,17 @@ fun rememberRadarOverlaySessionState(
     val passingExitTargets = remember(
         effectiveRadarState, maxRangeMeters, has2DLateralData, isConnectedAndActive, isSmartOverlay, passOutRevision
     ) {
+        val nowMs = effectiveRadarState.lastUpdateRealtimeMs.takeIf { it > 0L } ?: nowMsProvider()
+        val isSharpTurn = RadarOverlayExitMath.isSharpRiderTurn(
+            RadarPoseTrailStore.buffer.queryRecentTurnSnapshot(nowMs)
+        )
         passOutSession.update(
-            effectiveRadarState, maxRangeMeters, has2DLateralData, isConnectedAndActive, isSmartOverlay
+            effectiveRadarState,
+            maxRangeMeters,
+            has2DLateralData,
+            isConnectedAndActive,
+            isSmartOverlay,
+            isSharpRiderTurn = isSharpTurn
         ) { targetId, fallbackRange -> coastSession.evaluateRangeMeters(targetId, fallbackRange) }
     }
     val onPassingExitFinished = remember(passOutSession) {
@@ -427,12 +438,14 @@ internal class RadarPassOutExitSession {
         activeExits.clear()
     }
 
+    @Suppress("LongParameterList")
     fun update(
         radarState: RadarState,
         maxRangeMeters: Float,
         has2DLateralData: Boolean,
         isConnected: Boolean,
         isSmartOverlay: Boolean,
+        isSharpRiderTurn: Boolean = false,
         rangeResolver: (targetId: Int, fallbackRangeMeters: Float) -> Float = { _, fallback -> fallback }
     ): List<RadarPassingExitTarget> {
         if (!isConnected || !isSmartOverlay) {
@@ -445,14 +458,18 @@ internal class RadarPassOutExitSession {
             activeExits.remove(target.targetId)
         }
         for ((prevId, prevTarget) in previousActiveTargets) {
-            if (!currentById.containsKey(prevId) && RadarOverlayMath.shouldTriggerPassOutExit(prevTarget.rangeMeters)) {
-                activeExits[prevId] = RadarPassingExitTarget(
-                    target = prevTarget,
-                    maxRangeMeters = previousMaxRangeMeters,
-                    has2DLateralData = previousHas2DLateralData,
-                    exitId = ++nextExitId,
-                    startRangeMeters = rangeResolver(prevId, prevTarget.rangeMeters)
-                )
+            if (!currentById.containsKey(prevId)) {
+                val exitStyle = RadarOverlayExitMath.resolveSmartOverlayExitStyle(prevTarget, isSharpRiderTurn)
+                if (exitStyle != RadarExitStyle.NONE) {
+                    activeExits[prevId] = RadarPassingExitTarget(
+                        target = prevTarget,
+                        maxRangeMeters = previousMaxRangeMeters,
+                        has2DLateralData = previousHas2DLateralData,
+                        exitId = ++nextExitId,
+                        startRangeMeters = rangeResolver(prevId, prevTarget.rangeMeters),
+                        exitStyle = exitStyle
+                    )
+                }
             }
         }
         previousActiveTargets = currentById

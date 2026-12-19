@@ -674,4 +674,77 @@ class RadarPoseTrailBufferTest {
             }
         }
     }
+
+    @Test
+    @Tst("TST-TRK-105.1")
+    fun projectTargetToRoadFrame_sharpTurnRoadArcDistancePreservesTrueSeparationAndStraightOvertakes_tstTrk105_1() {
+        // 1. Sharp 90-degree right turn (South -> West, R=8 m): car remains ~27 m back on pre-turn street
+        //    while rider is 5 m past the corner -> raw body range collapses to ~4.8 m, rawLat ~ +27.4 m,
+        //    but roadArcDistanceMeters preserves true ~32-40 m road separation.
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            val speed = 6.0
+            val dtMs = 40L
+            val dtSec = dtMs / 1000.0
+            var ts = 20_000L
+            var e = 0.0
+            var n = 0.0
+            var h = -PI / 2.0 // Southbound (ENU: -N)
+            var arc = 0.0
+            val poses = ArrayList<SimPose>()
+            fun drive(omega: Double, distM: Double) {
+                val steps = (distM / (speed * dtSec)).toInt().coerceAtLeast(1)
+                for (i in 0 until steps) {
+                    poses.add(SimPose(ts, e, n, UnicycleOdometryEkf.normalizeAngle(h), speed, omega, arc))
+                    buffer.recordPose(ts, e, n, UnicycleOdometryEkf.normalizeAngle(h), speed, omega, PhoneCarriageMode.BIKE_HANDLEBAR)
+                    val hm = h + 0.5 * omega * dtSec
+                    e += speed * cos(hm) * dtSec
+                    n += speed * sin(hm) * dtSec
+                    h += omega * dtSec
+                    arc += speed * dtSec
+                    ts += dtMs
+                }
+            }
+            drive(0.0, 90.0)
+            drive(-speed / 8.0, (PI / 2.0) * 8.0) // 90 deg right turn (CW = negative yaw in ENU)
+            drive(0.0, 5.0)
+            val rider = poses.last()
+            val car = poses.minBy { abs((rider.arcLengthM - it.arcLengthM) - 38.0) }
+            val (rawR, rawL) = worldToRadarBody(rider, car.eastM, car.northM)
+            assertTrue("Sharp 90-deg turn must collapse raw body range (< 15 m, was $rawR)", rawR < 15.0f)
+            assertTrue("Sharp 90-deg turn must swing raw lateral > +20 m (was $rawL)", rawL > 20.0f)
+            val proj = buffer.projectTargetToRoadFrame(rawR, rawL, rider.tsMs, latencyOffsetMs = 0L)
+            assertNotNull("Pre-turn car projection must succeed", proj)
+            assertEquals("roadArcDistanceMeters must preserve true ~38 m road separation", 38.0f, proj!!.roadArcDistanceMeters, 1.5f)
+        }
+
+        // 2. R = 30 m curve: car 30 m arc behind -> roadArcDistanceMeters matches true 30 m arc
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            val poses = generateCircleArc(radiusM = 30.0, speedMps = 7.0, totalDistanceM = 120.0, startTsMs = 60_000L)
+            for (p in poses) {
+                buffer.recordPose(p.tsMs, p.eastM, p.northM, p.headingRad, p.speedMps, p.yawRateRadPs, PhoneCarriageMode.BIKE_HANDLEBAR)
+            }
+            val rider = poses.last()
+            val car = poses.minBy { abs((rider.arcLengthM - it.arcLengthM) - 30.0) }
+            val (rawR, rawL) = worldToRadarBody(rider, car.eastM, car.northM)
+            val proj = buffer.projectTargetToRoadFrame(rawR, rawL, rider.tsMs, latencyOffsetMs = 0L)
+            assertNotNull(proj)
+            assertEquals("Curve roadArcDistanceMeters must match 30 m arc", 30.0f, proj!!.roadArcDistanceMeters, 0.75f)
+        }
+
+        // 3. Straight-road passing-lane overtake (tid=169 geometry: rng=0.3 m, lat=+3.6 m) -> roadArcDistanceMeters == 0.3 m!
+        run {
+            val buffer = RadarPoseTrailBuffer()
+            var ts = 90_000L
+            for (i in 0..100) {
+                buffer.recordPose(ts, i * 1.0, 0.0, 0.0, 8.0, 0.0, PhoneCarriageMode.BIKE_HANDLEBAR)
+                ts += 125L
+            }
+            val proj = buffer.projectTargetToRoadFrame(0.3f, 3.6f, ts - 125L, latencyOffsetMs = 0L)
+            assertNotNull("Straight-road close passing-lane target must project cleanly", proj)
+            assertEquals("Straight-road passing-lane roadArcDistanceMeters must track to 0.3 m", 0.3f, proj!!.roadArcDistanceMeters, 0.1f)
+            assertEquals("Straight-road passing-lane roadLateralMeters must stay +3.6 m", 3.6f, proj.roadLateralMeters, 0.1f)
+        }
+    }
 }

@@ -135,6 +135,7 @@ internal fun RadarTopDownVehicleMarker(
     usableWidthPx: Float,
     usableHeightPx: Float,
     exitProgressState: State<Float>? = null,
+    exitStyle: RadarExitStyle = RadarExitStyle.PASS_OUT_TOP,
     longitudinalCoastSession: RadarLongitudinalCoastSession? = null,
     coastFrameClockMsState: State<Long>? = null,
     overrideStartRangeMeters: Float? = null
@@ -150,6 +151,7 @@ internal fun RadarTopDownVehicleMarker(
         trafficOrientation = trafficOrientation,
         labelPrefix = "topDownTarget",
         exitProgressState = exitProgressState,
+        exitStyle = exitStyle,
         longitudinalCoastSession = longitudinalCoastSession,
         coastFrameClockMsState = coastFrameClockMsState,
         overrideStartRangeMeters = overrideStartRangeMeters
@@ -183,7 +185,8 @@ private fun RadarTopDownSilhouetteCanvas(
                     motionState.animatedFractionState.value,
                     motionState.normalizedY,
                     motionState.maxRangeMeters,
-                    motionState.exitProgressState?.value
+                    motionState.exitProgressState?.value,
+                    motionState.exitStyle
                 )
             }
             .size(width = spec.canvasWidth, height = spec.canvasHeight)
