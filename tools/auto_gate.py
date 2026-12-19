@@ -1704,17 +1704,112 @@ def _max_changed_source_mtime(changed_files, repo_root=REPO_ROOT):
     return latest
 
 
+def _read_junit_testsuite_name(xml_path):
+    """
+    Fast-read the root <testsuite name="..."> attribute from a JUnit XML file without
+    parsing the full document. Returns None on missing, non-testsuite, or malformed XML.
+    """
+    try:
+        with open(xml_path, "rb") as fh:
+            for _, elem in ET.iterparse(fh, events=("start",)):
+                tag = elem.tag.rsplit("}", 1)[-1]
+                if tag == "testsuite":
+                    name = str(elem.attrib.get("name") or "").strip()
+                    return name or None
+                if tag != "testsuites":
+                    return None
+    except Exception:
+        return None
+    return None
+
+
+def _match_junit_suite_owner(suite_name, test_classes_set):
+    """Return owning tc from test_classes_set when suite_name == tc or starts with f'{tc}$', else None."""
+    if not suite_name or not test_classes_set:
+        return None
+    if suite_name in test_classes_set:
+        return suite_name
+    if "$" in suite_name:
+        idx = suite_name.find("$")
+        while idx != -1:
+            prefix = suite_name[:idx]
+            if prefix in test_classes_set:
+                return prefix
+            idx = suite_name.find("$", idx + 1)
+    return None
+
+
+def _find_matching_junit_xmls(xml_dir, test_classes):
+    """
+    Return sorted list of (full_path, tc_owner) for all TEST-*.xml files in xml_dir
+    matching any tc in test_classes by exact filename (TEST-<tc>.xml / TEST-<tc>$*.xml)
+    or by root <testsuite name="..."> fallback for Gradle 9.6 hash-shortened filenames.
+    """
+    if not os.path.isdir(xml_dir) or not test_classes:
+        return []
+    test_classes_set = set(test_classes)
+    exact_to_tc = {f"TEST-{tc}.xml": tc for tc in test_classes_set}
+    inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes_set)
+    matches = []
+    for fname in sorted(os.listdir(xml_dir)):
+        if not (fname.startswith("TEST-") and fname.endswith(".xml")):
+            continue
+        full = os.path.join(xml_dir, fname)
+        if not os.path.isfile(full):
+            continue
+        if fname in exact_to_tc:
+            matches.append((full, exact_to_tc[fname]))
+        elif fname.startswith(inner_prefixes):
+            stem = fname[len("TEST-") : -len(".xml")]
+            owner = _match_junit_suite_owner(stem, test_classes_set)
+            if owner is not None:
+                matches.append((full, owner))
+        else:
+            suite_name = _read_junit_testsuite_name(full)
+            owner = _match_junit_suite_owner(suite_name, test_classes_set)
+            if owner is not None:
+                matches.append((full, owner))
+    return matches
+
+
+def _resolve_exact_junit_xmls_by_tc(xml_dir, test_classes):
+    """
+    Resolve {tc: xml_path} in xml_dir for each tc in test_classes.
+    Fast-paths exact TEST-<tc>.xml and falls back to <testsuite name="..."> matching tc
+    for Gradle 9.6 hash-shortened XML filenames.
+    """
+    resolved = {}
+    if not os.path.isdir(xml_dir) or not test_classes:
+        return resolved
+    unresolved = set()
+    for tc in test_classes:
+        exact = os.path.join(xml_dir, f"TEST-{tc}.xml")
+        if os.path.isfile(exact):
+            resolved[tc] = exact
+        else:
+            unresolved.add(tc)
+    if not unresolved:
+        return resolved
+    for fname in sorted(os.listdir(xml_dir)):
+        if not (fname.startswith("TEST-") and fname.endswith(".xml")):
+            continue
+        full = os.path.join(xml_dir, fname)
+        if not os.path.isfile(full):
+            continue
+        suite_name = _read_junit_testsuite_name(full)
+        if suite_name in unresolved:
+            resolved[suite_name] = full
+            unresolved.remove(suite_name)
+            if not unresolved:
+                break
+    return resolved
+
+
 def _clear_batch_junit_xmls(xml_dir, test_classes):
     """Remove pre-existing JUnit XMLs for test_classes before executing a Gradle batch."""
-    if not os.path.isdir(xml_dir) or not test_classes:
-        return
-    exact_names = {f"TEST-{tc}.xml" for tc in test_classes}
-    inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes)
-    for fname in os.listdir(xml_dir):
-        if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
-            target = os.path.join(xml_dir, fname)
-            if os.path.isfile(target):
-                os.remove(target)
+    for target, _ in _find_matching_junit_xmls(xml_dir, test_classes):
+        if os.path.isfile(target):
+            os.remove(target)
 
 
 def _stage_xml_file(src_path, stage_dir):
@@ -2006,21 +2101,29 @@ def _persist_batch_junit_xmls(
 
         now_utc = dt.datetime.now(dt.timezone.utc).isoformat()
         updated = False
+        resolved_xmls = _resolve_exact_junit_xmls_by_tc(xml_dir, test_classes)
         for tc in test_classes:
-            src_xml = os.path.join(xml_dir, f"TEST-{tc}.xml")
-            if not os.path.isfile(src_xml):
+            src_xml = resolved_xmls.get(tc)
+            if not src_xml or not os.path.isfile(src_xml):
                 continue
             parsed = _parse_single_junit_xml(src_xml)
             if parsed["total"] <= 0 or parsed["failures"] > 0 or parsed["errors"] > 0:
                 continue
             new_deferred = sorted((deferred_benchmark_methods or {}).get(tc) or ())
-            dst_xml = os.path.join(entry_dir, f"TEST-{tc}.xml")
+            xml_filename = os.path.basename(src_xml)
+            dst_xml = os.path.join(entry_dir, xml_filename)
             # Guard against a partial deferred run overwriting an existing complete benchmark XML at the same SHA
-            if new_deferred and tc in suites and isinstance(suites[tc], dict) and os.path.isfile(dst_xml):
+            if new_deferred and tc in suites and isinstance(suites[tc], dict):
                 existing_meta_suite = suites[tc]
+                existing_name = existing_meta_suite.get("xml_file") or xml_filename
+                existing_dst = (
+                    os.path.join(entry_dir, existing_name)
+                    if _is_safe_cache_xml_filename(existing_name)
+                    else dst_xml
+                )
                 existing_sha = str(existing_meta_suite.get("xml_sha256") or "").strip().lower()
-                if _VALID_SHA256_RE.match(existing_sha) and _sha256_file(dst_xml).lower() == existing_sha:
-                    existing_parsed = _parse_single_junit_xml(dst_xml)
+                if os.path.isfile(existing_dst) and _VALID_SHA256_RE.match(existing_sha) and _sha256_file(existing_dst).lower() == existing_sha:
+                    existing_parsed = _parse_single_junit_xml(existing_dst)
                     if existing_parsed["total"] > 0 and existing_parsed["failures"] == 0 and existing_parsed["errors"] == 0:
                         existing_cases = set(existing_parsed.get("testcase_names") or ())
                         new_cases = set(parsed.get("testcase_names") or ())
@@ -2034,7 +2137,7 @@ def _persist_batch_junit_xmls(
                 continue
             suites[tc] = {
                 "commit_sha": commit_sha,
-                "xml_file": f"TEST-{tc}.xml",
+                "xml_file": xml_filename,
                 "xml_mtime": xml_mtime,
                 "xml_sha256": parsed.get("source_xml_sha256") or _sha256_file(dst_xml),
                 "tests": int(parsed["total"]),
@@ -2168,9 +2271,10 @@ def _record_junit_freshness_stamps(test_classes, xml_dir, commit_sha, repo_root=
     suites = _load_junit_freshness_stamps(repo_root=repo_root)
     now_utc = dt.datetime.now(dt.timezone.utc).isoformat()
     updated = False
+    resolved_xmls = _resolve_exact_junit_xmls_by_tc(xml_dir, test_classes)
     for tc in test_classes:
-        cand = os.path.join(xml_dir, f"TEST-{tc}.xml")
-        if os.path.isfile(cand):
+        cand = resolved_xmls.get(tc)
+        if cand and os.path.isfile(cand):
             try:
                 suites[tc] = {
                     "commit_sha": commit_sha,
@@ -2286,6 +2390,12 @@ def _find_reusable_junit_xmls(
 
     missing_or_stale = []
     local_xml_dirs = [os.path.join(repo_root, rel_d) for rel_d in ANDROID_JUNIT_RESULTS_REL_DIRS]
+    unresolved_local = [tc for tc in test_classes if tc not in reusable]
+    resolved_local_by_dir = (
+        {cand_dir: _resolve_exact_junit_xmls_by_tc(cand_dir, unresolved_local) for cand_dir in local_xml_dirs}
+        if unresolved_local
+        else {}
+    )
     for tc in test_classes:
         if tc in reusable:
             continue
@@ -2299,7 +2409,7 @@ def _find_reusable_junit_xmls(
         matched_parsed = None
         last_reason = "missing JUnit XML"
         for cand_dir in local_xml_dirs:
-            cand = os.path.join(cand_dir, f"TEST-{tc}.xml")
+            cand = resolved_local_by_dir.get(cand_dir, {}).get(tc) or os.path.join(cand_dir, f"TEST-{tc}.xml")
             status, parsed, reason = _validate_junit_xml_candidate(
                 cand,
                 min_mtime=min_mtime,
@@ -2466,8 +2576,14 @@ def _collect_batch_junit_xmls(xml_dir, batch, batch_stage_dir, staged_xml_by_tc,
         if not os.path.isfile(full):
             continue
         if fname.startswith(inner_prefixes):
-            tc_prefix = fname[len("TEST-") :].split("$", 1)[0]
-            _stage_and_record(full, tc_owner=tc_prefix if tc_prefix in batch_set else None)
+            stem = fname[len("TEST-") : -len(".xml")]
+            tc_owner = _match_junit_suite_owner(stem, batch_set)
+            _stage_and_record(full, tc_owner=tc_owner)
+            continue
+        suite_name = _read_junit_testsuite_name(full)
+        tc_owner = _match_junit_suite_owner(suite_name, batch_set)
+        if tc_owner is not None:
+            _stage_and_record(full, tc_owner=tc_owner)
             continue
         if pre_xml_mtimes is not None:
             try:
@@ -2501,15 +2617,10 @@ def _inspect_prior_failing_xmls(test_classes, repo_root=REPO_ROOT, changed_files
     cutoffs = [t for t in (min_mtime, commit_ts) if t is not None]
     cutoff_mtime = max(cutoffs) if cutoffs else None
 
-    exact_names = {f"TEST-{tc}.xml" for tc in test_classes}
-    inner_prefixes = tuple(f"TEST-{tc}$" for tc in test_classes)
     cand_paths = []
     for xml_dir in xml_dirs:
-        for fname in sorted(os.listdir(xml_dir)):
-            if fname in exact_names or (fname.endswith(".xml") and fname.startswith(inner_prefixes)):
-                full = os.path.join(xml_dir, fname)
-                if os.path.isfile(full):
-                    cand_paths.append(full)
+        for full, _ in _find_matching_junit_xmls(xml_dir, test_classes):
+            cand_paths.append(full)
 
     found = []
     for cand in cand_paths:

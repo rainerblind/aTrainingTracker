@@ -4820,6 +4820,222 @@ class TestAutoGateDiffTestCompleteness(unittest.TestCase):
             ok_pass, detail_pass = auto_gate.check_png_size_caps([rel_wt, rel_sw], repo_root=tmp)
             self.assertTrue(ok_pass, detail_pass)
 
+    def test_att_10748_gradle96_hash_shortened_junit_xml_lifecycle_and_malformed_safety(self):
+        """ATT-10748: Gradle 9.6 hash-shortened TEST-*.xml (outer & $Nested) are cleared, inspected, collected, persisted, and reused safely."""
+        long_tc = (
+            "com.atrainingtracker.banalservice.devices.bluetooth_le.polar."
+            "PolarVeritySenseOfflineControllerTest"
+        )
+        shortened_outer = (
+            "TEST-co-06HO6OFKJBC3E.atrainingtracker.banalservice.devices.bluetooth_le.polar."
+            "PolarVeritySenseOfflineControllerTest.xml"
+        )
+        shortened_nested = (
+            "TEST-co-99AB00XYZ1234.atrainingtracker.banalservice.devices.bluetooth_le.polar."
+            "PolarVeritySenseOfflineControllerTest$Nested.xml"
+        )
+        other_tc = "com.example.UnrelatedSuiteTest"
+        other_xml_name = "TEST-com.example.UnrelatedSuiteTest.xml"
+        malformed_name = "TEST-co-CORRUPT000001.xml"
+
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as cache_dir:
+            src_file = os.path.join(
+                tmp,
+                "app",
+                "src",
+                "test",
+                "java",
+                "com",
+                "atrainingtracker",
+                "banalservice",
+                "devices",
+                "bluetooth_le",
+                "polar",
+                "PolarVeritySenseOfflineControllerTest.kt",
+            )
+            os.makedirs(os.path.dirname(src_file), exist_ok=True)
+            with open(src_file, "w", encoding="utf-8") as fh:
+                fh.write("class PolarVeritySenseOfflineControllerTest\n")
+
+            subprocess.run(["git", "-C", tmp, "init"], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", tmp, "config", "user.email", "test@example.com"], check=True)
+            subprocess.run(["git", "-C", tmp, "config", "user.name", "Tester"], check=True)
+            subprocess.run(["git", "-C", tmp, "add", "."], check=True)
+            subprocess.run(
+                ["git", "-C", tmp, "commit", "-m", "ATT-10748: long FQN test"],
+                check=True,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+            head_sha = auto_gate.get_head_sha(repo_root=tmp)
+
+            xml_dir = os.path.join(tmp, "app", "build", "test-results", "testPlayDebugUnitTest")
+            os.makedirs(xml_dir, exist_ok=True)
+            outer_path = os.path.join(xml_dir, shortened_outer)
+            nested_path = os.path.join(xml_dir, shortened_nested)
+            other_path = os.path.join(xml_dir, other_xml_name)
+            malformed_path = os.path.join(xml_dir, malformed_name)
+
+            # 1. _read_junit_testsuite_name fast-path + wrapped/malformed/non-testsuite handling
+            with open(outer_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<?xml version="1.0" encoding="UTF-8"?>\n'
+                    f'<testsuite name="{long_tc}" tests="2" failures="1" errors="0" skipped="0">'
+                    f'<testcase classname="{long_tc}" name="fails"><failure message="prior"/></testcase>'
+                    f'<testcase classname="{long_tc}" name="passes"/>'
+                    f"</testsuite>\n"
+                )
+            with open(nested_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuites><testsuite name="{long_tc}$Nested" tests="1" failures="0" errors="1" skipped="0">'
+                    f'<testcase classname="{long_tc}$Nested" name="err"><error message="nestedErr"/></testcase>'
+                    f"</testsuite></testsuites>\n"
+                )
+            with open(other_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuite name="{other_tc}" tests="1" failures="1" errors="0">'
+                    f'<testcase classname="{other_tc}" name="otherFail"><failure message="ignore"/></testcase>'
+                    f"</testsuite>\n"
+                )
+            with open(malformed_path, "w", encoding="utf-8") as xf:
+                xf.write("<<<not valid xml at all>>>")
+
+            future_ts = time.time() + 10.0
+            for p in (outer_path, nested_path, other_path, malformed_path):
+                os.utime(p, (future_ts, future_ts))
+
+            self.assertEqual(auto_gate._read_junit_testsuite_name(outer_path), long_tc)
+            self.assertEqual(auto_gate._read_junit_testsuite_name(nested_path), f"{long_tc}$Nested")
+            self.assertIsNone(auto_gate._read_junit_testsuite_name(malformed_path))
+            self.assertIsNone(auto_gate._read_junit_testsuite_name(os.path.join(tmp, "does_not_exist.xml")))
+
+            # 2. _inspect_prior_failing_xmls resolves both outer & $Nested hash-shortened XMLs, ignoring unrelated/malformed
+            prior_fails = auto_gate._inspect_prior_failing_xmls([long_tc], repo_root=tmp, changed_files=[])
+            prior_ids = {item["test_id"] for item in prior_fails}
+            self.assertEqual(prior_ids, {f"{long_tc}.fails", f"{long_tc}$Nested.err"})
+
+            # 3. _clear_batch_junit_xmls deletes hash-shortened outer & $Nested XMLs, preserving unrelated & malformed
+            auto_gate._clear_batch_junit_xmls(xml_dir, [long_tc])
+            self.assertFalse(os.path.exists(outer_path))
+            self.assertFalse(os.path.exists(nested_path))
+            self.assertTrue(os.path.exists(other_path))
+            self.assertTrue(os.path.exists(malformed_path))
+
+            # 4. _collect_batch_junit_xmls collects hash-shortened outer & $Nested with correct tc_owner
+            # Re-seed unrelated passing XML + malformed XML before batch snapshot
+            with open(other_path, "w", encoding="utf-8") as xf:
+                xf.write(f'<testsuite name="{other_tc}" tests="1" failures="0" errors="0"><testcase classname="{other_tc}" name="ok"/></testsuite>\n')
+            pre_mtimes = auto_gate._snapshot_junit_xml_mtimes(xml_dir)
+
+            with open(outer_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuite name="{long_tc}" tests="2" failures="0" errors="0" skipped="0">'
+                    f'<testcase classname="{long_tc}" name="t1"/>'
+                    f'<testcase classname="{long_tc}" name="t2"/>'
+                    f"</testsuite>\n"
+                )
+            with open(nested_path, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuite name="{long_tc}$Nested" tests="1" failures="0" errors="0" skipped="0">'
+                    f'<testcase classname="{long_tc}$Nested" name="t3"/>'
+                    f"</testsuite>\n"
+                )
+            post_ts = time.time() + 15.0
+            os.utime(outer_path, (post_ts, post_ts))
+            os.utime(nested_path, (post_ts, post_ts))
+
+            stage_dir = os.path.join(tmp, "stage_batch_1")
+            staged_by_tc = {}
+            collected = auto_gate._collect_batch_junit_xmls(
+                xml_dir=xml_dir,
+                batch=[long_tc],
+                batch_stage_dir=stage_dir,
+                staged_xml_by_tc=staged_by_tc,
+                pre_xml_mtimes=pre_mtimes,
+            )
+            self.assertEqual(len(collected), 2)
+            self.assertEqual(
+                sorted(os.path.basename(p) for p in staged_by_tc.get(long_tc, [])),
+                sorted([shortened_outer, shortened_nested]),
+            )
+
+            # 5. _record_junit_freshness_stamps, _find_reusable_junit_xmls (local), & _persist_batch_junit_xmls (cache)
+            auto_gate._record_junit_freshness_stamps([long_tc], xml_dir, head_sha, repo_root=tmp)
+            stamps = auto_gate._load_junit_freshness_stamps(repo_root=tmp)
+            self.assertIn(long_tc, stamps)
+
+            reusable_local, missing_local, _ = auto_gate._find_reusable_junit_xmls(
+                [long_tc], repo_root=tmp, changed_files=[]
+            )
+            self.assertEqual(missing_local, [])
+            self.assertEqual(reusable_local[long_tc], outer_path)
+
+            entry_dir = auto_gate._persist_batch_junit_xmls(
+                [long_tc],
+                xml_dir=xml_dir,
+                ticket_key="ATT-10748",
+                commit_sha=head_sha,
+                junit_cache_dir=cache_dir,
+            )
+            self.assertIsNotNone(entry_dir)
+            self.assertTrue(os.path.isfile(os.path.join(entry_dir, shortened_outer)))
+
+            # Remove local XMLs to prove cache reuse works via persisted xml_file metadata
+            os.remove(outer_path)
+            os.remove(nested_path)
+            cache_hits = []
+            reusable_cached, missing_cached, _ = auto_gate._find_reusable_junit_xmls(
+                [long_tc],
+                repo_root=tmp,
+                changed_files=[],
+                ticket_key="ATT-10748",
+                junit_cache_dir=cache_dir,
+                cache_hits_out=cache_hits,
+            )
+            self.assertEqual(missing_cached, [])
+            self.assertEqual(cache_hits, [long_tc])
+            self.assertTrue(os.path.isfile(reusable_cached[long_tc]))
+
+            # 6. End-to-end run_android_tests with Gradle 9.6 hash-shortened XMLs in testDebugUnitTest
+            debug_xml_dir = os.path.join(tmp, "app", "build", "test-results", "testDebugUnitTest")
+            os.makedirs(debug_xml_dir, exist_ok=True)
+            stale_debug_outer = os.path.join(debug_xml_dir, shortened_outer)
+            with open(stale_debug_outer, "w", encoding="utf-8") as xf:
+                xf.write(
+                    f'<testsuite name="{long_tc}" tests="1" failures="1">'
+                    f'<testcase classname="{long_tc}" name="oldFail"><failure message="stale"/></testcase></testsuite>'
+                )
+
+            def _fake_gradle_shortened(cmd, cwd, timeout=900):
+                with open(os.path.join(debug_xml_dir, shortened_outer), "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{long_tc}" tests="2" failures="0" errors="0" skipped="0">'
+                        f'<testcase classname="{long_tc}" name="a"/>'
+                        f'<testcase classname="{long_tc}" name="b"/>'
+                        f"</testsuite>\n"
+                    )
+                with open(os.path.join(debug_xml_dir, shortened_nested), "w", encoding="utf-8") as xf:
+                    xf.write(
+                        f'<testsuite name="{long_tc}$Nested" tests="1" failures="0" errors="0" skipped="0">'
+                        f'<testcase classname="{long_tc}$Nested" name="c"/>'
+                        f"</testsuite>\n"
+                    )
+                return 0, "BUILD SUCCESSFUL", ""
+
+            with tempfile.TemporaryDirectory() as e2e_cache, patch("auto_gate._run_cmd", side_effect=_fake_gradle_shortened):
+                res = auto_gate.run_android_tests(
+                    [long_tc],
+                    repo_root=tmp,
+                    batch_size=10,
+                    reuse_junit_xmls=False,
+                    ticket_key="ATT-10748",
+                    junit_cache_dir=e2e_cache,
+                )
+                self.assertTrue(res["passed"], res)
+                self.assertEqual(res["ran"], 3)
+                self.assertEqual(len(res["xml_files"]), 2)
+                self.assertEqual(len(res["prior_failing_xml_tests"]), 1)
+
 
 if __name__ == "__main__":
     unittest.main()
