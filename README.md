@@ -95,7 +95,7 @@ We welcome support from the community to keep aTrainingTracker the best tool for
 *   **Report Issues**: Add feature requests or bug reports on [GitHub](https://github.com/rainerblind/aTrainingTracker/issues).
 *   **Contribute Code**: Pull requests for Java or Kotlin improvements are always welcome.
 *   **Translate**: Help localize the app into your mother tongue. No coding is required—just simple text translation.
-*   **Sponsor Development**: Support ongoing development of **aTrainingTracker** and the **Höchstmaß** agentic ASPICE engineering framework via [GitHub Sponsors](https://github.com/sponsors/rainerblind).
+*   **Sponsor Development**: Support ongoing development of **aTrainingTracker** and the **Höchstmaß** traceable agentic engineering framework via [GitHub Sponsors](https://github.com/sponsors/rainerblind).
 
 ---
 *Wireless ANT+™ connectivity. Visit www.thisisant.com/directory for compatible products.*
