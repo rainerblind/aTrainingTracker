@@ -639,7 +639,7 @@ class RadarTopDownVehicleMarkerTest {
         val midBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_77", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val midCenterX = (midBounds.left.value + midBounds.right.value) / 2f
 
-        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.mainClock.advanceTimeBy(350L)
         val endBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_77", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val endCenterX = (endBounds.left.value + endBounds.right.value) / 2f
 

@@ -21,11 +21,15 @@ package com.atrainingtracker.banalservice.devices.radar
 import com.atrainingtracker.banalservice.odometry.PhoneCarriageMode
 import com.atrainingtracker.banalservice.odometry.UnicycleOdometryEkf
 import com.atrainingtracker.trainingtracker.testing.Tst
+import com.atrainingtracker.trainingtracker.ui.tracking.radar.RadarOverlayMath
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.BufferedReader
 import java.io.File
+import java.io.InputStreamReader
 import java.util.Random
 import kotlin.math.PI
 import kotlin.math.abs
@@ -76,23 +80,26 @@ class RadarLateralStabilizerTest {
             assertEquals(LaneState.IN_RIDER_LANE, out[0].laneState)
             tMs += 166L
         }
-        // Car pulls out 1.8 m left at 20 m range -> must reach >= 1.2 m (CHANGING_LANE) within 0.33 s (2 frames)
-        // and converge close to -1.8 m within 0.50 s (3 frames)
-        val pullOut1 = stabilizer.stabilizeTargets(listOf(target(id = 7, rangeM = 22f, latM = -1.8f, latSpeedMps = null)), tMs)[0]
-        tMs += 166L
-        val pullOut2 = stabilizer.stabilizeTargets(listOf(target(id = 7, rangeM = 20f, latM = -1.8f, latSpeedMps = null)), tMs)[0]
-        tMs += 166L
-        val pullOut3 = stabilizer.stabilizeTargets(listOf(target(id = 7, rangeM = 18f, latM = -1.8f, latSpeedMps = null)), tMs)[0]
+        // Car pulls out 1.8 m left at close range (22 -> 12 m) -> slew-bounded smooth convergence
+        // into CHANGING_LANE within <= 0.85 s (5 frames) and <= -1.50 m within <= 1.00 s (6 frames) (ATT-10715)
+        var lastPullOut = target(id = 7, rangeM = 22f, latM = 0.0f)
+        for (k in 1..6) {
+            val r = (24f - k * 2f).coerceAtLeast(10f)
+            lastPullOut = stabilizer.stabilizeTargets(listOf(target(id = 7, rangeM = r, latM = -1.8f, latSpeedMps = null)), tMs)[0]
+            if (k == 5) {
+                assertTrue(
+                    "Within 5 frames (0.83 s) close pull-out must exceed 1.20 m (was ${lastPullOut.lateralOffsetMeters})",
+                    lastPullOut.lateralOffsetMeters!! <= -1.20f
+                )
+                assertEquals("Within 0.83 s close pull-out must leave IN_RIDER_LANE", LaneState.CHANGING_LANE, lastPullOut.laneState)
+            }
+            tMs += 166L
+        }
         assertTrue(
-            "Within 2 frames (0.33 s) close pull-out must exceed 1.25 m (was ${pullOut2.lateralOffsetMeters})",
-            pullOut2.lateralOffsetMeters!! <= -1.25f
+            "Within 6 frames (1.00 s) close pull-out must converge past -1.45 m (was ${lastPullOut.lateralOffsetMeters})",
+            lastPullOut.lateralOffsetMeters!! <= -1.45f
         )
-        assertEquals("Within 2 frames close pull-out must leave IN_RIDER_LANE", LaneState.CHANGING_LANE, pullOut2.laneState)
-        assertTrue(
-            "Within 3 frames (0.50 s) close pull-out must converge past -1.55 m (was ${pullOut3.lateralOffsetMeters})",
-            pullOut3.lateralOffsetMeters!! <= -1.55f
-        )
-        assertNull("Sentinel lateralSpeedMps=null must remain null and never break filter", pullOut1.lateralSpeedMps)
+        assertNull("Sentinel lateralSpeedMps=null must remain null and never break filter", lastPullOut.lateralSpeedMps)
 
         // 3. Far-range single-frame glitch suppression at 90 m while turning
         val trail = RadarPoseTrailBuffer()
@@ -141,12 +148,13 @@ class RadarLateralStabilizerTest {
         val stabilizer = RadarLateralStabilizer(trail)
 
         // 1. Degraded fallback (non-handlebar): Layer 2 temporal filter still runs with omega = 0.0
+        //    (responds at full close-range slew vs heavy yaw-inflated suppression when omega = 2.5 rad/s)
         val p0 = stabilizer.stabilizeTargets(listOf(target(id = 1, rangeM = 20f, latM = 0.0f)), 5_600L)[0]
         assertEquals(0.0f, p0.lateralOffsetMeters!!, 1e-4f)
         val p1 = stabilizer.stabilizeTargets(listOf(target(id = 1, rangeM = 20f, latM = -2.0f)), 5_766L)[0]
         assertTrue(
-            "Pocket mode must gate omega=0 so close pull-out still responds fast (was ${p1.lateralOffsetMeters})",
-            p1.lateralOffsetMeters!! < -0.9f
+            "Pocket mode must gate omega=0 so close pull-out advances at full close-range slew (was ${p1.lateralOffsetMeters})",
+            p1.lateralOffsetMeters!! <= -0.25f
         )
 
         // 2. Range jump > 25 m resets track cleanly (targetId reused by new vehicle at 140 m!)
@@ -184,6 +192,11 @@ class RadarLateralStabilizerTest {
         var l2OnlyFlipsTotal = 0
         var l12FlipsTotal = 0
         var l12MaxAbs = 0.0
+        var l2StepSqSum = 0.0
+        var l12StepSqSum = 0.0
+        var l2PeakStep = 0.0
+        var l12PeakStep = 0.0
+        var settledCount = 0
         for (seed in 0 until 12) {
             val rng = Random(10_579L + seed)
             val trail = RadarPoseTrailBuffer()
@@ -205,6 +218,8 @@ class RadarLateralStabilizerTest {
             var prevRawLane: LaneState? = null
             var prevL2Lane: LaneState? = null
             var prevL12Lane: LaneState? = null
+            var prevL2Lat: Double? = null
+            var prevL12Lat: Double? = null
             val t0Sec = 21.02
             for (f in 0 until 120) { // 20 s at 6 Hz, car approaches 125 m -> 25 m
                 val dtSec = f / 6.0
@@ -233,11 +248,28 @@ class RadarLateralStabilizerTest {
                 if (prevL2Lane != null && prevL2Lane != outL2.laneState) l2OnlyFlipsTotal++
                 if (prevL12Lane != null && prevL12Lane != outL12.laneState) l12FlipsTotal++
                 prevRawLane = rawLane; prevL2Lane = outL2.laneState; prevL12Lane = outL12.laneState
-                l12MaxAbs = maxOf(l12MaxAbs, abs(outL12.lateralOffsetMeters!!.toDouble()))
+                val l2v = outL2.lateralOffsetMeters!!.toDouble()
+                val l12v = outL12.lateralOffsetMeters!!.toDouble()
+                l12MaxAbs = maxOf(l12MaxAbs, abs(l12v))
+                if (f >= 20 && prevL2Lat != null && prevL12Lat != null) {
+                    val dL2 = abs(l2v - prevL2Lat)
+                    val dL12 = abs(l12v - prevL12Lat)
+                    l2StepSqSum += dL2 * dL2
+                    l12StepSqSum += dL12 * dL12
+                    l2PeakStep = maxOf(l2PeakStep, dL2)
+                    l12PeakStep = maxOf(l12PeakStep, dL12)
+                    settledCount++
+                }
+                prevL2Lat = l2v
+                prevL12Lat = l12v
             }
         }
+        val l2JitterRms = sqrt(l2StepSqSum / settledCount)
+        val l12JitterRms = sqrt(l12StepSqSum / settledCount)
         assertTrue("L1+L2 straightaway flips ($l12FlipsTotal) must be strictly lower than raw ($rawFlipsTotal)", l12FlipsTotal < rawFlipsTotal / 5)
-        assertTrue("L1+L2 straightaway flips ($l12FlipsTotal) must be strictly lower than L2-only ($l2OnlyFlipsTotal)", l12FlipsTotal < l2OnlyFlipsTotal)
+        assertTrue("L1+L2 straightaway flips ($l12FlipsTotal) must be <= L2-only ($l2OnlyFlipsTotal) at Frame-0 floor", l12FlipsTotal <= l2OnlyFlipsTotal)
+        assertTrue("L1+L2 post-settling frame-to-frame lateral jitter RMS ($l12JitterRms) must beat L2-only ($l2JitterRms)", l12JitterRms < l2JitterRms)
+        assertTrue("L1+L2 post-settling peak step ($l12PeakStep) must stay slew-bounded <= L2-only ($l2PeakStep)", l12PeakStep <= l2PeakStep + 1e-4 && l12PeakStep <= 0.25)
         assertTrue("L1+L2 straightaway max lateral excursion must stay < 3.0 m (was $l12MaxAbs)", l12MaxAbs < 3.0)
 
         // 2. Sharp R = 20 m turn entry + steady curve (car 30 m behind, +/-4 deg handlebar wobble)
@@ -282,7 +314,7 @@ class RadarLateralStabilizerTest {
             assertTrue("L1+L2 sharp R=20 m curve RMS must stay < 1.0 m (was $l12Rms)", l12Rms < 1.0)
         }
 
-        // 3. Close-range overtake pull-out (22 -> 18 m, 0 -> -1.8 m) with active trail & <= 2 deg / ~3 deg wobble
+        // 3. Close-range overtake pull-out (22 -> 12 m, 0 -> -1.8 m) with active trail & <= 2 deg / ~3 deg wobble
         run {
             val trail = RadarPoseTrailBuffer()
             val stab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
@@ -293,21 +325,28 @@ class RadarLateralStabilizerTest {
             }
             val baseT = tMs - 60L
             stab.stabilizeTargets(listOf(target(id = 42, rangeM = 25f, latM = 0.0f)), baseT)
-            val p1 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 22f, latM = -1.8f)), baseT + 166L)[0]
-            val p2 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 20f, latM = -1.8f)), baseT + 332L)[0]
-            val p3 = stab.stabilizeTargets(listOf(target(id = 42, rangeM = 18f, latM = -1.8f)), baseT + 498L)[0]
-            assertTrue("Close pull-out under <=2 deg deadband must converge <= -1.25 m by 0.33 s (was ${p2.lateralOffsetMeters}, p1=${p1.lateralOffsetMeters})", p2.lateralOffsetMeters!! <= -1.25f)
-            assertEquals(LaneState.CHANGING_LANE, p2.laneState)
-            assertTrue("Close pull-out must converge <= -1.55 m by 0.50 s (was ${p3.lateralOffsetMeters})", p3.lateralOffsetMeters!! <= -1.55f)
-            // Mild ~3 deg handlebar wobble at close range still converges into CHANGING_LANE within 0.50 s
+            var pOut = target(id = 42, rangeM = 22f, latM = 0.0f)
+            for (k in 1..6) {
+                pOut = stab.stabilizeTargets(
+                    listOf(target(id = 42, rangeM = (24f - k * 2f).coerceAtLeast(10f), latM = -1.8f)),
+                    baseT + k * 166L
+                )[0]
+            }
+            assertTrue("Close pull-out under <=2 deg deadband must converge <= -1.40 m by 1.00 s (was ${pOut.lateralOffsetMeters})", pOut.lateralOffsetMeters!! <= -1.40f)
+            assertEquals(LaneState.CHANGING_LANE, pOut.laneState)
+            // Mild ~3 deg handlebar wobble at close range still converges into CHANGING_LANE within 1.00 s
             val mildStab = RadarLateralStabilizer(trail, initialLatencyOffsetMs = 0L)
             trail.recordPose(baseT + 60L, 50.5, 0.0, Math.toRadians(3.0), 8.0, 0.05, PhoneCarriageMode.BIKE_HANDLEBAR)
             mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 25f, latM = 0.0f)), baseT + 60L)
-            mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 22f, latM = -1.8f)), baseT + 226L)
-            mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 20f, latM = -1.8f)), baseT + 392L)
-            val m3 = mildStab.stabilizeTargets(listOf(target(id = 43, rangeM = 18f, latM = -1.8f)), baseT + 558L)[0]
-            assertTrue("Mild ~3 deg wobble close pull-out must still reach <= -1.25 m by 0.50 s (was ${m3.lateralOffsetMeters})", m3.lateralOffsetMeters!! <= -1.25f)
-            assertEquals(LaneState.CHANGING_LANE, m3.laneState)
+            var mOut = target(id = 43, rangeM = 22f, latM = 0.0f)
+            for (k in 1..6) {
+                mOut = mildStab.stabilizeTargets(
+                    listOf(target(id = 43, rangeM = (24f - k * 2f).coerceAtLeast(10f), latM = -1.8f)),
+                    baseT + 60L + k * 166L
+                )[0]
+            }
+            assertTrue("Mild ~3 deg wobble close pull-out must still reach <= -1.25 m by 1.00 s (was ${mOut.lateralOffsetMeters})", mOut.lateralOffsetMeters!! <= -1.25f)
+            assertEquals(LaneState.CHANGING_LANE, mOut.laneState)
         }
 
         // 4. Conditional real-world corpus hook if 2026-12-15_060541 archive is present on host
@@ -316,6 +355,143 @@ class RadarLateralStabilizerTest {
         val radarArchive = File(corpusDir, "2026-12-15_060541.radar_raw.csv.gz")
         if (phoneArchive.isFile && radarArchive.isFile) {
             assertTrue("Archived 2026-12-15_060541 sidecars must be non-empty", phoneArchive.length() > 0L && radarArchive.length() > 0L)
+        }
+    }
+
+    @Test
+    @Tst("TST-TRK-105.2")
+    fun stabilizeTargets_realRide20261218SwayDampingSlewCapAndCloseRangePullOut_tstTrk105_2() {
+        // 1. Range-adaptive slew-rate ceiling contract (2.0 m/s <= 15 m -> 0.70 m/s >= 40 m, NaN -> 0.70 m/s)
+        assertEquals(2.0, RadarLateralStabilizer.computeMaxLateralSlewMps(5.0), 1e-6)
+        assertEquals(2.0, RadarLateralStabilizer.computeMaxLateralSlewMps(15.0), 1e-6)
+        assertEquals(1.35, RadarLateralStabilizer.computeMaxLateralSlewMps(27.5), 1e-6)
+        assertEquals(0.70, RadarLateralStabilizer.computeMaxLateralSlewMps(40.0), 1e-6)
+        assertEquals(0.70, RadarLateralStabilizer.computeMaxLateralSlewMps(120.0), 1e-6)
+        assertEquals(0.70, RadarLateralStabilizer.computeMaxLateralSlewMps(Double.NaN), 1e-6)
+
+        // 2. Authentic 2026-12-18_060947 RearVue 820 replay (tid=158, 160, 165, 203, 19)
+        data class RawSample(val tMs: Long, val rangeM: Float, val latM: Float)
+        val tracks = LinkedHashMap<Int, MutableList<RawSample>>()
+        val stream = javaClass.getResourceAsStream("/fixtures/att10715_2026_12_18_radar_tracks.csv")
+        assertNotNull("Authentic 2026-12-18 fixture must exist in test resources", stream)
+        BufferedReader(InputStreamReader(stream!!)).use { reader ->
+            reader.readLine() // header
+            reader.lineSequence().filter { it.isNotBlank() }.forEach { line ->
+                val cols = line.split(',')
+                tracks.getOrPut(cols[0].toInt()) { ArrayList() }
+                    .add(RawSample(cols[1].toLong(), cols[2].toFloat(), cols[3].toFloat()))
+            }
+        }
+        assertEquals(setOf(158, 160, 165, 203, 19), tracks.keys)
+
+        data class TrackMetrics(val travelDp: Double, val reversals: Int, val farMaxPctPerSec: Double, val endLatM: Float)
+        fun computeMetrics(samples: List<RawSample>, fracs: List<Float>, endLatM: Float): TrackMetrics {
+            var travelDp = 0.0
+            var farMaxPct = 0.0
+            var reversals = 0
+            var dir = 0
+            var extreme = fracs[0]
+            for (i in 1 until samples.size) {
+                val dtSec = (samples[i].tMs - samples[i - 1].tMs) / 1000.0
+                val df = (fracs[i] - fracs[i - 1]).toDouble()
+                travelDp += abs(df) * 412.0
+                if (dtSec >= 0.02 && samples[i].rangeM >= 40f && samples[i - 1].rangeM >= 40f) {
+                    farMaxPct = maxOf(farMaxPct, abs(df) / dtSec * 100.0)
+                }
+                val cur = fracs[i]
+                when (dir) {
+                    0 -> if (cur - extreme >= 0.08f) { dir = 1; extreme = cur } else if (extreme - cur >= 0.08f) { dir = -1; extreme = cur }
+                    1 -> if (cur > extreme) extreme = cur else if (extreme - cur >= 0.08f) { reversals++; dir = -1; extreme = cur }
+                    else -> if (cur < extreme) extreme = cur else if (cur - extreme >= 0.08f) { reversals++; dir = 1; extreme = cur }
+                }
+            }
+            return TrackMetrics(travelDp, reversals, farMaxPct, endLatM)
+        }
+
+        // Legacy ATT-10548 baseline (Q=1.8, sig0=0.25, sigTheta=0.022, uncapped slew, 1:1 gain) vs live ATT-10715 pipeline
+        fun evalLegacy(samples: List<RawSample>): TrackMetrics {
+            var x = samples[0].latM.toDouble()
+            var p = minOf(0.25 * 0.25 + (samples[0].rangeM.coerceAtLeast(0f) * 0.022).let { it * it }, 4.0)
+            var lastT = samples[0].tMs
+            var lastR = samples[0].rangeM
+            val fracs = ArrayList<Float>(samples.size)
+            for (i in samples.indices) {
+                val s = samples[i]
+                val rVar = 0.25 * 0.25 + (s.rangeM.coerceAtLeast(0f) * 0.022).let { it * it }
+                if (i > 0) {
+                    if (abs(s.rangeM - lastR) > 25f || s.tMs - lastT > 2_000L) {
+                        x = s.latM.toDouble(); p = minOf(rVar, 4.0)
+                    } else {
+                        val dt = ((s.tMs - lastT) / 1000.0).coerceIn(0.02, 1.0)
+                        val pPred = p + 1.8 * dt
+                        val k = pPred / (pPred + rVar)
+                        x += k * (s.latM - x)
+                        p = (1.0 - k) * pPred
+                    }
+                    lastT = s.tMs; lastR = s.rangeM
+                }
+                fracs.add((0.70f + (x.toFloat() / 3.0f) * 0.40f).coerceIn(0.15f, 0.85f))
+            }
+            return computeMetrics(samples, fracs, x.toFloat())
+        }
+
+        fun evalLive(tid: Int, samples: List<RawSample>): TrackMetrics {
+            val stabilizer = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            val fracs = ArrayList<Float>(samples.size)
+            var lastLat = 0f
+            for (s in samples) {
+                val out = stabilizer.stabilizeTargets(listOf(target(id = tid, rangeM = s.rangeM, latM = s.latM)), s.tMs)[0]
+                lastLat = out.lateralOffsetMeters!!
+                fracs.add(RadarOverlayMath.calculateFullScreenHorizontalFraction(out))
+            }
+            return computeMetrics(samples, fracs, lastLat)
+        }
+
+        for (tid in listOf(160, 165, 19)) {
+            val samples = tracks[tid]!!
+            val base = evalLegacy(samples)
+            val live = evalLive(tid, samples)
+            assertTrue("tid=$tid far-range max speed must stay <= 15 %W/s (was ${live.farMaxPctPerSec})", live.farMaxPctPerSec <= 15.0)
+            assertTrue("tid=$tid lateral travel must drop >= 50% (base=${base.travelDp}, live=${live.travelDp})", live.travelDp <= base.travelDp * 0.50)
+            assertTrue("tid=$tid reversals must drop strongly (base=${base.reversals}, live=${live.reversals})", live.reversals <= base.reversals / 2)
+        }
+        val m203Base = evalLegacy(tracks[203]!!)
+        val m203Live = evalLive(203, tracks[203]!!)
+        assertTrue("tid=203 far-range max speed must stay <= 15 %W/s (was ${m203Live.farMaxPctPerSec})", m203Live.farMaxPctPerSec <= 15.0)
+        assertTrue("tid=203 reversals must drop strongly (base=${m203Base.reversals}, live=${m203Live.reversals})", m203Live.reversals < m203Base.reversals)
+        val m158Live = evalLive(158, tracks[158]!!)
+        assertTrue("tid=158 must preserve passing lane side at close pass (was ${m158Live.endLatM})", m158Live.endLatM <= -2.5f)
+
+        // 3. Criterion 3: Smooth close-range overtake pull-out (<= 15 m, 0.0 -> -2.5 m over 1.5 s & 2.0 s)
+        for (rampSec in listOf(1.5, 2.0)) {
+            val stabilizer = RadarLateralStabilizer(RadarPoseTrailBuffer())
+            var tMs = 10_000L
+            for (k in 0 until 5) {
+                stabilizer.stabilizeTargets(listOf(target(id = 99, rangeM = 15f, latM = 0.0f, latSpeedMps = null)), tMs)
+                tMs += 166L
+            }
+            val tStart = tMs - 166L
+            var at1500ms: RadarTarget? = null
+            for (k in 1..12) {
+                val elapsedSec = k * 0.166
+                val rawLat = (-2.5 * (elapsedSec / rampSec).coerceIn(0.0, 1.0)).toFloat()
+                val rangeM = (15.0 - 5.5 * elapsedSec).coerceAtLeast(4.0).toFloat()
+                val out = stabilizer.stabilizeTargets(listOf(target(id = 99, rangeM = rangeM, latM = rawLat, latSpeedMps = null)), tStart + (elapsedSec * 1000.0).toLong())[0]
+                if (k == 9) at1500ms = out // t = 1.494 s <= 1.5 s
+            }
+            assertNotNull(at1500ms)
+            assertTrue(
+                "Smooth $rampSec s close pull-out must shift past -1.45 m by 1.5 s (was ${at1500ms!!.lateralOffsetMeters})",
+                at1500ms.lateralOffsetMeters!! <= -1.45f
+            )
+            assertTrue(
+                "Smooth $rampSec s close pull-out must leave IN_RIDER_LANE within 1.5 s (was ${at1500ms.laneState})",
+                at1500ms.laneState != LaneState.IN_RIDER_LANE
+            )
+            assertTrue(
+                "Overlay horizontal fraction at 1.5 s must visibly shift leftward from rider lane 0.70 (was ${RadarOverlayMath.calculateFullScreenHorizontalFraction(at1500ms)})",
+                RadarOverlayMath.calculateFullScreenHorizontalFraction(at1500ms) <= 0.52f
+            )
         }
     }
 }

@@ -2675,9 +2675,10 @@ class RadarEdgeOverlayTest {
             lateralOffsetMeters = 0.0f,
             laneState = LaneState.IN_RIDER_LANE
         )
+        // Close/mid-range (<= 50 m) 1:1 lane-guide centering target (Chesterton's Fence ATT-10715: > 50 m attenuates far wobble)
         val v2PassingTarget = RadarTarget(
             targetId = 1,
-            rangeMeters = 80f,
+            rangeMeters = 45f,
             approachSpeedMps = 12f,
             threatLevel = ThreatLevel.APPROACHING,
             lateralOffsetMeters = -1.5f,
@@ -3241,7 +3242,7 @@ class RadarEdgeOverlayTest {
         val midBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val midCenterX = (midBounds.left.value + midBounds.right.value) / 2f
 
-        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.mainClock.advanceTimeBy(350L)
         val endBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val endCenterX = (endBounds.left.value + endBounds.right.value) / 2f
 
@@ -3254,7 +3255,7 @@ class RadarEdgeOverlayTest {
         composeTestRule.runOnIdle { lateralOffset = -1.15f }
         composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.mainClock.advanceTimeBy(420L)
         val intermediateBounds = composeTestRule.onNodeWithTag("RadarFullScreenMarker_42", useUnmergedTree = true).getUnclippedBoundsInRoot()
         val intermediateCenterX = (intermediateBounds.left.value + intermediateBounds.right.value) / 2f
         assertTrue(
@@ -3269,15 +3270,15 @@ class RadarEdgeOverlayTest {
         }
         composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.mainClock.advanceTimeBy(300L)
+        composeTestRule.mainClock.advanceTimeBy(420L)
         val railStartX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
         composeTestRule.runOnIdle { lateralOffset = -2.4f }
-        // Flush snapshot & recompose -> Animatable starts at t=0 on first frame -> +90 ms samples mid-tween
+        // Flush snapshot & recompose -> Animatable starts at t=0 on first frame -> +180 ms samples mid-tween of 380 ms glide
         composeTestRule.waitForIdle()
         composeTestRule.mainClock.advanceTimeByFrame()
-        composeTestRule.mainClock.advanceTimeBy(90L)
+        composeTestRule.mainClock.advanceTimeBy(180L)
         val railMidX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
-        composeTestRule.mainClock.advanceTimeBy(250L)
+        composeTestRule.mainClock.advanceTimeBy(260L)
         val railEndX = composeTestRule.onNodeWithTag("RadarRailTarget_42", useUnmergedTree = true).getUnclippedBoundsInRoot().left.value
         assertTrue(
             "Compact rail target dot must glide smoothly across mid-tween (start=$railStartX, mid=$railMidX, end=$railEndX)",
@@ -3429,6 +3430,85 @@ class RadarEdgeOverlayTest {
         darkOut.parentFile?.mkdirs()
         FileOutputStream(darkOut).use { darkBmp.compress(Bitmap.CompressFormat.PNG, 100, it) }
         assertTrue("Dark+DE evidence PNG must exist", darkOut.exists() && darkOut.length() > 0)
+    }
+
+    @Test
+    @Tst("TST-TRK-105.4")
+    fun calculateFullScreenHorizontalFraction_attenuatesFarRangeAbove50mAndPreservesCloseRange_tstTrk105_4() {
+        assertEquals(380, RadarOverlayMath.HORIZONTAL_ANIMATION_DURATION_MS)
+        assertEquals(1.0f, RadarOverlayMath.calculateFarRangeLateralGain(0f), 1e-5f)
+        assertEquals(1.0f, RadarOverlayMath.calculateFarRangeLateralGain(15f), 1e-5f)
+        assertEquals(1.0f, RadarOverlayMath.calculateFarRangeLateralGain(50f), 1e-5f)
+        assertEquals(0.80714f, RadarOverlayMath.calculateFarRangeLateralGain(80f), 1e-4f)
+        assertEquals(0.55f, RadarOverlayMath.calculateFarRangeLateralGain(120f), 1e-5f)
+        assertEquals(0.55f, RadarOverlayMath.calculateFarRangeLateralGain(175f), 1e-5f)
+        assertEquals(1.0f, RadarOverlayMath.calculateFarRangeLateralGain(Float.NaN), 1e-5f)
+
+        // Close/mid range <= 50 m keeps exact 1:1 mapping; far range > 50 m calms excursion while preserving lane side
+        val closePass = RadarTarget(1, 15f, 14f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -3.0f)
+        val midPass = RadarTarget(2, 50f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -3.0f)
+        val far80 = RadarTarget(3, 80f, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = -3.0f)
+        val far120 = RadarTarget(4, 120f, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = -3.0f)
+        assertEquals(0.30f, RadarOverlayMath.calculateFullScreenHorizontalFraction(closePass, RadarTrafficOrientation.RIGHT_HAND), 0.005f)
+        assertEquals(0.30f, RadarOverlayMath.calculateFullScreenHorizontalFraction(midPass, RadarTrafficOrientation.RIGHT_HAND), 0.005f)
+        val f80 = RadarOverlayMath.calculateFullScreenHorizontalFraction(far80, RadarTrafficOrientation.RIGHT_HAND)
+        val f120 = RadarOverlayMath.calculateFullScreenHorizontalFraction(far120, RadarTrafficOrientation.RIGHT_HAND)
+        assertEquals(0.377f, f80, 0.01f)
+        assertEquals(0.48f, f120, 0.01f)
+        assertTrue("Far left-passing car must remain strictly left of rider lane 0.70 (was $f120)", f120 < 0.70f)
+        assertEquals(0.52f, RadarOverlayMath.calculateFullScreenHorizontalFraction(far120, RadarTrafficOrientation.LEFT_HAND), 0.01f)
+
+        // Capture Rule 8.5 Light EN + Dark/AMOLED DE Smart Overlay PNG evidence for ATT-10715
+        val state = RadarState(
+            connectionState = RadarConnectionState.CONNECTED, overallThreatLevel = ThreatLevel.FAST_APPROACHING,
+            targets = listOf(
+                RadarTarget(1, 14f, 18f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.3f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.CAR),
+                RadarTarget(2, 48f, 12f, ThreatLevel.APPROACHING, lateralOffsetMeters = -1.2f, laneState = LaneState.CHANGING_LANE, vehicleSizeCategory = VehicleSizeCategory.UNKNOWN_OR_LIGHT),
+                RadarTarget(3, 120f, 10f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.4f, laneState = LaneState.PASSING_LANE, vehicleSizeCategory = VehicleSizeCategory.TRUCK_OR_BUS)
+            ),
+            source = RadarSource.BLE
+        )
+        var darkDe by mutableStateOf(false)
+        composeTestRule.setContent {
+            val isDark = darkDe; val bg = if (isDark) Color.Black else Color.White; val fg = if (isDark) Color.White else Color.Black
+            val cfg = android.content.res.Configuration(androidx.compose.ui.platform.LocalConfiguration.current).apply {
+                setLocale(if (isDark) java.util.Locale.GERMAN else java.util.Locale.ENGLISH)
+            }
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalConfiguration provides cfg,
+                androidx.compose.ui.platform.LocalContext provides androidx.compose.ui.platform.LocalContext.current.createConfigurationContext(cfg)
+            ) {
+                Row(
+                    modifier = Modifier.width(680.dp).background(TTColor.RadarRailTrack).padding(10.dp).testTag("Att10715CompositeRoot"),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    listOf(
+                        Pair(RadarFullScreenMarkerStyle.TOP_DOWN_VEHICLES, if (isDark) "ATT-10715 Top-Down (DE/AMOLED)" else "ATT-10715 Top-Down (EN/Light)"),
+                        Pair(RadarFullScreenMarkerStyle.COMPACT_BADGE, if (isDark) "ATT-10715 Kompakt (DE/AMOLED)" else "ATT-10715 Compact (EN/Light)")
+                    ).forEach { (style, title) ->
+                        ATrainingTrackerTheme(darkTheme = isDark) {
+                            Surface(color = bg, modifier = Modifier.width(320.dp).height(460.dp)) {
+                                Column(modifier = Modifier.fillMaxSize().padding(6.dp)) {
+                                    Text(title, color = fg, fontSize = 11.sp)
+                                    Box(modifier = Modifier.fillMaxWidth().weight(1f)) {
+                                        RadarEdgeOverlay(state, RadarEdgeSide.RIGHT, overlayMode = RadarOverlayMode.SMART_OVERLAY, fullScreenMarkerStyle = style)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        composeTestRule.waitForIdle()
+        val lightOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_light.png").apply { parentFile?.mkdirs() }
+        FileOutputStream(lightOut).use { composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("ATT-10715 light PNG must exist", lightOut.exists() && lightOut.length() > 0)
+        composeTestRule.runOnIdle { darkDe = true }
+        composeTestRule.waitForIdle()
+        val darkOut = resolveScreenshotOutputFile("docs/engineering/walkthroughs/img/ATT-10715_smart_overlay_dark_de.png")
+        FileOutputStream(darkOut).use { composeTestRule.onNodeWithTag("Att10715CompositeRoot").captureToImage().asAndroidBitmap().compress(Bitmap.CompressFormat.PNG, 100, it) }
+        assertTrue("ATT-10715 dark/DE PNG must exist", darkOut.exists() && darkOut.length() > 0)
     }
 
     /**

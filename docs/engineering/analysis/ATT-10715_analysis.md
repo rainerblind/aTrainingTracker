@@ -1,0 +1,49 @@
+# Stage 1: Problem Domain & Root Cause Analysis — ATT-10715: Damp Fast Left-to-Right Radar Car Wobble During Riding Sway
+
+**Ticket**: `ATT-10715` (`3 SP`, `Bug`, `tier-a`, `severity-major`) | **Epic**: `ATT-1286` | **Target Release**: `V5.0.0`  
+**Active Sprint**: `2026-12-18_02_Spät` | **Branch**: `feature/ATT-10715` | **Author**: AI Agent 1 (`agent1`) | **Date**: 2026-12-18
+
+---
+
+## 1. Domain Problem & Root Cause Analysis
+Field telemetry from Pixel 10 (`5.0.0-dev-2026-12-17_03_Nacht-3c0a1f7a`, workout `2026-12-18_060947`, *Zum Bäcker #42*, handlebar mount, `5,660` BLE V2 rows, `18` targets) confirms approaching RearVue 820 vehicles still whip rapidly left-to-right across the Smart Overlay during normal straight-road cycling sway due to **4 compounding root causes**:
+1. **Bike Sway × Distance Lever Arm (`lat = d * sin(Δθ)`)**: Real straight-road cycling exhibits `±2–6°` rear-frame pedaling weave; at `60–89 m`, `3°` weave shifts raw `lat` by `3–5 m` within `1 s` (`tid=160` `54.7–77.4 m`, `lat -3.7..+2.5 m`; `tid=165` `65.8–88.8 m`, `lat -5.1..+4.7 m`; `tid=19` `6.3–120.4 m`, `lat -11.5..+35.0 m`). `RadarPoseTrailBuffer` (`ATT-10579`) removes handlebar chatter but cannot cancel rear-frame weave.
+2. **Under-Damped Lateral Kalman & Unbounded Slew Rate (`RadarLateralStabilizer.kt:42-71, 218-243`)**: `PROCESS_NOISE_Q = 1.8 m²/s`, `SIGMA_0_METERS = 0.25 m`, `SIGMA_THETA_RAD = 0.022 rad` (`1.26°`), and `C_OMEGA_SEC2 = 0.25 s²` yield `0.18–0.43 s` time constants with zero `|dx/dt|` cap, passing `1–2 s` bicycle sway through at `35–236 %W/s` (`tid=160`: `942 dp`, `5` rev, `82.5 %W/s` far max; `tid=165`: `856 dp`, `5` rev, `75.1 %W/s`; `tid=19`: `3,207 dp`, `19` rev, `236.2 %W/s`; `tid=203`: `1,375 dp`, `13` rev).
+3. **Post-Turn Breadcrumb Cross-Track Spike (`RadarPoseTrailBuffer.kt:228-242, 442-495`)**: After a `90°` turn onto a new street, cars approaching straight behind (`40–85 m`, `rawLat ∈ ±3 m`) match pre-turn perpendicular segments or corner-clamped `s = 0/1` vertices inside `MAX_PROJECTED_LATERAL_METERS = 20.0 m`, injecting `+7.3..+19.1 m` transient cross-track spikes (reproduced offline at `19.13 m`).
+4. **Uniform Far-Range Horizontal Gain & Snappy `180 ms` Tween (`RadarOverlayMath.kt:62, 351-375`; `RadarEdgeOverlay.kt:706-713, 1007-1012`)**: Full `0.40 / 3.0 m = 13.3 %W/m` horizontal gain applies identically at `100–175 m` and `10 m`, and `HORIZONTAL_ANIMATION_DURATION_MS = 180 ms` zips markers rapidly across the viewport on every wobble.
+
+---
+
+## 2. Independent Peer Review & Verification (4-Augen-Prinzip — Rules 69 & 70)
+Audited `RadarLateralStabilizer.kt` (`244` LoC), `RadarPoseTrailBuffer.kt` (`514` LoC), `RadarOverlayMath.kt` (`707` LoC), `RadarEdgeOverlay.kt` (`1,370` LoC), `RadarWindowAggregator.kt` (`446` LoC), `BTLERadarDevice.java` (`1,468` LoC), existing unit/UI tests, SWE.3 `fusion_ekf.md` / `my_btle_device.md`, and ran independent offline replays of `2026-12-18_060947.radar_raw.csv.gz` (`tid=158/160/165/203/19`):
+1. **Verified Raw Analytics Isolation (`BTLERadarDevice.java:780-790`)**: `mWindowAggregator.onTargetsUpdated(targets, nowMs)` already receives unmodified raw decoded `targets`; `mLateralStabilizer.stabilizeTargets()` affects strictly display/audio `displayTargets`. `RadarWindowAggregator.kt` and `BTLERadarDevice.java` require **0** edits.
+2. **Critical Curve-vs-Post-Turn Geometric Finding (`RadarPoseTrailBuffer.kt:442-495`)**: A naive heading-angle-only rejection (`|frameHeading - segHeading| >= 45°`) would **break** legitimate curves (`R = 40 m, d = 60 m` and `R = 20 m, d = 30 m` have `Δθ = 85.9°`, `signedLat = 0.0 m`; `90°` interior corner vertex `(51, -1)` has `Δθ = 90°`, `signedLat = +1.41 m`). Instead, a **two-clause divergence guard** rejects strictly phantom expansions: (a) heading-divergent expansion `|Δθ_seg| >= 35° && |signedLat| > 3.0 m && |signedLat| > |rawLat|`, OR (b) general off-road expansion `|signedLat| > 5.0 m && |signedLat| > |rawLat| + 3.0 m` (catching vertex-clamped `s = 0` snaps on the first post-turn segment). Sweeping `post_turn ∈ [6..50 m]`, `d ∈ [20..88 m]`, `rawLat ∈ [-2.5..+2.5 m]` eliminates 100% of `+19.1 m` spikes while preserving every `R = 20–50 m` curve, S-bend, hairpin, weave, and interior corner at `< 0.30 m` error.
+3. **Verified Offline Replay & Close-Range Responsiveness (`Q = 0.25, σ_0 = 0.30, σ_θ = 0.045, c_ω = 0.50`, slew `2.0 m/s @ <= 15 m -> 0.70 m/s @ >= 40 m`, far-range gain `1.0 @ <= 50 m -> 0.55 @ >= 120 m`)**:
+   * `tid=160`: travel `942 -> 240 dp` (`-74.5%`), rev `5 -> 1`, far max `82.5 -> 9.0 %W/s`.
+   * `tid=165`: travel `856 -> 196 dp` (`-77.1%`), rev `5 -> 1`, far max `75.1 -> 8.6 %W/s`.
+   * `tid=19`: travel `3,207 -> 625 dp` (`-80.5%`), rev `19 -> 5`.
+   * `tid=203`: travel `1,375 -> 848 dp` (`-38.3%`), rev `13 -> 6`, far max `40.3 -> 9.3 %W/s`; `tid=158`: travel `1,184 -> 706 dp` (`-40.4%`), final passing offset `-2.78 m` vs `-2.80 m` raw.
+   * Close-range smooth pull-out (`<= 15 m`, `0 -> -2.5 m` over `1.5–2.0 s`): enters `CHANGING_LANE` by `1.05–1.25 s` and reaches `-2.03 m` (`1.5 s` ramp) / `-1.52 m` (`2.0 s` ramp) by `1.49 s`.
+4. **Existing Test Compatibility Audit**: `RadarEdgeOverlayTest.kt:401-439` tests exact `calculateFullScreenHorizontalFraction` at `rangeMeters = 50f` (preserved 1:1 by starting far-range attenuation strictly above `50 m`), while `RadarEdgeOverlayTest.kt:2678-2765` (`TST-TRK-089.1` 1D-vs-2D edge alignment) placed `v2PassingTarget` at `rangeMeters = 80f, lat = -1.5 m` asserting `200 ± 12 dp` (which shifts to `215.43 dp` under `gain(80 m) = 0.807` -> align that test target to `45f` close/mid range while keeping `> 50 m` attenuation to damp `tid=160`/`165` at `55–89 m`). In `RadarLateralStabilizerTest.kt`, `L79-94`, `L146-150`, and `L296-310` tested `ATT-10548`'s `0.33–0.50 s` instantaneous-step response (`3.8–5.4 m/s`), and `L240` (`l12FlipsTotal < l2OnlyFlipsTotal`) hits an `8 == 8` unavoidable Frame-0 convergence floor (`696` raw -> `8` L2-only -> `8` L1+L2, `0` noise flips) -> align all four via Chesterton's Fence (`<= 1.5 s` smooth pull-out, `<= l2OnlyFlipsTotal` + strictly lower post-settling L1+L2 jitter vs L2-only).
+
+---
+
+## 3. Requirement Archaeology & Chesterton's Fence Audit (`REQ-PRO-022`)
+1. **Original Requirement ID & Target**: `REQ-TRK-105` (`.1`, `.2`, `.4` in `docs/requirements/req_tracking_cockpit_part4.md`; `TST-TRK-105` in `docs/tests/tst_tracking_cockpit_part3.md`). Neither `REQ-TRK-062` nor `REQ-TRK-089` hardcodes `180 ms` or `> 50 m` horizontal gain (`tst_tracking_cockpit_part2.md` `4,000/4,000` line cap untouched).
+2. **Historical Origin & Commit Trace**: `a63fb34d` (`ATT-10548`), `18601e98` (`ATT-10579`), `8995baed` (`ATT-10551`).
+3. **Root Reason for Existing Formulation**: `ATT-10548` prioritized fast `0.3–0.5 s` step tracking (`Q = 1.8`, `σ_θ = 0.022`, no slew limit, `180 ms` tween, `20 m` projection ceiling) before real-world handlebar/seatpost sway and post-90°-turn perpendicular-street cross-track artifacts were observed on `2026-12-18_060947`.
+4. **Preservation of Core Invariants**: Retains `R = 20–50 m` curves, S-bends, hairpins, interior `90°` corners, `tau` interpolation across `±π`, `0` 50-Hz allocations, leaf lock DAG, `<= 50 m` `1:1` horizontal mapping (`[0.15, 0.85]`, RHT/LHT), 1D V1/ANT+ edge alignment, 100% touch pass-through, raw `<= 3.0 m` `RADAR_PASSING_DISTANCE_m` in `RadarWindowAggregator`, raw `.radar_raw.csv.gz` recording, and `0` string/SQLite changes.
+
+---
+
+## 4. Scope Bounding & Complexity Assessment (`ATT-1250`, `REQ-PRO-029`)
+* **In Scope (`3 SP`, `tier-a`, no split)**: Retuned Kalman + range-adaptive slew cap in `RadarLateralStabilizer.kt`, post-turn breadcrumb divergence guard in `RadarPoseTrailBuffer.kt`, `HORIZONTAL_ANIMATION_DURATION_MS = 380` + `> 50 m` range-attenuated horizontal gain in `RadarOverlayMath.kt` (consumed directly by `RadarEdgeOverlay.kt`), real-trace & synthetic unit/UI tests + `Rule 8.5` screenshots, `REQ-TRK-105`/`TST-TRK-105` and SWE.3 (`fusion_ekf.md`, `my_btle_device.md`) sync.
+* **Out of Scope**: `RadarWindowAggregator.kt`, `BTLERadarDevice.java`, `UnicycleOdometryEkf.kt`, `RadarAlertManager.kt`, settings UI, string resources (`0` new strings), SQLite schemas.
+
+---
+
+## Change-Request Impact Analysis
+* **Affected Requirements**: Refines `REQ-TRK-105` (`.1`, `.2`, `.4`) in `docs/requirements/req_tracking_cockpit_part4.md` and `TST-TRK-105` in `docs/tests/tst_tracking_cockpit_part3.md` (`Q1`–`Q5` compliant). **SYS.2/SYS.3 Impact (`REQ-PRO-131.4`)**: None — consumes existing BLE V2 / EKF streams with zero new HAL sensors, RF profiles, permissions, or `SYSREQ-*`/`SYS-EL-*`/`SYS-IF-*` changes (`SYSREQ-TRK-006`, `SYSREQ-TRK-010` preserved).
+* **Affected Architecture Elements**: `RadarLateralStabilizer.kt` (`244 -> <= 310 / 1,500` LoC), `RadarPoseTrailBuffer.kt` (`514 -> <= 570 / 1,500` LoC), `RadarOverlayMath.kt` (`707 -> <= 760 / 1,500` LoC), `RadarEdgeOverlay.kt` (`1,370 -> <= 1,385 / 1,500` LoC, consumer verification/KDoc only), SWE.3 `fusion_ekf.md` & `my_btle_device.md` (`REQ-PRO-114`).
+* **Verification Impact & Test Surface**: `RadarLateralStabilizerTest.kt`, `RadarPoseTrailBufferTest.kt`, `RadarEdgeOverlayTest.kt`, `RadarTopDownVehicleMarkerTest.kt`, `BTLERadarDeviceTest.kt`, `RadarWindowAggregatorTest.kt`, `ArchitectureConformanceContractTest.kt`, `DetailedDesignParityContractTest.kt`, `Rule 8.5` Light/Dark/AMOLED/DE screenshots + `emulator-5554` verification.
+* **Risk Assessment & Invariants**: **HIGH (`tier-a`)** — modifies live safety-relevant radar lateral kinematics and overlay responsiveness. Mitigated by verified `2026-12-18_060947` replay, guaranteed close-range `<= 15 m` pull-out responsiveness (`<= 1.5 s`), curve-safe two-clause post-turn guard, untouched `RadarWindowAggregator`, `isFinite()` bounds safety, and Gate 3 review before any `app/src/` edits.

@@ -59,7 +59,10 @@ object RadarOverlayMath {
     const val SMART_OVERLAY_MAX_COMPACT_BADGE_SCALE = 1.05f
     const val SMART_OVERLAY_1D_EDGE_INSET_DP = 4.0f
     const val SMART_OVERLAY_MAX_PERSPECTIVE_OVERHANG_FRACTION = 0.32f
-    const val HORIZONTAL_ANIMATION_DURATION_MS = 180
+    const val HORIZONTAL_ANIMATION_DURATION_MS = 380
+    const val FAR_RANGE_LATERAL_ATTEN_START_METERS = 50.0f
+    const val FAR_RANGE_LATERAL_ATTEN_END_METERS = 120.0f
+    const val FAR_RANGE_LATERAL_MIN_GAIN = 0.55f
     const val FALLBACK_VERTICAL_TWEEN_DURATION_MS = 150
     const val COAST_MAX_HORIZON_MS = 450L
     const val COAST_MAX_HORIZON_SEC = 0.45f
@@ -345,8 +348,22 @@ object RadarOverlayMath {
     }
 
     /**
+     * Computes far-range horizontal excursion gain (`REQ-TRK-105.4`, `ATT-10715`):
+     * returns `1.0f` for `rangeMeters <= 50 m` (or non-finite input), linearly tapering to
+     * [FAR_RANGE_LATERAL_MIN_GAIN] (`0.55f`) at `>= 120 m` so distant vehicles stay visually calm
+     * near their lane until closing in while preserving true lane side.
+     */
+    fun calculateFarRangeLateralGain(rangeMeters: Float): Float {
+        if (!rangeMeters.isFinite() || rangeMeters <= FAR_RANGE_LATERAL_ATTEN_START_METERS) return 1.0f
+        val span = FAR_RANGE_LATERAL_ATTEN_END_METERS - FAR_RANGE_LATERAL_ATTEN_START_METERS
+        val t = ((rangeMeters - FAR_RANGE_LATERAL_ATTEN_START_METERS) / span).coerceIn(0.0f, 1.0f)
+        return 1.0f - t * (1.0f - FAR_RANGE_LATERAL_MIN_GAIN)
+    }
+
+    /**
      * Translates target lateral deviation and lane state into a horizontal fraction [0.0..1.0] across screen width.
-     * Respects [RadarTrafficOrientation] (RHT vs LHT) and provides safe margins [0.15f, 0.85f] (REQ-TRK-062.1a).
+     * Respects [RadarTrafficOrientation] (RHT vs LHT), applies [calculateFarRangeLateralGain] strictly beyond `50 m`,
+     * and provides safe margins [0.15f, 0.85f] (`REQ-TRK-062.1a`, `REQ-TRK-105.4`).
      */
     fun calculateFullScreenHorizontalFraction(
         target: RadarTarget,
@@ -354,7 +371,8 @@ object RadarOverlayMath {
     ): Float {
         val rawOffset = target.lateralOffsetMeters
         val rhtFraction = if (rawOffset != null && rawOffset.isFinite()) {
-            val offsetDelta = (rawOffset / LATERAL_CLAMP_METERS) * FULL_SCREEN_OFFSET_SPAN
+            val rangeGain = calculateFarRangeLateralGain(target.rangeMeters)
+            val offsetDelta = (rawOffset / LATERAL_CLAMP_METERS) * FULL_SCREEN_OFFSET_SPAN * rangeGain
             (FULL_SCREEN_RIDER_LANE_FRACTION + offsetDelta).coerceIn(
                 RADAR_HORIZONTAL_MIN_FRACTION,
                 RADAR_HORIZONTAL_MAX_FRACTION
