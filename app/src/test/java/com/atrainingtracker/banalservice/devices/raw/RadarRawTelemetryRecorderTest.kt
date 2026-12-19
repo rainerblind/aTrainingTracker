@@ -320,6 +320,29 @@ class RadarRawTelemetryRecorderTest {
     }
 
     @Test
+    @Tst("TST-CON-030.3")
+    fun recordBleV2Frame_preservesDimensionDecodedSizeAndVerbatimHexForPhantomPayloads() {
+        RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)
+        val rec = RadarRawTelemetryRecorder.startActiveSession(mockContext, "2026-12-19_060455", 1L)!!
+        RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { 20_000_000_000L }
+        RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_020_000L }
+
+        val payload = byteArrayOf(
+            0x02, 0x9C.toByte(),
+            0x60, 0x24, 0x05, 0xFF.toByte(), 0x2B, 0x00, 0x00, 0xAF.toByte(), 0x80.toByte()
+        )
+        val decoded = com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder.parseV2ThreatPacket(payload)!!
+        RadarRawTelemetryRecorder.recordBleV2Frame("AA:BB:CC:DD:EE:01", payload, decoded)
+        RadarRawTelemetryRecorder.stopActiveSession()
+
+        val rows = readDecompressedLines(rec.getTargetFile()).drop(2).mapNotNull { RadarRawTelemetryRow.fromCsvLine(it) }
+        assertEquals(1, rows.size)
+        assertEquals("029C602405FF2B0000AF80", rows[0].payloadHex)
+        assertEquals(VehicleSizeCategory.UNKNOWN_OR_LIGHT, rows[0].vehicleSizeCategory)
+        assertEquals(ThreatLevel.NONE, rows[0].threatLevel)
+    }
+
+    @Test
     @Tst("TST-EXP-056.1", "TST-EXP-056.3")
     fun resumeOrStartActiveSession_reusesActiveSessionAndSalvagesCrashTruncatedTmp() {
         RadarRawTelemetryRecorder.setEnabledOverrideForTest(true)

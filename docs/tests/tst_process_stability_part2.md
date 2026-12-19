@@ -1,7 +1,7 @@
 # Living Test Specification: Engineering Process, Stability & Architecture (Part 2 of 2)
 
 **Document ID**: `DOC-TST-PRO-P2`  
-**Version**: 1.0.221  
+**Version**: 1.0.223  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -1729,16 +1729,16 @@
 - **Test Description**: Verifies BLE 0x2A37 byte packing & `--no-rr` contract (`TST-SIM-001.1`), phase-locked beat accumulator drift (`TST-SIM-001.2`), AR(1) DFA alpha-1 / rMSSD regimes (`TST-SIM-001.3`), artifact & gap injection (`TST-SIM-001.4`), and Python stdlib AST compliance (`TST-SIM-001.5`).
 
 ### TST-SIM-002: Developer BLE Garmin Varia / RearVue 820 Radar Simulator Verification Suite (`tools/test_ble_radar_simulator.py`) [Verified]
-- **Requirement(s)**: `REQ-SIM-002` (`REQ-SIM-002.1`–`.8`)
+- **Requirement(s)**: `REQ-SIM-002` (`REQ-SIM-002.1`–`.5`)
 - **Component**: `tools/ble_radar_simulator.py`, `tools/test_ble_radar_simulator.py`
-- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`, `ATT-10427`
-- **Test Description**: Verifies V2 binary threat stream & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics & unique preset target IDs (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), Python stdlib AST compliance (`TST-SIM-002.6`), CLI pairing/security flags & V2 encrypted characteristic flags (`TST-SIM-002.7`, `@tst("TST-SIM-002.7")`), `Adapter1.Pairable` save/restore & headless `NoInputNoOutput` `Agent1` lifecycle (`TST-SIM-002.8`, `@tst("TST-SIM-002.8")`), and `--reset-bond` MAC normalization & `RemoveDevice` / `DoesNotExist` handling (`TST-SIM-002.9`, `@tst("TST-SIM-002.9")`).
+- **Jira**: `ATT-6676`, `ATT-7541`, `ATT-7737`, `ATT-10427`, `ATT-10651`
+- **Test Description**: Verifies V2 binary threat stream with authentic Garmin `byte[1]` threat-class enum (`36/26/23/16/13/4`), `byte[5]`/`byte[6]` physical dimensions, & 24-bit coordinate packing (`TST-SIM-002.1`), V1 sequence header (`TST-SIM-002.2`), tail-light control & RearVue 820 6a4e2f00 (`TST-SIM-002.3`), 5 Hz kinematics, unique preset target IDs, & off-corridor phantom preset `'g'` (`TST-SIM-002.4`), watchdog starvation & 31-byte PDU budget (`TST-SIM-002.5`), Python stdlib AST compliance (`TST-SIM-002.6`), CLI pairing/security flags & V2 encrypted characteristic flags (`TST-SIM-002.7`, `@tst("TST-SIM-002.7")`), `Adapter1.Pairable` save/restore & headless `NoInputNoOutput` `Agent1` lifecycle (`TST-SIM-002.8`, `@tst("TST-SIM-002.8")`), and `--reset-bond` MAC normalization & `RemoveDevice` / `DoesNotExist` handling (`TST-SIM-002.9`, `@tst("TST-SIM-002.9")`).
 
 ### TST-SIM-003: Developer Workout Replay BLE HRV & Radar Verification Suite (`tools/test_replay_workout.py`) [Verified]
 - **Requirement(s)**: `REQ-SIM-003`
 - **Component**: `tools/replay_workout.py`, `tools/test_replay_workout.py`
-- **Jira**: `ATT-6677`, `ATT-9795`, `ATT-9810`
-- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), capability-based `6a4e3204` V2 characteristic and preset gating (`ATT-9810`), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, initial/live-switch profile enable/disable widget states across all 4 profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`) plus `--no-radar`, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
+- **Jira**: `ATT-6677`, `ATT-9795`, `ATT-9810`, `ATT-10651`
+- **Test Description**: Verifies BLE 0x2A37 Bit 4 RR packing & Auto-HRV intensity mapping (`TST-SIM-003.1`, `.2`), Garmin Varia UUIDs & authentic V2 `byte[1]` threat-class + `byte[5]`/`byte[6]` payload serialization, legacy `6a4e3202` write/notify, RearVue 820 `6a4e2f11`/`6a4e2f14` write/indicate/notify, `0x2A24` hardware profiles (`rtl515`, `rtl516` StVZO clamping, `rearvue820`, `rvr315` omission), capability-based `6a4e3204` V2 characteristic and preset gating (`ATT-9810`), bidirectional simulator mode push, transition history recording & headless event log formatting (`TST-SIM-003.3`), 5 Hz kinematics presets & overtake removal (`TST-SIM-003.4`), and PyQt6 visual light GUI controls, initial/live-switch profile enable/disable widget states across all 4 profiles (`rtl515`, `rtl516`, `rearvue820`, `rvr315`) plus `--no-radar`, CLI argument parsing & stdlib compliance (`TST-SIM-003.5`).
 
 ---
 
@@ -3218,3 +3218,5 @@
 | `1.0.219` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Added `[Planned]` `TST-STB-054` (`TST-STB-054.1`–`.4`) covering balanced `BANALServiceRepository` ref-counting (`count=5` leak regression), bound-only `START_NOT_STICKY` `BANALService` ownership, immediate `onStop`/background/post-tracking idle teardown, and foreground live-route + rotation continuity. |
 | `1.0.220` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Gate 3 (`ATT-10667`) Rev 1 hardening of `[Planned]` `TST-STB-054` (`.1`, `.3`, `.4`): added repository-owned `foregroundHostLeaseActive` rebind-after-background-stop (2a) & cross-epoch HRV `onCleared()` `minCount=1` floor (2b) tests, unconditional `mBanalConnection` `onStop()` unbind + late `onServiceConnected()` rejection, off-Main `ProcessLifecycleOwner` Main-Looper dispatch + `@Volatile detached` fence, normalized route parsing, and synchronous searching-flow reset inside `releaseServiceConnectionLocked`. |
 | `1.0.221` | 2026-12-17 | Lane 3 Author (`ATT-10622`, `--as agent1`) | `ATT-10622` | Promoted `TST-STB-054` (`TST-STB-054.1`–`.4`, `@Tst`-linked across `BanalServiceLifecycleCoordinatorTest`, `BANALServiceRepositoryResilienceTest`, `MainActivityLifecycleTest`, `BANALServiceLifecycleTest`, `MorningHrvCheckViewModelTest`, `HrvRampTestViewModelTest`) to `[Verified]` (`179/179` Tier-1 targeted tests PASS across 10 suites, `:app:detekt` `0` unbaselined issues, live `emulator-5554` smoke `14 ms` `onStop -> BANALService.onDestroy()` / `NO_ACTIVE_SERVICES` / `0` crashes, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10622/`). |
+| `1.0.222` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Amended `TST-SIM-002` (`.1`, `.4`) and `TST-SIM-003` (`.3`) (`[Planned]`, symmetric with `REQ-SIM-002` `v1.0.127`) for authentic Garmin V2 `byte[1]` threat-class enum (`36/26/23/16/13/4`), `byte[5]`/`byte[6]` physical dimensions, off-corridor phantom preset `'g'`, and `replay_workout.py` authentic V2 payload verification. |
+| `1.0.223` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Promoted `TST-SIM-002` & `TST-SIM-003` (symmetric with `REQ-SIM-002` `v1.0.128`) to `[Verified]` following `87/87` Python unittest PASS across `tools/test_ble_radar_simulator.py` and `tools/test_replay_workout.py` (`docs/engineering/test_evidence/tickets/ATT-10651/`). |

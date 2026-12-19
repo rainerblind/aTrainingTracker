@@ -272,16 +272,18 @@ class HardwareHalIngestionIntegrationTest {
         assertEquals(ThreatLevel.APPROACHING, v1Targets?.first()?.threatLevel)
 
         // Authentic Garmin Varia RearVue 820 V2 multi-target packet: 2-byte header (0x02, 0x00) + 2 * 9-byte structs
-        fun rearVueTarget(id: Int, cls: Int, rangeM: Float, latM: Float, speedMps: Float): ByteArray {
+        fun rearVueTarget(
+            id: Int, cls: Int, rangeM: Float, latM: Float, speedMps: Float, lengthRaw: Int = 16, widthRaw: Int = 8
+        ): ByteArray {
             val packed = (Math.round(latM * 10f) and 0x7FF) or ((Math.round(rangeM * 10f) and 0x1FFF) shl 11)
             return byteArrayOf(
                 id.toByte(), cls.toByte(),
                 (packed and 0xFF).toByte(), ((packed shr 8) and 0xFF).toByte(), ((packed shr 16) and 0xFF).toByte(),
-                16.toByte(), 8.toByte(), (-Math.round(speedMps * 2f)).toByte(), 0x80.toByte()
+                lengthRaw.toByte(), widthRaw.toByte(), (-Math.round(speedMps * 2f)).toByte(), 0x80.toByte()
             )
         }
         val v2Payload = byteArrayOf(0x02, 0x00) +
-            rearVueTarget(id = 1, cls = 36, rangeM = 165.4f, latM = -2.1f, speedMps = 15.0f) +
+            rearVueTarget(id = 1, cls = 36, rangeM = 165.4f, latM = -2.1f, speedMps = 15.0f, lengthRaw = 32, widthRaw = 10) +
             rearVueTarget(id = 2, cls = 26, rangeM = 35.0f, latM = -1.8f, speedMps = 10.0f)
         val v2Targets = BTLERadarDevice.parseV2ThreatPacket(v2Payload)
         assertNotNull("V2 radar packet must be parsed into targets", v2Targets)
@@ -290,6 +292,7 @@ class HardwareHalIngestionIntegrationTest {
         assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, v2Targets?.get(0)?.vehicleSizeCategory)
         assertEquals(165.4f, v2Targets?.get(0)?.rangeMeters ?: 0f, 0.05f)
         assertEquals(ThreatLevel.APPROACHING, v2Targets?.get(1)?.threatLevel)
+        assertEquals(VehicleSizeCategory.CAR, v2Targets?.get(1)?.vehicleSizeCategory)
 
         // Feed parsed V2 targets into real BTLERadarDevice -> RadarStateRepository
         val radarDevice = TestBTLERadarDevice(context, sensorManager, 103L, "DC:2C:26:01:02:03")

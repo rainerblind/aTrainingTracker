@@ -37,7 +37,9 @@ class RadarV2PacketDecoderTest {
         rangeMeters: Float,
         lateralMeters: Float,
         rawSpeedY: Byte,
-        rawSpeedX: Byte = 0x80.toByte()
+        rawSpeedX: Byte = 0x80.toByte(),
+        lengthRaw: Byte = 16,
+        widthRaw: Byte = 8
     ): ByteArray {
         val latDm = Math.round(lateralMeters * 10.0f) and 0x7FF
         val rangeDm = Math.round(rangeMeters * 10.0f) and 0x1FFF
@@ -48,7 +50,7 @@ class RadarV2PacketDecoderTest {
             (packed and 0xFF).toByte(),
             ((packed ushr 8) and 0xFF).toByte(),
             ((packed ushr 16) and 0xFF).toByte(),
-            16, 8, rawSpeedY, rawSpeedX
+            lengthRaw, widthRaw, rawSpeedY, rawSpeedX
         )
     }
 
@@ -90,7 +92,7 @@ class RadarV2PacketDecoderTest {
             encodeTarget(2, 26, 9.7f, -1.1f, 0x00) +           // stationary / parked (speedY == 0)
             encodeTarget(3, 26, 14.0f, 1.8f, 0x06) +           // receding (speedY == +3.0 m/s)
             encodeTarget(4, 26, 185.0f, -1.0f, (-20).toByte()) + // out of plausible range (> 180 m)
-            encodeTarget(5, 36, 35.0f, -2.0f, (-30).toByte())    // genuine fast truck (15.0 m/s)
+            encodeTarget(5, 36, 35.0f, -2.0f, (-30).toByte(), lengthRaw = 32, widthRaw = 10) // genuine fast truck (8.0x2.5 m, 15.0 m/s)
 
         val targets = RadarV2PacketDecoder.parseV2ThreatPacket(payload)!!
         assertEquals(5, targets.size)
@@ -167,7 +169,7 @@ class RadarV2PacketDecoderTest {
         assertEquals("Verbatim tid=169 wire sequence must count strictly once", 1, aggregator.getVehicleCount())
         assertEquals(3.6, snap169.passingDistanceMeters!!, 0.05)
 
-        // 2. Verbatim 2026-12-17_060455.radar_raw.csv.gz payloads for tid=62 (4 far zero-dim TRUCK_OR_BUS -> car dims + masked 0x00 lateral)
+        // 2. Verbatim 2026-12-17_060455.radar_raw.csv.gz payloads for phantom tid=62 (4 far zero-dim HIGH -> LOW + masked 0x00 lateral)
         nowMs += 2_000L
         val tid62Payloads = listOf(
             "02F8D81A558F181007FD803E24146F170000B280", // seq=4065 rng=74.9, lat=-23.6, tc=36, w=0, l=0
@@ -193,16 +195,18 @@ class RadarV2PacketDecoderTest {
         for ((idx, hex) in tid62Payloads.withIndex()) {
             val decoded = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes(hex))!!
             val t62 = decoded.first { it.targetId == 62 }
+            assertEquals("Phantom tid=62 frame $idx must decode ThreatLevel.NONE", ThreatLevel.NONE, t62.threatLevel)
             if (idx < 4) {
-                assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, t62.vehicleSizeCategory)
+                assertEquals("Zero-dim tid=62 must NEVER classify as TRUCK_OR_BUS", VehicleSizeCategory.UNKNOWN_OR_LIGHT, t62.vehicleSizeCategory)
                 assertEquals(0.0f, t62.vehicleWidthMeters!!, 0.001f)
                 assertEquals(0.0f, t62.vehicleLengthMeters!!, 0.001f)
             } else if (idx >= 8) {
+                assertEquals(VehicleSizeCategory.CAR, t62.vehicleSizeCategory)
                 assertEquals(1.75f, t62.vehicleWidthMeters!!, 0.001f)
                 assertEquals(4.0f, t62.vehicleLengthMeters!!, 0.001f)
             }
             if (idx >= 15) {
-                assertEquals("Masked 0x00 byte decodes to 0.0f for live centerline continuity", 0.0f, t62.lateralOffsetMeters!!, 0.001f)
+                assertEquals("Masked 0x00 byte decodes to 0.0f for raw fidelity", 0.0f, t62.lateralOffsetMeters!!, 0.001f)
             }
             aggregator.onTargetsUpdated(decoded, nowMs)
             nowMs += 125L
@@ -211,7 +215,8 @@ class RadarV2PacketDecoderTest {
         nowMs += 1_250L
         val snap62 = aggregator.sampleAndResetWindow(nowMs)
         assertNull("Verbatim tid=62 masked 0.0 m frames must NOT latch RADAR_PASSING_DISTANCE_m", snap62.passingDistanceMeters)
-        assertEquals("Verbatim tid=62 transient far TRUCK_OR_BUS must NOT increment RADAR_LARGE_VEHICLE_COUNT", 0, aggregator.getLargeVehicleCount())
+        assertEquals("Verbatim tid=62 phantom must NOT increment RADAR_VEHICLE_COUNT (vehicle count must stay exactly 1 for real tid=169 only)", 1, aggregator.getVehicleCount())
+        assertEquals("Verbatim tid=62 phantom must NOT increment RADAR_LARGE_VEHICLE_COUNT", 0, aggregator.getLargeVehicleCount())
     }
 
     @Test
@@ -299,5 +304,207 @@ class RadarV2PacketDecoderTest {
         assertNull("Invalid 11-byte 0x00 frame must decode to null", RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x00, 0x00) + encodeTarget(1, 26, 20f, -1f, (-10).toByte())))
         assertNull(RadarV2PacketDecoder.decodeV2Packet(null))
         assertNull(RadarV2PacketDecoder.decodeV2Packet(byteArrayOf(0x02)))
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testV2ThreatClassEnumAndDimensionVehicleSize_decodesAuthentically() {
+        assertEquals(RadarV2ThreatClass.HIGH, RadarV2ThreatClass.fromWireCode(36))
+        assertEquals(RadarV2ThreatClass.NORMAL_STABLE, RadarV2ThreatClass.fromWireCode(26))
+        assertEquals(RadarV2ThreatClass.NORMAL, RadarV2ThreatClass.fromWireCode(23))
+        assertEquals(RadarV2ThreatClass.LOW, RadarV2ThreatClass.fromWireCode(16))
+        assertEquals(RadarV2ThreatClass.LOW_STABLE, RadarV2ThreatClass.fromWireCode(13))
+        assertEquals(RadarV2ThreatClass.UNKNOWN, RadarV2ThreatClass.fromWireCode(4))
+        assertEquals(RadarV2ThreatClass.UNKNOWN, RadarV2ThreatClass.fromWireCode(99))
+
+        val payload = byteArrayOf(0x02, 0x38) +
+            // 0: Light 2.0 x 1.0 m with byte[1]=26 -> UNKNOWN_OR_LIGHT + APPROACHING
+            encodeTarget(10, 26, 25.0f, -1.5f, (-12).toByte(), lengthRaw = 8, widthRaw = 4) +
+            // 1: Light 2.0 x 1.0 m with byte[1]=23 -> UNKNOWN_OR_LIGHT + APPROACHING
+            encodeTarget(11, 23, 18.0f, -1.0f, (-6).toByte(), lengthRaw = 8, widthRaw = 4) +
+            // 2: Car 4.0 x 1.75 m with byte[1]=26 -> CAR + APPROACHING
+            encodeTarget(12, 26, 40.0f, -2.0f, (-16).toByte(), lengthRaw = 16, widthRaw = 7) +
+            // 3: Truck 6.0 x 2.0 m with byte[1]=26 -> TRUCK_OR_BUS + APPROACHING
+            encodeTarget(13, 26, 55.0f, -2.2f, (-20).toByte(), lengthRaw = 24, widthRaw = 8) +
+            // 4: Wide bus 4.5 x 2.25 m with byte[1]=36, 5 m/s -> TRUCK_OR_BUS + APPROACHING
+            encodeTarget(14, 36, 35.0f, -2.0f, (-10).toByte(), lengthRaw = 18, widthRaw = 9) +
+            // 5: Zero-dim in-corridor fast vehicle (byte[1]=36, lat=-2.0 m, 22 m/s) -> UNKNOWN_OR_LIGHT + FAST_APPROACHING
+            encodeTarget(15, 36, 90.0f, -2.0f, (-44).toByte(), lengthRaw = 0, widthRaw = 0) +
+            // 6: Zero-dim wide-lateral high-speed phantom (byte[1]=36, lat=-15.1 m, 15.0 m/s) -> UNKNOWN_OR_LIGHT + NONE
+            encodeTarget(16, 36, 70.0f, -15.1f, (-30).toByte(), lengthRaw = 0, widthRaw = 0) +
+            // 7: LOW (16) high-speed ghost (37 m/s) -> ThreatLevel.NONE
+            encodeTarget(17, 16, 40.0f, -8.0f, (-74).toByte(), lengthRaw = 16, widthRaw = 7) +
+            // 8: LOW_STABLE (13) -> ThreatLevel.NONE
+            encodeTarget(18, 13, 30.0f, -3.0f, (-24).toByte(), lengthRaw = 16, widthRaw = 7) +
+            // 9: UNKNOWN (4) -> ThreatLevel.NONE
+            encodeTarget(19, 4, 20.0f, -2.0f, (-20).toByte(), lengthRaw = 16, widthRaw = 7)
+
+        val targets = RadarV2PacketDecoder.parseV2ThreatPacket(payload)!!
+        assertEquals(10, targets.size)
+        assertEquals(VehicleSizeCategory.UNKNOWN_OR_LIGHT, targets[0].vehicleSizeCategory)
+        assertEquals(ThreatLevel.APPROACHING, targets[0].threatLevel)
+        assertEquals(VehicleSizeCategory.UNKNOWN_OR_LIGHT, targets[1].vehicleSizeCategory)
+        assertEquals(ThreatLevel.APPROACHING, targets[1].threatLevel)
+        assertEquals(VehicleSizeCategory.CAR, targets[2].vehicleSizeCategory)
+        assertEquals(ThreatLevel.APPROACHING, targets[2].threatLevel)
+        assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, targets[3].vehicleSizeCategory)
+        assertEquals(ThreatLevel.APPROACHING, targets[3].threatLevel)
+        assertEquals(VehicleSizeCategory.TRUCK_OR_BUS, targets[4].vehicleSizeCategory)
+        assertEquals(ThreatLevel.APPROACHING, targets[4].threatLevel)
+        assertEquals(VehicleSizeCategory.UNKNOWN_OR_LIGHT, targets[5].vehicleSizeCategory)
+        assertEquals(ThreatLevel.FAST_APPROACHING, targets[5].threatLevel)
+        assertEquals(VehicleSizeCategory.UNKNOWN_OR_LIGHT, targets[6].vehicleSizeCategory)
+        assertEquals(ThreatLevel.NONE, targets[6].threatLevel)
+        assertEquals(ThreatLevel.NONE, targets[7].threatLevel)
+        assertEquals(ThreatLevel.NONE, targets[8].threatLevel)
+        assertEquals(ThreatLevel.NONE, targets[9].threatLevel)
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testPhantomTrackFilter_suppressesWideLatSnapToZeroAndRecoversOnSmoothCorridorEntry() {
+        val filter = RadarV2PhantomTrackFilter()
+
+        // 1. Verbatim 2026-12-19_085437 tid=96 (40.5 m/s, 140.7 m -> 105.9 m over 860 ms, lat=-25.1 -> 0.0 m)
+        val t96Start = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes("029C602405FF2B0000AF80"))!!
+        val t96Snap = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes("020060240018210000AF80"))!!
+        val f96a = filter.filterScan(t96Start, 10_000L)
+        val f96b = filter.filterScan(t96Snap, 10_860L)
+        assertTrue(f96a.liveDisplayTargets.isEmpty())
+        assertTrue(f96b.liveDisplayTargets.isEmpty())
+        assertEquals(ThreatLevel.NONE, f96b.aggregatorTargets.single().threatLevel)
+
+        // 2. Verbatim 2026-12-19_085437 tid=251 (29.0 m/s, 78.4 m -> 46.8 m over 1,090 ms, lat=-28.2 -> 0.0 m + 4.0x1.75 dims)
+        val t251Start = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes("02C8FB24E686180000C680"))!!
+        val t251Snap = RadarV2PacketDecoder.parseV2ThreatPacket(hexToBytes("025CFB2400A00E1007C680"))!!
+        assertTrue(filter.filterScan(t251Start, 20_000L).liveDisplayTargets.isEmpty())
+        val f251b = filter.filterScan(t251Snap, 21_090L)
+        assertTrue(f251b.liveDisplayTargets.isEmpty())
+        assertEquals(ThreatLevel.NONE, f251b.aggregatorTargets.single().threatLevel)
+
+        // 3. Snap-unmask false recovery guard: -28.0 -> 0.0 -> -7.9 m MUST stay suppressed!
+        val unmask = listOf(RadarTarget(251, 42.0f, 29.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -7.9f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f, vehicleSizeCategory = VehicleSizeCategory.CAR))
+        assertTrue("Snap-unmask -28 -> 0.0 -> -7.9 m MUST NOT recover", filter.filterScan(unmask, 21_250L).liveDisplayTargets.isEmpty())
+
+        // 4. Direct inward teleport guard: -25.0 -> -7.5 -> -7.4 m MUST stay suppressed!
+        val tele0 = listOf(RadarTarget(70, 90.0f, 30.0f, ThreatLevel.NONE, lateralOffsetMeters = -25.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        val tele1 = listOf(RadarTarget(70, 86.0f, 30.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -7.5f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        val tele2 = listOf(RadarTarget(70, 82.0f, 30.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -7.4f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        assertTrue(filter.filterScan(tele0, 30_000L).liveDisplayTargets.isEmpty())
+        assertTrue("Teleport step 1 (-25 -> -7.5 m) MUST stay suppressed", filter.filterScan(tele1, 30_125L).liveDisplayTargets.isEmpty())
+        assertTrue("Teleport step 2 (-7.4 m) MUST stay suppressed", filter.filterScan(tele2, 30_250L).liveDisplayTargets.isEmpty())
+
+        // 5. Smooth inward curve recovery: -16.0 -> -13.0 -> -10.0 -> -7.5 m recovers cleanly
+        val curve = listOf(-16.0f, -13.0f, -10.0f, -7.5f)
+        for ((i, lat) in curve.withIndex()) {
+            val t = listOf(RadarTarget(71, 80.0f - i * 3.0f, 20.0f, if (i == 0) ThreatLevel.NONE else ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = lat, vehicleWidthMeters = if (i == 0) 0.0f else 1.75f, vehicleLengthMeters = if (i == 0) 0.0f else 4.0f))
+            val res = filter.filterScan(t, 40_000L + i * 125L)
+            if (i < 3) assertTrue("Curve frame $i (lat=$lat) still off-corridor", res.liveDisplayTargets.isEmpty())
+            else assertEquals("Smooth curve entering -7.5 m MUST recover", ThreatLevel.FAST_APPROACHING, res.liveDisplayTargets.single().threatLevel)
+        }
+
+        // 6. Genuine in-corridor fast car (lat=-2.0 m, len=0, wid=0) alerts on Frame 0
+        val fastReal = listOf(RadarTarget(72, 120.0f, 25.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -2.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        assertEquals(ThreatLevel.FAST_APPROACHING, filter.filterScan(fastReal, 50_000L).liveDisplayTargets.single().threatLevel)
+
+        // 7. LOW(16) in-corridor NEVER latches everInCorridor: subsequent wide-lat -> 0.0 snap still suppresses
+        val lowInLane = listOf(RadarTarget(73, 50.0f, 20.0f, ThreatLevel.NONE, lateralOffsetMeters = -2.0f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        val wideAfterLow = listOf(RadarTarget(73, 47.0f, 25.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = -18.0f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        val snapAfterLow = listOf(RadarTarget(73, 44.0f, 25.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        assertTrue(filter.filterScan(lowInLane, 60_000L).liveDisplayTargets.isEmpty())
+        filter.filterScan(wideAfterLow, 60_125L)
+        assertTrue("LOW frame must NEVER latch everInCorridor", filter.filterScan(snapAfterLow, 60_250L).liveDisplayTargets.isEmpty())
+
+        // 8. Bidirectional closer-range 8-bit tid reuse (135 -> 45 m in 600 ms) resets phantom; 40.5 m/s dropout (0.5-1.0 s) stays suppressed; TTL > 2000 ms resets
+        val pFar = listOf(RadarTarget(80, 140.7f, 40.5f, ThreatLevel.NONE, lateralOffsetMeters = -25.1f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        val pDrop500 = listOf(RadarTarget(80, 120.4f, 40.5f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        val pDrop1000 = listOf(RadarTarget(80, 79.9f, 40.5f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = 0.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        assertTrue(filter.filterScan(pFar, 70_000L).liveDisplayTargets.isEmpty())
+        assertTrue("40.5 m/s phantom across 500 ms dropout stays suppressed", filter.filterScan(pDrop500, 70_500L).liveDisplayTargets.isEmpty())
+        assertTrue("40.5 m/s phantom across 1000 ms dropout stays suppressed", filter.filterScan(pDrop1000, 71_500L).liveDisplayTargets.isEmpty())
+
+        // TTL expiry (> 2000 ms) clears stale phantom state on tid=80
+        val realAfterTtl = listOf(RadarTarget(80, 60.0f, 10.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = 0.0f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        assertEquals(ThreatLevel.APPROACHING, filter.filterScan(realAfterTtl, 73_600L).liveDisplayTargets.single().threatLevel)
+
+        // Closer-range reuse on tid=81: 135 m phantom -> 600 ms later real car at 45 m (delta 90 > max(25, 40)) -> alerts immediately!
+        val pReuse = listOf(RadarTarget(81, 135.0f, 35.0f, ThreatLevel.NONE, lateralOffsetMeters = -24.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        val realCloser = listOf(RadarTarget(81, 45.0f, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f, vehicleWidthMeters = 1.75f, vehicleLengthMeters = 4.0f))
+        assertTrue(filter.filterScan(pReuse, 80_000L).liveDisplayTargets.isEmpty())
+        assertEquals("Closer-range 8-bit tid reuse MUST reset phantom state", ThreatLevel.APPROACHING, filter.filterScan(realCloser, 80_600L).liveDisplayTargets.single().threatLevel)
+
+        // 9. Null & non-finite range/lateral safety (on active suppressed track)
+        val nanRange = listOf(RadarTarget(90, Float.NaN, 12.0f, ThreatLevel.APPROACHING, lateralOffsetMeters = -2.0f))
+        val nanRes = filter.filterScan(nanRange, 90_000L)
+        assertTrue(nanRes.liveDisplayTargets.isEmpty())
+        assertEquals(ThreatLevel.NONE, nanRes.aggregatorTargets.single().threatLevel)
+
+        val supStart = listOf(RadarTarget(91, 90.0f, 29.0f, ThreatLevel.NONE, lateralOffsetMeters = -25.0f, vehicleWidthMeters = 0.0f, vehicleLengthMeters = 0.0f))
+        val nullLatOnSuppressed = listOf(RadarTarget(91, 86.0f, 29.0f, ThreatLevel.FAST_APPROACHING, lateralOffsetMeters = null))
+        assertTrue(filter.filterScan(supStart, 90_100L).liveDisplayTargets.isEmpty())
+        assertTrue("Null lateral on suppressed track must stay suppressed", filter.filterScan(nullLatOnSuppressed, 90_225L).liveDisplayTargets.isEmpty())
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261217_suppressesPhantomTid62AndPreservesRealVehicles() {
+        val stream = javaClass.classLoader!!.getResourceAsStream("fixtures/att10651_2026_12_17_radar_v2_raw.csv")
+        assertNotNull("Compact 2026-12-17 V2 replay fixture must exist", stream)
+
+        val reassembler = RadarV2ScanReassembler()
+        val phantomFilter = RadarV2PhantomTrackFilter()
+        var simTimeMs = 1_000L
+        val aggregator = RadarWindowAggregator(clock = { simTimeMs }, turnStateProvider = { RiderTurnSnapshot() })
+
+        val liveCounts = HashMap<Int, Int>()
+        val fastCounts = HashMap<Int, Int>()
+        val decodedSizes = HashMap<Int, MutableSet<VehicleSizeCategory>>()
+        var tid169Clearance: Double? = null
+
+        stream!!.bufferedReader().useLines { lines ->
+            for (line in lines.drop(1)) {
+                if (line.isBlank()) continue
+                val parts = line.split(',')
+                simTimeMs = 1_000L + parts[0].toLong()
+                val decoded = RadarV2PacketDecoder.decodeV2Packet(hexToBytes(parts[2])) ?: continue
+                for (t in decoded.targets) {
+                    decodedSizes.getOrPut(t.targetId) { mutableSetOf() }.add(t.vehicleSizeCategory)
+                }
+                val reassembled = reassembler.onDecodedFrame(decoded, simTimeMs)
+                for (scan in reassembled.completedScans) {
+                    val filtered = phantomFilter.filterScan(scan, simTimeMs)
+                    for (t in filtered.liveDisplayTargets) {
+                        liveCounts[t.targetId] = (liveCounts[t.targetId] ?: 0) + 1
+                        if (t.threatLevel == ThreatLevel.FAST_APPROACHING) {
+                            fastCounts[t.targetId] = (fastCounts[t.targetId] ?: 0) + 1
+                        }
+                    }
+                    aggregator.onTargetsUpdated(filtered.aggregatorTargets, simTimeMs)
+                    val snap = aggregator.sampleAndResetWindow(simTimeMs)
+                    if (snap.passingDistanceMeters != null && tid169Clearance == null) {
+                        tid169Clearance = snap.passingDistanceMeters
+                    }
+                }
+            }
+        }
+        simTimeMs += 2_000L
+        aggregator.sampleAndResetWindow(simTimeMs)
+
+        // Phantom tid=62: 0 live frames, 0 FAST_APPROACHING, never TRUCK_OR_BUS
+        assertEquals("Phantom tid=62 MUST have 0 live overlay frames", 0, liveCounts[62] ?: 0)
+        assertEquals("Phantom tid=62 MUST have 0 FAST_APPROACHING frames", 0, fastCounts[62] ?: 0)
+        assertFalse("Phantom tid=62 MUST NEVER classify as TRUCK_OR_BUS", VehicleSizeCategory.TRUCK_OR_BUS in (decodedSizes[62] ?: emptySet()))
+
+        // Real vehicles preserved
+        assertTrue("Real passing car tid=169 must have live detection", (liveCounts[169] ?: 0) >= 60)
+        assertTrue("Real car tid=209 must preserve in-corridor live detection", (liveCounts[209] ?: 0) >= 150)
+        assertEquals("Diverging LOW(16) exit of tid=209 must emit 0 FAST_APPROACHING frames", 0, fastCounts[209] ?: 0)
+        assertTrue("Real car tid=216 must preserve in-corridor live detection", (liveCounts[216] ?: 0) >= 250)
+        assertTrue("Real car tid=85 must preserve live detection", (liveCounts[85] ?: 0) >= 15)
+        assertTrue("Real car tid=109 must preserve live detection", (liveCounts[109] ?: 0) >= 10)
+        assertEquals("Light 2.0x1.0 m tid=233 must decode strictly as UNKNOWN_OR_LIGHT", setOf(VehicleSizeCategory.UNKNOWN_OR_LIGHT), decodedSizes[233])
+        assertEquals("Real passing car tid=169 must count cleanly without phantom tid=62", 1, aggregator.getVehicleCount())
+        assertEquals("No large vehicles in 2026-12-17 ride", 0, aggregator.getLargeVehicleCount())
+        assertEquals(3.6, tid169Clearance!!, 0.1)
     }
 }

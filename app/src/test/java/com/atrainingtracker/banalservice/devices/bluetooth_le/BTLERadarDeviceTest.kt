@@ -3195,9 +3195,9 @@ class BTLERadarDeviceTest {
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             assertEquals(listOf(99), RadarStateRepository.getState().targets.map { it.targetId })
 
-            // 2. Deliver 00 B4 ([250, 251]): buffers pending scan, arms 80 ms timeout, leaves live overlay intact
+            // 2. Deliver 00 C4 ([250, 251], both 0x1A NORMAL_STABLE): buffers pending scan, arms 80 ms timeout, leaves live overlay intact
             nowMs += 125L
-            every { mockV2Char.value } returns hex("00B4FA1AED67031007F880FB109CFF0D1007FA80")
+            every { mockV2Char.value } returns hex("00C4FA1AEA17031007F780FB1AAAE70D1007FA80")
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             assertTrue(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
             assertEquals(
@@ -3214,25 +3214,35 @@ class BTLERadarDeviceTest {
 
             // 3. Interleaved 6-byte status frame MUST NOT disturb pending continuation buffer
             nowMs += 1L
-            every { mockV2Char.value } returns hex("06B40500001D")
+            every { mockV2Char.value } returns hex("06C40500001D")
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             assertTrue("6-byte status frame must preserve pending 0x00 fragment", radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
 
-            // 4. Matching 02 B4 ([10]) emits ONE atomic [250, 251, 10] scan to overlay, stabilizer & aggregator
+            // 4. Matching 02 C4 ([10]) emits ONE atomic [250, 251, 10] scan to overlay, stabilizer & aggregator
             nowMs += 1L
-            every { mockV2Char.value } returns hex("02B40A1AEDAF280000F380")
+            every { mockV2Char.value } returns hex("02C40A1AED67280000F380")
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             assertFalse(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
             assertEquals(listOf(250, 251, 10), RadarStateRepository.getState().targets.map { it.targetId })
             assertEquals(ThreatLevel.APPROACHING, RadarStateRepository.getState().overallThreatLevel)
             assertEquals(3, radarDevice.windowAggregatorForTesting.sampleAndResetWindow(nowMs).threatCount)
 
-            // 5. Verify RadarRawTelemetryRecorder logged both 00 B4 and 02 B4 verbatim with decoded targets
+            // 4b. 00 B4 where tid=251 carries byte[1]=0x10 (LOW) suppresses tid=251 from live overlay while keeping [250, 10] active
+            nowMs += 125L
+            every { mockV2Char.value } returns hex("00B4FA1AED67031007F880FB109CFF0D1007FA80")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            nowMs += 1L
+            every { mockV2Char.value } returns hex("02B40A1AEDAF280000F380")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertEquals(listOf(250, 10), RadarStateRepository.getState().targets.map { it.targetId })
+
+            // 5. Verify RadarRawTelemetryRecorder logged 00 C4, 02 C4, and 00 B4 verbatim pre-filter
             RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
             recorder.stopBlocking(5_000L)
             val lines = java.util.zip.GZIPInputStream(targetFile.inputStream()).bufferedReader().readLines()
-            assertTrue("Raw CSV must contain verbatim 00B4 continuation payload", lines.any { it.contains("00B4FA1AED67031007F880FB109CFF0D1007FA80") })
-            assertTrue("Raw CSV must contain verbatim 02B4 final payload", lines.any { it.contains("02B40A1AEDAF280000F380") })
+            assertTrue("Raw CSV must contain verbatim 00C4 continuation payload", lines.any { it.contains("00C4FA1AEA17031007F780FB1AAAE70D1007FA80") })
+            assertTrue("Raw CSV must contain verbatim 02C4 final payload", lines.any { it.contains("02C40A1AED67280000F380") })
+            assertTrue("Raw CSV must contain verbatim 00B4 LOW payload", lines.any { it.contains("00B4FA1AED67031007F880FB109CFF0D1007FA80") })
         } finally {
             RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
             RadarRawTelemetryRecorder.resetClockProvidersForTest()
@@ -3253,8 +3263,8 @@ class BTLERadarDeviceTest {
         radarDevice.setBluetoothGattForTesting(mockGatt)
         radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
 
-        // 1. Buffer 00 B4 ([250, 251]) with dropped 02 B4 -> early timer at +40 ms does NOT flush
-        every { mockV2Char.value } returns hex("00B4FA1AED67031007F880FB109CFF0D1007FA80")
+        // 1. Buffer 00 C4 ([250, 251], both 0x1A NORMAL_STABLE) with dropped 02 C4 -> early timer at +40 ms does NOT flush
+        every { mockV2Char.value } returns hex("00C4FA1AEA17031007F780FB1AAAE70D1007FA80")
         radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
         assertTrue(radarDevice.v2ScanReassemblerForTesting.hasPendingFragment())
 
@@ -3355,9 +3365,16 @@ class BTLERadarDeviceTest {
             radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
             val threatVal = (radarDevice.getSensor(SensorType.RADAR_THREAT_COUNT).value as? Int) ?: 0
             if (threatVal > peakThreatSensor) peakThreatSensor = threatVal
-            if (idx >= 1) {
+            if (idx == 1) {
+                // seq=993/994: tid=251 carries byte[1]=0x10 (LOW) on this single frame before promoting to 0x1A on seq=995
                 assertEquals(
-                    "Live overlay at replay step #$idx MUST keep [250, 251, 10] continuously visible with zero blind spot",
+                    "seq=993/994 MUST suppress LOW(16) tid=251 from live overlay while keeping [250, 10]",
+                    listOf(250, 10),
+                    RadarStateRepository.getState().targets.map { it.targetId }
+                )
+            } else if (idx >= 3) {
+                assertEquals(
+                    "Live overlay at replay step #$idx MUST keep [250, 251, 10] continuously visible (incl. post-pass tail)",
                     listOf(250, 251, 10),
                     RadarStateRepository.getState().targets.map { it.targetId }
                 )
@@ -3726,6 +3743,98 @@ class BTLERadarDeviceTest {
         } finally {
             RadarLightController.onWorkoutStopped(workoutCtx)
             SmartBrakeLightDetector.imuHandlerFactory = prevHandlerFactory
+        }
+    }
+
+    @Test
+    @Tst("TST-CON-030.3")
+    fun testRide20261217And20261219Phantoms_suppressedFromOverlayAlertsAndExtrema() {
+        fun hex(s: String): ByteArray = ByteArray(s.length / 2) { i -> s.substring(i * 2, i * 2 + 2).toInt(16).toByte() }
+        var nowMs = 50_000L
+        every { android.os.SystemClock.elapsedRealtime() } answers { nowMs }
+        val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+        val mockV2Char = mockk<BluetoothGattCharacteristic>(relaxed = true)
+        every { mockV2Char.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2
+        radarDevice.setBluetoothGattForTesting(mockGatt)
+        radarDevice.setStateForTesting(MyBTLEDevice.State.CONNECTED_WITH_SERVICE)
+        radarDevice.setPauseStateSupplierForTesting { false }
+
+        val tempDir = java.nio.file.Files.createTempDirectory("att10651_raw").toFile()
+        val targetFile = java.io.File(tempDir, "2026-12-19_090000.radar_raw.csv.gz")
+        val recorder = RadarRawTelemetryRecorder(
+            targetFile = targetFile,
+            metadata = RadarRawMetadata(appVersion = "5.0.0", sportId = 1L, sessionStartTimeMs = 1000L),
+            fileBaseName = "2026-12-19_090000"
+        )
+        try {
+            RadarRawTelemetryRecorder.elapsedRealtimeNanosProvider = { nowMs * 1_000_000L }
+            RadarRawTelemetryRecorder.wallClockMsProvider = { 1_760_000_000_000L + nowMs }
+            recorder.start()
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(recorder)
+
+            // 1. Verbatim 2026-12-17 tid=62 phantom alongside real tid=216 (0xD8): tid=216 stays live, tid=62 stays completely suppressed
+            val tid62Frames = listOf(
+                "02F8D81A558F181007FD803E24146F170000B280",
+                "022CD81A6377181007FD803E2425BF130000B380",
+                "023CD81A6877181007FD803E103597120000B680",
+                "027CD81A903F181007FE803E1073EF0D1007B680",
+                "02ECD81AC3A7171007FD803E1000D0031007B680",
+                "0210D81AC657171007FD803E100030FF1007B680"
+            )
+            for (h in tid62Frames) {
+                every { mockV2Char.value } returns hex(h)
+                radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+                val state = RadarStateRepository.getState()
+                assertEquals("Only real tid=216 should render on overlay, never phantom tid=62", listOf(216), state.targets.map { it.targetId })
+                assertEquals(ThreatLevel.APPROACHING, state.overallThreatLevel)
+                nowMs += 150L
+            }
+
+            // Clear scene & advance past window
+            nowMs += 2_500L
+            every { mockV2Char.value } returns byteArrayOf(0x02, 0x00)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+
+            // 2. Verbatim 2026-12-19_085437 tid=96 (40.5 m/s, 140.7 -> 105.9 m in 860 ms) & tid=251 (29.0 m/s, 78.4 -> 46.8 m in 1,090 ms)
+            val dec19Phantoms = listOf(
+                150L to "029C602405FF2B0000AF80",   // tid=96 start (140.7 m, lat=-25.1 m, 40.5 m/s)
+                860L to "020060240018210000AF80",   // tid=96 snap  (105.9 m, lat=0.0 m,   40.5 m/s, byte[1]=0x24)
+                250L to "02C8FB24E686180000C680",   // tid=251 start (78.4 m, lat=-28.2 m, 29.0 m/s)
+                1_090L to "025CFB2400A00E1007C680"  // tid=251 snap  (46.8 m, lat=0.0 m,   29.0 m/s, 4.0x1.75 m, byte[1]=0x24)
+            )
+            for ((dtMs, h) in dec19Phantoms) {
+                nowMs += dtMs
+                every { mockV2Char.value } returns hex(h)
+                radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+                val state = RadarStateRepository.getState()
+                assertTrue("2026-12-19 snap-to-zero phantom ($h) must produce 0 live overlay targets", state.targets.isEmpty())
+                assertEquals(ThreatLevel.NONE, state.overallThreatLevel)
+            }
+            nowMs += 1_100L
+            every { mockV2Char.value } returns byteArrayOf(0x02, 0x00)
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertEquals("Phantom bursts MUST NOT pollute RADAR_APPROACH_SPEED_mps", 0.0, (radarDevice.getSensor(SensorType.RADAR_APPROACH_SPEED_mps).value as Double), 0.001)
+            assertEquals(0, radarDevice.windowAggregatorForTesting.getVehicleCount())
+            assertEquals(0, radarDevice.windowAggregatorForTesting.getLargeVehicleCount())
+
+            // 3. Verify pre-filter verbatim RadarRawTelemetryRecorder logging preserved all wire frames
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            recorder.stopBlocking(5_000L)
+            val lines = java.util.zip.GZIPInputStream(targetFile.inputStream()).bufferedReader().readLines()
+            assertTrue(lines.any { it.contains("02F8D81A558F181007FD803E24146F170000B280") })
+            assertTrue(lines.any { it.contains("025CFB2400A00E1007C680") })
+
+            // 4. Lifecycle reset (onAccumulatorsReset) clears phantom filter state
+            radarDevice.onAccumulatorsResetForTesting()
+            nowMs += 100L
+            every { mockV2Char.value } returns hex("025CFB2400A00E1007C680")
+            radarDevice.measurementCharacteristicUpdateForTesting(mockGatt, mockV2Char)
+            assertEquals("After accumulator reset, clean fresh in-corridor 0x24 frame is no longer poisoned by prior session", listOf(251), RadarStateRepository.getState().targets.map { it.targetId })
+        } finally {
+            RadarRawTelemetryRecorder.setActiveRecorderForTest(null)
+            RadarRawTelemetryRecorder.resetClockProvidersForTest()
+            recorder.stopBlocking(1_000L)
+            tempDir.deleteRecursively()
         }
     }
 }
