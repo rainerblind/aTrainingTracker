@@ -563,6 +563,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
         final boolean wasPending;
         boolean lightSupported, isLegacyLightOnly, curStvzo, curHasHardwareBrake;
         long expectedEpoch;
+        final String loggedModel;
         synchronized (mLightRegistrationLock) {
             if (mIsShutDown || mDisconnectedSinceConfigure
                     || (sourceGatt != null && mActiveRegistrationGatt != null && sourceGatt != mActiveRegistrationGatt)
@@ -571,12 +572,16 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
             wasPending = mAwaitingModelNumberForRegistration;
             mAwaitingModelNumberForRegistration = false;
             if (model != null) mModelNumber = model;
+            loggedModel = mModelNumber;
             mIsStvzo = curStvzo = isStvzo;
-            mHasHardwareBrakeSensor = curHasHardwareBrake = hasHardwareBrake;
-            lightSupported = mIsLightControlSupported;
             isLegacyLightOnly = (mRadarControlWriteChar == null);
+            curHasHardwareBrake = hasHardwareBrake || !isLegacyLightOnly;
+            mHasHardwareBrakeSensor = curHasHardwareBrake;
+            lightSupported = mIsLightControlSupported;
             expectedEpoch = ++mLightRegistrationEpoch;
         }
+        Log.i(TAG, "DIS 0x2A24 Model Number='" + loggedModel + "' during radar light registration (stvzo="
+                + curStvzo + ", brake=" + curHasHardwareBrake + ", control6a4e2f11=" + !isLegacyLightOnly + ")");
         if (curStvzo) mSystemSettingsSession.clearDesiredForStvzo();
         RadarHardwareCapabilityStore.record(mContext, mAddress, !isLegacyLightOnly, curStvzo);
         final RadarLightMode preRegisterMode = RadarLightController.getCurrentMode().getValue();

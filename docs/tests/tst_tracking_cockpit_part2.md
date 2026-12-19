@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 2 of 3)
 
 **Document ID**: `DOC-TST-TRK-P2`  
-**Version**: 1.0.284  
+**Version**: 1.0.286  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -25,7 +25,6 @@
   • Compose `RadarSettingsSection` via Robolectric `createComposeRule()` and verify `RadarSimulatorScenarioDropdown` and simulator controls do not exist while preserved settings (`radar_strava_summary_title`) remain visible, and verify all obsolete `radar_simulator_*` / `radar_scenario_*` string keys are absent across all 9 `strings_radar.xml` locales.
   3. *Clean-Room Targeted Test Suite Execution (`TST-CON-029`)*:
   • Execute targeted radar, settings, and `TranslationParityTest` suites asserting 100% pass rate with zero regressions to physical BLE/ANT+ radar & light control.
-
 
 ### TST-TRK-062: **Live Rearview Radar Vertical Edge Overlay & Gesture Pass-Through Test Suite** [Verified]
 - **Requirement(s)**: `REQ-TRK-062` (`REQ-TRK-062.1`..`REQ-TRK-062.6`)
@@ -229,8 +228,8 @@
 
 ### TST-CON-035: **Smartphone IMU/GPS Deceleration Brake-Light Trigger Test Suite** [Verified]
 - **Requirement(s)**: `REQ-CON-035` (`REQ-CON-035.1`..`REQ-CON-035.7`)
-- **Component**: `SmartBrakeLightDetector.kt`, `RadarLightController.kt`, `RadarLightMode.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
-- **Jira**: `ATT-5121`
+- **Component**: `BTLERadarDevice.java`, `SmartBrakeLightDetector.kt`, `RadarLightController.kt`, `RadarLightMode.kt`, `TuningPreferencesDataStore.kt`, `RadarSettingsSection.kt`, `strings_radar.xml`
+- **Jira**: `ATT-5121`, `ATT-10716`
 - **Test Description**:
   1. *Deceleration Detection & Duration Gating Tests (`TST-CON-035.1`, `SmartBrakeLightDetectorTest.kt`)*:
   • Verify that sustained deceleration $a \le -2.0\text{ m/s}^2$ for $\ge 250\text{ ms}$ with speed $v \ge 2.5\text{ m/s}$ and speed derivative $dv/dt \le 0$ triggers a Brake Event.
@@ -246,9 +245,8 @@
   4. *StVZO & Night Anti-Glare Mode Clamping Tests (`TST-CON-035.4`, `RadarLightControllerTest.kt`)*:
   • Verify that when `isStvzo == true`, brake mode is strictly clamped to `RadarLightMode.SOLID` and never emits `DAY_FLASH`.
   • Verify that in dark/night/tunnel environments or when pre-brake mode is night/peloton, brake mode is strictly clamped to `RadarLightMode.SOLID` (25 lm), never emitting `DAY_FLASH` (100 lm).
-  5. *RearVue 820 Hardware Auto-Bypass Tests (`TST-CON-035.5`, `RadarLightControllerTest.kt`)*:
-  • Verify that connecting a RearVue 820 device (`010-03180-00`/`010-03180-10`) automatically sets brake light auto-bypass to active.
-  • Verify that hardware auto-bypass remains active across workout stop and sequential workout start while the device remains connected, preventing IMU sensor listener registration (`ATT-7514`).
+  5. *RearVue 820 Hardware Auto-Bypass Tests (`TST-CON-035.5`, `BTLERadarDeviceTest.kt`, `RadarLightControllerTest.kt`)*:
+  • Verify that connecting a RearVue 820 (`6a4e2f11` `mRadarControlWriteChar != null` regardless of absent/`null`/numeric/`"RearVue8"` DIS `0x2A24`, late post-timeout DIS arrival, or disconnect/reconnect, OR `isRearVue820Model()` matching `"010-03180"` or case-insensitive `"REARVUE"`) sets `hasHardwareBrakeSensor = true` & `isAutoBypassed = true`, logs DIS `0x2A24` at `Log.i` without MAC, prevents `SmartBrakeLightDetector` `SensorManager` listener registration (including across workout stop/start), and preserves `hasHardwareBrakeSensor = false` + active `SmartBrakeLightDetector` on legacy `6a4e3202`-only `RTL515`/`RTL516` units.
   6. *Settings & 9-Language Localization Parity Tests (`TST-CON-035.6`, `TranslationParityTest.kt`)*:
   • Verify `radarBrakeLightEnabled` DataStore persistence, default value, and UI toggle in `RadarSettingsSection.kt`.
   • Verify 100% key parity and format specifiers across all 9 locales in `strings_radar.xml`.
@@ -1104,8 +1102,6 @@
   5. *Tier 1 Targeted Unit & Contract Verification (`TST-TRK-079.5`)*:
      • Run targeted Gradle suite (`TuningPreferences*`, `TrackingViewModel*`, `TrackingTabs*`) asserting 100% pass rate.
 
-
-
 ### TST-TRK-080: **Mid-Workout Telemetry, Live Map Track & Sparkline Rehydration Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
 - **Tickets**: `ATT-7877`, `ATT-9816`
@@ -1944,7 +1940,7 @@
 
 ---
 
-### TST-CON-055: **Radar Quick-Switch Modal Callback Forwarding & StVZO-Safe Deferred BLE GATT Registration Verification (`ATT-8123`)** [Verified]
+### TST-CON-055: **Radar Quick-Switch Modal Callback Forwarding & StVZO-Safe Deferred BLE GATT Registration Verification (`ATT-8123`, `ATT-10716`)** [Verified]
 - **Target Release**: `V5.0.0`
 - **Requirement(s)**: `REQ-CON-055` (`REQ-CON-055.1`–`REQ-CON-055.4`)
 - **Component**: `RadarLightQuickSwitchSheet.kt`, `BTLERadarDevice.java`, `RadarLightQuickSwitchSheetTest.kt`, `BTLERadarDeviceTest.kt`, `RadarLightModeGridTest.kt`
@@ -1959,10 +1955,10 @@
   2. *Deferred StVZO GATT Registration & Initial Mode Clamping (`TST-CON-055.2`, `BTLERadarDeviceTest.kt`)*:
      • With active `DAY_FLASH` and `UUID_CHARACTERISTIC_MODEL_NUMBER` exposed: assert `configureServices` neither registers with `RadarLightController` nor enqueues a light write before model-number completion; deliver `"Garmin Varia RTL516"` (legacy) and `"010-03180-10"` (RearVue 820) and assert single registration with `isStvzo == true` (plus `hasHardwareBrakeSensor == true` on RearVue) and clamped `SOLID` command (never `DAY_FLASH`).
   3. *Absent-DIS, Read-Error & Timeout Fallbacks (`TST-CON-055.3`, `BTLERadarDeviceTest.kt`)*:
-     • Verify absent DIS/Model-Number registers immediately preserving FIFO CCCD-before-write order; verify `null`/empty read and `MODEL_NUMBER_READ_TIMEOUT_MS` (`3000L`) timeout each trigger exactly one idempotent `(false, false)` fallback registration + active mode dispatch, and late StVZO read self-heals `DAY_FLASH` to `SOLID`.
+     • Verify absent DIS/Model-Number registers immediately preserving FIFO CCCD-before-write order; verify `null`/empty read and `MODEL_NUMBER_READ_TIMEOUT_MS` (`3000L`) timeout each trigger exactly one idempotent `(false, mRadarControlWriteChar != null)` fallback registration + active mode dispatch, and late StVZO read self-heals `DAY_FLASH` to `SOLID`.
   4. *Disconnect/Shutdown Race Isolation & Architecture Contracts (`TST-CON-055.4`, `BTLERadarDeviceTest.kt`, `RadarLightModeGridTest.kt`, `RadarLightControllerTest.kt`, `ArchitectureConformanceContractTest.kt`, `JavaCoreMigrationStrategyContractTest.kt`)*:
      • Verify `disconnectFromGatt()` / `shutDown()` clears `mIsStvzo`/`mModelNumber`, drops late model-number updates or fallback timers without re-registering, and prevents clamped post-disconnect `setLightMode()` races from resurrecting `SOLID` in `RadarLightController`/`RadarStateRepository`; verify `BTLERadarDevice.java <= 1,500` LoC.
-- **Verification Evidence**: Verified (`ATT-8123` Bounce 1, Gate 3 `ATT-9606` PASSED; `141/141` targeted unit/Compose/contract tests PASS across 8 suites via `./gradlew :app:testDebugUnitTest --rerun`, `0` fail, `0` err, `0` skip, `0` new compiler warnings; `BTLERadarDevice.java` `1,467/1,500` LoC; Light/Dark Compose preview + live `emulator-5554` boot smoke `CRASH_LOGCAT_CLEAN` visually inspected per `Rule 8.5`; `auto_gate.py` SHA-256 evidence bundle at `docs/engineering/test_evidence/tickets/ATT-8123/manifest.json`).
+- **Verification Evidence**: Verified (`ATT-8123` Bounce 1, Gate 3 `ATT-9606` PASSED; `ATT-10716` `154/154` Tier-1 targeted PASS across 4 suites: `BTLERadarDeviceTest 85/85`, `RadarLightControllerTest 50/50`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; `BTLERadarDevice.java 1,473/1,500` LoC; `auto_gate.py` SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10716/manifest.json`).
 
 ### TST-TRK-094: **TrackerService Shutdown Dedup, Type-Safe Lap Extraction, PostWorkoutFinalizer, TrainingApplication Teardown & Parameterized Strava Sync Verification Suite** [Verified]
 - **Target Release**: `V5.0.0`
@@ -3998,3 +3994,5 @@
 | `1.0.282` | 2026-12-18 | Lane 1 Author (`ATT-10628`, `--as agent1`) | `ATT-10628` | Promoted `TST-CON-030.3` (symmetric with `REQ-CON-030` `v1.0.153`, `3,998/4,000` lines) to `[Verified]` (`130/130` Tier-1 targeted & contract PASS across `8` suites incl. `BTLERadarDeviceTest 82/82`, `RadarV2PacketDecoderTest 6/6`, `RadarV2ScanReassemblerTest 3/3`, `RadarWindowAggregatorTest 14/14`, `RadarLateralStabilizerTest 3/3`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`, `InterfaceSignatureDriftContractTest 3/3`; `:app:detekt` `0` issues; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10628/`; `N/A - 0 string changes`). |
 | `1.0.283` | 2026-12-18 | Lane 1 Author (`ATT-10647`, `--as agent1`) | `ATT-10647` | Refined & promoted `TST-TRK-063.2` to `[Verified]` (symmetric with `REQ-TRK-063` `v1.0.155`, `3,999/4,000` lines in-place) with verbatim `@Tst("TST-TRK-063.2")` AOSP `MODE_STATIC` stateful lifecycle tests (`78/78` Tier-1 targeted & contract PASS across `4` suites: `RadarAudioSynthesizerTest 8/8`, `BikeBellAudioSynthesizerTest 15/15`, `RadarAlertManagerTest 39/39`, `ArchitectureConformanceContractTest 16/16`; `:app:detekt` `0` issues; live `emulator-5554` AOSP `AudioFlinger` `7/7` static tracks + 2x warm bell replay + 2x radar preview, `0` warnings/crashes; SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10647/`; `N/A - 0 string changes`). |
 | `1.0.284` | 2026-12-18 | Lane 1 Author (`ATT-10710`, `--as agent1`) | `ATT-10710` | Refined & promoted `TST-CON-031` (`.2`, `.6`) to `[Verified]` (symmetric with `REQ-CON-031` `v1.0.157`, `4,000/4,000` lines in-place) for persistent `07 01 <1..5>` RearVue 820 mode commands, `6a4e2f14` `data[1]` slot decoding (`0..4`, `01 04 FF 01 -> OFF`), full `Log.i` diagnostics, and simulator parity (`174/174` Tier-1 targeted PASS, `87/87` Python PASS, `:app:detekt` `0`, `:app:pmdMain` `0`, SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10710/`; `N/A - 0 string changes`). |
+| `1.0.285` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Amended `TST-CON-035.5` & `TST-CON-055.3` (`[Planned]`, symmetric with `REQ-CON-035` `v1.0.158` & `REQ-CON-055` `v1.0.35`, `<= 4,000` lines): added `@Tst("TST-CON-035.5")` coverage in `BTLERadarDeviceTest` & `RadarLightControllerTest` for `6a4e2f11` auto-bypass across absent/`null`/numeric/`"RearVue8"`/timeout/late DIS `0x2A24` & reconnect, MAC-free DIS `Log.i`, `"REARVUE"` case-insensitive matching, and legacy `6a4e3202` preservation (`N/A - 0 string changes`). |
+| `1.0.286` | 2026-12-19 | Lane 1 Author (`ATT-10716`, `--as agent1`) | `ATT-10716` | Promoted `TST-CON-035` & `TST-CON-055` (symmetric with `REQ-CON-035` `v1.0.159` & `REQ-CON-055` `v1.0.36`, `<= 4,000` lines) to `[Verified]` with `154/154` Tier-1 targeted & contract PASS (`BTLERadarDeviceTest 85/85`, `RadarLightControllerTest 50/50`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`), SWE.3 `my_btle_device.md` (`v1.0.50`), and SHA-256 bundle `docs/engineering/test_evidence/tickets/ATT-10716/` (`N/A - 0 string changes`). |

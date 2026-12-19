@@ -27,6 +27,8 @@ import android.bluetooth.BluetoothManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.hardware.Sensor
+import android.hardware.SensorManager
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -46,6 +48,7 @@ import com.atrainingtracker.banalservice.devices.radar.RadarState
 import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator
+import com.atrainingtracker.banalservice.devices.radar.SmartBrakeLightDetector
 import com.atrainingtracker.banalservice.devices.radar.ThreatLevel
 import com.atrainingtracker.banalservice.devices.radar.VehicleSizeCategory
 import com.atrainingtracker.banalservice.devices.raw.RadarRawMetadata
@@ -3603,5 +3606,126 @@ class BTLERadarDeviceTest {
         radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockLegacyChar)
         assertEquals("Legacy 6a4e3202 unsolicited SOLID while manual OFF must be suppressed", RadarLightMode.OFF, RadarLightController.currentMode.value)
         assertEquals(RadarLightMode.OFF, radarDevice.confirmedLightModeForTesting)
+    }
+
+    @Test
+    @Tst("TST-CON-035.5")
+    fun testRearVue820Gsms6a4e2f11_bypassesSmartBrakeLightAcrossDisVariantsTimeoutAndReconnect_tstCon035_5() {
+        val mockSensorManager = mockk<SensorManager>(relaxed = true)
+        val mockLinAcc = mockk<Sensor>(relaxed = true)
+        val mockGravity = mockk<Sensor>(relaxed = true)
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any<android.hardware.SensorEventListener>(), any<Sensor>(), any<Int>()) } returns true
+        every { mockSensorManager.registerListener(any<android.hardware.SensorEventListener>(), any<Sensor>(), any<Int>(), any<Handler>()) } returns true
+
+        val workoutCtx = mockk<Context>(relaxed = true)
+        every { workoutCtx.applicationContext } returns workoutCtx
+        every { workoutCtx.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorManager
+
+        val prevHandlerFactory = SmartBrakeLightDetector.imuHandlerFactory
+        SmartBrakeLightDetector.imuHandlerFactory = { null to null }
+        try {
+            SmartBrakeLightDetector.isEnabled = true
+            RadarLightController.onWorkoutStarted(workoutCtx, isCycling = true)
+
+            val mockGatt = mockk<BluetoothGatt>(relaxed = true)
+            val mockRadarService = mockk<BluetoothGattService>(relaxed = true)
+            val mockDisService = mockk<BluetoothGattService>(relaxed = true)
+            val mockModelChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val mockControlService = mockk<BluetoothGattService>(relaxed = true)
+            val mockWriteChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            val mockNotifyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR) } returns mockRadarService
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_BATTERY) } returns null
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns mockDisService
+            every { mockDisService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER) } returns mockModelChar
+            every { mockModelChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_MODEL_NUMBER
+            every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V2) } returns null
+            every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_V1) } returns null
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns mockControlService
+            every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_WRITE) } returns mockWriteChar
+            every { mockControlService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_CONTROL_NOTIFY) } returns mockNotifyChar
+            every { mockWriteChar.properties } returns (BluetoothGattCharacteristic.PROPERTY_WRITE or BluetoothGattCharacteristic.PROPERTY_INDICATE)
+            every { mockNotifyChar.properties } returns BluetoothGattCharacteristic.PROPERTY_NOTIFY
+
+            // 1. RearVue 820 (6a4e2f11) with DIS 0x2A24 = "RearVue8" -> bypassed, MAC-free Log.i
+            every { mockModelChar.getStringValue(0) } returns "RearVue8"
+            radarDevice.configureServices(mockGatt)
+            radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+            assertTrue(RadarLightController.hasHardwareBrakeSensor.value)
+            assertTrue(RadarLightController.isAutoBypassed.value)
+            assertTrue(SmartBrakeLightDetector.isAutoBypassed)
+            assertFalse(SmartBrakeLightDetector.isListening)
+            verify(atLeast = 1) {
+                Log.i(
+                    "BTLERadarDevice",
+                    match<String> {
+                        it.contains("DIS 0x2A24 Model Number='RearVue8'") &&
+                            !it.contains(radarDevice.address)
+                    }
+                )
+            }
+
+            // 2. Numeric DIS 0x2A24 & null DIS 0x2A24 with 6a4e2f11 still bypass software brake light
+            for (modelStr in listOf("000123", null)) {
+                radarDevice.disconnectFromGatt()
+                every { mockModelChar.getStringValue(0) } returns modelStr
+                every { mockModelChar.value } returns modelStr?.toByteArray()
+                radarDevice.configureServices(mockGatt)
+                radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+                assertTrue("6a4e2f11 with model=$modelStr must set hasHardwareBrakeSensor=true", RadarLightController.hasHardwareBrakeSensor.value)
+                assertTrue("6a4e2f11 with model=$modelStr must set isAutoBypassed=true", RadarLightController.isAutoBypassed.value)
+                assertFalse(SmartBrakeLightDetector.isListening)
+            }
+
+            // 3. Absent DIS service + Reconnect path behave identically
+            radarDevice.disconnectFromGatt()
+            assertFalse(RadarLightController.isAutoBypassed.value)
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns null
+            radarDevice.configureServices(mockGatt)
+            assertTrue("Absent DIS with 6a4e2f11 must set hasHardwareBrakeSensor=true", RadarLightController.hasHardwareBrakeSensor.value)
+            assertTrue(RadarLightController.isAutoBypassed.value)
+            assertFalse(SmartBrakeLightDetector.isListening)
+
+            // 4. 3000ms DIS timeout fallback -> immediate brake=true; late StVZO "010-03180-10" preserves brake=true
+            radarDevice.disconnectFromGatt()
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_DEVICE_INFORMATION) } returns mockDisService
+            every { mockModelChar.getStringValue(0) } returns "010-03180-10"
+            radarDevice.configureServices(mockGatt)
+            radarDevice.modelNumberFallbackRunnableForTesting.run()
+            assertTrue("Timeout fallback on 6a4e2f11 must already set hasHardwareBrakeSensor=true", RadarLightController.hasHardwareBrakeSensor.value)
+            assertTrue(RadarLightController.isAutoBypassed.value)
+            assertFalse(SmartBrakeLightDetector.isListening)
+
+            radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+            assertTrue(RadarLightController.isStvzo.value)
+            assertTrue("Late DIS arrival must preserve hasHardwareBrakeSensor=true", RadarLightController.hasHardwareBrakeSensor.value)
+            assertFalse(SmartBrakeLightDetector.isListening)
+            verify(exactly = 0) { mockSensorManager.registerListener(SmartBrakeLightDetector, any<Sensor>(), any<Int>()) }
+            verify(exactly = 0) { mockSensorManager.registerListener(SmartBrakeLightDetector, any<Sensor>(), any<Int>(), any<Handler>()) }
+
+            // 5. Legacy 6a4e3202-only RTL515 / RTL516 must NOT bypass SmartBrakeLightDetector
+            val mockLegacyChar = mockk<BluetoothGattCharacteristic>(relaxed = true)
+            every { mockGatt.getService(BluetoothConstants.UUID_SERVICE_RADAR_CONTROL) } returns null
+            every { mockRadarService.getCharacteristic(BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL) } returns mockLegacyChar
+            every { mockLegacyChar.uuid } returns BluetoothConstants.UUID_CHARACTERISTIC_RADAR_LIGHT_CONTROL
+            every { mockLegacyChar.properties } returns BluetoothGattCharacteristic.PROPERTY_WRITE
+
+            for (legacyModel in listOf("Garmin Varia RTL515", "Garmin Varia RTL516")) {
+                radarDevice.disconnectFromGatt()
+                every { mockModelChar.getStringValue(0) } returns legacyModel
+                radarDevice.configureServices(mockGatt)
+                radarDevice.onOtherCharacteristicUpdateForTesting(mockGatt, mockModelChar)
+                assertFalse("Legacy $legacyModel must keep hasHardwareBrakeSensor=false", RadarLightController.hasHardwareBrakeSensor.value)
+                assertFalse("Legacy $legacyModel must keep isAutoBypassed=false", RadarLightController.isAutoBypassed.value)
+                assertTrue("Legacy $legacyModel must allow SmartBrakeLightDetector to listen", SmartBrakeLightDetector.isListening)
+            }
+            verify(atLeast = 2) { mockSensorManager.registerListener(SmartBrakeLightDetector, any<Sensor>(), any<Int>()) }
+        } finally {
+            RadarLightController.onWorkoutStopped(workoutCtx)
+            SmartBrakeLightDetector.imuHandlerFactory = prevHandlerFactory
+        }
     }
 }

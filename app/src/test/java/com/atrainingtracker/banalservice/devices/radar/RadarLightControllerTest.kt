@@ -26,6 +26,7 @@ import com.atrainingtracker.banalservice.devices.bluetooth_le.BTLERadarDevice
 import com.atrainingtracker.trainingtracker.settings.RadarLightControlMode
 import com.atrainingtracker.trainingtracker.settings.TuningConfig
 import com.atrainingtracker.trainingtracker.settings.TuningPreferencesDataStore
+import com.atrainingtracker.trainingtracker.testing.Tst
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkStatic
@@ -367,15 +368,73 @@ class RadarLightControllerTest {
     }
 
     @Test
+    @Tst("TST-CON-035.5")
     fun testRadarLightController_isRearVue820Model() {
         assertTrue(RadarLightController.isRearVue820Model("010-03180-00"))
         assertTrue(RadarLightController.isRearVue820Model("010-03180-10"))
         assertTrue(RadarLightController.isRearVue820Model("Garmin RearVue 820"))
         assertTrue(RadarLightController.isRearVue820Model("RearVue820"))
+        assertTrue(RadarLightController.isRearVue820Model("RearVue8"))
+        assertTrue(RadarLightController.isRearVue820Model("rearvue"))
         assertFalse(RadarLightController.isRearVue820Model("RTL515"))
         assertFalse(RadarLightController.isRearVue820Model("RTL516"))
         assertFalse(RadarLightController.isRearVue820Model("Gardia R300L"))
         assertFalse(RadarLightController.isRearVue820Model(null))
+    }
+
+    @Test
+    @Tst("TST-CON-035.5")
+    fun testRadarLightController_hardwareBrakeBypassVsLegacyActivation_tstCon035_5() {
+        val mockSensorManager = mockk<SensorManager>(relaxed = true)
+        val mockLinAcc = mockk<Sensor>(relaxed = true)
+        val mockGravity = mockk<Sensor>(relaxed = true)
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_LINEAR_ACCELERATION) } returns mockLinAcc
+        every { mockSensorManager.getDefaultSensor(Sensor.TYPE_GRAVITY) } returns mockGravity
+        every { mockSensorManager.registerListener(any(), any<Sensor>(), any()) } returns true
+
+        val mockContext = mockk<Context>(relaxed = true)
+        every { mockContext.applicationContext } returns mockContext
+        every { mockContext.getSystemService(Context.SENSOR_SERVICE) } returns mockSensorManager
+
+        val prevHandlerFactory = SmartBrakeLightDetector.imuHandlerFactory
+        SmartBrakeLightDetector.imuHandlerFactory = { null to null }
+        try {
+            RadarLightController.onWorkoutStarted(mockContext, isCycling = true)
+
+            val rearVueDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+            every { rearVueDevice.setLightMode(any()) } returns true
+            RadarLightController.registerRadarDevice(
+                rearVueDevice,
+                lightSupported = true,
+                isStvzo = false,
+                hasHardwareBrakeSensor = true
+            )
+            assertTrue(RadarLightController.hasHardwareBrakeSensor.value)
+            assertTrue(RadarLightController.isAutoBypassed.value)
+            assertFalse(SmartBrakeLightDetector.isListening)
+            assertFalse(RadarLightController.triggerBrakeLight(active = true, nowMs = 1000L))
+            verify(exactly = 0) { mockSensorManager.registerListener(SmartBrakeLightDetector, any<Sensor>(), any()) }
+
+            RadarLightController.unregisterRadarDevice(rearVueDevice)
+
+            val legacyDevice = mockk<RadarLightDeviceClient>(relaxed = true)
+            every { legacyDevice.setLightMode(any()) } returns true
+            RadarLightController.registerRadarDevice(
+                legacyDevice,
+                lightSupported = true,
+                isStvzo = false,
+                hasHardwareBrakeSensor = false
+            )
+            assertFalse(RadarLightController.hasHardwareBrakeSensor.value)
+            assertFalse(RadarLightController.isAutoBypassed.value)
+            assertTrue(SmartBrakeLightDetector.isListening)
+            assertTrue(RadarLightController.triggerBrakeLight(active = true, nowMs = 2000L))
+            verify(exactly = 1) { mockSensorManager.registerListener(SmartBrakeLightDetector, mockLinAcc, any()) }
+            verify(exactly = 1) { mockSensorManager.registerListener(SmartBrakeLightDetector, mockGravity, any()) }
+        } finally {
+            RadarLightController.onWorkoutStopped(mockContext)
+            SmartBrakeLightDetector.imuHandlerFactory = prevHandlerFactory
+        }
     }
 
     @Test
