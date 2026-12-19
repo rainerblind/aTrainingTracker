@@ -259,6 +259,7 @@ object PolarOfflineGattCoordinator {
             dispatchToListeners("deviceConnected", { it.matchesInfo(polarDeviceInfo) }) {
                 it.deviceConnected(polarDeviceInfo)
             }
+            PolarOfflineArmingPresenceGate.onPolarDeviceConnected(polarDeviceInfo.address, polarDeviceInfo.deviceId)
         }
 
         @Suppress("DEPRECATION", "OVERRIDE_DEPRECATION")
@@ -1010,6 +1011,7 @@ object PolarOfflineGattCoordinator {
         batteryCache.clearAll()
         synchronized(accLock) { activeAccOwners.clear() }
         synchronized(aliasLock) { deviceAliases.clear() }
+        PolarOfflineArmingPresenceGate.resetForTesting()
         BleScanCoordinator.resetForTesting()
     }
 

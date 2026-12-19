@@ -1,7 +1,7 @@
 # Living Test Specification: Tracking & Live Sensor Cockpit (Part 3 of 3)
 
 **Document ID**: `DOC-TST-TRK-P3`  
-**Version**: 1.0.58  
+**Version**: 1.0.61  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part3`  
 **Prefixes**: `CON`, `FIL`, `FUSION`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Tests**: 18
+**Total Tests**: 19
 
 ---
 
@@ -366,6 +366,21 @@
 
 ---
 
+### TST-CON-081: **Presence-Gated Polar H10 & Verity Sense Offline Arming and Mid-Workout Deferred Arming Verification Suite (`ATT-10717`)** [Verified]
+- **Target Release**: `V5.0.0` | **Jira**: `ATT-10717` | **Priority**: Medium | **Type**: Functional | **Verification Method**: Unit, Integration
+- **Requirement(s)**: `REQ-CON-080` (`REQ-CON-080.1`–`REQ-CON-080.3`)
+- **Component**: `PolarOfflineArmingPresenceGate.kt`, `PolarOfflineGattCoordinator.kt`, `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `BTLEHeartRateDevice.java`
+- **Test Methods (`@Tst("TST-CON-081.*")`)**:
+  - `PolarOfflineArmingPresenceGateTest#absentStrapsAtWorkoutStart_skipPolarSdkConnectWithoutGattContention_tstCon081_1`
+  - `PolarOfflineArmingPresenceGateTest#connectedOrAdvertisingPolarStraps_armCleanlyAtWorkoutStart_tstCon081_2`
+  - `PolarOfflineArmingPresenceGateTest#midWorkoutPolarConnectAndWorkoutStop_singleShotDeferredArmingWithoutLoops_tstCon081_3`
+- **Test Description**:
+  1. *Absent Polar Straps Skip `15 s` Polar SDK Connect (`TST-CON-081.1` — `PolarOfflineArmingPresenceGateTest`)*: With paired offline-enabled Polar H10 and Verity Sense in `Devices.db` (`apiOverride == null`) and neither strap connected nor advertising during the bounded passive presence window (and also when `BleScanCoordinator.subscribe` returns `THROTTLED`/`UNAVAILABLE`), verify `0` calls to `PolarBleApi` factory / `connectToDevice()` / `disconnectFromDevice()` / `pauseGattOperations()`, `isRecordingArmed() == false` on both controllers, `PolarVeritySenseOfflineController.getLastArmingOutcome() == SKIPPED_NOT_PRESENT`, and an ongoing `BleScanCoordinator` paired scan for cycling sensors remains uninterrupted (`stopUnderlyingScanOnMatch == false`).
+  2. *Connected or Advertising Polar Straps Arm Cleanly (`TST-CON-081.2` — `PolarOfflineArmingPresenceGateTest`)*: Verify (a) already-connected (`isDeviceConnected` / `isDeviceConnecting` / `DeviceManager.isReceivingData`) Polar H10 & Verity Sense arm immediately (`0` extra BLE scans), (b) `BleScanCoordinator` `CACHE_HIT` and live `onScanResult` advertisements during the bounded presence window arm both H10 (`SampleType.RR`) and Verity Sense (`PolarDeviceDataType.HR`) cleanly while piggybacking (`STARTED_SHARED`) on an existing paired scan without interrupting sibling bike sensors.
+  3. *Mid-Workout Connection Deferred Arming, Anti-Loop Guard & Stop Cancellation (`TST-CON-081.3` — `PolarOfflineArmingPresenceGateTest`)*: Verify that after an absent workout start, connecting Polar H10 or Verity Sense mid-workout via `PolarOfflineGattCoordinator` (`deviceConnected`) or `BTLEHeartRateDevice` (`configureServices`) arms ONLY the connected strap (leaving an absent sibling strap untouched), that a failed mid-workout PFTP arming attempt does NOT re-trigger on subsequent `BTLEHeartRateDevice` reconnects (preventing infinite `pauseGattOperations()` loops), that already-armed straps ignore duplicate connect callbacks (fringe-flap invariance), that connecting outside an active workout (`READY`/`IDLE`) does not arm, and that `onWorkoutStopped()` immediately aborts in-flight presence waiters and clears per-session state (`Localization Parity: N/A - 0 string changes`).
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -429,3 +444,6 @@
 | `1.0.56` | 2026-12-18 | Lane 1 Author (`ATT-10710`, `--as agent1`) | `ATT-10710` | Gate 3 (`ATT-10727`) Rev 1 alignment on `[Planned]` `TST-CON-078` (`.1`, `.2`, symmetric with `REQ-CON-077` `v1.0.255`): added mid-ride disconnect/reconnect manual-`OFF` persistence & `07 01 05` re-dispatch, cold-start `FIXED_WORKOUT_MODE + OFF` hydration, `RadarLightControlMode.MANUAL` physical button preservation, software brake-light preemption preservation, `6a4e2f11`/`6a4e3202` pending/confirmed gating, and `ANTBikeLightDevice` Page `0x01` `unsolicited` parity (`Localization Parity: N/A - 0 string changes`). |
 | `1.0.57` | 2026-12-18 | Lane 1 Author (`ATT-10710`, `--as agent1`) | `ATT-10710` | Promoted `TST-CON-078` (`.1`–`.5`, symmetric with `REQ-CON-077` `v1.0.256`) to `[Verified]` with `10/10` passing `@Tst("TST-CON-078.*")` methods (`174/174` Tier-1 targeted PASS: `BTLERadarDeviceTest 84/84` [3 `@Tst("TST-CON-078.1")` methods], `RadarLightControllerTest 49/49` [2 `@Tst("TST-CON-078.2")` + 1 `@Tst("TST-CON-078.3")` methods], `ANTBikeLightDeviceTest 11/11`, `SmartRadarLightEngineTest 11/11`, `ArchitectureConformanceContractTest 16/16`, `DetailedDesignParityContractTest 3/3`; plus `87/87` Python PASS: `test_ble_radar_simulator.py 13/13`, `test_replay_workout.py 74/74`), `:app:detekt` (`0`), `:app:pmdMain` (`0`), and SHA-256 evidence bundle `docs/engineering/test_evidence/tickets/ATT-10710/` (`N/A - 0 string changes`). |
 | `1.0.58` | 2026-12-18 | Lane 1 Author (`ATT-10710`, `--as agent1`) | `ATT-10710` | Stage 6 Bounce 1/5 heal: added `!isBrakeActive` guard in `RadarLightController.updateHardwareLightMode()` (`L447`) & `onHardwareLightModeWriteFailed()` (`L473`) with client-callback + in-hold unsolicited frame assertions in `RadarLightControllerTest`, fixed `ANTBikeLightDevice.parseMainLightState()` reconnect repo-clobber + active Page `0x22` `OFF` re-dispatch, and added `@Tst("TST-CON-078.2")` `ANTBikeLightDeviceTest#testManualOffSuppressesUnsolicitedPage0x01AndRedispatchesOffOnReconnect_tstCon078_2` (`11/11` `@Tst("TST-CON-078.*")` methods, `175/175` targeted PASS). |
+| `1.0.59` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Added `[Planned]` `TST-CON-081` (`.1`–`.3`, symmetric with `REQ-CON-080` `v1.0.45`, `3` planned `@Tst("TST-CON-081.*")` test methods in `PolarOfflineArmingPresenceGateTest`) covering absent-strap zero-GATT-contention gating, connected/advertising startup arming, and single-shot mid-workout deferred arming & stop cancellation (`N/A - 0 string changes`). |
+| `1.0.60` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Promoted `TST-CON-081` (`.1`–`.3`, symmetric with `REQ-CON-080` `v1.0.46`, grounded `PolarOfflineArmingPresenceGate.kt`) to `[Verified]` with `3/3` passing `@Tst("TST-CON-081.*")` methods (`232/232 PASS` across `10` targeted suites), `:app:detekt` (`0`), `:app:pmdMain` (`0` new), and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10717/`; `N/A - 0 string changes`). |
+| `1.0.61` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Stage 6 Bounce 1/5 heal (symmetric with `REQ-CON-080` `v1.0.47`): added 2 `@Tst("TST-CON-081.3")` concurrency regression tests in `PolarOfflineArmingPresenceGateTest` (`5/5` methods, `234/234` targeted PASS) verifying zero `attemptedArmingKeys` poisoning across DB-lookup, `stopScan()` unwind, and Dekker busy-deferral/idle-drain races plus strict `onWorkoutStopped()` rejection of `CACHE_HIT` and timeout fallbacks (`0` GATT connects). |

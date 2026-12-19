@@ -137,6 +137,7 @@ object PolarH10OfflineController {
     )
 
     private val isArmed = AtomicBoolean(false)
+    private val isArmingInFlight = AtomicBoolean(false)
     private val armedStateLock = Any()
     private val armedTokenGenerator = AtomicLong(0L)
     @Volatile
@@ -270,6 +271,8 @@ object PolarH10OfflineController {
             currentArmedToken = 0L
             recordingStartTimeMs = 0L
         }
+        isArmingInFlight.set(false)
+        PolarOfflineArmingPresenceGate.resetForTesting()
         apiOverride = null
         sdkIntOverride = null
         stopConnectionTimeoutMs = PolarOfflineGattCoordinator.STOP_CONNECTION_TIMEOUT_MS
@@ -303,14 +306,22 @@ object PolarH10OfflineController {
             return
         }
 
-        val appContext = context.applicationContext
+        val appContext = context.applicationContext ?: context
+        val sessionGen = PolarOfflineArmingPresenceGate.onWorkoutStarted(appContext, sessionStartTimeMs)
+        if (!isArmingInFlight.compareAndSet(false, true)) {
+            Log.d(TAG, "Polar H10 offline arming already in flight; skipping duplicate start trigger.")
+            return
+        }
         scope.launch(dispatcher) {
             try {
-                armForActiveWorkout(appContext)
+                armForActiveWorkoutInternal(appContext, sessionGen)
             } catch (ce: CancellationException) {
                 throw ce
             } catch (t: Throwable) {
                 Log.w(TAG, "Error arming Polar H10 offline recording: ${t.message}", t)
+            } finally {
+                isArmingInFlight.set(false)
+                PolarOfflineArmingPresenceGate.onControllerArmingIdle(appContext, sessionGen, isH10 = true)
             }
         }
     }
@@ -320,6 +331,7 @@ object PolarH10OfflineController {
      */
     @JvmStatic
     fun onWorkoutStopped(context: Context) {
+        PolarOfflineArmingPresenceGate.onWorkoutStopped()
         if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
             isArmed.set(false)
             return
@@ -1262,24 +1274,68 @@ object PolarH10OfflineController {
     /**
      * Finds active Polar H10 device and executes single-shot time-sync and recording arming.
      */
-    suspend fun armForActiveWorkout(context: Context): Boolean {
-        if (getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU) {
-            return false
-        }
-        if (isArmed.get()) {
-            return true
-        }
+    suspend fun armForActiveWorkout(context: Context): Boolean = armForActiveWorkoutInternal(context, null)
 
-        val appContext = context.applicationContext
-        val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(appContext) { name, mac ->
-            PolarOfflineGattCoordinator.isPolarH10Device(appContext, name, macAddress = mac)
+    private suspend fun armForActiveWorkoutInternal(context: Context, expectedGeneration: Long?): Boolean {
+        val preGuard = when {
+            getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU -> false
+            isArmed.get() -> true
+            else -> null
         }
-        if (targetDevice == null) {
-            Log.d(TAG, "No enabled Polar H10 device found in database.")
-            return false
+        return if (preGuard != null) preGuard else {
+            val appContext = context.applicationContext ?: context
+            val targetDevice = PolarOfflineGattCoordinator.findEnabledPolarDevice(appContext) { name, mac ->
+                PolarOfflineGattCoordinator.isPolarH10Device(appContext, name, macAddress = mac)
+            }
+            when {
+                targetDevice == null -> {
+                    Log.d(TAG, "No enabled Polar H10 device found in database.")
+                    false
+                }
+                apiOverride == null && !PolarOfflineArmingPresenceGate.awaitTargetPresence(
+                    appContext, targetDevice, expectedGeneration = expectedGeneration
+                ) -> {
+                    Log.d(TAG, "Polar H10 ${targetDevice.polarId} not connected or advertising; skipping 15s offline arming GATT connect.")
+                    false
+                }
+                else -> {
+                    val canProceed = expectedGeneration == null || PolarOfflineArmingPresenceGate.tryClaimArmingAttempt(
+                        targetDevice.macAddress, targetDevice.polarId, expectedGeneration
+                    )
+                    if (expectedGeneration == null) {
+                        PolarOfflineArmingPresenceGate.markArmingAttempted(targetDevice.macAddress, targetDevice.polarId)
+                    }
+                    if (canProceed) executeArming(context, targetDevice.macAddress, targetDevice.polarId) else isArmed.get()
+                }
+            }
         }
+    }
 
-        return executeArming(context, targetDevice.macAddress, targetDevice.polarId)
+    internal suspend fun armConfirmedTargetDuringWorkout(
+        context: Context,
+        target: PolarOfflineGattCoordinator.PolarTargetDevice,
+        expectedGeneration: Long
+    ): Boolean {
+        val appCtx = context.applicationContext ?: context
+        return when {
+            getEffectiveSdkInt() < Build.VERSION_CODES.TIRAMISU || isArmed.get() -> isArmed.get()
+            !PolarOfflineArmingPresenceGate.isSessionGenerationCurrent(expectedGeneration) -> false
+            !isArmingInFlight.compareAndSet(false, true) -> {
+                PolarOfflineArmingPresenceGate.deferMidWorkoutTargetIfBusy(appCtx, true, expectedGeneration, target) {
+                    isArmingInFlight.get()
+                }
+                false
+            }
+            else -> try {
+                val claimed = !isArmed.get() && PolarOfflineArmingPresenceGate.tryClaimArmingAttempt(
+                    target.macAddress, target.polarId, expectedGeneration
+                )
+                if (isArmed.get()) true else if (claimed) executeArming(appCtx, target.macAddress, target.polarId) else false
+            } finally {
+                isArmingInFlight.set(false)
+                PolarOfflineArmingPresenceGate.onControllerArmingIdle(appCtx, expectedGeneration, isH10 = true)
+            }
+        }
     }
 
     suspend fun executeArming(context: Context, macAddress: String, polarId: String): Boolean {

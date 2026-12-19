@@ -1,7 +1,7 @@
 # Living Requirements: Tracking & Live Sensor Cockpit (Part 4 of 4)
 
 **Document ID**: `DOC-REQ-TRK-P4`  
-**Version**: 1.0.44  
+**Version**: 1.0.47  
 **Status**: Reviewed  
 **Approver**: Pending PO Sign-Off  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -10,7 +10,7 @@
 **Domain**: `tracking_cockpit_part4`  
 **Prefixes**: `CON`, `FIL`, `SEN`, `TRK`, `WEA`  
 **Scope**: Live sensor telemetry, Bluetooth/ANT+ connectivity, filtering, GPS/tracking lifecycle.  
-**Total Requirements**: 16
+**Total Requirements**: 17
 
 ---
 
@@ -396,6 +396,27 @@
 
 ---
 
+### REQ-CON-080: Presence-Gated Polar H10 & Verity Sense Offline Arming and Mid-Workout Connection Arming (`ATT-10717`) [Verified]
+- **Target Release**: `V5.0.0`
+- **Tests**: `TST-CON-081`
+- **System Requirement(s)**: `SYSREQ-TRK-002`, `SYSREQ-DEX-007` — Eliminates `15 s` BLE GATT contention and `BluetoothGatt.refresh()` bursts from absent Polar H10 / Verity Sense straps at workout start while preserving immediate arming for connected/advertising straps and single-shot mid-workout arming (`REQ-SET-104`, `REQ-SET-108`, `REQ-SET-118`, `REQ-CON-069`, `REQ-CON-070`).
+- **Priority**: Medium
+- **Type**: Functional
+- **Verification Method**: Unit, Integration
+- **Implementation**: `PolarOfflineArmingPresenceGate.kt`, `PolarOfflineGattCoordinator.kt`, `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, `BTLEHeartRateDevice.java`
+- **Localization Parity**: `N/A - 0 string changes`
+- **Rationale**: Two strap-free Pixel 10 cycling rides (`2026-12-18_060947`, `2026-12-18_172026`) showed `PolarH10OfflineController` and `PolarVeritySenseOfflineController` blindly opening `15 s` direct Polar SDK BLE GATT connections for absent straps when no HRM was receiving (`activeReceivingHrms.isEmpty()`), holding 2 BLE GATT slots, consuming 2 background scan quota slots, issuing `BluetoothGatt.refresh()` at `t + 15 s`, and delaying active cycling speed sensor attachment by `+0.8 s` (`ATT-10717`, Epic `ATT-5910`).
+- **Description**:
+  1. *Zero `15 s` GATT Contention When Polar Straps Are Absent (`REQ-CON-080.1`)*: On managed production runs (`apiOverride == null`), `PolarH10OfflineController` and `PolarVeritySenseOfflineController` SHALL gate workout-start offline-recording arming on confirmed live connection (`isDeviceConnected`, `isDeviceConnecting`, or `DeviceManager` matching `isReceivingData`) or a bounded passive advertising presence check (`<= 3_000 ms`) piggybacking on `BleScanCoordinator` (`stopUnderlyingScanOnMatch = false`) without invoking `PolarOfflineGattCoordinator.withGattYieldAndPolarApi()`, `acquirePolarApi()`, `api.connectToDevice()`, or `MyBTLEDevice.pauseGattOperations()` when the target strap is absent, throttled, or unavailable (recording `ArmingOutcome.SKIPPED_NOT_PRESENT` on `PolarVeritySenseOfflineController`).
+  2. *Immediate Arming for Present Connected or Advertising Polar Straps (`REQ-CON-080.2`)*: When a paired offline-enabled Polar H10 or Verity Sense is already connected/connecting/receiving at workout start (zero-scan `0 ms` fast path), present in `BleScanCoordinator`'s `20 s` advertisement cache, or observed advertising within the bounded presence window, the corresponding offline controller SHALL arm offline recording cleanly without regressing existing stop-time/Aftermath PFTP backfill flows or `apiOverride` unit-test seams.
+  3. *Single-Shot Mid-Workout Deferred Arming & Workout-Stop Cancellation (`REQ-CON-080.3`)*: If a paired offline-enabled Polar H10 or Verity Sense connects mid-workout via `PolarOfflineGattCoordinator` (`deviceConnected`) or `BTLEHeartRateDevice` (`configureServices`) while the workout session is active and that controller is not yet armed, the system SHALL execute at most one single-shot off-Main-thread arming attempt per target device per workout session (preventing `pauseGattOperations()` / reconnect loops on failed PFTP and preserving fringe-flap invariance), while immediately aborting in-flight presence waits and clearing per-session arming state upon `onWorkoutStopped()`.
+- **Acceptance Criteria (Given-When-Then)**:
+  - *Given* `Polar H10` and `Polar Verity Sense` are paired with offline recording enabled, but neither strap is connected or advertising, *When* a cycling workout starts, *Then* neither controller opens a `15 s` Polar SDK GATT connection, calls `api.connectToDevice()`, or pauses/refreshes BLE GATT, and active cycling sensors connect without startup contention.
+  - *Given* a `Polar H10` or `Polar Verity Sense` is already connected or detected advertising within `<= 3_000 ms` at workout start, *When* the workout begins, *Then* offline recording arms cleanly as before.
+  - *Given* a workout started without a Polar strap and a paired offline-enabled `Polar H10` or `Polar Verity Sense` connects mid-workout, *When* the connection completes, *Then* offline recording arms cleanly at most once for that strap without touching absent sibling Polar straps or looping on PFTP failure, and stops immediately if the workout ends first.
+
+---
+
 ## Change History
 
 | Version | Date | Author | Ticket | Summary of Changes |
@@ -445,3 +466,6 @@
 | `1.0.42` | 2026-12-18 | Lane 2 Author (`ATT-10621`, `--as agent1`) | `ATT-10621` | Amended `REQ-FIL-089` (`.1`–`.3`, `[Planned]`, symmetric with `TST-FIL-089` `v1.0.52`, with 4-field Chesterton's Fence): added causal Euler rigid-body pelvic-roll lever-arm compensated `Mode B-Comp` (`a_COM,z = a_st - k · alpha_horiz`, `|k| in [0.02, 0.14] m`, growing-to-167 `|crossBiasEma| <= 1.15/1.35%`, `0.5 * (bal(compZeroCrossMs) + bal(dtAfterMs))`) alongside unchanged Mode A & Mode B-Sym, plus `2026-12-16_182445` (`cov >= 70%`, `MAE <= 1.5%`, `0` stop/walk leaks) while preserving `#55 < 5%` suppression (`Rule 8.7`: net-new helper `.kt` filename deferred until Stage 4; `N/A - 0 string changes`). |
 | `1.0.43` | 2026-12-18 | Lane 2 Author (`ATT-10621`, `--as agent1`) | `ATT-10621` | Promoted `REQ-FIL-089` (`.1`–`.3`, symmetric with `TST-FIL-089` `v1.0.53`) to `[Verified]` with grounded `WaistBeltLeverArmCompensator.kt` (`250/250`), `SmartphoneGroundContactBalanceEstimator.kt` (`520/1,500`), and `SmartphoneRunningDynamicsEstimator.kt` (`549/1,500`) after Gate 3 (`ATT-10723`) PASS, `119/119` PASS across `23` targeted unit/replay/contract suites (`2026-12-16_182445`: `cov=78.6%` [`3091/3935`], `phone=50.79%` vs `polar=51.00%`, `bias=-0.22%`, `MAE=0.73%`, `0` leaks, `0` stop/walk emissions; `12-12`: `cov=87.0%`, `bias=+0.14%`, `MAE=0.93%`; `12-14`: `cov=86.0%`, `bias=+0.35%`, `MAE=0.92%`; `#9`: `cov=80.5%`, `bias=-0.47%`, `MAE=0.81%`; `#8`: `cov=95.1%`, `MAE=0.79%`, `r=0.635`; `#47`: `n=2313`, `50.54%`; `#55`: `4.58% < 5%`; `#46`: `0`), `:app:detekt` (`0`), SWE.2 `docs/architecture.md` `v1.0.119`, SWE.3 `fusion_ekf.md` `v1.0.55`, traceability `v2.0.71`, and Stage 5 walkthrough (`docs/engineering/walkthroughs/ATT-10621_walkthrough.md`; `N/A - 0 string changes`). |
 | `1.0.44` | 2026-12-18 | Lane 2 Author (`ATT-10621`, `--as agent1`) | `ATT-10621` | Stage 6 Bounce 1/5 heal: added bounded `MB_COMP_MAX_CONSECUTIVE_MISSES = 8` consecutive invalid-pair staleness unlatch guard (`compPairMissCount` + `clearCompPairRings()`) in `SmartphoneGroundContactBalanceEstimator.kt` (`519/520` LoC) preventing frozen `Mode B-Comp` telemetry on mid-run reconstruction loss, added regression test (`TST-FIL-089` `v1.0.54`), and verified zero regression across `2026-12-16_182445`, `12-12`, `12-14`, `#9`, and `#55`. |
+| `1.0.45` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Added `[Planned]` `REQ-CON-080` (`.1`–`.3`, linked to `TST-CON-081` and `SYSREQ-TRK-002`, `SYSREQ-DEX-007`) for presence-gated Polar H10 & Verity Sense offline arming (`<= 3_000 ms` shared `BleScanCoordinator` passive check, zero `15 s` absent-strap GATT contention) and single-shot mid-workout deferred arming (`Rule 8.7`: net-new helper `.kt` filename deferred until Stage 4; `N/A - 0 string changes`). |
+| `1.0.46` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Promoted `REQ-CON-080` (`.1`–`.3`, symmetric with `TST-CON-081` `v1.0.60`) to `[Verified]` with grounded `PolarOfflineArmingPresenceGate.kt`, `PolarOfflineGattCoordinator.kt`, `PolarH10OfflineController.kt`, `PolarVeritySenseOfflineController.kt`, and `BTLEHeartRateDevice.java` after targeted unit/contract PASS, `:app:detekt` (`0`), `:app:pmdMain` (`0` new), SWE.2/SWE.3 sync, and SHA-256 evidence bundle (`docs/engineering/test_evidence/tickets/ATT-10717/`; `N/A - 0 string changes`). |
+| `1.0.47` | 2026-12-18 | Lane 3 Author (`ATT-10717`, `--as agent1`) | `ATT-10717` | Stage 6 Bounce 1/5 heal (symmetric with `TST-CON-081` `v1.0.61` and `my_btle_device.md` `v1.0.48`): moved `tryClaimArmingAttempt()` strictly after `isArmingInFlight.compareAndSet(false, true)` + generation validation with Dekker busy-deferral/idle-drain and `connectedKeysInSession` tracking, and enforced `isGenerationStillValid(expectedGeneration)` across `CACHE_HIT`, waiter, and timeout fallback exits in `PolarOfflineArmingPresenceGate.kt` (`570/1,500`), `PolarH10OfflineController.kt` (`1,428/1,500`), and `PolarVeritySenseOfflineController.kt` (`1,488/1,500`). |
