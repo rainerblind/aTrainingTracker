@@ -19,10 +19,20 @@
 package com.atrainingtracker.trainingtracker.ui.tracking.tracking
 
 import android.app.Application
+import android.view.ContextThemeWrapper
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.captureToImage
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.lifecycle.ViewModelStore
@@ -38,6 +48,7 @@ import com.atrainingtracker.trainingtracker.settings.ZoneDisplayOptions
 import com.atrainingtracker.trainingtracker.testing.Tst
 import com.atrainingtracker.trainingtracker.ui.settings.ZoneProfileTarget
 import com.atrainingtracker.trainingtracker.ui.theme.ATrainingTrackerTheme
+import com.atrainingtracker.trainingtracker.ui.tracking.ScreenMode
 import com.atrainingtracker.trainingtracker.ui.tracking.SensorFieldConfig
 import com.atrainingtracker.trainingtracker.ui.tracking.TrackingViewsRepository
 import com.atrainingtracker.trainingtracker.ui.tracking.ViewSize
@@ -371,5 +382,34 @@ class TrackingTabGridContentLifecycleTest {
             capturedVm != null && capturedVm !== firstVm
         }
         assertTrue("Reopening same tile must allocate a fresh EditSensorFieldViewModel", capturedVm !== firstVm)
+    }
+
+    @Test
+    fun trackingTabGridContent_underWrappedContext_resolvesLocalActivityWithoutThrowing() {
+        composeTestRule.setContent {
+            val wrappedContext = ContextThemeWrapper(LocalContext.current, R.style.Theme_aTrainingTracker)
+            ATrainingTrackerTheme {
+                CompositionLocalProvider(LocalContext provides wrappedContext) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("TrackingTabGridContentRoot")
+                    ) {
+                        TrackingTabGridContent(
+                            tabViewId = 1L,
+                            screenMode = ScreenMode.TRACKING
+                        )
+                    }
+                }
+            }
+        }
+
+        composeTestRule.waitForIdle()
+        ShadowLooper.idleMainLooper()
+
+        val bitmap = composeTestRule.onNodeWithTag("TrackingTabGridContentRoot")
+            .captureToImage()
+            .asAndroidBitmap()
+        assertTrue("Rendered TrackingTabGridContent bitmap must be non-empty", bitmap.width > 0 && bitmap.height > 0)
     }
 }
