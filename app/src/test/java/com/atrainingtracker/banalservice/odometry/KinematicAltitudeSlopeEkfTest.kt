@@ -18,6 +18,8 @@
 
 package com.atrainingtracker.banalservice.odometry
 
+import com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter
+import com.atrainingtracker.trainingtracker.testing.Tst
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -902,5 +904,61 @@ class KinematicAltitudeSlopeEkfTest {
         assertTrue("2x2 minor02 must be positive ($minor02)", minor02 > 0.0)
         assertTrue("2x2 minor12 must be positive ($minor12)", minor12 > 0.0)
         assertTrue("3x3 determinant must be positive ($det)", det > 0.0)
+    }
+
+    // REQ-FIL-093.3 / TST-FIL-093.3: Live BIKE_HANDLEBAR BarometricAltitudeFilter(window=5, slew=1.2) +
+    // KinematicAltitudeSlopeEkf(rBaro=0.75) rejects 10-20 m 1-s wind gusts without b_baro corruption or slope spikes.
+    @Tst("TST-FIL-093.3")
+    @Test
+    fun bikeHandlebarWindGustSpikes10To20m_doNotCorruptBaroBiasOrEmitSpuriousSlope_tstFil093_3() {
+        val profile = PhoneCarriageMode.BIKE_HANDLEBAR.profile
+        assertEquals(5, profile.baroMedianWindowSize)
+        assertEquals(0.75, profile.rBaroM2, 1e-9)
+        assertEquals(0.75, profile.ertsBaroVarianceM2, 1e-9)
+        assertEquals(1.2, profile.baroMaxSlewRateMps, 1e-9)
+
+        val liveEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        val baroFilter = BarometricAltitudeFilter().apply {
+            setFilterParameters(profile.baroMaxSlewRateMps, profile.baroMedianWindowSize)
+        }
+        val baseTs = 1_766_040_000_000L
+        var maxFlatSlope = 0.0
+        var maxBiasShift = 0.0
+        var baselineBias = Double.NaN
+        for (t in 0 until 80) {
+            val gust = when (t) {
+                25 -> 15.0
+                45 -> -12.0
+                60 -> 20.0
+                else -> 0.0
+            }
+            val filtered = baroFilter.filterSlewOnly(497.0 + gust, baseTs + t * 1_000L, 6.0)
+            if (t > 0) liveEkf.predict(1.0, 6.0)
+            liveEkf.updateBarometer(filtered, varBaro = profile.rBaroM2, isStandstill = false, speedMps = 6.0)
+            liveEkf.updateReferenceAltitude(438.0, varRef = 25.0)
+            if (t == 20) baselineBias = liveEkf.baroBias
+            if (t > 20) {
+                maxFlatSlope = kotlin.math.max(maxFlatSlope, kotlin.math.abs(liveEkf.slopePercent))
+                maxBiasShift = kotlin.math.max(maxBiasShift, kotlin.math.abs(liveEkf.baroBias - baselineBias))
+            }
+        }
+        assertTrue("Filtered live BIKE_HANDLEBAR gusts must keep |slope| <= 1.0% (was $maxFlatSlope%)", maxFlatSlope <= 1.0)
+        assertTrue("Filtered live BIKE_HANDLEBAR gusts must keep |delta b_baro| <= 0.5 m (was $maxBiasShift m)", maxBiasShift <= 0.5)
+        assertSymmetricSpd3x3(liveEkf)
+
+        // Genuine +6% climb with an embedded +18 m 1-s wind gust stays responsive & unattenuated
+        val climbEkf = KinematicAltitudeSlopeEkf(is3StateMode = true)
+        baroFilter.reset()
+        for (t in 0 until 70) {
+            val trueAlt = 440.0 + t * 5.0 * 0.06
+            val gust = if (t == 35) 18.0 else 0.0
+            val filtered = baroFilter.filterSlewOnly(trueAlt + 58.0 + gust, baseTs + 200_000L + t * 1_000L, 5.0)
+            if (t > 0) climbEkf.predict(1.0, 5.0)
+            climbEkf.updateBarometer(filtered, varBaro = profile.rBaroM2, isStandstill = false, speedMps = 5.0)
+            climbEkf.updateReferenceAltitude(trueAlt, varRef = 25.0)
+        }
+        assertTrue("Live BIKE_HANDLEBAR +6% climb slope must stay in 4.5..7.5% (was ${climbEkf.slopePercent}%)",
+            climbEkf.slopePercent in 4.5..7.5)
+        assertSymmetricSpd3x3(climbEkf)
     }
 }

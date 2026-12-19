@@ -4508,4 +4508,63 @@ class OfflineTelemetryReplayHarnessTest {
             assertTrue("#38 ERTS distance must stay finite & in cycling bounds (was $ertsM m)", ertsM.isFinite() && ertsM in 1_750.0..2_050.0)
         }
     }
+
+    @Tst("TST-FIL-093.4")
+    @Test
+    fun replay_handlebarWindGustClosure_andArchivedBakeryRideNonRegression_tstFil093_4() {
+        // 1. Always-on synthetic handlebar ride with 15-20 m 1-s aerodynamic wind gusts & 277 s same-location pause:
+        //    live EKF & post-workout ERTS stay immune to wind spikes and maintain closed-loop closure.
+        val baseEpochMs = 1_766_034_588_000L
+        val lat0 = 48.65674; val lon0 = 9.05439
+        val degLat = 1.0 / (Math.toRadians(1.0) * 6371000.0)
+        val rows = ArrayList<PhoneRawTelemetryRow>(6_000)
+        rows.add(
+            PhoneRawTelemetryRow(
+                0L, baseEpochMs, PhoneRawChannel.STATE,
+                4.0, BSportType.BIKE.ordinal.toDouble(), PhoneCarriageMode.BIKE_HANDLEBAR.code.toDouble()
+            )
+        )
+        for (sec in 0..100) {
+            val tNs = sec * 1_000_000_000L
+            val epochMs = baseEpochMs + sec * 1_000L
+            val lat = lat0 + (sec * 5.0) * degLat
+            val gust = when (sec) {
+                30 -> 15.0
+                60 -> -14.0
+                80 -> 20.0
+                else -> 0.0
+            }
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.GNSS, lat, lon0, 440.0, 5.0, 0.0, 5.0))
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.BARO, 954.9, 498.0 + gust))
+            rows.add(PhoneRawTelemetryRow(tNs, epochMs, PhoneRawChannel.WHEEL, 5.0, 0.05))
+        }
+        val res = OfflineTelemetryReplayHarness.replayParsed(rows, emptyList())
+        val liveDrift = kotlin.math.abs(res.series.last().ekfAltitudeM - res.series.first().ekfAltitudeM)
+        val liveMaxSlope = res.series.maxOf { kotlin.math.abs(it.ekfSlopePct) }
+        val ertsAlts = res.series.mapNotNull { it.ertsAltitudeM }
+        val ertsDrift = kotlin.math.abs(ertsAlts.last() - ertsAlts.first())
+        val ertsMaxSlope = res.series.mapNotNull { it.ertsSlopePct }.maxOf { kotlin.math.abs(it) }
+        assertTrue("Live handlebar wind-gust drift <= 1.5 m (was $liveDrift m)", liveDrift <= 1.5)
+        assertTrue("Live handlebar wind-gust |slope| <= 2.5% (was $liveMaxSlope%)", liveMaxSlope <= 2.5)
+        assertTrue("ERTS handlebar wind-gust drift <= 1.5 m (was $ertsDrift m)", ertsDrift <= 1.5)
+        assertTrue("ERTS handlebar wind-gust |slope| <= 2.5% (was $ertsMaxSlope%)", ertsMaxSlope <= 2.5)
+
+        // 2. Conditional archived handlebar corpus #31 (-18 m raw GPS drift) & #38 altitude closure / finite sanity
+        val corpusDir = File("/home/rainer/AndroidStudioProjects/aTrainingTracker_raw_telemetry")
+        val corpusBounds = listOf(
+            "2026-12-02_060348.phone_raw.csv.gz" to 6.0,
+            "2026-12-14_060603.phone_raw.csv.gz" to 3.5,
+            "2026-12-18_060947.phone_raw.csv.gz" to 2.5
+        )
+        for ((fname, maxLoopDriftM) in corpusBounds) {
+            File(corpusDir, fname).takeIf { it.isFile }?.let { f ->
+                val cRes = OfflineTelemetryReplayHarness.replay(ReplayInputs(phoneRawFile = f))
+                val cErtsAlts = cRes.series.mapNotNull { it.ertsAltitudeM }
+                assertTrue("$fname ERTS altitudes must be non-empty & finite", cErtsAlts.isNotEmpty() && cErtsAlts.all { it.isFinite() })
+                val cDrift = kotlin.math.abs(cErtsAlts.last() - cErtsAlts.first())
+                println("ATT-10705_CORPUS_$fname: ertsLoopDrift=${"%.2f".format(Locale.US, cDrift)}m")
+                assertTrue("$fname ERTS loop drift <= $maxLoopDriftM m (was $cDrift m)", cDrift <= maxLoopDriftM)
+            }
+        }
+    }
 }

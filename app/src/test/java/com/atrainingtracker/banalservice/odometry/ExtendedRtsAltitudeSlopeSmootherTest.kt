@@ -1635,4 +1635,336 @@ class ExtendedRtsAltitudeSlopeSmootherTest {
             climbSmoothed[95].slopePercent in 10.0..14.0
         )
     }
+
+    // REQ-FIL-093.1 / TST-FIL-093.1: DEM-only post-pause thermal equilibration & bidirectional same-location RTS
+    // across 2- and 3-segment GPS-referenced pauses (with multi-pause variance propagation & non-finite guards).
+    @Tst("TST-FIL-093.1")
+    @Test
+    fun gpsReferencedPostPauseClimb_doesNotActivateThermalEquilibrationAndCouplesDatumBidirectionally_tstFil093_1() {
+        val baseTs = 1_766_034_588_000L
+        // Part A: Lagging GPS across a +4.5 m climb must return 0.0 m from computePostPauseBaroBiasDriftM()
+        val gpsClimbSamples = (0 until 55).map { t ->
+            val baro = 497.0 + 4.5 * (t / 54.0)
+            val laggingGps = if (t < 35) 438.5 else 438.5 + 4.0 * ((t - 35) / 19.0)
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = baro,
+                referenceAltitudeM = laggingGps,
+                smoothedSpeedMps = 4.5,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 6.0
+            )
+        }
+        assertEquals(
+            "GPS-referenced post-pause climb must yield 0.0 m thermal drift",
+            0.0,
+            ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(gpsClimbSamples),
+            1e-9
+        )
+        // Control: identical profile with non-GPS DEM reference still detects drift (> 2.0 m)
+        val demControl = gpsClimbSamples.map { it.copy(referenceIsGps = false) }
+        assertTrue(
+            "DEM-referenced post-pause drift must still exceed 2.0 m activation threshold",
+            ExtendedRtsAltitudeSlopeSmoother.computePostPauseBaroBiasDriftM(demControl) >
+                ExtendedRtsAltitudeSlopeSmoother.POST_PAUSE_DRIFT_ACTIVATION_M
+        )
+
+        // Part B: 2-segment closed loop with -5.2 m outbound-vs-return GPS datum swing & +4.2 m post-pause climb
+        val twoSeg = mutableListOf<RawAltitudeSample>()
+        for (t in 0 until 150) {
+            val trueAlt = 440.0 + 2.0 * (t / 149.0)
+            twoSeg.add(
+                RawAltitudeSample(
+                    timestampMs = baseTs + t * 1_000L,
+                    rawAltitudeM = trueAlt + 58.0,
+                    referenceAltitudeM = trueAlt + 1.0, // outbound GPS +1.0 m high
+                    smoothedSpeedMps = 5.5,
+                    isStandstill = false,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                    referenceIsGps = true,
+                    referenceAccuracyMeters = 5.5
+                )
+            )
+        }
+        val pauseIdx = twoSeg.size
+        val seg2StartTs = baseTs + (150 + 277) * 1_000L
+        for (t in 0 until 180) {
+            // 5 s departure roll-out, then +4.2 m climb over 50 s, 15 s crest plateau, then -6.2 m descent to 440.0 m
+            val trueAlt = when {
+                t < 5 -> 442.0
+                t <= 55 -> 442.0 + 4.2 * ((t - 5) / 50.0)
+                t <= 70 -> 446.2
+                else -> 446.2 - 6.2 * ((t - 70) / 109.0)
+            }
+            val gpsRef = if (t < 40) 437.8 else trueAlt - 4.2 // lagging & -4.2 m shifted return GPS
+            twoSeg.add(
+                RawAltitudeSample(
+                    timestampMs = seg2StartTs + t * 1_000L,
+                    rawAltitudeM = trueAlt + 59.0, // +1.0 m indoor pause weather/thermal shift
+                    referenceAltitudeM = gpsRef,
+                    smoothedSpeedMps = 5.0,
+                    isStandstill = false,
+                    carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                    referenceIsGps = true,
+                    referenceAccuracyMeters = 5.5,
+                    isPauseGap = (t == 0),
+                    pauseDisplacementMeters = if (t == 0) 3.0 else null
+                )
+            )
+        }
+        val smoothed2 = ExtendedRtsAltitudeSlopeSmoother.smooth(twoSeg)
+        val pauseCliff = abs(smoothed2[pauseIdx].altitudeM - smoothed2[pauseIdx - 1].altitudeM)
+        val loopErr = abs(smoothed2.last().altitudeM - smoothed2.first().altitudeM)
+        val postPauseClimb = smoothed2[pauseIdx + 62].altitudeM - smoothed2[pauseIdx].altitudeM
+        assertTrue("Cross-pause cliff must be <= 0.5 m (was $pauseCliff m)", pauseCliff <= 0.5)
+        assertTrue("Closed-loop drift must be <= 1.5 m (was $loopErr m)", loopErr <= 1.5)
+        assertTrue("Post-pause +4.2 m climb must preserve >= 75% (was $postPauseClimb m)", postPauseClimb >= 4.2 * 0.75)
+
+        // Part C: 3-segment multi-pause chain propagates datum + posterior variance cleanly to Segment 0
+        val threeSeg = mutableListOf<RawAltitudeSample>()
+        var tMs = baseTs + 2_000_000L
+        val segRefs = listOf(446.0, 440.0, 434.0) // progressive GPS datum shift across 3 flat same-location legs
+        for ((segIdx, gpsAlt) in segRefs.withIndex()) {
+            if (segIdx > 0) tMs += 180_000L
+            for (k in 0 until 45) {
+                if (k > 0) tMs += 1_000L
+                threeSeg.add(
+                    RawAltitudeSample(
+                        timestampMs = tMs,
+                        rawAltitudeM = 500.0,
+                        referenceAltitudeM = gpsAlt,
+                        smoothedSpeedMps = 5.0,
+                        isStandstill = false,
+                        carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                        referenceIsGps = true,
+                        referenceAccuracyMeters = 6.0,
+                        isPauseGap = (segIdx > 0 && k == 0),
+                        pauseDisplacementMeters = if (segIdx > 0 && k == 0) 2.0 else null
+                    )
+                )
+            }
+        }
+        val smoothed3 = ExtendedRtsAltitudeSlopeSmoother.smooth(threeSeg)
+        val cliff01 = abs(smoothed3[45].altitudeM - smoothed3[44].altitudeM)
+        val cliff12 = abs(smoothed3[90].altitudeM - smoothed3[89].altitudeM)
+        assertTrue("3-segment chain cliff 0->1 must be <= 0.5 m (was $cliff01 m)", cliff01 <= 0.5)
+        assertTrue("3-segment chain cliff 1->2 must be <= 0.5 m (was $cliff12 m)", cliff12 <= 0.5)
+        assertEquals("Flat 3-segment chain must preserve 0.0 m ascent", 0.0, smoothed3.last().ascentM, 1e-6)
+        assertTrue(
+            "Segment 0 must shift toward converged 3-segment mean ~440 m (was ${smoothed3.first().altitudeM} m)",
+            smoothed3.first().altitudeM in 437.0..443.0
+        )
+    }
+
+    // REQ-FIL-093.3 / TST-FIL-093.3: BIKE_HANDLEBAR 10-20 m 1-s aerodynamic wind spikes filtered & smoothed
+    // without b_baro corruption or spurious slope spikes, while sustained climbs stay unattenuated.
+    @Tst("TST-FIL-093.3")
+    @Test
+    fun bikeHandlebarWindGustSpikes10To20m_filteredAndSmoothedWithoutBiasOrSlopeSpikes_tstFil093_3() {
+        val profile = PhoneCarriageMode.BIKE_HANDLEBAR.profile
+        assertEquals(5, profile.baroMedianWindowSize)
+        assertEquals(0.75, profile.rBaroM2, 1e-9)
+        assertEquals(0.75, profile.ertsBaroVarianceM2, 1e-9)
+        assertEquals(1.2, profile.baroMaxSlewRateMps, 1e-9)
+
+        val baseTs = 1_766_040_000_000L
+        val baroFilter = com.atrainingtracker.banalservice.devices.BarometricAltitudeFilter().apply {
+            setFilterParameters(profile.baroMaxSlewRateMps, profile.baroMedianWindowSize)
+        }
+        // Flat handlebar ride with isolated 1-s +15 m, -12 m, and +20 m wind spikes
+        val flatSamples = (0 until 90).map { t ->
+            val gust = when (t) {
+                25 -> 15.0
+                45 -> -12.0
+                65 -> 20.0
+                else -> 0.0
+            }
+            val filtered = baroFilter.filterSlewOnly(497.0 + gust, baseTs + t * 1_000L, 6.0)
+            RawAltitudeSample(
+                timestampMs = baseTs + t * 1_000L,
+                rawAltitudeM = filtered,
+                referenceAltitudeM = 438.0,
+                smoothedSpeedMps = 6.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 5.0
+            )
+        }
+        val flatSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(flatSamples)
+        val maxFlatAltErr = flatSmoothed.maxOf { abs(it.altitudeM - 438.0) }
+        val maxFlatSlope = flatSmoothed.maxOf { abs(it.slopePercent) }
+        assertTrue("Filtered flat handlebar gusts maxAltErr <= 0.5 m (was $maxFlatAltErr m)", maxFlatAltErr <= 0.5)
+        assertTrue("Filtered flat handlebar gusts maxSlope <= 1.0% (was $maxFlatSlope%)", maxFlatSlope <= 1.0)
+        assertEquals("Filtered flat handlebar gusts ascent == 0.0 m", 0.0, flatSmoothed.last().ascentM, 1e-6)
+
+        // Direct unfiltered 1-s +15 m / +20 m wind spikes into ERTS stay damped by rBaro=0.75 + Huber
+        val directSamples = (0 until 90).map { t ->
+            val gust = when (t) {
+                30 -> 15.0
+                60 -> 20.0
+                else -> 0.0
+            }
+            RawAltitudeSample(
+                timestampMs = baseTs + 200_000L + t * 1_000L,
+                rawAltitudeM = 497.0 + gust,
+                referenceAltitudeM = 438.0,
+                smoothedSpeedMps = 6.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 5.0
+            )
+        }
+        val directSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(directSamples)
+        assertTrue("Direct ERTS gust maxAltErr <= 1.5 m (was ${directSmoothed.maxOf { abs(it.altitudeM - 438.0) }})",
+            directSmoothed.maxOf { abs(it.altitudeM - 438.0) } <= 1.5)
+        assertTrue("Direct ERTS gust maxSlope <= 3.0% (was ${directSmoothed.maxOf { abs(it.slopePercent) }}%)",
+            directSmoothed.maxOf { abs(it.slopePercent) } <= 3.0)
+        assertTrue("Direct ERTS gust end drift <= 0.3 m",
+            abs(directSmoothed.last().altitudeM - directSmoothed.first().altitudeM) <= 0.3)
+
+        // Genuine +6% climb with an embedded +16 m 1-s wind gust stays unattenuated
+        baroFilter.reset()
+        val climbSamples = (0 until 80).map { t ->
+            val trueAlt = 440.0 + t * 5.0 * 0.06
+            val gust = if (t == 40) 16.0 else 0.0
+            val filtered = baroFilter.filterSlewOnly(trueAlt + 58.0 + gust, baseTs + 400_000L + t * 1_000L, 5.0)
+            RawAltitudeSample(
+                timestampMs = baseTs + 400_000L + t * 1_000L,
+                rawAltitudeM = filtered,
+                referenceAltitudeM = trueAlt,
+                smoothedSpeedMps = 5.0,
+                isStandstill = false,
+                carriageMode = PhoneCarriageMode.BIKE_HANDLEBAR,
+                referenceIsGps = true,
+                referenceAccuracyMeters = 5.0
+            )
+        }
+        val climbSmoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(climbSamples)
+        val expectedGain = 79 * 5.0 * 0.06
+        val actualGain = climbSmoothed.last().altitudeM - climbSmoothed.first().altitudeM
+        assertTrue(
+            "Climbing handlebar ride with wind gust must retain >= 90% gain ($actualGain m vs $expectedGain m)",
+            actualGain >= expectedGain * 0.90
+        )
+    }
+
+    // REQ-FIL-093.4 / TST-FIL-093.4: Authentic 2026-12-18_060947 closed-loop handlebar ride replay.
+    @Tst("TST-FIL-093.4")
+    @Test
+    fun closedLoopHandlebarRide20261218_preservesPostPauseClimbAndLoopClosure_tstFil093_4() {
+        val stream = javaClass.classLoader?.getResourceAsStream("fixtures/att10705_2026-12-18_060947_compact.csv.gz")
+        assertTrue("Compact 2026-12-18_060947 fixture must exist in test resources", stream != null)
+        val rawRows = ArrayList<com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer.RawSampleRow>(360)
+        java.io.BufferedReader(
+            java.io.InputStreamReader(java.util.zip.GZIPInputStream(stream!!), java.nio.charset.StandardCharsets.UTF_8)
+        ).use { reader ->
+            reader.readLine() // header
+            var prevTs = Long.MIN_VALUE
+            var prevTt = Long.MIN_VALUE
+            var prevTa = Long.MIN_VALUE
+            var rowId = 1L
+            reader.forEachLine { line ->
+                if (line.isBlank()) return@forEachLine
+                val c = line.split(',')
+                val tsMs = c[0].toLong()
+                val tt = c[1].toLongOrNull()
+                val ta = c[2].toLongOrNull()
+                val lat = c[3].toDoubleOrNull()
+                val lon = c[4].toDoubleOrNull()
+                val acc = c[5].toDoubleOrNull()
+                val spd = c[6].toDoubleOrNull()
+                val mode = c[7].toIntOrNull()?.let { PhoneCarriageMode.fromCode(it) }
+                val altFused = c[8].toDoubleOrNull()
+                val altGps = c[9].toDoubleOrNull()
+                val baroIsa = c[10].toDoubleOrNull()
+                val pauseGap = prevTs != Long.MIN_VALUE && (
+                    tsMs - prevTs > 5_000L ||
+                        (tt != null && ta != null && prevTt != Long.MIN_VALUE && prevTa != Long.MIN_VALUE &&
+                            (tt - prevTt) - (ta - prevTa) > 2L)
+                    )
+                prevTs = tsMs
+                if (tt != null) prevTt = tt
+                if (ta != null) prevTa = ta
+                rawRows.add(
+                    com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer.RawSampleRow(
+                        rowId = rowId++,
+                        timestampMs = tsMs,
+                        latitude = lat,
+                        longitude = lon,
+                        speedMps = spd,
+                        bearingDeg = null,
+                        accuracyM = acc,
+                        yawRateRadPerSec = null,
+                        rawAltitude = altFused,
+                        rawBaroAltitude = baroIsa,
+                        referenceAltitude = altGps,
+                        referenceIsGps = altGps != null,
+                        rawDistanceM = null,
+                        wheelSpeedMps = null,
+                        lapNr = 1L,
+                        recordedCarriageMode = mode,
+                        isPauseGap = pauseGap
+                    )
+                )
+            }
+        }
+        assertEquals(340, rawRows.size)
+        val filtered = com.atrainingtracker.trainingtracker.database.ErtsPostWorkoutRecomputer
+            .resolveCarriageModesAndFilterBaro(rawRows, com.atrainingtracker.banalservice.BSportType.BIKE, usedSidecarRawBaro = true)
+        val pauseIdx = (1 until filtered.size).firstOrNull { idx ->
+            filtered[idx].isPauseGap && (filtered[idx].timestampMs - filtered[idx - 1].timestampMs) >= 60_000L
+        } ?: -1
+        assertTrue("Fixture must include 277 s bakery auto-pause boundary (was $pauseIdx)", pauseIdx in 140..190)
+
+        val altInputs = filtered.mapIndexed { idx, row ->
+            val prev = if (idx > 0) filtered[idx - 1] else null
+            val dispM = if (row.isPauseGap && prev != null &&
+                row.latitude != null && row.longitude != null &&
+                prev.latitude != null && prev.longitude != null
+            ) {
+                com.atrainingtracker.trainingtracker.routes.GeoUtils.haversineDistanceMeters(
+                    prev.latitude, prev.longitude, row.latitude, row.longitude
+                )
+            } else null
+            RawAltitudeSample(
+                timestampMs = row.timestampMs,
+                rawAltitudeM = row.rawAltitude ?: Double.NaN,
+                referenceAltitudeM = row.referenceAltitude,
+                smoothedSpeedMps = row.speedMps ?: 0.0,
+                isStandstill = (row.speedMps ?: 0.0) < 0.15,
+                carriageMode = row.effectiveCarriageMode,
+                referenceIsGps = row.referenceIsGps,
+                referenceAccuracyMeters = row.accuracyM,
+                baroResetStep = row.baroResetStep,
+                isPauseGap = row.isPauseGap,
+                pauseDisplacementMeters = dispM
+            )
+        }
+        val smoothed = ExtendedRtsAltitudeSlopeSmoother.smooth(altInputs)
+        val loopDrift = abs(smoothed.last().altitudeM - smoothed.first().altitudeM)
+        val ascDescDiff = abs(smoothed.last().ascentM - smoothed.last().descentM)
+        val pauseJump = abs(smoothed[pauseIdx].altitudeM - smoothed[pauseIdx - 1].altitudeM)
+        val climbEndIdx = (pauseIdx + 53).coerceAtMost(smoothed.size - 1)
+        val baroClimbM = rawRows[climbEndIdx].rawBaroAltitude!! - rawRows[pauseIdx].rawBaroAltitude!!
+        val ertsClimbM = smoothed[climbEndIdx].altitudeM - smoothed[pauseIdx].altitudeM
+        val climbRatio = ertsClimbM / baroClimbM
+        println(
+            "ATT-10705_2026-12-18_060947: start=${"%.2f".format(java.util.Locale.US, smoothed.first().altitudeM)} " +
+                "end=${"%.2f".format(java.util.Locale.US, smoothed.last().altitudeM)} " +
+                "loopDrift=${"%.2f".format(java.util.Locale.US, loopDrift)}m " +
+                "asc=${"%.1f".format(java.util.Locale.US, smoothed.last().ascentM)} " +
+                "desc=${"%.1f".format(java.util.Locale.US, smoothed.last().descentM)} " +
+                "pauseJump=${"%.2f".format(java.util.Locale.US, pauseJump)}m " +
+                "postPauseClimb=${"%.2f".format(java.util.Locale.US, ertsClimbM)}m/${"%.2f".format(java.util.Locale.US, baroClimbM)}m " +
+                "(${"%.1f".format(java.util.Locale.US, climbRatio * 100.0)}%)"
+        )
+        assertTrue("Closed-loop drift must be <= 2.5 m (was $loopDrift m)", loopDrift <= 2.5)
+        assertTrue("|ASCENT - DESCENT| must be <= 3.0 m (was $ascDescDiff m)", ascDescDiff <= 3.0)
+        assertTrue("Cross-pause bakery jump must be <= 1.0 m (was $pauseJump m)", pauseJump <= 1.0)
+        assertTrue("Post-bakery climb must retain >= 75% (was ${climbRatio * 100.0}%)", climbRatio >= 0.75)
+    }
 }

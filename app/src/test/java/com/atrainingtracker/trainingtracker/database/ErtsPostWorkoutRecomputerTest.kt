@@ -4097,4 +4097,246 @@ class ErtsPostWorkoutRecomputerTest {
 
         com.atrainingtracker.banalservice.database.DevicesDatabaseManager.resetForTesting()
     }
+
+    // REQ-FIL-093.2 / TST-FIL-093.2: Streaming .phone_raw.csv.gz 1-Hz median BARO fallback when DB baro column
+    // is absent (>= 50% coverage floor, BARO/ACC/GYRO overflow-safe early halt ignoring GNSS/STATE, pure-helper v0
+    // ISA fallback, gap-safe null without MSL mixing in filter & inferLegacyCarriageModeAt, DB precedence, REQ-FIL-017.3).
+    @Tst("TST-FIL-093.2")
+    @Test
+    fun missingDbBaroColumn_streamsSidecarRawBaroFallbackWithoutMixingMslOnGaps_tstFil093_2() = runBlocking {
+        // 1. Pure row-level v1/v0 ISA fallback while PhoneRawTelemetryRow.fromCsvLine() stays strict (TST-EXP-047.1)
+        val rowV1 = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+            0L, 1_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 497.25
+        )
+        assertEquals(497.25, com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor.resolveBaroIsaAltitudeM(rowV1), 1e-9)
+        val rowV0Only = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+            0L, 1_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 1013.25, Double.NaN
+        )
+        assertEquals(0.0, com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor.resolveBaroIsaAltitudeM(rowV0Only), 1e-6)
+        val rowBad = com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+            0L, 1_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 150.0, Double.NaN
+        )
+        assertTrue(com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor.resolveBaroIsaAltitudeM(rowBad).isNaN())
+        assertTrue(
+            "PhoneRawTelemetryRow.fromCsvLine must still reject BARO CSV row with missing v1 (TST-EXP-047.1)",
+            com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow.fromCsvLine("0,1000,BARO,954.9,,,,,") == null
+        )
+
+        // 2. Streaming aggregator: 10-20 m sub-second spike rejection, v0 fallback, duplicate/out-of-order timestamps,
+        //    stale GNSS/STATE ignored for early stop, ACC tail halts early, and < 50% truncated coverage returns null.
+        val ts6 = longArrayOf(10_000L, 11_000L, 12_000L, 13_000L, 13_000L, 14_000L)
+        var consumedRows = 0
+        val extracted = com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor
+            .extract1HzMedianBaroAltitudeFromStream(ts6) { emit ->
+                val feed = listOf(
+                    // Stale GNSS & STATE far past maxTs + 2000 must NOT halt streaming
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 99_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.GNSS, 48.0, 9.0, 440.0, 5.0, 0.0, 5.0),
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 99_500L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.STATE, 4.0, 1.0, 2.0),
+                    // Bucket 0 (10_000): 497.0, 497.1, 517.0 (+20 m wind gust!) -> median 497.1
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 9_800L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 497.0),
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 10_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 517.0),
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 10_200L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 497.1),
+                    // Bucket 1 (11_000): v0-only ISA fallback (1013.25 hPa -> 0.0 m)
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 11_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 1013.25, Double.NaN),
+                    // Bucket 2 (12_000): intentionally missing (isolated gap -> NaN)
+                    // Duplicate buckets 3 & 4 (13_000) + out-of-order BARO at 14_000 then 13_100
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 14_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.5, 500.0),
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 13_100L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.7, 498.5),
+                    // High-rate ACC past maxTs + 2000 (16_500 > 16_000) MUST halt early before trailing BARO
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 16_500L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.ACC, 0.0, 0.0, 9.81),
+                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 17_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 950.0, 540.0)
+                )
+                for (r in feed) {
+                    consumedRows++
+                    if (!emit(r)) break
+                }
+            }
+        assertNotNull("5/6 >= 50% coverage must succeed", extracted)
+        assertEquals("ACC past maxTs + 2000 must halt before trailing row", 9, consumedRows)
+        assertEquals(497.1, extracted!![0], 1e-6)
+        assertEquals(0.0, extracted[1], 1e-6)
+        assertTrue("Isolated missing bucket must stay NaN", extracted[2].isNaN())
+        assertEquals(498.5, extracted[3], 1e-6)
+        assertEquals(498.5, extracted[4], 1e-6)
+        assertEquals(500.0, extracted[5], 1e-6)
+
+        // Severely truncated sidecar (< 50%: only 2/6 buckets) must return null so rawAltitude is preserved
+        val truncated = com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor
+            .extract1HzMedianBaroAltitudeFromStream(ts6) { emit ->
+                emit(com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 10_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 497.0))
+                emit(com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(0L, 11_000L, com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO, 954.9, 497.1))
+            }
+        assertTrue("< 50% truncated sidecar must return null", truncated == null)
+
+        // Corrupt gzip / missing / empty sidecar files return null gracefully
+        val corruptFile = java.io.File(context.cacheDir, "att10705_corrupt.phone_raw.csv.gz").apply {
+            writeBytes(byteArrayOf(0x01, 0x02, 0x03, 0x04))
+        }
+        assertTrue(
+            com.atrainingtracker.banalservice.odometry.PhoneRawBaroSidecarExtractor.extract1HzMedianBaroAltitude(corruptFile, ts6) == null
+        )
+        corruptFile.delete()
+
+        // 3. Gap-safe null in resolveCarriageModesAndFilterBaro & inferLegacyCarriageModeAt (no ISA/MSL ~59 m cliff!)
+        val gapRows = (0 until 10).map { i ->
+            ErtsPostWorkoutRecomputer.RawSampleRow(
+                rowId = i + 1L,
+                timestampMs = 1_766_000_000_000L + i * 1_000L,
+                latitude = 48.65 + i * 0.00005,
+                longitude = 9.05,
+                speedMps = 6.0,
+                bearingDeg = 0.0,
+                accuracyM = 5.0,
+                yawRateRadPerSec = 0.02,
+                rawAltitude = 438.0, // MSL ATT Fused (~59 m below ISA)
+                rawBaroAltitude = if (i == 5) null else 497.0, // isolated gap at i=5
+                referenceAltitude = 438.0,
+                wheelSpeedMps = null,
+                referenceIsGps = true,
+                rawDistanceM = i * 6.0,
+                lapNr = 1L,
+                recordedCarriageMode = if (i == 4) PhoneCarriageMode.UNKNOWN else PhoneCarriageMode.BIKE_HANDLEBAR
+            )
+        }
+        val resolvedGap = ErtsPostWorkoutRecomputer.resolveCarriageModesAndFilterBaro(
+            gapRows, BSportType.BIKE, usedSidecarRawBaro = true
+        )
+        assertTrue("Missing sidecar baro gap must stay null rather than mixing MSL 438 m", resolvedGap[5].rawAltitude == null)
+        assertEquals(
+            "Gap-adjacent UNKNOWN row must NOT flip to BIKE_FRONT_POCKET from ISA/MSL mixing",
+            PhoneCarriageMode.BIKE_HANDLEBAR,
+            resolvedGap[4].effectiveCarriageMode
+        )
+
+        // 4. End-to-end recomputeWorkout(): missing DB baro col -> hydrates from sidecar & keeps raw cols immutable
+        val baseFileName = "2026-12-18_060947_sidecar_test"
+        val workoutId = createWorkout(baseFileName)
+        val samplesDb = samplesDbManager.database
+        val tableName = WorkoutSamplesDatabaseManager.getTableName(baseFileName)
+        samplesDbManager.createNewTable(
+            baseFileName,
+            listOf(
+                SensorType.TIME_TOTAL, SensorType.TIME_ACTIVE, SensorType.LATITUDE, SensorType.LONGITUDE,
+                SensorType.SPEED_mps, SensorType.PACE_spm, SensorType.DISTANCE_m, SensorType.BEARING,
+                SensorType.ACCURACY, SensorType.ALTITUDE, SensorType.SLOPE, SensorType.VERTICAL_SPEED,
+                SensorType.ASCENT, SensorType.DESCENT, SensorType.ACTIVITY_AND_CARRIAGE_MODE
+            )
+        )
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE (GPS)\" REAL")
+        samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE_att_fused\" REAL")
+
+        val sdf = SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).apply { timeZone = TimeZone.getTimeZone("UTC") }
+        val startTs = 1_766_034_588_000L
+        val sidecarFile = com.atrainingtracker.banalservice.devices.raw.SmartphoneRawTelemetryRecorder
+            .getSidecarFile(context, baseFileName)!!
+        sidecarFile.parentFile?.mkdirs()
+
+        val origFused = DoubleArray(40)
+        val origGps = DoubleArray(40)
+        java.io.FileOutputStream(sidecarFile).use { fos ->
+            java.util.zip.GZIPOutputStream(fos).use { gz ->
+                java.io.BufferedWriter(java.io.OutputStreamWriter(gz, java.nio.charset.StandardCharsets.UTF_8)).use { w ->
+                    w.write(com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow.CSV_HEADER)
+                    w.newLine()
+                    samplesDb.beginTransaction()
+                    try {
+                        for (sec in 0 until 40) {
+                            val ts = startTs + sec * 1_000L
+                            // True flat 440 m ride; live ATT_fused drifted -8 m!
+                            val fusedAlt = 440.0 - 8.0 * (sec / 39.0)
+                            val gpsAlt = 440.0
+                            origFused[sec] = fusedAlt
+                            origGps[sec] = gpsAlt
+                            samplesDb.insertOrThrow(
+                                tableName, null,
+                                ContentValues().apply {
+                                    put("time", sdf.format(Date(ts)))
+                                    put(SensorType.TIME_TOTAL.name, sec + 1L)
+                                    put(SensorType.TIME_ACTIVE.name, sec + 1L)
+                                    put(SensorType.LATITUDE.name, 48.6567 + sec * 0.00005)
+                                    put(SensorType.LONGITUDE.name, 9.0543)
+                                    put(SensorType.SPEED_mps.name, 5.5)
+                                    put(SensorType.PACE_spm.name, 1.0 / 5.5)
+                                    put(SensorType.DISTANCE_m.name, sec * 5.5)
+                                    put(SensorType.BEARING.name, 0.0)
+                                    put(SensorType.ACCURACY.name, 5.0)
+                                    put(SensorType.ALTITUDE.name, fusedAlt)
+                                    put(SensorType.SLOPE.name, 0.0)
+                                    put(SensorType.VERTICAL_SPEED.name, 0.0)
+                                    put(SensorType.ASCENT.name, 0.0)
+                                    put(SensorType.DESCENT.name, 0.0)
+                                    put(SensorType.ACTIVITY_AND_CARRIAGE_MODE.name, PhoneCarriageMode.BIKE_HANDLEBAR.code)
+                                    put("\"ALTITUDE (GPS)\"", gpsAlt)
+                                    put("\"ALTITUDE_att_fused\"", fusedAlt)
+                                }
+                            )
+                            // Emit 5 BARO rows per second (with one +18 m wind gust inside bucket!)
+                            for (sub in 0 until 5) {
+                                val gust = if (sec == 20 && sub == 2) 18.0 else 0.0
+                                w.write(
+                                    com.atrainingtracker.banalservice.devices.raw.PhoneRawTelemetryRow(
+                                        elapsedRealtimeNs = (sec * 1_000L + sub * 100L) * 1_000_000L,
+                                        epochMs = ts - 200L + sub * 100L,
+                                        channel = com.atrainingtracker.banalservice.devices.raw.PhoneRawChannel.BARO,
+                                        v0 = 954.9,
+                                        v1 = 498.0 + gust
+                                    ).toCsvLine()
+                                )
+                                w.newLine()
+                            }
+                        }
+                        samplesDb.setTransactionSuccessful()
+                    } finally {
+                        samplesDb.endTransaction()
+                    }
+                }
+            }
+        }
+
+        try {
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+            val smoothedAlts = mutableListOf<Double>()
+            samplesDb.query(
+                tableName,
+                arrayOf(SensorType.ALTITUDE.name, "\"ALTITUDE_att_fused\"", "\"ALTITUDE (GPS)\""),
+                null, null, null, null, "_id ASC"
+            ).use { c ->
+                var idx = 0
+                while (c.moveToNext()) {
+                    smoothedAlts.add(c.getDouble(0))
+                    assertEquals("ALTITUDE_att_fused must remain byte-immutable", origFused[idx], c.getDouble(1), 0.0)
+                    assertEquals("ALTITUDE (GPS) must remain byte-immutable", origGps[idx], c.getDouble(2), 0.0)
+                    idx++
+                }
+            }
+            val drift = abs(smoothedAlts.last() - smoothedAlts.first())
+            assertTrue("Sidecar raw baro must heal -8 m live drift to <= 1.0 m (was $drift m)", drift <= 1.0)
+
+            // 5. Explicit DB barometer column precedence: add DB baro column climbing +20 m; sidecar must NOT override it
+            samplesDb.execSQL("ALTER TABLE $tableName ADD COLUMN \"ALTITUDE (Altitude from Pressure)\" REAL")
+            samplesDb.beginTransaction()
+            try {
+                for (sec in 0 until 40) {
+                    samplesDb.execSQL(
+                        "UPDATE $tableName SET \"ALTITUDE (Altitude from Pressure)\" = ${498.0 + sec * 0.5} WHERE _id = ${sec + 1}"
+                    )
+                }
+                samplesDb.setTransactionSuccessful()
+            } finally {
+                samplesDb.endTransaction()
+            }
+            assertTrue(ErtsPostWorkoutRecomputer.recomputeWorkout(context, workoutId))
+            val dbBaroAlts = mutableListOf<Double>()
+            samplesDb.query(tableName, arrayOf(SensorType.ALTITUDE.name), null, null, null, null, "_id ASC").use { c ->
+                while (c.moveToNext()) dbBaroAlts.add(c.getDouble(0))
+            }
+            val dbBaroGain = dbBaroAlts.last() - dbBaroAlts.first()
+            assertTrue(
+                "Explicit DB barometer column (+19.5 m) must take precedence over flat sidecar (gain=$dbBaroGain m)",
+                dbBaroGain > 12.0
+            )
+        } finally {
+            sidecarFile.delete()
+        }
+    }
 }

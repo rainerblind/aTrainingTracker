@@ -125,15 +125,15 @@ enum class PhoneCarriageMode(
             yawWindowSec = 1.0,
             enableGlanceGating = false,
             glanceOrientationShiftDeg = Double.POSITIVE_INFINITY,
-            baroMedianWindowSize = 3,
+            baroMedianWindowSize = 5,
             baroMaxSlewRateMps = 1.2,
-            rBaroM2 = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO,
+            rBaroM2 = 0.75,
             minChordHeadingSpeedMps = UnicycleOdometryEkf.MIN_DOPPLER_SPEED_MPS,
             chordHeadingVarianceRad2 = 0.16,
             forceStationaryPinning = false,
             ertsGyroNoiseScale = 4.0,
             ertsYawHalfWidthSamples = 0,
-            ertsBaroVarianceM2 = KinematicAltitudeSlopeEkf.DEFAULT_VAR_BARO
+            ertsBaroVarianceM2 = 0.75
         )
     ),
     BIKE_JERSEY_BACK(
