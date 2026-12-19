@@ -1,7 +1,7 @@
 # aTrainingTracker: Living Requirements Specification (Master Index)
 
 **Document ID**: `DOC-REQ-INDEX`  
-**Version**: 1.0.453  
+**Version**: 1.0.454  
 **Status**: Reviewed  
 **Approver**: Rainer Blind (PO)  
 **Last-Approved-Baseline**: 2026-KW50 @ 8589c9ef  
@@ -179,3 +179,4 @@ Living requirements use multi-line Markdown headings (`### REQ-XXX: Title [Statu
 | `1.0.402` | 2026-12-13 | Lane 3 Author (`ATT-10469`, `--as agent1`) | `ATT-10469` | Promoted `REQ-FIL-059` (`.1`–`.7`) to `[Verified]` in `req_tracking_cockpit_part3.md` (`v1.0.236`, `87/87` Tier-1 targeted/contract PASS, `:app:detekt` `0` issues) and synchronized master index (`Part3=119/119/0/0`, `Total=1579`). |
 | `1.0.417` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Synchronized master index for amended `[Planned]` `REQ-SEN-044` (`.6`) in `req_tracking_cockpit_part2.md` (`v1.0.138`, `Part2=56/41/0/1`, `Total=1594`). |
 | `1.0.418` | 2026-12-15 | Lane 2 Author (`ATT-10541`, `--as agent1`) | `ATT-10541` | Promoted `REQ-SEN-044` (`.1`–`.6`) to `[Verified]` in `req_tracking_cockpit_part2.md` (`v1.0.139`, `56/56` Tier-1 targeted & contract PASS) and synchronized master index (`Part2=56/42/0/0`, `Total=1594`). |
+| `1.0.454` | 2026-12-19 | Lane 1 Author (`ATT-10651`, `--as agent1`) | `ATT-10651` | Synchronized master index for amended `[Planned]` `REQ-CON-030` (`.3.3`, `.3.5`) in `req_tracking_cockpit_part2.md` (`v1.0.160`, `56/41/0/1`) and `REQ-SIM-002` (`.5`) in `req_process_stability_part2.md` (`v1.0.127`, `117/113/1/2`). |

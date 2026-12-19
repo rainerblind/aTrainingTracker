@@ -50,7 +50,9 @@ import com.atrainingtracker.banalservice.devices.radar.RadarStateRepository;
 import com.atrainingtracker.banalservice.devices.radar.RadarTarget;
 import com.atrainingtracker.banalservice.devices.radar.RadarThreatState;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2DecodedFrame;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2FilteredScan;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2PacketDecoder;
+import com.atrainingtracker.banalservice.devices.radar.RadarV2PhantomTrackFilter;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2ReassemblyResult;
 import com.atrainingtracker.banalservice.devices.radar.RadarV2ScanReassembler;
 import com.atrainingtracker.banalservice.devices.radar.RadarWindowAggregator;
@@ -167,6 +169,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private RadarWindowAggregator mWindowAggregator = new RadarWindowAggregator(SystemClock::elapsedRealtime);
     private final RadarLateralStabilizer mLateralStabilizer = new RadarLateralStabilizer();
     private final RadarV2ScanReassembler mV2ScanReassembler = new RadarV2ScanReassembler();
+    private final RadarV2PhantomTrackFilter mV2PhantomTrackFilter = new RadarV2PhantomTrackFilter();
     private final Runnable mV2ReassemblyTimeoutRunnable = this::onV2ReassemblyTimeout;
     private BooleanSupplier mPauseStateSupplier = BTLERadarDevice::isTrackingPausedNow;
 
@@ -752,6 +755,7 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private void cancelV2ReassemblyState() {
         if (mHandler != null) mHandler.removeCallbacks(mV2ReassemblyTimeoutRunnable);
         mV2ScanReassembler.reset();
+        mV2PhantomTrackFilter.reset();
     }
 
     private void syncV2ReassemblyTimeout(@NonNull RadarV2ReassemblyResult result) {
@@ -782,11 +786,18 @@ public class BTLERadarDevice extends MyBTLEDevice implements RadarLightDeviceCli
     private void processTargets(List<RadarTarget> targets, long nowMs, boolean resetWatchdog) {
         pruneStaleTracks(nowMs);
         if (resetWatchdog && mHandler != null) { mHandler.removeCallbacks(mWatchdogRunnable); mHandler.postDelayed(mWatchdogRunnable, WATCHDOG_TIMEOUT_MS); }
-        List<RadarTarget> displayTargets = mIsV2Stream ? mLateralStabilizer.stabilizeTargets(targets, nowMs) : targets;
+        List<RadarTarget> displayInput = targets;
+        List<RadarTarget> aggregatorInput = targets;
+        if (mIsV2Stream) {
+            RadarV2FilteredScan filtered = mV2PhantomTrackFilter.filterScan(targets, nowMs);
+            displayInput = filtered.getLiveDisplayTargets();
+            aggregatorInput = filtered.getAggregatorTargets();
+        }
+        List<RadarTarget> displayTargets = mIsV2Stream ? mLateralStabilizer.stabilizeTargets(displayInput, nowMs) : displayInput;
         publishBleState(RadarConnectionState.CONNECTED, computeOverallThreatLevel(displayTargets), displayTargets);
         if (resetWatchdog && mWatchdogStarved) { mWatchdogStarved = false; recoverV2BondingAfterWatchdogIfNeeded(); }
         if (resetWatchdog && mIsLightControlSupported) syncLightControlSupported();
-        updateWindowAggregatorAndPublishScalars(targets, nowMs);
+        updateWindowAggregatorAndPublishScalars(aggregatorInput, nowMs);
     }
 
     private void updateWindowAggregatorAndPublishScalars(List<RadarTarget> targets, long nowMs) {

@@ -32,7 +32,6 @@ import com.atrainingtracker.trainingtracker.physiology.MmpDensityGrid
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
-import java.util.WeakHashMap
 
 private const val SECONDS_PER_DAY: Long = 86_400L
 private const val MILLIS_PER_SECOND: Long = 1000L
@@ -99,49 +98,17 @@ object WorkoutMmpBenchmarkQueries {
     private const val COL_MAX_12M = "max_12m"
     private const val BENCHMARK_MAP_CAPACITY = 4
 
-    private data class CachedExcludeColState(val dbVersion: Int, val hasExcludeCol: Boolean)
-
-    private val excludeColCacheLock = Any()
-    private val excludeColCache = WeakHashMap<SQLiteDatabase, CachedExcludeColState>()
-
     /**
-     * Clears the per-DB-instance `excludeFromPrs` schema cache (`REQ-STB-046.3`).
+     * Clears the shared per-DB-instance `WorkoutSummaries` schema cache (`REQ-STB-046.3`).
      */
     @JvmStatic
     @VisibleForTesting
     fun clearSchemaCacheForTesting() {
-        synchronized(excludeColCacheLock) {
-            excludeColCache.clear()
-        }
+        WorkoutPowerOutlierQueries.clearSchemaCacheForTesting()
     }
 
-    private fun safeDbVersion(db: SQLiteDatabase): Int = try {
-        db.version
-    } catch (_: RuntimeException) {
-        -1
-    }
-
-    private fun hasExcludeFromPrsColumn(summariesDb: SQLiteDatabase): Boolean {
-        val version = safeDbVersion(summariesDb)
-        synchronized(excludeColCacheLock) {
-            val cached = excludeColCache[summariesDb]
-            if (cached != null && cached.dbVersion == version) {
-                return cached.hasExcludeCol
-            }
-        }
-        val present = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
-        // Cache `true` always (SQLite never drops columns on live DBs) and cache `false` when DB is versioned.
-        if (present || version > 0) {
-            synchronized(excludeColCacheLock) {
-                excludeColCache[summariesDb] = CachedExcludeColState(version, present)
-            }
-        }
-        return present
-    }
+    private fun hasExcludeFromPrsColumn(summariesDb: SQLiteDatabase): Boolean =
+        WorkoutPowerOutlierQueries.hasWorkoutSummariesColumn(summariesDb, WorkoutSummaries.EXCLUDE_FROM_PRS)
 
     /**
      * Builds the canonical SQL duration-dependent physiological PR ceiling predicate (`REQ-DAT-053.1`):
@@ -293,8 +260,9 @@ object WorkoutMmpBenchmarkQueries {
             return Snapshot(workoutId = workoutId)
         }
 
-        val hasExcludeCol = hasExcludeFromPrsColumn(summariesDb)
-        val hasOutlierStateCol = WorkoutPowerOutlierQueries.hasPowerOutlierStateColumn(summariesDb)
+        val summaryColumns = WorkoutPowerOutlierQueries.getWorkoutSummariesColumnNames(summariesDb)
+        val hasExcludeCol = summaryColumns.contains(WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val hasOutlierStateCol = summaryColumns.contains(WorkoutSummaries.POWER_OUTLIER_STATE)
         val workoutMeta = queryWorkoutSnapshotMetadata(summariesDb, workoutId, hasExcludeCol, hasOutlierStateCol)
         val persistedPeaks = querySessionPersistedPeaks(summariesDb, workoutId)
         val loadedSamples = loadWorkoutPowerSamplesByName(samplesDb, workoutId, workoutMeta.fileBaseName)

@@ -147,6 +147,16 @@ class LaneState:
     PASSING_LANE = 3
 
 
+class V2TargetClass:
+    """Authentic Garmin Varia RearVue 820 BLE V2 byte[1] threat classification enum (REQ-CON-030.3.3, REQ-SIM-002.5)."""
+    UNKNOWN = 4          # 0x04
+    LOW_STABLE = 13      # 0x0D
+    LOW = 16             # 0x10
+    NORMAL = 23          # 0x17
+    NORMAL_STABLE = 26   # 0x1A
+    HIGH = 36            # 0x24
+
+
 class RadarLightMode:
     OFF = 0x00
     SOLID = 0x01
@@ -177,7 +187,9 @@ class RadarTargetState:
                  threat_level=ThreatLevel.APPROACHING,
                  size_category=VehicleSizeCategory.CAR,
                  lane_state=LaneState.PASSING_LANE,
-                 length_m=None, width_m=None):
+                 length_m=None, width_m=None,
+                 v2_target_class=None,
+                 is_phantom_preset=False):
         self.target_id = int(target_id)
         self.range_m = float(range_m)
         self.speed_mps = float(speed_mps)
@@ -185,6 +197,8 @@ class RadarTargetState:
         self.threat_level = int(threat_level)
         self.size_category = int(size_category)
         self.lane_state = int(lane_state)
+        self.v2_target_class = int(v2_target_class) if v2_target_class is not None else None
+        self.is_phantom_preset = bool(is_phantom_preset)
 
         if length_m is not None:
             self.length_m = float(length_m)
@@ -200,7 +214,8 @@ class RadarTargetState:
         return RadarTargetState(
             self.target_id, self.range_m, self.speed_mps, self.lateral_m,
             self.threat_level, self.size_category, self.lane_state,
-            self.length_m, self.width_m
+            self.length_m, self.width_m,
+            self.v2_target_class, self.is_phantom_preset
         )
 
 
@@ -330,6 +345,24 @@ class RadarPayloadBuilder:
         return lateral_m, range_m
 
     @staticmethod
+    def resolve_v2_target_class(target):
+        """Resolves authentic Garmin BLE V2 byte[1] threat-class enum value (REQ-SIM-002.5)."""
+        if getattr(target, 'v2_target_class', None) is not None:
+            return int(target.v2_target_class) & 0xFF
+        abs_lat = abs(float(target.lateral_m))
+        if target.threat_level == ThreatLevel.FAST_APPROACHING:
+            return V2TargetClass.HIGH
+        if target.threat_level == ThreatLevel.APPROACHING:
+            if abs_lat > 10.0:
+                return V2TargetClass.LOW
+            if float(target.speed_mps) <= 4.0:
+                return V2TargetClass.NORMAL
+            return V2TargetClass.NORMAL_STABLE
+        if abs_lat > 6.0:
+            return V2TargetClass.LOW
+        return V2TargetClass.UNKNOWN
+
+    @staticmethod
     def build_v2_payload(targets, authentic=True):
         if not authentic:
             payload = [PACKET_TYPE_V2_THREAT]
@@ -366,13 +399,7 @@ class RadarPayloadBuilder:
         payload = [0x02, 0x38]
         for t in targets:
             tid = int(t.target_id) & 0xFF
-
-            if t.size_category == VehicleSizeCategory.TRUCK_OR_BUS:
-                target_class = 36
-            elif t.size_category == VehicleSizeCategory.CAR:
-                target_class = 23
-            else:
-                target_class = 16
+            target_class = RadarPayloadBuilder.resolve_v2_target_class(t)
 
             b0, b1, b2 = RadarPayloadBuilder.pack_v2_target_range(t.lateral_m, t.range_m)
 
@@ -550,6 +577,19 @@ class RadarKinematicsEngine:
                         lane_state=LaneState.PASSING_LANE
                     ))
                 print(f"[TRAFFIC] Spawned 3-Car Convoy (IDs={','.join(str(i) for i in convoy_ids)} at 100m, 130m, 160m)")
+            elif key == 'g':
+                # Off-corridor high-speed phantom ghost burst (mimics RearVue 820 tid=62, REQ-SIM-002.5)
+                tid = self._allocate_target_id(preferred_id=62)
+                if tid is None:
+                    print("[TRAFFIC] Cannot spawn Off-Corridor Phantom: all 124 V1/V2 target IDs are active")
+                    return
+                self._upsert_target(RadarTargetState(
+                    target_id=tid, range_m=80.0, speed_mps=38.0, lateral_m=-24.0,
+                    threat_level=ThreatLevel.NONE, size_category=VehicleSizeCategory.UNKNOWN_OR_LIGHT,
+                    lane_state=LaneState.PASSING_LANE, length_m=0.0, width_m=0.0,
+                    v2_target_class=V2TargetClass.HIGH, is_phantom_preset=True
+                ))
+                print(f"[TRAFFIC] Spawned Off-Corridor Phantom Ghost (ID={tid}, Range=80m, Speed=38m/s, Lateral=-24.0m, byte[1]=HIGH->LOW)")
             elif key == 'l':
                 self.country_loop_active = not self.country_loop_active
                 status = "AKTIV" if self.country_loop_active else "DEAKTIVIERT"
@@ -606,6 +646,8 @@ class RadarKinematicsEngine:
             active = []
             for t in self.targets:
                 t.range_m -= t.speed_mps * dt
+                if t.is_phantom_preset and t.range_m < 60.0 and t.v2_target_class == V2TargetClass.HIGH:
+                    t.v2_target_class = V2TargetClass.LOW
                 if t.range_m > 0.0:
                     active.append(t)
                 else:
@@ -1385,6 +1427,7 @@ def keyboard_input_loop(engine, battery_char, loop):
     print(" t : LKW / Bus (150m -> 0m @ 15m/s, TRUCK_OR_BUS)")
     print(" p : Enges Überholmanöver / Close Pass (<1.5m lateral)")
     print(" m : 3er-Konvoi (100m, 130m, 160m)")
+    print(" g : Off-Corridor Phantom-Geist (80m @ 38m/s, lat=-24m, byte[1]=HIGH->LOW)")
     print(" l : Zufällige Landstraßen-Verkehrsschleife an/aus")
     print(" 0 : Alle Ziele sofort löschen (All-Clear)")
     print(" w : Watchdog-Starvation (4.5s Pause -> 3500ms Client Timeout)")
@@ -1401,7 +1444,7 @@ def keyboard_input_loop(engine, battery_char, loop):
             if not line:
                 continue
 
-            if line in ('c', 'f', 't', 'p', 'm', 'l', '0'):
+            if line in ('c', 'f', 't', 'p', 'm', 'g', 'l', '0'):
                 engine.spawn_preset(line)
             elif line == 'w':
                 engine.trigger_watchdog_starvation(4.5)

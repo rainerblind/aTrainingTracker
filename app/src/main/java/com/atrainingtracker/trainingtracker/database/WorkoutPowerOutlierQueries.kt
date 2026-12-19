@@ -30,6 +30,7 @@ import com.atrainingtracker.trainingtracker.database.WorkoutSummariesDatabaseMan
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierClassifier
 import com.atrainingtracker.trainingtracker.physiology.PowerOutlierState
 import com.atrainingtracker.trainingtracker.physiology.PowerPhysiologyCalculator
+import java.util.Collections
 import java.util.WeakHashMap
 
 /**
@@ -50,16 +51,19 @@ object WorkoutPowerOutlierQueries {
     private const val COL_HIST_AVG_POWER = 2
     private const val COL_HIST_EF = 3
 
-    private data class CachedColState(val dbVersion: Int, val hasCol: Boolean)
+    private data class CachedWorkoutSummariesSchema(
+        val dbVersion: Int,
+        val columnNames: Set<String>
+    )
 
-    private val colCacheLock = Any()
-    private val outlierStateColCache = WeakHashMap<SQLiteDatabase, CachedColState>()
+    private val schemaCacheLock = Any()
+    private val workoutSummariesSchemaCache = WeakHashMap<SQLiteDatabase, CachedWorkoutSummariesSchema>()
 
     @JvmStatic
     @VisibleForTesting
     fun clearSchemaCacheForTesting() {
-        synchronized(colCacheLock) {
-            outlierStateColCache.clear()
+        synchronized(schemaCacheLock) {
+            workoutSummariesSchemaCache.clear()
         }
     }
 
@@ -69,25 +73,69 @@ object WorkoutPowerOutlierQueries {
         -1
     }
 
-    @JvmStatic
-    fun hasPowerOutlierStateColumn(summariesDb: SQLiteDatabase): Boolean {
-        val version = safeDbVersion(summariesDb)
-        synchronized(colCacheLock) {
-            val cached = outlierStateColCache[summariesDb]
-            if (cached != null && cached.dbVersion == version) return cached.hasCol
-        }
-        val present = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.POWER_OUTLIER_STATE
-        )
-        if (present || version > 0) {
-            synchronized(colCacheLock) {
-                outlierStateColCache[summariesDb] = CachedColState(version, present)
-            }
-        }
-        return present
+    private fun isDbOpenOrUnknown(db: SQLiteDatabase): Boolean = try {
+        db.isOpen
+    } catch (_: RuntimeException) {
+        true
     }
+
+    /**
+     * Returns the cached case-insensitive column-name set for `WorkoutSummaries` on [summariesDb]
+     * (`PRAGMA table_info(WorkoutSummaries)`), shared across `WorkoutMmpBenchmarkQueries`,
+     * `WorkoutPowerOutlierQueries`, `PowerOutlierBackfillHelper`, and `AthleteMmpBenchmarkQueries`
+     * (`REQ-STB-046.3.1`, `ATT-10745`).
+     */
+    @JvmStatic
+    fun getWorkoutSummariesColumnNames(summariesDb: SQLiteDatabase): Set<String> {
+        var result: Set<String> = emptySet()
+        if (!isDbOpenOrUnknown(summariesDb)) {
+            synchronized(schemaCacheLock) {
+                workoutSummariesSchemaCache.remove(summariesDb)
+            }
+        } else {
+            val version = safeDbVersion(summariesDb)
+            val cachedCols = synchronized(schemaCacheLock) {
+                workoutSummariesSchemaCache[summariesDb]
+                    ?.takeIf { it.dbVersion == version }
+                    ?.columnNames
+            }
+            result = cachedCols ?: queryAndMaybeCacheWorkoutSummariesColumns(summariesDb, version)
+        }
+        return result
+    }
+
+    private fun queryAndMaybeCacheWorkoutSummariesColumns(
+        summariesDb: SQLiteDatabase,
+        version: Int
+    ): Set<String> {
+        val queriedCols = SqliteSchemaUtils.getTableColumnNames(summariesDb, WorkoutSummaries.TABLE)
+        val hasKnownCapabilities = queriedCols.contains(WorkoutSummaries.EXCLUDE_FROM_PRS) &&
+            queriedCols.contains(WorkoutSummaries.POWER_OUTLIER_STATE)
+        // Cache versioned DBs (schema changes bump db.version) and unversioned DBs once all capability columns exist.
+        return if (queriedCols.isNotEmpty() && (version > 0 || hasKnownCapabilities)) {
+            val immutableCols = Collections.unmodifiableSet(queriedCols)
+            synchronized(schemaCacheLock) {
+                if (isDbOpenOrUnknown(summariesDb) && safeDbVersion(summariesDb) == version) {
+                    workoutSummariesSchemaCache[summariesDb] = CachedWorkoutSummariesSchema(version, immutableCols)
+                }
+            }
+            immutableCols
+        } else {
+            queriedCols
+        }
+    }
+
+    /**
+     * Returns `true` iff `WorkoutSummaries` on [summariesDb] contains [columnName] (case-insensitively),
+     * backed by the shared [getWorkoutSummariesColumnNames] cache (`REQ-STB-046.3.1`, `ATT-10745`).
+     */
+    @JvmStatic
+    fun hasWorkoutSummariesColumn(summariesDb: SQLiteDatabase, columnName: String): Boolean =
+        getWorkoutSummariesColumnNames(summariesDb).contains(columnName)
+
+    @JvmStatic
+    fun hasPowerOutlierStateColumn(summariesDb: SQLiteDatabase): Boolean =
+        hasWorkoutSummariesColumn(summariesDb, WorkoutSummaries.POWER_OUTLIER_STATE)
 
     /**
      * Reads [PowerOutlierState] for [workoutId], safely defaulting to [PowerOutlierState.NONE]
@@ -266,11 +314,7 @@ object WorkoutPowerOutlierQueries {
         summariesDb: SQLiteDatabase,
         excludedWorkoutId: Long
     ): List<Double> {
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
+        val hasExcludeCol = hasWorkoutSummariesColumn(summariesDb, WorkoutSummaries.EXCLUDE_FROM_PRS)
         val sql = buildHistoricalEfsSql(hasExcludeCol)
         val minHr = PowerOutlierClassifier.MIN_QUALIFYING_AVG_HR_BPM
         val maxEf = PowerOutlierClassifier.HARD_CEILING_EF_W_PER_BPM

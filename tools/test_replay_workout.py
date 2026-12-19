@@ -1379,6 +1379,13 @@ class TestRadarProtocolAndService(unittest.TestCase):
         self.assertEqual(payload[2], 0xB5)
         self.assertEqual(payload[3], 0x04)
 
+        # Authentic V2 layout encodes Garmin threat-class enum in byte[1] and physical dimensions in byte[5]/byte[6]
+        auth_payload = RadarPayloadBuilder.build_v2_payload([target], authentic=True)
+        self.assertEqual(len(auth_payload), 11)
+        self.assertEqual(auth_payload[3], 26)  # NORMAL_STABLE for approaching in-corridor (> 4 m/s)
+        self.assertEqual(auth_payload[7], int(round(4.5 / 0.25)))
+        self.assertEqual(auth_payload[8], int(round(1.8 / 0.25)))
+
     def test_radar_v1_payload_serialization(self):
         target = RadarTargetState(
             target_id=1, range_m=120.0, speed_mps=12.0, lateral_m=-1.8,

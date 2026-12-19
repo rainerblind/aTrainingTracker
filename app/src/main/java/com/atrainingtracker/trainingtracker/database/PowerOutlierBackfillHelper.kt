@@ -419,12 +419,9 @@ object PowerOutlierBackfillHelper {
     )
 
     private fun buildCandidateWorkoutsSql(summariesDb: SQLiteDatabase): String {
-        val hasExcludeCol = SqliteSchemaUtils.hasColumn(
-            summariesDb,
-            WorkoutSummaries.TABLE,
-            WorkoutSummaries.EXCLUDE_FROM_PRS
-        )
-        val hasStateCol = WorkoutPowerOutlierQueries.hasPowerOutlierStateColumn(summariesDb)
+        val summaryCols = WorkoutPowerOutlierQueries.getWorkoutSummariesColumnNames(summariesDb)
+        val hasExcludeCol = summaryCols.contains(WorkoutSummaries.EXCLUDE_FROM_PRS)
+        val hasStateCol = summaryCols.contains(WorkoutSummaries.POWER_OUTLIER_STATE)
         val excludeFilter = if (hasExcludeCol) "AND COALESCE(w.${WorkoutSummaries.EXCLUDE_FROM_PRS}, 0) = 0 " else ""
         val userInclCode = PowerOutlierState.USER_INCLUDED.dbCode
         val overrideFilter = if (hasStateCol) {

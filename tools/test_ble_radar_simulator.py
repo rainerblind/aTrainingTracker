@@ -57,6 +57,7 @@ from ble_radar_simulator import (
     RadarPayloadBuilder,
     RadarTargetState,
     ThreatLevel,
+    V2TargetClass,
     VehicleSizeCategory,
     LaneState,
     PACKET_TYPE_THREAT,
@@ -110,7 +111,7 @@ class TestBleRadarSimulator(unittest.TestCase):
         self.assertEqual(len(payload1), 11)  # 2 + 9*1
         self.assertEqual(payload1[0:2], [0x02, 0x38])  # 2-byte LE header
         self.assertEqual(payload1[2], 1)  # targetId
-        self.assertEqual(payload1[3], 23)  # targetClass CAR
+        self.assertEqual(payload1[3], V2TargetClass.NORMAL_STABLE)  # 26 = approaching in-corridor (> 4 m/s)
 
         # Unpack 24-bit packed range word
         b0, b1, b2 = payload1[4], payload1[5], payload1[6]
@@ -118,16 +119,16 @@ class TestBleRadarSimulator(unittest.TestCase):
         self.assertAlmostEqual(lat_unpacked, -1.8, places=1)
         self.assertAlmostEqual(range_unpacked, 140.0, places=1)
 
-        # Length and Width (0.25m resolution)
-        self.assertEqual(payload1[7], int(round(4.5 / 0.25)))  # lengthMeters
-        self.assertEqual(payload1[8], int(round(1.8 / 0.25)))  # widthMeters
+        # Length and Width (0.25m resolution) convey VehicleSizeCategory faithfully
+        self.assertEqual(payload1[7], int(round(4.5 / 0.25)))  # lengthMeters (4.5 m -> CAR)
+        self.assertEqual(payload1[8], int(round(1.8 / 0.25)))  # widthMeters (1.8 m -> CAR)
 
         # Speed Y: closing speed 12.0 m/s -> -24 int8 -> 0xE8 uint8
         expected_speed_y = (-24) & 0xFF
         self.assertEqual(payload1[9], expected_speed_y)
         self.assertEqual(payload1[10], 0x80)  # speedX sentinel
 
-        # Case 3: Multiple targets (3-target frame: Car, Truck, Light)
+        # Case 3: Multiple targets verifying byte[1] threat-class enum vs byte[5]/byte[6] physical size
         target2 = RadarTargetState(
             target_id=2, range_m=80.5, speed_mps=20.0, lateral_m=1.2,
             threat_level=ThreatLevel.FAST_APPROACHING, size_category=VehicleSizeCategory.TRUCK_OR_BUS,
@@ -138,24 +139,61 @@ class TestBleRadarSimulator(unittest.TestCase):
             threat_level=ThreatLevel.APPROACHING, size_category=VehicleSizeCategory.UNKNOWN_OR_LIGHT,
             lane_state=LaneState.IN_RIDER_LANE
         )
-        payload_multi = RadarPayloadBuilder.build_v2_payload([target1, target2, target3], authentic=True)
-        self.assertEqual(len(payload_multi), 29)  # 2 + 9*3
+        target_slow = RadarTargetState(
+            target_id=4, range_m=22.0, speed_mps=3.0, lateral_m=-1.5,
+            threat_level=ThreatLevel.APPROACHING, size_category=VehicleSizeCategory.CAR,
+            lane_state=LaneState.CHANGING_LANE
+        )
+        target_low = RadarTargetState(
+            target_id=5, range_m=50.0, speed_mps=12.0, lateral_m=-18.0,
+            threat_level=ThreatLevel.APPROACHING, size_category=VehicleSizeCategory.CAR,
+            lane_state=LaneState.PASSING_LANE
+        )
+        target_explicit_low_stable = RadarTargetState(
+            target_id=6, range_m=30.0, speed_mps=5.0, lateral_m=-2.0,
+            threat_level=ThreatLevel.NONE, size_category=VehicleSizeCategory.CAR,
+            v2_target_class=V2TargetClass.LOW_STABLE
+        )
+        target_unknown = RadarTargetState(
+            target_id=7, range_m=12.0, speed_mps=0.0, lateral_m=-1.0,
+            threat_level=ThreatLevel.NONE, size_category=VehicleSizeCategory.UNKNOWN_OR_LIGHT
+        )
+        payload_multi = RadarPayloadBuilder.build_v2_payload(
+            [target1, target2, target3, target_slow, target_low, target_explicit_low_stable, target_unknown],
+            authentic=True
+        )
+        self.assertEqual(len(payload_multi), 2 + 9 * 7)
         self.assertEqual(payload_multi[0:2], [0x02, 0x38])
 
-        # Verify second target (Truck)
+        # Verify target 2 (Fast Truck -> byte[1]=HIGH(36), length=10.0m, width=2.5m)
         off2 = 2 + 9 * 1
-        self.assertEqual(payload_multi[off2], 2)  # tid
-        self.assertEqual(payload_multi[off2 + 1], 36)  # TRUCK_OR_BUS class
+        self.assertEqual(payload_multi[off2], 2)
+        self.assertEqual(payload_multi[off2 + 1], V2TargetClass.HIGH)
+        self.assertEqual(payload_multi[off2 + 5], int(round(10.0 / 0.25)))
+        self.assertEqual(payload_multi[off2 + 6], int(round(2.5 / 0.25)))
         lat2, range2 = RadarPayloadBuilder.unpack_v2_target_range(
             payload_multi[off2 + 2], payload_multi[off2 + 3], payload_multi[off2 + 4]
         )
         self.assertAlmostEqual(lat2, 1.2, places=1)
         self.assertAlmostEqual(range2, 80.5, places=1)
 
-        # Verify third target (Unknown/Light)
+        # Verify target 3 (Approaching Light -> byte[1]=NORMAL_STABLE(26), NOT 16/LOW; size in byte[5]/byte[6]=2.0x0.8m)
         off3 = 2 + 9 * 2
         self.assertEqual(payload_multi[off3], 3)
-        self.assertEqual(payload_multi[off3 + 1], 16)  # UNKNOWN_OR_LIGHT class
+        self.assertEqual(payload_multi[off3 + 1], V2TargetClass.NORMAL_STABLE)
+        self.assertEqual(payload_multi[off3 + 5], int(round(2.0 / 0.25)))
+        self.assertEqual(payload_multi[off3 + 6], int(round(0.8 / 0.25)))
+
+        # Verify remaining authentic Garmin threat-class enum values (23=NORMAL, 16=LOW, 13=LOW_STABLE, 4=UNKNOWN)
+        self.assertEqual(payload_multi[2 + 9 * 3 + 1], V2TargetClass.NORMAL)
+        self.assertEqual(payload_multi[2 + 9 * 4 + 1], V2TargetClass.LOW)
+        self.assertEqual(payload_multi[2 + 9 * 5 + 1], V2TargetClass.LOW_STABLE)
+        self.assertEqual(payload_multi[2 + 9 * 6 + 1], V2TargetClass.UNKNOWN)
+
+        # Verify copy() preserves v2_target_class and is_phantom_preset
+        copied = target_explicit_low_stable.copy()
+        self.assertEqual(copied.v2_target_class, V2TargetClass.LOW_STABLE)
+        self.assertFalse(copied.is_phantom_preset)
 
         # --- Backward-Compatible Synthetic Layout ---
         empty_synth = RadarPayloadBuilder.build_v2_payload([], authentic=False)
@@ -455,6 +493,29 @@ class TestBleRadarSimulator(unittest.TestCase):
         engine.spawn_preset('m')
         self.assertEqual(len(engine.targets), 3)
         self.assertEqual([t.target_id for t in engine.targets], [11, 12, 13])
+
+        # Preset 'g': Off-corridor high-speed phantom ghost (80m @ 38m/s, lat=-24m, HIGH->LOW at < 60m)
+        engine.clear_targets()
+        engine.spawn_preset('g')
+        engine.spawn_preset('f')  # Real fast car must NOT downgrade at < 60m
+        ghost = [t for t in engine.targets if t.is_phantom_preset][0]
+        real_fast = [t for t in engine.targets if not t.is_phantom_preset][0]
+        self.assertEqual(ghost.target_id, 62)
+        self.assertEqual(ghost.v2_target_class, V2TargetClass.HIGH)
+        self.assertEqual(ghost.length_m, 0.0)
+        self.assertEqual(ghost.width_m, 0.0)
+        self.assertAlmostEqual(ghost.lateral_m, -24.0)
+        self.assertTrue(ghost.copy().is_phantom_preset)
+        self.assertEqual(ghost.copy().v2_target_class, V2TargetClass.HIGH)
+
+        # Advance 0.6 s (3 ticks): ghost drops from 80m -> 57.2m (< 60m -> downgrades to LOW=16)
+        for _ in range(3):
+            engine.tick(0.2)
+        self.assertEqual(ghost.v2_target_class, V2TargetClass.LOW)
+        # Advance real fast car below 60m -> stays HIGH (36), never downgraded by phantom logic
+        real_fast.range_m = 55.0
+        engine.tick(0.2)
+        self.assertEqual(RadarPayloadBuilder.resolve_v2_target_class(real_fast), V2TargetClass.HIGH)
 
         # Preset '0': All-clear
         engine.spawn_preset('0')

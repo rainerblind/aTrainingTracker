@@ -418,8 +418,16 @@ class DatabaseStabilityAndBatchQueryTest {
         rawQueries.clear()
         val snap2 = WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(dbSpy, null, 5L, nowSec)
         assertEquals(snap1.allTimePrExcludingCurrent, snap2.allTimePrExcludingCurrent)
+        assertTrue(WorkoutPowerOutlierQueries.hasPowerOutlierStateColumn(dbSpy))
+        WorkoutPowerOutlierQueries.queryPowerOutlierState(dbSpy, 5L)
         val pragmaCalls2 = rawQueries.count { it.startsWith("PRAGMA table_info", ignoreCase = true) }
-        assertEquals("Second snapshot on same (db, version) must run 0 PRAGMA table_info calls", 0, pragmaCalls2)
+        assertEquals("Second snapshot and shared outlier checks on same (db, version) must run 0 PRAGMA table_info calls", 0, pragmaCalls2)
+
+        WorkoutPowerOutlierQueries.clearSchemaCacheForTesting()
+        rawQueries.clear()
+        WorkoutMmpBenchmarkQueries.loadWorkoutMmpSnapshot(dbSpy, null, 5L, nowSec)
+        val pragmaCallsAfterClear = rawQueries.count { it.startsWith("PRAGMA table_info", ignoreCase = true) }
+        assertEquals("Shared cache reset must refresh with exactly 1 PRAGMA table_info call", 1, pragmaCallsAfterClear)
     }
 
     @Tst("TST-STB-046.3")
